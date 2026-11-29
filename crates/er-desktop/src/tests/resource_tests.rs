@@ -15,8 +15,8 @@ use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
 use crate::resources::relay::{self, Moved};
 use crate::resources::{self, tick, Watched};
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -228,7 +228,7 @@ fn a_tab_change_reaches_the_wire_as_one_tabs_change() {
 /// applies tab commands inline on the caller's thread.
 #[test]
 fn the_tabs_read_comes_from_the_published_list() {
-    let source = include_str!("../../resources/host.rs");
+    let source = include_str!("../resources/host.rs");
     let body = source
         .split_once("fn tabs(")
         .and_then(|(_, rest)| rest.split_once("\n}\n"))

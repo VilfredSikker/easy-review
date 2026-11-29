@@ -3,6 +3,9 @@
 //! that tab's content, so neither takes the App lock to choose.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
 
 use er_engine::checkout::{resolve_head_checkout, watched_branch};
 use er_engine::git::Git;
@@ -11,8 +14,8 @@ use er_engine::tabs_record::TabDescriptor;
 use er_engine::TabKey;
 use er_service::{Command, RemoteTips};
 
-use crate::page_view::PrInfo;
 use crate::service::actor_key;
+use er_service::app_records::sidebar::PrInfo;
 use er_service::ServiceHost;
 
 /// The registry's active tab, as its content was loaded and as its checkout
@@ -207,3 +210,14 @@ pub fn post_tips(service: &ServiceHost, target: &ProbeTarget, tips: RemoteTips) 
     };
     service.post_if_started(&actor_key(&target.tab), command)
 }
+
+/// Active-branch watcher status. Set by the desktop background thread that
+/// watches the working tree of the currently active local-branch tab.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct WatchStatusSnapshot {
+    pub active: bool,
+    pub branch: Option<String>,
+    pub root_path: Option<String>,
+}
+
+pub type WatchStatusState = Arc<Mutex<WatchStatusSnapshot>>;

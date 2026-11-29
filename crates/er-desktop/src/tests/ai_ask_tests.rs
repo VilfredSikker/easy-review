@@ -16,8 +16,8 @@ use super::diff_command_tests::send;
 use super::diff_resource_tests::with_storage;
 use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 use er_service::ServiceHost;
 
 /// A provider that waits for the gate file, then answers with its own
@@ -447,11 +447,11 @@ fn the_ask_module_names_no_app() {
     for (name, source) in [
         (
             "er-service card_asks/run.rs",
-            include_str!("../../../../er-service/src/card_asks/run.rs"),
+            include_str!("../../../er-service/src/card_asks/run.rs"),
         ),
         (
             "resources/ai_asks.rs",
-            include_str!("../../resources/ai_asks.rs"),
+            include_str!("../resources/ai_asks.rs"),
         ),
     ] {
         for app in [

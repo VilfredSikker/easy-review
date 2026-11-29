@@ -404,7 +404,7 @@ fn remove_finding_thread(
     let mut pending = Vec::new();
     let (mut ack, _) = write(desktop, wire, Some(view), |content| {
         let ai = &content.ai.state;
-        pending = crate::route_helpers::finding_linked_thread_ids(ai, &finding_id);
+        pending = finding_linked_thread_ids(ai, &finding_id);
         pending.extend(er_engine::ai::find_finding_thread_root(ai, &finding_id));
         Ok(er_service::Command::RemoveFindingThread {
             context: content.context.clone(),
@@ -507,4 +507,31 @@ fn refused(message: String) -> ErError {
         kind: ErErrorKind::Refused,
         message,
     }
+}
+
+/// Remove all question/github threads linked to a finding (`finding_ref`), keeping the finding.
+fn finding_linked_thread_ids(ai: &er_engine::ai::AiState, finding_id: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    if let Some(qs) = ai.questions.as_ref() {
+        for q in &qs.questions {
+            if q.finding_ref.as_deref() == Some(finding_id) {
+                ids.push(q.id.clone());
+            }
+        }
+    }
+    if let Some(ns) = ai.notes.as_ref() {
+        for n in &ns.notes {
+            if n.finding_ref.as_deref() == Some(finding_id) {
+                ids.push(n.id.clone());
+            }
+        }
+    }
+    if let Some(gc) = ai.github_comments.as_ref() {
+        for c in &gc.comments {
+            if c.finding_ref.as_deref() == Some(finding_id) {
+                ids.push(c.id.clone());
+            }
+        }
+    }
+    ids
 }

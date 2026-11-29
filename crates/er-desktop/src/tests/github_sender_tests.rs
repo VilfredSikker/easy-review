@@ -15,9 +15,9 @@ use super::annotation_write_tests::view;
 use super::diff_command_tests::send;
 use super::diff_resource_tests::{fake_git, raw_diff, state_over, with_storage};
 use super::on_a_thread;
-use crate::page_view::PrInfo;
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
+use crate::state::DesktopState;
+use er_service::app_records::sidebar::PrInfo;
 
 fn github() -> Arc<er_engine::github::FakeGitHub> {
     Arc::new(

@@ -17,8 +17,8 @@ use super::diff_resource_tests::{listed, with_storage};
 use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::flow_service::{self, Control};
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 use er_service::ServiceHost;
 
 /// A provider on the path in every review-flow group, so a start resolves
@@ -395,7 +395,7 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
 /// and read builds its context from the tab's content and the settings view.
 #[test]
 fn the_flow_module_names_no_app() {
-    for (name, source) in [("flow_service.rs", include_str!("../../flow_service.rs"))] {
+    for (name, source) in [("flow_service.rs", include_str!("../flow_service.rs"))] {
         let body = source.split("#[cfg(test)]").next().unwrap_or(source);
         for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
             assert!(!body.contains(app), "{name} names {app}");

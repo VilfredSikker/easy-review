@@ -11,10 +11,10 @@ use er_protocol::{
 };
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
-use crate::page_view::WatchStatusSnapshot;
 use crate::resources;
 use crate::resources::send::{apply, Applied, Effects};
 use crate::state::DesktopState;
+use crate::watcher::WatchStatusSnapshot;
 
 const WAIT: Duration = Duration::from_secs(20);
 

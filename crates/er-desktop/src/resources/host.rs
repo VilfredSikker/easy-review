@@ -2,6 +2,9 @@
 //! compares. Only the service build has owners to ask.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use er_engine::config::InboxConfig;
 
 use er_engine::TabKey;
 use er_protocol::{
@@ -302,7 +305,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         }
         Command::RefreshNotifications => refresh_prs(desktop, None)?,
         Command::TestNativeNotification => {
-            crate::route_helpers::show_test_notification(desktop).map_err(|message| ErError {
+            crate::native_notify::show_test_notification(desktop).map_err(|message| ErError {
                 kind: ErErrorKind::Refused,
                 message,
             })?;
@@ -468,10 +471,39 @@ fn write_inbox(
 fn refresh_prs(desktop: &DesktopState, remote: Option<String>) -> Result<(), ErError> {
     let service = desktop.service.clone();
     let prefs = move || service.settings().view().config.inbox.clone();
-    crate::route_helpers::kick_pr_list_refresh(desktop, remote, prefs).map_err(|message| ErError {
+    kick_pr_list_refresh(desktop, remote, prefs).map_err(|message| ErError {
         kind: ErErrorKind::Internal,
         message,
     })
+}
+
+/// Starts a PR-list fetch through the sidebar's owner, of every project
+/// remote or of `remote` alone, and runs the inbox over the result before
+/// the fetch ends. A fetch already running absorbs it. `prefs` reads the
+/// inbox prefs once the fetch is done.
+fn kick_pr_list_refresh(
+    desktop: &DesktopState,
+    remote: Option<String>,
+    prefs: impl FnOnce() -> InboxConfig + Send + 'static,
+) -> Result<(), String> {
+    let reason = if remote.is_some() {
+        "pr_cache_refresh_project_manual"
+    } else {
+        "pr_cache_refresh_manual"
+    };
+    let github = Arc::clone(&desktop.ports.github);
+    let owner = Arc::clone(&desktop.app_owner);
+    let desktop = desktop.clone();
+    owner.kick_pr_list_refresh(github, remote, move |failed| {
+        let prefs = prefs();
+        let (owner, revision) = (&desktop.app_owner, &desktop.desktop_revision);
+        for remote in failed {
+            crate::app_owner::startup::sweep_inbox(owner, revision, &prefs, Some(remote));
+        }
+        crate::app_owner::startup::sweep_inbox(owner, revision, &prefs, None);
+        crate::profile_log::bump_desktop_revision(&desktop.desktop_revision, reason);
+    });
+    Ok(())
 }
 
 /// A refused project command or read; a project the record does not hold is

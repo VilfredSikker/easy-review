@@ -21,7 +21,7 @@ pub struct PrOpenHint {
     pub author: String,
 }
 
-pub(crate) fn freshness_from_hint(hint: &PrOpenHint) -> PrOpenFreshness {
+pub(super) fn freshness_from_hint(hint: &PrOpenHint) -> PrOpenFreshness {
     PrOpenFreshness {
         base_branch: hint.base_ref.clone(),
         head_branch: hint.head_ref.clone(),
@@ -53,7 +53,7 @@ pub(crate) fn freshness_from_pr_info(pr: &PrInfo, diff_head_oid: Option<&str>) -
 }
 
 /// The open hint an inbox PR open takes from its cached PR.
-pub(crate) fn open_hint(pr: &PrInfo) -> PrOpenHint {
+pub(super) fn open_hint(pr: &PrInfo) -> PrOpenHint {
     PrOpenHint {
         base_ref: pr.base_ref.clone(),
         head_ref: pr.head_ref.clone(),

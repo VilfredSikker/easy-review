@@ -14,7 +14,7 @@ use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::app_owner::startup;
 use crate::resources;
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
+use crate::state::DesktopState;
 use er_service::app_records::inbox::{InboxItem, InboxState, InboxTarget};
 use er_service::app_records::AppOwner;
 

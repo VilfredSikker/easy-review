@@ -315,7 +315,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::route_helpers::tests::{review_flow_test_state, ReviewFlowTestDir};
+    use crate::tests::{review_flow_test_state, ReviewFlowTestDir};
 
     /// Both prefetch commands go to the app registry, which warms its caches
     /// through the service's ports.

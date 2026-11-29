@@ -15,8 +15,8 @@ use er_service::{AppCommand, Command, TabContent};
 use super::diff_resource_tests::{state_over, with_storage};
 use super::ReviewFlowTestDir;
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 use crate::watcher;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -257,7 +257,7 @@ fn the_watcher_target_is_chosen_from_the_registry() {
 /// change to the follower, which refreshes the content.
 #[test]
 fn the_watcher_takes_the_follower_target() {
-    let source = include_str!("../../main.rs");
+    let source = include_str!("../main.rs");
     let start = source
         .find("fn run_active_branch_watcher(")
         .unwrap_or_else(|| panic!("no watcher"));
@@ -449,7 +449,7 @@ fn the_probe_target_is_chosen_from_the_registry() {
 /// The probe takes its target from the registry and the content.
 #[test]
 fn the_probe_never_reads_the_app() {
-    let source = include_str!("../../main.rs");
+    let source = include_str!("../main.rs");
     let start = source
         .find("fn spawn_base_probe(")
         .unwrap_or_else(|| panic!("no probe"));

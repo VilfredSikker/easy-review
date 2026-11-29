@@ -142,3 +142,59 @@ fn imported(text: &str, module: &str) -> Vec<String> {
         })
         .collect()
 }
+
+use super::sidebar::{
+    minimal_pr_info, recently_merged_prs, CheckSummary, PrInfo, RECENTLY_MERGED_LIMIT,
+};
+
+fn pr_with(number: u64, head_ref: &str, state: &str) -> PrInfo {
+    let mut p = minimal_pr_info(number, "t");
+    p.head_ref = head_ref.to_string();
+    p.state = state.to_string();
+    p
+}
+
+#[test]
+fn recently_merged_keeps_more_than_the_first_page_newest_first() {
+    let mut prs: Vec<PrInfo> = (1..=30)
+        .map(|n| {
+            let mut p = pr_with(n, "b", "MERGED");
+            p.merged_at = Some(format!("2026-09-{n:02}T00:00:00Z"));
+            p
+        })
+        .collect();
+    prs.push(pr_with(99, "open", "OPEN"));
+    prs.push(pr_with(98, "closed", "CLOSED"));
+
+    let merged = recently_merged_prs(prs);
+    let numbers: Vec<u64> = merged.iter().map(|p| p.number).collect();
+    assert_eq!(numbers.len(), RECENTLY_MERGED_LIMIT);
+    assert!(numbers.len() > 5, "Show more needs more than one page");
+    assert_eq!(numbers[0], 30);
+    assert!(numbers.windows(2).all(|w| w[0] > w[1]));
+}
+
+#[test]
+fn check_summary_carries_timing_and_duration() {
+    let run = er_engine::github::CheckRun {
+        name: "ci".into(),
+        status: "COMPLETED".into(),
+        conclusion: "SUCCESS".into(),
+        url: None,
+        started_at: Some("2026-10-30T10:00:00Z".into()),
+        completed_at: Some("2026-10-30T10:01:52Z".into()),
+        description: None,
+    };
+    let summary = CheckSummary::from(run);
+    assert_eq!(summary.duration_secs, Some(112));
+    assert_eq!(summary.started_at.as_deref(), Some("2026-10-30T10:00:00Z"));
+}
+
+/// Sidebar triage names no App.
+#[test]
+fn triage_is_off_the_app() {
+    let triage = include_str!("auto_triage.rs");
+    for word in ["er_engine::app", "App>", "app.lock"] {
+        assert!(!triage.contains(word), "auto_triage.rs names {word}");
+    }
+}

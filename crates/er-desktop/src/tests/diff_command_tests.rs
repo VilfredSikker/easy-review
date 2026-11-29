@@ -11,7 +11,7 @@ use super::diff_resource_tests::{fake_ports, state_over, with_storage};
 use super::on_a_thread;
 use crate::resources::content_routes;
 use crate::resources::send::{apply, Effects};
-use crate::route_helpers::DesktopState;
+use crate::state::DesktopState;
 
 pub(super) fn with_tab(test: impl FnOnce(&DesktopState, (TabKey, TabDescriptor))) {
     with_storage(|dir| {
@@ -167,7 +167,7 @@ fn a_filter_lists_only_the_files_it_keeps_and_joins_the_recent_filters() {
 /// it names neither the App nor its tab.
 #[test]
 fn the_filter_never_reads_the_app_tab() {
-    let source = include_str!("../../resources/diff.rs");
+    let source = include_str!("../resources/diff.rs");
     for app in [
         "state.app",
         ".app.lock",

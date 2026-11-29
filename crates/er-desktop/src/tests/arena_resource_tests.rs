@@ -19,8 +19,8 @@ use super::diff_command_tests::send;
 use super::diff_resource_tests::{raw_diff, with_storage};
 use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 use er_service::ServiceHost;
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -436,7 +436,7 @@ fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
 /// and read builds its context from the tab's content and the settings view.
 #[test]
 fn the_arena_module_names_no_app() {
-    for (name, source) in [("arena_service.rs", include_str!("../../arena_service.rs"))] {
+    for (name, source) in [("arena_service.rs", include_str!("../arena_service.rs"))] {
         let body = source.split("#[cfg(test)]").next().unwrap_or(source);
         for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
             assert!(!body.contains(app), "{name} names {app}");

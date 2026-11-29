@@ -11,7 +11,7 @@ use er_service::AppCommand;
 
 use super::diff_resource_tests::{fake_ports, listed, state_over, with_storage};
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
+use crate::state::DesktopState;
 use crate::tabs;
 
 const WAIT: Duration = Duration::from_secs(10);

@@ -11,9 +11,9 @@ use er_protocol::{
 use super::diff_command_tests::send;
 use super::diff_resource_tests::{fake_git, state_over, with_storage};
 use super::on_a_thread;
-use crate::page_view::{GithubStatusSnapshot, PrInfo};
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
+use crate::state::DesktopState;
+use er_service::app_records::sidebar::{GithubStatusSnapshot, PrInfo};
 use er_service::app_records::SidebarOwner;
 
 fn stack_json() -> String {

@@ -133,7 +133,7 @@ pub fn run(
 ) -> Result<(), ErError> {
     let command = match control {
         Control::Start(scope) => {
-            let scope = crate::route_helpers::resolve_review_scope_in(&scope, tab.content.tab.mode)
+            let scope = er_service::runs::resolve_review_scope_in(&scope, tab.content.tab.mode)
                 .map_err(failed)?;
             FlowCommand::Start {
                 context: context(desktop, tab, Some(&scope)),

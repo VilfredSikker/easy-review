@@ -291,7 +291,7 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
     let adopt_head_oid = content
         .tab
         .pr_number
-        .and_then(|number| crate::route_helpers::pr_cache_head_oid_for_pr(state, number));
+        .and_then(|number| pr_cache_head_oid_for_pr(state, number));
     let command = Command::RefreshDiff {
         key,
         force: true,
@@ -306,14 +306,14 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
     let tab = &synced.tab;
     let id = tab.identity();
     if !id.is_remote() && tab.pr_number.is_none() && tab.mode == DiffMode::Branch {
-        crate::route_helpers::align_branch_base_probe(state, &tab.repo_root, &tab.base_branch);
+        align_branch_base_probe(state, &tab.repo_root, &tab.base_branch);
     }
     let status_key = state
         .app_owner
         .pr_cache()
         .lock()
         .ok()
-        .and_then(|cache| crate::page_view::resolve_github_status_key_for(&id, &cache));
+        .and_then(|cache| super::github_status_key::resolve_github_status_key_for(&id, &cache));
     Ok(Synced {
         reviewed_cleared,
         repo_root: tab.repo_root.clone(),
@@ -346,7 +346,7 @@ pub(crate) fn set_tab_mode(
     pr_number: Option<u64>,
 ) -> Result<(), String> {
     let features = state.service.settings().view().config.features.clone();
-    if !crate::route_helpers::feature_allows_mode_str(&features, name) {
+    if !feature_allows_mode_str(&features, name) {
         return Err(format!("'{name}' view is disabled in settings"));
     }
     let entry = listed(state, key)?;
@@ -372,7 +372,7 @@ pub(crate) fn select_tab_commit(
     sha: &str,
 ) -> Result<(), String> {
     let features = state.service.settings().view().config.features.clone();
-    if !crate::route_helpers::feature_allows_mode_str(&features, "history") {
+    if !feature_allows_mode_str(&features, "history") {
         return Err("'history' view is disabled in settings".to_string());
     }
     let entry = listed(state, key)?;
@@ -487,3 +487,43 @@ pub(crate) fn keyed_content(
 /// The refusal for an annotation whose App tab is no longer the registry's
 /// active one.
 pub(crate) const MOVED: &str = "The active view changed; the annotation was not written";
+
+fn feature_allows_mode_str(features: &er_engine::config::FeatureFlags, mode: &str) -> bool {
+    match mode {
+        "unstaged" => features.view_unstaged,
+        "staged" => features.view_staged,
+        "history" => features.view_history,
+        "conflicts" => features.view_conflicts,
+        "hidden" => features.view_hidden,
+        "tour" => features.view_tour,
+        "pr" | "pr_diff" => features.view_branch,
+        _ => features.view_branch,
+    }
+}
+
+/// Latest known PR `head_oid` for `pr_number` from the PR-list cache. This is
+/// the exact source the stale-pill compares against (see `build_snapshot`), so
+/// callers can align a tab's `last_diff_head_oid` with it to clear the pill.
+fn pr_cache_head_oid_for_pr(state: &DesktopState, pr_number: u64) -> Option<String> {
+    state.app_owner.pr_cache().lock().ok().and_then(|cache| {
+        cache
+            .values()
+            .flat_map(|prs| prs.iter())
+            .find(|p| p.number == pr_number)
+            .map(|p| p.head_oid.clone())
+            .filter(|s| !s.is_empty())
+    })
+}
+
+/// The branch pill compares the ls-remote probe cache with the local
+/// `origin/<base>` oid. A sync has just fetched `origin/<base>`, so its oid
+/// becomes the probed value and the two agree.
+fn align_branch_base_probe(state: &DesktopState, repo_root: &str, base_branch: &str) {
+    let base_short = base_branch.trim_start_matches("origin/");
+    if let Some(oid) = er_engine::github::rev_parse_oid(&*state.ports.git, repo_root, base_branch) {
+        let key = format!("{repo_root}\u{0}{base_short}");
+        if let Ok(mut cache) = state.branch_base_remote_oid.lock() {
+            cache.insert(key, oid);
+        }
+    }
+}

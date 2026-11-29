@@ -17,7 +17,7 @@ use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::browser_webview::TabWebviews;
 use crate::resources::content_routes;
 use crate::resources::send::{apply, Effects};
-use crate::route_helpers::DesktopState;
+use crate::state::DesktopState;
 use crate::view_state::ViewStateHandle;
 
 const REMOTE: &str = "acme/widgets";
@@ -435,8 +435,8 @@ fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
 /// reads each named body; the helpers those bodies call go unscanned.
 #[test]
 fn no_body_the_tab_arm_calls_reaches_the_app() {
-    let commands = include_str!("../../resources/tab_open.rs");
-    let routes = include_str!("../../resources/content_routes.rs");
+    let commands = include_str!("../resources/tab_open.rs");
+    let routes = include_str!("../resources/content_routes.rs");
     let bodies = [
         (commands, "fn service_open("),
         (commands, "fn service_open_pr_url("),

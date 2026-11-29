@@ -8,6 +8,7 @@
 //! read the App; the tick is the one exception, and it is handed the App.
 
 pub mod ai_asks;
+mod annotation_review;
 pub mod annotation_writes;
 pub mod annotations;
 pub mod arena;
@@ -15,6 +16,7 @@ pub mod commands;
 pub(crate) mod content_routes;
 pub mod diff;
 pub mod flows;
+mod github_status_key;
 pub mod github_writes;
 mod host;
 pub mod hunks;

@@ -15,8 +15,8 @@ use er_service::{AppCommand, Command, SettingsCommand};
 use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
 use crate::resources::{self, Watched};
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 
 /// How long a read may take while the tab's actor is held. A read that sent
 /// the actor a command and waited would take the full reply timeout.

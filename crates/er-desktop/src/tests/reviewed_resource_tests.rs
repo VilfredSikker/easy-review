@@ -9,7 +9,7 @@ use er_protocol::{Ack, Command, ErErrorKind, PaintedView, Resource, ResourceKey,
 use super::diff_command_tests::{send, with_tab};
 use super::diff_resource_tests::{fake_git, fake_ports, state_over, with_storage};
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
+use crate::state::DesktopState;
 
 fn reviewed(state: &DesktopState, key: TabKey) -> (u64, TabReviewed) {
     let key = ResourceKey::Reviewed {

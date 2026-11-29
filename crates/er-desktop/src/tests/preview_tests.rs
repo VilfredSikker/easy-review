@@ -17,8 +17,8 @@ use super::on_a_thread;
 use super::watcher_tests::{canonical, git};
 use crate::resources;
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 
 fn context(state: &DesktopState, key: er_engine::TabKey) -> String {
     let tab = er_service::wire_tab_key(key);
@@ -203,7 +203,10 @@ const PNG_THREE: &[u8] = b"\x89PNG\r\n\x1a\n\0three";
 type Sides = (Option<String>, Option<String>);
 
 fn png(bytes: &[u8]) -> Option<String> {
-    Some(crate::route_helpers::image_data_url("image/png", bytes))
+    Some(crate::resources::preview::image_data_url(
+        "image/png",
+        bytes,
+    ))
 }
 
 fn image(state: &DesktopState, context: String) -> Result<Sides, String> {

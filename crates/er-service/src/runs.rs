@@ -523,3 +523,24 @@ fn github_comment_count(
     }
     0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_review_scope_accepts_pr_diff_mode() {
+        let mode = DiffMode::PrDiff;
+        assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
+        assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
+        assert_eq!(resolve_review_scope_in("pr", mode).unwrap(), "branch");
+    }
+
+    #[test]
+    fn resolve_review_scope_accepts_tour_mode() {
+        // Guide (tour) reviews the branch diff it was regrouped from.
+        let mode = DiffMode::Tour;
+        assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
+        assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
+    }
+}

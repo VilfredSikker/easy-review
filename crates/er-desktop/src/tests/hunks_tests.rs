@@ -16,8 +16,8 @@ use super::watcher_tests::{canonical, git};
 use crate::resources;
 use crate::resources::content_routes;
 use crate::resources::send::{apply, Effects};
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 
 fn ports(git: er_git::FakeGit) -> er_engine::ports::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(git);

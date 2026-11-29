@@ -10,8 +10,8 @@ use er_service::{Command, TabContent};
 
 use super::{active_key, on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
-use crate::route_helpers::DesktopState;
 use crate::service::actor_key;
+use crate::state::DesktopState;
 
 /// Over the lazy-parse size, with more files than a lazy diff parses up
 /// front, so every file starts as a stub.
@@ -365,7 +365,7 @@ fn a_pr_sync_adopts_the_listed_head_and_names_its_status() {
         };
         let tab = content_routes::pr_tab(&target).unwrap_or_else(|e| panic!("pr tab: {e}"));
         let tab = open_one(&state, tab);
-        let mut listed = crate::page_view::minimal_pr_info(7, "t");
+        let mut listed = er_service::app_records::sidebar::minimal_pr_info(7, "t");
         listed.head_oid = "h-listed".to_string();
         if let Ok(mut cache) = state.app_owner.pr_cache().lock() {
             cache.insert("acme/widgets".to_string(), vec![listed]);

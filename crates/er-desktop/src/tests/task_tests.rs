@@ -315,11 +315,8 @@ fn an_ask_stays_off_the_task_host() {
 #[test]
 fn the_task_host_names_no_app() {
     for (name, text) in [
-        (
-            "tasks.rs",
-            include_str!("../../../../er-service/src/tasks.rs"),
-        ),
-        ("resources/runs.rs", include_str!("../../resources/runs.rs")),
+        ("tasks.rs", include_str!("../../../er-service/src/tasks.rs")),
+        ("resources/runs.rs", include_str!("../resources/runs.rs")),
     ] {
         for word in [
             "AppState",
@@ -529,7 +526,7 @@ fn a_queued_scoped_reviewer_tells_its_start_once() {
 /// The run module never names the App.
 #[test]
 fn the_runs_name_no_app() {
-    let text = include_str!("../../runs.rs");
+    let text = include_str!("../runs.rs");
     for word in ["AppState", "app.lock", "current_ai_", "app.tab()"] {
         assert!(!text.contains(word), "runs.rs names {word}");
     }
@@ -671,7 +668,7 @@ fn a_triage_request_shows_in_jobs() {
     with_storage(|dir| {
         let (state, _agent) = tasking(dir, 50);
         let before = version(&state);
-        let ctx = crate::route_helpers::triage_ctx(&state);
+        let ctx = crate::resources::runs::triage_ctx(&state);
         // No clone, so the request ends at once.
         er_service::app_records::auto_triage::dispatch_branch_triage(
             &ctx,
@@ -710,7 +707,7 @@ fn a_sidebar_triage_queues_on_the_host() {
         let root = root.to_string_lossy().into_owned();
         let queued_root = root.clone();
         super::on_a_thread(&state, "the sidebar triage", move |state| {
-            let ctx = crate::route_helpers::triage_ctx(state);
+            let ctx = crate::resources::runs::triage_ctx(state);
             er_service::app_records::auto_triage::dispatch_branch_triage(
                 &ctx,
                 "p",
@@ -751,7 +748,7 @@ fn a_sidebar_triage_sends_one_notice() {
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
         let root = root.to_string_lossy().into_owned();
         let _ = crate::resources::notice::told(&state);
-        let ctx = crate::route_helpers::triage_ctx(&state);
+        let ctx = crate::resources::runs::triage_ctx(&state);
         er_service::app_records::auto_triage::dispatch_branch_triage(
             &ctx,
             "p",
@@ -771,14 +768,10 @@ fn a_sidebar_triage_sends_one_notice() {
     });
 }
 
-/// Sidebar triage and the tick's task duties name no App.
+/// The tick's task duties name no App.
 #[test]
-fn triage_and_the_tick_are_off_the_app() {
-    let triage = include_str!("../../../../er-service/src/app_records/auto_triage.rs");
-    for word in ["er_engine::app", "App>", "app.lock"] {
-        assert!(!triage.contains(word), "auto_triage.rs names {word}");
-    }
-    let tick = include_str!("../../resources/tick.rs");
+fn the_tick_is_off_the_app() {
+    let tick = include_str!("../resources/tick.rs");
     for word in ["poll_background_tasks", "process_ai_task_inbox"] {
         assert!(!tick.contains(word), "the tick runs {word}");
     }
@@ -1051,7 +1044,7 @@ fn two_sends_at_once_start_one_agent() {
 /// The tick runs none of the App's task duties.
 #[test]
 fn the_tick_leaves_the_app() {
-    let tick = include_str!("../../resources/tick.rs");
+    let tick = include_str!("../resources/tick.rs");
     for word in ["drain_agent_log", "check_commands", "poll_background_tasks"] {
         assert!(!tick.contains(word), "the tick runs {word}");
     }
