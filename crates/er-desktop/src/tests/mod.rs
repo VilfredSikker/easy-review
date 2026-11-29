@@ -52,6 +52,7 @@ impl ReviewFlowTestDir {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn git_fixture_command(repo: &std::path::Path, args: &[&str]) {
     let output = std::process::Command::new("git")
         .args(args)

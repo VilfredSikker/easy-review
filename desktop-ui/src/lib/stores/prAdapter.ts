@@ -33,7 +33,7 @@ const TRUNK_BRANCHES = new Set(["main", "master", "develop", "dev"]);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
- * The PR whose status the tab's card shows, as `page_view.rs`'s
+ * The PR whose status the tab's card shows, as `resources/github_status_key.rs`'s
  * `resolve_github_status_key_for` picks it: a remote PR names it; a local PR
  * keeps its own number and finds its remote in the lists; a branch tab takes
  * the PR whose head is the viewed branch, an open one first. `repoRemote`

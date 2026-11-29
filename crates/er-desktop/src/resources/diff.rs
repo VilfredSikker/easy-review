@@ -415,10 +415,10 @@ fn not_found(message: &str) -> ErError {
 /// Kick off an async meta-cache refresh so the *next* poll reflects the
 /// mutation that just happened. The refresh runs on a background thread and
 /// does NOT block the caller.
-fn kick_meta_refresh(state: &DesktopState, root: String) {
-    let owner = Arc::clone(&state.app_owner);
-    let desktop_revision = Arc::clone(&state.desktop_revision);
-    let ports = state.ports.clone();
+fn kick_meta_refresh(desktop: &DesktopState, root: String) {
+    let owner = Arc::clone(&desktop.app_owner);
+    let desktop_revision = Arc::clone(&desktop.desktop_revision);
+    let ports = desktop.ports.clone();
     desktop_revision.fetch_add(1, Ordering::Relaxed);
     std::thread::spawn(move || {
         owner.refresh_meta(&*ports.git, &root);
