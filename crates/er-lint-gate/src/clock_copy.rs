@@ -3,8 +3,9 @@
 //! `er_core::clock` holds the one `now_epoch_ms` and the one `now_epoch_secs`.
 //! A crate that wants the time calls them, so the pre-epoch fallback and the
 //! integer width are decided once. This rule fails a function with one of the
-//! helper names anywhere else, tests included: a test that needs the time
-//! calls `er_core::clock` too.
+//! helper names and no parameters beyond `self` anywhere else, tests included: a
+//! test that needs the time calls `er_core::clock` too. A converter that takes a
+//! `SystemTime` is not a clock read and is not flagged.
 //!
 //! It reads names, not bodies. A formatter that renders the time, an id built
 //! from the milliseconds and a monotonic `Instant` counter are not helpers
@@ -44,9 +45,15 @@ struct CopyFinder {
 }
 
 impl CopyFinder {
-    fn check(&mut self, ident: &syn::Ident) {
+    fn check(&mut self, sig: &syn::Signature) {
+        let ident = &sig.ident;
         let name = ident.to_string();
-        if NAMES.contains(&name.as_str()) {
+        if sig
+            .inputs
+            .iter()
+            .all(|arg| matches!(arg, syn::FnArg::Receiver(_)))
+            && NAMES.contains(&name.as_str())
+        {
             self.findings.push(Finding {
                 line: ident.span().start().line,
                 message: format!("`fn {name}` is a second clock helper; call `er_core::clock`"),
@@ -57,17 +64,17 @@ impl CopyFinder {
 
 impl<'ast> Visit<'ast> for CopyFinder {
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
-        self.check(&item.sig.ident);
+        self.check(&item.sig);
         visit::visit_item_fn(self, item);
     }
 
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
-        self.check(&item.sig.ident);
+        self.check(&item.sig);
         visit::visit_impl_item_fn(self, item);
     }
 
     fn visit_trait_item_fn(&mut self, item: &'ast syn::TraitItemFn) {
-        self.check(&item.sig.ident);
+        self.check(&item.sig);
         visit::visit_trait_item_fn(self, item);
     }
 }
@@ -136,6 +143,7 @@ mod tests {
             "fn chrono_now() -> String { String::new() }",
             "fn now_epoch_secs_or_max() -> u64 { 0 }",
             "fn started_at_ms() -> u64 { 0 }",
+            "fn epoch_secs(at: SystemTime) -> u64 { 0 }",
         ] {
             assert!(findings(source).is_empty(), "{source}");
         }

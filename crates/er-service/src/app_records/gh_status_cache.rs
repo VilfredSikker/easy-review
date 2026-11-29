@@ -157,21 +157,12 @@ pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64)
     let Ok(parsed) = raw.parse::<u64>() else {
         return false;
     };
-    now_secs.saturating_sub(parsed) < ttl_secs
-}
-
-/// `now_secs` for `status_is_fresh`, in the format `fetch_github_status`
-/// writes to `GithubStatusSnapshot.last_updated` (`status_fetch.rs`).
-///
-/// `er_core::clock` reads a pre-epoch clock as 0, which would make every gate
-/// see age 0 and treat a real `last_updated` as fresh, wrongly skipping the
-/// fetch. Here 0 becomes `u64::MAX`, so an unusable clock reads as maximally
-/// old (age >= ttl, stale, fetch) and the gate keeps failing open.
-pub fn now_secs_for_freshness() -> u64 {
-    match er_core::clock::now_epoch_secs() {
-        0 => u64::MAX,
-        secs => secs,
+    // `er_core::clock` reads a pre-epoch clock as 0. Age 0 would call every
+    // stored `last_updated` fresh and skip the fetch, so no clock means stale.
+    if now_secs == 0 {
+        return false;
     }
+    now_secs.saturating_sub(parsed) < ttl_secs
 }
 
 #[cfg(test)]
@@ -429,8 +420,14 @@ mod tests {
     }
 
     #[test]
+    fn status_is_fresh_zero_now_from_a_pre_epoch_clock_is_stale() {
+        assert!(!status_is_fresh(Some("0"), 0, 90));
+        assert!(!status_is_fresh(Some("1750000000"), 0, 90));
+    }
+
+    #[test]
     fn status_is_fresh_max_now_sentinel_is_stale() {
-        // `now_secs_for_freshness()` returns u64::MAX on a pre-epoch clock fault. A real
+        // a clock fault can hand the gate u64::MAX. A real
         // stored `last_updated` must then read as maximally-old (fail open →
         // fetch), never as fresh — the opposite of the old `unwrap_or(0)`.
         assert!(!status_is_fresh(Some("1750000000"), u64::MAX, 90));
