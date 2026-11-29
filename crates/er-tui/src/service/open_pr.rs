@@ -6,9 +6,9 @@
 //! `open_in_new_tab`. Nothing here waits: the load is posted, and the tab
 //! draws once it lands.
 
-use er_engine::github;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_service::front_end::github;
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, Reply, ServiceHost};
 
 use super::startup::{self, StartTab};

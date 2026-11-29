@@ -1,8 +1,8 @@
 //! The flag-on mode keys, `R`, the mtime sort and the base change (P71.1);
 //! History, Conflicts and Hidden through the same keys (P71.2).
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 
 use super::tui_view::TabViewState;

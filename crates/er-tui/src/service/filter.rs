@@ -2,8 +2,8 @@
 //! flag path's view state. Each runs as the App's does, over the pure
 //! `visible_files`, and snaps the selection after a change the App snaps on.
 
-use er_engine::filter::FILTER_PRESETS;
-use er_engine::TabKey;
+use er_service::front_end::filter::FILTER_PRESETS;
+use er_service::front_end::TabKey;
 use er_service::TabContent;
 
 use super::tui_view::{Mode, Overlay, TuiView};

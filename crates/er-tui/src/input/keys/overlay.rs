@@ -1,7 +1,7 @@
 use super::{Edit, OverlayAction, TuiAction};
 use crate::screen::view::OverlayData;
 use crossterm::event::{KeyCode, KeyEvent};
-use er_engine::config::SettingsScope;
+use er_service::front_end::config::SettingsScope;
 
 /// An open overlay reads the key code alone; modifiers do not change it.
 pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {

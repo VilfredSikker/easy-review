@@ -30,6 +30,7 @@ mod finding_writes;
 mod flow_view;
 mod flows;
 mod freshness;
+pub mod front_end;
 mod github_comments;
 mod github_sync;
 mod guard;

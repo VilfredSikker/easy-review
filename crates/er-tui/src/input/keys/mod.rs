@@ -11,8 +11,8 @@ mod text;
 use crate::screen::view::InputMode;
 use crate::screen::Screen;
 use crossterm::event::KeyEvent;
-use er_engine::config::SettingsScope;
-use er_engine::tab_identity::DiffMode;
+use er_service::front_end::config::SettingsScope;
+use er_service::front_end::tab_identity::DiffMode;
 
 /// What a key asks for. A key its mode binds to nothing, or whose guard
 /// fails, is `Noop`.

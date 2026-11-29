@@ -15,7 +15,7 @@ pub struct HelpHub {
 impl HelpHub {
     /// Opens on the first row, a header, as the App's does.
     pub fn open() -> Self {
-        let rows = er_engine::help::ROWS
+        let rows = er_service::front_end::help::ROWS
             .iter()
             .map(|&(label, description, is_header)| HubItem {
                 label: label.into(),

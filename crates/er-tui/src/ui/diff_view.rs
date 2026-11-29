@@ -11,11 +11,11 @@ use super::utils::word_wrap;
 use crate::screen::view::SplitSide;
 use crate::screen::watched::SnapshotDiff;
 use crate::screen::{Screen, TabView};
-use er_engine::ai::AiState;
-use er_engine::ai::{CommentRef, CommentType, Finding, RiskLevel};
-use er_engine::config::ErConfig;
-use er_engine::git::{DiffHunk, DiffLine, LineType};
-use er_engine::tab_identity::DiffMode;
+use er_service::front_end::ai::AiState;
+use er_service::front_end::ai::{CommentRef, CommentType, Finding, RiskLevel};
+use er_service::front_end::config::ErConfig;
+use er_service::front_end::git::{DiffHunk, DiffLine, LineType};
+use er_service::front_end::tab_identity::DiffMode;
 
 /// Expand tab characters to spaces based on configured tab width.
 /// Uses column-aware expansion (tabs align to tab stops, not fixed width).
@@ -62,12 +62,12 @@ struct TuiSplitRow<'a> {
 
 struct SplitCell<'a> {
     line_idx: usize,
-    line: &'a er_engine::git::DiffLine,
+    line: &'a er_service::front_end::git::DiffLine,
 }
 
 /// Build aligned split rows from a hunk, pairing consecutive del/add runs by index.
 /// Mirrors `splitRows()` in `desktop-ui/src/lib/splitRows.ts`.
-fn build_split_rows(hunk: &er_engine::git::DiffHunk) -> Vec<TuiSplitRow<'_>> {
+fn build_split_rows(hunk: &er_service::front_end::git::DiffHunk) -> Vec<TuiSplitRow<'_>> {
     let mut rows = Vec::new();
     let mut i = 0;
     let lines = &hunk.lines;
@@ -186,12 +186,12 @@ fn should_render_inline_line_comment(
 /// `findingMatchesHunk` rule (`mode !== "branch"` → line-only). Routing all four
 /// render sites through this one dispatch keeps them from drifting apart.
 fn line_findings_for_mode<'a>(
-    ai: &'a er_engine::ai::AiState,
+    ai: &'a er_service::front_end::ai::AiState,
     mode: DiffMode,
     path: &str,
     hunk_idx: usize,
     new_line_num: usize,
-    layers: &er_engine::ai::InlineLayers,
+    layers: &er_service::front_end::ai::InlineLayers,
 ) -> Vec<&'a Finding> {
     match mode {
         DiffMode::Branch => ai.findings_for_line(path, hunk_idx, new_line_num, layers),
@@ -206,13 +206,13 @@ fn line_findings_for_mode<'a>(
 /// mode. Same `Branch`-exact vs everything-else-by-range dispatch as
 /// [`line_findings_for_mode`].
 fn hunk_findings_for_mode<'a>(
-    ai: &'a er_engine::ai::AiState,
+    ai: &'a er_service::front_end::ai::AiState,
     mode: DiffMode,
     path: &str,
     hunk: &DiffHunk,
     hunk_idx: usize,
     total_hunks: usize,
-    layers: &er_engine::ai::InlineLayers,
+    layers: &er_service::front_end::ai::InlineLayers,
 ) -> Vec<&'a Finding> {
     match mode {
         DiffMode::Branch => ai.findings_for_hunk(path, hunk_idx, total_hunks, layers),
@@ -1673,12 +1673,16 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
             Span::styled(
                 format!("{} ", file.status.symbol()),
                 match &file.status {
-                    er_engine::git::FileStatus::Added => ratatui::style::Style::default()
-                        .fg(styles::GREEN())
-                        .bg(file_header_bg),
-                    er_engine::git::FileStatus::Deleted => ratatui::style::Style::default()
-                        .fg(styles::RED())
-                        .bg(file_header_bg),
+                    er_service::front_end::git::FileStatus::Added => {
+                        ratatui::style::Style::default()
+                            .fg(styles::GREEN())
+                            .bg(file_header_bg)
+                    }
+                    er_service::front_end::git::FileStatus::Deleted => {
+                        ratatui::style::Style::default()
+                            .fg(styles::RED())
+                            .bg(file_header_bg)
+                    }
                     _ => ratatui::style::Style::default()
                         .fg(styles::YELLOW())
                         .bg(file_header_bg),
@@ -1879,12 +1883,16 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
                 Span::styled(
                     format!("{} ", file.status.symbol()),
                     match &file.status {
-                        er_engine::git::FileStatus::Added => ratatui::style::Style::default()
-                            .fg(styles::GREEN())
-                            .bg(sticky_bg),
-                        er_engine::git::FileStatus::Deleted => ratatui::style::Style::default()
-                            .fg(styles::RED())
-                            .bg(sticky_bg),
+                        er_service::front_end::git::FileStatus::Added => {
+                            ratatui::style::Style::default()
+                                .fg(styles::GREEN())
+                                .bg(sticky_bg)
+                        }
+                        er_service::front_end::git::FileStatus::Deleted => {
+                            ratatui::style::Style::default()
+                                .fg(styles::RED())
+                                .bg(sticky_bg)
+                        }
                         _ => ratatui::style::Style::default()
                             .fg(styles::YELLOW())
                             .bg(sticky_bg),
@@ -2037,12 +2045,16 @@ fn render_tour_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlig
             Span::styled(
                 format!("{} ", file.status.symbol()),
                 match &file.status {
-                    er_engine::git::FileStatus::Added => ratatui::style::Style::default()
-                        .fg(styles::GREEN())
-                        .bg(file_header_bg),
-                    er_engine::git::FileStatus::Deleted => ratatui::style::Style::default()
-                        .fg(styles::RED())
-                        .bg(file_header_bg),
+                    er_service::front_end::git::FileStatus::Added => {
+                        ratatui::style::Style::default()
+                            .fg(styles::GREEN())
+                            .bg(file_header_bg)
+                    }
+                    er_service::front_end::git::FileStatus::Deleted => {
+                        ratatui::style::Style::default()
+                            .fg(styles::RED())
+                            .bg(file_header_bg)
+                    }
                     _ => ratatui::style::Style::default()
                         .fg(styles::YELLOW())
                         .bg(file_header_bg),
@@ -2310,7 +2322,7 @@ fn render_history_empty(f: &mut Frame, area: Rect, message: &str) {
 }
 
 /// Render a compacted file summary
-fn render_compacted(f: &mut Frame, area: Rect, file: &er_engine::git::DiffFile) {
+fn render_compacted(f: &mut Frame, area: Rect, file: &er_service::front_end::git::DiffFile) {
     let block = Block::default()
         .title(Span::styled(
             format!(" {} ", file.path),
@@ -2976,7 +2988,7 @@ fn render_watched(f: &mut Frame, area: Rect, screen: &Screen, path: &str, size: 
 /// The snapshot diff of a watched file: each hunk header and its lines, unvirtualized.
 fn push_snapshot_diff(
     lines: &mut Vec<Line<'_>>,
-    diff_file: &er_engine::git::DiffFile,
+    diff_file: &er_service::front_end::git::DiffFile,
     tab_width: u8,
 ) {
     lines.push(Line::from(Span::styled(
@@ -3053,7 +3065,7 @@ fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &s
         return;
     }
 
-    match er_git::read_watched_file_content(repo_root, path) {
+    match er_service::front_end::watched::content(repo_root, path) {
         Ok(Some(content)) => {
             let total_lines = content.lines().count();
             if total_lines > 10_000 {

@@ -2,8 +2,8 @@
 //! The decisions live in `er_engine::release_update`; this module only fetches.
 
 use anyhow::{anyhow, bail, Context, Result};
-use er_engine::release_install;
-use er_engine::release_update::{self, LatestRelease};
+use er_service::front_end::release_install;
+use er_service::front_end::release_update::{self, LatestRelease};
 use std::io::Read;
 use std::time::Duration;
 

@@ -148,8 +148,8 @@ fn block_end(text: &str, open: usize) -> usize {
 /// discovers settings itself, writes the working tree itself, starts a
 /// thread, or waits on an actor: the service owns the domain, and a key never
 /// blocks the loop. Two modules may start a thread, and both only read: the
-/// watched-file reader makes none of the calls a write takes, and every er-git
-/// name it uses is a read; the PR probe's calls are checked in
+/// watched-file reader makes none of the calls a write takes, and takes only
+/// the service's watched-file reads, calling no method on the git port; the PR probe's calls are checked in
 /// `github_tests`. Outside `service/`, only `update.rs` starts one: the
 /// background update check, whose result the loop reads without waiting.
 #[test]
@@ -191,10 +191,10 @@ fn modules_name_no_app_and_never_wait() {
                     "{name} renames an import: {statement:?}"
                 );
             }
-            for named in er_git_names(&flat) {
+            for named in watched_names(&flat) {
                 assert!(
                     WATCHED_READS.contains(&named),
-                    "{name} names er-git's {named}"
+                    "{name} names the watched module's or the port's {named}"
                 );
             }
         } else if name != "pr_probe.rs" && name != "../update.rs" {
@@ -284,25 +284,20 @@ fn use_statements(text: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// The er-git names the watched-file reader may use.
-const WATCHED_READS: [&str; 5] = [
-    "Git",
-    "WatchedFile",
-    "discover_watched_files",
-    "read_watched_snapshot_diff",
-    "gitignored_paths",
-];
+/// The names the watched-file reader may take from the service's watched
+/// module, each of them a read.
+const WATCHED_READS: [&str; 4] = ["scan", "snapshot_diff", "SnapshotDiff", "WatchedFile"];
 
-/// The names a flattened source takes from er-git: each `er_git::` path or
-/// group, and each method called on a `git` handle.
-fn er_git_names<'a>(flat: &'a str) -> Vec<&'a str> {
+/// The names a flattened source takes from the service's watched module:
+/// each `watched::` path or group, and each method called on a `git` handle.
+fn watched_names<'a>(flat: &'a str) -> Vec<&'a str> {
     let ident = |rest: &'a str| -> &'a str {
         rest.split(|c: char| !c.is_alphanumeric() && c != '_')
             .next()
             .unwrap_or_default()
     };
     let mut names = Vec::new();
-    for rest in flat.split("er_git::").skip(1) {
+    for rest in flat.split("front_end::watched::").skip(1) {
         match rest
             .strip_prefix('{')
             .and_then(|group| group.split('}').next())

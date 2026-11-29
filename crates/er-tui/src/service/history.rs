@@ -8,9 +8,9 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use er_engine::git::DiffFile;
-use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
+use er_service::front_end::git::DiffFile;
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 
 use super::modes::Follow;

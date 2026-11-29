@@ -1,7 +1,7 @@
 //! The flag-on view toggles: the layers, the Gate and the side panel. Each
 //! is view state on the tab's `TuiView` entry; none reaches the service.
 
-use er_engine::ai::{self, Confidence, PanelContent};
+use er_service::front_end::ai::{self, Confidence, PanelContent};
 use er_service::TabContent;
 
 use super::tui_view::TabViewState;

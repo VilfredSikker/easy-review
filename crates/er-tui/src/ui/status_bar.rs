@@ -8,8 +8,8 @@ use ratatui::{
 use super::styles;
 use crate::screen::view::{ConfirmAction, InputMode};
 use crate::screen::Screen;
-use er_engine::ai::PanelContent;
-use er_engine::tab_identity::DiffMode;
+use er_service::front_end::ai::PanelContent;
+use er_service::front_end::tab_identity::DiffMode;
 
 /// Compute the display width of a list of spans
 fn spans_width(spans: &[Span]) -> usize {
@@ -18,7 +18,7 @@ fn spans_width(spans: &[Span]) -> usize {
 
 /// `+N -M` for the whole diff, then `· code +a -b` when tests, Storybook,
 /// generated files or docs moved the number. Empty for an empty diff.
-fn line_stat_spans(stats: &er_engine::git::ProdDiffStats) -> Vec<Span<'static>> {
+fn line_stat_spans(stats: &er_service::front_end::git::ProdDiffStats) -> Vec<Span<'static>> {
     let (total, code) = (&stats.total, &stats.production);
     if total.additions == 0 && total.deletions == 0 {
         return Vec::new();
@@ -157,7 +157,7 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, screen: &Screen) {
         tab.mode,
         DiffMode::Branch | DiffMode::History | DiffMode::Tour
     ) {
-        let base = if er_engine::github::is_pinned_pr_base(tab.base_branch) {
+        let base = if er_service::front_end::github::is_pinned_pr_base(tab.base_branch) {
             data.pr.map_or("PR base", |pr| pr.base_branch.as_str())
         } else {
             tab.base_branch
@@ -433,8 +433,8 @@ fn build_ai_panel_hints(screen: &Screen) -> Vec<Hint> {
 
     // Show which column is focused
     let focus_label = match tab.review_focus {
-        er_engine::ai::ReviewFocus::Files => " [Files] ",
-        er_engine::ai::ReviewFocus::Checklist => " [Checklist] ",
+        er_service::front_end::ai::ReviewFocus::Files => " [Files] ",
+        er_service::front_end::ai::ReviewFocus::Checklist => " [Checklist] ",
     };
     hints.push(Hint {
         key: String::new(),
@@ -839,8 +839,8 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
             f.render_widget(bar, area);
         }
         InputMode::Comment => {
-            let is_question = tab.comment_type == er_engine::ai::CommentType::Question;
-            let is_note = tab.comment_type == er_engine::ai::CommentType::Note;
+            let is_question = tab.comment_type == er_service::front_end::ai::CommentType::Question;
+            let is_note = tab.comment_type == er_service::front_end::ai::CommentType::Note;
             // Questions and notes share the yellow accent; GitHub comments are cyan.
             let yellow_kind = is_question || is_note;
             let is_reply = tab.comment_reply_to.is_some();

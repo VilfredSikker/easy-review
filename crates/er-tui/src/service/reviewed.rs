@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use er_engine::TabKey;
 use er_protocol::TabReviewed;
+use er_service::front_end::TabKey;
 use er_service::{reviewed_resource, reviewed_version, TabContent};
 
 #[derive(Default)]

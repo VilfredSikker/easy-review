@@ -3,10 +3,8 @@
 //! content and view state at the key press; the text comes from the
 //! engine's `copy_text`, the App's own builders.
 
-use er_engine::ai::{annotation_store, ErQuestions, ErReview};
-use er_engine::copy_text::{self, Built, Copied, Cursor};
+use er_service::front_end::copy_text::{self, Built, Cursor};
 use er_service::TabContent;
-use er_store::{Artifact, Loaded};
 
 use super::tui_view::{is_stub, TabViewState};
 use crate::input::keys::OverlayAction;
@@ -127,38 +125,7 @@ pub fn build(pick: Pick, state: &TabViewState, content: &TabContent) -> Built {
             let branches = (&*content.tab.current_branch, &*content.tab.base_branch);
             copy_text::context(file, &at, branches, &content.ai.state, &state.layers)
         }
-        Pick::ReviewJson => review_json(er_dir),
-        Pick::QuestionsJson => questions_json(er_dir),
+        Pick::ReviewJson => copy_text::review_json(er_dir),
+        Pick::QuestionsJson => copy_text::questions_json(er_dir),
     }
-}
-
-/// The stored bytes of `review.json`, unparsed, as the App copies them.
-fn review_json(er_dir: &str) -> Built {
-    match er_engine::agent_prompt::stored_text(er_dir, ErReview::FILE) {
-        Ok(Loaded::Found(stored)) => sized(stored.value, "review.json"),
-        Ok(Loaded::Absent) => Err("No review.json found".into()),
-        _ => Err("Failed to read review.json".into()),
-    }
-}
-
-fn questions_json(er_dir: &str) -> Built {
-    let store = er_engine::store_registry::store();
-    let scope = er_store::Scope::dir(er_dir).map_err(|e| e.to_string())?;
-    let path = annotation_store::path_of::<ErQuestions>(&store, &scope);
-    let name = path
-        .as_ref()
-        .ok()
-        .and_then(|path| path.file_name()?.to_str())
-        .unwrap_or("annotation file")
-        .to_string();
-    match annotation_store::questions_text(&store, &scope) {
-        Ok(Loaded::Found(stored)) => sized(stored.value, &name),
-        Ok(Loaded::Absent) => Err(format!("No {name} found")),
-        _ => Err(format!("Failed to read {name}")),
-    }
-}
-
-fn sized(text: String, name: &str) -> Built {
-    let notice = format!("Copied {name} ({} bytes)", text.len());
-    Ok(Copied { text, notice })
 }

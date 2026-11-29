@@ -5,8 +5,8 @@
 
 use std::collections::HashSet;
 
-use er_engine::ai::review_flow::{FlowState, ReviewFlow};
-use er_engine::review_flow_driver::ReviewFlowResults;
+use er_service::front_end::ai::review_flow::{FlowState, ReviewFlow};
+use er_service::front_end::review_flow_driver::ReviewFlowResults;
 use er_service::{FlowRequest, LiveReviewFlow, Reply, ServiceHost, TabContent, WorkspaceError};
 
 use crate::input::keys::OverlayAction;

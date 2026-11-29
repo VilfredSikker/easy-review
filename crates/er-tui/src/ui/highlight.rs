@@ -1,4 +1,4 @@
-use er_engine::highlight::Highlighter as EngineHighlighter;
+use er_service::front_end::highlight::Highlighter as EngineHighlighter;
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 
@@ -59,5 +59,18 @@ mod tests {
     fn parse_hex_color_survives_multibyte_input() {
         // 7 bytes, but byte 3 falls inside 'é': slicing [1..3] used to panic.
         assert_eq!(parse_hex_color("#aé123"), Color::Rgb(204, 204, 0x23));
+    }
+
+    /// The service's `highlight` feature is what gives the TUI a highlighter.
+    #[test]
+    fn a_rust_line_takes_more_than_one_colour() {
+        let spans = Highlighter::new().highlight_line(
+            "fn main() { let x = 1; }",
+            "main.rs",
+            Style::default(),
+        );
+        let mut colours: Vec<Option<Color>> = spans.iter().map(|span| span.style.fg).collect();
+        colours.dedup();
+        assert!(colours.len() > 1, "{spans:?}");
     }
 }

@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use er_engine::watch::{FileWatcher, WatchEvent};
-use er_engine::TabKey;
+use er_service::front_end::watch::{FileWatcher, WatchEvent};
+use er_service::front_end::TabKey;
 use er_service::TabContent;
 
 /// How long the changes must stop before the refresh, as the App's.

@@ -1,8 +1,8 @@
 //! The view types the renderers read.
 
-use er_engine::config::{ConfigItem, SettingsScope};
-use er_engine::git::Worktree;
-use er_engine::review_flow_driver::ReviewFlowResults;
+use er_service::front_end::config::{ConfigItem, SettingsScope};
+use er_service::front_end::git::Worktree;
+use er_service::front_end::review_flow_driver::ReviewFlowResults;
 use std::collections::HashSet;
 
 /// Which side of the split diff has focus.
@@ -174,7 +174,7 @@ pub enum OverlayData<'a> {
     },
     ReviewFlowProgress {
         er_dir: &'a str,
-        flow: &'a er_engine::ai::review_flow::ReviewFlow,
+        flow: &'a er_service::front_end::ai::review_flow::ReviewFlow,
         selected: usize,
         detail_scroll: usize,
     },

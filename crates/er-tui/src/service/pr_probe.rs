@@ -6,8 +6,8 @@
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
-use er_engine::github::{BranchPrProbe, GitHub};
-use er_engine::TabKey;
+use er_service::front_end::github::{BranchPrProbe, GitHub};
+use er_service::front_end::TabKey;
 
 /// A probe in flight for one tab.
 pub struct Probe {

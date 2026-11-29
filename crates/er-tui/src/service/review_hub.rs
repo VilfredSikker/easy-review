@@ -3,8 +3,8 @@
 //! through the actor. GitHub holds the draft, so the hub shows what the last
 //! reply read back, and reads again when another write changes it.
 
-use er_engine::github::PendingReview;
-use er_engine::TabKey;
+use er_service::front_end::github::PendingReview;
+use er_service::front_end::TabKey;
 use er_service::{Command, ReviewEvent, TabContent, TabContext};
 
 use crate::input::keys::{Edit, OverlayAction};

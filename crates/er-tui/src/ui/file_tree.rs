@@ -9,9 +9,9 @@ use std::time::SystemTime;
 use super::styles;
 use super::utils::{horizontal_rule, word_wrap};
 use crate::screen::Screen;
-use er_engine::ai::{Finding, RiskLevel};
-use er_engine::git::FileStatus;
-use er_engine::tab_identity::DiffMode;
+use er_service::front_end::ai::{Finding, RiskLevel};
+use er_service::front_end::git::FileStatus;
+use er_service::front_end::tab_identity::DiffMode;
 
 /// Format a SystemTime as a relative time string (e.g. "2m ago", "1h ago")
 fn format_relative_time(mtime: SystemTime) -> String {

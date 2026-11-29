@@ -10,8 +10,8 @@
 
 use std::collections::HashSet;
 
-use er_engine::ai::{AiState, ReviewFocus};
-use er_engine::git::DiffFile;
+use er_service::front_end::ai::{AiState, ReviewFocus};
+use er_service::front_end::git::DiffFile;
 use er_service::{Command, TabContent};
 use tui_textarea::TextArea;
 
@@ -372,7 +372,7 @@ fn jump_to_file(state: &mut TabViewState, content: &TabContent) -> Summary {
     state.diff_scroll = 0;
     state.h_scroll = 0;
     if state.panel.is_none() {
-        state.panel = Some(er_engine::ai::PanelContent::FileDetail);
+        state.panel = Some(er_service::front_end::ai::PanelContent::FileDetail);
     }
     let file = &files[index];
     if is_stub(file) {
@@ -413,7 +413,7 @@ pub fn start_reply(state: &mut TabViewState, content: &TabContent) -> Focus {
     draft.line = finding.line_start;
     draft.reply_to = None;
     draft.finding_ref = Some(id);
-    draft.kind = er_engine::ai::CommentType::GitHubComment;
+    draft.kind = er_service::front_end::ai::CommentType::GitHubComment;
     draft.edit_id = None;
     draft.client_id = None;
     Focus::Opened

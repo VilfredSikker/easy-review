@@ -7,7 +7,7 @@ use ratatui::{
 
 use super::styles;
 use crate::screen::view::{DirEntry, HubItem, HubKind, OverlayData};
-use er_engine::git::Worktree;
+use er_service::front_end::git::Worktree;
 
 /// Render the active overlay on top of the main UI. The Config hub is drawn
 /// in `ui/mod.rs`.
@@ -94,8 +94,8 @@ pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
                 .collect();
             let detail = results.findings.get(selected).map(|finding| {
                 let verdict = match &finding.verdict {
-                    er_engine::arena::Verdict::Kept => "Kept",
-                    er_engine::arena::Verdict::Escalated => "Escalated",
+                    er_service::front_end::arena::Verdict::Kept => "Kept",
+                    er_service::front_end::arena::Verdict::Escalated => "Escalated",
                     _ => "Not eligible",
                 };
                 ReviewFlowOverlayDetail {
@@ -308,7 +308,7 @@ fn render_filter_history(
     selected: usize,
     preset_count: usize,
 ) {
-    use er_engine::filter::FILTER_PRESETS;
+    use er_service::front_end::filter::FILTER_PRESETS;
 
     let separator_lines = if !history.is_empty() { 1 } else { 0 };
     let total_rows = preset_count + separator_lines + history.len();
@@ -646,7 +646,7 @@ fn render_review_flow_progress(
     f: &mut Frame,
     area: Rect,
     er_dir: &str,
-    flow: &er_engine::ai::review_flow::ReviewFlow,
+    flow: &er_service::front_end::ai::review_flow::ReviewFlow,
     selected: usize,
     detail_scroll: usize,
 ) {
@@ -658,7 +658,7 @@ fn render_review_flow_progress(
     f.render_widget(Clear, popup);
     let title = if matches!(
         flow.state,
-        er_engine::ai::review_flow::FlowState::Interrupted { .. }
+        er_service::front_end::ai::review_flow::FlowState::Interrupted { .. }
     ) {
         " REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · r re-run unfinished · Esc close "
     } else {

@@ -2,8 +2,8 @@
 //! the service as a command; the reply's notice is what the status line
 //! says, and a refused write shows the port's message.
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 
 use super::tui_view::{Mode, PrKnown, TabViewState};

@@ -2,8 +2,8 @@
 //! from the list the hub's opening asked the service for; a folder is one
 //! local directory read, made on the loop at the key press as the App's.
 
-use er_engine::dir_browse::read_directory;
-use er_engine::git::Worktree;
+use er_service::front_end::dir_browse::read_directory;
+use er_service::front_end::git::Worktree;
 
 use crate::input::keys::OverlayAction;
 use crate::screen::view::DirEntry;

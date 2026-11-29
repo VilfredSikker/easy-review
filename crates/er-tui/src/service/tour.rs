@@ -5,9 +5,9 @@
 
 use std::collections::HashMap;
 
-use er_engine::ai::strip_diff_links;
-use er_engine::git::DiffFile;
-use er_engine::tab_identity::DiffMode;
+use er_service::front_end::ai::strip_diff_links;
+use er_service::front_end::git::DiffFile;
+use er_service::front_end::tab_identity::DiffMode;
 use er_service::{annotations_version, tour_resource, Command, TabContent};
 
 use crate::input::keys::TourAction;

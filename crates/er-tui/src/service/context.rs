@@ -1,9 +1,9 @@
 //! The flag-on context-line keys and the automatic pick (P71.3). The counts
 //! are the App's, from `er_engine::git`; the service fetches the file.
 
-use er_engine::git::{self, DiffFile, DEFAULT_CONTEXT_LINES};
-use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
+use er_service::front_end::git::{self, DiffFile, DEFAULT_CONTEXT_LINES};
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 
 use super::tui_view::TabViewState;

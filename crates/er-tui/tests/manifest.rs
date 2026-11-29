@@ -29,7 +29,7 @@ fn every_engine_dependency_leaves_default_features_off() -> anyhow::Result<()> {
                 .filter_map(|kind| root.get(*kind)?.get("er-engine"))
         })
         .collect();
-    assert_eq!(engines.len(), 2, "{engines:?}");
+    assert_eq!(engines.len(), 1, "{engines:?}");
     for engine in engines {
         let off = engine.get("default-features").and_then(Value::as_bool);
         assert_eq!(off, Some(false), "{engine}");
