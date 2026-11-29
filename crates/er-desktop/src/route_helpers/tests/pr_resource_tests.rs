@@ -457,3 +457,48 @@ fn a_status_fetch_leaves_another_prs_version_alone() {
         assert_eq!(version(10), other, "a fetch of 9 moved 10 at its end");
     });
 }
+
+/// The relay watches each stored `pr_status` at its stored version plus its
+/// own PR's fetch count: a fetch of one PR is pushed for that PR, at its
+/// start and its end, and for no other.
+#[test]
+fn the_relay_pushes_a_fetch_for_its_own_stored_status_only() {
+    with_storage(|dir| {
+        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        for number in [9, 10] {
+            let key = ("acme".to_string(), "widgets".to_string(), number);
+            let ticket = er_service::app_records::gh_status_cache::begin_fetch();
+            assert!(state
+                .app_owner
+                .store_github_status(key, ticket, status("Widgets")));
+        }
+        let watched_key = |number: u64| {
+            crate::resources::Watched::Sidebar(ResourceKey::PrStatus {
+                remote: "acme/widgets".into(),
+                number,
+            })
+        };
+        let mut last = crate::resources::watched(&state);
+        assert!(last.contains_key(&watched_key(9)) && last.contains_key(&watched_key(10)));
+
+        let fetch =
+            state
+                .app_owner
+                .begin_status_fetch(&("acme".to_string(), "widgets".to_string(), 9));
+        assert!(fetch.is_some());
+        let began = crate::resources::relay::moved(&mut last, crate::resources::watched(&state));
+        assert!(began.iter().any(|(k, _)| *k == watched_key(9)), "{began:?}");
+        assert!(
+            !began.iter().any(|(k, _)| *k == watched_key(10)),
+            "{began:?}"
+        );
+
+        drop(fetch);
+        let ended = crate::resources::relay::moved(&mut last, crate::resources::watched(&state));
+        assert!(ended.iter().any(|(k, _)| *k == watched_key(9)), "{ended:?}");
+        assert!(
+            !ended.iter().any(|(k, _)| *k == watched_key(10)),
+            "{ended:?}"
+        );
+    });
+}
