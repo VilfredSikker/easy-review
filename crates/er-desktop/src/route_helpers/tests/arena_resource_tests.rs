@@ -20,7 +20,8 @@ use super::diff_resource_tests::{raw_diff, with_storage};
 use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
 use crate::route_helpers::DesktopState;
-use crate::service::{actor_key, ServiceState};
+use crate::service::actor_key;
+use er_service::ServiceHost;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -104,7 +105,11 @@ pub(super) fn arena_state(
     let mut state = review_flow_test_state(dir);
     state.ports = ports.clone();
     let deps = WorkspaceDeps::new(ports).with_jobs(sink);
-    state.service = Arc::new(ServiceState::with_deps(deps, |_| {}).with_config_path(config));
+    state.service = Arc::new(ServiceHost::with_app_records(
+        deps,
+        config,
+        &state.app_owner,
+    ));
     state
 }
 
@@ -129,18 +134,18 @@ pub(super) fn open(state: &DesktopState, dir: &Path, name: &str) -> (TabKey, Tab
     let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
     let opened = content_routes::open(state, tab.clone(), false);
     assert!(opened.is_ok(), "{opened:?}");
-    let active = state.service.app_registry().tabs_view().active;
+    let active = state.service.registry().tabs_view().active;
     (active.unwrap_or_else(|| panic!("no active tab")), tab)
 }
 
 /// The tab's bucket once its content is published.
 pub(super) fn bucket(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> String {
     wait_until("the tab's content", || {
-        state.service.content(*key, tab).is_some()
+        state.service.tab_content(*key, tab).is_some()
     });
     state
         .service
-        .content(*key, tab)
+        .tab_content(*key, tab)
         .map(|content| content.context.er_dir.clone())
         .unwrap_or_else(|| panic!("no content under {key:?}"))
 }
@@ -256,10 +261,10 @@ fn an_arena_context_takes_the_viewed_branch_and_the_review_hash() {
         tab.branch = Some("topic".to_string());
         let opened = content_routes::open(&state, tab.clone(), false);
         assert!(opened.is_ok(), "{opened:?}");
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         let entry = (key.unwrap_or_else(|| panic!("no active tab")), tab);
         let er_dir = bucket(&state, &entry);
-        let content = state.service.content(entry.0, &entry.1);
+        let content = state.service.tab_content(entry.0, &entry.1);
         let content = content.unwrap_or_else(|| panic!("no content"));
         assert_eq!(
             content.tab.local_branch_view.as_deref(),
@@ -275,12 +280,12 @@ fn an_arena_context_takes_the_viewed_branch_and_the_review_hash() {
             serde_json::json!({ "version": 1, "diff_hash": "reviewed-hash", "files": {} }),
         );
         let reload = er_service::Command::ReloadSidecars { key: entry.0 };
-        let reloaded = state.service.send(&actor_key(&entry.1), reload);
+        let reloaded = state.service.send_and_wait(&actor_key(&entry.1), reload);
         assert!(reloaded.is_ok(), "{reloaded:?}");
         wait_until("the review in the AI section", || {
             state
                 .service
-                .content(entry.0, &entry.1)
+                .tab_content(entry.0, &entry.1)
                 .is_some_and(|content| content.ai.state.review.is_some())
         });
 
@@ -312,11 +317,11 @@ fn an_arena_run_on_a_remote_pr_tab_keys_through_tabs() {
             .unwrap_or_else(|| panic!("no remote PR kind"));
         let opened = content_routes::open(&state, remote.clone(), false);
         assert!(opened.is_ok(), "{opened:?}");
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         let key = key.unwrap_or_else(|| panic!("no active tab"));
         let content = state
             .service
-            .content(key, &remote)
+            .tab_content(key, &remote)
             .unwrap_or_else(|| panic!("no content"));
         assert_ne!(
             actor_key(&remote),
@@ -350,7 +355,7 @@ fn a_tab_moved_off_its_restore_mode_lists_its_content_bucket() {
         wait_until("the staged view to load", || {
             state
                 .service
-                .content(moved.0, &moved.1)
+                .tab_content(moved.0, &moved.1)
                 .is_some_and(|c| c.tab.mode == DiffMode::Staged)
         });
         let content_bucket = bucket(&state, &moved);
@@ -395,7 +400,7 @@ fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
             let git = super::tab_key_tests::ports().git;
             let opened = content_routes::open(&state, tab.clone(), false);
             assert!(opened.is_ok(), "{kind}: {opened:?}");
-            let key = state.service.app_registry().tabs_view().active;
+            let key = state.service.registry().tabs_view().active;
             let entry = (
                 key.unwrap_or_else(|| panic!("{kind}: no active tab")),
                 tab.clone(),

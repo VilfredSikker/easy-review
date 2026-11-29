@@ -288,7 +288,7 @@ fn an_unloaded_tab_answers_no_runs_and_loads() {
         let state = arena_state(dir, local_ports(), sink);
         let (key, tab) = super::diff_resource_tests::listed(&state, dir, "a");
         assert!(
-            state.service.content(key, &tab).is_none(),
+            state.service.tab_content(key, &tab).is_none(),
             "the fixture loaded the tab"
         );
         let wire = er_service::wire_tab_key(key);
@@ -299,7 +299,7 @@ fn an_unloaded_tab_answers_no_runs_and_loads() {
         assert_eq!(fetched.version.0, 0);
         assert_eq!(fetched.value, Resource::ArenaRuns(ArenaRuns::default()));
         wait_until("the load the read posted", || {
-            state.service.content(key, &tab).is_some()
+            state.service.tab_content(key, &tab).is_some()
         });
     });
 }

@@ -65,7 +65,7 @@ fn a_reviewed_write_keyed_to_the_tab_the_registry_left_is_refused() {
             assert!(opened.is_ok(), "{opened:?}");
             state
                 .service
-                .app_registry()
+                .registry()
                 .tabs_view()
                 .active
                 .expect("the opened tab")
@@ -137,7 +137,7 @@ fn named(ack: &Ack) -> Vec<(ResourceKey, u64)> {
 
 /// A tour whose one pillar holds `src/f0.rs`, in the tab's review bucket.
 fn seed_tour(state: &DesktopState, key: TabKey, tab: &er_engine::tabs_record::TabDescriptor) {
-    let content = state.service.content(key, tab).expect("the loaded tab");
+    let content = state.service.tab_content(key, tab).expect("the loaded tab");
     er_engine::test_support::write_sidecar_json::<er_engine::ai::ErTour>(
         std::path::Path::new(&content.context.er_dir),
         serde_json::json!({
@@ -202,7 +202,7 @@ fn a_bulk_review_on_the_view_the_marks_name_is_accepted_on_every_kind() {
             assert!(opened.is_ok(), "{kind}: {opened:?}");
             let key = state
                 .service
-                .app_registry()
+                .registry()
                 .tabs_view()
                 .active
                 .expect("the tab");
@@ -245,7 +245,7 @@ fn the_mark_reviewed_reports_its_median() {
         assert!(opened.is_ok(), "{opened:?}");
         let key = state
             .service
-            .app_registry()
+            .registry()
             .tabs_view()
             .active
             .expect("the tab");

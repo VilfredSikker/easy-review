@@ -34,7 +34,7 @@ or a named non-form leaf. A second test saves the fixture and checks the
 `agents.toml`/`config.toml` split leaf by leaf.
 
 **App-scoped state has one service-level owner.** The config belongs to one
-settings actor, held at a fixed key in the desktop's `ServiceState` and never
+settings actor, held at a fixed key in the desktop's `ServiceHost` and never
 chosen from the active tab. Workspace actors own per-repo state only. P45's
 `AppRegistry` follows the same rule for tabs and caches. Per-repo actors each
 holding a config copy would race their saves to one file, and a desktop command

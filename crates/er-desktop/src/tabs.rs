@@ -9,6 +9,8 @@ use crate::view_state::{BrowserLayout, DesktopViewState};
 
 mod follow;
 mod load;
+#[cfg(test)]
+pub(crate) use follow::follow_tabs;
 pub use follow::{follow_service, prune, restore};
 pub use load::{load_active, spawn_warmer, warm};
 

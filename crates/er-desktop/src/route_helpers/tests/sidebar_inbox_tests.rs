@@ -336,7 +336,7 @@ fn an_inbox_open_reads_the_item_and_opens_its_target_off_thread() {
             content_routes::open(state, working, false)
         });
         assert!(opened.is_ok(), "{opened:?}");
-        let registry = state.service.app_registry();
+        let registry = state.service.registry();
         assert!(registry.tabs_view().active.is_some(), "no active tab");
         let before = registry.tabs_view().tabs.len();
 
@@ -345,7 +345,7 @@ fn an_inbox_open_reads_the_item_and_opens_its_target_off_thread() {
             replace: false,
         };
         let ack = send_on_a_thread(&state, open, None).unwrap_or_else(|e| panic!("open: {e:?}"));
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         assert_eq!(view.tabs.len(), before + 1, "the open added no tab");
         let tabs = ack.changed.iter().find(|c| c.key == ResourceKey::Tabs);
         let version = crate::resources::version(&state, ResourceKey::Tabs);

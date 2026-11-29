@@ -11,7 +11,7 @@ use er_service::{Command, TabContent};
 use super::{active_key, on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
 use crate::route_helpers::DesktopState;
-use crate::service::{actor_key, ServiceState};
+use crate::service::actor_key;
 
 /// Over the lazy-parse size, with more files than a lazy diff parses up
 /// front, so every file starts as a stub.
@@ -56,7 +56,7 @@ struct Fixture {
 fn state_over(dir: &ReviewFlowTestDir, ports: er_engine::ports::Ports) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
-    state.service = Arc::new(ServiceState::with_settings_path(ports, settings));
+    state.service = crate::service::test_host(ports, settings, &state.app_owner);
     state
 }
 
@@ -71,7 +71,7 @@ fn fixture(dir: &ReviewFlowTestDir) -> Fixture {
         });
         assert!(opened.is_ok(), "{opened:?}");
     }
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let entry = |idx: usize| (view.tabs[idx].key, view.tabs[idx].descriptor.clone());
     let (first, active) = (entry(0), entry(1));
     assert_eq!(view.active, Some(active.0));
@@ -85,7 +85,7 @@ fn fixture(dir: &ReviewFlowTestDir) -> Fixture {
 fn content(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> Arc<TabContent> {
     state
         .service
-        .content(*key, tab)
+        .tab_content(*key, tab)
         .unwrap_or_else(|| panic!("no content under {key:?}"))
 }
 
@@ -203,10 +203,10 @@ fn closing_a_tab_drops_its_content() {
 
         assert!(closed.is_ok(), "{closed:?}");
         assert!(
-            state.service.content(active.0, &active.1).is_none(),
+            state.service.tab_content(active.0, &active.1).is_none(),
             "the closed tab's content stayed"
         );
-        assert!(state.service.content(first.0, &first.1).is_some());
+        assert!(state.service.tab_content(first.0, &first.1).is_some());
     });
 }
 
@@ -305,7 +305,7 @@ fn open_one(state: &DesktopState, tab: TabDescriptor) -> (TabKey, TabDescriptor)
         content_routes::open(state, tab, false)
     });
     assert!(opened.is_ok(), "{opened:?}");
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let entry = view
         .active_entry()
         .unwrap_or_else(|| panic!("no active tab"));

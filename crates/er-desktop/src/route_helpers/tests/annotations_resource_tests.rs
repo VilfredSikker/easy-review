@@ -42,7 +42,7 @@ fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
 fn content(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> Arc<TabContent> {
     state
         .service
-        .content(*key, tab)
+        .tab_content(*key, tab)
         .unwrap_or_else(|| panic!("no content under {key:?}"))
 }
 
@@ -64,7 +64,7 @@ pub(super) fn branch_view_of_a_pr(
     };
     let opened = content_routes::open(&state, tab.clone(), false);
     assert!(opened.is_ok(), "{opened:?}");
-    let key = state.service.app_registry().tabs_view().active;
+    let key = state.service.registry().tabs_view().active;
     let key = key.unwrap_or_else(|| panic!("no active tab"));
     let branch = content_routes::set_tab_mode(&state, key, "branch", DiffMode::Branch, None);
     assert!(branch.is_ok(), "{branch:?}");
@@ -72,7 +72,7 @@ pub(super) fn branch_view_of_a_pr(
     wait_until("the branch view to load", || {
         state
             .service
-            .content(entry.0, &entry.1)
+            .tab_content(entry.0, &entry.1)
             .is_some_and(|c| c.tab.mode == DiffMode::Branch)
     });
     let loaded = content(&state, &entry);
@@ -255,10 +255,10 @@ fn working(dir: &ReviewFlowTestDir, raw: String) -> (DesktopState, (TabKey, TabD
     let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
     let opened = content_routes::open(&state, tab.clone(), false);
     assert!(opened.is_ok(), "{opened:?}");
-    let key = state.service.app_registry().tabs_view().active;
+    let key = state.service.registry().tabs_view().active;
     let entry = (key.unwrap_or_else(|| panic!("no active tab")), tab);
     wait_until("the tab to load", || {
-        state.service.content(entry.0, &entry.1).is_some()
+        state.service.tab_content(entry.0, &entry.1).is_some()
     });
     (state, entry)
 }
@@ -295,7 +295,7 @@ fn a_service_question_moves_the_annotations_once_across_the_next_tick() {
         };
         let asked = state
             .service
-            .send(&crate::service::actor_key(&tab.1), question);
+            .send_and_wait(&crate::service::actor_key(&tab.1), question);
         assert!(asked.is_ok(), "{asked:?}");
         let written = annotations_version(&state, &tab);
         assert!(written > before, "the question moved no version");
@@ -425,7 +425,7 @@ fn a_lazy_parse_moves_no_annotations_version() {
         };
         let parsed = state
             .service
-            .send(&crate::service::actor_key(&tab.1), parse);
+            .send_and_wait(&crate::service::actor_key(&tab.1), parse);
 
         assert!(parsed.is_ok(), "{parsed:?}");
         let moved = relay::moved(&mut last, resources::watched(&state));
@@ -453,7 +453,7 @@ fn a_ui_annotation_write_after_the_read_is_pushed_again() {
         let answered = read.unwrap_or_else(|e| panic!("{e:?}")).version.0;
         let content = desktop
             .service
-            .content(tab.0, &tab.1)
+            .tab_content(tab.0, &tab.1)
             .expect("the branch view");
         let write = er_service::ui_annotations::UiAnnotationWrite::Add(Box::new(
             er_service::ui_annotations::NewUiAnnotation {
@@ -468,7 +468,7 @@ fn a_ui_annotation_write_after_the_read_is_pushed_again() {
                 id: Some("ui-during".into()),
             },
         ));
-        let written = desktop.service.send(
+        let written = desktop.service.send_and_wait(
             &crate::service::actor_key(&tab.1),
             er_service::Command::WriteUiAnnotations {
                 context: content.context.clone(),
@@ -509,7 +509,7 @@ fn review_json_answers_none_for_a_tab_nothing_loaded_and_a_bucket_with_no_review
         let fetched = fetched.unwrap_or_else(|e| panic!("an unloaded tab: {e:?}"));
         assert_eq!((fetched.version.0, &fetched.value), (0, &none));
         wait_until("the load the fetch posted", || {
-            unloaded.service.content(key, &fresh).is_some()
+            unloaded.service.tab_content(key, &fresh).is_some()
         });
 
         let (state, tab) = branch_view_of_a_pr(dir);

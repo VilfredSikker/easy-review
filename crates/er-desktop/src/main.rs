@@ -614,7 +614,7 @@ fn run_active_branch_watcher(
     watcher_status: WatchStatusState,
     watcher_session: er_desktop::state::SessionClock,
     watcher_desktop_rev: Arc<std::sync::atomic::AtomicU64>,
-    watcher_service: Arc<er_desktop::service::ServiceState>,
+    watcher_service: Arc<er_service::ServiceHost>,
     watcher_git: Arc<dyn er_engine::git::Git>,
 ) {
     use er_engine::watch::{FileWatcher, WatchEvent};
@@ -687,7 +687,7 @@ fn run_active_branch_watcher(
 /// head for the checkout to the tab's actor, whose content then carries the
 /// stale mark and the divergence.
 fn spawn_base_probe(
-    service: Arc<er_desktop::service::ServiceState>,
+    service: Arc<er_service::ServiceHost>,
     git: Arc<dyn er_engine::git::Git>,
     pr_cache: pr_cache::PrCacheMap,
 ) {
@@ -725,7 +725,7 @@ fn spawn_base_probe(
             // loaded yet.
             for _ in 0..interval {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                if service.app_registry().tabs_view().active != probed {
+                if service.registry().tabs_view().active != probed {
                     break;
                 }
             }
@@ -803,17 +803,20 @@ fn main() {
         let clock = session.clock();
         er_service::TaskHost::new(move |_| clock.bump())
     };
-    let deps = er_service::WorkspaceDeps::new(ports.clone()).with_tasks(tasks.clone());
-    let service = Arc::new(
-        er_desktop::service::ServiceState::with_deps(deps, {
+    let deps = er_service::WorkspaceDeps::new(ports.clone()).with_tasks(tasks);
+    let service = Arc::new(er_desktop::service::host(
+        deps,
+        er_engine::config::managed_config_path(),
+        &app_owner,
+        {
             // The revision watcher wakes the tick for this bump.
             let desktop_revision = Arc::clone(&desktop_revision);
             move |_| {
                 profile_log::bump_desktop_revision(&desktop_revision, "service_view");
             }
-        })
-        .with_resource_wake(resource_wake.clone()),
-    );
+        },
+        Some(resource_wake.clone()),
+    ));
     app_owner.set_wake(resource_wake);
     app_owner.set_change_hook(profile_log::profile_log);
     app_owner.set_notifier(route_helpers::native_notifier(Arc::clone(
@@ -822,22 +825,16 @@ fn main() {
     // The registry loads the saved tabs and issues every tab key.
     tabs::restore(
         &view_arc,
-        service.app_registry(),
+        service.registry(),
         &ports,
         restore_root.as_deref(),
     );
     tabs::follow_service(&service, Arc::clone(&view_arc));
-    let launch_root = er_desktop::app_owner::startup::launch_root(
-        service.app_registry(),
-        restore_root.as_deref(),
-    );
+    let launch_root =
+        er_desktop::app_owner::startup::launch_root(service.registry(), restore_root.as_deref());
     // Each listed tab's flow bucket, resolved from its descriptor: no tab has
     // loaded yet.
-    er_desktop::flow_service::reconcile_on_load(
-        &service.app_registry().tabs_view(),
-        &ports,
-        &service,
-    );
+    er_desktop::flow_service::reconcile_on_load(&service.registry().tabs_view(), &ports, &service);
     let desktop = er_desktop::state::DesktopState {
         ports: ports.clone(),
         service: Arc::clone(&service),
@@ -857,7 +854,6 @@ fn main() {
         session: session.clone(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),
-        tasks,
     };
     let state = desktop.clone();
     er_desktop::app_owner::startup::read_inbox_prefs_from_settings(&desktop);
@@ -914,10 +910,7 @@ fn main() {
                 }
             }
             // The app registry owns the PR-open cache file and prunes it.
-            state
-                .service
-                .app_registry()
-                .prune_pr_open_cache(&pr_open_keep);
+            state.service.registry().prune_pr_open_cache(&pr_open_keep);
             app_owner.prune_statuses(&gh_status_keep);
         }
     }

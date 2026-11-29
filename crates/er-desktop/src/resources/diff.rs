@@ -82,7 +82,7 @@ pub(super) fn listed(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
 ) -> Result<TabEntry, ErError> {
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     let key = resolve_tab_key(&tabs, wire)?;
     tabs.tabs
         .iter()
@@ -291,7 +291,7 @@ fn remember_synced_diff(
     let Some(content) = tabs
         .iter()
         .filter(|entry| entry.descriptor.kind != er_engine::tabs_record::TabKind::RemotePr)
-        .find_map(|entry| desktop.service.content(entry.key, &entry.descriptor))
+        .find_map(|entry| desktop.service.tab_content(entry.key, &entry.descriptor))
     else {
         return;
     };
@@ -302,7 +302,7 @@ fn remember_synced_diff(
         pr_number: pr.number,
         freshness: route_helpers::freshness_from_pr_info(pr, head),
     };
-    if let Err(error) = desktop.service.send_app(command) {
+    if let Err(error) = desktop.service.registry().send(command) {
         log::warn!("er-desktop: the synced PR's open cache was not warmed: {error}");
     }
 }
@@ -328,7 +328,7 @@ fn sync_branch(
                 Some(viewed) => viewed == branch,
                 None => desktop
                     .service
-                    .content(entry.key, tab)
+                    .tab_content(entry.key, tab)
                     .is_some_and(|content| content.tab.current_branch == branch),
             };
             tab.kind != er_engine::tabs_record::TabKind::RemotePr
@@ -359,7 +359,7 @@ fn sync_each(
 fn open_tabs(desktop: &DesktopState) -> impl Iterator<Item = TabEntry> {
     desktop
         .service
-        .app_registry()
+        .registry()
         .tabs_view()
         .tabs
         .clone()
@@ -376,7 +376,7 @@ fn descriptor_remote(tab: &er_engine::tabs_record::TabDescriptor) -> Option<Stri
 
 /// The `Ack` of a command that moved `keys`' diffs.
 fn moved(desktop: &DesktopState, keys: &[TabKey]) -> Ack {
-    let view = desktop.service.app_registry().tabs_view();
+    let view = desktop.service.registry().tabs_view();
     let changed = keys
         .iter()
         .filter_map(|&key| view.tabs.iter().find(|entry| entry.key == key))
@@ -394,7 +394,7 @@ fn moved(desktop: &DesktopState, keys: &[TabKey]) -> Ack {
 }
 
 fn resolve(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<TabKey, ErError> {
-    resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)
+    resolve_tab_key(&desktop.service.registry().tabs_view(), wire)
 }
 
 fn refused(message: String) -> ErError {

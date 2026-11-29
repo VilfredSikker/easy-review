@@ -30,7 +30,7 @@ fn context(state: &DesktopState, key: er_engine::TabKey) -> String {
 
 /// The active tab's entry in the registry, which a preview reads.
 fn active(state: &DesktopState) -> er_service::TabEntry {
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     view.active_entry()
         .cloned()
         .unwrap_or_else(|| panic!("no active tab"))
@@ -65,16 +65,17 @@ fn a_document_preview_reads_the_content_and_refuses_a_moved_view() {
         let tab = content_routes::working_tab(canonical(&root).to_string_lossy().into_owned());
         let added = state
             .service
-            .send_app(AppCommand::NewTab { tab: tab.clone() });
+            .registry()
+            .send(AppCommand::NewTab { tab: tab.clone() });
         assert!(added.is_ok(), "{added:?}");
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         let key = key.unwrap_or_else(|| panic!("no tab"));
         let load = Command::LoadTab {
             key,
             tab: tab.clone(),
             mode: Some(DiffMode::Unstaged),
         };
-        assert!(state.service.send(&actor_key(&tab), load).is_ok());
+        assert!(state.service.send_and_wait(&actor_key(&tab), load).is_ok());
 
         let before = context(&state, key);
         assert_eq!(preview(&state, before.clone()), Ok("# two\n".to_string()));
@@ -104,16 +105,17 @@ fn a_history_preview_reads_the_commit_from_the_content() {
         let tab = content_routes::working_tab(canonical(&root).to_string_lossy().into_owned());
         let added = state
             .service
-            .send_app(AppCommand::NewTab { tab: tab.clone() });
+            .registry()
+            .send(AppCommand::NewTab { tab: tab.clone() });
         assert!(added.is_ok(), "{added:?}");
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         let key = key.unwrap_or_else(|| panic!("no tab"));
         let load = Command::LoadTab {
             key,
             tab: tab.clone(),
             mode: Some(DiffMode::History),
         };
-        assert!(state.service.send(&actor_key(&tab), load).is_ok());
+        assert!(state.service.send_and_wait(&actor_key(&tab), load).is_ok());
 
         // The commit's text, not the working tree's.
         assert_eq!(
@@ -164,7 +166,7 @@ fn the_path_list_is_every_file_and_history_lists_its_commit() {
             tab: tab.clone(),
             mode: None,
         };
-        assert!(state.service.send(&actor_key(&tab), load).is_ok());
+        assert!(state.service.send_and_wait(&actor_key(&tab), load).is_ok());
         if let Ok(mut view) = state.view.lock() {
             view.set_filter(key, "src/f1.rs");
         }
@@ -183,7 +185,10 @@ fn the_path_list_is_every_file_and_history_lists_its_commit() {
             mode: DiffMode::History,
             pr_number: None,
         };
-        assert!(state.service.send(&actor_key(&tab), history).is_ok());
+        assert!(state
+            .service
+            .send_and_wait(&actor_key(&tab), history)
+            .is_ok());
         let Ok(Resource::DiffPaths(listed)) = paths(&state) else {
             panic!("no History path list: {:?}", paths(&state));
         };
@@ -221,16 +226,17 @@ fn image_tab(state: &DesktopState, root: &Path) -> (er_engine::TabKey, TabDescri
     let tab = content_routes::working_tab(canonical(root).to_string_lossy().into_owned());
     let added = state
         .service
-        .send_app(AppCommand::NewTab { tab: tab.clone() });
+        .registry()
+        .send(AppCommand::NewTab { tab: tab.clone() });
     assert!(added.is_ok(), "{added:?}");
-    let key = state.service.app_registry().tabs_view().active;
+    let key = state.service.registry().tabs_view().active;
     let key = key.unwrap_or_else(|| panic!("no tab"));
     let load = Command::LoadTab {
         key,
         tab: tab.clone(),
         mode: Some(DiffMode::Unstaged),
     };
-    assert!(state.service.send(&actor_key(&tab), load).is_ok());
+    assert!(state.service.send_and_wait(&actor_key(&tab), load).is_ok());
     (key, tab)
 }
 
@@ -294,7 +300,7 @@ fn an_image_preview_refuses_a_view_that_moved_while_it_read() {
                     force: false,
                     adopt_head_oid: None,
                 };
-                let refreshed = service.send(&actor_key(&tab), refresh);
+                let refreshed = service.send_and_wait(&actor_key(&tab), refresh);
                 assert!(refreshed.is_ok(), "{refreshed:?}");
             });
         state.ports.git = Arc::new(moving);

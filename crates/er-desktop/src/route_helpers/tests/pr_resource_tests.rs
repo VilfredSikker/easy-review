@@ -42,7 +42,7 @@ fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_engine::TabKey)) {
         let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
         let opened = content_routes::open(&state, tab, false);
         assert!(opened.is_ok(), "{opened:?}");
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         test(&state, key.unwrap_or_else(|| panic!("no active tab")));
     });
 }

@@ -4,8 +4,11 @@
 //! A front end that runs the service in its own process holds one host. Its
 //! registry lives in memory: that front end's tabs come from its own start,
 //! so the host never reads or writes another front end's `tabs.json` or
-//! `pr-open-cache.json`. Every actor gets the registry in its deps, so a load
-//! for a key the registry does not list is refused on every tab.
+//! `pr-open-cache.json`. The desktop's host is the one built with the app
+//! records: its registry saves both files (ADR 0070), and it holds the app
+//! records owner, each of whose publishes that moves a version reaches its
+//! events. Every actor gets the registry in its deps, so a load for a key the
+//! registry does not list is refused on every tab.
 //!
 //! Nothing here waits on an actor. A command goes out with [`ServiceHost::post`],
 //! which answers the reply receiver at once; the caller drains it when it
@@ -19,15 +22,18 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Instant;
 
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{flow_run_results, ReviewFlowResults};
+use er_engine::tabs_record::TabDescriptor;
 use er_engine::TabKey;
 
 use crate::actor::{spawn, WorkspaceDeps};
+use crate::app_records::AppOwner;
 use crate::app_registry::AppRegistry;
 use crate::content::TabContent;
-use crate::handle::{WorkspaceError, WorkspaceHandle};
+use crate::handle::{WorkspaceError, WorkspaceHandle, REPLY_TIMEOUT};
 use crate::protocol::{Command, Event, Reply};
 use crate::run_worker::{self, FlowInputs, FlowRequest, RunReceiver, RunRequest, Worker};
 use crate::settings::{spawn_settings, SettingsHandle};
@@ -47,9 +53,13 @@ pub struct ServiceHost {
     events: Option<Sender<Event>>,
     tasks: TaskHost,
     worker: OnceLock<Worker>,
-    /// The sender the task host's events go to, read at each send, so a host
-    /// whose tasks started before `with_events` still sends them.
-    task_events: Arc<Mutex<Option<Sender<Event>>>>,
+    /// The sender the task host's and the records owner's events go to, read
+    /// at each send, so a host whose tasks started before `with_events` still
+    /// sends them.
+    hook_events: Arc<Mutex<Option<Sender<Event>>>>,
+    /// When each key's last unawaited load was posted, so readers that ask
+    /// while it loads post no second one.
+    load_requests: Mutex<HashMap<TabKey, Instant>>,
 }
 
 impl ServiceHost {
@@ -64,7 +74,24 @@ impl ServiceHost {
     /// never persists. A task host the deps carry is kept, and its row
     /// changes reach this host's events too.
     pub fn with_deps(deps: WorkspaceDeps, settings_path: PathBuf) -> Self {
-        let registry = Arc::new(AppRegistry::in_memory(deps.ports().clone()));
+        let registry = AppRegistry::in_memory(deps.ports().clone());
+        Self::build(deps, settings_path, registry)
+    }
+
+    /// The desktop's host: its registry reads and saves `tabs.json` and
+    /// `pr-open-cache.json`, and each publish of `owner` that moves a version
+    /// sends `AppRecordsChanged`. A task host the deps carry is kept, as in
+    /// [`Self::with_deps`].
+    pub fn with_app_records(deps: WorkspaceDeps, settings_path: PathBuf, owner: &AppOwner) -> Self {
+        let registry = AppRegistry::new(deps.ports().clone());
+        let host = Self::build(deps, settings_path, registry);
+        let events = Arc::clone(&host.hook_events);
+        owner.on_publish(move || send(&events, Event::AppRecordsChanged));
+        host
+    }
+
+    fn build(deps: WorkspaceDeps, settings_path: PathBuf, registry: AppRegistry) -> Self {
+        let registry = Arc::new(registry);
         let task_events: Arc<Mutex<Option<Sender<Event>>>> = Arc::default();
         let tasks = deps.tasks().cloned().unwrap_or_default();
         let events = Arc::clone(&task_events);
@@ -83,16 +110,18 @@ impl ServiceHost {
             events: None,
             tasks,
             worker: OnceLock::new(),
-            task_events,
+            hook_events: task_events,
+            load_requests: Mutex::default(),
         }
     }
 
-    /// Sends every event from the registry, and from each actor started from
-    /// now on, to `events`. Set it before any actor starts.
+    /// Sends every event from the registry, the task host and the records
+    /// owner, and from each actor started from now on, to `events`. Set it
+    /// before any actor starts.
     #[must_use]
     pub fn with_events(mut self, events: Sender<Event>) -> Self {
         forward(self.registry.subscribe(), events.clone());
-        *lock(&self.task_events) = Some(events.clone());
+        *lock(&self.hook_events) = Some(events.clone());
         self.events = Some(events);
         self
     }
@@ -101,6 +130,11 @@ impl ServiceHost {
     /// no command covers, such as the TUI's start-up PR probe.
     pub fn ports(&self) -> &Ports {
         self.deps.ports()
+    }
+
+    /// The deps every actor is built with, for a read that needs no actor.
+    pub fn deps(&self) -> &WorkspaceDeps {
+        &self.deps
     }
 
     /// The one app registry. Its commands run on the caller's thread and
@@ -133,15 +167,109 @@ impl ServiceHost {
     /// The last view the actor for `workspace_key` published, when it is up.
     /// Starts no actor.
     pub fn published_view(&self, workspace_key: &str) -> Option<Arc<WorkspaceView>> {
-        lock(&self.handles)
-            .get(workspace_key)
+        self.started(workspace_key)
+            .as_ref()
             .map(WorkspaceHandle::view)
+    }
+
+    /// The actor for `workspace_key` when it is up. Starts none, so a
+    /// command with nothing to act on starts no actor.
+    pub fn started(&self, workspace_key: &str) -> Option<WorkspaceHandle> {
+        lock(&self.handles).get(workspace_key).cloned()
+    }
+
+    /// Sends `command` to the actor for `workspace_key` when it is up,
+    /// without waiting for the reply. Answers whether it was sent.
+    pub fn post_if_started(&self, workspace_key: &str, command: Command) -> bool {
+        self.started(workspace_key)
+            .map(|handle| drop(handle.send(command)))
+            .is_some()
     }
 
     /// The content loaded under `key` on the actor for `workspace_key`.
     /// Starts no actor.
     pub fn content(&self, workspace_key: &str, key: TabKey) -> Option<Arc<TabContent>> {
         self.published_view(workspace_key)?.tab(key).cloned()
+    }
+
+    /// The content loaded under `key` on `tab`'s actor. Starts no actor.
+    pub fn tab_content(&self, key: TabKey, tab: &TabDescriptor) -> Option<Arc<TabContent>> {
+        self.content(&tab.workspace_key(), key)
+    }
+
+    /// Sends `command` to the actor for `workspace_key` and waits for its
+    /// bounded reply. A front end whose loop must never wait uses
+    /// [`Self::post`].
+    pub fn send_and_wait(
+        &self,
+        workspace_key: &str,
+        command: Command,
+    ) -> Result<Reply, WorkspaceError> {
+        self.handle_for(workspace_key).send_and_wait(command)
+    }
+
+    /// The last published view of every actor that is up. Starts none.
+    pub fn published_views(&self) -> Vec<Arc<WorkspaceView>> {
+        let handles: Vec<WorkspaceHandle> = lock(&self.handles).values().cloned().collect();
+        handles.iter().map(WorkspaceHandle::view).collect()
+    }
+
+    /// The key of the started actor whose published view holds `run_id`
+    /// live. Starts no actor.
+    pub fn live_arena_key(&self, run_id: &str) -> Option<String> {
+        let handles: Vec<(String, WorkspaceHandle)> = lock(&self.handles)
+            .iter()
+            .map(|(key, handle)| (key.clone(), handle.clone()))
+            .collect();
+        handles
+            .into_iter()
+            .find(|(_, handle)| handle.view().arena_run(run_id).is_some())
+            .map(|(key, _)| key)
+    }
+
+    /// The key of the started actor whose published view holds the review
+    /// flow on `er_dir`. Starts no actor.
+    pub fn flow_key(&self, er_dir: &str) -> Option<String> {
+        self.holder(er_dir).map(|(key, _)| key)
+    }
+
+    /// Posts a load of `key` to `tab`'s actor without waiting, starting the
+    /// actor when none runs. A key asked for within the reply bound is not
+    /// asked for again: the first load is still on its way, and its publish
+    /// brings the content or the failure. Answers whether it posted.
+    pub fn request_load(&self, key: TabKey, tab: &TabDescriptor) -> bool {
+        if !self.claim_load(key) {
+            return false;
+        }
+        drop(self.post(&tab.workspace_key(), load_command(key, tab)));
+        true
+    }
+
+    /// Loads `key` on `tab`'s actor and waits for its bounded reply, unless
+    /// a load of it is already on its way. Answers whether this call loaded.
+    pub fn load_and_wait(&self, key: TabKey, tab: &TabDescriptor) -> bool {
+        self.claim_load(key)
+            && self
+                .send_and_wait(&tab.workspace_key(), load_command(key, tab))
+                .is_ok()
+    }
+
+    /// Whether `tab`'s actor has published `key`'s content or a failed
+    /// load. Never starts an actor.
+    pub fn has_published(&self, key: TabKey, tab: &TabDescriptor) -> bool {
+        self.published_view(&tab.workspace_key())
+            .is_some_and(|view| view.tab(key).is_some() || view.load_errors.contains_key(&key))
+    }
+
+    /// Claims `key`'s load for the reply bound; false when it is claimed.
+    pub fn claim_load(&self, key: TabKey) -> bool {
+        let mut asked = lock(&self.load_requests);
+        asked.retain(|_, at| at.elapsed() < REPLY_TIMEOUT);
+        if asked.contains_key(&key) {
+            return false;
+        }
+        asked.insert(key, Instant::now());
+        true
     }
 
     /// The settings actor, started on first use. It reads the config before
@@ -178,7 +306,7 @@ impl ServiceHost {
     /// reloads its repo's risk rules and refreshes the loaded tabs on it.
     pub fn task_hooks(&self) -> TaskHooks {
         let settings = self.settings();
-        let events = Arc::clone(&self.task_events);
+        let events = Arc::clone(&self.hook_events);
         let notify = Arc::new(move |message, long| {
             send(&events, Event::TaskNotice { message, long });
         });
@@ -317,6 +445,14 @@ impl ServiceHost {
         let tabs = self.registry.tabs_view();
         let entry = tabs.tabs.iter().find(|entry| entry.key == key)?;
         self.content(&entry.descriptor.workspace_key(), key)
+    }
+}
+
+fn load_command(key: TabKey, tab: &TabDescriptor) -> Command {
+    Command::LoadTab {
+        key,
+        tab: tab.clone(),
+        mode: None,
     }
 }
 
@@ -502,6 +638,82 @@ mod tests {
             assert_eq!(
                 before, after,
                 "a tab command or a prune wrote an app record"
+            );
+            Ok(())
+        })
+    }
+
+    fn owner() -> AppOwner {
+        AppOwner::new(
+            Arc::default(),
+            Arc::default(),
+            Arc::default(),
+            Arc::default(),
+            Default::default(),
+        )
+    }
+
+    /// The desktop's host saves its tab list, where the in-memory host of
+    /// the test above writes none.
+    #[test]
+    fn the_records_host_saves_the_tab_list() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let deps = WorkspaceDeps::new(Ports::for_test());
+            let host = ServiceHost::with_app_records(deps, dir.path().join("c.toml"), &owner());
+            new_tab(&host, working("/saved"))?;
+            let saved = er_engine::tabs_record::load_tabs()
+                .ok_or_else(|| anyhow::anyhow!("no saved tab list"))?;
+            let roots: Vec<_> = saved
+                .tabs
+                .iter()
+                .map(|tab| tab.repo_root.as_str())
+                .collect();
+            assert_eq!(roots, ["/saved"], "the records host saved no tab list");
+            Ok(())
+        })
+    }
+
+    /// A publish of the records owner that moves a version reaches the
+    /// host's sender, so the desktop wakes on a sidebar write as on a view.
+    #[test]
+    fn a_records_publish_reaches_the_sender() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let (tx, events) = std::sync::mpsc::channel();
+            let owner = owner();
+            let deps = WorkspaceDeps::new(Ports::for_test());
+            let _host = ServiceHost::with_app_records(deps, dir.path().join("c.toml"), &owner)
+                .with_events(tx);
+            owner.ensure_remote_project("acme/widgets")?;
+            let heard = std::iter::from_fn(|| events.recv_timeout(WAIT).ok())
+                .any(|event| event == Event::AppRecordsChanged);
+            assert!(heard, "the owner's publish did not reach the sender");
+            Ok(())
+        })
+    }
+
+    /// A second load of one key inside the reply bound posts nothing, and
+    /// neither does a waited load: the first load's publish answers both.
+    #[test]
+    fn a_second_load_inside_its_window_posts_none() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let host = host(dir.path());
+            let tab = working("/repo");
+            let key = new_tab(&host, tab.clone())?;
+            assert!(
+                host.request_load(key, &tab),
+                "the first load was not posted"
+            );
+            assert!(!host.request_load(key, &tab), "a second load was posted");
+            assert!(
+                !host.load_and_wait(key, &tab),
+                "a waited load ran beside it"
+            );
+            assert!(
+                host.request_load(TabKey::next(), &tab),
+                "another key was held"
             );
             Ok(())
         })

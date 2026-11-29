@@ -21,7 +21,7 @@ pub(super) fn with_tab(test: impl FnOnce(&DesktopState, (TabKey, TabDescriptor))
         let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
         let opened = content_routes::open(&state, tab.clone(), false);
         assert!(opened.is_ok(), "{opened:?}");
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         test(
             &state,
             (key.unwrap_or_else(|| panic!("no active tab")), tab),
@@ -119,11 +119,11 @@ fn each_diff_command_moves_its_tab_diff() {
         }
         let content = state
             .service
-            .content(key, &tab)
+            .tab_content(key, &tab)
             .unwrap_or_else(|| panic!("no content"));
         assert_eq!(content.tab.mode, DiffMode::Staged);
         assert_eq!(content.tab.base_branch, "dev");
-        let saved = state.service.app_registry().tabs_view();
+        let saved = state.service.registry().tabs_view();
         let base_ref = saved
             .tabs
             .iter()

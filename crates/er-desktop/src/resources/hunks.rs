@@ -104,7 +104,10 @@ fn parse(desktop: &DesktopState, entry: &TabEntry, paths: Vec<String>) -> Result
         paths,
         expand: false,
     };
-    match desktop.service.send(&actor_key(&entry.descriptor), command) {
+    match desktop
+        .service
+        .send_and_wait(&actor_key(&entry.descriptor), command)
+    {
         Ok(_) => Ok(true),
         Err(er_service::WorkspaceError::Failed(_)) => Ok(false),
         Err(error) => Err(ErError::from(error)),
@@ -115,7 +118,7 @@ fn parse(desktop: &DesktopState, entry: &TabEntry, paths: Vec<String>) -> Result
 /// without waiting, and the read answers `Stale`: the page holds no hash
 /// that content could name yet.
 fn content(desktop: &DesktopState, entry: &TabEntry) -> Result<Arc<TabContent>, ErError> {
-    match desktop.service.content(entry.key, &entry.descriptor) {
+    match desktop.service.tab_content(entry.key, &entry.descriptor) {
         Some(content) => Ok(content),
         None => {
             desktop.service.request_load(entry.key, &entry.descriptor);

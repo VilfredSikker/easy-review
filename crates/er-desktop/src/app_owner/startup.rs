@@ -13,7 +13,7 @@ use crate::state::DesktopState;
 pub fn meta_refresh_interval(state: &DesktopState) -> Duration {
     let remote = state
         .service
-        .app_registry()
+        .registry()
         .tabs_view()
         .active_entry()
         .is_some_and(|tab| tab.descriptor.kind == er_engine::tabs_record::TabKind::RemotePr);
@@ -41,7 +41,7 @@ pub fn launch_root(registry: &er_service::AppRegistry, fallback: Option<&str>) -
 /// this tick. The registry's active tab names it, so no lock skips one.
 pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
     let (remote, number, root) = {
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         let tab = &view.active_entry()?.descriptor;
         let remote = match (&tab.kind, &tab.pr_owner, &tab.pr_repo) {
             (er_engine::tabs_record::TabKind::RemotePr, Some(owner), Some(repo)) => {
@@ -100,7 +100,7 @@ pub fn register_open_projects(state: &DesktopState) {
     use er_service::app_records::projects::{self, TabProjectRef};
     let owner = &state.app_owner;
 
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let refs: Vec<TabProjectRef> = view
         .tabs
         .iter()

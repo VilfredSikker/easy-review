@@ -55,7 +55,7 @@ fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_engine::github::Fake
         };
         let opened = content_routes::open(&state, tab, false);
         assert!(opened.is_ok(), "{opened:?}");
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         let key = key.unwrap_or_else(|| panic!("no active tab"));
         let pr: PrInfo = serde_json::from_value(serde_json::json!({
             "number": 7, "title": "", "head_ref": "topic", "state": "OPEN",
@@ -128,7 +128,7 @@ fn a_github_reply_painted_elsewhere_is_refused() {
             refused.map(|e| (e.kind, e.message)),
             Some((ErErrorKind::Refused, content_routes::MOVED.to_string()))
         );
-        let other = state.service.send_app(AppCommand::NewTab {
+        let other = state.service.registry().send(AppCommand::NewTab {
             tab: content_routes::working_tab("/elsewhere".into()),
         });
         assert!(other.is_ok(), "{other:?}");
@@ -240,11 +240,11 @@ fn the_comment_tick_syncs_the_active_pr() {
 #[test]
 fn an_edit_of_a_posted_comment_reaches_github_first() {
     with_pr_tab(|state, key, github| {
-        let tabs = state.service.app_registry().tabs_view();
+        let tabs = state.service.registry().tabs_view();
         let entry = tabs.tabs.iter().find(|entry| entry.key == key);
         let tab = entry.map(|entry| entry.descriptor.clone());
         let tab = tab.unwrap_or_else(|| panic!("no tab"));
-        let content = state.service.content(key, &tab);
+        let content = state.service.tab_content(key, &tab);
         let dir = content.map(|c| c.context.comments_dir.clone());
         let dir = dir.unwrap_or_else(|| panic!("not loaded"));
         er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(
@@ -259,7 +259,9 @@ fn an_edit_of_a_posted_comment_reaches_github_first() {
             }),
         );
         let reload = er_service::Command::ReloadSidecars { key };
-        let reloaded = state.service.send(&crate::service::actor_key(&tab), reload);
+        let reloaded = state
+            .service
+            .send_and_wait(&crate::service::actor_key(&tab), reload);
         assert!(reloaded.is_ok(), "{reloaded:?}");
         let edit = Command::UpdateThreadMessage {
             tab: er_service::wire_tab_key(key),

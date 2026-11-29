@@ -65,7 +65,7 @@ fn run_pr_action(
     pr: er_protocol::PrTarget,
     action: &er_protocol::PrAction,
 ) -> Result<Ack, ErError> {
-    let key = resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)?;
+    let key = resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     let (owner, repo, number) = super::pr::status_key(desktop, key)
         .ok_or_else(|| refused("No GitHub PR detected for this tab".into()))?;
     let pr = er_service::PrRef {
@@ -112,7 +112,7 @@ pub fn pending_review(
     let entry = super::diff::listed(desktop, wire)?;
     let content = desktop
         .service
-        .content(entry.key, &entry.descriptor)
+        .tab_content(entry.key, &entry.descriptor)
         .ok_or_else(|| refused("The tab has not loaded yet".into()))?;
     let (pr, review) = er_service::read_pending_review(desktop.service.deps(), &content.context)
         .map_err(ErError::from)?;
@@ -149,12 +149,12 @@ fn send(
     build: impl FnOnce(er_service::TabContext) -> er_service::Command,
 ) -> Result<(Reply, TabKey), Sent> {
     let key =
-        resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire).map_err(Sent::Listed)?;
+        resolve_tab_key(&desktop.service.registry().tabs_view(), wire).map_err(Sent::Listed)?;
     let (content, tab) =
         content_routes::keyed_content(desktop, key, None).map_err(|m| Sent::Listed(refused(m)))?;
     let reply = desktop
         .service
-        .send(&actor_key(&tab), build(content.context.clone()))
+        .send_and_wait(&actor_key(&tab), build(content.context.clone()))
         .map_err(Sent::Workspace)?;
     Ok((reply, key))
 }
@@ -195,12 +195,12 @@ fn pull(desktop: &DesktopState, wire: er_protocol::TabKey, force: bool) -> Resul
 }
 
 fn annotations_moved(desktop: &DesktopState, wire: er_protocol::TabKey, key: TabKey) -> Ack {
-    let view = desktop.service.app_registry().tabs_view();
+    let view = desktop.service.registry().tabs_view();
     let version = view
         .tabs
         .iter()
         .find(|entry| entry.key == key)
-        .and_then(|entry| desktop.service.content(key, &entry.descriptor))
+        .and_then(|entry| desktop.service.tab_content(key, &entry.descriptor))
         .map_or(0, |content| er_service::annotations_version(&content));
     Ack {
         changed: vec![ResourceChanged {

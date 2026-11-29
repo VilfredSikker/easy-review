@@ -118,8 +118,8 @@ pub fn hooks(desktop: &DesktopState) -> AskHooks {
     AskHooks {
         ports: desktop.ports.clone(),
         config: crate::arena_service::config(desktop),
-        send: Arc::new(move |workspace, command| sender.service.send(workspace, command)),
-        content: Arc::new(move |key, tab| reader.service.content(key, tab)),
+        send: Arc::new(move |workspace, command| sender.service.send_and_wait(workspace, command)),
+        content: Arc::new(move |key, tab| reader.service.tab_content(key, tab)),
         notify: Arc::new(move |message| notify(&teller, message)),
         landed: Arc::new(move |repo_root| {
             lander.app_owner.refresh_meta(&*lander.ports.git, repo_root);

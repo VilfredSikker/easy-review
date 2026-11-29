@@ -163,7 +163,7 @@ fn unmoved(
 fn loaded(desktop: &DesktopState, entry: &TabEntry) -> Result<Arc<TabContent>, ErError> {
     desktop
         .service
-        .content(entry.key, &entry.descriptor)
+        .tab_content(entry.key, &entry.descriptor)
         .ok_or_else(|| stale("the tab's diff is not loaded yet"))
 }
 

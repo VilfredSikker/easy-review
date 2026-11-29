@@ -18,8 +18,8 @@ use super::arena_resource_tests::{bucket, local_ports, open, wait_until};
 use super::diff_command_tests::send;
 use super::diff_resource_tests::{fake_ports, opened, raw_diff, with_storage};
 use super::{review_flow_test_state, ReviewFlowTestDir};
-use crate::service::ServiceState;
 use crate::state::DesktopState;
+use er_service::ServiceHost;
 
 /// Drops the queued tasks, opens both gates and waits for every task to
 /// end, so no agent outlives the test. One that did would hold a slot of
@@ -30,7 +30,7 @@ fn release(state: &DesktopState, agent: &Agent) {
         .into_iter()
         .filter(|row| row.status == "queued")
     {
-        state.tasks.cancel_queued(&row.id);
+        state.service.tasks().cancel_queued(&row.id);
     }
     open_gate(&agent.first);
     open_gate(&agent.second);
@@ -59,7 +59,7 @@ fn tasking_on(
     let mut state = review_flow_test_state(dir);
     state.ports = ports.clone();
     let deps = WorkspaceDeps::new(ports);
-    state.service = Arc::new(ServiceState::with_deps(deps, |_| {}).with_config_path(path));
+    state.service = Arc::new(ServiceHost::with_app_records(deps, path, &state.app_owner));
     (state, agent)
 }
 
@@ -792,9 +792,9 @@ fn note(
 ) -> String {
     let content = state
         .service
-        .content(*key, tab)
+        .tab_content(*key, tab)
         .unwrap_or_else(|| panic!("no content"));
-    let written = state.service.send(
+    let written = state.service.send_and_wait(
         &crate::service::actor_key(tab),
         er_service::Command::AddNote {
             context: content.context.clone(),
@@ -814,7 +814,7 @@ fn note(
     match written {
         Ok(er_service::Reply::AnnotationWritten { id }) => {
             wait_until("the note in the content", || {
-                state.service.content(*key, tab).is_some_and(|c| {
+                state.service.tab_content(*key, tab).is_some_and(|c| {
                     c.ai.state
                         .notes
                         .as_ref()
@@ -884,7 +884,7 @@ fn a_note_goes_to_the_agent_on_a_detached_head() {
         let id = note(&state, &tab);
         let content = state
             .service
-            .content(tab.0, &tab.1)
+            .tab_content(tab.0, &tab.1)
             .unwrap_or_else(|| panic!("no content"));
         assert_eq!(
             content.tab.checkout_root, None,

@@ -112,7 +112,7 @@ pub(crate) fn step(action: ReviewFlowAction) -> Step {
 fn ack(desktop: &DesktopState, wire: er_protocol::TabKey, created: Option<String>) -> Ack {
     let annotations = flow_service::entry(desktop, Some(wire))
         .ok()
-        .and_then(|entry| desktop.service.content(entry.key, &entry.descriptor))
+        .and_then(|entry| desktop.service.tab_content(entry.key, &entry.descriptor))
         .map_or(0, |content| er_service::annotations_version(&content));
     Ack {
         changed: vec![

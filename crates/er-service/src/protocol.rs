@@ -942,6 +942,9 @@ pub enum Event {
     TabsChanged {
         revision: u64,
     },
+    /// The app records owner published a resource whose version moved;
+    /// readers fetch the owner's versions.
+    AppRecordsChanged,
     /// A row of the host's task list moved; readers fetch the rows.
     TasksChanged {
         revision: u64,

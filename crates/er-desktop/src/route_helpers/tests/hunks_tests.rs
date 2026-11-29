@@ -70,7 +70,7 @@ fn hunks(
 }
 
 fn content(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> Arc<TabContent> {
-    let content = state.service.content(key, tab);
+    let content = state.service.tab_content(key, tab);
     content.unwrap_or_else(|| panic!("no content"))
 }
 
@@ -80,7 +80,7 @@ fn load(state: &DesktopState, key: TabKey, tab: &TabDescriptor, mode: DiffMode) 
         tab: tab.clone(),
         mode: Some(mode),
     };
-    let loaded = state.service.send(&actor_key(tab), load);
+    let loaded = state.service.send_and_wait(&actor_key(tab), load);
     assert!(loaded.is_ok(), "{loaded:?}");
 }
 
@@ -240,11 +240,12 @@ fn a_rewritten_file_answers_stale_and_never_new_hunks_under_its_old_hash() {
         let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
         let added = state
             .service
-            .send_app(er_service::AppCommand::NewTab { tab: tab.clone() });
+            .registry()
+            .send(er_service::AppCommand::NewTab { tab: tab.clone() });
         assert!(added.is_ok(), "{added:?}");
         let key = state
             .service
-            .app_registry()
+            .registry()
             .tabs_view()
             .active
             .unwrap_or_else(|| panic!("no tab"));

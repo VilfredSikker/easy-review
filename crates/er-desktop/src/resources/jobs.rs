@@ -18,7 +18,7 @@ use crate::state::DesktopState;
 pub fn jobs(desktop: &DesktopState) -> (u64, Resource) {
     // Before the rows, so a row change during the read moves the version
     // past what this answer carries.
-    let tasks_revision = desktop.tasks.clock.revision();
+    let tasks_revision = desktop.service.tasks().clock.revision();
     let JobRows {
         tasks,
         arena_runs,
@@ -62,7 +62,7 @@ pub fn jobs(desktop: &DesktopState) -> (u64, Resource) {
 /// The version `jobs` answers at now. A live part that moved since the last
 /// read moves it, so a progress tick is pushed and a diff publish is not.
 pub fn version(desktop: &DesktopState) -> u64 {
-    let tasks_revision = desktop.tasks.clock.revision();
+    let tasks_revision = desktop.service.tasks().clock.revision();
     let rows = rows(desktop);
     counted(
         desktop,
@@ -73,7 +73,7 @@ pub fn version(desktop: &DesktopState) -> u64 {
 }
 
 fn rows(desktop: &DesktopState) -> JobRows {
-    job_rows(&desktop.service.published_views(), &desktop.tasks)
+    job_rows(&desktop.service.published_views(), desktop.service.tasks())
 }
 
 /// The replies' writes plus the times the live runs or flows differed from

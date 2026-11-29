@@ -149,7 +149,7 @@ fn on(
     let created = apply(&tab)?;
     let annotations = desktop
         .service
-        .content(tab.entry.key, &tab.entry.descriptor)
+        .tab_content(tab.entry.key, &tab.entry.descriptor)
         .map_or(0, |content| er_service::annotations_version(&content));
     Ok(Ack {
         changed: vec![

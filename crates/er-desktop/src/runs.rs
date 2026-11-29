@@ -110,7 +110,7 @@ fn on(
     let tab = crate::arena_service::tab(desktop, wire)?;
     let hooks = tasks::hooks(desktop);
     plan(&RunTab {
-        host: &desktop.tasks,
+        host: desktop.service.tasks(),
         hooks: &hooks,
         content: &tab.content,
     })

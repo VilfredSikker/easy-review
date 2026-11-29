@@ -34,16 +34,16 @@ pub fn spawn(state: crate::state::DesktopState) {
 /// sync for and the workspace's reply; none when it sent nothing.
 pub fn tick(state: &crate::state::DesktopState, synced: &mut Synced) -> Option<Ticked> {
     let desktop = state;
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     let entry = tabs.active_entry()?;
     let pr = crate::resources::pr::status_key(desktop, entry.key)?;
-    let content = desktop.service.content(entry.key, &entry.descriptor)?;
+    let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
     let head_oid = cached_head_oid(desktop.app_owner.pr_cache(), &pr.0, &pr.1, pr.2);
     let (now, ttl) = (Instant::now(), std::time::Duration::from_secs(90));
     if comment_sync_recently_synced(synced.get(&pr), &head_oid, now, ttl) {
         return None;
     }
-    let sent = desktop.service.send(
+    let sent = desktop.service.send_and_wait(
         &crate::service::actor_key(&entry.descriptor),
         er_service::Command::SyncGithubComments {
             context: content.context.clone(),

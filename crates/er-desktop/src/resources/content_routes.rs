@@ -24,7 +24,7 @@ struct Active {
 }
 
 fn active(state: &DesktopState) -> Result<Active, String> {
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let entry = view.active_entry().ok_or("No tab is open")?;
     Ok(Active {
         key: entry.key,
@@ -40,7 +40,7 @@ fn unexpected(reply: &Reply) -> String {
 fn send(state: &DesktopState, tab: &TabDescriptor, command: Command) -> Result<Reply, String> {
     state
         .service
-        .send(&actor_key(tab), command)
+        .send_and_wait(&actor_key(tab), command)
         .map_err(|error| error.to_string())
 }
 
@@ -69,7 +69,7 @@ fn load(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> Result<usize,
     };
     match send(state, tab, command) {
         Ok(reply) => cleared(reply),
-        Err(_) if state.service.content(key, tab).is_some() => Ok(0),
+        Err(_) if state.service.tab_content(key, tab).is_some() => Ok(0),
         Err(error) => Err(error),
     }
 }
@@ -83,7 +83,7 @@ fn active_content(state: &DesktopState) -> Result<(Active, Arc<TabContent>), Str
 
 /// The tab the registry lists under `key`.
 fn listed(state: &DesktopState, key: TabKey) -> Result<Active, String> {
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let entry = view
         .tabs
         .iter()
@@ -97,13 +97,13 @@ fn listed(state: &DesktopState, key: TabKey) -> Result<Active, String> {
 
 /// `entry`'s content, loaded on its first use.
 fn content_of(state: &DesktopState, entry: &Active) -> Result<Arc<TabContent>, String> {
-    if let Some(content) = state.service.content(entry.key, &entry.tab) {
+    if let Some(content) = state.service.tab_content(entry.key, &entry.tab) {
         return Ok(content);
     }
     load(state, entry.key, &entry.tab)?;
     state
         .service
-        .content(entry.key, &entry.tab)
+        .tab_content(entry.key, &entry.tab)
         .ok_or_else(|| "The tab's content did not load".to_string())
 }
 
@@ -111,14 +111,18 @@ fn content_of(state: &DesktopState, entry: &Active) -> Result<Arc<TabContent>, S
 /// registry gave it. With `replace` it takes the active tab's place, whose
 /// content is dropped. A PR that is already open is selected instead.
 pub(crate) fn open(state: &DesktopState, tab: TabDescriptor, replace: bool) -> Result<(), String> {
-    let current = state.service.app_registry().tabs_view();
+    let current = state.service.registry().tabs_view();
     if let Some(open) = current
         .tabs
         .iter()
         .find(|entry| same_pr(&entry.descriptor, &tab))
     {
         app_command(state, AppCommand::SelectTab { key: open.key })?;
-        if state.service.content(open.key, &open.descriptor).is_none() {
+        if state
+            .service
+            .tab_content(open.key, &open.descriptor)
+            .is_none()
+        {
             load(state, open.key, &open.descriptor)?;
         }
         return Ok(());
@@ -143,7 +147,8 @@ pub(crate) fn open(state: &DesktopState, tab: TabDescriptor, replace: bool) -> R
 pub(crate) fn app_command(state: &DesktopState, command: AppCommand) -> Result<TabsView, String> {
     let reply = state
         .service
-        .send_app(command)
+        .registry()
+        .send(command)
         .map_err(|error| error.to_string())?;
     match reply {
         Reply::Tabs(view) => Ok(view),
@@ -157,7 +162,8 @@ fn drop_content(state: &DesktopState, entry: &TabEntry) -> Result<(), String> {
     let drop = Command::DropTab { key: entry.key };
     if let Some(dropped) = state
         .service
-        .send_if_started(&actor_key(&entry.descriptor), drop)
+        .started(&actor_key(&entry.descriptor))
+        .map(|actor| actor.send_and_wait(drop))
     {
         dropped.map_err(|error| error.to_string())?;
     }
@@ -238,7 +244,7 @@ fn tab_of(kind: TabKind, repo_root: String) -> TabDescriptor {
 /// first, since the registry forgets it on close; an actor that is not up
 /// holds no content and is not started for the drop.
 pub(crate) fn close_key(state: &DesktopState, key: TabKey) -> Result<TabsView, String> {
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let entry = view
         .tabs
         .iter()
@@ -255,7 +261,7 @@ pub(crate) fn close_key(state: &DesktopState, key: TabKey) -> Result<TabsView, S
 /// the refresh cleared.
 pub(crate) fn refresh_tab(state: &DesktopState, key: TabKey, force: bool) -> Result<usize, String> {
     let active = listed(state, key)?;
-    if state.service.content(active.key, &active.tab).is_none() {
+    if state.service.tab_content(active.key, &active.tab).is_none() {
         return load(state, active.key, &active.tab);
     }
     let command = Command::RefreshDiff {
@@ -293,7 +299,10 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
     };
     let reviewed_cleared = cleared(send(state, &active.tab, command)?)?;
     // The refresh may have resolved the base again.
-    let synced = state.service.content(key, &active.tab).unwrap_or(content);
+    let synced = state
+        .service
+        .tab_content(key, &active.tab)
+        .unwrap_or(content);
     let tab = &synced.tab;
     let id = tab.identity();
     if !id.is_remote() && tab.pr_number.is_none() && tab.mode == DiffMode::Branch {
@@ -390,7 +399,7 @@ pub(crate) fn change_tab_base(state: &DesktopState, key: TabKey, base: &str) -> 
     send(state, &entry.tab, Command::ChangeBase { key, base })?;
     let changed = state
         .service
-        .content(key, &entry.tab)
+        .tab_content(key, &entry.tab)
         .ok_or("The tab's content did not load")?;
     let base_ref = changed.tab.base_branch.clone();
     app_command(state, AppCommand::SetBaseRef { key, base_ref })?;

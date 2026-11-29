@@ -64,7 +64,7 @@ fn open(state: &DesktopState, dir: &Path, name: &str) -> TabKey {
     let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
     let opened = content_routes::open(state, tab, false);
     assert!(opened.is_ok(), "{opened:?}");
-    let active = state.service.app_registry().tabs_view().active;
+    let active = state.service.registry().tabs_view().active;
     active.unwrap_or_else(|| panic!("no active tab"))
 }
 
@@ -245,16 +245,17 @@ fn readme_tab(state: &DesktopState, root: &Path) -> (TabKey, TabDescriptor) {
     let tab = content_routes::working_tab(canonical(root).to_string_lossy().into_owned());
     let added = state
         .service
-        .send_app(AppCommand::NewTab { tab: tab.clone() });
+        .registry()
+        .send(AppCommand::NewTab { tab: tab.clone() });
     assert!(added.is_ok(), "{added:?}");
-    let key = state.service.app_registry().tabs_view().active;
+    let key = state.service.registry().tabs_view().active;
     let key = key.unwrap_or_else(|| panic!("no tab"));
     let load = er_service::Command::LoadTab {
         key,
         tab: tab.clone(),
         mode: Some(DiffMode::Unstaged),
     };
-    assert!(state.service.send(&actor_key(&tab), load).is_ok());
+    assert!(state.service.send_and_wait(&actor_key(&tab), load).is_ok());
     (key, tab)
 }
 
@@ -308,7 +309,7 @@ fn a_document_thread_is_checked_against_its_own_tabs_preview() {
         std::fs::write(root.join("README.md"), "# three\n").unwrap_or_else(|e| panic!("{e}"));
         assert!(content_routes::refresh_tab(&state, key, false).is_ok());
         let notes = || {
-            let content = state.service.content(key, &tab);
+            let content = state.service.tab_content(key, &tab);
             let notes = content.and_then(|c| c.ai.state.notes.as_ref().map(|n| n.notes.len()));
             notes.unwrap_or(0)
         };

@@ -18,7 +18,6 @@ use crate::browser_webview::TabWebviews;
 use crate::resources::content_routes;
 use crate::resources::send::{apply, Effects};
 use crate::route_helpers::DesktopState;
-use crate::service::ServiceState;
 use crate::view_state::ViewStateHandle;
 
 const REMOTE: &str = "acme/widgets";
@@ -73,7 +72,7 @@ fn remote_overview() -> er_engine::github::PrOverviewData {
 pub(super) fn state(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
-    state.service = Arc::new(ServiceState::with_settings_path(ports(), settings));
+    state.service = crate::service::test_host(ports(), settings, &state.app_owner);
     state
 }
 
@@ -159,7 +158,7 @@ pub(super) fn send_on_a_thread(
 fn send_tab_command(state: &DesktopState, command: Command) -> er_service::TabsView {
     let what = format!("{command:?}");
     let ack = send_on_a_thread(state, command, None).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let version = crate::resources::version(state, ResourceKey::Tabs);
     let version = version.unwrap_or_else(|e| panic!("{what}: {e:?}"));
     assert!(version.0 >= view.revision, "{what}: {version:?}");
@@ -180,7 +179,7 @@ fn wire(key: TabKey) -> er_protocol::TabKey {
 
 /// The kinds and labels the registry lists, in strip order.
 fn strip(state: &DesktopState) -> Vec<(TabKind, String)> {
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     er_service::tabs_resource(&view)
         .tabs
         .into_iter()
@@ -219,7 +218,7 @@ fn every_tab_command_and_open_answers_through_er_send() {
             ]
         );
 
-        let first = state.service.app_registry().tabs_view().tabs[0].key;
+        let first = state.service.registry().tabs_view().tabs[0].key;
         let view = send_tab_command(&state, Command::SelectTab { key: wire(first) });
         assert_eq!(view.active, Some(first));
         let view = send_tab_command(
@@ -266,11 +265,11 @@ fn every_tab_command_and_open_answers_through_er_send() {
         ];
         for open in opens {
             let what = format!("{open:?}");
-            let before = state.service.app_registry().tabs_view().tabs.len();
+            let before = state.service.registry().tabs_view().tabs.len();
             let view = send_tab_command(&state, open);
             assert_eq!(view.tabs.len(), before + 1, "{what}");
         }
-        let rows = er_service::tabs_resource(&state.service.app_registry().tabs_view()).tabs;
+        let rows = er_service::tabs_resource(&state.service.registry().tabs_view()).tabs;
         let tail: Vec<_> = rows[rows.len() - 5..]
             .iter()
             .map(|row| (row.kind, row.label.clone()))
@@ -320,7 +319,7 @@ fn two_tabs(state: &DesktopState, dir: &ReviewFlowTestDir) -> (TabKey, TabKey) {
         });
         assert!(opened.is_ok(), "{opened:?}");
     }
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let keys = (view.tabs[0].key, view.tabs[1].key);
     assert_eq!(view.active, Some(keys.1));
     keys
@@ -543,7 +542,7 @@ fn the_open_target_reports_its_median() {
             if run >= WARMUP {
                 samples.push(started.elapsed());
             }
-            let opened = state.service.app_registry().tabs_view().active;
+            let opened = state.service.registry().tabs_view().active;
             if let Some(opened) = opened.filter(|key| *key != first) {
                 let close = Command::CloseTab { key: wire(opened) };
                 let _ = apply(&state, close, &effects);

@@ -390,10 +390,7 @@ fn the_probe_target_reads_the_registry() {
             base_ref: None,
             extra: Default::default(),
         };
-        let sent = state
-            .service
-            .app_registry()
-            .send(AppCommand::NewTab { tab });
+        let sent = state.service.registry().send(AppCommand::NewTab { tab });
         assert!(sent.is_ok(), "{sent:?}");
         assert_eq!(
             pr_head_probe_target(&state),

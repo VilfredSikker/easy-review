@@ -12,8 +12,9 @@ use crate::page_view::{WatchStatusSnapshot, WatchStatusState};
 #[derive(Clone)]
 pub struct DesktopState {
     pub ports: er_engine::ports::Ports,
-    /// Workspace actors for the command path (ADR 0067).
-    pub service: Arc<crate::service::ServiceState>,
+    /// Workspace actors for the command path (ADR 0067), the app registry,
+    /// and the task host whose rows `jobs` lists.
+    pub service: Arc<er_service::ServiceHost>,
     /// Desktop-only view state (ADR 0068).
     pub view: crate::view_state::ViewStateHandle,
     /// The `origin/<base>` oid a sync last fetched, keyed by
@@ -47,8 +48,6 @@ pub struct DesktopState {
     /// How many times the tab rows' values from outside their descriptors
     /// have moved.
     pub live_tabs: LiveTabs,
-    /// The background agent tasks the flag path runs, which `jobs` lists.
-    pub tasks: er_service::TaskHost,
 }
 
 /// A count of the changes seen in the live runs and review flows `jobs`
