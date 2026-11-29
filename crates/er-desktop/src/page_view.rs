@@ -186,23 +186,6 @@ pub fn resolve_github_status_key_for(
         })
 }
 
-/// The reviewer list for a PR. The author is left out: their reviews are
-/// replies on their own PR, not reviews of it.
-pub fn github_reviewers(
-    overview: &er_engine::github::PrOverviewFull,
-    reviews: &[er_engine::github::PrReview],
-) -> Vec<GhReviewerSummary> {
-    er_engine::github::pr_reviewers(&overview.author, &overview.review_requests, reviews)
-        .into_iter()
-        .map(|r| GhReviewerSummary {
-            reviewer: r.reviewer,
-            is_team: r.is_team,
-            requested: r.requested,
-            state: r.state,
-        })
-        .collect()
-}
-
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 // ── Builder ──────────────────────────────────────────────────────────────────

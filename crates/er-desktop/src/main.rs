@@ -915,10 +915,7 @@ fn main() {
                 .service
                 .app_registry()
                 .prune_pr_open_cache(&pr_open_keep);
-            if let Ok(mut map) = gh_status_cache.lock() {
-                gh_status_cache::prune_gh_status_cache(&mut map, &gh_status_keep);
-            }
-            gh_status_cache::save_persisted_gh_status_cache(&gh_status_cache);
+            app_owner.prune_statuses(&gh_status_keep);
         }
     }
 

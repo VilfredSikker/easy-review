@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use er_engine::github::GitHub;
 
 use super::{lock, AppOwner};
-use crate::app_records::sidebar::PrInfo;
+use crate::app_records::sidebar::{GithubStatusSnapshot, PrInfo};
 use crate::app_records::{gh_status_cache, pr_cache, status_fetch};
 
 /// A status's key: `(owner, repo, number)`.
@@ -153,11 +153,31 @@ impl AppOwner {
             return false;
         };
         let key = (owner.to_string(), repo.to_string(), number);
+        self.store_github_status(key, ticket, status)
+    }
+
+    /// Stores a fetched status under its ticket, then publishes, so
+    /// `pr_status` moves with the store and no later write has to wake it.
+    /// Answers whether it stored.
+    pub fn store_github_status(
+        &self,
+        key: StatusKey,
+        ticket: u64,
+        status: GithubStatusSnapshot,
+    ) -> bool {
         let stored = gh_status_cache::store_fetched(&self.gh_status, key, ticket, status);
         if stored {
             self.publish();
         }
         stored
+    }
+
+    /// Drops every held status outside `keep`, publishes, then saves, so a
+    /// pruned status leaves `pr_status` with the prune.
+    pub fn prune_statuses(&self, keep: &HashSet<StatusKey>) {
+        gh_status_cache::prune_gh_status_cache(&mut lock(&self.gh_status), keep);
+        self.publish();
+        gh_status_cache::save_persisted_gh_status_cache(&self.gh_status);
     }
 
     /// Starts a status fetch of `(owner, repo, number)` on a thread of its
