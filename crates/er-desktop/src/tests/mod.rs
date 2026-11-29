@@ -53,7 +53,7 @@ impl ReviewFlowTestDir {
 }
 
 #[cfg(test)]
-pub(crate) fn git_fixture_command(repo: &std::path::Path, args: &[&str]) {
+fn git_fixture_command(repo: &std::path::Path, args: &[&str]) {
     let output = std::process::Command::new("git")
         .args(args)
         .current_dir(repo)
@@ -108,7 +108,7 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
 
 /// Runs `body` on another thread. A body that blocks trips the deadline
 /// instead of hanging the suite.
-pub(crate) fn on_a_thread<T: Send + 'static>(
+fn on_a_thread<T: Send + 'static>(
     state: &DesktopState,
     what: &str,
     body: impl FnOnce(&DesktopState) -> T + Send + 'static,
@@ -127,7 +127,7 @@ pub(crate) fn on_a_thread<T: Send + 'static>(
 }
 
 /// The registry's active tab.
-pub(crate) fn active_key(state: &DesktopState) -> er_engine::TabKey {
+fn active_key(state: &DesktopState) -> er_engine::TabKey {
     let active = state.service.registry().tabs_view().active;
     active.unwrap_or_else(|| panic!("no active tab"))
 }

@@ -162,7 +162,7 @@ pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64)
 
 /// Current time as epoch seconds, in the same format `fetch_github_status`
 ///
-/// writes to `GithubStatusSnapshot.last_updated` (`route_helpers.rs`).
+/// writes to `GithubStatusSnapshot.last_updated` (`status_fetch.rs`).
 /// `now_secs` is a parameter on `status_is_fresh` (not called internally) so
 /// callers can pass a fixed value in tests; this just centralizes the
 /// `SystemTime` boilerplate for the two real call sites (`kick_active_gh_status`
