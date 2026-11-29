@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { tourEmptyCopy } from "./tourEmpty";
-import type { OtherBucketSnapshot } from "./pageTypes";
+import type { OtherBucketView } from "./pageTypes";
 
-const other = (over: Partial<OtherBucketSnapshot>): OtherBucketSnapshot => ({
+const other = (over: Partial<OtherBucketView>): OtherBucketView => ({
   view: "pr",
   has_triage: false,
   has_review: false,

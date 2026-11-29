@@ -1,4 +1,4 @@
-import type { ChecklistItemSnapshot } from "./pageTypes";
+import type { ChecklistItemView } from "./pageTypes";
 
 /**
  * The categories the general-review prompt asks for, in the order an
@@ -30,11 +30,11 @@ const CATEGORY_LABELS: Record<string, string> = {
 export interface ChecklistGroup {
   category: string;
   label: string;
-  rows: { index: number; item: ChecklistItemSnapshot }[];
+  rows: { index: number; item: ChecklistItemView }[];
 }
 
 /** Group rows by category without reordering within a category. */
-export function groupChecklistItems(items: ChecklistItemSnapshot[]): ChecklistGroup[] {
+export function groupChecklistItems(items: ChecklistItemView[]): ChecklistGroup[] {
   const byCategory = new Map<string, ChecklistGroup>();
   items.forEach((item, index) => {
     const category = item.category.trim();
@@ -61,6 +61,6 @@ export function checklistCategoryLabel(category: string): string {
 }
 
 /** "4/7" for the card header, or "0/0" for an empty checklist. */
-export function checklistProgress(items: ChecklistItemSnapshot[]): string {
+export function checklistProgress(items: ChecklistItemView[]): string {
   return `${items.filter((i) => i.checked).length}/${items.length}`;
 }

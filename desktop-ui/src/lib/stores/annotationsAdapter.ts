@@ -6,14 +6,14 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { UiAnnotation as WireUiAnnotation } from "$lib/protocol/generated/UiAnnotation";
 import type {
   AiAction,
-  AiSnapshot,
+  Ai,
   PageView,
-  FindingResponseSnapshot,
+  FindingResponseView,
   FlatFinding,
-  OtherBucketSnapshot,
+  OtherBucketView,
   ThreadMessage,
-  ThreadSnapshot,
-  TourSnapshot,
+  ThreadView,
+  TourView,
   UiAnnotation,
 } from "$lib/pageTypes";
 import { withPending, type PendingPaint } from "./annotationWrites";
@@ -35,7 +35,7 @@ function thinkingReply(aiAction: string | null): ThreadMessage {
   return { ...reply, origin: "thread_reply", ...(aiAction ? { ai_action: aiAction as AiAction } : {}) };
 }
 
-const THINKING_RESPONSE: FindingResponseSnapshot = {
+const THINKING_RESPONSE: FindingResponseView = {
   id: "",
   author: "AI",
   kind: "ai",
@@ -51,15 +51,15 @@ const THINKING_RESPONSE: FindingResponseSnapshot = {
  * on: a "…thinking" reply after a thread's last, and a "…thinking" response
  * after a finding's, keyed as `jobs` keys them.
  */
-export function joinJobs(ai: AiAnnotations, jobs: Jobs | null): AiSnapshot {
+export function joinJobs(ai: AiAnnotations, jobs: Jobs | null): Ai {
   const pending = new Map((jobs?.ai_replies ?? []).map((job) => [job.target, job]));
-  const thread = (t: ThreadSnapshot): ThreadSnapshot => {
+  const thread = (t: ThreadView): ThreadView => {
     const job = pending.get(t.id);
     return job ? { ...t, replies: [...t.replies, thinkingReply(job.ai_action)] } : t;
   };
   const finding = (f: FlatFinding): FlatFinding =>
     pending.has(`finding:${f.id}`) ? { ...f, responses: [...(f.responses ?? []), THINKING_RESPONSE] } : f;
-  const wire = ai as unknown as AiSnapshot;
+  const wire = ai as unknown as Ai;
   return {
     ...wire,
     threads: wire.threads.map(thread),
@@ -110,12 +110,12 @@ export class AnnotationsAdapter {
   }
 
   /** `held`'s AI slice with the in-flight replies and the pending writes on it. */
-  private ai(held: Annotations): AiSnapshot {
+  private ai(held: Annotations): Ai {
     return withPending(joinJobs(held.ai, this.jobs()), this.deps.paints?.() ?? []);
   }
 
   /** The joined threads DiffView draws on its hunks; null while the snapshot serves them. */
-  threads(): ThreadSnapshot[] | null {
+  threads(): ThreadView[] | null {
     const held = this.held();
     return held ? this.ai(held).threads : null;
   }
@@ -129,8 +129,8 @@ export class AnnotationsAdapter {
     return {
       ...raw,
       ai: this.ai(held),
-      tour: held.tour as TourSnapshot,
-      other_bucket: held.other_bucket as OtherBucketSnapshot | null,
+      tour: held.tour as TourView,
+      other_bucket: held.other_bucket as OtherBucketView | null,
       ...(ui?.kind === "ui_annotations" ? { ui_annotations: uiRows(ui.rows) } : {}),
     };
   }

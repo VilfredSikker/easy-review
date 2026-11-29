@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { extChip, hiddenFindingCounts, toggledPath, toggledPaths } from "./fileTreeModel";
-import type { AiSnapshot, Confidence, FlatFinding } from "./pageTypes";
+import type { Ai, Confidence, FlatFinding } from "./pageTypes";
 
 describe("extChip", () => {
   test.each([
@@ -49,7 +49,7 @@ describe("hiddenFindingCounts", () => {
     const ai = {
       findings: [f("a", "confirmed"), f("a", "tentative"), f("a", "informational"), f("b", "dropped")],
       min_trust_default: "confirmed",
-    } as Pick<AiSnapshot, "findings" | "min_trust_default">;
+    } as Pick<Ai, "findings" | "min_trust_default">;
     const counts = hiddenFindingCounts(ai, (fallback) => fallback);
     expect([...counts]).toEqual([["a", 2], ["b", 1]]);
   });

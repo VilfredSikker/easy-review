@@ -11,7 +11,7 @@ import {
   type ParsedAddThread,
 } from "$lib/optimisticComment";
 import { profileLog } from "$lib/profileLog";
-import type { AiSnapshot, FlatFinding, ThreadMessage, ThreadSnapshot } from "$lib/pageTypes";
+import type { Ai, FlatFinding, ThreadMessage, ThreadView } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
 type Args = Record<string, unknown>;
@@ -22,7 +22,7 @@ type Args = Record<string, unknown>;
  * the id the write sends as its `clientId`, so the confirmed row is the same.
  */
 export interface PendingPaint {
-  threads: ThreadSnapshot[];
+  threads: ThreadView[];
   replies: { parentId: string; reply: ThreadMessage }[];
   hidden: string[];
 }
@@ -32,7 +32,7 @@ export interface PendingPaint {
  * server's, their replies after a thread's last, the threads they take away
  * left out. A row the server already holds is not drawn twice.
  */
-export function withPending(ai: AiSnapshot, paints: readonly PendingPaint[]): AiSnapshot {
+export function withPending(ai: Ai, paints: readonly PendingPaint[]): Ai {
   if (paints.length === 0) return ai;
   const hidden = new Set(paints.flatMap((paint) => paint.hidden));
   const held = new Set(ai.threads.map((thread) => thread.id));
@@ -50,7 +50,7 @@ export function withPending(ai: AiSnapshot, paints: readonly PendingPaint[]): Ai
 }
 
 /** The id prefix each sidecar keeps; a client id with another prefix is replaced on the server. */
-const ID_PREFIX: Record<ThreadSnapshot["kind"], string> = { comment: "c", note: "n", question: "q" };
+const ID_PREFIX: Record<ThreadView["kind"], string> = { comment: "c", note: "n", question: "q" };
 
 /** The annotation writes `er_send` carries. */
 const ROUTED: ReadonlySet<string> = new Set([
@@ -102,7 +102,7 @@ function you(id: string, body: string): ThreadMessage {
 }
 
 /** `id` when it carries the sidecar's prefix, else a fresh one that does. */
-function clientId(id: unknown, kind: ThreadSnapshot["kind"]): string {
+function clientId(id: unknown, kind: ThreadView["kind"]): string {
   const prefix = ID_PREFIX[kind];
   const given = text(id);
   return given?.startsWith(`${prefix}-`) ? given : nextOptimisticId({ prefix });
@@ -112,7 +112,7 @@ function lineTarget(parsed: Pick<ParsedAddThread, "file" | "hunkIdx" | "lineNum"
   return { file: parsed.file, hunkIdx: parsed.hunkIdx, lineNum: parsed.lineNum, lineNumEnd: parsed.lineNumEnd };
 }
 
-function findFinding(ai: AiSnapshot | null, id: string): FlatFinding | undefined {
+function findFinding(ai: Ai | null, id: string): FlatFinding | undefined {
   const lists = [ai?.findings, ai?.resolved_findings, ai?.dropped_findings];
   return lists.flatMap((list) => list ?? []).find((finding) => finding.id === id);
 }
@@ -125,7 +125,7 @@ interface Write {
 const NO_PAINT = { threads: [], replies: [], hidden: [] };
 
 /** A thread the page paints for a create, with `id` as its row id. */
-function paintedThread(kind: ThreadSnapshot["kind"], parsed: ParsedAddThread, id: string): ThreadSnapshot {
+function paintedThread(kind: ThreadView["kind"], parsed: ParsedAddThread, id: string): ThreadView {
   return buildOptimisticThreadForKind(kind, parsed, "", parsed.file, { id }).thread;
 }
 
@@ -140,7 +140,7 @@ function addThread(command: string, a: Args, tab: TabKey, view: PaintedView): Wr
   return { command: wire, paint: { ...NO_PAINT, threads: [paintedThread(kind, parsed, id)] } };
 }
 
-function replyToThread(a: Args, tab: TabKey, view: PaintedView, ai: AiSnapshot | null): Write | null {
+function replyToThread(a: Args, tab: TabKey, view: PaintedView, ai: Ai | null): Write | null {
   const parentId = text(pick(a, "parentId", "parent_id"));
   const body = text(a.text)?.trim() ?? "";
   if (!parentId || !body) return null;
@@ -152,7 +152,7 @@ function replyToThread(a: Args, tab: TabKey, view: PaintedView, ai: AiSnapshot |
 }
 
 /** A question turned into a note: the question goes and the note shows until the server's row replaces it. */
-function promoteToNote(a: Args, tab: TabKey, view: PaintedView, ai: AiSnapshot | null): Write | null {
+function promoteToNote(a: Args, tab: TabKey, view: PaintedView, ai: Ai | null): Write | null {
   const id = text(a.id);
   if (!id) return null;
   const body = text(a.body);
@@ -172,7 +172,7 @@ function promoteToNote(a: Args, tab: TabKey, view: PaintedView, ai: AiSnapshot |
 }
 
 /** A reply to a finding: appended to its thread, or a new comment thread when it has none. */
-function replyToFinding(a: Args, tab: TabKey, view: PaintedView, ai: AiSnapshot | null): Write | null {
+function replyToFinding(a: Args, tab: TabKey, view: PaintedView, ai: Ai | null): Write | null {
   const findingId = text(pick(a, "findingId", "finding_id"));
   const body = text(a.body)?.trim() ?? "";
   if (!findingId || !body) return null;
@@ -219,7 +219,7 @@ export function annotationWrite(
   a: Args,
   tab: TabKey,
   view: PaintedView,
-  ai: AiSnapshot | null,
+  ai: Ai | null,
 ): Write | null {
   const id = text(a.id) ?? "";
   const body = text(a.body);
@@ -336,7 +336,7 @@ interface AnnotationWritesDeps {
   /** The registry's active tab, the one the page paints. */
   activeKey: () => TabKey | null;
   /** The AI slice the page shows, where a write finds the thread or finding it names. */
-  shownAi: () => AiSnapshot | null;
+  shownAi: () => Ai | null;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { viewIdentity as identityOf } from "./viewIdentity";
-import type { PageView, FileView, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FileView, ThreadView } from "./pageTypes";
 
 export const ADD_THREAD_COMMANDS = ["add_question", "add_note"] as const;
 
@@ -18,7 +18,7 @@ export interface OptimisticThread {
   id: string;
   hunkIdx: number;
   filePath: string;
-  thread: ThreadSnapshot;
+  thread: ThreadView;
   viewIdentity: string;
 }
 
@@ -60,7 +60,7 @@ function pick(args: Record<string, unknown>, camel: string, snake: string): unkn
   return args[camel] ?? args[snake];
 }
 
-function threadKind(command: AddThreadCommand): ThreadSnapshot["kind"] {
+function threadKind(command: AddThreadCommand): ThreadView["kind"] {
   if (command === "add_note") return "note";
   return "question";
 }
@@ -88,7 +88,7 @@ export function parseAddThreadArgs(
   };
 }
 
-const KIND_ID_PREFIX: Record<ThreadSnapshot["kind"], string> = {
+const KIND_ID_PREFIX: Record<ThreadView["kind"], string> = {
   comment: "c",
   note: "n",
   question: "q",
@@ -112,7 +112,7 @@ export function buildOptimisticThread(
 
 /** A thread of an explicit kind, for a local reply that creates a comment thread. */
 export function buildOptimisticThreadForKind(
-  kind: ThreadSnapshot["kind"],
+  kind: ThreadView["kind"],
   parsed: ParsedAddThread,
   viewIdentity: string,
   filePath: string,
@@ -121,7 +121,7 @@ export function buildOptimisticThreadForKind(
   const id = opts?.id ?? nextOptimisticId({ prefix: KIND_ID_PREFIX[kind] });
   const timestamp = opts?.nowIso ?? new Date().toISOString();
   const line = parsed.lineNum ?? 0;
-  const thread: ThreadSnapshot = {
+  const thread: ThreadView = {
     id,
     kind,
     file: filePath,
@@ -149,7 +149,7 @@ function fileForPending(snap: PageView, pending: OptimisticThread): FileView | u
   return snap.files.find((f) => f.path === pending.filePath);
 }
 
-function bumpAiCounts(snap: PageView, kind: ThreadSnapshot["kind"], delta: number): void {
+function bumpAiCounts(snap: PageView, kind: ThreadView["kind"], delta: number): void {
   const clamp = (n: number) => Math.max(0, n + delta);
   if (kind === "comment") {
     snap.ai.comments = clamp(snap.ai.comments);
@@ -161,13 +161,13 @@ function bumpAiCounts(snap: PageView, kind: ThreadSnapshot["kind"], delta: numbe
   }
 }
 
-function bumpFileCounts(file: FileView, kind: ThreadSnapshot["kind"], delta: number): void {
+function bumpFileCounts(file: FileView, kind: ThreadView["kind"], delta: number): void {
   const clamp = (n: number) => Math.max(0, n + delta);
   if (kind === "comment") file.comment_count = clamp(file.comment_count);
   else if (kind === "question") file.question_count = clamp(file.question_count);
 }
 
-const KIND_ORDER: Record<ThreadSnapshot["kind"], number> = {
+const KIND_ORDER: Record<ThreadView["kind"], number> = {
   question: 0,
   note: 1,
   comment: 2,
@@ -181,9 +181,9 @@ const KIND_ORDER: Record<ThreadSnapshot["kind"], number> = {
  * hits instead of rebuilding every row.
  */
 export function insertThreadInKindOrder(
-  threads: ThreadSnapshot[],
-  thread: ThreadSnapshot,
-): ThreadSnapshot[] {
+  threads: ThreadView[],
+  thread: ThreadView,
+): ThreadView[] {
   const rank = KIND_ORDER[thread.kind] ?? KIND_ORDER.comment;
   let at = threads.length;
   for (let i = 0; i < threads.length; i++) {

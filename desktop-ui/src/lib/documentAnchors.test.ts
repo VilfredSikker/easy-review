@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { hunkForLines, quotedBody, quoteSourceLines, threadsByBlock } from "./documentAnchors";
 import { documentTextBlocks, type DocumentBlock } from "./documentPreview";
-import type { FileView, Line, ThreadSnapshot } from "./pageTypes";
+import type { FileView, Line, ThreadView } from "./pageTypes";
 
 const SOURCE = [
   "# Design", //                                   1
@@ -88,8 +88,8 @@ describe("quotedBody", () => {
   });
 });
 
-function thread(id: string, lineNum: number, extra: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
-  return { id, file: "README.md", line: lineNum, side: "RIGHT", resolved: false, ...extra } as ThreadSnapshot;
+function thread(id: string, lineNum: number, extra: Partial<ThreadView> = {}): ThreadView {
+  return { id, file: "README.md", line: lineNum, side: "RIGHT", resolved: false, ...extra } as ThreadView;
 }
 
 describe("threadsByBlock", () => {

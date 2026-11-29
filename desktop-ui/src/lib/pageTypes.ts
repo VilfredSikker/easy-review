@@ -33,7 +33,7 @@ export interface ThreadMessage {
   ai_action?: AiAction;
 }
 
-export interface FindingResponseSnapshot {
+export interface FindingResponseView {
   id: string;
   author: string;
   kind: "you" | "human" | "ai";
@@ -46,7 +46,7 @@ export interface FindingResponseSnapshot {
   deletable: boolean;
 }
 
-export interface ThreadSnapshot {
+export interface ThreadView {
   id: string;
   kind: "comment" | "question" | "note";
   file: string;
@@ -77,7 +77,7 @@ export interface HunkView {
   new_start: number;
   new_count: number;
   lines: Line[];
-  threads: ThreadSnapshot[];
+  threads: ThreadView[];
 }
 
 export type FileKind = "production" | "test" | "storybook" | "generated" | "docs";
@@ -183,7 +183,7 @@ export interface Pillar {
   totalCount: number;
 }
 
-export interface TourSnapshot {
+export interface TourView {
   /** True when a guided tour exists for the current view context (PR vs branch). */
   available: boolean;
   /** True when the tour matches the current diff. When false and `available`,
@@ -207,7 +207,7 @@ export interface TourSnapshot {
  * matching diff hash (ADR 0025): when `tour_shared`, this view's tour *is*
  * that bucket's, so never claim "no tour" here while `tour.available`.
  */
-export interface OtherBucketSnapshot {
+export interface OtherBucketView {
   view: "pr" | "branch";
   has_triage: boolean;
   has_review: boolean;
@@ -220,7 +220,7 @@ export interface OtherBucketSnapshot {
   same_diff: boolean;
 }
 
-export interface FilterSuggestionSnapshot {
+export interface FilterSuggestionView {
   kind: "kind" | "preset" | "history";
   name: string;
   expr: string;
@@ -277,31 +277,31 @@ export interface FlatFinding {
   /** Id of the root comment thread created via "Ask AI" for this finding. */
   thread_id: string | null;
   /** AI validation replies stored on the finding in review.json. */
-  responses?: FindingResponseSnapshot[];
+  responses?: FindingResponseView[];
 }
 
 /** Per-file risk assessment from review.json — distinct from line findings. */
-export interface FileRiskSnapshot {
+export interface FileRiskView {
   path: string;
   risk: "high" | "med" | "low";
   risk_reason: string;
   summary: string;
 }
 
-export interface TriagePriorityFileSnapshot {
+export interface TriagePriorityFileView {
   path: string;
   reason: string;
   risk: string;
 }
 
-export interface TriageSnapshot {
+export interface TriageView {
   fresh: boolean;
   first_impression: string;
   verdict_primary: string;
   experts: string[];
   rationale: string;
   confidence: string;
-  priority_files: TriagePriorityFileSnapshot[];
+  priority_files: TriagePriorityFileView[];
   files_changed: number;
   approx_risk: string;
   domains: string[];
@@ -334,7 +334,7 @@ export interface TriageReviewUpdate {
   /** Lenses whose findings are in the review: General, Security, … */
   reviewed_by: string[];
   /** Triage's priority files regraded, plus files only the review flagged. */
-  priority_files: TriagePriorityFileSnapshot[];
+  priority_files: TriagePriorityFileView[];
   created_at: string;
 }
 
@@ -377,7 +377,7 @@ export interface ReviewFlowRecord {
   draining: boolean;
 }
 
-export interface ChecklistItemSnapshot {
+export interface ChecklistItemView {
   id: string;
   text: string;
   /** Outcome category (`schema` / `tests` / `api` / `auth` / `plan`) — free-form,
@@ -390,21 +390,21 @@ export interface ChecklistItemSnapshot {
   related_files: string[];
 }
 
-export interface ChecklistSnapshot {
+export interface ChecklistView {
   /** File order is the toggle address: this array index goes back over IPC. */
-  items: ChecklistItemSnapshot[];
+  items: ChecklistItemView[];
   /** False when the checklist was generated against a different diff. */
   fresh: boolean;
 }
 
-export interface DiagramPresetSnapshot {
+export interface DiagramPresetView {
   /** "mental-model" | "subsystems" | "flows" */
   kind: string;
   label: string;
   description: string;
 }
 
-export interface DiagramSnapshot {
+export interface DiagramView {
   /** File-stem id (`diagrams/<id>.json`) — delete/regenerate target. */
   id: string;
   /** "mental-model" | "subsystems" | "flows" | "custom" */
@@ -419,7 +419,7 @@ export interface DiagramSnapshot {
   created_at: string;
 }
 
-export interface AiSnapshot {
+export interface Ai {
   fresh: boolean;
   stale_reason: string | null;
   summary_markdown: string | null;
@@ -433,7 +433,7 @@ export interface AiSnapshot {
   comments: number;
   questions: number;
   notes: number;
-  threads: ThreadSnapshot[];
+  threads: ThreadView[];
   findings: FlatFinding[];
   /** Findings the arbiter ruled out, or folded into another. Reported so the
    *  card can say how many it is not showing. */
@@ -445,7 +445,7 @@ export interface AiSnapshot {
   /** Findings whose confidence the arbiter regraded. */
   arbiter_regraded: number;
   /** Per-file risk assessments from review.json (not counted as findings). */
-  file_risks: FileRiskSnapshot[];
+  file_risks: FileRiskView[];
   /** Findings the user has resolved. Out of `findings` so nothing reading that
    *  list changes meaning; the diff view shows these behind a toggle. */
   resolved_findings: FlatFinding[];
@@ -462,14 +462,14 @@ export interface AiSnapshot {
   has_review_json: boolean;
   /** Top-level GitHub comments eligible for batch validate (!resolved, !outdated). */
   eligible_comment_count: number;
-  triage: TriageSnapshot | null;
+  triage: TriageView | null;
   /** The review checklist (`checklist.json`) — the outcomes a human verifies.
    *  Null when the view bucket has none. */
-  checklist: ChecklistSnapshot | null;
+  checklist: ChecklistView | null;
   /** Mermaid diagrams of the diff (`diagrams/*.json`), for the Context tab. */
-  diagrams: DiagramSnapshot[];
+  diagrams: DiagramView[];
   /** Built-in generate presets from the engine catalog (never hand-rolled in UI). */
-  diagram_presets: DiagramPresetSnapshot[];
+  diagram_presets: DiagramPresetView[];
 }
 
 export interface PrSnapshot {
@@ -809,7 +809,7 @@ export interface PageView {
     total: ScopeStat;
     code: ScopeStat;
   };
-  ai: AiSnapshot;
+  ai: Ai;
   /** Review flow for the active managed diff bucket, when one exists. */
   review_flow?: ReviewFlowRecord | null;
   /** Exact active bucket identity used by flow commands, even while idle. */
@@ -857,7 +857,7 @@ export interface PageView {
   /** Claude Code effort level (`low` … `max`). */
   active_ai_effort?: string | null;
   /** Filter presets + recent filter history for the active tab. */
-  filter_suggestions?: FilterSuggestionSnapshot[];
+  filter_suggestions?: FilterSuggestionView[];
   /** Session-scoped background review tasks across all tabs. */
   background_tasks?: BackgroundTaskSnapshot[];
   inbox_items?: InboxItemSnapshot[];
@@ -867,10 +867,10 @@ export interface PageView {
   active_arena_run?: string | null;
   arena_runs?: import("./types/arena").ArenaRunSummary[];
   /** Guided tour for the active tab. `available` drives the Guide tab. */
-  tour?: TourSnapshot;
+  tour?: TourView;
   /** The other view's artifacts, on a local PR tab in its Local branch or PR
    *  diff view; null elsewhere. A chrome-only poll does not read it. */
-  other_bucket?: OtherBucketSnapshot | null;
+  other_bucket?: OtherBucketView | null;
   /** Active arena runs across all tabs (tab-independent background runs). */
   background_arena_runs?: import("./types/arena").ArenaRunSummary[];
   /** Desktop app version from the backend (`CARGO_PKG_VERSION`). */
@@ -1088,7 +1088,7 @@ export interface RefreshAiModelsResponse {
 }
 
 /** One declared risk rule, for the Settings rule table. */
-export interface RiskRuleSnapshot {
+export interface RiskRuleView {
   pattern: string;
   /** The canonical tier, or the text as written when it does not read. */
   tier: string;
@@ -1101,7 +1101,7 @@ export interface RiskRuleSnapshot {
 }
 
 /** One changed file resolved against the risk rules. */
-export interface RiskFileSnapshot {
+export interface RiskFileView {
   path: string;
   tier: RiskTier;
   /** Null when a default, or nothing, answered. */
@@ -1115,7 +1115,7 @@ export interface RiskRulesView {
   /** Rises each time these rules change. */
   version: number;
   /** The repo's project rules, then the user's. */
-  rules: RiskRuleSnapshot[];
+  rules: RiskRuleView[];
   /** What a path no rule claims resolves to. */
   default: RiskTier;
 }
@@ -1123,9 +1123,9 @@ export interface RiskRulesView {
 /** The caller's paths resolved against one repo's rules (`get_risk_files`). */
 export interface RiskFilesView {
   /** The rules, with `fileCount` counted over the paths. */
-  rules: RiskRuleSnapshot[];
+  rules: RiskRuleView[];
   /** Each path's resolution. Empty when nothing is declared. */
-  files: RiskFileSnapshot[];
+  files: RiskFileView[];
 }
 
 /** The Settings form rows by page section. Risk rules are their own commands. */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FileRiskSnapshot, RiskTier } from "$lib/pageTypes";
+  import type { FileRiskView, RiskTier } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { openOverviewFile } from "$lib/overviewFileOpen";
@@ -15,7 +15,7 @@
   import { baseName, shortFileName } from "$lib/shortFileName";
 
   interface Props {
-    risks: FileRiskSnapshot[];
+    risks: FileRiskView[];
   }
 
   const { risks }: Props = $props();

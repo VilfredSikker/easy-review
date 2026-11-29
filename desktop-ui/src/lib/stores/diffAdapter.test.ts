@@ -8,7 +8,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { PageView, FileView, ThreadSnapshot } from "$lib/pageTypes";
+import type { PageView, FileView, ThreadView } from "$lib/pageTypes";
 import { DiffAdapter, diffKey, prStale, tabIsStale, wireDiffCommand, type DiffSlice, type HunkSource } from "./diffAdapter";
 import { ResourceStore } from "./resourceStore";
 
@@ -284,7 +284,7 @@ describe("tabIsStale", () => {
 describe("the hunks by hash", () => {
   const HUNKS: Hunk[] = [{ header: "@@ -1,2 +1,2 @@", old_start: 1, old_count: 2, new_start: 1, new_count: 2, lines: [] }];
   const root = { id: "q1", author: "You", kind: "you" as const, timestamp: "", body_markdown: "why?" };
-  const question: ThreadSnapshot = {
+  const question: ThreadView = {
     id: "q1", kind: "question", file: "src/a.rs", line: 1, side: "RIGHT", source: "local",
     stale: false, resolved: false, root, replies: [], promoted_to: null,
   };

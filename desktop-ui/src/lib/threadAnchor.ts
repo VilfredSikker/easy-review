@@ -1,4 +1,4 @@
-import type { PageView, FileView, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FileView, ThreadView } from "./pageTypes";
 
 /**
  * Whether a question or note is anchored on a document line outside the diff
@@ -11,7 +11,7 @@ import type { PageView, FileView, ThreadSnapshot } from "./pageTypes";
  * Promote and letting the engine refuse it beats hiding a valid action.
  */
 export function isDocumentAnchored(
-  thread: Pick<ThreadSnapshot, "id" | "kind" | "file" | "line">,
+  thread: Pick<ThreadView, "id" | "kind" | "file" | "line">,
   files: readonly FileView[] | undefined,
 ): boolean {
   if (thread.kind === "comment" || thread.line <= 0) return false;
@@ -20,7 +20,7 @@ export function isDocumentAnchored(
   return !file.hunks.some((h) => h.threads.some((t) => t.id === thread.id));
 }
 
-function findThread(snapshot: PageView, id: string): ThreadSnapshot | undefined {
+function findThread(snapshot: PageView, id: string): ThreadView | undefined {
   const flat = snapshot.ai.threads.find((t) => t.id === id);
   if (flat) return flat;
   for (const file of snapshot.files) {

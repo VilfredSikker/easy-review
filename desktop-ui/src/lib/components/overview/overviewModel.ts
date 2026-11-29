@@ -130,7 +130,7 @@ export interface GeneratorState {
   confirm?: boolean;
 }
 
-type GeneratorSnapshot = Pick<
+type GeneratorView = Pick<
   PageView,
   "ai" | "tour" | "background_tasks" | "tabs" | "local_branch" | "branch" | "review_flow"
 >;
@@ -143,7 +143,7 @@ function taskMatches(kind: string, id: Generator): boolean {
 
 // The review flow is the review ⌘K → a → r runs; a Deep estimate waiting on
 // confirmation is not busy, it is the button's next click.
-function reviewGenerator(snap: GeneratorSnapshot | null, taskBusy: boolean): GeneratorState {
+function reviewGenerator(snap: GeneratorView | null, taskBusy: boolean): GeneratorState {
   const flow = reviewFlowControls(snap?.review_flow);
   return {
     id: "review",
@@ -158,7 +158,7 @@ function reviewGenerator(snap: GeneratorSnapshot | null, taskBusy: boolean): Gen
  * this view already has, and whether a run for this branch is in flight. A run
  * for another tab does not spin this page's button.
  */
-export function generatorStates(snap: GeneratorSnapshot | null): GeneratorState[] {
+export function generatorStates(snap: GeneratorView | null): GeneratorState[] {
   const tab = snap?.tabs.find((t) => t.is_active);
   const branch = snap?.local_branch ?? snap?.branch;
   const live = (snap?.background_tasks ?? []).filter(

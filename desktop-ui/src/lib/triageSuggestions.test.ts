@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { triageRecommendedPaths } from "./triageSuggestions";
-import type { TriageSnapshot } from "./pageTypes";
+import type { TriageView } from "./pageTypes";
 
-function makeTriage(overrides: Partial<TriageSnapshot> = {}): TriageSnapshot {
+function makeTriage(overrides: Partial<TriageView> = {}): TriageView {
   return {
     fresh: true,
     first_impression: "",

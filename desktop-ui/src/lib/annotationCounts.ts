@@ -1,4 +1,4 @@
-import type { FlatFinding, ThreadSnapshot } from "./pageTypes";
+import type { FlatFinding, ThreadView } from "./pageTypes";
 
 /** Per-kind annotation totals for the display menu and the Comments filter. */
 export interface AnnotationCounts {
@@ -16,7 +16,7 @@ export interface AnnotationCounts {
  * from it as well as from the flag.
  */
 export function annotationCounts(
-  threads: ThreadSnapshot[] | undefined | null,
+  threads: ThreadView[] | undefined | null,
   findings: FlatFinding[] | undefined | null,
   resolvedFindings?: FlatFinding[] | null,
 ): AnnotationCounts {

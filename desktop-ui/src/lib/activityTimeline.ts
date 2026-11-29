@@ -1,4 +1,4 @@
-import type { AiSnapshot, GithubStatusRecord } from "./pageTypes";
+import type { Ai, GithubStatusRecord } from "./pageTypes";
 
 /**
  * One row of the Overview's Activity timeline. `gh pr view --json` has no
@@ -43,7 +43,7 @@ function time(iso: string | null | undefined): number {
 }
 
 type AiInput = Pick<
-  AiSnapshot,
+  Ai,
   "summary_markdown" | "findings" | "fresh" | "has_review_json" | "review_created_at"
 >;
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AiSnapshot } from "$lib/pageTypes";
+  import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { panelThreads } from "./rpanel/commentsPanel";
@@ -9,7 +9,7 @@
   import type { RightPanelTab } from "$lib/stores/rightPanelTab.svelte";
 
   interface Props {
-    ai: AiSnapshot | null;
+    ai: Ai | null;
     onExpand: (tab: RightPanelTab) => void;
   }
 

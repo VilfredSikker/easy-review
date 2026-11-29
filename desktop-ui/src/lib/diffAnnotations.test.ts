@@ -19,7 +19,7 @@ import {
   type CommentVisibility,
   type HunkQuery,
 } from "./diffAnnotations";
-import type { FileView, FlatFinding, HunkView, Line, ThreadSnapshot } from "./pageTypes";
+import type { FileView, FlatFinding, HunkView, Line, ThreadView } from "./pageTypes";
 
 const VIS_OFF: CommentVisibility = {
   hideAll: false,
@@ -40,7 +40,7 @@ function mkLine(opts: Partial<Line> & Pick<Line, "kind">): Line {
   };
 }
 
-function mkThread(opts: Partial<ThreadSnapshot> & Pick<ThreadSnapshot, "id" | "file" | "line">): ThreadSnapshot {
+function mkThread(opts: Partial<ThreadView> & Pick<ThreadView, "id" | "file" | "line">): ThreadView {
   return {
     kind: "comment",
     source: "local",
@@ -130,7 +130,7 @@ const staleThread = mkThread({ id: "t3", file: FILE, line: 13, stale: true });
 const fallbackThread = mkThread({ id: "t4", file: FILE, line: 999 });
 const ownedThread = mkThread({ id: "tOwned", file: FILE, line: 13 });
 
-function buildFixture(): { ai: { threads: ThreadSnapshot[]; findings: FlatFinding[] }; files: FileView[] } {
+function buildFixture(): { ai: { threads: ThreadView[]; findings: FlatFinding[] }; files: FileView[] } {
   const findings: FlatFinding[] = [
     mkFinding({ id: "f-line-12", file: FILE, line: 12, hunk_index: 0 }),
     mkFinding({ id: "f-line-13", file: FILE, line: 13, hunk_index: 0 }),

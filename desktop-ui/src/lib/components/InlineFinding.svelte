@@ -1,6 +1,6 @@
 <script lang="ts">
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
-  import type { FlatFinding, ThreadSnapshot } from "$lib/pageTypes";
+  import type { FlatFinding, ThreadView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
@@ -13,7 +13,7 @@
 
   interface Props {
     finding: FlatFinding;
-    thread?: ThreadSnapshot | null;
+    thread?: ThreadView | null;
   }
 
   const { finding, thread = null }: Props = $props();

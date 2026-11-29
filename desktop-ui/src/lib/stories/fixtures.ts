@@ -1,22 +1,22 @@
 import type {
-  AiSnapshot,
+  Ai,
   PageView,
-  ChecklistSnapshot,
+  ChecklistView,
   CommitSummary,
   DiffStaleSnapshot,
   FileView,
   LocalBranchDivergenceSnapshot,
   GithubStatusRecord,
   HunkView,
-  OtherBucketSnapshot,
+  OtherBucketView,
   Line,
   PrInfo,
   PrSnapshot,
   ProjectSnapshot,
   SpanView,
   TabSummary,
-  ThreadSnapshot,
-  TriageSnapshot,
+  ThreadView,
+  TriageView,
   WorktreeRecord,
   ReviewFlowRecord,
 } from "$lib/pageTypes";
@@ -42,7 +42,7 @@ const add = (new_num: number, text: string, color = ""): Line => ({
 
 // ─── threads ────────────────────────────────────────────────────────────────
 
-export const commentThread: ThreadSnapshot = {
+export const commentThread: ThreadView = {
   id: "thread-comment-1",
   kind: "comment",
   file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
@@ -78,7 +78,7 @@ export const commentThread: ThreadSnapshot = {
   promoted_to: null,
 };
 
-export const questionThread: ThreadSnapshot = {
+export const questionThread: ThreadView = {
   id: "thread-question-1",
   kind: "question",
   file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
@@ -260,7 +260,7 @@ export const diagramPresetsFixture = [
 
 /** Outcome-shaped checklist: the categories the generator prompt asks for, one
  *  per group, with a related file and finding for the card's jump links. */
-export const checklistFixture: ChecklistSnapshot = {
+export const checklistFixture: ChecklistView = {
   fresh: true,
   items: [
     {
@@ -309,7 +309,7 @@ export const checklistFixture: ChecklistSnapshot = {
 // ─── triage ─────────────────────────────────────────────────────────────────
 
 /** A feature built as new code behind a flag, wired in through one shared loader. */
-export const triageBroadGuarded: TriageSnapshot = {
+export const triageBroadGuarded: TriageView = {
   fresh: true,
   created_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
   diff_hash: "3c9a1f7e5b2d8c40a6e1f9b37d2c5a81e4f06b9d2a7c3e518f0b6d4a92c7e1f3",
@@ -385,7 +385,7 @@ export const triageBroadGuarded: TriageSnapshot = {
   ],
 };
 
-export const triageExpert: TriageSnapshot = {
+export const triageExpert: TriageView = {
   ...triageBroadGuarded,
   verdict_primary: "expert",
   experts: ["security", "reliability"],
@@ -394,7 +394,7 @@ export const triageExpert: TriageSnapshot = {
     "The grants and SECURITY DEFINER functions decide who can read whose data; that is a security read first. The layout loader change is a reliability question: one failing RPC now fails every app page.",
 };
 
-export const triageSkip: TriageSnapshot = {
+export const triageSkip: TriageView = {
   fresh: true,
   first_impression: "Renames one helper and updates its three callers. No behaviour change.",
   verdict_primary: "skip",
@@ -413,7 +413,7 @@ export const triageSkip: TriageSnapshot = {
 };
 
 /** `triage.json` from before reach existed: no reach block, so no reach pill or row. */
-export const triageBeforeReach: TriageSnapshot = {
+export const triageBeforeReach: TriageView = {
   fresh: true,
   first_impression: "Adds retry with backoff to the upload client.",
   verdict_primary: "general",
@@ -434,7 +434,7 @@ export const triageBeforeReach: TriageSnapshot = {
 };
 
 /** The quiet case: info risk, a guard the agent could not point at, and a known reach with nothing to say. */
-export const triageLowSignal: TriageSnapshot = {
+export const triageLowSignal: TriageView = {
   fresh: true,
   first_impression: "Bumps the copyright year in the footer.",
   verdict_primary: "skip",
@@ -452,7 +452,7 @@ export const triageLowSignal: TriageSnapshot = {
   sensitive: [{ kind: "authentication", evidence: "  ", note: "Unsubstantiated" }],
 };
 
-export const aiWithFindings: AiSnapshot = {
+export const aiWithFindings: Ai = {
   fresh: true,
   stale_reason: null,
   summary_markdown:
@@ -583,7 +583,7 @@ export const aiWithFindings: AiSnapshot = {
   diagram_presets: diagramPresetsFixture,
 };
 
-export const aiEmpty: AiSnapshot = {
+export const aiEmpty: Ai = {
   fresh: true,
   stale_reason: null,
   summary_markdown: null,
@@ -615,7 +615,7 @@ export const aiEmpty: AiSnapshot = {
 };
 
 /** Completed review that wrote summary.md but no findings. */
-export const aiEmptyWithSummary: AiSnapshot = {
+export const aiEmptyWithSummary: Ai = {
   ...aiEmpty,
   has_review_json: true,
   summary_markdown:
@@ -623,7 +623,7 @@ export const aiEmptyWithSummary: AiSnapshot = {
 };
 
 /** Completed review with file risk assessments but no line findings. */
-export const aiFileRisksOnly: AiSnapshot = {
+export const aiFileRisksOnly: Ai = {
   ...aiEmpty,
   has_review_json: true,
   summary_markdown:
@@ -659,7 +659,7 @@ export const aiFileRisksOnly: AiSnapshot = {
   ],
 };
 
-function professorFinding(id: string, file: string, line: number, title: string): AiSnapshot["findings"][0] {
+function professorFinding(id: string, file: string, line: number, title: string): Ai["findings"][0] {
   return {
     id,
     file,
@@ -682,7 +682,7 @@ function professorFinding(id: string, file: string, line: number, title: string)
 }
 
 /** Professor-only review (matches single-agent dropdown UX). */
-export const aiProfessorOnly: AiSnapshot = {
+export const aiProfessorOnly: Ai = {
   fresh: false,
   stale_reason: "Review was generated for an older diff. Re-run or validate the review.",
   summary_markdown: null,
@@ -730,7 +730,7 @@ export const aiProfessorOnly: AiSnapshot = {
 };
 
 /** General + Professor + Security for multi-agent dropdown. */
-export const aiMultiAgent: AiSnapshot = {
+export const aiMultiAgent: Ai = {
   ...aiWithFindings,
   agent_summaries: {
     Security:
@@ -954,7 +954,7 @@ export const localBranchBannerSnapshot: PageView = {
 };
 
 /** The PR diff view of a local PR tab holds the artifacts; the diffs diverged. */
-export const otherBucketPr: OtherBucketSnapshot = {
+export const otherBucketPr: OtherBucketView = {
   view: "pr",
   has_triage: true,
   has_review: true,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FlatFinding, ThreadSnapshot } from "$lib/pageTypes";
+import type { FlatFinding, ThreadView } from "$lib/pageTypes";
 import { DEFAULT_COMMENT_VISIBILITY } from "$lib/commentVisibility";
 import {
   arbiterSummary,
@@ -49,7 +49,7 @@ function finding(over: Partial<FlatFinding>): FlatFinding {
   };
 }
 
-function thread(over: Partial<ThreadSnapshot>): ThreadSnapshot {
+function thread(over: Partial<ThreadView>): ThreadView {
   return {
     id: "t",
     kind: "comment",

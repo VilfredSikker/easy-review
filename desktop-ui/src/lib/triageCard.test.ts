@@ -16,9 +16,9 @@ import {
   triageFreshness,
   verdictLabel,
 } from "./triageCard";
-import type { TriageReviewUpdate, TriageSnapshot } from "./pageTypes";
+import type { TriageReviewUpdate, TriageView } from "./pageTypes";
 
-function makeTriage(overrides: Partial<TriageSnapshot> = {}): TriageSnapshot {
+function makeTriage(overrides: Partial<TriageView> = {}): TriageView {
   return {
     fresh: true,
     first_impression: "",

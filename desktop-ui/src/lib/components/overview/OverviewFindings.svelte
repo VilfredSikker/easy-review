@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { AiSnapshot, FlatFinding } from "$lib/pageTypes";
+  import type { Ai, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
@@ -23,7 +23,7 @@
 
   interface Props {
     /** Defaults to the live snapshot's review; stories pass one. */
-    ai?: AiSnapshot | null;
+    ai?: Ai | null;
     /** Defaults to whether the PR diff view is on screen. */
     onPrView?: boolean;
   }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChecklistSnapshot } from "$lib/pageTypes";
+  import type { ChecklistView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -13,7 +13,7 @@
   import { tick } from "svelte";
 
   interface Props {
-    checklist: ChecklistSnapshot | null;
+    checklist: ChecklistView | null;
   }
 
   const { checklist }: Props = $props();

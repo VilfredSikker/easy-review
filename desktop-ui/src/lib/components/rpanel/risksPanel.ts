@@ -1,4 +1,4 @@
-import type { FileRiskSnapshot, MatchedRiskRule, RiskRuleSnapshot, RiskRuleSource, RiskTier } from "$lib/pageTypes";
+import type { FileRiskView, MatchedRiskRule, RiskRuleView, RiskRuleSource, RiskTier } from "$lib/pageTypes";
 
 export type { RiskRuleSource, RiskTier };
 
@@ -7,7 +7,7 @@ export type { RiskRuleSource, RiskTier };
  * per-file tier and matching rule are not here: they ride on each
  * `FileView` (ADR 0048), so only the table itself needs the call.
  */
-export type RiskRuleWire = RiskRuleSnapshot;
+export type RiskRuleWire = RiskRuleView;
 
 export interface RiskRow {
   path: string;
@@ -32,7 +32,7 @@ interface FileLike {
   path: string;
   reviewed: boolean;
   /** The review's rating, when the snapshot carries one on the file. */
-  risk?: FileRiskSnapshot["risk"] | null;
+  risk?: FileRiskView["risk"] | null;
   /** The tier the repo's risk rules give the path; absent only in fixtures. */
   risk_tier?: RiskTier;
   risk_rule?: MatchedRiskRule | null;
@@ -42,7 +42,7 @@ interface FileLike {
  * One row per changed file. A declared tier wins; the AI review only answers
  * for files the rules left to it, which is what a tier of `ai` means.
  */
-export function riskRows(files: readonly FileLike[], aiRisks: readonly FileRiskSnapshot[]): RiskRow[] {
+export function riskRows(files: readonly FileLike[], aiRisks: readonly FileRiskView[]): RiskRow[] {
   const aiByPath = new Map(aiRisks.map((r) => [r.path, r]));
   const rows = files.map((file): RiskRow => {
     const tier = file.risk_tier ?? "ai";

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AiSnapshot, Confidence, FlatFinding } from "$lib/pageTypes";
+  import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
   import { confidenceGlyph, findingPassesTrust, TRUST_RANK } from "$lib/diffAnnotations";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import { revealErFolder as reveal } from "$lib/tabCommands";
@@ -37,7 +37,7 @@
   import ReviewFlowProgress from "$lib/components/ReviewFlowProgress.svelte";
 
   interface Props {
-    ai: AiSnapshot;
+    ai: Ai;
   }
 
   const { ai }: Props = $props();

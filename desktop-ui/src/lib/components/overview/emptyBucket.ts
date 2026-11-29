@@ -1,21 +1,21 @@
-import type { PageView, OtherBucketSnapshot } from "$lib/pageTypes";
+import type { PageView, OtherBucketView } from "$lib/pageTypes";
 import { activeDiffSource } from "$lib/sourceToggle";
 
 export interface EmptyBucketCopy {
   title: string;
   body: string;
   /** The view the artifacts are in, for the switch button. */
-  otherView: OtherBucketSnapshot["view"];
+  otherView: OtherBucketView["view"];
   switchLabel: string;
 }
 
-const VIEW_NAME: Record<OtherBucketSnapshot["view"], string> = {
+const VIEW_NAME: Record<OtherBucketView["view"], string> = {
   pr: "PR diff view",
   branch: "Local branch view",
 };
 
 /** "a triage, 4 findings and a 4-pillar tour" — what the other view holds. */
-function holdings(other: OtherBucketSnapshot): string[] {
+function holdings(other: OtherBucketView): string[] {
   const parts: string[] = [];
   if (other.has_triage) parts.push("a triage");
   if (other.has_review) {
@@ -36,7 +36,7 @@ function joinList(parts: readonly string[], conjunction: "and" | "or"): string {
   return `${parts.slice(0, -1).join(", ")} ${conjunction} ${parts[parts.length - 1]}`;
 }
 
-type BucketSnapshot = Pick<PageView, "mode" | "ai" | "tour" | "other_bucket">;
+type ViewBucket = Pick<PageView, "mode" | "ai" | "tour" | "other_bucket">;
 
 /**
  * The card a view shows in place of its triage, findings and tour when its own
@@ -48,7 +48,7 @@ type BucketSnapshot = Pick<PageView, "mode" | "ai" | "tour" | "other_bucket">;
  * is reused across the two views on a matching diff (ADR 0025): the title may
  * only say "no tour" when there really is none on screen.
  */
-export function emptyBucketCopy(snap: BucketSnapshot | null): EmptyBucketCopy | null {
+export function emptyBucketCopy(snap: ViewBucket | null): EmptyBucketCopy | null {
   const other = snap?.other_bucket;
   if (!snap || !other) return null;
   const ai = snap.ai;

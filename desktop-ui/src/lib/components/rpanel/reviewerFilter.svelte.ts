@@ -1,4 +1,4 @@
-import type { AiSnapshot } from "$lib/pageTypes";
+import type { Ai } from "$lib/pageTypes";
 import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
 
 /**
@@ -7,7 +7,7 @@ import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
  * collapsed rail call this, so the filter is coerced whichever one is mounted.
  * Call during component init.
  */
-export function useReviewerFilterSync(getAi: () => AiSnapshot | null): void {
+export function useReviewerFilterSync(getAi: () => Ai | null): void {
   $effect(() => {
     const ai = getAi();
     if (!ai) return;

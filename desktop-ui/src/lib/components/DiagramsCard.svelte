@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AiSnapshot, DiagramSnapshot } from "$lib/pageTypes";
+  import type { Ai, DiagramView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { copyToClipboard } from "$lib/clipboard";
@@ -8,7 +8,7 @@
   import MermaidDiagram from "./MermaidDiagram.svelte";
 
   interface Props {
-    ai: AiSnapshot;
+    ai: Ai;
   }
 
   const { ai }: Props = $props();
@@ -47,16 +47,16 @@
     customOpen = false;
   }
 
-  function regenerate(d: DiagramSnapshot) {
+  function regenerate(d: DiagramView) {
     generate(d.kind, d.kind === "custom" ? d.prompt : undefined);
   }
 
-  async function copyMermaid(d: DiagramSnapshot) {
+  async function copyMermaid(d: DiagramView) {
     await copyToClipboard(d.mermaid);
     app.showToast("success", `Copied mermaid source for "${d.title || d.kind}"`);
   }
 
-  function removeDiagram(d: DiagramSnapshot) {
+  function removeDiagram(d: DiagramView) {
     if (confirmDeleteId !== d.id) {
       confirmDeleteId = d.id;
       return;

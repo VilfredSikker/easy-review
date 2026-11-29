@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { moveHighlight, suggestionFooter, suggestionLabel, visibleSuggestions } from "./filterSuggestions";
-import type { FilterSuggestionSnapshot } from "./pageTypes";
+import type { FilterSuggestionView } from "./pageTypes";
 
-const all: FilterSuggestionSnapshot[] = [
+const all: FilterSuggestionView[] = [
   { kind: "kind", name: "code", expr: "kind:code", files: 12 },
   { kind: "kind", name: "test", expr: "kind:test", files: 8 },
   { kind: "kind", name: "docs", expr: "kind:docs", files: 2 },
