@@ -844,7 +844,10 @@ fn main() {
         branch_base_remote_oid: Arc::clone(&branch_base_remote_oid),
         app_owner: Arc::clone(&app_owner),
         terminals: Arc::clone(&terminals),
-        pending_ai_replies: er_desktop::state::AiReplyJobs::new(session.clock()),
+        pending_ai_replies: {
+            let clock = session.clock();
+            er_service::card_asks::AiReplyJobs::new(move || clock.bump())
+        },
         desktop_revision: Arc::clone(&desktop_revision),
         watch_status: Arc::clone(&watch_status),
         inbox: Arc::clone(&inbox),
