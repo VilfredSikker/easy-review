@@ -48,3 +48,9 @@ agent.
   each on a thread of its own. An ask stays off the task host: it takes no
   queue position and shows no task row. The front end hands over the tab and
   its hooks, and reads the pending replies for `jobs`.
+- The diagram, the scoped review and a note sent to the agent are planned
+  in er-service too (`crates/er-service/src/runs/diagram.rs`,
+  `crates/er-service/src/runs/scoped.rs`, `crates/er-service/src/runs/note.rs`).
+  This supersedes the Decision's line that kept these three runs in
+  er-desktop. The desktop checks the request, looks up the tab and hands its
+  content over; it prepares no diff and writes no bucket file to start one.
