@@ -32,8 +32,8 @@ wrong category on an importer makes everything it imports look test-only.
    imports them, and the `tools/` folder name made those importers tooling. A
    `scripts/`, `tools/`, `tooling/` or `ci/` folder now counts as tooling only
    when no `src/` folder sits above it. `import.meta.glob` is followed too
-   (`./`, `../`, `/` as the Vite root, arrays, `!` negations, `{a,b}`), but
-   aliases such as `$lib` are not.
+   (`./`, `../`, `/` as the Vite root, arrays, `!` negations, `{a,b}`, and since
+   2026.11.29 `$lib` and tsconfig path aliases).
 3. `*-fixtures.*`, `*.fixtures.*`, `*-test-utils.*` and `*.types.svelte` are
    test; `*-story-data.*` is dev. `*.types.svelte` files are type fixtures that
    svelte-check compiles and nothing renders (ink-booking's knip config lists
@@ -57,6 +57,21 @@ wrong category on an importer makes everything it imports look test-only.
   `storage.from`, `Buffer.from` and similar are skipped. er Map ignores the `tables` list.
 - `change.deps` symbols are the ones whose count moved, with the delta, so a new table read shows by name.
 
+## Added in 2026.11.29
+
+- Each edge ends with `typeRefs`: how many of its references are type-only (`import type`,
+  `export type`, `{ type X }`), which the compiler erases. er Map does not read it yet, so its loop
+  labels still treat type imports as runtime ones.
+- Every inferred part's paths match exactly its files: a "(files)", "(other)" or "(root files)" part lists
+  its folders as `dir/**` and its loose files as `dir/*.ts`, and "(small folders)" lists the parts it folded.
+  The draft lists the deepest paths first, so it works as a model: the run with `--model <draft>` puts every
+  file back in its part.
+- `pathRefs`: `[from, to, line]`. A JS/TS file named by a path string in non-test code is an entry point,
+  as a deploy script naming an Edge function is. Config files, import specifiers, globs and non-JS targets
+  are skipped, so a lint config's `files:` list or a string naming a Rust file changes nothing.
+- `test-data.*`, `*-test-data.*`, `*-test-helpers.*`, `*-mocks.*` and `*.mocks.*` are test support,
+  except under a tooling folder (a mocks generator in `scripts/` stays tooling).
+
 ## Checking er Map
 
 `er-map.html` loads `data.js` (its built-in snapshots), which is not committed, so the page fails on its
@@ -74,21 +89,17 @@ Open, found on ink-booking (tuned on easy-review):
 - Merge suggestions ignore declared boundaries.
 - "Send outside calls through their port" shows the service-layer evidence as its reason.
 - Part names and texts from easy-review are hardcoded: "Goes around er-service", "plan §3.1", `protocol`, `layer === 3`.
-- Type-only imports count like runtime imports, in the extractor and the map.
+- Type-only imports count like runtime imports in the map; the extractor writes `typeRefs` for it to use.
 
 ## Known gaps
 
-- A draft with `(files)` or `(root files)` parts does not round-trip: `src/*` matches everything under
-  `src` (globs match a folder's contents too), and `(root files)` has no path. On ink-booking 1,742 files
-  move when the draft is used as the model; easy-review's draft round-trips.
-
-- A file loaded by a path string, not an import, still looks test-only. Case:
-  ink-booking's `storybook-gate.ts`, which `scripts/storybook-deploy.ts` deploys
-  as an Edge function.
-- `test-data.ts` and other test support files with no fixture or test-utils
-  suffix still count as production code.
+- A path string is only recognised when it names the file exactly from the repo root, the file's folder or
+  its package; a path built at runtime is not.
 
 ## Checking a change
+
+- One fix at a time: save the output after each and diff it with the step before, so every change traces to one fix.
+- A draft must round-trip: `--model <draft>` gives every file the same part, with no warnings.
 
 - Diff against the previous script's output on the same commit, and explain every
   changed file category, edge, entry and mention.
