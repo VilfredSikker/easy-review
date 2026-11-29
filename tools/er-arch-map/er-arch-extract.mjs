@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const VERSION = '2026.11.28.2';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -83,11 +83,15 @@ const RX = {
 // word (an MCP server's tools/, say) and production code imports it.
 const TOOL_DIRS = new Set(['scripts', 'tools', 'tooling', 'ci']);
 const toolingDir = (rel) => { const s = rel.split('/'); for (let k = 0; k < s.length - 1; k++) { if (s[k] === 'src') return false; if (TOOL_DIRS.has(s[k])) return true; } return false; };
+// Test support named by its suffix (test-data.ts, api-test-helpers.ts, supabase-mocks.ts). Checked after the
+// tooling folders, so a mocks generator under scripts/ stays tooling.
+const TEST_SUPPORT = /(^|\/|-)test-(data|helpers)\.[\w.]+$|[-.]mocks\.[\w.]+$/;
 const category = (f) => {
   for (const k of ['test', 'generated', 'dev', 'tooling']) if (userNf[k](f.rel)) return k;
   if (/^\s*(\/\/|#|\/\*)[^\n]*(@generated|Code generated|DO NOT EDIT|this file (?:was|is) (?:auto-?)?generated|auto-?generated (?:file|code|by))/im.test(f.text.slice(0, 600))) return 'generated';
   for (const k of ['test', 'generated', 'dev', 'tooling']) if (RX[k].test(f.rel)) return k;
-  return toolingDir(f.rel) ? 'tooling' : '';
+  if (toolingDir(f.rel)) return 'tooling';
+  return TEST_SUPPORT.test(f.rel) ? 'test' : '';
 };
 F.forEach((f) => {
   f.cat = category(f);
