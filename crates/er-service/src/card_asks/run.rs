@@ -22,7 +22,7 @@ use er_engine::TabKey;
 
 use super::context::{self, content_ask_tab, AnswerTarget, AskContext};
 use super::{
-    card_action_prompt, card_model, card_progress, now_ms, AiReplyJobs, PendingAiReply,
+    card_action_prompt, card_model, card_progress, AiReplyJobs, PendingAiReply,
     DEFAULT_ASK_AI_PROMPT, VALIDATE_CARD_AI_PROMPT,
 };
 use crate::content::TabContent;
@@ -279,7 +279,7 @@ fn start(
     replies.insert(
         pending.clone(),
         PendingAiReply {
-            started_at_ms: now_ms(),
+            started_at_ms: er_core::clock::now_epoch_ms(),
             ai_action,
         },
     );

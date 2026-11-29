@@ -1045,7 +1045,7 @@ fn main() {
                     .and_then(|snap| snap.last_updated);
                 !gh_status_cache::status_is_fresh(
                     last_updated.as_deref(),
-                    gh_status_cache::now_epoch_secs(),
+                    er_service::clock::now_epoch_secs(),
                     90,
                 )
             });

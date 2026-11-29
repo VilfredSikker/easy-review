@@ -11,6 +11,7 @@
 
 pub mod agent_spawn;
 mod attrs;
+pub mod clock_copy;
 pub mod cohesion;
 pub mod command_shape;
 pub mod comment_boundary;

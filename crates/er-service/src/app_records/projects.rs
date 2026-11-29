@@ -5,14 +5,6 @@ pub use er_engine::projects_pins::{ProjectRecord, ProjectsFile, SavedPrEntry};
 
 const MAX_PR_HISTORY: usize = 50;
 
-fn now_epoch_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 /// Normalize a GitHub remote reference (URL or `owner/repo`) to a lowercase
 /// `owner/repo` slug. Does not validate the shape — see [`valid_remote_slug`].
 pub fn normalize_remote_slug(remote: &str) -> String {
@@ -170,7 +162,7 @@ fn save_pr_entry(project_id: &str, pr_number: u64, title: &str) -> anyhow::Resul
 fn saved_entry(number: u64, title: &str) -> SavedPrEntry {
     SavedPrEntry {
         number,
-        saved_at_ms: now_epoch_ms(),
+        saved_at_ms: er_core::clock::now_epoch_ms(),
         title: title.to_string(),
     }
 }

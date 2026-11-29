@@ -288,15 +288,15 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
                 .map_err(|e| failed(&project, e.to_string()))?;
         }
         Command::MarkInboxItemRead { id } => {
-            let now = er_service::app_records::inbox::now_epoch_ms();
+            let now = er_service::clock::now_epoch_ms();
             write_inbox(desktop, |owner| owner.read_inbox_item(&id, now).map(drop))?;
         }
         Command::MarkAllInboxRead => {
-            let now = er_service::app_records::inbox::now_epoch_ms();
+            let now = er_service::clock::now_epoch_ms();
             write_inbox(desktop, |owner| owner.mark_all_inbox_read(now))?;
         }
         Command::MarkInboxItemsRead { ids } => {
-            let now = er_service::app_records::inbox::now_epoch_ms();
+            let now = er_service::clock::now_epoch_ms();
             write_inbox(desktop, |owner| owner.mark_inbox_items_read(&ids, now))?;
         }
         Command::ClearReadInboxItems => write_inbox(desktop, AppOwner::clear_read_inbox)?,

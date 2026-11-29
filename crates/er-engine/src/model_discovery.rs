@@ -7,7 +7,7 @@ use er_agent::decode::OutputProtocol;
 use er_agent::provider::{self, ProviderError, ProviderSpec};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// How long a model-cache entry stays "fresh" before background refresh.
 pub const MODEL_CACHE_TTL: Duration = Duration::from_hours(24);
@@ -183,13 +183,6 @@ fn cache_path(provider_id: &str) -> PathBuf {
     cache_dir().join(format!("{safe}.json"))
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
 pub fn load_cache(provider_id: &str) -> Option<ModelCache> {
     let path = cache_path(provider_id);
     let content = std::fs::read_to_string(path).ok()?;
@@ -207,7 +200,7 @@ pub fn cache_is_fresh(cache: &ModelCache) -> bool {
     } else {
         return false;
     };
-    unix_now().saturating_sub(fetched) < MODEL_CACHE_TTL.as_secs()
+    er_core::clock::now_epoch_secs().saturating_sub(fetched) < MODEL_CACHE_TTL.as_secs()
 }
 
 pub fn save_cache(provider_id: &str, cache: &ModelCache) -> Result<()> {
@@ -221,7 +214,7 @@ pub fn save_cache(provider_id: &str, cache: &ModelCache) -> Result<()> {
 pub fn discover_and_cache(provider_id: &str, command: &[String]) -> Result<Vec<DiscoveredModel>> {
     let stdout = run_models_command(command)?;
     let models = parse_models_output(&stdout);
-    let now = unix_now();
+    let now = er_core::clock::now_epoch_secs();
     let cache = ModelCache {
         version: CACHE_VERSION,
         command: command.to_vec(),
@@ -323,7 +316,7 @@ mod tests {
                 version: 1,
                 command: cmd.clone(),
                 fetched_at: crate::sync::chrono_now(),
-                fetched_at_unix: unix_now(),
+                fetched_at_unix: er_core::clock::now_epoch_secs(),
                 models: vec![DiscoveredModel {
                     id: "m1".into(),
                     label: "M1".into(),
@@ -383,7 +376,8 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         crate::storage::with_test_storage_root(tmp.path(), || {
             let cmd = vec!["agent".into(), "--list-models".into()];
-            let expired = unix_now().saturating_sub(MODEL_CACHE_TTL.as_secs() + 60);
+            let expired =
+                er_core::clock::now_epoch_secs().saturating_sub(MODEL_CACHE_TTL.as_secs() + 60);
             let cache = ModelCache {
                 version: 1,
                 command: cmd.clone(),

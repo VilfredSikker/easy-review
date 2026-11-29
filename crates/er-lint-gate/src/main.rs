@@ -19,8 +19,8 @@ use anyhow::{bail, Context};
 use er_lint_gate::diagnostics::Diagnostic;
 use er_lint_gate::ratchet::{Baseline, Entry};
 use er_lint_gate::{
-    agent_spawn, cohesion, command_shape, comment_boundary, core_io, diagnostics, evaluate,
-    registry, sidecar_fs, spawn, store_bytes,
+    agent_spawn, clock_copy, cohesion, command_shape, comment_boundary, core_io, diagnostics,
+    evaluate, registry, sidecar_fs, spawn, store_bytes,
 };
 
 const BUDGET_FILE: &str = "clippy-warning-budget.json";
@@ -285,6 +285,22 @@ fn store_bytes_diagnostics(root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
     Ok(store_bytes::evaluate(&by_file, store_bytes::CODE))
 }
 
+fn clock_copy_diagnostics(root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
+    let mut by_file = BTreeMap::new();
+    for rel in crate_sources(root)? {
+        let file = rel.to_string_lossy().replace('\\', "/");
+        if file == clock_copy::HOME {
+            continue;
+        }
+        let source = std::fs::read_to_string(root.join(&rel))?;
+        let findings = clock_copy::findings(&source);
+        if !findings.is_empty() {
+            by_file.insert(file, findings);
+        }
+    }
+    Ok(clock_copy::evaluate(&by_file))
+}
+
 fn registry_diagnostics(root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
     let mut by_file = BTreeMap::new();
     for rel in crate_sources(root)? {
@@ -408,6 +424,7 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
     let spawn_gh = spawn_diagnostics(&root, &config.spawn_gh, "gh", "GitHub")?;
     let sidecar = sidecar_fs_diagnostics(&root, &config.sidecar_fs_deny)?;
     let store_bytes = store_bytes_diagnostics(&root)?;
+    let clock_rule = clock_copy_diagnostics(&root)?;
     let boundary = comment_boundary_diagnostics(&root, &config.comment_boundary_allow)?;
     let command_shape_rule = command_shape_diagnostics(&root)?;
     let registry_rule = registry_diagnostics(&root)?;
@@ -438,6 +455,7 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
     diags.extend(spawn_gh);
     diags.extend(sidecar);
     diags.extend(store_bytes);
+    diags.extend(clock_rule);
     diags.extend(boundary);
     diags.extend(command_shape_rule);
     diags.extend(registry_rule);
@@ -573,6 +591,15 @@ allow = ["crates/x/src/a.rs"]
     fn every_desktop_command_passes_command_shape() {
         let root = workspace_root().expect("the workspace root");
         let diags = command_shape_diagnostics(&root).expect("the er-desktop sources");
+        let rendered: String = diags.iter().map(|d| d.rendered.as_str()).collect();
+        assert!(diags.is_empty(), "{rendered}");
+    }
+
+    /// The real workspace sources: a second clock helper fails here.
+    #[test]
+    fn the_workspace_has_one_clock_helper() {
+        let root = workspace_root().expect("the workspace root");
+        let diags = clock_copy_diagnostics(&root).expect("the crate sources");
         let rendered: String = diags.iter().map(|d| d.rendered.as_str()).collect();
         assert!(diags.is_empty(), "{rendered}");
     }

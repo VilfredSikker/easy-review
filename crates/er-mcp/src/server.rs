@@ -3,7 +3,6 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use er_service::app_records::projects::{self as projects_owner, SavedPrEntry};
 use er_service::headless::diagram_upload::{
@@ -221,13 +220,6 @@ pub struct PrSavedArgs {
 
 fn clamp_limit(limit: Option<u32>, default: u32, max: u32) -> usize {
     limit.unwrap_or(default).clamp(1, max) as usize
-}
-
-fn now_epoch_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 fn text_json(value: &impl Serialize) -> Result<CallToolResult, McpError> {
@@ -557,7 +549,12 @@ async fn query_single_repo(
         Some("review_debt") => filter_review_debt(&prs, limit),
         Some("stale") => {
             let days = u64::from(args.stale_days.unwrap_or(14).clamp(1, 365));
-            filter_stale(&prs, days, now_epoch_secs(), limit)
+            filter_stale(
+                &prs,
+                days,
+                i64::try_from(er_service::clock::now_epoch_secs()).unwrap_or(i64::MAX),
+                limit,
+            )
         }
         Some("blocked") => filter_blocked(&prs, limit),
         Some("failing_ci") => filter_failing_ci(&prs, limit),

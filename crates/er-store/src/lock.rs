@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use crate::error::StoreError;
 use crate::key::Scope;
-use crate::store::{now_epoch_secs, ArtifactStore};
+use crate::store::ArtifactStore;
+use er_core::clock::now_epoch_secs;
 
 /// How long a caller waits for a busy bucket before `Locked` or `LeaseHeld`.
 pub const DEFAULT_LOCK_TIMEOUT: Duration = Duration::from_secs(5);

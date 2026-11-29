@@ -238,13 +238,6 @@ pub fn new_client_id() -> String {
     format!("c-{millis}-{seq}")
 }
 
-fn now_epoch_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// Find the earlier attempt's comment among the listed ones.
 ///
 /// A match needs the same author (case-insensitive), an attempted body, a
@@ -323,7 +316,7 @@ pub fn execute_comment_post(
     pending: Option<&PendingGitHubPost>,
 ) -> GitHubPostExecution {
     if let Some(pending) = pending {
-        if now_epoch_secs() < pending.not_before_epoch {
+        if er_core::clock::now_epoch_secs() < pending.not_before_epoch {
             return GitHubPostExecution::Post(GitHubPostOutcome::UnknownOutcome {
                 error: RETRY_TOO_EARLY.to_string(),
             });

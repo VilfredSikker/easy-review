@@ -7,6 +7,7 @@ license.workspace = true
 description = "GitHub access behind a typed port for easy-review"
 
 [dependencies]
+er-core = { path = "../er-core" }
 er-git = { path = "../er-git" }
 anyhow.workspace = true
 serde.workspace = true

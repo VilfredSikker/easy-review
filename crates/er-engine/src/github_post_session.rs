@@ -381,7 +381,7 @@ impl PostSession {
     }
 
     fn remember_unknown_outcome(&mut self, ticket: &GitHubPostTicket) {
-        let not_before_epoch = now_epoch_secs() + UNKNOWN_RETRY_NOT_BEFORE_SECS;
+        let not_before_epoch = er_core::clock::now_epoch_secs() + UNKNOWN_RETRY_NOT_BEFORE_SECS;
         let client_id = ticket.request.client_id.clone();
         match self.pending.get_mut(&client_id) {
             Some(pending) => {
@@ -551,11 +551,4 @@ pub fn known_github_ids(
     comments
         .map(|gc| gc.comments.iter().filter_map(|c| c.github_id).collect())
         .unwrap_or_default()
-}
-
-fn now_epoch_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }

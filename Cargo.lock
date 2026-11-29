@@ -1442,6 +1442,7 @@ version = "0.6.5"
 dependencies = [
  "anyhow",
  "chrono",
+ "er-core",
  "er-git",
  "serde",
  "serde_json",

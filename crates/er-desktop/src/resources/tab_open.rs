@@ -8,10 +8,6 @@ use crate::state::DesktopState;
 use er_service::app_records::app_owner::InboxOpenTarget;
 use er_service::app_records::projects::{self, normalize_remote_slug};
 
-fn now_ms() -> u64 {
-    er_service::app_records::inbox::now_epoch_ms()
-}
-
 fn find_project_id_for_remote(file: &projects::ProjectsFile, remote_slug: &str) -> Option<String> {
     let target = normalize_remote_slug(remote_slug);
     file.projects.iter().find_map(|p| {
@@ -219,10 +215,13 @@ pub(crate) fn service_open_inbox_item(
     id: &str,
     replace: bool,
 ) -> Result<(), String> {
-    let read = state.app_owner.read_inbox_item(id, now_ms()).map_err(|e| {
-        log::error!("[inbox] command=open_inbox_item failed to lock inbox: {e}");
-        e
-    })?;
+    let read = state
+        .app_owner
+        .read_inbox_item(id, er_service::clock::now_epoch_ms())
+        .map_err(|e| {
+            log::error!("[inbox] command=open_inbox_item failed to lock inbox: {e}");
+            e
+        })?;
     match read.and_then(|t| state.app_owner.inbox_open_target(t)) {
         Some(target) => service_open_inbox_target(state, target, Some(replace)),
         None => Err(NO_INBOX_TARGET.into()),

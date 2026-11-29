@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 const MAX_PR_HISTORY: usize = 50;
 
@@ -128,13 +128,6 @@ pub fn projects_artifact_path() -> Option<PathBuf> {
 /// `None` when the record does not exist or its time cannot be read.
 pub fn modified() -> Option<SystemTime> {
     crate::store_registry::app_modified::<ProjectsFile>()
-}
-
-fn now_epoch_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 /// Why the import stopped without writing; both abort silently.
@@ -413,7 +406,7 @@ pub fn resolve_project_for_list(
 pub fn pin_pr(project_id: &str, number: u64, title: &str) -> Result<PinnedPr> {
     let entry = PinnedPr {
         number,
-        saved_at_ms: now_epoch_ms(),
+        saved_at_ms: er_core::clock::now_epoch_ms(),
         title: title.to_string(),
     };
     let mut written = false;
