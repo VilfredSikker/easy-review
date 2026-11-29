@@ -1,7 +1,7 @@
 # Epic 1.0.0 status
 
 > Release branch `release/v1.0.0`; every PR below targets it. Plan: [PLAN.md](./PLAN.md). Design: [the proposal](../../plans/plan-clean-slate-architecture.md). Decisions: [ADDENDUM-01](./ADDENDUM-01-decisions.md), [ADDENDUM-02](./ADDENDUM-02-issue-decisions.md), [ADDENDUM-03](./ADDENDUM-03-issues-are-the-spec.md), [ADDENDUM-04](./ADDENDUM-04-phase-3.md), [ADDENDUM-05](./ADDENDUM-05-phase-4.md), [ADDENDUM-06](./ADDENDUM-06-phase-5.md), [ADDENDUM-07](./ADDENDUM-07-phase-5b.md), [ADDENDUM-08](./ADDENDUM-08-phase-6.md). Pick-up notes: [BUILD_LOG.md](./BUILD_LOG.md).
-> Updated by the coordinator only, after every merge, verdict or hand-off. GitHub ([#371](https://github.com/VilfredSikker/easy-review/issues/371), the [v1.0.0 milestone](https://github.com/VilfredSikker/easy-review/milestone/1)) wins if the two disagree. Last update: 2026-11-29 (phase 6 resumed; P79.2b, P88, P89, P90 and P91 merged).
+> Updated by the coordinator only, after every merge, verdict or hand-off. GitHub ([#371](https://github.com/VilfredSikker/easy-review/issues/371), the [v1.0.0 milestone](https://github.com/VilfredSikker/easy-review/milestone/1)) wins if the two disagree. Last update: 2026-11-29 (phase 6: P79–P80 and P87–P91 merged; P84 building).
 
 **Legend:** ⬜ planned · 🟡 in progress · 🔵 in review · 🔧 fixing review findings · ✅ merged · ⛔ blocked on a design
 
@@ -9,7 +9,7 @@
 
 | Session | Bundle | Working on | Lanes |
 | --- | --- | --- | --- |
-| Coordinator | subagents | Phase 6 (consolidate, #400) resumed 2026-11-29 from a cloud session. Merged: P78a–d, P79.1, P79.2a–b, P80.1a–b, P80.2, P88, P89, P90, P91. In flight: P87 (#808), P79.3a (#809). Next: P79.3b, then P84 once P79.3 is done, then P92 | – |
+| Coordinator | subagents | Phase 6 (consolidate, #400) resumed 2026-11-29 from a cloud session. Merged: P78a–d, P79.1, P79.2a–b, P79.3a–b, P80.1a–b, P80.2, P87, P88, P89, P90, P91. Building: P84 (#776). Next: P92 after P84, then P82 and the P83 and P86 chains | – |
 | D1–D5, T1, T2 | – | stopped 2026-11-14; the coordinator runs the rest of phase 4 through workflow runs | – |
 
 **Phases 0–2 are complete, and the phase-3 gate passed on 2026-11-10.** [ADDENDUM-04](./ADDENDUM-04-phase-3.md) is the phase-3 plan, and its issues are #471–#489. **Phase 3 is complete, and the phase-4 gate passed on 2026-11-14.** [ADDENDUM-05](./ADDENDUM-05-phase-4.md) is the phase-4 plan, re-checked at `afd78bced`; its issues are #526–#538. **Phase 4 is complete (2026-11-17):** P38 through P47.2 are merged and #526–#538 are closed. P47.2 was re-sequenced into stacked layers (2a, 2b, a slim 2c); its decisions, the exit checklist and the list of what stays on the App with the flag on are on #538. The phase-5 gate questions (D9 codegen, sidebar resources) are answered. **The phase-5 gate passed on 2026-11-18:** the owner approved the plan, [ADDENDUM-06](./ADDENDUM-06-phase-5.md) (merged as #601), and its issues are #602–#622.
@@ -127,20 +127,20 @@ The `Model` column sets how deep the coordinator's review goes, not who implemen
 | P78 | [#770](https://github.com/VilfredSikker/easy-review/issues/770) Freeze the MCP contract | M | opus | ✅ | [#794](https://github.com/VilfredSikker/easy-review/pull/794), [#796](https://github.com/VilfredSikker/easy-review/pull/796), [#797](https://github.com/VilfredSikker/easy-review/pull/797), [#798](https://github.com/VilfredSikker/easy-review/pull/798) | ADDENDUM-08; split into P78a–d |
 | P79.1 | [#771](https://github.com/VilfredSikker/easy-review/issues/771) Move the records and the owner | S/DS/D | opus | ✅ | [#795](https://github.com/VilfredSikker/easy-review/pull/795) | ADDENDUM-08 |
 | P79.2 | [#772](https://github.com/VilfredSikker/easy-review/issues/772) The sidebar refreshers | S/DS/D | opus | ✅ | [#799](https://github.com/VilfredSikker/easy-review/pull/799), [#803](https://github.com/VilfredSikker/easy-review/pull/803) | ADDENDUM-08; P79.2a, P79.2b |
-| P79.3 | [#773](https://github.com/VilfredSikker/easy-review/issues/773) The inbox sweep, the triage and the project commands | S/DS/D | opus | 🔵 | [#809](https://github.com/VilfredSikker/easy-review/pull/809) | ADDENDUM-08; P79.3a in review; P79.3b opens after it merges |
+| P79.3 | [#773](https://github.com/VilfredSikker/easy-review/issues/773) The inbox sweep, the triage and the project commands | S/DS/D | opus | ✅ | [#809](https://github.com/VilfredSikker/easy-review/pull/809), [#810](https://github.com/VilfredSikker/easy-review/pull/810) | ADDENDUM-08; P79.3a, P79.3b |
 | P80.1 | [#774](https://github.com/VilfredSikker/easy-review/issues/774) The MCP use cases in er-service, one writer | S/E/M | opus | ✅ | [#800](https://github.com/VilfredSikker/easy-review/pull/800), [#801](https://github.com/VilfredSikker/easy-review/pull/801) | ADDENDUM-08; P80.1a, P80.1b |
 | P80.2 | [#775](https://github.com/VilfredSikker/easy-review/issues/775) er-mcp depends on er-service | M/C | sonnet | ✅ | [#802](https://github.com/VilfredSikker/easy-review/pull/802) | ADDENDUM-08 |
 | P82 | [#783](https://github.com/VilfredSikker/easy-review/issues/783) One `now_epoch_ms` | C/E/S/D/M | sonnet | ⬜ | | ADDENDUM-08 |
 | P83.1 | [#784](https://github.com/VilfredSikker/easy-review/issues/784) The er-service front-end surface, and the TUI on it | S/T/C | opus | ⬜ | | ADDENDUM-08 |
 | P83.2 | [#785](https://github.com/VilfredSikker/easy-review/issues/785) The desktop on it | S/D/C | sonnet | ⬜ | | ADDENDUM-08 |
 | P83.3 | [#786](https://github.com/VilfredSikker/easy-review/issues/786) The `er::front_end_deps` rule | C | sonnet | ⬜ | | ADDENDUM-08 |
-| P84 | [#776](https://github.com/VilfredSikker/easy-review/issues/776) One service host | S/D | opus | ⬜ | | ADDENDUM-08 |
+| P84 | [#776](https://github.com/VilfredSikker/easy-review/issues/776) One service host | S/D | opus | 🟡 |  | ADDENDUM-08; building |
 | P85 | [#792](https://github.com/VilfredSikker/easy-review/issues/792) ADRs, docs, npm and the close-out | Docs/M | sonnet | ⬜ | | ADDENDUM-08 |
 | P86 | [#787](https://github.com/VilfredSikker/easy-review/issues/787) The `*Snapshot` renames | U/D/P/S | sonnet | ⬜ | | ADDENDUM-08 |
 | P86b | [#788](https://github.com/VilfredSikker/easy-review/issues/788) desktop-ui's diff view `*Snapshot` types | U | sonnet | ⬜ | | ADDENDUM-08 |
 | P86c | [#789](https://github.com/VilfredSikker/easy-review/issues/789) desktop-ui's annotation and AI panel `*Snapshot` types | U | sonnet | ⬜ | | ADDENDUM-08 |
 | P86d | [#790](https://github.com/VilfredSikker/easy-review/issues/790) desktop-ui's jobs, sidebar, PR, settings and chrome `*Snapshot` types | U | sonnet | ⬜ | | ADDENDUM-08 |
-| P87 | [#777](https://github.com/VilfredSikker/easy-review/issues/777) The PR card's branch actions through the service | S/D | opus | 🔧 | [#808](https://github.com/VilfredSikker/easy-review/pull/808) | ADDENDUM-08; merging release in (conflict with P91), then review |
+| P87 | [#777](https://github.com/VilfredSikker/easy-review/issues/777) The PR card's branch actions through the service | S/D | opus | ✅ | [#808](https://github.com/VilfredSikker/easy-review/pull/808) | ADDENDUM-08; status-source seam gated to test-support |
 | P88 | [#778](https://github.com/VilfredSikker/easy-review/issues/778) The card asks in er-service | S/D | opus | ✅ | [#804](https://github.com/VilfredSikker/easy-review/pull/804) | ADDENDUM-08 |
 | P89 | [#779](https://github.com/VilfredSikker/easy-review/issues/779) The desktop-only runs planned in er-service | S/D | opus | ✅ | [#806](https://github.com/VilfredSikker/easy-review/pull/806) | ADDENDUM-08; type-level narrowing of the run planners moved to P85 |
 | P90 | [#780](https://github.com/VilfredSikker/easy-review/issues/780) Browser annotations through the workspace actor | S/D | opus | ✅ | [#805](https://github.com/VilfredSikker/easy-review/pull/805) | ADDENDUM-08 |
