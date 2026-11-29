@@ -852,8 +852,6 @@ fn main() {
             let clock = session.clock();
             er_service::card_asks::AiReplyJobs::new(move || clock.bump())
         },
-        ui_annotations: session.clock(),
-        ui_annotations_io: Arc::default(),
         gh_status_cache: Arc::clone(&gh_status_cache),
         pr_list_running: Arc::default(),
         pr_list_clock: session.clock(),
