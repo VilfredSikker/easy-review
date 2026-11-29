@@ -1,7 +1,7 @@
 import { annotationCounts, type AnnotationCounts } from "./annotationCounts";
 import { commentThreadsFromDiff } from "./commentVisibility";
 import { themeByName } from "./themes";
-import type { AppSnapshot, GithubStatusSnapshot } from "./pageTypes";
+import type { PageView, GithubStatusRecord } from "./pageTypes";
 
 /**
  * Each palette's counterpart on the other side of light/dark. Eight themes
@@ -47,7 +47,7 @@ export interface ApproveGate {
  * PR's author, so the button is shown but disabled with the reason rather
  * than failing on click.
  */
-export function approveGate(github: GithubStatusSnapshot | null | undefined, submitting: boolean): ApproveGate {
+export function approveGate(github: GithubStatusRecord | null | undefined, submitting: boolean): ApproveGate {
   if (!github || github.state !== "OPEN") return { visible: false, enabled: false, reason: null };
   if (github.is_authored_by_me) {
     return { visible: true, enabled: false, reason: "GitHub does not allow approving your own PR" };
@@ -55,7 +55,7 @@ export function approveGate(github: GithubStatusSnapshot | null | undefined, sub
   return { visible: true, enabled: !submitting, reason: null };
 }
 
-type CountSnapshot = Pick<AppSnapshot, "ai" | "files">;
+type CountSnapshot = Pick<PageView, "ai" | "files">;
 
 /**
  * Totals for the display menu rows. GitHub comments are read from the hunks

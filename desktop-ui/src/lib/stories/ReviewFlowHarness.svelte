@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { ReviewFlowSnapshot } from "$lib/pageTypes";
+  import type { ReviewFlowRecord } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
   import AiReviewCard from "$lib/components/AiReviewCard.svelte";
   import TriageCard from "$lib/components/TriageCard.svelte";
   import { aiWithFindings, richSnapshot, triageBroadGuarded } from "./fixtures";
 
-  let { flow, showTriage = true }: { flow: ReviewFlowSnapshot | null; showTriage?: boolean } = $props();
+  let { flow, showTriage = true }: { flow: ReviewFlowRecord | null; showTriage?: boolean } = $props();
   $effect(() => {
     pageView.current = {
       ...richSnapshot,

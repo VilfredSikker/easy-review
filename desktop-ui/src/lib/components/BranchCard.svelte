@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { PrSnapshot, GithubStatusSnapshot } from "$lib/pageTypes";
+  import type { PrSnapshot, GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { prResource } from "$lib/stores/prResource.svelte";
@@ -40,7 +40,7 @@
     pr_number?: number | null;
     is_merged?: boolean;
     github_url?: string | null;
-    github?: GithubStatusSnapshot | null;
+    github?: GithubStatusRecord | null;
     /** False where the host already shows the merge box (the Overview aside). */
     mergeBox?: boolean;
   }

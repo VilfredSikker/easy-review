@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import OverviewView from "$lib/components/overview/OverviewView.svelte";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 import {
   githubStatusOpen,
   localBranchEmptyBucketSnapshot,
@@ -21,7 +21,7 @@ const prBody = `\`deploy-staging / deploy-db\` has been failing on main since #1
 
 Fixes https://linear.app/acme/issue/DEV-298 · Follow-up: #1758`;
 
-const onPr: AppSnapshot = {
+const onPr: PageView = {
   ...richSnapshot,
   pr: null,
   tabs: [{ ...tabsWorkingActive[0], pr_number: githubStatusOpen.number }],
@@ -65,7 +65,7 @@ export const LocalBranch: Story = { args: { snapshot: { ...richSnapshot, pr: nul
 /** This view's bucket is empty while the other view's is not: one card replaces the AI sections. */
 export const EmptyBucket: Story = { args: { snapshot: localBranchEmptyBucketSnapshot } };
 
-const withBots: AppSnapshot = {
+const withBots: PageView = {
   ...onPr,
   github: onPr.github && {
     ...onPr.github,

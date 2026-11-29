@@ -21,7 +21,7 @@
     richSnapshot,
     staleSnapshot,
   } from "$lib/stories/fixtures";
-  import type { AppSnapshot } from "$lib/pageTypes";
+  import type { PageView } from "$lib/pageTypes";
   import type { InboxItemSnapshot } from "$lib/pageTypes";
 
   /**
@@ -100,7 +100,7 @@
     },
   ];
 
-  const SHELL_SNAPSHOTS: Record<NonNullable<Props["shellState"]>, AppSnapshot> = {
+  const SHELL_SNAPSHOTS: Record<NonNullable<Props["shellState"]>, PageView> = {
     pr: richSnapshot,
     stale: staleSnapshot,
     local: localBranchBannerSnapshot,

@@ -128,7 +128,7 @@ pub struct GhReviewSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct GithubStatusSnapshot {
+pub struct GithubStatusRecord {
     pub owner: String,
     pub repo: String,
     pub number: u64,
@@ -167,7 +167,7 @@ pub struct GithubStatusSnapshot {
     #[serde(default)]
     pub head_branch_exists: Option<bool>,
     #[serde(default)]
-    pub repo_merge: Option<RepoMergeSnapshot>,
+    pub repo_merge: Option<RepoMergeRecord>,
     /// Queued on a merge-queue branch: `gh pr merge` there only enqueues, and
     /// the PR stays open until the queue merges it. Looked up only for bases
     /// that have a queue.
@@ -200,7 +200,7 @@ pub struct GithubStatusSnapshot {
 /// Repository merge settings the merge box needs. Cached per repo in the
 /// engine, so this costs a `gh` call once per TTL, not once per poll.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema)]
-pub struct RepoMergeSnapshot {
+pub struct RepoMergeRecord {
     pub merge_commit_allowed: bool,
     pub squash_merge_allowed: bool,
     pub rebase_merge_allowed: bool,
@@ -210,7 +210,7 @@ pub struct RepoMergeSnapshot {
     pub viewer_permission: Option<String>,
 }
 
-impl From<er_engine::gh_pr_actions::RepoMergeSettings> for RepoMergeSnapshot {
+impl From<er_engine::gh_pr_actions::RepoMergeSettings> for RepoMergeRecord {
     fn from(s: er_engine::gh_pr_actions::RepoMergeSettings) -> Self {
         Self {
             merge_commit_allowed: s.merge_commit_allowed,
@@ -224,7 +224,7 @@ impl From<er_engine::gh_pr_actions::RepoMergeSettings> for RepoMergeSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct WorktreeSnapshot {
+pub struct WorktreeRecord {
     pub path: String,
     pub branch: String,
     pub is_current: bool,
@@ -241,9 +241,9 @@ pub struct WorktreeSnapshot {
 
 pub type GhUser = Arc<Mutex<Option<String>>>;
 
-/// Cache key: (owner, repo, pr_number). Stores the most recent `GithubStatusSnapshot`
+/// Cache key: (owner, repo, pr_number). Stores the most recent `GithubStatusRecord`
 /// the background poller fetched.
-pub type GhStatusCache = Arc<Mutex<HashMap<(String, String, u64), GithubStatusSnapshot>>>;
+pub type GhStatusCache = Arc<Mutex<HashMap<(String, String, u64), GithubStatusRecord>>>;
 
 #[derive(Clone, Default)]
 pub struct ProjectMeta {

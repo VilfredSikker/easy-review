@@ -4,7 +4,7 @@ import type { Ack } from "$lib/protocol/generated/Ack";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 import { JOBS } from "./annotationsAdapter";
 import { ArenaAdapter } from "./arenaAdapter";
 
@@ -95,7 +95,7 @@ describe("ArenaAdapter", () => {
   it("reads a live run's progress from jobs and lists only the live runs as background runs", async () => {
     const { run, invoked } = adapter();
     expect((await run.progress("run-1")).thinking).toEqual(["fake-1"]);
-    const shown = run.overlay({ active_arena_run: "stale", arena_runs: [], background_arena_runs: [] } as unknown as AppSnapshot, []);
+    const shown = run.overlay({ active_arena_run: "stale", arena_runs: [], background_arena_runs: [] } as unknown as PageView, []);
     expect(shown.background_arena_runs?.map((s) => s.id)).toEqual(["run-1"]);
     expect(shown.active_arena_run).toBeNull();
     expect(invoked).toEqual([]);

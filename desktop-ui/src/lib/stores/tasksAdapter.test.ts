@@ -3,7 +3,7 @@ import type { Ack } from "$lib/protocol/generated/Ack";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 import { JOBS } from "./annotationsAdapter";
 import { runCommand, TasksAdapter, type Every } from "./tasksAdapter";
 
@@ -64,7 +64,7 @@ function adapter(
 
 describe("TasksAdapter", () => {
   it("lists the tasks jobs holds and nothing the view carried", () => {
-    const raw = { background_tasks: [{ ...TASK, id: "triage:9" }] } as unknown as AppSnapshot;
+    const raw = { background_tasks: [{ ...TASK, id: "triage:9" }] } as unknown as PageView;
     expect(adapter().tasks.overlay(raw).background_tasks?.map((t) => t.id)).toEqual(["review:1"]);
   });
 
@@ -147,13 +147,13 @@ describe("TasksAdapter", () => {
       tabs: [active],
       agent_commands: [],
       agent_log: [],
-    } as unknown as AppSnapshot;
+    } as unknown as PageView;
     await tasks.refreshLogs(raw);
     expect([...logs.keys()].sort()).toEqual(["review:1", "tour:2"]);
     const shown = tasks.overlay(raw);
     expect(shown.agent_commands?.map((c) => c.name)).toEqual(["review", "tour"]);
     expect(shown.agent_log?.map((l) => l.text)).toEqual(["host", "host"]);
-    const elsewhere = tasks.overlay({ ...raw, tabs: [{ ...active, branch: "other" }] } as unknown as AppSnapshot);
+    const elsewhere = tasks.overlay({ ...raw, tabs: [{ ...active, branch: "other" }] } as unknown as PageView);
     expect(elsewhere.agent_commands).toEqual([]);
   });
 

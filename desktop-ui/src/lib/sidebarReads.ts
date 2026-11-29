@@ -1,7 +1,7 @@
-import type { AppSnapshot, ProjectSnapshot, TabSummary, WorktreeSnapshot } from "./pageTypes";
+import type { PageView, ProjectSnapshot, TabSummary, WorktreeRecord } from "./pageTypes";
 
 /** What `detectedPrNumber` derives the active branch's PR from. */
-export type DetectSnapshot = Pick<AppSnapshot, "tabs" | "active_tab" | "branch" | "detected_pr_number">;
+export type DetectSnapshot = Pick<PageView, "tabs" | "active_tab" | "branch" | "detected_pr_number">;
 
 /**
  * Where the page's pure helpers read the sidebar's projects, the active tab's
@@ -10,8 +10,8 @@ export type DetectSnapshot = Pick<AppSnapshot, "tabs" | "active_tab" | "branch" 
  * adapters.
  */
 export interface SidebarReads {
-  projects(snapshot: Pick<AppSnapshot, "projects">): ProjectSnapshot[];
-  worktrees(snapshot: Pick<AppSnapshot, "worktrees">): WorktreeSnapshot[];
+  projects(snapshot: Pick<PageView, "projects">): ProjectSnapshot[];
+  worktrees(snapshot: Pick<PageView, "worktrees">): WorktreeRecord[];
   /** `tab` is the snapshot's active tab, the one its branch belongs to. */
   detectedPrNumber(snapshot: DetectSnapshot, tab: TabSummary | undefined): number | null;
   /** Whether the projects have arrived; the view's own field always has. */
@@ -32,7 +32,7 @@ export function readSidebarFrom(next: SidebarReads): void {
 }
 
 /** Empty while there is no snapshot. */
-export function sidebarProjects(snapshot: Pick<AppSnapshot, "projects"> | null | undefined): ProjectSnapshot[] {
+export function sidebarProjects(snapshot: Pick<PageView, "projects"> | null | undefined): ProjectSnapshot[] {
   return snapshot ? reads.projects(snapshot) : [];
 }
 
@@ -42,7 +42,7 @@ export function sidebarProjectsLoaded(): boolean {
 }
 
 /** Empty while there is no snapshot. */
-export function sidebarWorktrees(snapshot: Pick<AppSnapshot, "worktrees"> | null | undefined): WorktreeSnapshot[] {
+export function sidebarWorktrees(snapshot: Pick<PageView, "worktrees"> | null | undefined): WorktreeRecord[] {
   return snapshot ? reads.worktrees(snapshot) : [];
 }
 

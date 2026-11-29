@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use er_engine::github::GitHub;
 
 use super::{lock, AppOwner};
-use crate::app_records::sidebar::{GithubStatusSnapshot, PrInfo};
+use crate::app_records::sidebar::{GithubStatusRecord, PrInfo};
 use crate::app_records::{gh_status_cache, pr_cache, status_fetch};
 
 /// A status's key: `(owner, repo, number)`.
@@ -20,7 +20,7 @@ pub type StatusKey = (String, String, u64);
 
 #[cfg(any(test, feature = "test-support"))]
 /// What [`AppOwner::set_status_source`] takes: one PR's status, fetched.
-pub type StatusSource = dyn Fn(&str, &str, u64) -> Option<GithubStatusSnapshot> + Send + Sync;
+pub type StatusSource = dyn Fn(&str, &str, u64) -> Option<GithubStatusRecord> + Send + Sync;
 
 #[derive(Default)]
 pub(super) struct Fetches {
@@ -183,7 +183,7 @@ impl AppOwner {
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_status_source(
         &self,
-        source: impl Fn(&str, &str, u64) -> Option<GithubStatusSnapshot> + Send + Sync + 'static,
+        source: impl Fn(&str, &str, u64) -> Option<GithubStatusRecord> + Send + Sync + 'static,
     ) {
         let _ = self.fetches.source.set(Box::new(source));
     }
@@ -212,7 +212,7 @@ impl AppOwner {
 impl AppOwner {
     /// The last fetched GitHub status of `key`. The cache itself stays
     /// private, so the owner is its one writer.
-    pub fn status(&self, key: &StatusKey) -> Option<GithubStatusSnapshot> {
+    pub fn status(&self, key: &StatusKey) -> Option<GithubStatusRecord> {
         lock(&self.gh_status).get(key).cloned()
     }
 
@@ -233,7 +233,7 @@ impl AppOwner {
             .get()
             .map(|source| source(owner, repo, number));
         #[cfg(not(any(test, feature = "test-support")))]
-        let scripted: Option<Option<GithubStatusSnapshot>> = None;
+        let scripted: Option<Option<GithubStatusRecord>> = None;
         let status = scripted.unwrap_or_else(|| {
             status_fetch::fetch_github_status(owner, repo, number, self.change_hook())
         });
@@ -251,7 +251,7 @@ impl AppOwner {
         &self,
         key: StatusKey,
         ticket: u64,
-        status: GithubStatusSnapshot,
+        status: GithubStatusRecord,
     ) -> bool {
         let stored = gh_status_cache::store_fetched(&self.gh_status, key, ticket, status);
         if stored {

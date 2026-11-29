@@ -1,6 +1,6 @@
 import { reviewRunVisible } from "./reviewRunCard";
 import { activeJobCount, type RunningJob } from "./runningJobs";
-import type { AgentCommandStatus, BackgroundTaskSnapshot, ReviewFlowSnapshot } from "./pageTypes";
+import type { AgentCommandStatus, BackgroundTaskSnapshot, ReviewFlowRecord } from "./pageTypes";
 
 export type PillTone = "running" | "need" | "done" | "failed";
 
@@ -11,7 +11,7 @@ export interface RunningPillView {
   extra: number;
 }
 
-const FLOW_STATE_LABEL: Partial<Record<ReviewFlowSnapshot["state"], string>> = {
+const FLOW_STATE_LABEL: Partial<Record<ReviewFlowRecord["state"], string>> = {
   triaging: "triaging",
   finding: "finding",
   verifying: "verifying",
@@ -34,7 +34,7 @@ export function ownAgentCommands(
  *  review card, so listing them again would count the same work twice. */
 export function otherJobs(
   jobs: readonly RunningJob[],
-  flow: ReviewFlowSnapshot | null | undefined,
+  flow: ReviewFlowRecord | null | undefined,
 ): RunningJob[] {
   if (!flow) return [...jobs];
   const owned = new Set<string>();
@@ -48,7 +48,7 @@ export function otherJobs(
 /** What the top bar's AI pill says, or null when it should be hidden. A
  *  review flow wins because it is the one job that can wait on the user. */
 export function runningPillView(
-  flow: ReviewFlowSnapshot | null | undefined,
+  flow: ReviewFlowRecord | null | undefined,
   jobs: readonly RunningJob[],
 ): RunningPillView | null {
   const others = otherJobs(jobs, flow);

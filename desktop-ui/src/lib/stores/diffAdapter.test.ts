@@ -8,7 +8,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { AppSnapshot, FileSnapshot, ThreadSnapshot } from "$lib/pageTypes";
+import type { PageView, FileSnapshot, ThreadSnapshot } from "$lib/pageTypes";
 import { DiffAdapter, diffKey, prStale, tabIsStale, wireDiffCommand, type DiffSlice, type HunkSource } from "./diffAdapter";
 import { ResourceStore } from "./resourceStore";
 
@@ -289,7 +289,7 @@ describe("the hunks by hash", () => {
     stale: false, resolved: false, root, replies: [], promoted_to: null,
   };
   /** The App's snapshot: its own hunks for a.rs, which the page no longer draws. */
-  const raw = { files: [{ ...file("src/a.rs"), hunks: [{ ...HUNKS[0], header: "@@ app @@", threads: [] }] }], ai: { threads: [question] } } as unknown as AppSnapshot;
+  const raw = { files: [{ ...file("src/a.rs"), hunks: [{ ...HUNKS[0], header: "@@ app @@", threads: [] }] }], ai: { threads: [question] } } as unknown as PageView;
   const rows = [{ ...fileRow("src/a.rs"), cache_key: "ha" }, { ...fileRow("src/b.rs", 1), cache_key: "hb" }];
   const source = (held: Record<string, Hunk[]>): HunkSource => ({ get: (hash) => held[hash], threads: () => [question] });
 

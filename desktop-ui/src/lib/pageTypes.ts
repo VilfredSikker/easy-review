@@ -356,7 +356,7 @@ export interface ReviewFlowTaskProgress {
   total_rounds: number | null;
 }
 
-export interface ReviewFlowSnapshot {
+export interface ReviewFlowRecord {
   state: "triaging" | "skipped" | "awaiting_confirmation" | "finding" | "verifying" | "done" | "failed" | "cancelled" | "interrupted";
   tasks?: ReviewFlowTaskProgress[];
   depth: "quick" | "standard" | "deep" | null;
@@ -488,7 +488,7 @@ export interface Panels {
   right: boolean;
 }
 
-export interface WorktreeSnapshot {
+export interface WorktreeRecord {
   path: string;
   branch: string;
   is_current: boolean;
@@ -590,7 +590,7 @@ export interface TabSummary {
   live_branch?: string | null;
   /**
    * Diff built from an older commit than origin has. Active tab: same as
-   * `AppSnapshot.diff_stale` being set. Other tabs: PR tabs only, so an
+   * `PageView.diff_stale` being set. Other tabs: PR tabs only, so an
    * inactive branch tab reads false even when its base moved.
    */
   stale?: boolean;
@@ -680,7 +680,7 @@ export interface StackLayerSnapshot {
   needs_rebase: boolean;
 }
 
-export interface GithubStatusSnapshot {
+export interface GithubStatusRecord {
   owner: string;
   repo: string;
   number: number;
@@ -715,7 +715,7 @@ export interface GithubStatusSnapshot {
   auto_merge_method?: string | null;
   /** Looked up only once merged or closed; null while open or unknown. */
   head_branch_exists?: boolean | null;
-  repo_merge?: RepoMergeSnapshot | null;
+  repo_merge?: RepoMergeRecord | null;
   /** Queued on a merge-queue branch; the PR stays open until the queue merges it. */
   in_merge_queue?: boolean;
   /** The base has a merge queue: merging enqueues and the queue picks the method. */
@@ -730,7 +730,7 @@ export interface GithubStatusSnapshot {
   reviewers?: GhReviewerSummary[];
 }
 
-export interface RepoMergeSnapshot {
+export interface RepoMergeRecord {
   merge_commit_allowed: boolean;
   squash_merge_allowed: boolean;
   rebase_merge_allowed: boolean;
@@ -768,7 +768,7 @@ export interface LocalBranchDivergenceSnapshot {
   unstaged_files?: number;
 }
 
-export interface AppSnapshot {
+export interface PageView {
   /** Retained source context for read-only document requests. */
   preview_context_key?: string;
   mode: "branch" | "unstaged" | "staged" | "history" | "pr" | "conflicts" | "hidden" | "tour";
@@ -811,7 +811,7 @@ export interface AppSnapshot {
   };
   ai: AiSnapshot;
   /** Review flow for the active managed diff bucket, when one exists. */
-  review_flow?: ReviewFlowSnapshot | null;
+  review_flow?: ReviewFlowRecord | null;
   /** Exact active bucket identity used by flow commands, even while idle. */
   review_bucket_er_dir: string;
   pr: PrSnapshot | null;
@@ -822,8 +822,8 @@ export interface AppSnapshot {
   /** Display options from ErConfig (diff gear menu still uses localStorage for split/unified). */
   display?: DisplayConfigSnapshot;
   watch_active: boolean;
-  watch_status: WatchStatusSnapshot;
-  worktrees: WorktreeSnapshot[];
+  watch_status: WatchStatusRecord;
+  worktrees: WorktreeRecord[];
   projects: ProjectSnapshot[];
   local_branch: string | null;
   /** True when the viewed local branch is checked out (enables Unstaged/Staged/Commits scopes). */
@@ -838,7 +838,7 @@ export interface AppSnapshot {
   /** Per-tab browser pane (active tab only). */
   browser?: BrowserSnapshot;
   /** Live GitHub status for the active tab (only when it's a remote PR with cached data). */
-  github?: GithubStatusSnapshot | null;
+  github?: GithubStatusRecord | null;
   /**
    * `gh stack` stack for the active tab's branch. `null`/absent on tabs whose
    * viewed branch isn't a local checkout (see {@link StackSnapshot}).
@@ -923,7 +923,7 @@ export interface BackgroundTaskSnapshot {
 }
 
 
-export interface WatchStatusSnapshot {
+export interface WatchStatusRecord {
   active: boolean;
   branch: string | null;
   root_path: string | null;

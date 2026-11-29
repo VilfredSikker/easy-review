@@ -87,7 +87,7 @@
   import { syntaxThemeById } from "$lib/syntaxThemes";
   import { profileLog, profileLogRateLimited } from "$lib/profileLog";
   import { buildTree, flattenForNav } from "$lib/treeFromPaths";
-  import type { AppSnapshot, FileSnapshot, LineSnapshot } from "$lib/pageTypes";
+  import type { PageView, FileSnapshot, LineSnapshot } from "$lib/pageTypes";
   import { diffGutterPx, maxLineNumber } from "$lib/splitDiffLayout";
   import DiffToolbar from "./DiffToolbar.svelte";
   import {
@@ -1018,7 +1018,7 @@
   const _highlightCompletedKeys = new Set<string>();
   const _highlightFailedKeys = new Set<string>();
   /* eslint-enable svelte/prefer-svelte-reactivity */
-  let _lastSnapshotRef: AppSnapshot | null = null;
+  let _lastSnapshotRef: PageView | null = null;
   let _visibleFilePaths = $state(new Set<string>());
   /** Bumped when client-side syntax spans land on live hunks (invalidates virtual row lookups). */
   let _syntaxRevision = $state(0);

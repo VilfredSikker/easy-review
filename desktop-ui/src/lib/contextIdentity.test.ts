@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { resolveContextIdentity, resolveContextTitle } from "./contextIdentity";
-import type { AppSnapshot, GithubStatusSnapshot, PrInfo, ProjectSnapshot, TabSummary } from "./pageTypes";
+import type { PageView, GithubStatusRecord, PrInfo, ProjectSnapshot, TabSummary } from "./pageTypes";
 
-function githubSnap(overrides: Partial<GithubStatusSnapshot> = {}): GithubStatusSnapshot {
+function githubSnap(overrides: Partial<GithubStatusRecord> = {}): GithubStatusRecord {
   return {
     owner: "reshapebiotech",
     repo: "discovery",
@@ -65,7 +65,7 @@ function prInfo(partial: Partial<PrInfo> = {}): PrInfo {
   };
 }
 
-function snap(partial: Partial<AppSnapshot> = {}): AppSnapshot {
+function snap(partial: Partial<PageView> = {}): PageView {
   return {
     mode: "pr",
     branch: "",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { AppSnapshot, TabSummary } from "./pageTypes";
+import type { PageView, TabSummary } from "./pageTypes";
 import { viewTaskTarget } from "./viewIdentity";
 
 function tab(over: Partial<TabSummary>): TabSummary {
@@ -17,8 +17,8 @@ function tab(over: Partial<TabSummary>): TabSummary {
   };
 }
 
-function view(row: TabSummary, branch = ""): AppSnapshot {
-  return { tabs: [row], branch } as unknown as AppSnapshot;
+function view(row: TabSummary, branch = ""): PageView {
+  return { tabs: [row], branch } as unknown as PageView;
 }
 
 describe("viewTaskTarget", () => {

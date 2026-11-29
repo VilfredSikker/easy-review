@@ -1,7 +1,7 @@
-import type { AiSnapshot, AppSnapshot } from "../pageTypes";
+import type { AiSnapshot, PageView } from "../pageTypes";
 
 /** Lays one store's fields over the view, after the stores before it. */
-export type ViewOverlay = (view: AppSnapshot) => AppSnapshot;
+export type ViewOverlay = (view: PageView) => PageView;
 
 const EMPTY_AI: AiSnapshot = {
   fresh: false,
@@ -35,7 +35,7 @@ const EMPTY_AI: AiSnapshot = {
 };
 
 /** What the page shows before any store has laid its fields down. */
-function emptyView(tabs: Pick<AppSnapshot, "tabs" | "active_tab">): AppSnapshot {
+function emptyView(tabs: Pick<PageView, "tabs" | "active_tab">): PageView {
   return {
     mode: "branch",
     branch: "",
@@ -67,27 +67,27 @@ function emptyView(tabs: Pick<AppSnapshot, "tabs" | "active_tab">): AppSnapshot 
  * tab strip's rows, then each store's fields laid over them in the order the
  * stores load. Null until the tab strip first arrives.
  */
-class PageView {
-  private tabs = $state<() => Pick<AppSnapshot, "tabs" | "active_tab"> | null>(() => null);
+class PageViewStore {
+  private tabs = $state<() => Pick<PageView, "tabs" | "active_tab"> | null>(() => null);
   private overlays = $state<ViewOverlay[]>([]);
-  private pinned = $state<{ view: AppSnapshot | null } | null>(null);
+  private pinned = $state<{ view: PageView | null } | null>(null);
   private readonly shown = $derived.by(() => {
     if (this.pinned) return this.pinned.view;
     const tabs = this.tabs();
     return tabs && this.overlays.reduce((view, overlay) => overlay(view), emptyView(tabs));
   });
 
-  get current(): AppSnapshot | null {
+  get current(): PageView | null {
     return this.shown;
   }
 
   /** Pins a fixed view in place of the resources' one; stories and tests set it, the app never does. */
-  set current(view: AppSnapshot | null) {
+  set current(view: PageView | null) {
     this.pinned = { view };
   }
 
   /** Where the tab rows come from; null until they first arrive. */
-  readTabs(tabs: () => Pick<AppSnapshot, "tabs" | "active_tab"> | null): void {
+  readTabs(tabs: () => Pick<PageView, "tabs" | "active_tab"> | null): void {
     this.tabs = tabs;
   }
 
@@ -96,4 +96,4 @@ class PageView {
   }
 }
 
-export const pageView = new PageView();
+export const pageView = new PageViewStore();

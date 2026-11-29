@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ReviewPageSwitchHarness from "./ReviewPageSwitchHarness.svelte";
 import { richSnapshot } from "./fixtures";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
+import type { PageView, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
 
 /**
  * Overview → Diff with the diff kept mounted under the Overview, against the
@@ -64,7 +64,7 @@ function file(idx: number): FileSnapshot {
 }
 
 const files = Array.from({ length: 60 }, (_, i) => file(i));
-const snapshot: AppSnapshot = {
+const snapshot: PageView = {
   ...richSnapshot,
   files,
   selected_file: 0,

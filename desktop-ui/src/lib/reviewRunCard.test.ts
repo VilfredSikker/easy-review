@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { lensLabel, reviewRunCard, reviewRunVisible } from "./reviewRunCard";
-import type { ReviewFlowSnapshot, ReviewFlowTaskProgress } from "./pageTypes";
+import type { ReviewFlowRecord, ReviewFlowTaskProgress } from "./pageTypes";
 
-const flow = (state: ReviewFlowSnapshot["state"], extra: Partial<ReviewFlowSnapshot> = {}): ReviewFlowSnapshot => ({
+const flow = (state: ReviewFlowRecord["state"], extra: Partial<ReviewFlowRecord> = {}): ReviewFlowRecord => ({
   state,
   depth: "standard",
   diff_hash: "h",

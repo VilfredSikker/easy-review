@@ -106,7 +106,7 @@ fn merge_without_expected_head_is_rejected_at_the_boundary() {
     );
 }
 
-fn fork_status(state: &str) -> GithubStatusSnapshot {
+fn fork_status(state: &str) -> GithubStatusRecord {
     let mut s = open_status();
     s.state = state.into();
     s.is_cross_repository = true;
@@ -145,7 +145,7 @@ fn merge_with_delete_on_a_fork_pr_is_refused_before_merging() {
     assert!(err.contains("fork") && !err.contains("Merged"), "{err}");
 }
 
-fn open_status() -> GithubStatusSnapshot {
+fn open_status() -> GithubStatusRecord {
     serde_json::from_value(serde_json::json!({
         "owner": "o", "repo": "r", "number": 1, "url": "", "state": "OPEN",
         "is_draft": false, "title": "", "body": "", "author": "",

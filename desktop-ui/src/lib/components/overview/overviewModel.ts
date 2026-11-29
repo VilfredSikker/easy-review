@@ -1,4 +1,4 @@
-import type { AppSnapshot, CheckSummary, GithubStatusSnapshot } from "$lib/pageTypes";
+import type { PageView, CheckSummary, GithubStatusRecord } from "$lib/pageTypes";
 import { resolveContextIdentity, resolveContextTitle } from "$lib/contextIdentity";
 import { githubStatusForActiveTab } from "$lib/prUrl";
 import { mergeBoxModel, type MergeBoxTone } from "$lib/prMergeBox";
@@ -26,7 +26,7 @@ export interface OverviewHeader {
  * reads the branch the same way the top bar does, and leaves out what only a
  * PR has (author, opening time) rather than inventing it.
  */
-export function overviewHeader(snap: AppSnapshot | null): OverviewHeader {
+export function overviewHeader(snap: PageView | null): OverviewHeader {
   const { title, prNumber } = resolveContextTitle(snap);
   const { branch, base } = resolveContextIdentity(snap);
   const github = snap ? githubStatusForActiveTab(snap) : null;
@@ -58,7 +58,7 @@ function lowerFirst(s: string): string {
  * come from the merge box's own model, so the aside and the box under it never
  * disagree about whether the PR can merge.
  */
-export function prStatus(github: GithubStatusSnapshot): PrStatus {
+export function prStatus(github: GithubStatusRecord): PrStatus {
   const model = mergeBoxModel(github);
   if (model.phase === "merged") return { label: "Merged", tone: "merged" };
   if (model.phase === "closed") return { label: "Closed", tone: "muted" };
@@ -131,7 +131,7 @@ export interface GeneratorState {
 }
 
 type GeneratorSnapshot = Pick<
-  AppSnapshot,
+  PageView,
   "ai" | "tour" | "background_tasks" | "tabs" | "local_branch" | "branch" | "review_flow"
 >;
 
@@ -181,7 +181,7 @@ export function generatorStates(snap: GeneratorSnapshot | null): GeneratorState[
  * single general review.
  */
 export function reviewFlowCommand(
-  snap: Pick<AppSnapshot, "review_flow" | "review_bucket_er_dir"> | null,
+  snap: Pick<PageView, "review_flow" | "review_bucket_er_dir"> | null,
   scope: string | null,
 ): { command: "start_review_flow" | "confirm_review_flow"; args: Record<string, unknown> } | null {
   const erDir = snap?.review_bucket_er_dir;
@@ -194,7 +194,7 @@ export function reviewFlowCommand(
 
 /** The newest arena run and how many there are, for the Arena button's caption. */
 export function latestArenaRun(
-  snap: Pick<AppSnapshot, "arena_runs"> | null,
+  snap: Pick<PageView, "arena_runs"> | null,
 ): { count: number; at: string } | null {
   const runs = snap?.arena_runs ?? [];
   if (runs.length === 0) return null;
@@ -235,7 +235,7 @@ export function langTag(path: string): string {
  * diff is one untitled group: grouping by folder would be a second structure
  * the reader has to learn for one page.
  */
-export function asideFileGroups(snap: Pick<AppSnapshot, "files" | "tour"> | null): AsideFileGroup[] {
+export function asideFileGroups(snap: Pick<PageView, "files" | "tour"> | null): AsideFileGroup[] {
   const files = snap?.files ?? [];
   if (files.length === 0) return [];
   const pillars = snap?.tour?.available ? snap.tour.pillars : [];

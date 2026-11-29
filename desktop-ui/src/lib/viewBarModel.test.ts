@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { approveGate, displayMenuCounts, themeToggleTarget } from "./viewBarModel";
-import type { AppSnapshot, FlatFinding, GithubStatusSnapshot, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FlatFinding, GithubStatusRecord, ThreadSnapshot } from "./pageTypes";
 
 describe("themeToggleTarget", () => {
   test("switches each dark theme to a light one and back", () => {
@@ -30,8 +30,8 @@ describe("themeToggleTarget", () => {
 });
 
 describe("approveGate", () => {
-  const gh = (over: Partial<GithubStatusSnapshot> = {}) =>
-    ({ state: "OPEN", is_authored_by_me: false, ...over }) as GithubStatusSnapshot;
+  const gh = (over: Partial<GithubStatusRecord> = {}) =>
+    ({ state: "OPEN", is_authored_by_me: false, ...over }) as GithubStatusRecord;
 
   test("is hidden without an open PR", () => {
     expect(approveGate(null, false).visible).toBe(false);
@@ -61,7 +61,7 @@ describe("displayMenuCounts", () => {
         resolved_findings: [finding(true)],
       },
       files: [{ hunks: [{ threads: [thread("c1", "comment"), thread("c2", "comment")] }] }],
-    } as unknown as Pick<AppSnapshot, "ai" | "files">;
+    } as unknown as Pick<PageView, "ai" | "files">;
     expect(displayMenuCounts(snap)).toEqual({
       comments: 2,
       questions: 1,

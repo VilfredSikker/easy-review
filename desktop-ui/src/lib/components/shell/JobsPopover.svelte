@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { BackgroundTaskSnapshot, ReviewFlowSnapshot } from "$lib/pageTypes";
+  import type { BackgroundTaskSnapshot, ReviewFlowRecord } from "$lib/pageTypes";
   import type { RunningJob } from "$lib/runningJobs";
   import { app } from "$lib/stores/app.svelte";
   import { arena } from "$lib/stores/arena.svelte";
@@ -13,7 +13,7 @@
     onClose: () => void;
     /** Viewport position of the popover's top-right corner (under the pill). */
     anchor: { top: number; right: number } | null;
-    flow: ReviewFlowSnapshot | null;
+    flow: ReviewFlowRecord | null;
     /** Jobs outside the review flow (see `otherJobs`). */
     jobs: readonly RunningJob[];
     tasks: readonly BackgroundTaskSnapshot[];

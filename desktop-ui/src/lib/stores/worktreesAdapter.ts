@@ -1,6 +1,6 @@
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Worktrees } from "$lib/protocol/generated/Worktrees";
-import type { TabSummary, WorktreeSnapshot } from "$lib/pageTypes";
+import type { TabSummary, WorktreeRecord } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
 export function worktreesKey(root: string): ResourceKey {
@@ -11,7 +11,7 @@ export function worktreesKey(root: string): ResourceKey {
  * The rows with `is_current` derived as the snapshot did: the worktree at
  * the root the tab shows (`build_worktrees` compares each path with it).
  */
-export function worktreesFromResource(wire: Worktrees, root: string): WorktreeSnapshot[] {
+export function worktreesFromResource(wire: Worktrees, root: string): WorktreeRecord[] {
   return wire.worktrees.map((w) => ({
     path: w.path,
     branch: w.branch,
@@ -44,7 +44,7 @@ export class WorktreesAdapter {
   }
 
   /** A tab with no checkout, a remote PR's, has none. */
-  get worktrees(): WorktreeSnapshot[] {
+  get worktrees(): WorktreeRecord[] {
     const root = this.root();
     if (!root) return [];
     const held = this.deps.store.get(worktreesKey(root))?.value;

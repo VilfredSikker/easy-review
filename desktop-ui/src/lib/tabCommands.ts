@@ -8,7 +8,7 @@ import type { ExportOptions } from "$lib/protocol/generated/ExportOptions";
 import type { LineCommits } from "$lib/protocol/generated/LineCommits";
 import type { OpenSource } from "$lib/protocol/generated/OpenSource";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 
 let activeTab: () => TabKey | null = () => null;
 
@@ -22,7 +22,7 @@ const shown = () => ({ tab: activeTab() });
 type SourceAt = { path: string | null; line: number | null };
 
 /** The selected file, at the first new-side line of its current hunk. */
-export function selectedSource(snap: AppSnapshot | null): SourceAt {
+export function selectedSource(snap: PageView | null): SourceAt {
   const file = snap?.files[snap.selected_file];
   if (!snap || !file) return { path: null, line: null };
   return { path: file.path, line: file.hunks[snap.current_hunk ?? 0]?.new_start ?? null };

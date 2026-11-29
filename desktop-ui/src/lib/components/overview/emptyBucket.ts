@@ -1,4 +1,4 @@
-import type { AppSnapshot, OtherBucketSnapshot } from "$lib/pageTypes";
+import type { PageView, OtherBucketSnapshot } from "$lib/pageTypes";
 import { activeDiffSource } from "$lib/sourceToggle";
 
 export interface EmptyBucketCopy {
@@ -36,7 +36,7 @@ function joinList(parts: readonly string[], conjunction: "and" | "or"): string {
   return `${parts.slice(0, -1).join(", ")} ${conjunction} ${parts[parts.length - 1]}`;
 }
 
-type BucketSnapshot = Pick<AppSnapshot, "mode" | "ai" | "tour" | "other_bucket">;
+type BucketSnapshot = Pick<PageView, "mode" | "ai" | "tour" | "other_bucket">;
 
 /**
  * The card a view shows in place of its triage, findings and tour when its own

@@ -1,4 +1,4 @@
-import type { AppSnapshot, FileSnapshot, PillarSnapshot, RelatedFileRef, TourFileRef } from "$lib/pageTypes";
+import type { PageView, FileSnapshot, PillarSnapshot, RelatedFileRef, TourFileRef } from "$lib/pageTypes";
 import {
   fileExperimentTemplate,
   fileMediaCombobox,
@@ -54,8 +54,8 @@ export const tourPillarsFixture: PillarSnapshot[] = [
   },
 ];
 
-export function tourSnapshot(fresh = true): AppSnapshot {
-  const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+export function tourSnapshot(fresh = true): PageView {
+  const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
   snap.mode = "tour";
   snap.tour = {
     available: true,

@@ -9,7 +9,7 @@ use er_engine::github::{GhError, GitHub};
 use serde::Deserialize;
 
 use crate::actor::WorkspaceDeps;
-use crate::app_records::sidebar::GithubStatusSnapshot;
+use crate::app_records::sidebar::GithubStatusRecord;
 use crate::handle::WorkspaceError;
 use crate::protocol::{PrRef, Reply};
 
@@ -77,7 +77,7 @@ pub(crate) fn run(
     deps: &WorkspaceDeps,
     pr: &PrRef,
     action: &PrActionRequest,
-    cached: Option<&GithubStatusSnapshot>,
+    cached: Option<&GithubStatusRecord>,
 ) -> Result<Reply, WorkspaceError> {
     let github = deps.ports().github.as_ref();
     perform(github, action, &pr.owner, &pr.repo, pr.number, cached)
@@ -91,7 +91,7 @@ fn perform(
     owner: &str,
     repo: &str,
     number: u64,
-    cached: Option<&GithubStatusSnapshot>,
+    cached: Option<&GithubStatusRecord>,
 ) -> Result<(), String> {
     let run = |a: PrAction| {
         github
@@ -108,7 +108,7 @@ fn perform_with(
     owner: &str,
     repo: &str,
     number: u64,
-    cached: Option<&GithubStatusSnapshot>,
+    cached: Option<&GithubStatusRecord>,
     run: &dyn Fn(PrAction) -> Result<(), String>,
 ) -> Result<(), String> {
     match action {
@@ -231,9 +231,7 @@ fn merged_now(state: anyhow::Result<String>) -> Result<bool, String> {
 /// The cached status, for an action on the head branch. Refuses fork PRs: the
 /// branch lives in the fork, and the base repo may hold an unrelated branch of
 /// the same name, which a delete there would destroy (ADR 0040).
-fn same_repo_status(
-    cached: Option<&GithubStatusSnapshot>,
-) -> Result<&GithubStatusSnapshot, String> {
+fn same_repo_status(cached: Option<&GithubStatusRecord>) -> Result<&GithubStatusRecord, String> {
     let status = cached
         .filter(|s| !s.head_ref.is_empty())
         .ok_or_else(|| "GitHub status not loaded yet. Refresh and try again.".to_string())?;

@@ -7,7 +7,7 @@ import {
   type CommentVisibility,
 } from "../commentVisibility";
 import { DEFAULT_SYNTAX_THEME_ID } from "../syntaxThemes";
-import type { AppSnapshot, SettingsTab } from "../pageTypes";
+import type { PageView, SettingsTab } from "../pageTypes";
 import { resolveSettingsTarget, type SettingsSectionId, type SettingsTarget } from "../settingsLink";
 import { viewIdentity } from "../viewIdentity";
 import { aiReviewFilter } from "./aiReviewFilter.svelte";
@@ -323,7 +323,7 @@ class AppStore {
    * that tab was left on, resets the AI filter, and keeps the preview and
    * draft caches to the open tabs.
    */
-  followView(view: AppSnapshot | null): void {
+  followView(view: PageView | null): void {
     const next = this.reviewPages.follow(reviewPageTabKey(view), this.mainView, reviewPage.available("overview"));
     if (next) this.mainView = next;
     const identity = view && viewIdentity(view);

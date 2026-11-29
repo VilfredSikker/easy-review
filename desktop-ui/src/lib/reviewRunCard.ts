@@ -1,6 +1,6 @@
 import { commitColorVar } from "./commitColors";
 import { reviewFlowControls, reviewFlowEstimate, reviewFlowProgressView } from "./reviewFlow";
-import type { ReviewFlowSnapshot, ReviewFlowTaskProgress } from "./pageTypes";
+import type { ReviewFlowRecord, ReviewFlowTaskProgress } from "./pageTypes";
 
 export type RunStage = ReviewFlowTaskProgress["stage"];
 export type StepState = "waiting" | "active" | "done" | "failed" | "skipped";
@@ -34,7 +34,7 @@ export interface RunTaskGroup {
 }
 
 export interface ReviewRunCard {
-  depth: ReviewFlowSnapshot["depth"];
+  depth: ReviewFlowRecord["depth"];
   head: string;
   sub: string;
   steps: RunStep[];
@@ -79,7 +79,7 @@ export function lensLabel(lens: string): string {
 
 /** One colour per lens, stable for the run: its position in `flow.lenses`.
  *  Triage and the arbiter have no lens and stay neutral. */
-export function lensColor(flow: ReviewFlowSnapshot, lens: string | null): string {
+export function lensColor(flow: ReviewFlowRecord, lens: string | null): string {
   if (!lens) return "var(--color-fg-3)";
   const i = flow.lenses.indexOf(lens);
   return i < 0 ? "var(--color-fg-3)" : commitColorVar(i);
@@ -87,7 +87,7 @@ export function lensColor(flow: ReviewFlowSnapshot, lens: string | null): string
 
 /** Stage order of the flow state; `awaiting_confirmation` sits between triage
  *  and findings, so triage reads as done while findings wait. */
-function stateStep(state: ReviewFlowSnapshot["state"]): number {
+function stateStep(state: ReviewFlowRecord["state"]): number {
   switch (state) {
     case "triaging":
       return 0;
@@ -104,7 +104,7 @@ function stateStep(state: ReviewFlowSnapshot["state"]): number {
   }
 }
 
-function steps(flow: ReviewFlowSnapshot): RunStep[] {
+function steps(flow: ReviewFlowRecord): RunStep[] {
   const tasks = flow.tasks ?? [];
   const rail = reviewFlowProgressView(flow)?.rail;
   const at = stateStep(flow.state);
@@ -123,7 +123,7 @@ function steps(flow: ReviewFlowSnapshot): RunStep[] {
   });
 }
 
-function head(flow: ReviewFlowSnapshot): string {
+function head(flow: ReviewFlowRecord): string {
   switch (flow.state) {
     case "done":
       return "Review done";
@@ -140,7 +140,7 @@ function head(flow: ReviewFlowSnapshot): string {
   }
 }
 
-function sub(flow: ReviewFlowSnapshot): string {
+function sub(flow: ReviewFlowRecord): string {
   if (flow.draining && stateStep(flow.state) < 0) return "Stopping · waiting for running work to finish";
   const tasks = flow.tasks ?? [];
   switch (flow.state) {
@@ -167,7 +167,7 @@ function sub(flow: ReviewFlowSnapshot): string {
   }
 }
 
-function row(flow: ReviewFlowSnapshot, task: ReviewFlowTaskProgress): RunTaskRow {
+function row(flow: ReviewFlowRecord, task: ReviewFlowTaskProgress): RunTaskRow {
   const round =
     task.total_rounds && task.total_rounds > 1 ? `round ${task.round ?? 1}/${task.total_rounds}` : null;
   const model = [task.provider_label, task.model_label].filter(Boolean).join(" · ");
@@ -183,7 +183,7 @@ function row(flow: ReviewFlowSnapshot, task: ReviewFlowTaskProgress): RunTaskRow
 
 /** Everything the jobs popover draws for one review flow. Pure, so the card
  *  can be tested without a DOM. */
-export function reviewRunCard(flow: ReviewFlowSnapshot): ReviewRunCard {
+export function reviewRunCard(flow: ReviewFlowRecord): ReviewRunCard {
   const controls = reviewFlowControls(flow);
   const tasks = flow.tasks ?? [];
   const groups = STAGES.flatMap(({ stage, label }) => {
@@ -223,7 +223,7 @@ export function reviewRunCard(flow: ReviewFlowSnapshot): ReviewRunCard {
 
 /** A flow worth a card: running, waiting on the user, or finished with
  *  results still waiting to be accepted. */
-export function reviewRunVisible(flow: ReviewFlowSnapshot | null | undefined): flow is ReviewFlowSnapshot {
+export function reviewRunVisible(flow: ReviewFlowRecord | null | undefined): flow is ReviewFlowRecord {
   if (!flow) return false;
   if (reviewFlowControls(flow).busy) return true;
   return flow.state === "done" && flow.awaiting_accept > 0;

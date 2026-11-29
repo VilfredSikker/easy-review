@@ -1,12 +1,12 @@
 import type {
   AiSnapshot,
-  AppSnapshot,
+  PageView,
   ChecklistSnapshot,
   CommitSummary,
   DiffStaleSnapshot,
   FileSnapshot,
   LocalBranchDivergenceSnapshot,
-  GithubStatusSnapshot,
+  GithubStatusRecord,
   HunkSnapshot,
   OtherBucketSnapshot,
   LineSnapshot,
@@ -17,8 +17,8 @@ import type {
   TabSummary,
   ThreadSnapshot,
   TriageSnapshot,
-  WorktreeSnapshot,
-  ReviewFlowSnapshot,
+  WorktreeRecord,
+  ReviewFlowRecord,
 } from "$lib/pageTypes";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
@@ -780,7 +780,7 @@ export const prDraft: PrSnapshot = {
 
 // ─── worktrees + commits ────────────────────────────────────────────────────
 
-export const worktreesMulti: WorktreeSnapshot[] = [
+export const worktreesMulti: WorktreeRecord[] = [
   { path: "/Users/vilfred/Projects/discovery-platform", branch: "show-experiment-params", is_current: true, is_pr: false, pr_number: null, is_merged: false, remote: "Vilfred/discovery-platform" },
   { path: "/Users/vilfred/Projects/discovery-platform/.worktrees/fix-forward-button", branch: "fix-forward-button", is_current: false, is_pr: true, pr_number: 142, is_merged: false, remote: "Vilfred/discovery-platform" },
   { path: "/Users/vilfred/Projects/.codex/worktrees/c175", branch: "c175", is_current: false, is_pr: false, pr_number: null, is_merged: true, remote: "Vilfred/discovery-platform" },
@@ -831,9 +831,9 @@ export const multiFolderFiles: FileSnapshot[] = [
 // ─── snapshot builders ──────────────────────────────────────────────────────
 
 export function reviewFlowFixture(
-  state: ReviewFlowSnapshot["state"],
-  overrides: Partial<ReviewFlowSnapshot> = {},
-): ReviewFlowSnapshot {
+  state: ReviewFlowRecord["state"],
+  overrides: Partial<ReviewFlowRecord> = {},
+): ReviewFlowRecord {
   return {
     state,
     depth: state === "awaiting_confirmation" ? "deep" : "standard",
@@ -856,7 +856,7 @@ export function reviewFlowFixture(
   };
 }
 
-const baseSnapshot: AppSnapshot = {
+const baseSnapshot: PageView = {
   mode: "branch",
   branch: "show-experiment-params",
   base: "main",
@@ -905,7 +905,7 @@ const baseSnapshot: AppSnapshot = {
 };
 
 /** Snapshot used for full-page mock recreation. */
-export const richSnapshot: AppSnapshot = { ...baseSnapshot };
+export const richSnapshot: PageView = { ...baseSnapshot };
 
 /** PR head moved on origin two commits past the diff on screen (stale banner, Stale pill). */
 export const diffStalePrHead: DiffStaleSnapshot = {
@@ -916,7 +916,7 @@ export const diffStalePrHead: DiffStaleSnapshot = {
   commits_behind: 2,
 };
 
-export const staleSnapshot: AppSnapshot = {
+export const staleSnapshot: PageView = {
   ...baseSnapshot,
   mode: "pr",
   diff_stale: diffStalePrHead,
@@ -947,7 +947,7 @@ export const localBranchDivergence: LocalBranchDivergenceSnapshot = {
   unstaged_files: 1,
 };
 
-export const localBranchBannerSnapshot: AppSnapshot = {
+export const localBranchBannerSnapshot: PageView = {
   ...baseSnapshot,
   mode: "branch",
   local_branch_divergence: localBranchDivergence,
@@ -965,19 +965,19 @@ export const otherBucketPr: OtherBucketSnapshot = {
 };
 
 /** Local branch view with an empty bucket of its own, pointing at the PR view. */
-export const localBranchEmptyBucketSnapshot: AppSnapshot = {
+export const localBranchEmptyBucketSnapshot: PageView = {
   ...localBranchBannerSnapshot,
   other_bucket: otherBucketPr,
 };
 
 /** Same diff in both views: the PR view's tour is the one on screen (ADR 0025). */
-export const localBranchSharedTourSnapshot: AppSnapshot = {
+export const localBranchSharedTourSnapshot: PageView = {
   ...localBranchBannerSnapshot,
   other_bucket: { ...otherBucketPr, tour_shared: true, same_diff: true },
 };
 
 /** Open PR with reviewers, commit count, opening time and timed checks. */
-export const githubStatusOpen: GithubStatusSnapshot = {
+export const githubStatusOpen: GithubStatusRecord = {
   owner: "owner",
   repo: "repo",
   number: 123,
@@ -1065,7 +1065,7 @@ export const remoteOnlyProject: ProjectSnapshot = {
   pr_cache_age_ms: 30_000,
 };
 
-export const remoteOnlyProjectSnapshot: AppSnapshot = {
+export const remoteOnlyProjectSnapshot: PageView = {
   ...baseSnapshot,
   branch: "PR #123",
   projects: [remoteOnlyProject],
@@ -1087,7 +1087,7 @@ export const remoteOnlyProjectSnapshot: AppSnapshot = {
 };
 
 /** Snapshot for the "empty / no AI data" scenario. */
-export const emptySnapshot: AppSnapshot = {
+export const emptySnapshot: PageView = {
   ...baseSnapshot,
   ai: aiEmpty,
   pr: null,
@@ -1098,7 +1098,7 @@ export const emptySnapshot: AppSnapshot = {
 };
 
 /** Snapshot for the multi-folder file tree scenario. */
-export const multiFolderSnapshot: AppSnapshot = {
+export const multiFolderSnapshot: PageView = {
   ...baseSnapshot,
   files: multiFolderFiles,
   total_count: multiFolderFiles.length,
@@ -1161,7 +1161,7 @@ export const classicTreeFiles: FileSnapshot[] = [
   },
 ];
 
-export const classicTreeSnapshot: AppSnapshot = {
+export const classicTreeSnapshot: PageView = {
   ...baseSnapshot,
   files: classicTreeFiles,
   selected_file: 0,

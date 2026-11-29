@@ -5,7 +5,7 @@
 // into a main view plus, at most, one `set_mode`.
 
 import { detectedPrNumber, type DetectSnapshot } from "../sidebarReads";
-import type { AppSnapshot, FeatureFlagsSnapshot, TabSummary } from "../pageTypes";
+import type { PageView, FeatureFlagsSnapshot, TabSummary } from "../pageTypes";
 import type { MainViewMode } from "./app.svelte";
 
 export type ReviewPage = "overview" | "tour" | "diff";
@@ -15,7 +15,7 @@ export interface SetModeArgs {
   prNumber?: number | null;
 }
 
-type ModeSnapshot = Pick<AppSnapshot, "mode" | "tour" | "features" | "github" | "pr"> & DetectSnapshot;
+type ModeSnapshot = Pick<PageView, "mode" | "tour" | "features" | "github" | "pr"> & DetectSnapshot;
 
 /** The main views that show a review page; every other main view replaces it. */
 export function isReviewMainView(view: MainViewMode): boolean {
@@ -25,7 +25,7 @@ export function isReviewMainView(view: MainViewMode): boolean {
 /** The page on screen, or null while a non-review main view (Settings, Export…) is up. */
 export function currentReviewPage(
   view: MainViewMode,
-  mode: AppSnapshot["mode"] | undefined,
+  mode: PageView["mode"] | undefined,
 ): ReviewPage | null {
   if (view === "overview") return "overview";
   if (view !== "diff") return null;
@@ -70,7 +70,7 @@ export function setModeArgsFor(page: ReviewPage, snap: ModeSnapshot): SetModeArg
  * `idx`. Two tabs on the same target share a key; they would also share a
  * review, so sharing the remembered page is harmless.
  */
-export function reviewPageTabKey(snap: Pick<AppSnapshot, "tabs" | "active_tab"> | null): string | null {
+export function reviewPageTabKey(snap: Pick<PageView, "tabs" | "active_tab"> | null): string | null {
   if (!snap) return null;
   const tab: TabSummary | undefined =
     snap.tabs.find((t) => t.is_active) ?? snap.tabs[snap.active_tab];

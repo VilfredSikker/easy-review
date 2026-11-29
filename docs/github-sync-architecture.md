@@ -21,7 +21,7 @@ Desktop GitHub access shells out to `gh`, which no hosted surface can inherit (A
 - Web/mobile PR review, no subprocess: OAuth token in Keychain / Keystore.
 - No snapshot rebuild when only sidebar chrome changed.
 - `gh` stays the desktop default until an HTTP transport proves parity.
-- Same UX contract: `AppSnapshot` plus revision, unchanged revision answered `snapshot: null`.
+- Same UX contract: `PageView` plus revision, unchanged revision answered `snapshot: null`.
 - Keep `REMOTE_PR_MAX_*` semantics; server-side diff generation is an option for huge PRs.
 
 ---
@@ -138,7 +138,7 @@ Intended shape: one transport seam in the engine, `gh` subprocess default, HTTP 
 
 ## Client snapshot transport (web/mobile)
 
-- `GET /v1/snapshot?revision={last}` → `{ revision, snapshot: null | AppSnapshot }`
+- `GET /v1/snapshot?revision={last}` → `{ revision, snapshot: null | PageView }`
 - A `revision` event makes the client poll once, as `er://revision` plus `poll` does today.
 - Later: patch events for sidebar-only fields, so a chrome change never re-serializes the diff payload (the desktop merges chrome-only responses over hunks it holds — ADR 0016).
 

@@ -8,7 +8,7 @@ import type { Command } from "$lib/protocol/generated/Command";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { ReviewFlowAction } from "$lib/protocol/generated/ReviewFlowAction";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 import { JOBS } from "./annotationsAdapter";
 import { ReviewFlowAdapter } from "./reviewFlowAdapter";
 
@@ -57,7 +57,7 @@ function adapter() {
 }
 
 const painted = (bucket: string) =>
-  ({ review_bucket_er_dir: bucket, review_flow: { state: "done" } }) as unknown as AppSnapshot;
+  ({ review_bucket_er_dir: bucket, review_flow: { state: "done" } }) as unknown as PageView;
 
 describe("ReviewFlowAdapter", () => {
   it("reads the painted bucket's flow from jobs, and none for a bucket jobs does not hold", () => {

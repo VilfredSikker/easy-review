@@ -1,11 +1,11 @@
 <script lang="ts">
   import { pageView } from "$lib/stores/pageView.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
-  import type { AppSnapshot } from "$lib/pageTypes";
+  import type { PageView } from "$lib/pageTypes";
   import type { DiffViewMode } from "$lib/stores/app.svelte";
 
   interface Props {
-    snapshot: AppSnapshot;
+    snapshot: PageView;
     viewModeOverride?: DiffViewMode | null;
   }
   const { snapshot, viewModeOverride = null }: Props = $props();

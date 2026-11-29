@@ -1,6 +1,6 @@
-import type { AppSnapshot, CommitSummary } from "./pageTypes";
+import type { PageView, CommitSummary } from "./pageTypes";
 
-export type DiffModeName = AppSnapshot["mode"];
+export type DiffModeName = PageView["mode"];
 export type LocalScope = "branch" | "unstaged" | "staged";
 
 export interface LocalScopeInputs {

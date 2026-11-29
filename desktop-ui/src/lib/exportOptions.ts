@@ -1,5 +1,5 @@
 import { asErError } from "./protocol/client";
-import type { AiSnapshot, AppSnapshot, TabSummary } from "./pageTypes";
+import type { AiSnapshot, PageView, TabSummary } from "./pageTypes";
 
 /**
  * The Export page's whole choice, sent as er-protocol's `ExportOptions`: the
@@ -157,7 +157,7 @@ export function countExportedItems(md: string): number {
 
 /** Item ids are only unique within one review, so exclusions are kept per tab.
  *  `idx` is not identity: closing a tab compacts the indices. */
-export function exportTabKey(snapshot: AppSnapshot | null | undefined): string {
+export function exportTabKey(snapshot: PageView | null | undefined): string {
   const tab: TabSummary | undefined =
     snapshot?.tabs.find((t) => t.is_active) ?? snapshot?.tabs.find((t) => t.idx === snapshot.active_tab);
   if (!tab) return "";

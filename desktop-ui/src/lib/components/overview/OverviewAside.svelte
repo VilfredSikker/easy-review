@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AppSnapshot, GhReviewerSummary } from "$lib/pageTypes";
+  import type { PageView, GhReviewerSummary } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
@@ -25,7 +25,7 @@
 
   interface Props {
     /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
   }
 
   const { snapshot: snapshotOverride }: Props = $props();

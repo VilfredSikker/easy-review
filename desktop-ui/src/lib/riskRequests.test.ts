@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { changedPaths, riskTarget } from "./riskRequests";
-import type { AppSnapshot, FileSnapshot, TabSummary } from "./pageTypes";
+import type { PageView, FileSnapshot, TabSummary } from "./pageTypes";
 
 const tab = (over: Partial<TabSummary>): TabSummary =>
   ({
@@ -16,8 +16,8 @@ const tab = (over: Partial<TabSummary>): TabSummary =>
     ...over,
   }) as TabSummary;
 
-const snapshot = (tabs: TabSummary[], paths: string[] = []): AppSnapshot =>
-  ({ tabs, files: paths.map((path) => ({ path }) as FileSnapshot) }) as AppSnapshot;
+const snapshot = (tabs: TabSummary[], paths: string[] = []): PageView =>
+  ({ tabs, files: paths.map((path) => ({ path }) as FileSnapshot) }) as PageView;
 
 describe("riskTarget", () => {
   test("names the active tab's root, and no remote for a clone", () => {

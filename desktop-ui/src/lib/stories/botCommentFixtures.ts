@@ -1,4 +1,4 @@
-import type { GithubStatusSnapshot } from "$lib/pageTypes";
+import type { GithubStatusRecord } from "$lib/pageTypes";
 import { githubStatusOpen } from "./fixtures";
 
 // Comment bodies as deploy and tracker bots post them on GitHub, kept close to
@@ -81,7 +81,7 @@ const comment = (author: string, body: string, m: number, id: string) => ({
 });
 
 /** An open PR whose conversation is mostly bots, then one long human reply. */
-export const botConversation: GithubStatusSnapshot = {
+export const botConversation: GithubStatusRecord = {
   ...githubStatusOpen,
   owner: "acme",
   repo: "web",

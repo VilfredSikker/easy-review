@@ -4,7 +4,7 @@
 
 use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::sidebar::{
-    CheckSummary, GhCommentSummary, GhReviewSummary, GhReviewerSummary, GithubStatusSnapshot,
+    CheckSummary, GhCommentSummary, GhReviewSummary, GhReviewerSummary, GithubStatusRecord,
 };
 
 /// Fetch all GitHub status data for a PR. Runs 2 gh calls in parallel: one
@@ -19,7 +19,7 @@ pub(crate) fn fetch_github_status(
     repo: &str,
     number: u64,
     on_change: &ChangeHook,
-) -> Option<GithubStatusSnapshot> {
+) -> Option<GithubStatusRecord> {
     let t = std::time::Instant::now();
     // The independent lookups run concurrently. The branch and merge-queue
     // lookups after this need the PR state, so they wait for the bundle.
@@ -88,7 +88,7 @@ pub(crate) fn fetch_github_status(
         .ok()
         .map(|d| d.as_secs().to_string());
 
-    Some(GithubStatusSnapshot {
+    Some(GithubStatusRecord {
         owner: owner.to_string(),
         repo: repo.to_string(),
         number,

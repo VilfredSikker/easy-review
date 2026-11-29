@@ -13,7 +13,7 @@ use super::diff_resource_tests::{fake_git, state_over, with_storage};
 use super::on_a_thread;
 use crate::resources::content_routes;
 use crate::state::DesktopState;
-use er_service::app_records::sidebar::{GithubStatusSnapshot, PrInfo};
+use er_service::app_records::sidebar::{GithubStatusRecord, PrInfo};
 use er_service::app_records::SidebarOwner;
 
 fn stack_json() -> String {
@@ -88,7 +88,7 @@ fn a_stack_refresh_moves_pr_tab_and_carries_the_stack() {
     });
 }
 
-pub(super) fn status(title: &str) -> GithubStatusSnapshot {
+pub(super) fn status(title: &str) -> GithubStatusRecord {
     serde_json::from_value(serde_json::json!({
         "owner": "acme", "repo": "widgets", "number": 7, "url": "https://github.com/acme/widgets/pull/7",
         "state": "OPEN", "is_draft": false, "title": title, "body": "", "author": "Octo",

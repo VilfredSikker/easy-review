@@ -1,4 +1,4 @@
-import type { GithubStatusSnapshot } from "./pageTypes";
+import type { GithubStatusRecord } from "./pageTypes";
 
 /**
  * The reviewer's GitHub pending review, as `get_pending_review` returns it.
@@ -65,7 +65,7 @@ export interface Gate {
  * no PR has nowhere to post, so the Review button and the composer's GitHub
  * actions stay visible but disabled with the reason.
  */
-export function reviewGate(prNumber: number | null, github: GithubStatusSnapshot | null | undefined): Gate {
+export function reviewGate(prNumber: number | null, github: GithubStatusRecord | null | undefined): Gate {
   if (prNumber == null) return { enabled: false, reason: NO_PR_REASON };
   if (github && github.number === prNumber && github.state !== "OPEN") {
     return { enabled: false, reason: `This PR is ${github.state.toLowerCase()}` };
@@ -90,7 +90,7 @@ export function singleCommentBlockedReason(gate: Gate, review: PendingReview | n
 /** Why one decision cannot be picked, if it cannot. */
 export function decisionBlockedReason(
   decision: ReviewDecision,
-  github: GithubStatusSnapshot | null | undefined,
+  github: GithubStatusRecord | null | undefined,
 ): string | null {
   if (decision === "approve" && github?.is_authored_by_me) return OWN_PR_REASON;
   return null;
@@ -104,7 +104,7 @@ export function submitBlockedReason(
   decision: ReviewDecision,
   pendingCount: number,
   summary: string,
-  github: GithubStatusSnapshot | null | undefined,
+  github: GithubStatusRecord | null | undefined,
 ): string | null {
   const blocked = decisionBlockedReason(decision, github);
   if (blocked) return blocked;
@@ -115,7 +115,7 @@ export function submitBlockedReason(
 }
 
 /** The decision a fresh popover starts on: Approve, unless GitHub would refuse it. */
-export function initialDecision(github: GithubStatusSnapshot | null | undefined): ReviewDecision {
+export function initialDecision(github: GithubStatusRecord | null | undefined): ReviewDecision {
   return decisionBlockedReason("approve", github) ? "comment" : "approve";
 }
 
@@ -166,7 +166,7 @@ export function pendingThreadIds(review: PendingReview | null): Set<string> {
 /** Which PR a pending review belongs to, so a tab switch never shows another PR's draft. */
 export function pendingReviewKey(
   prNumber: number | null,
-  github: GithubStatusSnapshot | null | undefined,
+  github: GithubStatusRecord | null | undefined,
 ): string | null {
   if (prNumber == null) return null;
   const repo = github && github.number === prNumber ? `${github.owner}/${github.repo}` : "";

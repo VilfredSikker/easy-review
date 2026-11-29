@@ -6,7 +6,7 @@ import {
   fileExperimentTemplate,
   richSnapshot,
 } from "./fixtures";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
+import type { PageView, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
 
 const meta = {
   title: "Diff/DiffView (continuous)",
@@ -49,7 +49,7 @@ const templateWithHunks: FileSnapshot = {
 /** Three files in one continuous scroll — sticky per-file headers, hunks visible for each. */
 export const ThreeFileScroll: Story = {
   args: (() => {
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       files: [fileMediaCombobox, variantWithHunks, templateWithHunks],
       selected_file: 0,
@@ -88,7 +88,7 @@ export const LargeDiff: Story = {
   args: (() => {
     const files: FileSnapshot[] = [];
     for (let i = 0; i < 30; i++) files.push(makeBigFile(i));
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       files,
       selected_file: 0,

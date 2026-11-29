@@ -12,7 +12,7 @@ import {
   visibleItems,
   type ExportPrefs,
 } from "./exportOptions";
-import type { AiSnapshot, AppSnapshot, FlatFinding, ThreadSnapshot } from "./pageTypes";
+import type { AiSnapshot, PageView, FlatFinding, ThreadSnapshot } from "./pageTypes";
 
 function thread(id: string, kind: ThreadSnapshot["kind"], resolved = false): ThreadSnapshot {
   return {
@@ -166,8 +166,8 @@ describe("exportTabKey", () => {
   });
 
   it("keys by tab identity, not index", () => {
-    const a = exportTabKey({ tabs: [tab(0, "x", false), tab(1, "y", true)], active_tab: 1 } as unknown as AppSnapshot);
-    const b = exportTabKey({ tabs: [tab(0, "y", true)], active_tab: 0 } as unknown as AppSnapshot);
+    const a = exportTabKey({ tabs: [tab(0, "x", false), tab(1, "y", true)], active_tab: 1 } as unknown as PageView);
+    const b = exportTabKey({ tabs: [tab(0, "y", true)], active_tab: 0 } as unknown as PageView);
     expect(a).toBe(b);
   });
 

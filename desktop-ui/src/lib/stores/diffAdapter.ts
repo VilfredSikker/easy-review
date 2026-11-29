@@ -6,13 +6,13 @@ import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { BaseBehind } from "$lib/protocol/generated/BaseBehind";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { AppSnapshot, DiffStaleSnapshot, FileSnapshot, ThreadSnapshot } from "$lib/pageTypes";
+import type { PageView, DiffStaleSnapshot, FileSnapshot, ThreadSnapshot } from "$lib/pageTypes";
 import { joinedHunks, threadsOn } from "$lib/threadJoin";
 import type { ResourceStore } from "./resourceStore";
 
 /** The view's fields that `diff(tab)` lays down. */
 export type DiffSlice = Pick<
-  AppSnapshot,
+  PageView,
   | "files"
   | "mode"
   | "branch"
@@ -78,7 +78,7 @@ export interface HunkSource {
  * the hunks its hash names, with the threads that sit on them; a file whose
  * hunks the page does not hold yet is a stub, which the view fetches.
  */
-export function overlaySnapshot(raw: AppSnapshot, slice: DiffSlice, hunks?: HunkSource): AppSnapshot {
+export function overlaySnapshot(raw: PageView, slice: DiffSlice, hunks?: HunkSource): PageView {
   const threads = hunks?.threads() ?? [];
   const files = slice.files.map((row) => {
     if (row.compacted) return row;
@@ -242,7 +242,7 @@ export class DiffAdapter {
   }
 
   /** `raw` with this adapter's fields laid over it. */
-  overlay(raw: AppSnapshot): AppSnapshot {
+  overlay(raw: PageView): PageView {
     const held = this.held();
     if (!held) return raw;
     return overlaySnapshot(raw, sliceFromResource(held, this.deps.prHead()), this.deps.hunks);

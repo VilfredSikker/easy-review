@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { GithubStatusSnapshot } from "$lib/pageTypes";
+  import type { GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { anchoredMenuPosition } from "$lib/anchoredMenu";
@@ -23,7 +23,7 @@
   } from "$lib/prMergeBox";
 
   interface Props {
-    github: GithubStatusSnapshot;
+    github: GithubStatusRecord;
   }
 
   const { github }: Props = $props();

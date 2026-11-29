@@ -3,7 +3,7 @@
   import DiffComposer from "$lib/components/DiffComposer.svelte";
   import { diffSel } from "$lib/stores/diffSelection.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import type { AppSnapshot } from "$lib/pageTypes";
+  import type { PageView } from "$lib/pageTypes";
 
   /**
    * Storybook harness for the three composer placements. The diff view decides
@@ -18,7 +18,7 @@
     text?: string;
     range?: [number, number];
     /** With a PR, the comment kind's GitHub actions are enabled. */
-    snapshot?: AppSnapshot;
+    snapshot?: PageView;
   }
   const {
     placement,

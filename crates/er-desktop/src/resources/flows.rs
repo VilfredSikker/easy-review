@@ -20,7 +20,7 @@ pub fn live_flows(flows: &[er_service::LiveReviewFlow]) -> Vec<ReviewFlowJob> {
     flows
         .iter()
         .filter_map(|live| {
-            let snapshot = ReviewFlowSnapshot::from_flow(&live.flow, live.draining);
+            let snapshot = ReviewFlowRecord::from_flow(&live.flow, live.draining);
             let json = serde_json::to_string(&snapshot).ok()?;
             Some(ReviewFlowJob {
                 er_dir: live.er_dir.clone(),
@@ -131,14 +131,14 @@ fn ack(desktop: &DesktopState, wire: er_protocol::TabKey, created: Option<String
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct ReviewFlowSnapshot {
+pub struct ReviewFlowRecord {
     pub state: String,
     pub tasks: Vec<er_service::front_end::ai::review_flow::FlowTaskProgress>,
     pub depth: Option<String>,
     pub diff_hash: String,
     pub lenses: Vec<String>,
     pub pending_finders: Vec<String>,
-    pub failed_finders: Vec<FailedReviewFlowFinderSnapshot>,
+    pub failed_finders: Vec<FailedFinderRecord>,
     pub arena_run_id: Option<String>,
     /// Providers with successful finder output for this flow.
     pub successful_finder_providers: Vec<String>,
@@ -156,12 +156,12 @@ pub struct ReviewFlowSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct FailedReviewFlowFinderSnapshot {
+pub struct FailedFinderRecord {
     pub lens: String,
     pub reason: String,
 }
 
-impl ReviewFlowSnapshot {
+impl ReviewFlowRecord {
     pub(crate) fn from_flow(
         flow: &er_service::front_end::ai::review_flow::ReviewFlow,
         draining: bool,
@@ -207,7 +207,7 @@ impl ReviewFlowSnapshot {
             failed_finders: flow
                 .failed_finders
                 .iter()
-                .map(|(lens, reason)| FailedReviewFlowFinderSnapshot {
+                .map(|(lens, reason)| FailedFinderRecord {
                     lens: lens.clone(),
                     reason: reason.clone(),
                 })
@@ -257,7 +257,7 @@ mod tests {
             round: None,
             total_rounds: None,
         });
-        let snapshot = ReviewFlowSnapshot::from_flow(&flow, false);
+        let snapshot = ReviewFlowRecord::from_flow(&flow, false);
         let wire = serde_json::to_value(snapshot).unwrap();
         assert_eq!(wire["tasks"][0]["provider_id"], "captured-provider");
         assert_eq!(wire["tasks"][0]["model_id"], "captured-model");

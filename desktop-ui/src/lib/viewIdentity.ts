@@ -1,4 +1,4 @@
-import type { AppSnapshot, TabSummary } from "./pageTypes";
+import type { PageView, TabSummary } from "./pageTypes";
 
 /** Fields the backend uses to refuse a write on a switched view. */
 export type ViewParts = {
@@ -9,7 +9,7 @@ export type ViewParts = {
   mode: string;
 };
 
-function activeTab(view: Pick<AppSnapshot, "tabs" | "active_tab">): TabSummary | undefined {
+function activeTab(view: Pick<PageView, "tabs" | "active_tab">): TabSummary | undefined {
   return (
     view.tabs?.find((t) => t.is_active) ??
     (typeof view.active_tab === "number" ? view.tabs?.[view.active_tab] : undefined)
@@ -21,7 +21,7 @@ function activeTab(view: Pick<AppSnapshot, "tabs" | "active_tab">): TabSummary |
  * number or branch filling in later on the same tab is chrome, not a different
  * view, so only the tab's own fields count.
  */
-export function viewParts(view: AppSnapshot): ViewParts {
+export function viewParts(view: PageView): ViewParts {
   const tab = activeTab(view);
   return {
     active_tab: view.active_tab,
@@ -32,7 +32,7 @@ export function viewParts(view: AppSnapshot): ViewParts {
   };
 }
 
-export function viewIdentity(view: AppSnapshot): string {
+export function viewIdentity(view: PageView): string {
   const p = viewParts(view);
   return `${p.active_tab}|${p.repo_root}|${p.pr_number ?? ""}|${p.branch}|${p.mode}`;
 }
@@ -41,7 +41,7 @@ export function viewIdentity(view: AppSnapshot): string {
  * The active tab, by its position and what it opens. A PR tab's branch is left
  * out: its head branch fills in after the tab opens.
  */
-export function tabViewKey(view: Pick<AppSnapshot, "tabs" | "active_tab">): string {
+export function tabViewKey(view: Pick<PageView, "tabs" | "active_tab">): string {
   const tab = activeTab(view);
   if (!tab) return `idx:${view.active_tab}`;
   const branch = tab.pr_number != null ? "" : (tab.branch ?? "");
@@ -62,7 +62,7 @@ export type TaskTarget = {
  * viewed local branch, else the branch the view names. Only a remote PR
  * files under its `owner/repo`; a local PR's tasks file under its clone.
  */
-export function viewTaskTarget(view: AppSnapshot): TaskTarget | null {
+export function viewTaskTarget(view: PageView): TaskTarget | null {
   const tab = view.tabs?.find((t) => t.is_active);
   if (!tab) return null;
   return {

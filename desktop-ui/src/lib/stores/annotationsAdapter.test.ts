@@ -6,7 +6,7 @@ import type { AiAnnotations } from "$lib/protocol/generated/AiAnnotations";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
-import type { AiSnapshot, AppSnapshot, ThreadMessage, ThreadSnapshot } from "$lib/pageTypes";
+import type { AiSnapshot, PageView, ThreadMessage, ThreadSnapshot } from "$lib/pageTypes";
 import type { PendingPaint } from "./annotationWrites";
 import { AnnotationsAdapter, JOBS, annotationsKey, uiAnnotationsKey } from "./annotationsAdapter";
 import { diffKey } from "./diffAdapter";
@@ -48,13 +48,13 @@ function ai(): AiAnnotations {
 const THINKING = "…thinking";
 
 /** The App's snapshot, which joins the in-flight replies itself in both builds. */
-function appSnapshot(mode = "branch"): AppSnapshot {
+function appSnapshot(mode = "branch"): PageView {
   const joined = ai() as unknown as AiSnapshot;
   const pending: ThreadMessage = { id: "", author: "ai", kind: "ai", timestamp: "", body_markdown: THINKING };
   joined.threads[0].replies = [{ ...pending, origin: "thread_reply" }];
   const response = { ...pending, author: "AI", origin: "finding_response" as const, editable: false, deletable: false };
   joined.findings[0].responses = [response];
-  return { mode, ai: joined, tour: null, other_bucket: null, ui_annotations: [] } as unknown as AppSnapshot;
+  return { mode, ai: joined, tour: null, other_bucket: null, ui_annotations: [] } as unknown as PageView;
 }
 
 /** A store holding `values`, each under the key it answers. */
@@ -83,7 +83,7 @@ function adapter(values: [ResourceKey, Resource][]): AnnotationsAdapter {
   return new AnnotationsAdapter({ store: holding(values), activeKey: () => TAB });
 }
 
-function thinking(snapshot: AppSnapshot): [number, number] {
+function thinking(snapshot: PageView): [number, number] {
   const replies = snapshot.ai.threads[0].replies.filter((r) => r.body_markdown === THINKING);
   const responses = snapshot.ai.findings[0].responses.filter((r) => r.body_markdown === THINKING);
   return [replies.length, responses.length];

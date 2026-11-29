@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AiSnapshot, GithubStatusSnapshot } from "$lib/pageTypes";
+  import type { AiSnapshot, GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { githubStatusForActiveTab } from "$lib/prUrl";
@@ -19,7 +19,7 @@
 
   interface Props {
     /** Defaults to the active tab's live GitHub status; stories pass one. */
-    github?: GithubStatusSnapshot | null;
+    github?: GithubStatusRecord | null;
     ai?: AiSnapshot | null;
     /** Stories stand in for the backend's attachment fetch and tab opening. */
     loadImage?: (url: string) => Promise<string>;

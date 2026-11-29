@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { resourceClient, type Invoke } from "$lib/protocol/client";
 import type { Command } from "$lib/protocol/generated/Command";
-import type { AppSnapshot, ProjectSnapshot, TabSummary } from "$lib/pageTypes";
+import type { PageView, ProjectSnapshot, TabSummary } from "$lib/pageTypes";
 import { ProjectsAdapter, branchRows, branchesKey, isActiveProject, remoteKey } from "./projectsAdapter";
 import { prsKey } from "./prsAdapter";
 import { ResourceStore } from "./resourceStore";
@@ -132,13 +132,13 @@ function backend() {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 /** What the old `patch_project_review_settings` answers. */
-const patchedSnapshot = { projects: [] } as unknown as AppSnapshot;
+const patchedSnapshot = { projects: [] } as unknown as PageView;
 
 function adapter(active: TabSummary | null = tab(), invokeFails: string | null = null) {
   const { calls, client, store } = backend();
   const old: { name: string; args: Record<string, unknown> }[] = [];
   const commanded: string[] = [];
-  const ingested: AppSnapshot[] = [];
+  const ingested: PageView[] = [];
   const reported: { command: string; message: string }[] = [];
   const projects = new ProjectsAdapter({
     store,

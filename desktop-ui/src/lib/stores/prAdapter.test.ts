@@ -4,7 +4,7 @@ import type { Ack } from "$lib/protocol/generated/Ack";
 import type { Prs } from "$lib/protocol/generated/Prs";
 import type { PrRow } from "$lib/protocol/generated/PrRow";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
-import type { AppSnapshot, TabSummary } from "$lib/pageTypes";
+import type { PageView, TabSummary } from "$lib/pageTypes";
 import { branchInPrStack, PrAdapter, prKey, prStatusKey, statusTarget, type HeldPrs } from "./prAdapter";
 import { ResourceStore } from "./resourceStore";
 
@@ -61,7 +61,7 @@ const RAW = {
   pr: null,
   stack: null,
   github: { number: 1, title: "App's status" },
-} as unknown as AppSnapshot;
+} as unknown as PageView;
 
 describe("the PR adapter", () => {
   it("reads the card and stack from pr(tab) and the status the card's PR names", async () => {

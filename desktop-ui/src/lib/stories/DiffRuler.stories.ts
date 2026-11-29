@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import DiffViewHarness from "./DiffViewHarness.svelte";
 import { richSnapshot } from "./fixtures";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
+import type { PageView, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
 
 const meta = {
   title: "Diff/File map ruler",
@@ -60,7 +60,7 @@ function file(i: number): FileSnapshot {
 export const ManyFiles: Story = {
   args: (() => {
     const files = Array.from({ length: 24 }, (_, i) => file(i));
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       files,
       selected_file: 0,

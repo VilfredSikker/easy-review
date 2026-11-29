@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AppSnapshot, FlatFinding, OtherBucketSnapshot } from "$lib/pageTypes";
+import type { PageView, FlatFinding, OtherBucketSnapshot } from "$lib/pageTypes";
 import { canPromote, confidenceWord, lensCaption, overviewFindingsView, promoteBody } from "./findingsList";
 import { emptyBucketCopy } from "./emptyBucket";
 
@@ -96,10 +96,10 @@ const other: OtherBucketSnapshot = {
   same_diff: false,
 };
 
-function bucket(over: Partial<AppSnapshot> = {}): Pick<AppSnapshot, "mode" | "ai" | "tour" | "other_bucket"> {
+function bucket(over: Partial<PageView> = {}): Pick<PageView, "mode" | "ai" | "tour" | "other_bucket"> {
   return {
     mode: "branch",
-    ai: { triage: null, has_review_json: false, summary_markdown: null, findings: [] } as unknown as AppSnapshot["ai"],
+    ai: { triage: null, has_review_json: false, summary_markdown: null, findings: [] } as unknown as PageView["ai"],
     tour: undefined,
     other_bucket: other,
     ...over,
@@ -131,7 +131,7 @@ describe("emptyBucketCopy", () => {
 
   it("is absent once this view has a triage or a review", () => {
     const withTriage = bucket();
-    withTriage.ai = { ...withTriage.ai, triage: {} as AppSnapshot["ai"]["triage"] };
+    withTriage.ai = { ...withTriage.ai, triage: {} as PageView["ai"]["triage"] };
     expect(emptyBucketCopy(withTriage)).toBeNull();
     const withReview = bucket();
     withReview.ai = { ...withReview.ai, has_review_json: true };

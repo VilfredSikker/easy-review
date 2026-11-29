@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { BackgroundTaskSnapshot, ReviewFlowSnapshot } from "$lib/pageTypes";
+  import type { BackgroundTaskSnapshot, ReviewFlowRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { reviewScopeFromMode } from "$lib/reviewScope";
@@ -9,7 +9,7 @@
   /** One review flow as a single card: stepper, the Deep confirmation or the
    *  result, and the per-task process grouped by stage. */
   interface Props {
-    flow: ReviewFlowSnapshot;
+    flow: ReviewFlowRecord;
     /** Session background tasks, for each row's live log. */
     tasks?: readonly BackgroundTaskSnapshot[];
     erDir?: string | null;

@@ -320,7 +320,7 @@ pub enum Command {
     RunGithubPrAction {
         pr: PrRef,
         action: crate::pr_actions::PrActionRequest,
-        cached: Option<Box<crate::app_records::sidebar::GithubStatusSnapshot>>,
+        cached: Option<Box<crate::app_records::sidebar::GithubStatusRecord>>,
     },
 
     // ── Tab content ──

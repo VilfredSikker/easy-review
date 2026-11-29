@@ -1,5 +1,5 @@
 import { viewIdentity as identityOf } from "./viewIdentity";
-import type { AppSnapshot, FileSnapshot, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FileSnapshot, ThreadSnapshot } from "./pageTypes";
 
 export const ADD_THREAD_COMMANDS = ["add_question", "add_note"] as const;
 
@@ -145,11 +145,11 @@ export function buildOptimisticThreadForKind(
   return { id, hunkIdx: parsed.hunkIdx, filePath, thread, viewIdentity };
 }
 
-function fileForPending(snap: AppSnapshot, pending: OptimisticThread): FileSnapshot | undefined {
+function fileForPending(snap: PageView, pending: OptimisticThread): FileSnapshot | undefined {
   return snap.files.find((f) => f.path === pending.filePath);
 }
 
-function bumpAiCounts(snap: AppSnapshot, kind: ThreadSnapshot["kind"], delta: number): void {
+function bumpAiCounts(snap: PageView, kind: ThreadSnapshot["kind"], delta: number): void {
   const clamp = (n: number) => Math.max(0, n + delta);
   if (kind === "comment") {
     snap.ai.comments = clamp(snap.ai.comments);
@@ -197,7 +197,7 @@ export function insertThreadInKindOrder(
   return next;
 }
 
-export function applyOptimisticThread(snap: AppSnapshot, pending: OptimisticThread): void {
+export function applyOptimisticThread(snap: PageView, pending: OptimisticThread): void {
   const already = snap.ai.threads.some((t) => t.id === pending.id);
   if (!already) {
     snap.ai.threads = insertThreadInKindOrder(snap.ai.threads, pending.thread);
@@ -214,7 +214,7 @@ export function applyOptimisticThread(snap: AppSnapshot, pending: OptimisticThre
   }
 }
 
-export function removeOptimisticThread(snap: AppSnapshot, pending: OptimisticThread): void {
+export function removeOptimisticThread(snap: PageView, pending: OptimisticThread): void {
   const inAi = snap.ai.threads.some((t) => t.id === pending.id);
   const file = fileForPending(snap, pending);
   const inHunk = Boolean(
@@ -236,7 +236,7 @@ export function removeOptimisticThread(snap: AppSnapshot, pending: OptimisticThr
 }
 
 export function reapplyOptimisticThreads(
-  snap: AppSnapshot,
+  snap: PageView,
   pending: OptimisticThread[],
 ): void {
   const identity = identityOf(snap);

@@ -304,7 +304,7 @@ fn the_owner_keeps_the_worktrees_of_open_roots_only() {
     in_storage(|| {
         let owner = owner();
         let list = |path: &str| {
-            super::worktree_rows(vec![crate::app_records::sidebar::WorktreeSnapshot {
+            super::worktree_rows(vec![crate::app_records::sidebar::WorktreeRecord {
                 path: path.into(),
                 branch: "main".into(),
                 is_current: true,
@@ -502,7 +502,7 @@ fn each_kick_fetches_on_its_own_thread_under_its_guard() {
     );
 }
 
-fn status_of(number: u64, title: &str) -> crate::app_records::sidebar::GithubStatusSnapshot {
+fn status_of(number: u64, title: &str) -> crate::app_records::sidebar::GithubStatusRecord {
     serde_json::from_value(serde_json::json!({
         "owner": "acme", "repo": "widgets", "number": number, "url": "u",
         "state": "OPEN", "is_draft": false, "title": title, "body": "",

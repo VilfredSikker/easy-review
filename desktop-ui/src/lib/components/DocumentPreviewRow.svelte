@@ -2,10 +2,10 @@
   import { untrack } from "svelte";
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
   import type { PreviewState } from "$lib/documentPreviewCache";
-  import type { AppSnapshot, FileSnapshot } from "$lib/pageTypes";
+  import type { PageView, FileSnapshot } from "$lib/pageTypes";
   import DocumentPreview from "./DocumentPreview.svelte";
 
-  const { snapshot, file }: { snapshot: AppSnapshot; file: FileSnapshot } = $props();
+  const { snapshot, file }: { snapshot: PageView; file: FileSnapshot } = $props();
   // A mounted row owns its result. Evicting the shared cache must not erase it.
   let previewState = $state<PreviewState>({ status: "loading" });
   let retry = $state(0);

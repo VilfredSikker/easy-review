@@ -14,7 +14,7 @@ use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources;
 use crate::resources::send::{apply, Applied, Effects};
 use crate::state::DesktopState;
-use crate::watcher::WatchStatusSnapshot;
+use crate::watcher::WatchStatusRecord;
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -193,7 +193,7 @@ fn a_watch_status_change_moves_session() {
     with_storage(|dir| {
         let state = echo_state(dir);
         let (before, _) = fetch_session(&state);
-        let watching = WatchStatusSnapshot {
+        let watching = WatchStatusRecord {
             active: true,
             branch: Some("feature".into()),
             root_path: Some("/work/feature".into()),
