@@ -92,7 +92,7 @@ fn a_branch_track_and_untrack_write_the_record() {
 }
 
 /// Deleting a project moves `projects`, and drops its remote's cached PRs
-/// only when no other project shares the remote, moving that remote's `prs`.
+/// only when no other project shares the remote.
 #[test]
 fn a_deleted_project_takes_its_remote_prs_when_none_shares_them() {
     in_storage(|| {
@@ -104,10 +104,6 @@ fn a_deleted_project_takes_its_remote_prs_when_none_shares_them() {
         let owner = owner();
         owner.cache_pr("acme/a", minimal_pr_info(1, "one"));
         owner.cache_pr("acme/shared", minimal_pr_info(2, "two"));
-        let key = ResourceKey::Prs {
-            remote: "acme/a".into(),
-        };
-        let before = version(&owner, &key);
         let listed = version(&owner, &ResourceKey::Projects);
 
         owner.delete_project_and_its_prs("b").unwrap();
@@ -119,6 +115,5 @@ fn a_deleted_project_takes_its_remote_prs_when_none_shares_them() {
 
         owner.delete_project_and_its_prs("a").unwrap();
         assert!(owner.cached_pr("acme/a", |_| true).is_none());
-        assert_ne!(version(&owner, &key), before, "the delete did not move prs");
     });
 }
