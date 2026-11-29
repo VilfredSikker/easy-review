@@ -110,8 +110,8 @@ pub fn image(
     unmoved(desktop, entry, keys, IMAGE_MOVED)?;
     Ok(ImagePreview {
         path: path.to_string(),
-        before: before.map(|b| crate::route_helpers::image_data_url(mime, &b)),
-        after: after.map(|b| crate::route_helpers::image_data_url(mime, &b)),
+        before: before.map(|b| image_data_url(mime, &b)),
+        after: after.map(|b| image_data_url(mime, &b)),
         preview_context_key: keys.preview_context_key.clone(),
         preview_key: keys.preview_key.clone(),
     })
@@ -183,4 +183,29 @@ fn refused(message: String) -> ErError {
 
 fn failed(error: impl std::fmt::Display) -> ErError {
     refused(error.to_string())
+}
+
+pub(crate) fn image_data_url(mime: &str, bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_data_url_carries_mime_and_exact_bytes() {
+        assert_eq!(
+            image_data_url("image/png", b"\x89PNG\0"),
+            "data:image/png;base64,iVBORwA="
+        );
+        assert_eq!(
+            image_data_url("image/svg+xml", b"<svg/>"),
+            "data:image/svg+xml;base64,PHN2Zy8+"
+        );
+    }
 }

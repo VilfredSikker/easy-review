@@ -15,7 +15,6 @@ use er_service::{resolve_tab_key, Reply, ReviewEvent, WorkspaceError};
 
 use super::content_routes;
 use super::tabs::Routed;
-use crate::route_helpers;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
@@ -237,7 +236,7 @@ fn post_line_comment(
     target: ReviewLine,
     body: &str,
 ) -> Result<Ack, ErError> {
-    let body = route_helpers::review_comment_body(body).map_err(refused)?;
+    let body = review_comment_body(body).map_err(refused)?;
     let target = line(target);
     let (reply, _) = send(desktop, wire, |context| {
         er_service::Command::PostGithubLineComment {
@@ -282,7 +281,7 @@ fn add_pending(
     target: ReviewLine,
     body: &str,
 ) -> Result<Ack, ErError> {
-    let body = route_helpers::review_comment_body(body).map_err(refused)?;
+    let body = review_comment_body(body).map_err(refused)?;
     let target = line(target);
     let (reply, _) = send(desktop, wire, |context| {
         er_service::Command::AddPendingReviewComment {
@@ -294,7 +293,7 @@ fn add_pending(
     .map_err(|sent| worded(sent, er_service::review_write_message))?;
     match reply {
         Reply::PendingReview { pr, .. } => {
-            route_helpers::after_github_write(desktop, pr.owner, pr.repo, pr.number);
+            after_github_write(desktop, pr.owner, pr.repo, pr.number);
             Ok(Ack::default())
         }
         other => Err(unexpected(&other)),
@@ -324,7 +323,7 @@ fn submit_pending(
 fn posted(desktop: &DesktopState, reply: Reply) -> Result<Ack, ErError> {
     match reply {
         Reply::CommentPosted { pr } | Reply::ReviewSubmitted { pr } => {
-            route_helpers::after_github_write(desktop, pr.owner, pr.repo, pr.number);
+            after_github_write(desktop, pr.owner, pr.repo, pr.number);
             Ok(Ack::default())
         }
         other => Err(unexpected(&other)),
@@ -362,3 +361,23 @@ fn refused(message: String) -> ErError {
         message,
     }
 }
+
+fn review_comment_body(text: &str) -> Result<String, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("Comment body cannot be empty".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+/// A posted or submitted comment changes what `pull_github_comments` should
+/// return, so drop its cache and let the status card recount.
+fn after_github_write(state: &DesktopState, owner: String, repo: String, number: u64) {
+    er_engine::github::invalidate_pr_comments_cache();
+    state
+        .app_owner
+        .kick_github_status_refresh(owner, repo, number);
+}
+
+#[cfg(test)]
+mod tests;

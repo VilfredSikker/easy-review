@@ -101,7 +101,7 @@ pub fn status_key(desktop: &DesktopState, key: TabKey) -> Option<(String, String
     let entry = tabs.tabs.iter().find(|entry| entry.key == key)?;
     let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
     let cache = desktop.app_owner.pr_cache().lock().ok()?;
-    crate::page_view::resolve_github_status_key_for(&content.tab.identity(), &cache)
+    super::github_status_key::resolve_github_status_key_for(&content.tab.identity(), &cache)
 }
 
 /// [`status_key`] of the registry's active tab.

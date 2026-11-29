@@ -6,6 +6,7 @@
 //! diff at version 0, below any published section, so the push after the
 //! load brings the rows; a key whose first load failed answers why.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use er_engine::config::ErConfig;
@@ -20,9 +21,9 @@ use er_service::{
 };
 
 use super::content_routes;
+use super::pr_open_freshness::freshness_from_pr_info;
 use super::send::Effects;
 use super::tabs::Routed;
-use crate::route_helpers;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 use crate::view_state::TabFilter;
@@ -229,8 +230,8 @@ fn refresh(
         return Ok(());
     }
     let synced = content_routes::sync_tab(desktop, key).map_err(refused)?;
-    route_helpers::kick_meta_refresh(desktop, synced.repo_root);
-    route_helpers::refresh_status_after_sync(desktop, synced.status_key);
+    kick_meta_refresh(desktop, synced.repo_root);
+    refresh_status_after_sync(desktop, synced.status_key);
     let cleared = synced.reviewed_cleared;
     let landed = "Diff refreshed".to_string();
     let message = match cleared {
@@ -285,7 +286,7 @@ fn sync_pr(
 fn remember_synced_diff(
     desktop: &DesktopState,
     project: &er_service::app_records::projects::ProjectRecord,
-    pr: &crate::page_view::PrInfo,
+    pr: &er_service::app_records::sidebar::PrInfo,
     tabs: &[TabEntry],
 ) {
     let Some(content) = tabs
@@ -300,7 +301,7 @@ fn remember_synced_diff(
         project_id: project.id.clone(),
         repo_root: project.root_path.clone(),
         pr_number: pr.number,
-        freshness: route_helpers::freshness_from_pr_info(pr, head),
+        freshness: freshness_from_pr_info(pr, head),
     };
     if let Err(error) = desktop.service.registry().send(command) {
         log::warn!("er-desktop: the synced PR's open cache was not warmed: {error}");
@@ -408,5 +409,45 @@ fn not_found(message: &str) -> ErError {
     ErError {
         kind: ErErrorKind::NotFound,
         message: message.to_string(),
+    }
+}
+
+/// Kick off an async meta-cache refresh so the *next* poll reflects the
+/// mutation that just happened. The refresh runs on a background thread and
+/// does NOT block the caller.
+fn kick_meta_refresh(state: &DesktopState, root: String) {
+    let owner = Arc::clone(&state.app_owner);
+    let desktop_revision = Arc::clone(&state.desktop_revision);
+    let ports = state.ports.clone();
+    desktop_revision.fetch_add(1, Ordering::Relaxed);
+    std::thread::spawn(move || {
+        owner.refresh_meta(&*ports.git, &root);
+        desktop_revision.fetch_add(1, Ordering::Relaxed);
+    });
+}
+
+fn refresh_status_after_sync(state: &DesktopState, key: Option<(String, String, u64)>) {
+    if let Some((owner, repo, number)) = key {
+        state
+            .app_owner
+            .kick_github_status_refresh(owner, repo, number);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn diff_syncs_refresh_the_github_status() {
+        // The merge box blocks a merge when the synced diff's head and the
+        // cached PR head differ; without a refresh it stays blocked after a
+        // Sync and tells the user to sync again. The sync takes its key from
+        // the tab's content.
+        let src = include_str!("diff.rs");
+        let (_, from) = src.split_once("fn refresh(").expect("the diff refresh");
+        let (body, _) = from.split_once("\n}\n").expect("function end");
+        assert!(
+            body.contains("refresh_status_after_sync(desktop, synced.status_key);"),
+            "a sync must refresh the GitHub status"
+        );
     }
 }

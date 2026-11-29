@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::line_commits_cache::LineCommitsCache;
-use crate::page_view::{WatchStatusSnapshot, WatchStatusState};
+use crate::watcher::{WatchStatusSnapshot, WatchStatusState};
 
 #[derive(Clone)]
 pub struct DesktopState {

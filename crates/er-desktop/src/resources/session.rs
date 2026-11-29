@@ -9,7 +9,7 @@
 use er_protocol::{AppUpdate, Panels, Reviewer, Session, WatchStatus};
 use er_service::SettingsView;
 
-use crate::route_helpers::AppUpdateInfo;
+use super::commands::AppUpdateInfo;
 use crate::state::DesktopState;
 
 /// `session`'s version, with the settings revision of `settings`: zero

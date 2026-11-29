@@ -2,9 +2,12 @@
 //! the code the app runs. They read only what the registry and the settings
 //! actor publish.
 
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use std::time::Duration;
 
 use er_engine::config::InboxConfig;
+use er_service::app_records::AppOwner;
 
 use crate::state::DesktopState;
 
@@ -117,4 +120,17 @@ pub fn register_open_projects(state: &DesktopState) {
         }
     }
     owner.publish();
+}
+
+/// Runs the owner's inbox sweep after a PR-list refresh, and bumps the
+/// desktop revision for each change it reports.
+pub fn sweep_inbox(
+    owner: &AppOwner,
+    desktop_revision: &Arc<AtomicU64>,
+    prefs: &InboxConfig,
+    refresh_failed_remote: Option<String>,
+) {
+    for reason in owner.sweep_inbox(prefs, refresh_failed_remote) {
+        crate::profile_log::bump_desktop_revision(desktop_revision, reason);
+    }
 }

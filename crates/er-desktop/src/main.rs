@@ -9,11 +9,12 @@ use er_desktop::browser_webview::BrowserWebviewState;
 #[cfg(test)]
 use er_desktop::comment_tick::comment_sync_recently_synced;
 use er_desktop::frame_script::FRAME_SCRIPT;
-use er_desktop::page_view::{PrInfo, ProjectMeta, WatchStatusSnapshot, WatchStatusState};
+use er_desktop::watcher::{WatchStatusSnapshot, WatchStatusState};
 use er_desktop::{
-    browser_proxy, browser_webview, dev_log, main_webview_policy, native_notify, profile_log,
-    route_helpers, tabs, terminal, window_placement,
+    browser_proxy, browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs,
+    terminal, window_placement,
 };
+use er_service::app_records::sidebar::{PrInfo, ProjectMeta};
 use er_service::app_records::{gh_status_cache, inbox, pr_cache, projects};
 
 /// Inject the annotation content script before `</head>` (or `</body>` as fallback).
@@ -819,7 +820,7 @@ fn main() {
     ));
     app_owner.set_wake(resource_wake);
     app_owner.set_change_hook(profile_log::profile_log);
-    app_owner.set_notifier(route_helpers::native_notifier(Arc::clone(
+    app_owner.set_notifier(native_notify::native_notifier(Arc::clone(
         &tauri_app_handle,
     )));
     // The registry loads the saved tabs and issues every tab key.
@@ -1111,9 +1112,14 @@ fn main() {
             let failed = bg_owner.refresh_prs(Arc::clone(&bg_github));
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
             for remote in failed {
-                route_helpers::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, Some(remote));
+                er_desktop::app_owner::startup::sweep_inbox(
+                    &bg_owner,
+                    &bg_desktop_rev,
+                    &prefs,
+                    Some(remote),
+                );
             }
-            route_helpers::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, None);
+            er_desktop::app_owner::startup::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, None);
             drop(refresh);
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_refresh");
         };
@@ -1125,7 +1131,7 @@ fn main() {
             let success = bg_owner.refresh_remote_prs(Arc::clone(&bg_github), &active_remote);
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
             let failed = (!success).then_some(active_remote);
-            route_helpers::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, failed);
+            er_desktop::app_owner::startup::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, failed);
             drop(refresh);
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_active_remote");
         }

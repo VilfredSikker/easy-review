@@ -4,6 +4,8 @@
 //! with no App. `jobs` carries every started actor's flows, so the page
 //! reads a flow from there and a flow's run on each fetch.
 
+use serde::Serialize;
+
 use er_protocol::{
     Ack, ArenaRun, Command, ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey,
     ResourceVersion, ReviewFlowAction, ReviewFlowJob,
@@ -11,7 +13,6 @@ use er_protocol::{
 
 use super::tabs::Routed;
 use crate::flow_service::{self, Control};
-use crate::page_view::ReviewFlowSnapshot;
 use crate::state::DesktopState;
 
 /// The review flows' rows, each as the snapshot the flag-off page reads.
@@ -126,5 +127,143 @@ fn ack(desktop: &DesktopState, wire: er_protocol::TabKey, created: Option<String
             },
         ],
         created,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReviewFlowSnapshot {
+    pub state: String,
+    pub tasks: Vec<er_engine::ai::review_flow::FlowTaskProgress>,
+    pub depth: Option<String>,
+    pub diff_hash: String,
+    pub lenses: Vec<String>,
+    pub pending_finders: Vec<String>,
+    pub failed_finders: Vec<FailedReviewFlowFinderSnapshot>,
+    pub arena_run_id: Option<String>,
+    /// Providers with successful finder output for this flow.
+    pub successful_finder_providers: Vec<String>,
+    /// Provider that successfully completed arbitration, if any.
+    pub successful_arbiter_provider: Option<String>,
+    /// Sorted unique providers that actually completed finder or arbiter work.
+    pub providers_used: Vec<String>,
+    pub estimated_cost: Option<f64>,
+    pub estimated_latency_seconds: Option<f64>,
+    pub kept: usize,
+    pub dropped: usize,
+    pub awaiting_accept: usize,
+    pub reason: Option<String>,
+    pub draining: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FailedReviewFlowFinderSnapshot {
+    pub lens: String,
+    pub reason: String,
+}
+
+impl ReviewFlowSnapshot {
+    pub(crate) fn from_flow(flow: &er_engine::ai::review_flow::ReviewFlow, draining: bool) -> Self {
+        use er_engine::ai::review_flow::{FlowDepth, FlowState};
+
+        let (state, kept, dropped, awaiting_accept, reason) = match &flow.state {
+            FlowState::Triaging => ("triaging", 0, 0, 0, None),
+            FlowState::Skipped => ("skipped", 0, 0, 0, None),
+            FlowState::AwaitingConfirmation => ("awaiting_confirmation", 0, 0, 0, None),
+            FlowState::Finding => ("finding", 0, 0, 0, None),
+            FlowState::Verifying => ("verifying", 0, 0, 0, None),
+            FlowState::Done {
+                kept,
+                dropped,
+                awaiting_accept,
+            } => ("done", *kept, *dropped, *awaiting_accept, None),
+            FlowState::Failed { reason } => ("failed", 0, 0, 0, Some(reason.clone())),
+            FlowState::Cancelled => ("cancelled", 0, 0, 0, None),
+            FlowState::Interrupted { unfinished } => (
+                "interrupted",
+                0,
+                0,
+                0,
+                Some(format!("{unfinished} unfinished stage(s) can be re-run")),
+            ),
+        };
+
+        Self {
+            state: state.to_string(),
+            tasks: flow.tasks.clone(),
+            depth: flow.depth.map(|depth| {
+                match depth {
+                    FlowDepth::Quick => "quick",
+                    FlowDepth::Standard => "standard",
+                    FlowDepth::Deep => "deep",
+                }
+                .to_string()
+            }),
+            diff_hash: flow.diff_hash.clone(),
+            lenses: flow.lenses.clone(),
+            pending_finders: flow.pending_finders.clone(),
+            failed_finders: flow
+                .failed_finders
+                .iter()
+                .map(|(lens, reason)| FailedReviewFlowFinderSnapshot {
+                    lens: lens.clone(),
+                    reason: reason.clone(),
+                })
+                .collect(),
+            arena_run_id: flow.arena_run_id.clone(),
+            successful_finder_providers: flow.successful_finder_providers.clone(),
+            successful_arbiter_provider: flow.successful_arbiter_provider.clone(),
+            providers_used: flow.providers_used.clone(),
+            estimated_cost: flow.estimated_cost,
+            estimated_latency_seconds: flow.estimated_latency_seconds,
+            kept,
+            dropped,
+            awaiting_accept,
+            reason,
+            draining,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_flow_snapshot_keeps_captured_task_identity_and_wire_status() {
+        use er_engine::ai::review_flow::{
+            FlowState, FlowTaskProgress, FlowTaskStage, FlowTaskStatus, ReviewFlow,
+        };
+
+        let mut flow = ReviewFlow::new("captured-hash");
+        flow.state = FlowState::Failed {
+            reason: "provider failed".into(),
+        };
+        flow.tasks.push(FlowTaskProgress {
+            id: "finder:security".into(),
+            stage: FlowTaskStage::Finding,
+            lens: Some("security".into()),
+            label: "Security review".into(),
+            purpose: "Check permissions and sensitive data".into(),
+            provider_id: "captured-provider".into(),
+            provider_label: "Captured provider".into(),
+            model_id: "captured-model".into(),
+            model_label: "Captured model".into(),
+            status: FlowTaskStatus::Failed,
+            error: Some("provider failed".into()),
+            background_task_id: Some("exact-background-task".into()),
+            round: None,
+            total_rounds: None,
+        });
+        let snapshot = ReviewFlowSnapshot::from_flow(&flow, false);
+        let wire = serde_json::to_value(snapshot).unwrap();
+        assert_eq!(wire["tasks"][0]["provider_id"], "captured-provider");
+        assert_eq!(wire["tasks"][0]["model_id"], "captured-model");
+        assert_eq!(wire["tasks"][0]["stage"], "finding");
+        assert_eq!(wire["tasks"][0]["status"], "failed");
+        assert_eq!(wire["tasks"][0]["error"], "provider failed");
+        assert_eq!(
+            wire["tasks"][0]["background_task_id"],
+            "exact-background-task"
+        );
     }
 }

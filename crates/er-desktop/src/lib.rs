@@ -21,11 +21,9 @@ pub mod line_commits_cache;
 pub mod main_webview_policy;
 pub mod native_notify;
 pub mod os_launch;
-pub mod page_view;
 pub mod profile_log;
 pub mod resources;
 pub mod revision_watcher;
-pub mod route_helpers;
 pub mod runs;
 pub mod service;
 pub mod state;
@@ -39,16 +37,4 @@ pub mod watcher;
 pub mod window_placement;
 
 #[cfg(test)]
-mod tests {
-    /// er-desktop builds one path. A `v1-service` feature in its manifest
-    /// would bring back a build without the service, which the page cannot
-    /// read; the flag stays on er-tui alone.
-    #[test]
-    fn the_manifest_declares_no_v1_service_feature() {
-        let manifest = include_str!("../Cargo.toml");
-        assert!(
-            !manifest.contains("v1-service"),
-            "er-desktop's Cargo.toml names v1-service"
-        );
-    }
-}
+mod tests;

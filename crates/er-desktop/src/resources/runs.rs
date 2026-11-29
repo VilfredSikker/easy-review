@@ -2,7 +2,10 @@
 //! removes or stops one, and its `Ack` names `jobs`, which lists the task
 //! until it finishes.
 
+use std::sync::Arc;
+
 use er_protocol::{Ack, Command, ResourceChanged, ResourceKey, ResourceVersion};
+use er_service::app_records::auto_triage::AutoTriageContext;
 
 use super::tabs::Routed;
 use crate::state::DesktopState;
@@ -38,14 +41,14 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             project_id,
             pr_number,
         } => {
-            let ctx = crate::route_helpers::triage_ctx(desktop);
+            let ctx = triage_ctx(desktop);
             desktop
                 .app_owner
                 .pr_triage(&ctx, &project_id, pr_number)
                 .map_err(crate::task_hooks::refused)
         }
         Command::RunBranchTriage { project_id, branch } => {
-            let ctx = crate::route_helpers::triage_ctx(desktop);
+            let ctx = triage_ctx(desktop);
             desktop
                 .app_owner
                 .branch_triage(&ctx, &project_id, &branch)
@@ -62,4 +65,18 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         }],
         created: None,
     }))
+}
+
+/// Sidebar triage: queued on the task host, with the
+/// request set shown in `jobs`.
+pub(crate) fn triage_ctx(desktop: &DesktopState) -> AutoTriageContext {
+    let desktop_revision = Arc::clone(&desktop.desktop_revision);
+    AutoTriageContext {
+        host: desktop.service.tasks().clone(),
+        hooks: crate::task_hooks::hooks(desktop),
+        in_flight: Arc::clone(&desktop.auto_triage_in_flight),
+        started: Arc::new(move || {
+            crate::profile_log::bump_desktop_revision(&desktop_revision, "manual_triage_started");
+        }),
+    }
 }
