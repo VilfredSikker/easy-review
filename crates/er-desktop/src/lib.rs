@@ -8,7 +8,6 @@ pub mod app_owner {
     }
 }
 pub mod arena_service;
-pub mod auto_triage;
 pub mod browser_proxy;
 pub mod browser_webview;
 pub mod comment_tick;

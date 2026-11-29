@@ -67,7 +67,7 @@ fn inbox_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
 
 /// Writes the inbox through the sidebar's owner, which holds its only handle.
 fn seed(state: &DesktopState, write: impl FnOnce(&mut InboxState)) {
-    let written = state.app_owner.write_inbox(write);
+    let written = state.app_owner.seed_inbox(write);
     assert!(written.is_ok(), "{written:?}");
 }
 

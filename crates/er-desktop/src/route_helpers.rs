@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(not(target_os = "macos"))]
@@ -8,7 +7,9 @@ use crate::page_view::PrInfo;
 use crate::resources::content_routes;
 pub use crate::state::DesktopState;
 use er_engine::config::InboxConfig;
-use er_service::app_records::inbox::{InboxItem, InboxTarget};
+use er_service::app_records::app_owner::InboxOpenTarget;
+use er_service::app_records::auto_triage::AutoTriageContext;
+use er_service::app_records::inbox::InboxItem;
 use er_service::app_records::projects::{self, normalize_remote_slug};
 use er_service::app_records::AppOwner;
 
@@ -248,125 +249,16 @@ pub fn sweep_inbox(
 
 /// Sidebar triage: queued on the task host, with the
 /// request set shown in `jobs`.
-pub(crate) fn triage_ctx(desktop: &DesktopState) -> crate::auto_triage::AutoTriageContext {
-    let (spawn_desktop, notify_desktop, clock) = (
-        desktop.clone(),
-        desktop.clone(),
-        desktop.tasks.clock.clone(),
-    );
-    crate::auto_triage::AutoTriageContext {
-        ports: desktop.ports.clone(),
-        spawn: Arc::new(move |target, prompt| {
-            er_service::runs::spawn_reviewer(
-                &spawn_desktop.tasks,
-                &crate::task_hooks::hooks(&spawn_desktop),
-                &er_engine::ai::ReviewerKind::Triage,
-                target,
-                prompt,
-                None,
-                true,
-            )
-        }),
-        notify: Arc::new(move |message| {
-            crate::resources::notice::tell(&notify_desktop, message, false);
-        }),
+pub(crate) fn triage_ctx(desktop: &DesktopState) -> AutoTriageContext {
+    let desktop_revision = Arc::clone(&desktop.desktop_revision);
+    AutoTriageContext {
+        host: desktop.tasks.clone(),
+        hooks: crate::task_hooks::hooks(desktop),
         in_flight: Arc::clone(&desktop.auto_triage_in_flight),
-        queue_moved: Arc::new(move || clock.bump()),
-        desktop_revision: Arc::clone(&desktop.desktop_revision),
+        started: Arc::new(move || {
+            crate::profile_log::bump_desktop_revision(&desktop_revision, "manual_triage_started");
+        }),
     }
-}
-
-fn pr_from_cache(
-    pr_cache: &Arc<Mutex<HashMap<String, Vec<crate::page_view::PrInfo>>>>,
-    remote: &str,
-    pr_number: u64,
-) -> Option<crate::page_view::PrInfo> {
-    pr_cache.lock().ok().and_then(|cache| {
-        cache
-            .get(remote)
-            .and_then(|prs| prs.iter().find(|p| p.number == pr_number).cloned())
-    })
-}
-
-fn open_pr_for_branch(
-    pr_cache: &Arc<Mutex<HashMap<String, Vec<crate::page_view::PrInfo>>>>,
-    remote: &str,
-    branch: &str,
-) -> Option<crate::page_view::PrInfo> {
-    pr_cache.lock().ok().and_then(|cache| {
-        cache.get(remote).and_then(|prs| {
-            prs.iter()
-                .find(|p| p.state == "OPEN" && !p.is_draft && p.head_ref == branch)
-                .cloned()
-        })
-    })
-}
-
-/// Queues triage of one project's PR on `ctx`.
-pub(crate) fn pr_triage(
-    desktop: &DesktopState,
-    ctx: &crate::auto_triage::AutoTriageContext,
-    project_id: &str,
-    pr_number: u64,
-) -> Result<(), String> {
-    let file = projects::load();
-    let project = file
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
-    let remote = project
-        .remote
-        .clone()
-        .ok_or_else(|| "Project has no GitHub remote".to_string())?;
-    let pr = pr_from_cache(desktop.app_owner.pr_cache(), &remote, pr_number)
-        .ok_or_else(|| format!("PR #{pr_number} not in cache — try Sync first"))?;
-
-    let req = crate::auto_triage::AutoTriageRequest {
-        project_id: project.id.clone(),
-        remote: remote.clone(),
-        repo_root: project.root_path.clone(),
-        pr_number: pr.number,
-        head_oid: pr.head_oid.clone(),
-        base_ref: pr.base_ref.clone(),
-        review_ignore_globs: project.review_ignore_globs.clone(),
-        auto_triage_max_diff_kb: project.auto_triage_max_diff_kb,
-    };
-    crate::auto_triage::dispatch_auto_triage(ctx, vec![req]);
-    Ok(())
-}
-
-/// Queues triage of one project's branch on `ctx`: its open PR when it has
-/// one, else the branch diff.
-pub(crate) fn branch_triage(
-    desktop: &DesktopState,
-    ctx: &crate::auto_triage::AutoTriageContext,
-    project_id: &str,
-    branch: &str,
-) -> Result<(), String> {
-    let file = projects::load();
-    let project = file
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
-    let remote = project
-        .remote
-        .clone()
-        .ok_or_else(|| "Project has no GitHub remote".to_string())?;
-
-    if let Some(pr) = open_pr_for_branch(desktop.app_owner.pr_cache(), &remote, branch) {
-        return pr_triage(desktop, ctx, project_id, pr.number);
-    }
-    crate::auto_triage::dispatch_branch_triage(
-        ctx,
-        &project.id,
-        &remote,
-        &project.root_path,
-        branch,
-        &project.review_ignore_globs,
-    );
-    Ok(())
 }
 
 /// The one revision a bucket with a review holds; none without one.
@@ -763,105 +655,16 @@ pub(crate) fn show_test_notification(state: &DesktopState) -> Result<(), String>
     }
 }
 
-/// Build a `PrOpenHint` for an inbox PR open from the cached PR list. Returns
-/// `None` if the PR is not cached or a required field is missing; the open
-/// then falls back to the no-hint (async-miss) path.
-///
-/// The cache is keyed by each project's `remote` as written in projects.json
-/// (`VilfredSikker/easy-review`), while inbox targets carry the lowercased
-/// slug, so the key has to be matched after normalizing both sides.
-fn inbox_pr_hint_from_cache(
-    cache: &HashMap<String, Vec<crate::page_view::PrInfo>>,
-    pr_number: u64,
-    remote: &str,
-) -> Option<PrOpenHint> {
-    let slug = normalize_remote_slug(remote);
-    let pr = cache
-        .iter()
-        .filter(|(key, _)| normalize_remote_slug(key) == slug)
-        .find_map(|(_, prs)| prs.iter().find(|p| p.number == pr_number))?;
-    if pr.base_ref.trim().is_empty()
-        || pr.head_ref.trim().is_empty()
-        || pr.head_oid.trim().is_empty()
-    {
-        return None;
-    }
-    Some(PrOpenHint {
+/// The open hint an inbox PR open takes from its cached PR.
+fn open_hint(pr: &PrInfo) -> PrOpenHint {
+    PrOpenHint {
         base_ref: pr.base_ref.clone(),
         head_ref: pr.head_ref.clone(),
         head_oid: pr.head_oid.clone(),
         updated_at: pr.updated_at.clone(),
         title: pr.title.clone(),
         author: pr.author.clone(),
-    })
-}
-
-/// What an inbox item opens, resolved the way the sidebar picks its command,
-/// so a notification open and a sidebar click take the same path.
-enum InboxOpenTarget {
-    LocalPr {
-        project_id: String,
-        pr_number: u64,
-        hint: Option<PrOpenHint>,
-    },
-    /// A remote-only project has no clone for `open_pr_review` to run in.
-    RemotePr {
-        owner: String,
-        repo: String,
-        number: u64,
-    },
-    Branch {
-        project_id: String,
-        branch: String,
-    },
-}
-
-fn resolve_inbox_open_target(target: InboxTarget, state: &DesktopState) -> Option<InboxOpenTarget> {
-    let file = projects::load();
-    // A poisoned cache only costs the hint, not the open.
-    let empty = HashMap::new();
-    let guard = state.app_owner.pr_cache().lock().ok();
-    inbox_open_target_in(&file, guard.as_deref().unwrap_or(&empty), target)
-}
-
-fn inbox_open_target_in(
-    file: &projects::ProjectsFile,
-    cache: &HashMap<String, Vec<crate::page_view::PrInfo>>,
-    target: InboxTarget,
-) -> Option<InboxOpenTarget> {
-    // Always re-resolve: a stored id can name a project that no longer exists,
-    // and an unchecked id makes the open a hard "Project not found" error.
-    let project_id = projects::resolve_inbox_project_in_file(
-        file,
-        target.project_id.as_deref(),
-        target.repo_root.as_deref(),
-        target.remote.as_deref(),
-    )?;
-    let Some(pr_number) = target.pr_number else {
-        return target
-            .branch
-            .map(|branch| InboxOpenTarget::Branch { project_id, branch });
-    };
-    let proj = file.projects.iter().find(|p| p.id == project_id)?;
-    if proj.root_path.is_empty() {
-        let remote = proj.remote.as_deref().or(target.remote.as_deref())?;
-        let (owner, repo) = er_service::app_records::projects::remote_owner_repo(remote)?;
-        return Some(InboxOpenTarget::RemotePr {
-            owner,
-            repo,
-            number: pr_number,
-        });
     }
-    let hint = target
-        .remote
-        .as_deref()
-        .or(proj.remote.as_deref())
-        .and_then(|remote| inbox_pr_hint_from_cache(cache, pr_number, remote));
-    Some(InboxOpenTarget::LocalPr {
-        project_id,
-        pr_number,
-        hint,
-    })
 }
 
 /// What the open-cache prefetches take.
@@ -873,12 +676,12 @@ pub(crate) fn prefetch_inbox_target(id: &str, state: &PrefetchState) -> Result<(
     let Some(target) = state.app_owner.inbox_target(id) else {
         return Ok(());
     };
-    match resolve_inbox_open_target(target, state) {
+    match state.app_owner.inbox_open_target(target) {
         Some(InboxOpenTarget::LocalPr {
             project_id,
             pr_number,
-            hint: Some(hint),
-        }) => prefetch_pr_open_impl(project_id, pr_number, hint, state),
+            hint: Some(pr),
+        }) => prefetch_pr_open_impl(project_id, pr_number, open_hint(&pr), state),
         Some(InboxOpenTarget::RemotePr {
             owner,
             repo,
@@ -886,28 +689,6 @@ pub(crate) fn prefetch_inbox_target(id: &str, state: &PrefetchState) -> Result<(
         }) => prefetch_remote_pr_open_impl(owner, repo, number, state),
         _ => Ok(()),
     }
-}
-
-/// Marks the inbox item read through the sidebar's owner, and answers what
-/// it targets; none for an id the inbox does not hold.
-fn read_inbox_item(id: &str, state: &DesktopState) -> Result<Option<InboxTarget>, String> {
-    let now = now_ms();
-    let mut target = None;
-    state
-        .app_owner
-        .write_inbox(|inbox| {
-            target = inbox
-                .items
-                .iter()
-                .find(|i| i.id == id)
-                .map(|i| i.target.clone());
-            inbox.mark_item_read(id, now);
-        })
-        .map_err(|e| {
-            log::error!("[inbox] command=open_inbox_item failed to lock inbox: {e}");
-            e
-        })?;
-    Ok(target)
 }
 
 const NO_INBOX_TARGET: &str =
@@ -920,7 +701,11 @@ pub(crate) fn service_open_inbox_item(
     id: &str,
     replace: bool,
 ) -> Result<(), String> {
-    match read_inbox_item(id, state)?.and_then(|t| resolve_inbox_open_target(t, state)) {
+    let read = state.app_owner.read_inbox_item(id, now_ms()).map_err(|e| {
+        log::error!("[inbox] command=open_inbox_item failed to lock inbox: {e}");
+        e
+    })?;
+    match read.and_then(|t| state.app_owner.inbox_open_target(t)) {
         Some(target) => service_open_inbox_target(state, target, Some(replace)),
         None => Err(NO_INBOX_TARGET.into()),
     }
@@ -950,137 +735,6 @@ fn service_open_inbox_target(
     }
 }
 
-/// Tracks `name` under its project once git confirms the branch exists
-/// locally.
-pub(crate) fn track_branch(
-    desktop: &DesktopState,
-    project_id: &str,
-    name: &str,
-) -> Result<(), String> {
-    let file = projects::load();
-    let proj = file
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| format!("Project not found: {project_id}"))?;
-
-    // Confirm the branch actually exists locally before tracking it.
-    let exists = desktop
-        .ports
-        .git
-        .show_ref_verify(&proj.root_path, &format!("refs/heads/{name}"))
-        .map_err(|e| format!("git show-ref failed: {e}"))?;
-    if !exists {
-        return Err(format!("Branch '{name}' does not exist locally"));
-    }
-
-    desktop
-        .app_owner
-        .add_tracked_branch(project_id, name)
-        .map_err(|e| e.to_string())
-}
-
-/// Hides `name` from its project's list; the checked-out branch stays.
-pub(crate) fn untrack_branch(
-    desktop: &DesktopState,
-    project_id: &str,
-    name: &str,
-) -> Result<(), String> {
-    let file = projects::load();
-    let proj = file
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| format!("Project not found: {project_id}"))?;
-
-    let current = desktop
-        .ports
-        .git
-        .current_branch_show(&proj.root_path)
-        .unwrap_or_default();
-    if !current.is_empty() && current == name {
-        return Err(
-            "Cannot remove the currently-checked-out branch from view; switch first.".to_string(),
-        );
-    }
-
-    desktop
-        .app_owner
-        .remove_tracked_branch(project_id, name)
-        .map_err(|e| e.to_string())
-}
-
-/// The project's local branches neither checked out nor tracked.
-pub(crate) fn project_available_branches(
-    desktop: &DesktopState,
-    project_id: &str,
-) -> Result<Vec<String>, String> {
-    let file = projects::load();
-    let proj = file
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| format!("Project not found: {project_id}"))?;
-
-    available_branches(&*desktop.ports.git, &proj.root_path, &proj.tracked_branches)
-}
-
-/// Branch names not checked out and not already tracked.
-fn available_branches(
-    git: &dyn er_engine::git::Git,
-    root_path: &str,
-    tracked: &[String],
-) -> Result<Vec<String>, String> {
-    // `GitError` already words a failed call, context included; adding the
-    // context again here would print it twice.
-    let text = git
-        .for_each_ref(root_path, "%(refname:short)", None, "refs/heads/")
-        .map_err(|e| e.to_string())?;
-
-    let current = git.current_branch_show(root_path).unwrap_or_default();
-
-    let names: Vec<String> = text
-        .lines()
-        .map(|l| l.trim().to_string())
-        .filter(|n| !n.is_empty())
-        .filter(|n| n != &current && !tracked.iter().any(|t| t == n))
-        .collect();
-    Ok(names)
-}
-
-/// Deletes the project, and the cached PRs of its remote when no other
-/// project shares it.
-pub(crate) fn delete_project_and_its_prs(
-    desktop: &DesktopState,
-    project_id: &str,
-) -> Result<(), String> {
-    let state = desktop;
-    let before = projects::load();
-    let deleted_remote = before
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .and_then(|p| p.remote.clone());
-    state
-        .app_owner
-        .delete_project(project_id)
-        .map_err(|e| e.to_string())?;
-    if let Some(remote) = deleted_remote {
-        let remaining = projects::load();
-        let target = normalize_remote_slug(&remote);
-        let remote_still_used = remaining.projects.iter().any(|p| {
-            p.remote
-                .as_ref()
-                .is_some_and(|r| normalize_remote_slug(r) == target)
-        });
-        if !remote_still_used {
-            state.app_owner.forget_remote_prs(&remote);
-        }
-    }
-    state.desktop_revision.fetch_add(1, Ordering::Relaxed);
-    Ok(())
-}
-
 pub(crate) fn service_open_project_branch(
     state: &DesktopState,
     project_id: String,
@@ -1093,107 +747,10 @@ pub(crate) fn service_open_project_branch(
     Ok(())
 }
 
-pub(crate) fn resolve_pr_title_for_project(
-    project_id: &str,
-    pr_number: u64,
-    title: Option<String>,
-    state: &DesktopState,
-) -> Result<String, String> {
-    if let Some(t) = title {
-        let trimmed = t.trim().to_string();
-        if !trimmed.is_empty() {
-            return Ok(trimmed);
-        }
-    }
-    let file = projects::load();
-    let proj = file
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| format!("Project not found: {project_id}"))?;
-    if let Some(remote) = proj.remote.as_ref() {
-        if let Ok(cache) = state.app_owner.pr_cache().lock() {
-            if let Some(prs) = cache.get(remote) {
-                if let Some(pr) = prs.iter().find(|p| p.number == pr_number) {
-                    if !pr.title.is_empty() {
-                        return Ok(pr.title.clone());
-                    }
-                }
-            }
-        }
-    }
-    Ok(format!("PR #{pr_number}"))
-}
-
-/// The project's cached PRs that no sidebar list shows.
-pub(crate) fn project_available_prs(
-    state: &DesktopState,
-    project_id: &str,
-) -> Result<Vec<PrInfo>, String> {
-    let file = projects::load();
-    let proj = file
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| format!("Project not found: {project_id}"))?
-        .clone();
-
-    let Some(remote) = proj.remote.as_ref() else {
-        return Ok(Vec::new());
-    };
-
-    let cache_prs: Vec<PrInfo> = state
-        .app_owner
-        .pr_cache()
-        .lock()
-        .ok()
-        .and_then(|g| g.get(remote).cloned())
-        .unwrap_or_default();
-
-    let me: Option<String> = state
-        .app_owner
-        .gh_user()
-        .lock()
-        .ok()
-        .and_then(|v| v.clone());
-
-    // Return PRs that would NOT be visible today: not dismissed, not tracked,
-    // and not matching the author/assignee/reviewer filter.
-    let avail: Vec<PrInfo> = cache_prs
-        .into_iter()
-        .filter(|pr| {
-            if proj.dismissed_prs.contains(&pr.number) {
-                return false;
-            }
-            if proj.tracked_prs.contains(&pr.number) {
-                return false;
-            }
-            if let Some(ref login) = me {
-                if &pr.author == login {
-                    return false;
-                }
-                if pr.assignees.iter().any(|a| a == login) {
-                    return false;
-                }
-                if pr.reviewers.iter().any(|r| r == login) {
-                    return false;
-                }
-            }
-            true
-        })
-        .collect();
-    Ok(avail)
-}
-
 /// Opens a Working tab on the project's root through the registry, as the
 /// other opens do.
 pub(crate) fn service_set_active_project(state: &DesktopState, id: &str) -> Result<(), String> {
-    let root = projects::load()
-        .projects
-        .iter()
-        .find(|p| p.id == id)
-        .map(|p| p.root_path.clone())
-        .ok_or_else(|| format!("Project not found: {id}"))?;
+    let root = state.app_owner.project_root(id)?;
     content_routes::open(state, content_routes::working_tab(root), false)?;
     state.app_owner.set_active_project(id);
     Ok(())
@@ -1248,6 +805,7 @@ fn new_tab_root(
 mod tests {
     use super::*;
     use er_engine::tab_identity::DiffMode;
+    use std::collections::HashMap;
 
     mod ai_ask_tests;
     mod annotation_write_tests;
@@ -1280,20 +838,6 @@ mod tests {
     mod ui_annotation_write_tests;
     mod watcher_tests;
     mod workspace_key_tests;
-
-    #[test]
-    fn an_available_branch_error_names_the_command_once() {
-        let fake = er_git::FakeGit::default().with_for_each_ref(Err(er_git::GitError::Failed {
-            context: "git for-each-ref failed".to_string(),
-            stderr: "fatal: not a git repository".to_string(),
-        }));
-
-        let text = available_branches(&fake, "/nonexistent-repo", &[])
-            .expect_err("a failed for-each-ref must surface");
-
-        assert_eq!(text.matches("git for-each-ref failed").count(), 1, "{text}");
-        assert!(text.contains("fatal: not a git repository"), "{text}");
-    }
 
     struct ReviewFlowTestDir(tempfile::TempDir);
 
@@ -1720,105 +1264,6 @@ mod tests {
             body.contains("refresh_status_after_sync(desktop, synced.status_key);"),
             "a sync must refresh the GitHub status"
         );
-    }
-
-    fn cached_pr(number: u64) -> crate::page_view::PrInfo {
-        let mut pr = crate::page_view::minimal_pr_info(number, "t");
-        pr.base_ref = "main".into();
-        pr.head_ref = "feat/x".into();
-        pr.head_oid = "abc123".into();
-        pr
-    }
-
-    /// Inbox targets carry the lowercased slug; the cache keeps the project's
-    /// spelling. A miss drops the hint and the open takes the slow path.
-    #[test]
-    fn inbox_pr_hint_matches_mixed_case_cache_key() {
-        let mut cache = HashMap::new();
-        cache.insert(
-            "VilfredSikker/TechProfessor".to_string(),
-            vec![cached_pr(7)],
-        );
-        let hint = inbox_pr_hint_from_cache(&cache, 7, "vilfredsikker/techprofessor")
-            .expect("hint from mixed-case cache key");
-        assert_eq!(hint.head_oid, "abc123");
-        assert_eq!(hint.base_ref, "main");
-    }
-
-    #[test]
-    fn inbox_pr_hint_ignores_other_repos_with_same_number() {
-        let mut cache = HashMap::new();
-        cache.insert("other/repo".to_string(), vec![cached_pr(7)]);
-        assert!(inbox_pr_hint_from_cache(&cache, 7, "vilfredsikker/techprofessor").is_none());
-    }
-
-    fn project(id: &str, root_path: &str, remote: &str) -> projects::ProjectRecord {
-        projects::ProjectRecord {
-            id: id.to_string(),
-            name: id.to_string(),
-            root_path: root_path.to_string(),
-            remote: Some(remote.to_string()),
-            dismissed_prs: Vec::new(),
-            tracked_prs: Vec::new(),
-            tracked_branches: Vec::new(),
-            dismissed_branches: Vec::new(),
-            recent_prs: Vec::new(),
-            saved_prs: Vec::new(),
-            auto_triage_max_diff_kb: 0,
-            review_ignore_globs: Vec::new(),
-            extra: Default::default(),
-        }
-    }
-
-    fn pr_target(remote: &str, pr_number: u64) -> InboxTarget {
-        InboxTarget {
-            project_id: None,
-            repo_root: None,
-            remote: Some(remote.to_string()),
-            pr_number: Some(pr_number),
-            branch: Some("feat/x".to_string()),
-            url: None,
-        }
-    }
-
-    /// A remote-only project has no clone for `open_pr_review` to run in, so
-    /// its PR must open the way the sidebar opens it, via `open_remote_pr`.
-    #[test]
-    fn inbox_open_routes_remote_only_project_to_remote_pr() {
-        let file = projects::ProjectsFile {
-            projects: vec![project("ai-models", "", "ReshapeBiotech/ai-models")],
-            active_id: None,
-        };
-        let resolved = inbox_open_target_in(
-            &file,
-            &HashMap::new(),
-            pr_target("reshapebiotech/ai-models", 3),
-        );
-        assert!(matches!(
-            resolved,
-            Some(InboxOpenTarget::RemotePr { ref owner, ref repo, number: 3 })
-                if owner == "ReshapeBiotech" && repo == "ai-models"
-        ));
-    }
-
-    #[test]
-    fn inbox_open_routes_local_project_to_pr_review_with_hint() {
-        let file = projects::ProjectsFile {
-            projects: vec![project("tp", "/repo/tp", "VilfredSikker/TechProfessor")],
-            active_id: None,
-        };
-        let mut cache = HashMap::new();
-        cache.insert(
-            "VilfredSikker/TechProfessor".to_string(),
-            vec![cached_pr(7)],
-        );
-        let resolved =
-            inbox_open_target_in(&file, &cache, pr_target("vilfredsikker/techprofessor", 7));
-        assert!(matches!(
-            resolved,
-            Some(InboxOpenTarget::LocalPr { ref project_id, pr_number: 7, hint: Some(_) })
-                if project_id == "tp"
-        ));
     }
 }
 

@@ -673,7 +673,14 @@ fn a_triage_request_shows_in_jobs() {
         let before = version(&state);
         let ctx = crate::route_helpers::triage_ctx(&state);
         // No clone, so the request ends at once.
-        crate::auto_triage::dispatch_branch_triage(&ctx, "p", "o/r", "", "feature", &[]);
+        er_service::app_records::auto_triage::dispatch_branch_triage(
+            &ctx,
+            "p",
+            "o/r",
+            "",
+            "feature",
+            &[],
+        );
         wait_until("the request to move jobs twice", || {
             version(&state) >= before + 2
         });
@@ -704,7 +711,14 @@ fn a_sidebar_triage_queues_on_the_host() {
         let queued_root = root.clone();
         super::on_a_thread(&state, "the sidebar triage", move |state| {
             let ctx = crate::route_helpers::triage_ctx(state);
-            crate::auto_triage::dispatch_branch_triage(&ctx, "p", "o/r", &root, "feature", &[]);
+            er_service::app_records::auto_triage::dispatch_branch_triage(
+                &ctx,
+                "p",
+                "o/r",
+                &root,
+                "feature",
+                &[],
+            );
             wait_until("a triage task in jobs", || {
                 tasks(state).iter().any(|row| row.kind == "triage")
             });
@@ -738,7 +752,14 @@ fn a_sidebar_triage_sends_one_notice() {
         let root = root.to_string_lossy().into_owned();
         let _ = crate::resources::notice::told(&state);
         let ctx = crate::route_helpers::triage_ctx(&state);
-        crate::auto_triage::dispatch_branch_triage(&ctx, "p", "o/r", &root, "feature", &[]);
+        er_service::app_records::auto_triage::dispatch_branch_triage(
+            &ctx,
+            "p",
+            "o/r",
+            &root,
+            "feature",
+            &[],
+        );
         let mut told = Vec::new();
         wait_until("the sidebar's notice", || {
             told.extend(crate::resources::notice::told(&state));
@@ -753,7 +774,7 @@ fn a_sidebar_triage_sends_one_notice() {
 /// Sidebar triage and the tick's task duties name no App.
 #[test]
 fn triage_and_the_tick_are_off_the_app() {
-    let triage = include_str!("../../auto_triage.rs");
+    let triage = include_str!("../../../../er-service/src/app_records/auto_triage.rs");
     for word in ["er_engine::app", "App>", "app.lock"] {
         assert!(!triage.contains(word), "auto_triage.rs names {word}");
     }
