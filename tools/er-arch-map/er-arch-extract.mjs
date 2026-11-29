@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const VERSION = '2026.11.28.2';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -577,6 +577,23 @@ const entries = new Set();
   for (const m of manifests.filter((x) => /package\.json$/.test(x))) { const j = readJson(path.join(ROOT, m)) || {}, d = dirOf(m); [j.main, j.module, j.source, j.browser, typeof j.bin === 'string' ? j.bin : null, ...(j.bin && typeof j.bin === 'object' ? Object.values(j.bin) : [])].forEach((s) => tryJs(d, s)); if (j.exports) JSON.stringify(j.exports).replace(/"(\.\/[^"]+)"/g, (_, s) => { tryJs(d, s); return ''; }); }
   for (const p of all.filter((x) => /(^|\/)(vite|vitest|svelte|astro|nuxt|next|webpack|rollup)\.config\.(js|ts|mjs|cjs)$/.test(x))) { const t = read(p); for (const m of t.matchAll(/['"](\.?\/?[\w./-]+\.(ts|tsx|js|jsx|svelte|vue))['"]/g)) tryJs(dirOf(p), m[1]); }
 }
+// A JS/TS file named by a path string in non-test code is an entry point, as a deploy script naming an edge
+// function is. Config files are skipped (a lint config naming a file does not run it), and so are import
+// specifiers, glob patterns and non-JS targets (a Rust file must still be declared by a mod).
+const pathRefs = []; // [from, to, line]
+{
+  const CFG = /(^|\/)[\w.-]+\.config\.(js|ts|mjs|cjs|mts)$/;
+  F.forEach((f, i) => {
+    if (f.lang !== 'js' || f.cat === 'test' || RX.test.test(f.rel) || CFG.test(f.rel) || !f.code.includes('/')) return; let LI = null;
+    for (const m of f.code.matchAll(/(['"`])((?:\.{1,2}\/|\/)?[\w@$.()[\]+-]+(?:\/[\w@$.()[\]+-]+)+\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue))\1/g)) {
+      if (/(\bfrom|\bimport|\brequire|\bimport\.meta\.glob)\s*\(?\s*$/.test(f.code.slice(Math.max(0, m.index - 24), m.index))) continue;
+      const s = m[2], cands = s.startsWith('.') ? [path.posix.join(dirOf(f.rel), s)] : [s.replace(/^\//, ''), path.posix.join(near([...pkgDirs.keys()], f.rel) ?? '', s.replace(/^\//, ''))];
+      const to = cands.map((c) => fileSet.get(path.posix.normalize(c))).find((x) => x != null);
+      if (to == null || to === i || F[to].lang !== 'js') continue;
+      LI = LI || lineIndex(f.text); pathRefs.push([i, to, lineAt(LI, m.index)]); entries.add(to);
+    }
+  });
+}
 const orphans = []; F.forEach((f, i) => { if (f.lang === 'rust' && f.crate && f.mod && f.mod.length && !entries.has(i) && !declaredFiles.has(i) && !declared.has(f.crate + '::' + f.mod.join('::'))) orphans.push(i); });
 const referenced = new Set(); for (const e of E.values()) if (typeof e.to === 'number' && e.to !== e.i) referenced.add(e.to);
 const mentions = [];
@@ -647,6 +664,7 @@ const out = {
   writers: [...writers.entries()].map(([i, w]) => [i, w[0], w[1]]),
   tables,
   entries: [...entries].sort((a, b) => a - b),
+  pathRefs,
   orphans,
   mentions,
   change: CHANGE,
