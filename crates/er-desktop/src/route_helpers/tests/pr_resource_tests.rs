@@ -411,3 +411,82 @@ fn a_pr_list_refresh_shows_in_jobs_while_it_runs() {
         assert!(ended > started, "{ended} after {started}");
     });
 }
+
+/// A status fetch of one PR moves that PR's `pr_status` version on its start
+/// and its end and leaves every other PR's version where it was.
+#[test]
+fn a_status_fetch_leaves_another_prs_version_alone() {
+    with_storage(|dir| {
+        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        let version = |number: u64| {
+            let wire = ResourceKey::PrStatus {
+                remote: "acme/widgets".into(),
+                number,
+            };
+            crate::resources::version(&state, wire)
+                .unwrap_or_else(|e| panic!("{e:?}"))
+                .0
+        };
+        let key = ("acme".to_string(), "widgets".to_string(), 9);
+        // PR 10 has fetched before, so it has a count to wrongly move.
+        drop(
+            state
+                .app_owner
+                .begin_status_fetch(&("acme".into(), "widgets".into(), 10)),
+        );
+        let (mine, other) = (version(9), version(10));
+        let fetch = state.app_owner.begin_status_fetch(&key);
+        assert!(fetch.is_some());
+        let started = version(9);
+        assert!(started > mine, "{started} after {mine}");
+        assert_eq!(version(10), other, "a fetch of 9 moved 10 at its start");
+        drop(fetch);
+        assert!(version(9) > started, "the end moved nothing");
+        assert_eq!(version(10), other, "a fetch of 9 moved 10 at its end");
+    });
+}
+
+/// The relay watches each stored `pr_status` at its stored version plus its
+/// own PR's fetch count: a fetch of one PR is pushed for that PR, at its
+/// start and its end, and for no other.
+#[test]
+fn the_relay_pushes_a_fetch_for_its_own_stored_status_only() {
+    with_storage(|dir| {
+        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        for number in [9, 10] {
+            let key = ("acme".to_string(), "widgets".to_string(), number);
+            let ticket = er_service::app_records::gh_status_cache::begin_fetch();
+            assert!(state
+                .app_owner
+                .store_github_status(key, ticket, status("Widgets")));
+        }
+        let watched_key = |number: u64| {
+            crate::resources::Watched::Sidebar(ResourceKey::PrStatus {
+                remote: "acme/widgets".into(),
+                number,
+            })
+        };
+        let mut last = crate::resources::watched(&state);
+        assert!(last.contains_key(&watched_key(9)) && last.contains_key(&watched_key(10)));
+
+        let fetch =
+            state
+                .app_owner
+                .begin_status_fetch(&("acme".to_string(), "widgets".to_string(), 9));
+        assert!(fetch.is_some());
+        let began = crate::resources::relay::moved(&mut last, crate::resources::watched(&state));
+        assert!(began.iter().any(|(k, _)| *k == watched_key(9)), "{began:?}");
+        assert!(
+            !began.iter().any(|(k, _)| *k == watched_key(10)),
+            "{began:?}"
+        );
+
+        drop(fetch);
+        let ended = crate::resources::relay::moved(&mut last, crate::resources::watched(&state));
+        assert!(ended.iter().any(|(k, _)| *k == watched_key(9)), "{ended:?}");
+        assert!(
+            !ended.iter().any(|(k, _)| *k == watched_key(10)),
+            "{ended:?}"
+        );
+    });
+}

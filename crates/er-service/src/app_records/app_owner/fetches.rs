@@ -3,7 +3,7 @@
 //! read. Each refresh or fetch that may wait on `gh` starts through a guard
 //! and runs on a thread of its own, so its caller never waits.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -25,15 +25,14 @@ pub(super) struct Fetches {
     pr_list_running: AtomicBool,
     /// Moves when a PR-list refresh starts or ends, so `jobs` pushes it.
     pr_list_clock: AtomicU64,
-    /// Moves when a status fetch starts or ends, so `pr_status` pushes it.
-    /// One count serves every PR.
-    status_clock: AtomicU64,
     /// Keys with a status fetch running; a second fetch of one is refused.
     in_flight: Mutex<HashSet<StatusKey>>,
-    /// Every key a status fetch has started for. The relay keeps watching
-    /// them after the fetch ends, so the end of a first fetch that stored
-    /// nothing still reaches the page as `fetching: false`.
-    fetched: Mutex<HashSet<StatusKey>>,
+    /// Every key a status fetch has started for, each with a count that
+    /// moves when its fetch starts or ends, so only that PR's `pr_status`
+    /// pushes. The relay keeps watching the keys after the fetch ends, so the
+    /// end of a first fetch that stored nothing still reaches the page as
+    /// `fetching: false`.
+    clocks: Mutex<HashMap<StatusKey, u64>>,
     /// Where a status fetch gets its status in place of `gh`, once set.
     source: OnceLock<Box<StatusSource>>,
 }
@@ -114,14 +113,13 @@ impl AppOwner {
         Ok(fetched)
     }
 
-    /// Marks the status fetch of `key` as running and moves `pr_status`;
+    /// Marks the status fetch of `key` as running and moves its `pr_status`;
     /// None when it already runs. Dropping the guard ends the fetch.
     pub fn begin_status_fetch(self: &Arc<Self>, key: &StatusKey) -> Option<StatusFetch> {
         if !lock(&self.fetches.in_flight).insert(key.clone()) {
             return None;
         }
-        lock(&self.fetches.fetched).insert(key.clone());
-        self.tick(&self.fetches.status_clock);
+        self.tick_status(key);
         Some(StatusFetch {
             owner: Arc::clone(self),
             key: key.clone(),
@@ -135,12 +133,12 @@ impl AppOwner {
 
     /// Every key a status fetch has started for.
     pub fn status_fetched(&self) -> Vec<StatusKey> {
-        lock(&self.fetches.fetched).iter().cloned().collect()
+        lock(&self.fetches.clocks).keys().cloned().collect()
     }
 
-    /// How many times a status fetch started or ended.
-    pub fn status_fetch_revision(&self) -> u64 {
-        self.fetches.status_clock.load(Ordering::Acquire)
+    /// How many times a status fetch of `key` started or ended.
+    pub fn status_fetch_revision(&self, key: &StatusKey) -> u64 {
+        lock(&self.fetches.clocks).get(key).copied().unwrap_or(0)
     }
 
     /// Starts a status fetch of `(owner, repo, number)` on a thread of its
@@ -188,6 +186,16 @@ impl AppOwner {
     /// Moves `clock` and wakes the relay.
     fn tick(&self, clock: &AtomicU64) {
         clock.fetch_add(1, Ordering::AcqRel);
+        self.wake_relay();
+    }
+
+    /// Moves the status clock of `key` alone and wakes the relay.
+    fn tick_status(&self, key: &StatusKey) {
+        *lock(&self.fetches.clocks).entry(key.clone()).or_insert(0) += 1;
+        self.wake_relay();
+    }
+
+    fn wake_relay(&self) {
         if let Some(wake) = lock(&self.wake).as_ref() {
             let _ = wake.send(());
         }
@@ -262,8 +270,8 @@ impl Drop for PrListRefresh {
     }
 }
 
-/// A running status fetch. Dropping it marks the fetch as done and moves
-/// `pr_status`.
+/// A running status fetch. Dropping it marks the fetch as done and moves its
+/// PR's `pr_status`.
 #[must_use = "dropping the guard ends the fetch"]
 pub struct StatusFetch {
     owner: Arc<AppOwner>,
@@ -273,6 +281,6 @@ pub struct StatusFetch {
 impl Drop for StatusFetch {
     fn drop(&mut self) {
         lock(&self.owner.fetches.in_flight).remove(&self.key);
-        self.owner.tick(&self.owner.fetches.status_clock);
+        self.owner.tick_status(&self.key);
     }
 }

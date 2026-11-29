@@ -568,13 +568,36 @@ fn a_refresh_now_shows_its_status_before_it_returns() {
         let owner = Arc::new(owner());
         owner.set_status_source(|_, _, number| Some(status_of(number, "Closed")));
         owner.publish();
-        let clock = owner.status_fetch_revision();
+        let clock = owner.status_fetch_revision(&status_key(7));
 
         owner.refresh_status_now("acme", "widgets", 7);
         let (version, held) = owner.pr_status("acme/widgets", 7);
         assert!(version > 0, "the refresh moved no version");
         assert_eq!(held.status.map(|s| s.title).as_deref(), Some("Closed"));
-        assert_eq!(owner.status_fetch_revision(), clock + 2);
+        assert_eq!(owner.status_fetch_revision(&status_key(7)), clock + 2);
         assert!(!owner.status_fetching(&status_key(7)));
+    });
+}
+
+/// A status fetch moves the revision of its own PR alone, on its start and on
+/// its end, so no other PR's `pr_status` is pushed for it.
+#[test]
+fn a_status_fetch_moves_only_its_own_revision() {
+    in_storage(|| {
+        let owner = Arc::new(owner());
+        let (mine, other) = (status_key(7), status_key(8));
+        assert_eq!(owner.status_fetch_revision(&mine), 0);
+        // The other PR has fetched before, so it has a count to wrongly move.
+        drop(owner.begin_status_fetch(&other));
+        assert_eq!(owner.status_fetch_revision(&other), 2);
+
+        let fetch = owner.begin_status_fetch(&mine).expect("begins");
+        assert_eq!(owner.status_fetch_revision(&mine), 1);
+        assert_eq!(owner.status_fetch_revision(&other), 2);
+
+        drop(fetch);
+        assert_eq!(owner.status_fetch_revision(&mine), 2);
+        assert_eq!(owner.status_fetch_revision(&other), 2);
+        assert_eq!(owner.status_fetched().len(), 2);
     });
 }
