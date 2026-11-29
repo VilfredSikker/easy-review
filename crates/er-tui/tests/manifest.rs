@@ -1,5 +1,5 @@
-//! er-tui builds on the service alone: no feature brings the App path back,
-//! and every er-engine dependency turns default features off and names no
+//! er-tui builds on the service alone: no feature brings a second build
+//! back, and every er-engine dependency turns default features off and names no
 //! `ui` feature, in the inline form or the `[dependencies.er-engine]` table.
 
 use toml::Value;

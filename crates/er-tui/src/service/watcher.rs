@@ -1,4 +1,4 @@
-//! The flag-on file watcher on the active tab's root. One refresh per tab is
+//! The file watcher on the active tab's root. One refresh per tab is
 //! out at a time; er-engine's `FileWatcher` owns the threads.
 
 use std::collections::{HashMap, HashSet};
@@ -9,13 +9,13 @@ use er_service::front_end::watch::{FileWatcher, WatchEvent};
 use er_service::front_end::TabKey;
 use er_service::TabContent;
 
-/// How long the changes must stop before the refresh, as the App's.
+/// How long the changes must stop before the refresh.
 const DEBOUNCE: Duration = Duration::from_millis(200);
-/// The watcher's own debounce, as the App's.
+/// The watcher's own debounce.
 const WATCH_DEBOUNCE_MS: u64 = 500;
 
 pub struct Watch {
-    /// On at the start, as the App's; `w` turns it off and on.
+    /// On at the start; `w` turns it off and on.
     pub on: bool,
     watching: Option<(String, FileWatcher)>,
     /// The active tab, which a change counted now belongs to.
@@ -86,7 +86,7 @@ impl Watch {
         }
     }
 
-    /// `w`: stops or starts watching the active tab, with the App's notices.
+    /// `w`: stops or starts watching the active tab, with its notices.
     pub fn toggle(&mut self, key: TabKey, content: &TabContent) -> String {
         if content.tab.identity().is_remote() {
             return "Watch not available in remote mode".into();

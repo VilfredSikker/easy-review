@@ -1,4 +1,4 @@
-//! P71.3 on the flag path: the context-line keys and the automatic pick.
+//! The context-line keys and the automatic pick (P71.3).
 
 use std::time::{Duration, Instant};
 
@@ -38,14 +38,14 @@ fn parity(threshold: usize, keys: &str) {
     });
 }
 
-/// `+` and `-` step the App's counts, per file, to full context and back.
+/// `+` and `-` step the counts, per file, to full context and back.
 #[test]
 fn context_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
     parity(0, "-++j+k+++-=---");
 }
 
-/// A file a move selects takes the App's automatic count.
+/// A file a move selects takes the automatic count.
 #[test]
 fn the_automatic_pick_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -53,7 +53,7 @@ fn the_automatic_pick_draws_like_the_app() {
 }
 
 /// The counts come from `er_engine::git`'s rule and the service fetches the
-/// file: no flag-on module fetches or measures one itself.
+/// file: no TUI module fetches or measures one itself.
 #[test]
 fn the_service_fetches_the_context() {
     for (name, text) in &service_sources() {

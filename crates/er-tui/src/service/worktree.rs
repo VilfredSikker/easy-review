@@ -1,4 +1,4 @@
-//! The flag-on working-tree keys and the Git hub (P69.1). Each write goes to
+//! The working-tree keys and the Git hub (P69.1). Each write goes to
 //! the service as a command; the reply's notice is what the status line
 //! says, and a refused write shows the port's message.
 
@@ -21,11 +21,11 @@ pub enum GitPick {
     PullComments,
     CommentOnPr,
     ApprovePr,
-    /// The review hub (P68.2), which the App path does not have.
+    /// The review hub (P68.2).
     Review,
 }
 
-/// The Git hub: the App's rows, with their labels, hints and enabled states.
+/// The Git hub: its rows, with their labels, hints and enabled states.
 pub struct GitHub {
     pub rows: Vec<HubItem>,
     picks: Vec<GitPick>,
@@ -52,7 +52,7 @@ fn row(label: &str, hint: &str, description: &str, enabled: bool) -> HubItem {
 }
 
 impl GitHub {
-    /// The hub as the App opens it on this tab.
+    /// The hub as it opens on this tab.
     pub fn open(content: &TabContent, known: PrKnown) -> Self {
         let tab = &content.tab;
         let review = if known == PrKnown::Absent {
@@ -125,8 +125,7 @@ impl GitHub {
         }
     }
 
-    /// The hub as the App draws it: without the review row, which only
-    /// this path has.
+    /// The hub without the review row, as its parity goldens were recorded.
     #[cfg(test)]
     pub fn drop_review_row(&mut self) {
         if let Some(at) = self.picks.iter().position(|pick| *pick == GitPick::Review) {
@@ -135,8 +134,7 @@ impl GitHub {
         }
     }
 
-    /// Runs one key on the hub, as the App's modal hub does: a disabled row
-    /// says why and closes.
+    /// Runs one key on the hub: a disabled row says why and closes.
     pub fn act(&mut self, action: OverlayAction) -> HubStep {
         match action {
             OverlayAction::Next => {
@@ -183,7 +181,7 @@ pub fn stage_command(
 
 /// Runs one key in the commit input. While a commit is in flight the text
 /// stays as sent; Enter answers the commit to send, and an empty message
-/// leaves the input as the App does.
+/// leaves the input as it is.
 pub fn commit_key(
     key: TabKey,
     state: &mut TabViewState,

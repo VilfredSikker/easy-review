@@ -1,9 +1,9 @@
-//! History on the flag path (P71.2). The commits and the selected commit's
+//! History (P71.2). The commits and the selected commit's
 //! files come from the service's History section and diff; `k` and `j` send
 //! `SelectCommit`, and `k` past the last commit sends `LoadMoreHistory`, one
 //! at a time per tab, the presses waiting their turn in order. The
 //! position in the commit's files is the TUI's own, kept apart from the diff
-//! view's, as the App keeps `HistoryState`.
+//! view's.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -21,7 +21,7 @@ use crate::screen::HistoryView;
 #[derive(Default)]
 pub struct HistoryPos {
     /// The commit and source the position below belongs to; a load that
-    /// shows another puts it back at the top, as the App's commit load does.
+    /// shows another puts it back at the top.
     shown: Option<(Option<String>, DiffMode)>,
     pub selected_file: usize,
     pub current_hunk: usize,
@@ -66,7 +66,7 @@ impl HistoryPos {
     }
 }
 
-/// Runs a History key, as the App's `execute_history`; answers the command
+/// Runs a History key; answers the command
 /// a commit move sends.
 pub fn key(
     pos: &mut HistoryPos,
@@ -97,8 +97,8 @@ pub fn key(
 
 /// The next press's command once nothing is in flight: the commit after or
 /// before the one shown, else History's next page for a `k` past the last
-/// commit. A press with nowhere to go is dropped, as on the App, and
-/// leaving History drops them all.
+/// commit. A press with nowhere to go is dropped, and leaving History drops
+/// them all.
 pub fn pump(pos: &mut HistoryPos, key: TabKey, content: &TabContent) -> Option<Command> {
     if content.tab.mode != DiffMode::History {
         pos.queued.clear();

@@ -1,8 +1,8 @@
-//! The flag-on threads: J and K over the published AI state's hints, and the
+//! The threads: J and K over the published AI state's hints, and the
 //! composer, whose creates, replies and edits go to the actor of the tab they
 //! were written on, as the delete does. The threads, their order and their
-//! counts come from the engine's `AiState` methods, as on the App path;
-//! nothing here orders them.
+//! counts come from the engine's `AiState` methods; nothing here orders
+//! them.
 
 use er_service::front_end::ai::{annotation_store, CommentRef, CommentType, HintType};
 use er_service::front_end::git::{DiffFile, DiffLine};
@@ -24,12 +24,10 @@ fn selected<'c>(state: &TabViewState, content: &'c TabContent) -> Option<&'c Dif
         .map(|file| &**file)
 }
 
-/// Opens the composer on the cursor's line of the selected file, as the
-/// App's `start_comment` does. A draft whose write is in flight stays.
+/// Opens the composer on the cursor's line of the selected file. A draft whose write is in flight stays.
 /// Answers whether it opened.
 /// `split` is the split diff's focused side when the split diff shows: the
-/// draft takes that side's line number, and the old side writes `LEFT`, as
-/// the App's `start_comment`.
+/// draft takes that side's line number, and the old side writes `LEFT`.
 pub fn start(
     state: &mut TabViewState,
     content: &TabContent,
@@ -63,7 +61,7 @@ pub fn start(
 
 /// What a thread key on the focused comment asks of the loop.
 pub enum Focus {
-    /// No comment the key acts on: nothing happens, as on the App.
+    /// No comment the key acts on: nothing happens.
     Nothing,
     /// The composer opened on a reply or an edit.
     Opened,
@@ -88,7 +86,7 @@ fn focused<'c>(state: &TabViewState, content: &'c TabContent) -> Result<CommentR
 }
 
 /// `r`: a reply draft under the focused top-level comment, placed and typed
-/// as its parent, as the App's `start_reply_comment` does.
+/// as its parent.
 pub fn start_reply(state: &mut TabViewState, content: &TabContent) -> Focus {
     let comment = match focused(state, content) {
         Ok(comment) if comment.can_reply() => comment,
@@ -110,8 +108,7 @@ pub fn start_reply(state: &mut TabViewState, content: &TabContent) -> Focus {
 }
 
 /// `e`: an edit draft of your own focused top-level comment, prefilled with
-/// its text, as the App's `start_edit_comment` does. Anything else opens the
-/// editor.
+/// its text. Anything else opens the editor.
 pub fn start_edit(state: &mut TabViewState, content: &TabContent) -> Focus {
     let own = state
         .focused_comment_id
@@ -316,7 +313,7 @@ fn submit(state: &mut TabViewState, mode: &mut Mode, content: &TabContent) -> Co
 }
 
 /// The write in flight landed: the draft clears. Answers what the status
-/// line says, as the App's write does.
+/// line says.
 pub fn landed(state: &mut TabViewState) -> Option<String> {
     let notice = state.sent.take()?;
     let draft = &mut state.draft;
@@ -336,8 +333,8 @@ fn truncate(text: &str, max: usize) -> String {
 }
 
 /// Moves the focus to the next or previous question, note or comment, in
-/// the order the AI state gives, wrapping, and selects its file and hunk as
-/// the App's `jump_hint` does. Answers the file it newly selected.
+/// the order the AI state gives, wrapping, and selects its file and hunk.
+/// Answers the file it newly selected.
 pub fn jump_hint(state: &mut TabViewState, content: &TabContent, forward: bool) -> Option<usize> {
     let hints: Vec<_> = content
         .ai

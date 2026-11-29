@@ -1,4 +1,4 @@
-//! The flag-on loop's duties: what wakes it, what it reads again each
+//! The loop's duties: what wakes it, what it reads again each
 //! second, the session it saves and restores, and that no key waits while an
 //! actor's effect is held.
 

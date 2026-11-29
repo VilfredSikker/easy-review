@@ -1,5 +1,5 @@
-//! The flag-on watched files (P69.2): the list and the snapshot diff are
-//! read on the reader thread and draw as the App draws them; a snapshot
+//! The watched files (P69.2): the list and the snapshot diff are read on the
+//! reader thread and draw as their parity goldens hold; a snapshot
 //! update and a delete go through the service.
 
 use std::path::Path;
@@ -23,8 +23,7 @@ use crate::screen::watched::SnapshotDiff;
 use crate::ui::highlight::Highlighter;
 
 /// Sets `path`'s mtime `secs` back. A watched row draws its age, so an age
-/// in minutes keeps the App's frame and the flag frame on the same text
-/// while a second passes between them.
+/// in minutes keeps the frame on its golden's text while a second passes.
 pub(super) fn aged(path: &Path, secs: u64) {
     let at = std::time::SystemTime::now() - Duration::from_secs(secs);
     let file = std::fs::File::options().write(true).open(path);
@@ -96,7 +95,7 @@ fn snapshot_of(shell: &Shell, name: &str) -> std::path::PathBuf {
 
 /// The list draws, then moving into it shows the new file's notice, then
 /// its unchanged diff, the diff of an edit, the update `s` saves, and `W`
-/// hiding and showing the list, each as the App draws it.
+/// hiding and showing the list, each as its parity golden holds.
 #[test]
 fn the_watched_files_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -205,7 +204,7 @@ fn a_watched_delete_writes_and_draws_like_the_app() {
         shell.handle_key(key(KeyCode::Char('x')));
         shell.handle_key(key(KeyCode::Char('y')));
         settle(&mut shell, |shell| notice(shell) == "Deleted: a.env");
-        assert!(!a_env.exists(), "the flag path did not delete");
+        assert!(!a_env.exists(), "the delete did not land");
         settle(&mut shell, |shell| {
             watched(shell).is_some_and(|w| w.files.len() == 1)
                 && showing(shell, |diff| matches!(diff, SnapshotDiff::Created))
@@ -247,7 +246,7 @@ fn a_watched_path_added_in_the_hub_lists_at_once() {
 }
 
 /// A hub edit that leaves no watched paths clears the shown list and its
-/// selection, as the App's rescan does.
+/// selection.
 #[test]
 fn emptied_watched_paths_clear_the_list() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -255,7 +254,7 @@ fn emptied_watched_paths_clear_the_list() {
     let path = path_of(&repo);
     er_engine::storage::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
-        // Hidden, then shown again: `W` now decides, as after the App's `W`.
+        // Hidden, then shown again: `W` now decides.
         for code in [KeyCode::Char('W'), KeyCode::Char('W')] {
             shell.handle_key(key(code));
         }

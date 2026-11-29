@@ -1,8 +1,8 @@
-//! The watched files on the flag path (P69.2). The list and the selected
+//! The watched files (P69.2). The list and the selected
 //! file's snapshot diff are read on one worker thread through the service's
 //! watched-file reads, so no key waits on the disk, and in snapshot mode no frame
 //! does. In content mode the shared renderer still reads the file during the
-//! draw, as the App's does (left from P63). A snapshot save or a delete is a
+//! draw. A snapshot save or a delete is a
 //! service command; this module writes nothing.
 
 use std::collections::HashMap;
@@ -14,8 +14,7 @@ use er_service::front_end::config::WatchedConfig;
 use er_service::front_end::watched::{scan, snapshot_diff, SnapshotDiff, WatchedFile};
 use er_service::front_end::{Git, TabKey};
 
-/// How often the active tab's watched files are listed again, as the App's
-/// rescan.
+/// How often the active tab's watched files are listed again.
 const RESCAN_INTERVAL: Duration = Duration::from_secs(5);
 
 /// A read the worker runs.
@@ -170,11 +169,11 @@ fn read(git: &dyn Git, request: Request) -> Landed {
     }
 }
 
-/// One tab's watched files, as the App's tab keeps them.
+/// One tab's watched files.
 #[derive(Default)]
 pub struct TabWatched {
     /// Whether the section shows; until `W`, it shows when the config lists
-    /// watched paths, as the App's tab starts.
+    /// watched paths.
     pub shown: Option<bool>,
     pub files: Vec<WatchedFile>,
     pub not_ignored: Vec<String>,
@@ -243,14 +242,14 @@ impl TabWatched {
     }
 
     /// The list is gone: the section is hidden or the config lists no
-    /// paths, as the App's rescan clears it.
+    /// paths.
     pub fn clear(&mut self) {
         self.files.clear();
         self.selected = None;
     }
 
-    /// A listing landed. The selection is clamped as the App's rescan does,
-    /// and the selected file's diff is read again. A listing that lands
+    /// A listing landed. The selection is clamped, and the selected file's
+    /// diff is read again. A listing that lands
     /// after `W` hid the section is dropped.
     pub fn scanned(&mut self, files: Vec<WatchedFile>, not_ignored: Vec<String>) {
         if self.shown == Some(false) {

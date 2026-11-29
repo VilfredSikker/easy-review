@@ -1,6 +1,6 @@
-//! The flag-on thread writes (P67.2): reply, edit and delete go to the actor
-//! as `ReplyToThread`, `UpdateThreadMessage` and `DeleteThread`, and the AI
-//! hub's layer rows act on the tab's view as the App's hub does.
+//! The thread writes (P67.2): reply, edit and delete go to the actor as
+//! `ReplyToThread`, `UpdateThreadMessage` and `DeleteThread`, and the AI
+//! hub's layer rows act on the tab's view.
 
 use std::path::Path;
 

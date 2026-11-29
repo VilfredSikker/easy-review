@@ -1,6 +1,6 @@
-//! The flag-on tour (P72.2): the Tour key, the pillars and files from the
-//! service's tour builder, the tour's moves, and Space and `b` through the
-//! reviewed writes, beside the App path.
+//! The tour (P72.2): the Tour key, the pillars and files from the service's
+//! tour builder, the tour's moves, and Space and `b` through the reviewed
+//! writes.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -98,7 +98,7 @@ fn assert_same_marks(shell: &Shell, expected: &[&str]) {
 
 /// The Tour key shows the builder's pillars, the related test nested and
 /// the unnamed file under "Other changes", and the pillar, file, line and
-/// scroll keys move as the App's do.
+/// scroll keys move as their parity goldens hold.
 #[test]
 fn the_tour_draws_and_moves_like_the_app() {
     let _golden = super::parity::guard();
@@ -131,7 +131,8 @@ fn the_tour_draws_and_moves_like_the_app() {
     });
 }
 
-/// The tour's horizontal scroll keys and its page keys draw as the App's.
+/// The tour's horizontal scroll keys and its page keys match their parity
+/// goldens.
 #[test]
 fn the_tour_scroll_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -156,8 +157,8 @@ fn the_tour_scroll_keys_draw_like_the_app() {
     });
 }
 
-/// Space toggles the tour's selected file and `n` moves on, as the App's:
-/// the marks saved match.
+/// Space toggles the tour's selected file and `n` moves on: the marks saved
+/// match.
 #[test]
 fn the_tour_toggle_marks_like_the_app() {
     let _golden = super::parity::guard();
@@ -173,8 +174,8 @@ fn the_tour_toggle_marks_like_the_app() {
     });
 }
 
-/// `b` reviews every file of the pillar, its related test included, as the
-/// App's does, and says so.
+/// `b` reviews every file of the pillar, its related test included, and
+/// says so.
 #[test]
 fn a_pillar_review_marks_like_the_app() {
     let _golden = super::parity::guard();
@@ -212,8 +213,8 @@ fn frames_with_nothing_new_build_the_tour_once() {
     });
 }
 
-/// No flag-on module orders or assigns the pillars itself, or rebuilds the
-/// App's tour: the rows come from the service's tour builder.
+/// No TUI module orders or assigns the pillars itself, or builds a tour:
+/// the rows come from the service's tour builder.
 #[test]
 fn flag_on_modules_build_no_tour_of_their_own() {
     for (name, text) in &service_sources() {
@@ -224,7 +225,7 @@ fn flag_on_modules_build_no_tour_of_their_own() {
 }
 
 /// A refresh whose diff moves the files under the tour puts the place on the
-/// pillar's first file, as the App's rebuild does. The load, the diff
+/// pillar's first file. The load, the diff
 /// revision and the ranges each start it again. With `P1` naming `f000`
 /// and `f001`, and `P2` naming `f002` and `f003`, the diff going from
 /// `[f000, f002, f003]` to `[f000, f001, f003]` keeps the row count and the

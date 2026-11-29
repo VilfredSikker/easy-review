@@ -1,4 +1,4 @@
-//! The flag-on review hub (P68.2, D3, ADR 0049): the viewer's pending review
+//! The review hub (P68.2, D3, ADR 0049): the viewer's pending review
 //! on the tab's PR, its comments, a decision and a summary, submitted
 //! through the actor. GitHub holds the draft, so the hub shows what the last
 //! reply read back, and reads again when another write changes it.

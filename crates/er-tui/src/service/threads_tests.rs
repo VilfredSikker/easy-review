@@ -1,7 +1,8 @@
-//! The flag-on threads (P67.1): the composer's question and note creates go
+//! The threads (P67.1): the composer's question and note creates go
 //! to the actor of the tab they were written on, keep their text until the
 //! reply, and carry a painted id; the threads, layers, the Gate, J and K and
-//! the panels draw as on the App path, from the published AI state.
+//! the panels draw from the published AI state, as their parity goldens
+//! hold.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -290,7 +291,7 @@ pub(super) fn both_on(flag_repo: &tempfile::TempDir, config_dir: &Path) -> Shell
 }
 
 /// The composer's keys, a pause and a resume, and the rows they write draw
-/// and store as the App's do.
+/// and store as their parity goldens hold.
 #[test]
 fn the_composer_draws_and_writes_like_the_app() {
     let _golden = super::parity::guard();
@@ -416,8 +417,8 @@ pub(super) fn seed_notes(shell: &mut Shell, graded: bool, note: &str) {
     super::tests::let_the_reload_notice_go(shell);
 }
 
-/// The threads draw from the published AI state as the App draws them, and
-/// the File panel, the layer toggles and J and K act as the App's do.
+/// The threads draw from the published AI state, and the File panel, the
+/// layer toggles and J and K act, as their parity goldens hold.
 #[test]
 fn threads_layers_and_hints_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -452,8 +453,7 @@ fn threads_layers_and_hints_draw_like_the_app() {
     });
 }
 
-/// The Gate follows a new arbiter grade on reload, as the App's does, until
-/// T sets it by hand.
+/// The Gate follows a new arbiter grade on reload until T sets it by hand.
 #[test]
 fn the_gate_follows_the_review_like_the_app() {
     let _golden = super::parity::guard();
@@ -470,7 +470,7 @@ fn the_gate_follows_the_review_like_the_app() {
         assert_eq!(
             state(&shell, active_key(&shell)).layers.min_trust,
             er_engine::ai::Confidence::Tentative,
-            "the arbiter's grade did not move the flag path's Gate"
+            "the arbiter's grade did not move the Gate"
         );
         assert_frame("graded", &frame);
         for _ in 0..2 {
@@ -487,7 +487,7 @@ fn the_gate_follows_the_review_like_the_app() {
 }
 
 /// K onto a question on a file still a stub scrolls to its hunk once the
-/// file parses, where the App's in-place parse scrolls.
+/// file parses.
 #[test]
 fn a_hint_on_a_stub_scrolls_once_it_parses() {
     let _golden = super::parity::guard();
@@ -512,7 +512,7 @@ fn a_hint_on_a_stub_scrolls_once_it_parses() {
     });
 }
 
-/// No layer, Gate or panel key reaches the service, and no flag-on module
+/// No layer, Gate or panel key reaches the service, and no TUI module
 /// orders threads itself: the order is the AI state's.
 #[test]
 fn layers_stay_in_the_view_and_threads_keep_the_engine_order() {

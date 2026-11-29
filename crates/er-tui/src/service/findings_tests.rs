@@ -1,7 +1,6 @@
-//! The flag-on findings (P72.1): the AI Summary panel and its checklist
-//! toggle, the finding focus, and the finding reply draw and act as on the
-//! App path, from the published AI state. Unlike the App, the finding steps
-//! skip what the Gate hides.
+//! The findings (P72.1): the AI Summary panel and its checklist toggle, the
+//! finding focus, and the finding reply draw and act from the published AI
+//! state. The finding steps skip what the Gate hides.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -136,9 +135,9 @@ fn checked_flags(dir: &str) -> Vec<bool> {
         .collect()
 }
 
-/// The AI Summary panel draws from the published AI state as the App draws
-/// it; its cursor, its columns, Space on each column, the scrolls and Enter
-/// act as the App's do, and the checklist on disk matches.
+/// The AI Summary panel draws from the published AI state; its cursor, its
+/// columns, Space on each column, the scrolls and Enter act as their parity
+/// goldens hold, and the checklist on disk matches.
 #[test]
 fn the_ai_summary_panel_draws_and_acts_like_the_app() {
     let _golden = super::parity::guard();
@@ -177,7 +176,7 @@ fn the_ai_summary_panel_draws_and_acts_like_the_app() {
 }
 
 /// Ctrl+j/k across two files, one a stub until the jump parses it, the File
-/// panel's j/k, Enter and Esc focus and draw as the App's do.
+/// panel's j/k, Enter and Esc focus and draw as their parity goldens hold.
 #[test]
 fn the_finding_focus_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -220,7 +219,7 @@ fn the_finding_focus_draws_like_the_app() {
     });
 }
 
-/// The finding focus a key left on the flag path.
+/// The finding focus a key left.
 fn focused(shell: &Shell) -> Option<String> {
     state(shell, active_key(shell)).focused_finding_id.clone()
 }
@@ -363,7 +362,7 @@ fn a_checklist_toggle_lands_on_its_tab_with_the_notice_of_the_press() {
     });
 }
 
-/// No flag-on module writes the checklist itself or compares a finding's
+/// No TUI module writes the checklist itself or compares a finding's
 /// grade with the Gate: the toggle is the service's, and the Gate's rule is
 /// `Finding::passes`.
 #[test]
@@ -464,7 +463,7 @@ fn a_refused_finding_reply_keeps_its_text_and_id() {
 }
 
 /// Enter in the AI Summary panel onto a file still a stub selects it, and
-/// once it parses the diff draws where the App's in-place parse draws it.
+/// once it parses the diff draws at its finding.
 #[test]
 fn the_summary_jump_onto_a_stub_draws_like_the_app() {
     let _golden = super::parity::guard();

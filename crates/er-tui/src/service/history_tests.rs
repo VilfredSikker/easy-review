@@ -1,5 +1,4 @@
-//! P71.2 on the flag path: History, Conflicts and Hidden through the mode
-//! keys, History's next page, and sessions saved in History or Conflicts.
+//! History, Conflicts and Hidden through the mode keys, History's next page, and sessions saved in History or Conflicts.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -39,8 +38,8 @@ fn idle(shell: &Shell) -> bool {
     shell.in_flight() == 0
 }
 
-/// Presses `k` twice on both paths, the flag path's second press before its
-/// first lands, and compares the frames once its replies have landed.
+/// Presses `k` twice, the second press before the first lands, and compares
+/// the frames once its replies have landed.
 fn two_k(shell: &mut Shell, hl: &mut Highlighter, step: &str) {
     for _ in 0..2 {
         shell.handle_key(key(KeyCode::Char('k')));
@@ -117,8 +116,7 @@ fn merging() -> tempfile::TempDir {
 }
 
 /// History's key shows the commits and the selected commit's files; `k`,
-/// `j`, `n` and the line keys move as the App's do, and leaving History
-/// for another view selects the file History was entered on, by path.
+/// `j`, `n` and the line keys move, and leaving History for another view selects the file History was entered on, by path.
 #[test]
 fn history_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -148,7 +146,7 @@ fn history_draws_like_the_app() {
     });
 }
 
-/// History's previous-file and scroll keys draw as the App's.
+/// History's previous-file and scroll keys match their parity goldens.
 #[test]
 fn history_scroll_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -177,8 +175,7 @@ fn history_scroll_keys_draw_like_the_app() {
 }
 
 /// Two quick `k`s move two commits, and two on the first page's last
-/// commit, the 50th of 56, list the next page and move into it, as the
-/// App's do.
+/// commit, the 50th of 56, list the next page and move into it.
 #[test]
 fn history_lists_its_next_page_like_the_app() {
     let _golden = super::parity::guard();
@@ -316,7 +313,7 @@ fn queued_commit_moves_go_nowhere_outside_history() {
 }
 
 /// While a merge runs the mode bar lists Conflicts; its key shows the merge
-/// changeset with the unresolved count, as the App's.
+/// changeset with the unresolved count.
 #[test]
 fn conflicts_show_while_a_merge_runs_like_the_app() {
     let _golden = super::parity::guard();
@@ -332,8 +329,8 @@ fn conflicts_show_while_a_merge_runs_like_the_app() {
     });
 }
 
-/// `R` and the watcher leave History as the App's refresh does: no reload,
-/// and the App's notices.
+/// `R` and the watcher leave History alone: no reload, and a refresh's
+/// notices.
 #[test]
 fn a_refresh_leaves_history_alone() {
     let repo = two_commits();
@@ -367,7 +364,7 @@ fn a_refresh_leaves_history_alone() {
 }
 
 /// In Conflicts, staging a resolved file lists it as resolved after the
-/// reload, and the unresolved count drops, as on the App.
+/// reload, and the unresolved count drops.
 #[test]
 fn a_staged_resolution_drops_the_unresolved_count_like_the_app() {
     let _golden = super::parity::guard();
@@ -394,7 +391,7 @@ fn a_staged_resolution_drops_the_unresolved_count_like_the_app() {
 }
 
 /// Hidden's key shows the watched files though `W` hid them, and selects
-/// the first, as the App's switch does.
+/// the first.
 #[test]
 fn hidden_shows_the_watched_files_like_the_app() {
     let _golden = super::parity::guard();
@@ -428,7 +425,7 @@ fn hidden_shows_the_watched_files_like_the_app() {
 }
 
 /// A session saved in Conflicts comes back there at its file, and one saved
-/// in History comes back in History, as the App's restore does.
+/// in History comes back in History.
 #[test]
 fn sessions_saved_in_history_or_conflicts_restore_there() {
     let _golden = super::parity::guard();
@@ -461,7 +458,7 @@ fn sessions_saved_in_history_or_conflicts_restore_there() {
     }
 }
 
-/// History's pages and the merge flags come from the service: no flag-on
+/// History's pages and the merge flags come from the service: no TUI
 /// module lists commits or reads the merge itself.
 #[test]
 fn history_and_conflicts_come_from_the_service() {

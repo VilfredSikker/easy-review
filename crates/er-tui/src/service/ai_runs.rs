@@ -59,8 +59,7 @@ impl Rerun {
         format!("{what} not started: {error}")
     }
 
-    /// Whether the last run left something the prompt offers to clear, by
-    /// the App's rules.
+    /// Whether the last run left something the prompt offers to clear.
     fn left_over(self, content: &TabContent) -> bool {
         let ai = &content.ai.state;
         match self {
@@ -92,7 +91,7 @@ pub fn next(start: Start, content: &TabContent) -> Next {
     }
 }
 
-/// The App's start notice for a run the host tells nothing about: the tab
+/// The start notice for a run the host tells nothing about: the tab
 /// commands and named commands, which take no queue place. A queued run's
 /// start or queue place comes from the host, and validate tells its own.
 pub fn started(request: &RunRequest) -> Option<String> {
@@ -106,7 +105,7 @@ pub fn started(request: &RunRequest) -> Option<String> {
     Some(format!("{name} started..."))
 }
 
-/// One hub row as the App lists it.
+/// One hub row.
 pub struct Row {
     pub label: String,
     pub hint: String,
@@ -142,7 +141,7 @@ fn header(label: &str) -> Row {
 }
 
 /// An AI hub run row by its label: its description, whether it is live,
-/// and what it starts, by the App's rules. `None` for a row that is no run.
+/// and what it starts. `None` for a row that is no run.
 pub fn hub_row(label: &str, facts: &HubFacts, via: &str) -> Option<(String, bool, Start)> {
     let run = |request| Start::Run(request);
     Some(match label {
@@ -254,7 +253,7 @@ fn command_row(label: &str, name: String, line: Option<String>, unset: &str) -> 
     row(label, description, enabled, choice)
 }
 
-/// The Verify hub as the App lists it: the packages first when any are
+/// The Verify hub: the packages first when any are
 /// configured, then the global `[commands]`.
 pub fn verify_rows(config: &ErConfig) -> Vec<Row> {
     let mut rows = Vec::new();
@@ -299,7 +298,7 @@ pub fn package_rows(config: &ErConfig, id: &str) -> Option<(String, Vec<Row>)> {
     Some((format!("VERIFY / {label}"), rows))
 }
 
-/// The row the App's Verify hubs select first: the first live row, else the
+/// The row the Verify hubs select first: the first live row, else the
 /// first that is no header.
 pub fn first_selected(rows: &[Row]) -> usize {
     rows.iter()

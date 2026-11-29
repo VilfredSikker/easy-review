@@ -1,5 +1,5 @@
 //! The chrome keys (P75.3): the Help hub, the two layout widths and the
-//! split diff's focus side, each by the App's rules.
+//! split diff's focus side.
 
 use crate::input::keys::OverlayAction;
 use crate::screen::view::{HubItem, SplitSide};
@@ -13,7 +13,7 @@ pub struct HelpHub {
 }
 
 impl HelpHub {
-    /// Opens on the first row, a header, as the App's does.
+    /// Opens on the first row, a header.
     pub fn open() -> Self {
         let rows = er_service::front_end::help::ROWS
             .iter()
@@ -29,7 +29,7 @@ impl HelpHub {
         Self { rows, selected: 0 }
     }
 
-    /// Moves past headers as the App's `overlay_next` and `overlay_prev`.
+    /// Moves past headers.
     /// Answers whether the hub stays open: Enter closes it, since no row
     /// runs anything.
     pub fn act(&mut self, action: OverlayAction) -> bool {
@@ -61,7 +61,7 @@ impl HelpHub {
 }
 
 /// `<` and `>`: the file tree's width, held to 16..=60 and to a diff at
-/// least 20 columns wide, as the App's `resize_file_tree`.
+/// least 20 columns wide.
 pub fn resize_tree(state: &mut TabViewState, delta: i16, terminal_width: u16) {
     let width = clamp(state.file_tree_width, delta, 16, 60);
     let panel = if state.panel.is_some() {
@@ -75,7 +75,7 @@ pub fn resize_tree(state: &mut TabViewState, delta: i16, terminal_width: u16) {
 }
 
 /// `{` and `}`: the side panel's width, held to 24..=80 and to the same
-/// diff minimum, as the App's `resize_panel`.
+/// diff minimum.
 pub fn resize_panel(state: &mut TabViewState, delta: i16, terminal_width: u16) {
     let width = clamp(state.panel_width, delta, 24, 80);
     if terminal_width.saturating_sub(state.file_tree_width + width) >= 20 {
@@ -89,8 +89,7 @@ fn clamp(width: u16, delta: i16, min: i16, max: i16) -> u16 {
 }
 
 /// The side the split diff's cursor is on, when the split diff shows: it is
-/// on in Settings and no side panel is open, as the App's
-/// `split_diff_active`.
+/// on in Settings and no side panel is open.
 pub fn split_side(state: &TabViewState, split_diff: bool) -> Option<SplitSide> {
     (split_diff && state.panel.is_none()).then_some(state.split_focus)
 }
@@ -104,8 +103,7 @@ pub fn toggle_split_focus(state: &mut TabViewState) {
 }
 
 /// `l`, `h` and Home in the split diff move the focused side's scroll by
-/// one column, as the App's `scroll_right_split` and `scroll_left_split`;
-/// Home also resets the shared scroll.
+/// one column; Home also resets the shared scroll.
 pub fn scroll_split(state: &mut TabViewState, side: SplitSide, by: Option<i16>) {
     let scroll = match side {
         SplitSide::Old => &mut state.h_scroll_old,

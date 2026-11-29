@@ -1,10 +1,10 @@
-//! The flag-on findings: Ctrl+j/k across the files, the File panel's j/k and
+//! The findings: Ctrl+j/k across the files, the File panel's j/k and
 //! Enter, the AI Summary panel's keys and its checklist toggle, and the reply
 //! on a focused finding. All of it reads the published AI state; the
 //! checklist toggle and the reply go to the actor of the tab they were
 //! pressed on.
 //!
-//! Unlike the App, both finding steps skip a finding the Gate hides: Ctrl+j/k
+//! Both finding steps skip a finding the Gate hides: Ctrl+j/k
 //! keeps the findings that pass `Finding::passes`, and the panel's j/k steps
 //! through the rows the File panel draws.
 
@@ -20,9 +20,8 @@ use super::tui_view::{is_stub, TabViewState};
 use crate::input::keys::AiSummaryAction;
 
 /// Ctrl+j/k: moves the focus to the next or previous finding in the diff's
-/// files, wrapping, and selects its file and line, as the App's
-/// `jump_finding` does over the findings that pass the Gate. Answers the
-/// file it newly selected.
+/// files that pass the Gate, wrapping, and selects its file and line.
+/// Answers the file it newly selected.
 pub fn jump(state: &mut TabViewState, content: &TabContent, forward: bool) -> Option<usize> {
     let ai = &content.ai.state;
     let files = &content.diff.files;
@@ -133,7 +132,7 @@ pub fn place_if_parsed(state: &mut TabViewState, content: &TabContent) {
 }
 
 /// Each new AI revision drops a finding focus whose finding is gone and
-/// keeps the review cursor on a row, as the App's reload clamps it.
+/// keeps the review cursor on a row.
 pub fn follow(state: &mut TabViewState, content: &TabContent) {
     let revision = content.ai.revision;
     if state.findings_followed == Some(revision) {
@@ -180,8 +179,7 @@ pub fn step_panel(state: &mut TabViewState, content: &TabContent, forward: bool)
 }
 
 /// The File panel's Enter: the diff goes to the focused finding's line in
-/// the selected file and the panel lets go, as the App's
-/// `jump_to_focused_finding` does. Answers the notice for a line the diff
+/// the selected file and the panel lets go. Answers the notice for a line the diff
 /// does not hold.
 pub fn jump_to_focused(state: &mut TabViewState, content: &TabContent) -> Option<String> {
     let id = state.focused_finding_id.as_deref()?;
@@ -290,7 +288,7 @@ pub fn summary_key(
     Summary::Done
 }
 
-/// The App's notice for a checklist row's new state.
+/// The notice for a checklist row's new state.
 pub const fn checklist_notice(checked: bool) -> &'static str {
     if checked {
         "✓ Item checked"
@@ -306,9 +304,8 @@ fn item_count(ai: &AiState, focus: ReviewFocus) -> usize {
     }
 }
 
-/// Where the AI Summary panel's files and checklist sections start, as the
-/// App's `ai_summary_section_offsets` estimates them from what the panel
-/// draws.
+/// Where the AI Summary panel's files and checklist sections start,
+/// estimated from what the panel draws.
 fn section_offsets(ai: &AiState) -> (u16, u16) {
     // The tab bar and rule, then the summary's header and a blank.
     let mut line: usize = 4;
@@ -342,8 +339,7 @@ fn section_offsets(ai: &AiState) -> (u16, u16) {
 }
 
 /// Enter in the AI Summary panel: selects the file under the cursor and
-/// focuses its first anchored finding, as the App's `review_jump_to_file`
-/// does, among the findings the Gate shows.
+/// focuses its first anchored finding among the findings the Gate shows.
 fn jump_to_file(state: &mut TabViewState, content: &TabContent) -> Summary {
     let ai = &content.ai.state;
     let path = match state.review_focus {
@@ -386,8 +382,7 @@ fn jump_to_file(state: &mut TabViewState, content: &TabContent) -> Summary {
     }
 }
 
-/// `r` with no comment focused: a reply draft on the focused finding, as
-/// the App's `start_reply_finding` opens one. Submit sends it as the
+/// `r` with no comment focused: a reply draft on the focused finding. Submit sends it as the
 /// service's finding reply.
 pub fn start_reply(state: &mut TabViewState, content: &TabContent) -> Focus {
     let Some(id) = state.focused_finding_id.clone() else {

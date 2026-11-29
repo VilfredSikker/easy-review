@@ -1,7 +1,7 @@
-//! The flag-on reviewed keys (P70.1): a mark is written by the actor to the
+//! The reviewed keys (P70.1): a mark is written by the actor to the
 //! tab the key was pressed on, the count comes from the reviewed builder
 //! once per version, and mark, jump, unreviewed-only and expand draw and
-//! write as the App does.
+//! write as their parity goldens hold.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -35,8 +35,8 @@ fn settle_replies(shell: &mut Shell) {
     settle(shell, |shell| shell.in_flight() == 0);
 }
 
-/// Presses `code` on both paths, the last step's message gone first, and
-/// compares the frames once the flag path's replies have landed.
+/// Presses `code`, the last step's message gone first, and compares the
+/// frames once its replies have landed.
 fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(key(code));
@@ -89,7 +89,7 @@ fn a_mark_lands_on_the_tab_it_was_pressed_on() {
     });
 }
 
-/// No flag-on module builds the reviewed resource but the cache, and none
+/// No TUI module builds the reviewed resource but the cache, and none
 /// counts reviewed files from the marks itself.
 #[test]
 fn the_reviewed_count_comes_from_the_builder() {
@@ -142,8 +142,8 @@ fn the_builder_runs_once_per_reviewed_version() {
     });
 }
 
-/// Mark, unmark and the jump write the same marks as the App and draw the
-/// same frames, the reviewed count included.
+/// Mark, unmark and the jump write the marks and draw the frames their
+/// goldens hold, the reviewed count included.
 #[test]
 fn marks_and_the_jump_match_the_app() {
     let _golden = super::parity::guard();
@@ -169,7 +169,7 @@ fn marks_and_the_jump_match_the_app() {
     });
 }
 
-/// A mark under unreviewed-only moves the selection where the App's does.
+/// A mark under unreviewed-only moves the selection to the next visible file.
 #[test]
 fn a_mark_under_unreviewed_only_advances_like_the_app() {
     let _golden = super::parity::guard();

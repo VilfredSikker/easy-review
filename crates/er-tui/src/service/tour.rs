@@ -1,7 +1,7 @@
-//! The tour on the flag path (P72.2). Its pillars and files come from
+//! The tour (P72.2). Its pillars and files come from
 //! er-service's tour builder, called again only when what it reads moves.
-//! The place in the tour is the TUI's own, kept apart from the diff view's,
-//! as the App keeps `TourState`. Space and `b` send the reviewed writes.
+//! The place in the tour is the TUI's own, kept apart from the diff view's.
+//! Space and `b` send the reviewed writes.
 
 use std::collections::HashMap;
 
@@ -38,8 +38,8 @@ pub struct TourPos {
 
 /// Builds the rows again when the tour, the marks, the mode or the diff
 /// moved. A load (an entry or a refresh), a diff that moved without one, or
-/// rows that changed put the position on the selected pillar's first file,
-/// as the App's rebuild does; a reviewed write or an AI reload moves none
+/// rows that changed put the position on the selected pillar's first file;
+/// a reviewed write or an AI reload moves none
 /// of these, and keeps the place.
 pub fn follow(pos: &mut TourPos, content: &TabContent) {
     if content.tab.mode != DiffMode::Tour {
@@ -108,7 +108,7 @@ fn rows<'a>(pos: &TourPos, content: &'a TabContent) -> Vec<&'a DiffFile> {
         .collect()
 }
 
-/// Runs a Tour key, as the App's `execute_tour`; answers the reviewed write
+/// Runs a Tour key; answers the reviewed write
 /// Space and `b` send.
 pub fn key(pos: &mut TourPos, content: &TabContent, action: TourAction) -> Option<Command> {
     use TourAction as T;

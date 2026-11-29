@@ -1,4 +1,4 @@
-//! The settings chrome on the flag path: the theme, the load banner and the
+//! The settings chrome: the theme, the load banner and the
 //! AI selection label follow the settings actor's view, a settings write
 //! goes through that actor alone, and a failure shows once.
 
@@ -50,7 +50,7 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 /// A settings write from the TUI moves the settings actor's revision and
-/// lands in the actor's own files, and in no config file of the App's.
+/// lands in the actor's own files.
 #[test]
 fn a_settings_write_goes_through_the_settings_actor() {
     let repo = fixture(1);
@@ -195,7 +195,7 @@ fn a_kept_load_reply_pairs_with_its_own_event() {
 }
 
 /// A config that fails to load shows its full message once at start, then
-/// keeps the file's banner up, as the App does.
+/// keeps the file's banner up.
 #[test]
 fn a_failed_load_draws_the_apps_notice_and_banner() {
     let _golden = super::parity::guard();
@@ -229,8 +229,7 @@ fn a_failed_load_draws_the_apps_notice_and_banner() {
     });
 }
 
-/// A theme set through the settings actor redraws the frame in it, as the
-/// App draws its own config's theme.
+/// A theme set through the settings actor redraws the frame in it.
 #[test]
 fn the_theme_follows_the_settings_view() {
     let _golden = super::parity::guard();
@@ -257,7 +256,7 @@ fn the_theme_follows_the_settings_view() {
     });
 }
 
-/// A saved AI pick shows on the mode row as the App labels the same pick.
+/// A saved AI pick shows on the mode row's label.
 #[test]
 fn the_saved_selection_follows_the_view() {
     let _golden = super::parity::guard();

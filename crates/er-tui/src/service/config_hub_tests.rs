@@ -1,6 +1,6 @@
-//! The config hub and the AI picker on the flag path: each edit and pick goes
-//! through the settings actor, the hub's keys leave the files and the frame
-//! the App's keys leave, and a model refresh shows in the open picker.
+//! The config hub and the AI picker: each edit and pick goes through the
+//! settings actor, the hub's keys leave the files and the frame their parity
+//! goldens hold, and a model refresh shows in the open picker.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -84,7 +84,7 @@ fn select(shell: &mut Shell, label: &str) {
     panic!("no {label:?} row in {:?}", picker(shell));
 }
 
-/// Opens the provider picker through the flag-on AI hub's live row, and
+/// Opens the provider picker through the AI hub's live row, and
 /// moves to `provider_id`'s row.
 fn open_provider(shell: &mut Shell, provider_id: &str) {
     shell.handle_key(key(KeyCode::Char('a')));
@@ -145,8 +145,8 @@ fn a_hub_edit_goes_through_the_settings_actor() {
 }
 
 /// The same hub keys (an edit, a toggle, a cycle, a watched path added and
-/// removed) leave the App's files and the actor's files equal, and the open
-/// hub draws the same.
+/// removed) leave the files their goldens hold, and the open hub draws the
+/// same.
 #[test]
 fn hub_keys_match_the_apps() {
     let _golden = super::parity::guard();
@@ -197,7 +197,7 @@ fn hub_keys_match_the_apps() {
         let flag_file = &files(config_dir.path())[0];
         assert!(
             flag_file.contains("snapshot"),
-            "the flag path's cycle did not save: {flag_file}"
+            "the cycle did not save: {flag_file}"
         );
         let mut hl = Highlighter::new();
         assert_frame("hub", &shell_frame(&mut shell, &mut hl));
@@ -205,7 +205,7 @@ fn hub_keys_match_the_apps() {
 }
 
 /// A Provider cycle in the hub saves the default selection, and the mode
-/// row's label and the hub follow the settings view as the App's do.
+/// row's label and the hub follow the settings view.
 #[test]
 fn a_cycled_provider_saves_and_labels_like_the_app() {
     let _golden = super::parity::guard();
@@ -245,7 +245,7 @@ fn a_cycled_provider_saves_and_labels_like_the_app() {
         }
         assert!(
             read(&agents).contains("default_effort = "),
-            "the flag path pinned no effort: {}",
+            "the pick pinned no effort: {}",
             read(&agents)
         );
     });
@@ -339,8 +339,8 @@ fn a_model_refresh_shows_in_the_open_picker() {
 }
 
 /// The hub's tab keys, a cancelled edit with its cursor keys, Left on a
-/// cycle row and the close key leave the frame and the files the App's
-/// keys leave.
+/// cycle row and the close key leave the frame and the files their goldens
+/// hold.
 #[test]
 fn tab_cancel_back_and_close_keys_match_the_apps() {
     let _golden = super::parity::guard();
@@ -400,8 +400,7 @@ fn picker_kind(shell: &Shell) -> Option<crate::screen::view::HubKind> {
     }
 }
 
-/// Backspace and Esc on the effort list go back to the model list, as the
-/// App's `pop_ai_effort_picker`; Esc on the model list closes it.
+/// Backspace and Esc on the effort list go back to the model list; Esc on the model list closes it.
 #[test]
 fn the_effort_list_goes_back_to_the_models() {
     use crate::screen::view::HubKind;
@@ -449,8 +448,7 @@ fn the_effort_list_goes_back_to_the_models() {
 }
 
 /// A setting's inline edit inserts, deletes and moves over a multibyte
-/// char whole: the flag path's twin of the App's
-/// `char_boundaries_step_over_multibyte_chars`.
+/// char whole.
 #[test]
 fn a_setting_edit_steps_over_multibyte_chars() {
     use crate::input::keys::{Edit, OverlayAction};
@@ -488,12 +486,7 @@ fn a_setting_edit_steps_over_multibyte_chars() {
     });
 }
 
-/// The flag path's twin of the App's effort-picker tests
-/// (`selecting_effort_capable_model_opens_effort_picker_without_activating`,
-/// `selecting_effort_activates_the_model`,
-/// `selecting_model_without_effort_activates_immediately`,
-/// `selecting_single_effort_model_provider_opens_effort_picker`): a model
-/// with effort levels opens its efforts and saves nothing yet, an effort
+/// A model with effort levels opens its efforts and saves nothing yet, an effort
 /// saves the model with it, a model without efforts saves at once, and a
 /// provider with one such model goes straight to its efforts.
 #[test]

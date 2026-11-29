@@ -1,4 +1,4 @@
-//! The flag-on mode keys, `R`, the mtime sort and the base change (P71.1);
+//! The mode keys, `R`, the mtime sort and the base change (P71.1);
 //! History, Conflicts and Hidden through the same keys (P71.2).
 
 use er_service::front_end::tab_identity::DiffMode;
@@ -13,7 +13,7 @@ use crate::input::keys::Edit;
 pub struct Follow {
     path: Option<String>,
     /// The file by place, for a session restored in History, whose diff the
-    /// flag path holds no files of.
+    /// TUI holds no files of.
     index: Option<usize>,
     hunk: usize,
     line: Option<usize>,
@@ -60,8 +60,7 @@ fn hunks(content: &TabContent, index: usize) -> usize {
         .map_or(0, |file| file.hunks.len())
 }
 
-/// A mode switch landed, and the selection moves as the App's `set_mode`
-/// moves it. History keeps the diff view's selection for its return.
+/// A mode switch landed, and the selection moves. History keeps the diff view's selection for its return.
 /// Conflicts selects its first file. Hidden shows the watched files, and
 /// the shell selects the first. Any other view keeps the file selected
 /// before when it lists it, with its hunk and line while it still has that
@@ -113,7 +112,7 @@ fn follow_file(state: &mut TabViewState, content: &TabContent, follow: Follow, s
     state.scroll_to_cursor(files.get(state.selected_file).map(|file| &**file));
 }
 
-/// A refresh landed: the App's refresh selection rule. History's position
+/// A refresh landed: the refresh selection rule. History's position
 /// follows its commit, and the diff view's waits.
 pub fn refreshed(state: &mut TabViewState, follow: Follow, content: &TabContent) -> Option<usize> {
     if content.tab.mode == DiffMode::History {
@@ -153,7 +152,7 @@ pub enum BaseStep {
     Send(String),
 }
 
-/// One key in the base input, as the App's.
+/// One key in the base input.
 pub fn base_key(text: &mut String, edit: Edit) -> BaseStep {
     match edit {
         Edit::Submit => {
@@ -180,7 +179,7 @@ pub fn base_key(text: &mut String, edit: Edit) -> BaseStep {
     }
 }
 
-/// The App's watcher notice; none for a re-arm refresh that cleared nothing.
+/// The watcher's notice; none for a re-arm refresh that cleared nothing.
 pub fn watch_notice(cleared: usize, files: usize) -> Option<String> {
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     if cleared > 0 {
