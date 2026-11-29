@@ -189,13 +189,22 @@ if (MODEL && Array.isArray(MODEL.parts) && MODEL.parts.length) {
   }
   const ids = new Set(F.map((f) => partOf(f.rel)));
   // cap the number of parts
+  let preCap = null;
   if (ids.size > 28) { const sizes = new Map(); F.forEach((f) => { const p = partOf(f.rel); sizes.set(p, (sizes.get(p) || 0) + f.lines); }); const fn = new Map(); F.forEach((f) => { const p = partOf(f.rel); fn.set(p, (fn.get(p) || 0) + f.lines - f.nf); });
     // keep the parts with the most functional code, so tests and tooling fold before production folders do
-    const keep = new Set([...sizes.entries()].sort((a, b) => fn.get(b[0]) - fn.get(a[0]) || b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 27).map((x) => x[0])); const prev = partOf; partOf = (rel) => { const p = prev(rel); return keep.has(p) ? p : '(small folders)'; }; }
+    const keep = new Set([...sizes.entries()].sort((a, b) => fn.get(b[0]) - fn.get(a[0]) || b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 27).map((x) => x[0])); const prev = partOf; preCap = prev; partOf = (rel) => { const p = prev(rel); return keep.has(p) ? p : '(small folders)'; }; }
   const raw = [...new Set(F.map((f) => partOf(f.rel)))];
-  // "<dir> (other)" lists what it holds, so the draft's paths do not swallow the sibling parts
-  const otherPaths = (p) => { const b = p.slice(0, -' (other)'.length); return [...new Set(F.filter((f) => partOf(f.rel) === p).map((f) => { const s = f.rel.slice(b.length + 1).split('/'); return s.length > 1 ? `${b}/${s[0]}/**` : `${b}/*${path.posix.extname(f.rel)}`; }))].sort(); };
-  partsMeta = raw.map((p) => ({ id: slug(p), name: pkgDirs.get(p) || p, paths: p.endsWith(' (other)') ? otherPaths(p) : [p.startsWith('(') ? '' : p.replace(/ \(files\)$/, '/*') + (p.endsWith('(files)') ? '' : '/**')] }));
+  // Paths that match exactly a part's files, so the draft works as a model. A "(files)", "(other)" or
+  // "(root files)" part lists its folders (dir/**) and its loose files by extension (dir/*.ts); "(small
+  // folders)" lists the paths of each part it folded.
+  const members = new Map(); F.forEach((f) => { const p = partOf(f.rel); if (!members.has(p)) members.set(p, []); members.get(p).push(f.rel); });
+  const pathsFor = (p, rs) => {
+    if (p === '(small folders)') { const by = new Map(); rs.forEach((r) => { const q = preCap(r); if (!by.has(q)) by.set(q, []); by.get(q).push(r); }); return [...new Set([...by].flatMap(([q, qs]) => pathsFor(q, qs)))].sort(); }
+    const m = p.match(/^(.*) \((files|other)\)$/), b = p === '(root files)' ? '' : m ? m[1] : null;
+    if (b == null) return [p + '/**'];
+    return [...new Set(rs.map((r) => { const s = (b ? r.slice(b.length + 1) : r).split('/'), pre = b ? b + '/' : ''; return s.length > 1 ? `${pre}${s[0]}/**` : `${pre}*${path.posix.extname(r)}`; }))].sort();
+  };
+  partsMeta = raw.map((p) => ({ id: slug(p), name: pkgDirs.get(p) || p, paths: pathsFor(p, members.get(p)) }));
   const prev = partOf; partOf = (rel) => slug(prev(rel));
 }
 F.forEach((f) => { f.part = partOf(f.rel); });
@@ -652,7 +661,8 @@ if (!MODEL && !outPath.startsWith('/dev/')) {
     name: NAME,
     description: 'Draft written by er-arch-extract. Rename the layers, move parts between them, add rules, then save as architecture.json in the repo root and run the script again.',
     layers: autoLayerNames,
-    parts: partsMeta.map((p) => ({ id: p.id, name: p.name, layer: autoLayerNames[inferred.get(p.id) ?? 0], paths: p.paths })),
+    // deepest paths first: the first part that matches a file takes it, so pkgs/a/** must come before pkgs/**
+    parts: partsMeta.map((p, k) => [p, k, Math.min(...(p.paths.length ? p.paths : ['']).map((x) => x.split('/').filter((s) => !/[*?]/.test(s)).length))]).sort((a, b) => b[2] - a[2] || a[1] - b[1]).map(([p]) => ({ id: p.id, name: p.name, layer: autoLayerNames[inferred.get(p.id) ?? 0], paths: p.paths })),
     rules: { allowed: {}, ports: {}, exceptions: [] },
     nonFunctional: { test: [], generated: [], dev: [], tooling: [] },
     decisions: [],
