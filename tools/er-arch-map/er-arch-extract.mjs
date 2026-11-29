@@ -306,7 +306,16 @@ const viteDirs = all.filter((p) => /(^|\/)(vite|vitest|svelte)\.config\.(js|ts|m
 const globHits = new Map();
 const resolveGlob = (rel, pats) => {
   const key = dirOf(rel) + '\0' + pats.join('\0'); if (globHits.has(key)) return globHits.get(key);
-  const abs = (p) => p.startsWith('/') ? path.posix.join(near(viteDirs, rel) ?? '', p.slice(1)) : p.startsWith('.') ? path.posix.join(dirOf(rel), p) : null;
+  // aliases resolve as imports do: $lib through svelte.config's folder, then tsconfig paths
+  const alias = (p) => {
+    if (p === '$lib' || p.startsWith('$lib/')) { const d = near(svelteDirs, rel); if (d != null) return path.posix.join(d, 'src/lib', p.slice(4)); }
+    for (const t of tsconfigs.filter((x) => x.dir === '' || rel.startsWith(x.dir + '/')).sort((a, b) => b.dir.length - a.dir.length)) for (const [pat, targets] of Object.entries(t.paths)) {
+      const star = pat.indexOf('*'), pre = star < 0 ? pat : pat.slice(0, star); if (star < 0 ? p !== pat : !p.startsWith(pre)) continue;
+      if (targets[0]) return path.posix.join(t.dir, t.base, targets[0].replace('*', star < 0 ? '' : p.slice(pre.length)));
+    }
+    return null;
+  };
+  const abs = (p) => p.startsWith('/') ? path.posix.join(near(viteDirs, rel) ?? '', p.slice(1)) : p.startsWith('.') ? path.posix.join(dirOf(rel), p) : alias(p);
   const pos = [], neg = [];
   for (const p of pats) { const neg1 = p.startsWith('!'), a = abs(neg1 ? p.slice(1) : p); if (a == null) continue; for (const g of expandBraces(a)) (neg1 ? neg : pos).push(globRe(path.posix.normalize(g), true)); }
   const hits = pos.length ? rels.filter((r) => pos.some((x) => x.test(r)) && !neg.some((x) => x.test(r))).map((r) => fileSet.get(r)) : [];
