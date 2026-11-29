@@ -8,7 +8,7 @@ use er_store::{Artifact, Loaded};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 pub const RELEASES_LATEST_API: &str =
     "https://api.github.com/repos/VilfredSikker/easy-review/releases/latest";
@@ -160,13 +160,6 @@ pub(crate) fn register(
     registry.register::<CheckCache>()
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
 /// The cached release, when one was checked within `ttl`.
 pub fn load_cached_release(ttl: Duration) -> Option<LatestRelease> {
     let key = crate::store_registry::app_key::<CheckCache>().ok()?;
@@ -174,7 +167,8 @@ pub fn load_cached_release(ttl: Duration) -> Option<LatestRelease> {
         Loaded::Found(stored) => stored.value,
         Loaded::Absent | Loaded::Unreadable(_) => return None,
     };
-    (unix_now().saturating_sub(cache.checked_at_unix) < ttl.as_secs()).then_some(cache.release)
+    (er_core::clock::now_epoch_secs().saturating_sub(cache.checked_at_unix) < ttl.as_secs())
+        .then_some(cache.release)
 }
 
 /// Every worktree runs its own `er` and they can all save at once on launch;
@@ -182,7 +176,7 @@ pub fn load_cached_release(ttl: Duration) -> Option<LatestRelease> {
 pub fn save_cached_release(release: &LatestRelease) -> Result<()> {
     let key = crate::store_registry::app_key::<CheckCache>()?;
     let cache = CheckCache {
-        checked_at_unix: unix_now(),
+        checked_at_unix: er_core::clock::now_epoch_secs(),
         release: release.clone(),
     };
     crate::store_registry::store()

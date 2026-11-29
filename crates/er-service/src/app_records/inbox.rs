@@ -604,14 +604,6 @@ pub fn should_remember_skipped_author(
     notification_matches_skip_pr(note, pr_number, skip_review_prs)
 }
 
-pub fn now_epoch_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 pub fn load_inbox_state() -> InboxState {
     let Ok(key) = er_engine::store_registry::app_key::<InboxFile>() else {
         return InboxState::default();

@@ -38,14 +38,6 @@ pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store
     registry.register::<PersistedPrCacheFile>()
 }
 
-fn now_epoch_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 /// PRs per repo, and when each repo's list was last fetched.
 pub type PersistedPrCache = (HashMap<String, Vec<PrInfo>>, HashMap<String, u64>);
 
@@ -150,7 +142,7 @@ pub(crate) fn cache_pr(
         }
     }
     if let Ok(mut fetched) = fetched_at.lock() {
-        fetched.insert(remote.to_string(), now_epoch_ms());
+        fetched.insert(remote.to_string(), er_core::clock::now_epoch_ms());
     }
     save_persisted_pr_cache(cache, fetched_at);
 }
@@ -175,7 +167,7 @@ pub fn startup_full_refresh_due(fetched_at: &PrCacheFetchedAtMap) -> bool {
     if remotes.is_empty() {
         return false;
     }
-    let now = now_epoch_ms();
+    let now = er_core::clock::now_epoch_ms();
     let guard = fetched_at.lock().ok();
     remotes
         .iter()
@@ -226,7 +218,7 @@ pub(crate) fn refresh_pr_cache_for_remote(
     }
     if success {
         if let Ok(mut fetched_guard) = fetched_at.lock() {
-            fetched_guard.insert(remote.to_string(), now_epoch_ms());
+            fetched_guard.insert(remote.to_string(), er_core::clock::now_epoch_ms());
         }
     }
     save_persisted_pr_cache(cache, fetched_at);
@@ -299,7 +291,7 @@ pub(crate) fn refresh_pr_cache(
         merge_pr_results(&mut guard, results);
     }
     if let Ok(mut fetched_guard) = fetched_at.lock() {
-        let ts = now_epoch_ms();
+        let ts = er_core::clock::now_epoch_ms();
         for remote in refreshed_remotes {
             fetched_guard.insert(remote, ts);
         }
@@ -351,7 +343,7 @@ pub fn fetch_prs_for_remote(
         .lock()
         .ok()
         .and_then(|g| g.get(remote).copied());
-    let now = now_epoch_ms();
+    let now = er_core::clock::now_epoch_ms();
     let fetched_closed = if closed_fetch_needed(&previous, &open, last_closed, now) {
         run_pr_list(&*github, remote, "closed", CLOSED_PR_LIMIT)
     } else {

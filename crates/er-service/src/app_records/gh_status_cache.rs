@@ -160,24 +160,18 @@ pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64)
     now_secs.saturating_sub(parsed) < ttl_secs
 }
 
-/// Current time as epoch seconds, in the same format `fetch_github_status`
-///
+/// `now_secs` for `status_is_fresh`, in the format `fetch_github_status`
 /// writes to `GithubStatusSnapshot.last_updated` (`status_fetch.rs`).
-/// `now_secs` is a parameter on `status_is_fresh` (not called internally) so
-/// callers can pass a fixed value in tests; this just centralizes the
-/// `SystemTime` boilerplate for the two real call sites (`kick_active_gh_status`
-/// and the 30s background `gh_status` loop).
-pub fn now_epoch_secs() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    // Fall back to u64::MAX (not 0) on a pre-epoch clock: an unrepresentable
-    // "now" then reads as maximally-OLD in `status_is_fresh` (age >= ttl →
-    // stale → fetch), preserving the fail-open contract. `unwrap_or(0)` would
-    // instead make every gate see age 0 and treat a real `last_updated` as
-    // fresh, wrongly skipping the fetch.
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(u64::MAX)
+///
+/// `er_core::clock` reads a pre-epoch clock as 0, which would make every gate
+/// see age 0 and treat a real `last_updated` as fresh, wrongly skipping the
+/// fetch. Here 0 becomes `u64::MAX`, so an unusable clock reads as maximally
+/// old (age >= ttl, stale, fetch) and the gate keeps failing open.
+pub fn now_secs_for_freshness() -> u64 {
+    match er_core::clock::now_epoch_secs() {
+        0 => u64::MAX,
+        secs => secs,
+    }
 }
 
 #[cfg(test)]
@@ -436,7 +430,7 @@ mod tests {
 
     #[test]
     fn status_is_fresh_max_now_sentinel_is_stale() {
-        // `now_epoch_secs()` returns u64::MAX on a pre-epoch clock fault. A real
+        // `now_secs_for_freshness()` returns u64::MAX on a pre-epoch clock fault. A real
         // stored `last_updated` must then read as maximally-old (fail open →
         // fetch), never as fresh — the opposite of the old `unwrap_or(0)`.
         assert!(!status_is_fresh(Some("1750000000"), u64::MAX, 90));

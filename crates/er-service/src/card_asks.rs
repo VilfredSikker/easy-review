@@ -117,13 +117,6 @@ pub(crate) fn card_progress() -> er_engine::card_job::ProgressSink {
     })
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 /// One provider run answering a thread or a finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PendingAiReply {

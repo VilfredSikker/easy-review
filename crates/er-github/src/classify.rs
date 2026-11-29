@@ -7,7 +7,6 @@
 use crate::error::GhError;
 use std::collections::BTreeMap;
 use std::process::{ExitStatus, Output};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One HTTP response block from `gh api --include`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -278,10 +277,7 @@ fn reset_epoch_secs(block: &GhHeaders) -> Option<u64> {
         .get("retry-after")
         .and_then(|value| value.trim().parse::<u64>().ok())
     {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        return Some(now.saturating_add(secs));
+        return Some(er_core::clock::now_epoch_secs().saturating_add(secs));
     }
     if block.get("x-ratelimit-remaining") == Some("0") {
         return block
@@ -605,15 +601,9 @@ mod tests {
         let stdout = "HTTP/2.0 403 Forbidden\r\nRetry-After: 60\r\n\
              X-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 4102444800\r\n\r\n\
              {\"message\":\"API rate limit exceeded\"}";
-        let before = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
+        let before = er_core::clock::now_epoch_secs();
         let error = classify(Ok(output(1, stdout, "")), true, false).unwrap_err();
-        let after = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
+        let after = er_core::clock::now_epoch_secs();
         assert!(
             matches!(
                 error,

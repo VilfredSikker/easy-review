@@ -16,9 +16,7 @@ use crate::envelope::{self, Loaded, Stored, Unreadable};
 use crate::error::StoreError;
 use crate::key::{ArtifactKey, RelPath, Scope};
 use crate::lock::{ScopeGuard, DEFAULT_LOCK_TIMEOUT};
-use crate::store::{
-    file_state, now_epoch_secs, serialize, ArtifactStore, FileState, MAX_ARTIFACT_BYTES,
-};
+use crate::store::{file_state, serialize, ArtifactStore, FileState, MAX_ARTIFACT_BYTES};
 use crate::time::format_rfc3339_utc;
 
 /// The bytes one artifact held, tied to the key they were read from.
@@ -154,7 +152,7 @@ impl ArtifactStore {
         if current_bytes(&path)?.as_deref() != Some(expected.bytes.as_slice()) {
             return Ok(None);
         }
-        let text = serialize::<T>(value, &format_rfc3339_utc(now_epoch_secs()))?;
+        let text = serialize::<T>(value, &format_rfc3339_utc(er_core::clock::now_epoch_secs()))?;
         let length = u64::try_from(text.len()).unwrap_or(u64::MAX);
         if length > MAX_ARTIFACT_BYTES {
             return Err(StoreError::TooLarge { bytes: length });

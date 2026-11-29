@@ -310,7 +310,7 @@ pub fn enqueue(host: &TaskHost, hooks: &TaskHooks, launch: Launch) -> Result<Str
         er_dir: target.er_dir.clone(),
         status: "queued".to_string(),
         error: None,
-        started_at_ms: now_ms(),
+        started_at_ms: er_core::clock::now_epoch_ms(),
         finished_at_ms: None,
     };
     let command_name = launch.command_name.clone();
@@ -438,7 +438,7 @@ fn hold(
         er_dir: target.er_dir.clone(),
         status: "running".to_string(),
         error: None,
-        started_at_ms: now_ms(),
+        started_at_ms: er_core::clock::now_epoch_ms(),
         finished_at_ms: None,
     };
     tasks.push(Task {
@@ -508,7 +508,7 @@ pub fn dispatch(host: &TaskHost, hooks: &TaskHooks) {
             let run = AgentRunHandle::new();
             task.run = Some(Arc::clone(&run));
             task.row.status = "running".to_string();
-            task.row.started_at_ms = now_ms();
+            task.row.started_at_ms = er_core::clock::now_epoch_ms();
             queued.map(|queued| (task.row.id.clone(), queued, run))
         };
         let Some((id, queued, run)) = next else {
@@ -625,7 +625,7 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
         };
         task.row.status = status.to_string();
         task.row.error = error;
-        task.row.finished_at_ms = Some(now_ms());
+        task.row.finished_at_ms = Some(er_core::clock::now_epoch_ms());
         task.run = None;
         let line = status_line(&what, message.clone());
         push_line(&mut task.log, line.clone());
@@ -645,7 +645,10 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
 /// Drops the tasks finished longer ago than the window and starts what the
 /// queue can. The front end's tick runs it.
 pub fn poll(host: &TaskHost, hooks: &TaskHooks) {
-    retire(host, now_ms().saturating_sub(FINISHED_WINDOW_MS));
+    retire(
+        host,
+        er_core::clock::now_epoch_ms().saturating_sub(FINISHED_WINDOW_MS),
+    );
     dispatch(host, hooks);
 }
 
@@ -746,12 +749,6 @@ fn agent_line(entry: AgentLogEntry) -> TaskLogLine {
         source: source.to_string(),
         text: entry.text,
     }
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 fn task_id(kind: &str, target: &BackgroundTaskTarget) -> String {

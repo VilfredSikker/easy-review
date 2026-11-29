@@ -77,6 +77,7 @@ pub use diff_resource::{
     diff_load_error, diff_resource, diff_version, file_rule_tables, listed_files, DiffInputs,
 };
 pub use effect::{descriptor_bucket, tab_bucket};
+pub use er_core::clock;
 pub use flow_view::{
     current_review_diff, flow_context, review_flow_inputs, review_raw_diff, review_rules,
 };

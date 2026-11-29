@@ -1,3 +1,4 @@
+use er_core::clock::now_epoch_secs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -10,12 +11,6 @@ use crate::time::format_rfc3339_utc;
 
 /// The largest artifact or text file a read accepts and a write produces.
 pub const MAX_ARTIFACT_BYTES: u64 = 10_000_000;
-
-pub(crate) fn now_epoch_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_secs())
-}
 
 pub(crate) enum FileState {
     Missing,

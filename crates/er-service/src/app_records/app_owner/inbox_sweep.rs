@@ -118,7 +118,7 @@ impl AppOwner {
         prefs: &InboxConfig,
         tasks: impl Iterator<Item = (InboxTask<'a>, InboxTarget)>,
     ) -> bool {
-        let now = inbox::now_epoch_ms();
+        let now = er_core::clock::now_epoch_ms();
         let mut just_added: Vec<InboxItem> = Vec::new();
         {
             let mut inbox = lock(&self.inbox);
@@ -196,7 +196,7 @@ impl AppOwner {
     }
 
     fn sweep(&self, prefs: &InboxConfig, refresh_failed_remote: Option<String>) -> SweepBumps {
-        let now = inbox::now_epoch_ms();
+        let now = er_core::clock::now_epoch_ms();
         lock(&self.inbox).last_refresh_ms = now;
         let gh_user = lock(&self.gh_user).clone();
         let Some(gh_user) = gh_user else {
