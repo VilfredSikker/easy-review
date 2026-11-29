@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::line_commits_cache::LineCommitsCache;
 use crate::page_view::{WatchStatusSnapshot, WatchStatusState};
-use er_service::app_records::inbox::InboxHandle;
 
 #[derive(Clone)]
 pub struct DesktopState {
@@ -36,7 +35,6 @@ pub struct DesktopState {
     /// Active-branch watcher status. Read by `build_snapshot` so the UI can
     /// show `Watching` when the desktop watcher is following a checkout.
     pub watch_status: WatchStatusState,
-    pub inbox: InboxHandle,
     pub tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>>,
     /// Dedupes concurrent auto-triage workers per remote/pr/head.
     pub auto_triage_in_flight: crate::auto_triage::AutoTriageInFlight,

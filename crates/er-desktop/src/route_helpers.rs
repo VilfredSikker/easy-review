@@ -1,17 +1,14 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(not(target_os = "macos"))]
 use tauri_plugin_notification::NotificationExt;
 
-use crate::page_view::{GhUser, PrInfo};
+use crate::page_view::PrInfo;
 use crate::resources::content_routes;
 pub use crate::state::DesktopState;
 use er_engine::config::InboxConfig;
-use er_service::app_records::inbox::{
-    inbox_item_from_notification, inbox_items_from_pr_transition, is_review_edge_kind, InboxHandle,
-    InboxItem, InboxNotification, InboxTarget, NotificationInboxCtx, PrInboxView, PrTransitionCtx,
-};
+use er_service::app_records::inbox::{InboxItem, InboxTarget};
 use er_service::app_records::projects::{self, normalize_remote_slug};
 use er_service::app_records::AppOwner;
 
@@ -47,31 +44,6 @@ pub(crate) fn now_ms() -> u64 {
     er_service::app_records::inbox::now_epoch_ms()
 }
 
-/// Show native notifications for inbox items that were created before the Tauri
-/// `AppHandle` was stored (startup PR refresh races setup in release builds).
-pub fn flush_pending_native_notifications(
-    inbox_handle: &InboxHandle,
-    app_handle_state: &Arc<Mutex<Option<tauri::AppHandle>>>,
-    prefs: &InboxConfig,
-) {
-    let pending: Vec<InboxItem> = {
-        let Ok(inbox) = inbox_handle.lock() else {
-            return;
-        };
-        inbox
-            .items
-            .iter()
-            .filter(|item| {
-                prefs.notifies(&item.kind) && !inbox.notified_item_ids.contains(&item.id)
-            })
-            .cloned()
-            .collect()
-    };
-    for item in &pending {
-        maybe_send_native_notification(inbox_handle, app_handle_state, prefs, item);
-    }
-}
-
 fn show_native_notification(app: Option<&tauri::AppHandle>, title: &str, body: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -96,28 +68,21 @@ fn show_native_notification(app: Option<&tauri::AppHandle>, title: &str, body: &
     }
 }
 
+/// The owner's notifier: shows an item the owner decided to notify, through
+/// the app handle once setup has stored it.
+pub fn native_notifier(
+    app_handle_state: Arc<Mutex<Option<tauri::AppHandle>>>,
+) -> impl Fn(&InboxItem) -> bool + Send + Sync + 'static {
+    move |item| maybe_send_native_notification(&app_handle_state, item)
+}
+
+/// Shows `item`, and answers whether it was shown.
 fn maybe_send_native_notification(
-    inbox_handle: &InboxHandle,
     app_handle_state: &Arc<Mutex<Option<tauri::AppHandle>>>,
-    prefs: &InboxConfig,
     item: &InboxItem,
-) {
-    if !prefs.notifies(&item.kind) {
-        return;
-    }
-    let Ok(mut inbox) = inbox_handle.lock() else {
-        return;
-    };
-    if inbox.notified_item_ids.contains(&item.id) {
-        return;
-    }
+) -> bool {
     let handle = app_handle_state.lock().ok().and_then(|g| g.clone());
-    let shown = show_native_notification(handle.as_ref(), &item.title, &item.body);
-    if shown {
-        inbox.notified_item_ids.insert(item.id.clone());
-    } else {
-        log::debug!("native notification not delivered for {}", item.id);
-    }
+    show_native_notification(handle.as_ref(), &item.title, &item.body)
 }
 
 #[cfg(test)]
@@ -135,114 +100,6 @@ fn is_own_pr_approval_error(raw: &str) -> bool {
 #[cfg(test)]
 fn is_one_pending_review_error(raw: &str) -> bool {
     raw.to_lowercase().contains("one pending review")
-}
-
-/// Files finished background tasks in the inbox, each
-/// under its own target's project.
-pub(crate) fn file_tasks_in_inbox(state: &DesktopState, tasks: &[er_protocol::TaskJob]) {
-    let config = crate::arena_service::config(state);
-    let rows = tasks.iter().map(|task| {
-        let row = InboxTask {
-            id: &task.id,
-            kind: &task.kind,
-            status: &task.status,
-            target_label: &task.target_label,
-            label: &task.label,
-            error: task.error.as_deref(),
-        };
-        let target = InboxTarget {
-            project_id: projects::resolve_project_id_for_inbox(
-                None,
-                Some(task.repo_root.as_str()),
-                task.remote_repo.as_deref(),
-            ),
-            repo_root: Some(task.repo_root.clone()),
-            remote: task.remote_repo.clone(),
-            pr_number: task.pr_number,
-            branch: Some(task.branch_label.clone()),
-            url: None,
-        };
-        (row, target)
-    });
-    file_in_inbox(state, &config.inbox, rows);
-}
-
-/// One background task as the inbox files it.
-pub(crate) struct InboxTask<'a> {
-    id: &'a str,
-    kind: &'a str,
-    status: &'a str,
-    target_label: &'a str,
-    label: &'a str,
-    error: Option<&'a str>,
-}
-
-fn file_in_inbox<'a>(
-    state: &DesktopState,
-    config: &er_engine::config::InboxConfig,
-    tasks: impl Iterator<Item = (InboxTask<'a>, InboxTarget)>,
-) {
-    let now = now_ms();
-    let mut emitted_any = false;
-    let mut just_added: Vec<InboxItem> = Vec::new();
-    if let Ok(mut inbox) = state.inbox.lock() {
-        for (task, target) in tasks {
-            let failure = |fallback: &str| task.error.unwrap_or(fallback).to_string();
-            let (kind, severity, title, body) = match task.status {
-                "done" if task.kind == "triage" => (
-                    "ai_triage_done".to_string(),
-                    "success".to_string(),
-                    format!("Triage completed ({})", task.target_label),
-                    task.label.to_string(),
-                ),
-                "done" => (
-                    "ai_review_done".to_string(),
-                    "success".to_string(),
-                    format!("AI review completed ({})", task.target_label),
-                    task.label.to_string(),
-                ),
-                "failed" if task.kind == "triage" => (
-                    "ai_triage_failed".to_string(),
-                    "error".to_string(),
-                    format!("Triage failed ({})", task.target_label),
-                    failure("Triage failed"),
-                ),
-                "failed" => (
-                    "ai_review_failed".to_string(),
-                    "error".to_string(),
-                    format!("AI review failed ({})", task.target_label),
-                    failure("Review failed"),
-                ),
-                _ => continue,
-            };
-            if !config.stores(&kind) {
-                continue;
-            }
-            let item = InboxItem {
-                id: format!("inbox-ai-{}-{}", task.id, task.status),
-                kind,
-                severity,
-                title,
-                body,
-                source: "ai".to_string(),
-                target,
-                created_at_ms: now,
-                read_at_ms: None,
-                dedupe_key: format!("ai:{}:{}", task.id, task.status),
-            };
-            if inbox.add_item(item.clone()) {
-                emitted_any = true;
-                just_added.push(item);
-            }
-        }
-    }
-    for item in &just_added {
-        maybe_send_native_notification(&state.inbox, &state.tauri_app_handle, config, item);
-    }
-    if emitted_any {
-        state.app_owner.save_inbox();
-        state.desktop_revision.fetch_add(1, Ordering::Relaxed);
-    }
 }
 
 /// Kick off an async meta-cache refresh so the *next* poll reflects the
@@ -376,388 +233,16 @@ pub(crate) fn app_update_cached() -> AppUpdateInfo {
     info
 }
 
-fn normalize_check_state(checks: &[er_engine::github::CheckRun]) -> (String, Vec<String>) {
-    if checks.is_empty() {
-        return ("unknown".to_string(), Vec::new());
-    }
-    let mut has_pending = false;
-    let mut failing = Vec::new();
-    for c in checks {
-        let status = c.status.to_ascii_uppercase();
-        let conclusion = c.conclusion.as_str().to_ascii_uppercase();
-        if status == "PENDING" || status == "IN_PROGRESS" || status == "QUEUED" {
-            has_pending = true;
-        }
-        if conclusion == "FAILURE" || conclusion == "TIMED_OUT" || conclusion == "CANCELLED" {
-            failing.push(c.name.clone());
-        }
-    }
-    if !failing.is_empty() {
-        ("failure".to_string(), failing)
-    } else if has_pending {
-        ("pending".to_string(), Vec::new())
-    } else {
-        ("success".to_string(), Vec::new())
-    }
-}
-
-/// The shared state a PR-list refresh hands to [`process_inbox_after_pr_refresh`].
-#[derive(Clone, Copy)]
-pub struct InboxRefreshHandles<'a> {
-    pub pr_cache: &'a Arc<Mutex<HashMap<String, Vec<PrInfo>>>>,
-    pub gh_user: &'a GhUser,
-    pub inbox: &'a InboxHandle,
-    /// Saves the inbox once a sweep has written it.
-    pub app_owner: &'a AppOwner,
-    pub desktop_revision: &'a Arc<AtomicU64>,
-    pub app_handle: &'a Arc<Mutex<Option<tauri::AppHandle>>>,
-}
-
-pub fn process_inbox_after_pr_refresh(
-    handles: InboxRefreshHandles<'_>,
+/// Runs the owner's inbox sweep after a PR-list refresh, and bumps the
+/// desktop revision for each change it reports.
+pub fn sweep_inbox(
+    owner: &AppOwner,
+    desktop_revision: &Arc<AtomicU64>,
     prefs: &InboxConfig,
     refresh_failed_remote: Option<String>,
 ) {
-    let InboxRefreshHandles {
-        pr_cache,
-        gh_user: gh_user_state,
-        inbox: inbox_handle,
-        app_owner,
-        desktop_revision,
-        app_handle: app_handle_state,
-    } = handles;
-    let now = now_ms();
-    if let Ok(mut inbox) = inbox_handle.lock() {
-        inbox.last_refresh_ms = now;
-    }
-    let gh_user = gh_user_state.lock().ok().and_then(|g| g.clone());
-    let Some(gh_user) = gh_user else {
-        if let Some(remote) = refresh_failed_remote {
-            let mut inbox = match inbox_handle.lock() {
-                Ok(g) => g,
-                Err(_) => return,
-            };
-            let last = inbox.refresh_error_at_ms.get(&remote).copied().unwrap_or(0);
-            if now.saturating_sub(last) >= er_service::app_records::inbox::REFRESH_ERROR_TTL_MS {
-                if prefs.stores("github_refresh_failed") {
-                    let _ = inbox.add_item(InboxItem {
-                        id: format!("inbox-gh-refresh-failed-{remote}-{now}"),
-                        kind: "github_refresh_failed".to_string(),
-                        severity: "info".to_string(),
-                        title: format!("GitHub refresh failed for {remote}"),
-                        body: "Could not refresh PR data; using stale cache.".to_string(),
-                        source: "github".to_string(),
-                        target: InboxTarget {
-                            project_id: None,
-                            repo_root: None,
-                            remote: Some(remote.clone()),
-                            pr_number: None,
-                            branch: None,
-                            url: None,
-                        },
-                        created_at_ms: now,
-                        read_at_ms: None,
-                        dedupe_key: format!("github:{remote}:refresh_failed"),
-                    });
-                }
-                inbox.refresh_error_at_ms.insert(remote, now);
-            }
-            drop(inbox);
-            app_owner.save_inbox();
-            crate::profile_log::bump_desktop_revision(desktop_revision, "inbox_refresh_failed");
-        }
-        return;
-    };
-
-    let projects_file = projects::load();
-    let mut project_by_remote: HashMap<String, projects::ProjectRecord> = HashMap::new();
-    for p in projects_file.projects {
-        if let Some(remote) = p.remote.clone() {
-            project_by_remote.insert(remote, p);
-        }
-    }
-    let cache = pr_cache.lock().ok().map(|g| g.clone()).unwrap_or_default();
-
-    let mut new_items: Vec<InboxItem> = Vec::new();
-    let mut ci_work: Vec<(String, String, u64, String, String, String)> = Vec::new();
-    let mut inbox = match inbox_handle.lock() {
-        Ok(g) => g,
-        Err(_) => return,
-    };
-
-    let should_ingest_notifications = refresh_failed_remote.is_none();
-    if let Some(remote) = refresh_failed_remote {
-        let last = inbox.refresh_error_at_ms.get(&remote).copied().unwrap_or(0);
-        if now.saturating_sub(last) >= er_service::app_records::inbox::REFRESH_ERROR_TTL_MS {
-            new_items.push(InboxItem {
-                id: format!("inbox-gh-refresh-failed-{remote}-{now}"),
-                kind: "github_refresh_failed".to_string(),
-                severity: "info".to_string(),
-                title: format!("GitHub refresh failed for {remote}"),
-                body: "Could not refresh PR data; using stale cache.".to_string(),
-                source: "github".to_string(),
-                target: InboxTarget {
-                    project_id: project_by_remote.get(&remote).map(|p| p.id.clone()),
-                    repo_root: project_by_remote.get(&remote).map(|p| p.root_path.clone()),
-                    remote: Some(remote.clone()),
-                    pr_number: None,
-                    branch: None,
-                    url: None,
-                },
-                created_at_ms: now,
-                read_at_ms: None,
-                dedupe_key: format!("github:{remote}:refresh_failed"),
-            });
-            inbox.refresh_error_at_ms.insert(remote, now);
-        }
-    }
-
-    for (remote, prs) in cache {
-        for pr in prs {
-            let key = format!("{remote}#{}", pr.number);
-            let requested_reviewers = pr.reviewers.clone();
-            let is_my_pr = pr.author == gh_user;
-            let prev = inbox.observed_pr.get(&key).cloned();
-
-            if prev.is_some() {
-                let view = PrInboxView {
-                    number: pr.number,
-                    title: pr.title.clone(),
-                    head_ref: pr.head_ref.clone(),
-                    state: pr.state.clone(),
-                    author: pr.author.clone(),
-                    requested_reviewers: requested_reviewers.clone(),
-                    review_decision: pr.review_decision.clone(),
-                    latest_reviewer_states: pr.latest_reviewer_states.clone(),
-                };
-                let project = project_by_remote.get(&remote);
-                let ctx = PrTransitionCtx {
-                    remote: &remote,
-                    gh_user: &gh_user,
-                    now_ms: now,
-                    project_id: project.map(|p| p.id.clone()),
-                    repo_root: project.map(|p| p.root_path.clone()),
-                };
-                new_items.extend(inbox_items_from_pr_transition(prev.as_ref(), &view, &ctx));
-            }
-
-            if is_my_pr && pr.state == "OPEN" {
-                let ci_key = format!("{remote}#{}", pr.number);
-                let should_fetch_ci = inbox
-                    .ci_state
-                    .get(&ci_key)
-                    .map(|c| {
-                        now.saturating_sub(c.fetched_at_ms)
-                            >= er_service::app_records::inbox::CI_TTL_MS
-                    })
-                    .unwrap_or(true);
-                if should_fetch_ci {
-                    if let Some((owner, repo_name)) = remote.split_once('/') {
-                        ci_work.push((
-                            remote.clone(),
-                            owner.to_string(),
-                            pr.number,
-                            repo_name.to_string(),
-                            pr.title.clone(),
-                            pr.head_ref.clone(),
-                        ));
-                    }
-                }
-            }
-
-            inbox.observed_pr.insert(
-                key,
-                er_service::app_records::inbox::ObservedPrState {
-                    review_decision: pr.review_decision.clone(),
-                    requested_reviewers,
-                    pr_state: pr.state.clone(),
-                    is_my_pr,
-                    check_state: prev.as_ref().and_then(|p| p.check_state.clone()),
-                    failing_checks: prev
-                        .as_ref()
-                        .map(|p| p.failing_checks.clone())
-                        .unwrap_or_default(),
-                    head_oid: pr.head_oid.clone(),
-                    latest_reviewer_states: er_service::app_records::inbox::merge_reviewer_states(
-                        prev.as_ref(),
-                        pr.latest_reviewer_states.clone(),
-                    ),
-                },
-            );
-        }
-    }
-    drop(inbox);
-
-    for (remote, owner, pr_number, repo_name, pr_title, head_ref) in ci_work {
-        let checks = er_engine::github::gh_pr_checks_remote(&owner, &repo_name, pr_number)
-            .unwrap_or_default();
-        let (state_name, failing_checks) = normalize_check_state(&checks);
-        let ci_key = format!("{remote}#{pr_number}");
-        let mut inbox = match inbox_handle.lock() {
-            Ok(g) => g,
-            Err(_) => return,
-        };
-        let prev = inbox.ci_state.get(&ci_key).cloned();
-        let prev_state = prev
-            .as_ref()
-            .map(|c| c.check_state.as_str())
-            .unwrap_or("unknown");
-        if state_name == "failure" && prev_state != "failure" {
-            let body = if failing_checks.is_empty() {
-                pr_title.clone()
-            } else {
-                format!("{pr_title} — failing: {}", failing_checks.join(", "))
-            };
-            new_items.push(InboxItem {
-                id: format!("inbox-ci-failed-{remote}-{pr_number}-{now}"),
-                kind: "ci_failed".to_string(),
-                severity: "warning".to_string(),
-                title: format!("CI failed on PR #{pr_number}"),
-                body,
-                source: "github".to_string(),
-                target: InboxTarget {
-                    project_id: project_by_remote.get(&remote).map(|p| p.id.clone()),
-                    repo_root: project_by_remote.get(&remote).map(|p| p.root_path.clone()),
-                    remote: Some(remote.clone()),
-                    pr_number: Some(pr_number),
-                    branch: Some(head_ref.clone()),
-                    url: None,
-                },
-                created_at_ms: now,
-                read_at_ms: None,
-                dedupe_key: format!("github:{remote}:{pr_number}:ci_failed"),
-            });
-        }
-        inbox.ci_state.insert(
-            ci_key.clone(),
-            er_service::app_records::inbox::ObservedCiState {
-                fetched_at_ms: now,
-                check_state: state_name.clone(),
-                failing_checks: failing_checks.clone(),
-            },
-        );
-        if let Some(pr_state) = inbox.observed_pr.get_mut(&ci_key) {
-            pr_state.check_state = Some(state_name);
-            pr_state.failing_checks = failing_checks;
-        }
-    }
-
-    let skip_review_prs: HashSet<(String, u64)> = new_items
-        .iter()
-        .filter(|i| is_review_edge_kind(&i.kind))
-        .filter_map(|i| Some((i.target.remote.clone()?, i.target.pr_number?)))
-        .collect();
-
-    let mut emitted_any = false;
-    let mut just_added: Vec<InboxItem> = Vec::new();
-    if let Ok(mut inbox) = inbox_handle.lock() {
-        for item in new_items {
-            if !prefs.stores(&item.kind) {
-                continue;
-            }
-            if inbox.add_item(item.clone()) {
-                emitted_any = true;
-                just_added.push(item);
-            }
-        }
-    }
-    for item in &just_added {
-        maybe_send_native_notification(inbox_handle, app_handle_state, prefs, item);
-    }
-    app_owner.save_inbox();
-    if emitted_any {
-        crate::profile_log::bump_desktop_revision(desktop_revision, "inbox_items");
-    }
-    if should_ingest_notifications {
-        ingest_github_notifications(handles, &project_by_remote, &skip_review_prs, now, prefs);
-    }
-}
-
-fn ingest_github_notifications(
-    handles: InboxRefreshHandles<'_>,
-    project_by_remote: &HashMap<String, projects::ProjectRecord>,
-    skip_review_prs: &HashSet<(String, u64)>,
-    now: u64,
-    prefs: &InboxConfig,
-) {
-    let InboxRefreshHandles {
-        inbox: inbox_handle,
-        app_owner,
-        desktop_revision,
-        app_handle: app_handle_state,
-        ..
-    } = handles;
-    let notes = match er_engine::github::gh_list_participating_notifications() {
-        Ok(n) => n,
-        Err(e) => {
-            log::error!("[inbox] GitHub notifications unavailable: {e}");
-            return;
-        }
-    };
-    let allowed_remotes: HashSet<String> = project_by_remote
-        .keys()
-        .map(|r| projects::normalize_remote_slug(r))
-        .collect();
-    let mut emitted_any = false;
-    let mut remembered_any = false;
-    let mut just_added: Vec<InboxItem> = Vec::new();
-    if let Ok(mut inbox) = inbox_handle.lock() {
-        for gh_note in notes {
-            if inbox.has_seen_notification(&gh_note.id, &gh_note.updated_at) {
-                continue;
-            }
-            let remote = projects::normalize_remote_slug(&gh_note.repository.full_name);
-            if !allowed_remotes.contains(&remote) {
-                continue;
-            }
-            let project = project_by_remote.get(&remote).or_else(|| {
-                project_by_remote.iter().find_map(|(key, p)| {
-                    if projects::normalize_remote_slug(key) == remote {
-                        Some(p)
-                    } else {
-                        None
-                    }
-                })
-            });
-            let note = InboxNotification {
-                id: gh_note.id.clone(),
-                reason: gh_note.reason,
-                title: gh_note.subject.title,
-                remote,
-                pr_number: er_engine::github::pr_number_from_notification_url(&gh_note.subject.url),
-                subject_type: gh_note.subject.subject_type,
-            };
-            let ctx = NotificationInboxCtx {
-                now_ms: now,
-                allowed_remotes: &allowed_remotes,
-                project_id: project.map(|p| p.id.clone()),
-                repo_root: project.map(|p| p.root_path.clone()),
-                skip_review_prs,
-            };
-            if let Some(item) = inbox_item_from_notification(&note, &ctx) {
-                inbox.remember_notification(&gh_note.id, &gh_note.updated_at);
-                remembered_any = true;
-                if prefs.stores(&item.kind) && inbox.add_item(item.clone()) {
-                    emitted_any = true;
-                    just_added.push(item);
-                }
-            } else if er_service::app_records::inbox::should_remember_skipped_author(
-                &note,
-                skip_review_prs,
-            ) {
-                inbox.remember_notification(&gh_note.id, &gh_note.updated_at);
-                remembered_any = true;
-            }
-        }
-    }
-    for item in &just_added {
-        maybe_send_native_notification(inbox_handle, app_handle_state, prefs, item);
-    }
-    if emitted_any || remembered_any {
-        app_owner.save_inbox();
-    }
-    if emitted_any {
-        crate::profile_log::bump_desktop_revision(desktop_revision, "inbox_notifications");
+    for reason in owner.sweep_inbox(prefs, refresh_failed_remote) {
+        crate::profile_log::bump_desktop_revision(desktop_revision, reason);
     }
 }
 
@@ -1659,18 +1144,11 @@ pub(crate) fn kick_pr_list_refresh(
     let desktop = desktop.clone();
     owner.kick_pr_list_refresh(github, remote, move |failed| {
         let prefs = prefs();
-        let handles = InboxRefreshHandles {
-            pr_cache: desktop.app_owner.pr_cache(),
-            gh_user: desktop.app_owner.gh_user(),
-            inbox: &desktop.inbox,
-            app_owner: &desktop.app_owner,
-            desktop_revision: &desktop.desktop_revision,
-            app_handle: &desktop.tauri_app_handle,
-        };
+        let (owner, revision) = (&desktop.app_owner, &desktop.desktop_revision);
         for remote in failed {
-            process_inbox_after_pr_refresh(handles, &prefs, Some(remote));
+            sweep_inbox(owner, revision, &prefs, Some(remote));
         }
-        process_inbox_after_pr_refresh(handles, &prefs, None);
+        sweep_inbox(owner, revision, &prefs, None);
         crate::profile_log::bump_desktop_revision(&desktop.desktop_revision, reason);
     });
     Ok(())
@@ -1791,22 +1269,13 @@ fn inbox_open_target_in(
     })
 }
 
-fn inbox_item_target(id: &str, state: &DesktopState) -> Option<InboxTarget> {
-    let inbox = state.inbox.lock().ok()?;
-    inbox
-        .items
-        .iter()
-        .find(|i| i.id == id)
-        .map(|i| i.target.clone())
-}
-
 /// What the open-cache prefetches take.
 type PrefetchState = DesktopState;
 
 /// Warms the open cache for the inbox item's PR; an item with no PR, or one
 /// gone from the inbox, warms nothing.
 pub(crate) fn prefetch_inbox_target(id: &str, state: &PrefetchState) -> Result<(), String> {
-    let Some(target) = inbox_item_target(id, state) else {
+    let Some(target) = state.app_owner.inbox_target(id) else {
         return Ok(());
     };
     match resolve_inbox_open_target(target, state) {
@@ -2327,15 +1796,12 @@ mod tests {
         let desktop_revision = Arc::new(AtomicU64::new(0));
         let pr_cache = Arc::new(Mutex::new(HashMap::new()));
         let gh_user = Arc::new(Mutex::new(None));
-        let inbox = Arc::new(Mutex::new(
-            er_service::app_records::inbox::InboxState::default(),
-        ));
         let app_owner = Arc::new(er_service::app_records::AppOwner::new(
             Default::default(),
             Arc::clone(&pr_cache),
             Default::default(),
             Arc::clone(&gh_user),
-            Arc::clone(&inbox),
+            Default::default(),
         ));
         let watch_status = Arc::new(Mutex::new(crate::page_view::WatchStatusSnapshot::default()));
         let desktop = DesktopState {
@@ -2351,9 +1817,8 @@ mod tests {
             pending_ai_replies: Default::default(),
             desktop_revision,
             watch_status,
-            inbox,
             tauri_app_handle: Arc::new(Mutex::new(None)),
-            auto_triage_in_flight: Arc::new(Mutex::new(HashSet::new())),
+            auto_triage_in_flight: Arc::new(Mutex::new(std::collections::HashSet::new())),
             line_commits_cache: Arc::default(),
             session: Default::default(),
             live_jobs: Default::default(),
@@ -2708,170 +2173,6 @@ mod tests {
         assert_eq!(
             image_data_url("image/svg+xml", b"<svg/>"),
             "data:image/svg+xml;base64,PHN2Zy8+"
-        );
-    }
-
-    /// Regression: `process_ai_task_inbox` must not call `maybe_send_native_notification`
-    /// while holding the inbox mutex (non-reentrant lock → permanent deadlock on review done).
-    #[test]
-    fn ai_review_done_inbox_notify_does_not_deadlock() {
-        use std::sync::mpsc;
-        use std::time::Duration;
-
-        let inbox: InboxHandle = Arc::new(Mutex::new(
-            er_service::app_records::inbox::InboxState::default(),
-        ));
-        let app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
-
-        let item = InboxItem {
-            id: "inbox-ai-test:done".to_string(),
-            kind: "ai_review_done".to_string(),
-            severity: "success".to_string(),
-            title: "AI review completed (test-branch)".to_string(),
-            body: "test-branch".to_string(),
-            source: "ai".to_string(),
-            target: InboxTarget {
-                project_id: None,
-                repo_root: Some("/tmp/repo".to_string()),
-                remote: None,
-                pr_number: None,
-                branch: Some("test-branch".to_string()),
-                url: None,
-            },
-            created_at_ms: 0,
-            read_at_ms: None,
-            dedupe_key: "ai:test-task:done".to_string(),
-        };
-
-        let inbox_thread = Arc::clone(&inbox);
-        let handle_thread = Arc::clone(&app_handle);
-        let item_thread = item;
-        let (tx, rx) = mpsc::channel();
-
-        std::thread::spawn(move || {
-            let mut just_added = Vec::new();
-            if let Ok(mut guard) = inbox_thread.lock() {
-                if guard.add_item(item_thread.clone()) {
-                    just_added.push(item_thread);
-                }
-            }
-            for added in &just_added {
-                maybe_send_native_notification(
-                    &inbox_thread,
-                    &handle_thread,
-                    &InboxConfig::default(),
-                    added,
-                );
-            }
-            let _ = tx.send(());
-        });
-
-        rx.recv_timeout(Duration::from_millis(500))
-            .expect("inbox notify path deadlocked (re-entrant lock on ai_review_done)");
-        assert_eq!(inbox.lock().unwrap().items.len(), 1);
-    }
-
-    #[test]
-    fn disabled_notify_kind_is_not_marked_notified() {
-        let inbox: InboxHandle = Arc::new(Mutex::new(
-            er_service::app_records::inbox::InboxState::default(),
-        ));
-        let app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
-        let mut prefs = InboxConfig::default();
-        prefs.notify.ai_review_done = false;
-        let item = InboxItem {
-            id: "inbox-ai-skip".to_string(),
-            kind: "ai_review_done".to_string(),
-            severity: "success".to_string(),
-            title: "AI review completed".to_string(),
-            body: "done".to_string(),
-            source: "ai".to_string(),
-            target: InboxTarget {
-                project_id: None,
-                repo_root: None,
-                remote: None,
-                pr_number: None,
-                branch: None,
-                url: None,
-            },
-            created_at_ms: 0,
-            read_at_ms: None,
-            dedupe_key: "ai:skip:done".to_string(),
-        };
-
-        maybe_send_native_notification(&inbox, &app_handle, &prefs, &item);
-        assert!(
-            !inbox.lock().unwrap().notified_item_ids.contains(&item.id),
-            "disabled notify kinds must not be marked notified"
-        );
-    }
-
-    #[test]
-    fn failed_native_send_is_not_marked_notified() {
-        let inbox: InboxHandle = Arc::new(Mutex::new(
-            er_service::app_records::inbox::InboxState::default(),
-        ));
-        let app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
-        let item = InboxItem {
-            id: "inbox-ai-fail-send".to_string(),
-            kind: "ai_review_done".to_string(),
-            severity: "success".to_string(),
-            title: "AI review completed".to_string(),
-            body: "done".to_string(),
-            source: "ai".to_string(),
-            target: InboxTarget {
-                project_id: None,
-                repo_root: None,
-                remote: None,
-                pr_number: None,
-                branch: None,
-                url: None,
-            },
-            created_at_ms: 0,
-            read_at_ms: None,
-            dedupe_key: "ai:fail-send:done".to_string(),
-        };
-
-        maybe_send_native_notification(&inbox, &app_handle, &InboxConfig::default(), &item);
-        assert!(
-            !inbox.lock().unwrap().notified_item_ids.contains(&item.id),
-            "a failed native send must not be marked notified"
-        );
-    }
-
-    #[test]
-    fn flush_pending_respects_passed_prefs() {
-        let inbox: InboxHandle = Arc::new(Mutex::new(
-            er_service::app_records::inbox::InboxState::default(),
-        ));
-        let app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
-        let item = InboxItem {
-            id: "inbox-flush-skip".to_string(),
-            kind: "ai_review_done".to_string(),
-            severity: "success".to_string(),
-            title: "AI review completed".to_string(),
-            body: "done".to_string(),
-            source: "ai".to_string(),
-            target: InboxTarget {
-                project_id: None,
-                repo_root: None,
-                remote: None,
-                pr_number: None,
-                branch: None,
-                url: None,
-            },
-            created_at_ms: 0,
-            read_at_ms: None,
-            dedupe_key: "ai:flush-skip:done".to_string(),
-        };
-        assert!(inbox.lock().unwrap().add_item(item.clone()));
-
-        let mut prefs = InboxConfig::default();
-        prefs.notify.ai_review_done = false;
-        flush_pending_native_notifications(&inbox, &app_handle, &prefs);
-        assert!(
-            !inbox.lock().unwrap().notified_item_ids.contains(&item.id),
-            "flush must honor the App prefs it was given, not disk defaults"
         );
     }
 
