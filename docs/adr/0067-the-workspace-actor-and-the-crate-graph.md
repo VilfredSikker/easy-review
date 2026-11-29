@@ -52,8 +52,20 @@ actor lives and turn a dead actor into a frozen command.
 **The crate graph stays headless.** `er-service` depends on `er-engine` with
 `default-features = false` and has no front end in its graph. Since the App
 left (P77), er-engine has no front-end half, so that drops only `watch` and
-`highlight`. Both front ends
-run on it.
+`highlight`. The TUI, the desktop and MCP (ADR 0075) all run on it.
+
+**Front ends depend on er-service and er-protocol only.** er-tui,
+er-desktop and er-mcp name no other workspace crate in their normal or build
+dependencies. er-service re-exports the engine types they use and wraps the
+effects they run, so a new effectful engine call from a front end has to pass
+a reviewed er-service function. The engine types still reach the front ends
+through those re-exports (`DiffFile`, `AiState` and `PrOverviewData` stay on
+`TabContent`); the rule holds the effects, not the types. The lint gate
+checks it over cargo's own resolution: `er::front_end_deps` reads the front
+ends' manifests, with dev-dependencies exempt because a test builds its
+fixtures from the engine's `test-support` half, and `er::headless_graph`
+fails when the watcher or the highlighter is reachable from er-service's
+normal dependencies, which `build-service-headless` cannot see.
 An open goes through `er_send` like every other command: its `Ack` names the
 resources it moved, and the page refetches `tabs` and the new tab's content
 from the published view (ADR 0072).

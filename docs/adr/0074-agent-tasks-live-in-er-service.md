@@ -54,3 +54,7 @@ agent.
   This supersedes the Decision's line that kept these three runs in
   er-desktop. The desktop checks the request, looks up the tab and hands its
   content over; it prepares no diff and writes no bucket file to start one.
+  The planners' parts (the launch, the target, the scope, the admission and
+  the raw diff) are private to er-service, and er-desktop's own `enqueue`
+  and `hold_agent` are test fixtures, so the desktop starts a run only
+  through a planner.

@@ -5,6 +5,16 @@ actors, the resources the desktop owns, the background loops, the embedded brows
 PTY terminals, native notifications, and the direct commands that are not published
 state. It builds no `App` and owns nothing er-service or the engine could hold.
 
+The desktop runs on the service, as the TUI does. Its one `ServiceHost` holds the
+actors, the settings actor, the app registry and the task host; er-service's app
+records owner holds the sidebar's records, caches, auto-triage and refreshers, and
+the desktop only builds it and drives it (ADR 0070). Runs and card asks are
+planned in er-service (ADR 0074), and the browser annotations are workspace
+commands (ADR 0067). er-desktop depends on er-service and er-protocol alone
+(ADR 0067), so a new engine call goes through an er-service function. A helper
+lives with the module that calls it: there is no shared helper file, and
+`src/tests/the_split_files_are_gone.rs` keeps it so.
+
 Transport decisions live in the ADRs. Read them instead of a summary here:
 
 - `docs/adr/0072-the-desktop-protocol-is-versioned-resources.md` — the page reads
@@ -55,8 +65,8 @@ a DOM element, and the shell layers over it normally.
 
 **The backend tick drives what no page call does.** It asks each loaded tab's actor
 to read its sidecars again (how an outside agent's write reaches the content), has
-the task host retire finished tasks and start queued ones, and has the sidebar owner
-publish. It wakes on each revision the watcher counts and on an interval floor. Each
+the task host retire finished tasks and start queued ones, and has er-service's app
+records owner publish. It wakes on each revision the watcher counts and on an interval floor. Each
 duty publishes through its own resource, so the tick moves no desktop revision; a
 duty that did would wake the tick again. `crates/er-desktop/src/resources/tick.rs`.
 
