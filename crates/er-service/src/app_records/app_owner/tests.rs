@@ -453,3 +453,95 @@ fn a_pr_list_refresh_reports_to_the_change_hook() {
         assert_eq!(*lock(&heard), ["pr_list_fetch: count remote ms"]);
     });
 }
+
+/// Each kick starts through its guard and fetches on a thread of its own, so
+/// a caller (a resource read, a command) never waits on `gh`. Reads the
+/// source, so no `gh` runs.
+#[test]
+fn each_kick_fetches_on_its_own_thread_under_its_guard() {
+    let text = production_source("src/app_records/app_owner/fetches.rs");
+    for (name, begin, fetch) in [
+        (
+            "kick_pr_list_refresh",
+            "begin_pr_list_refresh()",
+            "refresh_prs(",
+        ),
+        (
+            "kick_github_status_refresh",
+            "begin_status_fetch(",
+            "fetch_and_store_github_status(",
+        ),
+    ] {
+        let pattern = format!("fn {name}(");
+        let body = text.split_once(&pattern).map_or("", |(_, rest)| rest);
+        let body = body.split("\n    }\n").next().unwrap_or_default();
+        let begun = body
+            .find(begin)
+            .unwrap_or_else(|| panic!("{name} skips {begin}"));
+        let spawned = body
+            .find("std::thread::spawn(")
+            .unwrap_or_else(|| panic!("{name} fetches on its caller's thread"));
+        let fetched = body
+            .find(fetch)
+            .unwrap_or_else(|| panic!("{name} never fetches"));
+        assert!(begun < spawned, "{name} spawns before {begin}");
+        assert!(spawned < fetched, "{name} fetches on its caller's thread");
+    }
+}
+
+fn status_of(number: u64, title: &str) -> crate::app_records::sidebar::GithubStatusSnapshot {
+    serde_json::from_value(serde_json::json!({
+        "owner": "acme", "repo": "widgets", "number": number, "url": "u",
+        "state": "OPEN", "is_draft": false, "title": title, "body": "",
+        "author": "a", "head_ref": "h", "base_ref": "main",
+        "labels": [], "checks": [], "comments_count": 0, "reviews_count": 0,
+        "recent_comments": [], "recent_reviews": [], "last_updated": "1"
+    }))
+    .unwrap()
+}
+
+fn status_key(number: u64) -> super::StatusKey {
+    ("acme".into(), "widgets".into(), number)
+}
+
+/// A stored status reaches `pr_status` at a new version with no other
+/// publish after it. A status fetch ends with only a guard drop, which
+/// moves the status clock; without this publish the page would read the
+/// old status at the moved version (ADR 0072).
+#[test]
+fn a_stored_status_moves_pr_status_by_itself() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        assert_eq!(owner.pr_status("acme/widgets", 7).0, 0);
+
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        assert!(owner.store_github_status(status_key(7), ticket, status_of(7, "Widgets")));
+        let (version, held) = owner.pr_status("acme/widgets", 7);
+        assert!(version > 0, "the stored status moved no version");
+        assert_eq!(held.status.map(|s| s.title).as_deref(), Some("Widgets"));
+    });
+}
+
+/// A prune drops each status outside the keep-set from `pr_status` at once,
+/// so the page never holds a status the cache no longer has.
+#[test]
+fn a_pruned_status_leaves_pr_status_by_itself() {
+    in_storage(|| {
+        let owner = owner();
+        for number in [7, 8] {
+            let ticket = crate::app_records::gh_status_cache::begin_fetch();
+            assert!(owner.store_github_status(status_key(number), ticket, status_of(number, "W")));
+        }
+        assert!(owner.pr_status("acme/widgets", 8).1.status.is_some());
+
+        owner.prune_statuses(&[status_key(7)].into_iter().collect());
+        assert!(owner.pr_status("acme/widgets", 7).1.status.is_some());
+        assert_eq!(
+            owner.pr_status("acme/widgets", 8),
+            (0, er_protocol::PrStatus::default()),
+            "the pruned status is still published"
+        );
+        assert!(owner.status(&status_key(8)).is_none());
+    });
+}

@@ -107,6 +107,27 @@ fn the_pr_cache_has_one_writer() {
     }
 }
 
+/// The GitHub status cache has one writer, the owner in er-service, which
+/// publishes after each store and prune. The owner hands out no handle to
+/// the cache, so a desktop lock cannot reach it; this scan catches a desktop
+/// file that calls the cache's store or prune helpers. The needles are built
+/// here so this file never matches itself.
+#[test]
+fn the_status_cache_has_one_writer() {
+    let writers = [
+        ["store", "_fetched("].concat(),
+        ["prune_gh", "_status_cache("].concat(),
+    ];
+    for (path, text) in sources() {
+        for writer in &writers {
+            assert!(
+                !text.contains(writer.as_str()),
+                "{path} writes the status cache ({writer})"
+            );
+        }
+    }
+}
+
 /// The registry's tabs register projects at startup.
 #[test]
 fn main_registers_projects_from_the_registry() {
