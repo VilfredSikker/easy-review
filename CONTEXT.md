@@ -61,6 +61,12 @@ version each time it replaces the content, and a reader that holds an older
 version refetches it.
 _Avoid_: snapshot, slice, model
 
+**Record**:
+State the backend holds and builds a resource or a wire type from, saved or
+in memory. The record and the type a reader receives keep different names,
+so code that maps one into the other reads plainly.
+_Avoid_: snapshot, state
+
 **Notice**:
 A message the backend tells the person once, such as a settings editor's
 soft warning. It has no resource to refetch, so it travels as its own event,

@@ -54,3 +54,10 @@ agent.
   This supersedes the Decision's line that kept these three runs in
   er-desktop. The desktop checks the request, looks up the tab and hands its
   content over; it prepares no diff and writes no bucket file to start one.
+- Outside er-service, a run is queued or held only by an er-service
+  planner. The task host's `enqueue` and `hold_agent`, `spawn_reviewer` and
+  the planners' parts (the launch, the target, the scope, the admission and
+  the raw diff) are private to the crate. Its `test-support` feature, which
+  only the front ends' dev-dependencies turn on, exposes the two task-host
+  calls to their tests. A front end can still build a `Launch`, whose
+  fields are public, but no function outside that feature takes one.

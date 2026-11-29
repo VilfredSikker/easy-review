@@ -307,7 +307,7 @@ pub fn selection(config: &ErConfig) -> AiSelection {
 }
 
 /// Starts tab command `name` through the agent launcher, held on the host.
-pub fn agent(
+pub(crate) fn agent(
     run: &RunTab<'_>,
     target: BackgroundTaskTarget,
     name: &str,
@@ -336,7 +336,7 @@ pub fn agent(
 
 /// Queues one finding lens, under its task kind and command name; `quiet`
 /// leaves its start for the caller to tell.
-pub fn spawn_reviewer(
+pub(crate) fn spawn_reviewer(
     host: &TaskHost,
     hooks: &TaskHooks,
     reviewer: &ReviewerKind,
@@ -390,7 +390,7 @@ fn queue(
 }
 
 /// A launch on the settings view's config and saved selection (A18).
-pub fn launch(
+pub(crate) fn launch(
     config: Arc<ErConfig>,
     kind: &str,
     name: &str,
@@ -413,7 +413,7 @@ pub fn launch(
 }
 
 /// The target a run on `content`'s tab files under.
-pub fn target(content: &TabContent, er_dir: String, scope: String) -> BackgroundTaskTarget {
+pub(crate) fn target(content: &TabContent, er_dir: String, scope: String) -> BackgroundTaskTarget {
     let tab = &content.tab;
     BackgroundTaskTarget {
         repo_root: tab.repo_root.clone(),
@@ -430,15 +430,19 @@ pub fn target(content: &TabContent, er_dir: String, scope: String) -> Background
     }
 }
 
-pub fn review_scope(content: &TabContent, scope: &str) -> Result<String, ErError> {
+pub(crate) fn review_scope(content: &TabContent, scope: &str) -> Result<String, ErError> {
     resolve_review_scope_in(scope, content.tab.mode).map_err(refused)
 }
 
-pub fn admit(er_dir: &str) -> Result<(), ErError> {
+pub(crate) fn admit(er_dir: &str) -> Result<(), ErError> {
     er_engine::arena::check_bucket_admission(er_dir).map_err(|e| refused(e.to_string()))
 }
 
-pub fn review_raw(ports: &Ports, content: &TabContent, scope: &str) -> Result<String, ErError> {
+pub(crate) fn review_raw(
+    ports: &Ports,
+    content: &TabContent,
+    scope: &str,
+) -> Result<String, ErError> {
     crate::flow_view::review_raw_diff(ports, content, scope).map_err(|e| refused(e.to_string()))
 }
 

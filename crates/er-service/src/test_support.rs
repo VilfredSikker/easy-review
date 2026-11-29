@@ -100,3 +100,26 @@ pub fn pid_alive(pid: &str) -> bool {
         .status()
         .is_ok_and(|status| status.success())
 }
+
+/// [`crate::tasks`]'s `enqueue`, for another crate's task tests. Outside
+/// this feature a run is queued only through a planner (ADR 0074).
+pub fn enqueue(
+    host: &crate::TaskHost,
+    hooks: &crate::TaskHooks,
+    launch: crate::Launch,
+) -> Result<String, String> {
+    crate::tasks::enqueue(host, hooks, launch)
+}
+
+/// [`crate::tasks`]'s `hold_agent`, for another crate's task tests.
+pub fn hold_agent(
+    host: &crate::TaskHost,
+    hooks: &crate::TaskHooks,
+    target: er_engine::task_target::BackgroundTaskTarget,
+    name: &str,
+    launch: impl FnOnce(
+        std::sync::mpsc::Sender<er_engine::agent_log::AgentLogEntry>,
+    ) -> anyhow::Result<er_engine::agent_prompt::AgentPromptRun>,
+) -> Result<String, String> {
+    crate::tasks::hold_agent(host, hooks, target, name, launch)
+}

@@ -32,10 +32,10 @@
       <code>ER_STORAGE_ROOT</code> moves the whole data directory, config included.
     </p>
     <p>
-      The desktop app's <code>projects.json</code> and <code>tabs.json</code> live in the <em>platform</em> config
-      directory — <code>~/Library/Application Support/er/</code> on macOS, <code>~/.config/er/</code> on Linux — which
-      is a different location from the config above. A <code>config.toml</code> left there by an older install is
-      not read.
+      The desktop app's <code>projects.json</code> and <code>tabs.json</code> live in the same data directory, under
+      <code>easy-review/v1/app/</code>. An older install kept them in the <em>platform</em> config directory —
+      <code>~/Library/Application Support/er/</code> on macOS, <code>~/.config/er/</code> on Linux. Its project list is
+      imported once; a <code>config.toml</code> left there is not read.
     </p>
 
     <h2>Live editing <span class="pill tui">terminal</span></h2>

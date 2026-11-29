@@ -5,11 +5,15 @@
 use std::sync::Arc;
 
 use er_protocol::ErError;
+#[cfg(test)]
 use er_service::front_end::agent_log::AgentLogEntry;
+#[cfg(test)]
 use er_service::front_end::agent_prompt::AgentPromptRun;
 use er_service::front_end::task_target::BackgroundTaskTarget;
 pub(crate) use er_service::tasks::refused;
-use er_service::{Finished, Launch, TaskHooks};
+#[cfg(test)]
+use er_service::Launch;
+use er_service::{Finished, TaskHooks};
 
 use crate::state::DesktopState;
 
@@ -26,17 +30,20 @@ pub fn hooks(desktop: &DesktopState) -> TaskHooks {
     }
 }
 
-pub fn enqueue(desktop: &DesktopState, launch: Launch) -> Result<String, String> {
-    er_service::tasks::enqueue(desktop.service.tasks(), &hooks(desktop), launch)
+// Test fixtures only: the desktop's runs are planned in er-service (ADR 0074).
+#[cfg(test)]
+pub(crate) fn enqueue(desktop: &DesktopState, launch: Launch) -> Result<String, String> {
+    er_service::test_support::enqueue(desktop.service.tasks(), &hooks(desktop), launch)
 }
 
-pub fn hold_agent(
+#[cfg(test)]
+pub(crate) fn hold_agent(
     desktop: &DesktopState,
     target: BackgroundTaskTarget,
     name: &str,
     launch: impl FnOnce(std::sync::mpsc::Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    er_service::tasks::hold_agent(
+    er_service::test_support::hold_agent(
         desktop.service.tasks(),
         &hooks(desktop),
         target,
