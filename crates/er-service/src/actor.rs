@@ -769,9 +769,9 @@ fn handle_command(
             crate::finding_writes::delete_finding_response(context, &finding_id, &response_id)
         }),
         Command::ToggleChecklistItem { context, index } => {
-            // The item is the one the AI section holds at the index; an index it no longer holds writes nothing.
-            // The new flag comes from the stored item, since this section
-            // lags a toggle still in flight.
+            // The item is the one the AI section holds at the index; an index
+            // it no longer holds writes nothing. The new flag comes from the
+            // stored item, since this section lags a toggle still in flight.
             let item_id = crate::sidecar_reload::readers(state, &context.er_dir)
                 .first()
                 .and_then(|content| {

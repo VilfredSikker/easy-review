@@ -2960,8 +2960,9 @@ impl Shell {
         self.load_if_new(key);
     }
 
-    /// `x`: closes the active tab. The last tab stays; the tab that moves into the closed one's place takes focus;
-    /// the closed tab's content is dropped on its actor.
+    /// `x`: closes the active tab. The last tab stays; the tab that moves into
+    /// the closed one's place takes focus; the closed tab's content is dropped
+    /// on its actor.
     fn close_tab(&mut self, key: TabKey, workspace: &str) {
         let tabs = self.host.registry().tabs_view();
         if tabs.tabs.len() <= 1 {

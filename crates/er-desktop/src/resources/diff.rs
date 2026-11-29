@@ -280,8 +280,8 @@ fn sync_pr(
 }
 
 /// Warms the open cache for a synced local PR at the head its diff now
-/// shows, so the next open of it reads the cache. The registry fetches the diff on its own thread. A remote
-/// tab's diff has no local open key.
+/// shows, so the next open of it reads the cache. The registry fetches the
+/// diff on its own thread. A remote tab's diff has no local open key.
 fn remember_synced_diff(
     desktop: &DesktopState,
     project: &er_service::app_records::projects::ProjectRecord,

@@ -60,12 +60,12 @@ fn hunks(content: &TabContent, index: usize) -> usize {
         .map_or(0, |file| file.hunks.len())
 }
 
-/// A mode switch landed, and the selection moves. History keeps the diff view's selection for its return.
-/// Conflicts selects its first file. Hidden shows the watched files, and
-/// the shell selects the first. Any other view keeps the file selected
-/// before when it lists it, with its hunk and line while it still has that
-/// hunk, else the first file; then the snap, then the scroll to the hunk.
-/// Answers the file it selected.
+/// A mode switch landed, and the selection moves. History keeps the diff
+/// view's selection for its return. Conflicts selects its first file. Hidden
+/// shows the watched files, and the shell selects the first. Any other view
+/// keeps the file selected before when it lists it, with its hunk and line
+/// while it still has that hunk, else the first file; then the snap, then the
+/// scroll to the hunk. Answers the file it selected.
 pub fn switched(
     state: &mut TabViewState,
     follow: Follow,

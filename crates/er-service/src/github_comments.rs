@@ -264,8 +264,9 @@ pub(crate) fn delete_github_comment(
     crate::annotations::delete_thread(ctx, id)
 }
 
-/// Edits a comment on GitHub first, and writes the local row only once GitHub took it; a row that was
-/// never posted, or has no PR recorded, is edited locally.
+/// Edits a comment on GitHub first, and writes the local row only once GitHub
+/// took it; a row that was never posted, or has no PR recorded, is edited
+/// locally.
 pub(crate) fn update_github_comment(
     deps: &WorkspaceDeps,
     ctx: &TabContext,

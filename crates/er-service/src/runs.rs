@@ -201,7 +201,8 @@ pub fn triage(run: &RunTab<'_>) -> Result<(), ErError> {
     lens(run, &ReviewerKind::Triage, er_dir, prompt)
 }
 
-/// The tab's view, filtered and prepared in its bucket for a lens; answers the bucket and the diff's hash.
+/// The tab's view, filtered and prepared in its bucket for a lens; answers the
+/// bucket and the diff's hash.
 fn prepared_view(run: &RunTab<'_>) -> Result<(String, String), ErError> {
     let content = run.content;
     let er_dir = content.context.er_dir.clone();
@@ -333,7 +334,8 @@ pub fn agent(
     .map_err(refused)
 }
 
-/// Queues one finding lens, under its task kind and command name; `quiet` leaves its start for the caller to tell.
+/// Queues one finding lens, under its task kind and command name; `quiet`
+/// leaves its start for the caller to tell.
 pub fn spawn_reviewer(
     host: &TaskHost,
     hooks: &TaskHooks,

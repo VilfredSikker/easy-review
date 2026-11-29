@@ -634,9 +634,9 @@ pub(crate) fn load_tab(
     })
 }
 
-/// The AI state of `content` read again from its sidecars: per-file staleness is kept, since only a diff refresh
-/// recomputes it. `None` when the sidecars have not moved since the content
-/// read them, unless `always`.
+/// The AI state of `content` read again from its sidecars: per-file staleness
+/// is kept, since only a diff refresh recomputes it. `None` when the sidecars
+/// have not moved since the content read them, unless `always`.
 pub(crate) fn reload_ai(
     deps: &WorkspaceDeps,
     content: &TabContent,

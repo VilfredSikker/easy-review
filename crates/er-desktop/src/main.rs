@@ -683,9 +683,9 @@ fn run_active_branch_watcher(
 }
 
 /// The branch-base probe, on the same cadence. It reads its target from the
-/// registry and the content (`watcher::probe_target`), and posts origin's tip of a branch view's base and the PR list's
-/// head for the checkout to the tab's actor, whose content then carries the
-/// stale mark and the divergence.
+/// registry and the content (`watcher::probe_target`), and posts origin's tip
+/// of a branch view's base and the PR list's head for the checkout to the
+/// tab's actor, whose content then carries the stale mark and the divergence.
 fn spawn_base_probe(
     service: Arc<er_service::ServiceHost>,
     git: Arc<dyn er_service::front_end::Git>,

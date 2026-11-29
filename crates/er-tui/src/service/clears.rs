@@ -15,7 +15,8 @@ pub enum Clear {
     Reviews,
 }
 
-/// The prompt a clear opens. The keys open none on a remote tab; the hub rows skip that check there too.
+/// The prompt a clear opens. The keys open none on a remote tab; the hub rows
+/// skip that check there too.
 pub fn ask(clear: Clear, content: &TabContent, from_key: bool) -> Option<Ask> {
     if from_key && content.tab.identity().is_remote() {
         return None;

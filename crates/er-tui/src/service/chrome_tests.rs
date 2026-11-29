@@ -209,7 +209,8 @@ fn the_split_diff_focus_and_scroll_follow_the_app() {
     });
 }
 
-/// Up and Shift+Up move the cursor and the selection's end up, after Down and Shift+Down move them down.
+/// Up and Shift+Up move the cursor and the selection's end up, after Down and
+/// Shift+Down move them down.
 #[test]
 fn up_and_shift_up_move_like_the_app() {
     let _golden = super::parity::guard();

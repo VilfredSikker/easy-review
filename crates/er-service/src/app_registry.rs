@@ -180,9 +180,11 @@ fn tab_row(entry: &TabEntry) -> er_protocol::TabRow {
     }
 }
 
-/// A tab's strip row with what its descriptor does not hold. A loaded tab takes its name, its task branch and its
-/// branch diff hash from `content` (the task branch by the task host's rule); a local PR takes its `owner/repo` from `slug`, which reads
-/// its clone's `origin`. A tab not loaded yet keeps its descriptor's label.
+/// A tab's strip row with what its descriptor does not hold. A loaded tab
+/// takes its name, its task branch and its branch diff hash from `content`
+/// (the task branch by the task host's rule); a local PR takes its
+/// `owner/repo` from `slug`, which reads its clone's `origin`. A tab not
+/// loaded yet keeps its descriptor's label.
 pub fn live_tab_row(
     entry: &TabEntry,
     content: Option<&TabContent>,

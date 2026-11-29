@@ -542,8 +542,9 @@ fn r_on_a_posted_comment_replies_in_its_thread() {
     });
 }
 
-/// `e` on your posted comment edits it on GitHub, then its row; a refused edit keeps the row and the composer, and a
-/// second Enter while the edit is in flight sends nothing.
+/// `e` on your posted comment edits it on GitHub, then its row; a refused edit
+/// keeps the row and the composer, and a second Enter while the edit is in
+/// flight sends nothing.
 #[test]
 fn e_on_a_posted_comment_edits_it_on_github_first() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));

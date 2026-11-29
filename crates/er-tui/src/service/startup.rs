@@ -96,7 +96,8 @@ pub fn plan(args: &Args, ports: &er_service::front_end::Ports) -> anyhow::Result
     Ok(start)
 }
 
-/// The `er <args>` line that reopens these tabs, printed on exit: only with more than one tab or a remote PR tab, and with
+/// The `er <args>` line that reopens these tabs, printed on exit: only with
+/// more than one tab or a remote PR tab, and with
 /// `--remote` when every tab is one.
 pub fn resume_hint(tabs: &[TabDescriptor]) -> Option<String> {
     let remote = |tab: &TabDescriptor| tab.kind == TabKind::RemotePr;

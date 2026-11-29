@@ -766,7 +766,8 @@ fn a_sidebar_triage_sends_one_notice() {
     });
 }
 
-/// The tick's task duties name no `AppState`.
+/// The tick runs neither `poll_background_tasks` nor
+/// `process_ai_task_inbox`.
 #[test]
 fn the_tick_is_off_the_app() {
     let tick = include_str!("../resources/tick.rs");

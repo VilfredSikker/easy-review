@@ -111,8 +111,8 @@ fn navigate_rows(content: &TabContent, worktrees: Option<usize>) -> Vec<Row> {
     ]
 }
 
-/// The Stack section, from the PR section's stack: nothing to read, a lookup on the way (`reading`), or the
-/// stack's rows and "Refresh stack".
+/// The Stack section, from the PR section's stack: nothing to read, a lookup
+/// on the way (`reading`), or the stack's rows and "Refresh stack".
 fn stack_rows(content: &TabContent, reading: bool) -> Vec<Row> {
     if er_service::stack_source_of(content).is_none() {
         let reason = "Not available — this branch isn't checked out";

@@ -363,8 +363,8 @@ pub enum Command {
     /// List History's next page of commits after those it holds, as `k` past
     /// the last commit asks. A list already whole adds none.
     LoadMoreHistory { key: TabKey },
-    /// Diff a loaded tab against `base`, resolved to a local ref, and reload. A PR with no clone has no base to
-    /// change: its diff comes from GitHub.
+    /// Diff a loaded tab against `base`, resolved to a local ref, and reload.
+    /// A PR with no clone has no base to change: its diff comes from GitHub.
     ChangeBase { key: TabKey, base: String },
     /// Parse the named lazy files of a loaded tab's diff. `expand` also
     /// parses a compacted file in full, and keeps it expanded across loads.
@@ -373,8 +373,8 @@ pub enum Command {
         paths: Vec<String>,
         expand: bool,
     },
-    /// Compact the named files of a loaded tab's diff again: their hunks leave the section, and the next loads parse
-    /// them compacted.
+    /// Compact the named files of a loaded tab's diff again: their hunks leave
+    /// the section, and the next loads parse them compacted.
     CompactFiles { key: TabKey, paths: Vec<String> },
     /// Fetch one file of a loaded tab's diff again with `lines` of context,
     /// as `+` and `-` ask. The count holds across reloads in the

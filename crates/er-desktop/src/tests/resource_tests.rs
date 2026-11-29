@@ -392,9 +392,9 @@ fn no_resource_module_names_the_app() {
     assert!(scanned >= 2, "scanned {scanned} modules");
 }
 
-/// The asks, runs and task host outside `resources/` name no `AppState`
-/// either. They reach the launcher and log
-/// types through the engine's modules. The asks are planned in er-service's
+/// The asks, runs and task host outside `resources/` name no
+/// `er_engine::app` either. They reach the launcher and log types through
+/// the engine's modules. The asks are planned in er-service's
 /// `card_asks`.
 #[test]
 fn no_flag_on_host_module_names_the_engine_app() {

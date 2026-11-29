@@ -1,5 +1,6 @@
 //! The GitHub senders: each names the tab the page sent it from and goes to
-//! that tab's workspace with its content's context. A key the registry no longer lists answers `NotFound`.
+//! that tab's workspace with its content's context. A key the registry no
+//! longer lists answers `NotFound`.
 //!
 //! The pending review is read on each fetch, off the actor, and never pushed:
 //! GitHub holds the draft, and the page reads it again after each change.

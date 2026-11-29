@@ -1,6 +1,7 @@
-//! The PR panel and the stack (P73), against a scripted GitHub: the panel reads the PR section, the Open hub's Stack rows read the
-//! section's stack and refresh through `RefreshStack`, and a PR opens as a
-//! listed tab that loads.
+//! The PR panel and the stack (P73), against a scripted GitHub: the panel
+//! reads the PR section, the Open hub's Stack rows read the section's stack
+//! and refresh through `RefreshStack`, and a PR opens as a listed tab that
+//! loads.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -44,7 +45,8 @@ pub(super) fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
 }
 
 /// On a working tab whose branch has PR #7, the PR panel draws the PR
-/// section the probe's number filled; after `G` the section is read again, and the panel and the notice match.
+/// section the probe's number filled; after `G` the section is read again, and
+/// the panel and the notice match.
 #[test]
 fn the_pr_panel_reads_the_pr_section_and_a_pull_refreshes_it() {
     let _golden = super::parity::guard();

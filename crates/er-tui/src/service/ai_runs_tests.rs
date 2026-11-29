@@ -1,7 +1,8 @@
 //! The AI runs (P74.2): each AI hub and Verify row plans its run on
 //! the service host, a rerun clears first and runs once the clear lands, a
 //! pick moves the default the next run reads, and the Log panel and the
-//! status bar draw the host's bucket log and running rows. Every agent is the gated `/bin/sh` fake, which ends on its own.
+//! status bar draw the host's bucket log and running rows. Every agent is the
+//! gated `/bin/sh` fake, which ends on its own.
 
 use std::path::Path;
 use std::time::Duration;

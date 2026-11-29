@@ -1,6 +1,7 @@
 //! The start's PR probe (P68.1): one read of whether the first tab's branch
-//! has a pull request, on its own thread, so the loop never waits on GitHub. It only reads, and only through the port's
-//! probe; what it finds lands in `TuiView` on a later tick.
+//! has a pull request, on its own thread, so the loop never waits on GitHub.
+//! It only reads, and only through the port's probe; what it finds lands in
+//! `TuiView` on a later tick.
 
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;

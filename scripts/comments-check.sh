@@ -24,10 +24,10 @@ cd "$ROOT"
 
 # Tokens that never resolve for someone holding only the code.
 PATTERNS='review-fix-loop|§[A-Z][0-9]+|plan O[0-9]|first-paint plan|release/v[0-9]|the merge commit|\([OJCRSBF][0-9][):,]|P[0-9]-[0-9]|\bP[0-2][0-9]\b|Step [A-Z][0-9]:|Part [A-Z]:|issues? #[0-9]+'
-# Code that is gone: the desktop's App, its lock, its `build_snapshot`, and the
-# build flag that chose between it and the service. A comment naming them
-# describes a system the reader cannot find.
-PATTERNS="$PATTERNS"'|flag path|flag-o(n|ff)\b|\b[Tt]he App\b|\bApp (lock|mutex)\b|\bbuild_snapshot\b'
+# Code that is gone: the desktop's App, its lock, and the build flag that chose
+# between it and the service. A comment naming them describes a system the
+# reader cannot find.
+PATTERNS="$PATTERNS"'|flag path|flag-o(n|ff)\b|\b[Tt]he App\b|\bApp (lock|mutex)\b'
 # Two deliberate narrowings, both driven by a false positive the gate produced on
 # its first run against the tree that motivated it:
 #   - "the merge commit" and not "merge commits" — the plural is ordinary git

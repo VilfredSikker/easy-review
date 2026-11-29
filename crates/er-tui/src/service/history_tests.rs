@@ -1,4 +1,5 @@
-//! History, Conflicts and Hidden through the mode keys, History's next page, and sessions saved in History or Conflicts.
+//! History, Conflicts and Hidden through the mode keys, History's next page,
+//! and sessions saved in History or Conflicts.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -116,7 +117,8 @@ fn merging() -> tempfile::TempDir {
 }
 
 /// History's key shows the commits and the selected commit's files; `k`,
-/// `j`, `n` and the line keys move, and leaving History for another view selects the file History was entered on, by path.
+/// `j`, `n` and the line keys move, and leaving History for another view
+/// selects the file History was entered on, by path.
 #[test]
 fn history_draws_like_the_app() {
     let _golden = super::parity::guard();

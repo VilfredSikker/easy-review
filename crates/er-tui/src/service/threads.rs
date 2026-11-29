@@ -24,8 +24,8 @@ fn selected<'c>(state: &TabViewState, content: &'c TabContent) -> Option<&'c Dif
         .map(|file| &**file)
 }
 
-/// Opens the composer on the cursor's line of the selected file. A draft whose write is in flight stays.
-/// Answers whether it opened.
+/// Opens the composer on the cursor's line of the selected file. A draft whose
+/// write is in flight stays. Answers whether it opened.
 /// `split` is the split diff's focused side when the split diff shows: the
 /// draft takes that side's line number, and the old side writes `LEFT`.
 pub fn start(

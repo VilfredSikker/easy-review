@@ -71,8 +71,9 @@ pub(crate) struct OwnDiff {
 /// Loads the view `tab.mode` shows, which [`own_diff`] names. History lists
 /// its commits, keeping the list it held unless it was entered from the
 /// other source, and diffs the selected commit; a remote PR's commits are
-/// display-only, and a commit git cannot diff lists no files. Conflicts parse the merge changeset; Hidden lists
-/// nothing, since the desktop shows no watched files.
+/// display-only, and a commit git cannot diff lists no files. Conflicts parse
+/// the merge changeset; Hidden lists nothing, since the desktop shows no
+/// watched files.
 pub(crate) fn load(
     git: &dyn git::Git,
     tab: &ResolvedTab,

@@ -1,6 +1,7 @@
 //! The Open hub's folder, worktree and browser rows (P75.2): the hub draws
-//! once the service's worktree list lands, a folder or worktree opens as a listed tab or selects the open
-//! one, and the browser rows go through the GitHub port.
+//! once the service's worktree list lands, a folder or worktree opens as a
+//! listed tab or selects the open one, and the browser rows go through the
+//! GitHub port.
 
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};

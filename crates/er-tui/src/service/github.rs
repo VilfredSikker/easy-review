@@ -35,8 +35,7 @@ pub fn start_line(
     ))
 }
 
-/// The Git hub's "Comment on PR": a draft on no file, which posts PR-wide,
-/// as the Git hub opens it.
+/// The Git hub's "Comment on PR": a draft on no file, which posts PR-wide.
 pub fn start_general(state: &mut TabViewState, known: PrKnown) -> Result<bool, String> {
     if known == PrKnown::Absent {
         return Err(NO_PR_FOR_COMMENT.to_string());

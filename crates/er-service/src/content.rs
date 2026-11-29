@@ -360,7 +360,8 @@ pub struct DiffMeta {
     /// commit, and cleared by a push, a mode switch, new staged changes, or a
     /// `HEAD~1` that cannot be read.
     pub committed_unpushed: bool,
-    /// Whether a merge is in progress, read on every load; the mode bar lists Conflicts while it holds.
+    /// Whether a merge is in progress, read on every load; the mode bar lists
+    /// Conflicts while it holds.
     pub merge_active: bool,
     /// How many files still have conflict markers; Conflicts counts them.
     pub unresolved: usize,

@@ -2,8 +2,9 @@
 //!
 //! A front end paints a preview with the keys it was read under and drops it
 //! when the tab's keys move. The keys are pure over their inputs, so the same
-//! diff gives the same key wherever it is read. The stamps are the inputs that come from outside the diff: a file's
-//! checkout mtime and a renamed file's blob.
+//! diff gives the same key wherever it is read. The stamps are the inputs that
+//! come from outside the diff: a file's checkout mtime and a renamed file's
+//! blob.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
