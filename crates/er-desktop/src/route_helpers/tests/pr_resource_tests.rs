@@ -440,6 +440,12 @@ fn a_status_fetch_leaves_another_prs_version_alone() {
                 .0
         };
         let key = ("acme".to_string(), "widgets".to_string(), 9);
+        // PR 10 has fetched before, so it has a count to wrongly move.
+        drop(
+            state
+                .app_owner
+                .begin_status_fetch(&("acme".into(), "widgets".into(), 10)),
+        );
         let (mine, other) = (version(9), version(10));
         let fetch = state.app_owner.begin_status_fetch(&key);
         assert!(fetch.is_some());
