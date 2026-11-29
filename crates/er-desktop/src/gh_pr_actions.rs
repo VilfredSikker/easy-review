@@ -119,8 +119,7 @@ fn cached(
     number: u64,
 ) -> Option<GithubStatusSnapshot> {
     let key = (owner.to_string(), repo.to_string(), number);
-    let cache = state.app_owner.status_cache().lock().ok()?;
-    cache.get(&key).cloned()
+    state.app_owner.status(&key)
 }
 
 fn perform(
@@ -251,9 +250,7 @@ fn refresh_status_now(state: &DesktopState, owner: &str, repo: &str, number: u64
     let _fetch = state.app_owner.begin_status_fetch(&key);
     let app = &state.app_owner;
     if app.fetch_and_store_github_status(owner, repo, number) {
-        er_service::app_records::gh_status_cache::save_persisted_gh_status_cache(
-            app.status_cache(),
-        );
+        app.save_statuses();
     }
 }
 

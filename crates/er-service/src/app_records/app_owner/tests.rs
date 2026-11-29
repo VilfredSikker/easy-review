@@ -542,6 +542,6 @@ fn a_pruned_status_leaves_pr_status_by_itself() {
             (0, er_protocol::PrStatus::default()),
             "the pruned status is still published"
         );
-        assert!(!lock(owner.status_cache()).contains_key(&status_key(8)));
+        assert!(owner.status(&status_key(8)).is_none());
     });
 }

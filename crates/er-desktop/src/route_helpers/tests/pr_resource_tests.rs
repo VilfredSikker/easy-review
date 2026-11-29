@@ -105,9 +105,8 @@ fn status(title: &str) -> GithubStatusSnapshot {
     .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// A status a fetch stores reaches `pr_status` at the owner's next publish,
-/// which the store's desktop revision wakes the tick for, at a new version
-/// and in the snapshot's shape; the same status stored again moves nothing.
+/// A status the owner stores reaches `pr_status` at a new version and in
+/// the snapshot's shape; the same status stored again moves nothing.
 #[test]
 fn a_stored_status_moves_pr_status_at_the_next_publish() {
     with_storage(|dir| {
@@ -126,12 +125,9 @@ fn a_stored_status_moves_pr_status_at_the_next_publish() {
         let key = ("acme".to_string(), "widgets".to_string(), 7);
         let stored = status("Widgets");
         let ticket = er_service::app_records::gh_status_cache::begin_fetch();
-        assert!(er_service::app_records::gh_status_cache::store_fetched(
-            state.app_owner.status_cache(),
-            key.clone(),
-            ticket,
-            stored.clone()
-        ));
+        assert!(state
+            .app_owner
+            .store_github_status(key.clone(), ticket, stored.clone()));
         state.app_owner.publish();
         let wire = ResourceKey::PrStatus {
             remote: "acme/widgets".into(),
@@ -152,12 +148,7 @@ fn a_stored_status_moves_pr_status_at_the_next_publish() {
         );
 
         let again = er_service::app_records::gh_status_cache::begin_fetch();
-        assert!(er_service::app_records::gh_status_cache::store_fetched(
-            state.app_owner.status_cache(),
-            key,
-            again,
-            stored
-        ));
+        assert!(state.app_owner.store_github_status(key, again, stored));
         state.app_owner.publish();
         assert_eq!(
             state.app_owner.pr_status("acme/widgets", 7).0,

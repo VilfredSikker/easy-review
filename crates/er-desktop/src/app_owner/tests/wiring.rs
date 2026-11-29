@@ -108,28 +108,22 @@ fn the_pr_cache_has_one_writer() {
 }
 
 /// The GitHub status cache has one writer, the owner in er-service, which
-/// publishes after each store and prune: no desktop file stores into it,
-/// prunes it, or locks it to write. Saving it to disk stays allowed. The
-/// needles are built here so this file never matches itself.
+/// publishes after each store and prune. The owner hands out no handle to
+/// the cache, so a desktop lock cannot reach it; this scan catches a desktop
+/// file that calls the cache's store or prune helpers. The needles are built
+/// here so this file never matches itself.
 #[test]
 fn the_status_cache_has_one_writer() {
     let writers = [
         ["store", "_fetched("].concat(),
         ["prune_gh", "_status_cache("].concat(),
     ];
-    let handle = ["status", "_cache"].concat();
-    let edits = [".insert(", ".remove(", ".retain(", ".clear("];
     for (path, text) in sources() {
         for writer in &writers {
             assert!(
                 !text.contains(writer.as_str()),
                 "{path} writes the status cache ({writer})"
             );
-        }
-        for line in text.lines().filter(|line| line.contains(&handle)) {
-            let locks = line.contains(".lock()") && line.contains("mut ");
-            let edits = edits.iter().any(|edit| line.contains(edit));
-            assert!(!(locks || edits), "{path} writes the status cache: {line}");
         }
     }
 }

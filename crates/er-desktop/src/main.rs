@@ -765,7 +765,6 @@ fn main() {
             .flatten()
             .unwrap_or_default(),
     );
-    let gh_status_cache = Arc::clone(app_owner.status_cache());
     let watch_status: WatchStatusState = Arc::new(Mutex::new(WatchStatusSnapshot::default()));
     let tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
 
@@ -1032,7 +1031,6 @@ fn main() {
     // Shares the owner's in-flight set with kick_github_status_refresh to avoid
     // duplicate concurrent fetches when a branch switch fires during this loop.
     {
-        let gh_status_bg = Arc::clone(&gh_status_cache);
         let loop_state = state.clone();
         let fetches = Arc::clone(&app_owner);
         std::thread::spawn(move || loop {
@@ -1047,11 +1045,9 @@ fn main() {
             // for this key is still fresh (<90s old) — most ticks on an idle
             // PR now do nothing at all.
             let key = key.filter(|(owner, repo, number)| {
-                let last_updated = gh_status_bg.lock().ok().and_then(|cache| {
-                    cache
-                        .get(&(owner.clone(), repo.clone(), *number))
-                        .and_then(|snap| snap.last_updated.clone())
-                });
+                let last_updated = fetches
+                    .status(&(owner.clone(), repo.clone(), *number))
+                    .and_then(|snap| snap.last_updated);
                 !gh_status_cache::status_is_fresh(
                     last_updated.as_deref(),
                     gh_status_cache::now_epoch_secs(),

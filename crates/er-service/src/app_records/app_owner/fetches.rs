@@ -44,9 +44,15 @@ impl AppOwner {
         &self.gh_user
     }
 
-    /// Each PR's last fetched GitHub status.
-    pub fn status_cache(&self) -> &crate::app_records::sidebar::GhStatusCache {
-        &self.gh_status
+    /// The last fetched GitHub status of `key`. The cache itself stays
+    /// private, so the owner is its one writer.
+    pub fn status(&self, key: &StatusKey) -> Option<GithubStatusSnapshot> {
+        lock(&self.gh_status).get(key).cloned()
+    }
+
+    /// Saves the held statuses to disk.
+    pub fn save_statuses(&self) {
+        gh_status_cache::save_persisted_gh_status_cache(&self.gh_status);
     }
 
     /// Marks a PR-list refresh as running and moves `jobs`; None when one
@@ -177,7 +183,7 @@ impl AppOwner {
     pub fn prune_statuses(&self, keep: &HashSet<StatusKey>) {
         gh_status_cache::prune_gh_status_cache(&mut lock(&self.gh_status), keep);
         self.publish();
-        gh_status_cache::save_persisted_gh_status_cache(&self.gh_status);
+        self.save_statuses();
     }
 
     /// Starts a status fetch of `(owner, repo, number)` on a thread of its
@@ -192,7 +198,7 @@ impl AppOwner {
         std::thread::spawn(move || {
             let _fetch = fetch;
             if this.fetch_and_store_github_status(&owner, &repo, number) {
-                gh_status_cache::save_persisted_gh_status_cache(&this.gh_status);
+                this.save_statuses();
             }
         });
     }
