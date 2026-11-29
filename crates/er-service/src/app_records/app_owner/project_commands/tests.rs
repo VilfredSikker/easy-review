@@ -64,32 +64,25 @@ fn an_available_branch_error_names_the_command_once() {
     assert!(text.contains("fatal: not a git repository"), "{text}");
 }
 
-/// Tracking and untracking a branch move the project's `branches` before
-/// they answer, and the record holds the change.
+/// Tracking and untracking a branch write the record through the owner,
+/// and a branch git does not know, or the checked-out one, is refused with
+/// the command's text. The branch rows follow at the metadata refresh the
+/// command runs next.
 #[test]
-fn a_branch_track_and_untrack_move_the_branches() {
+fn a_branch_track_and_untrack_write_the_record() {
     in_storage(|| {
         save(vec![project("a", "acme/a")]);
         let owner = owner();
-        owner.publish();
-        let key = ResourceKey::Branches {
-            project: "a".into(),
-        };
         let git = er_git::FakeGit::default()
             .with_show_ref_verify(Ok(true))
             .with_current_branch_show(Ok("main".into()));
 
-        let before = version(&owner, &key);
         owner.track_branch(&git, "a", "feature").unwrap();
-        let tracked = version(&owner, &key);
-        assert!(tracked > before, "the track did not move branches");
         assert_eq!(projects::load().projects[0].tracked_branches, ["feature"]);
 
+        let refused = owner.untrack_branch(&git, "a", "main").unwrap_err();
+        assert!(refused.contains("currently-checked-out"), "{refused}");
         owner.untrack_branch(&git, "a", "feature").unwrap();
-        assert!(
-            version(&owner, &key) > tracked,
-            "the untrack did not move branches"
-        );
         assert!(projects::load().projects[0].tracked_branches.is_empty());
 
         let missing = er_git::FakeGit::default().with_show_ref_verify(Ok(false));
@@ -98,8 +91,8 @@ fn a_branch_track_and_untrack_move_the_branches() {
     });
 }
 
-/// Deleting a project drops its remote's cached PRs only when no other
-/// project shares the remote, and moves `prs` when it does.
+/// Deleting a project moves `projects`, and drops its remote's cached PRs
+/// only when no other project shares the remote, moving that remote's `prs`.
 #[test]
 fn a_deleted_project_takes_its_remote_prs_when_none_shares_them() {
     in_storage(|| {
@@ -115,8 +108,13 @@ fn a_deleted_project_takes_its_remote_prs_when_none_shares_them() {
             remote: "acme/a".into(),
         };
         let before = version(&owner, &key);
+        let listed = version(&owner, &ResourceKey::Projects);
 
         owner.delete_project_and_its_prs("b").unwrap();
+        assert!(
+            version(&owner, &ResourceKey::Projects) > listed,
+            "the delete did not move projects"
+        );
         assert!(owner.cached_pr("acme/shared", |_| true).is_some());
 
         owner.delete_project_and_its_prs("a").unwrap();
