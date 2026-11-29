@@ -6,7 +6,7 @@ import { resourceClient, type Invoke } from "$lib/protocol/client";
 import type { Ack } from "$lib/protocol/generated/Ack";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabReviewed } from "$lib/protocol/generated/TabReviewed";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 import { ResourceStore } from "./resourceStore";
 import { ReviewedAdapter, reviewedKey } from "./reviewedAdapter";
 
@@ -19,9 +19,9 @@ function marks(paths: string[], count: number, mode = "branch"): TabReviewed {
 }
 
 /** The App's snapshot: two unreviewed files and a count only the App holds. */
-function snapshot(): AppSnapshot {
+function snapshot(): PageView {
   const file = (path: string) => ({ path, reviewed: false });
-  return { files: [file("src/a.rs"), file("src/b.rs")], reviewed_count: 5 } as unknown as AppSnapshot;
+  return { files: [file("src/a.rs"), file("src/b.rs")], reviewed_count: 5 } as unknown as PageView;
 }
 
 /**
@@ -83,7 +83,7 @@ function adapter(store: ResourceStore, rowsHeld: () => boolean = () => true) {
   return new ReviewedAdapter({ store, activeKey: () => KEY, rowsHeld });
 }
 
-const flags = (snap: AppSnapshot) => snap.files.map((f) => [f.path, f.reviewed]);
+const flags = (snap: PageView) => snap.files.map((f) => [f.path, f.reviewed]);
 
 describe("ReviewedAdapter", () => {
   it("takes the marks and the count from reviewed(tab), in History too", async () => {

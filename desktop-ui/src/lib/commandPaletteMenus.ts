@@ -31,7 +31,7 @@ import {
   openPrLink,
   revealWorktree,
 } from "$lib/paletteQuickActions";
-import type { AppSnapshot, TabSummary } from "$lib/pageTypes";
+import type { PageView, TabSummary } from "$lib/pageTypes";
 
 export interface CommandItem {
   id: string;
@@ -94,7 +94,7 @@ function exportItems(r: PaletteRunners): CommandItem[] {
 }
 
 /** Copy branch / worktree path / reveal: the branch context bar's quick actions. */
-function checkoutItems(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
+function checkoutItems(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   const branch = resolveContextIdentity(snapshot).branch;
   // Remote PR tabs have no local checkout, so there is no path to offer.
   const worktree = resolveTabRoot(snapshot, activeTabOf()) || null;
@@ -154,7 +154,7 @@ function logItems(r: PaletteRunners): CommandItem[] {
   ];
 }
 
-export function actionsMenu(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
+export function actionsMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   return [
     {
       id: "open-in-vscode",
@@ -199,7 +199,7 @@ function pageItems(r: PaletteRunners): CommandItem[] {
   }));
 }
 
-export function navigateMenu(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
+export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   return [
     ...pageItems(r),
     // Outside the Tour `]` toggles the right panel, so the row would lie there.
@@ -252,7 +252,7 @@ export function navigateMenu(snapshot: AppSnapshot | null, r: PaletteRunners): C
  * The Local Branch | PR Diff switch as one row naming the side it goes to.
  * A tour attached to the PR diff counts as PR, as in the toggle (ADR 0025).
  */
-function sourceItem(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem | null {
+function sourceItem(snapshot: PageView | null, r: PaletteRunners): CommandItem | null {
   const tab = activeTabOf();
   if (!snapshot || !tab) return null;
   const prNumber = resolveActivePrNumber(snapshot);
@@ -279,7 +279,7 @@ function sourceItem(snapshot: AppSnapshot | null, r: PaletteRunners): CommandIte
   };
 }
 
-export function viewMenu(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
+export function viewMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   const items: CommandItem[] = [
     {
       id: "toggle-diff-view-mode",
@@ -327,7 +327,7 @@ export function viewMenu(snapshot: AppSnapshot | null, r: PaletteRunners): Comma
   return items;
 }
 
-function prLinkItems(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
+function prLinkItems(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   const url = resolveActivePrUrl(snapshot);
   if (!url) return [];
   const prNumber = resolveActivePrNumber(snapshot);
@@ -352,7 +352,7 @@ function prLinkItems(snapshot: AppSnapshot | null, r: PaletteRunners): CommandIt
   ];
 }
 
-function recentPrItems(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
+function recentPrItems(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   const current = {
     projectId: sidebarProjects(snapshot).find((p) => p.is_active)?.id ?? null,
     prNumber: resolveActivePrNumber(snapshot),
@@ -366,7 +366,7 @@ function recentPrItems(snapshot: AppSnapshot | null, r: PaletteRunners): Command
   }));
 }
 
-export function prMenu(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
+export function prMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   return [
     {
       id: "open-pr-url",
@@ -389,7 +389,7 @@ export function prMenu(snapshot: AppSnapshot | null, r: PaletteRunners): Command
   ];
 }
 
-export function filesMenu(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
+export function filesMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   return (snapshot?.files ?? []).map((file) => ({
     id: `file-${file.path}`,
     label: file.path,

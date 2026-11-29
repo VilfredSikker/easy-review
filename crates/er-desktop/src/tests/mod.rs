@@ -80,7 +80,7 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
         Arc::clone(&gh_user),
         Default::default(),
     ));
-    let watch_status = Arc::new(Mutex::new(crate::watcher::WatchStatusSnapshot::default()));
+    let watch_status = Arc::new(Mutex::new(crate::watcher::WatchStatusRecord::default()));
     let desktop = DesktopState {
         ports: er_engine::ports::Ports::cli(),
         service: crate::service::test_host(

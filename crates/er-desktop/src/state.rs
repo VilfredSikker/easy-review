@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::line_commits_cache::LineCommitsCache;
-use crate::watcher::{WatchStatusSnapshot, WatchStatusState};
+use crate::watcher::{WatchStatusRecord, WatchStatusState};
 
 #[derive(Clone)]
 pub struct DesktopState {
@@ -157,7 +157,7 @@ impl SessionClock {
     }
 
     /// Writes the watcher's status and moves `session` when it changed.
-    pub fn set_watch_status(&self, status: &WatchStatusState, next: WatchStatusSnapshot) {
+    pub fn set_watch_status(&self, status: &WatchStatusState, next: WatchStatusRecord) {
         let changed = match status.lock() {
             Ok(mut current) => {
                 let changed = *current != next;

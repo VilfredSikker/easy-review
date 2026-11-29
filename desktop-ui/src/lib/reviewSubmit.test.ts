@@ -17,10 +17,10 @@ import {
   type PendingReview,
   type PendingReviewComment,
 } from "./reviewSubmit";
-import type { GithubStatusSnapshot } from "./pageTypes";
+import type { GithubStatusRecord } from "./pageTypes";
 
-const gh = (over: Partial<GithubStatusSnapshot> = {}) =>
-  ({ owner: "o", repo: "r", number: 7, state: "OPEN", is_authored_by_me: false, ...over }) as GithubStatusSnapshot;
+const gh = (over: Partial<GithubStatusRecord> = {}) =>
+  ({ owner: "o", repo: "r", number: 7, state: "OPEN", is_authored_by_me: false, ...over }) as GithubStatusRecord;
 
 const comment = (over: Partial<PendingReviewComment> = {}): PendingReviewComment => ({
   id: "PRRC_1",

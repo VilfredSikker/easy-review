@@ -3,7 +3,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TaskJob } from "$lib/protocol/generated/TaskJob";
 import type { ResourceClient } from "$lib/protocol/client";
-import type { AgentCommandStatus, AgentLogEntry, AppSnapshot, BackgroundTaskSnapshot } from "$lib/pageTypes";
+import type { AgentCommandStatus, AgentLogEntry, PageView, BackgroundTaskSnapshot } from "$lib/pageTypes";
 import { viewTaskTarget } from "$lib/viewIdentity";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
@@ -95,7 +95,7 @@ export function taskCommand(command: string, a: Args): Command | null {
  * Whether `task` targets the tab `view` paints, by the App's rule
  * (`matches_target`): repo, PR, remote and branch label, in any bucket.
  */
-function onPaintedTab(task: TaskJob, view: AppSnapshot): boolean {
+function onPaintedTab(task: TaskJob, view: PageView): boolean {
   const target = viewTaskTarget(view);
   return (
     target !== null &&
@@ -148,7 +148,7 @@ export class TasksAdapter {
    * `raw` with the tasks from `jobs`, and the tasks on the painted bucket as
    * the tab's agent commands and in its agent log, one command per kind.
    */
-  overlay(raw: AppSnapshot): AppSnapshot {
+  overlay(raw: PageView): PageView {
     const rows = this.rows();
     if (rows === null) return raw;
     const painted = rows.filter((task) => onPaintedTab(task, raw));
@@ -172,7 +172,7 @@ export class TasksAdapter {
    * runs, or that finished since its log was last read, into `logs`, and
    * drops the logs of tasks `jobs` no longer lists.
    */
-  async refreshLogs(view: AppSnapshot | null): Promise<void> {
+  async refreshLogs(view: PageView | null): Promise<void> {
     const rows = this.rows();
     if (rows === null) return;
     const listed = new Set(rows.map((task) => task.id));

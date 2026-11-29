@@ -39,8 +39,8 @@ use crate::app_records::projects::{
     self, ProjectRecord, ProjectReviewSettingsPatch, ProjectsFile, TabProjectRef,
 };
 use crate::app_records::sidebar::{
-    self, BranchInfo, GhStatusCache, GhUser, GithubStatusSnapshot, MetaCache, PrInfo, ProjectMeta,
-    WorktreeSnapshot,
+    self, BranchInfo, GhStatusCache, GhUser, GithubStatusRecord, MetaCache, PrInfo, ProjectMeta,
+    WorktreeRecord,
 };
 use er_engine::git::Git;
 use er_engine::github::GitHub;
@@ -199,7 +199,7 @@ impl AppOwner {
     }
 
     /// Holds the statuses saved before the app last quit, then publishes.
-    pub fn restore_statuses(&self, statuses: HashMap<(String, String, u64), GithubStatusSnapshot>) {
+    pub fn restore_statuses(&self, statuses: HashMap<(String, String, u64), GithubStatusRecord>) {
         *lock(&self.gh_status) = statuses;
         self.publish();
     }
@@ -655,7 +655,7 @@ impl Published {
 /// `is_authored_by_me` as the snapshot does: while no login is known the
 /// stored flag stands.
 fn build_statuses(
-    cache: &HashMap<(String, String, u64), GithubStatusSnapshot>,
+    cache: &HashMap<(String, String, u64), GithubStatusRecord>,
     me: Option<&str>,
 ) -> BTreeMap<(String, u64), PrStatus> {
     cache
@@ -671,7 +671,7 @@ fn build_statuses(
 }
 
 /// The wire twin of a cached status.
-pub fn github_status(status: &GithubStatusSnapshot, me: Option<&str>) -> GithubStatus {
+pub fn github_status(status: &GithubStatusRecord, me: Option<&str>) -> GithubStatus {
     let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
     GithubStatus {
         owner: status.owner.clone(),
@@ -1042,7 +1042,7 @@ pub fn build_inbox(state: &InboxState, prefs: &InboxConfig) -> Inbox {
 
 /// The wire form of the snapshot's worktree rows, without which one is
 /// current.
-pub fn worktree_rows(rows: Vec<WorktreeSnapshot>) -> Worktrees {
+pub fn worktree_rows(rows: Vec<WorktreeRecord>) -> Worktrees {
     Worktrees {
         worktrees: rows
             .into_iter()

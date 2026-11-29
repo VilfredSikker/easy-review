@@ -1,5 +1,5 @@
 import { detectedPrNumber, sidebarProjects } from "./sidebarReads";
-import type { AppSnapshot, PrInfo, ProjectSnapshot } from "./pageTypes";
+import type { PageView, PrInfo, ProjectSnapshot } from "./pageTypes";
 
 function firstNonEmpty(...vals: Array<string | null | undefined>): string {
   for (const v of vals) {
@@ -52,7 +52,7 @@ export interface ContextTitle {
  *  the title falls through to GitHub status, the sidebar PR lists, then the
  *  tab label and branch, so the bar never renders empty on a loaded tab. */
 export function resolveContextTitle(
-  snapshot: AppSnapshot | null | undefined,
+  snapshot: PageView | null | undefined,
 ): ContextTitle {
   if (!snapshot) return { repo: "", prNumber: null, title: "" };
 
@@ -84,7 +84,7 @@ export function resolveContextTitle(
 }
 
 function repoName(
-  snapshot: AppSnapshot,
+  snapshot: PageView,
   tabRemote: string | null | undefined,
 ): string {
   const gh = snapshot.github;
@@ -97,7 +97,7 @@ function repoName(
  *  is common on remote PR stubs; fall back to GitHub status, PR card, then
  *  the sidebar PR lists. */
 export function resolveContextIdentity(
-  snapshot: AppSnapshot | null | undefined,
+  snapshot: PageView | null | undefined,
 ): { branch: string; base: string } {
   if (!snapshot) return { branch: "", base: "" };
 

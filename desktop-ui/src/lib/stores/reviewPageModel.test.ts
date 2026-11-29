@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { AppSnapshot, TabSummary } from "../pageTypes";
+import type { PageView, TabSummary } from "../pageTypes";
 import {
   ReviewPageMemory,
   currentReviewPage,
@@ -26,7 +26,7 @@ function snap(over: Partial<ModeSnap> = {}): ModeSnap {
   } as ModeSnap;
 }
 
-function tour(scope: "pr" | "branch"): AppSnapshot["tour"] {
+function tour(scope: "pr" | "branch"): PageView["tour"] {
   return { available: true, fresh: true, scope, title: "", overviewMarkdown: "", pillars: [] };
 }
 

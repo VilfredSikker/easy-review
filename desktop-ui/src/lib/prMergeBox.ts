@@ -4,7 +4,7 @@
  * branch) plus the overflow menu. Kept out of the component so every state is
  * unit-tested away from the DOM.
  */
-import type { GithubStatusSnapshot } from "$lib/pageTypes";
+import type { GithubStatusRecord } from "$lib/pageTypes";
 import { countChecks } from "$lib/checkCounts";
 
 export type MergeMethod = "merge" | "squash" | "rebase";
@@ -83,7 +83,7 @@ export function mergeButtonLabel(method: MergeMethod, auto: boolean, queue = fal
   return methodLabel(method);
 }
 
-export function allowedMethods(github: GithubStatusSnapshot): MergeMethod[] {
+export function allowedMethods(github: GithubStatusRecord): MergeMethod[] {
   const s = github.repo_merge;
   // Settings unknown: offer every method and let GitHub refuse.
   if (!s) return [...METHOD_ORDER];
@@ -102,7 +102,7 @@ export function pickMethod(allowed: MergeMethod[], remembered: string | null): M
   return hit ?? allowed[0] ?? "merge";
 }
 
-export function canWrite(github: GithubStatusSnapshot): boolean {
+export function canWrite(github: GithubStatusRecord): boolean {
   const p = github.repo_merge?.viewer_permission;
   // Unknown permission: show the actions and let GitHub decide.
   if (!p) return true;
@@ -115,7 +115,7 @@ function toMethod(raw: string | null | undefined): MergeMethod | null {
 }
 
 /** Why GitHub blocks the merge, in the order its merge box lists reasons. */
-function blockedReason(github: GithubStatusSnapshot): string {
+function blockedReason(github: GithubStatusRecord): string {
   if (github.review_decision === "CHANGES_REQUESTED") return "Changes requested";
   if (github.review_decision === "REVIEW_REQUIRED") return "Review required";
   const { fail: failing, pending } = countChecks(github.checks);
@@ -129,7 +129,7 @@ function blockedReason(github: GithubStatusSnapshot): string {
  * The headline detail names the branch, so the button does not. A fork's
  * branch is not ours to delete or restore (ADR 0040).
  */
-function branchItem(github: GithubStatusSnapshot): MenuItem | null {
+function branchItem(github: GithubStatusRecord): MenuItem | null {
   if (github.is_cross_repository) return null;
   if (github.head_branch_exists === true) {
     return { action: { kind: "delete_branch" }, label: "Delete branch", destructive: true };
@@ -140,13 +140,13 @@ function branchItem(github: GithubStatusSnapshot): MenuItem | null {
   return null;
 }
 
-function branchDetail(github: GithubStatusSnapshot): string | null {
+function branchDetail(github: GithubStatusRecord): string | null {
   if (github.head_branch_exists === false) return `Branch ${github.head_ref} was deleted`;
   if (github.head_branch_exists === true) return `Branch ${github.head_ref} is still on GitHub`;
   return null;
 }
 
-function finishedModel(github: GithubStatusSnapshot, base: MergeBoxModel): MergeBoxModel {
+function finishedModel(github: GithubStatusRecord, base: MergeBoxModel): MergeBoxModel {
   const merged = github.state === "MERGED";
   const branch = branchItem(github);
   const primaryActions: MenuItem[] = [];
@@ -165,7 +165,7 @@ function finishedModel(github: GithubStatusSnapshot, base: MergeBoxModel): Merge
   };
 }
 
-function openMenu(github: GithubStatusSnapshot): MenuItem[] {
+function openMenu(github: GithubStatusRecord): MenuItem[] {
   const draftItem: MenuItem = github.is_draft
     ? { action: { kind: "mark_ready" }, label: "Ready for review", destructive: false }
     : { action: { kind: "convert_to_draft" }, label: "Convert to draft", destructive: false };
@@ -177,14 +177,14 @@ function openMenu(github: GithubStatusSnapshot): MenuItem[] {
   ];
 }
 
-function unstableDetail(github: GithubStatusSnapshot): string | null {
+function unstableDetail(github: GithubStatusRecord): string | null {
   const { fail: failing, pending } = countChecks(github.checks);
   if (failing > 0) return `${failing} failing`;
   if (pending > 0) return `${pending} pending`;
   return null;
 }
 
-export function mergeBoxModel(github: GithubStatusSnapshot): MergeBoxModel {
+export function mergeBoxModel(github: GithubStatusRecord): MergeBoxModel {
   const write = canWrite(github);
   const base: MergeBoxModel = {
     phase: "open",
@@ -254,7 +254,7 @@ export function mergeBoxModel(github: GithubStatusSnapshot): MergeBoxModel {
 }
 
 /** An open, ready-for-review PR without auto-merge: GitHub's merge state decides. */
-function mergeStateModel(github: GithubStatusSnapshot, open: MergeBoxModel): MergeBoxModel {
+function mergeStateModel(github: GithubStatusRecord, open: MergeBoxModel): MergeBoxModel {
   const write = open.canWrite;
   const status = github.merge_state_status ?? (github.mergeable === "CONFLICTING" ? "DIRTY" : null);
   const mergeOk = { enabled: true, auto: false, reason: null };
@@ -327,7 +327,7 @@ export interface MergeRequestOptions {
 }
 
 export function mergeRequest(
-  github: GithubStatusSnapshot,
+  github: GithubStatusRecord,
   method: MergeMethod,
   { auto, deleteBranch, prDiffHeadOid, bypass = false }: MergeRequestOptions,
 ): PrActionRequest {
@@ -356,7 +356,7 @@ export interface PrTarget {
   number: number;
 }
 
-export function prTarget(github: GithubStatusSnapshot): PrTarget {
+export function prTarget(github: GithubStatusRecord): PrTarget {
   return { owner: github.owner, repo: github.repo, number: github.number };
 }
 
@@ -366,7 +366,7 @@ export function prTarget(github: GithubStatusSnapshot): PrTarget {
  * (see `mergeRequest`), so GitHub would refuse it.
  */
 export function mergeHeadNote(
-  github: GithubStatusSnapshot,
+  github: GithubStatusRecord,
   prDiffHeadOid: string | null | undefined,
 ): { text: string; warn: boolean; blocksMerge: boolean } | null {
   const head = github.head_oid;
@@ -392,7 +392,7 @@ export function mergeHeadNote(
 }
 
 /** Text of the confirm step for an action that asks twice. */
-export function confirmLabel(action: PrActionRequest, github: GithubStatusSnapshot): string {
+export function confirmLabel(action: PrActionRequest, github: GithubStatusRecord): string {
   switch (action.kind) {
     case "merge":
       if (action.admin) {

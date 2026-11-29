@@ -3,7 +3,7 @@ import DiffViewHarness from "./DiffViewHarness.svelte";
 import { richSnapshot, commentThread } from "./fixtures";
 import { tourSnapshot } from "./tourFixtures";
 import type {
-  AppSnapshot,
+  PageView,
   FileSnapshot,
   HunkSnapshot,
   LineSnapshot,
@@ -72,7 +72,7 @@ export const WordDiff: Story = {
       source_index: 0,
       cache_key: "",
     };
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     snap.files = [file];
     snap.selected_file = 0;
     snap.total_count = 1;
@@ -115,7 +115,7 @@ export const WordDiffUnified: Story = {
       source_index: 0,
       cache_key: "",
     };
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     snap.files = [file];
     snap.selected_file = 0;
     snap.total_count = 1;
@@ -173,7 +173,7 @@ export const LongLinesHorizontalScroll: Story = {
       source_index: 0,
       cache_key: "",
     };
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     snap.files = [file];
     snap.selected_file = 0;
     snap.total_count = 1;
@@ -189,7 +189,7 @@ export const LongLinesHorizontalScroll: Story = {
  */
 export const SplitWithThreads: Story = {
   args: (() => {
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     // Attach an extra thread targeted at an `add` line in the first hunk so it
     // visibly renders between two split rows.
     const firstFile = snap.files[0];
@@ -250,7 +250,7 @@ export const LongLinesSplit: Story = {
       source_index: 0,
       cache_key: "",
     };
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     snap.files = [file];
     snap.selected_file = 0;
     snap.total_count = 1;

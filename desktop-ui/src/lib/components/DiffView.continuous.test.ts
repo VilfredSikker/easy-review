@@ -19,7 +19,7 @@ import {
   fileExperimentTemplate,
   richSnapshot,
 } from "$lib/stories/fixtures";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
+import type { PageView, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
 
 function hunk(start: number): HunkSnapshot {
   const lines: LineSnapshot[] = [
@@ -57,7 +57,7 @@ function makeFile(path: string, hunks: HunkSnapshot[], compacted = false): FileS
 
 describe("continuous-scroll snapshot contract", () => {
   it("allows only compacted files or explicit lazy stubs to omit hunks", () => {
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       files: [
         makeFile("a.ts", [hunk(1), hunk(20)]),

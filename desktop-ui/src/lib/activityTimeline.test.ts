@@ -6,9 +6,9 @@ import {
   initials,
   openedText,
 } from "./activityTimeline";
-import type { AiSnapshot, FlatFinding, GithubStatusSnapshot } from "./pageTypes";
+import type { AiSnapshot, FlatFinding, GithubStatusRecord } from "./pageTypes";
 
-function gh(over: Partial<GithubStatusSnapshot> = {}): GithubStatusSnapshot {
+function gh(over: Partial<GithubStatusRecord> = {}): GithubStatusRecord {
   return {
     owner: "o",
     repo: "r",

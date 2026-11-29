@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { GithubStatusSnapshot } from "$lib/pageTypes";
+import type { GithubStatusRecord } from "$lib/pageTypes";
 import {
   allowedMethods,
   canWrite,
@@ -13,7 +13,7 @@ import {
   prTarget,
 } from "./prMergeBox";
 
-function gh(overrides: Partial<GithubStatusSnapshot> = {}): GithubStatusSnapshot {
+function gh(overrides: Partial<GithubStatusRecord> = {}): GithubStatusRecord {
   return {
     owner: "o",
     repo: "r",
@@ -364,7 +364,7 @@ describe("confirmLabel", () => {
 });
 
 describe("bypass rules", () => {
-  const blocked = (overrides: Partial<GithubStatusSnapshot> = {}) =>
+  const blocked = (overrides: Partial<GithubStatusRecord> = {}) =>
     gh({ merge_state_status: "BLOCKED", review_decision: "REVIEW_REQUIRED", can_bypass_rules: true, ...overrides });
 
   it("is offered on a blocked PR when GitHub lets the viewer bypass", () => {

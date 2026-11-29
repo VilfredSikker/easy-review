@@ -8,11 +8,11 @@
   import { diffSel } from "$lib/stores/diffSelection.svelte";
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
-  import type { AppSnapshot } from "$lib/pageTypes";
+  import type { PageView } from "$lib/pageTypes";
   import type { DocumentViewMode } from "$lib/documentPreviewCache";
 
   interface Props {
-    snapshot: AppSnapshot;
+    snapshot: PageView;
     documents: Record<string, string>;
     viewModeOverride?: DiffViewMode;
     documentMode?: DocumentViewMode;

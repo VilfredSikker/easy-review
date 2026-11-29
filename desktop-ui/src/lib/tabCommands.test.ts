@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 
 const calls: [string, Record<string, unknown>][] = [];
 mock.module("@tauri-apps/api/core", () => ({
@@ -44,7 +44,7 @@ describe("the keyed direct commands", () => {
         { path: "a.rs", hunks: [] },
         { path: "b.rs", hunks: [{ new_start: 4 }, { new_start: 20 }] },
       ],
-    } as unknown as AppSnapshot;
+    } as unknown as PageView;
     expect(commands.selectedSource(snap)).toEqual({ path: "b.rs", line: 20 });
     expect(commands.selectedSource({ ...snap, current_hunk: 5 })).toEqual({ path: "b.rs", line: null });
     expect(commands.selectedSource(null)).toEqual({ path: null, line: null });

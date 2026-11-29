@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { githubCommentsAutoPullKey } from "./commentAutoPull";
-import type { AppSnapshot, TabSummary } from "./pageTypes";
+import type { PageView, TabSummary } from "./pageTypes";
 
 function tab(partial: Partial<TabSummary> = {}): TabSummary {
   return {
@@ -18,16 +18,16 @@ function tab(partial: Partial<TabSummary> = {}): TabSummary {
 }
 
 function snap(
-  extra: Partial<Pick<AppSnapshot, "branch" | "pr" | "github" | "tabs" | "active_tab">> = {},
-): Pick<AppSnapshot, "branch" | "pr" | "github" | "tabs" | "active_tab"> {
+  extra: Partial<Pick<PageView, "branch" | "pr" | "github" | "tabs" | "active_tab">> = {},
+): Pick<PageView, "branch" | "pr" | "github" | "tabs" | "active_tab"> {
   return {
     branch: "feat",
-    pr: { number: 12 } as AppSnapshot["pr"],
+    pr: { number: 12 } as PageView["pr"],
     github: {
       owner: "acme",
       repo: "widgets",
       number: 12,
-    } as AppSnapshot["github"],
+    } as PageView["github"],
     tabs: [tab()],
     active_tab: 0,
     ...extra,

@@ -10,7 +10,7 @@ import {
 import { viewIdentity } from "./viewIdentity";
 import type {
   AiSnapshot,
-  AppSnapshot,
+  PageView,
   FileSnapshot,
   HunkSnapshot,
   TabSummary,
@@ -88,7 +88,7 @@ function tab(): TabSummary {
   };
 }
 
-function snap(overrides: Partial<AppSnapshot> = {}): AppSnapshot {
+function snap(overrides: Partial<PageView> = {}): PageView {
   return {
     mode: "branch",
     branch: "feat",
@@ -118,7 +118,7 @@ function snap(overrides: Partial<AppSnapshot> = {}): AppSnapshot {
 
 function pendingFor(
   command: "add_comment" | "add_question" | "add_note",
-  view: AppSnapshot,
+  view: PageView,
   args: Record<string, unknown>,
   id: string,
 ): ReturnType<typeof buildOptimisticThreadForKind> {

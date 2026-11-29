@@ -1,4 +1,4 @@
-import type { AppSnapshot, FileSnapshot } from './pageTypes';
+import type { PageView, FileSnapshot } from './pageTypes';
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg']);
 
@@ -52,7 +52,7 @@ export class ImagePreviewCache {
   constructor(private loader: ImagePreviewLoader, private byteBudget = CACHE_BYTE_BUDGET) {}
 
   /** Drop everything once no review is open, as the document cache does. */
-  sync(snap: AppSnapshot | null): void {
+  sync(snap: PageView | null): void {
     if (snap && snap.tabs.length > 0) return;
     this.results.clear();
     this.pending.clear();
@@ -60,11 +60,11 @@ export class ImagePreviewCache {
     this.generation++;
   }
 
-  requestKey(snap: AppSnapshot, file: FileSnapshot): string {
+  requestKey(snap: PageView, file: FileSnapshot): string {
     return JSON.stringify([snap.preview_context_key ?? '', file.path, file.preview_key ?? '']);
   }
 
-  load(snap: AppSnapshot, file: FileSnapshot, retry = false): Promise<ImagePreviewState | null> {
+  load(snap: PageView, file: FileSnapshot, retry = false): Promise<ImagePreviewState | null> {
     const previewKey = file.preview_key;
     const context = snap.preview_context_key;
     if (!previewKey || !context) return Promise.resolve(null);

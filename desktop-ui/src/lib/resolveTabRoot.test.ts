@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveTabRoot } from "./resolveTabRoot";
-import type { AppSnapshot, TabSummary } from "./pageTypes";
+import type { PageView, TabSummary } from "./pageTypes";
 
 const tab = (overrides: Partial<TabSummary> = {}): TabSummary => ({
   idx: 0,
@@ -15,7 +15,7 @@ const tab = (overrides: Partial<TabSummary> = {}): TabSummary => ({
   ...overrides,
 });
 
-function minimalSnapshot(overrides: Partial<AppSnapshot>): AppSnapshot {
+function minimalSnapshot(overrides: Partial<PageView>): PageView {
   return {
     mode: "branch",
     branch: "feat",

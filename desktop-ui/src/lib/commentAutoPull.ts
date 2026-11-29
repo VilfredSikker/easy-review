@@ -1,4 +1,4 @@
-import type { AppSnapshot } from "./pageTypes";
+import type { PageView } from "./pageTypes";
 
 /**
  * Stable key for the once-per-PR GitHub comment auto-pull.
@@ -9,7 +9,7 @@ import type { AppSnapshot } from "./pageTypes";
  * re-fired `pull_github_comments` — spinner + network — for every local add.
  */
 export function githubCommentsAutoPullKey(
-  snapshot: Pick<AppSnapshot, "branch" | "pr" | "github" | "tabs" | "active_tab"> | null,
+  snapshot: Pick<PageView, "branch" | "pr" | "github" | "tabs" | "active_tab"> | null,
 ): string | null {
   if (!snapshot?.branch) return null;
 

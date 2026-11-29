@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 import { SelectionAdapter } from "./selectionAdapter";
 
 const KEY = 7;
 
 /** Three shown files; `c.rs` is the only unreviewed one, and `a.rs` has two hunks. */
-function snapshot(): AppSnapshot {
+function snapshot(): PageView {
   const file = (path: string, source_index: number, reviewed: boolean, hunks = 1) => ({
     path,
     source_index,
@@ -13,11 +13,11 @@ function snapshot(): AppSnapshot {
     hunks: Array.from({ length: hunks }, () => ({})),
   });
   const files = [file("a.rs", 4, true, 2), file("b.rs", 9, true), file("c.rs", 12, false)];
-  return { files, selected_file: 0, current_hunk: 0 } as unknown as AppSnapshot;
+  return { files, selected_file: 0, current_hunk: 0 } as unknown as PageView;
 }
 
 function adapter(opts: { drawsFromDiff?: boolean } = {}) {
-  const page: { snap: AppSnapshot } = { snap: snapshot() };
+  const page: { snap: PageView } = { snap: snapshot() };
   const selection = new SelectionAdapter({
     activeKey: () => KEY,
     drawsFromDiff: () => opts.drawsFromDiff ?? true,
@@ -32,7 +32,7 @@ function adapter(opts: { drawsFromDiff?: boolean } = {}) {
   return { selection, page, run };
 }
 
-const at = (snap: AppSnapshot) => [snap.files[snap.selected_file]?.path, snap.current_hunk];
+const at = (snap: PageView) => [snap.files[snap.selected_file]?.path, snap.current_hunk];
 
 describe("SelectionAdapter", () => {
   it("leaves the selection alone until diff(tab) is held", () => {

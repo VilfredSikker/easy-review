@@ -3,7 +3,7 @@ import type { Command } from "$lib/protocol/generated/Command";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TabReviewed } from "$lib/protocol/generated/TabReviewed";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
 export function reviewedKey(tab: TabKey): ResourceKey {
@@ -50,7 +50,7 @@ export class ReviewedAdapter {
   }
 
   /** `snap` with the marks, the count and the pending checkmarks in place of the App's. */
-  overlay(snap: AppSnapshot): AppSnapshot {
+  overlay(snap: PageView): PageView {
     const tab = this.deps.activeKey();
     const held = this.held();
     if (tab === null || (!held && this.pending.size === 0)) return snap;

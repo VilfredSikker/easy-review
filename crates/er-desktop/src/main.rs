@@ -9,7 +9,7 @@ use er_desktop::browser_webview::BrowserWebviewState;
 #[cfg(test)]
 use er_desktop::comment_tick::comment_sync_recently_synced;
 use er_desktop::frame_script::FRAME_SCRIPT;
-use er_desktop::watcher::{WatchStatusSnapshot, WatchStatusState};
+use er_desktop::watcher::{WatchStatusRecord, WatchStatusState};
 use er_desktop::{
     browser_proxy, browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs,
     terminal, window_placement,
@@ -642,7 +642,7 @@ fn run_active_branch_watcher(
                         _watcher = Some(w);
                         watcher_session.set_watch_status(
                             &watcher_status,
-                            WatchStatusSnapshot {
+                            WatchStatusRecord {
                                 active: true,
                                 branch: Some(branch.clone()),
                                 root_path: Some(root_path.clone()),
@@ -654,11 +654,11 @@ fn run_active_branch_watcher(
                             "er-desktop: active-branch watcher failed for {root_path}: {e}"
                         );
                         watcher_session
-                            .set_watch_status(&watcher_status, WatchStatusSnapshot::default());
+                            .set_watch_status(&watcher_status, WatchStatusRecord::default());
                     }
                 }
             } else {
-                watcher_session.set_watch_status(&watcher_status, WatchStatusSnapshot::default());
+                watcher_session.set_watch_status(&watcher_status, WatchStatusRecord::default());
             }
 
             current_key = desired;
@@ -765,7 +765,7 @@ fn main() {
             .flatten()
             .unwrap_or_default(),
     );
-    let watch_status: WatchStatusState = Arc::new(Mutex::new(WatchStatusSnapshot::default()));
+    let watch_status: WatchStatusState = Arc::new(Mutex::new(WatchStatusRecord::default()));
     let tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
 
     // Resolve the gh user login once at launch in a background thread.

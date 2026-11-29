@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AppSnapshot } from "$lib/pageTypes";
+  import type { PageView } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { githubStatusForActiveTab } from "$lib/prUrl";
   import { extractPrLinks } from "$lib/prLinks";
@@ -25,7 +25,7 @@
 
   interface Props {
     /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
   }
 
   const { snapshot: snapshotOverride }: Props = $props();

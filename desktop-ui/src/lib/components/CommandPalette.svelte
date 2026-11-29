@@ -12,7 +12,7 @@
   import { openAiReviewFilesModal } from "$lib/components/AiReviewFilesModal.svelte";
   import { openProfessorFocusModal } from "$lib/components/ProfessorFocusModal.svelte";
   import ReviewerPickerList from "$lib/components/ReviewerPickerList.svelte";
-  import type { AiModelInfo, AiProviderInfo, AppSnapshot } from "$lib/pageTypes";
+  import type { AiModelInfo, AiProviderInfo, PageView } from "$lib/pageTypes";
   import type { ReviewScope } from "$lib/reviewScope";
   import {
     effortChoicesForModel,
@@ -214,7 +214,7 @@
   function buildReviewFlowItems(
     items: CommandItem[],
     reviewScope: ReviewScope | null,
-    flowSnapshot: AppSnapshot | null,
+    flowSnapshot: PageView | null,
   ): CommandItem[] {
     const flow = flowSnapshot?.review_flow;
     const controls = reviewFlowControls(flow);
@@ -236,10 +236,10 @@
   }
 
   function reviewFlowAction(
-    flow: AppSnapshot["review_flow"],
+    flow: PageView["review_flow"],
     controls: ReturnType<typeof reviewFlowControls>,
     reviewScope: ReviewScope | null,
-    flowSnapshot: AppSnapshot | null,
+    flowSnapshot: PageView | null,
   ): CommandItem {
     let label = "Review";
     if (controls.confirm) label = "Confirm Deep review";
@@ -267,7 +267,7 @@
     };
   }
 
-  function declineReviewFlowItem(flowSnapshot: AppSnapshot | null): CommandItem {
+  function declineReviewFlowItem(flowSnapshot: PageView | null): CommandItem {
     return {
       id: "ai-review-flow-decline",
       label: "Decline Deep review",

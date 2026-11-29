@@ -4,11 +4,11 @@
   import DiffView from "$lib/components/DiffView.svelte";
   import OverviewView from "$lib/components/overview/OverviewView.svelte";
   import { reviewLayers, type ReviewLayers } from "$lib/stores/reviewPageModel";
-  import type { AppSnapshot } from "$lib/pageTypes";
+  import type { PageView } from "$lib/pageTypes";
   import { applyTheme } from "$lib/themes";
 
   interface Props {
-    snapshot: AppSnapshot;
+    snapshot: PageView;
     /** True draws the shell's layering; false remounts each page, as before F1. */
     keepMounted: boolean;
   }

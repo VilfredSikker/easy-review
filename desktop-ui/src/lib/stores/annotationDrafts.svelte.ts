@@ -1,6 +1,6 @@
 import { untrack } from "svelte";
 import { AnnotationDraftCache } from "$lib/annotationDraftCache";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 
 const cache = new AnnotationDraftCache();
 function createDraft() {
@@ -15,8 +15,8 @@ function createDraft() {
   return draft;
 }
 export const annotationDrafts = {
-  get: (snapshot: AppSnapshot | null, kind: "thread" | "finding", id: string) => untrack(() =>
+  get: (snapshot: PageView | null, kind: "thread" | "finding", id: string) => untrack(() =>
     cache.get(snapshot, kind, id, createDraft),
   ),
-  sync: (snapshot: AppSnapshot | null) => untrack(() => cache.sync(snapshot)),
+  sync: (snapshot: PageView | null) => untrack(() => cache.sync(snapshot)),
 };

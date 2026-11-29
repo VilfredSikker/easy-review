@@ -3,7 +3,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ReviewFlowAction } from "$lib/protocol/generated/ReviewFlowAction";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { ResourceClient } from "$lib/protocol/client";
-import type { AppSnapshot, ReviewFlowSnapshot } from "$lib/pageTypes";
+import type { PageView, ReviewFlowRecord } from "$lib/pageTypes";
 import type { ArenaRunSnapshot } from "$lib/types/arena";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
@@ -51,16 +51,16 @@ export class ReviewFlowAdapter {
   constructor(private readonly deps: ReviewFlowAdapterDeps) {}
 
   /** The flow `jobs` holds for `erDir`; null for none. */
-  flowFor(erDir: string | null | undefined): ReviewFlowSnapshot | null {
+  flowFor(erDir: string | null | undefined): ReviewFlowRecord | null {
     if (!erDir) return null;
     const held = this.deps.store.get(JOBS)?.value;
     if (held?.kind !== "jobs") return null;
     const job = held.review_flows.find((flow) => flow.er_dir === erDir);
-    return job ? (JSON.parse(job.json) as ReviewFlowSnapshot) : null;
+    return job ? (JSON.parse(job.json) as ReviewFlowRecord) : null;
   }
 
   /** `raw` with the painted bucket's flow from `jobs`. */
-  overlay(raw: AppSnapshot): AppSnapshot {
+  overlay(raw: PageView): PageView {
     return { ...raw, review_flow: this.flowFor(raw.review_bucket_er_dir) };
   }
 

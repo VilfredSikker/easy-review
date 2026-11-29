@@ -1,4 +1,4 @@
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 
 /**
  * The repo the risk commands answer for. The caller names it, so the backend
@@ -10,13 +10,13 @@ export interface RiskTarget {
   remoteRepo: string | null;
 }
 
-export function riskTarget(snapshot: AppSnapshot | null): RiskTarget | null {
+export function riskTarget(snapshot: PageView | null): RiskTarget | null {
   const tab = snapshot?.tabs.find((t) => t.is_active);
   if (!tab) return null;
   return { repoRoot: tab.repo_root, remoteRepo: tab.kind === "remote_pr" ? tab.remote : null };
 }
 
 /** The active tab's changed files, which the rule table counts and resolves. */
-export function changedPaths(snapshot: AppSnapshot | null): string[] {
+export function changedPaths(snapshot: PageView | null): string[] {
   return snapshot?.files.map((f) => f.path) ?? [];
 }

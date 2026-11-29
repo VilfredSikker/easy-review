@@ -7,7 +7,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { ResourceClient } from "$lib/protocol/client";
-import type { AppSnapshot } from "$lib/pageTypes";
+import type { PageView } from "$lib/pageTypes";
 import type {
   ArenaEstimate,
   ArenaProgressState,
@@ -134,7 +134,7 @@ export class ArenaAdapter {
   }
 
   /** `raw` with the run lists from the resources. */
-  overlay(raw: AppSnapshot, runs: ArenaRunSummary[]): AppSnapshot {
+  overlay(raw: PageView, runs: ArenaRunSummary[]): PageView {
     return {
       ...raw,
       active_arena_run: null,

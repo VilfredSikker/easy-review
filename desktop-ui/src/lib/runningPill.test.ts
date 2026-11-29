@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { otherJobs, ownAgentCommands, reviewRing, runningPillView } from "./runningPill";
 import { aggregateJobs, type RunningJob } from "./runningJobs";
-import type { BackgroundTaskSnapshot, ReviewFlowSnapshot } from "./pageTypes";
+import type { BackgroundTaskSnapshot, ReviewFlowRecord } from "./pageTypes";
 
 const job = (id: string, status: RunningJob["status"]): RunningJob => ({
   id,
@@ -14,7 +14,7 @@ const job = (id: string, status: RunningJob["status"]): RunningJob => ({
   error: null,
 });
 
-const flow = (state: ReviewFlowSnapshot["state"], extra: Partial<ReviewFlowSnapshot> = {}): ReviewFlowSnapshot => ({
+const flow = (state: ReviewFlowRecord["state"], extra: Partial<ReviewFlowRecord> = {}): ReviewFlowRecord => ({
   state,
   depth: "standard",
   diff_hash: "h",

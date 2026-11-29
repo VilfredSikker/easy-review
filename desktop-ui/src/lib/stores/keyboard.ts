@@ -12,7 +12,7 @@ import { overlay } from "./overlay.svelte";
 import { commandPalette } from "./commandPalette.svelte";
 import { buildTree, flattenForNav } from "$lib/treeFromPaths";
 import { nextFile, prevFile } from "$lib/navigation";
-import type { AppSnapshot, FileSnapshot } from "$lib/pageTypes";
+import type { PageView, FileSnapshot } from "$lib/pageTypes";
 import { openSource, selectedSource } from "$lib/tabCommands";
 import { asErError } from "$lib/protocol/client";
 import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
@@ -108,7 +108,7 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
   return false;
 }
 
-type FileStepSnapshot = Pick<AppSnapshot, "files" | "selected_file">;
+type FileStepSnapshot = Pick<PageView, "files" | "selected_file">;
 
 /**
  * The file `j`/`k` select from `order` (paths). The move is the engine's

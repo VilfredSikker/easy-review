@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::projects;
-use crate::app_records::sidebar::{BranchInfo, MetaCache, ProjectMeta, WorktreeSnapshot};
+use crate::app_records::sidebar::{BranchInfo, MetaCache, ProjectMeta, WorktreeRecord};
 
 /// Refresh the per-project metadata cache by shelling out to git for each
 /// known project. MUST NOT hold `AppState.app` — runs on a background thread.
@@ -296,7 +296,7 @@ pub fn build_worktrees(
     repo_root: &str,
     base_branch: &str,
     current_root: &str,
-) -> Vec<WorktreeSnapshot> {
+) -> Vec<WorktreeRecord> {
     let (wts, key) = worktrees_list_and_key(git, repo_root, base_branch);
 
     let meta = worktrees_meta_cached(key, || {
@@ -309,7 +309,7 @@ pub fn build_worktrees(
                 .get(&wt.path)
                 .cloned()
                 .unwrap_or((false, None, false, None));
-            WorktreeSnapshot {
+            WorktreeRecord {
                 is_current: wt.path == current_root,
                 branch: wt.branch,
                 path: wt.path,

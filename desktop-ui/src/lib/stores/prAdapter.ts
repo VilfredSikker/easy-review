@@ -3,7 +3,7 @@ import type { Prs } from "$lib/protocol/generated/Prs";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TabPr } from "$lib/protocol/generated/TabPr";
-import type { AppSnapshot, GithubStatusSnapshot, PrSnapshot, StackSnapshot, TabSummary } from "$lib/pageTypes";
+import type { PageView, GithubStatusRecord, PrSnapshot, StackSnapshot, TabSummary } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
 export function prKey(tab: TabKey): ResourceKey {
@@ -125,9 +125,9 @@ export class PrAdapter {
   }
 
   /** `raw` with the resources' PR fields laid over it, when the page holds them. */
-  overlay(raw: AppSnapshot): AppSnapshot {
+  overlay(raw: PageView): PageView {
     const held = this.held();
-    const next: AppSnapshot = { ...raw };
+    const next: PageView = { ...raw };
     const branch = raw.local_branch ?? raw.branch;
     if (held) {
       next.pr = held.pr as PrSnapshot | null;
@@ -142,7 +142,7 @@ export class PrAdapter {
       return next;
     }
     const status = this.deps.store.get(prStatusKey(target))?.value;
-    if (status?.kind === "pr_status") next.github = status.status as GithubStatusSnapshot | null;
+    if (status?.kind === "pr_status") next.github = status.status as GithubStatusRecord | null;
     return next;
   }
 

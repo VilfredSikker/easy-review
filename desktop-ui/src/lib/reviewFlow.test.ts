@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { AI_ADVANCED_GROUP, AI_GROUP_ORDER, AI_MENU_ACTION_ORDER, REVIEW_FLOW_ACTION_ID, canRunAdvancedFollowUp, reviewFlowControls, reviewFlowEstimate, reviewFlowProgressView, reviewFlowStage } from "./reviewFlow";
-import type { ReviewFlowSnapshot, ReviewFlowTaskProgress } from "./pageTypes";
+import type { ReviewFlowRecord, ReviewFlowTaskProgress } from "./pageTypes";
 
-const flow = (state: ReviewFlowSnapshot["state"], extra: Partial<ReviewFlowSnapshot> = {}): ReviewFlowSnapshot => ({
+const flow = (state: ReviewFlowRecord["state"], extra: Partial<ReviewFlowRecord> = {}): ReviewFlowRecord => ({
   state,
   depth: "standard",
   diff_hash: "abc123",

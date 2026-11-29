@@ -1,4 +1,4 @@
-import type { AppSnapshot, TabSummary } from "./pageTypes";
+import type { PageView, TabSummary } from "./pageTypes";
 
 function reviewKey(tab: TabSummary): string {
   return JSON.stringify([tab.repo_root, tab.remote, tab.kind, tab.pr_number == null ? tab.branch : null, tab.pr_number]);
@@ -17,7 +17,7 @@ export interface AnnotationDraft {
 export class AnnotationDraftCache {
   private drafts = new Map<string, AnnotationDraft>();
 
-  get(snapshot: AppSnapshot | null, kind: "thread" | "finding", id: string,
+  get(snapshot: PageView | null, kind: "thread" | "finding", id: string,
     create: () => AnnotationDraft = () => ({
       replyText: "",
       showReply: false,
@@ -36,7 +36,7 @@ export class AnnotationDraftCache {
     return draft;
   }
 
-  sync(snapshot: AppSnapshot | null): void {
+  sync(snapshot: PageView | null): void {
     if (!snapshot) {
       this.drafts.clear();
       return;

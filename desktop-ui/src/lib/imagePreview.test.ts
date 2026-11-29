@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { ImagePreviewCache, imagePanes, isImagePath, isImagePreview, stepPane, type ImagePreviewResponse } from './imagePreview';
-import type { AppSnapshot, FileSnapshot } from './pageTypes';
+import type { PageView, FileSnapshot } from './pageTypes';
 import { richSnapshot } from './stories/fixtures';
 
 function fixture(context = 'one') {
-  const snap = structuredClone(richSnapshot) as AppSnapshot;
+  const snap = structuredClone(richSnapshot) as PageView;
   snap.preview_context_key = context;
   const file = { ...snap.files[0], path: 'logo.png', preview_key: 'blob-a' };
   return { snap, file };
 }
-function response(snap: AppSnapshot, file: FileSnapshot, extra: Partial<ImagePreviewResponse> = {}): ImagePreviewResponse {
+function response(snap: PageView, file: FileSnapshot, extra: Partial<ImagePreviewResponse> = {}): ImagePreviewResponse {
   return {
     path: file.path, before: null, after: 'data:image/png;base64,AA==',
     preview_context_key: snap.preview_context_key!, preview_key: file.preview_key!, ...extra,

@@ -66,7 +66,7 @@ pub struct TaskLogLine {
     pub text: String,
 }
 
-/// One bucket's review flow, as the page's `ReviewFlowSnapshot` describes
+/// One bucket's review flow, as the page's `ReviewFlowRecord` describes
 /// it, in JSON text: its stage tasks are engine types the protocol does not
 /// carry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

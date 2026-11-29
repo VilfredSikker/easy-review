@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ViewBarHarness from "./ViewBarHarness.svelte";
 import { localBranchBannerSnapshot, richSnapshot, staleSnapshot } from "./fixtures";
-import type { AppSnapshot, GithubStatusSnapshot } from "$lib/pageTypes";
+import type { PageView, GithubStatusRecord } from "$lib/pageTypes";
 import type { PendingReview } from "$lib/reviewSubmit";
 
 const meta = {
@@ -13,7 +13,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const openPr: GithubStatusSnapshot = {
+const openPr: GithubStatusRecord = {
   owner: "reshape",
   repo: "easy-review",
   number: 1756,
@@ -37,7 +37,7 @@ const openPr: GithubStatusSnapshot = {
   is_authored_by_me: false,
 };
 
-const withPr = (snap: AppSnapshot, over: Partial<GithubStatusSnapshot> = {}): AppSnapshot => ({
+const withPr = (snap: PageView, over: Partial<GithubStatusRecord> = {}): PageView => ({
   ...snap,
   detected_pr_number: 1756,
   github: { ...openPr, ...over },
@@ -84,7 +84,7 @@ const pending: PendingReview = {
   ],
 };
 
-const asReviewer = (snap: AppSnapshot): AppSnapshot => ({
+const asReviewer = (snap: PageView): PageView => ({
   ...snap,
   github: snap.github && {
     ...snap.github,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isDocumentAnchored, ownReplyCount } from "./threadAnchor";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FileSnapshot, HunkSnapshot, ThreadSnapshot } from "./pageTypes";
 
 function thread(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
   return {
@@ -69,7 +69,7 @@ describe("isDocumentAnchored", () => {
 describe("ownReplyCount", () => {
   const reply = (kind: "you" | "ai", body: string) => ({ id: `r-${body}`, author: kind, kind, timestamp: "", body_markdown: body });
   const snap = (t: ThreadSnapshot, inHunk = false) =>
-    ({ ai: { threads: inHunk ? [] : [t] }, files: [file({ hunks: [hunk(inHunk ? [t] : [])] })] }) as unknown as AppSnapshot;
+    ({ ai: { threads: inHunk ? [] : [t] }, files: [file({ hunks: [hunk(inHunk ? [t] : [])] })] }) as unknown as PageView;
 
   test("counts the reviewer's replies with that text", () => {
     const t = thread({ replies: [reply("you", "ok"), reply("ai", "ok"), reply("you", "other"), reply("you", " ok ")] });

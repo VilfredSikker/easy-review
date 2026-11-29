@@ -1,10 +1,10 @@
 <script lang="ts">
   import { pageView } from "$lib/stores/pageView.svelte";
   import FileTree from "$lib/components/FileTree.svelte";
-  import type { AppSnapshot } from "$lib/pageTypes";
+  import type { PageView } from "$lib/pageTypes";
 
   interface Props {
-    snapshot: AppSnapshot;
+    snapshot: PageView;
   }
   const { snapshot }: Props = $props();
 

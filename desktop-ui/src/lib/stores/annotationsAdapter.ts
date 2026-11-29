@@ -7,7 +7,7 @@ import type { UiAnnotation as WireUiAnnotation } from "$lib/protocol/generated/U
 import type {
   AiAction,
   AiSnapshot,
-  AppSnapshot,
+  PageView,
   FindingResponseSnapshot,
   FlatFinding,
   OtherBucketSnapshot,
@@ -121,7 +121,7 @@ export class AnnotationsAdapter {
   }
 
   /** `raw` with the resources' fields in place of the App's, when the page holds them. */
-  overlay(raw: AppSnapshot): AppSnapshot {
+  overlay(raw: PageView): PageView {
     const held = this.held();
     if (!held) return raw;
     const key = this.deps.activeKey();

@@ -1,6 +1,6 @@
-import type { AppSnapshot, CommitSummary, FileSnapshot } from "./pageTypes";
+import type { PageView, CommitSummary, FileSnapshot } from "./pageTypes";
 
-type DiffModeName = AppSnapshot["mode"];
+type DiffModeName = PageView["mode"];
 
 /**
  * The files the diff column draws. Hiding reviewed files is a presentation

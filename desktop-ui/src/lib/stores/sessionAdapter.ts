@@ -8,7 +8,7 @@ import type {
   DisplayConfigSnapshot,
   FeatureFlagsSnapshot,
   ReviewerInfo,
-  WatchStatusSnapshot,
+  WatchStatusRecord,
 } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 import { errorText, SETTINGS_KEY } from "./settingsAdapter";
@@ -33,7 +33,7 @@ const DEFAULT_DISPLAY: DisplayConfigSnapshot = {
   splitDiff: false,
   tabWidth: 4,
 };
-const NOT_WATCHING: WatchStatusSnapshot = { active: false, branch: null, root_path: null };
+const NOT_WATCHING: WatchStatusRecord = { active: false, branch: null, root_path: null };
 
 interface SessionAdapterDeps {
   store: Pick<ResourceStore, "get" | "show" | "send" | "whenAt">;
@@ -84,7 +84,7 @@ export class SessionAdapter {
     return version?.trim() || "0.0.0";
   }
 
-  get watchStatus(): WatchStatusSnapshot {
+  get watchStatus(): WatchStatusRecord {
     return this.session()?.watch_status ?? NOT_WATCHING;
   }
 

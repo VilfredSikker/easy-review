@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { AppSnapshot, BackgroundTaskSnapshot, CheckSummary, ThreadSnapshot, TourSnapshot } from "$lib/pageTypes";
+import type { PageView, BackgroundTaskSnapshot, CheckSummary, ThreadSnapshot, TourSnapshot } from "$lib/pageTypes";
 import { githubStatusOpen, richSnapshot, tabsWorkingActive } from "$lib/stories/fixtures";
 import {
   asideFileGroups,
@@ -14,7 +14,7 @@ import {
 } from "./overviewModel";
 import { threadsByAuthor } from "$lib/components/rpanel/commentsAuthor";
 
-const onPr: AppSnapshot = {
+const onPr: PageView = {
   ...richSnapshot,
   pr: null,
   github: githubStatusOpen,
@@ -35,7 +35,7 @@ describe("overviewHeader", () => {
   });
 
   it("leaves out what only a PR has on a local branch", () => {
-    const local: AppSnapshot = {
+    const local: PageView = {
       ...richSnapshot,
       pr: null,
       github: null,
@@ -99,8 +99,8 @@ describe("checks", () => {
 });
 
 describe("reviewFlowCommand", () => {
-  const base = { review_bucket_er_dir: "/er", review_flow: null } as Pick<AppSnapshot, "review_flow" | "review_bucket_er_dir">;
-  const flow = (state: string) => ({ ...base, review_flow: { state, draining: false } as unknown as AppSnapshot["review_flow"] });
+  const base = { review_bucket_er_dir: "/er", review_flow: null } as Pick<PageView, "review_flow" | "review_bucket_er_dir">;
+  const flow = (state: string) => ({ ...base, review_flow: { state, draining: false } as unknown as PageView["review_flow"] });
 
   it("starts the review flow, the same review the palette runs", () => {
     expect(reviewFlowCommand(base, "branch")).toEqual({ command: "start_review_flow", args: { scope: "branch", erDir: "/er" } });
@@ -109,7 +109,7 @@ describe("reviewFlowCommand", () => {
     expect(reviewFlowCommand(flow("awaiting_confirmation"), "branch")).toEqual({ command: "confirm_review_flow", args: { erDir: "/er" } });
   });
   it("does not confirm a flow that is draining", () => {
-    const draining = { ...base, review_flow: { state: "awaiting_confirmation", draining: true } as unknown as AppSnapshot["review_flow"] };
+    const draining = { ...base, review_flow: { state: "awaiting_confirmation", draining: true } as unknown as PageView["review_flow"] };
     expect(reviewFlowCommand(draining, "branch")).toBeNull();
   });
   it("does nothing while a flow runs or with no scope", () => {
@@ -133,7 +133,7 @@ describe("generatorStates", () => {
   });
 
   it("spins only for a run on this tab's branch", () => {
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       background_tasks: [task({ kind: "expert:security" }), task({ kind: "tour", branch_label: "other" })],
     };
@@ -143,7 +143,7 @@ describe("generatorStates", () => {
 
   it("spins the review button while the review flow runs, and offers confirm when it waits", () => {
     const withFlow = (state: string) =>
-      generatorStates({ ...richSnapshot, background_tasks: [], review_flow: { state, draining: false } as unknown as AppSnapshot["review_flow"] }).find((g) => g.id === "review");
+      generatorStates({ ...richSnapshot, background_tasks: [], review_flow: { state, draining: false } as unknown as PageView["review_flow"] }).find((g) => g.id === "review");
     expect(withFlow("finding")).toMatchObject({ busy: true, confirm: false });
     expect(withFlow("awaiting_confirmation")).toMatchObject({ busy: false, confirm: true });
     expect(withFlow("done")).toMatchObject({ busy: false, confirm: false });
@@ -151,7 +151,7 @@ describe("generatorStates", () => {
 
   it("dates each artifact, and a tour only when there is one", () => {
     const tour = { available: false, createdAt: "2026-10-30T09:00:00Z" } as TourSnapshot;
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       ai: { ...richSnapshot.ai, review_created_at: "2026-10-30T08:00:00Z", triage: null },
       tour,

@@ -1,6 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-import type { AppSnapshot, FileSnapshot } from "$lib/pageTypes";
+import type { PageView, FileSnapshot } from "$lib/pageTypes";
 import { jumpToUnreviewed, nextFile, nextHunk, prevFile, prevHunk, type FileMove } from "$lib/navigation";
 
 type Args = Record<string, unknown>;
@@ -10,7 +10,7 @@ interface SelectionAdapterDeps {
   /** Whether the page draws the active tab from `diff(tab)`; until it does the App's selection stays. */
   drawsFromDiff: () => boolean;
   /** The snapshot the page shows, with the diff and the marks laid over it. */
-  shown: () => AppSnapshot | null;
+  shown: () => PageView | null;
 }
 
 /** The moves the old commands made on the App, by command name. */
@@ -34,7 +34,7 @@ export class SelectionAdapter {
   }
 
   /** `snap` with the page's selection in place of the App's. */
-  overlay(snap: AppSnapshot): AppSnapshot {
+  overlay(snap: PageView): PageView {
     const tab = this.owns();
     if (tab === null) return snap;
     const picked = this.picked.get(tab);
@@ -56,7 +56,7 @@ export class SelectionAdapter {
 type Picked = { path: string; hunk: number };
 
 /** Where a selection or a move lands on `snap`, by the engine's rules; null when it stays. */
-function target(command: string, args: Args, snap: AppSnapshot): Picked | null {
+function target(command: string, args: Args, snap: PageView): Picked | null {
   const files = snap.files;
   const selected: FileSnapshot | undefined = files[snap.selected_file];
   const fileAt = (sourceIndex: number | null): Picked | null => {

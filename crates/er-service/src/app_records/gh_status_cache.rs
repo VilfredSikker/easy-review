@@ -6,10 +6,10 @@ use anyhow::Result;
 use er_store::{Artifact, Loaded};
 use serde::{Deserialize, Serialize};
 
-use crate::app_records::sidebar::GithubStatusSnapshot;
+use crate::app_records::sidebar::GithubStatusRecord;
 
 /// Live GitHub status cache: keyed by `(owner, repo, pr number)`.
-type GithubStatusCache = HashMap<(String, String, u64), GithubStatusSnapshot>;
+type GithubStatusCache = HashMap<(String, String, u64), GithubStatusRecord>;
 
 /// Ticket for a status fetch, taken when the fetch starts. Tickets only grow;
 /// they number fetches within this process, so they are never persisted.
@@ -29,7 +29,7 @@ pub fn store_fetched(
     cache: &Mutex<GithubStatusCache>,
     key: (String, String, u64),
     ticket: u64,
-    mut snap: GithubStatusSnapshot,
+    mut snap: GithubStatusRecord,
 ) -> bool {
     let Ok(mut g) = cache.lock() else {
         return false;
@@ -69,7 +69,7 @@ pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 struct PersistedGhStatusEntry {
     key: (String, String, u64),
-    entry: GithubStatusSnapshot,
+    entry: GithubStatusRecord,
 }
 
 /// Build the persisted records from the live cache. Pure (no I/O, no locks) so
@@ -169,8 +169,8 @@ pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64)
 mod tests {
     use super::*;
 
-    fn make_snapshot(owner: &str, repo: &str, number: u64) -> GithubStatusSnapshot {
-        GithubStatusSnapshot {
+    fn make_snapshot(owner: &str, repo: &str, number: u64) -> GithubStatusRecord {
+        GithubStatusRecord {
             owner: owner.to_string(),
             repo: repo.to_string(),
             number,

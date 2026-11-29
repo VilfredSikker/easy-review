@@ -4,7 +4,7 @@
   import FileTree from "$lib/components/FileTree.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
   import RightPanel from "$lib/components/RightPanel.svelte";
-  import type { AppSnapshot } from "$lib/pageTypes";
+  import type { PageView } from "$lib/pageTypes";
 
   interface PinnedItem {
     id: string;
@@ -27,7 +27,7 @@
   }
 
   interface Props {
-    snapshot: AppSnapshot;
+    snapshot: PageView;
     pinned?: PinnedItem[];
     projects?: ProjectGroup[];
     /** The label shown after "Review" in the titlebar chip — mock uses the project name, not the branch. */

@@ -214,10 +214,10 @@ pub fn post_tips(service: &ServiceHost, target: &ProbeTarget, tips: RemoteTips) 
 /// Active-branch watcher status. Set by the desktop background thread that
 /// watches the working tree of the currently active local-branch tab.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct WatchStatusSnapshot {
+pub struct WatchStatusRecord {
     pub active: bool,
     pub branch: Option<String>,
     pub root_path: Option<String>,
 }
 
-pub type WatchStatusState = Arc<Mutex<WatchStatusSnapshot>>;
+pub type WatchStatusState = Arc<Mutex<WatchStatusRecord>>;
