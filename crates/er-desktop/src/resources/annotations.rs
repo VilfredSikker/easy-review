@@ -17,8 +17,6 @@ use er_service::TabContent;
 
 use crate::state::DesktopState;
 
-mod review;
-
 /// `annotations(tab)` from the AI section the tab's workspace published. A
 /// listed tab nothing loaded posts `LoadTab` and answers empty at version 0.
 pub fn annotations(
@@ -76,7 +74,7 @@ pub fn review_json(
         return Ok((0, Resource::ReviewJson(ReviewJson::default())));
     };
     let scope = content.tab.identity().storage_branch_scope();
-    let json = review::review_projection(
+    let json = super::annotation_review::review_projection(
         &content.context.er_dir,
         &content.context.branch_diff_hash,
         scope,
@@ -91,7 +89,7 @@ pub fn review_revisions(
 ) -> Result<(u64, Resource), ErError> {
     let revisions = loaded(desktop, wire)?.map_or_else(Vec::new, |content| {
         let context = &content.context;
-        review::review_revisions(
+        super::annotation_review::review_revisions(
             &context.repo_root,
             &context.er_dir,
             &context.branch_diff_hash,
