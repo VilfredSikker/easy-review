@@ -308,12 +308,11 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             })?;
         }
         Command::OpenInboxItem { id, replace } => {
-            crate::route_helpers::service_open_inbox_item(desktop, &id, replace)
-                .map_err(refused)?;
+            super::tab_open::service_open_inbox_item(desktop, &id, replace).map_err(refused)?;
             opened = Some(super::tabs::opened(desktop));
         }
         Command::PrefetchInboxItem { id } => {
-            crate::route_helpers::prefetch_inbox_target(&id, desktop).map_err(refused)?;
+            super::tab_open::prefetch_inbox_target(&id, desktop).map_err(refused)?;
         }
         // Other owners apply these; `send::apply` routes them there.
         other @ (Command::ReloadSettings

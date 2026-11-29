@@ -9,7 +9,8 @@ use er_service::{Command, OpenTarget};
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
-use crate::route_helpers::{service_open_remote_pr, DesktopState};
+use crate::resources::tab_open::service_open_remote_pr;
+use crate::route_helpers::DesktopState;
 
 const REMOTE: &str = "acme/widgets";
 

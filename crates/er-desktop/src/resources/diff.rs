@@ -300,7 +300,7 @@ fn remember_synced_diff(
         project_id: project.id.clone(),
         repo_root: project.root_path.clone(),
         pr_number: pr.number,
-        freshness: route_helpers::freshness_from_pr_info(pr, head),
+        freshness: super::pr_open_freshness::freshness_from_pr_info(pr, head),
     };
     if let Err(error) = desktop.service.registry().send(command) {
         log::warn!("er-desktop: the synced PR's open cache was not warmed: {error}");

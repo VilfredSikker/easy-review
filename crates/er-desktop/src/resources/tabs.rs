@@ -13,9 +13,10 @@ use er_protocol::{
 use er_service::{resolve_tab_key, wire_tab_key, AppCommand};
 
 use super::content_routes;
+use super::pr_open_freshness::PrOpenHint;
 use super::send::Effects;
+use super::tab_open;
 use crate::browser_webview::{webview_step, TabWebviews};
-use crate::route_helpers;
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState};
 
@@ -28,7 +29,7 @@ pub enum Routed {
 /// Applies `command` when it is a tab command or an open.
 pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) -> Routed {
     let applied = match command {
-        Command::NewTab => route_helpers::service_new_tab(desktop)
+        Command::NewTab => tab_open::service_new_tab(desktop)
             .map_err(refused)
             .map(|()| opened(desktop)),
         Command::CloseTab { key } => close(desktop, key),
@@ -47,7 +48,7 @@ pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) ->
             pr_number,
             replace,
         } => open(desktop, || {
-            route_helpers::service_open_pr_review(desktop, project_id, pr_number, Some(replace))
+            tab_open::service_open_pr_review(desktop, project_id, pr_number, Some(replace))
         }),
         Command::OpenRemotePr {
             owner,
@@ -55,10 +56,10 @@ pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) ->
             number,
             replace,
         } => open(desktop, || {
-            route_helpers::service_open_remote_pr(desktop, owner, repo, number, Some(replace))
+            tab_open::service_open_remote_pr(desktop, owner, repo, number, Some(replace))
         }),
         Command::OpenPrUrl { url, replace } => open(desktop, || {
-            route_helpers::service_open_pr_url(desktop, url, Some(replace))
+            tab_open::service_open_pr_url(desktop, url, Some(replace))
         }),
         Command::OpenLocalBranch {
             project_id,
@@ -73,23 +74,21 @@ pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) ->
             branch,
             replace,
         } => open(desktop, || {
-            route_helpers::service_open_project_branch(desktop, project_id, branch, replace)
+            tab_open::service_open_project_branch(desktop, project_id, branch, replace)
         }),
         Command::OpenWorktree => match (effects.pick_folder)() {
-            Some(path) => open(desktop, || {
-                route_helpers::service_open_folder(desktop, path)
-            }),
+            Some(path) => open(desktop, || tab_open::service_open_folder(desktop, path)),
             None => Ok(Ack::default()),
         },
         Command::SetActiveProject { project_id } => open(desktop, || {
-            route_helpers::service_set_active_project(desktop, &project_id)
+            tab_open::service_set_active_project(desktop, &project_id)
         }),
         Command::PrefetchPrOpen {
             project_id,
             pr_number,
             hint,
         } => {
-            let hint = route_helpers::PrOpenHint {
+            let hint = PrOpenHint {
                 base_ref: hint.base_ref,
                 head_ref: hint.head_ref,
                 head_oid: hint.head_oid,
@@ -97,7 +96,7 @@ pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) ->
                 title: String::new(),
                 author: String::new(),
             };
-            route_helpers::prefetch_pr_open_impl(project_id, pr_number, hint, desktop)
+            tab_open::prefetch_pr_open_impl(project_id, pr_number, hint, desktop)
                 .map(|()| Ack::default())
                 .map_err(refused)
         }
@@ -105,7 +104,7 @@ pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) ->
             owner,
             repo,
             number,
-        } => route_helpers::prefetch_remote_pr_open_impl(owner, repo, number, desktop)
+        } => tab_open::prefetch_remote_pr_open_impl(owner, repo, number, desktop)
             .map(|()| Ack::default())
             .map_err(refused),
         Command::UpdateTabBrowser {
