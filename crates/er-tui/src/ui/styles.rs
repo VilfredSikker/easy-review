@@ -217,8 +217,8 @@ pub fn status_modified() -> Style {
     Style::default().fg(YELLOW()).add_modifier(Modifier::BOLD)
 }
 
-pub fn status_style(status: &er_engine::git::FileStatus) -> Style {
-    use er_engine::git::FileStatus;
+pub fn status_style(status: &er_service::front_end::git::FileStatus) -> Style {
+    use er_service::front_end::git::FileStatus;
     match status {
         FileStatus::Added => status_added(),
         FileStatus::Deleted => status_deleted(),

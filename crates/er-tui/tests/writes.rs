@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-const STORE: [&str; 28] = [
+const STORE: [&str; 29] = [
     "save_reviewed",
     "update_reviewed",
     "save_config",
@@ -22,6 +22,7 @@ const STORE: [&str; 28] = [
     "update_notes(",
     "update_github_comments(",
     "save_session(",
+    "save_view_file(",
     "save_snapshot",
     "write_text",
     "write_durable",
@@ -413,7 +414,7 @@ fn no_tui_module_writes_for_itself() {
             .chain(&FILES);
         for needle in needles {
             let allowed = match *needle {
-                "save_session(" => name == "service/session.rs",
+                "save_view_file(" => name == "service/session.rs",
                 _ if FILES.contains(needle) || INSTALL.contains(needle) => name == "update.rs",
                 // The legacy projects import runs once per machine, at start.
                 "first_launch::notice" => name == "service/shell.rs",

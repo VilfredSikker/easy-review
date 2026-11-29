@@ -1,8 +1,8 @@
 use super::{AiSummaryAction, HistoryAction, NormalAction, TourAction, TuiAction};
 use crate::screen::Screen;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_engine::ai::PanelContent;
-use er_engine::tab_identity::DiffMode;
+use er_service::front_end::ai::PanelContent;
+use er_service::front_end::tab_identity::DiffMode;
 
 /// Normal mode tries its key groups in a fixed order: the global keys, the
 /// focused panel, the keys every diff mode shares, then History's, Tour's or

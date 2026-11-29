@@ -2,7 +2,7 @@
 //! rebuilt whenever the view's revision moves; each edit goes to the settings
 //! actor as a command, which owns the write and the save (ADR 0069).
 
-use er_engine::config::{
+use er_service::front_end::config::{
     config_hub_items_for_scope, AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig,
     SettingsScope, AUTO_EFFORT,
 };

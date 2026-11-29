@@ -4,8 +4,8 @@
 //! counts come from the engine's `AiState` methods, as on the App path;
 //! nothing here orders them.
 
-use er_engine::ai::{annotation_store, CommentRef, CommentType, HintType};
-use er_engine::git::{DiffFile, DiffLine};
+use er_service::front_end::ai::{annotation_store, CommentRef, CommentType, HintType};
+use er_service::front_end::git::{DiffFile, DiffLine};
 use er_service::{AnnotationTarget, Command, TabContent};
 use tui_textarea::TextArea;
 

@@ -13,11 +13,11 @@ use crossterm::execute;
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
-use er_engine::github::BranchPrProbe;
-use er_engine::review_flow_driver::ReviewFlowResults;
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabKind;
-use er_engine::TabKey;
+use er_service::front_end::github::BranchPrProbe;
+use er_service::front_end::review_flow_driver::ReviewFlowResults;
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::tabs_record::TabKind;
+use er_service::front_end::TabKey;
 use er_service::{
     Command, Event, Reply, ReplyReceiver, RunReceiver, RunRequest, ServiceHost, SettingsCommand,
     TabContent, WorkspaceError,
@@ -82,14 +82,15 @@ const RELOAD_TRIES: u8 = 3;
 /// until the user quits. `updates` answers a newer release's version once
 /// the update check finds one; the loop never waits for it.
 pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
-    let ports = er_engine::ports::Ports::cli();
+    let ports = er_service::front_end::Ports::cli();
     let start = startup::plan(args, &ports)?;
     let (tx, events) = std::sync::mpsc::channel();
     let git = Arc::clone(&ports.git);
-    let host = ServiceHost::new(ports, er_engine::config::managed_config_path()).with_events(tx);
+    let host = ServiceHost::new(ports, er_service::front_end::config::managed_config_path())
+        .with_events(tx);
     let mut shell = Shell::start(host, events, &start, git)?;
     shell.listen_for_update(updates);
-    shell.first_launch(er_engine::first_launch::notice());
+    shell.first_launch(er_service::front_end::first_launch::notice());
     let mut highlighter = Highlighter::new();
 
     enable_raw_mode()?;
@@ -180,7 +181,7 @@ pub struct Shell {
     stacks_reading: HashSet<TabKey>,
     /// Each tab's worktrees, from the list its Open hub's last opening asked
     /// for; none until that list lands.
-    worktrees: HashMap<TabKey, Vec<er_engine::git::Worktree>>,
+    worktrees: HashMap<TabKey, Vec<er_service::front_end::git::Worktree>>,
     /// The update check, until it answers.
     updates: Option<Receiver<String>>,
     /// The clipboard and the editor.
@@ -227,7 +228,7 @@ impl Shell {
         host: ServiceHost,
         events: Receiver<Event>,
         start: &Start,
-        git: Arc<dyn er_git::Git>,
+        git: Arc<dyn er_service::front_end::Git>,
     ) -> anyhow::Result<Self> {
         let (keys, pending) = startup::open(&host, start)?;
         let mut view = TuiView::default();
@@ -722,7 +723,10 @@ impl Shell {
     }
 
     /// The active tab's actor's flow on `er_dir`.
-    fn live_flow(&self, er_dir: &str) -> Option<er_engine::ai::review_flow::ReviewFlow> {
+    fn live_flow(
+        &self,
+        er_dir: &str,
+    ) -> Option<er_service::front_end::ai::review_flow::ReviewFlow> {
         let (_, workspace, _) = self.active()?;
         let view = self.host.published_view(&workspace)?;
         view.review_flow(er_dir).map(|live| live.flow.clone())
@@ -799,10 +803,9 @@ impl Shell {
         let Some((key, _, Some(content))) = self.active() else {
             return;
         };
-        let shows_log = self
-            .view
-            .tab(key)
-            .is_some_and(|state| state.panel == Some(er_engine::ai::PanelContent::AgentLog));
+        let shows_log = self.view.tab(key).is_some_and(|state| {
+            state.panel == Some(er_service::front_end::ai::PanelContent::AgentLog)
+        });
         if shows_log && agent_log::any_running(self.host.tasks(), &content.context.er_dir) {
             self.redraw = true;
         }
@@ -1218,7 +1221,7 @@ impl Shell {
             hub.follow(content, reading, known);
         }
         let state = self.view.tab(key)?;
-        let shows_log = state.panel == Some(er_engine::ai::PanelContent::AgentLog);
+        let shows_log = state.panel == Some(er_service::front_end::ai::PanelContent::AgentLog);
         let jobs: Jobs = agent_log::read(self.host.tasks(), &content.context.er_dir, shows_log);
         let frame = tui_view::Frame {
             tab_names,
@@ -1628,7 +1631,7 @@ impl Shell {
                 return;
             }
             A::StartQuestion => {
-                let question = er_engine::ai::CommentType::Question;
+                let question = er_service::front_end::ai::CommentType::Question;
                 if threads::start(state, content, question, split) {
                     self.view.input_mode = Mode::Comment;
                 }
@@ -2855,7 +2858,7 @@ impl Shell {
 
     /// Hands the text to the clipboard on the loop, as the App does; a
     /// failure says so and the loop goes on.
-    fn clipboard(&mut self, built: er_engine::copy_text::Built) {
+    fn clipboard(&mut self, built: er_service::front_end::copy_text::Built) {
         let message = match built {
             Ok(copied) => match self.launch.clipboard(&copied.text) {
                 Ok(()) => copied.notice,
@@ -2871,7 +2874,7 @@ impl Shell {
     fn edit_file(
         &mut self,
         content: &TabContent,
-        file: Option<&er_engine::git::DiffFile>,
+        file: Option<&er_service::front_end::git::DiffFile>,
         hunk: usize,
     ) {
         if content.tab.identity().is_remote() {
@@ -3090,6 +3093,6 @@ impl Shell {
 /// A PR URL's `owner/repo`: a stack layer can live in another repo than
 /// the tab, so its browser open names the URL's.
 fn github_pr_slug(url: &str) -> Option<String> {
-    let pr = er_engine::github::parse_github_pr_url(url)?;
+    let pr = er_service::front_end::github::parse_github_pr_url(url)?;
     Some(format!("{}/{}", pr.owner, pr.repo))
 }

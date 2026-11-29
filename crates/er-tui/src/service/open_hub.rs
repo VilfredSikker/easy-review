@@ -2,7 +2,7 @@
 //! "Switch worktree" reads the worktree list the hub's opening asked the
 //! service for, so it stays disabled until that list lands.
 
-use er_engine::TabKey;
+use er_service::front_end::TabKey;
 use er_service::TabContent;
 
 use crate::input::keys::OverlayAction;

@@ -14,7 +14,7 @@ use crossterm::{
     execute,
     terminal::{disable_raw_mode, LeaveAlternateScreen},
 };
-use er_engine::{github, uninstall};
+use er_service::front_end::{github, uninstall};
 use std::io::{self, Write};
 
 /// Terminal UI for reviewing git diffs
@@ -152,13 +152,10 @@ fn run_uninstall(yes: bool, dry_run: bool, opts: uninstall::UninstallOptions) ->
 }
 
 fn main() -> Result<()> {
-    er_engine::env_path::init_cli_path();
+    er_service::front_end::init_cli_path();
     install_panic_hook();
     if cfg!(debug_assertions) {
-        er_engine::store_registry::startup_audit(
-            er_engine::store_registry::FrontEnd::Tui,
-            &er_engine::store_registry::registry(),
-        );
+        er_service::front_end::store_audit(er_service::front_end::FrontEnd::Tui);
     }
     let cli = Cli::parse();
 

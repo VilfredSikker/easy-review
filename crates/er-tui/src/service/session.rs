@@ -5,9 +5,9 @@
 //! It lives in the tab's bucket, where the old TUI kept it, so a session from
 //! before 1.0 restores.
 
-use er_engine::ai::CommentType;
-use er_engine::session_store::{self, SessionState};
-use er_engine::tab_identity::DiffMode;
+use er_service::front_end::ai::CommentType;
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::view_file::{load_view_file, save_view_file, SessionState};
 use er_service::TabContent;
 use tui_textarea::TextArea;
 
@@ -15,25 +15,20 @@ use super::tui_view::{Draft, TabViewState};
 
 /// The session saved in the tab's bucket. A remote tab has none.
 pub fn load(content: &TabContent) -> Option<SessionState> {
-    let scope = scope(content)?;
-    session_store::load_session(&er_engine::store_registry::store(), &scope)
+    let er_dir = er_dir(content)?;
+    load_view_file(er_dir)
 }
 
 /// Saves `state` as the tab's session. A remote tab saves nothing.
 pub fn save(content: &TabContent, state: &TabViewState) -> anyhow::Result<()> {
-    let Some(scope) = scope(content) else {
+    let Some(er_dir) = er_dir(content) else {
         return Ok(());
     };
-    let session = capture(content, state);
-    session_store::save_session(&er_engine::store_registry::store(), &scope, &session)?;
-    Ok(())
+    save_view_file(er_dir, &capture(content, state))
 }
 
-fn scope(content: &TabContent) -> Option<er_store::Scope> {
-    if content.context.is_remote {
-        return None;
-    }
-    er_store::Scope::dir(&content.context.er_dir).ok()
+fn er_dir(content: &TabContent) -> Option<&str> {
+    (!content.context.is_remote).then_some(&*content.context.er_dir)
 }
 
 /// The session for `state` on `content`'s diff.

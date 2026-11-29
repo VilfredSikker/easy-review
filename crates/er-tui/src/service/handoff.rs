@@ -15,11 +15,11 @@ struct Os;
 
 impl Launch for Os {
     fn clipboard(&self, text: &str) -> anyhow::Result<()> {
-        er_engine::os_launch::copy_to_clipboard(text)
+        er_service::front_end::os_launch::copy_to_clipboard(text)
     }
 
     fn editor(&self, repo_root: &str, path: &Path, line: usize) -> anyhow::Result<()> {
-        er_engine::os_launch::open_editor(repo_root, path, line)
+        er_service::front_end::os_launch::open_editor(repo_root, path, line)
     }
 }
 

@@ -3,7 +3,7 @@
 //! host's worker and queued on its task host (ADR 0074): a key only asks for
 //! it, and the reply says whether the planner took it.
 
-use er_engine::config::ErConfig;
+use er_service::front_end::config::ErConfig;
 use er_service::{Command, ReviewArtifact, RunRequest, TabContent};
 
 use super::ai_picker::HubFacts;
@@ -225,7 +225,7 @@ pub fn hub_row(label: &str, facts: &HubFacts, via: &str) -> Option<(String, bool
 
 /// The Specialized review picker: one row per expert lens.
 pub fn expert_rows() -> Vec<Row> {
-    er_engine::ai::EXPERTS
+    er_service::front_end::ai::EXPERTS
         .iter()
         .map(|expert| {
             let request = RunRequest::Expert {

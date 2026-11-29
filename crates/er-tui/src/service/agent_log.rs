@@ -4,8 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
-use er_engine::TabKey;
+use er_service::front_end::agent_log::{AgentLogEntry, AgentLogSource};
+use er_service::front_end::TabKey;
 use er_service::TaskHost;
 
 use crate::screen::view;

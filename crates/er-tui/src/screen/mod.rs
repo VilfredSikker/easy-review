@@ -4,11 +4,11 @@
 pub mod view;
 pub mod watched;
 
-use er_engine::ai::{AiState, CommentType, InlineLayers, PanelContent, ReviewFocus};
-use er_engine::config::ErConfig;
-use er_engine::git::{CommitInfo, DiffFile, ProdDiffStats, WatchedFile};
-use er_engine::github::PrOverviewData;
-use er_engine::tab_identity::DiffMode;
+use er_service::front_end::ai::{AiState, CommentType, InlineLayers, PanelContent, ReviewFocus};
+use er_service::front_end::config::ErConfig;
+use er_service::front_end::git::{CommitInfo, DiffFile, ProdDiffStats, WatchedFile};
+use er_service::front_end::github::PrOverviewData;
+use er_service::front_end::tab_identity::DiffMode;
 use std::collections::HashMap;
 use tui_textarea::TextArea;
 use watched::SnapshotDiff;

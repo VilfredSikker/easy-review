@@ -57,7 +57,8 @@ actor and one app registry, each started on first use.
   the App, from calling `send_and_wait` or `recv_timeout`, from writing or
   discovering settings itself, and from starting a thread. Three threads are
   allowed, each a reader: the watched-file reader (`service/watched.rs`), which
-  the scan holds to er-git's read functions; the PR probe
+  the scan holds to the service's watched-file reads
+  (`crates/er-service/src/front_end/watched.rs`); the PR probe
   (`service/pr_probe.rs`), whose calls `github_tests` checks; and the
   background update check `main.rs` starts from `update.rs`, whose result the
   loop reads without waiting. A test holds a load on a gated git port and

@@ -7,8 +7,8 @@
 //! tab (P75.1), and the Review rows send flow requests (P74.3). The
 //! Specialized review and the Verify hubs are pickers here too.
 
-use er_engine::ai::AiState;
-use er_engine::config::{effort_display_label, AiHubConfig, ErConfig};
+use er_service::front_end::ai::AiState;
+use er_service::front_end::config::{effort_display_label, AiHubConfig, ErConfig};
 use er_service::{SettingsCommand, SettingsView};
 
 use super::ai_runs::{self, Choice, Start};
@@ -87,7 +87,7 @@ impl HubFacts {
             comment_count: ai
                 .github_comments
                 .as_ref()
-                .map_or(0, er_engine::ai::count_eligible_github_comments),
+                .map_or(0, er_service::front_end::ai::count_eligible_github_comments),
             flow,
         }
     }

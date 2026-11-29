@@ -9,14 +9,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use er_engine::ai::{CommentType, InlineLayers, PanelContent, ReviewFocus};
-use er_engine::config::{ErConfig, FileKindRepoConfig, RiskRules};
-use er_engine::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
-use er_engine::git::{DiffFile, DiffHunk, LineType, ProdDiffStats};
-use er_engine::navigation::{self, FileMove, LineCursor, LineMove};
-use er_engine::tab_identity::DiffMode;
-use er_engine::visible_files::{filtered_reviewed_count, FileListView};
-use er_engine::TabKey;
+use er_service::front_end::ai::{CommentType, InlineLayers, PanelContent, ReviewFocus};
+use er_service::front_end::config::{ErConfig, FileKindRepoConfig, RiskRules};
+use er_service::front_end::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
+use er_service::front_end::git::{DiffFile, DiffHunk, LineType, ProdDiffStats};
+use er_service::front_end::navigation::{self, FileMove, LineCursor, LineMove};
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::visible_files::{filtered_reviewed_count, FileListView};
+use er_service::front_end::TabKey;
 use er_service::{SettingsView, TabContent};
 use tui_textarea::TextArea;
 

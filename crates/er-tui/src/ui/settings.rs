@@ -7,7 +7,7 @@ use ratatui::{
 
 use super::styles;
 use crate::screen::view::ConfigEditState;
-use er_engine::config::{ConfigItem, ErConfig, SettingsScope};
+use er_service::front_end::config::{ConfigItem, ErConfig, SettingsScope};
 
 /// Render the config hub overlay
 pub fn render_config_hub(

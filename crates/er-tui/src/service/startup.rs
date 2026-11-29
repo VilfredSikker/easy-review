@@ -2,9 +2,9 @@
 //! loaded on its workspace's actor.
 
 use anyhow::Context;
-use er_engine::github;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use er_service::front_end::github;
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, Command, Reply, ReplyReceiver, ServiceHost};
 
 /// The command line's targets and flags, as `main` parsed them.
@@ -40,7 +40,7 @@ pub struct Start {
 /// `--pr` makes the first tab that PR. Reads the repo roots, and for `--pr`
 /// the origin's `owner/repo`, which the port parses from the remote URL.
 /// A `--remote` or `--pr` start first checks that `gh` works, as the App's.
-pub fn plan(args: &Args, ports: &er_engine::ports::Ports) -> anyhow::Result<Start> {
+pub fn plan(args: &Args, ports: &er_service::front_end::Ports) -> anyhow::Result<Start> {
     let git = &*ports.git;
     let mut start = Start {
         filter: args.filter.clone(),

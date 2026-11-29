@@ -4,8 +4,8 @@
 //! keeps its draft and its client id, so a resend finds the comment an
 //! unknown outcome may have made (ADR 0053).
 
-use er_engine::ai::{annotation_store, CommentRef, CommentType};
-use er_engine::github_post::NO_PR_FOR_COMMENT;
+use er_service::front_end::ai::{annotation_store, CommentRef, CommentType};
+use er_service::front_end::github_post::NO_PR_FOR_COMMENT;
 use er_service::{
     AnnotationTarget, Command, ReviewEvent, ReviewLineTarget, SyncSource, TabContent,
     EARLIER_VERSION_POSTED,

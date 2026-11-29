@@ -1,6 +1,6 @@
 //! The watched files on the flag path (P69.2). The list and the selected
-//! file's snapshot diff are read on one worker thread through er-git's read
-//! functions, so no key waits on the disk, and in snapshot mode no frame
+//! file's snapshot diff are read on one worker thread through the service's
+//! watched-file reads, so no key waits on the disk, and in snapshot mode no frame
 //! does. In content mode the shared renderer still reads the file during the
 //! draw, as the App's does (left from P63). A snapshot save or a delete is a
 //! service command; this module writes nothing.
@@ -10,11 +10,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use er_engine::config::WatchedConfig;
-use er_engine::TabKey;
-use er_git::{Git, WatchedFile};
-
-use crate::screen::watched::SnapshotDiff;
+use er_service::front_end::config::WatchedConfig;
+use er_service::front_end::watched::{scan, snapshot_diff, SnapshotDiff, WatchedFile};
+use er_service::front_end::{Git, TabKey};
 
 /// How often the active tab's watched files are listed again, as the App's
 /// rescan.
@@ -152,13 +150,7 @@ fn read(git: &dyn Git, request: Request) -> Landed {
             root,
             patterns,
         } => {
-            let files = er_git::discover_watched_files(&root, &patterns).unwrap_or_default();
-            let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-            let ignored = git.gitignored_paths(&root, &paths);
-            let not_ignored = paths
-                .into_iter()
-                .filter(|path| !ignored.contains(path))
-                .collect();
+            let (files, not_ignored) = scan(git, &root, &patterns);
             Landed::Scanned {
                 key,
                 generation,
@@ -172,14 +164,7 @@ fn read(git: &dyn Git, request: Request) -> Landed {
             path,
             snapshots,
         } => {
-            let diff = match er_git::read_watched_snapshot_diff(&root, &path, &snapshots) {
-                Ok(Some(raw)) if raw.is_empty() => SnapshotDiff::Unchanged,
-                Ok(Some(raw)) => {
-                    SnapshotDiff::Changed(er_engine::git::parse_diff(&raw).into_iter().next())
-                }
-                Ok(None) => SnapshotDiff::Created,
-                Err(_) => SnapshotDiff::Unreadable,
-            };
+            let diff = snapshot_diff(&root, &path, &snapshots);
             Landed::Diff { key, path, diff }
         }
     }

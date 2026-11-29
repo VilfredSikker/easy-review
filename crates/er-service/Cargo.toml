@@ -12,6 +12,10 @@ description = "Workspace actor and use cases for easy-review"
 # agent the task tests run, and the agent runtime's refusal of real provider
 # CLIs.
 test-support = ["er-agent/test-support"]
+# The front ends' own effects (`front_end::watch`, `front_end::highlight`).
+# Off by default, so the service's own graph stays headless.
+watch = ["er-engine/watch"]
+highlight = ["er-engine/highlight"]
 
 [dependencies]
 # P40's actor reads these types; declared here so P40 is manifest-free.
@@ -37,6 +41,8 @@ er-agent = { path = "../er-agent", features = ["test-support"] }
 # The thread-scoped storage root is behind this feature on the engine.
 er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
 tempfile = "3"
+# The manifest test reads the feature table.
+toml.workspace = true
 
 [lints]
 workspace = true

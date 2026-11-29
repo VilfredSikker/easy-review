@@ -10,7 +10,9 @@ use super::file_tree::shorten_path;
 use super::styles;
 use super::utils::{horizontal_rule, word_wrap};
 use crate::screen::Screen;
-use er_engine::ai::{CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel};
+use er_service::front_end::ai::{
+    CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel,
+};
 
 // PR check conclusion display helpers
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
@@ -463,8 +465,11 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
 
 /// A file's findings in the File panel's order: resolved last, then by how
 /// much the grade can be trusted, the place and the severity.
-fn sorted_file_findings(fr: &er_engine::ai::ErFileReview) -> Vec<&er_engine::ai::Finding> {
-    let mut sorted_findings: Vec<&er_engine::ai::Finding> = fr.findings.iter().collect();
+fn sorted_file_findings(
+    fr: &er_service::front_end::ai::ErFileReview,
+) -> Vec<&er_service::front_end::ai::Finding> {
+    let mut sorted_findings: Vec<&er_service::front_end::ai::Finding> =
+        fr.findings.iter().collect();
     sorted_findings.sort_by(|a, b| {
         let sev_ord = |r: &RiskLevel| match r {
             RiskLevel::High => 0,
@@ -489,10 +494,10 @@ fn sorted_file_findings(fr: &er_engine::ai::ErFileReview) -> Vec<&er_engine::ai:
 /// that pass the Gate, with duplicates collapsed and security first. The
 /// flag path's panel j/k steps through this list.
 pub fn drawn_file_findings<'a>(
-    ai: &'a er_engine::ai::AiState,
-    layers: &er_engine::ai::InlineLayers,
+    ai: &'a er_service::front_end::ai::AiState,
+    layers: &er_service::front_end::ai::InlineLayers,
     path: &'a str,
-) -> Vec<&'a er_engine::ai::Finding> {
+) -> Vec<&'a er_service::front_end::ai::Finding> {
     let Some(fr) = ai.file_review(path).filter(|_| layers.show_ai_findings) else {
         return Vec::new();
     };
@@ -505,10 +510,10 @@ pub fn drawn_file_findings<'a>(
 /// duplicates collapsed. The renderer draws these, and the flag path's j/k
 /// steps through them.
 fn file_finding_rows<'a>(
-    ai: &'a er_engine::ai::AiState,
-    layers: &er_engine::ai::InlineLayers,
+    ai: &'a er_service::front_end::ai::AiState,
+    layers: &er_service::front_end::ai::InlineLayers,
     path: &'a str,
-    fr: &'a er_engine::ai::ErFileReview,
+    fr: &'a er_service::front_end::ai::ErFileReview,
 ) -> FindingRows<'a> {
     let passing = sorted_file_findings(fr)
         .into_iter()
@@ -518,16 +523,16 @@ fn file_finding_rows<'a>(
 }
 
 type FindingRows<'a> = (
-    Vec<&'a er_engine::ai::Finding>,
-    Vec<&'a er_engine::ai::Finding>,
+    Vec<&'a er_service::front_end::ai::Finding>,
+    Vec<&'a er_service::front_end::ai::Finding>,
 );
 
 fn project_file_findings<'a>(
     path: &'a str,
-    findings: impl IntoIterator<Item = &'a er_engine::ai::Finding>,
+    findings: impl IntoIterator<Item = &'a er_service::front_end::ai::Finding>,
     graded_keys: &std::collections::HashSet<String>,
-) -> Vec<&'a er_engine::ai::Finding> {
-    er_engine::ai::project_visible_findings(
+) -> Vec<&'a er_service::front_end::ai::Finding> {
+    er_service::front_end::ai::project_visible_findings(
         findings.into_iter().map(|finding| (path, finding)),
         graded_keys,
     )
@@ -537,10 +542,10 @@ fn project_file_findings<'a>(
 }
 
 fn security_first<'a>(
-    findings: &[&'a er_engine::ai::Finding],
+    findings: &[&'a er_service::front_end::ai::Finding],
 ) -> (
-    Vec<&'a er_engine::ai::Finding>,
-    Vec<&'a er_engine::ai::Finding>,
+    Vec<&'a er_service::front_end::ai::Finding>,
+    Vec<&'a er_service::front_end::ai::Finding>,
 ) {
     findings
         .iter()
@@ -548,7 +553,7 @@ fn security_first<'a>(
         .partition(|finding| finding.is_security_stage())
 }
 
-fn finding_display_tag(finding: &er_engine::ai::Finding) -> String {
+fn finding_display_tag(finding: &er_service::front_end::ai::Finding) -> String {
     let mut tag = finding.lens_category_tag();
     if finding.providers.len() >= 2 {
         let provider_tag = format!("{} providers", finding.providers.len());
@@ -565,7 +570,7 @@ fn finding_display_tag(finding: &er_engine::ai::Finding) -> String {
 fn push_arbiter_effect(
     lines: &mut Vec<Line<'_>>,
     screen: &Screen,
-    findings: &[er_engine::ai::Finding],
+    findings: &[er_service::front_end::ai::Finding],
 ) {
     let tab = &screen.tab;
     let ai = screen.data.ai;
@@ -629,7 +634,7 @@ fn push_arbiter_effect(
 fn push_finding(
     lines: &mut Vec<Line<'_>>,
     screen: &Screen,
-    finding: &er_engine::ai::Finding,
+    finding: &er_service::front_end::ai::Finding,
     file_stale: bool,
     max_w: usize,
 ) {
@@ -764,7 +769,7 @@ fn render_ai_summary<'a>(
     lines: &mut Vec<Line<'a>>,
     area: Rect,
     screen: &'a Screen<'a>,
-    ai: &'a er_engine::ai::AiState,
+    ai: &'a er_service::front_end::ai::AiState,
 ) {
     let tab = &screen.tab;
     let ai_stale = ai.is_stale;
@@ -780,7 +785,8 @@ fn render_ai_summary<'a>(
     lines.push(Line::from(""));
 
     if let Some(ref triage) = ai.triage {
-        let triage_stale = !er_engine::ai::triage_is_fresh(triage, tab.branch_diff_hash);
+        let triage_stale =
+            !er_service::front_end::ai::triage_is_fresh(triage, tab.branch_diff_hash);
         let tag = if triage_stale { " [stale]" } else { "" };
         lines.push(Line::from(vec![Span::styled(
             format!(" Triage verdict{tag}"),
@@ -788,7 +794,7 @@ fn render_ai_summary<'a>(
                 .fg(styles::CYAN())
                 .add_modifier(Modifier::BOLD),
         )]));
-        let primary = er_engine::ai::verdict_primary_str(&triage.verdict.primary);
+        let primary = er_service::front_end::ai::verdict_primary_str(&triage.verdict.primary);
         lines.push(Line::from(vec![Span::styled(
             format!(" Next: {primary} ({})", triage.verdict.confidence),
             Style::default().fg(styles::BRIGHT()),
@@ -1086,7 +1092,7 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
     let max_w = area.width.saturating_sub(3) as usize;
     if !pr.url.is_empty() {
         // Short display that fits narrow panels: "owner/repo#N"
-        let display = er_engine::github::parse_github_pr_url(&pr.url)
+        let display = er_service::front_end::github::parse_github_pr_url(&pr.url)
             .map(|pr_ref| format!("{}/{}#{}", pr_ref.owner, pr_ref.repo, pr_ref.number))
             .unwrap_or_else(|| pr.url.clone());
         let url_style = Style::default()
@@ -1209,12 +1215,14 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         )]));
         lines.push(Line::from(""));
         // Deduplicate: keep latest review state per reviewer
-        let mut seen: std::collections::HashMap<&str, &er_engine::github::ReviewerStatus> =
-            std::collections::HashMap::new();
+        let mut seen: std::collections::HashMap<
+            &str,
+            &er_service::front_end::github::ReviewerStatus,
+        > = std::collections::HashMap::new();
         for r in &pr.reviewers {
             seen.insert(&r.login, r);
         }
-        let mut sorted_reviewers: Vec<&er_engine::github::ReviewerStatus> =
+        let mut sorted_reviewers: Vec<&er_service::front_end::github::ReviewerStatus> =
             seen.values().copied().collect();
         sorted_reviewers.sort_by(|a, b| a.login.cmp(&b.login));
         for reviewer in sorted_reviewers {
@@ -1381,8 +1389,8 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
 /// ` Reach: broad · guarded: feature_flag plates.move (src/x.ts:8)`, or
 /// nothing for triage from before reach existed. An unevidenced guard claim
 /// is left off, same as on the desktop.
-fn reach_line(reach: &er_engine::ai::TriageReach) -> Option<Line<'static>> {
-    use er_engine::ai::ReachLevel;
+fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'static>> {
+    use er_service::front_end::ai::ReachLevel;
     let color = match reach.level {
         ReachLevel::Unknown => return None,
         ReachLevel::Broad => styles::YELLOW(),

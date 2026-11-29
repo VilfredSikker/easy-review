@@ -11,13 +11,9 @@ name = "er"
 path = "src/main.rs"
 
 [dependencies]
-er-agent = { path = "../er-agent" }
-# Default features off, so the TUI names the engine features it uses.
-er-engine = { path = "../er-engine", default-features = false, features = ["watch", "highlight"] }
-er-git = { path = "../er-git" }
-er-service = { path = "../er-service" }
-# The view file is saved through the store.
-er-store = { path = "../er-store" }
+# The engine's types and the TUI's own effects come through the service's
+# `front_end` module, so this manifest names no other workspace crate.
+er-service = { path = "../er-service", features = ["watch", "highlight"] }
 # The builders' wire types.
 er-protocol = { path = "../er-protocol" }
 
@@ -40,8 +36,13 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 tempfile = "3"
 
 [dev-dependencies]
+# The run tests read the agent runtime's refusals of real provider CLIs.
+er-agent = { path = "../er-agent" }
 # Thread-scoped ER_STORAGE_ROOT override for tests that seed the projects record.
-er-engine = { path = "../er-engine", default-features = false, features = ["watch", "highlight", "test-support"] }
+er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
+# The tests' scripted git port and their store scopes.
+er-git = { path = "../er-git" }
+er-store = { path = "../er-store" }
 # The scripted GitHub port, for the flag-on `--pr` start.
 er-github = { path = "../er-github" }
 # The gated fake agent and the planning worker, for the flag-on run tests.
