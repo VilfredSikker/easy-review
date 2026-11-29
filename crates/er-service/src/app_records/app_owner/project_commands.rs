@@ -38,7 +38,8 @@ fn triage_project(id: &str) -> Result<(ProjectRecord, String), String> {
 
 impl AppOwner {
     /// Tracks `name` under its project once git confirms the branch exists
-    /// locally.
+    /// locally, then refreshes the project's metadata so its branch rows
+    /// follow.
     pub fn track_branch(&self, git: &dyn Git, project_id: &str, name: &str) -> Result<(), String> {
         let proj = project(project_id)?;
         let exists = git
@@ -48,10 +49,13 @@ impl AppOwner {
             return Err(format!("Branch '{name}' does not exist locally"));
         }
         self.add_tracked_branch(project_id, name)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        self.refresh_project_meta(git, project_id);
+        Ok(())
     }
 
-    /// Hides `name` from its project's list; the checked-out branch stays.
+    /// Hides `name` from its project's list, then refreshes the project's
+    /// metadata so its branch rows follow; the checked-out branch stays.
     pub fn untrack_branch(
         &self,
         git: &dyn Git,
@@ -67,7 +71,9 @@ impl AppOwner {
             );
         }
         self.remove_tracked_branch(project_id, name)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        self.refresh_project_meta(git, project_id);
+        Ok(())
     }
 
     /// The project's local branches neither checked out nor tracked.

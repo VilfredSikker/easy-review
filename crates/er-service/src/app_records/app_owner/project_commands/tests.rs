@@ -66,8 +66,7 @@ fn an_available_branch_error_names_the_command_once() {
 
 /// Tracking and untracking a branch write the record through the owner,
 /// and a branch git does not know, or the checked-out one, is refused with
-/// the command's text. The branch rows follow at the metadata refresh the
-/// command runs next.
+/// the command's text.
 #[test]
 fn a_branch_track_and_untrack_write_the_record() {
     in_storage(|| {
@@ -115,5 +114,42 @@ fn a_deleted_project_takes_its_remote_prs_when_none_shares_them() {
 
         owner.delete_project_and_its_prs("a").unwrap();
         assert!(owner.cached_pr("acme/a", |_| true).is_none());
+    });
+}
+
+/// A track and an untrack refresh the project's metadata themselves, so
+/// `branches` gains and loses the row with no other call.
+#[test]
+fn a_branch_track_and_untrack_move_the_branch_rows() {
+    in_storage(|| {
+        save(vec![project("a", "acme/a")]);
+        let owner = owner();
+        let git = er_git::FakeGit::default()
+            .with_show_ref_verify(Ok(true))
+            .with_current_branch(Ok("main".into()))
+            .with_current_branch_show(Ok("main".into()))
+            .with_rev_parse_verify(Ok(Some("0".repeat(40))))
+            .with_list_worktrees(Ok(Vec::new()))
+            .with_for_each_ref(Ok("main|origin/main\nfeature|origin/feature\n".into()))
+            .with_branch_merged(Ok(String::new()));
+        owner.refresh_meta(&git, "");
+        let key = ResourceKey::Branches {
+            project: "a".into(),
+        };
+        let lists_feature = |owner: &AppOwner| {
+            let (_, branches) = owner.branches("a");
+            branches.local_branches.iter().any(|b| b.name == "feature")
+        };
+        assert!(!lists_feature(&owner), "feature is not tracked yet");
+        let listed = version(&owner, &key);
+
+        owner.track_branch(&git, "a", "feature").unwrap();
+        assert!(lists_feature(&owner), "the track left the rows stale");
+        let tracked = version(&owner, &key);
+        assert!(tracked > listed, "the track did not move branches");
+
+        owner.untrack_branch(&git, "a", "feature").unwrap();
+        assert!(!lists_feature(&owner), "the untrack left the rows stale");
+        assert!(version(&owner, &key) > tracked, "the untrack did not move branches");
     });
 }
