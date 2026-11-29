@@ -751,13 +751,12 @@ fn main() {
         Arc::new(Mutex::new(HashMap::new()));
     let meta_cache: Arc<Mutex<HashMap<String, ProjectMeta>>> = Arc::new(Mutex::new(HashMap::new()));
     let gh_user: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let inbox = Arc::new(Mutex::new(inbox::load_inbox_state()));
     let app_owner = Arc::new(er_service::app_records::AppOwner::new(
         meta_cache,
         Arc::clone(&pr_cache),
         Arc::clone(&pr_cache_fetched_at),
         Arc::clone(&gh_user),
-        Arc::clone(&inbox),
+        inbox::load_inbox_state(),
     ));
     app_owner.restore_statuses(
         gh_status_cache::load_persisted_gh_status_cache()
@@ -817,6 +816,9 @@ fn main() {
     );
     app_owner.set_wake(resource_wake);
     app_owner.set_change_hook(profile_log::profile_log);
+    app_owner.set_notifier(route_helpers::native_notifier(Arc::clone(
+        &tauri_app_handle,
+    )));
     // The registry loads the saved tabs and issues every tab key.
     tabs::restore(
         &view_arc,
@@ -849,7 +851,6 @@ fn main() {
         },
         desktop_revision: Arc::clone(&desktop_revision),
         watch_status: Arc::clone(&watch_status),
-        inbox: Arc::clone(&inbox),
         tauri_app_handle: Arc::clone(&tauri_app_handle),
         auto_triage_in_flight: Arc::new(Mutex::new(std::collections::HashSet::new())),
         line_commits_cache: Arc::default(),
@@ -1096,12 +1097,9 @@ fn main() {
 
     // Global notifications refresh across ALL configured project remotes.
     // Startup fetch + conservative 10-minute cadence (not high-frequency polling).
-    let bg_cache = Arc::clone(&pr_cache);
     let bg_fetched_at = Arc::clone(&pr_cache_fetched_at);
     let bg_owner = Arc::clone(&app_owner);
     let bg_desktop_rev = Arc::clone(&desktop_revision);
-    let bg_gh_user = Arc::clone(&gh_user);
-    let bg_inbox = Arc::clone(&inbox);
     let bg_handle = Arc::clone(&tauri_app_handle);
     let bg_state = state.clone();
     let bg_github = Arc::clone(&ports.github);
@@ -1119,18 +1117,10 @@ fn main() {
             let refresh = bg_owner.begin_pr_list_refresh();
             let failed = bg_owner.refresh_prs(Arc::clone(&bg_github));
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
-            let handles = route_helpers::InboxRefreshHandles {
-                pr_cache: &bg_cache,
-                gh_user: &bg_gh_user,
-                inbox: &bg_inbox,
-                app_owner: &bg_owner,
-                desktop_revision: &bg_desktop_rev,
-                app_handle: &bg_handle,
-            };
             for remote in failed {
-                route_helpers::process_inbox_after_pr_refresh(handles, &prefs, Some(remote));
+                route_helpers::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, Some(remote));
             }
-            route_helpers::process_inbox_after_pr_refresh(handles, &prefs, None);
+            route_helpers::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, None);
             drop(refresh);
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_refresh");
         };
@@ -1141,19 +1131,8 @@ fn main() {
             let refresh = bg_owner.begin_pr_list_refresh();
             let success = bg_owner.refresh_remote_prs(Arc::clone(&bg_github), &active_remote);
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
-            let handles = route_helpers::InboxRefreshHandles {
-                pr_cache: &bg_cache,
-                gh_user: &bg_gh_user,
-                inbox: &bg_inbox,
-                app_owner: &bg_owner,
-                desktop_revision: &bg_desktop_rev,
-                app_handle: &bg_handle,
-            };
-            route_helpers::process_inbox_after_pr_refresh(
-                handles,
-                &prefs,
-                if success { None } else { Some(active_remote) },
-            );
+            let failed = (!success).then_some(active_remote);
+            route_helpers::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, failed);
             drop(refresh);
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_active_remote");
         }

@@ -88,12 +88,7 @@ pub fn read_inbox_prefs_from_settings(desktop: &DesktopState) {
 /// The setup hook's step: shows the inbox items the sweep added before the
 /// window had a handle to notify through.
 pub fn flush_pending_notifications(state: &DesktopState) {
-    let prefs = inbox_prefs(state);
-    crate::route_helpers::flush_pending_native_notifications(
-        &state.inbox,
-        &state.tauri_app_handle,
-        &prefs,
-    );
+    state.app_owner.flush_notifications(&inbox_prefs(state));
 }
 
 /// Registers the project of every tab the registry lists, and, while no

@@ -32,7 +32,7 @@ fn owner() -> AppOwner {
         Arc::new(Mutex::new(HashMap::new())),
         Arc::new(Mutex::new(HashMap::new())),
         Arc::new(Mutex::new(Some("me".into()))),
-        Arc::new(Mutex::new(crate::app_records::inbox::InboxState::default())),
+        crate::app_records::inbox::InboxState::default(),
     )
 }
 

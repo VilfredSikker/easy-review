@@ -80,7 +80,15 @@ fn on_finish(desktop: &DesktopState, task: &Finished<'_>) {
         );
     }
     if !task.agent {
-        crate::route_helpers::file_tasks_in_inbox(desktop, std::slice::from_ref(row));
+        let config = crate::arena_service::config(desktop);
+        if desktop
+            .app_owner
+            .file_tasks(&config.inbox, std::slice::from_ref(row))
+        {
+            desktop
+                .desktop_revision
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
 

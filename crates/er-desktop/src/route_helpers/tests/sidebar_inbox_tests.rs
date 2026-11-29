@@ -15,7 +15,7 @@ use crate::app_owner::startup;
 use crate::resources;
 use crate::resources::content_routes;
 use crate::route_helpers::DesktopState;
-use er_service::app_records::inbox::{InboxItem, InboxTarget};
+use er_service::app_records::inbox::{InboxItem, InboxState, InboxTarget};
 use er_service::app_records::AppOwner;
 
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
@@ -49,8 +49,7 @@ fn item(id: &str, kind: &str, created_at_ms: u64, read_at_ms: Option<u64>) -> In
 /// Three unread items and one read, newest first, last swept at 42.
 fn inbox_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
     let state = review_flow_test_state(dir);
-    {
-        let mut inbox = state.inbox.lock().unwrap();
+    seed(&state, |inbox| {
         inbox.items = vec![
             item("merged", "pr_merged", 4, None),
             item("ci", "ci_failed", 3, None),
@@ -58,12 +57,18 @@ fn inbox_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
             item("ai", "ai_review_done", 1, None),
         ];
         inbox.last_refresh_ms = 42;
-    }
+    });
     // The inbox's kind filter is the settings actor's, which the app starts
     // at launch; a publish never starts it.
     state.service.settings();
     state.app_owner.publish();
     state
+}
+
+/// Writes the inbox through the sidebar's owner, which holds its only handle.
+fn seed(state: &DesktopState, write: impl FnOnce(&mut InboxState)) {
+    let written = state.app_owner.write_inbox(write);
+    assert!(written.is_ok(), "{written:?}");
 }
 
 fn fetch_inbox(state: &DesktopState) -> (u64, Inbox) {
@@ -181,11 +186,11 @@ fn every_inbox_command_reaches_the_sidebar_owner() {
         send(&state, Command::ClearReadInboxItems);
         assert!(fetch_inbox(&state).1.items.is_empty());
 
-        assert_eq!(state.inbox.lock().unwrap().last_refresh_ms, 42);
+        assert_eq!(fetch_inbox(&state).1.last_refresh_ms, 42);
         send(&state, Command::RefreshNotifications);
         let swept = wait_for(|| {
             let running = state.app_owner.pr_list_running();
-            !running && state.inbox.lock().unwrap().last_refresh_ms != 42
+            !running && fetch_inbox(&state).1.last_refresh_ms != 42
         });
         assert!(swept, "the refresh did not run the PR sweep");
 
@@ -293,7 +298,7 @@ fn open_state(dir: &ReviewFlowTestDir) -> DesktopState {
         Arc::clone(state.app_owner.pr_cache()),
         Default::default(),
         Arc::clone(state.app_owner.gh_user()),
-        Arc::clone(&state.inbox),
+        Default::default(),
     ));
     startup::read_inbox_prefs_from_settings(&state);
     state
@@ -316,11 +321,13 @@ fn an_inbox_open_reads_the_item_and_opens_its_target_off_thread() {
         remote.target.project_id = Some("gadgets".into());
         remote.target.repo_root = None;
         remote.target.remote = Some("acme/gadgets".into());
-        state.inbox.lock().unwrap().items = vec![
-            branch_item("feature", &root),
-            item("lost", "ci_failed", 3, None),
-            remote,
-        ];
+        seed(&state, |inbox| {
+            inbox.items = vec![
+                branch_item("feature", &root),
+                item("lost", "ci_failed", 3, None),
+                remote,
+            ];
+        });
         state.service.settings();
         state.app_owner.publish();
         // A tab is active first, so an open that replaces it adds no tab.
@@ -422,11 +429,15 @@ fn the_mark_read_reports_its_median() {
     const WARMUP: usize = 5;
     with_storage(|dir| {
         let state = inbox_fixture(dir);
-        state.inbox.lock().unwrap().items = vec![item("one", "ci_failed", 1, None)];
+        seed(&state, |inbox| {
+            inbox.items = vec![item("one", "ci_failed", 1, None)];
+        });
         let mut samples = Vec::with_capacity(RUNS);
         let mut bytes = 0;
         for run in 0..RUNS {
-            state.inbox.lock().unwrap().items[0].read_at_ms = None;
+            seed(&state, |inbox| {
+                inbox.items[0].read_at_ms = None;
+            });
             state.app_owner.publish();
             let started = Instant::now();
             let ack = send(&state, Command::MarkInboxItemRead { id: "one".into() });

@@ -128,6 +128,30 @@ fn the_status_cache_has_one_writer() {
     }
 }
 
+/// The inbox has one writer, the owner in er-service, which holds its only
+/// handle: no desktop file files an item, marks one notified, holds the
+/// inbox's handle, or runs the sweep's `gh` reads itself. The needles are
+/// built here so this file never matches itself.
+#[test]
+fn the_inbox_has_one_writer() {
+    let writers = [
+        [".add", "_item("].concat(),
+        ["notified", "_item_ids"].concat(),
+        ["remember", "_notification("].concat(),
+        ["Inbox", "Handle"].concat(),
+        ["gh_list_participating", "_notifications"].concat(),
+        ["gh_pr_checks", "_remote("].concat(),
+    ];
+    for (path, text) in sources() {
+        for writer in &writers {
+            assert!(
+                !text.contains(writer.as_str()),
+                "{path} writes the inbox ({writer})"
+            );
+        }
+    }
+}
+
 /// The registry's tabs register projects at startup.
 #[test]
 fn main_registers_projects_from_the_registry() {
