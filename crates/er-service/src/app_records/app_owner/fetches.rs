@@ -44,17 +44,6 @@ impl AppOwner {
         &self.gh_user
     }
 
-    /// The last fetched GitHub status of `key`. The cache itself stays
-    /// private, so the owner is its one writer.
-    pub fn status(&self, key: &StatusKey) -> Option<GithubStatusSnapshot> {
-        lock(&self.gh_status).get(key).cloned()
-    }
-
-    /// Saves the held statuses to disk.
-    pub fn save_statuses(&self) {
-        gh_status_cache::save_persisted_gh_status_cache(&self.gh_status);
-    }
-
     /// Marks a PR-list refresh as running and moves `jobs`; None when one
     /// already runs. The check and the mark are one swap. Dropping the guard
     /// ends the refresh, so a panic or an early return cannot leave it on.
@@ -149,6 +138,46 @@ impl AppOwner {
         self.fetches.status_clock.load(Ordering::Acquire)
     }
 
+    /// Starts a status fetch of `(owner, repo, number)` on a thread of its
+    /// own and saves the cache when it stored. A fetch of the key already
+    /// running absorbs it.
+    pub fn kick_github_status_refresh(self: &Arc<Self>, owner: String, repo: String, number: u64) {
+        let key = (owner.clone(), repo.clone(), number);
+        let Some(fetch) = self.begin_status_fetch(&key) else {
+            return;
+        };
+        let this = Arc::clone(self);
+        std::thread::spawn(move || {
+            let _fetch = fetch;
+            if this.fetch_and_store_github_status(&owner, &repo, number) {
+                this.save_statuses();
+            }
+        });
+    }
+
+    /// Moves `clock` and wakes the relay.
+    fn tick(&self, clock: &AtomicU64) {
+        clock.fetch_add(1, Ordering::AcqRel);
+        if let Some(wake) = lock(&self.wake).as_ref() {
+            let _ = wake.send(());
+        }
+    }
+}
+
+/// The status cache. The owner hands out no handle to it, so it has one
+/// writer, and each store and prune publishes.
+impl AppOwner {
+    /// The last fetched GitHub status of `key`. The cache itself stays
+    /// private, so the owner is its one writer.
+    pub fn status(&self, key: &StatusKey) -> Option<GithubStatusSnapshot> {
+        lock(&self.gh_status).get(key).cloned()
+    }
+
+    /// Saves the held statuses to disk.
+    pub fn save_statuses(&self) {
+        gh_status_cache::save_persisted_gh_status_cache(&self.gh_status);
+    }
+
     /// Fetches one PR's GitHub status and stores it under a ticket, which
     /// keeps an older fetch from overwriting a newer one, then publishes.
     /// Persisting is left to the caller. Answers whether it stored.
@@ -184,31 +213,6 @@ impl AppOwner {
         gh_status_cache::prune_gh_status_cache(&mut lock(&self.gh_status), keep);
         self.publish();
         self.save_statuses();
-    }
-
-    /// Starts a status fetch of `(owner, repo, number)` on a thread of its
-    /// own and saves the cache when it stored. A fetch of the key already
-    /// running absorbs it.
-    pub fn kick_github_status_refresh(self: &Arc<Self>, owner: String, repo: String, number: u64) {
-        let key = (owner.clone(), repo.clone(), number);
-        let Some(fetch) = self.begin_status_fetch(&key) else {
-            return;
-        };
-        let this = Arc::clone(self);
-        std::thread::spawn(move || {
-            let _fetch = fetch;
-            if this.fetch_and_store_github_status(&owner, &repo, number) {
-                this.save_statuses();
-            }
-        });
-    }
-
-    /// Moves `clock` and wakes the relay.
-    fn tick(&self, clock: &AtomicU64) {
-        clock.fetch_add(1, Ordering::AcqRel);
-        if let Some(wake) = lock(&self.wake).as_ref() {
-            let _ = wake.send(());
-        }
     }
 }
 
