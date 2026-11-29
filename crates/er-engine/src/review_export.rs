@@ -2,8 +2,8 @@
 //! for handing off to a coding agent.
 //!
 //! See `.work/export-review/spec.md`. The renderer reads only what an
-//! [`ExportSource`] names, no diff rows, so it renders the App's tab and a
-//! tab's published content alike, and it compiles without the App.
+//! [`ExportSource`] names, no diff rows, so it renders a tab's published
+//! content without the diff.
 
 use serde::Deserialize;
 

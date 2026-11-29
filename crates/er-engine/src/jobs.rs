@@ -2,7 +2,7 @@
 //!
 //! A caller that launches an agent builds a [`JobSpec`] and submits it here
 //! instead of driving a `JobRunner` itself, so the host decides where the job
-//! runs. [`LocalJobSink`] runs it in this process for the App path; the
+//! runs. [`LocalJobSink`] runs it on the submitting thread; the
 //! workspace service's sink hands it to the actor, which runs it on an effect
 //! thread and publishes its progress. Every sink ends in [`run_job`], so each
 //! job draws from the one agent-slot pool (ADR 0021) whichever host runs it.
@@ -129,9 +129,9 @@ pub fn run_job(job: JobSubmission) -> JobResult {
     output
 }
 
-/// The App's sink: runs the job on the submitting thread. Arena callers
-/// already submit from their own worker threads, so the flag-off path keeps
-/// the threads, the thread-scoped test overrides and the timing it had.
+/// Runs the job on the submitting thread. Arena callers already submit from
+/// their own worker threads, so the job keeps the caller's thread, its
+/// thread-scoped test overrides and its timing.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalJobSink;
 

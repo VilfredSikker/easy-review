@@ -2,8 +2,8 @@
 //!
 //! The view is built without a diff: it lists the declared rules and the
 //! default, and keeps the merged resolver so a caller holding changed paths
-//! resolves them itself (`RiskRulesView::resolve`). The flag-off desktop and
-//! the settings actor both build it here.
+//! resolves them itself (`RiskRulesView::resolve`). The settings actor builds
+//! it here.
 
 use serde::Serialize;
 

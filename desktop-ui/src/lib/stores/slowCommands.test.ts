@@ -100,7 +100,7 @@ describe("optimistic local-write call sites", () => {
 
   it("fires app-wide chrome writes without waiting on the backend", () => {
     // The inbox reads and clears go through the inbox adapter, which sends
-    // the old optimistic command with the flag off and er_send with it on.
+    // er_send.
     const inbox = component("InboxView.svelte");
     for (const method of ["markItemsRead", "clearItems"]) {
       expect(inbox).toContain(`void inboxResource.${method}(`);
@@ -108,7 +108,7 @@ describe("optimistic local-write call sites", () => {
     }
 
     // The PR pins and Ignore go through the projects adapter, which sends
-    // the old optimistic command with the flag off and er_send with it on.
+    // er_send.
     const sidebar = component("LeftSidebar.svelte");
     const card = component("BranchCard.svelte");
     for (const method of ["savePr", "unsavePr"]) {

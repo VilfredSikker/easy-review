@@ -6,8 +6,8 @@
 //! `new_remote`). Heavy state (diff content, AI sidecar files) is not persisted
 //! — it's rederived on launch.
 //!
-//! The record lives in the engine's always-compiled half so the desktop's
-//! flag-off path and the service's app registry save the same file.
+//! The record lives in the engine's always-compiled half, where the service's
+//! app registry saves it.
 
 use anyhow::Result;
 use er_store::{Artifact, Loaded};

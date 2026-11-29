@@ -14,7 +14,7 @@ function thread(id: string, over: Partial<ThreadView> = {}): ThreadView {
 }
 
 // The cases of the engine's `comments_for_hunk_or_line_range` tests, so the
-// join and the App's placement agree.
+// join and the engine's placement agree.
 describe("threadOnHunk", () => {
   it("places a thread with no line on the hunk it names", () => {
     const t = thread("t", { hunk_index: 1 });

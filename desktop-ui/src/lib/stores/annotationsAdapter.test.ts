@@ -47,7 +47,7 @@ function ai(): AiAnnotations {
 
 const THINKING = "…thinking";
 
-/** The App's snapshot, which joins the in-flight replies itself in both builds. */
+/** A page view that joins the in-flight replies itself. */
 function appSnapshot(mode = "branch"): PageView {
   const joined = ai() as unknown as Ai;
   const pending: ThreadMessage = { id: "", author: "ai", kind: "ai", timestamp: "", body_markdown: THINKING };
@@ -109,9 +109,8 @@ describe("the annotations adapter", () => {
     expect(thinking(answered.overlay(appSnapshot()))).toEqual([0, 0]);
   });
 
-  // A switch to a view the workspace loads never reaches the App, so its
-  // mode can say History while diff(tab) shows Branch.
-  it("reads annotations(tab) while diff(tab) shows a view the workspace loads, whatever the App's mode", () => {
+  // The view's own mode can say History while diff(tab) shows Branch.
+  it("reads annotations(tab) while diff(tab) shows a view the workspace loads, whatever the view's mode", () => {
     const held = adapter([[JOBS, inFlight], [annotationsKey(TAB), annotations], [diffKey(TAB), diffIn("branch")]]);
     const raw = appSnapshot("history");
     const shown = held.overlay(raw);
@@ -122,8 +121,8 @@ describe("the annotations adapter", () => {
   });
 
   // The workspace loads every view, History included, so a visit to History
-  // and back reads annotations(tab) throughout. The App's mode stays at
-  // History, as a switch never reaches it.
+  // and back reads annotations(tab) throughout, whatever the view's own mode
+  // says.
   it("reads the AI cards, tour and threads from annotations(tab) in History, then Branch", () => {
     const values = new Map<string, Versioned<Resource>>();
     const put = (key: ResourceKey, value: Resource) => values.set(resourceKeyId(key), { key, version: 1, value });

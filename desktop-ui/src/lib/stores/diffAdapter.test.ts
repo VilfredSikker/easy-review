@@ -55,7 +55,7 @@ function file(path: string): FileView {
   return { ...fileRow(path), hunks: [], delta_key: "", hunks_omitted: false } as unknown as FileView;
 }
 
-/** The App's slice: a History view's selected commit. */
+/** A page slice: a History view's selected commit. */
 function snapshot(overrides: Partial<DiffSlice> = {}): DiffSlice {
   const files = [file("history/commit.rs")];
   return { ...tabDiff({ total_count: 1 }), files, mode: "history", ...overrides } as unknown as DiffSlice;
@@ -288,7 +288,7 @@ describe("the hunks by hash", () => {
     id: "q1", kind: "question", file: "src/a.rs", line: 1, side: "RIGHT", source: "local",
     stale: false, resolved: false, root, replies: [], promoted_to: null,
   };
-  /** The App's snapshot: its own hunks for a.rs, which the page no longer draws. */
+  /** A page view with its own hunks for a.rs, which the page does not draw. */
   const raw = { files: [{ ...file("src/a.rs"), hunks: [{ ...HUNKS[0], header: "@@ app @@", threads: [] }] }], ai: { threads: [question] } } as unknown as PageView;
   const rows = [{ ...fileRow("src/a.rs"), cache_key: "ha" }, { ...fileRow("src/b.rs", 1), cache_key: "hb" }];
   const source = (held: Record<string, Hunk[]>): HunkSource => ({ get: (hash) => held[hash], threads: () => [question] });

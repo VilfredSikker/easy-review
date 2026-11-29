@@ -2,9 +2,9 @@
 //!
 //! `Command::output()` has no upper bound. A black-holed TCP connect, an
 //! unresponsive GitHub, or an ssh passphrase prompt read from `/dev/tty` leaves
-//! the caller blocked until the OS or a human gives up — and several of these
-//! callers run with the desktop App lock held, where one stuck call freezes
-//! every command in the app rather than degrading a single row.
+//! the caller blocked until the OS or a human gives up — and a caller that
+//! holds a lock while it waits freezes everything behind that lock rather than
+//! degrading a single row.
 //!
 //! [`run_with_timeout`] puts a ceiling on that. It follows the shape already
 //! used by `er_engine::model_discovery::run_models_command`, and adds the

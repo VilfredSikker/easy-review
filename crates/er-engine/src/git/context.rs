@@ -1,5 +1,5 @@
-//! The context-line steps and the automatic pick, shared by the App and the
-//! flag-on TUI so both choose the same count.
+//! The context-line steps and the automatic pick, shared by the service and
+//! the TUI so both choose the same count.
 
 use super::{
     DiffFile, FileStatus, CONTEXT_STEPS, DEFAULT_CONTEXT_LINES, FULL_CONTEXT, SIZE_LADDER,

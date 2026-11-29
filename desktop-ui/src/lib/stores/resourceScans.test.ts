@@ -16,7 +16,7 @@ describe("resource source scans", () => {
     expect(strip).toContain("tabsResource.tabs");
   });
 
-  it("the page starts the resource store and no reader of the App's snapshot", () => {
+  it("the page starts the resource store and no reader of a page snapshot", () => {
     const root = read(APP_ROOT);
     expect(root).toMatch(/void resources\.start\(\);/);
     expect(root).toMatch(/resources\.stop\(\);/);
@@ -57,7 +57,7 @@ describe("resource source scans", () => {
     ).toEqual([]);
   });
 
-  // The chrome's snapshot fields, which the session adapter reads with the flag off.
+  // The chrome fields the session adapter reads.
   const CHROME_FIELDS =
     "theme|features|display|arena_enabled|config_load_error|active_ai_label|active_ai_provider_label|active_ai_model_label|active_ai_effort|app_version|watch_active|watch_status|panels|notification";
   const sources = () =>
@@ -86,9 +86,9 @@ describe("resource source scans", () => {
   });
 
   // The page runs on the resources alone: nothing reads the store's old
-  // snapshot, asks the App for one, or reads the build flag the old page
+  // snapshot, asks the backend for one, or reads the build flag the old page
   // branched on.
-  it("no module reads app.snapshot or asks the App for its snapshot", () => {
+  it("no module reads app.snapshot or asks the backend for a snapshot", () => {
     expect(sources().filter((f) => /\bapp\.(snapshot|appSnapshot)\b|\.overlaySnapshot\(/.test(stripped(f)))).toEqual([]);
     const asksTheApp = /["'](get_snapshot|poll)["']|["']er:\/\/revision["']/;
     expect(sources().filter((f) => asksTheApp.test(stripped(f)))).toEqual([]);
@@ -120,13 +120,13 @@ describe("resource source scans", () => {
     );
   });
   // The tab rows and the browser state, which the tabs adapter and the browser
-  // view read with the flag off.
+  // view read.
   it("the page reads the tabs and the browser through their adapters, not the snapshot", () => {
     const field = /\b(snapshot|snap)\??\.(tabs|active_tab|browser)\b/;
-    // The adapters' flag-off reads, the app store, the snapshot plumbing, and
-    // the helpers that name which tab a snapshot's content belongs to: keying
-    // those on the registry while the content still comes from the App would
-    // file a draft, a preview or a request under the wrong tab for a round trip.
+    // The adapters, the app store, the page-view plumbing, and the helpers
+    // that name which tab a view's content belongs to: each reads the tab off
+    // the view it was handed, so a draft, a preview or a request is filed
+    // under the tab that content came from.
     const allowed = [
       join("lib", "stores", "tabsAdapter.ts"),
       join("lib", "stores", "browserView.ts"),
@@ -182,12 +182,12 @@ describe("resource source scans", () => {
     }
     // The strip's rows come from the resource alone.
     expect(block("tabsResource.svelte.ts", "TabsAdapter")).not.toMatch(/rows:|legacySnapshot/);
-    // Every dot, the active branch view's too, reads diff(tab), never the App's stale mark.
+    // Every dot, the active branch view's too, reads diff(tab), never a stale mark of its own.
     expect(block("tabsResource.svelte.ts", "TabsAdapter")).not.toMatch(/diff_stale/);
   });
 
-  // The key handler's modes are the frontend's own; the App keeps input_mode
-  // for the TUI (D20), and no resource carries it.
+  // The key handler's modes are the frontend's own; input_mode is the TUI's
+  // (D20), and no resource carries it.
   it("no module reads input_mode off the snapshot", () => {
     const field = /\.input_mode\b|\binput_mode:\s*(prev|next|snap|snapshot)\b/;
     expect(sources().filter((f) => f !== join("lib", "pageTypes.ts") && field.test(stripped(f)))).toEqual([]);
@@ -221,7 +221,7 @@ describe("resource source scans", () => {
     for (const kind of ["review_json", "review_revisions", "annotation_screenshot"]) {
       expect(reads).toContain(`kind: "${kind}"`);
     }
-    // The tab comes from the adapter, which reads no view: the App's mode goes stale with the flag on.
+    // The tab comes from the adapter, which reads no view, so no stale mode reaches it.
     expect(reads.match(/annotationsResource\.fetchedTab\(\)/g)).toHaveLength(2);
     expect(reads).not.toMatch(/\bapp\b|\.mode\b/);
   });

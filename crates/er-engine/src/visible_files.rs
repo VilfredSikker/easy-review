@@ -1,6 +1,6 @@
 //! Which diff files a view lists. The filter rules run first, then the
-//! search, then the unreviewed-only toggle. The steps are pure, so a front end
-//! that reads published tab content lists the same files as the App's tab.
+//! search, then the unreviewed-only toggle. The steps are pure, so every front
+//! end that reads published tab content lists the same files.
 
 use std::collections::HashMap;
 

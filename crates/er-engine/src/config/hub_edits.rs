@@ -1,8 +1,7 @@
 //! The provider and model editor's writes, applied to a config in memory.
 //!
-//! The flag-off desktop applies these to the App's config and the settings
-//! actor to its own, then each saves; one function per edit keeps the two
-//! paths writing the same thing.
+//! The settings actor applies these to its config, then saves; one function
+//! per edit keeps each edit's write in one place.
 
 use super::{
     remove_ai_model, remove_ai_provider, split_shell_args, validate_provider_config, AiModelConfig,

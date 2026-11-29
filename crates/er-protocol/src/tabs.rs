@@ -14,13 +14,12 @@ pub enum TabKind {
     RemotePr,
 }
 
-/// One open tab as the strip shows it. Field names follow the snapshot's tab
-/// rows, so the flag-off and flag-on reads have one shape.
+/// One open tab as the strip shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct TabRow {
     pub key: TabKey,
     pub kind: TabKind,
-    /// The App's tab name. A loaded tab's comes from its content, so a
+    /// The tab's name. A loaded tab's comes from its content, so a
     /// Working tab names its checkout's branch; a tab not loaded yet takes it
     /// from its saved descriptor, which names a Working tab's repo folder.
     pub label: String,

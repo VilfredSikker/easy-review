@@ -1,6 +1,6 @@
 //! The agent launcher for a tab command: the argv, tool allow-list, effort
-//! and staging the tab commands share. Always compiled, so the App and a host
-//! with no App launch a tab command the same way.
+//! and staging the tab commands share. Always compiled, so every host launches
+//! a tab command the same way.
 
 use crate::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
 use crate::job_commit::commit_error;
@@ -114,8 +114,7 @@ pub struct AgentPromptRun {
 /// thread, with the argv, tool allow-list, effort and staging the tab
 /// commands share, and commits its staged output when it succeeds.
 /// Answers the run's stop handle and the receiver its outcome arrives on.
-/// The App's `spawn_agent_prompt` calls it with its tab's inputs; a host
-/// with no App calls it with a tab's published content.
+/// A host calls it with a tab's published content.
 pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromptRun> {
     let AgentPromptRequest {
         name,

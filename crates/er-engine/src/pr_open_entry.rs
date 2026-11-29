@@ -1,5 +1,5 @@
-//! The local PR open cache's entry types and LRU policy, shared by the
-//! desktop's flag-off open path and the service's app registry.
+//! The local PR open cache's entry types and LRU policy, which the service's
+//! app registry keeps.
 
 use std::collections::HashMap;
 

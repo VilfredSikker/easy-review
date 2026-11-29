@@ -8,9 +8,6 @@ import type { WatchStatus } from "./WatchStatus";
  * load error, the active-branch watcher, the app version, the last update
  * check and the reviewer list. The settings actor owns the first two, the
  * desktop the rest.
- *
- * Field names follow the snapshot's, so the flag-off and flag-on reads have
- * one shape.
  */
 export type Session = { 
 /**

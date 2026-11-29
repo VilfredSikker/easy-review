@@ -1,6 +1,6 @@
-//! What a review flow reads from the tab it reviews. The App reads it from
-//! its tab and the workspace service from a tab's published content, both by
-//! the rules here, so the two hosts review the same diff of the same view.
+//! What a review flow reads from the tab it reviews. The workspace service
+//! reads it from a tab's published content by the rules here, so every flow
+//! reviews the diff of the view it names.
 
 use anyhow::{bail, Result};
 

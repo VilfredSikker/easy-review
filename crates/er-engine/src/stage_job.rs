@@ -1079,7 +1079,7 @@ mod tests {
         ]
     }
 
-    /// With no App anywhere, a review job reaches the sink as one spec aimed
+    /// A review job reaches the sink as one spec aimed
     /// at its staging directory, and what it staged is committed to the bucket.
     #[test]
     fn a_stage_job_runs_through_the_sink_and_commits_without_the_app() {

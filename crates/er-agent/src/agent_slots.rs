@@ -241,7 +241,7 @@ pub(crate) fn acquire(
 }
 
 /// Acquire from the process-wide pool without a cancel path (background
-/// review queue — the App-level queue already bounds how many workers wait).
+/// review queue — the queue itself already bounds how many workers wait).
 pub(crate) fn acquire_blocking(
     workload: Workload,
     cap: usize,
@@ -418,7 +418,7 @@ mod tests {
     fn contended_acquire_parks_the_second_spawner() {
         // Phase 0 shape: once the cap is reached a second spawner blocks here
         // for as long as the holder runs. This is exactly the time the
-        // App-level queue cannot see, which is why a task parked at this line
+        // task host's queue cannot see, which is why a task parked at this line
         // is still reported to the user as "running".
         let pool = Arc::new(SlotPool::new());
         let holder = {

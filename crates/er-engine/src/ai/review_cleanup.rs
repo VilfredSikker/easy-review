@@ -1,6 +1,6 @@
 //! Deleting a bucket's review artifacts: the triage alone, or the reviews
 //! with the checklist, order and summary they produced. Both front ends and
-//! the workspace call these, so they need no App.
+//! the workspace call these, so they take only the bucket.
 
 /// Delete AI review sidecar files.
 ///

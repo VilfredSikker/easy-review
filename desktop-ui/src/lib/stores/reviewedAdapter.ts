@@ -26,8 +26,8 @@ function pendingId(tab: TabKey, path: string): string {
 }
 
 /**
- * The active tab's reviewed marks and counts: the snapshot's with the flag
- * off, `reviewed(tab)`'s with it on. The server counts (A8); a click's
+ * The active tab's reviewed marks and counts, from `reviewed(tab)`. The
+ * server counts (A8); a click's
  * checkmark shows at once and stays pending until its `Ack`'s versions are
  * held, and a refused write takes it back. A single-file write waits for both
  * `reviewed(tab)` and `diff(tab)`: the two are fetched on their own, and until
@@ -49,7 +49,7 @@ export class ReviewedAdapter {
     return value?.kind === "reviewed" ? value : null;
   }
 
-  /** `snap` with the marks, the count and the pending checkmarks in place of the App's. */
+  /** `snap` with the marks, the count and the pending checkmarks laid over it. */
   overlay(snap: PageView): PageView {
     const tab = this.deps.activeKey();
     const held = this.held();

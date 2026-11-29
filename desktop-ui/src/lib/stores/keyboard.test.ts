@@ -58,8 +58,6 @@ mock.module("./pageView.svelte", () => ({
     readTabs: () => {},
   },
 }));
-// The App's snapshot reader runs on runes, which bun does not compile here.
-mock.module("./legacySnapshot.svelte", () => ({ legacySnapshot: { tabRows: [], overlay: (view: unknown) => view } }));
 // The tab strip: the second of two tabs is active.
 mock.module("./tabsResource.svelte", () => ({
   tabsResource: {

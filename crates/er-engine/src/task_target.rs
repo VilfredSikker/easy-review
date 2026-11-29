@@ -1,5 +1,5 @@
 //! The identity of one background agent task: which review target it runs
-//! against. The App's queue and the review-flow driver both key on it.
+//! against. The task host and the review-flow driver both key on it.
 
 /// Stable identity used to dedup background tasks and match them back to
 /// the tab(s) they belong to. Two tasks for the same target cannot run

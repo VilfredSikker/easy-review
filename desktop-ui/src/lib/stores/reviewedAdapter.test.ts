@@ -18,7 +18,7 @@ function marks(paths: string[], count: number, mode = "branch"): TabReviewed {
   return { paths, reviewed_count: count, total_count: 2, view: { ...VIEW, mode } };
 }
 
-/** The App's snapshot: two unreviewed files and a count only the App holds. */
+/** A page view: two unreviewed files and a count only it holds. */
 function snapshot(): PageView {
   const file = (path: string) => ({ path, reviewed: false });
   return { files: [file("src/a.rs"), file("src/b.rs")], reviewed_count: 5 } as unknown as PageView;
@@ -219,7 +219,7 @@ describe("the reviewed count", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "");
 
-  it("is the server's: no flag-on reviewed module counts marks", () => {
+  it("is the server's: no reviewed module counts marks", () => {
     for (const file of ["reviewedAdapter.ts", "reviewedResource.svelte.ts"]) {
       const source = code(file);
       expect(source).not.toMatch(/\.length\b|\.reduce\(|\+=|-=|\+\+|--/);

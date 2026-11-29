@@ -92,7 +92,7 @@ export function taskCommand(command: string, a: Args): Command | null {
 }
 
 /**
- * Whether `task` targets the tab `view` paints, by the App's rule
+ * Whether `task` targets the tab `view` paints, by the engine's rule
  * (`matches_target`): repo, PR, remote and branch label, in any bucket.
  */
 function onPaintedTab(task: TaskJob, view: PageView): boolean {

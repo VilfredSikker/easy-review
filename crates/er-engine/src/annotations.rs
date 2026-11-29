@@ -1,9 +1,8 @@
-//! Annotation use cases shared by the App and the service.
+//! Annotation use cases the service runs.
 //!
 //! A question, a note and a local GitHub comment are the same write with a
-//! different store and id prefix. The pieces here are feature-free: the App
-//! wraps them with its composer state, and the service calls them from an
-//! effect with a diff it fetched off-actor. The id a front end painted arrives
+//! different store and id prefix. The pieces here are feature-free: the
+//! service calls them from an effect with a diff it fetched off-actor. The id a front end painted arrives
 //! as `client_id` and is stored verbatim, so the confirming snapshot finds the
 //! row it painted.
 

@@ -1,5 +1,5 @@
-//! Load-time recovery of a bucket's workflow record, shared by the App and the
-//! workspace service. It marks what a dead owner left running; it never
+//! Load-time recovery of a bucket's workflow record, which the workspace
+//! service runs. It marks what a dead owner left running; it never
 //! enqueues or spawns anything, so loading a workspace cannot start an agent.
 
 use crate::ai::workflow_record::{self, StageStatus, WorkflowOutcome, WorkflowRecord};

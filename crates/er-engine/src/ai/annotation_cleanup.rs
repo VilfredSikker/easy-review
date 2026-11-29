@@ -1,6 +1,6 @@
 //! Clearing a bucket's private drafts: the questions and notes with their
 //! backups, or only the answers Claude wrote into them. Both front ends call
-//! these, so they need no App, and a busy bucket answers its lock error.
+//! these, so they take only the bucket, and a busy bucket answers its lock error.
 
 use er_store::{Scope, StoreError, UpdateError};
 
