@@ -10,7 +10,6 @@ use er_service::{Command, OpenTarget};
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
 use crate::route_helpers::{service_open_remote_pr, DesktopState};
-use crate::service::ServiceState;
 
 const REMOTE: &str = "acme/widgets";
 
@@ -43,7 +42,7 @@ fn ports() -> er_engine::ports::Ports {
 fn state(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
-    state.service = Arc::new(ServiceState::with_settings_path(ports(), settings));
+    state.service = crate::service::test_host(ports(), settings, &state.app_owner);
     state
 }
 
@@ -84,11 +83,11 @@ fn loaded_key(state: &DesktopState, sent: TabDescriptor) -> String {
 /// The key the active tab's content names in its tab and its context, after
 /// checking the content sits on the actor of that key.
 fn active_content_key(state: &DesktopState) -> String {
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let entry = view.active_entry().expect("the opened tab is active");
     let content = state
         .service
-        .content(entry.key, &entry.descriptor)
+        .tab_content(entry.key, &entry.descriptor)
         .expect("the tab's content loaded");
     let key = content.tab.identity().workspace_key();
     assert_eq!(
@@ -160,7 +159,7 @@ fn every_view_of_a_tab_names_one_workspace() {
             service_open_remote_pr(state, "acme".into(), "widgets".into(), 7, None).map(drop)
         });
         assert!(opened.is_ok(), "{opened:?}");
-        let tabs = state.service.app_registry().tabs_view();
+        let tabs = state.service.registry().tabs_view();
         let entry = tabs.active_entry().expect("the opened tab is active");
         assert_eq!(
             entry.descriptor.kind,
@@ -208,9 +207,9 @@ fn a_remote_pr_tab_toggles_reviewed() {
             .map(drop)
         });
         assert!(toggled.is_ok(), "{toggled:?}");
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         let entry = view.active_entry().expect("the remote tab is active");
-        let content = state.service.content(entry.key, &entry.descriptor);
+        let content = state.service.tab_content(entry.key, &entry.descriptor);
         assert!(
             content.is_some_and(|content| content.reviewed.marks.contains_key("src/a.rs")),
             "the mark did not land"

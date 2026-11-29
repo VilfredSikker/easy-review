@@ -252,7 +252,7 @@ pub fn sweep_inbox(
 pub(crate) fn triage_ctx(desktop: &DesktopState) -> AutoTriageContext {
     let desktop_revision = Arc::clone(&desktop.desktop_revision);
     AutoTriageContext {
-        host: desktop.tasks.clone(),
+        host: desktop.service.tasks().clone(),
         hooks: crate::task_hooks::hooks(desktop),
         in_flight: Arc::clone(&desktop.auto_triage_in_flight),
         started: Arc::new(move || {
@@ -452,7 +452,13 @@ pub(crate) fn service_open(
     let tab = content_routes::pr_tab(&target)?;
     let reply = state
         .service
-        .open_target(&tab.workspace_key(), target, replace.unwrap_or(false))
+        .send_and_wait(
+            &tab.workspace_key(),
+            er_service::Command::OpenTarget {
+                target,
+                replace: replace.unwrap_or(false),
+            },
+        )
         .map_err(|error| error.to_string())?;
     // The open path answers with the opened target; the other replies belong
     // to the annotation commands.
@@ -589,7 +595,8 @@ pub(crate) fn prefetch_pr_open_impl(
     };
     state
         .service
-        .send_app(command)
+        .registry()
+        .send(command)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -607,7 +614,8 @@ pub(crate) fn prefetch_remote_pr_open_impl(
     };
     state
         .service
-        .send_app(command)
+        .registry()
+        .send(command)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -768,14 +776,15 @@ pub(crate) fn service_set_active_project(state: &DesktopState, id: &str) -> Resu
 
 /// A Working tab on the active tab's repo, read from the registry's view.
 pub(crate) fn service_new_tab(state: &DesktopState) -> Result<(), String> {
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let root = new_tab_root(&view, project_root_for_remote)
         .ok_or_else(|| "Failed to open new tab: no open tab names a repo".to_string())?;
     let tab = content_routes::working_tab(root);
     let command = er_service::AppCommand::NewTab { tab };
     state
         .service
-        .send_app(command)
+        .registry()
+        .send(command)
         .map(drop)
         .map_err(|e| e.to_string())
 }
@@ -881,10 +890,11 @@ mod tests {
         let watch_status = Arc::new(Mutex::new(crate::page_view::WatchStatusSnapshot::default()));
         let desktop = DesktopState {
             ports: er_engine::ports::Ports::cli(),
-            service: Arc::new(crate::service::ServiceState::with_settings_path(
+            service: crate::service::test_host(
                 er_engine::ports::Ports::for_test(),
                 dir.path().join("settings").join("config.toml"),
-            )),
+                &app_owner,
+            ),
             view: Default::default(),
             branch_base_remote_oid: Arc::new(Mutex::new(HashMap::new())),
             app_owner,
@@ -898,7 +908,6 @@ mod tests {
             session: Default::default(),
             live_jobs: Default::default(),
             live_tabs: Default::default(),
-            tasks: Default::default(),
         };
         crate::app_owner::startup::read_inbox_prefs_from_settings(&desktop);
         desktop
@@ -958,7 +967,8 @@ mod tests {
                 github: github.clone(),
             };
             let mut state = review_flow_test_state(&dir);
-            state.service = Arc::new(crate::service::ServiceState::new(ports));
+            let settings = dir.path().join("config.toml");
+            state.service = crate::service::test_host(ports, settings, &state.app_owner);
             let project_id = state
                 .app_owner
                 .ensure_remote_project("acme/widgets")
@@ -974,7 +984,7 @@ mod tests {
                 .expect("remote prefetch");
             prefetch_pr_open_impl(project_id.clone(), 7, hint, &state).expect("local prefetch");
 
-            let registry = state.service.app_registry();
+            let registry = state.service.registry();
             let key = er_engine::pr_open_entry::PrOpenCacheKey {
                 project_id: project_id.clone(),
                 repo_root,
@@ -1026,9 +1036,9 @@ mod tests {
             );
             let github_port: Arc<dyn er_engine::github::GitHub> = github.clone();
             let mut state = review_flow_test_state(&dir);
-            state.service = Arc::new(crate::service::ServiceState::new(
-                er_engine::ports::Ports::with_github(github_port),
-            ));
+            let ports = er_engine::ports::Ports::with_github(github_port);
+            let settings = dir.path().join("config.toml");
+            state.service = crate::service::test_host(ports, settings, &state.app_owner);
             let result = service_open_pr_url(
                 &state,
                 "https://github.com/acme/widgets/pull/7".to_string(),
@@ -1073,7 +1083,7 @@ mod tests {
 
     /// The registry's active tab.
     pub(super) fn active_key(state: &DesktopState) -> er_engine::TabKey {
-        let active = state.service.app_registry().tabs_view().active;
+        let active = state.service.registry().tabs_view().active;
         active.unwrap_or_else(|| panic!("no active tab"))
     }
 

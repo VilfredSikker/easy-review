@@ -16,7 +16,7 @@ use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
 use crate::resources::{self, Watched};
 use crate::route_helpers::DesktopState;
-use crate::service::{actor_key, ServiceState};
+use crate::service::actor_key;
 
 /// How long a read may take while the tab's actor is held. A read that sent
 /// the actor a command and waited would take the full reply timeout.
@@ -59,7 +59,7 @@ pub(super) fn fake_ports() -> er_engine::ports::Ports {
 pub(super) fn state_over(dir: &ReviewFlowTestDir, ports: er_engine::ports::Ports) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
-    state.service = Arc::new(ServiceState::with_settings_path(ports, settings));
+    state.service = crate::service::test_host(ports, settings, &state.app_owner);
     state
 }
 
@@ -80,9 +80,10 @@ pub(super) fn listed(
     let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
     let added = state
         .service
-        .send_app(AppCommand::NewTab { tab: tab.clone() });
+        .registry()
+        .send(AppCommand::NewTab { tab: tab.clone() });
     assert!(added.is_ok(), "{added:?}");
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let key = view.active.unwrap_or_else(|| panic!("no active tab"));
     (key, tab)
 }
@@ -97,7 +98,7 @@ pub(super) fn opened(
     let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
     let opened = content_routes::open(state, tab.clone(), false);
     assert!(opened.is_ok(), "{opened:?}");
-    let key = state.service.app_registry().tabs_view().active;
+    let key = state.service.registry().tabs_view().active;
     (key.unwrap_or_else(|| panic!("no active tab")), tab)
 }
 
@@ -171,11 +172,11 @@ fn a_listed_tab_nothing_loaded_answers_empty_at_version_zero_while_its_actor_is_
         hold(&state, &loaded);
         // A second tab on the same repo, so on the held actor, never loaded.
         let tab = content_routes::working_tab(loaded.repo_root.clone());
-        let added = state.service.send_app(AppCommand::NewTab { tab });
+        let added = state.service.registry().send(AppCommand::NewTab { tab });
         assert!(added.is_ok(), "{added:?}");
         let key = state
             .service
-            .app_registry()
+            .registry()
             .tabs_view()
             .active
             .unwrap_or_else(|| panic!("no active tab"));
@@ -197,7 +198,7 @@ fn the_push_after_the_load_brings_the_rows_of_a_tab_nothing_loaded() {
         assert!(diff_of(&first).files.is_empty());
 
         wait_until("the load the fetch sent", || {
-            state.service.content(key, &tab).is_some()
+            state.service.tab_content(key, &tab).is_some()
         });
         let watched = resources::watched(&state);
         let pushed = watched.get(&Watched::TabDiff(key)).copied().unwrap_or(0);

@@ -12,7 +12,8 @@ use er_engine::TabKey;
 use er_service::{Command, RemoteTips};
 
 use crate::page_view::PrInfo;
-use crate::service::{actor_key, ServiceState};
+use crate::service::actor_key;
+use er_service::ServiceHost;
 
 /// The registry's active tab, as its content was loaded and as its checkout
 /// is now.
@@ -43,10 +44,10 @@ impl Watched {
 
 /// The registry's active tab once its content has loaded, with the checkout
 /// root the load's own rule finds now.
-pub fn watched(service: &ServiceState, git: &dyn Git) -> Option<Watched> {
-    let view = service.app_registry().tabs_view();
+pub fn watched(service: &ServiceHost, git: &dyn Git) -> Option<Watched> {
+    let view = service.registry().tabs_view();
     let entry = view.active_entry()?;
-    let content = service.content(entry.key, &entry.descriptor)?;
+    let content = service.tab_content(entry.key, &entry.descriptor)?;
     let tab = &content.tab;
     let branch = watched_branch(
         tab.identity().is_remote(),
@@ -76,7 +77,7 @@ pub struct Follower {
 
 impl Follower {
     /// This turn's watched tab, with a reload posted when its checkout moved.
-    pub fn next(&mut self, service: &ServiceState, git: &dyn Git) -> Option<Watched> {
+    pub fn next(&mut self, service: &ServiceHost, git: &dyn Git) -> Option<Watched> {
         self.watched = watched(service, git);
         if let Some(moved) = self.watched.as_ref().filter(|w| w.root_moved()) {
             let asked = (moved.key, moved.root.clone());
@@ -90,7 +91,7 @@ impl Follower {
 
     /// A file changed in the watched checkout: refreshes the tab this turn
     /// watched, whichever tab is active by now. Answers whether it posted.
-    pub fn on_change(&self, service: &ServiceState) -> bool {
+    pub fn on_change(&self, service: &ServiceHost) -> bool {
         self.watched
             .as_ref()
             .is_some_and(|w| refresh(service, w.key, &w.tab))
@@ -100,7 +101,7 @@ impl Follower {
 /// Posts a refresh of `key`'s content that clears the reviewed marks of files
 /// whose diff changed, as the App's watcher refresh does. Never waits: the
 /// push brings the new diff and marks. Answers whether it posted.
-pub fn refresh(service: &ServiceState, key: TabKey, tab: &TabDescriptor) -> bool {
+pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor) -> bool {
     let refresh = Command::RefreshDiff {
         key,
         force: false,
@@ -132,10 +133,10 @@ pub struct ProbeTarget {
 
 /// The registry's active tab once its content has loaded, as the probe sees
 /// it. Never takes the App lock.
-pub fn probe_target(service: &ServiceState) -> Option<ProbeTarget> {
-    let view = service.app_registry().tabs_view();
+pub fn probe_target(service: &ServiceHost) -> Option<ProbeTarget> {
+    let view = service.registry().tabs_view();
     let entry = view.active_entry()?;
-    let content = service.content(entry.key, &entry.descriptor)?;
+    let content = service.tab_content(entry.key, &entry.descriptor)?;
     let tab = &content.tab;
     let is_remote = tab.identity().is_remote();
     let base = (!is_remote && tab.pr_number.is_none() && tab.mode == DiffMode::Branch)
@@ -199,7 +200,7 @@ pub fn remote_tip(git: &dyn Git, repo_root: &str, base: &str) -> Option<String> 
 /// again even when they held still: a local commit or fetch moves the counts
 /// too. Never waits: the push brings the stale mark and the divergence.
 /// Answers whether it posted.
-pub fn post_tips(service: &ServiceState, target: &ProbeTarget, tips: RemoteTips) -> bool {
+pub fn post_tips(service: &ServiceHost, target: &ProbeTarget, tips: RemoteTips) -> bool {
     let command = Command::SetRemoteTips {
         key: target.key,
         tips,

@@ -347,11 +347,11 @@ fn write(
     view: Option<&PaintedView>,
     build: impl FnOnce(&TabContent) -> Result<er_service::Command, String>,
 ) -> Result<(Ack, TabKey), ErError> {
-    let key = er_service::resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)?;
+    let key = er_service::resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     let (reply, tab) = content_routes::write_on_key(desktop, key, view, build).map_err(refused)?;
     let version = desktop
         .service
-        .content(key, &tab)
+        .tab_content(key, &tab)
         .map_or(0, |content| er_service::annotations_version(&content));
     let ack = Ack {
         changed: vec![ResourceChanged {
@@ -457,7 +457,7 @@ fn document_thread(
     let entry = super::diff::listed(desktop, wire)?;
     let content = desktop
         .service
-        .content(entry.key, &entry.descriptor)
+        .tab_content(entry.key, &entry.descriptor)
         .ok_or_else(|| refused(DOCUMENT_CHANGED.to_string()))?;
     let context = preview_context_key(&content.preview_key_inputs());
     let preview = super::preview::document(desktop, &entry, &thread.path, &context)?;

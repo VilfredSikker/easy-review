@@ -84,7 +84,10 @@ fn ids_in(dir: &str) -> Vec<String> {
 fn the_browser_annotation_writes_land_in_the_view_bucket_never_the_pr_bucket() {
     with_storage(|dir| {
         let (state, (key, tab)) = branch_view_of_a_pr(dir);
-        let content = state.service.content(key, &tab).expect("the branch view");
+        let content = state
+            .service
+            .tab_content(key, &tab)
+            .expect("the branch view");
         let (er_dir, comments_dir) = (&content.context.er_dir, &content.context.comments_dir);
         assert_ne!(er_dir, comments_dir, "the fixture's two buckets are one");
         let painted = view(&state, key);
@@ -132,7 +135,10 @@ fn each_browser_annotation_write_moves_ui_annotations() {
     with_tab(|state, (key, tab)| {
         let painted = view(state, key);
         let wire = er_service::wire_tab_key(key);
-        let content = state.service.content(key, &tab).expect("the tab's content");
+        let content = state
+            .service
+            .tab_content(key, &tab)
+            .expect("the tab's content");
         let er_dir = content.context.er_dir.clone();
         let shot_of = |id: &str| {
             Path::new(&er_dir)
@@ -338,7 +344,10 @@ fn a_browser_annotation_painted_in_another_mode_is_refused() {
 
         let kind = refused.as_ref().err().map(|e| e.kind);
         assert_eq!(kind, Some(ErErrorKind::Refused), "{refused:?}");
-        let content = state.service.content(key, &tab).expect("the staged tab");
+        let content = state
+            .service
+            .tab_content(key, &tab)
+            .expect("the staged tab");
         assert!(
             ids_in(&content.context.er_dir).is_empty(),
             "the stale annotation landed"

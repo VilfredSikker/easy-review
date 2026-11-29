@@ -1,7 +1,7 @@
 //! The `session` and `panels` resources, the AI picks through `er_send`, the
 //! update check and the panel mirror.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use er_engine::config::{AiModelConfig, AiProviderConfig};
@@ -14,7 +14,6 @@ use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::page_view::WatchStatusSnapshot;
 use crate::resources;
 use crate::resources::send::{apply, Applied, Effects};
-use crate::service::ServiceState;
 use crate::state::DesktopState;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -72,10 +71,8 @@ fn echo_state(dir: &ReviewFlowTestDir) -> DesktopState {
         config.features.model_discovery = true;
         assert!(er_engine::config::save_config_pair_to(&path, &config).is_ok());
     }
-    state.service = Arc::new(ServiceState::with_settings_path(
-        er_engine::ports::Ports::for_test(),
-        path,
-    ));
+    state.service =
+        crate::service::test_host(er_engine::ports::Ports::for_test(), path, &state.app_owner);
     let _ = state.service.settings().view();
     state
 }

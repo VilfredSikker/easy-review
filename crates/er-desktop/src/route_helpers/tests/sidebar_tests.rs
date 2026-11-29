@@ -18,7 +18,6 @@ use crate::page_view::PrInfo;
 use crate::resources::content_routes;
 use crate::resources::{self, relay, tick, Watched};
 use crate::route_helpers::DesktopState;
-use crate::service::ServiceState;
 use er_service::app_records::projects::{self, ProjectRecord, ProjectsFile};
 use er_service::app_records::SidebarOwner;
 
@@ -60,10 +59,7 @@ fn working(root: &Path) -> TabDescriptor {
 }
 
 fn new_tab(state: &DesktopState, tab: TabDescriptor) {
-    let sent = state
-        .service
-        .app_registry()
-        .send(AppCommand::NewTab { tab });
+    let sent = state.service.registry().send(AppCommand::NewTab { tab });
     assert!(sent.is_ok(), "{sent:?}");
 }
 
@@ -161,7 +157,7 @@ fn loaded_with(
         github: Arc::new(er_engine::github::FakeGitHub::default()),
     };
     let settings = dir.path().join("settings").join("config.toml");
-    state.service = Arc::new(ServiceState::with_settings_path(service_ports, settings));
+    state.service = crate::service::test_host(service_ports, settings, &state.app_owner);
     let desktop_git = Arc::new(desktop_git);
     state.ports = er_engine::ports::Ports {
         git: desktop_git.clone(),
@@ -172,12 +168,12 @@ fn loaded_with(
     let root = root.to_string_lossy().into_owned();
     let opened = content_routes::open(&state, content_routes::working_tab(root.clone()), false);
     assert!(opened.is_ok(), "{opened:?}");
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let active = view.active_entry().unwrap().clone();
     wait_until("the tab to load", || {
         state
             .service
-            .content(active.key, &active.descriptor)
+            .tab_content(active.key, &active.descriptor)
             .is_some()
     });
     (state, root, desktop_git)
@@ -405,9 +401,10 @@ fn an_owner_publish_reaches_the_wire() {
         let mut state = review_flow_test_state(dir);
         let (wake, wakes) = mpsc::channel();
         let settings = dir.path().join("settings").join("config.toml");
-        let service =
-            ServiceState::with_settings_path(er_engine::ports::Ports::for_test(), settings);
-        state.service = Arc::new(service.with_resource_wake(wake.clone()));
+        let deps = er_service::WorkspaceDeps::new(er_engine::ports::Ports::for_test());
+        let host =
+            crate::service::host(deps, settings, &state.app_owner, |_| {}, Some(wake.clone()));
+        state.service = Arc::new(host);
         state.app_owner.set_wake(wake);
         std::thread::sleep(Duration::from_millis(100));
         while wakes.try_recv().is_ok() {}
@@ -503,6 +500,34 @@ fn a_project_command_answers_the_versions_it_moved() {
         )
         .unwrap();
         assert_eq!(project_ids(&state), ["b"]);
+    });
+}
+
+/// A project command bumps the desktop revision through the host's events,
+/// so the tick follows it with no bump of the command's own.
+#[test]
+fn a_project_command_bumps_the_desktop_revision_through_the_host() {
+    with_storage(|dir| {
+        let mut state = command_fixture(dir);
+        let revision = Arc::clone(&state.desktop_revision);
+        let relay = move |_| {
+            crate::profile_log::bump_desktop_revision(&revision, "service_view");
+        };
+        let deps = er_service::WorkspaceDeps::new(er_engine::ports::Ports::for_test());
+        let settings = dir.path().join("settings").join("config.toml");
+        let host = crate::service::host(deps, settings, &state.app_owner, relay, None);
+        state.service = Arc::new(host);
+        let before = state
+            .desktop_revision
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let ordered = vec!["b".into(), "a".into()];
+        resources::send(&state, Command::ReorderProjects { ordered }).unwrap();
+        wait_until("the desktop revision follows the command", || {
+            state
+                .desktop_revision
+                .load(std::sync::atomic::Ordering::Relaxed)
+                > before
+        });
     });
 }
 

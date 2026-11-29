@@ -69,7 +69,7 @@ fn project(dir: &ReviewFlowTestDir) -> (DesktopState, String) {
 fn open(state: &DesktopState, tab: TabDescriptor) -> TabKey {
     let opened = content_routes::open(state, tab, false);
     assert!(opened.is_ok(), "{opened:?}");
-    let key = state.service.app_registry().tabs_view().active;
+    let key = state.service.registry().tabs_view().active;
     key.unwrap_or_else(|| panic!("no active tab"))
 }
 
@@ -125,7 +125,7 @@ fn a_pr_sync_moves_only_the_prs_tabs_and_warms_its_open_cache() {
             repo_root: root,
             pr_number: 7,
         };
-        let registry = state.service.app_registry();
+        let registry = state.service.registry();
         let deadline = Instant::now() + WAIT;
         while registry.pr_open_entry(&key).is_none() {
             assert!(

@@ -159,7 +159,7 @@ fn modules_name_no_app_and_never_wait() {
         "app::",
         "fetch_pr_head",
         "ensure_base_ref_available",
-        "send_and_wait",
+        "_and_wait",
         "recv_timeout",
         "discover_and_cache",
         "model_discovery::",

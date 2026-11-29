@@ -86,7 +86,7 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
         ResourceKey::TaskLog { id } => (
             0,
             Resource::TaskLog(er_protocol::TaskLog {
-                lines: desktop.tasks.log(id),
+                lines: desktop.service.tasks().log(id),
             }),
         ),
         ResourceKey::ReviewJson { tab } => super::annotations::review_json(desktop, *tab)?,
@@ -205,9 +205,6 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
                 .app_owner
                 .delete_project_and_its_prs(&project)
                 .map_err(|message| failed(&project, message))?;
-            desktop
-                .desktop_revision
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         Command::AddTrackedBranch { project, name } => {
             desktop
@@ -427,10 +424,9 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             });
         }
     }
+    // A publish that moves a version bumps the desktop revision through the
+    // host's events, which is how the tick follows the command.
     desktop.app_owner.publish();
-    // The snapshot still carries the projects for the readers not yet on
-    // these resources.
-    crate::profile_log::bump_desktop_revision(&desktop.desktop_revision, "sidebar_command");
     let mut changed: Vec<_> = sidebar(desktop)
         .versions()
         .into_iter()
@@ -508,12 +504,12 @@ fn sidebar(desktop: &DesktopState) -> &dyn SidebarOwner {
 /// tab commands inline on the caller's thread. The version is the registry's
 /// revision plus the times the rows' added values moved.
 fn tabs(desktop: &DesktopState) -> (u64, Resource) {
-    let view = desktop.service.app_registry().tabs_view();
+    let view = desktop.service.registry().tabs_view();
     let rows: Vec<_> = view
         .tabs
         .iter()
         .map(|entry| {
-            let content = desktop.service.content(entry.key, &entry.descriptor);
+            let content = desktop.service.tab_content(entry.key, &entry.descriptor);
             er_service::live_tab_row(entry, content.as_deref(), |root| repo_slug(desktop, root))
         })
         .collect();
@@ -647,7 +643,7 @@ impl Watched {
 /// Every watched version as its owner last published it. Starts no actor:
 /// until something reads `settings`, the settings actor is not watched.
 pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     let settings = desktop.service.settings_if_started().map(|s| s.view());
     let mut versions = BTreeMap::from([
         (Watched::Tabs, tabs_version(desktop)),
@@ -701,7 +697,7 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         tabs.tabs
             .iter()
             .filter_map(|entry| {
-                let content = desktop.service.content(entry.key, &entry.descriptor)?;
+                let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
                 let version = er_service::ui_annotations_version(&content);
                 let annotations = er_service::annotations_version(&content);
                 Some([

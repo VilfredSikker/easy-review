@@ -14,7 +14,6 @@ use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::relay;
 use crate::resources::send::{apply, Applied, Effects};
 use crate::resources::{self, Watched};
-use crate::service::ServiceState;
 use crate::state::DesktopState;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -165,10 +164,10 @@ fn a_settings_write_reaches_the_wire() {
     with_storage(|dir| {
         let (wake, wakes) = mpsc::channel();
         let mut state = review_flow_test_state(dir);
-        state.service = Arc::new(
-            ServiceState::with_settings_path(er_engine::ports::Ports::for_test(), config_path(dir))
-                .with_resource_wake(wake),
-        );
+        let deps = er_service::WorkspaceDeps::new(er_engine::ports::Ports::for_test());
+        let owner = &state.app_owner;
+        let host = crate::service::host(deps, config_path(dir), owner, |_| {}, Some(wake));
+        state.service = Arc::new(host);
         let _ = fetch_settings(&state);
         std::thread::sleep(Duration::from_millis(100));
         while wakes.try_recv().is_ok() {}

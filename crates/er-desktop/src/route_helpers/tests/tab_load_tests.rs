@@ -17,7 +17,7 @@ use crate::tabs;
 const WAIT: Duration = Duration::from_secs(10);
 
 fn loaded(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> bool {
-    state.service.content(key, tab).is_some()
+    state.service.tab_content(key, tab).is_some()
 }
 
 fn wait_for_load(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> bool {
@@ -46,7 +46,10 @@ fn a_followed_stub_gets_its_first_diff_when_it_becomes_active() {
         );
         assert!(!loaded(&state, stub, &stub_tab), "a stub loaded unasked");
 
-        let selected = state.service.send_app(AppCommand::SelectTab { key: stub });
+        let selected = state
+            .service
+            .registry()
+            .send(AppCommand::SelectTab { key: stub });
         assert!(selected.is_ok(), "{selected:?}");
         assert!(
             wait_for_load(&state, stub, &stub_tab),
@@ -98,7 +101,7 @@ fn an_open_succeeds_when_the_follower_loads_its_tab_first() {
                 failed.push(error);
                 continue;
             }
-            let key = state.service.app_registry().tabs_view().active;
+            let key = state.service.registry().tabs_view().active;
             let key = key.unwrap_or_else(|| panic!("no active tab"));
             assert!(
                 loaded(&state, key, &tab),

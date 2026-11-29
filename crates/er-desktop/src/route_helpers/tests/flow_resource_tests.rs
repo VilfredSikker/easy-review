@@ -18,7 +18,8 @@ use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::flow_service::{self, Control};
 use crate::resources::content_routes;
 use crate::route_helpers::DesktopState;
-use crate::service::{actor_key, ServiceState};
+use crate::service::actor_key;
+use er_service::ServiceHost;
 
 /// A provider on the path in every review-flow group, so a start resolves
 /// its models; its jobs go to the test's sink.
@@ -65,7 +66,7 @@ pub(super) fn state_with(
     std::fs::write(&path, config).unwrap_or_else(|e| panic!("config: {e}"));
     let mut state = review_flow_test_state(dir);
     state.ports = ports;
-    state.service = Arc::new(ServiceState::with_deps(deps, |_| {}).with_config_path(path));
+    state.service = Arc::new(ServiceHost::with_app_records(deps, path, &state.app_owner));
     state
 }
 
@@ -203,7 +204,7 @@ fn acceptance_fetches_the_diff_of_the_tab_that_shows_the_run_target() {
         assert_eq!(target.er_dir, er_dir);
         let content = state
             .service
-            .content(shown.0, &shown.1)
+            .tab_content(shown.0, &shown.1)
             .unwrap_or_else(|| panic!("no content"));
         assert!(
             er_engine::review_flow_driver::shows_target(
@@ -231,7 +232,7 @@ fn acceptance_fetches_the_diff_of_the_tab_that_shows_the_run_target() {
         wait_until("the staged view to load", || {
             state
                 .service
-                .content(shown.0, &shown.1)
+                .tab_content(shown.0, &shown.1)
                 .is_some_and(|c| c.tab.mode == DiffMode::Staged)
         });
         let refused = accept(target).unwrap_err();
@@ -252,7 +253,7 @@ fn a_review_flow_on_a_remote_pr_tab_keys_through_tabs() {
             .into_iter()
             .find(|(kind, _)| *kind == "remote PR")
             .unwrap_or_else(|| panic!("no remote PR kind"));
-        let added = state.service.send_app(AppCommand::NewTab {
+        let added = state.service.registry().send(AppCommand::NewTab {
             tab: remote.clone(),
         });
         assert!(added.is_ok(), "{added:?}");
@@ -267,7 +268,7 @@ fn a_review_flow_on_a_remote_pr_tab_keys_through_tabs() {
             er_service::descriptor_bucket(&*ports.git, &remote).unwrap_or_else(|e| panic!("{e}"));
         write_interrupted_deep(&er_dir);
 
-        let tabs = state.service.app_registry().tabs_view();
+        let tabs = state.service.registry().tabs_view();
         flow_service::reconcile_on_load(&tabs, &ports, &state.service);
 
         wait_until("the remote PR's actor recovers its flow", || {
@@ -291,13 +292,13 @@ fn startup_recovery_recovers_each_listed_unloaded_tab() {
         }
         for (key, tab) in &tabs {
             assert!(
-                state.service.content(*key, tab).is_none(),
+                state.service.tab_content(*key, tab).is_none(),
                 "a tab has loaded"
             );
         }
 
         super::on_a_thread(&state, "startup recovery", |state| {
-            let tabs = state.service.app_registry().tabs_view();
+            let tabs = state.service.registry().tabs_view();
             flow_service::reconcile_on_load(&tabs, &state.ports, &state.service);
         });
 
@@ -325,7 +326,7 @@ fn a_flow_on_a_tab_moved_off_its_restore_mode_keys_by_its_content_bucket() {
         wait_until("the staged view to load", || {
             state
                 .service
-                .content(moved.0, &moved.1)
+                .tab_content(moved.0, &moved.1)
                 .is_some_and(|c| c.tab.mode == DiffMode::Staged)
         });
         let content_bucket = bucket(&state, &moved);
@@ -365,7 +366,7 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
         assert_eq!(key, actor_key(&flow_tab.1));
 
         write_interrupted_deep(&flow_bucket);
-        let tabs = state.service.app_registry().tabs_view();
+        let tabs = state.service.registry().tabs_view();
         flow_service::reconcile_on_load(&tabs, &state.ports, &state.service);
         wait_until("the recovered flow is published", || {
             recovered(&state, &flow_tab.1, &flow_bucket)
@@ -373,14 +374,16 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
         // The other project's actor is up and holds no flow on the bucket.
         assert!(state
             .service
-            .view(&actor_key(&other.1))
+            .handle_for(&actor_key(&other.1))
+            .view()
             .review_flow(&flow_bucket)
             .is_none());
 
         // With the flow's tab closed, the published view still names it.
         let closed = state
             .service
-            .send_app(AppCommand::CloseTab { key: flow_tab.0 });
+            .registry()
+            .send(AppCommand::CloseTab { key: flow_tab.0 });
         assert!(closed.is_ok(), "{closed:?}");
         let key = flow_service::flow_key(&state, &flow_bucket, &active());
         assert_eq!(key, actor_key(&flow_tab.1));

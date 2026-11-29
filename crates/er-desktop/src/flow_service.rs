@@ -14,8 +14,9 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::{AcceptanceDiff, Command, FlowCommand, FlowContext, Reply, TabEntry, TabsView};
 
 use crate::arena_service::{self, ArenaTab};
-use crate::service::{actor_key, ServiceState};
+use crate::service::actor_key;
 use crate::state::DesktopState;
+use er_service::ServiceHost;
 
 /// The actor a listed tab's flows run on.
 fn tab_key(entry: &TabEntry) -> String {
@@ -39,7 +40,7 @@ pub fn entry(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
 ) -> Result<TabEntry, ErError> {
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     let key = match wire {
         Some(wire) => er_service::resolve_tab_key(&tabs, wire)?,
         None => tabs
@@ -71,7 +72,7 @@ pub fn flow_key(desktop: &DesktopState, er_dir: &str, fallback: &TabEntry) -> St
         .service
         .flow_key(er_dir)
         .or_else(|| {
-            let tabs = desktop.service.app_registry().tabs_view();
+            let tabs = desktop.service.registry().tabs_view();
             tabs.tabs
                 .iter()
                 .find(|entry| {
@@ -87,7 +88,7 @@ pub fn flow_key(desktop: &DesktopState, er_dir: &str, fallback: &TabEntry) -> St
 fn send(desktop: &DesktopState, key: &str, command: FlowCommand) -> Result<Reply, ErError> {
     let reply = desktop
         .service
-        .send(key, Command::Flow(command))
+        .send_and_wait(key, Command::Flow(command))
         .map_err(failed)?;
     desktop.desktop_revision.fetch_add(1, Ordering::Relaxed);
     Ok(reply)
@@ -173,7 +174,7 @@ pub fn accept(
     finding_ids: Vec<String>,
 ) -> Result<usize, ErError> {
     let key = flow_key(desktop, &er_dir, fallback);
-    let view = desktop.service.view(&key);
+    let view = desktop.service.handle_for(&key).view();
     let current = view
         .review_flow(&er_dir)
         .and_then(|live| live.run_targets.iter().find(|(id, _)| *id == run_id))
@@ -202,11 +203,11 @@ pub(crate) fn acceptance_diff(
     desktop: &DesktopState,
     target: &BackgroundTaskTarget,
 ) -> Result<String, String> {
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     let contents: Vec<_> = tabs
         .tabs
         .iter()
-        .filter_map(|entry| desktop.service.content(entry.key, &entry.descriptor))
+        .filter_map(|entry| desktop.service.tab_content(entry.key, &entry.descriptor))
         .collect();
     er_service::current_review_diff(&desktop.ports, contents.iter().map(AsRef::as_ref), target)
         .map_err(|error| format!("{error:#}"))
@@ -222,7 +223,13 @@ pub fn get_run(
 ) -> Result<ArenaRunSnapshot, ErError> {
     let key = flow_key(desktop, er_dir, fallback);
     let config = arena_service::config(desktop);
-    er_service::read_flow_run(&desktop.service.view(&key), &config, er_dir, run_id).map_err(failed)
+    er_service::read_flow_run(
+        &desktop.service.handle_for(&key).view(),
+        &config,
+        er_dir,
+        run_id,
+    )
+    .map_err(failed)
 }
 
 /// Recovers every listed tab's flow bucket in its workspace actor at
@@ -230,7 +237,7 @@ pub fn get_run(
 /// resolves to, read with the git calls a restore makes. The commands are
 /// sent without waiting: recovery marks records and starts nothing, and the
 /// published view shows what it found.
-pub fn reconcile_on_load(tabs: &TabsView, ports: &Ports, service: &ServiceState) {
+pub fn reconcile_on_load(tabs: &TabsView, ports: &Ports, service: &ServiceHost) {
     let mut buckets: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     for entry in &tabs.tabs {
         let Ok(bucket) = er_service::descriptor_bucket(&*ports.git, &entry.descriptor) else {

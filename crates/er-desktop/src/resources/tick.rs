@@ -65,8 +65,10 @@ pub fn follow_revisions(
     crate::revision_watcher::follow(&counter, stop, emit, &|| wake.wake());
 }
 
-/// One tick. Each duty publishes what it moved through its own resource, so
-/// the tick bumps no desktop revision and never wakes itself.
+/// One tick. Each duty publishes what it moved through its own resource, and
+/// the tick bumps no desktop revision itself. A publish that moves a version
+/// does bump it through the host's events, an actor's view or the owner's
+/// records, so such a tick wakes one more.
 pub fn run(desktop: &DesktopState) {
     reload_loaded_tabs(desktop);
     crate::task_hooks::poll(desktop);
@@ -79,9 +81,11 @@ pub fn run(desktop: &DesktopState) {
 /// The active tab's repository and base branch, as its loaded content holds
 /// them; none until the active tab has loaded.
 fn warm_target(desktop: &DesktopState) -> Option<(String, String)> {
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     let active = tabs.active_entry()?;
-    let content = desktop.service.content(active.key, &active.descriptor)?;
+    let content = desktop
+        .service
+        .tab_content(active.key, &active.descriptor)?;
     Some((
         content.tab.repo_root.clone(),
         content.tab.base_branch.clone(),
@@ -97,7 +101,7 @@ fn hold_worktrees(desktop: &DesktopState, root: &str, base: &str) {
         er_service::app_records::meta_refresh::build_worktrees(github, git, root, base, root);
     let open: BTreeSet<String> = desktop
         .service
-        .app_registry()
+        .registry()
         .tabs_view()
         .tabs
         .iter()
@@ -111,13 +115,13 @@ fn hold_worktrees(desktop: &DesktopState, root: &str, base: &str) {
 /// Posted and never awaited, and only to actors already up, so it neither
 /// waits on a queue nor loads a tab. Answers how many it asked.
 pub fn reload_loaded_tabs(desktop: &DesktopState) -> usize {
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     tabs.tabs
         .iter()
         .filter(|entry| {
             desktop
                 .service
-                .content(entry.key, &entry.descriptor)
+                .tab_content(entry.key, &entry.descriptor)
                 .is_some()
         })
         .filter(|entry| {

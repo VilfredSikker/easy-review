@@ -16,7 +16,7 @@ use crate::resources::content_routes;
 use crate::resources::relay::{self, Moved};
 use crate::resources::{self, tick, Watched};
 use crate::route_helpers::DesktopState;
-use crate::service::{actor_key, ServiceState};
+use crate::service::actor_key;
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -58,11 +58,9 @@ fn fixture(
 ) -> (DesktopState, Vec<(TabKey, TabDescriptor)>) {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
-    let service = ServiceState::with_settings_path(ports(), settings);
-    state.service = Arc::new(match wake {
-        Some(wake) => service.with_resource_wake(wake),
-        None => service,
-    });
+    let deps = er_service::WorkspaceDeps::new(ports());
+    let host = crate::service::host(deps, settings, &state.app_owner, |_| {}, wake);
+    state.service = Arc::new(host);
     for repo in repos {
         let root = dir.path().join(repo);
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
@@ -70,7 +68,7 @@ fn fixture(
         let opened = content_routes::open(&state, tab, false);
         assert!(opened.is_ok(), "{opened:?}");
     }
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let tabs: Vec<_> = view
         .tabs
         .iter()
@@ -78,7 +76,7 @@ fn fixture(
         .collect();
     for tab in &tabs {
         wait_until("the tab to load", || {
-            state.service.content(tab.0, &tab.1).is_some()
+            state.service.tab_content(tab.0, &tab.1).is_some()
         });
     }
     (state, tabs)
@@ -101,7 +99,7 @@ fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
 fn content(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> Arc<TabContent> {
     state
         .service
-        .content(*key, tab)
+        .tab_content(*key, tab)
         .unwrap_or_else(|| panic!("no content under {key:?}"))
 }
 
@@ -206,7 +204,8 @@ fn a_tab_change_reaches_the_wire_as_one_tabs_change() {
 
         let selected = state
             .service
-            .send_app(AppCommand::SelectTab { key: tabs[0].0 });
+            .registry()
+            .send(AppCommand::SelectTab { key: tabs[0].0 });
         assert!(selected.is_ok(), "{selected:?}");
 
         let moved = bursts
@@ -246,7 +245,7 @@ fn the_tabs_read_comes_from_the_published_list() {
     with_storage(|dir| {
         let (state, tabs) = fixture(dir, None, &["one", "two"]);
         let fetched = resources::fetch(&state, ResourceKey::Tabs);
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         let Ok(fetched) = fetched else {
             panic!("tabs answered {fetched:?}");
         };
@@ -320,7 +319,7 @@ fn local_pr_without_a_branch(dir: &ReviewFlowTestDir) -> (DesktopState, (TabKey,
     };
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
-    state.service = Arc::new(ServiceState::with_settings_path(ports.clone(), settings));
+    state.service = crate::service::test_host(ports.clone(), settings, &state.app_owner);
     state.ports = ports;
     let root = dir.path().join("pr");
     std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
@@ -332,10 +331,10 @@ fn local_pr_without_a_branch(dir: &ReviewFlowTestDir) -> (DesktopState, (TabKey,
     };
     let opened = content_routes::open(&state, tab.clone(), false);
     assert!(opened.is_ok(), "{opened:?}");
-    let key = state.service.app_registry().tabs_view().active;
+    let key = state.service.registry().tabs_view().active;
     let entry = (key.unwrap_or_else(|| panic!("no active tab")), tab);
     wait_until("the PR to load", || {
-        state.service.content(entry.0, &entry.1).is_some()
+        state.service.tab_content(entry.0, &entry.1).is_some()
     });
     (state, entry)
 }
@@ -368,7 +367,7 @@ fn a_local_pr_row_carries_its_clones_owner_and_repo() {
 fn a_loaded_rows_values_move_tabs_past_the_registry() {
     with_storage(|dir| {
         let (state, _) = fixture(dir, None, &["one"]);
-        let revision = state.service.app_registry().tabs_view().revision;
+        let revision = state.service.registry().tabs_view().revision;
         let version = resources::version(&state, ResourceKey::Tabs);
         let version = version.unwrap_or_else(|e| panic!("tabs version: {e:?}"));
         assert!(version.0 > revision, "{version:?} at revision {revision}");
@@ -564,7 +563,7 @@ fn the_tick_reload_reports_its_cost() {
                 for (key, tab) in &tabs {
                     let reload = state
                         .service
-                        .send(&actor_key(tab), Command::ReloadSidecars { key: *key });
+                        .send_and_wait(&actor_key(tab), Command::ReloadSidecars { key: *key });
                     assert!(reload.is_ok(), "{reload:?}");
                 }
                 started.elapsed()

@@ -17,7 +17,8 @@ use super::diff_resource_tests::with_storage;
 use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
 use crate::route_helpers::DesktopState;
-use crate::service::{actor_key, ServiceState};
+use crate::service::actor_key;
+use er_service::ServiceHost;
 
 /// A provider that waits for the gate file, then answers with its own
 /// arguments, so the reply names the model it ran. It stops waiting after
@@ -57,7 +58,7 @@ pub(super) fn asking(dir: &ReviewFlowTestDir) -> (DesktopState, PathBuf) {
     let ports = local_ports();
     state.ports = ports.clone();
     let deps = WorkspaceDeps::new(ports);
-    state.service = Arc::new(ServiceState::with_deps(deps, |_| {}).with_config_path(path));
+    state.service = Arc::new(ServiceHost::with_app_records(deps, path, &state.app_owner));
     (state, gate)
 }
 
@@ -74,9 +75,9 @@ pub(super) fn question(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor
     let _ = bucket(state, &(*key, tab.clone()));
     let content = state
         .service
-        .content(*key, tab)
+        .tab_content(*key, tab)
         .unwrap_or_else(|| panic!("no content"));
-    let written = state.service.send(
+    let written = state.service.send_and_wait(
         &actor_key(tab),
         er_service::Command::AddQuestion {
             context: content.context.clone(),
@@ -96,7 +97,7 @@ pub(super) fn question(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor
     match written {
         Ok(er_service::Reply::AnnotationWritten { id }) => {
             wait_until("the question in the content", || {
-                state.service.content(*key, tab).is_some_and(|c| {
+                state.service.tab_content(*key, tab).is_some_and(|c| {
                     c.ai.state
                         .questions
                         .as_ref()
@@ -263,12 +264,12 @@ pub(super) fn write_finding(
         }),
     );
     let reload = er_service::Command::ReloadSidecars { key: *key };
-    let reloaded = state.service.send(&actor_key(tab), reload);
+    let reloaded = state.service.send_and_wait(&actor_key(tab), reload);
     assert!(reloaded.is_ok(), "{reloaded:?}");
     wait_until("the finding in the content", || {
         state
             .service
-            .content(*key, tab)
+            .tab_content(*key, tab)
             .is_some_and(|c| c.ai.state.review.is_some())
     });
 }
@@ -348,7 +349,7 @@ fn a_closed_tab_still_gets_its_answer_in_the_captured_bucket() {
         assert!(
             !state
                 .service
-                .app_registry()
+                .registry()
                 .tabs_view()
                 .tabs
                 .iter()
@@ -375,10 +376,7 @@ fn a_late_answer_lands_in_the_asking_tab_after_the_focus_moves() {
         let other = open(&state, dir.path(), "b");
         let (asking, active) = (bucket(&state, &tab), bucket(&state, &other));
         assert_ne!(asking, active, "the fixture's two buckets are one");
-        assert_eq!(
-            state.service.app_registry().tabs_view().active,
-            Some(other.0)
-        );
+        assert_eq!(state.service.registry().tabs_view().active, Some(other.0));
 
         release(&gate);
         wait_until("the pending reply to clear", || pending(&state).is_empty());
@@ -399,7 +397,7 @@ fn a_late_answer_lands_in_the_view_the_ask_was_made_on() {
         let branch = bucket(&state, &tab);
         assert!(state
             .service
-            .content(tab.0, &tab.1)
+            .tab_content(tab.0, &tab.1)
             .is_some_and(|c| c.tab.mode == DiffMode::Branch));
         ask(&state, tab.0, &asked);
         let moved =
@@ -408,7 +406,7 @@ fn a_late_answer_lands_in_the_view_the_ask_was_made_on() {
         wait_until("the unstaged view", || {
             state
                 .service
-                .content(tab.0, &tab.1)
+                .tab_content(tab.0, &tab.1)
                 .is_some_and(|c| c.tab.mode == DiffMode::Unstaged)
         });
         let unstaged = bucket(&state, &tab);

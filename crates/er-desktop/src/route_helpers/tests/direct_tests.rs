@@ -15,7 +15,10 @@ use crate::direct::{export, line_commits};
 #[test]
 fn the_keyed_direct_commands_answer() {
     with_tab(|state, (key, tab)| {
-        let content = state.service.content(key, &tab).expect("the tab's content");
+        let content = state
+            .service
+            .tab_content(key, &tab)
+            .expect("the tab's content");
         let root = content.tab.repo_root.clone();
         let file = std::path::Path::new(&root).join("src").join("lib.rs");
         std::fs::create_dir_all(file.parent().expect("a parent")).unwrap_or_else(|e| panic!("{e}"));
@@ -68,7 +71,10 @@ fn the_keyed_direct_commands_answer() {
 fn an_export_to_no_path_lands_in_the_view_bucket() {
     with_storage(|dir| {
         let (state, (key, tab)) = branch_view_of_a_pr(dir);
-        let content = state.service.content(key, &tab).expect("the branch view");
+        let content = state
+            .service
+            .tab_content(key, &tab)
+            .expect("the branch view");
         let (er_dir, comments_dir) = (&content.context.er_dir, &content.context.comments_dir);
         assert_ne!(er_dir, comments_dir, "the fixture's two buckets are one");
         let wire = er_service::wire_tab_key(key);

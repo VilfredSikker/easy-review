@@ -10,7 +10,6 @@ use er_service::{AppCommand, Command, OpenTarget};
 use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::content_routes;
 use crate::route_helpers::{service_new_tab, DesktopState};
-use crate::service::ServiceState;
 
 const REMOTE: &str = "acme/widgets";
 
@@ -48,7 +47,7 @@ pub(super) fn ports() -> er_engine::ports::Ports {
 pub(super) fn state(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
-    state.service = Arc::new(ServiceState::with_settings_path(ports(), settings));
+    state.service = crate::service::test_host(ports(), settings, &state.app_owner);
     state
 }
 
@@ -67,7 +66,7 @@ fn dir_in(dir: &ReviewFlowTestDir, name: &str) -> String {
 /// One key names the active tab everywhere: the registry, the content on
 /// the tab's actor and its browser state, which a prune keeps.
 fn assert_one_key(state: &DesktopState, step: &str) -> TabKey {
-    let view = state.service.app_registry().tabs_view();
+    let view = state.service.registry().tabs_view();
     let active = view.active.expect("an active tab");
     let entry = view.active_entry().expect("the active entry");
     let loaded = content_routes::keyed_content(state, active, None);
@@ -84,7 +83,7 @@ fn assert_one_key(state: &DesktopState, step: &str) -> TabKey {
         desktop.browser_mut(active).url = format!("https://example.invalid/{step}");
     }
 
-    crate::tabs::prune(&state.view, state.service.app_registry());
+    crate::tabs::prune(&state.view, state.service.registry());
     let desktop = state.view.lock().unwrap_or_else(|e| e.into_inner());
     assert!(
         desktop.browser(active).url.ends_with(step),
@@ -144,7 +143,7 @@ fn every_kind_keeps_one_key_through_open_duplicate_and_replace() {
             assert!(replaced.is_ok(), "{kind}: {replaced:?}");
             let new = assert_one_key(&state, &format!("{kind} replace"));
             assert_ne!(new, duplicate);
-            let view = state.service.app_registry().tabs_view();
+            let view = state.service.registry().tabs_view();
             assert!(
                 view.key_at(1).is_none_or(|key| key != duplicate),
                 "{kind}: the replaced tab stayed"
@@ -197,12 +196,12 @@ fn a_restore_with_every_tab_broken_leaves_a_working_tab_on_the_launch_root() {
 
         crate::tabs::restore(
             &state.view,
-            state.service.app_registry(),
+            state.service.registry(),
             &ports(),
             Some(&launch),
         );
 
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         let tabs: Vec<_> = view
             .tabs
             .iter()
@@ -215,7 +214,7 @@ fn a_restore_with_every_tab_broken_leaves_a_working_tab_on_the_launch_root() {
             .collect();
         assert_eq!(tabs, vec![(TabKind::Working, launch.clone())]);
         assert_eq!(Some(view.tabs[0].key), view.active);
-        let root = crate::app_owner::startup::launch_root(state.service.app_registry(), None);
+        let root = crate::app_owner::startup::launch_root(state.service.registry(), None);
         assert_eq!(root, launch, "the launch root");
     });
 }
@@ -235,9 +234,9 @@ fn the_launch_root_comes_from_the_registry() {
         );
         assert!(saved.is_ok(), "{saved:?}");
         let state = state(dir);
-        crate::tabs::restore(&state.view, state.service.app_registry(), &ports(), None);
+        crate::tabs::restore(&state.view, state.service.registry(), &ports(), None);
 
-        let registry = state.service.app_registry();
+        let registry = state.service.registry();
         let fallback = dir_in(dir, "fallback");
         assert_eq!(
             crate::app_owner::startup::launch_root(registry, Some(&fallback)),
@@ -264,16 +263,21 @@ fn the_launch_root_comes_from_the_registry() {
 fn main_takes_the_launch_root_from_the_registry() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
-    let source = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Whitespace and a trailing comma dropped, so a rustfmt reflow of the
+    // call does not move the check.
+    let source = raw
+        .split_whitespace()
+        .collect::<String>()
+        .replace(",)", ")");
     let restore = source.find("tabs::restore(").expect("the restore");
-    let read = "let launch_root = er_desktop::app_owner::startup::launch_root( \
-                service.app_registry(), restore_root.as_deref(), );";
+    let read = "letlaunch_root=er_desktop::app_owner::startup::launch_root(\
+                service.registry(),restore_root.as_deref());";
     let at = source
         .find(read)
         .expect("the launch root reads the registry");
     assert!(at > restore, "the launch root is read before the restore");
     assert_eq!(
-        source.matches("let launch_root").count(),
+        source.matches("letlaunch_root").count(),
         1,
         "another launch root"
     );
@@ -299,7 +303,7 @@ fn cmd_t_on_a_remote_pr_tab_opens_a_working_tab_with_a_root() {
         let opened = service_new_tab(&state);
 
         assert!(opened.is_ok(), "{opened:?}");
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         let active = view.active_entry().expect("an active tab");
         assert_eq!(active.descriptor.kind, TabKind::Working);
         assert_eq!(active.descriptor.repo_root, root);
@@ -339,14 +343,14 @@ fn open_one_pr_as_both_kinds(dir: &ReviewFlowTestDir, remote_first: bool) {
         };
         let state = state(dir);
         assert!(content_routes::open(&state, open, false).is_ok());
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         let other = content_routes::working_tab(dir_in(dir, "other"));
         assert!(content_routes::open(&state, other, false).is_ok());
 
         let opened = content_routes::open(&state, again.clone(), false);
 
         assert!(opened.is_ok(), "{opened:?}");
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         assert_eq!(view.tabs.len(), 2, "{:?} opened a second tab", again.kind);
         assert_eq!(view.active, key, "the open PR's tab is not active");
     }
@@ -363,7 +367,7 @@ fn two_working_tabs_on_one_repo_keep_two_keys_and_two_contents() {
                 content_routes::open(&state, content_routes::working_tab(root.clone()), false);
             assert!(opened.is_ok(), "{opened:?}");
         }
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         let keys: Vec<TabKey> = view.tabs.iter().map(|entry| entry.key).collect();
         assert_eq!(keys.len(), 2);
         assert_ne!(keys[0], keys[1]);
@@ -391,9 +395,9 @@ fn a_restore_follows_the_registry_and_closes_a_broken_tab() {
         assert!(saved.is_ok(), "{saved:?}");
         let state = state(dir);
 
-        crate::tabs::restore(&state.view, state.service.app_registry(), &ports(), None);
+        crate::tabs::restore(&state.view, state.service.registry(), &ports(), None);
 
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         assert_eq!(view.tabs.len(), 2, "the broken tab stayed open");
         let active = view.active_entry().expect("an active tab");
         assert_eq!(active.descriptor.repo_root, last.repo_root);
@@ -406,16 +410,16 @@ fn a_restore_follows_the_registry_and_closes_a_broken_tab() {
 fn a_restore_with_no_saved_tabs_opens_the_launch_root() {
     with_storage(|dir| {
         let state = state(dir);
-        crate::tabs::restore(&state.view, state.service.app_registry(), &ports(), None);
-        assert!(state.service.app_registry().tabs_view().tabs.is_empty());
+        crate::tabs::restore(&state.view, state.service.registry(), &ports(), None);
+        assert!(state.service.registry().tabs_view().tabs.is_empty());
         let launch = dir_in(dir, "launch");
         crate::tabs::restore(
             &state.view,
-            state.service.app_registry(),
+            state.service.registry(),
             &ports(),
             Some(&launch),
         );
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         let roots: Vec<&str> = view
             .tabs
             .iter()
@@ -441,7 +445,7 @@ fn opening_an_open_pr_selects_its_tab() {
         .expect("remote PR tab");
         let first = content_routes::open(&state, pr.clone(), false);
         assert!(first.is_ok(), "{first:?}");
-        let key = state.service.app_registry().tabs_view().active;
+        let key = state.service.registry().tabs_view().active;
         let other = content_routes::open(
             &state,
             content_routes::working_tab(dir_in(dir, "repo")),
@@ -452,7 +456,7 @@ fn opening_an_open_pr_selects_its_tab() {
         let again = content_routes::open(&state, pr, false);
 
         assert!(again.is_ok(), "{again:?}");
-        let view = state.service.app_registry().tabs_view();
+        let view = state.service.registry().tabs_view();
         assert_eq!(view.tabs.len(), 2, "the PR opened a second tab");
         assert_eq!(view.active, key, "the open PR's tab is not active");
     });
@@ -467,7 +471,7 @@ fn an_annotation_writes_through_the_registry_tab_content() {
         let root = dir_in(dir, "repo-under-review");
         let tab = content_routes::working_tab(root.clone());
         let key = open_unloaded(&state, &tab);
-        assert!(state.service.content(key, &tab).is_none());
+        assert!(state.service.tab_content(key, &tab).is_none());
 
         let written =
             content_routes::write_keyed(&state, key, None, |context| Command::MarkReviewed {
@@ -479,7 +483,7 @@ fn an_annotation_writes_through_the_registry_tab_content() {
         assert!(written.is_ok(), "{written:?}");
         let content = state
             .service
-            .content(key, &tab)
+            .tab_content(key, &tab)
             .expect("the route loaded it");
         assert!(content.reviewed.marks.contains_key("src/a.rs"));
         assert_eq!(content.context.repo_root, root);
@@ -490,11 +494,12 @@ fn an_annotation_writes_through_the_registry_tab_content() {
 fn open_unloaded(state: &DesktopState, tab: &TabDescriptor) -> TabKey {
     let opened = state
         .service
-        .send_app(AppCommand::NewTab { tab: tab.clone() });
+        .registry()
+        .send(AppCommand::NewTab { tab: tab.clone() });
     assert!(opened.is_ok(), "{opened:?}");
     state
         .service
-        .app_registry()
+        .registry()
         .tabs_view()
         .active
         .expect("the new tab")

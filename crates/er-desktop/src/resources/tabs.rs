@@ -147,7 +147,7 @@ fn open(desktop: &DesktopState, run: impl FnOnce() -> Result<(), String>) -> Res
 
 /// The `Ack` of an open: `tabs`, and the tab it left active as created.
 pub(super) fn opened(desktop: &DesktopState) -> Ack {
-    let active = desktop.service.app_registry().tabs_view().active;
+    let active = desktop.service.registry().tabs_view().active;
     tabs_moved(desktop, active.map(|key| wire_tab_key(key).0.to_string()))
 }
 
@@ -162,7 +162,7 @@ fn tabs_moved(desktop: &DesktopState, created: Option<String>) -> Ack {
 }
 
 fn resolve(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<TabKey, ErError> {
-    resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)
+    resolve_tab_key(&desktop.service.registry().tabs_view(), wire)
 }
 
 fn refused(message: String) -> ErError {
@@ -174,7 +174,7 @@ fn refused(message: String) -> ErError {
 
 /// The registry's active tab and its position, which the webviews are keyed by.
 fn active_tab(desktop: &DesktopState) -> Result<(TabKey, usize), ErError> {
-    let view = desktop.service.app_registry().tabs_view();
+    let view = desktop.service.registry().tabs_view();
     view.active
         .and_then(|key| Some((key, view.tabs.iter().position(|tab| tab.key == key)?)))
         .ok_or_else(|| ErError {

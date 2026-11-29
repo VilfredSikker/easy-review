@@ -35,7 +35,7 @@ pub fn annotations(
 pub fn annotations_version(desktop: &DesktopState, key: TabKey, tab: &TabDescriptor) -> u64 {
     desktop
         .service
-        .content(key, tab)
+        .tab_content(key, tab)
         .map_or(0, |content| er_service::annotations_version(&content))
 }
 
@@ -59,7 +59,7 @@ pub fn ui_annotations(
 pub fn ui_annotations_version(desktop: &DesktopState, key: TabKey, tab: &TabDescriptor) -> u64 {
     desktop
         .service
-        .content(key, tab)
+        .tab_content(key, tab)
         .map_or(0, |content| er_service::ui_annotations_version(&content))
 }
 
@@ -126,7 +126,7 @@ fn loaded(
     wire: er_protocol::TabKey,
 ) -> Result<Option<Arc<TabContent>>, ErError> {
     let entry = super::diff::listed(desktop, wire)?;
-    let content = desktop.service.content(entry.key, &entry.descriptor);
+    let content = desktop.service.tab_content(entry.key, &entry.descriptor);
     if content.is_none() {
         desktop.service.request_load(entry.key, &entry.descriptor);
     }

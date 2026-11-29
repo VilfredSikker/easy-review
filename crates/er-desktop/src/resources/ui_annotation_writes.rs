@@ -79,7 +79,7 @@ fn written(
     view: &PaintedView,
     write: UiAnnotationWrite,
 ) -> Result<Ack, ErError> {
-    let key = er_service::resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)?;
+    let key = er_service::resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     let (reply, tab) = content_routes::write_on_key(desktop, key, Some(view), |content| {
         Ok(er_service::Command::WriteUiAnnotations {
             context: content.context.clone(),

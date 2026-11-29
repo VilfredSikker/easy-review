@@ -6,12 +6,10 @@
 
 use std::sync::Arc;
 
+use crate::view_state::ViewStateHandle;
 use er_engine::ports::Ports;
 use er_engine::TabKey;
-use er_service::{AppCommand, AppRegistry, TabsView};
-
-use crate::service::ServiceState;
-use crate::view_state::ViewStateHandle;
+use er_service::{AppCommand, AppRegistry, Event, ServiceHost, TabsView};
 
 /// The keys whose descriptor no longer resolves, such as a repo that was
 /// moved or deleted.
@@ -60,14 +58,29 @@ pub fn prune(view_state: &ViewStateHandle, registry: &AppRegistry) {
 /// From now on, after each tab-list change: the view state drops the tabs
 /// that left and the active tab loads when nothing has. The active tab also
 /// loads now, since the restore that runs first sends no change.
-pub fn follow_service(service: &Arc<ServiceState>, view_state: ViewStateHandle) {
-    let registry = Arc::clone(service.app_registry());
-    service.follow_tabs(move || prune(&view_state, &registry));
+pub fn follow_service(service: &Arc<ServiceHost>, view_state: ViewStateHandle) {
+    let registry = Arc::clone(service.registry());
+    follow_tabs(service.registry(), move || prune(&view_state, &registry));
     let loader = Arc::clone(service);
-    service.follow_tabs(move || {
+    follow_tabs(service.registry(), move || {
         super::load_active(&loader);
     });
     super::load_active(service);
+}
+
+/// Runs `follow` on its own thread after each tab-list change, so the
+/// desktop follows the registry without a tab command waiting on it.
+pub(crate) fn follow_tabs(registry: &AppRegistry, follow: impl Fn() + Send + 'static) {
+    let events = registry.subscribe();
+    let _ = std::thread::Builder::new()
+        .name("er-tab-follower".into())
+        .spawn(move || {
+            for event in events {
+                if matches!(event, Event::TabsChanged { .. }) {
+                    follow();
+                }
+            }
+        });
 }
 
 /// The startup restore, run once the service is built. Saved tabs whose

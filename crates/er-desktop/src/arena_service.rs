@@ -46,7 +46,7 @@ pub fn loaded(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
 ) -> Result<Option<ArenaTab>, ErError> {
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     let key = match wire {
         Some(wire) => er_service::resolve_tab_key(&tabs, wire)?,
         None => tabs
@@ -59,7 +59,7 @@ pub fn loaded(
         .find(|entry| entry.key == key)
         .cloned()
         .ok_or_else(|| error(ErErrorKind::NotFound, "no open tab has that key"))?;
-    let Some(content) = desktop.service.content(entry.key, &entry.descriptor) else {
+    let Some(content) = desktop.service.tab_content(entry.key, &entry.descriptor) else {
         desktop.service.request_load(entry.key, &entry.descriptor);
         return Ok(None);
     };
@@ -70,7 +70,7 @@ pub fn loaded(
 /// may have left the mode it was restored in, and otherwise the bucket its
 /// descriptor resolves to, read with no load.
 pub fn listed_bucket(desktop: &DesktopState, entry: &TabEntry) -> Option<String> {
-    match desktop.service.content(entry.key, &entry.descriptor) {
+    match desktop.service.tab_content(entry.key, &entry.descriptor) {
         Some(content) => Some(content.context.er_dir.clone()),
         None => er_service::descriptor_bucket(&*desktop.ports.git, &entry.descriptor).ok(),
     }
@@ -79,7 +79,7 @@ pub fn listed_bucket(desktop: &DesktopState, entry: &TabEntry) -> Option<String>
 /// `tab`'s bucket, then every other listed tab's, each once.
 fn buckets(desktop: &DesktopState, tab: &ArenaTab) -> Vec<String> {
     let mut buckets = vec![tab.content.context.er_dir.clone()];
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     for entry in tabs.tabs.iter().filter(|entry| entry.key != tab.entry.key) {
         if let Some(bucket) = listed_bucket(desktop, entry) {
             if !buckets.contains(&bucket) {
@@ -162,7 +162,7 @@ fn unexpected(answer: impl std::fmt::Debug) -> ErError {
 fn send(desktop: &DesktopState, key: &str, command: ArenaCommand) -> Result<Reply, ErError> {
     let reply = desktop
         .service
-        .send(key, Command::Arena(command))
+        .send_and_wait(key, Command::Arena(command))
         .map_err(failed)?;
     desktop.desktop_revision.fetch_add(1, Ordering::Relaxed);
     Ok(reply)
@@ -177,7 +177,7 @@ fn live_view(desktop: &DesktopState, tab: &ArenaTab, run_id: &str) -> Arc<Worksp
         .published_views()
         .into_iter()
         .find(|view| view.arena_run(run_id).is_some())
-        .unwrap_or_else(|| desktop.service.view(&tab.workspace()))
+        .unwrap_or_else(|| desktop.service.handle_for(&tab.workspace()).view())
 }
 
 /// The actor running `run_id`, else the tab's.
@@ -360,7 +360,7 @@ mod tests {
     use er_service::{TabContext, WorkspaceDeps};
 
     use super::*;
-    use crate::service::ServiceState;
+    use er_service::ServiceHost;
 
     const DEADLINE: Duration = Duration::from_secs(10);
     const KEY: &str = "/repo";
@@ -412,15 +412,24 @@ diff --git a/src/lib.rs b/src/lib.rs
         }
     }
 
-    fn service(sink: Arc<HoldingSink>, revision: Arc<AtomicU64>) -> Arc<ServiceState> {
+    fn service(sink: Arc<HoldingSink>, revision: Arc<AtomicU64>, dir: &Path) -> Arc<ServiceHost> {
         let git: Arc<dyn er_git::Git> =
             Arc::new(FakeGit::default().with_diff_against_branch(Ok(RAW.to_string())));
         let deps = WorkspaceDeps::new(Ports::with_git(git)).with_jobs(sink);
-        // The relay `main.rs` gives the service: each published view bumps
-        // the desktop revision.
-        Arc::new(ServiceState::with_deps(deps, move |_| {
+        let owner = er_service::app_records::AppOwner::new(
+            Arc::default(),
+            Arc::default(),
+            Arc::default(),
+            Arc::default(),
+            Default::default(),
+        );
+        // The relay `main.rs` gives the host: each published view bumps the
+        // desktop revision.
+        let relay = move |_| {
             crate::profile_log::bump_desktop_revision(&revision, "service_view");
-        }))
+        };
+        let settings = dir.join("config.toml");
+        Arc::new(crate::service::host(deps, settings, &owner, relay, None))
     }
 
     fn fake_ref() -> ReviewerRef {
@@ -468,11 +477,11 @@ diff --git a/src/lib.rs b/src/lib.rs
         }
     }
 
-    /// Starts a run through the actor directly. `ServiceState::send` never
-    /// bumps the desktop revision itself, unlike the routed commands.
-    fn start_run(service: &ServiceState, bucket: &str) -> String {
+    /// Starts a run through the actor directly. `ServiceHost::send_and_wait`
+    /// never bumps the desktop revision itself, unlike the routed commands.
+    fn start_run(service: &ServiceHost, bucket: &str) -> String {
         let reply = service
-            .send(
+            .send_and_wait(
                 KEY,
                 Command::Arena(ArenaCommand::StartRun {
                     arena: context(bucket),
@@ -533,17 +542,18 @@ diff --git a/src/lib.rs b/src/lib.rs
         er_engine::storage::with_process_test_storage_root(dir.path(), || {
             let sink = Arc::new(HoldingSink::default());
             let revision = Arc::new(AtomicU64::new(0));
-            let service = service(Arc::clone(&sink), Arc::clone(&revision));
+            let service = service(Arc::clone(&sink), Arc::clone(&revision), dir.path());
             let run_id = start_run(&service, &bucket);
 
             sink.release();
             wait_until("the run's end reaches the view", || {
                 service
-                    .view(KEY)
+                    .handle_for(KEY)
+                    .view()
                     .arena_run(&run_id)
                     .is_some_and(|live| is_terminal(&live.status))
             });
-            let published = service.view(KEY).revision;
+            let published = service.handle_for(KEY).view().revision;
             wait_until("the desktop revision follows the view", || {
                 revision.load(Ordering::Relaxed) >= published
             });

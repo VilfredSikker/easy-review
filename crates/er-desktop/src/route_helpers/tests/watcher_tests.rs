@@ -84,16 +84,17 @@ fn branch_view(root: &Path) -> TabDescriptor {
 fn load(state: &DesktopState, tab: &TabDescriptor, mode: DiffMode) -> TabKey {
     let added = state
         .service
-        .send_app(AppCommand::NewTab { tab: tab.clone() });
+        .registry()
+        .send(AppCommand::NewTab { tab: tab.clone() });
     assert!(added.is_ok(), "{added:?}");
-    let key = state.service.app_registry().tabs_view().active;
+    let key = state.service.registry().tabs_view().active;
     let key = key.unwrap_or_else(|| panic!("no active tab"));
     let load = Command::LoadTab {
         key,
         tab: tab.clone(),
         mode: Some(mode),
     };
-    let loaded = state.service.send(&actor_key(tab), load);
+    let loaded = state.service.send_and_wait(&actor_key(tab), load);
     assert!(loaded.is_ok(), "{loaded:?}");
     key
 }
@@ -101,7 +102,7 @@ fn load(state: &DesktopState, tab: &TabDescriptor, mode: DiffMode) -> TabKey {
 fn content(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> std::sync::Arc<TabContent> {
     state
         .service
-        .content(key, tab)
+        .tab_content(key, tab)
         .unwrap_or_else(|| panic!("no content"))
 }
 

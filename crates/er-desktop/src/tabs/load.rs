@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use er_service::{TabEntry, TabsView};
 
-use crate::service::ServiceState;
+use er_service::ServiceHost;
 
 /// Posts a load of the registry's active tab when its actor has published
 /// nothing for it. Never waits. Answers whether it posted.
-pub fn load_active(service: &ServiceState) -> bool {
-    let view = service.app_registry().tabs_view();
+pub fn load_active(service: &ServiceHost) -> bool {
+    let view = service.registry().tabs_view();
     let Some(entry) = view.active_entry() else {
         return false;
     };
@@ -44,10 +44,10 @@ pub fn warm_targets(view: &TabsView) -> Vec<TabEntry> {
 /// time, waiting for each reply and pausing between loads so the page's own
 /// work goes first. A tab closed or made active meanwhile is skipped.
 /// Answers how many it loaded.
-pub fn warm(service: &ServiceState, pause: Duration) -> usize {
+pub fn warm(service: &ServiceHost, pause: Duration) -> usize {
     let mut loaded = 0;
-    for target in warm_targets(&service.app_registry().tabs_view()) {
-        let view = service.app_registry().tabs_view();
+    for target in warm_targets(&service.registry().tabs_view()) {
+        let view = service.registry().tabs_view();
         let listed = view.tabs.iter().any(|entry| entry.key == target.key);
         if !listed || view.active == Some(target.key) {
             continue;
@@ -65,7 +65,7 @@ pub fn warm(service: &ServiceState, pause: Duration) -> usize {
 
 /// Runs the warmer once on a thread of its own, after `grace`, so the active
 /// tab's diff and the first frame land first.
-pub fn spawn_warmer(service: Arc<ServiceState>, grace: Duration) {
+pub fn spawn_warmer(service: Arc<ServiceHost>, grace: Duration) {
     let _ = std::thread::Builder::new()
         .name("er-tab-warmer".into())
         .spawn(move || {

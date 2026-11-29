@@ -97,16 +97,16 @@ pub fn fetched_keys(desktop: &DesktopState) -> Vec<ResourceKey> {
 /// PR, or the PR the cache lists for its branch. None while the tab's
 /// content has not loaded.
 pub fn status_key(desktop: &DesktopState, key: TabKey) -> Option<(String, String, u64)> {
-    let tabs = desktop.service.app_registry().tabs_view();
+    let tabs = desktop.service.registry().tabs_view();
     let entry = tabs.tabs.iter().find(|entry| entry.key == key)?;
-    let content = desktop.service.content(entry.key, &entry.descriptor)?;
+    let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
     let cache = desktop.app_owner.pr_cache().lock().ok()?;
     crate::page_view::resolve_github_status_key_for(&content.tab.identity(), &cache)
 }
 
 /// [`status_key`] of the registry's active tab.
 pub fn active_status_key(desktop: &DesktopState) -> Option<(String, String, u64)> {
-    let active = desktop.service.app_registry().tabs_view().active?;
+    let active = desktop.service.registry().tabs_view().active?;
     status_key(desktop, active)
 }
 
@@ -128,11 +128,11 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
 /// Reads the tab's stack again and answers `pr(tab)` at the version the
 /// lookup published.
 fn refresh_stack(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ack, ErError> {
-    let key = resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)?;
+    let key = resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     let (_, tab) = content_routes::keyed_content(desktop, key, None).map_err(refused)?;
     desktop
         .service
-        .send(&actor_key(&tab), er_service::Command::RefreshStack { key })
+        .send_and_wait(&actor_key(&tab), er_service::Command::RefreshStack { key })
         .map_err(|error| refused(error.to_string()))?;
     let entry = listed(desktop, wire)?;
     Ok(Ack {
@@ -147,7 +147,7 @@ fn refresh_stack(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ac
 /// Starts a fetch of the status the tab's card shows. Answers at once; the
 /// push brings `pr_status`.
 fn refresh_status(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ack, ErError> {
-    let key = resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)?;
+    let key = resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     if let Some((owner, repo, number)) = status_key(desktop, key) {
         kick_status(desktop, owner, repo, number);
     }

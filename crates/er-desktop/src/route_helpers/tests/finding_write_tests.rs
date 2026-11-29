@@ -24,7 +24,7 @@ use er_service::card_asks::PendingAiReply;
 /// a checklist, triage and a diagram, in `key`'s buckets, read into its AI
 /// section.
 fn seed(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> String {
-    let content = state.service.content(key, tab).expect("the loaded tab");
+    let content = state.service.tab_content(key, tab).expect("the loaded tab");
     let (er_dir, comments_dir) = (&content.context.er_dir, &content.context.comments_dir);
     let dir = Path::new(er_dir);
     write_sidecar_json::<ErReview>(
@@ -75,7 +75,7 @@ fn seed_artifacts(dir: &Path) {
 fn reload(state: &DesktopState, key: TabKey, tab: &TabDescriptor) {
     let reloaded = state
         .service
-        .send(&actor_key(tab), er_service::Command::ReloadSidecars { key });
+        .send_and_wait(&actor_key(tab), er_service::Command::ReloadSidecars { key });
     assert!(reloaded.is_ok(), "{reloaded:?}");
 }
 
@@ -300,7 +300,10 @@ fn a_delete_painted_in_another_mode_of_the_tab_is_refused() {
             },
         );
         assert!(switched.is_ok(), "{switched:?}");
-        let content = state.service.content(key, &tab).expect("the staged tab");
+        let content = state
+            .service
+            .tab_content(key, &tab)
+            .expect("the staged tab");
         let shown = Path::new(&content.context.er_dir).to_path_buf();
         seed_artifacts(&shown);
         let diagram = shown.join("diagrams").join("flows.json");

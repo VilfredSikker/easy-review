@@ -27,7 +27,7 @@ pub fn hooks(desktop: &DesktopState) -> TaskHooks {
 }
 
 pub fn enqueue(desktop: &DesktopState, launch: Launch) -> Result<String, String> {
-    er_service::tasks::enqueue(&desktop.tasks, &hooks(desktop), launch)
+    er_service::tasks::enqueue(desktop.service.tasks(), &hooks(desktop), launch)
 }
 
 pub fn hold_agent(
@@ -36,22 +36,28 @@ pub fn hold_agent(
     name: &str,
     launch: impl FnOnce(std::sync::mpsc::Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    er_service::tasks::hold_agent(&desktop.tasks, &hooks(desktop), target, name, launch)
+    er_service::tasks::hold_agent(
+        desktop.service.tasks(),
+        &hooks(desktop),
+        target,
+        name,
+        launch,
+    )
 }
 
 #[cfg(test)]
 pub(crate) fn finish(desktop: &DesktopState, id: &str, result: Result<(), String>) {
-    er_service::tasks::finish(&desktop.tasks, &hooks(desktop), id, result);
+    er_service::tasks::finish(desktop.service.tasks(), &hooks(desktop), id, result);
 }
 
 /// Retires finished tasks and starts what the queue can. The tick runs it.
 pub fn poll(desktop: &DesktopState) {
-    er_service::tasks::poll(&desktop.tasks, &hooks(desktop));
+    er_service::tasks::poll(desktop.service.tasks(), &hooks(desktop));
 }
 
 /// Removes a task that has not started, as `CancelQueuedTask` asks.
 pub fn cancel_queued(desktop: &DesktopState, id: &str) -> Result<(), ErError> {
-    if !desktop.tasks.cancel_queued(id) {
+    if !desktop.service.tasks().cancel_queued(id) {
         return Err(refused("Queued review not found (it may have started)"));
     }
     crate::resources::notice::tell(desktop, "review removed from queue".to_string(), false);
@@ -61,7 +67,7 @@ pub fn cancel_queued(desktop: &DesktopState, id: &str) -> Result<(), ErError> {
 /// Stops a running task, as `CancelRunningTask` asks. The kill ends the run,
 /// and its worker records the outcome.
 pub fn cancel_running(desktop: &DesktopState, id: &str) -> Result<(), ErError> {
-    if !desktop.tasks.stop(id) {
+    if !desktop.service.tasks().stop(id) {
         return Err(refused("No running review with that id"));
     }
     Ok(())
@@ -97,10 +103,10 @@ fn on_finish(desktop: &DesktopState, task: &Finished<'_>) {
 fn reload_risk_rules(desktop: &DesktopState, target: &BackgroundTaskTarget) {
     let service = &desktop.service;
     let reloaded = er_service::tasks::reload_risk_rules(
-        &service.app_registry().tabs_view(),
+        &service.registry().tabs_view(),
         target,
         &service.settings(),
-        |entry| service.content(entry.key, &entry.descriptor),
+        |entry| service.tab_content(entry.key, &entry.descriptor),
         |entry| {
             crate::watcher::refresh(service, entry.key, &entry.descriptor);
         },

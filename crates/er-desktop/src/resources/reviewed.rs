@@ -91,7 +91,7 @@ fn write(
     view: Option<&er_protocol::PaintedView>,
     build: Box<dyn FnOnce(er_service::TabContext) -> er_service::Command + '_>,
 ) -> Result<Ack, ErError> {
-    let key = resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)?;
+    let key = resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     content_routes::write_keyed(desktop, key, view, build).map_err(|message| ErError {
         kind: ErErrorKind::Refused,
         message,
@@ -102,7 +102,7 @@ fn write(
 /// The `Ack` of a reviewed write on `key`: its marks, and its diff, whose
 /// rows carry each file's mark.
 fn moved(desktop: &DesktopState, key: TabKey) -> Ack {
-    let view = desktop.service.app_registry().tabs_view();
+    let view = desktop.service.registry().tabs_view();
     let changed = view
         .tabs
         .iter()

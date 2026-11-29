@@ -102,6 +102,9 @@ pub struct AppOwner {
     published: Mutex<Published>,
     /// Wakes the resource relay after a publish that moved a version.
     wake: Mutex<Option<Sender<()>>>,
+    /// Told after a publish that moved a version. The host that holds the
+    /// owner sets it, so the move reaches the host's events.
+    publish_hook: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// Hears each PR-list fetch and sweep and each metadata refresh, with
     /// its kind and fields.
     change_hook: OnceLock<Box<ChangeHook>>,
@@ -155,6 +158,7 @@ impl AppOwner {
             fetches: fetches::Fetches::default(),
             published: Mutex::default(),
             wake: Mutex::default(),
+            publish_hook: Mutex::default(),
             change_hook: OnceLock::new(),
             notifier: OnceLock::new(),
         }
@@ -162,6 +166,12 @@ impl AppOwner {
 
     pub fn set_wake(&self, wake: Sender<()>) {
         *lock(&self.wake) = Some(wake);
+    }
+
+    /// Has `hook` hear each publish that moved a version. The last host
+    /// built over the owner wins.
+    pub(crate) fn on_publish(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *lock(&self.publish_hook) = Some(Box::new(hook));
     }
 
     /// Has `hook` hear each PR-list fetch and sweep and each metadata refresh
@@ -370,6 +380,9 @@ impl AppOwner {
         if !changed.is_empty() {
             if let Some(wake) = lock(&self.wake).as_ref() {
                 let _ = wake.send(());
+            }
+            if let Some(hook) = lock(&self.publish_hook).as_ref() {
+                hook();
             }
         }
         changed
