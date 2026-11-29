@@ -845,8 +845,6 @@ fn main() {
         app_owner: Arc::clone(&app_owner),
         terminals: Arc::clone(&terminals),
         pending_ai_replies: er_desktop::state::AiReplyJobs::new(session.clock()),
-        ui_annotations: session.clock(),
-        ui_annotations_io: Arc::default(),
         desktop_revision: Arc::clone(&desktop_revision),
         watch_status: Arc::clone(&watch_status),
         inbox: Arc::clone(&inbox),
