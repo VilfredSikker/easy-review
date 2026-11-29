@@ -2,7 +2,7 @@ import { asErError, resourceClient } from "$lib/protocol/client";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-import type { FileSnapshot } from "$lib/pageTypes";
+import type { FileView } from "$lib/pageTypes";
 import { diffPreview } from "./diffPreview.svelte";
 import { imagePreview } from "./imagePreview.svelte";
 import { annotationsResource } from "./annotationsResource.svelte";
@@ -36,7 +36,7 @@ export const diffResource = new DiffAdapter({
  * Fetches the active tab's hunks for `files` by the hashes their rows name,
  * once its diff is held; false before then.
  */
-export async function loadHashedHunks(files: readonly FileSnapshot[]): Promise<boolean> {
+export async function loadHashedHunks(files: readonly FileView[]): Promise<boolean> {
   const tab = tabsResource.activeKey;
   if (!diffResource.hashed() || tab === null) return false;
   await hunksResource.load(tab, files.map((f) => ({ path: f.path, hash: f.cache_key })));

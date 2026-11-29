@@ -87,7 +87,7 @@
   import { syntaxThemeById } from "$lib/syntaxThemes";
   import { profileLog, profileLogRateLimited } from "$lib/profileLog";
   import { buildTree, flattenForNav } from "$lib/treeFromPaths";
-  import type { PageView, FileSnapshot, LineSnapshot } from "$lib/pageTypes";
+  import type { PageView, FileView, Line } from "$lib/pageTypes";
   import { diffGutterPx, maxLineNumber } from "$lib/splitDiffLayout";
   import DiffToolbar from "./DiffToolbar.svelte";
   import {
@@ -157,14 +157,14 @@
   // Order files to match the tree (folders-first, alphabetical, single-child
   // folder chains collapsed). Reuses the memoized buildTree + flattenForNav
   // already used by keyboard nav (`j`/`k`), so tree and diff render in lockstep.
-  const orderedFiles = $derived.by<FileSnapshot[]>(() => {
+  const orderedFiles = $derived.by<FileView[]>(() => {
     const all = snapshot?.files ?? [];
     if (all.length === 0) return [];
     const byPath = new Map(all.map((f) => [f.path, f]));
     // Tour mode: order files by the tour's pillar sequence so each pillar's
     // files are contiguous (its header is injected before the first one).
     if (snapshot?.mode === "tour" && snapshot.tour?.pillars?.length) {
-      const out: FileSnapshot[] = [];
+      const out: FileView[] = [];
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set used only while this derived builds its list
       const seen = new Set<string>();
       const pushPath = (path: string) => {
@@ -187,7 +187,7 @@
       return out;
     }
     const orderedPaths = flattenForNav(buildTree(all));
-    const out: FileSnapshot[] = [];
+    const out: FileView[] = [];
     for (const p of orderedPaths) {
       const f = byPath.get(p);
       if (f) out.push(f);
@@ -769,7 +769,7 @@
 
   function commitColorFor(
     filePath: string,
-    line: Pick<LineSnapshot, "kind" | "old_num" | "new_num"> | null,
+    line: Pick<Line, "kind" | "old_num" | "new_num"> | null,
   ): string | null {
     if (!markActive || !line) return null;
     const f = fileByPath.get(filePath);
@@ -860,7 +860,7 @@
 
   // Ticking a file collapses it through the reviewed transition below, so no
   // explicit collapse here.
-  function toggleTourFile(file: FileSnapshot) {
+  function toggleTourFile(file: FileView) {
     void app.cmd(file.reviewed ? "unmark_reviewed" : "mark_reviewed", { path: file.path });
   }
 
@@ -1061,7 +1061,7 @@
 
   /** Apply spans when they change live lines; returns true when hunks were updated. */
   function tryApplyHighlightSpans(
-    snapFile: FileSnapshot,
+    snapFile: FileView,
     hunks: HunkHighlight[],
     spanKey: string,
   ): boolean {
@@ -1137,7 +1137,7 @@
   });
 
   /** A visible file with parsed hunks to highlight, or undefined. */
-  function highlightTarget(filePath: string): FileSnapshot | undefined {
+  function highlightTarget(filePath: string): FileView | undefined {
     const file = files.find((f) => f.path === filePath);
     if (!file || file.is_lazy_stub || file.hunks.length === 0) return undefined;
     return file;
@@ -1713,7 +1713,7 @@
     return line === null ? null : { line, side: diffSel.side };
   }
 
-  function splitSideLineNum(line: LineSnapshot | null | undefined): number | null {
+  function splitSideLineNum(line: Line | null | undefined): number | null {
     return line ? (line.new_num ?? line.old_num ?? null) : null;
   }
 
@@ -2008,7 +2008,7 @@
     return annotationIndex.findingMap.get(findingId) ?? null;
   }
 
-  function getHunkLines(filePath: string, hunkIdx: number): LineSnapshot[] {
+  function getHunkLines(filePath: string, hunkIdx: number): Line[] {
     return files.find((f) => f.path === filePath)?.hunks[hunkIdx]?.lines ?? [];
   }
 </script>

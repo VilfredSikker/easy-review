@@ -5,7 +5,7 @@ import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
 import { diffNav } from "$lib/stores/diffNav.svelte";
 import { diffPreview } from "$lib/stores/diffPreview.svelte";
 import { loadHashedHunks } from "$lib/stores/diffResource.svelte";
-import type { FileSnapshot, FlatFinding, ThreadSnapshot } from "$lib/pageTypes";
+import type { FileView, FlatFinding, ThreadSnapshot } from "$lib/pageTypes";
 
 /**
  * Scroll an element into view and pulse its outline.
@@ -69,7 +69,7 @@ export async function navigateToThread(thread: ThreadSnapshot): Promise<void> {
 }
 
 /** Fetches a target file's hunks when the page draws it by hash and has not yet, so its rows exist to scroll to. */
-async function loadStub(file: FileSnapshot | undefined): Promise<void> {
+async function loadStub(file: FileView | undefined): Promise<void> {
   if (!file?.is_lazy_stub) return;
   if (await loadHashedHunks([file])) await tick();
 }

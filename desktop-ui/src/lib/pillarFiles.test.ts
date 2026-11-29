@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { OTHER_FILES_TITLE, filesByPillar } from "./pillarFiles";
-import type { FileSnapshot, PillarSnapshot } from "./pageTypes";
+import type { FileView, Pillar } from "./pageTypes";
 
-const file = (path: string) => ({ path }) as FileSnapshot;
+const file = (path: string) => ({ path }) as FileView;
 const pillar = (id: string, paths: string[]) =>
   ({
     id,
     title: `Pillar ${id}`,
     files: paths.map((path) => ({ path, reason: "", findingIds: [] })),
-  }) as unknown as PillarSnapshot;
+  }) as unknown as Pillar;
 
 describe("filesByPillar", () => {
   it("groups files under their pillar in tour order", () => {
@@ -60,7 +60,7 @@ describe("filesByPillar", () => {
           ],
         },
       ],
-    } as unknown as PillarSnapshot;
+    } as unknown as Pillar;
     const g = filesByPillar([p], [file("a.ts"), file("a.test.ts"), file("x.ts")]);
     expect(g[0].files.map((f) => f.path)).toEqual(["a.ts", "a.test.ts"]);
     expect(g[1].files.map((f) => f.path)).toEqual(["x.ts"]);

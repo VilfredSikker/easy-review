@@ -4,9 +4,9 @@ import { richSnapshot, commentThread } from "./fixtures";
 import { tourSnapshot } from "./tourFixtures";
 import type {
   PageView,
-  FileSnapshot,
-  HunkSnapshot,
-  LineSnapshot,
+  FileView,
+  HunkView,
+  Line,
 } from "$lib/pageTypes";
 
 const meta = {
@@ -34,16 +34,16 @@ export const Split: Story = {
  */
 export const WordDiff: Story = {
   args: (() => {
-    const ctx = (o: number, n: number, t: string): LineSnapshot => ({
+    const ctx = (o: number, n: number, t: string): Line => ({
       old_num: o, new_num: n, kind: "context", text: t, spans: [{ text: t, color: "" }],
     });
-    const del = (o: number, t: string): LineSnapshot => ({
+    const del = (o: number, t: string): Line => ({
       old_num: o, new_num: null, kind: "del", text: t, spans: [{ text: t, color: "" }],
     });
-    const add = (n: number, t: string): LineSnapshot => ({
+    const add = (n: number, t: string): Line => ({
       old_num: null, new_num: n, kind: "add", text: t, spans: [{ text: t, color: "" }],
     });
-    const hunk: HunkSnapshot = {
+    const hunk: HunkView = {
       header: "@@ -1,8 +1,8 @@ word-diff demo",
       old_start: 1, old_count: 8, new_start: 1, new_count: 8,
       lines: [
@@ -62,7 +62,7 @@ export const WordDiff: Story = {
       ],
       threads: [],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: "src/example/word-diff.ts",
       status: "modified",
       additions: 4, deletions: 4,
@@ -83,16 +83,16 @@ export const WordDiff: Story = {
 
 export const WordDiffUnified: Story = {
   args: (() => {
-    const ctx = (o: number, n: number, t: string): LineSnapshot => ({
+    const ctx = (o: number, n: number, t: string): Line => ({
       old_num: o, new_num: n, kind: "context", text: t, spans: [{ text: t, color: "" }],
     });
-    const del = (o: number, t: string): LineSnapshot => ({
+    const del = (o: number, t: string): Line => ({
       old_num: o, new_num: null, kind: "del", text: t, spans: [{ text: t, color: "" }],
     });
-    const add = (n: number, t: string): LineSnapshot => ({
+    const add = (n: number, t: string): Line => ({
       old_num: null, new_num: n, kind: "add", text: t, spans: [{ text: t, color: "" }],
     });
-    const hunk: HunkSnapshot = {
+    const hunk: HunkView = {
       header: "@@ -1,6 +1,6 @@ word-diff demo (unified)",
       old_start: 1, old_count: 6, new_start: 1, new_count: 6,
       lines: [
@@ -105,7 +105,7 @@ export const WordDiffUnified: Story = {
       ],
       threads: [],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: "src/example/word-diff.ts",
       status: "modified",
       additions: 2, deletions: 2,
@@ -132,20 +132,20 @@ export const WordDiffUnified: Story = {
  */
 export const LongLinesHorizontalScroll: Story = {
   args: (() => {
-    const ctx = (o: number, n: number, t: string): LineSnapshot => ({
+    const ctx = (o: number, n: number, t: string): Line => ({
       old_num: o, new_num: n, kind: "context", text: t, spans: [{ text: t, color: "" }],
     });
-    const del = (o: number, t: string): LineSnapshot => ({
+    const del = (o: number, t: string): Line => ({
       old_num: o, new_num: null, kind: "del", text: t, spans: [{ text: t, color: "" }],
     });
-    const add = (n: number, t: string): LineSnapshot => ({
+    const add = (n: number, t: string): Line => ({
       old_num: null, new_num: n, kind: "add", text: t, spans: [{ text: t, color: "" }],
     });
     const veryLong =
       "const veryLongIdentifierName = await some.deeply.nested.module.invokeRemoteProcedureWithManyParameters(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument, seventhArgument, eighthArgument);";
     const veryLong2 =
       "const renamedVeryLongIdentifierName = await some.deeply.nested.module.invokeRemoteProcedureWithManyParameters(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument, seventhArgument, eighthArgument, ninthArgument);";
-    const hunk: HunkSnapshot = {
+    const hunk: HunkView = {
       header: "@@ -1,9 +1,9 @@ long-line horizontal scroll demo",
       old_start: 1, old_count: 9, new_start: 1, new_count: 9,
       lines: [
@@ -163,7 +163,7 @@ export const LongLinesHorizontalScroll: Story = {
       ],
       threads: [],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: "src/example/long-lines.ts",
       status: "modified",
       additions: 2, deletions: 2,
@@ -210,20 +210,20 @@ export const SplitWithThreads: Story = {
  */
 export const LongLinesSplit: Story = {
   args: (() => {
-    const ctx = (o: number, n: number, t: string): LineSnapshot => ({
+    const ctx = (o: number, n: number, t: string): Line => ({
       old_num: o, new_num: n, kind: "context", text: t, spans: [{ text: t, color: "" }],
     });
-    const del = (o: number, t: string): LineSnapshot => ({
+    const del = (o: number, t: string): Line => ({
       old_num: o, new_num: null, kind: "del", text: t, spans: [{ text: t, color: "" }],
     });
-    const add = (n: number, t: string): LineSnapshot => ({
+    const add = (n: number, t: string): Line => ({
       old_num: null, new_num: n, kind: "add", text: t, spans: [{ text: t, color: "" }],
     });
     const veryLong =
       "const veryLongIdentifierName = await some.deeply.nested.module.invokeRemoteProcedureWithManyParameters(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument, seventhArgument, eighthArgument);";
     const veryLong2 =
       "const renamedVeryLongIdentifierName = await some.deeply.nested.module.invokeRemoteProcedureWithManyParameters(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument, seventhArgument, eighthArgument, ninthArgument);";
-    const hunk: HunkSnapshot = {
+    const hunk: HunkView = {
       header: "@@ -1,8 +1,8 @@ long-line split demo",
       old_start: 1, old_count: 8, new_start: 1, new_count: 8,
       lines: [
@@ -240,7 +240,7 @@ export const LongLinesSplit: Story = {
       ],
       threads: [],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: "src/example/long-lines-split.ts",
       status: "modified",
       additions: 2, deletions: 2,

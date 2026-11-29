@@ -2,7 +2,7 @@
   import { quoteSourceLines, threadsByBlock, type LineRange } from "$lib/documentAnchors";
   import type { DocumentBlock } from "$lib/documentPreview";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import type { FileSnapshot } from "$lib/pageTypes";
+  import type { FileView } from "$lib/pageTypes";
   import DocumentMarkdown from "./DocumentMarkdown.svelte";
   import InlineThread from "./InlineThread.svelte";
   import PreviewComposer from "./PreviewComposer.svelte";
@@ -10,7 +10,7 @@
   interface Props {
     source: string;
     blocks: readonly DocumentBlock[];
-    file: FileSnapshot;
+    file: FileView;
   }
   const { source, blocks, file }: Props = $props();
 

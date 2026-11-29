@@ -30,7 +30,7 @@
   import { filesByPathMap } from "$lib/treeFromPaths";
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { triageRecommendedPaths } from "$lib/triageSuggestions";
-  import type { FileSnapshot } from "$lib/pageTypes";
+  import type { FileView } from "$lib/pageTypes";
 
   type SubView = "files" | "reviewers";
   type PickerMode = "review" | "pick-only";
@@ -41,7 +41,7 @@
   let subView = $state<SubView>("files");
   let loading = $state(false);
   let loadError = $state<string | null>(null);
-  let pickerFiles = $state<FileSnapshot[]>([]);
+  let pickerFiles = $state<FileView[]>([]);
   let selected = $state<Set<string>>(new Set());
   let selectedReviewers = $state<Set<string>>(new Set());
   let reviewerHighlight = $state(0);
@@ -76,7 +76,7 @@
     selected = new Set(triagePaths);
   }
 
-  function pathsToFileSnapshots(paths: string[]): FileSnapshot[] {
+  function pathsToFileSnapshots(paths: string[]): FileView[] {
     const byPath = filesByPathMap(pageView.current?.files ?? []);
     return paths.map((path, i) => {
       const existing = byPath.get(path);

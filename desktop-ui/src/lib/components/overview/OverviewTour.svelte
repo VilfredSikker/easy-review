@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { PillarSnapshot, TourSnapshot } from "$lib/pageTypes";
+  import type { Pillar, TourSnapshot } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
@@ -20,7 +20,7 @@
   /** One line for the list: the pillar's summary, or the first line of its
    *  description on a tour written before pillars had one, with the inline
    *  markdown marks dropped since the row truncates rather than renders. */
-  function summaryLine(p: PillarSnapshot): string {
+  function summaryLine(p: Pillar): string {
     const source = p.summaryMarkdown?.trim() || p.descriptionMarkdown;
     const first = source.split(/\n\s*\n/u)[0] ?? "";
     return first
@@ -30,7 +30,7 @@
       .trim();
   }
 
-  function progress(p: PillarSnapshot): number {
+  function progress(p: Pillar): number {
     return p.totalCount > 0 ? Math.min(1, p.reviewedCount / p.totalCount) : 0;
   }
 
@@ -39,7 +39,7 @@
   /** The tour regroups and pads files by pillar, so a file's offset is only
    *  right once the tour snapshot is in: scrolling before `set_mode` lands
    *  computes a branch-layout offset that the mode-change restore then uses. */
-  async function openPillar(p: PillarSnapshot) {
+  async function openPillar(p: Pillar) {
     if (!reviewPage.available("tour")) return;
     app.setMainView("diff");
     if (pageView.current?.mode !== "tour") await app.cmd("set_mode", { mode: "tour" });

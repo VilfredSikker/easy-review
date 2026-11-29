@@ -1,4 +1,4 @@
-import type { PageView, FileSnapshot, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FileView, ThreadSnapshot } from "./pageTypes";
 
 /**
  * Whether a question or note is anchored on a document line outside the diff
@@ -12,7 +12,7 @@ import type { PageView, FileSnapshot, ThreadSnapshot } from "./pageTypes";
  */
 export function isDocumentAnchored(
   thread: Pick<ThreadSnapshot, "id" | "kind" | "file" | "line">,
-  files: readonly FileSnapshot[] | undefined,
+  files: readonly FileView[] | undefined,
 ): boolean {
   if (thread.kind === "comment" || thread.line <= 0) return false;
   const file = files?.find((f) => f.path === thread.file);

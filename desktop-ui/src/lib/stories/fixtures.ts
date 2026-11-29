@@ -4,16 +4,16 @@ import type {
   ChecklistSnapshot,
   CommitSummary,
   DiffStaleSnapshot,
-  FileSnapshot,
+  FileView,
   LocalBranchDivergenceSnapshot,
   GithubStatusRecord,
-  HunkSnapshot,
+  HunkView,
   OtherBucketSnapshot,
-  LineSnapshot,
+  Line,
   PrInfo,
   PrSnapshot,
   ProjectSnapshot,
-  SpanSnapshot,
+  SpanView,
   TabSummary,
   ThreadSnapshot,
   TriageSnapshot,
@@ -23,16 +23,16 @@ import type {
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
-const span = (text: string, color = ""): SpanSnapshot => ({ text, color });
+const span = (text: string, color = ""): SpanView => ({ text, color });
 
-const ctx = (old_num: number, new_num: number, text: string, color = ""): LineSnapshot => ({
+const ctx = (old_num: number, new_num: number, text: string, color = ""): Line => ({
   old_num,
   new_num,
   kind: "context",
   text,
   spans: [span(text, color)],
 });
-const add = (new_num: number, text: string, color = ""): LineSnapshot => ({
+const add = (new_num: number, text: string, color = ""): Line => ({
   old_num: null,
   new_num,
   kind: "add",
@@ -110,7 +110,7 @@ export const questionThread: ThreadSnapshot = {
 
 // ─── hunks ──────────────────────────────────────────────────────────────────
 
-const mediaComboboxHunk1: HunkSnapshot = {
+const mediaComboboxHunk1: HunkView = {
   header: "@@ -36,7 +36,11 @@ export type Props = {",
   old_start: 36,
   old_count: 7,
@@ -135,7 +135,7 @@ const mediaComboboxHunk1: HunkSnapshot = {
   threads: [commentThread, questionThread],
 };
 
-const mediaComboboxHunk2: HunkSnapshot = {
+const mediaComboboxHunk2: HunkView = {
   header: "@@ -137,3 +141,12 @@ function MediaCombobox() {",
   old_start: 137,
   old_count: 3,
@@ -157,7 +157,7 @@ const mediaComboboxHunk2: HunkSnapshot = {
 
 // ─── files ──────────────────────────────────────────────────────────────────
 
-const fileBase: Omit<FileSnapshot, "path" | "additions" | "deletions"> = {
+const fileBase: Omit<FileView, "path" | "additions" | "deletions"> = {
   status: "modified",
   kind: "production",
   reviewed: false,
@@ -173,7 +173,7 @@ const fileBase: Omit<FileSnapshot, "path" | "additions" | "deletions"> = {
   cache_key: "",
 };
 
-export const fileMediaCombobox: FileSnapshot = {
+export const fileMediaCombobox: FileView = {
   ...fileBase,
   path: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
   additions: 39,
@@ -185,7 +185,7 @@ export const fileMediaCombobox: FileSnapshot = {
   hunks: [mediaComboboxHunk1, mediaComboboxHunk2],
 };
 
-export const fileVariantWarningCopy: FileSnapshot = {
+export const fileVariantWarningCopy: FileView = {
   ...fileBase,
   path: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
   additions: 8,
@@ -196,7 +196,7 @@ export const fileVariantWarningCopy: FileSnapshot = {
   finding_count: 2,
 };
 
-export const fileVariantWarningTest: FileSnapshot = {
+export const fileVariantWarningTest: FileView = {
   ...fileBase,
   path: "packages/discovery-platform/src/lib/variant-warning-copy.test.ts",
   kind: "test",
@@ -204,7 +204,7 @@ export const fileVariantWarningTest: FileSnapshot = {
   deletions: 2,
 };
 
-export const fileExperimentTemplate: FileSnapshot = {
+export const fileExperimentTemplate: FileView = {
   ...fileBase,
   path: "packages/discovery-platform/src/lib/experiment-template-resolution.ts",
   additions: 4,
@@ -213,7 +213,7 @@ export const fileExperimentTemplate: FileSnapshot = {
   finding_count: 1,
 };
 
-export const filePageTest: FileSnapshot = {
+export const filePageTest: FileView = {
   ...fileBase,
   path: "packages/discovery-platform/src/routes/page.test.ts",
   kind: "test",
@@ -225,7 +225,7 @@ export const filePageTest: FileSnapshot = {
 };
 
 /** Pure rename: no hunks, the source path and git's similarity carried explicitly. */
-export const fileRenamedPure: FileSnapshot = {
+export const fileRenamedPure: FileView = {
   ...fileBase,
   path: "packages/discovery-platform/src/lib/components/qc/ReplicateDeviationSection.svelte",
   status: "renamed",
@@ -814,7 +814,7 @@ export const tabsWorkingActive: TabSummary[] = [
 
 // ─── multi-folder files (for tree visualization) ────────────────────────────
 
-export const multiFolderFiles: FileSnapshot[] = [
+export const multiFolderFiles: FileView[] = [
   fileMediaCombobox,
   fileVariantWarningCopy,
   fileVariantWarningTest,
@@ -1106,7 +1106,7 @@ export const multiFolderSnapshot: PageView = {
 };
 
 /** Classic file-tree mock: mixed git statuses, findings, deep folder breadcrumb. */
-export const classicTreeFiles: FileSnapshot[] = [
+export const classicTreeFiles: FileView[] = [
   {
     ...fileBase,
     path: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",

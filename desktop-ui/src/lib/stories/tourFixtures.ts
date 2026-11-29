@@ -1,4 +1,4 @@
-import type { PageView, FileSnapshot, PillarSnapshot, RelatedFileRef, TourFileRef } from "$lib/pageTypes";
+import type { PageView, FileView, Pillar, RelatedFileRef, TourFileRef } from "$lib/pageTypes";
 import {
   fileExperimentTemplate,
   fileMediaCombobox,
@@ -17,7 +17,7 @@ const ref = (path: string, related: RelatedFileRef[] = []): TourFileRef => ({
 
 /** A three-pillar tour over `richSnapshot`'s files: a nested test, a pillar
  *  whose narrative names its files, and one with a markdown file link. */
-export const tourPillarsFixture: PillarSnapshot[] = [
+export const tourPillarsFixture: Pillar[] = [
   {
     id: "p-1",
     title: "Variant warning copy",
@@ -69,7 +69,7 @@ export function tourSnapshot(fresh = true): PageView {
 }
 
 /** A timestamped migration, to show the rail leading with its descriptive name. */
-export const migrationFile: FileSnapshot = {
+export const migrationFile: FileView = {
   ...fileExperimentTemplate,
   path: "supabase/migrations/20261029093502_add_variant_warning.sql",
   additions: 22,

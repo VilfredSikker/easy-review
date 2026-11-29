@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ReviewPageSwitchHarness from "./ReviewPageSwitchHarness.svelte";
 import { richSnapshot } from "./fixtures";
-import type { PageView, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
+import type { PageView, FileView, HunkView, Line } from "$lib/pageTypes";
 
 /**
  * Overview → Diff with the diff kept mounted under the Overview, against the
@@ -17,7 +17,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function line(kind: LineSnapshot["kind"], n: number, text: string): LineSnapshot {
+function line(kind: Line["kind"], n: number, text: string): Line {
   return {
     old_num: kind === "add" ? null : n,
     new_num: kind === "del" ? null : n,
@@ -27,8 +27,8 @@ function line(kind: LineSnapshot["kind"], n: number, text: string): LineSnapshot
   };
 }
 
-function hunk(path: string, start: number): HunkSnapshot {
-  const lines: LineSnapshot[] = [];
+function hunk(path: string, start: number): HunkView {
+  const lines: Line[] = [];
   for (let i = 0; i < 24; i++) {
     const kind = i % 6 === 2 ? "add" : i % 6 === 4 ? "del" : "context";
     lines.push(line(kind, start + i, `  const value${i} = compute("${path}", ${start + i});`));
@@ -44,7 +44,7 @@ function hunk(path: string, start: number): HunkSnapshot {
   };
 }
 
-function file(idx: number): FileSnapshot {
+function file(idx: number): FileView {
   const path = `src/review/module-${String(idx).padStart(2, "0")}.ts`;
   return {
     path,

@@ -1,6 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-import type { PageView, FileSnapshot } from "$lib/pageTypes";
+import type { PageView, FileView } from "$lib/pageTypes";
 import { jumpToUnreviewed, nextFile, nextHunk, prevFile, prevHunk, type FileMove } from "$lib/navigation";
 
 type Args = Record<string, unknown>;
@@ -58,7 +58,7 @@ type Picked = { path: string; hunk: number };
 /** Where a selection or a move lands on `snap`, by the engine's rules; null when it stays. */
 function target(command: string, args: Args, snap: PageView): Picked | null {
   const files = snap.files;
-  const selected: FileSnapshot | undefined = files[snap.selected_file];
+  const selected: FileView | undefined = files[snap.selected_file];
   const fileAt = (sourceIndex: number | null): Picked | null => {
     const file = files.find((f) => f.source_index === sourceIndex);
     return file ? { path: file.path, hunk: 0 } : null;

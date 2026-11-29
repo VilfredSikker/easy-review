@@ -10,17 +10,17 @@ import {
   syntaxSpansEqual,
 } from "./highlightPlan";
 import type { HunkHighlight } from "./highlightCache";
-import type { FileSnapshot, HunkSnapshot, LineSnapshot } from "./pageTypes";
+import type { FileView, HunkView, Line } from "./pageTypes";
 
 function line(
-  kind: LineSnapshot["kind"],
+  kind: Line["kind"],
   text: string,
-  spans?: LineSnapshot["spans"],
-): LineSnapshot {
+  spans?: Line["spans"],
+): Line {
   return { kind, text, old_num: null, new_num: null, spans };
 }
 
-function file(hunks: HunkSnapshot[]): FileSnapshot {
+function file(hunks: HunkView[]): FileView {
   return {
     path: "src/foo.ts",
     hunks,

@@ -7,17 +7,17 @@ import {
   spansToHunksFromSides,
 } from "./highlightPlan";
 import type { SyntaxTheme } from "./syntaxThemes";
-import type { FileSnapshot, SpanSnapshot } from "./pageTypes";
+import type { FileView, SpanView } from "./pageTypes";
 
 export { fileNeedsSyntaxSpans, lineNeedsSyntaxSpans } from "./highlightPlan";
 
 /** Convert flat worker spans (legacy single-buffer layout) into per-hunk layout. */
-export function spansToHunks(file: FileSnapshot, lineSpans: SpanSnapshot[][]): HunkHighlight[] {
+export function spansToHunks(file: FileView, lineSpans: SpanView[][]): HunkHighlight[] {
   let cursor = 0;
   return file.hunks.map((hunk, hunk_index) => ({
     hunk_index,
     lines: hunk.lines.map((line) => {
-      if (line.kind === "fold") return [] as SpanSnapshot[];
+      if (line.kind === "fold") return [] as SpanView[];
       const spans = lineSpans[cursor] ?? [];
       cursor += 1;
       return spans;
@@ -26,7 +26,7 @@ export function spansToHunks(file: FileSnapshot, lineSpans: SpanSnapshot[][]): H
 }
 
 export async function highlightFile(
-  file: FileSnapshot,
+  file: FileView,
   theme: SyntaxTheme,
 ): Promise<HunkHighlight[]> {
   const { newSide, oldSide } = buildHighlightSides(file);
@@ -38,8 +38,8 @@ export async function highlightFile(
   const [newSpans, oldSpans] = await Promise.all([
     newSide.texts.length > 0
       ? highlightLines(newSide.texts, lang, theme)
-      : Promise.resolve([] as SpanSnapshot[][]),
-    needOld ? highlightLines(oldSide.texts, lang, theme) : Promise.resolve([] as SpanSnapshot[][]),
+      : Promise.resolve([] as SpanView[][]),
+    needOld ? highlightLines(oldSide.texts, lang, theme) : Promise.resolve([] as SpanView[][]),
   ]);
 
   return spansToHunksFromSides(file, newSide, newSpans, oldSide, oldSpans);

@@ -8,7 +8,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { PageView, FileSnapshot, ThreadSnapshot } from "$lib/pageTypes";
+import type { PageView, FileView, ThreadSnapshot } from "$lib/pageTypes";
 import { DiffAdapter, diffKey, prStale, tabIsStale, wireDiffCommand, type DiffSlice, type HunkSource } from "./diffAdapter";
 import { ResourceStore } from "./resourceStore";
 
@@ -51,8 +51,8 @@ function tabDiff(overrides: Partial<TabDiff> = {}): TabDiff {
   };
 }
 
-function file(path: string): FileSnapshot {
-  return { ...fileRow(path), hunks: [], delta_key: "", hunks_omitted: false } as unknown as FileSnapshot;
+function file(path: string): FileView {
+  return { ...fileRow(path), hunks: [], delta_key: "", hunks_omitted: false } as unknown as FileView;
 }
 
 /** The App's slice: a History view's selected commit. */

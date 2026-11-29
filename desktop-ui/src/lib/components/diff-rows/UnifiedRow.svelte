@@ -9,12 +9,12 @@
   import { hangingIndentStyle } from "$lib/lineWrap";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
   import DiffLineContent from "./DiffLineContent.svelte";
-  import type { LineSnapshot } from "$lib/pageTypes";
+  import type { Line } from "$lib/pageTypes";
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "content-unified" }>;
-    line: LineSnapshot;
-    partner: LineSnapshot | null;
+    line: Line;
+    partner: Line | null;
     filePath: string;
     rowIdx: number;
     annotationIndex: AnnotationIndex;

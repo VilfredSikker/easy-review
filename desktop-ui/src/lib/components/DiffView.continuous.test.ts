@@ -19,10 +19,10 @@ import {
   fileExperimentTemplate,
   richSnapshot,
 } from "$lib/stories/fixtures";
-import type { PageView, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
+import type { PageView, FileView, HunkView, Line } from "$lib/pageTypes";
 
-function hunk(start: number): HunkSnapshot {
-  const lines: LineSnapshot[] = [
+function hunk(start: number): HunkView {
+  const lines: Line[] = [
     { old_num: start, new_num: start, kind: "context", text: "ctx", spans: [{ text: "ctx", color: "" }] },
     { old_num: null, new_num: start + 1, kind: "add", text: "+", spans: [{ text: "+", color: "" }] },
   ];
@@ -37,7 +37,7 @@ function hunk(start: number): HunkSnapshot {
   };
 }
 
-function makeFile(path: string, hunks: HunkSnapshot[], compacted = false): FileSnapshot {
+function makeFile(path: string, hunks: HunkView[], compacted = false): FileView {
   return {
     path,
     status: "modified",

@@ -6,13 +6,13 @@
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { themeByName } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
-  import type { SpanSnapshot } from "$lib/pageTypes";
+  import type { SpanView } from "$lib/pageTypes";
   import type { Span as WordSpan } from "$lib/wordDiff";
 
   interface Props {
     text: string;
     wordSpans: WordSpan[] | null;
-    syntaxSpans: SpanSnapshot[] | undefined;
+    syntaxSpans: SpanView[] | undefined;
     changedBgClass: string;
     /** Diff background this line renders on — drives syntax contrast correction. */
     kind: DiffBgKind;

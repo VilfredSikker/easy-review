@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isDocumentAnchored, ownReplyCount } from "./threadAnchor";
-import type { PageView, FileSnapshot, HunkSnapshot, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FileView, HunkView, ThreadSnapshot } from "./pageTypes";
 
 function thread(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
   return {
@@ -18,11 +18,11 @@ function thread(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
   };
 }
 
-function hunk(threads: ThreadSnapshot[] = []): HunkSnapshot {
+function hunk(threads: ThreadSnapshot[] = []): HunkView {
   return { header: "@@ -1,3 +1,3 @@", old_start: 1, old_count: 3, new_start: 1, new_count: 3, lines: [], threads };
 }
 
-function file(overrides: Partial<FileSnapshot> = {}): FileSnapshot {
+function file(overrides: Partial<FileView> = {}): FileView {
   return {
     path: "README.md",
     status: "modified",

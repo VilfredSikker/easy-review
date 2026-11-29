@@ -11,8 +11,8 @@ import { viewIdentity } from "./viewIdentity";
 import type {
   AiSnapshot,
   PageView,
-  FileSnapshot,
-  HunkSnapshot,
+  FileView,
+  HunkView,
   TabSummary,
   ThreadSnapshot,
 } from "./pageTypes";
@@ -42,7 +42,7 @@ function emptyAi(overrides: Partial<AiSnapshot> = {}): AiSnapshot {
   };
 }
 
-function hunk(overrides: Partial<HunkSnapshot> = {}): HunkSnapshot {
+function hunk(overrides: Partial<HunkView> = {}): HunkView {
   return {
     header: "@@ -1,1 +1,1 @@",
     old_start: 1,
@@ -55,7 +55,7 @@ function hunk(overrides: Partial<HunkSnapshot> = {}): HunkSnapshot {
   };
 }
 
-function file(overrides: Partial<FileSnapshot> = {}): FileSnapshot {
+function file(overrides: Partial<FileView> = {}): FileView {
   return {
     path: "src/a.ts",
     status: "modified",

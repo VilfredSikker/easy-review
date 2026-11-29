@@ -1,5 +1,5 @@
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { HunkSnapshot, ThreadSnapshot } from "$lib/pageTypes";
+import type { HunkView, ThreadSnapshot } from "$lib/pageTypes";
 
 const HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
@@ -30,7 +30,7 @@ export function threadOnHunk(thread: ThreadSnapshot, hunk: Hunk, index: number):
 }
 
 /** `hunks` with the threads that sit on each, in the order the annotations list them. */
-export function joinThreads(hunks: readonly Hunk[], threads: readonly ThreadSnapshot[]): HunkSnapshot[] {
+export function joinThreads(hunks: readonly Hunk[], threads: readonly ThreadSnapshot[]): HunkView[] {
   return hunks.map((hunk, index) => ({
     ...hunk,
     threads: threads
@@ -41,7 +41,7 @@ export function joinThreads(hunks: readonly Hunk[], threads: readonly ThreadSnap
 
 const NONE: readonly ThreadSnapshot[] = [];
 const byFile = new WeakMap<readonly ThreadSnapshot[], Map<string, ThreadSnapshot[]>>();
-const joined = new WeakMap<readonly Hunk[], { threads: readonly ThreadSnapshot[]; hunks: HunkSnapshot[] }>();
+const joined = new WeakMap<readonly Hunk[], { threads: readonly ThreadSnapshot[]; hunks: HunkView[] }>();
 
 /** The threads on `path`, grouped once per thread list. */
 export function threadsOn(threads: readonly ThreadSnapshot[], path: string): readonly ThreadSnapshot[] {
@@ -59,7 +59,7 @@ export function threadsOn(threads: readonly ThreadSnapshot[], path: string): rea
 }
 
 /** `joinThreads`, kept while the hunks and the file's threads are the same arrays, so an unchanged file keeps its rows. */
-export function joinedHunks(hunks: readonly Hunk[], threads: readonly ThreadSnapshot[]): HunkSnapshot[] {
+export function joinedHunks(hunks: readonly Hunk[], threads: readonly ThreadSnapshot[]): HunkView[] {
   const held = joined.get(hunks);
   if (held && held.threads === threads) return held.hunks;
   const next = joinThreads(hunks, threads);

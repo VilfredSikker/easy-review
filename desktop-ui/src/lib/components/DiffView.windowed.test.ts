@@ -14,18 +14,18 @@
  *   - 60px floor for empty/no-change files
  */
 import { describe, expect, it } from "bun:test";
-import type { FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
+import type { FileView, HunkView, Line } from "$lib/pageTypes";
 
-function estimateHeight(file: FileSnapshot): number {
+function estimateHeight(file: FileView): number {
   return file.hunks.reduce((acc, h) => acc + 22 + h.lines.length * 21, 0) || 60;
 }
 
-function line(): LineSnapshot {
+function line(): Line {
   return { old_num: 1, new_num: 1, kind: "context", text: "x", spans: [{ text: "x", color: "" }] };
 }
 
-function hunk(lineCount: number): HunkSnapshot {
-  const lines: LineSnapshot[] = [];
+function hunk(lineCount: number): HunkView {
+  const lines: Line[] = [];
   for (let i = 0; i < lineCount; i++) lines.push(line());
   return {
     header: "@@ ...",
@@ -38,7 +38,7 @@ function hunk(lineCount: number): HunkSnapshot {
   };
 }
 
-function makeFile(hunks: HunkSnapshot[]): FileSnapshot {
+function makeFile(hunks: HunkView[]): FileView {
   return {
     path: "x.ts",
     status: "modified",

@@ -2,12 +2,12 @@
   import { hunkForLines, quotedBody, type LineRange } from "$lib/documentAnchors";
   import { newCommentClientId } from "$lib/optimisticComment";
   import { app } from "$lib/stores/app.svelte";
-  import type { FileSnapshot } from "$lib/pageTypes";
+  import type { FileView } from "$lib/pageTypes";
 
   type Kind = "question" | "note" | "comment";
 
   interface Props {
-    file: FileSnapshot;
+    file: FileView;
     lines: LineRange;
     quote: string;
     onclose: () => void;

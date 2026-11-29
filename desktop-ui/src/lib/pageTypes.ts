@@ -1,16 +1,16 @@
-export interface SpanSnapshot {
+export interface SpanView {
   text: string;
   color: string; // "#RRGGBB" or ""
 }
 
-export interface LineSnapshot {
+export interface Line {
   old_num: number | null;
   new_num: number | null;
   kind: "context" | "add" | "del" | "fold";
   /** Always-present plain text — use directly when spans are absent. */
   text: string;
   /** Syntax-highlighted spans — populated client-side by Shiki (not sent over IPC). */
-  spans?: SpanSnapshot[];
+  spans?: SpanView[];
 }
 
 /** The AI action behind a question or note reply: `ask` answers it,
@@ -70,13 +70,13 @@ export interface ThreadSnapshot {
   old_line?: number | null;
 }
 
-export interface HunkSnapshot {
+export interface HunkView {
   header: string;
   old_start: number;
   old_count: number;
   new_start: number;
   new_count: number;
-  lines: LineSnapshot[];
+  lines: Line[];
   threads: ThreadSnapshot[];
 }
 
@@ -97,7 +97,7 @@ export interface MatchedRiskRule {
   source: RiskRuleSource;
 }
 
-export interface FileSnapshot {
+export interface FileView {
   /** Complete document identity, independent of visible hunks. */
   preview_key?: string;
   path: string;
@@ -122,7 +122,7 @@ export interface FileSnapshot {
   finding_count: number;
   comment_count: number;
   question_count: number;
-  hunks: HunkSnapshot[];
+  hunks: HunkView[];
   /** True when the diff is large and this file's hunks haven't been parsed yet. */
   is_lazy_stub?: boolean;
   /** Index into the backend's full file list — pass to `select_file`. */
@@ -169,7 +169,7 @@ export interface NotificationSnapshot {
   long: boolean;
 }
 
-export interface PillarSnapshot {
+export interface Pillar {
   id: string;
   title: string;
   descriptionMarkdown: string;
@@ -193,7 +193,7 @@ export interface TourSnapshot {
   scope: "pr" | "branch" | "";
   title: string;
   overviewMarkdown: string;
-  pillars: PillarSnapshot[];
+  pillars: Pillar[];
   /** When the tour was generated (ISO-8601); empty when the sidecar does not say. */
   createdAt?: string;
   /** Hash of the diff the tour was generated against — a diff hash, not a
@@ -797,7 +797,7 @@ export interface PageView {
   branch: string;
   base: string;
   input_mode: "normal" | "search" | "comment" | "filter" | "commit" | "confirm";
-  files: FileSnapshot[];
+  files: FileView[];
   selected_file: number;
   current_hunk: number | null;
   filter: string | null;

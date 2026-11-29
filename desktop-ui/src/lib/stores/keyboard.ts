@@ -12,7 +12,7 @@ import { overlay } from "./overlay.svelte";
 import { commandPalette } from "./commandPalette.svelte";
 import { buildTree, flattenForNav } from "$lib/treeFromPaths";
 import { nextFile, prevFile } from "$lib/navigation";
-import type { PageView, FileSnapshot } from "$lib/pageTypes";
+import type { PageView, FileView } from "$lib/pageTypes";
 import { openSource, selectedSource } from "$lib/tabCommands";
 import { asErError } from "$lib/protocol/client";
 import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
@@ -115,7 +115,7 @@ type FileStepSnapshot = Pick<PageView, "files" | "selected_file">;
  * (`navigation.ts`): a selection the order does not hold snaps to its first
  * file, and a path the view lacks is skipped.
  */
-export function fileStep(snap: FileStepSnapshot, order: readonly string[], direction: 1 | -1): FileSnapshot | undefined {
+export function fileStep(snap: FileStepSnapshot, order: readonly string[], direction: 1 | -1): FileView | undefined {
   const byPath = new Map(snap.files.map((f) => [f.path, f]));
   const visible = order.flatMap((path) => byPath.get(path)?.source_index ?? []);
   const cur = snap.files[snap.selected_file]?.source_index ?? -1;

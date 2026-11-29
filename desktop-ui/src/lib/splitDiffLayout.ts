@@ -1,4 +1,4 @@
-import type { FileSnapshot } from "./pageTypes";
+import type { FileView } from "./pageTypes";
 
 /** Minimum line-number gutter width per panel; enough for three digits.
  *  The live width is `--er-split-gutter`, set by FlatDiffView from `diffGutterPx`. */
@@ -13,7 +13,7 @@ const GUTTER_PAD_PX = 8 + 6;
 const FALLBACK_CHAR_PX = 8;
 
 /** Largest line number any hunk shows, old or new side. */
-export function maxLineNumber(files: readonly FileSnapshot[]): number {
+export function maxLineNumber(files: readonly FileView[]): number {
   let max = 0;
   for (const f of files) {
     for (const h of f.hunks) {
