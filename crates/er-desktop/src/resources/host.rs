@@ -10,8 +10,7 @@ use er_protocol::{
 };
 
 use crate::state::DesktopState;
-use er_service::app_records::inbox::InboxState;
-use er_service::app_records::SidebarOwner;
+use er_service::app_records::{AppOwner, SidebarOwner};
 
 /// `key`'s content at the version its owner last published.
 pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resource>, ErError> {
@@ -26,7 +25,10 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             (version, Resource::Branches(branches))
         }
         ResourceKey::AvailableBranches { project } => {
-            let branches = crate::route_helpers::project_available_branches(desktop, project)
+            let git = &*desktop.ports.git;
+            let branches = desktop
+                .app_owner
+                .available_branches(git, project)
                 .map_err(|message| failed(project, message))?;
             (
                 0,
@@ -48,7 +50,9 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             (version, Resource::Inbox(inbox))
         }
         ResourceKey::AvailablePrs { project } => {
-            let prs = crate::route_helpers::project_available_prs(desktop, project)
+            let prs = desktop
+                .app_owner
+                .available_prs(project)
                 .map_err(|message| failed(project, message))?;
             let prs = prs
                 .iter()
@@ -197,16 +201,25 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
                 .map_err(|e| failed("", e.to_string()))?;
         }
         Command::DeleteProject { project } => {
-            crate::route_helpers::delete_project_and_its_prs(desktop, &project)
+            desktop
+                .app_owner
+                .delete_project_and_its_prs(&project)
                 .map_err(|message| failed(&project, message))?;
+            desktop
+                .desktop_revision
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         Command::AddTrackedBranch { project, name } => {
-            crate::route_helpers::track_branch(desktop, &project, &name)
+            desktop
+                .app_owner
+                .track_branch(git, &project, &name)
                 .map_err(|message| failed(&project, message))?;
             desktop.app_owner.refresh_project_meta(git, &project);
         }
         Command::RemoveTrackedBranch { project, name } => {
-            crate::route_helpers::untrack_branch(desktop, &project, &name)
+            desktop
+                .app_owner
+                .untrack_branch(git, &project, &name)
                 .map_err(|message| failed(&project, message))?;
             desktop.app_owner.refresh_project_meta(git, &project);
         }
@@ -259,10 +272,10 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             number,
             title,
         } => {
-            let title = crate::route_helpers::resolve_pr_title_for_project(
-                &project, number, title, desktop,
-            )
-            .map_err(|message| failed(&project, message))?;
+            let title = desktop
+                .app_owner
+                .pr_title_for_project(&project, number, title)
+                .map_err(|message| failed(&project, message))?;
             desktop
                 .app_owner
                 .save_pr(&project, number, &title)
@@ -276,21 +289,19 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         }
         Command::MarkInboxItemRead { id } => {
             let now = er_service::app_records::inbox::now_epoch_ms();
-            write_inbox(desktop, |inbox| {
-                inbox.mark_item_read(&id, now);
-            })?;
+            write_inbox(desktop, |owner| owner.read_inbox_item(&id, now).map(drop))?;
         }
         Command::MarkAllInboxRead => {
             let now = er_service::app_records::inbox::now_epoch_ms();
-            write_inbox(desktop, |inbox| inbox.mark_all_read(now))?;
+            write_inbox(desktop, |owner| owner.mark_all_inbox_read(now))?;
         }
         Command::MarkInboxItemsRead { ids } => {
             let now = er_service::app_records::inbox::now_epoch_ms();
-            write_inbox(desktop, |inbox| inbox.mark_items_read(&ids, now))?;
+            write_inbox(desktop, |owner| owner.mark_inbox_items_read(&ids, now))?;
         }
-        Command::ClearReadInboxItems => write_inbox(desktop, InboxState::clear_read)?,
+        Command::ClearReadInboxItems => write_inbox(desktop, AppOwner::clear_read_inbox)?,
         Command::ClearInboxItems { ids } => {
-            write_inbox(desktop, |inbox| inbox.clear_read_items(&ids))?;
+            write_inbox(desktop, |owner| owner.clear_read_inbox_items(&ids))?;
         }
         Command::RefreshNotifications => refresh_prs(desktop, None)?,
         Command::TestNativeNotification => {
@@ -446,15 +457,15 @@ fn refused(message: String) -> ErError {
 /// One inbox write through the sidebar's owner, which publishes before it
 /// saves. The inbox's kind filter is the settings actor's, so this starts
 /// the actor, and the publish builds `inbox` for the `Ack` to name.
-fn write_inbox(desktop: &DesktopState, write: impl FnOnce(&mut InboxState)) -> Result<(), ErError> {
+fn write_inbox(
+    desktop: &DesktopState,
+    write: impl FnOnce(&AppOwner) -> Result<(), String>,
+) -> Result<(), ErError> {
     desktop.service.settings();
-    desktop
-        .app_owner
-        .write_inbox(write)
-        .map_err(|message| ErError {
-            kind: ErErrorKind::Internal,
-            message,
-        })
+    write(&desktop.app_owner).map_err(|message| ErError {
+        kind: ErErrorKind::Internal,
+        message,
+    })
 }
 
 /// Starts a PR-list fetch. The inbox prefs come from the settings actor,

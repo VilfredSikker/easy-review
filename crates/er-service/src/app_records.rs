@@ -4,6 +4,7 @@
 //! here beside `AppRegistry` (ADR 0070), and only the desktop composes them.
 
 pub mod app_owner;
+pub mod auto_triage;
 pub mod gh_status_cache;
 pub mod inbox;
 pub mod meta_refresh;

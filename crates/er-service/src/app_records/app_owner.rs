@@ -46,11 +46,14 @@ use er_engine::git::Git;
 use er_engine::github::GitHub;
 
 mod fetches;
+mod inbox_open;
 mod inbox_sweep;
+mod project_commands;
 #[cfg(test)]
 mod tests;
 
 pub use fetches::{PrListRefresh, StatusFetch, StatusKey};
+pub use inbox_open::InboxOpenTarget;
 pub use inbox_sweep::{Notifier, SweepBumps};
 
 /// What the resource host reads from the sidebar's owner.
@@ -189,8 +192,50 @@ impl AppOwner {
         self.publish();
     }
 
+    /// Marks the item `id` read, then publishes and saves. Answers what it
+    /// targets; none for an id the inbox does not hold.
+    pub fn read_inbox_item(
+        &self,
+        id: &str,
+        now_ms: u64,
+    ) -> Result<Option<crate::app_records::inbox::InboxTarget>, String> {
+        let mut target = None;
+        self.write_inbox(|inbox| {
+            let item = inbox.items.iter().find(|i| i.id == id);
+            target = item.map(|i| i.target.clone());
+            inbox.mark_item_read(id, now_ms);
+        })?;
+        Ok(target)
+    }
+
+    /// Marks every item read, then publishes and saves.
+    pub fn mark_all_inbox_read(&self, now_ms: u64) -> Result<(), String> {
+        self.write_inbox(|inbox| inbox.mark_all_read(now_ms))
+    }
+
+    /// Marks the items `ids` read, then publishes and saves.
+    pub fn mark_inbox_items_read(&self, ids: &[String], now_ms: u64) -> Result<(), String> {
+        self.write_inbox(|inbox| inbox.mark_items_read(ids, now_ms))
+    }
+
+    /// Drops every read item, then publishes and saves.
+    pub fn clear_read_inbox(&self) -> Result<(), String> {
+        self.write_inbox(InboxState::clear_read)
+    }
+
+    /// Drops the read items among `ids`, then publishes and saves.
+    pub fn clear_read_inbox_items(&self, ids: &[String]) -> Result<(), String> {
+        self.write_inbox(|inbox| inbox.clear_read_items(ids))
+    }
+
+    /// Sets up the inbox for a dependent's test, then publishes and saves.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_inbox(&self, write: impl FnOnce(&mut InboxState)) -> Result<(), String> {
+        self.write_inbox(write)
+    }
+
     /// Applies one write to the inbox and publishes, then saves the inbox.
-    pub fn write_inbox(&self, write: impl FnOnce(&mut InboxState)) -> Result<(), String> {
+    fn write_inbox(&self, write: impl FnOnce(&mut InboxState)) -> Result<(), String> {
         {
             let mut inbox = self.inbox.lock().map_err(|e| e.to_string())?;
             write(&mut inbox);

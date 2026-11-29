@@ -1,33 +1,29 @@
 //! Manual per-project triage for open PRs and branches.
 //!
 //! Triage starts from the sidebar (`run_pr_triage` / `run_branch_triage`); the
-//! PR cache refresh never queues a run.
+//! PR cache refresh never queues a run. Each run is queued on the task host
+//! through [`crate::runs::spawn_reviewer`].
 
 use std::collections::HashSet;
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
-use er_engine::ai::prompts;
+use er_engine::ai::{prompts, ReviewerKind};
 use er_engine::task_target::BackgroundTaskTarget;
+
+use crate::tasks::{TaskHooks, TaskHost};
 
 pub type AutoTriageInFlight = Arc<Mutex<HashSet<String>>>;
 
-/// Queues a prepared triage task, with its target and prompt.
-pub type SpawnTriage =
-    Arc<dyn Fn(BackgroundTaskTarget, String) -> Result<(), String> + Send + Sync>;
-
-/// What a triage run reaches: the ports it reads the diff with, the host it
-/// queues its task on, and the request set whose moves `jobs` shows.
+/// What a triage run reaches: the host it queues its task on, with the
+/// hooks that give it ports and tell the person, and the request set whose
+/// moves `jobs` shows.
 #[derive(Clone)]
 pub struct AutoTriageContext {
-    pub ports: er_engine::ports::Ports,
-    pub spawn: SpawnTriage,
-    /// Tells the person once.
-    pub notify: Arc<dyn Fn(String) + Send + Sync>,
+    pub host: TaskHost,
+    pub hooks: TaskHooks,
     pub in_flight: AutoTriageInFlight,
-    /// Called after each insert into or removal from `in_flight`.
-    pub queue_moved: Arc<dyn Fn() + Send + Sync>,
-    pub desktop_revision: Arc<AtomicU64>,
+    /// Runs once a triage task is queued.
+    pub started: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl AutoTriageContext {
@@ -38,16 +34,30 @@ impl AutoTriageContext {
             .lock()
             .is_ok_and(|mut guard| guard.insert(key.to_string()));
         if claimed {
-            (self.queue_moved)();
+            self.host.clock.bump();
         }
         claimed
+    }
+
+    /// Queues the prepared triage task and tells the person once.
+    fn spawn(
+        &self,
+        target: BackgroundTaskTarget,
+        prompt: String,
+        told: String,
+    ) -> Result<(), String> {
+        let triage = &ReviewerKind::Triage;
+        crate::runs::spawn_reviewer(&self.host, &self.hooks, triage, target, prompt, None, true)?;
+        (self.hooks.notify)(told, false);
+        (self.started)();
+        Ok(())
     }
 
     fn release(&self, key: &str) {
         if let Ok(mut guard) = self.in_flight.lock() {
             guard.remove(key);
         }
-        (self.queue_moved)();
+        self.host.clock.bump();
     }
 }
 
@@ -74,7 +84,7 @@ fn flight_key(req: &AutoTriageRequest) -> String {
 /// carry any remote form git writes, so the split goes through the shared
 /// project parser rather than the first `/`.
 fn remote_owner_repo(remote: &str) -> Result<(String, String), String> {
-    er_service::app_records::projects::remote_owner_repo(remote)
+    crate::app_records::projects::remote_owner_repo(remote)
         .ok_or_else(|| format!("Invalid remote slug: {remote}"))
 }
 
@@ -134,7 +144,7 @@ pub fn dispatch_auto_triage(ctx: &AutoTriageContext, requests: Vec<AutoTriageReq
 }
 
 fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Result<(), String> {
-    let ports = &ctx.ports;
+    let ports = &ctx.hooks.ports;
     let mut raw_diff = fetch_pr_diff(&*ports.git, &req.repo_root, &req.remote, req.pr_number)?;
     if !req.review_ignore_globs.is_empty() {
         raw_diff =
@@ -200,13 +210,8 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
     };
 
     let prompt = prompts::build_triage_review_prompt_prepared_diff("branch", &er_dir, &diff_hash);
-    (ctx.spawn)(target, prompt)?;
-    (ctx.notify)(format!(
-        "Triage started for {}#{}",
-        req.remote, req.pr_number
-    ));
-    crate::profile_log::bump_desktop_revision(&ctx.desktop_revision, "manual_triage_started");
-    Ok(())
+    let told = format!("Triage started for {}#{}", req.remote, req.pr_number);
+    ctx.spawn(target, prompt, told)
 }
 
 /// Triage a local branch diff when no open PR matches `branch` (uses branch view-bucket).
@@ -248,7 +253,7 @@ fn run_branch_triage_once(
     if repo_root.is_empty() {
         return Err("Branch triage requires a local clone".to_string());
     }
-    let ports = &ctx.ports;
+    let ports = &ctx.hooks.ports;
     let base_branch = ports
         .git
         .detect_base_branch(repo_root)
@@ -304,10 +309,11 @@ fn run_branch_triage_once(
     };
 
     let prompt = prompts::build_triage_review_prompt_prepared_diff("branch", &er_dir, &diff_hash);
-    (ctx.spawn)(target, prompt)?;
-    (ctx.notify)(format!("Triage started for branch {branch}"));
-    crate::profile_log::bump_desktop_revision(&ctx.desktop_revision, "manual_triage_started");
-    Ok(())
+    ctx.spawn(
+        target,
+        prompt,
+        format!("Triage started for branch {branch}"),
+    )
 }
 
 #[cfg(test)]

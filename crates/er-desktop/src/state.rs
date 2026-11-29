@@ -37,7 +37,7 @@ pub struct DesktopState {
     pub watch_status: WatchStatusState,
     pub tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>>,
     /// Dedupes concurrent auto-triage workers per remote/pr/head.
-    pub auto_triage_in_flight: crate::auto_triage::AutoTriageInFlight,
+    pub auto_triage_in_flight: er_service::app_records::auto_triage::AutoTriageInFlight,
     /// Per-file "Mark lines" attribution, outside the snapshot on purpose.
     pub line_commits_cache: LineCommitsCache,
     /// The desktop's writes to `session` and `panels`.

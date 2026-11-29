@@ -39,12 +39,16 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             pr_number,
         } => {
             let ctx = crate::route_helpers::triage_ctx(desktop);
-            crate::route_helpers::pr_triage(desktop, &ctx, &project_id, pr_number)
+            desktop
+                .app_owner
+                .pr_triage(&ctx, &project_id, pr_number)
                 .map_err(crate::task_hooks::refused)
         }
         Command::RunBranchTriage { project_id, branch } => {
             let ctx = crate::route_helpers::triage_ctx(desktop);
-            crate::route_helpers::branch_triage(desktop, &ctx, &project_id, &branch)
+            desktop
+                .app_owner
+                .branch_triage(&ctx, &project_id, &branch)
                 .map_err(crate::task_hooks::refused)
         }
         Command::CancelQueuedTask { id } => crate::task_hooks::cancel_queued(desktop, &id),
