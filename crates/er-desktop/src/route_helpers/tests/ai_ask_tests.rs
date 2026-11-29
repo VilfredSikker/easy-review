@@ -421,6 +421,27 @@ fn a_late_answer_lands_in_the_view_the_ask_was_made_on() {
     });
 }
 
+/// Elaborate refuses a GitHub comment by its kind before it looks up the
+/// tab, so the refusal is the same when the tab does not resolve.
+#[test]
+fn elaborate_refuses_a_github_comment_before_the_tab_resolves() {
+    with_storage(|dir| {
+        let (state, _gate) = asking(dir);
+        let command = Command::ElaborateWithAi {
+            tab: er_protocol::TabKey(u64::MAX >> 12),
+            thread_id: "gh-1".into(),
+        };
+        let refused = send(&state, "elaborate_with_ai", command)
+            .err()
+            .unwrap_or_else(|| panic!("a GitHub comment was elaborated"));
+        assert_eq!(refused.kind, er_protocol::ErErrorKind::Refused);
+        assert_eq!(
+            refused.message,
+            "Elaborate works on questions and notes only"
+        );
+    });
+}
+
 /// The asks name the App nowhere: each reads the content and the settings
 /// view, so none waits on the App lock or reads its session pick.
 #[test]
@@ -448,7 +469,7 @@ fn the_ask_module_names_no_app() {
 }
 
 /// The card asks are planned and run in er-service (ADR 0074): no desktop
-/// module plans or runs a card job itself.
+/// module plans a card job or runs a provider itself.
 #[test]
 fn no_desktop_module_plans_a_card_ask() {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -461,8 +482,14 @@ fn no_desktop_module_plans_a_card_ask() {
             }
         }
     }
-    // Built at run time, so this test's own source does not match it.
-    let needle = ["card", "_job"].concat();
+    // Built at run time, so this test's own source does not match them.
+    let needles = [
+        ["card", "_job"].concat(),
+        ["plan_card", "_ai_invocation"].concat(),
+        ["run_card", "_ai_subprocess"].concat(),
+        ["Job", "Runner"].concat(),
+        ["Job", "Spec"].concat(),
+    ];
     let mut files = Vec::new();
     walk(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
@@ -475,10 +502,12 @@ fn no_desktop_module_plans_a_card_ask() {
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(
-            !code.contains(&needle),
-            "{} plans a card ask ({needle})",
-            file.display()
-        );
+        for needle in &needles {
+            assert!(
+                !code.contains(needle.as_str()),
+                "{} plans a card ask ({needle})",
+                file.display()
+            );
+        }
     }
 }

@@ -7,9 +7,9 @@
 //! or closed meanwhile still gets the answer in the bucket it asked from.
 //!
 //! The provider runs on a thread of its own, off the actor and off the task
-//! host's queue, so an ask never waits behind a review task (ADR 0074). Like
-//! every agent spawn it runs through `JobRunner`, in the background workload
-//! of the slot pool (ADR 0021).
+//! host: an ask takes no queue position and shows no task row (ADR 0074).
+//! Like every agent spawn it runs through `JobRunner`, in the background
+//! workload of the slot pool (ADR 0021).
 
 use std::sync::Arc;
 

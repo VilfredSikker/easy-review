@@ -153,6 +153,10 @@ pub fn elaborate(
     wire: Option<er_protocol::TabKey>,
     thread_id: String,
 ) -> Result<(), ErError> {
+    // The kind is checked before the tab, so a GitHub comment is refused
+    // with this text even when the tab does not resolve.
+    er_service::card_asks::card_action_prompt(&thread_id, er_engine::ai::AI_ACTION_ELABORATE)
+        .ok_or_else(|| refused("Elaborate works on questions and notes only"))?;
     let tab = asked(&crate::arena_service::tab(desktop, wire)?);
     run::elaborate(
         &hooks(desktop),
