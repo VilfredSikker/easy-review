@@ -6,7 +6,7 @@ import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { BaseBehind } from "$lib/protocol/generated/BaseBehind";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { PageView, DiffStaleSnapshot, FileView, ThreadSnapshot } from "$lib/pageTypes";
+import type { PageView, DiffStaleSnapshot, FileView, ThreadView } from "$lib/pageTypes";
 import { joinedHunks, threadsOn } from "$lib/threadJoin";
 import type { ResourceStore } from "./resourceStore";
 
@@ -70,7 +70,7 @@ export interface HunkSource {
   /** The hunks the page holds under a hash. */
   get: (hash: string) => Hunk[] | undefined;
   /** The tab's threads, which the hunks are joined with by path and line. */
-  threads: () => readonly ThreadSnapshot[];
+  threads: () => readonly ThreadView[];
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { PageView, BackgroundTaskSnapshot, CheckSummary, ThreadSnapshot, TourSnapshot } from "$lib/pageTypes";
+import type { PageView, BackgroundTaskSnapshot, CheckSummary, ThreadView, TourView } from "$lib/pageTypes";
 import { githubStatusOpen, richSnapshot, tabsWorkingActive } from "$lib/stories/fixtures";
 import {
   asideFileGroups,
@@ -150,7 +150,7 @@ describe("generatorStates", () => {
   });
 
   it("dates each artifact, and a tour only when there is one", () => {
-    const tour = { available: false, createdAt: "2026-10-30T09:00:00Z" } as TourSnapshot;
+    const tour = { available: false, createdAt: "2026-10-30T09:00:00Z" } as TourView;
     const snap: PageView = {
       ...richSnapshot,
       ai: { ...richSnapshot.ai, review_created_at: "2026-10-30T08:00:00Z", triage: null },
@@ -187,7 +187,7 @@ describe("asideFileGroups", () => {
         { id: "p1", title: "First", files: [{ path: a.path, reason: "", findingIds: [] }] },
         { id: "p2", title: "Empty", files: [] },
       ],
-    } as unknown as TourSnapshot;
+    } as unknown as TourView;
     const groups = asideFileGroups({ files: [a, b], tour });
     expect(groups.map((g) => [g.title, g.additions, g.files.length])).toEqual([
       ["First", a.additions, 1],
@@ -211,7 +211,7 @@ describe("threadsByAuthor", () => {
     timestamp: "",
     body_markdown: "",
   });
-  const thread = (id: string, kind: ThreadSnapshot["kind"], root: string, replies: ReturnType<typeof msg>[] = []) => ({
+  const thread = (id: string, kind: ThreadView["kind"], root: string, replies: ReturnType<typeof msg>[] = []) => ({
     id,
     kind,
     root: msg(root),

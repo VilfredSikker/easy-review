@@ -9,15 +9,15 @@ import {
 } from "./optimisticComment";
 import { viewIdentity } from "./viewIdentity";
 import type {
-  AiSnapshot,
+  Ai,
   PageView,
   FileView,
   HunkView,
   TabSummary,
-  ThreadSnapshot,
+  ThreadView,
 } from "./pageTypes";
 
-function emptyAi(overrides: Partial<AiSnapshot> = {}): AiSnapshot {
+function emptyAi(overrides: Partial<Ai> = {}): Ai {
   return {
     fresh: true,
     stale_reason: null,
@@ -292,8 +292,8 @@ describe("reapplyOptimisticThreads", () => {
     const pending = pendingFor("add_comment", view, commentArgs, "opt-1");
     const stale = snap();
     reapplyOptimisticThreads(stale, [pending]);
-    expect(stale.ai.threads.map((t: ThreadSnapshot) => t.id)).toEqual(["opt-1"]);
-    expect(stale.files[0].hunks[0].threads.map((t: ThreadSnapshot) => t.id)).toEqual(["opt-1"]);
+    expect(stale.ai.threads.map((t: ThreadView) => t.id)).toEqual(["opt-1"]);
+    expect(stale.files[0].hunks[0].threads.map((t: ThreadView) => t.id)).toEqual(["opt-1"]);
     expect(stale.ai.comments).toBe(1);
   });
 

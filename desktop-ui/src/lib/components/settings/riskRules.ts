@@ -3,11 +3,11 @@
  * (ADR 0048). The rows are the shared `get_risk_rules`/`get_risk_files` types.
  */
 
-import type { RiskFileSnapshot, RiskRuleSnapshot, RiskRuleSource, RiskTier } from "$lib/pageTypes";
+import type { RiskFileView, RiskRuleView, RiskRuleSource, RiskTier } from "$lib/pageTypes";
 
 export type { RiskRuleSource, RiskTier };
-export type RiskRuleRow = RiskRuleSnapshot;
-export type RiskFileRow = RiskFileSnapshot;
+export type RiskRuleRow = RiskRuleView;
+export type RiskFileRow = RiskFileView;
 
 export const RISK_TIERS: readonly RiskTier[] = ["high", "med", "low", "ai"];
 

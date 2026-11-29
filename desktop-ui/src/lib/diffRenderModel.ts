@@ -1,6 +1,6 @@
 import { splitRows } from "$lib/splitRows";
 import { lineTotalCols, wrappedLineCount } from "$lib/lineWrap";
-import type { FileKind, FileView, FlatFinding, HunkView, Line, ThreadSnapshot } from "$lib/pageTypes";
+import type { FileKind, FileView, FlatFinding, HunkView, Line, ThreadView } from "$lib/pageTypes";
 import { imagePreviewKey, isImagePreview } from "$lib/imagePreview";
 import type { PillarHeaderSpec } from "$lib/tourModel";
 import type { SplitRow } from "$lib/splitRows";
@@ -391,7 +391,7 @@ export function estimateLazyStubHeight(file: FileView): number {
 /** Max scroll height for annotation body text (matches `.annotation-body-scroll`). */
 const ANNOTATION_BODY_MAX_PX = 192;
 
-export function estimateThreadHeight(thread: ThreadSnapshot, bodyCols = 80): number {
+export function estimateThreadHeight(thread: ThreadView, bodyCols = 80): number {
   const cols = bodyCols > 0 ? bodyCols : 80;
   let h = 48; // header
   const messages: Array<{ body_markdown: string }> = [thread.root, ...thread.replies];
@@ -400,7 +400,7 @@ export function estimateThreadHeight(thread: ThreadSnapshot, bodyCols = 80): num
     const bodyH = Math.min(ANNOTATION_BODY_MAX_PX, Math.ceil(body.length / cols) * 20);
     h += 24 + bodyH + 12;
   }
-  // composer_open not present on ThreadSnapshot — composer state lives outside the model.
+  // composer_open not present on ThreadView — composer state lives outside the model.
   // promoted_to !== null means promoted to a GitHub comment → "Promoted" badge in place of reply footer.
   if (thread.promoted_to !== null && thread.promoted_to !== undefined) {
     h += 20;
@@ -443,8 +443,8 @@ function visBits(v: CommentVisibility): number {
 }
 
 /** Threads whose review side matches this diff line (LEFT↔old_num, RIGHT↔new_num). */
-function threadsForDiffLine(q: HunkQuery, line: Line): ThreadSnapshot[] {
-  const out: ThreadSnapshot[] = [];
+function threadsForDiffLine(q: HunkQuery, line: Line): ThreadView[] {
+  const out: ThreadView[] = [];
   const seen = new Set<string>();
   const take = (num: number | null, side: "old" | "new") => {
     if (num === null) return;
@@ -633,7 +633,7 @@ function pushFindingRow(
 /** Thread rows, skipping any thread an earlier row of this file already placed. */
 function pushThreadRows(
   b: HunkBuild,
-  threads: ThreadSnapshot[],
+  threads: ThreadView[],
   type: "inline-thread" | "fallback-thread",
   idPrefix: "it" | "ft",
 ): void {
@@ -696,9 +696,9 @@ function splitRowThreads(
   q: HunkQuery,
   rightNew: number | null,
   leftOld: number | null,
-): ThreadSnapshot[] {
+): ThreadView[] {
   const seenThreads = new Set<string>();
-  const collected: ThreadSnapshot[] = [];
+  const collected: ThreadView[] = [];
   for (const [ln, rowSide] of [
     [rightNew, "new"],
     [leftOld, "old"],

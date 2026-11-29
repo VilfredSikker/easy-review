@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ReviewerCommentsPopover from "$lib/components/overview/ReviewerCommentsPopover.svelte";
-import type { ThreadSnapshot } from "$lib/pageTypes";
+import type { ThreadView } from "$lib/pageTypes";
 
 const at = "2026-10-30T10:00:00Z";
 
-const threads: ThreadSnapshot[] = [
+const threads: ThreadView[] = [
   {
     id: "t1",
     kind: "comment",

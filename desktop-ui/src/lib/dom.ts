@@ -5,7 +5,7 @@ import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
 import { diffNav } from "$lib/stores/diffNav.svelte";
 import { diffPreview } from "$lib/stores/diffPreview.svelte";
 import { loadHashedHunks } from "$lib/stores/diffResource.svelte";
-import type { FileView, FlatFinding, ThreadSnapshot } from "$lib/pageTypes";
+import type { FileView, FlatFinding, ThreadView } from "$lib/pageTypes";
 
 /**
  * Scroll an element into view and pulse its outline.
@@ -36,7 +36,7 @@ export function jumpTo(id: string): void {
  * index from the current snapshot before invoking. Engine sync runs FIRST
  * (reviewed flags, navigation cursor) before the visual scroll.
  */
-export async function navigateToThread(thread: ThreadSnapshot): Promise<void> {
+export async function navigateToThread(thread: ThreadView): Promise<void> {
   const snap = pageView.current;
   if (!snap) return;
   const currentPath = snap.files[snap.selected_file]?.path;

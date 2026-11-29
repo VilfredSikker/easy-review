@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { threadLineRefSuffix } from "./threadLabels";
-import type { ThreadSnapshot } from "./pageTypes";
+import type { ThreadView } from "./pageTypes";
 
-function thread(line: number, line_end?: number | null): Pick<ThreadSnapshot, "file" | "line" | "line_end"> {
+function thread(line: number, line_end?: number | null): Pick<ThreadView, "file" | "line" | "line_end"> {
   return { file: "src/a.ts", line, line_end };
 }
 

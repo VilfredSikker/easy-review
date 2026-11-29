@@ -6,7 +6,7 @@ import {
   initials,
   openedText,
 } from "./activityTimeline";
-import type { AiSnapshot, FlatFinding, GithubStatusRecord } from "./pageTypes";
+import type { Ai, FlatFinding, GithubStatusRecord } from "./pageTypes";
 
 function gh(over: Partial<GithubStatusRecord> = {}): GithubStatusRecord {
   return {
@@ -43,7 +43,7 @@ function finding(severity: FlatFinding["severity"]): FlatFinding {
 }
 
 type AiInput = Parameters<typeof buildActivity>[1];
-function ai(over: Partial<AiSnapshot> = {}): AiInput {
+function ai(over: Partial<Ai> = {}): AiInput {
   return {
     summary_markdown: "Looks fine.",
     findings: [],

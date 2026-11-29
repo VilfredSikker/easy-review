@@ -1,5 +1,5 @@
 import { asErError } from "./protocol/client";
-import type { AiSnapshot, PageView, TabSummary } from "./pageTypes";
+import type { Ai, PageView, TabSummary } from "./pageTypes";
 
 /**
  * The Export page's whole choice, sent as er-protocol's `ExportOptions`: the
@@ -90,7 +90,7 @@ function oneLine(text: string): string {
  * why exclusions, never allow-lists, go over IPC, and why the item count comes
  * from the rendered markdown.
  */
-export function collectExportItems(ai: AiSnapshot | null | undefined): ExportItems {
+export function collectExportItems(ai: Ai | null | undefined): ExportItems {
   const threads = ai?.threads ?? [];
   const thread = (kind: "comment" | "question" | "note") =>
     threads

@@ -6,7 +6,7 @@ import type { AiAnnotations } from "$lib/protocol/generated/AiAnnotations";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
-import type { AiSnapshot, PageView, ThreadMessage, ThreadSnapshot } from "$lib/pageTypes";
+import type { Ai, PageView, ThreadMessage, ThreadView } from "$lib/pageTypes";
 import type { PendingPaint } from "./annotationWrites";
 import { AnnotationsAdapter, JOBS, annotationsKey, uiAnnotationsKey } from "./annotationsAdapter";
 import { diffKey } from "./diffAdapter";
@@ -49,7 +49,7 @@ const THINKING = "…thinking";
 
 /** The App's snapshot, which joins the in-flight replies itself in both builds. */
 function appSnapshot(mode = "branch"): PageView {
-  const joined = ai() as unknown as AiSnapshot;
+  const joined = ai() as unknown as Ai;
   const pending: ThreadMessage = { id: "", author: "ai", kind: "ai", timestamp: "", body_markdown: THINKING };
   joined.threads[0].replies = [{ ...pending, origin: "thread_reply" }];
   const response = { ...pending, author: "AI", origin: "finding_response" as const, editable: false, deletable: false };
@@ -144,8 +144,8 @@ describe("the annotations adapter", () => {
   });
 
   it("draws the pending writes on threads() and the overlay, a row the server holds once", () => {
-    const held = ai().threads[0] as unknown as ThreadSnapshot;
-    const painted = (id: string, body: string): ThreadSnapshot => ({ ...held, id, root: { ...held.root, id, body_markdown: body } });
+    const held = ai().threads[0] as unknown as ThreadView;
+    const painted = (id: string, body: string): ThreadView => ({ ...held, id, root: { ...held.root, id, body_markdown: body } });
     const paint: PendingPaint = {
       threads: [painted("q-1", "painted again"), painted("q-2", "pending question")],
       replies: [{ parentId: "q-1", reply: message("q-3", "pending reply") }],
@@ -156,7 +156,7 @@ describe("the annotations adapter", () => {
       activeKey: () => TAB,
       paints: () => [paint],
     });
-    const drawn = (threads: readonly ThreadSnapshot[] | null | undefined) =>
+    const drawn = (threads: readonly ThreadView[] | null | undefined) =>
       threads?.map((t) => [t.id, t.root.body_markdown, ...t.replies.map((r) => r.body_markdown)]);
     const expected = [["q-1", "why?", "pending reply"], ["q-2", "pending question"]];
     expect(drawn(shown.threads())).toEqual(expected);

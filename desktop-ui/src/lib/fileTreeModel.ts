@@ -1,10 +1,10 @@
 import { findingPassesTrust } from "$lib/diffAnnotations";
-import type { AiSnapshot, Confidence } from "$lib/pageTypes";
+import type { Ai, Confidence } from "$lib/pageTypes";
 
 /// Findings the confidence gate is holding back, counted per file. `minTrust`
 /// resolves the reader's gate from the engine's default.
 export function hiddenFindingCounts(
-  ai: Pick<AiSnapshot, "findings" | "min_trust_default"> | null | undefined,
+  ai: Pick<Ai, "findings" | "min_trust_default"> | null | undefined,
   minTrust: (fallback: Confidence) => Confidence,
 ): Map<string, number> {
   const counts = new Map<string, number>();

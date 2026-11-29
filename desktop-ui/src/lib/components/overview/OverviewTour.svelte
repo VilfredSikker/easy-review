@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Pillar, TourSnapshot } from "$lib/pageTypes";
+  import type { Pillar, TourView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
@@ -9,7 +9,7 @@
 
   interface Props {
     /** Defaults to the live snapshot's tour; stories pass one. */
-    tour?: TourSnapshot | null;
+    tour?: TourView | null;
   }
 
   const { tour: tourOverride }: Props = $props();

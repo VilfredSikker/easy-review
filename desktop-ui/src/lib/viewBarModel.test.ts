@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { approveGate, displayMenuCounts, themeToggleTarget } from "./viewBarModel";
-import type { PageView, FlatFinding, GithubStatusRecord, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FlatFinding, GithubStatusRecord, ThreadView } from "./pageTypes";
 
 describe("themeToggleTarget", () => {
   test("switches each dark theme to a light one and back", () => {
@@ -50,7 +50,7 @@ describe("approveGate", () => {
 });
 
 describe("displayMenuCounts", () => {
-  const thread = (id: string, kind: ThreadSnapshot["kind"]) => ({ id, kind }) as ThreadSnapshot;
+  const thread = (id: string, kind: ThreadView["kind"]) => ({ id, kind }) as ThreadView;
   const finding = (resolved: boolean) => ({ resolved }) as FlatFinding;
 
   test("counts hunk comments once alongside the overlay copy", () => {

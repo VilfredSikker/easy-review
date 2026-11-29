@@ -1,7 +1,7 @@
 <script lang="ts">
   import { revealErFolder } from "$lib/tabCommands";
   import { readReviewJson } from "$lib/stores/annotationReads";
-  import type { AiSnapshot, Confidence, FlatFinding } from "$lib/pageTypes";
+  import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -38,7 +38,7 @@
   import ReviewFlowStrip from "./ReviewFlowStrip.svelte";
 
   interface Props {
-    ai: AiSnapshot | null;
+    ai: Ai | null;
     currentFile: string | null;
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { ThreadSnapshot } from "$lib/pageTypes";
+import type { ThreadView } from "$lib/pageTypes";
 import { joinThreads, threadOnHunk } from "./threadJoin";
 
 /** A hunk with `header`'s ranges and no lines: the join reads the header's span. */
@@ -8,7 +8,7 @@ function hunk(header: string): Hunk {
   return { header, old_start: 0, old_count: 0, new_start: 0, new_count: 0, lines: [] };
 }
 
-function thread(id: string, over: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
+function thread(id: string, over: Partial<ThreadView> = {}): ThreadView {
   const root = { id, author: "You", kind: "you" as const, timestamp: "", body_markdown: "" };
   return { id, kind: "comment", file: "p.py", line: 0, side: "RIGHT", source: "github", stale: false, resolved: false, root, replies: [], promoted_to: null, ...over };
 }

@@ -30,12 +30,12 @@ import {
   type CommentVisibility,
 } from "./diffAnnotations";
 import type {
-  AiSnapshot,
+  Ai,
   FileView,
   FlatFinding,
   HunkView,
   Line,
-  ThreadSnapshot,
+  ThreadView,
 } from "./pageTypes";
 
 // ---------------- Fixture builders ----------------
@@ -57,7 +57,7 @@ function hunk(opts: {
   new_start?: number;
   new_count?: number;
   lines: Line[];
-  threads?: ThreadSnapshot[];
+  threads?: ThreadView[];
 }): HunkView {
   return {
     header: opts.header ?? "@@ -1,1 +1,1 @@",
@@ -93,7 +93,7 @@ function file(opts: Partial<FileView> & { path: string; hunks: HunkView[] }): Fi
   };
 }
 
-function thread(id: string, fileP: string, ln: number, extra: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
+function thread(id: string, fileP: string, ln: number, extra: Partial<ThreadView> = {}): ThreadView {
   return {
     id,
     kind: "comment",
@@ -129,7 +129,7 @@ function finding(id: string, fileP: string, ln: number | null, extra: Partial<Fl
   };
 }
 
-function emptyAi(threads: ThreadSnapshot[] = [], findings: FlatFinding[] = []): AiSnapshot {
+function emptyAi(threads: ThreadView[] = [], findings: FlatFinding[] = []): Ai {
   return {
     fresh: true,
     stale_reason: null,
@@ -171,7 +171,7 @@ interface MkInputsOptions {
 function mkInputs(
   f: FileView,
   files: FileView[],
-  ai: AiSnapshot,
+  ai: Ai,
   {
     viewMode = "unified",
     vis = VIS_DEFAULT,
@@ -804,11 +804,11 @@ describe("getFileBlock — caching", () => {
 // ---------------- cross-file model tests ----------------
 
 import { buildAnnotationIndex as _build } from "./diffAnnotations";
-import type { AiSnapshot, FileView as _FS } from "./pageTypes";
+import type { Ai, FileView as _FS } from "./pageTypes";
 
 function mkCross(
   files: FileView[],
-  ai: AiSnapshot,
+  ai: Ai,
   opts: {
     viewMode?: "unified" | "split";
     vis?: CommentVisibility;

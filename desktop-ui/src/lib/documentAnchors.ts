@@ -1,5 +1,5 @@
 import type { DocumentBlock } from "./documentPreview";
-import type { FileView, ThreadSnapshot } from "./pageTypes";
+import type { FileView, ThreadView } from "./pageTypes";
 
 /** Inclusive 1-based source line range. */
 export interface LineRange {
@@ -98,10 +98,10 @@ export function quotedBody(quote: string, body: string): string {
  */
 export function threadsByBlock(
   blocks: readonly DocumentBlock[],
-  threads: readonly ThreadSnapshot[],
+  threads: readonly ThreadView[],
   path: string,
-): Map<number, ThreadSnapshot[]> {
-  const placed = new Map<number, ThreadSnapshot[]>();
+): Map<number, ThreadView[]> {
+  const placed = new Map<number, ThreadView[]>();
   for (const thread of threads) {
     if (thread.file !== path || thread.side === "LEFT" || thread.resolved || thread.line < 1) continue;
     const block = blocks.find((b) => b.startLine <= thread.line && thread.line <= b.endLine);

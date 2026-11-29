@@ -1,4 +1,4 @@
-import type { FlatFinding, ThreadSnapshot } from "$lib/pageTypes";
+import type { FlatFinding, ThreadView } from "$lib/pageTypes";
 
 export type MergedReply = {
   /** Dedupe key, unique within one merge; also the `{#each}` key. */
@@ -19,7 +19,7 @@ export type MergedReply = {
 /// first copy wins, and the result is ordered by timestamp.
 export function mergeFindingReplies(
   finding: FlatFinding,
-  thread: ThreadSnapshot | null,
+  thread: ThreadView | null,
 ): MergedReply[] {
   const byKey = new Map<string, MergedReply>();
   const add = (r: Omit<MergedReply, "key">) => {

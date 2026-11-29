@@ -10,11 +10,11 @@ import {
   toggleKindShown,
   visibleCommentThreads,
 } from "./commentVisibility";
-import type { ThreadSnapshot } from "./pageTypes";
+import type { ThreadView } from "./pageTypes";
 
 function thread(
-  partial: Partial<ThreadSnapshot> & Pick<ThreadSnapshot, "id" | "kind">,
-): ThreadSnapshot {
+  partial: Partial<ThreadView> & Pick<ThreadView, "id" | "kind">,
+): ThreadView {
   return {
     file: "a.ts",
     line: 1,

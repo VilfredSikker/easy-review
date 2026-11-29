@@ -1,7 +1,7 @@
 import { SvelteMap } from "svelte/reactivity";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { RiskTarget } from "$lib/riskRequests";
-import type { RiskFileSnapshot, RiskRuleSnapshot, RiskTier } from "$lib/pageTypes";
+import type { RiskFileView, RiskRuleView, RiskTier } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 import { errorText } from "./settingsAdapter";
 
@@ -10,8 +10,8 @@ export interface RiskView {
   /** The rules key a project rule edit names. */
   repo: string;
   default: RiskTier;
-  rules: RiskRuleSnapshot[];
-  files: RiskFileSnapshot[];
+  rules: RiskRuleView[];
+  files: RiskFileView[];
 }
 
 export const riskKey = (key: string): ResourceKey => ({ kind: "risk", key });
@@ -43,7 +43,7 @@ export class RiskAdapter {
   }
 
   /** The rules alone, with the paths they claim counted: what the Risks tab lists. */
-  async loadRules(target: RiskTarget, paths: string[]): Promise<RiskRuleSnapshot[]> {
+  async loadRules(target: RiskTarget, paths: string[]): Promise<RiskRuleView[]> {
     return (await this.load(target, paths)).rules;
   }
 

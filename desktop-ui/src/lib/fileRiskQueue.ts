@@ -1,4 +1,4 @@
-import type { FileRiskSnapshot, FileView, MatchedRiskRule, RiskTier } from "$lib/pageTypes";
+import type { FileRiskView, FileView, MatchedRiskRule, RiskTier } from "$lib/pageTypes";
 import { riskRows } from "$lib/components/rpanel/risksPanel";
 
 /**
@@ -54,7 +54,7 @@ const STATUS_ORDER: Record<FileView["status"], number> = {
  * because the diff moved on.
  */
 export function riskQueueRows(
-  risks: FileRiskSnapshot[],
+  risks: FileRiskView[],
   files: FileView[],
   sort: RiskQueueSort,
 ): RiskQueueRow[] {

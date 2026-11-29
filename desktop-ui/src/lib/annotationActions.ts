@@ -1,4 +1,4 @@
-import type { ThreadSnapshot } from "./pageTypes";
+import type { ThreadView } from "./pageTypes";
 
 /** Buttons shown on the card itself; everything else lives in the overflow menu. */
 export type PrimaryAction = "askAi" | "elaborate" | "reply" | "sendToAgent" | "resolve" | "promote" | "delete";
@@ -14,7 +14,7 @@ export interface OverflowItem {
 }
 
 export interface ThreadActionInput {
-  kind: ThreadSnapshot["kind"];
+  kind: ThreadView["kind"];
   resolved: boolean;
   /** Already promoted to a GitHub comment. */
   promoted: boolean;
@@ -29,14 +29,14 @@ export interface ThreadActions {
   overflow: OverflowAction[];
 }
 
-const KIND_STYLE: Record<ThreadSnapshot["kind"], { label: string; color: string }> = {
+const KIND_STYLE: Record<ThreadView["kind"], { label: string; color: string }> = {
   comment: { label: "Comment", color: "var(--color-comment)" },
   question: { label: "Question", color: "var(--color-question)" },
   note: { label: "Note", color: "var(--color-note)" },
 };
 
 /** Chip label and token for a kind (ADR 0030): question purple, comment blue, note amber. */
-export const kindStyle = (kind: ThreadSnapshot["kind"]) => KIND_STYLE[kind];
+export const kindStyle = (kind: ThreadView["kind"]) => KIND_STYLE[kind];
 
 /** "L12", "L12–15", or null for a file-level thread. */
 export function lineRangeLabel(line: number, lineEnd?: number | null): string | null {
@@ -120,14 +120,14 @@ export function sendToAgentButton(o: { remotePr: boolean; running: boolean }): A
  * Elaborate rewrites the card so it stands on its own; it does not answer. The
  * tooltip says so per kind, so it is not mistaken for Ask AI.
  */
-export function elaborateTitle(kind: ThreadSnapshot["kind"]): string {
+export function elaborateTitle(kind: ThreadView["kind"]): string {
   return kind === "note"
     ? "Rewrite this note into a self-contained instruction an agent can act on (local reply, does not answer)"
     : "Rewrite this question so it stands on its own, naming the code it is about (local reply, does not answer)";
 }
 
 /** One-click Ask AI answers with the kind's own prompt. */
-export function askAiTitle(kind: ThreadSnapshot["kind"]): string {
+export function askAiTitle(kind: ThreadView["kind"]): string {
   return kind === "note"
     ? "Ask AI whether this change is right and what it touches (local reply, not posted to GitHub)"
     : "Ask AI to answer this question from the code (local reply, not posted to GitHub)";

@@ -3,7 +3,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
-  import type { ThreadSnapshot } from "$lib/pageTypes";
+  import type { ThreadView } from "$lib/pageTypes";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
   import ReplyActionBar from "$lib/components/ReplyActionBar.svelte";
@@ -28,7 +28,7 @@
   import { newCommentClientId } from "$lib/optimisticComment";
 
   interface Props {
-    thread: ThreadSnapshot;
+    thread: ThreadView;
     hunk_idx: number;
     variant?: "inline" | "panel";
     /**

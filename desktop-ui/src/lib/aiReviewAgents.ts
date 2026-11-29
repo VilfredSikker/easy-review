@@ -1,4 +1,4 @@
-import type { AiSnapshot, FlatFinding } from "$lib/pageTypes";
+import type { Ai, FlatFinding } from "$lib/pageTypes";
 
 /** Matches `list_ai_reviewers` / EXPERTS registry order in er-engine. */
 export const AGENT_LABEL_ORDER: readonly string[] = [
@@ -87,7 +87,7 @@ export function countBySeverity(findings: FlatFinding[]): {
  * Unfiltered: backend `high`/`med`/`low`. Agent filter: scoped findings.
  */
 export function reviewFindingCounts(
-  ai: Pick<AiSnapshot, "high" | "med" | "low" | "findings">,
+  ai: Pick<Ai, "high" | "med" | "low" | "findings">,
   agentFilter: AgentFilter,
 ): { high: number; med: number; low: number } {
   if (agentFilter === ALL_REVIEWERS) {
@@ -97,7 +97,7 @@ export function reviewFindingCounts(
 }
 
 export function totalReviewFindings(
-  ai: Pick<AiSnapshot, "high" | "med" | "low" | "findings">,
+  ai: Pick<Ai, "high" | "med" | "low" | "findings">,
   agentFilter: AgentFilter = ALL_REVIEWERS,
 ): number {
   const c = reviewFindingCounts(ai, agentFilter);
@@ -200,10 +200,10 @@ const MISSING_REVIEW_OUTPUT =
   "No findings written. Use Reveal review files to inspect raw output, or re-run the review.";
 
 export type ReviewSummarySource = Pick<
-  AiSnapshot,
+  Ai,
   "summary_markdown" | "agent_summaries"
 > &
-  Partial<Pick<AiSnapshot, "has_review_json">>;
+  Partial<Pick<Ai, "has_review_json">>;
 
 /** True when the summary block should lead with EMPTY_FINDINGS_STATUS. */
 export function showEmptyFindingsStatus(

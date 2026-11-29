@@ -1,9 +1,9 @@
-import type { AiSnapshot, PageView } from "../pageTypes";
+import type { Ai, PageView } from "../pageTypes";
 
 /** Lays one store's fields over the view, after the stores before it. */
 export type ViewOverlay = (view: PageView) => PageView;
 
-const EMPTY_AI: AiSnapshot = {
+const EMPTY_AI: Ai = {
   fresh: false,
   stale_reason: null,
   summary_markdown: null,
@@ -25,7 +25,7 @@ const EMPTY_AI: AiSnapshot = {
   file_risks: [],
   resolved_findings: [],
   dropped_findings: [],
-  min_trust_default: "" as AiSnapshot["min_trust_default"],
+  min_trust_default: "" as Ai["min_trust_default"],
   has_review_json: false,
   eligible_comment_count: 0,
   triage: null,

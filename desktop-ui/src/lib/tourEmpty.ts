@@ -1,4 +1,4 @@
-import type { OtherBucketSnapshot } from "./pageTypes";
+import type { OtherBucketView } from "./pageTypes";
 
 export interface TourEmptyCopy {
   title: string;
@@ -17,7 +17,7 @@ const VIEW_LABEL = { pr: "PR diff", branch: "Local branch" } as const;
  * and offers it, rather than implying no tour exists anywhere. A shared tour
  * (ADR 0025) would already be this view's, so it never reaches here.
  */
-export function tourEmptyCopy(other: OtherBucketSnapshot | null | undefined): TourEmptyCopy {
+export function tourEmptyCopy(other: OtherBucketView | null | undefined): TourEmptyCopy {
   const elsewhere = other && other.pillar_count > 0 && !other.tour_shared ? other : null;
   const here = other ? VIEW_LABEL[other.view === "pr" ? "branch" : "pr"] : null;
   const title = here ? `No tour for the ${here} view` : "No tour yet";

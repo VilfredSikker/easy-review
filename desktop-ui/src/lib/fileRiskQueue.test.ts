@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { ratedRows, riskCounts, riskQueueRows, riskWhy } from "./fileRiskQueue";
-import type { FileRiskSnapshot, FileView } from "./pageTypes";
+import type { FileRiskView, FileView } from "./pageTypes";
 
-function risk(path: string, level: FileRiskSnapshot["risk"]): FileRiskSnapshot {
+function risk(path: string, level: FileRiskView["risk"]): FileRiskView {
   return { path, risk: level, risk_reason: `${level} because`, summary: "" };
 }
 

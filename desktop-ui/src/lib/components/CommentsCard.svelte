@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import type { AiSnapshot } from "$lib/pageTypes";
+  import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import {
@@ -19,7 +19,7 @@
   import { commentAutoPullKey } from "$lib/prUrl";
 
   interface Props {
-    ai: AiSnapshot;
+    ai: Ai;
     /** When false, skip auto-pull (e.g. Branch tab not active). */
     active?: boolean;
   }

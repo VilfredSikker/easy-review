@@ -5,13 +5,13 @@ import type { PaintedView } from "$lib/protocol/generated/PaintedView";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
-import type { AiSnapshot, FlatFinding, ThreadSnapshot } from "$lib/pageTypes";
+import type { Ai, FlatFinding, ThreadView } from "$lib/pageTypes";
 import { AnnotationWrites, withPending } from "./annotationWrites";
 
 const TAB = 4;
 const VIEW: PaintedView = { repo_root: "/repo", pr_number: null, branch: "", mode: "branch" };
 
-function thread(id: string, kind: ThreadSnapshot["kind"] = "question"): ThreadSnapshot {
+function thread(id: string, kind: ThreadView["kind"] = "question"): ThreadView {
   const root = { id, author: "you", kind: "you" as const, timestamp: "", body_markdown: "why?" };
   return {
     id, kind, file: "src/a.rs", line: 2, side: "RIGHT", source: "local", stale: false, resolved: false,
@@ -23,12 +23,12 @@ function finding(threadId: string | null): FlatFinding {
   return { id: "f-1", file: "src/a.rs", line: 3, hunk_index: 0, thread_id: threadId, responses: [] } as unknown as FlatFinding;
 }
 
-function ai(threads: ThreadSnapshot[], findings: FlatFinding[] = []): AiSnapshot {
-  return { threads, findings, resolved_findings: [], dropped_findings: [] } as unknown as AiSnapshot;
+function ai(threads: ThreadView[], findings: FlatFinding[] = []): Ai {
+  return { threads, findings, resolved_findings: [], dropped_findings: [] } as unknown as Ai;
 }
 
 /** A store whose sends and version waits resolve when the test says. */
-function harness(shown: AiSnapshot) {
+function harness(shown: Ai) {
   const sent: Command[] = [];
   let answer: (ack: Ack) => void = () => {};
   let refuse: (e: unknown) => void = () => {};

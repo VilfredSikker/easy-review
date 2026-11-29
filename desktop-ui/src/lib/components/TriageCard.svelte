@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { TriageSnapshot } from "$lib/pageTypes";
+  import type { TriageView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { openOverviewFile } from "$lib/overviewFileOpen";
@@ -29,7 +29,7 @@
   } from "$lib/triageCard";
 
   interface Props {
-    triage: TriageSnapshot;
+    triage: TriageView;
   }
 
   const { triage }: Props = $props();
