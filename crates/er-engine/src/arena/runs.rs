@@ -1,6 +1,5 @@
-//! Per-run operations both hosts share: the App on the flag-off path and the
-//! workspace service on the flag path. Each takes the bucket and the live
-//! controls it needs as arguments, so neither host's state leaks in.
+//! Per-run operations a host runs on an arena run. Each takes the bucket and
+//! the live controls it needs as arguments, so no host's state leaks in.
 
 use super::control::ArenaRunControls;
 use super::storage::{list_run_ids, load_run, save_run, ArenaPaths};

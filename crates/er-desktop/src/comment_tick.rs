@@ -2,7 +2,7 @@
 //! sync the active tab's PR comments. With the flag on the sync is a command
 //! to the tab's workspace actor, which writes the sidecar and publishes the
 //! change for the relay to emit, and the PR comes from the registry, its
-//! content and the PR cache, so a held App never skips a tick.
+//! content and the PR cache.
 
 use std::collections::HashMap;
 use std::time::Instant;

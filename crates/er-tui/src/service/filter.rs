@@ -1,6 +1,6 @@
 //! The file filter, its presets and history, and the file search, on the
-//! flag path's view state. Each runs as the App's does, over the pure
-//! `visible_files`, and snaps the selection after a change the App snaps on.
+//! TUI's view state. Each runs over the pure `visible_files`, and snaps the
+//! selection after a change that hides it.
 
 use er_service::front_end::filter::FILTER_PRESETS;
 use er_service::front_end::TabKey;

@@ -48,7 +48,7 @@ export function tabViewKey(view: Pick<PageView, "tabs" | "active_tab">): string 
   return `${tab.idx}|${tab.repo_root}|${tab.kind}|${branch}|${tab.pr_number ?? ""}`;
 }
 
-/** What the App matches a background task against (`matches_target`). */
+/** The repo, PR, remote and branch label a background task is matched to a tab by. */
 export type TaskTarget = {
   repo_root: string;
   pr_number: number | null;

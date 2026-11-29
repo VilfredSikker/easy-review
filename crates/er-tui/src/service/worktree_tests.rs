@@ -1,5 +1,5 @@
-//! The flag-on working-tree keys (P69.1): a refusal shows the port's
-//! message, and stage, commit and the Git hub draw and write as the App does.
+//! The working-tree keys (P69.1): a refusal shows the port's message, and
+//! stage, commit and the Git hub draw and write as their parity goldens hold.
 
 use std::path::Path;
 use std::process::Command as Git;
@@ -160,8 +160,8 @@ fn a_stage_writes_and_draws_like_the_app() {
     });
 }
 
-/// The commit input, then the committed view with its notice, draw as the
-/// App draws them.
+/// The commit input, then the committed view with its notice, draw as their
+/// parity goldens hold.
 #[test]
 fn a_commit_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -192,7 +192,7 @@ fn a_commit_draws_like_the_app() {
     });
 }
 
-/// The Git hub lists the App's rows, with push off outside Staged.
+/// The Git hub lists its rows, with push off outside Staged.
 #[test]
 fn the_git_hub_draws_like_the_app() {
     let _golden = super::parity::guard();

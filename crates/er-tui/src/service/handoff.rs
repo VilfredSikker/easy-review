@@ -1,5 +1,5 @@
 //! The clipboard and editor handoffs. They run on the loop at the key press,
-//! as the App's do, behind a trait so a test records them and no test
+//! behind a trait so a test records them and no test
 //! reaches a real clipboard or editor.
 
 use std::path::Path;

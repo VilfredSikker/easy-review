@@ -1,8 +1,8 @@
-//! The flag-on AI runs (P74.2): each AI hub and Verify row plans its run on
+//! The AI runs (P74.2): each AI hub and Verify row plans its run on
 //! the service host, a rerun clears first and runs once the clear lands, a
 //! pick moves the default the next run reads, and the Log panel and the
-//! status bar draw the host's bucket log and running rows as the App draws
-//! its own. Every agent is the gated `/bin/sh` fake, which ends on its own.
+//! status bar draw the host's bucket log and running rows. Every agent is the
+//! gated `/bin/sh` fake, which ends on its own.
 
 use std::path::Path;
 use std::time::Duration;
@@ -85,8 +85,8 @@ fn release(shell: &mut Shell, agent: &Agent) {
     );
 }
 
-/// No flag-on module runs an agent, prepares a diff, aggregates job rows or
-/// keeps the App's loop duties: each run goes to the host.
+/// No TUI module runs an agent, prepares a diff, aggregates job rows or
+/// drains the agent log itself: each run goes to the host.
 #[test]
 fn flag_on_runs_go_through_the_host() {
     let banned = [
@@ -293,8 +293,8 @@ fn a_pick_moves_the_model_the_next_run_uses() {
 }
 
 /// One review run of the gated agent: its output reaches the Log panel
-/// while it runs, and the panel and the status bar's running badge draw as
-/// the App draws the same lines and the same running command. Once the tab
+/// while it runs, and the panel and the status bar's running badge draw the
+/// lines and the running command. Once the tab
 /// closes, its bucket's log goes.
 #[test]
 fn the_log_panel_and_running_badge_draw_like_the_app() {
@@ -547,9 +547,7 @@ const IGNORE_DIFF: &str = "diff --git a/keep.rs b/keep.rs\n--- a/keep.rs\n+++ b/
 
 /// A run's diff leaves out the files the project's review-ignore globs
 /// name before it is prepared and hashed, and is left byte for byte when
-/// the project names none: the flag path's twin of the App's
-/// `review_ignore_preparation_filters_before_hashing` and
-/// `review_ignore_empty_globs_preserve_raw_bytes…`.
+/// the project names none.
 #[test]
 fn review_ignore_globs_filter_the_diff_before_it_is_hashed() {
     let repo = fixture(1);
@@ -591,8 +589,7 @@ fn review_ignore_globs_filter_the_diff_before_it_is_hashed() {
 }
 
 /// With every file ignored a review is refused before anything is
-/// prepared or started: the flag path's twin of the App's
-/// `review_ignore_all_files_returns_before_preparation_or_spawn`.
+/// prepared or started.
 #[test]
 fn a_review_with_every_file_ignored_starts_nothing() {
     let repo = fixture(1);
@@ -621,10 +618,7 @@ fn a_review_with_every_file_ignored_starts_nothing() {
 
 /// A review run is the tab's own bucket's, and its prompt points the agent
 /// at the prepared diff, never at `gh pr diff`; and validate prepares the
-/// diff artifacts on a tab with a review and no GitHub comment. The flag
-/// path's twin of the App's `local_ai_prompt_builders_target_tab_er_dir`,
-/// `remote_review_uses_prepared_diff_not_gh_pr_diff` and
-/// `validate_action_ensures_artifacts_for_review_only_tabs`.
+/// diff artifacts on a tab with a review and no GitHub comment.
 #[test]
 fn a_run_prepares_its_bucket_and_points_the_agent_there() {
     let repo = fixture(1);
@@ -667,9 +661,7 @@ fn a_run_prepares_its_bucket_and_points_the_agent_there() {
 }
 
 /// A review run's agent writes into its job's staging dir, and the store
-/// commits the checked set into the tab's bucket and drops the staging:
-/// the flag path's twin of the App's
-/// `the_review_tab_job_stages_and_commits_its_sidecars`.
+/// commits the checked set into the tab's bucket and drops the staging.
 #[test]
 fn a_review_run_commits_its_staged_sidecars_into_the_bucket() {
     let repo = fixture(1);

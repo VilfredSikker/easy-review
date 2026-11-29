@@ -1,6 +1,6 @@
-//! The flag-on copy, export and editor actions (P75.1): each reads the tab
-//! as it stands at the press and builds its text with the App's builders,
-//! and the clipboard and the editor go through the launcher, which records
+//! The copy, export and editor actions (P75.1): each reads the tab as it
+//! stands at the press and builds its text with the engine's builders, and
+//! the clipboard and the editor go through the launcher, which records
 //! them here.
 
 use std::path::Path;
@@ -82,7 +82,7 @@ fn select(shell: &mut Shell, label: &str) {
     panic!("no row {label}");
 }
 
-/// No flag-on module reaches the App's copy, export or editor code, only the
+/// No TUI module names the banned copy, export or editor calls, only the
 /// launcher names the OS handoffs, and only the copy module reads a sidecar
 /// as stored text.
 #[test]
@@ -114,7 +114,7 @@ fn copies_reach_no_app_copy_and_launch_only_through_the_seam() {
     }
 }
 
-/// A question written on the flag path is in the export, and the notice
+/// A question written through the service is in the export, and the notice
 /// counts the text copied.
 #[test]
 fn an_export_holds_a_question_added_on_the_flag_path() {
@@ -145,9 +145,8 @@ fn an_export_holds_a_question_added_on_the_flag_path() {
     });
 }
 
-/// The picker draws and toggles as the App's; Enter renders what the App's
-/// renderer makes of the App's tab, and with every row off it says so and
-/// opens afresh.
+/// The picker draws and toggles as its parity golden; Enter renders what
+/// the golden holds, and with every row off it says so and opens afresh.
 #[test]
 fn the_export_picker_toggles_and_renders_like_the_app() {
     let _golden = super::parity::guard();
@@ -228,10 +227,10 @@ fn copy_context(shell: &mut Shell) {
     shell.handle_key(key(KeyCode::Enter));
 }
 
-/// The Copy hub draws as the App's, its Line row live only on a line; the
-/// AI hub's "Copy context" copies the shift-arrow selection, then the line
-/// once a plain arrow drops it; and each Copy hub row copies what the App's
-/// builders make of the App's tab after the same keys.
+/// The Copy hub matches its parity golden, its Line row live only on a
+/// line; the AI hub's "Copy context" copies the shift-arrow selection, then
+/// the line once a plain arrow drops it; and each Copy hub row copies what
+/// the golden holds after the same keys.
 #[test]
 fn copies_match_the_app_after_the_same_keys() {
     let _golden = super::parity::guard();
@@ -408,8 +407,8 @@ fn seed_second(dir: &str, hash: &str) {
     );
 }
 
-/// A finding jump to another file drops the selection, as the App's does,
-/// so Shift+Down there starts a new one.
+/// A finding jump to another file drops the selection, so Shift+Down there
+/// starts a new one.
 #[test]
 fn a_jump_to_another_file_drops_the_selection() {
     let _golden = super::parity::guard();
@@ -436,8 +435,7 @@ fn a_jump_to_another_file_drops_the_selection() {
     });
 }
 
-/// In History, `e` and "Copy context" read the commit's selected file, as
-/// the App's do.
+/// In History, `e` and "Copy context" read the commit's selected file.
 #[test]
 fn history_copies_and_edits_the_commit_file() {
     let _golden = super::parity::guard();
@@ -479,8 +477,8 @@ fn history_copies_and_edits_the_commit_file() {
     });
 }
 
-/// A refresh that moves the selected file's index keeps its selection, as
-/// the App's does: the anchor belongs to the file, not to its place.
+/// A refresh that moves the selected file's index keeps its selection: the
+/// anchor belongs to the file, not to its place.
 #[test]
 fn a_refresh_that_moves_the_file_keeps_its_selection() {
     let _golden = super::parity::guard();
@@ -540,8 +538,8 @@ fn seed_both_files(dir: &str, hash: &str) {
     );
 }
 
-/// A finding jump to another file and back leaves no selection, as the
-/// App clears it on each jump that changes file.
+/// A finding jump to another file and back leaves no selection: each jump
+/// that changes file clears it.
 #[test]
 fn a_jump_away_and_back_leaves_no_selection() {
     let _golden = super::parity::guard();
@@ -565,17 +563,9 @@ fn a_jump_away_and_back_leaves_no_selection() {
             }
             step(&mut shell, &mut hl, ctrl('k'));
         }
-        assert_eq!(
-            selected(&shell),
-            1,
-            "the flag path's jumps did not reach src/f001.rs"
-        );
+        assert_eq!(selected(&shell), 1, "the jumps did not reach src/f001.rs");
         step(&mut shell, &mut hl, ctrl('j'));
-        assert_eq!(
-            selected(&shell),
-            0,
-            "the flag path's jump did not come back"
-        );
+        assert_eq!(selected(&shell), 0, "the jump did not come back");
         copy_context(&mut shell);
         let (_, said) = assert_copied(&shell, "after the jumps");
         assert_eq!(said, "Copied line (1 lines)");
@@ -583,8 +573,8 @@ fn a_jump_away_and_back_leaves_no_selection() {
 }
 
 /// A refresh that takes the anchored file out of the diff leaves the
-/// selection on another file; Shift+Down there starts a new selection, as
-/// the App's does, where a kept anchor from the gone file would select
+/// selection on another file; Shift+Down there starts a new selection,
+/// where a kept anchor from the gone file would select
 /// nothing.
 #[test]
 fn a_refresh_that_removes_the_anchored_file_starts_a_new_selection() {

@@ -1,4 +1,4 @@
-//! The flag-on export picker (`E`): the App's four sections, rendered by the
+//! The export picker (`E`): its four sections, rendered by the
 //! engine's export renderer over the active tab's published AI state.
 
 use er_service::front_end::copy_text::Copied;

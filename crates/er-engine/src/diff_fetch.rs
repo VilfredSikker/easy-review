@@ -1,4 +1,4 @@
-//! The branch-scope diff fetch, without an `App` or `TabState` dependency.
+//! The branch-scope diff fetch, with no tab-state dependency.
 //!
 //! Captured inputs go in, the raw diff comes out. The desktop preloader runs
 //! it on a worker thread; the service runs it in an effect; `TabState` runs it

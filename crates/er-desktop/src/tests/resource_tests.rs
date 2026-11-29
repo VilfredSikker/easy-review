@@ -282,8 +282,8 @@ fn tab_row(state: &DesktopState, key: TabKey) -> er_protocol::TabRow {
         .unwrap_or_else(|| panic!("no row for {key:?}"))
 }
 
-/// A loaded Working tab's row names its checkout's branch, as the App's tab
-/// row does, where its descriptor alone names the folder.
+/// A loaded Working tab's row names its checkout's branch, where its
+/// descriptor alone names the folder.
 #[test]
 fn a_working_tab_row_names_its_checkouts_branch() {
     with_storage(|dir| {
@@ -340,7 +340,7 @@ fn local_pr_without_a_branch(dir: &ReviewFlowTestDir) -> (DesktopState, (TabKey,
 }
 
 /// A local PR saved with no branch is named by the head view its content
-/// resolves, as the App names it, where its descriptor alone names the folder.
+/// resolves, where its descriptor alone names the folder.
 #[test]
 fn a_local_pr_row_without_a_branch_names_its_head_view() {
     with_storage(|dir| {
@@ -374,7 +374,7 @@ fn a_loaded_rows_values_move_tabs_past_the_registry() {
     });
 }
 
-/// Every module of the host takes `DesktopState`, so none reaches the App,
+/// Every module of the host takes `DesktopState` and names no `AppState`,
 /// the tick included.
 #[test]
 fn no_resource_module_names_the_app() {
@@ -392,9 +392,9 @@ fn no_resource_module_names_the_app() {
     assert!(scanned >= 2, "scanned {scanned} modules");
 }
 
-/// The asks, runs and task host outside `resources/` name nothing of the
-/// App either, which er-engine no longer has. They reach the launcher and log
-/// types through the engine's modules. The asks are planned in er-service's
+/// The asks, runs and task host outside `resources/` name no
+/// `er_engine::app` either. They reach the launcher and log types through
+/// the engine's modules. The asks are planned in er-service's
 /// `card_asks`.
 #[test]
 fn no_flag_on_host_module_names_the_engine_app() {

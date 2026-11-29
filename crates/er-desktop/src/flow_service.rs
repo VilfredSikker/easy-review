@@ -1,9 +1,9 @@
-//! The review-flow commands on the flag path. Each names a tab, or takes
+//! The review-flow commands. Each names a tab, or takes
 //! the registry's active one, and builds its context from that tab's
 //! published content and the settings actor's view, then sends the command to
 //! the workspace actor that runs the flow. A run read takes the published view
-//! and the store and never waits on the actor (ADR 0067). The App is out of
-//! reach here: every function takes `DesktopState`.
+//! and the store and never waits on the actor (ADR 0067). Every function
+//! takes `DesktopState`.
 
 use std::sync::atomic::Ordering;
 
@@ -56,7 +56,7 @@ pub fn entry(
 
 /// The settings actor's config and the saved selection's effort (A18), and
 /// the view `scope` names on `tab` when the command reviews one, read from
-/// the tab's content by the App's own rules.
+/// the tab's content by `er_service::flow_context`.
 pub fn context(desktop: &DesktopState, tab: &ArenaTab, scope: Option<&str>) -> FlowContext {
     let config = arena_service::config(desktop);
     er_service::flow_context(&desktop.ports, &tab.content, config, scope)
@@ -83,8 +83,8 @@ pub fn flow_key(desktop: &DesktopState, er_dir: &str, fallback: &TabEntry) -> St
         .unwrap_or_else(|| tab_key(fallback))
 }
 
-/// Sends one flow command and bumps the desktop revision, as the flag-off
-/// commands do, for the readers still on the snapshot.
+/// Sends one flow command and bumps the desktop revision, which the backend
+/// tick wakes on.
 fn send(desktop: &DesktopState, key: &str, command: FlowCommand) -> Result<Reply, ErError> {
     let reply = desktop
         .service
@@ -164,8 +164,8 @@ pub fn run(
 
 /// Acceptance targets the bucket the run captured, in the actor that runs its
 /// flow, whichever tab is active. The actor checks the run against the diff
-/// the listed tab that shows the run's target has now, fetched fresh here by
-/// the App's own rules. Answers how many findings it took.
+/// the listed tab that shows the run's target has now, fetched fresh here.
+/// Answers how many findings it took.
 pub fn accept(
     desktop: &DesktopState,
     fallback: &TabEntry,

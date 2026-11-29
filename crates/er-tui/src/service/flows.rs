@@ -1,4 +1,4 @@
-//! The flag-on review flows: the AI hub's Review rows by the tab's flow, the
+//! The review flows: the AI hub's Review rows by the tab's flow, the
 //! progress and results overlays, and what each says once the holder actor
 //! answers. A row only asks: the host builds the flow command on its worker
 //! and the actor runs it (ADR 0074), and the results are read there too.
@@ -60,7 +60,7 @@ impl FlowFacts {
 /// One Review row: label, description, whether it is live, what it does.
 pub type Row = (&'static str, String, bool, Act);
 
-/// The Review rows at the top of the AI hub, in the App's order: the row by
+/// The Review rows at the top of the AI hub, in order: the row by
 /// the flow's state, then the Deep decline, the progress row and the cancel
 /// the state adds.
 pub fn rows(facts: &FlowFacts) -> Vec<Row> {
@@ -169,7 +169,7 @@ fn estimate(flow: &ReviewFlow) -> String {
     }
 }
 
-/// What a flow request's answer says, as the App's hub says it.
+/// What a flow request's answer says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     Start,
@@ -225,8 +225,7 @@ impl Progress {
         }
     }
 
-    /// Takes the newer flow and keeps the selected task by id, as the App's
-    /// refresh does.
+    /// Takes the newer flow and keeps the selected task by id.
     pub fn refresh(&mut self, latest: &ReviewFlow) {
         let selected_id = self.flow.tasks.get(self.selected).map(|task| &task.id);
         let next = selected_id
@@ -332,8 +331,8 @@ pub fn results_key(results: &mut Results, action: OverlayAction) -> Then {
             Then::Notify("Select at least one finding to accept")
         }
         OverlayAction::AcceptFlowFindings => {
-            // In id order, as the App sends them; a set orders them, since no
-            // flag-on module sorts (the thread scan).
+            // In id order; a set orders them, since no TUI module sorts (the
+            // thread scan).
             let ordered: std::collections::BTreeSet<_> = results.selected_ids.iter().collect();
             let finding_ids: Vec<String> = ordered.into_iter().cloned().collect();
             let (er_dir, run_id) = (&results.found.er_dir, &results.found.run_id);
@@ -365,7 +364,7 @@ pub fn results_key(results: &mut Results, action: OverlayAction) -> Then {
 }
 
 /// Asks each listed tab's actor, once per bucket, to show a flow a dead
-/// owner left, as the App's start does: it marks records and starts nothing.
+/// owner left: it marks records and starts nothing.
 pub fn reconcile(host: &ServiceHost, seen: &mut HashSet<String>) {
     for entry in &host.registry().tabs_view().tabs {
         let workspace = entry.descriptor.workspace_key();

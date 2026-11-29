@@ -100,7 +100,7 @@ fn deep_config(bucket: &str, gate: &Path) -> ErConfig {
     }
 }
 
-/// The view the App's rules would build for a local branch tab.
+/// The view the rules build for a local branch tab.
 fn view_of(repo: &str, bucket: &str) -> ReviewFlowInputs {
     ReviewFlowInputs {
         target: BackgroundTaskTarget {
@@ -266,7 +266,7 @@ fn run_deep_flow(dir: &Path) -> DeepRun {
     }
 }
 
-/// The whole Deep flow on the flag path: triage runs as an actor job, the
+/// The whole Deep flow: triage runs as an actor job, the
 /// arena run shows live progress in the published view (the reader the
 /// desktop's arena page uses), and each record change reaches subscribers as
 /// an event with no poll. The published flow and target answer a run read.

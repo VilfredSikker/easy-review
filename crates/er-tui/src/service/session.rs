@@ -1,4 +1,4 @@
-//! The TUI's view file, `session.json`, on the flag path: a tab's view state
+//! The TUI's view file, `session.json`: a tab's view state
 //! saved beside the diff it was taken on, and restored only on that diff.
 //!
 //! The file is the TUI's own: the service never reads it (ADR 0068).
@@ -51,8 +51,8 @@ pub fn capture(content: &TabContent, state: &TabViewState) -> SessionState {
         comment_draft_file: draft.file.clone(),
         comment_draft_hunk: draft.hunk,
         comment_draft_line: draft.line,
-        // The flag-off build skips a "review" draft rather than post it as
-        // a single comment.
+        // A "review" draft is saved as its own type, so a restore never
+        // posts it as a single comment.
         comment_draft_type: match draft.kind {
             CommentType::Question => "question",
             CommentType::Note => "note",
@@ -77,7 +77,7 @@ pub struct Restore {
     pub sent: bool,
 }
 
-/// The App's mode mapping: a PR diff, Hidden and Tour come back in Branch.
+/// The saved mode's mapping: a PR diff, Hidden and Tour come back in Branch.
 fn saved_mode(session: &SessionState) -> DiffMode {
     match session.diff_mode.as_str() {
         "unstaged" => DiffMode::Unstaged,
@@ -112,7 +112,7 @@ pub fn restore(state: &mut TabViewState, session: SessionState, content: &TabCon
 
 /// The rest of a session once the tab shows the view it was saved in. In
 /// History the position is the diff view's, whose files History does not
-/// hold: it comes back by place once History is left, as the App's does.
+/// hold: it comes back by place once History is left.
 pub fn restore_in_mode(state: &mut TabViewState, session: SessionState, content: &TabContent) {
     if content.tab.mode == DiffMode::History {
         state.selected_file = session.selected_file;
@@ -130,7 +130,7 @@ pub fn restore_in_view(state: &mut TabViewState, session: SessionState, content:
     restore_filter(state, session, content);
 }
 
-/// In the App's order: a saved filter, which replaces `--filter` and snaps,
+/// In order: a saved filter, which replaces `--filter` and snaps,
 /// then the history, which replaces `--filter`'s. The unreviewed-only
 /// toggle comes back last, with no snap of its own.
 fn restore_filter(state: &mut TabViewState, session: SessionState, content: &TabContent) {

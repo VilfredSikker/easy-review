@@ -2,8 +2,8 @@
 //! remote URL input (P73), and a folder or worktree (P75.2). The tab is
 //! listed in the registry and then loaded on its actor, as the start opens
 //! one; a tab open already is selected instead: for a PR, in any tab kind
-//! (`same_pr`); for a folder, any tab on the same repo root, as the App's
-//! `open_in_new_tab`. Nothing here waits: the load is posted, and the tab
+//! (`same_pr`); for a folder, any tab on the same repo root. Nothing here
+//! waits: the load is posted, and the tab
 //! draws once it lands.
 
 use er_service::front_end::github;
@@ -21,7 +21,7 @@ pub enum Opened {
 }
 
 /// Lists `url`'s PR as the active tab, or selects the tab that holds it.
-/// A URL that is not a PR's answers the App's message.
+/// A URL that is not a PR's answers "Invalid GitHub PR URL".
 pub fn open(host: &ServiceHost, url: &str) -> Result<Opened, String> {
     let pr = github::parse_github_pr_url(url).ok_or("Invalid GitHub PR URL")?;
     let start = startup::remote_pr(pr);

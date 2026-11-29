@@ -372,8 +372,8 @@ fn a_refused_save_names_the_file_that_broke() -> anyhow::Result<()> {
     })
 }
 
-/// The actor starts with each provider's cached discovered models, as the
-/// App does, and runs no discovery to get them.
+/// The actor starts with each provider's cached discovered models, and runs
+/// no discovery to get them.
 #[test]
 fn the_actor_starts_with_the_cached_models() -> anyhow::Result<()> {
     in_temp_storage(|dir| {

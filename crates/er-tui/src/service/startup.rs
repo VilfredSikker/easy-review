@@ -1,4 +1,4 @@
-//! The flag-on start: the command line's targets become registry tabs, each
+//! The TUI's start: the command line's targets become registry tabs, each
 //! loaded on its workspace's actor.
 
 use anyhow::Context;
@@ -39,7 +39,7 @@ pub struct Start {
 /// URL opens a remote PR with `--remote`, or this clone's PR without;
 /// `--pr` makes the first tab that PR. Reads the repo roots, and for `--pr`
 /// the origin's `owner/repo`, which the port parses from the remote URL.
-/// A `--remote` or `--pr` start first checks that `gh` works, as the App's.
+/// A `--remote` or `--pr` start first checks that `gh` works.
 pub fn plan(args: &Args, ports: &er_service::front_end::Ports) -> anyhow::Result<Start> {
     let git = &*ports.git;
     let mut start = Start {
@@ -89,15 +89,15 @@ pub fn plan(args: &Args, ports: &er_service::front_end::Ports) -> anyhow::Result
         let repo = ports.github.get_repo_info(git, &root).ok();
         *first = local_pr(root, number, repo);
     }
-    // `--target` is each tab's base from its first load, as the App's.
+    // `--target` is each tab's base from its first load.
     for start_tab in &mut start.tabs {
         start_tab.tab.base_ref.clone_from(&args.target);
     }
     Ok(start)
 }
 
-/// The `er <args>` line that reopens these tabs, as the App prints it on
-/// exit: only with more than one tab or a remote PR tab, and with
+/// The `er <args>` line that reopens these tabs, printed on exit: only with
+/// more than one tab or a remote PR tab, and with
 /// `--remote` when every tab is one.
 pub fn resume_hint(tabs: &[TabDescriptor]) -> Option<String> {
     let remote = |tab: &TabDescriptor| tab.kind == TabKind::RemotePr;
@@ -218,7 +218,7 @@ pub enum After {
     Refreshed(Refresh),
     BaseChanged,
     /// A file's context-line count; an automatic pick's refusal is
-    /// silent, as the App's.
+    /// silent.
     Context {
         auto: bool,
     },
@@ -234,7 +234,7 @@ pub enum After {
     /// The worktree list the Open hub's opening asked for.
     Worktrees,
     /// The PR section's forced refresh after a pull: once it lands, the
-    /// pull's notice says the PR status was refreshed, as the App's does.
+    /// pull's notice says the PR status was refreshed.
     PrRefreshed {
         github_count: usize,
         local_count: usize,

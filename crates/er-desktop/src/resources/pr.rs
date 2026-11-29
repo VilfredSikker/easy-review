@@ -1,11 +1,11 @@
-//! `pr(tab)` and `pr_status(remote, number)` on the flag path, and the two
+//! `pr(tab)` and `pr_status(remote, number)`, and the two
 //! PR card commands.
 //!
 //! `pr(tab)` follows `diff(tab)`'s rule: a loaded key answers its content's PR
 //! section, a listed key nothing loaded posts `LoadTab` and answers empty at
 //! version 0. `pr_status` is the app owner's, stamped from the status cache.
 //! Which PR a tab's status is read for comes from the registry, the tab's
-//! published content and the PR cache, never the App.
+//! published content and the PR cache.
 
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion,

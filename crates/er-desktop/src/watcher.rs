@@ -1,6 +1,6 @@
-//! The flag path's active-branch watcher and branch-base probe: what they
-//! watch and what they ask for, read from the app registry's active tab and
-//! that tab's content, so neither takes the App lock to choose.
+//! The active-branch watcher and branch-base probe: what they watch and what
+//! they ask for, read from the app registry's active tab and that tab's
+//! content.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -102,7 +102,7 @@ impl Follower {
 }
 
 /// Posts a refresh of `key`'s content that clears the reviewed marks of files
-/// whose diff changed, as the App's watcher refresh does. Never waits: the
+/// whose diff changed. Never waits: the
 /// push brings the new diff and marks. Answers whether it posted.
 pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor) -> bool {
     let refresh = Command::RefreshDiff {
@@ -135,7 +135,7 @@ pub struct ProbeTarget {
 }
 
 /// The registry's active tab once its content has loaded, as the probe sees
-/// it. Never takes the App lock.
+/// it.
 pub fn probe_target(service: &ServiceHost) -> Option<ProbeTarget> {
     let view = service.registry().tabs_view();
     let entry = view.active_entry()?;

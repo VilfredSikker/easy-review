@@ -1,5 +1,5 @@
 //! A named `[commands]` entry run as a shell job in the repo root. Always
-//! compiled, so the App and a host with no App run one the same way.
+//! compiled, so every host runs one the same way.
 
 use crate::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
 use crate::agent_prompt::{record_submitted_tab_job, AgentPromptRun, BACKGROUND_PROGRESS_CAPACITY};

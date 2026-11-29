@@ -1,7 +1,6 @@
 //! The key table: each key becomes a `TuiAction`, chosen from the `Screen`
-//! alone, so the App path and the service path read one table. A step only
-//! picks the action; the executor in `input/` runs it, so nothing here reads
-//! the App or writes anything.
+//! alone. A step only picks the action; the executor in `input/` runs it, so
+//! nothing here reads a tab or writes anything.
 
 mod confirm;
 mod normal;
@@ -214,7 +213,7 @@ pub enum ConfirmKey {
 
 /// Every domain write a y/n prompt confirms. The push, the watched-file
 /// delete, the approve and the sidecar clears are the writes er-tui makes
-/// itself, outside the App's methods; only the executor runs them.
+/// itself; only the executor runs them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Write {
     DeleteComment,
@@ -819,7 +818,7 @@ mod tests {
     }
 
     /// The key table reads only the Screen and writes nothing: no step names
-    /// the App or a tab's state, and none calls a port, the GitHub CLI, a
+    /// app or tab state, and none calls a port, the GitHub CLI, a
     /// sidecar clear or a file write. Test modules and comments are skipped.
     /// Each file is scanned as one string with the whitespace beside `.` and
     /// `:` dropped, so a call chain rustfmt splits across lines still matches.

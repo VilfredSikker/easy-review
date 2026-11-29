@@ -358,7 +358,7 @@ pub struct CommentPostContext {
     pub pr_number: Option<u64>,
 }
 
-/// Resolve the PR to post to. Never called under the App lock.
+/// Resolve the PR to post to. Never called under a lock.
 ///
 /// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn resolve_post_target(

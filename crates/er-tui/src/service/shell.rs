@@ -1,4 +1,4 @@
-//! The flag-on loop. It draws when something changed: a key, a reply, or an
+//! The TUI's loop. It draws when something changed: a key, a reply, or an
 //! event from an actor or the registry. No key waits on an actor: commands
 //! go out with `post`, and their replies land here on the next tick.
 
@@ -68,7 +68,7 @@ use crate::ui::highlight::Highlighter;
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How long a status-line message stays up.
 const NOTIFICATION_DWELL: Duration = Duration::from_secs(3);
-/// How long a message worth a longer read stays up, as the App's long notice.
+/// How long a message worth a longer read stays up.
 const NOTIFICATION_DWELL_LONG: Duration = Duration::from_secs(5);
 /// How often each loaded tab's sidecars are read again, for writes made
 /// outside this process.
@@ -100,7 +100,7 @@ pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
-    // As the App's exit: the error, then the line that reopens the tabs.
+    // On exit: the error, then the line that reopens the tabs.
     if let Err(err) = result {
         eprintln!("Error: {err:?}");
     }
@@ -195,7 +195,7 @@ pub struct Shell {
     /// goes.
     run_buckets: HashMap<TabKey, String>,
     /// The terminal's width at the last draw, which the width keys hold
-    /// the diff's minimum against, as the App's `last_terminal_width`.
+    /// the diff's minimum against.
     terminal_width: u16,
     /// The flow requests the host is building or the actor is running.
     flow_replies: Vec<(flows::Ask, ReplyReceiver)>,
@@ -234,7 +234,7 @@ impl Shell {
         let mut view = TuiView::default();
         view.settings = Some(host.settings().view());
         view.start_filter = keys.first().copied().zip(start.filter.clone());
-        // As the App's start: the first tab is probed unless a tab is a PR.
+        // At start the first tab is probed unless a tab is a PR.
         let first = keys.first().copied().zip(start.tabs.first());
         let probe = first
             .filter(|_| start.tabs.iter().all(|t| t.tab.kind == TabKind::Working))
@@ -317,15 +317,14 @@ impl Shell {
         self.updates = Some(updates);
     }
 
-    /// Shows the first-launch notice, for longer, as the App's start does.
+    /// Shows the first-launch notice, for longer.
     pub fn first_launch(&mut self, notice: Option<String>) {
         if let Some(notice) = notice {
             self.tell(notice, true);
         }
     }
 
-    /// The `er <args>` line that reopens the open tabs, if the App would
-    /// print one.
+    /// The `er <args>` line that reopens the open tabs, when they need one.
     pub fn resume_hint(&self) -> Option<String> {
         let tabs = self.host.registry().tabs_view();
         let descriptors: Vec<_> = tabs
@@ -406,7 +405,7 @@ impl Shell {
         self.reloads.len()
     }
 
-    /// Takes the status-line message down, as the App's `clear_notification`.
+    /// Takes the status-line message down.
     #[cfg(test)]
     pub fn clear_notification(&mut self) {
         self.view.notification = None;
@@ -623,7 +622,7 @@ impl Shell {
             self.settings.admit_message(&message);
             self.notify(message);
         }
-        // A reload that still fails says why for longer, as the App's does.
+        // A reload that still fails says why for longer.
         if let Some(error) = still_failed {
             self.settings.admit_message(&error);
             self.tell(error, true);
@@ -669,7 +668,7 @@ impl Shell {
         {
             self.run_buckets.insert(key, content.context.er_dir.clone());
         }
-        // Said as asked, as the App does; any later notice replaces it.
+        // Said as asked; any later notice replaces it.
         if let Some(started) = ai_runs::started(&request) {
             self.notify(started);
         }
@@ -827,8 +826,7 @@ impl Shell {
         }
     }
 
-    /// A reload that read an outside write on the active tab says so, as the
-    /// App's sidecar poll does.
+    /// A reload that read an outside write on the active tab says so.
     fn drain_reloads(&mut self) {
         let mut failures = Vec::new();
         let mut refreshed = Vec::new();
@@ -1184,7 +1182,7 @@ impl Shell {
         };
         let before = self.view.tab(tab).map(|state| state.selected_file);
         self.execute(action, tab, &workspace, &content);
-        // The App clears the selection on every move to another file.
+        // A move to another file clears the selection.
         if let Some(state) = self.view.tab_mut_if_open(tab) {
             if Some(state.selected_file) != before {
                 state.selection_anchor = None;
@@ -1711,7 +1709,7 @@ impl Shell {
             }
             A::OpenOpenHub => {
                 let reading = self.read_stack(key, workspace, content, false);
-                // Asked again on each opening, as the App reads it on each.
+                // Asked again on each opening.
                 self.worktrees.remove(&key);
                 let list = Command::ListWorktrees { key };
                 self.post(key, workspace, list, After::Worktrees);
@@ -1934,8 +1932,7 @@ impl Shell {
     }
 
     /// The start's probe landed: once its tab has content, what it found
-    /// goes in the view, and a PR on another base says how to open it, as
-    /// the App's hint does.
+    /// goes in the view, and a PR on another base says how to open it.
     fn sync_probe(&mut self) {
         if let Some(landed) = self.probe.as_ref().and_then(Probe::try_landed) {
             self.probe = None;
@@ -1985,7 +1982,7 @@ impl Shell {
     }
 
     /// Sends the selected file's reviewed toggle with the context of the
-    /// content this key was pressed on, and says what it did as the App does.
+    /// content this key was pressed on, and says what it did.
     fn toggle_reviewed(&mut self, key: TabKey, workspace: &str, content: &TabContent) {
         let state = self.view.tab_mut(key, content);
         let Some(file) = content.diff.files.get(state.selected_file) else {
@@ -2004,7 +2001,7 @@ impl Shell {
     }
 
     /// A Tour key; Space and `b` send their reviewed write to the tab's
-    /// actor, and `b` says so at the press, as the App's does.
+    /// actor, and `b` says so at the press.
     fn tour_key(&mut self, action: TourAction, key: TabKey, workspace: &str, content: &TabContent) {
         let pillar = action == TourAction::ReviewPillar;
         let state = self.view.tab_mut(key, content);
@@ -2049,7 +2046,7 @@ impl Shell {
         }
     }
 
-    /// A commit landed: its input closes, as the App's does.
+    /// A commit landed: its input closes.
     fn committed(&mut self, key: TabKey) {
         if let Some(state) = self.view.tab_mut_if_open(key) {
             state.commit_input.clear();
@@ -2106,7 +2103,7 @@ impl Shell {
 
     /// A refresh with auto-unmark; the selection stays on its file.
     fn refresh(&mut self, key: TabKey, workspace: &str, content: &TabContent, why: Refresh) {
-        // The App's refresh leaves History alone: its notice, and no reload.
+        // A refresh leaves History alone: its notice, and no reload.
         if content.tab.mode == DiffMode::History {
             let notice = match why {
                 Refresh::Key => Some("Refreshed".to_string()),
@@ -2131,7 +2128,7 @@ impl Shell {
         self.post(key, workspace, command, After::Refreshed(why));
     }
 
-    /// A reload landed: the App's selection rule, and its notice.
+    /// A reload landed: the selection rule, and its notice.
     fn reloaded(&mut self, key: TabKey, workspace: &str, after: After, cleared: usize) {
         if matches!(after, After::Refreshed(Refresh::Watched { .. })) {
             self.watch.landed(key);
@@ -2156,7 +2153,7 @@ impl Shell {
                 .and_then(|follow| modes::refreshed(state, follow, &content)),
         };
         let sent = state.base_sent.take();
-        // Hidden lists the watched files at once, as the App's switch does.
+        // A switch to Hidden lists the watched files at once.
         if content.tab.mode == DiffMode::Hidden && matches!(after, After::ModeSwitched { .. }) {
             self.watched.rescan = true;
         }
@@ -2369,7 +2366,7 @@ impl Shell {
                 let failed = format!("Failed to open {} (#{})", pr.branch, pr.number);
                 self.open_pr(&pr.url, &failed);
             }
-            // As the App's, the hub opens again on its loading row.
+            // The hub opens again on its loading row.
             OpenStep::RefreshStack => {
                 let reading = self.read_stack(key, workspace, content, true);
                 let known = self.worktrees.get(&key).map(Vec::len);
@@ -2447,8 +2444,8 @@ impl Shell {
         }
     }
 
-    /// Opens `url`'s PR as a tab, or selects the tab that holds it, with the
-    /// App's notices; a failure says `failed` and why.
+    /// Opens `url`'s PR as a tab, or selects the tab that holds it, with its
+    /// notices; a failure says `failed` and why.
     fn open_pr(&mut self, url: &str, failed: &str) {
         match open_pr::open(&self.host, url) {
             Ok(Opened::Selected(key)) => {
@@ -2466,8 +2463,8 @@ impl Shell {
         }
     }
 
-    /// A pull landed: the PR section is read again, as the App's pull reads
-    /// the overview, and the notice waits for that read. A working tab whose
+    /// A pull landed: the PR section is read again, and the notice waits for
+    /// that read. A working tab whose
     /// branch PR the probe did not number says only what the pull did.
     fn refresh_pr(
         &mut self,
@@ -2670,7 +2667,7 @@ impl Shell {
             self.watched.forget_scans();
             state.watched.clear();
         }
-        // Hidden opens on its first watched file, as the App's switch does.
+        // A switch to Hidden opens on its first watched file.
         let first = state.watched.selected.is_none() && !state.watched.files.is_empty();
         if tab.mode == DiffMode::Hidden && first {
             state.watched.selected = Some(0);
@@ -2856,8 +2853,8 @@ impl Shell {
         self.clipboard(built);
     }
 
-    /// Hands the text to the clipboard on the loop, as the App does; a
-    /// failure says so and the loop goes on.
+    /// Hands the text to the clipboard on the loop; a failure says so and the
+    /// loop goes on.
     fn clipboard(&mut self, built: er_service::front_end::copy_text::Built) {
         let message = match built {
             Ok(copied) => match self.launch.clipboard(&copied.text) {
@@ -2870,7 +2867,7 @@ impl Shell {
     }
 
     /// `e` with no comment of yours focused: the selected file opens in the
-    /// editor at the current hunk's first new line, as the App's does.
+    /// editor at the current hunk's first new line.
     fn edit_file(
         &mut self,
         content: &TabContent,
@@ -2900,7 +2897,7 @@ impl Shell {
             return false;
         };
         // The view state is made here, as the load lands and before the parse,
-        // so the start scrolls where the App's lazy load leaves it.
+        // so the start scrolls where a lazy load leaves it.
         let index = self.view.tab_mut(key, &content).selected_file;
         self.parse_if_stub(key, &workspace, &content, index);
         true
@@ -2963,9 +2960,9 @@ impl Shell {
         self.load_if_new(key);
     }
 
-    /// `x`: closes the active tab, as the App's `close_tab`. The last tab
-    /// stays; the tab that moves into the closed one's place takes focus;
-    /// the closed tab's content is dropped on its actor.
+    /// `x`: closes the active tab. The last tab stays; the tab that moves into
+    /// the closed one's place takes focus; the closed tab's content is dropped
+    /// on its actor.
     fn close_tab(&mut self, key: TabKey, workspace: &str) {
         let tabs = self.host.registry().tabs_view();
         if tabs.tabs.len() <= 1 {
@@ -3032,8 +3029,8 @@ impl Shell {
     }
 
     /// The tab strip's names, the active tab's place in it, and the keys.
-    /// A loaded tab is named as the App names it; one not loaded yet keeps
-    /// the registry's label until it is first shown.
+    /// A loaded tab is named by its content; one not loaded yet keeps the
+    /// registry's label until it is first shown.
     fn tab_names(&self) -> (Vec<String>, usize, Vec<TabKey>) {
         let tabs = self.host.registry().tabs_view();
         let rows = er_service::tabs_resource(&tabs);

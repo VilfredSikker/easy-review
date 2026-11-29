@@ -307,8 +307,8 @@ pub fn spawn_settings(deps: WorkspaceDeps, config_path: PathBuf) -> SettingsHand
     handle
 }
 
-/// Overlays each provider's cached discovered models, as the App does at
-/// start. It runs no discovery: a provider with no cache keeps its presets
+/// Overlays each provider's cached discovered models at start. It runs no
+/// discovery: a provider with no cache keeps its presets
 /// until a refresh.
 fn overlay_cached_models(config: &mut ErConfig) {
     if !config.features.model_discovery {

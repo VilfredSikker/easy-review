@@ -1,6 +1,5 @@
-//! The diff an ask puts in its prompt, read from a tab's published content
-//! by the rule the App reads its own tab by, so an ask never waits on the App
-//! or on the tab's actor.
+//! The diff an ask puts in its prompt, read from a tab's published content,
+//! so an ask never waits on the tab's actor.
 
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::cached_diff_matches_scope;

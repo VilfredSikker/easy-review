@@ -1,7 +1,7 @@
 //! The provider list and the config hub view the Settings page reads.
 //!
-//! Built from a config alone, so the flag-off desktop and the settings actor
-//! produce the same rows from the same code.
+//! Built from a config alone, so the settings actor and its tests produce the
+//! same rows from the same code.
 
 use super::settings::{settings_fields_grouped, SettingsFieldsGrouped};
 use super::{AiHubConfig, ErConfig, ReviewModelGroups, KNOWN_FAMILY_IDS};

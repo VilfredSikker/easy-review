@@ -1,8 +1,7 @@
 //! What a flow reviews and where its providers run: the view rules
 //! (`review_flow_inputs`) keep the reviewed target apart from the checkout
 //! that holds it, and every stage the service host launches runs in that
-//! checkout. Moved from the driver's `mod.rs`, where they ran on the App's
-//! tab.
+//! checkout.
 
 use std::path::Path;
 use std::time::Duration;

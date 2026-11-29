@@ -1,6 +1,6 @@
 //! The Log panel and the status bar's running commands, read from the
 //! service's task host for the tab's bucket. The host keeps each bucket's
-//! log after its tasks leave the list (ADR 0074), as the App keeps a tab's.
+//! log after its tasks leave the list (ADR 0074).
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,7 +14,7 @@ use crate::screen::view;
 #[derive(Default)]
 pub struct Jobs {
     pub log: Vec<view::AgentLogEntry>,
-    /// The commands running on the bucket, by the name the App gives each.
+    /// The commands running on the bucket, by name.
     pub running: Vec<String>,
 }
 

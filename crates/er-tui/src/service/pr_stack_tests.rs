@@ -1,7 +1,7 @@
-//! The PR panel and the stack on the flag path (P73), against a scripted
-//! GitHub: the panel reads the PR section, the Open hub's Stack rows read the
-//! section's stack and refresh through `RefreshStack`, and a PR opens as a
-//! listed tab that loads. The App runs beside it where the two must match.
+//! The PR panel and the stack (P73), against a scripted GitHub: the panel
+//! reads the PR section, the Open hub's Stack rows read the section's stack
+//! and refresh through `RefreshStack`, and a PR opens as a listed tab that
+//! loads.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -45,8 +45,8 @@ pub(super) fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
 }
 
 /// On a working tab whose branch has PR #7, the PR panel draws the PR
-/// section the probe's number filled, as the App draws the probe's overview;
-/// after `G` the section is read again, and the panel and the notice match.
+/// section the probe's number filled; after `G` the section is read again, and
+/// the panel and the notice match.
 #[test]
 fn the_pr_panel_reads_the_pr_section_and_a_pull_refreshes_it() {
     let _golden = super::parity::guard();
@@ -223,8 +223,8 @@ fn a_pr_opens_as_a_listed_tab_that_loads_and_only_once() {
     });
 }
 
-/// The stack and the PR overview are read on the service only: no flag-on
-/// module looks a stack up, reads an overview, or opens a PR the App's way.
+/// The stack and the PR overview are read on the service only: no TUI
+/// module looks a stack up, reads an overview, or opens a PR itself.
 /// A lookup on a TUI thread also fails the thread ban in `tests`.
 #[test]
 fn the_stack_and_the_overview_are_read_only_on_the_service() {

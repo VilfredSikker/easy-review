@@ -1,4 +1,4 @@
-//! The flag-on AI hub and the provider, model and effort pickers, built from
+//! The AI hub and the provider, model and effort pickers, built from
 //! the settings view and rebuilt when its revision moves. A pick saves the
 //! default selection through the settings actor (decision 11), and a model
 //! refresh is the actor's `RefreshAiModels`.
@@ -20,7 +20,7 @@ use super::tui_view::Overlay;
 use crate::input::keys::OverlayAction;
 use crate::screen::view::{HubItem, HubKind};
 
-/// The AI hub's rows as the App lists them with no review flow: a label and
+/// The AI hub's rows with no review flow: a label and
 /// its key hint. `None` is the Advanced header.
 const AI_HUB_ROWS: [Option<(&str, &str)>; 22] = [
     Some(("Review", "")),
@@ -54,7 +54,7 @@ const SPECIALIZED_ABOUT: &str = "Focused expert lens — security, patterns, tes
 const CLEANUP_DRAFTS: &str = "Cleanup questions & notes";
 const CLEANUP_REVIEWS: &str = "Cleanup reviews";
 
-/// What the AI hub's rows read from the tab, as the App's hub reads it.
+/// What the AI hub's rows read from the tab.
 #[derive(Clone)]
 pub struct HubFacts {
     has_ai: bool,
@@ -93,8 +93,8 @@ impl HubFacts {
     }
 }
 
-/// The layer rows the App's hub lists: label, description and row. Toggle
-/// AI findings is live only with AI data, as on the App.
+/// The layer rows the hub lists: label, description and row. Toggle AI
+/// findings is live only with AI data.
 const LAYER_ROWS: [(&str, &str, HubRow); 6] = [
     (
         "Toggle AI findings",
@@ -229,7 +229,7 @@ fn row(label: String, hint: &str, description: String, enabled: bool) -> HubItem
     }
 }
 
-/// A layer row, live by the App's rule. Every AI hub label is a run or a
+/// A layer row, live by `HubFacts`. Every AI hub label is a run or a
 /// layer (`every_ai_hub_row_runs_or_toggles`); any other label is an empty
 /// row.
 fn layer(label: &str, hint: &str, facts: &HubFacts) -> (HubItem, Pick) {
@@ -478,7 +478,7 @@ pub fn open_verify_hub(view: &SettingsView, ai_label: &str) -> Step {
     opened(Of::Verify, view, ai_label, None)
 }
 
-/// The flag-on AI hub: the way to the pickers, the run rows, the layer rows
+/// The AI hub: the way to the pickers, the run rows, the layer rows
 /// and the Cleanup rows.
 pub fn open_ai_hub(view: &SettingsView, ai_label: &str, facts: HubFacts) -> Step {
     opened(Of::AiHub(facts), view, ai_label, None)
@@ -492,7 +492,7 @@ fn open_providers(view: &SettingsView, ai_label: &str) -> Step {
 }
 
 /// Opens a provider's models. Opening asks for a refresh that runs only when
-/// the provider's cached listing is stale, as the App's picker does.
+/// the provider's cached listing is stale.
 fn open_models(view: &SettingsView, ai_label: &str, provider_id: &str) -> Step {
     let Some(provider) = view.config.ai_hub.providers.get(provider_id) else {
         return Step::Notify("Unknown AI provider".into());
@@ -563,7 +563,7 @@ fn select(picker: &Picker, view: &SettingsView, label: &str) -> Step {
     if row.is_header {
         return Step::Close;
     }
-    // A disabled row says why, as the App's, whatever it would run.
+    // A disabled row says why, whatever it would run.
     match choice {
         _ if !row.enabled => Step::Notify(row.description.clone()),
         Pick::Nothing => Step::Close,

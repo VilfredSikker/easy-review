@@ -6,8 +6,8 @@
 //! and the rest of its row moves up to meet it, styles included.
 //!
 //! Each frozen test's checks are held in `goldens/parity/<module>/<test>.txt`,
-//! and the TUI's result must equal them. They were recorded from the App the
-//! TUI replaced, so a re-record changes what the TUI is held to; review it
+//! and the TUI's result must equal them. They were recorded from the front end
+//! the TUI replaced, so a re-record changes what the TUI is held to; review it
 //! as a behaviour change. `ER_UPDATE_GOLDENS=1` records them. `ER_PARITY_DUMP=<dir>`
 //! writes each frame to `<dir>/<module>/<test>.<order>.<step>.txt`, so two
 //! runs can be diffed.

@@ -39,7 +39,7 @@ use crate::screen::view::{
 };
 use crate::screen::{Chrome, Screen, SectionData, TabView};
 
-/// What the flag-on loop shows: per tab its view state, and app wide the
+/// What the TUI's loop shows: per tab its view state, and app wide the
 /// input mode, the overlay and the status line.
 #[derive(Default)]
 pub struct TuiView {
@@ -71,8 +71,7 @@ pub enum PrKnown {
     Unknown,
 }
 
-/// The overlays the flag-on path holds; each entry that ports an overlay's
-/// actions adds its variant.
+/// The overlays the TUI holds.
 pub enum Overlay {
     ConfigHub(ConfigHub),
     /// The AI hub and its provider, model and effort pickers.
@@ -214,8 +213,7 @@ impl Overlay {
     }
 }
 
-/// The input modes the flag-on path can be in; each entry that ports one
-/// adds its variant.
+/// The input modes the TUI can be in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
@@ -231,7 +229,7 @@ pub enum Mode {
     /// The compare-base input, opened from the Open hub.
     BaseBranch,
     /// The remote PR URL input, opened from the Open hub; it shares the
-    /// base input's text, as the App's two inputs share one field.
+    /// base input's text.
     RemoteUrl,
 }
 
@@ -243,11 +241,11 @@ pub enum Ask {
     ApprovePr,
     DeleteComment,
     RemoveReviewComment,
-    /// `z`, with the App's count of drafts.
+    /// `z`, with the count of drafts.
     CleanupQuestions {
         count: usize,
     },
-    /// `Z`, with the App's count of reviewed files.
+    /// `Z`, with the count of reviewed files.
     CleanupReviews {
         count: usize,
     },
@@ -258,7 +256,7 @@ pub enum Ask {
 impl TuiView {
     /// The view state of `key`'s tab, its rule tables current. Made on its
     /// first frame, scrolled to the first hunk as a load leaves it; then
-    /// `--filter` applies, then the session, in the App's order.
+    /// `--filter` applies, then the session.
     pub fn tab_mut(&mut self, key: TabKey, content: &TabContent) -> &mut TabViewState {
         let settings = self.settings.as_deref();
         let state = self.tabs.entry(key).or_insert_with(|| {
@@ -311,8 +309,8 @@ pub struct TabViewState {
     pub current_hunk: usize,
     pub current_line: Option<usize>,
     /// Where a shift-arrow selection started: the file's path and the line
-    /// in the current hunk. A move the App clears it on clears it, and it
-    /// holds only in its own file, wherever a reload puts that file.
+    /// in the current hunk. A move to another file clears it, and it holds
+    /// only in its own file, wherever a reload puts that file.
     pub selection_anchor: Option<(String, usize)>,
     pub diff_scroll: u16,
     pub h_scroll: u16,
@@ -349,7 +347,7 @@ pub struct TabViewState {
     /// The AI revision the finding focus and the review cursor last checked.
     pub findings_followed: Option<u64>,
     /// The stub a Ctrl+j/k landed on: once it parses, the cursor goes to the
-    /// finding's line, as the App's in-place parse lets it.
+    /// finding's line.
     pub place_on_parse: Option<usize>,
     /// The AI revision the Gate last followed; a new one sets it again
     /// unless it was set by hand.
@@ -360,7 +358,7 @@ pub struct TabViewState {
     /// The comment the delete prompt asks about.
     pub deleting_comment: Option<String>,
     /// A J or K landed on a stub: once it parses, the diff scrolls to the
-    /// hint's hunk, as the App's in-place parse lets it.
+    /// hint's hunk.
     pub scroll_on_parse: bool,
     pub filter_input: String,
     pub commit_input: String,
@@ -469,8 +467,7 @@ impl Default for Draft {
 }
 
 impl Draft {
-    /// Whether Ctrl+T may change the kind: a new draft on a file, as the
-    /// App's rule has it.
+    /// Whether Ctrl+T may change the kind: a new draft on a file.
     pub const fn can_toggle_kind(&self) -> bool {
         self.reply_to.is_none()
             && self.edit_id.is_none()
@@ -524,7 +521,7 @@ impl TabViewState {
     }
 
     /// Reviewed and total files among those the filter keeps, or `None`
-    /// with no filter, from the engine's count as the App's.
+    /// with no filter, from the engine's count.
     pub fn filtered_reviewed_count(&self, content: &TabContent) -> Option<(usize, usize)> {
         let files = content.diff.files.iter().map(|file| &**file);
         filtered_reviewed_count(files, &self.list_view(content, ""))
@@ -565,8 +562,8 @@ impl TabViewState {
             .unwrap_or(0)
     }
 
-    /// Selects the first visible file when the list hides the selected one,
-    /// as the App's snap does: a hidden watched file moves to the first
+    /// Selects the first visible file when the list hides the selected one:
+    /// a hidden watched file moves to the first
     /// watched file shown, else to the first diff file. Answers the diff file
     /// it selected.
     pub fn snap(&mut self, content: &TabContent, watched_shown: bool) -> Option<usize> {
@@ -594,8 +591,8 @@ impl TabViewState {
         Some(first)
     }
 
-    /// Selects the visible file at `position`, or the last, as the App does
-    /// once a mark hides the selected file under unreviewed-only.
+    /// Selects the visible file at `position`, or the last, once a mark hides
+    /// the selected file under unreviewed-only.
     pub fn advance_to(&mut self, content: &TabContent, position: usize) -> Option<usize> {
         let visible = self.visible_indices(content);
         let last = visible.len().checked_sub(1)?;
@@ -737,7 +734,7 @@ impl TabViewState {
     }
 
     /// Shift+arrow: anchors a selection at the cursor line, then moves the
-    /// cursor within the hunk, as the App does.
+    /// cursor within the hunk.
     pub fn extend_selection(&mut self, file: Option<&DiffFile>, down: bool) {
         let path = file.map_or("", |file| file.path.as_str());
         if self
@@ -1002,7 +999,7 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
     }
 }
 
-/// The tab's name, as the App names it: a branch view by its branch, a
+/// The tab's name: a branch view by its branch, a
 /// remote PR by its repo and number, else the checked-out branch, else the
 /// folder.
 pub fn tab_name(content: &TabContent) -> String {
@@ -1028,8 +1025,8 @@ pub fn tab_name(content: &TabContent) -> String {
         )
 }
 
-/// The App's mode list, so number keys match; Conflicts shows while a
-/// merge is in progress.
+/// The mode list the number keys follow; Conflicts shows while a merge is
+/// in progress.
 fn modes(content: &TabContent, config: &ErConfig) -> Vec<DiffMode> {
     let tab = &content.tab;
     if tab.identity().is_remote() || (tab.pr_number.is_some() && tab.checkout_root.is_none()) {

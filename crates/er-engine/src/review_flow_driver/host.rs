@@ -1,11 +1,10 @@
 //! What a host supplies to the review-flow driver.
 //!
 //! The driver decides which stage runs next; the host owns everything that
-//! differs between the App and the workspace service: where the view's inputs
-//! come from, how a stage task is queued and reported, who holds the bucket
-//! lease, and where arena runs live. Every method is a plain call with plain
-//! data, so a host can answer from its own state without the driver knowing
-//! its shape.
+//! is its own: where the view's inputs come from, how a stage task is queued
+//! and reported, who holds the bucket lease, and where arena runs live. Every
+//! method is a plain call with plain data, so a host can answer from its own
+//! state without the driver knowing its shape.
 
 use super::flow_notification_message;
 use crate::ai::change_facts::OwnedRepoRules;

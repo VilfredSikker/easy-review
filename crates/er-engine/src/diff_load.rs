@@ -392,7 +392,7 @@ pub fn parse_lazy_file(
 
 /// Plain inputs a PR refresh needs.
 ///
-/// Owned, so [`fetch_pr_refresh_with`] can run with no App lock held and
+/// Owned, so [`fetch_pr_refresh_with`] can run with no lock held and
 /// no tab to borrow — which is the whole point of splitting the fetch out.
 #[derive(Debug, Clone)]
 pub struct PrRefreshInputs {

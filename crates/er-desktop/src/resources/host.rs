@@ -214,14 +214,12 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
                 .app_owner
                 .track_branch(git, &project, &name)
                 .map_err(|message| failed(&project, message))?;
-            desktop.app_owner.refresh_project_meta(git, &project);
         }
         Command::RemoveTrackedBranch { project, name } => {
             desktop
                 .app_owner
                 .untrack_branch(git, &project, &name)
                 .map_err(|message| failed(&project, message))?;
-            desktop.app_owner.refresh_project_meta(git, &project);
         }
         Command::PatchProjectReviewSettings { project, patch } => {
             let patch = er_service::app_records::projects::ProjectReviewSettingsPatch {
@@ -467,7 +465,7 @@ fn write_inbox(
 }
 
 /// Starts a PR-list fetch. The inbox prefs come from the settings actor,
-/// which owns the config; the App's copy is not this module's to read.
+/// which owns the config.
 fn refresh_prs(desktop: &DesktopState, remote: Option<String>) -> Result<(), ErError> {
     let service = desktop.service.clone();
     let prefs = move || service.settings().view().config.inbox.clone();
@@ -564,8 +562,8 @@ pub(super) fn tabs_version(desktop: &DesktopState) -> u64 {
     tabs(desktop).0
 }
 
-/// The `owner/repo` the clone at `root` names as its `origin`, as the App's
-/// local PR tab takes it. The GitHub port caches it per root.
+/// The `owner/repo` the clone at `root` names as its `origin`, as a local PR
+/// tab takes it. The GitHub port caches it per root.
 fn repo_slug(desktop: &DesktopState, root: &str) -> Option<String> {
     let ports = &desktop.ports;
     let (owner, repo) = ports.github.get_repo_info(&*ports.git, root).ok()?;

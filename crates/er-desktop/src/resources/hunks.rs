@@ -1,4 +1,4 @@
-//! `hunks(tab, path, hash)` on the flag path: one file's hunks, read from
+//! `hunks(tab, path, hash)`: one file's hunks, read from
 //! the content its tab's workspace published.
 //!
 //! A file the section has not parsed is parsed by its actor through

@@ -273,8 +273,8 @@ fn an_update_check_lands_in_session() {
     });
 }
 
-/// A model listing that worked says how many models the provider has, as
-/// the flag-off page did; the `Ack` carries no count.
+/// A model listing that worked says how many models the provider has; the
+/// `Ack` carries no count.
 #[test]
 fn a_model_refresh_names_the_count() {
     with_storage(|dir| {

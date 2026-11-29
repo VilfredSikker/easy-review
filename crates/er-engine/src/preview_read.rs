@@ -46,8 +46,8 @@ impl std::fmt::Debug for FilePreviewRequest {
 }
 
 /// What a capture reads: the view's preview keys, and the facts about the
-/// tab that pick where a document is read from. The App's tab and the
-/// workspace's content each build one, so both read a document by one rule.
+/// tab that pick where a document is read from. The workspace's content
+/// builds one, so every read of a document follows one rule.
 pub struct PreviewSource<'a> {
     pub keys: PreviewKeyInputs<'a>,
     /// A PR reviewed without a clone, which has no checkout to read.

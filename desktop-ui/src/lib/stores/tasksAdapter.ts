@@ -92,8 +92,8 @@ export function taskCommand(command: string, a: Args): Command | null {
 }
 
 /**
- * Whether `task` targets the tab `view` paints, by the App's rule
- * (`matches_target`): repo, PR, remote and branch label, in any bucket.
+ * Whether `task` targets the tab `view` paints: the same repo, PR, remote
+ * and branch label, in any bucket.
  */
 function onPaintedTab(task: TaskJob, view: PageView): boolean {
   const target = viewTaskTarget(view);

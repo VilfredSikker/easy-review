@@ -682,11 +682,10 @@ fn run_active_branch_watcher(
     }
 }
 
-/// The flag path's branch-base probe, on the same cadence. It reads its
-/// target from the registry and the content (`watcher::probe_target`), never
-/// the App, and posts origin's tip of a branch view's base and the PR list's
-/// head for the checkout to the tab's actor, whose content then carries the
-/// stale mark and the divergence.
+/// The branch-base probe, on the same cadence. It reads its target from the
+/// registry and the content (`watcher::probe_target`), and posts origin's tip
+/// of a branch view's base and the PR list's head for the checkout to the
+/// tab's actor, whose content then carries the stale mark and the divergence.
 fn spawn_base_probe(
     service: Arc<er_service::ServiceHost>,
     git: Arc<dyn er_service::front_end::Git>,
@@ -698,7 +697,7 @@ fn spawn_base_probe(
         loop {
             let probed = watcher::probe_target(&service).map(|target| {
                 // A failed read keeps the tip the content holds and backs
-                // off, as the flag-off probe does; the PR head still posts.
+                // off; the PR head still posts.
                 let read = target
                     .base
                     .as_deref()
@@ -792,8 +791,6 @@ fn main() {
     let terminals_for_exit = Arc::clone(&terminals);
     let desktop_revision: Arc<std::sync::atomic::AtomicU64> =
         Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let branch_base_remote_oid: Arc<Mutex<HashMap<String, String>>> =
-        Arc::new(Mutex::new(HashMap::new()));
     // The resource relay's wakes; the relay starts with the window.
     let (resource_wake, resource_wakes) = std::sync::mpsc::channel();
     let session = er_desktop::state::SessionClock::default();
@@ -840,7 +837,6 @@ fn main() {
         ports: ports.clone(),
         service: Arc::clone(&service),
         view: Arc::clone(&view_arc),
-        branch_base_remote_oid: Arc::clone(&branch_base_remote_oid),
         app_owner: Arc::clone(&app_owner),
         terminals: Arc::clone(&terminals),
         pending_ai_replies: {
@@ -928,15 +924,10 @@ fn main() {
     // is what lights the stale pill telling the user to Sync.
 
     // Background base-branch staleness probe on a 60s cadence. The ONLY new
-    // network cost for branch ("Local Diff") freshness. Mirrors the remote-PR
-    // loop's three-phase shape so we never hold the App mutex across `git`:
-    //   Phase 1 (brief lock) — read the active tab's identity; bail unless it's
-    //                          a branch view (not remote, no PR, has a view).
-    //   Phase 2 (no lock)    — `git ls-remote origin <base>` to learn origin's
-    //                          tip. ANY failure (error/non-zero/empty) no-ops.
-    //   Phase 3 (brief lock) — cache the oid; bump the revision ONLY when it
-    //                          actually changed, so we don't churn polls.
-    // The probe posts to the tab's actor (`spawn_base_probe`).
+    // network cost for branch ("Local Diff") freshness. It reads its target
+    // from the registry, runs `git ls-remote origin <base>` with no lock held
+    // (ANY failure no-ops), and posts origin's tip to the tab's actor
+    // (`spawn_base_probe`).
     spawn_base_probe(
         Arc::clone(&service),
         Arc::clone(&ports.git),
@@ -946,8 +937,7 @@ fn main() {
     // Background PR-head staleness probe on a 30s cadence. Detection only —
     // lights the "PR head updated on origin" pill fast (vs the 10-min pr_cache
     // sweep) for BOTH remote and local-PR tabs. The actual diff swap stays
-    // manual (Sync button). Mirrors the branch-base probe's three-phase shape
-    // so the App mutex is never held across `gh`:
+    // manual (Sync button). Three phases, so no lock is held across `gh`:
     //   Phase 1 (brief lock) — read the active tab's identity; bail unless it's
     //                          a PR tab (remote_repo set OR pr_number set).
     //   Phase 2 (no lock)    — `gh pr view <n> --repo <owner/repo> --json
@@ -958,7 +948,7 @@ fn main() {
     //                          bump the revision ONLY when it actually
     //                          changed. Does NOT persist to disk (the next
     //                          10-min sweep persists) so 30s is cheap.
-    // The target comes from the registry's tabs on the flag path.
+    // The target comes from the registry's tabs.
     {
         let probe_state = state.clone();
         let probe_rev = Arc::clone(&desktop_revision);
@@ -1033,7 +1023,7 @@ fn main() {
             // lets the loop fire immediately on launch.
             std::thread::sleep(std::time::Duration::from_secs(30));
 
-            // The flag path reads the registry's active tab, never the App.
+            // The registry's active tab.
             let key = er_desktop::status_loop::pick(&loop_state);
             // Snapshot identity in a short critical section.
             // Lock released. Skip the fetch entirely when the cached snapshot

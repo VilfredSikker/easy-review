@@ -2,9 +2,8 @@
 //! short list the commit scroller shows in every view.
 //!
 //! They read the tab's fields, not the tab, so they live in the half of the
-//! engine that always compiles: `TabState` runs them for the TUI and the
-//! flag-off desktop, and the headless service runs the same steps for the
-//! tabs it loads.
+//! engine that always compiles, and the service runs them for the tabs it
+//! loads.
 
 use std::collections::{HashMap, HashSet};
 

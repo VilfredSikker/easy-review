@@ -1,4 +1,4 @@
-//! The flag-on GitHub writes (P68.1): the GitHub composer and the PR-wide
+//! The GitHub writes (P68.1): the GitHub composer and the PR-wide
 //! comment, the pull, and the approval. Each goes to the actor of the tab it
 //! was written on; a refusal shows the service's message, and a refused post
 //! keeps its draft and its client id, so a resend finds the comment an
@@ -17,8 +17,7 @@ use super::tui_view::{PrKnown, TabViewState};
 use crate::screen::view::SplitSide;
 
 /// `c`: the composer on the cursor's line as a GitHub comment, refused on a
-/// tab known to have no PR, as the App's held state refuses it. Answers
-/// whether it opened.
+/// tab known to have no PR. Answers whether it opened.
 pub fn start_line(
     state: &mut TabViewState,
     content: &TabContent,
@@ -36,8 +35,7 @@ pub fn start_line(
     ))
 }
 
-/// The Git hub's "Comment on PR": a draft on no file, which posts PR-wide,
-/// as the App's `start_general_comment` opens it.
+/// The Git hub's "Comment on PR": a draft on no file, which posts PR-wide.
 pub fn start_general(state: &mut TabViewState, known: PrKnown) -> Result<bool, String> {
     if known == PrKnown::Absent {
         return Err(NO_PR_FOR_COMMENT.to_string());
@@ -143,8 +141,8 @@ pub fn delete(content: &TabContent, id: String) -> Command {
     }
 }
 
-/// The post in flight landed: the draft clears. Answers the App's notice,
-/// or where a review comment went.
+/// The post in flight landed: the draft clears. Answers the notice, or where
+/// a review comment went.
 pub fn landed(state: &mut TabViewState) -> Option<&'static str> {
     state.sent.take()?;
     state.draft.textarea = TextArea::default();
@@ -158,7 +156,7 @@ pub fn landed(state: &mut TabViewState) -> Option<&'static str> {
 
 /// The post in flight was refused: the draft keeps its text. When the retry
 /// adopted an earlier post with another body, the client id goes, so the
-/// next send posts this text as a new comment, as the App's does.
+/// next send posts this text as a new comment.
 pub fn refused(state: &mut TabViewState, message: &str) {
     state.sent = None;
     if message == EARLIER_VERSION_POSTED {
@@ -166,8 +164,7 @@ pub fn refused(state: &mut TabViewState, message: &str) {
     }
 }
 
-/// `G` and "Pull GitHub comments": a pull that always reads GitHub, as the
-/// App's manual pull does.
+/// `G` and "Pull GitHub comments": a pull that always reads GitHub.
 pub fn sync(content: &TabContent) -> Command {
     Command::SyncGithubComments {
         context: content.context.clone(),
@@ -176,7 +173,7 @@ pub fn sync(content: &TabContent) -> Command {
 }
 
 /// What a landed pull says, and, once the PR section was read again after
-/// it, that the PR status was refreshed, as the App's notice says.
+/// it, that the PR status was refreshed.
 pub fn synced(github_count: usize, local_count: usize, refreshed: bool) -> String {
     let notice = format!("GitHub sync: {github_count} from GitHub, {local_count} local kept");
     if refreshed {

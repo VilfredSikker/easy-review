@@ -1,10 +1,9 @@
-//! The arena on the flag path. Each command names a tab, or takes the
+//! The arena's commands. Each command names a tab, or takes the
 //! registry's active one, and builds its context from that tab's published
 //! content and the settings actor's view, then sends the command to the tab's
 //! workspace actor, which runs the arena and its jobs. Reads never wait on the
 //! actor (ADR 0067): progress and live status come from its published view,
-//! and run records from the store. The App is out of reach here: every
-//! function takes `DesktopState`.
+//! and run records from the store. Every function takes `DesktopState`.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -95,8 +94,7 @@ pub fn config(desktop: &DesktopState) -> Arc<ErConfig> {
     Arc::clone(&desktop.service.settings().view().config)
 }
 
-/// The run's effort: the one asked for, else the saved selection's (A18),
-/// resolved the way the flag-off start resolves the App's pick.
+/// The run's effort: the one asked for, else the saved selection's (A18).
 pub fn resolve_effort(config: &ErConfig, requested: Option<&str>) -> Option<String> {
     let saved = config
         .ai_hub
@@ -162,8 +160,8 @@ fn unexpected(answer: impl std::fmt::Debug) -> ErError {
 }
 
 /// Sends one arena command to the tab's actor and waits for its bounded
-/// reply. A command that changes a run bumps the desktop revision, as the
-/// flag-off commands do, for the readers still on the snapshot.
+/// reply. A command that changes a run bumps the desktop revision, which
+/// the backend tick wakes on.
 fn send(desktop: &DesktopState, key: &str, command: ArenaCommand) -> Result<Reply, ErError> {
     let reply = desktop
         .service
@@ -345,9 +343,8 @@ pub fn override_finding(
     send(desktop, &key, command).map(|_| ())
 }
 
-/// The flag-on wiring between the desktop and an actor's live runs: progress
-/// reaches the front end through the desktop revision, and the App's
-/// recovery leaves a run an actor owns alone.
+/// The wiring between the desktop and an actor's live runs: progress
+/// reaches the front end through the desktop revision.
 #[cfg(test)]
 mod tests {
     use std::path::Path;

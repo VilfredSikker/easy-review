@@ -1,6 +1,6 @@
 //! The arena on `er_send` and `er_fetch`. A command or a read names the tab
 //! the page painted; `arena_service` resolves it in the registry and builds
-//! the context from that tab's content, with no App. An estimate, a run and
+//! the context from that tab's content. An estimate, a run and
 //! the run list are read on each fetch and never pushed: `jobs` carries the
 //! live runs, and the page reads again when it moves.
 

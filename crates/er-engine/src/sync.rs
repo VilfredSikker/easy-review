@@ -100,8 +100,8 @@ fn format_iso8601(secs: u64) -> String {
 
 // ── Two-phase background comment sync ─────────────────────────────────────────
 
-/// Data snapshotted from App state before releasing the lock.
-/// Contains everything needed to perform a comment sync without holding App.
+/// Data copied from the tab before the sync runs.
+/// Contains everything needed to perform a comment sync without the tab.
 pub struct CommentSyncContext {
     pub owner: String,
     pub repo_name: String,
@@ -121,7 +121,7 @@ pub struct CommentSyncContext {
     pub github: std::sync::Arc<dyn er_github::GitHub>,
 }
 
-/// Pre-processed results ready to apply to App state.
+/// Pre-processed results ready to apply to the tab's state.
 pub struct CommentSyncResult {
     pub gc: ai::ErGithubComments,
     pub pr_data: Option<PrOverviewData>,
@@ -335,7 +335,7 @@ pub(crate) const fn merged_outdated_state(
 }
 
 /// Perform the network I/O and data processing for a comment sync.
-/// Does NOT hold the App mutex — all data comes from `CommentSyncContext`.
+/// Holds no lock — all data comes from `CommentSyncContext`.
 /// Writes the comments JSON file to disk before returning.
 ///
 /// Always hits GitHub (no 60s bundle cache). The background 45s tick uses this

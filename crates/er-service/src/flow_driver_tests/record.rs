@@ -1,6 +1,5 @@
 //! Load-time recovery of a bucket's workflow record: a dead owner's running
 //! stage is marked interrupted and offered for a re-run, and nothing starts.
-//! Moved from the driver's `record.rs`, where they ran on the App.
 
 use er_engine::ai::review_flow::{FlowState, FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
 use er_engine::ai::workflow_record;

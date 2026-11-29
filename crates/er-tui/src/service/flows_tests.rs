@@ -1,7 +1,7 @@
-//! The flag-on review flows (P74.3): the AI hub's Review rows send flow
-//! requests through the host and say what the holder actor answered, the
-//! hub draws as the App's in each flow state, and the arbiter's drops list
-//! as on the App. Every agent is the gated `/bin/sh` fake, which answers a
+//! The review flows (P74.3): the AI hub's Review rows send flow requests
+//! through the host and say what the holder actor answered, the hub draws
+//! as its parity goldens in each flow state, and so does the arbiter's drops
+//! list. Every agent is the gated `/bin/sh` fake, which answers a
 //! Deep flow by its prompt and ends on its own.
 
 use std::path::Path;
@@ -121,8 +121,8 @@ fn enter_both(shell: &mut Shell) {
     shell.handle_key(key(KeyCode::Enter));
 }
 
-/// No flag-on module drives a flow on the App's driver or reads a run on
-/// the loop: the host builds each request and reads the results.
+/// No TUI module drives a flow on the engine's driver or reads a run on the
+/// loop: the host builds each request and reads the results.
 #[test]
 fn flag_on_flows_go_through_the_host() {
     let banned = [
@@ -141,7 +141,7 @@ fn flag_on_flows_go_through_the_host() {
     }
 }
 
-/// A Deep flow end to end on the flag path: Review starts it, the row then
+/// A Deep flow end to end: Review starts it, the row then
 /// confirms Deep, the arena runs, the row opens its results, and accepting
 /// both findings is answered by the actor holding the flow: its
 /// `FlowAccepted { accepted: 2 }` is the only reply that says "Accepted 2",
@@ -221,9 +221,9 @@ fn the_flow_rows_cancel_and_decline() {
     });
 }
 
-/// The AI hub draws as the App's in each flow state: none, triage running,
-/// Deep waiting to confirm, and done with findings to accept; then the
-/// results overlay draws as the App's.
+/// The AI hub matches its parity golden in each flow state: none, triage
+/// running, Deep waiting to confirm, and done with findings to accept; then
+/// so does the results overlay.
 #[test]
 fn the_ai_hub_draws_like_the_app_in_each_flow_state() {
     let _golden = super::parity::guard();
@@ -264,9 +264,9 @@ fn the_ai_hub_draws_like_the_app_in_each_flow_state() {
     });
 }
 
-/// A dead owner's Deep flow shows interrupted on load on both paths: the
-/// hub and its progress overlay draw as the App's, and `r` there re-runs
-/// it on the holder actor.
+/// A dead owner's Deep flow shows interrupted on load: the hub and its
+/// progress overlay match their parity goldens, and `r` there re-runs it
+/// on the holder actor.
 #[test]
 fn an_interrupted_flow_shows_and_reruns_like_the_app() {
     let _golden = super::parity::guard();
@@ -321,7 +321,7 @@ fn interrupted_record(bucket: &Path) {
 }
 
 /// Show arbiter's drops lists the finding the arbiter dropped in the AI
-/// summary, and hides it again, as the App's row does.
+/// summary, and hides it again.
 #[test]
 fn the_drops_row_lists_like_the_app() {
     let _golden = super::parity::guard();
@@ -405,9 +405,7 @@ fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
     })
 }
 
-/// The progress overlay's keys only move and scroll; none sends a request:
-/// the flag path's twin of the App's
-/// `review_progress_dispatch_is_read_only_and_scrolls`.
+/// The progress overlay's keys only move and scroll; none sends a request.
 #[test]
 fn the_progress_keys_only_move_and_scroll() {
     use super::flows::{progress_key, Progress, Then};
@@ -445,9 +443,7 @@ fn the_progress_keys_only_move_and_scroll() {
     assert_eq!((progress.selected, progress.detail_scroll), (1, 0));
 }
 
-/// Space toggles only a row the run left selectable, as the App's toggle
-/// does: the flag path's twin of
-/// `review_flow_result_selection_toggles_only_eligible_rows`.
+/// Space toggles only a row the run left selectable.
 #[test]
 fn only_a_selectable_result_row_toggles() {
     use super::flows::{results_key, Then};
@@ -466,8 +462,7 @@ fn only_a_selectable_result_row_toggles() {
 }
 
 /// Accept sends the run's own bucket and run, with the picked ids in a
-/// stable order, and nothing when none is picked: the flag path's twin of
-/// `accept_action_uses_captured_bucket_and_stable_finding_ids`.
+/// stable order, and nothing when none is picked.
 #[test]
 fn accept_sends_the_captured_bucket_and_sorted_ids() {
     use super::flows::{results_key, Then};

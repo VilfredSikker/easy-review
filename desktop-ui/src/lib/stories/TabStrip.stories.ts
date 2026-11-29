@@ -130,8 +130,8 @@ export const TabStates: Story = {
 };
 
 // Marker: tabs in the strip support HTML5 drag-and-drop reorder. The drop
-// triggers the `reorder_tabs` Tauri command, which mutates `App.tabs` and
-// adjusts `active_tab` so the focused tab stays focused. There's no visual
+// triggers the `reorder_tabs` Tauri command, which reorders the registry's
+// tabs and adjusts `active_tab` so the focused tab stays focused. There's no visual
 // difference vs `MultiTab` here — try it in the live app.
 export const Reorderable: Story = {
   name: "MultiTab (Reorderable)",

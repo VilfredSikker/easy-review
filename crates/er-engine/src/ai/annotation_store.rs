@@ -2,7 +2,7 @@
 //! `github-comments.json`.
 //!
 //! Every read and write of the three files goes through this module on top of
-//! [`er_store::ArtifactStore`]. It has no `App` access, so it never notifies:
+//! [`er_store::ArtifactStore`]. It reaches no front end, so it never notifies:
 //! a caller that needs the existing "invalid JSON — starting fresh" warning
 //! reads [`Updated::was_unreadable`].
 

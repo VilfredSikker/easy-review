@@ -1,8 +1,7 @@
 //! A finished flow's results and their guarded acceptance: the results read
 //! writes nothing, acceptance takes only kept findings of the flow's current
 //! run, checks the fresh diff the command carries, recovers the bucket's
-//! stale history first and rolls back when the run cannot be saved. Moved
-//! from the driver's `results.rs`, where they ran on the App.
+//! stale history first and rolls back when the run cannot be saved.
 
 use std::path::Path;
 use std::process::Command;

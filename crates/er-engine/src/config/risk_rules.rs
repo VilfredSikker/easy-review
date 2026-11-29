@@ -127,7 +127,7 @@ impl RiskRuleProposal {
 
     /// Commit a proposal as `repo`'s risk-rules artifact.
     ///
-    /// The background worker that ran the agent holds no `App`; it writes the
+    /// The background worker that ran the agent holds no front end; it writes the
     /// table through the store under the repo's scope. The user's config is
     /// never written here, so a job cannot reach `config.toml`.
     pub fn commit_to_store(

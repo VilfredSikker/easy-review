@@ -4,8 +4,8 @@
 //! task IDs for the life of a flow. UI history is deliberately not used as
 //! orchestration state.
 //!
-//! Every host runs its flows through this driver, so the App and the
-//! workspace service cannot drift apart on stage order. A host supplies what
+//! Every host runs its flows through this driver, so no host can drift from
+//! the stage order. A host supplies what
 //! only it can: the view's inputs, the bucket lease, the stage launches and
 //! the arena runs ([`ReviewFlowHost`]).
 
@@ -177,7 +177,6 @@ impl ReviewFlows {
         };
 
         // Acquire before touching any shared prepared-diff or output files.
-        // App mutation is serialized by the caller's App lock.
         host.recover_arena_bucket(&target.er_dir)?;
         let lease = host.acquire_review_flow_lease(&target.er_dir)?;
         let review_md = crate::ai::review_md::collect(host.ports(), &review_md_source, &raw_diff);

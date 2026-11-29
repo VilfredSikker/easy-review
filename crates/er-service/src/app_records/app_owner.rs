@@ -16,9 +16,9 @@
 //! the projects record, the GitHub login arriving after launch) reach the
 //! resources at the next publish, which the backend tick runs.
 //!
-//! The owner never names the App. The desktop's resource host reads it through
-//! [`SidebarOwner`], which is why the move into the service changed neither the
-//! host's reads nor the frontend.
+//! The desktop's resource host reads the owner through [`SidebarOwner`], which
+//! is why the move into the service changed neither the host's reads nor the
+//! frontend.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -91,9 +91,8 @@ pub struct AppOwner {
     /// The worktree list of each open tab's root, as the tick last listed it.
     worktrees: Mutex<BTreeMap<String, Worktrees>>,
     inbox: InboxHandle,
-    /// Where the inbox's kind filter comes from. Set on the flag path only:
-    /// the default build's snapshot reads the App's prefs, and no reader of
-    /// `inbox` exists there.
+    /// Where the inbox's kind filter comes from, once the host sets it with
+    /// `read_inbox_prefs_from`.
     inbox_prefs: OnceLock<InboxPrefs>,
     /// Where `pr_status` comes from: each PR's last fetched GitHub status.
     gh_status: GhStatusCache,

@@ -375,7 +375,7 @@ fn a_tab_load_submits_no_job() -> anyhow::Result<()> {
 }
 
 /// The PR the header detected seeds a tab that has none, so entering the PR
-/// diff fetches that PR's refs, as the App path does before `enter_pr_diff`.
+/// diff fetches that PR's refs before `enter_pr_diff`.
 /// A tab that already has a PR keeps its own.
 #[test]
 fn a_mode_switch_seeds_the_detected_pr_only_onto_a_tab_without_one() -> anyhow::Result<()> {

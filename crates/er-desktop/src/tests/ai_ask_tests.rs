@@ -440,8 +440,8 @@ fn elaborate_refuses_a_github_comment_before_the_tab_resolves() {
     });
 }
 
-/// The asks name the App nowhere: each reads the content and the settings
-/// view, so none waits on the App lock or reads its session pick.
+/// The asks name no `AppState` or `.app.lock(`: each reads the content and
+/// the settings view.
 #[test]
 fn the_ask_module_names_no_app() {
     for (name, source) in [

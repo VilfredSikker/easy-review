@@ -131,8 +131,8 @@ pub fn same_pr(open: &TabDescriptor, tab: &TabDescriptor) -> bool {
         }
 }
 
-/// A tab's strip row, from its descriptor alone. The label follows the App's
-/// tab name, apart from a Working tab, whose live branch no descriptor holds:
+/// A tab's strip row, from its descriptor alone. The label follows
+/// `tab_name`, apart from a Working tab, whose live branch no descriptor holds:
 /// it names its repo folder.
 fn tab_row(entry: &TabEntry) -> er_protocol::TabRow {
     use er_engine::tabs_record::TabKind;
@@ -180,10 +180,11 @@ fn tab_row(entry: &TabEntry) -> er_protocol::TabRow {
     }
 }
 
-/// A tab's strip row with what its descriptor does not hold, as the App's
-/// tab row shows it. A loaded tab takes its name, its task branch and its
-/// branch diff hash from `content` (the task branch by the task host's rule); a local PR takes its `owner/repo` from `slug`, which reads
-/// its clone's `origin`. A tab not loaded yet keeps its descriptor's label.
+/// A tab's strip row with what its descriptor does not hold. A loaded tab
+/// takes its name, its task branch and its branch diff hash from `content`
+/// (the task branch by the task host's rule); a local PR takes its
+/// `owner/repo` from `slug`, which reads its clone's `origin`. A tab not
+/// loaded yet keeps its descriptor's label.
 pub fn live_tab_row(
     entry: &TabEntry,
     content: Option<&TabContent>,
@@ -206,7 +207,7 @@ pub fn live_tab_row(
     row
 }
 
-/// The App's tab name for a resolved tab: a branch view by its branch, a
+/// The tab name for a resolved tab: a branch view by its branch, a
 /// remote PR by its repo and number, else the checked-out branch, else the
 /// folder.
 fn tab_name(tab: &ResolvedTab) -> String {
@@ -409,7 +410,7 @@ impl AppRegistry {
 
     /// A change that applied is published even when its save fails: the list
     /// in memory already holds it, and the next save writes it. The failure
-    /// goes out as `CommandFailed`, as the flag-off path logs and carries on.
+    /// goes out as `CommandFailed`, and the list carries on.
     fn apply_tabs(&self, command: AppCommand) -> Result<TabsView, WorkspaceError> {
         let view = {
             let mut state = lock(self.loaded_tabs());
@@ -655,7 +656,7 @@ fn restored_view(file: er_engine::tabs_record::TabsFile) -> TabsView {
     }
 }
 
-/// Applies one tab command to the list. Closing keeps the App's rule: the
+/// Applies one tab command to the list. Closing keeps one rule: the
 /// last tab stays, and closing the active tab focuses its left neighbour.
 fn apply_tab_command(state: &mut TabsView, command: AppCommand) -> Result<(), WorkspaceError> {
     match command {

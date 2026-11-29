@@ -360,12 +360,11 @@ pub enum Command {
     /// Show a loaded tab in the view its History was entered from. A tab not
     /// in History answers at once.
     ExitHistory { key: TabKey },
-    /// List History's next page of commits after those it holds, as the
-    /// App's `k` past the last commit does. A list already whole adds none.
+    /// List History's next page of commits after those it holds, as `k` past
+    /// the last commit asks. A list already whole adds none.
     LoadMoreHistory { key: TabKey },
-    /// Diff a loaded tab against `base`, resolved to a local ref as the App's
-    /// base change resolves it, and reload. A PR with no clone has no base to
-    /// change: its diff comes from GitHub.
+    /// Diff a loaded tab against `base`, resolved to a local ref, and reload.
+    /// A PR with no clone has no base to change: its diff comes from GitHub.
     ChangeBase { key: TabKey, base: String },
     /// Parse the named lazy files of a loaded tab's diff. `expand` also
     /// parses a compacted file in full, and keeps it expanded across loads.
@@ -374,12 +373,11 @@ pub enum Command {
         paths: Vec<String>,
         expand: bool,
     },
-    /// Compact the named files of a loaded tab's diff again, as the App's
-    /// toggle does: their hunks leave the section, and the next loads parse
-    /// them compacted.
+    /// Compact the named files of a loaded tab's diff again: their hunks leave
+    /// the section, and the next loads parse them compacted.
     CompactFiles { key: TabKey, paths: Vec<String> },
     /// Fetch one file of a loaded tab's diff again with `lines` of context,
-    /// as the App's `+` and `-` do. The count holds across reloads in the
+    /// as `+` and `-` ask. The count holds across reloads in the
     /// same view and base. Refused for a remote tab and in History.
     SetFileContext {
         key: TabKey,
@@ -521,23 +519,23 @@ pub enum FlowCommand {
     },
 }
 
-/// What a flow command reads from the App, resolved by the desktop before
-/// sending.
+/// What a flow command reads from the tab and the settings, resolved by the
+/// desktop before sending.
 #[derive(Clone, Debug)]
 pub struct FlowContext {
     /// Live settings: a confirm or a switch to Standard rechecks its model
     /// groups against these.
     pub config: Arc<ErConfig>,
     pub effort: Option<String>,
-    /// The active view, read by the App's own rules for what a flow may
-    /// review, or why it cannot be reviewed. A start or a re-run reviews it.
+    /// The active view, read by the rules for what a flow may review, or why
+    /// it cannot be reviewed. A start or a re-run reviews it.
     /// It may hold the tab's cached diff, so acceptance never reads it.
     pub view: Result<ReviewFlowInputs, String>,
 }
 
 /// The diff acceptance checks a run against. The desktop finds the open tab
 /// that shows the run's captured target and fetches that tab's filtered diff
-/// fresh, by the App's own rules, so acceptance refuses a run whose code has
+/// fresh, so acceptance refuses a run whose code has
 /// moved on even before the tab's cached diff is refreshed.
 #[derive(Clone, Debug)]
 pub struct AcceptanceDiff {
@@ -599,7 +597,7 @@ pub enum ArenaCommand {
     },
 }
 
-/// What an arena effect reads from the tab and the App, resolved by the
+/// What an arena effect reads from the tab and the settings, resolved by the
 /// desktop before sending.
 #[derive(Clone, Debug)]
 pub struct ArenaContext {
@@ -667,8 +665,7 @@ pub struct TabContext {
     pub checkout_root: Option<String>,
     /// The tab's branch diff hash. Question and note writes compute one when
     /// it is empty; `PromoteToNote` and GitHub comments store it as given, so
-    /// an empty value stays empty — the same file contents the flag-off path
-    /// wrote.
+    /// an empty value stays empty.
     pub branch_diff_hash: String,
     /// The tab's parsed diff hash.
     pub diff_hash: String,

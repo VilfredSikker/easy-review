@@ -1,4 +1,4 @@
-//! P71.1 on the flag path.
+//! The mode keys, the mtime sort and the base change (P71.1).
 
 use std::time::{Duration, Instant, SystemTime};
 
@@ -77,7 +77,7 @@ fn worktree_fixture(stage: &[&str]) -> tempfile::TempDir {
     repo
 }
 
-/// Mode keys and the mtime sort draw as the App's.
+/// Mode keys and the mtime sort match their parity goldens.
 #[test]
 fn mode_keys_and_the_mtime_sort_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -93,7 +93,7 @@ fn mode_keys_and_the_mtime_sort_draw_like_the_app() {
     });
 }
 
-/// A watched change refreshes its tab, with the App's notices.
+/// A watched change refreshes its tab, with the watcher's notices.
 #[test]
 fn the_watcher_refreshes_its_tab_and_counts_cleared_marks() {
     let repo = fixture(2);
@@ -195,7 +195,7 @@ fn target_is_every_tabs_base() {
     });
 }
 
-/// A session saved in another view restores there, as the App's.
+/// A session saved in another view restores there.
 #[test]
 fn a_session_saved_in_another_view_restores_there_like_the_app() {
     let _golden = super::parity::guard();

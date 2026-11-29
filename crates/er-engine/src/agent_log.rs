@@ -1,6 +1,6 @@
 //! The agent log: the lines a running agent reports, as the TUI's panel and
-//! the desktop's task log show them. Always compiled, so a host with no App
-//! can launch a tab command and read its log.
+//! the desktop's task log show them. Always compiled, so any host can launch
+//! a tab command and read its log.
 
 use er_agent::job::JobProgress;
 

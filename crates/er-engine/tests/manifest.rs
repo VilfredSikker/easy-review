@@ -1,6 +1,5 @@
-//! The engine has one half: no `ui` feature and none of the App's
-//! dependencies. A re-added feature would bring back a build only some crates
-//! see, which is what the App's removal took away (ADR 0068).
+//! The engine has one half: no `ui` feature and none of its dependencies. A
+//! re-added feature would bring back a build only some crates see (ADR 0068).
 
 use toml::Value;
 

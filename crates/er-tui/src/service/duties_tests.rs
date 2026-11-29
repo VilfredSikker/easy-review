@@ -1,6 +1,6 @@
-//! The start and loop duties the App's `main` and `run_app` carry: the
-//! update notice, the gh check, the first-launch notice, the resume hint and
-//! the "AI data refreshed" notice (P75.4).
+//! The start and loop duties: the update notice, the gh check, the
+//! first-launch notice, the resume hint and the "AI data refreshed" notice
+//! (P75.4).
 
 use std::path::Path;
 use std::sync::{mpsc, Arc};
@@ -36,7 +36,7 @@ fn shown(shell: &mut Shell) -> String {
 }
 
 /// The update check answers on its own time: the frames and keys before it
-/// do not wait, and once it lands the status bar shows it as the App's does.
+/// do not wait, and once it lands the status bar shows it.
 #[test]
 fn the_update_notice_lands_without_holding_a_frame() {
     let _golden = super::parity::guard();
@@ -78,8 +78,8 @@ fn ports_with(github: &Arc<FakeGitHub>) -> Ports {
     }
 }
 
-/// A `--remote` or `--pr` start checks `gh` first and stops with its error,
-/// as the App's; a start on paths alone never asks.
+/// A `--remote` or `--pr` start checks `gh` first and stops with its error;
+/// a start on paths alone never asks.
 #[test]
 fn a_remote_or_pr_start_checks_gh_first() {
     let repo = fixture(1);
@@ -122,7 +122,7 @@ fn first_launch_dirs() -> (tempfile::TempDir, std::path::PathBuf, std::path::Pat
 }
 
 /// The engine's first-launch notice shows on the status line for the long
-/// dwell, as the App's `notify_long`, and a second launch has none.
+/// dwell, and a second launch has none.
 #[test]
 fn the_first_launch_notice_shows_once_for_longer() {
     let repo = fixture(1);
@@ -152,7 +152,7 @@ fn the_first_launch_notice_shows_once_for_longer() {
     });
 }
 
-/// On exit the flag path gives the App's `er <args>` line: none for one
+/// On exit the TUI gives the `er <args>` line: none for one
 /// working tab, both roots for two, and `--remote` with the URLs when every
 /// tab is a remote PR.
 #[test]
@@ -193,8 +193,7 @@ fn the_resume_hint_matches_the_app() {
 }
 
 /// An outside write to the active tab's sidecars says "✓ AI data refreshed"
-/// once its reload lands, as the App's poll does for the same write; the
-/// reloads that find nothing say nothing.
+/// once its reload lands; the reloads that find nothing say nothing.
 #[test]
 fn an_outside_ai_write_says_the_data_refreshed() {
     let repo = fixture(1);

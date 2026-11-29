@@ -431,8 +431,8 @@ fn a_restore_with_no_saved_tabs_opens_the_launch_root() {
     });
 }
 
-/// Opening a PR that is already open selects its tab, as the flag-off open
-/// does, instead of adding a second tab for it.
+/// Opening a PR that is already open selects its tab instead of adding a
+/// second tab for it.
 #[test]
 fn opening_an_open_pr_selects_its_tab() {
     with_storage(|dir| {

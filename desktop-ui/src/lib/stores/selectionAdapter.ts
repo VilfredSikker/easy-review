@@ -7,13 +7,13 @@ type Args = Record<string, unknown>;
 
 interface SelectionAdapterDeps {
   activeKey: () => TabKey | null;
-  /** Whether the page draws the active tab from `diff(tab)`; until it does the App's selection stays. */
+  /** Whether the page draws the active tab from `diff(tab)`; until it does the view's own selection stays. */
   drawsFromDiff: () => boolean;
   /** The snapshot the page shows, with the diff and the marks laid over it. */
   shown: () => PageView | null;
 }
 
-/** The moves the old commands made on the App, by command name. */
+/** The selection moves, by the old command names. */
 const MOVES = new Set(["select_file", "next_file", "prev_file", "next_hunk", "prev_hunk", "jump_to_unreviewed"]);
 
 /**
@@ -33,7 +33,7 @@ export class SelectionAdapter {
     return this.deps.activeKey();
   }
 
-  /** `snap` with the page's selection in place of the App's. */
+  /** `snap` with the page's selection laid over it. */
   overlay(snap: PageView): PageView {
     const tab = this.owns();
     if (tab === null) return snap;

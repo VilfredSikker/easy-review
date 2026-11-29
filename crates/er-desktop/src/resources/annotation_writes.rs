@@ -1,6 +1,6 @@
-//! The annotation writes on the flag path: each names the tab the page
+//! The annotation writes: each names the tab the page
 //! painted it on, and the view `annotations(tab)` named when it did, and goes
-//! to that tab's own workspace with no App lock. A key the registry no longer
+//! to that tab's own workspace. A key the registry no longer
 //! lists answers `NotFound`; a tab that shows another view since refuses
 //! the write. Which tab is active does not matter: the page may still show
 //! the tab the registry left, and the write lands there.

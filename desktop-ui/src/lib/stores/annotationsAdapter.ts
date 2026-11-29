@@ -120,7 +120,7 @@ export class AnnotationsAdapter {
     return held ? this.ai(held).threads : null;
   }
 
-  /** `raw` with the resources' fields in place of the App's, when the page holds them. */
+  /** `raw` with the resources' fields laid over it, when the page holds them. */
   overlay(raw: PageView): PageView {
     const held = this.held();
     if (!held) return raw;

@@ -349,8 +349,7 @@ fn no_sidebar_resource_says_what_is_active() {
     }
 }
 
-/// The owner reads its own sources and never the App, so it can move into
-/// the service.
+/// The owner reads its own sources and names no desktop state.
 #[test]
 fn the_owner_never_names_the_app() {
     let text = production_source("src/app_records/app_owner.rs");

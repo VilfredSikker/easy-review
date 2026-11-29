@@ -23,7 +23,7 @@ function wireItem(id: string, readAtMs: number | null): InboxItem {
   };
 }
 
-/** The snapshot's inbox, which the flag-off page reads. */
+/** An inbox row as the page reads it. */
 function snapshotItem(id: string): InboxItemView {
   return { ...inboxItemFromWire(wireItem(id, null)), read_at_ms: null };
 }

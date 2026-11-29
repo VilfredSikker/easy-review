@@ -1,4 +1,4 @@
-//! The flag-on Open hub (`o`): the App's rows, one function per section.
+//! The Open hub (`o`): its rows, one function per section.
 //! "Switch worktree" reads the worktree list the hub's opening asked the
 //! service for, so it stays disabled until that list lands.
 
@@ -111,9 +111,8 @@ fn navigate_rows(content: &TabContent, worktrees: Option<usize>) -> Vec<Row> {
     ]
 }
 
-/// The Stack section, from the PR section's stack as `stack_hub_items`
-/// maps the App's: nothing to read, a lookup on the way (`reading`), or the
-/// stack's rows and "Refresh stack".
+/// The Stack section, from the PR section's stack: nothing to read, a lookup
+/// on the way (`reading`), or the stack's rows and "Refresh stack".
 fn stack_rows(content: &TabContent, reading: bool) -> Vec<Row> {
     if er_service::stack_source_of(content).is_none() {
         let reason = "Not available — this branch isn't checked out";
@@ -174,7 +173,7 @@ fn current_pr_rows(content: &TabContent) -> Vec<Row> {
 }
 
 impl OpenHub {
-    /// The hub as the App opens it on this tab, on its first enabled row.
+    /// The hub as it opens on this tab, on its first enabled row.
     /// `reading`: a stack lookup for the tab is on the way.
     pub fn open(content: &TabContent, reading: bool, worktrees: Option<usize>) -> Self {
         let mut rows = navigate_rows(content, worktrees);
@@ -195,7 +194,7 @@ impl OpenHub {
     }
 
     /// Builds the rows again once the tab's PR section moved or a lookup
-    /// landed, keeping the cursor, as the App does when its lookup lands.
+    /// landed, keeping the cursor.
     pub fn follow(&mut self, content: &TabContent, reading: bool, worktrees: Option<usize>) {
         let now = (content.key, content.pr.revision, reading, worktrees);
         if self.built == now || self.built.0 != content.key {

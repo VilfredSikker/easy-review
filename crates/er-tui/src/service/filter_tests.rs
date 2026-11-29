@@ -1,6 +1,6 @@
-//! The flag-on filter and search (P70.2): the keys, the history overlay,
-//! the filtered count, the repo's rule tables, `--filter` against a saved
-//! session, and the snap off a hidden watched file, each as the App does.
+//! The filter and search (P70.2): the keys, the history overlay, the
+//! filtered count, the repo's rule tables, `--filter` against a saved
+//! session, and the snap off a hidden watched file.
 
 use std::time::{Duration, Instant};
 
@@ -64,8 +64,8 @@ fn both(storage: &std::path::Path, run: impl FnOnce(&mut Shell, &mut Highlighter
 }
 
 /// Typing a filter, picking a preset from the history overlay, opening it
-/// again with both filters listed, and clearing draw as the App draws, and
-/// leave the same filter and history.
+/// again with both filters listed, and clearing draw as their parity goldens
+/// hold, and leave the filter and history they hold.
 #[test]
 fn filter_keys_and_history_match_the_app() {
     let _golden = super::parity::guard();
@@ -143,7 +143,7 @@ fn a_kind_filter_reads_the_repo_tables() {
 }
 
 /// `--filter` applies before the session: with no session it holds, and a
-/// saved filter from the same diff replaces it and its history, as on the App.
+/// saved filter from the same diff replaces it and its history.
 #[test]
 fn a_start_filter_yields_to_a_saved_one_like_the_app() {
     let _golden = super::parity::guard();
@@ -172,7 +172,7 @@ fn a_start_filter_yields_to_a_saved_one_like_the_app() {
 }
 
 /// A search that hides the selected watched file selects the first diff
-/// file it keeps, as the App's snap does.
+/// file it keeps.
 #[test]
 fn a_search_that_hides_a_watched_file_snaps_like_the_app() {
     let _golden = super::parity::guard();
@@ -193,8 +193,8 @@ fn a_search_that_hides_a_watched_file_snaps_like_the_app() {
     });
 }
 
-/// The filter runs on the view state: no flag-on module calls the App
-/// tab's filter or snap, or reads its rules.
+/// The filter runs on the view state: no TUI module calls a tab's own
+/// filter or snap, or reads its rules.
 #[test]
 fn the_filter_runs_on_the_view_state() {
     let banned = [

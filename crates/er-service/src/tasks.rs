@@ -1,12 +1,12 @@
 //! The background agent tasks: review lenses, tours, diagrams, importance
-//! ranking, sidebar triage and the tab commands, queued and run here with no
-//! App. A front end lists each task's row, and reads its output lines per
+//! ranking, sidebar triage and the tab commands, queued and run here. A front
+//! end lists each task's row, and reads its output lines per
 //! task or per bucket, so a line moves no row clock.
 //!
 //! The host is app-wide: sidebar triage runs on a PR no tab shows, so no
-//! workspace actor holds it, and the cap and the queue are app-wide, as the
-//! App's are. A task launches through `StageJob` on the one slot pool every
-//! agent shares, as the App's and the actors' flows do. Its outputs reach the
+//! workspace actor holds it, and the cap and the queue are app-wide. A task
+//! launches through `StageJob` on the one slot pool every agent shares, as
+//! the actors' flows do. Its outputs reach the
 //! tabs' content through `ReloadSidecars`, since the agent's writes move the
 //! sidecars' stamps. What only one front end does when a task moves (its
 //! notices, its inbox) comes in through [`TaskHooks`] (ADR 0074).
@@ -158,7 +158,7 @@ impl TaskHost {
     }
 
     /// Whether a task that writes into `er_dir` is queued or running there.
-    /// A review flow counts these as its bucket's producers, as the App did.
+    /// A review flow counts these as its bucket's producers.
     pub fn writes_into(&self, er_dir: &str) -> bool {
         self.lock().iter().any(|task| {
             task.target.er_dir == er_dir
@@ -228,8 +228,8 @@ impl TaskHost {
 
 /// Has the settings view read the repo's rules again after an importance run
 /// committed them, so `risk(key)` moves, and refreshes every loaded tab on
-/// the repo through `refresh`, so its diff reads the new table at once, as
-/// the App's `sync_repo_rules_to_tabs` handed them on. A load replaces the
+/// the repo through `refresh`, so its diff reads the new table at once. A
+/// load replaces the
 /// paths the view resolves, so it sends a loaded tab's paths on that repo,
 /// the active tab's first. It waits on the settings actor, so it runs on the
 /// task's worker, never on a front end's loop. A failed load is answered
@@ -372,8 +372,8 @@ pub fn enqueue(host: &TaskHost, hooks: &TaskHooks, launch: Launch) -> Result<Str
 
 /// Lists a tab command that `launch` starts through the agent launcher
 /// (`er_engine::agent_prompt`), and records its lines and its outcome. It
-/// takes no queue slot: the runner waits for an agent slot itself, as the
-/// App's tab commands do. The same command on the same bucket is refused
+/// takes no queue slot: the runner waits for an agent slot itself. The same
+/// command on the same bucket is refused
 /// while one runs. Answers the task's id.
 pub fn hold_agent(
     host: &TaskHost,

@@ -492,7 +492,7 @@ fn sorted_file_findings(
 
 /// The findings the File panel draws for `path`, top to bottom: the rows
 /// that pass the Gate, with duplicates collapsed and security first. The
-/// flag path's panel j/k steps through this list.
+/// panel's j/k steps through this list.
 pub fn drawn_file_findings<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     layers: &er_service::front_end::ai::InlineLayers,
@@ -507,8 +507,8 @@ pub fn drawn_file_findings<'a>(
 
 /// The File panel's finding rows for `path`, as the security group and the
 /// rest: the findings that pass the Gate, in the panel's order, with
-/// duplicates collapsed. The renderer draws these, and the flag path's j/k
-/// steps through them.
+/// duplicates collapsed. The renderer draws these, and the panel's j/k steps
+/// through them.
 fn file_finding_rows<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     layers: &er_service::front_end::ai::InlineLayers,
@@ -1444,7 +1444,7 @@ mod tests {
     }
 
     /// The rows the File panel draws for a file, top to bottom, are the list
-    /// the flag path's j/k steps through: the Gate, the order, the collapsed
+    /// the panel's j/k steps through: the Gate, the order, the collapsed
     /// duplicate and the security group come from one place.
     #[test]
     fn the_drawn_finding_rows_are_the_step_list() {

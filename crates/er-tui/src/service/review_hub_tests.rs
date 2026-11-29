@@ -1,4 +1,4 @@
-//! The flag-on review submission (P68.2, D3) against a scripted GitHub: the
+//! The review submission (P68.2, D3) against a scripted GitHub: the
 //! composer's review kind, the review hub's read, remove, refresh and
 //! submit, and the review draft in the session file.
 

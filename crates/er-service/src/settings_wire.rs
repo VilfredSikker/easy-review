@@ -1,7 +1,7 @@
 //! The settings actor's view and commands in their wire form.
 //!
-//! The wire types mirror the engine's field for field, so the flag-off
-//! commands and the `settings` resource answer the same JSON.
+//! The wire types mirror the engine's field for field, so the `settings`
+//! resource answers the engine's shape.
 
 use er_engine::config::{
     AiModelInfo, AiProviderInfo, ConfigFieldValue, ConfigHubFieldDto, DisplayConfig, FeatureFlags,

@@ -114,8 +114,8 @@ pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
 
 #[cfg(test)]
 mod tests {
-    /// The renderers read only the `Screen`: no module here names the App or
-    /// a tab's state, or calls a port. Test modules and comments are skipped.
+    /// The renderers read only the `Screen`: no module here names app or tab
+    /// state, or calls a port. Test modules and comments are skipped.
     #[test]
     fn renderers_name_no_app_type_and_call_no_port() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui");

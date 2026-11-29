@@ -1,4 +1,4 @@
-//! `diff(tab)` on the flag path: a listed tab's file list and diff summary,
+//! `diff(tab)`: a listed tab's file list and diff summary,
 //! answered from the content its workspace last published.
 //!
 //! A fetch never waits on an actor (ADR 0067). A loaded key answers its
@@ -280,9 +280,8 @@ fn sync_pr(
 }
 
 /// Warms the open cache for a synced local PR at the head its diff now
-/// shows, so the next open of it reads the cache, as the flag-off sync
-/// stores it. The registry fetches the diff on its own thread. A remote
-/// tab's diff has no local open key.
+/// shows, so the next open of it reads the cache. The registry fetches the
+/// diff on its own thread. A remote tab's diff has no local open key.
 fn remember_synced_diff(
     desktop: &DesktopState,
     project: &er_service::app_records::projects::ProjectRecord,
@@ -344,8 +343,7 @@ fn sync_branch(
     sync_each(desktop, &keys, effects)
 }
 
-/// Syncs each tab; one that fails is logged and the rest go on, as the App's
-/// syncs do.
+/// Syncs each tab; one that fails is logged and the rest go on.
 fn sync_each(
     desktop: &DesktopState,
     keys: &[TabKey],

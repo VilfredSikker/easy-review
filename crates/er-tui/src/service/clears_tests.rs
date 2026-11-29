@@ -1,5 +1,5 @@
-//! The flag-on clears (P72.3): `z` and `Z` ask and clear as on the App path;
-//! `Z` follows the service's rule and also takes the professor and expert
+//! The clears (P72.3): `z` and `Z` ask and clear as their parity goldens
+//! hold; `Z` follows the service's rule and also takes the professor and expert
 //! results; a clear is refused while a review flow holds the bucket, holds
 //! the bucket's admission while it runs, and says so when the bucket is busy.
 
@@ -87,7 +87,7 @@ fn notice(shell: &Shell) -> Option<&str> {
 }
 
 /// `z` and `Z`, cancelled and then confirmed, draw their prompts and
-/// notices as the App's, and leave both buckets without the drafts or the
+/// notices, and leave both buckets without the drafts or the
 /// review.
 #[test]
 fn z_and_shift_z_ask_and_clear_like_the_app() {
@@ -249,8 +249,7 @@ fn a_busy_bucket_refuses_the_clear_and_says_so() {
     });
 }
 
-/// The keys open no clear prompt on a remote tab, as the App's; the hub
-/// rows do, as the App's hub does.
+/// The keys open no clear prompt on a remote tab; the hub rows do.
 #[test]
 fn the_keys_open_no_clear_prompt_on_a_remote_tab() {
     let repo = fixture(1);
@@ -275,8 +274,8 @@ fn the_keys_open_no_clear_prompt_on_a_remote_tab() {
     });
 }
 
-/// The AI hub's two Cleanup rows open their own clears' prompts, with the
-/// App's counts, and the frame draws the prompt.
+/// The AI hub's two Cleanup rows open their own clears' prompts, with their
+/// counts, and the frame draws the prompt.
 #[test]
 fn the_hub_cleanup_rows_ask_before_their_clears() {
     let repo = fixture(1);
@@ -323,7 +322,7 @@ fn the_hub_cleanup_rows_ask_before_their_clears() {
     });
 }
 
-/// No flag-on module calls a clear helper or the admission check itself:
+/// No TUI module calls a clear helper or the admission check itself:
 /// every clear goes to the service as a command.
 #[test]
 fn flag_on_modules_send_every_clear_to_the_service() {

@@ -1,6 +1,4 @@
-//! The three resource commands. The default build registers them too, as
-//! every flag-on command has a flag-off twin, and answers each as
-//! unsupported.
+//! The three resource commands.
 
 use er_protocol::{Ack, Command, ErError, Resource, ResourceKey, ResourceVersion, Versioned};
 use tauri::State;

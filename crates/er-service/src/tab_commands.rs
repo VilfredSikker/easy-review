@@ -50,7 +50,7 @@ fn tab_command(run: &RunTab<'_>, command: TabCommand) -> Result<(), ErError> {
     agent(run, target, command.name(), &prompt)
 }
 
-/// By the App's rules: a remote tab names its PR, a local tab its git view.
+/// A remote tab names its PR, a local tab its git view.
 pub fn tab_command_prompt(content: &TabContent, command: TabCommand) -> Result<String, ErError> {
     let tab = &content.tab;
     let output_dir = &content.context.er_dir;

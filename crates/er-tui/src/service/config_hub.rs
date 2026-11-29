@@ -1,4 +1,4 @@
-//! The flag-on config hub. Its rows are built from the settings view and
+//! The config hub. Its rows are built from the settings view and
 //! rebuilt whenever the view's revision moves; each edit goes to the settings
 //! actor as a command, which owns the write and the save (ADR 0069).
 
@@ -68,7 +68,7 @@ impl ConfigHub {
     }
 
     /// Rebuilds the rows once the settings revision moves, keeping the
-    /// selection on a row as the App's rebuild after a write does.
+    /// selection on a row.
     pub fn sync(&mut self, view: &SettingsView) {
         if view.revision == self.revision {
             return;

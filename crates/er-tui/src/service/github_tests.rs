@@ -1,6 +1,6 @@
-//! The flag-on GitHub writes (P68.1) against a scripted GitHub: the pull,
-//! the approval, the GitHub composer and the PR-wide comment, and the start's
-//! PR probe. The App runs beside the flag path where the two must match.
+//! The GitHub writes (P68.1) against a scripted GitHub: the pull, the
+//! approval, the GitHub composer and the PR-wide comment, and the start's
+//! PR probe.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -60,7 +60,7 @@ pub(super) fn ports(github: &Arc<FakeGitHub>) -> Ports {
     }
 }
 
-/// The flag path on one working tab of `repo`, loaded.
+/// The TUI on one working tab of `repo`, loaded.
 pub(super) fn working(repo: &tempfile::TempDir, github: &Arc<FakeGitHub>, config: &Path) -> Shell {
     let args = Args {
         paths: vec![path_of(repo)],
@@ -254,7 +254,7 @@ pub(super) fn overview(author: &str) -> PrOverviewData {
 
 /// "Approve PR", then `y`: one Approve review goes to GitHub through the
 /// actor, a second confirm while it is in flight sends nothing, and the
-/// App's notice shows.
+/// approval's notice shows.
 #[test]
 fn approve_sends_one_approve_decision() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -309,7 +309,7 @@ fn step(shell: &mut Shell, hl: &mut Highlighter, event: KeyEvent) {
 }
 
 /// On a tab the probe found PR-less, `c` and "Comment on PR" refuse with
-/// the App's message and draw as the App's held state draws.
+/// their message and draw the held state.
 #[test]
 fn a_tab_known_to_have_no_pr_refuses_the_github_composer() {
     let _golden = super::parity::guard();
@@ -427,8 +427,8 @@ fn comment_on_pr_posts_pr_wide_once() {
     });
 }
 
-/// A GitHub line comment on a deleted line posts and records as the App's
-/// does, and the frames match.
+/// A GitHub line comment on a deleted line posts and records, and the
+/// frames match their parity goldens.
 #[test]
 fn a_github_line_comment_posts_like_the_app() {
     let _golden = super::parity::guard();
@@ -542,9 +542,9 @@ fn r_on_a_posted_comment_replies_in_its_thread() {
     });
 }
 
-/// `e` on your posted comment edits it on GitHub, then its row, as the
-/// App's `update_comment_text` does; a refused edit keeps the row and the composer, and a
-/// second Enter while the edit is in flight sends nothing.
+/// `e` on your posted comment edits it on GitHub, then its row; a refused edit
+/// keeps the row and the composer, and a second Enter while the edit is in
+/// flight sends nothing.
 #[test]
 fn e_on_a_posted_comment_edits_it_on_github_first() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -642,8 +642,8 @@ fn an_adopted_earlier_version_drops_the_client_id() {
     }
 }
 
-/// Every GitHub write goes through the service: no flag-on module calls the
-/// port's writes or the App's approve, and the PR probe is the one GitHub
+/// Every GitHub write goes through the service: no TUI module calls the
+/// port's writes or an approve of its own, and the PR probe is the one GitHub
 /// read a module makes, in its own module, which calls nothing else.
 #[test]
 fn github_writes_reach_github_only_through_the_service() {
@@ -681,8 +681,7 @@ fn github_writes_reach_github_only_through_the_service() {
 }
 
 /// A GitHub comment on a branch whose PR lookup fails keeps the composer
-/// and its text, and says it was not posted: the flag path's twin of the
-/// App's `a_post_whose_pr_lookup_fails_keeps_the_text`.
+/// and its text, and says it was not posted.
 #[test]
 fn a_comment_whose_pr_lookup_fails_keeps_its_text() {
     let repo = fixture(1);

@@ -1,7 +1,7 @@
-//! The flag-on clears (P72.3). `z`, `Z` and the AI hub's two Cleanup rows
-//! ask first, with the App's counts; `y` sends the clear to the tab's actor,
-//! whose effect holds the bucket's admission while it deletes. Where the
-//! App reports a clear that never ran, a refusal here says why.
+//! The clears (P72.3). `z`, `Z` and the AI hub's two Cleanup rows ask
+//! first, with their counts; `y` sends the clear to the tab's actor, whose
+//! effect holds the bucket's admission while it deletes. A clear that never
+//! ran is refused, and the refusal says why.
 
 use er_service::{Command, ReviewArtifact, TabContent};
 
@@ -15,8 +15,8 @@ pub enum Clear {
     Reviews,
 }
 
-/// The prompt a clear opens. The keys open none on a remote tab, as on the
-/// App; the hub rows skip that check there too.
+/// The prompt a clear opens. The keys open none on a remote tab; the hub rows
+/// skip that check there too.
 pub fn ask(clear: Clear, content: &TabContent, from_key: bool) -> Option<Ask> {
     if from_key && content.tab.identity().is_remote() {
         return None;
@@ -45,7 +45,7 @@ pub fn command(clear: Clear, content: &TabContent) -> Command {
     }
 }
 
-/// The App's notice once the clear lands.
+/// The notice once the clear lands.
 pub const fn landed(clear: Clear) -> &'static str {
     match clear {
         Clear::QuestionsAndNotes => "Questions & notes cleared",
@@ -54,7 +54,7 @@ pub const fn landed(clear: Clear) -> &'static str {
 }
 
 /// What a refused clear says: a review flow holds the bucket, or the bucket
-/// is busy. The App's review clear words its refusal the same way.
+/// is busy.
 pub fn refused(clear: Clear, error: &str) -> String {
     match clear {
         Clear::QuestionsAndNotes => format!("Questions & notes clear skipped: {error}"),

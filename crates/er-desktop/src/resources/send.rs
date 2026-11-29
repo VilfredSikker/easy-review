@@ -230,8 +230,8 @@ fn apply_elsewhere(
     }
 }
 
-/// "Codex: 12 models", what the page showed after a refresh with the flag
-/// off; none for a provider the view does not list.
+/// "Codex: 12 models", what the page shows after a refresh; none for a
+/// provider the view does not list.
 fn model_count(view: &er_service::SettingsView, provider_id: &str) -> Option<String> {
     let provider = view.hub.providers.iter().find(|p| p.id == provider_id)?;
     Some(format!(

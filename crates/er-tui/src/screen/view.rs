@@ -49,8 +49,7 @@ pub enum InputMode<'a> {
     Commit,
     RemoteUrl,
     BaseBranch,
-    /// The pending review's summary; only the flag path's review hub asks
-    /// for it.
+    /// The pending review's summary, which the review hub asks for.
     ReviewSummary,
 }
 
@@ -72,7 +71,7 @@ pub enum ConfirmAction<'a> {
     RunAgentQuestions,
     RunAgentNotes,
     ApprovePR,
-    /// A comment of the pending review; only the flag path asks.
+    /// A comment of the pending review.
     RemoveReviewComment,
 }
 
@@ -109,8 +108,8 @@ impl HubKind {
 }
 
 /// One row of a modal hub. The renderer needs to know only whether a row
-/// opens a stacked PR, which has a second key, so the action itself stays in
-/// the App.
+/// opens a stacked PR, which has a second key, so the action itself stays
+/// with the hub that built the row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HubItem {
     pub label: String,
@@ -135,7 +134,7 @@ pub struct ConfigEditState<'a> {
     pub buffer: &'a String,
 }
 
-/// The open popup. Lists whose rows are App types are held as converted rows
+/// The open popup. Lists whose rows are engine types are held as converted rows
 /// by the view cache; every other list is borrowed.
 #[derive(Debug, Clone, Copy)]
 pub enum OverlayData<'a> {

@@ -69,7 +69,7 @@ pub struct TabView<'a> {
     pub show_watched: bool,
     pub watched_count: usize,
     pub comment_type: CommentType,
-    /// The comment joins the pending review; only the flag path drafts one.
+    /// The comment joins the pending review.
     pub comment_review: bool,
     pub comment_reply_to: Option<&'a str>,
     pub comment_finding_ref: Option<&'a str>,
@@ -141,7 +141,7 @@ pub struct SectionData<'a> {
     pub reviewed: &'a HashMap<String, String>,
     pub pr: Option<&'a PrOverviewData>,
     /// The published AI section's state: the threads, their order and counts
-    /// come from its engine methods, as on the App path.
+    /// come from its engine methods.
     pub ai: &'a AiState,
     /// Reviewed and total files, from the reviewed builder.
     pub reviewed_count: (usize, usize),

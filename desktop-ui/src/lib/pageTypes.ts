@@ -789,9 +789,7 @@ export interface PageView {
    */
   pr_diff_head_oid?: string | null;
   /**
-   * Local PR tab in the local branch view of a live checkout. Sent on every
-   * snapshot; a chrome-only one omits `unstaged_files`, which
-   * `mergeChromeSnapshot` carries over from the last full build.
+   * Local PR tab in the local branch view of a live checkout.
    */
   local_branch_divergence?: LocalBranchDivergence | null;
   branch: string;

@@ -1,6 +1,6 @@
 //! The Open hub's worktree picker and folder browser. The worktrees come
 //! from the list the hub's opening asked the service for; a folder is one
-//! local directory read, made on the loop at the key press as the App's.
+//! local directory read, made on the loop at the key press.
 
 use er_service::front_end::dir_browse::read_directory;
 use er_service::front_end::git::Worktree;
@@ -47,7 +47,7 @@ pub struct Directory {
 }
 
 impl Directory {
-    /// The browser on the parent of the tab's repo root, as the App's starts.
+    /// The browser on the parent of the tab's repo root.
     pub fn open(repo_root: &str) -> Self {
         let parent = std::path::Path::new(repo_root).parent();
         let start = parent.map_or_else(|| "/".to_string(), |p| p.to_string_lossy().to_string());

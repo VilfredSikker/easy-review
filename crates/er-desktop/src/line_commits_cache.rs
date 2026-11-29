@@ -1,8 +1,5 @@
-//! The "Mark lines" attribution cache, kept apart from its command.
-//!
-//! `DesktopState` holds this cache, and the command that fills it lives under
-//! `commands`, which reaches the App. Keeping the type here lets `state.rs`
-//! name it without depending on `commands`.
+//! The "Mark lines" attribution cache. `DesktopState` holds it, and
+//! `direct/line_commits.rs` fills it from the blame it runs.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -22,7 +19,7 @@ pub(crate) struct CacheKey {
     pub(crate) working_tree: bool,
     pub(crate) path: String,
     pub(crate) old_path: Option<String>,
-    /// The file's `FileSnapshot.cache_key`.
+    /// The file's `FileRow.cache_key`.
     pub(crate) hunks_key: String,
 }
 
@@ -71,33 +68,5 @@ mod tests {
         assert_eq!(lru.entries.len(), CACHE_CAP);
         assert!(lru.get(&key(0)).is_none());
         assert!(lru.get(&key(CACHE_CAP)).is_some());
-    }
-
-    /// `DesktopState` and the modules that take it stay off `commands`, which
-    /// reaches the App; this cache module stays off the App itself.
-    #[test]
-    fn state_and_its_modules_do_not_import_commands() {
-        let production = |src: &'static str| src.split("#[cfg(test)]").next().unwrap_or(src);
-        let scanned = [
-            ("state.rs", production(include_str!("state.rs"))),
-            (
-                "github_image.rs",
-                production(include_str!("github_image.rs")),
-            ),
-            (
-                "line_commits_cache.rs",
-                production(include_str!("line_commits_cache.rs")),
-            ),
-        ];
-        for (name, source) in scanned {
-            assert!(
-                !source.contains("crate::route_helpers"),
-                "{name} imports crate::route_helpers"
-            );
-        }
-        let cache = scanned[2].1;
-        for name in ["AppState", "er_engine::app"] {
-            assert!(!cache.contains(name), "line_commits_cache.rs names {name}");
-        }
     }
 }

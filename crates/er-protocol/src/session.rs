@@ -5,9 +5,6 @@ use ts_rs::TS;
 /// load error, the active-branch watcher, the app version, the last update
 /// check and the reviewer list. The settings actor owns the first two, the
 /// desktop the rest.
-///
-/// Field names follow the snapshot's, so the flag-off and flag-on reads have
-/// one shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Session {
     /// The saved default selection as one label: provider, model and effort.

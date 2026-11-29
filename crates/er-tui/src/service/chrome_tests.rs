@@ -1,5 +1,5 @@
-//! The chrome keys on the flag path (P75.3): the Help hub, the tab close,
-//! the two widths and the split diff's focus, each against the App.
+//! The chrome keys (P75.3): the Help hub, the tab close, the two widths and
+//! the split diff's focus, each against its parity golden.
 
 use std::time::{Duration, Instant};
 
@@ -20,7 +20,7 @@ fn press(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     step(shell, hl, KeyEvent::new(code, KeyModifiers::NONE));
 }
 
-/// `?` opens the Help hub as the App's: the same rows, the cursor skipping
+/// `?` opens the Help hub: its rows, the cursor skipping
 /// headers both ways, and Enter or Esc closing it.
 #[test]
 fn the_help_hub_draws_and_moves_like_the_app() {
@@ -55,7 +55,7 @@ fn the_help_hub_draws_and_moves_like_the_app() {
     });
 }
 
-/// `x` closes the active tab as the App's: the tab that moves into its place
+/// `x` closes the active tab: the tab that moves into its place
 /// takes focus and loads, the status line names the closed tab, the closed
 /// tab's content leaves its actor, and the last tab stays.
 #[test]
@@ -118,7 +118,7 @@ fn closing_a_tab_focuses_the_next_and_drops_its_content() {
     });
 }
 
-/// `<`, `>`, `{` and `}` move the widths as the App's: each held to its
+/// `<`, `>`, `{` and `}` move the widths: each held to its
 /// range and to a diff at least 20 columns wide at the drawn width.
 #[test]
 fn the_width_keys_hold_the_apps_limits() {
@@ -151,7 +151,7 @@ fn the_width_keys_hold_the_apps_limits() {
 
 /// With the split diff on, Tab moves the cursor's side, `l`, `h` and Home
 /// scroll that side, and a question started on the old side takes its line
-/// and `LEFT`, as the App's.
+/// and `LEFT`.
 #[test]
 fn the_split_diff_focus_and_scroll_follow_the_app() {
     let _golden = super::parity::guard();
@@ -209,8 +209,8 @@ fn the_split_diff_focus_and_scroll_follow_the_app() {
     });
 }
 
-/// Up and Shift+Up move the cursor and the selection's end up, as the
-/// App's, after Down and Shift+Down move them down.
+/// Up and Shift+Up move the cursor and the selection's end up, after Down and
+/// Shift+Down move them down.
 #[test]
 fn up_and_shift_up_move_like_the_app() {
     let _golden = super::parity::guard();
@@ -242,7 +242,7 @@ fn up_and_shift_up_move_like_the_app() {
 }
 
 /// `w` starts and stops the watch, the scroll keys move the diff, and a
-/// panel's line keys and Esc act, each as on the App.
+/// panel's line keys and Esc act, each as its parity golden holds.
 #[test]
 fn the_watch_scroll_and_panel_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -277,8 +277,7 @@ fn the_watch_scroll_and_panel_keys_draw_like_the_app() {
     });
 }
 
-/// A Verify row whose command is not set says where to set it, as the
-/// App's disabled row does.
+/// A Verify row whose command is not set says where to set it.
 #[test]
 fn an_unset_verify_row_says_why_like_the_app() {
     let _golden = super::parity::guard();
@@ -300,7 +299,7 @@ fn with(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
     KeyEvent::new(code, modifiers)
 }
 
-/// The composer's new line, its scroll keys and Esc, as on the App.
+/// The composer's new line, its scroll keys and Esc.
 #[test]
 fn the_composer_line_scroll_and_cancel_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -354,7 +353,7 @@ fn to_open_row(shell: &mut Shell, label: &str) {
     panic!("no row {label}");
 }
 
-/// Each one-line field takes Backspace and Esc as the App's: search,
+/// Each one-line field takes Backspace and Esc: search,
 /// filter, the commit message, the compare base and the remote PR URL.
 #[test]
 fn one_line_fields_take_backspace_and_esc_like_the_app() {
@@ -432,7 +431,8 @@ fn to_git_row(shell: &mut Shell, hl: &mut Highlighter, label: &str) {
     panic!("no row {label}");
 }
 
-/// The Git hub's stage, stage-all, refresh and push rows act as the App's.
+/// The Git hub's stage, stage-all, refresh and push rows act as their
+/// parity goldens hold.
 #[test]
 fn the_git_hub_working_tree_rows_act_like_the_app() {
     let _golden = super::parity::guard();

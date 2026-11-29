@@ -1,5 +1,5 @@
-//! The flag-on context-line keys and the automatic pick (P71.3). The counts
-//! are the App's, from `er_engine::git`; the service fetches the file.
+//! The context-line keys and the automatic pick (P71.3). The counts come
+//! from `er_engine::git`; the service fetches the file.
 
 use er_service::front_end::git::{self, DiffFile, DEFAULT_CONTEXT_LINES};
 use er_service::front_end::tab_identity::DiffMode;
@@ -20,7 +20,7 @@ fn send(key: TabKey, state: &mut TabViewState, path: &str, lines: usize) -> Comm
     Command::SetFileContext { key, path, lines }
 }
 
-/// `+` or `-` on the selected file, with the App's guards: the command to
+/// `+` or `-` on the selected file, with its guards: the command to
 /// send, none, or why there is none.
 pub fn step(
     key: TabKey,
@@ -52,8 +52,7 @@ pub fn step(
     Ok(to.map(|lines| send(key, state, &file.path, lines)))
 }
 
-/// The automatic pick for the file a move selected, as the App's
-/// `maybe_auto_expand_context`. A stub has no hunks to measure yet.
+/// The automatic pick for the file a move selected. A stub has no hunks to measure yet.
 pub fn auto(
     key: TabKey,
     state: &mut TabViewState,

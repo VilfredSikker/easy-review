@@ -1,9 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// One open tab's pull request: the card and the stack. Field names follow
-/// the snapshot's `pr` and `stack`, so the flag-off and flag-on reads have
-/// one shape.
+/// One open tab's pull request: the card and the stack.
 ///
 /// A key the registry lists but no workspace has loaded answers this empty at
 /// version 0, as `diff(tab)` does.

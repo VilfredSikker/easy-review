@@ -1,7 +1,7 @@
-//! The Open hub's folder, worktree and browser rows on the flag path
-//! (P75.2): the hub draws as the App's once the service's worktree list
-//! lands, a folder or worktree opens as a listed tab or selects the open
-//! one, and the browser rows go through the GitHub port.
+//! The Open hub's folder, worktree and browser rows (P75.2): the hub draws
+//! once the service's worktree list lands, a folder or worktree opens as a
+//! listed tab or selects the open one, and the browser rows go through the
+//! GitHub port.
 
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
@@ -50,7 +50,7 @@ fn open_row(shell: &mut Shell, label: &str) {
     shell.handle_key(key(KeyCode::Enter));
 }
 
-/// No flag-on module lists worktrees or reads a directory itself: the
+/// No TUI module lists worktrees or reads a directory itself: the
 /// list comes from the service, and a folder from the engine's reader.
 #[test]
 fn open_modules_list_no_worktrees_and_read_no_directory() {
@@ -62,7 +62,7 @@ fn open_modules_list_no_worktrees_and_read_no_directory() {
     }
 }
 
-/// The whole Open hub draws as the App's: "Switch worktree" live once the
+/// The whole Open hub matches its parity golden: "Switch worktree" live once the
 /// list lands on a repo with a second worktree, and disabled on one with
 /// none; the Stack rows as P73 drew them.
 #[test]
@@ -231,8 +231,8 @@ fn browse_fixture() -> (tempfile::TempDir, tempfile::TempDir) {
     (parent, repo)
 }
 
-/// The browser draws as the App's on open, after Enter into a plain folder
-/// and after Backspace; Enter on a repo opens it as a tab.
+/// The browser matches its parity golden on open, after Enter into a plain
+/// folder and after Backspace; Enter on a repo opens it as a tab.
 #[test]
 fn browse_folders_draws_like_the_app_and_opens_a_repo() {
     let _golden = super::parity::guard();
@@ -403,10 +403,10 @@ fn assert_box_from(shell: &mut Shell, from: &str) {
     super::parity::assert_frame(from, &cut);
 }
 
-/// The Current PR section draws as the App's: on a `--pr` tab it shows
-/// "Open PR in browser"; on a working tab whose probe found a PR, whose PR
-/// section the service filled, it shows nothing, as the App's start leaves
-/// that tab's PR number unset.
+/// The Current PR section: on a `--pr` tab it shows "Open PR in browser";
+/// on a working tab whose probe found a PR, whose PR section the service
+/// filled, it shows nothing, since the start leaves that tab's PR number
+/// unset.
 #[test]
 fn the_current_pr_rows_draw_like_the_app() {
     let _golden = super::parity::guard();

@@ -144,8 +144,8 @@ fn block_end(text: &str, open: usize) -> usize {
     text.len()
 }
 
-/// No module reaches the App, fetches a PR's refs itself, writes or
-/// discovers settings itself, writes the working tree itself, starts a
+/// No module names `er_engine::app` or `App`, fetches a PR's refs itself,
+/// writes or discovers settings itself, writes the working tree itself, starts a
 /// thread, or waits on an actor: the service owns the domain, and a key never
 /// blocks the loop. Two modules may start a thread, and both only read: the
 /// watched-file reader makes none of the calls a write takes, and takes only
@@ -219,7 +219,7 @@ fn modules_name_no_app_and_never_wait() {
                     .split(',')
                     .any(|item| item == "app" || item.starts_with("app::"))
             });
-        assert!(!grouped, "{name} imports the App in a group");
+        assert!(!grouped, "{name} imports `er_engine::app` in a group");
     }
 }
 
@@ -434,8 +434,8 @@ pub(super) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
-/// Takes the Git hub's review row out, so the hub draws as the App's,
-/// which has no review hub.
+/// Takes the Git hub's review row out, so the hub draws as its parity
+/// goldens were recorded.
 pub(super) fn without_review_row(shell: &mut Shell) {
     if let Some(super::tui_view::Overlay::GitHub(hub)) = shell.view_mut().overlay.as_mut() {
         hub.drop_review_row();
@@ -498,8 +498,8 @@ pub(super) fn loaded(shell: &Shell) -> bool {
 }
 
 /// The start opens the arguments' tabs and loads the first; the files, the
-/// reviewed marks, the hunks and the status bar draw as on the App path, and
-/// file, hunk, line and scroll moves land where the App's do.
+/// reviewed marks, the hunks and the status bar draw as their parity goldens
+/// hold, and so do the file, hunk, line and scroll moves.
 #[test]
 fn flag_on_frames_match_the_app_frames() {
     let _golden = super::parity::guard();
@@ -553,8 +553,7 @@ fn flag_on_frames_match_the_app_frames() {
     });
 }
 
-/// A stub the selection reaches parses on the service, and draws its hunks
-/// as the App, which parses it in place, draws them.
+/// A stub the selection reaches parses on the service, and draws its hunks.
 #[test]
 fn a_selected_stub_parses_and_draws_like_the_app() {
     let _golden = super::parity::guard();

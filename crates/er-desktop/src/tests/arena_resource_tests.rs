@@ -1,4 +1,4 @@
-//! The arena with no App: a command names its tab and runs there, whichever
+//! The arena: a command names its tab and runs there, whichever
 //! tab is active, and its context comes from that tab's
 //! content and the settings actor's view.
 
@@ -225,7 +225,7 @@ fn an_arena_start_runs_on_the_tab_it_names() {
 
 /// The saved selection's effort is what a start with no
 /// effort of its own runs at: the settings actor's view, which `SetAiEffort`
-/// just wrote, never a copy the App holds.
+/// just wrote.
 #[test]
 fn an_arena_start_runs_at_the_saved_effort() {
     with_storage(|dir| {
@@ -432,8 +432,9 @@ fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
     }
 }
 
-/// `arena_service.rs` names the App nowhere outside its tests: every command
-/// and read builds its context from the tab's content and the settings view.
+/// `arena_service.rs` names no `AppState` or `.app.lock(` outside its tests:
+/// every command and read builds its context from the tab's content and the
+/// settings view.
 #[test]
 fn the_arena_module_names_no_app() {
     for (name, source) in [("arena_service.rs", include_str!("../arena_service.rs"))] {

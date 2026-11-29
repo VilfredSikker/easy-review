@@ -26,7 +26,7 @@ use crate::workspace::LiveArenaRun;
 /// Lines a job may get ahead of its forwarder before the runner drops some.
 const PROGRESS_BUFFER: usize = 256;
 
-/// The flag path's job sink: every submission becomes a `StartJob` on the
+/// The actor's job sink: every submission becomes a `StartJob` on the
 /// actor, so the actor sees and can stop every job its workspace runs.
 pub(crate) struct ActorJobSink {
     tx: Sender<ActorMsg>,

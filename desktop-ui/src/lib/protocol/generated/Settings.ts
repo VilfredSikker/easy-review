@@ -9,9 +9,6 @@ import type { UninstallPreview } from "./UninstallPreview";
 /**
  * What the Settings page shows: the form rows, the provider editor's lists
  * and the AI defaults, as the settings actor last published them.
- *
- * Field names follow the page's existing reads, so the flag-off and flag-on
- * answers have one shape.
  */
 export type Settings = { settings: SettingsRows, 
 /**

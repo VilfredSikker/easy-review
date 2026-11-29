@@ -1,9 +1,8 @@
-//! The tab commands, the opens and each tab's `view` on the flag path.
+//! The tab commands, the opens and each tab's `view`.
 //!
 //! A command names its tab by the wire key, looked up in the registry's
 //! published list, and a browser command acts on the registry's active tab.
-//! Every body takes `DesktopState`, so none can wait on the App lock: the App
-//! follows the registry on a thread of its own.
+//! Every body takes `DesktopState`.
 
 use er_protocol::{
     Ack, BrowserLayout as WireLayout, BrowserView, Command, ErError, ErErrorKind, Resource,

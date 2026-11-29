@@ -211,7 +211,7 @@ export function wireDiffCommand(command: string, a: Args, tab: TabKey): Command 
     case "sync_branch":
       return { kind: "sync_branch", projectId: String(a.projectId), branch: String(a.branch) };
     case "toggle_compacted":
-      // The App's toggle acts on its selected file; the wire names the file and the direction.
+      // The wire names the file and the direction.
       if (typeof a.path !== "string") return undefined;
       return { kind: "set_file_compacted", tab, path: a.path, compacted: Boolean(a.compacted) };
     default:

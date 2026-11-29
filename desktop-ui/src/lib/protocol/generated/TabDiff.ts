@@ -9,8 +9,7 @@ import type { ScopeStat } from "./ScopeStat";
 
 /**
  * One open tab's diff: the file list in the order the list shows it, and
- * what the toolbar and header read about it. Field names follow the
- * snapshot's, so the flag-off and flag-on reads have one shape.
+ * what the toolbar and header read about it.
  *
  * A key the registry lists but no workspace has loaded answers this empty at
  * version 0; the push after the load brings the rows.

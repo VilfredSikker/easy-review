@@ -1,7 +1,6 @@
-//! The flag path's loads that no route asks for. The tab the registry makes
-//! active loads on that change, so a followed or restored stub shows its diff
-//! without waiting on a fetch. The warmer loads the active repo's other tabs
-//! at idle, as the flag-off warmer upgrades its stubs.
+//! The loads that no route asks for. The tab the registry makes active loads
+//! on that change, so a followed or restored stub shows its diff without
+//! waiting on a fetch. The warmer loads the active repo's other tabs at idle.
 
 use std::sync::Arc;
 use std::time::Duration;

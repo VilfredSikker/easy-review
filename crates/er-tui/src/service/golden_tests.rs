@@ -126,7 +126,7 @@ const fn fixture_of(name: &'static str, width: u16, height: u16, build: fn(&mut 
     }
 }
 
-/// A tab as `App::new_for_test` makes it: `feature` over `main` at
+/// The goldens' tab: `feature` over `main` at
 /// `/tmp/test`, in Branch, showing `golden.rs`'s diff, with the default
 /// config and no AI selection.
 fn scene(loaded: &TabContent, settings: &er_service::SettingsView) -> Scene {
@@ -234,7 +234,7 @@ fn check(fixtures: &[Fixture]) {
             .filter_map(|fixture| {
                 let mut scene = scene(loaded, settings);
                 (fixture.build)(&mut scene);
-                // The loop follows the tour each tick, as the App rebuilds it.
+                // The loop follows the tour each tick.
                 super::tour::follow(&mut scene.state.tour, &scene.content);
                 let drawn = draw(&scene, fixture.width, fixture.height, &mut hl);
                 crate::golden::differs(fixture.name, &drawn)
@@ -242,7 +242,7 @@ fn check(fixtures: &[Fixture]) {
             .collect();
         assert!(
             changed.is_empty(),
-            "{} golden frame(s) differ on the flag path\n{}",
+            "{} golden frame(s) differ\n{}",
             changed.len(),
             changed.join("\n")
         );
