@@ -27,12 +27,18 @@ pub mod agent_log {
     pub use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
 }
 
+pub mod agent_prompt {
+    pub use er_engine::agent_prompt::AgentPromptRun;
+}
+
 pub mod ai {
     pub use er_engine::ai::{
-        count_eligible_github_comments, min_trust_for, project_visible_findings, strip_diff_links,
-        triage_is_fresh, verdict_primary_str, AiState, CommentRef, CommentType, Confidence,
-        ErFileReview, Finding, HintType, InlineLayers, PanelContent, ReachLevel, ReviewFocus,
-        RiskLevel, TriageReach, EXPERTS,
+        arbiter_overlay_stamp, count_eligible_github_comments, find_finding_thread_root,
+        list_ai_reviewers, load_ai_state_with_arbiter, min_trust_for, project_visible_findings,
+        review_file_exists, strip_diff_links, triage_is_fresh, verdict_primary_str, AiState,
+        CommentRef, CommentType, Confidence, ErFileReview, Finding, HintType, InlineLayers,
+        PanelContent, ReachLevel, ReviewFocus, RiskLevel, TriageReach, UiAnnotation,
+        AI_ACTION_ELABORATE, EXPERTS,
     };
 
     pub mod annotation_store {
@@ -40,19 +46,26 @@ pub mod ai {
     }
 
     pub mod review_flow {
-        pub use er_engine::ai::review_flow::{FlowState, ReviewFlow};
+        pub use er_engine::ai::review_flow::{FlowDepth, FlowState, FlowTaskProgress, ReviewFlow};
     }
 }
 
 pub mod arena {
-    pub use er_engine::arena::Verdict;
+    pub use er_engine::arena::{
+        AgentGroupStart, ArenaBatchStartParams, ArenaDiffPreview, ArenaRunSnapshot,
+        ArenaRunSummary, ArenaScope, ArenaStartParams, ReviewerRef, Verdict,
+    };
+}
+
+pub mod checkout {
+    pub use er_engine::checkout::{resolve_head_checkout, watched_branch};
 }
 
 pub mod config {
     pub use er_engine::config::{
-        config_hub_items_for_scope, effort_display_label, managed_config_path, AiHubConfig,
-        AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FileKindRepoConfig, RiskRules,
-        SettingsScope, WatchedConfig, AUTO_EFFORT,
+        config_hub_items_for_scope, effort_display_label, managed_config_path, resolve_effort,
+        AiHubConfig, AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FeatureFlags,
+        FileKindRepoConfig, InboxConfig, RiskRules, SettingsScope, WatchedConfig, AUTO_EFFORT,
     };
 }
 
@@ -95,6 +108,13 @@ pub mod copy_text {
     }
 }
 
+pub mod dev_log {
+    pub use er_engine::dev_log::{
+        enabled, init_filter, parse_env_and_args, shows_all, GROUP_APP, GROUP_ARENA, GROUP_ERP,
+        GROUP_PROFILE,
+    };
+}
+
 pub mod dir_browse {
     pub use er_engine::dir_browse::read_directory;
 }
@@ -109,16 +129,17 @@ pub mod first_launch {
 
 pub mod git {
     pub use er_engine::git::{
-        auto_context, next_context_step, prev_context_step, shows_whole_file, CommitInfo, DiffFile,
-        DiffHunk, DiffLine, FileStatus, LineType, ProdDiffStats, WatchedFile, Worktree,
-        DEFAULT_CONTEXT_LINES,
+        auto_context, next_context_step, prev_context_step, shows_whole_file, BlameEnd,
+        BlameRequest, BlameSpan, CommitInfo, DiffFile, DiffHunk, DiffLine, FileStatus, GitError,
+        LineAttribution, LineType, ProdDiffStats, WatchedFile, Worktree, DEFAULT_CONTEXT_LINES,
     };
 }
 
 pub mod github {
     pub use er_engine::github::{
-        is_github_pr_url, is_pinned_pr_base, parse_github_pr_url, BranchPrProbe, GitHub,
-        PendingReview, PrOverviewData, PrRef, ReviewerStatus,
+        get_repo_info, invalidate_pr_comments_cache, is_github_pr_url, is_pinned_pr_base,
+        parse_github_pr_url, rev_parse_oid, BranchPrProbe, GitHub, PendingReview, PrOverviewData,
+        PrRef, RepoSlug, ReviewerStatus,
     };
 }
 
@@ -146,6 +167,21 @@ pub mod os_launch {
     pub use er_engine::os_launch::{copy_to_clipboard, open_editor};
 }
 
+pub mod pr_open_entry {
+    pub use er_engine::pr_open_entry::PrOpenFreshness;
+}
+
+pub mod preview_key {
+    pub use er_engine::preview_key::{file_preview_key, image_mime, preview_context_key};
+}
+
+pub mod preview_read {
+    pub use er_engine::preview_read::{
+        capture_file_preview, capture_image_preview, FilePreviewRequest, PreviewSource,
+        MAX_IMAGE_PREVIEW_BYTES,
+    };
+}
+
 pub mod release_install {
     pub use er_engine::release_install::replace_executable;
 }
@@ -166,17 +202,29 @@ pub mod review_flow_driver {
     pub use er_engine::review_flow_driver::ReviewFlowResults;
 }
 
+/// The desktop audits its own composition: the shared kinds and its app
+/// records.
+pub mod store_registry {
+    pub use er_engine::store_registry::{registry, startup_audit};
+    pub use er_store::Registry;
+}
+
 pub mod tab_identity {
-    pub use er_engine::tab_identity::DiffMode;
+    pub use er_engine::tab_identity::{resolve_descriptor, DiffMode, ResolvedTab, TabIdentity};
 }
 
 pub mod tabs_record {
     pub use er_engine::tabs_record::{TabDescriptor, TabKind};
 }
 
+pub mod task_target {
+    pub use er_engine::task_target::BackgroundTaskTarget;
+}
+
 pub mod uninstall {
     pub use er_engine::uninstall::{
         execute, existing_targets, plan, schedule_deferred_removal, UninstallOptions,
+        UninstallResult,
     };
 }
 

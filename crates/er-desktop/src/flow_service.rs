@@ -7,10 +7,10 @@
 
 use std::sync::atomic::Ordering;
 
-use er_engine::arena::ArenaRunSnapshot;
-use er_engine::ports::Ports;
-use er_engine::task_target::BackgroundTaskTarget;
 use er_protocol::{ErError, ErErrorKind};
+use er_service::front_end::arena::ArenaRunSnapshot;
+use er_service::front_end::task_target::BackgroundTaskTarget;
+use er_service::front_end::Ports;
 use er_service::{AcceptanceDiff, Command, FlowCommand, FlowContext, Reply, TabEntry, TabsView};
 
 use crate::arena_service::{self, ArenaTab};

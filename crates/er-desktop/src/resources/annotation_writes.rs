@@ -5,12 +5,12 @@
 //! the write. Which tab is active does not matter: the page may still show
 //! the tab the registry left, and the write lands there.
 
-use er_engine::preview_key::{file_preview_key, preview_context_key};
-use er_engine::TabKey;
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, LineTarget, PaintedView, ResourceChanged, ResourceKey,
     ResourceVersion,
 };
+use er_service::front_end::preview_key::{file_preview_key, preview_context_key};
+use er_service::front_end::TabKey;
 use er_service::{AnnotationKind, AnnotationTarget, Reply, ReviewArtifact, TabContent};
 
 use super::content_routes;
@@ -405,7 +405,10 @@ fn remove_finding_thread(
     let (mut ack, _) = write(desktop, wire, Some(view), |content| {
         let ai = &content.ai.state;
         pending = finding_linked_thread_ids(ai, &finding_id);
-        pending.extend(er_engine::ai::find_finding_thread_root(ai, &finding_id));
+        pending.extend(er_service::front_end::ai::find_finding_thread_root(
+            ai,
+            &finding_id,
+        ));
         Ok(er_service::Command::RemoveFindingThread {
             context: content.context.clone(),
             finding_id,
@@ -510,7 +513,10 @@ fn refused(message: String) -> ErError {
 }
 
 /// Remove all question/github threads linked to a finding (`finding_ref`), keeping the finding.
-fn finding_linked_thread_ids(ai: &er_engine::ai::AiState, finding_id: &str) -> Vec<String> {
+fn finding_linked_thread_ids(
+    ai: &er_service::front_end::ai::AiState,
+    finding_id: &str,
+) -> Vec<String> {
     let mut ids = Vec::new();
     if let Some(qs) = ai.questions.as_ref() {
         for q in &qs.questions {

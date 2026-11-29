@@ -8,19 +8,22 @@
 //! instead and they are turned into the engine's allow-lists here, against the
 //! tab's whole AI state.
 
-use er_engine::ai::AiState;
-use er_engine::review_export::ExportOpts;
 use er_protocol::ExportOptions;
+use er_service::front_end::ai::AiState;
+use er_service::front_end::review_export::ExportOpts;
 
 /// A tab's published content rendered with `options`: its branch, its AI
 /// section, and the UI annotations in its view bucket, `context.er_dir`.
 pub fn render_content(content: &er_service::TabContent, options: &ExportOptions) -> String {
-    let source = er_engine::review_export::ExportSource {
+    let source = er_service::front_end::review_export::ExportSource {
         branch: &content.tab.current_branch,
         ai: &content.ai.state,
         er_dir: &content.context.er_dir,
     };
-    er_engine::review_export::render(&source, &resolve_exclusions(&content.ai.state, options))
+    er_service::front_end::review_export::render(
+        &source,
+        &resolve_exclusions(&content.ai.state, options),
+    )
 }
 
 fn keep_unexcluded<'a>(

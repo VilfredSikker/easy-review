@@ -6,8 +6,8 @@ use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Duration;
 
-use er_engine::config::InboxConfig;
 use er_service::app_records::AppOwner;
+use er_service::front_end::config::InboxConfig;
 
 use crate::state::DesktopState;
 
@@ -19,7 +19,9 @@ pub fn meta_refresh_interval(state: &DesktopState) -> Duration {
         .registry()
         .tabs_view()
         .active_entry()
-        .is_some_and(|tab| tab.descriptor.kind == er_engine::tabs_record::TabKind::RemotePr);
+        .is_some_and(|tab| {
+            tab.descriptor.kind == er_service::front_end::tabs_record::TabKind::RemotePr
+        });
     Duration::from_secs(if remote { 120 } else { 60 })
 }
 
@@ -27,7 +29,7 @@ pub fn meta_refresh_interval(state: &DesktopState) -> Duration {
 /// registry's active tab's, read once the restore has run, or `fallback` when
 /// that tab has no local root (a remote PR) or no tab is open.
 pub fn launch_root(registry: &er_service::AppRegistry, fallback: Option<&str>) -> String {
-    use er_engine::tabs_record::TabKind;
+    use er_service::front_end::tabs_record::TabKind;
 
     registry
         .tabs_view()
@@ -47,7 +49,7 @@ pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
         let view = state.service.registry().tabs_view();
         let tab = &view.active_entry()?.descriptor;
         let remote = match (&tab.kind, &tab.pr_owner, &tab.pr_repo) {
-            (er_engine::tabs_record::TabKind::RemotePr, Some(owner), Some(repo)) => {
+            (er_service::front_end::tabs_record::TabKind::RemotePr, Some(owner), Some(repo)) => {
                 Some(format!("{owner}/{repo}"))
             }
             _ => None,
@@ -61,7 +63,8 @@ pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
     if root.is_empty() {
         return None;
     }
-    let (owner, repo) = er_engine::github::get_repo_info(&*state.ports.git, &root).ok()?;
+    let (owner, repo) =
+        er_service::front_end::github::get_repo_info(&*state.ports.git, &root).ok()?;
     Some((format!("{owner}/{repo}"), number))
 }
 

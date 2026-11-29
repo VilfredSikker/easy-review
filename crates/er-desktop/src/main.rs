@@ -616,9 +616,9 @@ fn run_active_branch_watcher(
     watcher_session: er_desktop::state::SessionClock,
     watcher_desktop_rev: Arc<std::sync::atomic::AtomicU64>,
     watcher_service: Arc<er_service::ServiceHost>,
-    watcher_git: Arc<dyn er_engine::git::Git>,
+    watcher_git: Arc<dyn er_service::front_end::Git>,
 ) {
-    use er_engine::watch::{FileWatcher, WatchEvent};
+    use er_service::front_end::watch::{FileWatcher, WatchEvent};
     use std::path::Path;
     use std::sync::mpsc;
 
@@ -689,7 +689,7 @@ fn run_active_branch_watcher(
 /// stale mark and the divergence.
 fn spawn_base_probe(
     service: Arc<er_service::ServiceHost>,
-    git: Arc<dyn er_engine::git::Git>,
+    git: Arc<dyn er_service::front_end::Git>,
     pr_cache: pr_cache::PrCacheMap,
 ) {
     use er_desktop::watcher;
@@ -735,10 +735,10 @@ fn spawn_base_probe(
 }
 
 fn main() {
-    er_engine::env_path::init_cli_path();
+    er_service::front_end::init_cli_path();
     dev_log::init();
 
-    let ports = er_engine::ports::Ports::cli();
+    let ports = er_service::front_end::Ports::cli();
     let cwd_repo_root = ports.git.repo_root_cwd().ok();
 
     // With no saved tab, or every saved tab broken, the restore opens a
@@ -807,7 +807,7 @@ fn main() {
     let deps = er_service::WorkspaceDeps::new(ports.clone()).with_tasks(tasks);
     let service = Arc::new(er_desktop::service::host(
         deps,
-        er_engine::config::managed_config_path(),
+        er_service::front_end::config::managed_config_path(),
         &app_owner,
         {
             // The revision watcher wakes the tick for this bump.
@@ -1270,8 +1270,8 @@ fn main() {
         })
         .setup(move |app| {
             if cfg!(debug_assertions) {
-                er_engine::store_registry::startup_audit(
-                    er_engine::store_registry::FrontEnd::Desktop,
+                er_service::front_end::store_registry::startup_audit(
+                    er_service::front_end::FrontEnd::Desktop,
                     &er_desktop::store_registry::registry(),
                 );
             }

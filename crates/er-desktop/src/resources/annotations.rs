@@ -7,12 +7,12 @@
 
 use std::sync::Arc;
 
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
 use er_protocol::{
     AnnotationScreenshot, ErError, ErErrorKind, Resource, ReviewJson, ReviewRevision,
     ReviewRevisions, UiAnnotation, UiAnnotations,
 };
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::TabContent;
 
 use crate::state::DesktopState;
@@ -133,7 +133,7 @@ fn loaded(
     Ok(content)
 }
 
-fn ui_row(row: er_engine::ai::UiAnnotation) -> UiAnnotation {
+fn ui_row(row: er_service::front_end::ai::UiAnnotation) -> UiAnnotation {
     UiAnnotation {
         id: row.id,
         url: row.url,

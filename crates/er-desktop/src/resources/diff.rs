@@ -9,12 +9,12 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use er_engine::config::ErConfig;
-use er_engine::TabKey;
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, NoticeLevel, Resource, ResourceChanged, ResourceKey,
     ResourceVersion, TabDiff,
 };
+use er_service::front_end::config::ErConfig;
+use er_service::front_end::TabKey;
 use er_service::{
     diff_load_error, diff_resource, diff_version, resolve_tab_key, wire_tab_key, DiffInputs,
     TabContent, TabEntry,
@@ -66,7 +66,7 @@ pub fn version(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<u64,
 pub fn published_version(
     desktop: &DesktopState,
     key: TabKey,
-    tab: &er_engine::tabs_record::TabDescriptor,
+    tab: &er_service::front_end::tabs_record::TabDescriptor,
 ) -> u64 {
     let entry = TabEntry {
         key,
@@ -291,7 +291,9 @@ fn remember_synced_diff(
 ) {
     let Some(content) = tabs
         .iter()
-        .filter(|entry| entry.descriptor.kind != er_engine::tabs_record::TabKind::RemotePr)
+        .filter(|entry| {
+            entry.descriptor.kind != er_service::front_end::tabs_record::TabKind::RemotePr
+        })
         .find_map(|entry| desktop.service.tab_content(entry.key, &entry.descriptor))
     else {
         return;
@@ -332,7 +334,7 @@ fn sync_branch(
                     .tab_content(entry.key, tab)
                     .is_some_and(|content| content.tab.current_branch == branch),
             };
-            tab.kind != er_engine::tabs_record::TabKind::RemotePr
+            tab.kind != er_service::front_end::tabs_record::TabKind::RemotePr
                 && tab.pr_number.is_none()
                 && tab.repo_root == root
                 && shows
@@ -367,7 +369,7 @@ fn open_tabs(desktop: &DesktopState) -> impl Iterator<Item = TabEntry> {
         .into_iter()
 }
 
-fn descriptor_remote(tab: &er_engine::tabs_record::TabDescriptor) -> Option<String> {
+fn descriptor_remote(tab: &er_service::front_end::tabs_record::TabDescriptor) -> Option<String> {
     Some(format!(
         "{}/{}",
         tab.pr_owner.as_ref()?,

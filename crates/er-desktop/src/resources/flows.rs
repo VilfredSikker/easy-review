@@ -133,7 +133,7 @@ fn ack(desktop: &DesktopState, wire: er_protocol::TabKey, created: Option<String
 #[derive(Debug, Clone, Serialize)]
 pub struct ReviewFlowSnapshot {
     pub state: String,
-    pub tasks: Vec<er_engine::ai::review_flow::FlowTaskProgress>,
+    pub tasks: Vec<er_service::front_end::ai::review_flow::FlowTaskProgress>,
     pub depth: Option<String>,
     pub diff_hash: String,
     pub lenses: Vec<String>,
@@ -162,8 +162,11 @@ pub struct FailedReviewFlowFinderSnapshot {
 }
 
 impl ReviewFlowSnapshot {
-    pub(crate) fn from_flow(flow: &er_engine::ai::review_flow::ReviewFlow, draining: bool) -> Self {
-        use er_engine::ai::review_flow::{FlowDepth, FlowState};
+    pub(crate) fn from_flow(
+        flow: &er_service::front_end::ai::review_flow::ReviewFlow,
+        draining: bool,
+    ) -> Self {
+        use er_service::front_end::ai::review_flow::{FlowDepth, FlowState};
 
         let (state, kept, dropped, awaiting_accept, reason) = match &flow.state {
             FlowState::Triaging => ("triaging", 0, 0, 0, None),

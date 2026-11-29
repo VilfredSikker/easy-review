@@ -31,8 +31,7 @@ pub mod types;
 
 pub use actions::{
     cached_base_has_merge_queue, cached_remote_branch_exists, cached_repo_merge_settings,
-    cached_viewer_can_bypass, gh_delete_remote_branch, gh_pr_in_merge_queue, gh_pr_state,
-    gh_restore_remote_branch, run_pr_action, MergeMethod, PrAction, RepoMergeSettings,
+    cached_viewer_can_bypass, gh_pr_in_merge_queue, MergeMethod, PrAction, RepoMergeSettings,
 };
 pub use checkout::*;
 pub use classify::{classify, is_unknown_command, split_pages, GhHeaders, GhOutput};

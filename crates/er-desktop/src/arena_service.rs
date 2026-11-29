@@ -9,12 +9,12 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use er_engine::arena::{
+use er_protocol::{ErError, ErErrorKind};
+use er_service::front_end::arena::{
     ArenaBatchStartParams, ArenaDiffPreview, ArenaRunSnapshot, ArenaRunSummary, ArenaScope,
     ArenaStartParams, ReviewerRef, Verdict,
 };
-use er_engine::config::ErConfig;
-use er_protocol::{ErError, ErErrorKind};
+use er_service::front_end::config::ErConfig;
 use er_service::{ArenaCommand, ArenaContext, Command, Reply, TabContent, TabEntry, WorkspaceView};
 
 use crate::service::actor_key;
@@ -102,7 +102,12 @@ pub fn resolve_effort(config: &ErConfig, requested: Option<&str>) -> Option<Stri
         .ai_hub
         .resolve_default_selection(&config.agent)
         .effort;
-    er_engine::config::resolve_effort(&config.ai_hub, &config.agent, saved.as_deref(), requested)
+    er_service::front_end::config::resolve_effort(
+        &config.ai_hub,
+        &config.agent,
+        saved.as_deref(),
+        requested,
+    )
 }
 
 /// `context` with the tab's own bucket alone, for a read that looks no run

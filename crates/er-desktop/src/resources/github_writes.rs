@@ -5,12 +5,12 @@
 //! The pending review is read on each fetch, off the actor, and never pushed:
 //! GitHub holds the draft, and the page reads it again after each change.
 
-use er_engine::TabKey;
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, PendingReview, PendingReviewComment, Resource,
     ResourceChanged, ResourceKey, ResourceVersion, ReviewLine, ReviewRequest,
 };
 use er_service::app_records::SidebarOwner;
+use er_service::front_end::TabKey;
 use er_service::{resolve_tab_key, Reply, ReviewEvent, WorkspaceError};
 
 use super::content_routes;
@@ -373,7 +373,7 @@ fn review_comment_body(text: &str) -> Result<String, String> {
 /// A posted or submitted comment changes what `pull_github_comments` should
 /// return, so drop its cache and let the status card recount.
 fn after_github_write(state: &DesktopState, owner: String, repo: String, number: u64) {
-    er_engine::github::invalidate_pr_comments_cache();
+    er_service::front_end::github::invalidate_pr_comments_cache();
     state
         .app_owner
         .kick_github_status_refresh(owner, repo, number);

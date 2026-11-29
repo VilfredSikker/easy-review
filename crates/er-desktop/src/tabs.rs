@@ -3,7 +3,9 @@
 //! desktop keeps each tab's browser URL and layout in its view state, and a
 //! saved descriptor hands them back on restore.
 
-pub use er_engine::tabs_record::{load_tabs, save_tabs, TabDescriptor, TabsFile};
+#[cfg(test)]
+pub use er_engine::tabs_record::{load_tabs, save_tabs, TabsFile};
+pub use er_service::front_end::tabs_record::TabDescriptor;
 
 use crate::view_state::{BrowserLayout, DesktopViewState};
 
@@ -23,7 +25,7 @@ const BROWSER_LAYOUT_KEY: &str = "browser_layout";
 /// entry in the view state.
 pub fn apply_descriptor_browser(
     view: &mut DesktopViewState,
-    key: er_engine::TabKey,
+    key: er_service::front_end::TabKey,
     d: &TabDescriptor,
 ) {
     let browser = view.browser_mut(key);

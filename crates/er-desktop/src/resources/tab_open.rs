@@ -68,7 +68,7 @@ pub(crate) fn service_open_pr_url(
     url: String,
     replace: Option<bool>,
 ) -> Result<(), String> {
-    let pr_ref = er_engine::github::parse_github_pr_url(&url)
+    let pr_ref = er_service::front_end::github::parse_github_pr_url(&url)
         .ok_or_else(|| format!("Not a valid GitHub PR URL: {url}"))?;
     let remote = format!("{}/{}", pr_ref.owner, pr_ref.repo);
     let repo_root = project_root_for_remote(&remote);
@@ -295,7 +295,7 @@ fn new_tab_root(
     view: &er_service::TabsView,
     project_root: impl Fn(&str) -> String,
 ) -> Option<String> {
-    use er_engine::tabs_record::TabKind;
+    use er_service::front_end::tabs_record::TabKind;
 
     let local = |tab: &crate::tabs::TabDescriptor| {
         (tab.kind != TabKind::RemotePr && !tab.repo_root.is_empty()).then(|| tab.repo_root.clone())

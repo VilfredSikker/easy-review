@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use er_engine::checkout::{resolve_head_checkout, watched_branch};
-use er_engine::git::Git;
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_service::front_end::checkout::{resolve_head_checkout, watched_branch};
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::Git;
+use er_service::front_end::TabKey;
 use er_service::{Command, RemoteTips};
 
 use crate::service::actor_key;

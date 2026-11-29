@@ -17,7 +17,7 @@ pub(super) fn review_revisions(
     er_dir: &str,
     branch_diff_hash: &str,
 ) -> Vec<ReviewRevisionSummary> {
-    if repo_root.is_empty() || !er_engine::ai::review_file_exists(er_dir) {
+    if repo_root.is_empty() || !er_service::front_end::ai::review_file_exists(er_dir) {
         return Vec::new();
     }
     vec![ReviewRevisionSummary {
@@ -36,8 +36,8 @@ pub(super) fn review_projection(
     branch_diff_hash: &str,
     branch_scope: Option<&str>,
 ) -> Result<Option<String>, String> {
-    let overlay = er_engine::ai::arbiter_overlay_stamp(er_dir);
-    let ai = er_engine::ai::load_ai_state_with_arbiter(
+    let overlay = er_service::front_end::ai::arbiter_overlay_stamp(er_dir);
+    let ai = er_service::front_end::ai::load_ai_state_with_arbiter(
         er_dir,
         branch_diff_hash,
         branch_scope,
@@ -53,13 +53,13 @@ pub(super) fn review_projection(
         .files
         .iter()
         .map(|(path, file)| {
-            let rows = er_engine::ai::project_visible_findings(
+            let rows = er_service::front_end::ai::project_visible_findings(
                 file.findings.iter().map(|finding| (path.as_str(), finding)),
                 &ai.arbiter_graded_keys,
             );
             (
                 path.clone(),
-                er_engine::ai::ErFileReview {
+                er_service::front_end::ai::ErFileReview {
                     risk: file.risk,
                     risk_reason: file.risk_reason.clone(),
                     summary: file.summary.clone(),

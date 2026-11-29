@@ -4,12 +4,12 @@
 //! the run list are read on each fetch and never pushed: `jobs` carries the
 //! live runs, and the page reads again when it moves.
 
-use er_engine::arena::{
-    AgentGroupStart, ArenaBatchStartParams, ArenaRunSummary, ArenaStartParams, ReviewerRef,
-};
 use er_protocol::{
     Ack, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunRow, ArenaRuns, Command,
     ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion,
+};
+use er_service::front_end::arena::{
+    AgentGroupStart, ArenaBatchStartParams, ArenaRunSummary, ArenaStartParams, ReviewerRef,
 };
 
 use super::tabs::Routed;
@@ -211,22 +211,22 @@ fn row(summary: &ArenaRunSummary) -> ArenaRunRow {
     }
 }
 
-fn parse_scope(s: &str) -> er_engine::arena::ArenaScope {
+fn parse_scope(s: &str) -> er_service::front_end::arena::ArenaScope {
     match s {
-        "unstaged" => er_engine::arena::ArenaScope::Unstaged,
-        "staged" => er_engine::arena::ArenaScope::Staged,
-        _ => er_engine::arena::ArenaScope::Branch,
+        "unstaged" => er_service::front_end::arena::ArenaScope::Unstaged,
+        "staged" => er_service::front_end::arena::ArenaScope::Staged,
+        _ => er_service::front_end::arena::ArenaScope::Branch,
     }
 }
 
-fn parse_verdict(s: &str) -> er_engine::arena::Verdict {
+fn parse_verdict(s: &str) -> er_service::front_end::arena::Verdict {
     match s.to_ascii_lowercase().as_str() {
-        "kept" => er_engine::arena::Verdict::Kept,
-        "escalated" => er_engine::arena::Verdict::Escalated,
-        "dropped" => er_engine::arena::Verdict::Dropped,
-        "merged" => er_engine::arena::Verdict::Merged {
+        "kept" => er_service::front_end::arena::Verdict::Kept,
+        "escalated" => er_service::front_end::arena::Verdict::Escalated,
+        "dropped" => er_service::front_end::arena::Verdict::Dropped,
+        "merged" => er_service::front_end::arena::Verdict::Merged {
             into: String::new(),
         },
-        _ => er_engine::arena::Verdict::Pending,
+        _ => er_service::front_end::arena::Verdict::Pending,
     }
 }

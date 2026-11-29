@@ -5,11 +5,11 @@
 //! out of the TUI and MCP compositions. er-service holds them and their
 //! registration; only this composition calls it.
 
-use er_store::Registry;
+use er_service::front_end::store_registry::Registry;
 
 /// The registry every desktop store read and write goes through.
 pub fn registry() -> Registry {
-    let mut registry = er_engine::store_registry::registry();
+    let mut registry = er_service::front_end::store_registry::registry();
     #[expect(
         clippy::expect_used,
         reason = "every kind is statically registered once; a duplicate fails the register test"

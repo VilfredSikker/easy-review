@@ -11,10 +11,10 @@ name = "er-desktop"
 path = "src/main.rs"
 
 [dependencies]
-# `watch` is the file watcher; the desktop needs no syntax highlighting.
-er-engine = { path = "../er-engine", default-features = false, features = ["watch"] }
-er-store = { path = "../er-store" }
-er-service = { path = "../er-service" }
+# The engine's types and the desktop's own effects come through the service's
+# `front_end` module. `watch` is the file watcher; the desktop needs no syntax
+# highlighting.
+er-service = { path = "../er-service", features = ["watch"] }
 # The wire to desktop-ui.
 er-protocol = { path = "../er-protocol" }
 tauri = { version = "2", features = ["devtools", "unstable", "macos-private-api"] }
@@ -54,6 +54,8 @@ block2 = "0.6"
 [dev-dependencies]
 er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
 er-git = { path = "../er-git" }
+# The tests' store scopes and registries.
+er-store = { path = "../er-store" }
 # `Command::Hold`, which the held-actor tests send to a workspace actor.
 er-service = { path = "../er-service", features = ["test-support"] }
 tempfile = "3"

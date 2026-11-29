@@ -609,51 +609,6 @@ impl CliGitHub {
 
 // ── Compatibility wrappers (kept for the front ends and lane F) ─────────────
 
-pub fn run_pr_action(
-    owner: &str,
-    repo: &str,
-    number: u64,
-    action: &PrAction,
-) -> anyhow::Result<()> {
-    default_handle()
-        .run_pr_action(owner, repo, number, action)
-        .map_err(anyhow::Error::from)
-}
-
-pub fn gh_pr_state(owner: &str, repo: &str, number: u64) -> anyhow::Result<String> {
-    default_handle()
-        .pr_state(owner, repo, number)
-        .map_err(|error| anyhow::anyhow!("gh pr view failed: {error}"))
-}
-
-pub fn gh_delete_remote_branch(
-    owner: &str,
-    repo: &str,
-    branch: &str,
-    expected_tip: &str,
-) -> anyhow::Result<()> {
-    default_handle()
-        .delete_remote_branch(owner, repo, branch, expected_tip)
-        .map_err(|error| match error {
-            GhError::Local { .. } => anyhow::Error::from(error),
-            error => anyhow::anyhow!("Failed to delete branch {branch}: {error}"),
-        })
-}
-
-pub fn gh_restore_remote_branch(
-    owner: &str,
-    repo: &str,
-    branch: &str,
-    sha: &str,
-) -> anyhow::Result<()> {
-    default_handle()
-        .restore_remote_branch(owner, repo, branch, sha)
-        .map_err(|error| match error {
-            GhError::Local { .. } => anyhow::Error::from(error),
-            error => anyhow::anyhow!("Failed to restore branch {branch}: {error}"),
-        })
-}
-
 pub fn gh_pr_in_merge_queue(owner: &str, repo: &str, number: u64) -> anyhow::Result<bool> {
     default_handle()
         .pr_in_merge_queue(owner, repo, number)

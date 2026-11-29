@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use er_engine::agent_log::AgentLogEntry;
-use er_engine::agent_prompt::AgentPromptRun;
-use er_engine::task_target::BackgroundTaskTarget;
 use er_protocol::ErError;
+use er_service::front_end::agent_log::AgentLogEntry;
+use er_service::front_end::agent_prompt::AgentPromptRun;
+use er_service::front_end::task_target::BackgroundTaskTarget;
 pub(crate) use er_service::tasks::refused;
 use er_service::{Finished, Launch, TaskHooks};
 

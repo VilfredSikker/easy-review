@@ -5,13 +5,13 @@
 
 use std::sync::Arc;
 
-use er_engine::git::FileStatus;
-use er_engine::preview_key::{file_preview_key, preview_context_key};
-use er_engine::preview_read::{
+use er_protocol::{DiffPaths, ErError, ErErrorKind, FilePreview, ImagePreview, Resource};
+use er_service::front_end::git::FileStatus;
+use er_service::front_end::preview_key::{file_preview_key, preview_context_key};
+use er_service::front_end::preview_read::{
     capture_file_preview, capture_image_preview, FilePreviewRequest, PreviewSource,
     MAX_IMAGE_PREVIEW_BYTES,
 };
-use er_protocol::{DiffPaths, ErError, ErErrorKind, FilePreview, ImagePreview, Resource};
 use er_service::{TabContent, TabEntry};
 
 use crate::state::DesktopState;
@@ -83,7 +83,7 @@ pub fn image(
     path: &str,
     context: &str,
 ) -> Result<ImagePreview, ErError> {
-    let mime = er_engine::preview_key::image_mime(path)
+    let mime = er_service::front_end::preview_key::image_mime(path)
         .ok_or_else(|| failed("This file is not an image"))?;
     let request = captured(
         desktop,
