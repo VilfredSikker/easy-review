@@ -263,16 +263,21 @@ fn the_launch_root_comes_from_the_registry() {
 fn main_takes_the_launch_root_from_the_registry() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
-    let source = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Whitespace and a trailing comma dropped, so a rustfmt reflow of the
+    // call does not move the check.
+    let source = raw
+        .split_whitespace()
+        .collect::<String>()
+        .replace(",)", ")");
     let restore = source.find("tabs::restore(").expect("the restore");
-    let read = "let launch_root = er_desktop::app_owner::startup::launch_root( \
-                service.registry(), restore_root.as_deref(), );";
+    let read = "letlaunch_root=er_desktop::app_owner::startup::launch_root(\
+                service.registry(),restore_root.as_deref());";
     let at = source
         .find(read)
         .expect("the launch root reads the registry");
     assert!(at > restore, "the launch root is read before the restore");
     assert_eq!(
-        source.matches("let launch_root").count(),
+        source.matches("letlaunch_root").count(),
         1,
         "another launch root"
     );
