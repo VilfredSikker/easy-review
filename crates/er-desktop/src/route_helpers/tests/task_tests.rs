@@ -535,6 +535,108 @@ fn the_runs_name_no_app() {
     }
 }
 
+/// A bad diagram kind, an empty reviewer pick and a thread that is not a
+/// note are each refused before the tab is looked up, so the refusal is the
+/// same when the tab does not resolve.
+#[test]
+fn the_runs_refuse_a_bad_request_before_the_tab_resolves() {
+    with_storage(|dir| {
+        let (state, _agent) = tasking(dir, 50);
+        let tab = er_protocol::TabKey(u64::MAX >> 12);
+        let commands = [
+            (
+                Command::GenerateDiagram {
+                    tab,
+                    diagram_kind: "bogus".into(),
+                    custom_prompt: None,
+                },
+                "Unknown diagram kind: bogus",
+            ),
+            (
+                Command::RunScopedReview {
+                    tab,
+                    scope: "branch".into(),
+                    paths: Vec::new(),
+                    reviewers: Vec::new(),
+                    focus_prompt: None,
+                },
+                "No reviewers selected",
+            ),
+            (
+                Command::SendNoteToAgent {
+                    tab,
+                    note_id: "q-1".into(),
+                },
+                "Send to agent works on notes only",
+            ),
+        ];
+        for (command, text) in commands {
+            let refused = send(&state, "a run", command)
+                .err()
+                .unwrap_or_else(|| panic!("{text}: the run was taken"));
+            assert_eq!(
+                (refused.kind, refused.message.as_str()),
+                (er_protocol::ErErrorKind::Refused, text)
+            );
+        }
+    });
+}
+
+/// The diagram, the scoped review and the send-note are planned in
+/// er-service (ADR 0074): no desktop module prepares their diff, writes their
+/// bucket files or builds their prompts, and the run modules touch no file.
+#[test]
+fn no_desktop_module_plans_a_desktop_run() {
+    fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{e}")) {
+            let path = entry.unwrap_or_else(|e| panic!("{e}")).path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    fn code(path: &Path) -> String {
+        let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{e}"));
+        source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    // Built at run time, so this test's own source does not match them.
+    let needles = [
+        ["ensure_diff", "_artifacts"].concat(),
+        ["build_diagram", "_prompt"].concat(),
+        ["HostWrite", "Diagram"].concat(),
+        ["scoped_overlay", "_path"].concat(),
+        ["append_file_scope", "_if_present"].concat(),
+        ["ScopedRun", "Stamp"].concat(),
+        ["scoped/", "experts"].concat(),
+        ["send_note", "_blocked"].concat(),
+        ["note", "_prompt("].concat(),
+    ];
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    walk(&src, &mut files);
+    for file in &files {
+        let code = code(file);
+        for needle in &needles {
+            assert!(
+                !code.contains(needle.as_str()),
+                "{} plans a desktop run ({needle})",
+                file.display()
+            );
+        }
+    }
+    let fs = ["std", "::fs"].concat();
+    for file in ["runs.rs", "resources/runs.rs"] {
+        let code = code(&src.join(file));
+        assert!(!code.contains(&fs), "{file} touches a file ({fs})");
+    }
+}
+
 /// A lens already queued or running on the tab's bucket is skipped, so a
 /// second click starts no second agent on the same sidecar.
 #[test]
@@ -722,7 +824,7 @@ fn a_note_goes_to_the_agent_from_the_ai_section() {
         assert!(sent.is_ok(), "{sent:?}");
         let row = tasks(&state)
             .into_iter()
-            .find(|row| row.kind == crate::route_helpers::SEND_NOTE_COMMAND)
+            .find(|row| row.kind == er_service::runs::note::SEND_NOTE_COMMAND)
             .unwrap_or_else(|| panic!("no note task: {:?}", tasks(&state)));
         assert_eq!(
             (row.er_dir.as_str(), row.status.as_str()),
@@ -776,7 +878,7 @@ fn a_note_goes_to_the_agent_on_a_detached_head() {
         assert!(
             tasks(&state)
                 .iter()
-                .any(|row| row.kind == crate::route_helpers::SEND_NOTE_COMMAND),
+                .any(|row| row.kind == er_service::runs::note::SEND_NOTE_COMMAND),
             "{:?}",
             tasks(&state)
         );

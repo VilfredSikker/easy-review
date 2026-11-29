@@ -2,6 +2,10 @@
 //! view, prepares the bucket and queues the agent on the task host. Planning
 //! runs git, so a front end calls these off its loop (ADR 0074).
 
+pub mod diagram;
+pub mod note;
+pub mod scoped;
+
 use er_engine::ai::{prompts, ReviewerKind, ScopedRunStamp};
 use std::sync::Arc;
 
