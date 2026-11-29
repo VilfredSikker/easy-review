@@ -37,8 +37,10 @@ struct InboxTask<'a> {
 }
 
 impl AppOwner {
-    /// Has `notify` show each item the owner decides to notify. The first
-    /// call wins; until then nothing is shown and nothing is marked.
+    /// Has `notify` show each item the owner decides to notify. It runs under
+    /// the inbox lock, so the seen-set check and the mark are one step, and it
+    /// must not call back into the owner. The first call wins; until then
+    /// nothing is shown and nothing is marked.
     pub fn set_notifier(&self, notify: impl Fn(&InboxItem) -> bool + Send + Sync + 'static) {
         let _ = self.notifier.set(Box::new(notify));
     }

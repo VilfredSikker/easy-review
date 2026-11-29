@@ -129,14 +129,14 @@ struct Stamped<T> {
 }
 
 impl AppOwner {
-    /// The owner over the desktop's metadata cache, PR cache, GitHub login
-    /// and inbox.
+    /// The owner over the desktop's metadata cache, PR cache and GitHub
+    /// login, holding `inbox` behind its own lock.
     pub fn new(
         meta: MetaCache,
         pr_cache: PrCacheMap,
         pr_fetched_at: PrCacheFetchedAtMap,
         gh_user: GhUser,
-        inbox: InboxHandle,
+        inbox: InboxState,
     ) -> Self {
         Self {
             meta,
@@ -144,7 +144,7 @@ impl AppOwner {
             pr_fetched_at,
             gh_user,
             worktrees: Mutex::default(),
-            inbox,
+            inbox: Arc::new(Mutex::new(inbox)),
             inbox_prefs: OnceLock::new(),
             gh_status: GhStatusCache::default(),
             fetches: fetches::Fetches::default(),

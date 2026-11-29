@@ -756,7 +756,7 @@ fn main() {
         Arc::clone(&pr_cache),
         Arc::clone(&pr_cache_fetched_at),
         Arc::clone(&gh_user),
-        Arc::new(Mutex::new(inbox::load_inbox_state())),
+        inbox::load_inbox_state(),
     ));
     app_owner.restore_statuses(
         gh_status_cache::load_persisted_gh_status_cache()

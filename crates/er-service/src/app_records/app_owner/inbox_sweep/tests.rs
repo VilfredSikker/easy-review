@@ -14,7 +14,7 @@ fn owner(login: Option<&str>) -> AppOwner {
         Default::default(),
         Default::default(),
         Arc::new(Mutex::new(login.map(Into::into))),
-        Arc::new(Mutex::new(InboxState::default())),
+        InboxState::default(),
     )
 }
 
@@ -131,8 +131,24 @@ fn an_item_is_shown_once() {
     });
 }
 
-/// The notifier runs after the filing lets go of the inbox, so a finished
-/// review never waits on its own lock.
+/// A shown item's mark is saved by the filing that showed it, so a restart
+/// does not show it again.
+#[test]
+fn a_shown_mark_is_saved_with_the_filing() {
+    in_storage(|| {
+        let owner = owner(None);
+        let _shown = counting(&owner, true);
+        assert!(owner.file_tasks(&InboxConfig::default(), &[task("t1", "done")]));
+        let saved = load_inbox_state().notified_item_ids;
+        assert!(
+            saved.contains("inbox-ai-t1-done"),
+            "the mark was not saved: {saved:?}"
+        );
+    });
+}
+
+/// The notifier runs after the filing loop has dropped its guard and takes
+/// the inbox lock afresh, so a finished review never waits on its own lock.
 #[test]
 fn ai_review_done_inbox_notify_does_not_deadlock() {
     let tmp = tempfile::tempdir().unwrap();
