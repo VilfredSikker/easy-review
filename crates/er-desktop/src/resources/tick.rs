@@ -65,8 +65,10 @@ pub fn follow_revisions(
     crate::revision_watcher::follow(&counter, stop, emit, &|| wake.wake());
 }
 
-/// One tick. Each duty publishes what it moved through its own resource, so
-/// the tick bumps no desktop revision and never wakes itself.
+/// One tick. Each duty publishes what it moved through its own resource, and
+/// the tick bumps no desktop revision itself. A publish that moves a version
+/// does bump it through the host's events, an actor's view or the owner's
+/// records, so such a tick wakes one more.
 pub fn run(desktop: &DesktopState) {
     reload_loaded_tabs(desktop);
     crate::task_hooks::poll(desktop);

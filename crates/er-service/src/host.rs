@@ -5,14 +5,15 @@
 //! registry lives in memory: that front end's tabs come from its own start,
 //! so the host never reads or writes another front end's `tabs.json` or
 //! `pr-open-cache.json`. The desktop's host is the one built with the app
-//! records: its registry saves both files (ADR 0070), and it holds the app
-//! records owner, each of whose publishes that moves a version reaches its
-//! events. Every actor gets the registry in its deps, so a load for a key the
-//! registry does not list is refused on every tab.
+//! records: its registry saves both files (ADR 0070), and it registers a hook
+//! on the app records owner, so each of the owner's publishes that moves a
+//! version reaches its events. The host keeps no handle to the owner. Every
+//! actor gets the registry in its deps, so a load for a key the registry does
+//! not list is refused on every tab.
 //!
-//! Nothing here waits on an actor. A command goes out with [`ServiceHost::post`],
-//! which answers the reply receiver at once; the caller drains it when it
-//! next looks. Events from every actor, the settings actor, the registry and
+//! Only the `_and_wait` calls wait on an actor, for the desktop's commands.
+//! A command goes out with [`ServiceHost::post`], which answers the reply
+//! receiver at once; the caller drains it when it next looks. Events from every actor, the settings actor, the registry and
 //! the task host reach one sender, so a front end's loop can wake on any of
 //! them. A run or a flow command goes out the same way, through
 //! [`ServiceHost::run`] and [`ServiceHost::flow`]: the host plans it on its

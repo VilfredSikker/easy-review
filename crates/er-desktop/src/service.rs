@@ -14,9 +14,9 @@ use er_engine::tabs_record::TabDescriptor;
 use er_service::app_records::AppOwner;
 use er_service::{Event, ServiceHost, WorkspaceDeps};
 
-/// The desktop's host over `deps`, holding `owner`, with every event it
-/// sends handed to `relay` and, when given, to `wake`. The relay hears the
-/// revision to re-read; see [`relay_events`].
+/// The desktop's host over `deps`, hooked to `owner`'s publishes, with every
+/// event it sends handed to `relay` and, when given, to `wake`. The relay
+/// hears the revision to re-read; see [`relay_events`].
 pub fn host(
     deps: WorkspaceDeps,
     settings_path: PathBuf,
