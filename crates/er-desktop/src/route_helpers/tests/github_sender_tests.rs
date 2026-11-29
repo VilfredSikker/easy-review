@@ -8,6 +8,7 @@ use er_engine::tab_identity::DiffMode;
 use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_engine::TabKey;
 use er_protocol::{Command, ErErrorKind};
+use er_service::app_records::SidebarOwner;
 use er_service::AppCommand;
 
 use super::annotation_write_tests::view;
@@ -24,6 +25,7 @@ fn github() -> Arc<er_engine::github::FakeGitHub> {
             .with_pr_diff(Ok(raw_diff()))
             .with_pr_commits(Ok(Vec::new()))
             .with_get_repo_info(Ok(("acme".into(), "widgets".into())))
+            .with_run_pr_action(Ok(()))
             .with_post_general(Ok(er_engine::github::CreatedComment {
                 id: 501,
                 created_at: "2026-01-01T00:00:00Z".into(),
@@ -158,6 +160,59 @@ fn a_pr_action_for_another_pr_is_refused() {
         assert_eq!(kind, ErErrorKind::Refused);
         assert!(message.contains("now shows acme/widgets#7"), "{message}");
     });
+}
+
+/// A PR action goes to the tab's workspace, which runs it through the port,
+/// and the owner then fetches the PR's status before the command answers,
+/// so the card shows the result of the click and not the state before it.
+/// The owner's status source stands in for `gh`.
+#[test]
+fn a_pr_action_shows_its_result_before_it_answers() {
+    with_pr_tab(|state, key, github| {
+        let mut closed = super::pr_resource_tests::status("Closed");
+        closed.state = "CLOSED".into();
+        state
+            .app_owner
+            .set_status_source(move |_, _, _| Some(closed.clone()));
+        assert_eq!(state.app_owner.pr_status("acme/widgets", 7).0, 0);
+        let tab = er_service::wire_tab_key(key);
+        let pr = er_protocol::PrTarget {
+            owner: "acme".into(),
+            repo: "widgets".into(),
+            number: 7,
+        };
+        let action = er_protocol::PrAction::Close;
+        let sent = send(
+            state,
+            "close",
+            Command::RunGithubPrAction { tab, pr, action },
+        );
+        let ack = sent.unwrap_or_else(|e| panic!("the close failed: {e:?}"));
+        let ran = github.calls().iter().any(|call| {
+            call == r#"run_pr_action(owner="acme", repo="widgets", number=7, action=Close)"#
+        });
+        assert!(
+            ran,
+            "the close never reached the port: {:?}",
+            github.calls()
+        );
+        let (version, held) = state.app_owner.pr_status("acme/widgets", 7);
+        assert!(version > 0, "the action's refresh moved no pr_status");
+        let held = held.status.map(|s| s.state);
+        assert_eq!(held.as_deref(), Some("CLOSED"));
+        let named: Vec<u64> = ack.changed.iter().map(|c| c.version.0).collect();
+        assert_eq!(named, vec![version]);
+    });
+}
+
+/// The branch actions run in er-service: no desktop module names the
+/// engine's action calls. The needle is built here, so this file passes.
+#[test]
+fn no_desktop_module_runs_a_pr_action_itself() {
+    let needle = ["gh_pr", "actions"].join("_");
+    for (path, text) in super::pr_resource_tests::sources() {
+        assert!(!text.contains(&needle), "{path} names {needle}");
+    }
 }
 
 /// One comment tick picks the active tab's PR from the

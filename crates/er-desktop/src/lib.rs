@@ -17,7 +17,6 @@ pub mod direct;
 pub mod export;
 pub mod flow_service;
 pub mod frame_script;
-pub mod gh_pr_actions;
 pub mod github_image;
 pub mod line_commits_cache;
 pub mod main_webview_policy;

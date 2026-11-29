@@ -314,6 +314,14 @@ pub enum Command {
         event: ReviewEvent,
         summary: String,
     },
+    /// Run one of the PR card's branch actions on `pr`. `cached` is the
+    /// status the card showed, which a branch delete or restore reads the
+    /// head from.
+    RunGithubPrAction {
+        pr: PrRef,
+        action: crate::pr_actions::PrActionRequest,
+        cached: Option<Box<crate::app_records::sidebar::GithubStatusSnapshot>>,
+    },
 
     // ── Tab content ──
     /// Load a tab's content under `key`, replacing what the key held. `mode`

@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use er_engine::github::GitHub;
 
@@ -15,6 +15,9 @@ use crate::app_records::{gh_status_cache, pr_cache, status_fetch};
 
 /// A status's key: `(owner, repo, number)`.
 pub type StatusKey = (String, String, u64);
+
+/// What [`AppOwner::set_status_source`] takes: one PR's status, fetched.
+pub type StatusSource = dyn Fn(&str, &str, u64) -> Option<GithubStatusSnapshot> + Send + Sync;
 
 #[derive(Default)]
 pub(super) struct Fetches {
@@ -31,6 +34,8 @@ pub(super) struct Fetches {
     /// them after the fetch ends, so the end of a first fetch that stored
     /// nothing still reaches the page as `fetching: false`.
     fetched: Mutex<HashSet<StatusKey>>,
+    /// Where a status fetch gets its status in place of `gh`, once set.
+    source: OnceLock<Box<StatusSource>>,
 }
 
 impl AppOwner {
@@ -155,6 +160,31 @@ impl AppOwner {
         });
     }
 
+    /// Fetches the status of `(owner, repo, number)` on the caller's thread,
+    /// saves it and publishes, so a caller that answers after it shows the
+    /// result. A kick would skip a key whose fetch already runs and leave the
+    /// card on the state from before the caller's change until the next
+    /// poll; the ticket keeps that older fetch from overwriting this one.
+    pub fn refresh_status_now(self: &Arc<Self>, owner: &str, repo: &str, number: u64) {
+        let key = (owner.to_string(), repo.to_string(), number);
+        // A fetch already running ends on its own guard; this one shows only
+        // when it began the fetch.
+        let _fetch = self.begin_status_fetch(&key);
+        if self.fetch_and_store_github_status(owner, repo, number) {
+            self.save_statuses();
+        }
+        self.publish();
+    }
+
+    /// Has every status fetch from here on ask `source` in place of `gh`,
+    /// so a test runs one with no subprocess. The first call wins.
+    pub fn set_status_source(
+        &self,
+        source: impl Fn(&str, &str, u64) -> Option<GithubStatusSnapshot> + Send + Sync + 'static,
+    ) {
+        let _ = self.fetches.source.set(Box::new(source));
+    }
+
     /// Moves `clock` and wakes the relay.
     fn tick(&self, clock: &AtomicU64) {
         clock.fetch_add(1, Ordering::AcqRel);
@@ -183,8 +213,11 @@ impl AppOwner {
     /// Persisting is left to the caller. Answers whether it stored.
     pub fn fetch_and_store_github_status(&self, owner: &str, repo: &str, number: u64) -> bool {
         let ticket = gh_status_cache::begin_fetch();
-        let hook = self.change_hook();
-        let Some(status) = status_fetch::fetch_github_status(owner, repo, number, hook) else {
+        let status = match self.fetches.source.get() {
+            Some(source) => source(owner, repo, number),
+            None => status_fetch::fetch_github_status(owner, repo, number, self.change_hook()),
+        };
+        let Some(status) = status else {
             return false;
         };
         let key = (owner.to_string(), repo.to_string(), number);

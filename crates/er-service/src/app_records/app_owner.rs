@@ -46,7 +46,7 @@ mod fetches;
 #[cfg(test)]
 mod tests;
 
-pub use fetches::{PrListRefresh, StatusFetch, StatusKey};
+pub use fetches::{PrListRefresh, StatusFetch, StatusKey, StatusSource};
 
 /// What the resource host reads from the sidebar's owner.
 pub trait SidebarOwner: Send + Sync {
