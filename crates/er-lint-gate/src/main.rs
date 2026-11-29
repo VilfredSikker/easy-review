@@ -20,7 +20,7 @@ use er_lint_gate::diagnostics::Diagnostic;
 use er_lint_gate::ratchet::{Baseline, Entry};
 use er_lint_gate::{
     agent_spawn, clock_copy, cohesion, command_shape, comment_boundary, core_io, diagnostics,
-    evaluate, registry, sidecar_fs, spawn, store_bytes,
+    evaluate, front_end_deps, headless_graph, registry, sidecar_fs, spawn, store_bytes,
 };
 
 const BUDGET_FILE: &str = "clippy-warning-budget.json";
@@ -301,6 +301,44 @@ fn clock_copy_diagnostics(root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
     Ok(clock_copy::evaluate(&by_file))
 }
 
+/// The front ends' dependency tables, read from `cargo metadata --no-deps`.
+fn front_end_deps_diagnostics(cargo: &str, root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
+    let output = Command::new(cargo)
+        .current_dir(root)
+        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .stderr(Stdio::inherit())
+        .output()
+        .context("could not run cargo metadata")?;
+    if !output.status.success() {
+        bail!("cargo metadata failed");
+    }
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let root_text = root.to_string_lossy().replace('\\', "/");
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).ok();
+    let findings = front_end_deps::findings(&metadata, &root_text, &read);
+    Ok(front_end_deps::evaluate(&findings))
+}
+
+/// Whether a front end's effect crate is reachable from er-service's normal graph.
+fn headless_graph_diagnostics(cargo: &str, root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
+    let mut outcomes = Vec::new();
+    for (package, feature) in headless_graph::LEAKS {
+        let output = Command::new(cargo)
+            .current_dir(root)
+            .args(["tree", "-p", "er-service", "-e", "normal", "-i", package])
+            .output()
+            .context("could not run cargo tree")?;
+        let outcome = headless_graph::classify(
+            package,
+            output.status.success(),
+            &String::from_utf8_lossy(&output.stdout),
+            &String::from_utf8_lossy(&output.stderr),
+        );
+        outcomes.push((*package, *feature, outcome));
+    }
+    Ok(headless_graph::evaluate(&outcomes))
+}
+
 fn registry_diagnostics(root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
     let mut by_file = BTreeMap::new();
     for rel in crate_sources(root)? {
@@ -430,6 +468,9 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
     let registry_rule = registry_diagnostics(&root)?;
     let core_io_rule = core_io_diagnostics(&root)?;
     let agent = agent_spawn_diagnostics(&root, &config.agent_spawn_os_launch)?;
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let front_end_rule = front_end_deps_diagnostics(&cargo, &root)?;
+    let headless_rule = headless_graph_diagnostics(&cargo, &root)?;
     if flags.cohesion_only {
         for d in &cohesion {
             print!("{}", d.rendered);
@@ -438,7 +479,6 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
         return Ok(true);
     }
 
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let (default_stream, default_success) = clippy_json(
         &cargo,
         &root,
@@ -461,6 +501,8 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
     diags.extend(registry_rule);
     diags.extend(core_io_rule);
     diags.extend(agent);
+    diags.extend(front_end_rule);
+    diags.extend(headless_rule);
     let clippy_ok = default_success;
     let e = evaluate(diags, &config.budgeted, &budget, clippy_ok);
 
@@ -600,6 +642,28 @@ allow = ["crates/x/src/a.rs"]
     fn the_workspace_has_one_clock_helper() {
         let root = workspace_root().expect("the workspace root");
         let diags = clock_copy_diagnostics(&root).expect("the crate sources");
+        let rendered: String = diags.iter().map(|d| d.rendered.as_str()).collect();
+        assert!(diags.is_empty(), "{rendered}");
+    }
+
+    /// The real front-end manifests: a dependency on a workspace crate other
+    /// than er-service and er-protocol fails here.
+    #[test]
+    fn the_front_ends_depend_on_the_service_alone() {
+        let root = workspace_root().expect("the workspace root");
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let diags = front_end_deps_diagnostics(&cargo, &root).expect("cargo metadata");
+        let rendered: String = diags.iter().map(|d| d.rendered.as_str()).collect();
+        assert!(diags.is_empty(), "{rendered}");
+    }
+
+    /// The real er-service graph: a normal dependency that turns on the
+    /// watcher or the highlighter fails here.
+    #[test]
+    fn the_service_graph_has_no_front_end_effect() {
+        let root = workspace_root().expect("the workspace root");
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let diags = headless_graph_diagnostics(&cargo, &root).expect("cargo tree");
         let rendered: String = diags.iter().map(|d| d.rendered.as_str()).collect();
         assert!(diags.is_empty(), "{rendered}");
     }
