@@ -4,13 +4,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use er_engine::config::InboxConfig;
+use er_service::front_end::config::InboxConfig;
 
-use er_engine::TabKey;
 use er_protocol::{
     Ack, AvailableBranches, AvailablePrs, Command, ErError, ErErrorKind, Resource, ResourceChanged,
     ResourceKey, ResourceVersion, Versioned,
 };
+use er_service::front_end::TabKey;
 
 use crate::state::DesktopState;
 use er_service::app_records::{AppOwner, SidebarOwner};

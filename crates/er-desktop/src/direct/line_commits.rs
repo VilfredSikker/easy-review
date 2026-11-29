@@ -6,11 +6,11 @@
 //! resolved range oids, so a rebase that keeps a file's hunks byte-identical
 //! still re-attributes it.
 
-use er_engine::git::{
+use er_protocol::{ErError, LineCommits};
+use er_service::front_end::git::{
     BlameEnd, BlameRequest, BlameSpan, DiffFile, FileStatus, GitError, LineAttribution,
 };
-use er_engine::tab_identity::DiffMode;
-use er_protocol::{ErError, LineCommits};
+use er_service::front_end::tab_identity::DiffMode;
 use tauri::State;
 
 use crate::line_commits_cache::CacheKey;
@@ -153,7 +153,7 @@ fn branch_source(view: &ShownTab<'_>) -> Result<Source, String> {
 
 /// The git half: resolve oids, then hit the cache or blame.
 fn attribute(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_service::front_end::Git,
     cache: &LineCommitsCache,
     target: &Target,
     path: &str,
@@ -225,7 +225,7 @@ pub(crate) fn keyed_line_commits(
 
 /// The reply for `target`: its attribution, or the reason it has none.
 fn answer(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_service::front_end::Git,
     cache: &LineCommitsCache,
     target: Result<Target, String>,
     path: String,

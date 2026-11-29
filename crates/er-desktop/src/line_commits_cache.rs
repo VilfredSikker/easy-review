@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use er_engine::git::LineAttribution;
+use er_service::front_end::git::LineAttribution;
 
 /// Bounds memory across long sessions; one entry is one file of one range.
 const CACHE_CAP: usize = 256;

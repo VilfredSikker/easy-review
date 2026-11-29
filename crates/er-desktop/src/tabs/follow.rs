@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use crate::view_state::ViewStateHandle;
-use er_engine::ports::Ports;
-use er_engine::TabKey;
+use er_service::front_end::Ports;
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, AppRegistry, Event, ServiceHost, TabsView};
 
 /// The keys whose descriptor no longer resolves, such as a repo that was
@@ -17,8 +17,10 @@ fn broken(view: &TabsView, ports: &Ports) -> Vec<TabKey> {
     view.tabs
         .iter()
         .filter(|entry| {
-            let resolved =
-                er_engine::tab_identity::resolve_descriptor(&*ports.git, &entry.descriptor);
+            let resolved = er_service::front_end::tab_identity::resolve_descriptor(
+                &*ports.git,
+                &entry.descriptor,
+            );
             if let Err(e) = &resolved {
                 log::warn!(
                     "er-desktop: closing tab {:?} ({}): {e}",

@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
+use er_service::front_end::TabKey;
 use er_service::{
     same_pr, AppCommand, Command, OpenTarget, Reply, TabContent, TabContext, TabEntry, TabsView,
 };
@@ -194,7 +194,7 @@ pub(crate) fn branch_tab(project_id: &str, branch: String) -> Result<TabDescript
 pub(crate) fn pr_tab(target: &OpenTarget) -> Result<TabDescriptor, String> {
     let (owner, repo, number) = match target {
         OpenTarget::PrUrl { url, .. } => {
-            let pr = er_engine::github::parse_github_pr_url(url)
+            let pr = er_service::front_end::github::parse_github_pr_url(url)
                 .ok_or_else(|| format!("Not a valid GitHub PR URL: {url}"))?;
             (pr.owner, pr.repo, pr.number)
         }
@@ -488,7 +488,10 @@ pub(crate) fn keyed_content(
 /// active one.
 pub(crate) const MOVED: &str = "The active view changed; the annotation was not written";
 
-fn feature_allows_mode_str(features: &er_engine::config::FeatureFlags, mode: &str) -> bool {
+fn feature_allows_mode_str(
+    features: &er_service::front_end::config::FeatureFlags,
+    mode: &str,
+) -> bool {
     match mode {
         "unstaged" => features.view_unstaged,
         "staged" => features.view_staged,
@@ -520,7 +523,9 @@ fn pr_cache_head_oid_for_pr(state: &DesktopState, pr_number: u64) -> Option<Stri
 /// becomes the probed value and the two agree.
 fn align_branch_base_probe(state: &DesktopState, repo_root: &str, base_branch: &str) {
     let base_short = base_branch.trim_start_matches("origin/");
-    if let Some(oid) = er_engine::github::rev_parse_oid(&*state.ports.git, repo_root, base_branch) {
+    if let Some(oid) =
+        er_service::front_end::github::rev_parse_oid(&*state.ports.git, repo_root, base_branch)
+    {
         let key = format!("{repo_root}\u{0}{base_short}");
         if let Ok(mut cache) = state.branch_base_remote_oid.lock() {
             cache.insert(key, oid);

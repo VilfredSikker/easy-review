@@ -47,7 +47,7 @@ pub fn session(desktop: &DesktopState, settings: &SettingsView) -> (u64, Session
             root_path: watch.root_path,
         },
         update,
-        reviewers: er_engine::ai::list_ai_reviewers()
+        reviewers: er_service::front_end::ai::list_ai_reviewers()
             .into_iter()
             .map(|r| Reviewer {
                 kind: r.kind,

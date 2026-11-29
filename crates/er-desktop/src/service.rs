@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
-use er_engine::tabs_record::TabDescriptor;
 use er_service::app_records::AppOwner;
+use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::{Event, ServiceHost, WorkspaceDeps};
 
 /// The desktop's host over `deps`, hooked to `owner`'s publishes, with every
@@ -91,7 +91,7 @@ fn wakes_resources(event: &Event) -> bool {
 /// A host for a test, with no relay: the desktop's builder over `ports`.
 #[cfg(test)]
 pub(crate) fn test_host(
-    ports: er_engine::ports::Ports,
+    ports: er_service::front_end::Ports,
     settings_path: PathBuf,
     owner: &AppOwner,
 ) -> std::sync::Arc<ServiceHost> {

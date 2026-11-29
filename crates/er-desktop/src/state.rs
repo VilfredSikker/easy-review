@@ -11,7 +11,7 @@ use crate::watcher::{WatchStatusSnapshot, WatchStatusState};
 
 #[derive(Clone)]
 pub struct DesktopState {
-    pub ports: er_engine::ports::Ports,
+    pub ports: er_service::front_end::Ports,
     /// Workspace actors for the command path (ADR 0067), the app registry,
     /// and the task host whose rows `jobs` lists.
     pub service: Arc<er_service::ServiceHost>,

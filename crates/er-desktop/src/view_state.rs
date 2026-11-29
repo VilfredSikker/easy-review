@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use er_engine::TabKey;
+use er_service::front_end::TabKey;
 
 /// Shared handle in `DesktopState`.
 pub type ViewStateHandle = Arc<Mutex<DesktopViewState>>;

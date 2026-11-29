@@ -223,13 +223,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
-pub fn gh_pr_head_branch_name(number: u64, root: &str) -> Result<String> {
-    default_handle()
-        .pr_head_branch_name(number, root)
-        .map_err(anyhow::Error::from)
-}
-
 /// Verify the local repo's remote matches the PR's owner/repo
 pub fn verify_remote_matches(git: &dyn Git, repo_root: &str, pr_ref: &PrRef) -> Result<()> {
     let remote = match git.remote_url(repo_root, "origin") {

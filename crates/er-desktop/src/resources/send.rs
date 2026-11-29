@@ -5,11 +5,11 @@
 //! own. A tab command or an open goes to the app registry (`tabs`); a diff
 //! command or a reviewed write goes to the tab's workspace actor.
 
-use er_engine::uninstall::UninstallResult;
 use er_protocol::{
     Ack, AppUpdate, Command, ErError, NoticeLevel, Panel, ResourceChanged, ResourceKey,
     ResourceVersion,
 };
+use er_service::front_end::uninstall::UninstallResult;
 use er_service::SettingsReply;
 
 use crate::state::DesktopState;

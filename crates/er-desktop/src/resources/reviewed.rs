@@ -6,11 +6,11 @@
 //! listed key nothing loaded posts `LoadTab` and answers empty at version
 //! 0, and a key whose first load failed answers empty at that revision.
 
-use er_engine::TabKey;
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion,
     TabReviewed,
 };
+use er_service::front_end::TabKey;
 use er_service::{resolve_tab_key, reviewed_resource, reviewed_version, wire_tab_key, TabEntry};
 
 use super::content_routes;

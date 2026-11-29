@@ -1,6 +1,6 @@
 //! Desktop dev log filter: `ER_LOG`, `--logs`, and `log` crate target routing.
 
-use er_engine::dev_log as engine;
+use er_service::front_end::dev_log as engine;
 
 pub use engine::{enabled, shows_all, GROUP_APP, GROUP_ARENA, GROUP_ERP, GROUP_PROFILE};
 

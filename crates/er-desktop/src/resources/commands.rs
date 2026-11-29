@@ -93,8 +93,8 @@ where
 /// Quits after an uninstall that asked for it, and reports what failed.
 fn finish_uninstall(
     app_handle: &tauri::AppHandle,
-    result: er_engine::uninstall::UninstallResult,
-) -> Result<er_engine::uninstall::UninstallResult, String> {
+    result: er_service::front_end::uninstall::UninstallResult,
+) -> Result<er_service::front_end::uninstall::UninstallResult, String> {
     if !result.failed.is_empty() && !result.should_quit {
         let msg = format!("Uninstall failed:\n{}", result.failed.join("\n"));
         log::error!("run_uninstall: {msg}");
@@ -132,13 +132,13 @@ pub struct AppUpdateInfo {
 
 const UPDATE_CACHE_TTL: std::time::Duration = std::time::Duration::from_hours(1);
 
-fn fetch_latest_release() -> Result<er_engine::release_update::LatestRelease, String> {
+fn fetch_latest_release() -> Result<er_service::front_end::release_update::LatestRelease, String> {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(8)))
         .build();
     let agent = ureq::Agent::new_with_config(config);
     let mut response = agent
-        .get(er_engine::release_update::RELEASES_LATEST_API)
+        .get(er_service::front_end::release_update::RELEASES_LATEST_API)
         .header("User-Agent", "easy-review-desktop")
         .header("Accept", "application/vnd.github+json")
         .call()
@@ -147,7 +147,7 @@ fn fetch_latest_release() -> Result<er_engine::release_update::LatestRelease, St
         .body_mut()
         .read_to_string()
         .map_err(|e| format!("GitHub releases body read failed: {e}"))?;
-    er_engine::release_update::parse_latest_release(&text).map_err(|e| e.to_string())
+    er_service::front_end::release_update::parse_latest_release(&text).map_err(|e| e.to_string())
 }
 
 fn check_app_update_inner() -> AppUpdateInfo {
@@ -155,7 +155,8 @@ fn check_app_update_inner() -> AppUpdateInfo {
     match fetch_latest_release() {
         Ok(release) => {
             let latest = release.version().to_string();
-            let update_available = er_engine::release_update::version_is_newer(&latest, &current);
+            let update_available =
+                er_service::front_end::release_update::version_is_newer(&latest, &current);
             AppUpdateInfo {
                 current,
                 latest: Some(latest),

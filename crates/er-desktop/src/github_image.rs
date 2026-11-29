@@ -51,7 +51,7 @@ fn route(url: &str) -> Option<Auth> {
     }
 }
 
-fn gh_token(github: &dyn er_engine::github::GitHub) -> Option<String> {
+fn gh_token(github: &dyn er_service::front_end::github::GitHub) -> Option<String> {
     let token = github.auth_token("github.com").ok()?;
     let token = token.trim().to_string();
     (!token.is_empty()).then_some(token)
@@ -64,7 +64,7 @@ fn image_mime(content_type: &str) -> Option<String> {
     mime.starts_with("image/").then_some(mime)
 }
 
-fn fetch(github: &dyn er_engine::github::GitHub, url: &str) -> Result<String, String> {
+fn fetch(github: &dyn er_service::front_end::github::GitHub, url: &str) -> Result<String, String> {
     let auth = route(url).ok_or("Not a GitHub image URL")?;
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))

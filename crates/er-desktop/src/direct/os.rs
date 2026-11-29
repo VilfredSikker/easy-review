@@ -6,8 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use er_engine::git::Git;
 use er_protocol::{ErError, OpenSource, OpenSourceKind};
+use er_service::front_end::github::GitHub;
+use er_service::front_end::Git;
 use tauri::State;
 
 use super::failed;
@@ -27,6 +28,8 @@ pub(crate) struct SourceTab {
     pub remote_repo: Option<String>,
     pub repo_root: String,
     pub git: Arc<dyn Git>,
+    /// Asks for a PR's head branch while its overview has not loaded.
+    pub github: Arc<dyn GitHub>,
 }
 
 /// Where an open lands.
@@ -104,12 +107,13 @@ pub(crate) fn content_source(
         remote_repo: tab.remote_repo.clone(),
         repo_root: tab.repo_root.clone(),
         git: Arc::clone(&desktop.ports.git),
+        github: Arc::clone(&desktop.ports.github),
     })
 }
 
 /// A local edit runs in the checkout of the branch the tab shows: its repo,
 /// or a branch view's checkout when one exists.
-fn local_root(tab: &er_engine::tab_identity::ResolvedTab) -> Option<String> {
+fn local_root(tab: &er_service::front_end::tab_identity::ResolvedTab) -> Option<String> {
     if tab.identity().is_remote() {
         None
     } else if tab.local_branch_view.is_some() {
@@ -199,10 +203,10 @@ fn github_file_url(tab: &SourceTab, file_path: &str, line_num: usize) -> Option<
         .trim()
         .to_string();
 
-    // PR tab whose overview hasn't loaded yet: synchronously ask gh for the head branch.
+    // PR tab whose overview hasn't loaded yet: synchronously ask the port for the head branch.
     if tab.pr_head.is_none() {
         if let Some(n) = tab.pr_number {
-            if let Ok(name) = er_engine::github::gh_pr_head_branch_name(n, &tab.repo_root) {
+            if let Ok(name) = tab.github.pr_head_branch_name(n, &tab.repo_root) {
                 let name = name.trim().to_string();
                 if !name.is_empty() {
                     branch_ref = name;
@@ -228,7 +232,7 @@ fn github_file_url(tab: &SourceTab, file_path: &str, line_num: usize) -> Option<
 }
 
 fn parse_github_slug(remote: &str) -> Option<String> {
-    er_engine::github::RepoSlug::parse_github_com(remote).map(|slug| slug.to_string())
+    er_service::front_end::github::RepoSlug::parse_github_com(remote).map(|slug| slug.to_string())
 }
 
 #[tauri::command]
@@ -279,6 +283,7 @@ mod tests {
             remote_repo: Some("o/r".into()),
             repo_root: "/nowhere".into(),
             git: er_engine::ports::Ports::for_test().git,
+            github: er_engine::ports::Ports::for_test().github,
         }
     }
 
@@ -338,6 +343,27 @@ mod tests {
         assert_eq!(
             target(&remote, Some("a.rs"), Some(7), Editor::Default),
             Target::Url("https://github.com/o/r/blob/feat/a.rs#L7".into())
+        );
+    }
+
+    /// A PR tab whose overview has not loaded asks the tab's GitHub port for
+    /// the head branch, so a scripted port answers and `gh` is not run.
+    #[test]
+    fn a_pr_tab_asks_the_port_for_its_head_branch() {
+        let github = Arc::new(
+            er_engine::github::FakeGitHub::default()
+                .with_pr_head_branch_name(Ok("pr-head\n".into())),
+        );
+        let mut pr = tab(None);
+        pr.pr_number = Some(7);
+        pr.github = Arc::clone(&github) as Arc<dyn GitHub>;
+        assert_eq!(
+            target(&pr, Some("a.rs"), Some(3), Editor::Default),
+            Target::Url("https://github.com/o/r/blob/pr-head/a.rs#L3".into())
+        );
+        assert_eq!(
+            github.calls(),
+            ["pr_head_branch_name(number=7, root=\"/nowhere\")"]
         );
     }
 

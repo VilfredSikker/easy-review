@@ -7,11 +7,11 @@
 //! Which PR a tab's status is read for comes from the registry, the tab's
 //! published content and the PR cache, never the App.
 
-use er_engine::TabKey;
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion,
     TabPr,
 };
+use er_service::front_end::TabKey;
 use er_service::{pr_resource, pr_version, resolve_tab_key, TabEntry};
 
 use super::content_routes;

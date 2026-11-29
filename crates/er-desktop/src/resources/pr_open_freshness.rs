@@ -2,8 +2,8 @@
 //! sidebar's hint or from a fetched `PrInfo`. The tab-open routes and the diff
 //! sync both build it, so the two builders sit together.
 
-use er_engine::pr_open_entry::PrOpenFreshness;
 use er_service::app_records::sidebar::PrInfo;
+use er_service::front_end::pr_open_entry::PrOpenFreshness;
 
 /// Hint passed from the frontend sidebar when opening or prefetching a PR.
 /// Carries the freshness fields the sidebar already has from `gh pr list`,
