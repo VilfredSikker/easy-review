@@ -13,8 +13,8 @@ planned in er-service (ADR 0074), and the browser annotations are workspace
 commands (ADR 0067). Among workspace crates, er-desktop depends on er-service and
 er-protocol only (ADR 0067), so a new engine call goes through an er-service
 function. A helper lives with the module that calls it;
-`src/tests/the_split_files_are_gone.rs` keeps `route_helpers.rs` and
-`page_view.rs` from coming back.
+`src/tests/the_split_files_are_gone.rs` keeps the two shared helper files it
+names from coming back.
 
 Transport decisions live in the ADRs. Read them instead of a summary here:
 
