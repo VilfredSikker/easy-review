@@ -211,7 +211,7 @@ fn closing_a_tab_drops_its_content() {
 }
 
 /// A review an outside writer leaves in the active tab's bucket reaches its
-/// content through the backend tick's reload, which takes no App lock.
+/// content through the backend tick's reload.
 #[test]
 fn the_backend_tick_brings_an_outside_write_into_the_active_content() {
     with_storage(|dir| {

@@ -109,8 +109,8 @@ mod tests {
         );
     }
 
-    /// The page read the App's notification as an error by its wording and
-    /// left a long one up longer; the notice keeps both.
+    /// An engine notification reads as an error by its wording, and a long
+    /// one stays up longer.
     #[test]
     fn an_engine_notification_keeps_its_toast() {
         let failed = engine_notice("Review failed: no provider".to_owned(), true);

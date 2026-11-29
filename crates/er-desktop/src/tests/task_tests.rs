@@ -310,8 +310,7 @@ fn an_ask_stays_off_the_task_host() {
     });
 }
 
-/// The host and its commands never name the App, so no task read or write
-/// waits on it.
+/// The host and its commands name no `AppState` or `app.lock`.
 #[test]
 fn the_task_host_names_no_app() {
     for (name, text) in [
@@ -437,8 +436,7 @@ fn each_run_command_through_er_send_lists_its_kind_in_jobs() {
 }
 
 /// A scoped run through `er_send` tells the person once, with its own
-/// message, as the App's scoped arm does; its tasks send no started notice
-/// of their own.
+/// message; its tasks send no started notice of their own.
 #[test]
 fn a_scoped_run_sends_one_notice() {
     with_storage(|dir| {
@@ -471,8 +469,8 @@ fn a_scoped_run_sends_one_notice() {
 }
 
 /// A scoped reviewer that waits for a slot tells the person once, when it
-/// starts from the queue, as the App tells a queued task's start; at accept
-/// time the scoped message is the run's one notice.
+/// starts from the queue; at accept time the scoped message is the run's one
+/// notice.
 #[test]
 fn a_queued_scoped_reviewer_tells_its_start_once() {
     with_storage(|dir| {
@@ -523,7 +521,7 @@ fn a_queued_scoped_reviewer_tells_its_start_once() {
     });
 }
 
-/// The run module never names the App.
+/// The run module names no `AppState` or `app.lock`.
 #[test]
 fn the_runs_name_no_app() {
     let text = include_str!("../runs.rs");
@@ -768,7 +766,7 @@ fn a_sidebar_triage_sends_one_notice() {
     });
 }
 
-/// The tick's task duties name no App.
+/// The tick's task duties name no `AppState`.
 #[test]
 fn the_tick_is_off_the_app() {
     let tick = include_str!("../resources/tick.rs");
@@ -859,7 +857,7 @@ fn a_note_goes_to_the_agent_from_the_ai_section() {
 
 /// A plain local tab on a detached HEAD reads no branch, so its branch
 /// resolves no checkout; it is still the main checkout, and a note goes to
-/// the agent there as it does with the flag off.
+/// the agent there.
 #[test]
 fn a_note_goes_to_the_agent_on_a_detached_head() {
     with_storage(|dir| {
@@ -1041,7 +1039,7 @@ fn two_sends_at_once_start_one_agent() {
     });
 }
 
-/// The tick runs none of the App's task duties.
+/// The tick runs no task duty: no log drain, command check or task poll.
 #[test]
 fn the_tick_leaves_the_app() {
     let tick = include_str!("../resources/tick.rs");

@@ -4,8 +4,7 @@
 //! `ServiceHost`, the settings actor and the desktop's own owners; each
 //! resource joins the dispatch below when its entry lands. A read answers from
 //! what the owner last published and never waits on an actor's queue
-//! (ADR 0067). Every module here takes `DesktopState`, so no resource can
-//! read the App; the tick is the one exception, and it is handed the App.
+//! (ADR 0067). Every module here takes `DesktopState`.
 
 pub mod ai_asks;
 mod annotation_review;

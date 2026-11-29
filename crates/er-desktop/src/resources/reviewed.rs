@@ -1,4 +1,4 @@
-//! `reviewed(tab)` on the flag path: a listed tab's reviewed marks and
+//! `reviewed(tab)`: a listed tab's reviewed marks and
 //! counts, answered from the content its workspace last published, and the
 //! reviewed writes, each keyed by the tab the page painted (decision A).
 //!

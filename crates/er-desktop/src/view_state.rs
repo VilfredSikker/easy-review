@@ -278,8 +278,7 @@ mod tests {
                 );
             }
         }
-        // D20's TUI layout group left the engine with the App; it is in
-        // er-tui's `TuiView` now.
+        // D20's TUI layout group is in er-tui's `TuiView`.
         for path in &files {
             let src = std::fs::read_to_string(path).expect("read engine source");
             for gone in ["file_tree_width", "panel_width"] {

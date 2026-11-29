@@ -68,9 +68,8 @@ pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
     Some((format!("{owner}/{repo}"), number))
 }
 
-/// The inbox prefs the PR sweep and the setup hook's flush read. On the flag
-/// they come from the settings actor's view, which owns the config, so a held
-/// App lock never holds them up; off it, from the App's config.
+/// The inbox prefs the PR sweep and the setup hook's flush read, from the
+/// settings actor's view, which owns the config.
 pub fn inbox_prefs(state: &DesktopState) -> InboxConfig {
     settings_inbox_prefs(state)
 }
@@ -99,9 +98,7 @@ pub fn flush_pending_notifications(state: &DesktopState) {
 
 /// Registers the project of every tab the registry lists, and, while no
 /// project is registered at all, the active tab's repository; then
-/// publishes. It reads the registry's list and never the App: before the
-/// restore the App holds only its startup tab, and once the tabs follow the
-/// registry the App's lock belongs to the follower.
+/// publishes. It reads the registry's list, which holds every restored tab.
 pub fn register_open_projects(state: &DesktopState) {
     use er_service::app_records::projects::{self, TabProjectRef};
     let owner = &state.app_owner;

@@ -387,8 +387,7 @@ pub(crate) fn exit_tab_history(state: &DesktopState, key: TabKey) -> Result<(), 
     Ok(())
 }
 
-/// Diffs `key` against `base` and keeps it as the tab's saved base, as the
-/// App's base change persists the tab.
+/// Diffs `key` against `base` and keeps it as the tab's saved base.
 pub(crate) fn change_tab_base(state: &DesktopState, key: TabKey, base: &str) -> Result<(), String> {
     let entry = listed(state, key)?;
     content_of(state, &entry)?;
@@ -453,7 +452,7 @@ pub(crate) fn write_keyed(
 /// has active: a tab the page still shows is written, the one it left is
 /// not. Refused when the content shows another view than `view`, since
 /// what the write names (a line, a thread) belongs to the painted view.
-/// `build` reads the content it is handed, never the App. Answers the
+/// `build` reads the content it is handed. Answers the
 /// workspace's reply and the tab the write went to.
 pub(crate) fn write_on_key(
     state: &DesktopState,
@@ -481,7 +480,7 @@ pub(crate) fn keyed_content(
     Ok((content, entry.tab))
 }
 
-/// The refusal for an annotation whose App tab is no longer the registry's
+/// The refusal for an annotation whose tab is no longer the registry's
 /// active one.
 pub(crate) const MOVED: &str = "The active view changed; the annotation was not written";
 
@@ -502,7 +501,7 @@ fn feature_allows_mode_str(
 }
 
 /// Latest known PR `head_oid` for `pr_number` from the PR-list cache. This is
-/// the exact source the stale-pill compares against (see `build_snapshot`), so
+/// the exact source the stale pill compares against, so
 /// callers can align a tab's `last_diff_head_oid` with it to clear the pill.
 fn pr_cache_head_oid_for_pr(state: &DesktopState, pr_number: u64) -> Option<String> {
     state.app_owner.pr_cache().lock().ok().and_then(|cache| {

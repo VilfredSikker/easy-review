@@ -1,4 +1,4 @@
-//! What a tab's buckets hold, on the flag path: `annotations(tab)`, built
+//! What a tab's buckets hold: `annotations(tab)`, built
 //! from the AI section its workspace published, the browser annotations,
 //! from the rows it published beside it, and the review reads computed on
 //! each fetch. Each reads the bucket of the content the

@@ -1,7 +1,7 @@
 //! The review flows on `er_send` and `er_fetch`. A control names the tab
 //! the page painted and the bucket it painted for it; `flow_service`
 //! resolves the tab in the registry and builds the context from its content,
-//! with no App. `jobs` carries every started actor's flows, so the page
+//! `jobs` carries every started actor's flows, so the page
 //! reads a flow from there and a flow's run on each fetch.
 
 use serde::Serialize;
@@ -15,7 +15,7 @@ use super::tabs::Routed;
 use crate::flow_service::{self, Control};
 use crate::state::DesktopState;
 
-/// The review flows' rows, each as the snapshot the flag-off page reads.
+/// The review flows' rows, each as the page reads it.
 pub fn live_flows(flows: &[er_service::LiveReviewFlow]) -> Vec<ReviewFlowJob> {
     flows
         .iter()

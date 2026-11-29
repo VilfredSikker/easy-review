@@ -244,7 +244,7 @@ fn an_estimate_prices_the_files_its_plan_names() {
     });
 }
 
-/// `arena_run`'s text is the run read with no App, serialised whole.
+/// `arena_run`'s text is the run read, serialised whole.
 #[test]
 fn an_arena_run_reads_as_its_snapshot_text() {
     with_storage(|dir| {
@@ -356,7 +356,7 @@ fn the_run_list_matches_the_engine_list() {
     });
 }
 
-/// The wire mapping names the App nowhere outside its tests.
+/// The wire mapping names no `AppState` or `.app.lock(` outside its tests.
 #[test]
 fn the_arena_wire_names_no_app() {
     let source = include_str!("../resources/arena.rs");

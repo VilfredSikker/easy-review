@@ -26,11 +26,11 @@ pub struct DesktopState {
     /// Threads with an in-flight `ask_ai` subprocess. Snapshot reads this
     /// to render a synthetic "…thinking" reply until the real reply lands.
     pub pending_ai_replies: er_service::card_asks::AiReplyJobs,
-    /// Monotonic counter bumped whenever background-owned durable state changes
-    /// so that poll() can detect changes not visible in App state.
+    /// Monotonic counter bumped whenever background-owned durable state
+    /// changes; the backend tick wakes on it.
     pub desktop_revision: Arc<AtomicU64>,
-    /// Active-branch watcher status. Read by `build_snapshot` so the UI can
-    /// show `Watching` when the desktop watcher is following a checkout.
+    /// Active-branch watcher status. `session` reads it so the UI can show
+    /// `Watching` when the desktop watcher is following a checkout.
     pub watch_status: WatchStatusState,
     pub tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>>,
     /// Dedupes concurrent auto-triage workers per remote/pr/head.
@@ -192,7 +192,7 @@ impl WriteClock {
 /// Run a blocking command body on the async runtime's blocking pool.
 ///
 /// Sync Tauri commands execute on the main thread — any command that waits
-/// on the `App` mutex or shells out to git can freeze the window while it
+/// on a lock or shells out to git can freeze the window while it
 /// runs. Heavy commands are declared `async` and wrap their original body
 /// with this helper so the main thread stays responsive; the bodies remain
 /// plain blocking code (the state is all `Arc`s, so it is cloned into the

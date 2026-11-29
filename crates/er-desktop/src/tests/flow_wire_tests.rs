@@ -151,7 +151,7 @@ fn live_jobs_counts_a_change_of_a_flow_alone() {
     );
 }
 
-/// The flow wire names the App nowhere outside its tests.
+/// The flow wire names no `AppState` or `.app.lock(` outside its tests.
 #[test]
 fn the_flow_wire_names_no_app() {
     let source = include_str!("../resources/flows.rs");

@@ -164,8 +164,8 @@ fn main_registers_projects_from_the_registry() {
 }
 
 /// The PR sweep and the setup hook read the inbox prefs through the
-/// library, which reads the settings actor on the flag path; `main.rs`
-/// never reads them from the App.
+/// library, which reads the settings actor; `main.rs` never reads the
+/// config for them itself.
 #[test]
 fn main_reads_the_inbox_prefs_through_startup() {
     let main = production_source("src/main.rs");
@@ -176,7 +176,7 @@ fn main_reads_the_inbox_prefs_through_startup() {
 }
 
 /// The head probe takes its target from the library, which reads the
-/// registry on the flag path, and patches through the owner.
+/// registry, and patches through the owner.
 #[test]
 fn main_probes_the_pr_head_through_the_startup_target_and_the_owner() {
     let main = production_source("src/main.rs");

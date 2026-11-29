@@ -190,7 +190,7 @@ fn a_settings_write_reaches_the_wire() {
     });
 }
 
-/// A risk read goes through `er_send` and `er_fetch` without the App lock:
+/// A risk read goes through `er_send` and `er_fetch`:
 /// the load names the rules key it resolved, and `risk(key)` answers the
 /// rules with the load's paths counted and resolved. A key no load named is
 /// not found.

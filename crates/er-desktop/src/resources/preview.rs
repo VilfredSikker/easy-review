@@ -1,7 +1,7 @@
-//! The document and image previews and the diff's path list on the flag
-//! path, read from the content a tab's workspace published. A preview checks
-//! the page's context key against that content before and after the read, so
-//! a view that moved under it is refused and the App is never read.
+//! The document and image previews and the diff's path list, read from the
+//! content a tab's workspace published. A preview checks the page's context
+//! key against that content before and after the read, so a view that moved
+//! under it is refused.
 
 use std::sync::Arc;
 

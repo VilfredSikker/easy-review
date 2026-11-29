@@ -1,4 +1,4 @@
-//! The review flows with no App: a flow command names its tab and runs on
+//! The review flows: a flow command names its tab and runs on
 //! that tab's actor, and its context comes from the
 //! tab's content and the settings actor's view. Startup recovery reads the
 //! registry's list before any tab has loaded.
@@ -391,8 +391,9 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
     });
 }
 
-/// `flow_service.rs` names the App nowhere outside its tests: every command
-/// and read builds its context from the tab's content and the settings view.
+/// `flow_service.rs` names no `AppState` or `.app.lock(` outside its tests:
+/// every command and read builds its context from the tab's content and the
+/// settings view.
 #[test]
 fn the_flow_module_names_no_app() {
     for (name, source) in [("flow_service.rs", include_str!("../flow_service.rs"))] {
