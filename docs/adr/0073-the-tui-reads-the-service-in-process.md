@@ -63,6 +63,9 @@ actor and one app registry, each started on first use.
   background update check `main.rs` starts from `update.rs`, whose result the
   loop reads without waiting. A test holds a load on a gated git port and
   bounds each key's frame.
+- The lint gate's `er::front_end_deps` keeps the front ends' manifests to
+  er-service and er-protocol among workspace crates, so a new engine call has
+  to pass a reviewed service function.
 - A write guard (`crates/er-tui/tests/writes.rs`) fails on a module that
   calls a write it names: the git and GitHub ports, er-github, er-store,
   er-engine's writers and `std::fs`. It exempts `service/session.rs`'s save,
@@ -70,7 +73,8 @@ actor and one app registry, each started on first use.
   (a one-time import of legacy projects) and `main.rs`'s `er uninstall`,
   which runs with no service. A git push whose result a match arm or a
   closure returns is out of its reach, since it reads the same as a list's
-  push. The same walk fails on any path that says an area is
+  push. A `use` that renames a name the guard holds is refused, so an alias
+  cannot hide a write. The same walk fails on any path that says an area is
   not on this build, so no key, hub row or panel falls back to one.
 - The TUI and the desktop each run a settings actor over one `config.toml`,
   as the two processes did before; ADR 0005's rule against a reload that

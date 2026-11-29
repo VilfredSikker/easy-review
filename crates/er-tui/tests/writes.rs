@@ -6,7 +6,8 @@
 //! legacy projects once per machine; and `uninstall::execute` in `main.rs`,
 //! which `er uninstall` runs with no service. Inline test modules are skipped,
 //! and the scan goes on after one. Code is matched joined into one line, so no
-//! line break, import group or receiver name hides a write. One form is out of
+//! line break, import group or receiver name hides a write, and a `use` that
+//! renames a name the needles hold is refused. One form is out of
 //! reach: a git push whose result a match arm or a closure returns, since a
 //! list's push looks the same there.
 
@@ -347,6 +348,31 @@ fn uses_fs(code: &str) -> bool {
     })
 }
 
+/// Whether a `use` renames a name a needle names (`use …::save_view_file as keep;`),
+/// which would call the write under a name the needles do not hold. A needle's
+/// path segments count too, so a renamed module (`annotation_store as store`) is caught.
+fn renames_a_write(code: &str, needles: &[&str]) -> Option<String> {
+    let segments: Vec<&str> = needles
+        .iter()
+        .flat_map(|needle| needle.split(['.', ':']))
+        .map(|segment| segment.trim_matches(|c: char| !c.is_alphanumeric() && c != '_'))
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    code.split(';').find_map(|piece| {
+        let words: Vec<&str> = piece
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|word| !word.is_empty())
+            .collect();
+        let start = words.iter().rposition(|word| *word == "use")?;
+        words[start..].windows(2).find_map(|pair| {
+            let named = segments
+                .iter()
+                .any(|s| pair[0] == *s || (s.ends_with('_') && pair[0].starts_with(s)));
+            (named && pair[1] == "as").then(|| pair[0].to_string())
+        })
+    })
+}
+
 /// Whether a `.push(` result is used (`?`, `.`, `{` after; `=`, `(`, `,`, `return` before)
 /// or returned as a block's last expression (`}` after). A `Vec`'s gives `()`, and the lint
 /// gate's `semicolon_if_nothing_returned` refuses a unit push left as a block's tail; the Git
@@ -433,7 +459,33 @@ fn no_tui_module_writes_for_itself() {
             assert!(!called, "{name} calls {call}");
         }
         assert!(name == "update.rs" || !uses_fs(code), "{name} imports fs");
+        let all: Vec<&str> = (STORE.iter().chain(&GIT).chain(&GITHUB))
+            .chain(&ENGINE)
+            .chain(&FILES)
+            .copied()
+            .collect();
+        let renamed = renames_a_write(code, &all);
+        assert!(renamed.is_none(), "{name} renames {renamed:?} on import");
         assert!(!uses_a_push(&flat), "{name} uses a push's result");
+    }
+}
+
+#[test]
+fn an_import_rename_of_a_write_is_found() {
+    let all = ["save_view_file(", "annotation_store::delete", "git.push("];
+    for code in [
+        "use er_service::save_view_file as keep;",
+        "use er_service::{x, save_view_file as keep};",
+        "use er_service::annotation_store as store;",
+    ] {
+        assert!(renames_a_write(code, &all).is_some(), "{code}");
+    }
+    for code in [
+        "use er_service::save_view_file;",
+        "use std::fmt::Write as _;",
+        "use er_service::other as keep; fn save_view_file() {}",
+    ] {
+        assert!(renames_a_write(code, &all).is_none(), "{code}");
     }
 }
 

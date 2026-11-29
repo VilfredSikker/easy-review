@@ -17,6 +17,8 @@ pub mod command_shape;
 pub mod comment_boundary;
 pub mod core_io;
 pub mod diagnostics;
+pub mod front_end_deps;
+pub mod headless_graph;
 pub mod ratchet;
 pub mod registry;
 pub mod sidecar_fs;
