@@ -423,3 +423,31 @@ fn a_pr_list_refresh_shows_in_jobs_while_it_runs() {
         assert!(ended > started, "{ended} after {started}");
     });
 }
+
+/// A status fetch of one PR moves that PR's `pr_status` version on its start
+/// and its end and leaves every other PR's version where it was.
+#[test]
+fn a_status_fetch_leaves_another_prs_version_alone() {
+    with_storage(|dir| {
+        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        let version = |number: u64| {
+            let wire = ResourceKey::PrStatus {
+                remote: "acme/widgets".into(),
+                number,
+            };
+            crate::resources::version(&state, wire)
+                .unwrap_or_else(|e| panic!("{e:?}"))
+                .0
+        };
+        let key = ("acme".to_string(), "widgets".to_string(), 9);
+        let (mine, other) = (version(9), version(10));
+        let fetch = state.app_owner.begin_status_fetch(&key);
+        assert!(fetch.is_some());
+        let started = version(9);
+        assert!(started > mine, "{started} after {mine}");
+        assert_eq!(version(10), other, "a fetch of 9 moved 10 at its start");
+        drop(fetch);
+        assert!(version(9) > started, "the end moved nothing");
+        assert_eq!(version(10), other, "a fetch of 9 moved 10 at its end");
+    });
+}

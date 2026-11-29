@@ -55,24 +55,29 @@ pub fn pr_status(desktop: &DesktopState, remote: &str, number: u64) -> (u64, Res
             kick_status(desktop, owner.to_string(), repo.to_string(), number);
         }
     }
-    let version = status_version(desktop, version);
+    let version = status_version(desktop, remote, number, version);
     status.fetching = fetching(desktop, remote, number);
     (version, Resource::PrStatus(Box::new(status)))
 }
 
 /// `pr_status`'s version: the owner's for the stored status, plus each start
-/// and end of a status fetch, which `fetching` follows.
-pub fn status_version(desktop: &DesktopState, stored: u64) -> u64 {
-    stored + desktop.app_owner.status_fetch_revision()
+/// and end of a status fetch of this PR, which `fetching` follows.
+pub fn status_version(desktop: &DesktopState, remote: &str, number: u64, stored: u64) -> u64 {
+    match status_key_of(remote, number) {
+        Some(key) => stored + desktop.app_owner.status_fetch_revision(&key),
+        None => stored,
+    }
+}
+
+/// `remote`'s PR `number` as the owner keys its status.
+fn status_key_of(remote: &str, number: u64) -> Option<(String, String, u64)> {
+    let (owner, repo) = remote.split_once('/')?;
+    Some((owner.to_string(), repo.to_string(), number))
 }
 
 /// Whether a status fetch of `remote`'s PR `number` is running.
 fn fetching(desktop: &DesktopState, remote: &str, number: u64) -> bool {
-    let Some((owner, repo)) = remote.split_once('/') else {
-        return false;
-    };
-    let key = (owner.to_string(), repo.to_string(), number);
-    desktop.app_owner.status_fetching(&key)
+    status_key_of(remote, number).is_some_and(|key| desktop.app_owner.status_fetching(&key))
 }
 
 /// Every status a fetch has started for, as `pr_status` keys.

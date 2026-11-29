@@ -545,3 +545,23 @@ fn a_pruned_status_leaves_pr_status_by_itself() {
         assert!(owner.status(&status_key(8)).is_none());
     });
 }
+
+/// A status fetch moves the revision of its own PR alone, on its start and on
+/// its end, so no other PR's `pr_status` is pushed for it.
+#[test]
+fn a_status_fetch_moves_only_its_own_revision() {
+    in_storage(|| {
+        let owner = Arc::new(owner());
+        let (mine, other) = (status_key(7), status_key(8));
+        assert_eq!(owner.status_fetch_revision(&mine), 0);
+
+        let fetch = owner.begin_status_fetch(&mine).expect("begins");
+        assert_eq!(owner.status_fetch_revision(&mine), 1);
+        assert_eq!(owner.status_fetch_revision(&other), 0);
+
+        drop(fetch);
+        assert_eq!(owner.status_fetch_revision(&mine), 2);
+        assert_eq!(owner.status_fetch_revision(&other), 0);
+        assert_eq!(owner.status_fetched(), [mine]);
+    });
+}

@@ -172,7 +172,8 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
             super::pr::published_version(desktop, &super::diff::listed(desktop, *tab)?)
         }
         ResourceKey::PrStatus { remote, number } => {
-            super::pr::status_version(desktop, sidebar(desktop).pr_status(remote, *number).0)
+            let stored = sidebar(desktop).pr_status(remote, *number).0;
+            super::pr::status_version(desktop, remote, *number, stored)
         }
     };
     Ok(ResourceVersion(version))
@@ -648,8 +649,10 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
     ]);
     let sidebar = sidebar(desktop).versions();
     versions.extend(sidebar.into_iter().map(|(key, v)| {
-        let v = match key {
-            ResourceKey::PrStatus { .. } => super::pr::status_version(desktop, v),
+        let v = match &key {
+            ResourceKey::PrStatus { remote, number } => {
+                super::pr::status_version(desktop, remote, *number, v)
+            }
             _ => v,
         };
         (Watched::Sidebar(key), v)
@@ -657,7 +660,10 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
     // A status whose fetches stored nothing has no stored version, and stays
     // watched after the fetch ends so its `fetching: false` is pushed.
     for key in super::pr::fetched_keys(desktop) {
-        let fetching = super::pr::status_version(desktop, 0);
+        let ResourceKey::PrStatus { remote, number } = &key else {
+            continue;
+        };
+        let fetching = super::pr::status_version(desktop, remote, *number, 0);
         versions.entry(Watched::Sidebar(key)).or_insert(fetching);
     }
     if let Ok(view) = desktop.view.lock() {
