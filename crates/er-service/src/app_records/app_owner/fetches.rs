@@ -227,7 +227,11 @@ impl AppOwner {
     pub fn fetch_and_store_github_status(&self, owner: &str, repo: &str, number: u64) -> bool {
         let ticket = gh_status_cache::begin_fetch();
         #[cfg(any(test, feature = "test-support"))]
-        let scripted = self.fetches.source.get().map(|source| source(owner, repo, number));
+        let scripted = self
+            .fetches
+            .source
+            .get()
+            .map(|source| source(owner, repo, number));
         #[cfg(not(any(test, feature = "test-support")))]
         let scripted: Option<Option<GithubStatusSnapshot>> = None;
         let status = scripted.unwrap_or_else(|| {

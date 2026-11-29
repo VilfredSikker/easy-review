@@ -50,9 +50,9 @@ mod inbox_sweep;
 #[cfg(test)]
 mod tests;
 
-pub use fetches::{PrListRefresh, StatusFetch, StatusKey};
 #[cfg(any(test, feature = "test-support"))]
 pub use fetches::StatusSource;
+pub use fetches::{PrListRefresh, StatusFetch, StatusKey};
 pub use inbox_sweep::{Notifier, SweepBumps};
 
 /// What the resource host reads from the sidebar's owner.
