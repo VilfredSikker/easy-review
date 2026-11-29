@@ -18,9 +18,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.11.28.2';
+const VERSION = '2026.11.29';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -83,11 +83,15 @@ const RX = {
 // word (an MCP server's tools/, say) and production code imports it.
 const TOOL_DIRS = new Set(['scripts', 'tools', 'tooling', 'ci']);
 const toolingDir = (rel) => { const s = rel.split('/'); for (let k = 0; k < s.length - 1; k++) { if (s[k] === 'src') return false; if (TOOL_DIRS.has(s[k])) return true; } return false; };
+// Test support named by its suffix (test-data.ts, api-test-helpers.ts, supabase-mocks.ts). Checked after the
+// tooling folders, so a mocks generator under scripts/ stays tooling.
+const TEST_SUPPORT = /(^|\/|-)test-(data|helpers)\.[\w.]+$|[-.]mocks\.[\w.]+$/;
 const category = (f) => {
   for (const k of ['test', 'generated', 'dev', 'tooling']) if (userNf[k](f.rel)) return k;
   if (/^\s*(\/\/|#|\/\*)[^\n]*(@generated|Code generated|DO NOT EDIT|this file (?:was|is) (?:auto-?)?generated|auto-?generated (?:file|code|by))/im.test(f.text.slice(0, 600))) return 'generated';
   for (const k of ['test', 'generated', 'dev', 'tooling']) if (RX[k].test(f.rel)) return k;
-  return toolingDir(f.rel) ? 'tooling' : '';
+  if (toolingDir(f.rel)) return 'tooling';
+  return TEST_SUPPORT.test(f.rel) ? 'test' : '';
 };
 F.forEach((f) => {
   f.cat = category(f);
@@ -189,13 +193,22 @@ if (MODEL && Array.isArray(MODEL.parts) && MODEL.parts.length) {
   }
   const ids = new Set(F.map((f) => partOf(f.rel)));
   // cap the number of parts
+  let preCap = null;
   if (ids.size > 28) { const sizes = new Map(); F.forEach((f) => { const p = partOf(f.rel); sizes.set(p, (sizes.get(p) || 0) + f.lines); }); const fn = new Map(); F.forEach((f) => { const p = partOf(f.rel); fn.set(p, (fn.get(p) || 0) + f.lines - f.nf); });
     // keep the parts with the most functional code, so tests and tooling fold before production folders do
-    const keep = new Set([...sizes.entries()].sort((a, b) => fn.get(b[0]) - fn.get(a[0]) || b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 27).map((x) => x[0])); const prev = partOf; partOf = (rel) => { const p = prev(rel); return keep.has(p) ? p : '(small folders)'; }; }
+    const keep = new Set([...sizes.entries()].sort((a, b) => fn.get(b[0]) - fn.get(a[0]) || b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 27).map((x) => x[0])); const prev = partOf; preCap = prev; partOf = (rel) => { const p = prev(rel); return keep.has(p) ? p : '(small folders)'; }; }
   const raw = [...new Set(F.map((f) => partOf(f.rel)))];
-  // "<dir> (other)" lists what it holds, so the draft's paths do not swallow the sibling parts
-  const otherPaths = (p) => { const b = p.slice(0, -' (other)'.length); return [...new Set(F.filter((f) => partOf(f.rel) === p).map((f) => { const s = f.rel.slice(b.length + 1).split('/'); return s.length > 1 ? `${b}/${s[0]}/**` : `${b}/*${path.posix.extname(f.rel)}`; }))].sort(); };
-  partsMeta = raw.map((p) => ({ id: slug(p), name: pkgDirs.get(p) || p, paths: p.endsWith(' (other)') ? otherPaths(p) : [p.startsWith('(') ? '' : p.replace(/ \(files\)$/, '/*') + (p.endsWith('(files)') ? '' : '/**')] }));
+  // Paths that match exactly a part's files, so the draft works as a model. A "(files)", "(other)" or
+  // "(root files)" part lists its folders (dir/**) and its loose files by extension (dir/*.ts); "(small
+  // folders)" lists the paths of each part it folded.
+  const members = new Map(); F.forEach((f) => { const p = partOf(f.rel); if (!members.has(p)) members.set(p, []); members.get(p).push(f.rel); });
+  const pathsFor = (p, rs) => {
+    if (p === '(small folders)') { const by = new Map(); rs.forEach((r) => { const q = preCap(r); if (!by.has(q)) by.set(q, []); by.get(q).push(r); }); return [...new Set([...by].flatMap(([q, qs]) => pathsFor(q, qs)))].sort(); }
+    const m = p.match(/^(.*) \((files|other)\)$/), b = p === '(root files)' ? '' : m ? m[1] : null;
+    if (b == null) return [p + '/**'];
+    return [...new Set(rs.map((r) => { const s = (b ? r.slice(b.length + 1) : r).split('/'), pre = b ? b + '/' : ''; return s.length > 1 ? `${pre}${s[0]}/**` : `${pre}*${path.posix.extname(r)}`; }))].sort();
+  };
+  partsMeta = raw.map((p) => ({ id: slug(p), name: pkgDirs.get(p) || p, paths: pathsFor(p, members.get(p)) }));
   const prev = partOf; partOf = (rel) => slug(prev(rel));
 }
 F.forEach((f) => { f.part = partOf(f.rel); });
@@ -293,7 +306,16 @@ const viteDirs = all.filter((p) => /(^|\/)(vite|vitest|svelte)\.config\.(js|ts|m
 const globHits = new Map();
 const resolveGlob = (rel, pats) => {
   const key = dirOf(rel) + '\0' + pats.join('\0'); if (globHits.has(key)) return globHits.get(key);
-  const abs = (p) => p.startsWith('/') ? path.posix.join(near(viteDirs, rel) ?? '', p.slice(1)) : p.startsWith('.') ? path.posix.join(dirOf(rel), p) : null;
+  // aliases resolve as imports do: $lib through svelte.config's folder, then tsconfig paths
+  const alias = (p) => {
+    if (p === '$lib' || p.startsWith('$lib/')) { const d = near(svelteDirs, rel); if (d != null) return path.posix.join(d, 'src/lib', p.slice(4)); }
+    for (const t of tsconfigs.filter((x) => x.dir === '' || rel.startsWith(x.dir + '/')).sort((a, b) => b.dir.length - a.dir.length)) for (const [pat, targets] of Object.entries(t.paths)) {
+      const star = pat.indexOf('*'), pre = star < 0 ? pat : pat.slice(0, star); if (star < 0 ? p !== pat : !p.startsWith(pre)) continue;
+      if (targets[0]) return path.posix.join(t.dir, t.base, targets[0].replace('*', star < 0 ? '' : p.slice(pre.length)));
+    }
+    return null;
+  };
+  const abs = (p) => p.startsWith('/') ? path.posix.join(near(viteDirs, rel) ?? '', p.slice(1)) : p.startsWith('.') ? path.posix.join(dirOf(rel), p) : alias(p);
   const pos = [], neg = [];
   for (const p of pats) { const neg1 = p.startsWith('!'), a = abs(neg1 ? p.slice(1) : p); if (a == null) continue; for (const g of expandBraces(a)) (neg1 ? neg : pos).push(globRe(path.posix.normalize(g), true)); }
   const hits = pos.length ? rels.filter((r) => pos.some((x) => x.test(r)) && !neg.some((x) => x.test(r))).map((r) => fileSet.get(r)) : [];
@@ -365,10 +387,11 @@ const E = new Map();
 const lineIndex = (text) => { const a = [0]; for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) a.push(i + 1); return a; };
 const lineAt = (idx, pos) => { let lo = 0, hi = idx.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (idx[m] <= pos) lo = m; else hi = m - 1; } return lo + 1; };
 let CUR = null;
-const add = (i, to, kind, sym, line) => {
+// typeOnly: an `import type` or `{ type X }` reference, which the compiler erases. Counted per edge (typeRefs).
+const add = (i, to, kind, sym, line, typeOnly = 0) => {
   if (to == null || to === i) return; const f = F[i], nf = isTestLine(f, line) ? 1 : 0, M = CUR || E;
-  const k = `${i}|${to}|${kind}|${nf}`; let e = M.get(k); if (!e) { e = { i, to, kind, nf, w: 0, s: new Map(), l: [] }; M.set(k, e); }
-  e.w++; e.s.set(sym, (e.s.get(sym) || 0) + 1); if (e.l.length < 3) e.l.push(line);
+  const k = `${i}|${to}|${kind}|${nf}`; let e = M.get(k); if (!e) { e = { i, to, kind, nf, w: 0, typeRefs: 0, s: new Map(), l: [] }; M.set(k, e); }
+  e.w++; if (typeOnly) e.typeRefs++; e.s.set(sym, (e.s.get(sym) || 0) + 1); if (e.l.length < 3) e.l.push(line);
 };
 const writers = new Map();
 const write = (i, line) => { const f = F[i], nf = isTestLine(f, line); if (!CUR) { const w = writers.get(i) || [0, 0]; w[nf ? 1 : 0]++; writers.set(i, w); } add(i, ext('x-disk', 'files on disk', 'on disk'), 'fs', 'file write', line); };
@@ -409,10 +432,11 @@ function scanFile(f, i) {
       if (/\b(fs::(write|rename|remove_file|remove_dir_all|create_dir_all|copy)|File::create|OpenOptions::new|tokio::fs::write)\b/.test(ln)) write(i, L);
     });
   } else if (f.lang === 'js') {
-    for (const m of C.matchAll(/(?:^|[^\w$.])(?:import|export)\s+(?:type\s+)?(?:([\w$*{}\s,]+?)\s+from\s+)?['"]([^'"\n]+)['"]|(?:import|require)\(\s*['"]([^'"\n]+)['"]\s*\)|new\s+URL\(\s*['"](\.[^'"\n]+)['"]\s*,\s*import\.meta\.url/g)) {
-      const spec = m[2] || m[3] || m[4]; const to = resolveJs(f.rel, spec); if (to == null) { const svc = !spec.startsWith('.') && sdkOf(spec); if (svc) add(i, svc, 'net', spec, at(m.index)); continue; } const L = at(m.index);
-      const names = (m[1] || '').replace(/[{}]/g, ',').split(',').map((s) => s.trim().split(/\s+as\s+/)[0].replace(/^type\s+/, '')).filter((s) => s && s !== '*');
-      (names.length ? names.slice(0, 6) : [path.posix.basename(spec)]).forEach((nm) => add(i, to, 'import', nm, L));
+    for (const m of C.matchAll(/(?:^|[^\w$.])(?:import|export)\s+(type\s+)?(?:([\w$*{}\s,]+?)\s+from\s+)?['"]([^'"\n]+)['"]|(?:import|require)\(\s*['"]([^'"\n]+)['"]\s*\)|new\s+URL\(\s*['"](\.[^'"\n]+)['"]\s*,\s*import\.meta\.url/g)) {
+      const spec = m[3] || m[4] || m[5]; const to = resolveJs(f.rel, spec); if (to == null) { const svc = !spec.startsWith('.') && sdkOf(spec); if (svc) add(i, svc, 'net', spec, at(m.index)); continue; } const L = at(m.index), allType = m[1] ? 1 : 0;
+      // [name, type-only]: `import type …` makes every name type-only, `{ type X }` only X
+      const names = (m[2] || '').replace(/[{}]/g, ',').split(',').map((s) => s.trim().split(/\s+as\s+/)[0]).filter((s) => s && s !== '*' && s !== 'type').map((s) => /^type\s+/.test(s) ? [s.replace(/^type\s+/, ''), 1] : [s, allType]);
+      (names.length ? names.slice(0, 6) : [[path.posix.basename(spec), allType]]).forEach(([nm, t]) => add(i, to, 'import', nm, L, t));
     }
     for (const m of C.matchAll(/\bimport\.meta\.glob(?:<[^>]*>)?\(\s*(\[[^\]]*\]|'[^'\n]*'|"[^"\n]*"|`[^`$]*`)/g)) {
       const pats = [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`$]*)`/g)].map((x) => x[1] ?? x[2] ?? x[3]), L = at(m.index);
@@ -532,7 +556,7 @@ mark("fold");
   const folded = [...use.keys()].filter((k) => !keep.has(k));
   if (folded.length) {
     const other = ext('x-proc-other', 'other processes', 'subprocess'); EXT.get(other).note = 'Folded: ' + folded.map((k) => EXT.get(k).name).join(', ');
-    for (const [k, e] of [...E.entries()]) { if (!folded.includes(e.to)) continue; E.delete(k); const k2 = `${e.i}|${other}|${e.kind}|${e.nf}`, t = E.get(k2); if (t) { t.w += e.w; e.s.forEach((v, s) => t.s.set(s, (t.s.get(s) || 0) + v)); t.l = t.l.concat(e.l).slice(0, 3); } else E.set(k2, Object.assign(e, { to: other })); }
+    for (const [k, e] of [...E.entries()]) { if (!folded.includes(e.to)) continue; E.delete(k); const k2 = `${e.i}|${other}|${e.kind}|${e.nf}`, t = E.get(k2); if (t) { t.w += e.w; t.typeRefs += e.typeRefs; e.s.forEach((v, s) => t.s.set(s, (t.s.get(s) || 0) + v)); t.l = t.l.concat(e.l).slice(0, 3); } else E.set(k2, Object.assign(e, { to: other })); }
     folded.forEach((k) => { if (k !== other) EXT.delete(k); });
     if (CHANGE) CHANGE.deps.forEach((d) => { if (folded.includes(d[1])) d[1] = other; });
   }
@@ -565,6 +589,23 @@ const entries = new Set();
   for (const p of all.filter((x) => /\.html$/.test(x) && !SKIP.test(x))) { const t = read(p); for (const m of t.matchAll(/<script[^>]*\bsrc=["']([^"']+)["']/g)) tryJs(dirOf(p), m[1].startsWith('/') ? m[1].slice(1) : m[1]); }
   for (const m of manifests.filter((x) => /package\.json$/.test(x))) { const j = readJson(path.join(ROOT, m)) || {}, d = dirOf(m); [j.main, j.module, j.source, j.browser, typeof j.bin === 'string' ? j.bin : null, ...(j.bin && typeof j.bin === 'object' ? Object.values(j.bin) : [])].forEach((s) => tryJs(d, s)); if (j.exports) JSON.stringify(j.exports).replace(/"(\.\/[^"]+)"/g, (_, s) => { tryJs(d, s); return ''; }); }
   for (const p of all.filter((x) => /(^|\/)(vite|vitest|svelte|astro|nuxt|next|webpack|rollup)\.config\.(js|ts|mjs|cjs)$/.test(x))) { const t = read(p); for (const m of t.matchAll(/['"](\.?\/?[\w./-]+\.(ts|tsx|js|jsx|svelte|vue))['"]/g)) tryJs(dirOf(p), m[1]); }
+}
+// A JS/TS file named by a path string in non-test code is an entry point, as a deploy script naming an edge
+// function is. Config files are skipped (a lint config naming a file does not run it), and so are import
+// specifiers, glob patterns and non-JS targets (a Rust file must still be declared by a mod).
+const pathRefs = []; // [from, to, line]
+{
+  const CFG = /(^|\/)[\w.-]+\.config\.(js|ts|mjs|cjs|mts)$/;
+  F.forEach((f, i) => {
+    if (f.lang !== 'js' || f.cat === 'test' || RX.test.test(f.rel) || CFG.test(f.rel) || !f.code.includes('/')) return; let LI = null;
+    for (const m of f.code.matchAll(/(['"`])((?:\.{1,2}\/|\/)?[\w@$.()[\]+-]+(?:\/[\w@$.()[\]+-]+)+\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue))\1/g)) {
+      if (/(\bfrom|\bimport|\brequire|\bimport\.meta\.glob)\s*\(?\s*$/.test(f.code.slice(Math.max(0, m.index - 24), m.index))) continue;
+      const s = m[2], cands = s.startsWith('.') ? [path.posix.join(dirOf(f.rel), s)] : [s.replace(/^\//, ''), path.posix.join(near([...pkgDirs.keys()], f.rel) ?? '', s.replace(/^\//, ''))];
+      const to = cands.map((c) => fileSet.get(path.posix.normalize(c))).find((x) => x != null);
+      if (to == null || to === i || F[to].lang !== 'js') continue;
+      LI = LI || lineIndex(f.text); pathRefs.push([i, to, lineAt(LI, m.index)]); entries.add(to);
+    }
+  });
 }
 const orphans = []; F.forEach((f, i) => { if (f.lang === 'rust' && f.crate && f.mod && f.mod.length && !entries.has(i) && !declaredFiles.has(i) && !declared.has(f.crate + '::' + f.mod.join('::'))) orphans.push(i); });
 const referenced = new Set(); for (const e of E.values()) if (typeof e.to === 'number' && e.to !== e.i) referenced.add(e.to);
@@ -632,10 +673,11 @@ const out = {
   inferredLayers: autoLayerNames,
   files: F.map((f) => [f.rel, f.part, f.lines, f.nf, f.cat, f.lang]),
   externals: [...EXT.values()],
-  edges: [...E.values()].map((e) => [e.i, e.to, e.kind, e.nf, e.w, [...e.s.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5), e.l]),
+  edges: [...E.values()].map((e) => [e.i, e.to, e.kind, e.nf, e.w, [...e.s.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5), e.l, e.typeRefs]),
   writers: [...writers.entries()].map(([i, w]) => [i, w[0], w[1]]),
   tables,
   entries: [...entries].sort((a, b) => a - b),
+  pathRefs,
   orphans,
   mentions,
   change: CHANGE,
@@ -650,7 +692,8 @@ if (!MODEL && !outPath.startsWith('/dev/')) {
     name: NAME,
     description: 'Draft written by er-arch-extract. Rename the layers, move parts between them, add rules, then save as architecture.json in the repo root and run the script again.',
     layers: autoLayerNames,
-    parts: partsMeta.map((p) => ({ id: p.id, name: p.name, layer: autoLayerNames[inferred.get(p.id) ?? 0], paths: p.paths })),
+    // deepest paths first: the first part that matches a file takes it, so pkgs/a/** must come before pkgs/**
+    parts: partsMeta.map((p, k) => [p, k, Math.min(...(p.paths.length ? p.paths : ['']).map((x) => x.split('/').filter((s) => !/[*?]/.test(s)).length))]).sort((a, b) => b[2] - a[2] || a[1] - b[1]).map(([p]) => ({ id: p.id, name: p.name, layer: autoLayerNames[inferred.get(p.id) ?? 0], paths: p.paths })),
     rules: { allowed: {}, ports: {}, exceptions: [] },
     nonFunctional: { test: [], generated: [], dev: [], tooling: [] },
     decisions: [],
