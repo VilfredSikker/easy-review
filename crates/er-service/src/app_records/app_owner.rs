@@ -8,10 +8,13 @@
 //! it last published, so any row field that moves moves the version. It is
 //! also the one writer of the metadata cache and of the PR cache: every
 //! refresh, sweep and patch runs through it and publishes after, and so does
-//! every inbox command and every write of the projects record. Changes it
-//! does not make (another process writing the projects record, the GitHub
-//! login arriving after launch) reach the resources at the next publish,
-//! which the backend tick runs.
+//! every inbox command, the inbox sweep, every task it files in the inbox
+//! and every write of the projects record. The desktop keeps no handle to
+//! the inbox, so it writes the inbox only through the owner. The owner
+//! decides which items raise a native notification, and the desktop's
+//! notifier shows them. Changes it does not make (another process writing
+//! the projects record, the GitHub login arriving after launch) reach the
+//! resources at the next publish, which the backend tick runs.
 //!
 //! The owner never names the App. The desktop's resource host reads it through
 //! [`SidebarOwner`], which is why the move into the service changed neither the
@@ -43,10 +46,12 @@ use er_engine::git::Git;
 use er_engine::github::GitHub;
 
 mod fetches;
+mod inbox_sweep;
 #[cfg(test)]
 mod tests;
 
 pub use fetches::{PrListRefresh, StatusFetch, StatusKey, StatusSource};
+pub use inbox_sweep::{Notifier, SweepBumps};
 
 /// What the resource host reads from the sidebar's owner.
 pub trait SidebarOwner: Send + Sync {
@@ -95,6 +100,8 @@ pub struct AppOwner {
     /// Hears each PR-list fetch and sweep and each metadata refresh, with
     /// its kind and fields.
     change_hook: OnceLock<Box<ChangeHook>>,
+    /// Shows the native notifications the owner decides on.
+    notifier: OnceLock<Box<Notifier>>,
 }
 
 /// What [`AppOwner::set_change_hook`] takes: a kind and its fields.
@@ -122,14 +129,14 @@ struct Stamped<T> {
 }
 
 impl AppOwner {
-    /// The owner over the desktop's metadata cache, PR cache, GitHub login
-    /// and inbox.
+    /// The owner over the desktop's metadata cache, PR cache and GitHub
+    /// login, holding `inbox` behind its own lock.
     pub fn new(
         meta: MetaCache,
         pr_cache: PrCacheMap,
         pr_fetched_at: PrCacheFetchedAtMap,
         gh_user: GhUser,
-        inbox: InboxHandle,
+        inbox: InboxState,
     ) -> Self {
         Self {
             meta,
@@ -137,13 +144,14 @@ impl AppOwner {
             pr_fetched_at,
             gh_user,
             worktrees: Mutex::default(),
-            inbox,
+            inbox: Arc::new(Mutex::new(inbox)),
             inbox_prefs: OnceLock::new(),
             gh_status: GhStatusCache::default(),
             fetches: fetches::Fetches::default(),
             published: Mutex::default(),
             wake: Mutex::default(),
             change_hook: OnceLock::new(),
+            notifier: OnceLock::new(),
         }
     }
 
@@ -190,11 +198,6 @@ impl AppOwner {
         self.publish();
         crate::app_records::inbox::save_inbox_state(&self.inbox);
         Ok(())
-    }
-
-    /// Saves the inbox as a sweep left it. The tick publishes.
-    pub fn save_inbox(&self) {
-        crate::app_records::inbox::save_inbox_state(&self.inbox);
     }
 
     /// Refreshes every project's metadata, then publishes. Answers whether
