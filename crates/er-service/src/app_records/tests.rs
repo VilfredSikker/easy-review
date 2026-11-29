@@ -73,10 +73,16 @@ fn service_sources() -> Vec<(String, String)> {
 /// Inside er-service the owner is the one writer of the projects record and
 /// the one saver of the inbox: no other module calls the record's writers,
 /// the engine's, or the inbox's save, by path or by a name it imports, so
-/// none can write and skip the publish. `projects.rs` holds the record's
-/// writers and calls the engine's.
+/// none can write and skip the publish. The owner's files are `app_owner.rs`
+/// and the `impl AppOwner` blocks beside it. `projects.rs` holds the
+/// record's writers and calls the engine's.
 #[test]
 fn only_the_owner_writes_the_projects_record_and_saves_the_inbox() {
+    let owner = [
+        "app_records/app_owner.rs",
+        "app_records/app_owner/fetches.rs",
+        "app_records/app_owner/inbox_sweep.rs",
+    ];
     let owned = [
         ("projects", "ensure_remote_project"),
         ("projects", "delete_project"),
@@ -103,7 +109,7 @@ fn only_the_owner_writes_the_projects_record_and_saves_the_inbox() {
         ("projects_pins", "resolve_project_for_pin"),
     ];
     for (path, text) in service_sources() {
-        if path == "app_records/app_owner.rs" {
+        if owner.contains(&path.as_str()) {
             continue;
         }
         let writers = owned.iter();
