@@ -214,14 +214,12 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
                 .app_owner
                 .track_branch(git, &project, &name)
                 .map_err(|message| failed(&project, message))?;
-            desktop.app_owner.refresh_project_meta(git, &project);
         }
         Command::RemoveTrackedBranch { project, name } => {
             desktop
                 .app_owner
                 .untrack_branch(git, &project, &name)
                 .map_err(|message| failed(&project, message))?;
-            desktop.app_owner.refresh_project_meta(git, &project);
         }
         Command::PatchProjectReviewSettings { project, patch } => {
             let patch = er_service::app_records::projects::ProjectReviewSettingsPatch {

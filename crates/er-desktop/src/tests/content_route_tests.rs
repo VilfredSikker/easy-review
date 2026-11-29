@@ -312,10 +312,9 @@ fn open_one(state: &DesktopState, tab: TabDescriptor) -> (TabKey, TabDescriptor)
     (entry.key, entry.descriptor.clone())
 }
 
-/// A sync of a branch view fetches `origin/<base>` again, then records that
-/// base as the probed one, so the branch pill clears.
+/// A sync of a branch view fetches `origin/<base>` again.
 #[test]
-fn a_branch_sync_fetches_the_base_and_lines_the_probe_up() {
+fn a_branch_sync_fetches_the_base() {
     with_storage(|dir| {
         let (git, ports) = ports_with_refs();
         let mut state = state_over(dir, ports.clone());
@@ -334,11 +333,6 @@ fn a_branch_sync_fetches_the_base_and_lines_the_probe_up() {
         let fetched = git.calls().iter().any(|call| call.contains(refspec));
         assert!(fetched, "the sync did not fetch the base");
         assert_eq!(content(&state, &tab).tab.base_branch, "origin/main");
-        let probed = state.branch_base_remote_oid.lock().ok().and_then(|cache| {
-            let key = format!("{root}\u{0}main");
-            cache.get(&key).cloned()
-        });
-        assert_eq!(probed.as_deref(), Some("base-oid"));
         assert_eq!(synced.repo_root, root);
         assert_eq!(synced.status_key, None, "no PR is listed for the branch");
     });

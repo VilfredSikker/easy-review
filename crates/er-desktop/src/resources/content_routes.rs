@@ -305,9 +305,6 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
         .unwrap_or(content);
     let tab = &synced.tab;
     let id = tab.identity();
-    if !id.is_remote() && tab.pr_number.is_none() && tab.mode == DiffMode::Branch {
-        align_branch_base_probe(state, &tab.repo_root, &tab.base_branch);
-    }
     let status_key = state
         .app_owner
         .pr_cache()
@@ -516,19 +513,4 @@ fn pr_cache_head_oid_for_pr(state: &DesktopState, pr_number: u64) -> Option<Stri
             .map(|p| p.head_oid.clone())
             .filter(|s| !s.is_empty())
     })
-}
-
-/// The branch pill compares the ls-remote probe cache with the local
-/// `origin/<base>` oid. A sync has just fetched `origin/<base>`, so its oid
-/// becomes the probed value and the two agree.
-fn align_branch_base_probe(state: &DesktopState, repo_root: &str, base_branch: &str) {
-    let base_short = base_branch.trim_start_matches("origin/");
-    if let Some(oid) =
-        er_service::front_end::github::rev_parse_oid(&*state.ports.git, repo_root, base_branch)
-    {
-        let key = format!("{repo_root}\u{0}{base_short}");
-        if let Ok(mut cache) = state.branch_base_remote_oid.lock() {
-            cache.insert(key, oid);
-        }
-    }
 }

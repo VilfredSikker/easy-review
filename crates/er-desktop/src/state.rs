@@ -17,10 +17,6 @@ pub struct DesktopState {
     pub service: Arc<er_service::ServiceHost>,
     /// Desktop-only view state (ADR 0068).
     pub view: crate::view_state::ViewStateHandle,
-    /// The `origin/<base>` oid a sync last fetched, keyed by
-    /// "{repo_root}\0{base_short}". The page snapshot that compared it is gone,
-    /// so nothing reads it now.
-    pub branch_base_remote_oid: Arc<Mutex<HashMap<String, String>>>,
     /// The sidebar's owner: the records, the caches, and the fetches that
     /// fill them with their bookkeeping.
     pub app_owner: Arc<er_service::app_records::AppOwner>,

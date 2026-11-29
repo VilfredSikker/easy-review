@@ -89,7 +89,6 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
             &app_owner,
         ),
         view: Default::default(),
-        branch_base_remote_oid: Arc::new(Mutex::new(HashMap::new())),
         app_owner,
         terminals: Arc::new(Mutex::new(HashMap::new())),
         pending_ai_replies: Default::default(),

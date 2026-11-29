@@ -792,8 +792,6 @@ fn main() {
     let terminals_for_exit = Arc::clone(&terminals);
     let desktop_revision: Arc<std::sync::atomic::AtomicU64> =
         Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let branch_base_remote_oid: Arc<Mutex<HashMap<String, String>>> =
-        Arc::new(Mutex::new(HashMap::new()));
     // The resource relay's wakes; the relay starts with the window.
     let (resource_wake, resource_wakes) = std::sync::mpsc::channel();
     let session = er_desktop::state::SessionClock::default();
@@ -840,7 +838,6 @@ fn main() {
         ports: ports.clone(),
         service: Arc::clone(&service),
         view: Arc::clone(&view_arc),
-        branch_base_remote_oid: Arc::clone(&branch_base_remote_oid),
         app_owner: Arc::clone(&app_owner),
         terminals: Arc::clone(&terminals),
         pending_ai_replies: {

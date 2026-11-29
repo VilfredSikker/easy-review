@@ -138,7 +138,7 @@ pub mod git {
 pub mod github {
     pub use er_engine::github::{
         get_repo_info, invalidate_pr_comments_cache, is_github_pr_url, is_pinned_pr_base,
-        parse_github_pr_url, rev_parse_oid, BranchPrProbe, GitHub, PendingReview, PrOverviewData,
+        parse_github_pr_url, BranchPrProbe, GitHub, PendingReview, PrOverviewData,
         PrRef, RepoSlug, ReviewerStatus,
     };
 }
