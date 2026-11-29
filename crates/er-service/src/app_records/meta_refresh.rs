@@ -173,8 +173,7 @@ type WorktreeMetaMap = HashMap<String, (bool, Option<u64>, bool, Option<String>)
 /// remote, the branch merges, and `git branch --merged` — and no network. What
 /// the builder must not do is move any of those inside the per-worktree loop:
 /// every worktree of a repository shares its config and refs, so per-row
-/// lookups ask the same question N times, on the snapshot path, with the App
-/// lock held. See `build_worktrees`.
+/// lookups ask the same question N times. See `build_worktrees`.
 ///
 /// More than one entry, because reviewing a few PRs at once means alternating
 /// between tabs whose `base_branch` differs, and `base_branch` is part of the
@@ -266,8 +265,7 @@ fn worktrees_list_and_key(
 /// reads the same `.git/config` and the same refs, so the remote and the branch
 /// lookups are all per-repo values: each is read once here and shared across the
 /// rows, rather than asked once per row. A per-worktree loop over these is N
-/// identical subprocesses for one answer, on the snapshot path with the App lock
-/// held.
+/// identical subprocesses for one answer.
 fn compute_worktrees_meta(
     github: &dyn er_engine::github::GitHub,
     git: &dyn er_engine::git::Git,

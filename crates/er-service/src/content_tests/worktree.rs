@@ -1,5 +1,5 @@
 //! The working-tree writes (P69): each runs the port off the actor, reloads
-//! the tab so the diff section's revision moves, and keeps the App's rule for
+//! the tab so the diff section's revision moves, and keeps the rule for
 //! showing the last commit in Staged.
 
 use std::path::Path;
@@ -197,8 +197,8 @@ fn a_stage_moves_the_diff_revision() -> anyhow::Result<()> {
     })
 }
 
-/// After a commit, Staged shows the last commit until a push, as the App
-/// does; new staged changes and a mode switch clear it too.
+/// After a commit, Staged shows the last commit until a push; new staged
+/// changes and a mode switch clear it too.
 #[test]
 fn a_commit_shows_the_last_commit_until_push() -> anyhow::Result<()> {
     with_root(|repo| {

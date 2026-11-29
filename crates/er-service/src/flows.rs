@@ -1,7 +1,7 @@
 //! Review flows on the workspace actor.
 //!
-//! The stage sequence is the engine's [`ReviewFlows`] driver, the same one the
-//! App runs; this module is its host on the flag path. Every driver call does
+//! The stage sequence is the engine's [`ReviewFlows`] driver; this module is
+//! its host. Every driver call does
 //! disk work and may reach a port, so none runs on the actor thread: each flow
 //! command, each advance and the load-time recovery run as effects and take
 //! the flows' lock there. The actor reads the flows only from the projection
@@ -276,7 +276,7 @@ struct StageTask {
     cancelled: bool,
 }
 
-/// The flag path's [`ReviewFlowHost`]. It holds the settings and the view the
+/// The service's [`ReviewFlowHost`]. It holds the settings and the view the
 /// latest command carried, the bucket leases, the stage tasks it launched and
 /// the actor's arena runs.
 struct ServiceFlowHost {

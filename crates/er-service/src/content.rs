@@ -49,7 +49,7 @@ pub struct TabContent {
     pub pr: Arc<PrSection>,
     pub freshness: Arc<FreshnessSection>,
     /// History's commits once the tab has shown History, carried across
-    /// loads in the other views as the App keeps them.
+    /// loads in the other views.
     pub history: Option<Arc<HistorySection>>,
     /// The browser annotations in the view bucket.
     pub ui: Arc<UiSection>,
@@ -358,10 +358,9 @@ pub struct DiffMeta {
     pub commits: Vec<ScrollerCommit>,
     /// Staged shows the last commit instead of an empty index: set by a
     /// commit, and cleared by a push, a mode switch, new staged changes, or a
-    /// `HEAD~1` that cannot be read, as the App clears it.
+    /// `HEAD~1` that cannot be read.
     pub committed_unpushed: bool,
-    /// Whether a merge is in progress, read on every load, as the App reads
-    /// it on every refresh; the mode bar lists Conflicts while it holds.
+    /// Whether a merge is in progress, read on every load; the mode bar lists Conflicts while it holds.
     pub merge_active: bool,
     /// How many files still have conflict markers; Conflicts counts them.
     pub unresolved: usize,

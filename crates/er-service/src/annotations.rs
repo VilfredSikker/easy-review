@@ -85,8 +85,8 @@ pub(crate) fn bucket_scope(dir: &str) -> Result<Scope, WorkspaceError> {
 /// on the actor.
 ///
 /// The engine helper covers branch-view and remote tabs only. A plain repo tab,
-/// the one `er` opens by default, has neither and takes the same `diff_raw`
-/// fallthrough the App's `TabState::fetch_tab_raw_diff` took.
+/// the one `er` opens by default, has neither and falls through to
+/// `diff_raw`.
 pub(crate) fn fetch_raw(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<String, WorkspaceError> {
     fetch_raw_with(deps.ports(), ctx)
 }
@@ -869,8 +869,7 @@ fn ai_follow_up_thread(
 }
 
 /// Writes an ask's answer into the thread it asked about, in the buckets of
-/// `ctx`, the context the ask captured when it started, signed by the AI as
-/// the App signs it.
+/// `ctx`, the context the ask captured when it started, signed by the AI.
 pub(crate) fn submit_ai_reply(
     deps: &WorkspaceDeps,
     ctx: &TabContext,

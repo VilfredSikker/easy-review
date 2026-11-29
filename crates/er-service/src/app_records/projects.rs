@@ -373,12 +373,12 @@ fn current_branch(git: &dyn er_engine::git::Git, root_path: &str) -> Option<Stri
 ///
 /// Only reached when [`local_remote_url`] yields nothing or its URL does not
 /// reduce to a GitHub slug. One `gh repo view` costs ~590ms of network on top
-/// of a ~50ms process spawn, so callers on the snapshot path must not reach
-/// this in the common case.
+/// of a ~50ms process spawn, so a sidebar refresh must not reach this in the
+/// common case.
 fn query_remote(github: &dyn er_engine::github::GitHub, root_path: &str) -> Option<String> {
-    // Bounded by the handle's timeout, because `build_worktrees` reaches this
-    // with the App lock held: an unresponsive GitHub must return `None` rather
-    // than stall every command in the app.
+    // Bounded by the handle's timeout, because `build_worktrees` reaches this:
+    // an unresponsive GitHub must return `None` rather than stall the
+    // sidebar's refresh.
     let s = github.repo_name_with_owner(root_path).ok()?;
     let s = s.trim().to_string();
     if s.is_empty() {

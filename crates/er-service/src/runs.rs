@@ -162,8 +162,7 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
     .map_err(refused)
 }
 
-/// The professor lens on the view the tab shows, by the App's rules: local
-/// only, in Branch, Unstaged or Staged.
+/// The professor lens on the view the tab shows: local only, in Branch, Unstaged or Staged.
 pub fn professor(run: &RunTab<'_>) -> Result<(), ErError> {
     let mode = run.content.tab.mode;
     if run.content.context.is_remote {
@@ -202,8 +201,7 @@ pub fn triage(run: &RunTab<'_>) -> Result<(), ErError> {
     lens(run, &ReviewerKind::Triage, er_dir, prompt)
 }
 
-/// The tab's view, filtered and prepared in its bucket, as the App prepares
-/// it for a lens; answers the bucket and the diff's hash.
+/// The tab's view, filtered and prepared in its bucket for a lens; answers the bucket and the diff's hash.
 fn prepared_view(run: &RunTab<'_>) -> Result<(String, String), ErError> {
     let content = run.content;
     let er_dir = content.context.er_dir.clone();
@@ -231,7 +229,7 @@ fn lens(
     spawn_reviewer(run.host, run.hooks, reviewer, target, prompt, None, false).map_err(refused)
 }
 
-/// Through the agent launcher, as the App's tab commands run. The comments
+/// Through the agent launcher, as the tab commands run. The comments
 /// are the tab's own: its actor relocated them at its last load.
 pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     let content = run.content;
@@ -335,8 +333,7 @@ pub fn agent(
     .map_err(refused)
 }
 
-/// Queues one finding lens, under the task kind and command name the App
-/// gives it; `quiet` leaves its start for the caller to tell.
+/// Queues one finding lens, under its task kind and command name; `quiet` leaves its start for the caller to tell.
 pub fn spawn_reviewer(
     host: &TaskHost,
     hooks: &TaskHooks,

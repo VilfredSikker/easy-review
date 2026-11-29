@@ -253,7 +253,7 @@ fn a_refused_load_still_orders_the_marks_its_clear_saved() -> anyhow::Result<()>
 
 /// A Branch tour reads the PR bucket's tour when its own bucket has none
 /// (`resolve_view_tour`). Reviewing a pillar marks the paths of the tour
-/// the tab shows, as the App reviews the pillar it draws.
+/// the tab shows.
 #[test]
 fn a_pillar_review_marks_the_tour_the_tab_shows_from_the_other_bucket() -> anyhow::Result<()> {
     review_the_shown_tour(false)

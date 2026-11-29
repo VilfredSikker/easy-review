@@ -1,7 +1,7 @@
 //! GitHub comment creates and promotes, run as actor effects.
 //!
 //! The create reuses the shared session (begin off-lock, execute through the
-//! poster, finish) and the same sidecar writer the App uses. The promote
+//! poster, finish) and the shared sidecar writer. The promote
 //! effects post first and remove the source only once GitHub holds the comment,
 //! so a failure keeps the source and the next attempt adopts the post.
 
@@ -264,8 +264,7 @@ pub(crate) fn delete_github_comment(
     crate::annotations::delete_thread(ctx, id)
 }
 
-/// Edits a comment on GitHub first, as the App's `update_comment_text`
-/// does, and writes the local row only once GitHub took it; a row that was
+/// Edits a comment on GitHub first, and writes the local row only once GitHub took it; a row that was
 /// never posted, or has no PR recorded, is edited locally.
 pub(crate) fn update_github_comment(
     deps: &WorkspaceDeps,

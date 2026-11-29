@@ -207,10 +207,10 @@ pub(crate) struct LoadInput {
     pub tips: RemoteTips,
     pub history: HistoryInput,
     /// The diff the tab held. History, Conflicts and Hidden keep its hashes
-    /// and PR head, as the App keeps them in those views.
+    /// and PR head.
     pub prev_meta: Option<Arc<DiffMeta>>,
-    /// Whether Staged still shows the last commit; the load clears it under
-    /// the App's rules.
+    /// Whether Staged still shows the last commit; the load clears it by the
+    /// rules on `committed_unpushed` in the content.
     pub committed_unpushed: bool,
 }
 
@@ -223,7 +223,7 @@ fn shows_last_commit(git: &dyn er_git::Git, tab: &ResolvedTab) -> bool {
 }
 
 /// Fetches a branch view's `origin/<base>` again, so a sync compares against
-/// current origin. Best effort, as on the App: offline, the diff is still
+/// current origin. Best effort: offline, the diff is still
 /// recomputed against the base already fetched. A base pinned under
 /// `refs/er/` is a deleted branch's last commit, with nothing on origin.
 fn fetch_branch_base(git: &dyn er_git::Git, tab: &mut ResolvedTab) {
@@ -238,7 +238,7 @@ fn fetch_branch_base(git: &dyn er_git::Git, tab: &mut ResolvedTab) {
     }
 }
 
-/// `base` as a ref the diff can use, by the App's rule: a read-only branch
+/// `base` as a ref the diff can use: a read-only branch
 /// view takes a ref already present, `origin/<base>` first; every other tab
 /// takes the local branch, `origin/<base>`, or fetches it from origin.
 pub(crate) fn resolve_base(
@@ -430,7 +430,7 @@ pub(crate) fn load_tab(
                 expanded.contains(path)
             });
             // An eager parse compacts by pattern alone; the files the user
-            // expanded are parsed in full again, as the App's refresh does.
+            // expanded are parsed in full again.
             if !parsed.lazy {
                 for file in &mut parsed.files {
                     if file.compacted && expanded.contains(&file.path) {
@@ -471,7 +471,7 @@ pub(crate) fn load_tab(
         ScopeStats::default()
     };
     // The views with their own diff keep the hashes the AI state was read
-    // against, as the App does.
+    // against.
     let diff_hash = if own_view {
         input
             .prev_meta
@@ -634,8 +634,7 @@ pub(crate) fn load_tab(
     })
 }
 
-/// The AI state of `content` read again from its sidecars, as the App's
-/// reload does: per-file staleness is kept, since only a diff refresh
+/// The AI state of `content` read again from its sidecars: per-file staleness is kept, since only a diff refresh
 /// recomputes it. `None` when the sidecars have not moved since the content
 /// read them, unless `always`.
 pub(crate) fn reload_ai(
@@ -748,7 +747,7 @@ pub(crate) fn clear_moved_marks(
     (clear(marks), None)
 }
 
-/// Fetches each listed file again with its count, as the App's `+` does;
+/// Fetches each listed file again with its count, as `+` asks;
 /// answers the counts whose file the diff still holds and fetched.
 fn with_context(
     deps: &WorkspaceDeps,
@@ -858,7 +857,7 @@ pub(crate) fn parse_files(
     (files, expanded)
 }
 
-/// Parses a compacted file in full, as the App's expand does: from the raw
+/// Parses a compacted file in full: from the raw
 /// diff when the tab has no checkout to ask (a remote or local PR), from git
 /// otherwise.
 fn expand_file(

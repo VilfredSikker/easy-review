@@ -1,6 +1,5 @@
 //! The finding, checklist and review-artifact writes, run as actor effects.
-//! Each writes the tab's view bucket through the engine helper the App's
-//! command calls, and the actor then reads its readers' AI state again, so
+//! Each writes the tab's view bucket through an engine helper, and the actor then reads its readers' AI state again, so
 //! the workspace stays the one writer of the AI section.
 
 use std::path::Path;

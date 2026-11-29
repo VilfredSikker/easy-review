@@ -1,9 +1,7 @@
 //! The stage sequence on the service host with a fake provider CLI: triage
 //! routes to Quick, Standard, Deep or a skip, finders run and verification
 //! waits for its run's final record; a cancel keeps the lease until the
-//! writer drains; a re-run resumes only the unfinished stages. Moved from
-//! the driver's `mod.rs` and the engine's Quick-flow integration test,
-//! where they ran on the App.
+//! writer drains; a re-run resumes only the unfinished stages.
 
 use std::path::Path;
 use std::time::Duration;
@@ -24,7 +22,7 @@ use super::Harness;
 
 pub(super) const RAW: &str = "diff --git a/src/lib.rs b/src/lib.rs\nindex 1111111..2222222 100644\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n";
 
-/// A repo directory and a bucket under `dir`, as the App's test tab had.
+/// A repo directory and a bucket under `dir`.
 pub(super) struct Dirs {
     pub(super) repo: String,
     pub(super) bucket: String,

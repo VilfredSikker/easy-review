@@ -190,7 +190,7 @@ fn check_summary_carries_timing_and_duration() {
     assert_eq!(summary.started_at.as_deref(), Some("2026-10-30T10:00:00Z"));
 }
 
-/// Sidebar triage names no App.
+/// Sidebar triage names no desktop state.
 #[test]
 fn triage_is_off_the_app() {
     let triage = include_str!("auto_triage.rs");

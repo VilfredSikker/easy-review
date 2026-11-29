@@ -5,7 +5,7 @@
 //! own pending-review check refuses a line comment GitHub would attach to a
 //! draft. A PR-wide comment sent with a client id reconciles a resend after an
 //! unknown outcome; a line comment and one sent with none take a fresh id, so
-//! such a resend can post a second copy, as the flag-off desktop can.
+//! such a resend can post a second copy.
 
 use er_engine::git::{parse_diff, DiffFile};
 use er_engine::github_post::PrPostTarget;

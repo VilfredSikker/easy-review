@@ -75,7 +75,7 @@ pub mod copy_text {
 
     pub use er_engine::copy_text::{context, full_file, hunk, line, path, Built, Copied, Cursor};
 
-    /// The stored bytes of `review.json`, unparsed, as the App copied them.
+    /// The stored bytes of `review.json`, unparsed.
     pub fn review_json(er_dir: &str) -> Built {
         match er_engine::agent_prompt::stored_text(er_dir, ErReview::FILE) {
             Ok(Loaded::Found(stored)) => sized(stored.value, "review.json"),
@@ -138,8 +138,8 @@ pub mod git {
 pub mod github {
     pub use er_engine::github::{
         get_repo_info, invalidate_pr_comments_cache, is_github_pr_url, is_pinned_pr_base,
-        parse_github_pr_url, BranchPrProbe, GitHub, PendingReview, PrOverviewData,
-        PrRef, RepoSlug, ReviewerStatus,
+        parse_github_pr_url, BranchPrProbe, GitHub, PendingReview, PrOverviewData, PrRef, RepoSlug,
+        ReviewerStatus,
     };
 }
 

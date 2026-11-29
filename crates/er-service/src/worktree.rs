@@ -248,8 +248,7 @@ pub(crate) enum Watched {
 /// Runs a watched-file write in the tab's repo off the actor. The diff
 /// section does not show watched files, so nothing reloads.
 ///
-/// Each write waits for the one sent before it, as the App ran them in
-/// turn: a first snapshot sent just before a delete of the same file would
+/// Each write waits for the one sent before it: a first snapshot sent just before a delete of the same file would
 /// otherwise run after it and fail on the missing file.
 pub(crate) fn spawn_watched(
     state: &WorkspaceState,

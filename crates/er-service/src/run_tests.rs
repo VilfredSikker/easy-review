@@ -296,7 +296,7 @@ fn a_triage_run_queues_the_triage_lens() -> anyhow::Result<()> {
 }
 
 /// Professor refuses History, and both lenses refuse a remote tab, each
-/// with the App's message and with no task queued.
+/// with its message and with no task queued.
 #[test]
 fn the_lenses_refuse_what_the_app_refuses() -> anyhow::Result<()> {
     with_repo(|dir, repo| {

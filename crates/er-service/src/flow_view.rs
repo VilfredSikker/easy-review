@@ -1,8 +1,6 @@
 //! A review flow's view and its acceptance diff, read from a tab's published
-//! content by the rules the App reads its own tab by
-//! (`er_engine::review_flow_driver::review_flow_inputs`). The desktop reads
-//! them off the actor before it sends a flow command, so a flow never waits
-//! on the App.
+//! content by `er_engine::review_flow_driver::review_flow_inputs`. The
+//! desktop reads them off the actor before it sends a flow command.
 
 use std::sync::Arc;
 

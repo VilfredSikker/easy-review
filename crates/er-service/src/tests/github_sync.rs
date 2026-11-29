@@ -460,7 +460,7 @@ fn approving_your_own_pr_is_refused_before_the_submit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// ADR 0055 on the flag path: the caller sees GitHub's classification, not
+/// ADR 0055 through the service: the caller sees GitHub's classification, not
 /// a sentence it would have to read.
 #[test]
 fn a_github_error_crosses_the_service_typed() -> anyhow::Result<()> {

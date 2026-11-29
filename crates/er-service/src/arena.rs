@@ -1,8 +1,8 @@
 //! The arena use cases, run as actor effects over the actor's live runs.
 //!
-//! Each effect fetches the diff it needs through the ports and calls the same
-//! engine functions the App does. The runs' jobs go to the actor's sink, so
-//! every reviewer and arbiter the flag path starts is a job the actor holds.
+//! Each effect fetches the diff it needs through the ports and calls the
+//! engine's arena functions. The runs' jobs go to the actor's sink, so every
+//! reviewer and arbiter a run starts is a job the actor holds.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -170,7 +170,7 @@ pub fn read_runs(arena: &ArenaContext) -> Result<Vec<ArenaRunSummary>, Workspace
 }
 
 /// A live run's progress from the published view; empty for a run this actor
-/// is not running, as the flag-off read answers.
+/// is not running.
 pub fn read_progress(view: &WorkspaceView, run_id: &str) -> ArenaProgressState {
     view.arena_run(run_id)
         .map(|run| run.progress.clone())
@@ -307,8 +307,8 @@ fn validate_findings(
     let er_dir = arena.tab.er_dir.clone();
     arena::check_bucket_admission(&er_dir).map_err(|error| failed("admit the run", error))?;
     let raw = raw_diff(deps.ports(), arena, ArenaScope::Branch, None)?;
-    // The hash the review's sidecars carry, which a verdict must match; see
-    // the App's validation for why it is read rather than recomputed.
+    // The hash the review's sidecars carry, which a verdict must match, so it
+    // is read rather than recomputed.
     let diff_hash = er_engine::ai::prepared_diff::diff_tmp_hash(&er_dir)
         .unwrap_or_else(|| er_engine::ai::compute_diff_hash(&raw));
     let workflow = standalone_workflow(&er_dir, &raw)?;

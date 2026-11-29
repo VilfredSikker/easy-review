@@ -150,6 +150,9 @@ fn a_branch_track_and_untrack_move_the_branch_rows() {
 
         owner.untrack_branch(&git, "a", "feature").unwrap();
         assert!(!lists_feature(&owner), "the untrack left the rows stale");
-        assert!(version(&owner, &key) > tracked, "the untrack did not move branches");
+        assert!(
+            version(&owner, &key) > tracked,
+            "the untrack did not move branches"
+        );
     });
 }
