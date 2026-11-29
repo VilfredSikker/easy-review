@@ -28,14 +28,29 @@ function bFromMap(level) {
   const kids = V.children.filter(c => !c.virtual), layers = (V.layers || ['Layer']).map(n => ({ id: 'L:' + n, name: n }));
   const byRow = {}; kids.forEach(c => { const r = Math.max(0, Math.min(layers.length - 1, c.layer || 0)); (byRow[r] = byRow[r] || []).push(c); });
   const nodes = [];
-  Object.entries(byRow).forEach(([r, cs]) => { let x = GUT + 14; cs.sort((a, b) => (b.loc || 0) - (a.loc || 0)).forEach(c => { const n = { id: 'p:' + c.id, name: c.name, layer: +r, x, kind: c.kind === 'external' ? 'ext' : 'part', ref: c.id, by: 'map', open: !!(c.children && c.children.length) }; nodes.push(n); x += nW(n) + 22; }); });
+  Object.entries(byRow).forEach(([r, cs]) => { cs.sort((a, b) => (b.loc || 0) - (a.loc || 0)).forEach(c => nodes.push({ id: 'p:' + c.id, name: c.name, layer: +r, x: 0, kind: c.kind === 'external' ? 'ext' : 'part', ref: c.id, by: 'map', open: !!(c.children && c.children.length) })); });
   const v = view(level, null), K = { import: 'c', net: 'n', ipc: 'm', event: 'e', spawn: 'n', fs: 'd' }, edges = [];
   for (const it of v.items.values()) {
     if (it.w <= 0 || it.boundary || it.from.startsWith('g:') || it.to.startsWith('g:')) continue;
     const top = Object.entries(it.kinds || {}).sort((a, b) => b[1] - a[1])[0], k = top ? (K[top[0]] || 'c') : 'c';
     edges.push({ id: 'b:' + it.from + '>' + it.to, a: 'p:' + it.from, b: 'p:' + it.to, kind: k, w: it.w, by: 'map' });
   }
+  bLayout(nodes, edges);
   return { layers, nodes, edges, inst: [] };
+}
+/* barycentre ordering: a few sweeps that pull each part towards the parts it talks to, then centred rows */
+function bLayout(nodes, edges) {
+  const rows = {}; nodes.forEach(n => (rows[n.layer] = rows[n.layer] || []).push(n)); const keys = Object.keys(rows).map(Number).sort((a, b) => a - b);
+  const nb = new Map(nodes.map(n => [n.id, []])); edges.forEach(e => { if (nb.has(e.a) && nb.has(e.b)) { nb.get(e.a).push([e.b, e.w || 1]); nb.get(e.b).push([e.a, e.w || 1]); } });
+  const at = new Map(); const index = () => keys.forEach(k => rows[k].forEach((n, i) => at.set(n.id, (i + .5) / rows[k].length)));
+  index();
+  for (let sweep = 0; sweep < 6; sweep++) {
+    const order = sweep % 2 ? keys.slice().reverse() : keys;
+    for (const k of order) { const score = n => { const ns = nb.get(n.id).filter(([o]) => { const on = nodes.find(x => x.id === o); return on && on.layer !== k; }); if (!ns.length) return at.get(n.id); const w = ns.reduce((t, [, v]) => t + Math.log2(1 + v), 0); return ns.reduce((t, [o, v]) => t + at.get(o) * Math.log2(1 + v), 0) / w; };
+      const sc = new Map(rows[k].map(n => [n.id, score(n)])); rows[k].sort((a, b) => sc.get(a.id) - sc.get(b.id)); rows[k].forEach((n, i) => at.set(n.id, (i + .5) / rows[k].length)); }
+  }
+  const gap = 34, width = k => rows[k].reduce((t, n) => t + nW(n), 0) + gap * (rows[k].length - 1), maxW = Math.max(0, ...keys.map(width));
+  keys.forEach(k => { let x = GUT + 14 + (maxW - width(k)) / 2; rows[k].forEach(n => { n.x = Math.round(x); x += nW(n) + gap; }); });
 }
 function bBlankModel() { return { layers: ['Front ends', 'Application', 'Domain', 'Adapters', 'Outside'].map(n => ({ id: uid('l'), name: n })), nodes: [], edges: [], inst: [] }; }
 const ek = e => e.a + '>' + e.b + ':' + e.kind;
@@ -46,7 +61,7 @@ function dsDiff(m) {
   const x = { layers: m.layers.map(l => ({ id: l.id, name: l.name })), layersChanged: JSON.stringify(m.layers.map(l => [l.id, l.name])) !== JSON.stringify(base.layers.map(l => [l.id, l.name])),
     add: m.nodes.filter(n => !bn.has(n.id)).map(n => Object.assign({}, n, { lid: lid(n.layer) })), del: base.nodes.filter(n => !m.nodes.some(c => c.id === n.id)).map(n => n.id),
     move: {}, ren: {}, kind: {}, note: {}, by: {}, pos: {}, eAdd: m.edges.filter(e => !be.has(ek(e))).map(e => Object.assign({}, e)), eDel: base.edges.filter(e => !ce.has(ek(e))).map(ek), lab: {}, inst: m.inst || [] };
-  m.nodes.forEach(n => { x.pos[n.id] = Math.round(n.x); const b = bn.get(n.id); if (!b) return; if (lid(n.layer) !== blid(b.layer)) x.move[n.id] = lid(n.layer); if (n.name !== b.name) x.ren[n.id] = n.name; if (n.kind !== b.kind) x.kind[n.id] = n.kind; if (n.note) x.note[n.id] = n.note; if (n.by !== 'map') x.by[n.id] = n.by; });
+  m.nodes.forEach(n => { const b = bn.get(n.id); if (!b || Math.round(b.x) !== Math.round(n.x)) x.pos[n.id] = Math.round(n.x); if (!b) return; if (lid(n.layer) !== blid(b.layer)) x.move[n.id] = lid(n.layer); if (n.name !== b.name) x.ren[n.id] = n.name; if (n.kind !== b.kind) x.kind[n.id] = n.kind; if (n.note) x.note[n.id] = n.note; if (n.by !== 'map') x.by[n.id] = n.by; });
   m.edges.forEach(e => { const b = be.get(ek(e)); if (b && e.label) x.lab[ek(e)] = e.label; });
   return x;
 }
@@ -241,13 +256,13 @@ function bStartCard() {
     <div class="row"><button type="button" class="openbtn" data-bstart="blank">Start blank</button><button type="button" class="openbtn" data-bgo="dgm">Open Map › Diagram</button></div></div></div>`;
 }
 function bToolbar() {
-  const kinds = Object.entries(BK).map(([k, l]) => `<button type="button" data-bkind="${k}" aria-pressed="${B.kind === k}" title="New edges are ${l}s"><i class="bl-kd" style="border-top-color:${PD_EDGE[k][0]};border-top-style:${PD_EDGE[k][1] ? 'dashed' : 'solid'}"></i>${l}</button>`).join('');
+  const kinds = Object.entries(BK).map(([k, l]) => `<option value="${k}" ${B.kind === k ? 'selected' : ''}>${l}</option>`).join('');
   const d = B.m.base ? bDiff(B.m) : null, n = d ? d.added.length + d.removed.length + d.moved.length + d.renamed.length + d.eAdded.length + d.eRemoved.length + d.layers.length : 0;
   return `<span class="bl-org">${B.ctx.kind === 'map' ? `<span class="bl-pill ${n ? 'on' : ''}">${n ? n + ' design change' + (n > 1 ? 's' : '') : 'As built'}</span>` : '<b>Blank canvas</b>'}</span>
     <button type="button" class="bl-btn" data-bact="part" title="Add a part (or double-click a layer)">+ Part</button><button type="button" class="bl-btn" data-bact="layer">+ Layer</button>
-    <span class="bl-lbl">New edges</span><div class="seg bl-kinds" role="group" aria-label="Kind of new edges">${kinds}</div>
-    <button type="button" class="bl-btn" data-bact="undo" ${B.hist.length ? '' : 'disabled'} title="Undo (Ctrl+Z)">↶ Undo</button><button type="button" class="bl-btn" data-bact="redo" ${B.fut.length ? '' : 'disabled'} title="Redo (Ctrl+Shift+Z)">↷</button>
-    <span class="grow"></span>${B.ctx.kind === 'map' ? `<button type="button" class="bl-btn" data-bact="reset" ${n || (B.m.inst || []).length ? '' : 'disabled'} title="Drop the design at this level">Reset this level</button>` : '<button type="button" class="bl-btn" data-bact="reset">New canvas</button>'}`;
+    <label class="bl-lbl" title="The kind of edge you draw by dragging from a part's handle">New edge <select class="bl-sel sm" data-bkindsel>${kinds}</select></label>
+    <button type="button" class="bl-btn" data-bact="undo" ${B.hist.length ? '' : 'disabled'} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button><button type="button" class="bl-btn" data-bact="redo" ${B.fut.length ? '' : 'disabled'} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+    <span class="grow"></span><label class="bl-lbl" title="Draw every reference strongly, not only the exceptions"><input type="checkbox" data-ball ${B.all ? 'checked' : ''}> Every reference</label>${B.ctx.kind === 'map' ? `<button type="button" class="bl-btn" data-bact="reset" ${n || (B.m.inst || []).length ? '' : 'disabled'} title="Drop the design at this level and go back to the code as built">Reset</button>` : '<button type="button" class="bl-btn" data-bact="reset">New canvas</button>'}`;
 }
 function bDraw() {
   const svg = $('blSvg'); if (!svg || !B.m) return;
@@ -260,21 +275,22 @@ function bDraw() {
   const bands = m.layers.map((l, i) => { const c = m.nodes.filter(n => n.layer === i).length; return `<g class="bl-band ${B.selLayer === i ? 'sel' : ''}" data-blayer="${i}"><rect x="2" y="${8 + i * RH + 3}" width="${W - 4}" height="${RH - 6}" rx="10"/><text x="14" y="${8 + i * RH + 22}">${esc(l.name)}</text><text x="14" y="${8 + i * RH + 38}" class="bl-bn">${c} part${c === 1 ? '' : 's'}</text></g>`; }).join('');
   const hulls = (m.inst || []).map((inst, i) => { const ids = Object.values(inst.roles).flat().filter(id => N.has(id)); if (!ids.length) return ''; const ps = ids.map(pos), g = i % 3 * 4, x1 = Math.min(...ps.map(p => p.x)) - 10 - g, y1 = Math.min(...ps.map(p => p.y)) - 18 - g, x2 = Math.max(...ps.map(p => p.x + p.w)) + 10 + g, y2 = Math.max(...ps.map(p => p.y + p.h)) + 10 + g, r = ck.rules[i], p = PL_BY[inst.pat], lab = `${p.name} · ${r.ok ? 'holds' : r.viol.length + ' broken'}`;
     return `<g class="bl-hull ${r.ok ? 'ok' : 'bad'} ${B.hl && B.hlKey !== 'i:' + inst.id ? 'dim' : ''}" data-binst="${inst.id}"><rect x="${x1}" y="${y1}" width="${x2 - x1}" height="${y2 - y1}" rx="14"/><g transform="translate(${x1 + 10},${y1 - 7})"><rect width="${lab.length * 6.2 + 12}" height="15" rx="4" class="bl-hl"/><text x="6" y="11">${esc(lab)}</text></g></g>`; }).join('');
-  const has = new Set(m.edges.map(e => e.a + '>' + e.b));
+  const has = new Set(m.edges.map(e => e.a + '>' + e.b)), focus = B.sel.length === 1 ? B.sel[0] : null, near = focus ? new Set([focus, ...m.edges.filter(e => e.a === focus || e.b === focus).flatMap(e => [e.a, e.b])]) : null;
   const edges = m.edges.filter(e => N.has(e.a) && N.has(e.b)).map(e => {
     const s = pos(e.a), t = pos(e.b), bad = upIds.has(e.id) || loopIds.has(e.id) || ruleIds.has(e.id), col = bad ? 'var(--break)' : PD_EDGE[e.kind][0], off = has.has(e.b + '>' + e.a) ? (e.a < e.b ? -8 : 8) : 0;
     let d, lx, ly;
     if (t.row !== s.row) { const down = t.row > s.row, x1 = s.cx + off + (t.cx - s.cx) * .1, x2 = t.cx + off - (t.cx - s.cx) * .1, y1 = down ? s.y + s.h : s.y, y2 = down ? t.y - 4 : t.y + t.h + 4, c = (y2 - y1) * .5; d = `M${x1},${y1} C${x1},${y1 + c} ${x2},${y2 - c} ${x2},${y2}`; lx = (x1 + x2) / 2; ly = (y1 + y2) / 2; }
     else { const sg = Math.sign(t.cx - s.cx) || 1, x1 = s.cx + sg * s.w / 2, x2 = t.cx - sg * (t.w / 2 + 4), y = s.cy + off, adj = Math.abs(x2 - x1) < 60, bow = adj ? 0 : -Math.min(40, 14 + Math.abs(x2 - x1) * .05); d = `M${x1},${y} C${x1 + sg * 24},${y + bow} ${x2 - sg * 24},${y + bow} ${x2},${y}`; lx = (x1 + x2) / 2; ly = y + bow * .75; }
-    const label = e.label || (e.w ? String(e.w) : ''), designed = isMap && base && !base.e.has(ek(e));
-    return `<g class="bl-e ${B.selEdge === e.id ? 'sel' : ''} ${e.by === 'ai' ? 'ai' : ''} ${designed ? 'dz' : ''} ${B.hl && !B.hl.has(e.a + '>' + e.b) ? 'dim' : ''}" data-bedge="${e.id}"><path d="${d}" class="bl-hit"/><path d="${d}" class="bl-ep" style="stroke:${col}${PD_EDGE[e.kind][1] && !bad ? ';stroke-dasharray:' + PD_EDGE[e.kind][1] : ''}" marker-end="url(#pdm-${bad ? 'x' : e.kind})"/>${label ? `<g class="pd-el"><rect x="${lx - label.length * 3.1 - 5}" y="${ly - 8}" width="${label.length * 6.2 + 10}" height="16" rx="4" style="stroke:${col}"/><text x="${lx}" y="${ly + 3.5}" text-anchor="middle" style="fill:${bad ? 'var(--break)' : 'var(--tx)'}">${esc(label)}</text></g>` : ''}</g>`;
+    const label = e.label || (e.w ? String(e.w) : ''), designed = (isMap && base && !base.e.has(ek(e))) || !isMap, loud = bad || designed || e.by === 'ai' || B.selEdge === e.id || (B.hl && B.hl.has(e.a + '>' + e.b)), on = focus && (e.a === focus || e.b === focus);
+    return `<g class="bl-e ${loud ? 'loud' : B.all ? 'mid' : 'tex'} ${on ? 'on' : ''} ${B.selEdge === e.id ? 'sel' : ''} ${e.by === 'ai' ? 'ai' : ''} ${designed && isMap ? 'dz' : ''} ${B.hl && !B.hl.has(e.a + '>' + e.b) ? 'dim' : ''}" data-bedge="${e.id}" data-a="${e.a}" data-b="${e.b}"><path d="${d}" class="bl-hit"/><path d="${d}" class="bl-ep" style="stroke:${col}${PD_EDGE[e.kind][1] && !bad ? ';stroke-dasharray:' + PD_EDGE[e.kind][1] : ''}" marker-end="url(#pdm-${bad ? 'x' : e.kind})"/>${label ? `<g class="pd-el lab"><rect x="${lx - label.length * 3.1 - 5}" y="${ly - 8}" width="${label.length * 6.2 + 10}" height="16" rx="4" style="stroke:${col}"/><text x="${lx}" y="${ly + 3.5}" text-anchor="middle" style="fill:${bad ? 'var(--break)' : 'var(--tx)'}">${esc(label)}</text></g>` : ''}</g>`;
   }).join('');
   const ghosts = isMap && base ? m.base.nodes.filter(n => !N.has(n.id)).map(n => { const y = 8 + Math.min(n.layer, m.layers.length - 1) * RH + (RH - NH) / 2; return `<g class="bl-gone"><rect x="${n.x}" y="${y}" width="${nW(n)}" height="${NH}" rx="6"/><text x="${n.x + nW(n) / 2}" y="${y + NH / 2 + 4}" text-anchor="middle">${esc(n.name)}</text></g>`; }).join('') : '';
   const nodes = m.nodes.map(n => { const p = pos(n.id), kk = { new: 'n', ext: 'o', store: 's', queue: 'q', part: '' }[n.kind] || '', sel = B.sel.includes(n.id), b0 = base && base.n.get(n.id), isNew = isMap && !b0, moved = isMap && b0 && (m.base.layers[b0.layer] || {}).id !== (m.layers[n.layer] || {}).id;
-    const tags = [n.by === 'ai' || n.by === 'ai-edit' ? 'AI' : '', isNew ? 'new' : '', moved ? 'moved' : '', ck.inLoop.has(n.id) ? 'loop' : '', ck.hubs.some(h => h.id === n.id) ? 'hub' : ''].filter(Boolean);
+    const tags = [n.by === 'ai' || n.by === 'ai-edit' ? 'AI' : '', isNew && isMap ? 'new' : '', moved ? 'moved' : ''].filter(Boolean);
     const pl = B.place && Object.entries(B.place.roles).find(([, ids]) => ids.includes(n.id));
-    return `<g class="bl-n ${sel ? 'sel' : ''} ${n.by === 'ai' || n.by === 'ai-edit' ? 'ai' : ''} ${isNew ? 'dz' : ''} ${B.hl && !B.hl.has(n.id) ? 'dim' : ''} ${pl ? 'role' : ''}" data-bnode="${n.id}" transform="translate(${p.x},${p.y})"><title>${esc(n.name + (n.note ? ' — ' + n.note : '') + (n.ref ? '\nmap part: ' + n.ref : '') + (n.open ? '\nDouble-click to open its level' : ''))}</title><rect width="${p.w}" height="${p.h}" rx="${kk === 's' ? 12 : kk === 'q' ? 17 : 6}" class="pd-n ${kk}"/><text x="${p.w / 2 - (n.open ? 6 : 0)}" y="${p.h / 2 + 4}" text-anchor="middle" class="pd-nt ${kk}">${esc(n.name)}</text>${n.open ? `<text x="${p.w - 13}" y="${p.h / 2 + 5}" class="bl-open" data-bopen="${esc(n.ref)}">›</text>` : ''}${pl ? `<g transform="translate(0,${p.h + 3})"><rect width="${pl[0].length * 6 + 10}" height="13" rx="3" class="bl-rl"/><text x="5" y="10" class="bl-rt">${esc(pl[0])}</text></g>` : ''}${tags.map((t, i) => `<g class="bl-tag ${t}" transform="translate(${p.w - 4 - (i + 1) * 40},-8)"><rect width="38" height="14" rx="3"/><text x="19" y="10.5" text-anchor="middle">${t}</text></g>`).join('')}<circle cx="${p.w}" cy="${p.h / 2}" r="6" class="bl-h" data-bhandle="${n.id}"><title>Drag to another part to connect</title></circle></g>`; }).join('');
+    return `<g class="bl-n ${sel ? 'sel' : ''} ${near && near.has(n.id) ? 'on' : ''} ${ck.inLoop.has(n.id) ? 'inloop' : ''} ${ck.hubs.some(h => h.id === n.id) ? 'ishub' : ''} ${n.by === 'ai' || n.by === 'ai-edit' ? 'ai' : ''} ${isNew ? 'dz' : ''} ${B.hl && !B.hl.has(n.id) ? 'dim' : ''} ${pl ? 'role' : ''}" data-bnode="${n.id}" transform="translate(${p.x},${p.y})"><title>${esc(n.name + (n.note ? ' — ' + n.note : '') + (ck.inLoop.has(n.id) ? '\nIn a loop' : '') + (ck.hubs.some(h => h.id === n.id) ? '\nHub: reaches most other parts' : '') + (n.ref ? '\nmap part: ' + n.ref : '') + (n.open ? '\nDouble-click to open its level' : ''))}</title><rect width="${p.w}" height="${p.h}" rx="${kk === 's' ? 12 : kk === 'q' ? 17 : 6}" class="pd-n ${kk}"/><text x="${p.w / 2 - (n.open ? 6 : 0)}" y="${p.h / 2 + 4}" text-anchor="middle" class="pd-nt ${kk}">${esc(n.name)}</text>${n.open ? `<text x="${p.w - 13}" y="${p.h / 2 + 5}" class="bl-open" data-bopen="${esc(n.ref)}">›</text>` : ''}${pl ? `<g transform="translate(0,${p.h + 3})"><rect width="${pl[0].length * 6 + 10}" height="13" rx="3" class="bl-rl"/><text x="5" y="10" class="bl-rt">${esc(pl[0])}</text></g>` : ''}${tags.map((t, i) => `<g class="bl-tag ${t}" transform="translate(${p.w - 4 - (i + 1) * 40},-8)"><rect width="38" height="14" rx="3"/><text x="19" y="10.5" text-anchor="middle">${t}</text></g>`).join('')}<circle cx="${p.w}" cy="${p.h / 2}" r="6" class="bl-h" data-bhandle="${n.id}"><title>Drag to another part to connect</title></circle></g>`; }).join('');
   const defs = `<defs>${Object.entries(PD_EDGE).map(([k2, v]) => `<marker id="pdm-${k2}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" style="fill:${v[0]}"/></marker>`).join('')}</defs>`;
+  svg.classList.toggle('hov', !!focus);
   svg.innerHTML = defs + bands + `<g>${ghosts}</g><g>${hulls}</g><g id="blEdges">${edges}</g><g id="blNodes">${nodes}</g><path id="blTmp" class="bl-tmp" d=""/>`;
   const bar = document.querySelector('.bl-bar'); if (bar) bar.innerHTML = bToolbar();
   bDrawInsp(); bDrawSide(ck);
@@ -529,6 +545,12 @@ function bUnoverlap(ids) {
   for (const id of ids) { const n = B.m.nodes.find(x => x.id === id); if (!n) continue;
     for (let guard = 0; guard < 40; guard++) { const hit = B.m.nodes.find(o => o !== n && !ids.includes(o.id) && o.layer === n.layer && n.x < o.x + nW(o) + 8 && o.x < n.x + nW(n) + 8); if (!hit) break; n.x = hit.x + nW(hit) + 14; } }
 }
+document.addEventListener('mouseover', ev => {
+  const svg = $('blSvg'); if (!svg || B.drag || B.conn || B.sel.length === 1 || !svg.contains(ev.target)) return; const g = ev.target.closest('[data-bnode]'), id = g ? g.dataset.bnode : null;
+  if (svg.dataset.hov === (id || '')) return; svg.dataset.hov = id || ''; svg.classList.toggle('hov', !!id);
+  svg.querySelectorAll('.bl-e.on,.bl-n.on').forEach(x => x.classList.remove('on')); if (!id) return;
+  g.classList.add('on'); svg.querySelectorAll(`.bl-e[data-a="${CSS.escape(id)}"],.bl-e[data-b="${CSS.escape(id)}"]`).forEach(x => { x.classList.add('on'); const o = x.dataset.a === id ? x.dataset.b : x.dataset.a; const n = svg.querySelector(`[data-bnode="${CSS.escape(o)}"]`); if (n) n.classList.add('on'); });
+});
 let bFastT = 0; function bDrawFast() { if (bFastT) return; bFastT = requestAnimationFrame(() => { bFastT = 0; bDraw(); }); }
 function bGoLevel(id) { clearTimeout(bSaveT); bSaveNow(); B.ctxKey = ''; state.path = id; state.sel = null; render(); }
 /* double-clicks are detected on pointer-down: the first click redraws the canvas, so the browser never sees two clicks on one element */
@@ -594,6 +616,8 @@ function bAct(a) {
   }
 }
 document.addEventListener('change', ev => {
+  if (ev.target.matches && ev.target.matches('[data-bkindsel]')) { B.kind = ev.target.value; return; }
+  if (ev.target.matches && ev.target.matches('[data-ball]')) { B.all = ev.target.checked; bDraw(); return; }
   const t = ev.target, inHost = ($('bld') && $('bld').contains(t)) || ($('dgm') && $('dgm').contains(t)); if (!inHost || !B.m) return;
   const m = B.m, n = B.sel.length === 1 ? m.nodes.find(x => x.id === B.sel[0]) : null, e = B.selEdge && m.edges.find(x => x.id === B.selEdge);
   if (t.dataset.bf && n) { bPush(); const f = t.dataset.bf; n[f] = f === 'layer' ? +t.value : t.value; bSave(); bDraw(); }
@@ -661,7 +685,12 @@ new ResizeObserver(() => { if (bActive() && !B.drag) bDrawFast(); }).observe(doc
 .bl-hull .bl-hl{fill:var(--good)} .bl-hull.bad .bl-hl{fill:var(--break)} .bl-hull text{font:700 9.5px var(--mono);fill:var(--bg)}
 .ds-hull > rect{fill:none;stroke:var(--accent);stroke-dasharray:6 4;stroke-width:1.5} .ds-hull g rect{fill:var(--accent)} .ds-hull text{font:700 10px var(--mono);fill:var(--on-accent)}
 .ds-read{border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);background:var(--accent-tint);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
-.bl-ep{fill:none;stroke-width:1.7;stroke-linecap:round} .bl-hit{fill:none;stroke:transparent;stroke-width:12;cursor:pointer}
+.bl-ep{fill:none;stroke-width:1.7;stroke-linecap:round}
+.bl-e.tex .bl-ep{opacity:.13;stroke-width:1.3} .bl-e.mid .bl-ep{opacity:.5} .bl-e.tex .lab,.bl-e.mid .lab{display:none}
+.bl-e.tex.on .bl-ep,.bl-e.mid.on .bl-ep{opacity:1;stroke-width:1.8} .bl-e.on .lab{display:inline}
+#blSvg.hov .bl-e:not(.on):not(.sel){opacity:.25} #blSvg.hov .bl-n:not(.on):not(.sel){opacity:.45}
+.bl-n.inloop .pd-n{stroke:var(--break);stroke-width:1.6} .bl-n.ishub .pd-n{stroke:var(--bend);stroke-width:1.6}
+.bl-sel.sm{padding:2px 6px;font-size:12px} .bl-hit{fill:none;stroke:transparent;stroke-width:12;cursor:pointer}
 .bl-e.sel .bl-ep{stroke-width:3} .bl-e.ai .bl-ep{filter:drop-shadow(0 0 2px var(--sanc))} .bl-e.dz .bl-ep{stroke-width:2.4}
 .bl-tmp{stroke:var(--accent);stroke-width:2;stroke-dasharray:4 3;fill:none;pointer-events:none}
 .bl-insp{position:relative;margin:10px 12px 0;background:var(--bg1);border:1px solid var(--line2);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:9px;font-size:12.5px;flex:none;max-height:52%;overflow:auto}
