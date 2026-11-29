@@ -3,14 +3,10 @@ use std::sync::{Arc, Mutex};
 #[cfg(not(target_os = "macos"))]
 use tauri_plugin_notification::NotificationExt;
 
-use crate::page_view::PrInfo;
-use crate::resources::content_routes;
 pub use crate::state::DesktopState;
 use er_engine::config::InboxConfig;
-use er_service::app_records::app_owner::InboxOpenTarget;
 use er_service::app_records::auto_triage::AutoTriageContext;
 use er_service::app_records::inbox::InboxItem;
-use er_service::app_records::projects::{self, normalize_remote_slug};
 use er_service::app_records::AppOwner;
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -21,28 +17,6 @@ pub struct ReviewRevisionSummary {
     pub diff_hash: String,
     pub active: bool,
     pub agents: Vec<String>,
-}
-
-pub use er_engine::pr_open_entry::PrOpenFreshness;
-
-/// Hint passed from the frontend sidebar when opening or prefetching a PR.
-/// Carries the freshness fields the sidebar already has from `gh pr list`,
-/// so we can skip a `gh pr view` round-trip.
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrOpenHint {
-    pub base_ref: String,
-    pub head_ref: String,
-    pub head_oid: String,
-    pub updated_at: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub author: String,
-}
-
-pub(crate) fn now_ms() -> u64 {
-    er_service::app_records::inbox::now_epoch_ms()
 }
 
 fn show_native_notification(app: Option<&tauri::AppHandle>, title: &str, body: &str) -> bool {
@@ -412,214 +386,6 @@ pub(crate) use er_service::runs::resolve_review_scope_in;
 
 // ── PR URL open ──────────────────────────────────────────────────────────────
 
-fn find_project_id_for_remote(file: &projects::ProjectsFile, remote_slug: &str) -> Option<String> {
-    let target = normalize_remote_slug(remote_slug);
-    file.projects.iter().find_map(|p| {
-        if p.root_path.is_empty() {
-            return None;
-        }
-        p.remote
-            .as_ref()
-            .filter(|r| normalize_remote_slug(r) == target)
-            .map(|_| p.id.clone())
-    })
-}
-
-/// The local project for `remote`, which decides whether a PR URL opens as a
-/// local review or a remote PR. It never picks an actor: the opened tab's own
-/// descriptor does.
-fn project_root_for_remote(remote: &str) -> String {
-    let file = projects::load();
-    find_project_id_for_remote(&file, remote)
-        .and_then(|id| {
-            file.projects
-                .iter()
-                .find(|project| project.id == id)
-                .map(|project| project.root_path.clone())
-        })
-        .unwrap_or_default()
-}
-
-/// The desktop side of the service's open path. App-scoped records are
-/// resolved here, where they live, so the actor's command carries the repo
-/// root and the remote and the service never reads the store. The actor is
-/// the one the opened tab keys, so the open and the tab's content meet there.
-pub(crate) fn service_open(
-    state: &DesktopState,
-    target: er_service::OpenTarget,
-    replace: Option<bool>,
-) -> Result<(), String> {
-    let tab = content_routes::pr_tab(&target)?;
-    let reply = state
-        .service
-        .send_and_wait(
-            &tab.workspace_key(),
-            er_service::Command::OpenTarget {
-                target,
-                replace: replace.unwrap_or(false),
-            },
-        )
-        .map_err(|error| error.to_string())?;
-    // The open path answers with the opened target; the other replies belong
-    // to the annotation commands.
-    if let er_service::Reply::TargetOpened(_) = reply {}
-    // The PR becomes a registry tab whose content the actor loads.
-    content_routes::open(state, tab, replace.unwrap_or(false))
-}
-
-pub(crate) fn service_open_pr_url(
-    state: &DesktopState,
-    url: String,
-    replace: Option<bool>,
-) -> Result<(), String> {
-    let pr_ref = er_engine::github::parse_github_pr_url(&url)
-        .ok_or_else(|| format!("Not a valid GitHub PR URL: {url}"))?;
-    let remote = format!("{}/{}", pr_ref.owner, pr_ref.repo);
-    let repo_root = project_root_for_remote(&remote);
-    service_open(
-        state,
-        er_service::OpenTarget::PrUrl { url, repo_root },
-        replace,
-    )
-}
-
-pub(crate) fn service_open_remote_pr(
-    state: &DesktopState,
-    owner: String,
-    repo: String,
-    number: u64,
-    replace: Option<bool>,
-) -> Result<(), String> {
-    // A remote PR opens as a remote tab even when a project tracks its repo,
-    // so it carries no local root.
-    service_open(
-        state,
-        er_service::OpenTarget::RemotePr {
-            owner,
-            repo,
-            number,
-            repo_root: String::new(),
-        },
-        replace,
-    )
-}
-
-pub(crate) fn service_open_pr_review(
-    state: &DesktopState,
-    project_id: String,
-    pr_number: u64,
-    replace: Option<bool>,
-) -> Result<(), String> {
-    let file = projects::load();
-    let project = file
-        .projects
-        .iter()
-        .find(|project| project.id == project_id);
-    let repo_root = project
-        .map(|project| project.root_path.clone())
-        .unwrap_or_default();
-    let remote = project
-        .and_then(|project| project.remote.clone())
-        .unwrap_or_default();
-    service_open(
-        state,
-        er_service::OpenTarget::PrReview {
-            project_id,
-            remote,
-            pr_number,
-            repo_root,
-        },
-        replace,
-    )
-}
-
-// ── Worktree picker (stub — no dialog dep) ──────────────────────────────────
-
-/// Opens a Working tab on a picked folder, registering it as a project.
-pub(crate) fn service_open_folder(state: &DesktopState, path: String) -> Result<(), String> {
-    let _ = state
-        .app_owner
-        .auto_register(&*state.ports.github, &*state.ports.git, &path);
-    content_routes::open(state, content_routes::working_tab(path), false)
-}
-
-// ── Project commands ─────────────────────────────────────────────────────────
-
-fn freshness_from_hint(hint: &PrOpenHint) -> PrOpenFreshness {
-    PrOpenFreshness {
-        base_branch: hint.base_ref.clone(),
-        head_branch: hint.head_ref.clone(),
-        head_oid: hint.head_oid.clone(),
-        updated_at: hint.updated_at.clone(),
-    }
-}
-
-/// Build the freshness key from a freshly-fetched `PrInfo` (the same metadata the
-/// sidebar carries). `sync_pr` uses this to persist the refreshed diff so the next
-/// open is a cache hit. It must agree field-for-field with `freshness_from_hint`
-/// (sidebar-hint open) and `run_gh_pr_view_for_open` (no-hint open) — otherwise a
-/// freshness mismatch makes every post-sync open a (safe) miss. `diff_head_oid` is
-/// the oid the cached diff was actually computed against (`tab.last_diff_head_oid`,
-/// set in `refetch_and_refresh_diff`); it falls back to the PR head oid. Pinning the
-/// diff's own oid keeps the post-Sync reopen a clean hit — the persisted oid matches
-/// the diff it was built against, so the staleness pill stays dark until the head
-/// actually moves again.
-pub(crate) fn freshness_from_pr_info(pr: &PrInfo, diff_head_oid: Option<&str>) -> PrOpenFreshness {
-    PrOpenFreshness {
-        base_branch: pr.base_ref.clone(),
-        head_branch: pr.head_ref.clone(),
-        head_oid: diff_head_oid
-            .filter(|oid| !oid.trim().is_empty())
-            .map(|oid| oid.to_string())
-            .unwrap_or_else(|| pr.head_oid.clone()),
-        updated_at: pr.updated_at.clone(),
-    }
-}
-
-/// The app registry warms its own cache through the ports.
-pub(crate) fn prefetch_pr_open_impl(
-    project_id: String,
-    pr_number: u64,
-    hint: PrOpenHint,
-    state: &DesktopState,
-) -> Result<(), String> {
-    let file = projects::load();
-    let Some(proj) = file.projects.iter().find(|p| p.id == project_id) else {
-        return Ok(());
-    };
-    let command = er_service::AppCommand::PrefetchOpenTarget {
-        repo_root: proj.root_path.clone(),
-        project_id,
-        pr_number,
-        freshness: freshness_from_hint(&hint),
-    };
-    state
-        .service
-        .registry()
-        .send(command)
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
-pub(crate) fn prefetch_remote_pr_open_impl(
-    owner: String,
-    repo: String,
-    number: u64,
-    state: &DesktopState,
-) -> Result<(), String> {
-    let command = er_service::AppCommand::PrefetchRemoteOpenTarget {
-        owner,
-        repo,
-        number,
-    };
-    state
-        .service
-        .registry()
-        .send(command)
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
 /// Starts a PR-list fetch through the sidebar's owner, of every project
 /// remote or of `remote` alone, and runs the inbox over the result before
 /// the fetch ends. A fetch already running absorbs it. `prefs` reads the
@@ -663,155 +429,8 @@ pub(crate) fn show_test_notification(state: &DesktopState) -> Result<(), String>
     }
 }
 
-/// The open hint an inbox PR open takes from its cached PR.
-fn open_hint(pr: &PrInfo) -> PrOpenHint {
-    PrOpenHint {
-        base_ref: pr.base_ref.clone(),
-        head_ref: pr.head_ref.clone(),
-        head_oid: pr.head_oid.clone(),
-        updated_at: pr.updated_at.clone(),
-        title: pr.title.clone(),
-        author: pr.author.clone(),
-    }
-}
-
-/// What the open-cache prefetches take.
-type PrefetchState = DesktopState;
-
-/// Warms the open cache for the inbox item's PR; an item with no PR, or one
-/// gone from the inbox, warms nothing.
-pub(crate) fn prefetch_inbox_target(id: &str, state: &PrefetchState) -> Result<(), String> {
-    let Some(target) = state.app_owner.inbox_target(id) else {
-        return Ok(());
-    };
-    match state.app_owner.inbox_open_target(target) {
-        Some(InboxOpenTarget::LocalPr {
-            project_id,
-            pr_number,
-            hint: Some(pr),
-        }) => prefetch_pr_open_impl(project_id, pr_number, open_hint(&pr), state),
-        Some(InboxOpenTarget::RemotePr {
-            owner,
-            repo,
-            number,
-        }) => prefetch_remote_pr_open_impl(owner, repo, number, state),
-        _ => Ok(()),
-    }
-}
-
-const NO_INBOX_TARGET: &str =
-    "Could not open notification target — add or select the project in Easy Review first";
-
-/// `er_send`'s inbox open: the read, then the open a sidebar click takes. A
-/// target no project holds is refused after the read has landed.
-pub(crate) fn service_open_inbox_item(
-    state: &DesktopState,
-    id: &str,
-    replace: bool,
-) -> Result<(), String> {
-    let read = state.app_owner.read_inbox_item(id, now_ms()).map_err(|e| {
-        log::error!("[inbox] command=open_inbox_item failed to lock inbox: {e}");
-        e
-    })?;
-    match read.and_then(|t| state.app_owner.inbox_open_target(t)) {
-        Some(target) => service_open_inbox_target(state, target, Some(replace)),
-        None => Err(NO_INBOX_TARGET.into()),
-    }
-}
-
-/// An inbox open through the same helpers as a sidebar click.
-fn service_open_inbox_target(
-    state: &DesktopState,
-    target: InboxOpenTarget,
-    replace: Option<bool>,
-) -> Result<(), String> {
-    match target {
-        InboxOpenTarget::LocalPr {
-            project_id,
-            pr_number,
-            ..
-        } => service_open_pr_review(state, project_id, pr_number, replace),
-        InboxOpenTarget::RemotePr {
-            owner,
-            repo,
-            number,
-        } => service_open_remote_pr(state, owner, repo, number, replace),
-        InboxOpenTarget::Branch { project_id, branch } => {
-            let tab = content_routes::branch_tab(&project_id, branch)?;
-            content_routes::open(state, tab, replace.unwrap_or(false))
-        }
-    }
-}
-
-pub(crate) fn service_open_project_branch(
-    state: &DesktopState,
-    project_id: String,
-    branch: String,
-    replace: bool,
-) -> Result<(), String> {
-    let tab = content_routes::branch_tab(&project_id, branch)?;
-    content_routes::open(state, tab, replace)?;
-    state.app_owner.set_active_project(&project_id);
-    Ok(())
-}
-
-/// Opens a Working tab on the project's root through the registry, as the
-/// other opens do.
-pub(crate) fn service_set_active_project(state: &DesktopState, id: &str) -> Result<(), String> {
-    let root = state.app_owner.project_root(id)?;
-    content_routes::open(state, content_routes::working_tab(root), false)?;
-    state.app_owner.set_active_project(id);
-    Ok(())
-}
-
-// ── Review checklist ────────────────────────────────────────────────────────
-
-// ── Findings: dismiss / promote / reply (v1 stubs) ──────────────────────────
-
-// ── Commit composer ──────────────────────────────────────────────────────────
-
-// ── History: select commit ──────────────────────────────────────────────────
-
-// ── Tab management ──────────────────────────────────────────────────────────
-
-/// A Working tab on the active tab's repo, read from the registry's view.
-pub(crate) fn service_new_tab(state: &DesktopState) -> Result<(), String> {
-    let view = state.service.registry().tabs_view();
-    let root = new_tab_root(&view, project_root_for_remote)
-        .ok_or_else(|| "Failed to open new tab: no open tab names a repo".to_string())?;
-    let tab = content_routes::working_tab(root);
-    let command = er_service::AppCommand::NewTab { tab };
-    state
-        .service
-        .registry()
-        .send(command)
-        .map(drop)
-        .map_err(|e| e.to_string())
-}
-
-/// The root a new Working tab opens on: the active tab's. A remote PR has no
-/// local root, so it takes the root of the project that tracks its repo, and
-/// failing that the first open tab that has one.
-fn new_tab_root(
-    view: &er_service::TabsView,
-    project_root: impl Fn(&str) -> String,
-) -> Option<String> {
-    use er_engine::tabs_record::TabKind;
-
-    let local = |tab: &crate::tabs::TabDescriptor| {
-        (tab.kind != TabKind::RemotePr && !tab.repo_root.is_empty()).then(|| tab.repo_root.clone())
-    };
-    let active = &view.active_entry().or(view.tabs.first())?.descriptor;
-    local(active)
-        .or_else(|| {
-            let (owner, repo) = active.pr_owner.as_ref().zip(active.pr_repo.as_ref())?;
-            Some(project_root(&format!("{owner}/{repo}"))).filter(|root| !root.is_empty())
-        })
-        .or_else(|| view.tabs.iter().find_map(|tab| local(&tab.descriptor)))
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use er_engine::tab_identity::DiffMode;
     use std::collections::HashMap;
@@ -848,14 +467,14 @@ mod tests {
     mod watcher_tests;
     mod workspace_key_tests;
 
-    struct ReviewFlowTestDir(tempfile::TempDir);
+    pub(crate) struct ReviewFlowTestDir(tempfile::TempDir);
 
     impl ReviewFlowTestDir {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             Self(tempfile::tempdir().expect("review flow test dir"))
         }
 
-        fn path(&self) -> &std::path::Path {
+        pub(crate) fn path(&self) -> &std::path::Path {
             self.0.path()
         }
     }
@@ -874,7 +493,7 @@ mod tests {
         );
     }
 
-    fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
+    pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
         use std::sync::{Arc, Mutex};
 
         let desktop_revision = Arc::new(AtomicU64::new(0));
@@ -911,154 +530,6 @@ mod tests {
         };
         crate::app_owner::startup::read_inbox_prefs_from_settings(&desktop);
         desktop
-    }
-
-    /// Both prefetch commands go to the app registry, which warms its caches
-    /// through the service's ports.
-    #[test]
-    fn the_prefetch_commands_route_with_the_feature_on() {
-        use er_engine::github::FakeGitHub;
-        use std::time::{Duration, Instant};
-
-        let wait_for = |ready: &dyn Fn() -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !ready() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            ready()
-        };
-        let dir = ReviewFlowTestDir::new();
-        let Ok(tmp) = tempfile::tempdir() else {
-            panic!("temp dir");
-        };
-        er_engine::storage::with_process_test_storage_root(tmp.path(), || {
-            let hint = PrOpenHint {
-                base_ref: "main".to_string(),
-                head_ref: "feature".to_string(),
-                head_oid: "head-1".to_string(),
-                updated_at: "2026-11-15T00:00:00Z".to_string(),
-                title: "T".to_string(),
-                author: "octo".to_string(),
-            };
-            let github = Arc::new(
-                FakeGitHub::default()
-                    .with_pr_diff(Ok("diff --git a/y b/y\n".to_string()))
-                    .with_pr_commits(Ok(Vec::new()))
-                    .with_pr_head_oid_remote(Ok("head-1".to_string()))
-                    .with_overview_remote(Ok(Some(er_engine::github::PrOverviewData {
-                        number: 7,
-                        title: hint.title.clone(),
-                        state: "OPEN".to_string(),
-                        author: hint.author.clone(),
-                        base_branch: hint.base_ref.clone(),
-                        head_branch: hint.head_ref.clone(),
-                        url: String::new(),
-                        body: String::new(),
-                        checks: Vec::new(),
-                        reviewers: Vec::new(),
-                    })))
-                    .with_pr_diff_remote(Ok("diff --git a/x b/x\n".to_string()))
-                    .with_commits_remote(Ok(Vec::new())),
-            );
-            let ports = er_engine::ports::Ports {
-                git: Arc::new(
-                    er_git::FakeGit::default().with_rev_parse_verify(Ok(Some("base".to_string()))),
-                ),
-                github: github.clone(),
-            };
-            let mut state = review_flow_test_state(&dir);
-            let settings = dir.path().join("config.toml");
-            state.service = crate::service::test_host(ports, settings, &state.app_owner);
-            let project_id = state
-                .app_owner
-                .ensure_remote_project("acme/widgets")
-                .expect("project");
-            let repo_root = projects::load()
-                .projects
-                .iter()
-                .find(|p| p.id == project_id)
-                .map(|p| p.root_path.clone())
-                .expect("the project is saved");
-
-            prefetch_remote_pr_open_impl("acme".into(), "widgets".into(), 7, &state)
-                .expect("remote prefetch");
-            prefetch_pr_open_impl(project_id.clone(), 7, hint, &state).expect("local prefetch");
-
-            let registry = state.service.registry();
-            let key = er_engine::pr_open_entry::PrOpenCacheKey {
-                project_id: project_id.clone(),
-                repo_root,
-                pr_number: 7,
-            };
-            assert!(
-                wait_for(&|| registry
-                    .remote_pr_open_entry("acme", "widgets", 7)
-                    .is_some()),
-                "the remote prefetch did not reach the registry"
-            );
-            // Wait for the registry's save too, so it lands under this root.
-            let saved = || {
-                er_engine::pr_open_cache::load_persisted_pr_open_cache()
-                    .ok()
-                    .flatten()
-                    .is_some_and(|map| map.contains_key(&key))
-            };
-            assert!(
-                wait_for(&saved),
-                "the local prefetch did not reach the registry"
-            );
-            assert!(registry.pr_open_entry(&key).is_some());
-            let calls = github.calls();
-            for sent in ["pr_diff_remote", "overview_remote", "pr_diff", "pr_commits"] {
-                assert!(
-                    calls
-                        .iter()
-                        .any(|call| call.split('(').next() == Some(sent)),
-                    "{sent} did not go through the port: {calls:?}"
-                );
-            }
-        });
-    }
-
-    /// The open path resolves the project and sends to the actor.
-    #[test]
-    fn the_service_open_path_opens_through_the_actor() {
-        let dir = ReviewFlowTestDir::new();
-        let Ok(tmp) = tempfile::tempdir() else {
-            panic!("temp dir");
-        };
-        er_engine::storage::with_process_test_storage_root(tmp.path(), || {
-            let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
-            let github = Arc::new(
-                er_engine::github::FakeGitHub::default()
-                    .with_pr_state(Ok("OPEN".to_string()))
-                    .with_pr_diff_remote(Ok(diff.to_string())),
-            );
-            let github_port: Arc<dyn er_engine::github::GitHub> = github.clone();
-            let mut state = review_flow_test_state(&dir);
-            let ports = er_engine::ports::Ports::with_github(github_port);
-            let settings = dir.path().join("config.toml");
-            state.service = crate::service::test_host(ports, settings, &state.app_owner);
-            let result = service_open_pr_url(
-                &state,
-                "https://github.com/acme/widgets/pull/7".to_string(),
-                None,
-            );
-            assert!(result.is_ok(), "the service open path failed: {result:?}");
-            // The open resolves the target, then loads the new tab's diff and
-            // fills its PR section, which no prefetch warmed.
-            assert_eq!(
-                github.calls(),
-                vec![
-                    "pr_state(owner=\"acme\", repo=\"widgets\", number=7)",
-                    "pr_head_oid_remote(owner=\"acme\", repo=\"widgets\", pr=7)",
-                    "pr_diff_remote(owner=\"acme\", repo=\"widgets\", number=7)",
-                    "pr_head_oid_remote(owner=\"acme\", repo=\"widgets\", pr=7)",
-                    "overview_remote(owner=\"acme\", repo=\"widgets\", number=7)",
-                    "commits_remote(owner=\"acme\", repo=\"widgets\", number=7, limit=250)",
-                ]
-            );
-        });
     }
 
     /// Runs `body` on another thread. A body that blocks trips the deadline
@@ -1101,83 +572,6 @@ mod tests {
         let mode = DiffMode::Tour;
         assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
         assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
-    }
-
-    #[test]
-    fn freshness_from_pr_info_matches_hint_open() {
-        // `sync_pr` persists the refreshed diff under `freshness_from_pr_info`. The
-        // hint open (base-only gate) renders it from cache and seeds the staleness
-        // pill with the entry's `head_oid`, so that oid must equal what the open path
-        // computes — `freshness_from_hint` (sidebar) and the equivalent `gh pr view`
-        // (no-hint). This test pins that field-for-field contract: divergence would
-        // falsely light the pill on a clean post-sync reopen.
-        let pr = PrInfo {
-            number: 1112,
-            title: "Add feature".into(),
-            head_ref: "feature".into(),
-            state: "OPEN".into(),
-            is_draft: false,
-            author: "alice".into(),
-            assignees: vec![],
-            reviewers: vec![],
-            checks_state: None,
-            review_decision: None,
-            merged_at: None,
-            approved_by_me: false,
-            base_ref: "main".into(),
-            head_oid: "headoid123".into(),
-            updated_at: "2026-05-17T10:00:00Z".into(),
-            latest_reviewer_states: vec![],
-        };
-        let hint = PrOpenHint {
-            base_ref: pr.base_ref.clone(),
-            head_ref: pr.head_ref.clone(),
-            head_oid: pr.head_oid.clone(),
-            updated_at: pr.updated_at.clone(),
-            title: pr.title.clone(),
-            author: String::new(),
-        };
-
-        // Same head → identical freshness → the post-sync reopen renders from cache
-        // with the staleness pill dark.
-        assert_eq!(
-            freshness_from_pr_info(&pr, Some(&pr.head_oid)),
-            freshness_from_hint(&hint),
-            "post-sync freshness must match the sidebar-hint open freshness"
-        );
-
-        // The diff's own oid wins (the cached diff was computed against it); an
-        // empty/whitespace oid falls back to the PR head oid.
-        assert_eq!(
-            freshness_from_pr_info(&pr, Some("diffoid999")).head_oid,
-            "diffoid999"
-        );
-        assert_eq!(freshness_from_pr_info(&pr, None).head_oid, "headoid123");
-        assert_eq!(
-            freshness_from_pr_info(&pr, Some("   ")).head_oid,
-            "headoid123"
-        );
-
-        // Negative (timestamp): an advanced `updated_at` must be reflected in the
-        // freshness value. (The head is unchanged, so the cached diff is identical —
-        // a benign clean hit; the pill, which watches head_oid, stays dark.)
-        let mut moved = pr.clone();
-        moved.updated_at = "2026-05-17T11:00:00Z".into();
-        assert_ne!(
-            freshness_from_pr_info(&moved, Some(&moved.head_oid)),
-            freshness_from_hint(&hint),
-            "an advanced updated_at must change the freshness value"
-        );
-
-        // Negative (oid): a moved head with the SAME timestamp must still change the
-        // freshness — it pins `head_oid`, so a post-sync entry carries the new oid and
-        // a reopen lights the stale pill if the head moves again. Guards against a
-        // regression that only compared `updated_at`.
-        assert_ne!(
-            freshness_from_pr_info(&pr, Some("newheadoid456")),
-            freshness_from_hint(&hint),
-            "a changed head_oid alone must change the freshness"
-        );
     }
 
     #[cfg(unix)]

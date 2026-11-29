@@ -435,7 +435,7 @@ fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
 /// reads each named body; the helpers those bodies call go unscanned.
 #[test]
 fn no_body_the_tab_arm_calls_reaches_the_app() {
-    let commands = include_str!("../../route_helpers.rs");
+    let commands = include_str!("../../resources/tab_open.rs");
     let routes = include_str!("../../resources/content_routes.rs");
     let bodies = [
         (commands, "fn service_open("),
