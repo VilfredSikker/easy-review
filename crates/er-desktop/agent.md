@@ -10,10 +10,11 @@ actors, the settings actor, the app registry and the task host; er-service's app
 records owner holds the sidebar's records, caches, auto-triage and refreshers, and
 the desktop only builds it and drives it (ADR 0070). Runs and card asks are
 planned in er-service (ADR 0074), and the browser annotations are workspace
-commands (ADR 0067). er-desktop depends on er-service and er-protocol alone
-(ADR 0067), so a new engine call goes through an er-service function. A helper
-lives with the module that calls it: there is no shared helper file, and
-`src/tests/the_split_files_are_gone.rs` keeps it so.
+commands (ADR 0067). Among workspace crates, er-desktop depends on er-service and
+er-protocol only (ADR 0067), so a new engine call goes through an er-service
+function. A helper lives with the module that calls it;
+`src/tests/the_split_files_are_gone.rs` keeps `route_helpers.rs` and
+`page_view.rs` from coming back.
 
 Transport decisions live in the ADRs. Read them instead of a summary here:
 

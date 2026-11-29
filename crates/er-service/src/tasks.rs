@@ -288,7 +288,11 @@ fn cap(hooks: &TaskHooks) -> usize {
 /// Accepts `launch` and starts it when the cap allows; otherwise it waits in
 /// the queue. Answers the task's id. The same kind on the same target is
 /// refused while one is queued or running.
-pub fn enqueue(host: &TaskHost, hooks: &TaskHooks, launch: Launch) -> Result<String, String> {
+pub(crate) fn enqueue(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    launch: Launch,
+) -> Result<String, String> {
     let target = launch.target.clone();
     if target.repo_root.is_empty() && target.remote_repo.is_none() {
         return Err("Open a repository or PR first — nothing to review yet".to_string());
@@ -375,7 +379,7 @@ pub fn enqueue(host: &TaskHost, hooks: &TaskHooks, launch: Launch) -> Result<Str
 /// takes no queue slot: the runner waits for an agent slot itself. The same
 /// command on the same bucket is refused
 /// while one runs. Answers the task's id.
-pub fn hold_agent(
+pub(crate) fn hold_agent(
     host: &TaskHost,
     hooks: &TaskHooks,
     target: BackgroundTaskTarget,

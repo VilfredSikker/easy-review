@@ -39,8 +39,10 @@ untouched and never half-read. The skills name that folder:
   The repo folder carries a short hash, so a skill takes the path from
   `pr_resolve`'s `bucket_path`.
 - Projects: `app/projects.json` in the same `easy-review/v1` folder, read
-  through `projects_list`. The pre-1.0 `~/.config/er/projects.json` is
-  imported once, the first time 1.0.0 reads the projects.
+  through `projects_list`. The pre-1.0 list
+  (`~/Library/Application Support/er/projects.json` on macOS,
+  `~/.config/er/projects.json` on Linux) is imported once, the first time
+  1.0.0 reads the projects.
 
 ## For contributors
 

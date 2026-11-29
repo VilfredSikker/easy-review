@@ -336,7 +336,7 @@ pub(crate) fn agent(
 
 /// Queues one finding lens, under its task kind and command name; `quiet`
 /// leaves its start for the caller to tell.
-pub fn spawn_reviewer(
+pub(crate) fn spawn_reviewer(
     host: &TaskHost,
     hooks: &TaskHooks,
     reviewer: &ReviewerKind,

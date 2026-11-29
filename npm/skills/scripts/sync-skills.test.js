@@ -47,14 +47,16 @@ describe("sync-skills", () => {
   });
 });
 
-// The skills ship with the v1 storage path (1.0.0 plan, decision 9). 1.0.0
-// reads nothing under the 0.6 data folders or the pre-1.0 config folder that
-// held projects.json, so a skill naming one sends an agent to files the app no
-// longer writes. The first test in this file has synced the built copies.
+// The skills ship with the v1 storage path. 1.0.0 writes nothing under the
+// 0.6 data folders or the pre-1.0 config folder that held projects.json (it
+// imports that list once), so a skill naming one sends an agent to files the
+// app no longer writes. The first test in this file has synced the built
+// copies.
 const PKG_ROOT = path.join(__dirname, "..");
 const OLD_PATHS = [
   /(Application Support|\.local\/share)\/easy-review\/(?!v1\/)/,
   /\.config\/er\//,
+  /Application Support\/er\//,
 ];
 
 function skillFiles() {

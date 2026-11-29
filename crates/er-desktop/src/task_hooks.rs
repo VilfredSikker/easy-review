@@ -33,7 +33,7 @@ pub fn hooks(desktop: &DesktopState) -> TaskHooks {
 // Test fixtures only: the desktop's runs are planned in er-service (ADR 0074).
 #[cfg(test)]
 pub(crate) fn enqueue(desktop: &DesktopState, launch: Launch) -> Result<String, String> {
-    er_service::tasks::enqueue(desktop.service.tasks(), &hooks(desktop), launch)
+    er_service::test_support::enqueue(desktop.service.tasks(), &hooks(desktop), launch)
 }
 
 #[cfg(test)]
@@ -43,7 +43,7 @@ pub(crate) fn hold_agent(
     name: &str,
     launch: impl FnOnce(std::sync::mpsc::Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    er_service::tasks::hold_agent(
+    er_service::test_support::hold_agent(
         desktop.service.tasks(),
         &hooks(desktop),
         target,
