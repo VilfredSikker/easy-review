@@ -6,7 +6,7 @@ import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { BaseBehind } from "$lib/protocol/generated/BaseBehind";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { PageView, DiffStaleSnapshot, FileSnapshot, ThreadSnapshot } from "$lib/pageTypes";
+import type { PageView, DiffStaleSnapshot, FileView, ThreadSnapshot } from "$lib/pageTypes";
 import { joinedHunks, threadsOn } from "$lib/threadJoin";
 import type { ResourceStore } from "./resourceStore";
 
@@ -61,8 +61,8 @@ const EMPTY: DiffSlice = {
 };
 
 /** A file row as the list shows it, before its hunks are fetched by hash. */
-export function fileFromRow(row: FileRow): FileSnapshot {
-  return { ...row, status: row.status as FileSnapshot["status"], hunks: [] } as FileSnapshot;
+export function fileFromRow(row: FileRow): FileView {
+  return { ...row, status: row.status as FileView["status"], hunks: [] } as FileView;
 }
 
 /** Where a file's hunks and threads come from. */
@@ -266,7 +266,7 @@ export class DiffAdapter {
     return this.held()?.load_error ?? null;
   }
 
-  get files(): FileSnapshot[] {
+  get files(): FileView[] {
     return this.read().files;
   }
 

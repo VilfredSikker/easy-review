@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { DocumentPreviewCache, type PreviewResponse } from './documentPreviewCache';
-import type { PageView, FileSnapshot, TabSummary } from './pageTypes';
+import type { PageView, FileView, TabSummary } from './pageTypes';
 import { richSnapshot } from './stories/fixtures';
 
 function fixture(context = 'one') {
@@ -10,7 +10,7 @@ function fixture(context = 'one') {
   file.preview_key = context + '-file';
   return { snap, file };
 }
-function response(snap: PageView, file: FileSnapshot): PreviewResponse {
+function response(snap: PageView, file: FileView): PreviewResponse {
   return {path:file.path,text:'# full document',preview_context_key:snap.preview_context_key!,preview_key:file.preview_key!};
 }
 describe('complete document preview cache', () => {

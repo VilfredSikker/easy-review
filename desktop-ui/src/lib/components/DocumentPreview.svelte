@@ -1,6 +1,6 @@
 <script lang="ts">
   import { documentBlocks, documentMarkdownSegments, documentPreviewKind, documentTextBlocks, type DocumentPreviewState } from "$lib/documentPreview";
-  import type { FileSnapshot } from "$lib/pageTypes";
+  import type { FileView } from "$lib/pageTypes";
   import DocumentMarkdown from "./DocumentMarkdown.svelte";
   import DocumentPreviewBlocks from "./DocumentPreviewBlocks.svelte";
 
@@ -9,7 +9,7 @@
     state: DocumentPreviewState;
     /** The reviewed file. With it, highlighting a passage opens a composer
      *  and saved questions, notes and comments show under their blocks. */
-    file?: FileSnapshot;
+    file?: FileView;
     onretry?: () => void;
   }
   const { path, state, file, onretry }: Props = $props();

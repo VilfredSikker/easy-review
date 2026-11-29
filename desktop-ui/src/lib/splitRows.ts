@@ -10,14 +10,14 @@
  *   modify alignment). Extras on either side fall through as unpaired rows.
  * - `fold` lines pass through on both sides.
  */
-import type { LineSnapshot } from "./pageTypes";
+import type { Line } from "./pageTypes";
 
 export interface SplitRow {
-  left: LineSnapshot | null;
-  right: LineSnapshot | null;
+  left: Line | null;
+  right: Line | null;
 }
 
-export function splitRows(lines: LineSnapshot[]): SplitRow[] {
+export function splitRows(lines: Line[]): SplitRow[] {
   const rows: SplitRow[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -29,12 +29,12 @@ export function splitRows(lines: LineSnapshot[]): SplitRow[] {
     }
 
     // Collect a run of consecutive del lines, then a run of consecutive add lines.
-    const dels: LineSnapshot[] = [];
+    const dels: Line[] = [];
     while (i < lines.length && lines[i].kind === "del") {
       dels.push(lines[i]);
       i++;
     }
-    const adds: LineSnapshot[] = [];
+    const adds: Line[] = [];
     while (i < lines.length && lines[i].kind === "add") {
       adds.push(lines[i]);
       i++;

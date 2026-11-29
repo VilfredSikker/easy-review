@@ -1,5 +1,5 @@
 import { hasColoredSyntaxSpans } from "./highlightPlan";
-import type { SpanSnapshot } from "./pageTypes";
+import type { SpanView } from "./pageTypes";
 import type { Span as WordSpan } from "./wordDiff";
 
 export interface RenderSegment {
@@ -28,7 +28,7 @@ function coalesceRenderSegments(segs: RenderSegment[]): RenderSegment[] {
  */
 export function mergeWordDiffWithSyntax(
   wordSpans: WordSpan[],
-  syntaxSpans: SpanSnapshot[] | undefined,
+  syntaxSpans: SpanView[] | undefined,
 ): RenderSegment[] {
   if (!hasColoredSyntaxSpans(syntaxSpans)) {
     return wordSpans.map((w) => ({ text: w.text, changed: w.changed }));

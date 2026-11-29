@@ -1,4 +1,4 @@
-import type { PageView, FileSnapshot } from './pageTypes';
+import type { PageView, FileView } from './pageTypes';
 import type { TabSummary } from './pageTypes';
 
 /** How a document file shows in the diff. `side` keeps the raw rows and renders the document beside them. */
@@ -58,11 +58,11 @@ export class DocumentPreviewCache {
     this.setMode(snap, path, 'raw');
     return true;
   }
-  requestKey(snap: PageView, file: FileSnapshot): string {
+  requestKey(snap: PageView, file: FileView): string {
     return JSON.stringify([this.choiceKey(snap), snap.preview_context_key, file.path, file.preview_key]);
   }
   state(key: string): PreviewState { return this.documents.get(key) ?? { status: 'loading' }; }
-  load(snap: PageView, file: FileSnapshot, retry = false): Promise<PreviewState | null> {
+  load(snap: PageView, file: FileView, retry = false): Promise<PreviewState | null> {
     const key = file.preview_key;
     const context = snap.preview_context_key;
     if (!key || !context) return Promise.resolve(null);
@@ -79,7 +79,7 @@ export class DocumentPreviewCache {
     this.changed();
     return result;
   }
-  private async read(snap: PageView, file: FileSnapshot, token: object, key: string, context: string): Promise<PreviewState | null> {
+  private async read(snap: PageView, file: FileView, token: object, key: string, context: string): Promise<PreviewState | null> {
     try {
       const result = await this.loader(file.path, context);
       if (!this.accepts(snap, file, token)) return null;
@@ -102,7 +102,7 @@ export class DocumentPreviewCache {
       this.changed();
     }
   }
-  private accepts(snap: PageView, file: FileSnapshot, token: object): boolean {
+  private accepts(snap: PageView, file: FileView, token: object): boolean {
     return this.current !== null && this.pending.get(file.preview_key ?? '')?.token === token &&
       this.current?.preview_context_key === snap.preview_context_key &&
       this.choiceKey(this.current) === this.choiceKey(snap) &&

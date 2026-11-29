@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ImagePreviewCache, imagePanes, isImagePath, isImagePreview, stepPane, type ImagePreviewResponse } from './imagePreview';
-import type { PageView, FileSnapshot } from './pageTypes';
+import type { PageView, FileView } from './pageTypes';
 import { richSnapshot } from './stories/fixtures';
 
 function fixture(context = 'one') {
@@ -9,7 +9,7 @@ function fixture(context = 'one') {
   const file = { ...snap.files[0], path: 'logo.png', preview_key: 'blob-a' };
   return { snap, file };
 }
-function response(snap: PageView, file: FileSnapshot, extra: Partial<ImagePreviewResponse> = {}): ImagePreviewResponse {
+function response(snap: PageView, file: FileView, extra: Partial<ImagePreviewResponse> = {}): ImagePreviewResponse {
   return {
     path: file.path, before: null, after: 'data:image/png;base64,AA==',
     preview_context_key: snap.preview_context_key!, preview_key: file.preview_key!, ...extra,
@@ -141,7 +141,7 @@ describe('image preview cache', () => {
 
 describe('image panes', () => {
   const ready = (before: string | null, after: string | null) => ({ status: 'ready' as const, before, after });
-  const summary = (before: string | null, after: string | null, status: FileSnapshot['status']) =>
+  const summary = (before: string | null, after: string | null, status: FileView['status']) =>
     imagePanes(ready(before, after), status).map(p => [p.label, p.note]);
 
   test('flags a changed image whose earlier side could not be read', () => {

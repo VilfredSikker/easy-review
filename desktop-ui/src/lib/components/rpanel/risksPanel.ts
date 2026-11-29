@@ -5,7 +5,7 @@ export type { RiskRuleSource, RiskTier };
 /**
  * The rule table the tab lists under the files, from `get_risk_files`. The
  * per-file tier and matching rule are not here: they ride on each
- * `FileSnapshot` (ADR 0048), so only the table itself needs the call.
+ * `FileView` (ADR 0048), so only the table itself needs the call.
  */
 export type RiskRuleWire = RiskRuleSnapshot;
 

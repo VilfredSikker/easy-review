@@ -1,6 +1,6 @@
 <script lang="ts" module>
-  import type { LineSnapshot } from "$lib/pageTypes";
-  const EMPTY_HUNK_LINES: LineSnapshot[] = [];
+  import type { Line } from "$lib/pageTypes";
+  const EMPTY_HUNK_LINES: Line[] = [];
 </script>
 
 <script lang="ts">
@@ -16,7 +16,7 @@
     thread: ThreadSnapshot | null;
     /** Constrain the card to the old/new pane (split diff). */
     split?: boolean;
-    hunkLines?: LineSnapshot[];
+    hunkLines?: Line[];
   }
   const { row, finding, thread, split = false, hunkLines = EMPTY_HUNK_LINES }: Props = $props();
 </script>

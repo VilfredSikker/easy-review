@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import DiffViewHarness from "./DiffViewHarness.svelte";
 import { richSnapshot } from "./fixtures";
-import type { PageView, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/pageTypes";
+import type { PageView, FileView, HunkView, Line } from "$lib/pageTypes";
 
 const meta = {
   title: "Diff/File map ruler",
@@ -12,11 +12,11 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function line(kind: LineSnapshot["kind"], o: number | null, n: number | null, text: string): LineSnapshot {
+function line(kind: Line["kind"], o: number | null, n: number | null, text: string): Line {
   return { old_num: o, new_num: n, kind, text, spans: [{ text, color: "" }] };
 }
 
-function hunk(label: string, start: number): HunkSnapshot {
+function hunk(label: string, start: number): HunkView {
   return {
     header: `@@ -${start},3 +${start},3 @@ ${label}`,
     old_start: start,
@@ -35,7 +35,7 @@ function hunk(label: string, start: number): HunkSnapshot {
 
 const DIRS = ["src/lib/stores", "src/lib/components", "crates/er-engine/src", "docs/adr"];
 
-function file(i: number): FileSnapshot {
+function file(i: number): FileView {
   return {
     path: `${DIRS[i % DIRS.length]}/module-${String(i).padStart(2, "0")}.ts`,
     status: "modified",

@@ -1,4 +1,4 @@
-import type { FileSnapshot } from "$lib/pageTypes";
+import type { FileView } from "$lib/pageTypes";
 
 /**
  * Renderable tree node. Folders carry no `file` reference; files do.
@@ -9,7 +9,7 @@ export interface TreeNode {
   fullPath: string;
   depth: number;
   kind: "folder" | "file";
-  file?: FileSnapshot;
+  file?: FileView;
   children?: TreeNode[];
 }
 
@@ -21,7 +21,7 @@ interface MutableFolder {
 interface MutableFile {
   name: string;
   fullPath: string;
-  file: FileSnapshot;
+  file: FileView;
 }
 
 function isFolder(n: MutableFolder | MutableFile): n is MutableFolder {
@@ -45,7 +45,7 @@ export function formatFolderLabel(parts: string[]): string {
  * Returns a pre-order flat array of `TreeNode`s in render order, with `depth`
  * set so the caller can apply `pl-{depth*4}` (or similar) indentation.
  */
-function _buildTree(files: FileSnapshot[]): TreeNode[] {
+function _buildTree(files: FileView[]): TreeNode[] {
   // 1. Build a nested map of folders + files.
   const root: MutableFolder = { name: "", fullPath: "", children: new Map() };
 
@@ -120,7 +120,7 @@ function _buildTree(files: FileSnapshot[]): TreeNode[] {
 let _memoKey = "";
 let _memoResult: TreeNode[] = [];
 
-export function buildTree(files: FileSnapshot[]): TreeNode[] {
+export function buildTree(files: FileView[]): TreeNode[] {
   const key = files.map((f) => f.path).join("\0");
   if (key === _memoKey) return _memoResult;
   _memoKey = key;
@@ -170,17 +170,17 @@ export function flattenForNav(
 }
 
 /**
- * Current `FileSnapshot` for a tree row. `buildTree` memoizes shape by path only;
+ * Current `FileView` for a tree row. `buildTree` memoizes shape by path only;
  * always resolve through the latest `files` list (or map) before rendering metadata.
  */
 export function resolveTreeFile(
-  filesByPath: Map<string, FileSnapshot>,
+  filesByPath: Map<string, FileView>,
   node: TreeNode,
-): FileSnapshot | undefined {
+): FileView | undefined {
   if (node.kind !== "file") return undefined;
   return filesByPath.get(node.fullPath) ?? node.file;
 }
 
-export function filesByPathMap(files: FileSnapshot[]): Map<string, FileSnapshot> {
+export function filesByPathMap(files: FileView[]): Map<string, FileView> {
   return new Map(files.map((f) => [f.path, f]));
 }

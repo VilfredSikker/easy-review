@@ -1,5 +1,5 @@
 import type { DocumentBlock } from "./documentPreview";
-import type { FileSnapshot, ThreadSnapshot } from "./pageTypes";
+import type { FileView, ThreadSnapshot } from "./pageTypes";
 
 /** Inclusive 1-based source line range. */
 export interface LineRange {
@@ -70,7 +70,7 @@ function findPhrase(haystack: string, phrase: string, from: number): number {
  * line sits outside the diff. Only an in-diff range can carry a GitHub
  * comment, and only it shows in the diff view too.
  */
-export function hunkForLines(file: FileSnapshot, range: LineRange): number | null {
+export function hunkForLines(file: FileView, range: LineRange): number | null {
   for (let hunkIdx = 0; hunkIdx < file.hunks.length; hunkIdx++) {
     const shown = new Set<number>();
     for (const line of file.hunks[hunkIdx].lines) {

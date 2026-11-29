@@ -14,9 +14,9 @@ import {
 import type {
   AiSnapshot,
   Confidence,
-  FileSnapshot,
+  FileView,
   FlatFinding,
-  LineSnapshot,
+  Line,
   ThreadSnapshot,
 } from "$lib/pageTypes";
 import {
@@ -63,7 +63,7 @@ export function threadReviewSide(t: ThreadSnapshot): "old" | "new" {
 
 /** Split-view pane for a finding. New-side if the line has a new_num; old-side
  *  only when it is a del-only line. No line → new (matches unset thread side). */
-export function findingReviewSide(f: FlatFinding, hunkLines: LineSnapshot[]): "old" | "new" {
+export function findingReviewSide(f: FlatFinding, hunkLines: Line[]): "old" | "new" {
   if (f.line === null) return "new";
   if (hunkLines.some((l) => l.new_num === f.line)) return "new";
   if (hunkLines.some((l) => l.kind === "del" && l.old_num === f.line)) return "old";
@@ -158,12 +158,12 @@ export interface HunkQuery {
   idx: AnnotationIndex;
   filePath: string;
   hunkIndex: number;
-  hunkLines: LineSnapshot[];
+  hunkLines: Line[];
   mode: string;
   vis?: CommentVisibility;
 }
 
-function lineNum(line: LineSnapshot): number | null {
+function lineNum(line: Line): number | null {
   return line.new_num ?? line.old_num;
 }
 
@@ -184,7 +184,7 @@ function findingVersion(f: FlatFinding): number {
 
 export function annotationVersion(
   ai: AiInput,
-  files: FileSnapshot[],
+  files: FileView[],
   mode: string,
   vis: CommentVisibility,
   { agentFilter = ALL_REVIEWERS, severityFilter = "all" }: AnnotationFilters = {},
@@ -228,7 +228,7 @@ function visibleFindingsFor(
 
 export function buildAnnotationIndex(
   ai: AiInput,
-  files: FileSnapshot[],
+  files: FileView[],
   mode: string,
   visibility: CommentVisibility,
   filters: AnnotationFilters = {},
@@ -337,7 +337,7 @@ export function findingRendersInline(
   f: FlatFinding,
   filePath: string,
   hunkIndex: number,
-  hunkLines: LineSnapshot[],
+  hunkLines: Line[],
   mode: string,
 ): boolean {
   if (f.file !== filePath || f.line === null) return false;

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import DocumentDiffHarness from "./DocumentDiffHarness.svelte";
 import { richSnapshot, fileMediaCombobox, commentThread } from "./fixtures";
-import type { PageView, FileSnapshot } from "$lib/pageTypes";
+import type { PageView, FileView } from "$lib/pageTypes";
 
 const meta = {
   title: "Diff/Document previews",
@@ -40,7 +40,7 @@ sequenceDiagram
 ${Array.from({ length: 16 }, (_, i) => `## Section ${i + 1}\n\nA paragraph in the resulting document. The diff only contains the changed lines.`).join("\n\n")}
 `;
 const text = "Plain text preserves whitespace.\n\n    Indented text\n\tTabbed text\n\n" + "A long line wraps within the full diff column. ".repeat(18);
-function documentFile(path: string, idx: number): FileSnapshot {
+function documentFile(path: string, idx: number): FileView {
   return {
     ...fileMediaCombobox,
     path,
@@ -129,7 +129,7 @@ The SDK has three parts:
 | Config | Platform |
 `;
 const rfcLines = rfc.split("\n");
-const rfcFile: FileSnapshot = {
+const rfcFile: FileView = {
   ...documentFile("docs/rfd/0002-platform-agent/README.md", 0),
   additions: rfcLines.length,
   deletions: 0,
@@ -162,10 +162,10 @@ const longDoc = Array.from({ length: 24 }, (_, i) => [
 ].join("\n")).join("\n");
 const longLines = longDoc.split("\n");
 const longPath = "docs/long.md";
-function sideFile(path: string, hunks: FileSnapshot["hunks"]): FileSnapshot {
+function sideFile(path: string, hunks: FileView["hunks"]): FileView {
   return { ...documentFile(path, 0), additions: 0, deletions: 0, hunks };
 }
-const longSnapshot = (file: FileSnapshot): PageView => ({
+const longSnapshot = (file: FileView): PageView => ({
   ...snapshot, files: [file], total_count: 1, ai: { ...snapshot.ai, threads: [], findings: [] },
 });
 export const SideBySideLong: Story = {
@@ -184,7 +184,7 @@ export const SideBySideLong: Story = {
 function editedHunk(changedLine: number) {
   const from = Math.max(1, changedLine - 3);
   const to = Math.min(longLines.length, changedLine + 3);
-  const lines: FileSnapshot["hunks"][number]["lines"] = [];
+  const lines: FileView["hunks"][number]["lines"] = [];
   for (let n = from; n <= to; n++) {
     if (n === changedLine) {
       lines.push({ kind: "del", old_num: n, new_num: null, text: `${longLines[n - 1]} (old wording)`, spans: [] });

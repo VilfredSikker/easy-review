@@ -1,14 +1,14 @@
 import type { CrossFileModel } from "./diffRenderModel";
 import type { UsageSource } from "./referenceUsages";
-import type { FileSnapshot, LineSnapshot } from "./pageTypes";
+import type { FileView, Line } from "./pageTypes";
 
-function sourceKey(path: string, hunkIdx: number, line: LineSnapshot): string {
+function sourceKey(path: string, hunkIdx: number, line: Line): string {
   return JSON.stringify([path, hunkIdx, line.kind, line.old_num, line.new_num]);
 }
 
 /** Syntax highlighting can replace line objects while split rows retain their source anchors. */
 export function collectDiffUsageSources(
-  files: FileSnapshot[],
+  files: FileView[],
   model: Pick<CrossFileModel, "rows" | "splitRowsByFile">,
 ): UsageSource[] {
   const lineToRow = new Map<string, number>();

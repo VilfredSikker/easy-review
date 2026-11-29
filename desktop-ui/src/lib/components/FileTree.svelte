@@ -12,7 +12,7 @@
   import { diffNav } from "$lib/stores/diffNav.svelte";
   import { diffScroll } from "$lib/stores/diffScroll.svelte";
   import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
-  import type { FileSnapshot } from "$lib/pageTypes";
+  import type { FileView } from "$lib/pageTypes";
   import { hiddenFindingCounts, toggledPath, toggledPaths } from "$lib/fileTreeModel";
   import { moveHighlight, suggestionFooter, suggestionLabel, visibleSuggestions } from "$lib/filterSuggestions";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
@@ -25,7 +25,7 @@
     /** Fill parent flex area (no fixed sidebar width). */
     embedded?: boolean;
     /** Override file list (picker uses full diff paths, not filtered snapshot). */
-    files?: FileSnapshot[];
+    files?: FileView[];
     /** Checked paths when `pickerMode` is true. */
     selectedPaths?: Set<string>;
     onSelectedPathsChange?: (paths: Set<string>) => void;
@@ -61,7 +61,7 @@
     hiddenFindingCounts(pageView.current?.ai, (fallback) => findingsVisibility.minTrust(fallback)),
   );
 
-  function annotationTitle(file: FileSnapshot): string {
+  function annotationTitle(file: FileView): string {
     const parts: string[] = [];
     if (file.comment_count > 0) {
       parts.push(`${file.comment_count} comment${file.comment_count !== 1 ? "s" : ""}`);
@@ -84,7 +84,7 @@
   const listed = $derived(snapshot ? diff.files : []);
   const sourceFiles = $derived(pickerMode && filesOverride !== undefined ? filesOverride : listed);
 
-  function localFilterFiles(list: FileSnapshot[], query: string): FileSnapshot[] {
+  function localFilterFiles(list: FileView[], query: string): FileView[] {
     const q = query.trim().toLowerCase();
     if (!q) return list;
     return list.filter((f) => f.path.toLowerCase().includes(q));
@@ -293,7 +293,7 @@
 
   const visibleFilePaths = $derived(
     displayTree
-      .filter((n): n is typeof n & { file: FileSnapshot } => n.kind === "file" && !!n.file)
+      .filter((n): n is typeof n & { file: FileView } => n.kind === "file" && !!n.file)
       .map((n) => n.file.path),
   );
 

@@ -11,13 +11,13 @@ import {
   railPillars,
   resolveDiffPath,
 } from "./tourModel";
-import type { FileSnapshot, PillarSnapshot, TourFileRef } from "./pageTypes";
+import type { FileView, Pillar, TourFileRef } from "./pageTypes";
 
-function file(path: string, reviewed = false): FileSnapshot {
-  return { path, reviewed, additions: 1, deletions: 0, source_index: 0 } as FileSnapshot;
+function file(path: string, reviewed = false): FileView {
+  return { path, reviewed, additions: 1, deletions: 0, source_index: 0 } as FileView;
 }
 
-function pillar(id: string, refs: TourFileRef[], extra: Partial<PillarSnapshot> = {}): PillarSnapshot {
+function pillar(id: string, refs: TourFileRef[], extra: Partial<Pillar> = {}): Pillar {
   return {
     id,
     title: `Title ${id}`,

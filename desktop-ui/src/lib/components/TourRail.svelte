@@ -1,7 +1,7 @@
 <script lang="ts">
   import { baseName, shortFileName } from "$lib/shortFileName";
   import { pad2, type RailFile, type RailPillar } from "$lib/tourModel";
-  import type { FileSnapshot, PillarSnapshot } from "$lib/pageTypes";
+  import type { FileView, Pillar } from "$lib/pageTypes";
   import TourRuler from "./TourRuler.svelte";
 
   interface Props {
@@ -12,13 +12,13 @@
     currentPath: string | null;
     onpillar: (pillarId: string) => void;
     onjump: (path: string) => void;
-    ontogglefile: (file: FileSnapshot) => void;
+    ontogglefile: (file: FileView) => void;
     /** `allReviewed` true clears the pillar, false reviews every file in it. */
     onreviewpillar: (pillarId: string, allReviewed: boolean) => void;
     /** The tour and the files the column draws, for the ruler beside the
      *  rail; without them the rail stands alone (stories). */
-    rulerPillars?: readonly PillarSnapshot[];
-    rulerFiles?: readonly FileSnapshot[];
+    rulerPillars?: readonly Pillar[];
+    rulerFiles?: readonly FileView[];
   }
   const {
     pillars,

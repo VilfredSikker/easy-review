@@ -5,7 +5,7 @@ import { pageView } from "$lib/stores/pageView.svelte";
 import { diffNav } from "$lib/stores/diffNav.svelte";
 import { reviewPage } from "$lib/stores/reviewPage.svelte";
 import { openSource as openFile } from "$lib/tabCommands";
-import type { FileSnapshot } from "$lib/pageTypes";
+import type { FileView } from "$lib/pageTypes";
 
 /** ⌘-click (Ctrl-click off macOS) asks for the source rather than the diff,
  *  as the branch bar's links did before the top bar replaced it. */
@@ -13,7 +13,7 @@ export function wantsSource(e: MouseEvent | KeyboardEvent | undefined): boolean 
   return !!e && (e.metaKey || e.ctrlKey);
 }
 
-async function openSource(file: FileSnapshot): Promise<void> {
+async function openSource(file: FileView): Promise<void> {
   await app.cmd("select_file", { idx: file.source_index });
   try {
     const res = await openFile("open_source", { path: file.path, line: file.hunks[0]?.new_start ?? null });

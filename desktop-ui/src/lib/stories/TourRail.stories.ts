@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/svelte";
 import TourRail from "$lib/components/TourRail.svelte";
 import TourRailHarness from "./TourRailHarness.svelte";
 import { railPillars } from "$lib/tourModel";
-import type { PillarSnapshot } from "$lib/pageTypes";
+import type { Pillar } from "$lib/pageTypes";
 import {
   fileExperimentTemplate,
   fileMediaCombobox,
@@ -24,7 +24,7 @@ const files = [
 ];
 
 // The first pillar also owns the migration, so the rail shows a timestamped name.
-const pillars: PillarSnapshot[] = tourPillarsFixture.map((p, i) =>
+const pillars: Pillar[] = tourPillarsFixture.map((p, i) =>
   i === 0 ? { ...p, files: [{ path: migrationFile.path, reason: "", findingIds: [] }, ...p.files], totalCount: 3 } : p,
 );
 

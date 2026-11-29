@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { diffNav, type DiffNavigator } from "./diffNav.svelte";
 import type { CrossFileModel } from "$lib/diffRenderModel";
-import type { FileSnapshot } from "$lib/pageTypes";
+import type { FileView } from "$lib/pageTypes";
 
-function makeFile(path: string, overrides: Partial<FileSnapshot> = {}): FileSnapshot {
+function makeFile(path: string, overrides: Partial<FileView> = {}): FileView {
   return {
     path,
     status: "modified",

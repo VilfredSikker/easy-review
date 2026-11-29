@@ -1,5 +1,5 @@
 import { viewIdentity as identityOf } from "./viewIdentity";
-import type { PageView, FileSnapshot, ThreadSnapshot } from "./pageTypes";
+import type { PageView, FileView, ThreadSnapshot } from "./pageTypes";
 
 export const ADD_THREAD_COMMANDS = ["add_question", "add_note"] as const;
 
@@ -145,7 +145,7 @@ export function buildOptimisticThreadForKind(
   return { id, hunkIdx: parsed.hunkIdx, filePath, thread, viewIdentity };
 }
 
-function fileForPending(snap: PageView, pending: OptimisticThread): FileSnapshot | undefined {
+function fileForPending(snap: PageView, pending: OptimisticThread): FileView | undefined {
   return snap.files.find((f) => f.path === pending.filePath);
 }
 
@@ -161,7 +161,7 @@ function bumpAiCounts(snap: PageView, kind: ThreadSnapshot["kind"], delta: numbe
   }
 }
 
-function bumpFileCounts(file: FileSnapshot, kind: ThreadSnapshot["kind"], delta: number): void {
+function bumpFileCounts(file: FileView, kind: ThreadSnapshot["kind"], delta: number): void {
   const clamp = (n: number) => Math.max(0, n + delta);
   if (kind === "comment") file.comment_count = clamp(file.comment_count);
   else if (kind === "question") file.question_count = clamp(file.question_count);

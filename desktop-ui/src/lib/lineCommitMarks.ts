@@ -1,6 +1,6 @@
 import { commitColorVar } from "./commitColors";
 import { lineCommitSha, type LineCommits } from "./lineCommits";
-import type { CommitSummary, LineSnapshot } from "./pageTypes";
+import type { CommitSummary, Line } from "./pageTypes";
 
 /** Colour slot per sha: the position in the engine's commit list, the same
  *  index the commits list and the toolbar legend colour by. */
@@ -25,7 +25,7 @@ export function markLinesActive(
 export function lineCommitColor(
   attribution: LineCommits | null,
   slots: ReadonlyMap<string, number>,
-  line: Pick<LineSnapshot, "kind" | "old_num" | "new_num"> | null,
+  line: Pick<Line, "kind" | "old_num" | "new_num"> | null,
 ): string | null {
   if (!attribution || !line) return null;
   let sha: string | null = null;
