@@ -9,7 +9,7 @@ import {
   palettePlaceholder,
   recentPrs,
 } from "./commandPaletteView";
-import type { PrInfo, ProjectSnapshot } from "./pageTypes";
+import type { PrInfo, ProjectView } from "./pageTypes";
 
 const key = (k: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => ({
   key: k,
@@ -101,7 +101,7 @@ describe("fileDir", () => {
 
 describe("recentPrs", () => {
   const pr = (number: number, updated_at: string) => ({ number, title: `PR ${number}`, updated_at }) as PrInfo;
-  const project = (id: string, prs: PrInfo[]) => ({ id, name: id, recent_prs: prs }) as ProjectSnapshot;
+  const project = (id: string, prs: PrInfo[]) => ({ id, name: id, recent_prs: prs }) as ProjectView;
 
   it("merges projects newest first and skips the PR on screen", () => {
     const out = recentPrs(

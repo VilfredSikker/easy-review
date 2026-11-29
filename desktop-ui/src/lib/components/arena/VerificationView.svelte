@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import {
     VERDICT_LABEL,
     findingLabels,
@@ -29,7 +29,7 @@
   import VerificationFindingDetail from "$lib/components/arena/VerificationFindingDetail.svelte";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     /** Opened from the review flow's own origin, which is what lets Deep results be accepted. */
     flowAcceptance?: boolean;
     onClose: () => void;

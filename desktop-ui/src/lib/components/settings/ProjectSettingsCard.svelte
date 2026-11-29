@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ReviewSettingsChange } from "$lib/stores/projectsAdapter";
-  import type { ProjectSnapshot } from "$lib/pageTypes";
+  import type { ProjectView } from "$lib/pageTypes";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsButton from "./SettingsButton.svelte";
@@ -8,7 +8,7 @@
   import { PROJECT_ROWS } from "./settingsSearch";
 
   interface Props {
-    project: ProjectSnapshot;
+    project: ProjectView;
     onpatch: (patch: ReviewSettingsChange) => Promise<void>;
   }
 

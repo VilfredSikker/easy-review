@@ -1,4 +1,4 @@
-import type { ArenaRunSnapshot, ArenaSeverity } from "$lib/types/arena";
+import type { ArenaRunView, ArenaSeverity } from "$lib/types/arena";
 
 function normSeverity(raw: string): ArenaSeverity {
   if (raw === "medium") return "med";
@@ -7,7 +7,7 @@ function normSeverity(raw: string): ArenaSeverity {
 }
 
 /** Map backend RiskLevel JSON (`medium`) to UI contract (`med`). */
-export function normalizeArenaSnapshot(snap: ArenaRunSnapshot): ArenaRunSnapshot {
+export function normalizeArenaSnapshot(snap: ArenaRunView): ArenaRunView {
   const findings = snap.run.findings.map((f) => ({
     ...f,
     severity_by_round: Object.fromEntries(

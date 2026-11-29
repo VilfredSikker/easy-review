@@ -3,13 +3,13 @@ import type { ErError } from "$lib/protocol/generated/ErError";
 import type { Inbox } from "$lib/protocol/generated/Inbox";
 import type { InboxItem } from "$lib/protocol/generated/InboxItem";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
-import type { InboxItemSnapshot } from "$lib/pageTypes";
+import type { InboxItemView } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
 export const INBOX_KEY: ResourceKey = { kind: "inbox" };
 
 /** One wire item in the shape the inbox helpers read. */
-export function inboxItemFromWire(item: InboxItem): InboxItemSnapshot {
+export function inboxItemFromWire(item: InboxItem): InboxItemView {
   const target = item.target;
   return {
     id: item.id,
@@ -47,14 +47,14 @@ interface InboxAdapterDeps {
  * go through the tabs adapter's route.
  */
 export class InboxAdapter {
-  private mapped: { from: Inbox; items: InboxItemSnapshot[] } | null = null;
+  private mapped: { from: Inbox; items: InboxItemView[] } | null = null;
 
   constructor(private readonly deps: InboxAdapterDeps) {
     deps.store.show(INBOX_KEY);
   }
 
   /** Newest first, hidden kinds left out; empty until `inbox` arrives. */
-  get items(): InboxItemSnapshot[] {
+  get items(): InboxItemView[] {
     const held = this.held();
     if (!held) return [];
     if (this.mapped?.from !== held) this.mapped = { from: held, items: held.items.map(inboxItemFromWire) };

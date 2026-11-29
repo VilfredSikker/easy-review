@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { resourceClient, type Invoke } from "$lib/protocol/client";
 import type { Command } from "$lib/protocol/generated/Command";
-import type { PageView, ProjectSnapshot, TabSummary } from "$lib/pageTypes";
+import type { PageView, ProjectView, TabSummary } from "$lib/pageTypes";
 import { ProjectsAdapter, branchRows, branchesKey, isActiveProject, remoteKey } from "./projectsAdapter";
 import { prsKey } from "./prsAdapter";
 import { ResourceStore } from "./resourceStore";
@@ -22,7 +22,7 @@ function tab(o: Partial<TabSummary> = {}): TabSummary {
   };
 }
 
-function row(id: string, o: Partial<ProjectSnapshot> = {}): ProjectSnapshot {
+function row(id: string, o: Partial<ProjectView> = {}): ProjectView {
   return {
     id,
     name: id,

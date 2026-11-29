@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import {
     VOTE_META,
     arbiterBallot,
@@ -14,7 +14,7 @@
   import ArenaVerdictPill from "$lib/components/arena/ArenaVerdictPill.svelte";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     findingId: string | null;
     /** Flow and verification results are read only: no override, no exclusion. */
     readOnly?: boolean;

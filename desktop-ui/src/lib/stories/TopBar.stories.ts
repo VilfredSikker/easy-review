@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import TopBarHarness from "./TopBarHarness.svelte";
 import { reviewFlowFixture, richSnapshot } from "./fixtures";
-import type { PageView, BackgroundTaskSnapshot, ReviewFlowTaskProgress } from "$lib/pageTypes";
+import type { PageView, BackgroundTask, ReviewFlowTaskProgress } from "$lib/pageTypes";
 
 const meta = {
   title: "Shell/TopBar",
@@ -35,7 +35,7 @@ const flowTask = (
   ...extra,
 });
 
-const bgTask = (id: string, status: string): BackgroundTaskSnapshot => ({
+const bgTask = (id: string, status: string): BackgroundTask => ({
   id,
   kind: "review",
   label: "Diagrams",

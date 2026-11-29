@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { BackgroundTaskSnapshot, ReviewFlowRecord } from "$lib/pageTypes";
+  import type { BackgroundTask, ReviewFlowRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { reviewScopeFromMode } from "$lib/reviewScope";
@@ -11,7 +11,7 @@
   interface Props {
     flow: ReviewFlowRecord;
     /** Session background tasks, for each row's live log. */
-    tasks?: readonly BackgroundTaskSnapshot[];
+    tasks?: readonly BackgroundTask[];
     erDir?: string | null;
     mode?: string;
     onNavigate?: () => void;

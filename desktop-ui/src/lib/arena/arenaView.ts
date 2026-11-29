@@ -3,7 +3,7 @@ import type {
   ArenaFinding,
   ArenaRunDigest,
   ArenaRunKind,
-  ArenaRunSnapshot,
+  ArenaRunView,
   ArenaRunSummary,
   ArenaSeverity,
   Ballot,
@@ -92,12 +92,12 @@ export function roundsRun(findings: Pick<ArenaFinding, "rounds">[]): number {
 }
 
 /** Round numbers a run's views offer: the configured count, widened if more ran. */
-export function roundNumbers(snapshot: ArenaRunSnapshot): number[] {
+export function roundNumbers(snapshot: ArenaRunView): number[] {
   const n = Math.max(snapshot.run.config.rounds ?? 1, roundsRun(snapshot.run.findings), 1);
   return Array.from({ length: n }, (_, i) => i + 1);
 }
 
-export function hasArbiterRound(snapshot: ArenaRunSnapshot): boolean {
+export function hasArbiterRound(snapshot: ArenaRunView): boolean {
   return snapshot.run.findings.some((f) => f.rounds.some((r) => r.n === ARBITER_ROUND && r.log.length > 0))
     || (snapshot.run.config.rounds >= 2 && snapshot.run.reviewers.length >= 2);
 }
@@ -106,7 +106,7 @@ export function hasArbiterRound(snapshot: ArenaRunSnapshot): boolean {
  * Whether the arbiter has ruled. Its ballots are the direct record; runs saved
  * before they were recorded still show the ruling as settled verdicts.
  */
-export function arbiterRuled(snapshot: ArenaRunSnapshot): boolean {
+export function arbiterRuled(snapshot: ArenaRunView): boolean {
   const findings = snapshot.run.findings;
   if (findings.some((f) => f.rounds.some((r) => r.n === ARBITER_ROUND && r.log.length > 0))) return true;
   return snapshot.run.config.rounds >= 2 && findings.some((f) => verdictKey(f.verdict) !== "pending");
@@ -198,7 +198,7 @@ function listLabels(ids: string[], labels: Map<string, string>): string {
   return `${named.slice(0, 3).join(", ")} +${named.length - 3}`;
 }
 
-export function funnelSteps(snapshot: ArenaRunSnapshot): FunnelStep[] {
+export function funnelSteps(snapshot: ArenaRunView): FunnelStep[] {
   const findings = snapshot.run.findings;
   const labels = findingLabels(findings);
   const rounds = roundNumbers(snapshot);
@@ -229,7 +229,7 @@ export function funnelSteps(snapshot: ArenaRunSnapshot): FunnelStep[] {
   return steps;
 }
 
-export function isAccepted(run: Pick<ArenaRunSnapshot["run"], "accepted_finding_ids">, f: Pick<ArenaFinding, "id" | "accepted_at">): boolean {
+export function isAccepted(run: Pick<ArenaRunView["run"], "accepted_finding_ids">, f: Pick<ArenaFinding, "id" | "accepted_at">): boolean {
   return Boolean(f.accepted_at) || (run.accepted_finding_ids ?? []).includes(f.id);
 }
 
@@ -241,13 +241,13 @@ export function isAccepted(run: Pick<ArenaRunSnapshot["run"], "accepted_finding_
  * joins the import through its verdict rather than a side list.
  */
 export function importableFindings(
-  run: Pick<ArenaRunSnapshot["run"], "findings" | "accepted_finding_ids">,
+  run: Pick<ArenaRunView["run"], "findings" | "accepted_finding_ids">,
   excluded: ReadonlySet<string> = new Set(),
 ): ArenaFinding[] {
   return run.findings.filter((f) => survivesArbiter(f) && !isAccepted(run, f) && !excluded.has(f.id));
 }
 
-export function importedCount(run: Pick<ArenaRunSnapshot["run"], "findings" | "accepted_finding_ids">): number {
+export function importedCount(run: Pick<ArenaRunView["run"], "findings" | "accepted_finding_ids">): number {
   return run.findings.filter((f) => survivesArbiter(f) && isAccepted(run, f)).length;
 }
 
@@ -262,7 +262,7 @@ export function runStatusLabel(status: RunStatus): string {
   return status;
 }
 
-export function runDigest(snapshot: ArenaRunSnapshot): ArenaRunDigest {
+export function runDigest(snapshot: ArenaRunView): ArenaRunDigest {
   const s = pageStats(snapshot.run.findings);
   return {
     rounds: roundsRun(snapshot.run.findings),
@@ -410,7 +410,7 @@ export function reviewerProgress(
 
 /** Banner for a run whose result never reaches the review. */
 export function endedRunNotice(
-  snapshot: ArenaRunSnapshot,
+  snapshot: ArenaRunView,
   ordinal: number | undefined,
 ): { title: string; body: string } | null {
   const status = snapshot.run.status;

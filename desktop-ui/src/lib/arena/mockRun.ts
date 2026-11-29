@@ -2,7 +2,7 @@ import { buildSnapshot } from "$lib/arena/projections";
 import type {
   ArenaFinding,
   ArenaRun,
-  ArenaRunSnapshot,
+  ArenaRunView,
   Ballot,
   Reviewer,
 } from "$lib/types/arena";
@@ -270,7 +270,7 @@ export const MOCK_ARENA_RUN: ArenaRun = {
   cost_estimate: { tokens_in: 120_000, tokens_out: 18_000, usd: 2.4 },
 };
 
-export const MOCK_ARENA_SNAPSHOT: ArenaRunSnapshot = buildSnapshot(MOCK_ARENA_RUN);
+export const MOCK_ARENA_SNAPSHOT: ArenaRunView = buildSnapshot(MOCK_ARENA_RUN);
 
 const MODEL_REVIEWERS: Reviewer[] = [
   {
@@ -321,7 +321,7 @@ const MODEL_REVIEWERS: Reviewer[] = [
 ];
 
 /** Snapshot matching a 3-model arena run (matrix/funnel UI). */
-export const MOCK_MODEL_ARENA_SNAPSHOT: ArenaRunSnapshot = buildSnapshot({
+export const MOCK_MODEL_ARENA_SNAPSHOT: ArenaRunView = buildSnapshot({
   ...MOCK_ARENA_RUN,
   id: "arena-mock-models-001",
   title: "Standard · Sonnet × GPT × Composer",
@@ -346,7 +346,7 @@ export const MOCK_MODEL_ARENA_SNAPSHOT: ArenaRunSnapshot = buildSnapshot({
   ),
 });
 
-export function makeRunningSnapshot(round: number): ArenaRunSnapshot {
+export function makeRunningSnapshot(round: number): ArenaRunView {
   return buildSnapshot({
     ...MOCK_MODEL_ARENA_SNAPSHOT.run,
     status: { running: { round } },

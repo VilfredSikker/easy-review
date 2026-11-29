@@ -1,6 +1,6 @@
 import { reviewRunVisible } from "./reviewRunCard";
 import { activeJobCount, type RunningJob } from "./runningJobs";
-import type { AgentCommandStatus, BackgroundTaskSnapshot, ReviewFlowRecord } from "./pageTypes";
+import type { AgentCommandStatus, BackgroundTask, ReviewFlowRecord } from "./pageTypes";
 
 export type PillTone = "running" | "need" | "done" | "failed";
 
@@ -23,7 +23,7 @@ const FLOW_STATE_LABEL: Partial<Record<ReviewFlowRecord["state"], string>> = {
  *  copy carries the task's kind and status verbatim, so match on both. */
 export function ownAgentCommands(
   commands: readonly AgentCommandStatus[] | null | undefined,
-  tasks: readonly BackgroundTaskSnapshot[] | null | undefined,
+  tasks: readonly BackgroundTask[] | null | undefined,
 ): AgentCommandStatus[] {
   const mirrored = new Set((tasks ?? []).map((t) => `${t.kind}\u0000${t.status}`));
   return (commands ?? []).filter((c) => !mirrored.has(`${c.name}\u0000${c.status}`));

@@ -2,12 +2,12 @@ import { describe, expect, it } from "bun:test";
 import { captureHistoryFlowOrigin, openArenaHistory } from "./arenaHistory";
 import { arenaAcceptanceRoute } from "./arenaFlowAcceptance";
 import type { ReviewFlowRecord } from "./pageTypes";
-import type { ArenaRunSnapshot } from "./types/arena";
+import type { ArenaRunView } from "./types/arena";
 
-function snapshot(kind: "models" | "review_flow" | "seeded"): ArenaRunSnapshot {
+function snapshot(kind: "models" | "review_flow" | "seeded"): ArenaRunView {
   return {
     run: { id: "deep-a", config: { run_kind: kind }, reviewers: [{}, {}] },
-  } as ArenaRunSnapshot;
+  } as ArenaRunView;
 }
 
 function capturedFlow(depth: ReviewFlowRecord["depth"]) {

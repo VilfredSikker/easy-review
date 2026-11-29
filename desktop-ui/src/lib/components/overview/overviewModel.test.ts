@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { PageView, BackgroundTaskSnapshot, CheckSummary, ThreadView, TourView } from "$lib/pageTypes";
+import type { PageView, BackgroundTask, CheckSummary, ThreadView, TourView } from "$lib/pageTypes";
 import { githubStatusOpen, richSnapshot, tabsWorkingActive } from "$lib/stories/fixtures";
 import {
   asideFileGroups,
@@ -119,7 +119,7 @@ describe("reviewFlowCommand", () => {
 });
 
 describe("generatorStates", () => {
-  const task = (over: Partial<BackgroundTaskSnapshot>): BackgroundTaskSnapshot => ({
+  const task = (over: Partial<BackgroundTask>): BackgroundTask => ({
     id: "t",
     kind: "triage",
     label: "",

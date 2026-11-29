@@ -1,4 +1,4 @@
-import type { DiffStaleSnapshot, LocalBranchDivergenceSnapshot } from "./pageTypes";
+import type { DiffStale, LocalBranchDivergence } from "./pageTypes";
 
 /** Seven characters, as git prints a short SHA. */
 export function shortOid(oid: string): string {
@@ -22,7 +22,7 @@ export interface StaleBannerCopy {
  * stale: they still match the diff on screen until a Sync replaces it, and
  * artifact staleness is a different condition (ADR 0010).
  */
-export function staleBannerCopy(stale: DiffStaleSnapshot, baseName: string | null): StaleBannerCopy {
+export function staleBannerCopy(stale: DiffStale, baseName: string | null): StaleBannerCopy {
   const latestShort = shortOid(stale.latest_oid);
   const builtShort = shortOid(stale.built_from_oid);
   const base = baseName ? `The base ${baseName}` : "The base";
@@ -68,7 +68,7 @@ export function oidSegments(message: string, oids: readonly string[]): BannerSeg
  * is reused across views whenever the two diffs hash the same (ADR 0004,
  * ADR 0025), so the copy cannot say that nothing carries over.
  */
-export function localBranchBannerCopy(div: LocalBranchDivergenceSnapshot): string | null {
+export function localBranchBannerCopy(div: LocalBranchDivergence): string | null {
   const ahead = div.ahead;
   const unstaged = div.unstaged_files;
   const parts: string[] = [];

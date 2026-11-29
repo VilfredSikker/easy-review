@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { ReviewSettingsChange } from "$lib/stores/projectsAdapter";
-  import type { ProjectSnapshot } from "$lib/pageTypes";
+  import type { ProjectView } from "$lib/pageTypes";
   import Segmented from "./Segmented.svelte";
   import ProjectSettingsCard from "./ProjectSettingsCard.svelte";
 
   interface Props {
-    projects: ProjectSnapshot[];
+    projects: ProjectView[];
     onpatch: (projectId: string, patch: ReviewSettingsChange) => Promise<void>;
   }
 

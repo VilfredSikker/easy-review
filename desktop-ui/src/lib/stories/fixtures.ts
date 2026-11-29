@@ -3,16 +3,16 @@ import type {
   PageView,
   ChecklistView,
   CommitSummary,
-  DiffStaleSnapshot,
+  DiffStale,
   FileView,
-  LocalBranchDivergenceSnapshot,
+  LocalBranchDivergence,
   GithubStatusRecord,
   HunkView,
   OtherBucketView,
   Line,
   PrInfo,
-  PrSnapshot,
-  ProjectSnapshot,
+  Pr,
+  ProjectView,
   SpanView,
   TabSummary,
   ThreadView,
@@ -768,7 +768,7 @@ export const aiMultiAgent: Ai = {
 
 // ─── PR snapshots ───────────────────────────────────────────────────────────
 
-export const prDraft: PrSnapshot = {
+export const prDraft: Pr = {
   number: 1090,
   title: "DEV-5008 Show experiment params in selection dropdowns",
   state: "draft",
@@ -908,7 +908,7 @@ const baseSnapshot: PageView = {
 export const richSnapshot: PageView = { ...baseSnapshot };
 
 /** PR head moved on origin two commits past the diff on screen (stale banner, Stale pill). */
-export const diffStalePrHead: DiffStaleSnapshot = {
+export const diffStalePrHead: DiffStale = {
   kind: "pr_head",
   message: "PR head updated on origin — Sync to refresh",
   built_from_oid: "7be0d14c2a9f5e3b8d61f0a4c7e2b9d3a5f81c60",
@@ -941,7 +941,7 @@ export const tabsWithStalePr: TabSummary[] = [
 ];
 
 /** Local PR tab, local branch view: one unpushed commit and one unstaged file (info banner). */
-export const localBranchDivergence: LocalBranchDivergenceSnapshot = {
+export const localBranchDivergence: LocalBranchDivergence = {
   pr_head_oid: "7be0d14c2a9f5e3b8d61f0a4c7e2b9d3a5f81c60",
   ahead: 1,
   unstaged_files: 1,
@@ -1047,7 +1047,7 @@ const remoteOnlyRecentPr: PrInfo = {
   updated_at: "2026-05-22T10:00:00Z",
 };
 
-export const remoteOnlyProject: ProjectSnapshot = {
+export const remoteOnlyProject: ProjectView = {
   id: "remote-owner-repo",
   name: "owner/repo",
   root_path: "",

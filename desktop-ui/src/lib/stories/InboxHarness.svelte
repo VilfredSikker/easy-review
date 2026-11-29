@@ -4,11 +4,11 @@
   import LeftSidebar from "$lib/components/LeftSidebar.svelte";
   import InboxView from "$lib/components/InboxView.svelte";
   import { richSnapshot } from "$lib/stories/fixtures";
-  import type { InboxItemSnapshot, ProjectSnapshot } from "$lib/pageTypes";
+  import type { InboxItemView, ProjectView } from "$lib/pageTypes";
 
   interface Props {
-    inboxItems?: InboxItemSnapshot[];
-    projects?: ProjectSnapshot[];
+    inboxItems?: InboxItemView[];
+    projects?: ProjectView[];
     /** Render the full Inbox page beside the rail rather than the rail alone. */
     page?: boolean;
   }

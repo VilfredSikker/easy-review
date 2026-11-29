@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { PrSnapshot, GithubStatusRecord } from "$lib/pageTypes";
+  import type { Pr, GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { prResource } from "$lib/stores/prResource.svelte";
@@ -31,7 +31,7 @@
   interface Props {
     branch: string;
     base: string;
-    pr: PrSnapshot | null;
+    pr: Pr | null;
     reviewed_count: number;
     total_count: number;
     additions: number;

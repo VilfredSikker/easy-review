@@ -108,14 +108,14 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
   return false;
 }
 
-type FileStepSnapshot = Pick<PageView, "files" | "selected_file">;
+type FileStepView = Pick<PageView, "files" | "selected_file">;
 
 /**
  * The file `j`/`k` select from `order` (paths). The move is the engine's
  * (`navigation.ts`): a selection the order does not hold snaps to its first
  * file, and a path the view lacks is skipped.
  */
-export function fileStep(snap: FileStepSnapshot, order: readonly string[], direction: 1 | -1): FileView | undefined {
+export function fileStep(snap: FileStepView, order: readonly string[], direction: 1 | -1): FileView | undefined {
   const byPath = new Map(snap.files.map((f) => [f.path, f]));
   const visible = order.flatMap((path) => byPath.get(path)?.source_index ?? []);
   const cur = snap.files[snap.selected_file]?.source_index ?? -1;

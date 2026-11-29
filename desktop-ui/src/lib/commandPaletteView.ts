@@ -3,7 +3,7 @@
 // and the cross-repo PR list the PR menu offers.
 
 import { baseName } from "./shortFileName";
-import type { PrInfo, ProjectSnapshot } from "./pageTypes";
+import type { PrInfo, ProjectView } from "./pageTypes";
 
 /** How long a run keeps its row flashed before the palette closes. */
 export const RUN_FLASH_MS = 140;
@@ -89,7 +89,7 @@ export function paletteFooterContext(ctx: { repo: string; prNumber: number | nul
 }
 
 export interface RecentPr {
-  project: ProjectSnapshot;
+  project: ProjectView;
   pr: PrInfo;
 }
 
@@ -99,7 +99,7 @@ export interface RecentPr {
  * asks GitHub itself.
  */
 export function recentPrs(
-  projects: readonly ProjectSnapshot[] | undefined,
+  projects: readonly ProjectView[] | undefined,
   current: { projectId: string | null; prNumber: number | null },
   limit = 5,
 ): RecentPr[] {

@@ -21,7 +21,7 @@ import { reviewFlowAdapter } from "$lib/stores/reviewFlowResource.svelte";
 import type {
   ArenaProgressState,
   ArenaRunDigest,
-  ArenaRunSnapshot,
+  ArenaRunView,
   ArenaRunSummary,
   ArenaScope,
   ReviewerRef,
@@ -59,12 +59,12 @@ export interface LiveRunEntry {
 }
 
 export interface LiveRunState {
-  snapshot: ArenaRunSnapshot | null;
+  snapshot: ArenaRunView | null;
   progress: ArenaProgressState | null;
 }
 
 export function isArenaRunActive(
-  status: ArenaRunSummary["status"] | ArenaRunSnapshot["run"]["status"],
+  status: ArenaRunSummary["status"] | ArenaRunView["run"]["status"],
 ): boolean {
   if (status === "queued") return true;
   if (typeof status === "object" && status !== null && "running" in status) return true;
@@ -92,8 +92,8 @@ class ArenaStore {
   /** Flow overlays accept through the bucket-bound flow command. */
   flowAcceptanceOrigin = $state<FlowAcceptanceOrigin | null>(null);
   lastConfig = $state<ArenaStartConfig | null>(null);
-  liveSnapshot = $state<ArenaRunSnapshot | null>(null);
-  overlaySnapshot = $state<ArenaRunSnapshot | null>(null);
+  liveSnapshot = $state<ArenaRunView | null>(null);
+  overlaySnapshot = $state<ArenaRunView | null>(null);
   progress = $state<ArenaProgressState | null>(null);
   layoutMode = $state<"bracket" | "matrix" | "funnel">("matrix");
   /** Matrix round; null follows the last round of whichever run is open. */
@@ -107,7 +107,7 @@ class ArenaStore {
   runStartedAt = $state<number | null>(null);
 
   /** @deprecated use liveSnapshot — kept for components not yet migrated */
-  get snapshot(): ArenaRunSnapshot | null {
+  get snapshot(): ArenaRunView | null {
     return this.overlayOpen ? this.overlaySnapshot : this.liveSnapshot;
   }
 
@@ -315,7 +315,7 @@ class ArenaStore {
   }
 
   /** Import a completed single review into managed review.json and focus the Review tab filter. */
-  private async importSingleReviewToTab(runId: string, snap: ArenaRunSnapshot) {
+  private async importSingleReviewToTab(runId: string, snap: ArenaRunView) {
     const label = agentLabelFromSnapshot(snap);
     try {
       const result = await performUnlessSeeded(snap, () =>
@@ -342,7 +342,7 @@ class ArenaStore {
     }
   }
 
-  private snapshotForRun(runId: string): ArenaRunSnapshot | null {
+  private snapshotForRun(runId: string): ArenaRunView | null {
     const candidates = [
       this.overlaySnapshot,
       this.liveSnapshot,
@@ -353,7 +353,7 @@ class ArenaStore {
 
   private openArenaOverlayForRun(
     runId: string,
-    snap: ArenaRunSnapshot,
+    snap: ArenaRunView,
     flowOrigin: FlowAcceptanceOrigin | null = null,
   ) {
     this.flowAcceptanceOrigin = flowOrigin;
@@ -390,7 +390,7 @@ class ArenaStore {
 
   private finishLiveRunIfTerminal(
     runId: string,
-    status: ArenaRunSnapshot["run"]["status"],
+    status: ArenaRunView["run"]["status"],
   ) {
     arenaLog("store: refreshLiveRun status", { runId, status });
     if (status !== "complete" && status !== "failed" && status !== "cancelled") {
@@ -641,7 +641,7 @@ class ArenaStore {
   }
 
   /** The page's single import action: survivors minus what was left out. */
-  async importSurvivors(snapshot: ArenaRunSnapshot): Promise<number> {
+  async importSurvivors(snapshot: ArenaRunView): Promise<number> {
     const ids = importableFindings(snapshot.run, this.excludedFor(snapshot.run.id)).map((f) => f.id);
     if (ids.length === 0) return 0;
     return this.acceptFindings(snapshot.run.id, ids);
@@ -682,7 +682,7 @@ class ArenaStore {
     await diffNav.scrollToFile(path);
   }
 
-  private rememberDigest(snap: ArenaRunSnapshot) {
+  private rememberDigest(snap: ArenaRunView) {
     if (isArenaRunActive(snap.run.status)) return;
     this.digests = { ...this.digests, [snap.run.id]: runDigest(snap) };
   }

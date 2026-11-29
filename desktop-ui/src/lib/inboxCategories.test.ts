@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import type { InboxItemSnapshot, ProjectSnapshot } from "$lib/pageTypes";
+import type { InboxItemView, ProjectView } from "$lib/pageTypes";
 import { formatInboxAge, inboxItemCategory, inboxItemProjectId, inboxKindMeta } from "./inboxCategories";
 
 function item(
-  partial: Partial<InboxItemSnapshot> & Pick<InboxItemSnapshot, "id" | "kind">,
-): InboxItemSnapshot {
+  partial: Partial<InboxItemView> & Pick<InboxItemView, "id" | "kind">,
+): InboxItemView {
   return {
     severity: "info",
     title: partial.title ?? partial.kind,
@@ -32,7 +32,7 @@ describe("inboxItemCategory", () => {
 });
 
 describe("inboxItemProjectId", () => {
-  const projects: ProjectSnapshot[] = [
+  const projects: ProjectView[] = [
     {
       id: "p1",
       name: "one",

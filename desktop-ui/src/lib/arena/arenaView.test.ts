@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { ArenaFinding, ArenaRunSnapshot, Ballot, Vote } from "$lib/types/arena";
+import type { ArenaFinding, ArenaRunView, Ballot, Vote } from "$lib/types/arena";
 import { MOCK_ARENA_SNAPSHOT } from "./mockRun";
 import {
   aliveInRound,
@@ -50,7 +50,7 @@ function finding(id: string, verdict: ArenaFinding["verdict"], rounds: Ballot[][
   };
 }
 
-function snapshotOf(findings: ArenaFinding[], rounds = 3): ArenaRunSnapshot {
+function snapshotOf(findings: ArenaFinding[], rounds = 3): ArenaRunView {
   return {
     ...MOCK_ARENA_SNAPSHOT,
     run: { ...MOCK_ARENA_SNAPSHOT.run, findings, config: { ...MOCK_ARENA_SNAPSHOT.run.config, rounds }, accepted_finding_ids: [] },

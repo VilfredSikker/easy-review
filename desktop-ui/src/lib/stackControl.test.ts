@@ -8,9 +8,9 @@ import {
   stackTitle,
   stackUnknown,
 } from "./stackControl";
-import type { StackLayerSnapshot, StackSnapshot } from "./pageTypes";
+import type { StackLayerView, StackView } from "./pageTypes";
 
-function layer(over: Partial<StackLayerSnapshot> = {}): StackLayerSnapshot {
+function layer(over: Partial<StackLayerView> = {}): StackLayerView {
   return {
     branch: "feat/auth",
     pr_number: 41,
@@ -23,7 +23,7 @@ function layer(over: Partial<StackLayerSnapshot> = {}): StackLayerSnapshot {
   };
 }
 
-function stack(over: Partial<StackSnapshot> = {}): StackSnapshot {
+function stack(over: Partial<StackView> = {}): StackView {
   const layers = over.layers ?? [
     layer({ branch: "feat/ui", pr_number: 43, state: "open" }),
     layer({

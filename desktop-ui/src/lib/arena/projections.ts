@@ -1,7 +1,7 @@
 import type {
   ArenaFinding,
   ArenaRun,
-  ArenaRunSnapshot,
+  ArenaRunView,
   FunnelStage,
   FunnelStages,
   MatrixRow,
@@ -59,7 +59,7 @@ function isPendingVerdict(v: Verdict): boolean {
   return v === "pending";
 }
 
-export function buildSnapshot(run: ArenaRun): ArenaRunSnapshot {
+export function buildSnapshot(run: ArenaRun): ArenaRunView {
   return {
     run,
     matrix: buildMatrix(run.findings),

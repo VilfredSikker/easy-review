@@ -55,14 +55,14 @@ export function approveGate(github: GithubStatusRecord | null | undefined, submi
   return { visible: true, enabled: !submitting, reason: null };
 }
 
-type CountSnapshot = Pick<PageView, "ai" | "files">;
+type CountView = Pick<PageView, "ai" | "files">;
 
 /**
  * Totals for the display menu rows. GitHub comments are read from the hunks
  * the diff draws, as the Comments panel does, so the menu never counts a
  * comment the diff would not show.
  */
-export function displayMenuCounts(snapshot: CountSnapshot | null | undefined): AnnotationCounts {
+export function displayMenuCounts(snapshot: CountView | null | undefined): AnnotationCounts {
   const ai = snapshot?.ai;
   if (!ai) return annotationCounts(null, null);
   const threads = [

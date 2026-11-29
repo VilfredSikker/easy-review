@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
-import type { ArenaRunSnapshot } from "$lib/types/arena";
+import type { ArenaRunView } from "$lib/types/arena";
 import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
 import VerificationView from "$lib/components/arena/VerificationView.svelte";
 import ArenaHarness from "./ArenaHarness.svelte";
 
-const flowSnapshot: ArenaRunSnapshot = {
+const flowSnapshot: ArenaRunView = {
   ...MOCK_ARENA_SNAPSHOT,
   run: {
     ...MOCK_ARENA_SNAPSHOT.run,

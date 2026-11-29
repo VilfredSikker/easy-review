@@ -1,5 +1,5 @@
 import { arbiterBallot, roundsRun, verdictKey, type VerdictKey } from "$lib/arena/arenaView";
-import type { ArenaFinding, ArenaRunSnapshot, ArenaSeverity, Reviewer, RunStatus } from "$lib/types/arena";
+import type { ArenaFinding, ArenaRunView, ArenaSeverity, Reviewer, RunStatus } from "$lib/types/arena";
 import type { HunkView } from "$lib/pageTypes";
 
 /** The stat tiles double as the list filter; "all" clears it. */
@@ -164,7 +164,7 @@ export function verificationNote(opts: {
 }
 
 /** The header's run line: what was checked, by what, and against which diff. */
-export function verificationMeta(snapshot: ArenaRunSnapshot): string {
+export function verificationMeta(snapshot: ArenaRunView): string {
   const run = snapshot.run;
   const n = run.findings.length;
   const lenses = run.reviewers.length;

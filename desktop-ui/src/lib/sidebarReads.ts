@@ -1,7 +1,7 @@
-import type { PageView, ProjectSnapshot, TabSummary, WorktreeRecord } from "./pageTypes";
+import type { PageView, ProjectView, TabSummary, WorktreeRecord } from "./pageTypes";
 
 /** What `detectedPrNumber` derives the active branch's PR from. */
-export type DetectSnapshot = Pick<PageView, "tabs" | "active_tab" | "branch" | "detected_pr_number">;
+export type DetectView = Pick<PageView, "tabs" | "active_tab" | "branch" | "detected_pr_number">;
 
 /**
  * Where the page's pure helpers read the sidebar's projects, the active tab's
@@ -10,10 +10,10 @@ export type DetectSnapshot = Pick<PageView, "tabs" | "active_tab" | "branch" | "
  * adapters.
  */
 export interface SidebarReads {
-  projects(snapshot: Pick<PageView, "projects">): ProjectSnapshot[];
+  projects(snapshot: Pick<PageView, "projects">): ProjectView[];
   worktrees(snapshot: Pick<PageView, "worktrees">): WorktreeRecord[];
   /** `tab` is the snapshot's active tab, the one its branch belongs to. */
-  detectedPrNumber(snapshot: DetectSnapshot, tab: TabSummary | undefined): number | null;
+  detectedPrNumber(snapshot: DetectView, tab: TabSummary | undefined): number | null;
   /** Whether the projects have arrived; the view's own field always has. */
   projectsLoaded?(): boolean;
 }
@@ -32,7 +32,7 @@ export function readSidebarFrom(next: SidebarReads): void {
 }
 
 /** Empty while there is no snapshot. */
-export function sidebarProjects(snapshot: Pick<PageView, "projects"> | null | undefined): ProjectSnapshot[] {
+export function sidebarProjects(snapshot: Pick<PageView, "projects"> | null | undefined): ProjectView[] {
   return snapshot ? reads.projects(snapshot) : [];
 }
 
@@ -47,7 +47,7 @@ export function sidebarWorktrees(snapshot: Pick<PageView, "worktrees"> | null | 
 }
 
 /** The PR the active tab's branch has. */
-export function detectedPrNumber(snapshot: DetectSnapshot): number | null {
+export function detectedPrNumber(snapshot: DetectView): number | null {
   const tab = snapshot.tabs.find((t) => t.is_active) ?? snapshot.tabs[snapshot.active_tab];
   return reads.detectedPrNumber(snapshot, tab);
 }

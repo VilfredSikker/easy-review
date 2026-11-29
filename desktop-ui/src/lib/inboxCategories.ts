@@ -1,4 +1,4 @@
-import type { InboxItemSnapshot, ProjectSnapshot } from "$lib/pageTypes";
+import type { InboxItemView, ProjectView } from "$lib/pageTypes";
 
 export const INBOX_CATEGORY_ORDER = [
   "pr_comment",
@@ -55,7 +55,7 @@ const KIND_TO_CATEGORY: Record<string, InboxCategoryId> = {
   ai_review_cancelled: "ai",
 };
 
-export function inboxItemCategory(item: InboxItemSnapshot): InboxCategoryId {
+export function inboxItemCategory(item: InboxItemView): InboxCategoryId {
   const raw = item.category;
   if (raw && (INBOX_CATEGORY_ORDER as readonly string[]).includes(raw)) {
     return raw as InboxCategoryId;
@@ -77,8 +77,8 @@ export function inboxCategoryLabel(category: string): string {
  *  registered from a subdirectory before roots were normalized to the
  *  repository root. Trusting a dead id hid those items behind every chip. */
 export function inboxItemProjectId(
-  item: InboxItemSnapshot,
-  projects: ProjectSnapshot[],
+  item: InboxItemView,
+  projects: ProjectView[],
 ): string | null {
   const stored = item.target.project_id;
   if (stored && projects.some((p) => p.id === stored)) return stored;
@@ -225,6 +225,6 @@ const DEFAULT_META: InboxKindMeta = {
   path: "M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8zM6 1v3M10 1v3M14 1v3",
 };
 
-export function inboxKindMeta(item: InboxItemSnapshot): InboxKindMeta {
+export function inboxKindMeta(item: InboxItemView): InboxKindMeta {
   return KIND_META[item.kind] ?? SEVERITY_META[item.severity] ?? DEFAULT_META;
 }

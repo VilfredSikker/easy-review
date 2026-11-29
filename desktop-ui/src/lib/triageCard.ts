@@ -1,4 +1,4 @@
-import type { DiffStaleSnapshot, TriagePriorityFileView, TriageView } from "$lib/pageTypes";
+import type { DiffStale, TriagePriorityFileView, TriageView } from "$lib/pageTypes";
 import type { PillTone } from "$lib/components/ui/Pill.svelte";
 import { longAge } from "$lib/relativeTime";
 
@@ -342,7 +342,7 @@ export interface TriageFreshness {
  */
 export function triageFreshness(
   triage: TriageView,
-  diffStale: Pick<DiffStaleSnapshot, "built_from_oid"> | null | undefined,
+  diffStale: Pick<DiffStale, "built_from_oid"> | null | undefined,
   now: number = Date.now(),
 ): TriageFreshness {
   if (!triage.fresh) {
