@@ -20,7 +20,7 @@ pub enum InboxOpenTarget {
         pr_number: u64,
         /// The cached PR, when it carries the refs and head an open hint
         /// needs; without it the open takes the no-hint path.
-        hint: Option<PrInfo>,
+        hint: Option<Box<PrInfo>>,
     },
     /// A remote-only project has no clone for `open_pr_review` to run in.
     RemotePr {
@@ -94,7 +94,7 @@ fn inbox_pr_hint_from_cache(
     cache: &HashMap<String, Vec<PrInfo>>,
     pr_number: u64,
     remote: &str,
-) -> Option<PrInfo> {
+) -> Option<Box<PrInfo>> {
     let slug = normalize_remote_slug(remote);
     let pr = cache
         .iter()
@@ -103,5 +103,5 @@ fn inbox_pr_hint_from_cache(
     let complete = [&pr.base_ref, &pr.head_ref, &pr.head_oid]
         .iter()
         .all(|field| !field.trim().is_empty());
-    complete.then(|| pr.clone())
+    complete.then(|| Box::new(pr.clone()))
 }
