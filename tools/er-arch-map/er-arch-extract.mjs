@@ -365,10 +365,11 @@ const E = new Map();
 const lineIndex = (text) => { const a = [0]; for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) a.push(i + 1); return a; };
 const lineAt = (idx, pos) => { let lo = 0, hi = idx.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (idx[m] <= pos) lo = m; else hi = m - 1; } return lo + 1; };
 let CUR = null;
-const add = (i, to, kind, sym, line) => {
+// typeOnly: an `import type` or `{ type X }` reference, which the compiler erases. Counted per edge (typeRefs).
+const add = (i, to, kind, sym, line, typeOnly = 0) => {
   if (to == null || to === i) return; const f = F[i], nf = isTestLine(f, line) ? 1 : 0, M = CUR || E;
-  const k = `${i}|${to}|${kind}|${nf}`; let e = M.get(k); if (!e) { e = { i, to, kind, nf, w: 0, s: new Map(), l: [] }; M.set(k, e); }
-  e.w++; e.s.set(sym, (e.s.get(sym) || 0) + 1); if (e.l.length < 3) e.l.push(line);
+  const k = `${i}|${to}|${kind}|${nf}`; let e = M.get(k); if (!e) { e = { i, to, kind, nf, w: 0, typeRefs: 0, s: new Map(), l: [] }; M.set(k, e); }
+  e.w++; if (typeOnly) e.typeRefs++; e.s.set(sym, (e.s.get(sym) || 0) + 1); if (e.l.length < 3) e.l.push(line);
 };
 const writers = new Map();
 const write = (i, line) => { const f = F[i], nf = isTestLine(f, line); if (!CUR) { const w = writers.get(i) || [0, 0]; w[nf ? 1 : 0]++; writers.set(i, w); } add(i, ext('x-disk', 'files on disk', 'on disk'), 'fs', 'file write', line); };
@@ -409,10 +410,11 @@ function scanFile(f, i) {
       if (/\b(fs::(write|rename|remove_file|remove_dir_all|create_dir_all|copy)|File::create|OpenOptions::new|tokio::fs::write)\b/.test(ln)) write(i, L);
     });
   } else if (f.lang === 'js') {
-    for (const m of C.matchAll(/(?:^|[^\w$.])(?:import|export)\s+(?:type\s+)?(?:([\w$*{}\s,]+?)\s+from\s+)?['"]([^'"\n]+)['"]|(?:import|require)\(\s*['"]([^'"\n]+)['"]\s*\)|new\s+URL\(\s*['"](\.[^'"\n]+)['"]\s*,\s*import\.meta\.url/g)) {
-      const spec = m[2] || m[3] || m[4]; const to = resolveJs(f.rel, spec); if (to == null) { const svc = !spec.startsWith('.') && sdkOf(spec); if (svc) add(i, svc, 'net', spec, at(m.index)); continue; } const L = at(m.index);
-      const names = (m[1] || '').replace(/[{}]/g, ',').split(',').map((s) => s.trim().split(/\s+as\s+/)[0].replace(/^type\s+/, '')).filter((s) => s && s !== '*');
-      (names.length ? names.slice(0, 6) : [path.posix.basename(spec)]).forEach((nm) => add(i, to, 'import', nm, L));
+    for (const m of C.matchAll(/(?:^|[^\w$.])(?:import|export)\s+(type\s+)?(?:([\w$*{}\s,]+?)\s+from\s+)?['"]([^'"\n]+)['"]|(?:import|require)\(\s*['"]([^'"\n]+)['"]\s*\)|new\s+URL\(\s*['"](\.[^'"\n]+)['"]\s*,\s*import\.meta\.url/g)) {
+      const spec = m[3] || m[4] || m[5]; const to = resolveJs(f.rel, spec); if (to == null) { const svc = !spec.startsWith('.') && sdkOf(spec); if (svc) add(i, svc, 'net', spec, at(m.index)); continue; } const L = at(m.index), allType = m[1] ? 1 : 0;
+      // [name, type-only]: `import type …` makes every name type-only, `{ type X }` only X
+      const names = (m[2] || '').replace(/[{}]/g, ',').split(',').map((s) => s.trim().split(/\s+as\s+/)[0]).filter((s) => s && s !== '*' && s !== 'type').map((s) => /^type\s+/.test(s) ? [s.replace(/^type\s+/, ''), 1] : [s, allType]);
+      (names.length ? names.slice(0, 6) : [[path.posix.basename(spec), allType]]).forEach(([nm, t]) => add(i, to, 'import', nm, L, t));
     }
     for (const m of C.matchAll(/\bimport\.meta\.glob(?:<[^>]*>)?\(\s*(\[[^\]]*\]|'[^'\n]*'|"[^"\n]*"|`[^`$]*`)/g)) {
       const pats = [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`$]*)`/g)].map((x) => x[1] ?? x[2] ?? x[3]), L = at(m.index);
@@ -532,7 +534,7 @@ mark("fold");
   const folded = [...use.keys()].filter((k) => !keep.has(k));
   if (folded.length) {
     const other = ext('x-proc-other', 'other processes', 'subprocess'); EXT.get(other).note = 'Folded: ' + folded.map((k) => EXT.get(k).name).join(', ');
-    for (const [k, e] of [...E.entries()]) { if (!folded.includes(e.to)) continue; E.delete(k); const k2 = `${e.i}|${other}|${e.kind}|${e.nf}`, t = E.get(k2); if (t) { t.w += e.w; e.s.forEach((v, s) => t.s.set(s, (t.s.get(s) || 0) + v)); t.l = t.l.concat(e.l).slice(0, 3); } else E.set(k2, Object.assign(e, { to: other })); }
+    for (const [k, e] of [...E.entries()]) { if (!folded.includes(e.to)) continue; E.delete(k); const k2 = `${e.i}|${other}|${e.kind}|${e.nf}`, t = E.get(k2); if (t) { t.w += e.w; t.typeRefs += e.typeRefs; e.s.forEach((v, s) => t.s.set(s, (t.s.get(s) || 0) + v)); t.l = t.l.concat(e.l).slice(0, 3); } else E.set(k2, Object.assign(e, { to: other })); }
     folded.forEach((k) => { if (k !== other) EXT.delete(k); });
     if (CHANGE) CHANGE.deps.forEach((d) => { if (folded.includes(d[1])) d[1] = other; });
   }
@@ -632,7 +634,7 @@ const out = {
   inferredLayers: autoLayerNames,
   files: F.map((f) => [f.rel, f.part, f.lines, f.nf, f.cat, f.lang]),
   externals: [...EXT.values()],
-  edges: [...E.values()].map((e) => [e.i, e.to, e.kind, e.nf, e.w, [...e.s.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5), e.l]),
+  edges: [...E.values()].map((e) => [e.i, e.to, e.kind, e.nf, e.w, [...e.s.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5), e.l, e.typeRefs]),
   writers: [...writers.entries()].map(([i, w]) => [i, w[0], w[1]]),
   tables,
   entries: [...entries].sort((a, b) => a - b),
