@@ -8,7 +8,7 @@ import { openExternalUrl } from "$lib/openExternalUrl";
 import { buildPrHint, remoteParts } from "$lib/prOpen";
 import { asErError } from "$lib/protocol/client";
 import { app } from "$lib/stores/app.svelte";
-import type { PrInfo, ProjectSnapshot } from "$lib/pageTypes";
+import type { PrInfo, ProjectView } from "$lib/pageTypes";
 
 async function copyWithToast(text: string, message: string): Promise<void> {
   try {
@@ -49,7 +49,7 @@ export function openPrLink(url: string): Promise<void> {
  * does. The hint pins the head the list saw (ADR 0040); a remote-only project
  * names its repo explicitly because there is no local clone to resolve it.
  */
-export async function openListedPr(project: ProjectSnapshot, pr: PrInfo): Promise<void> {
+export async function openListedPr(project: ProjectView, pr: PrInfo): Promise<void> {
   if (project.remote_only) {
     const parts = remoteParts(project);
     if (!parts) return;

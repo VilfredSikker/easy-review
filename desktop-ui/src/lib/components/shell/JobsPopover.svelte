@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { BackgroundTaskSnapshot, ReviewFlowRecord } from "$lib/pageTypes";
+  import type { BackgroundTask, ReviewFlowRecord } from "$lib/pageTypes";
   import type { RunningJob } from "$lib/runningJobs";
   import { app } from "$lib/stores/app.svelte";
   import { arena } from "$lib/stores/arena.svelte";
@@ -16,7 +16,7 @@
     flow: ReviewFlowRecord | null;
     /** Jobs outside the review flow (see `otherJobs`). */
     jobs: readonly RunningJob[];
-    tasks: readonly BackgroundTaskSnapshot[];
+    tasks: readonly BackgroundTask[];
     erDir: string | null;
     mode?: string;
     nowMs: number;

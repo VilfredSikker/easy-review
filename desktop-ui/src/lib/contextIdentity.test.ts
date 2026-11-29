@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveContextIdentity, resolveContextTitle } from "./contextIdentity";
-import type { PageView, GithubStatusRecord, PrInfo, ProjectSnapshot, TabSummary } from "./pageTypes";
+import type { PageView, GithubStatusRecord, PrInfo, ProjectView, TabSummary } from "./pageTypes";
 
 function githubSnap(overrides: Partial<GithubStatusRecord> = {}): GithubStatusRecord {
   return {
@@ -143,7 +143,7 @@ describe("resolveContextIdentity", () => {
   });
 
   it("falls back to sidebar PR lists", () => {
-    const project: ProjectSnapshot = {
+    const project: ProjectView = {
       id: "discovery",
       name: "discovery",
       root_path: "",
@@ -162,7 +162,7 @@ describe("resolveContextIdentity", () => {
   });
 
   it("prefers the PR list for the tab's own remote slug", () => {
-    const own: ProjectSnapshot = {
+    const own: ProjectView = {
       id: "discovery",
       name: "discovery",
       root_path: "",
@@ -176,7 +176,7 @@ describe("resolveContextIdentity", () => {
       recent_prs: [prInfo({ head_ref: "feat/own", base_ref: "main" })],
       recently_merged: [],
     };
-    const other: ProjectSnapshot = {
+    const other: ProjectView = {
       ...own,
       id: "other",
       name: "other",
@@ -217,7 +217,7 @@ describe("resolveContextTitle", () => {
   });
 
   it("falls back to the sidebar PR list for a remote stub", () => {
-    const project: ProjectSnapshot = {
+    const project: ProjectView = {
       id: "discovery",
       name: "discovery",
       root_path: "",

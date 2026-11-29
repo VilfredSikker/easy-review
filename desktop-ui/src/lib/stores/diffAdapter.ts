@@ -6,7 +6,7 @@ import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { BaseBehind } from "$lib/protocol/generated/BaseBehind";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
-import type { PageView, DiffStaleSnapshot, FileView, ThreadView } from "$lib/pageTypes";
+import type { PageView, DiffStale, FileView, ThreadView } from "$lib/pageTypes";
 import { joinedHunks, threadsOn } from "$lib/threadJoin";
 import type { ResourceStore } from "./resourceStore";
 
@@ -90,7 +90,7 @@ export function overlaySnapshot(raw: PageView, slice: DiffSlice, hunks?: HunkSou
 }
 
 /** The PR stale mark: the diff was built from one head while the PR list names another. */
-export function prStale(builtFrom: string | null, latest: string | null): DiffStaleSnapshot | undefined {
+export function prStale(builtFrom: string | null, latest: string | null): DiffStale | undefined {
   if (!builtFrom || !latest || builtFrom === latest) return undefined;
   return {
     kind: "pr_head",
@@ -101,7 +101,7 @@ export function prStale(builtFrom: string | null, latest: string | null): DiffSt
 }
 
 /** A branch view's stale mark: origin's tip of its base moved past the commit the diff was built from. */
-export function baseStale(base: string, behind: BaseBehind | null): DiffStaleSnapshot | undefined {
+export function baseStale(base: string, behind: BaseBehind | null): DiffStale | undefined {
   if (!behind) return undefined;
   const name = base.replace(/^origin\//, "");
   return {

@@ -6,13 +6,13 @@ import {
   shortOid,
   staleBannerCopy,
 } from "./shellBanners";
-import type { DiffStaleSnapshot } from "./pageTypes";
+import type { DiffStale } from "./pageTypes";
 
 const OLD = "7be0d14aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const NEW = "9f3e1a2bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const PR = "c0ffee1ccccccccccccccccccccccccccccccccc";
 
-function stale(over: Partial<DiffStaleSnapshot> = {}): DiffStaleSnapshot {
+function stale(over: Partial<DiffStale> = {}): DiffStale {
   return { kind: "pr_head", message: "", built_from_oid: OLD, latest_oid: NEW, ...over };
 }
 

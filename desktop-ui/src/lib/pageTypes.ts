@@ -163,7 +163,7 @@ export interface TourFileRef {
  * same text. The backend leaves this set forever, so comparing `message` would
  * swallow the second occurrence of any identical toast.
  */
-export interface NotificationSnapshot {
+export interface NotificationView {
   message: string;
   seq: number;
   long: boolean;
@@ -472,7 +472,7 @@ export interface Ai {
   diagram_presets: DiagramPresetView[];
 }
 
-export interface PrSnapshot {
+export interface Pr {
   number: number;
   title: string;
   state: string;
@@ -529,7 +529,7 @@ export interface PrInfo {
   updated_at: string;
 }
 
-export interface ProjectSnapshot {
+export interface ProjectView {
   id: string;
   name: string;
   root_path: string;
@@ -647,11 +647,11 @@ export interface GhReviewSummary {
  * no such checkout (remote-PR tabs, local PR views whose head isn't checked
  * out), which is what hides the control.
  */
-export interface StackSnapshot {
+export interface StackView {
   /** Trunk the stack is rooted on (`main`), shown after the layers. */
   trunk: string;
   /** One entry per stack layer, ordered top-of-stack first (may lack a PR). */
-  layers: StackLayerSnapshot[];
+  layers: StackLayerView[];
   /** 1-based position counted from the top of the stack (`1 / 3` is the top). */
   position: number | null;
   /** Layer count — the denominator of the `n / size` badge. */
@@ -666,7 +666,7 @@ export interface StackSnapshot {
   likely_stacked?: boolean;
 }
 
-export interface StackLayerSnapshot {
+export interface StackLayerView {
   branch: string;
   /** `null` for a layer whose PR doesn't exist yet. */
   pr_number: number | null;
@@ -748,7 +748,7 @@ export interface ScopeStat {
   deletions: number;
 }
 
-export interface DiffStaleSnapshot {
+export interface DiffStale {
   kind: "pr_head" | "base";
   message: string;
   /** The PR head ("pr_head") or local base ref ("base") the on-screen diff was built from. */
@@ -759,7 +759,7 @@ export interface DiffStaleSnapshot {
   commits_behind?: number;
 }
 
-export interface LocalBranchDivergenceSnapshot {
+export interface LocalBranchDivergence {
   /** PR head from the PR-list cache that the worktree is compared to. */
   pr_head_oid: string;
   /** Unpushed commits on the worktree's HEAD. Absent when the PR head is not local yet. */
@@ -782,7 +782,7 @@ export interface PageView {
   /** PR detected for the active branch (PR-list cache). Drives the Local|PR Diff toggle. */
   detected_pr_number?: number | null;
   /** Set when the active diff is behind origin. Drives the "stale" pill, banner and Sync. */
-  diff_stale?: DiffStaleSnapshot | null;
+  diff_stale?: DiffStale | null;
   /**
    * Head commit the on-screen PR diff was built from. Set only on PR Diff and
    * remote PR views; absent on a local-branch view.
@@ -793,7 +793,7 @@ export interface PageView {
    * snapshot; a chrome-only one omits `unstaged_files`, which
    * `mergeChromeSnapshot` carries over from the last full build.
    */
-  local_branch_divergence?: LocalBranchDivergenceSnapshot | null;
+  local_branch_divergence?: LocalBranchDivergence | null;
   branch: string;
   base: string;
   input_mode: "normal" | "search" | "comment" | "filter" | "commit" | "confirm";
@@ -814,21 +814,21 @@ export interface PageView {
   review_flow?: ReviewFlowRecord | null;
   /** Exact active bucket identity used by flow commands, even while idle. */
   review_bucket_er_dir: string;
-  pr: PrSnapshot | null;
+  pr: Pr | null;
   panels: Panels;
   theme: string;
   /** Feature flags from ErConfig — controls which diff scopes appear in the UI. */
-  features?: FeatureFlagsSnapshot;
+  features?: FeatureFlagsView;
   /** Display options from ErConfig (diff gear menu still uses localStorage for split/unified). */
-  display?: DisplayConfigSnapshot;
+  display?: DisplayConfigView;
   watch_active: boolean;
   watch_status: WatchStatusRecord;
   worktrees: WorktreeRecord[];
-  projects: ProjectSnapshot[];
+  projects: ProjectView[];
   local_branch: string | null;
   /** True when the viewed local branch is checked out (enables Unstaged/Staged/Commits scopes). */
   local_branch_checked_out?: boolean;
-  notification: NotificationSnapshot | null;
+  notification: NotificationView | null;
   /** Set while the managed config failed to load; the shell keeps a banner up. */
   config_load_error?: string | null;
   tabs: TabSummary[];
@@ -836,14 +836,14 @@ export interface PageView {
   /** Browser-view annotations for the active tab. */
   ui_annotations?: UiAnnotation[];
   /** Per-tab browser pane (active tab only). */
-  browser?: BrowserSnapshot;
+  browser?: Browser;
   /** Live GitHub status for the active tab (only when it's a remote PR with cached data). */
   github?: GithubStatusRecord | null;
   /**
    * `gh stack` stack for the active tab's branch. `null`/absent on tabs whose
-   * viewed branch isn't a local checkout (see {@link StackSnapshot}).
+   * viewed branch isn't a local checkout (see {@link StackView}).
    */
-  stack?: StackSnapshot | null;
+  stack?: StackView | null;
   /** Running/done/failed background AI commands for the active tab. */
   agent_commands?: AgentCommandStatus[];
   /** Recent agent log output for the active tab. */
@@ -859,8 +859,8 @@ export interface PageView {
   /** Filter presets + recent filter history for the active tab. */
   filter_suggestions?: FilterSuggestionView[];
   /** Session-scoped background review tasks across all tabs. */
-  background_tasks?: BackgroundTaskSnapshot[];
-  inbox_items?: InboxItemSnapshot[];
+  background_tasks?: BackgroundTask[];
+  inbox_items?: InboxItemView[];
   inbox_unread_count?: number;
   inbox_last_refresh_ms?: number;
   arena_enabled?: boolean;
@@ -877,7 +877,7 @@ export interface PageView {
   app_version?: string;
 }
 
-export interface InboxTargetSnapshot {
+export interface InboxTargetView {
   project_id?: string | null;
   repo_root?: string | null;
   remote?: string | null;
@@ -886,14 +886,14 @@ export interface InboxTargetSnapshot {
   url?: string | null;
 }
 
-export interface InboxItemSnapshot {
+export interface InboxItemView {
   id: string;
   kind: string;
   severity: string;
   title: string;
   body: string;
   source: string;
-  target: InboxTargetSnapshot;
+  target: InboxTargetView;
   created_at_ms: number;
   read_at_ms?: number | null;
   dedupe_key: string;
@@ -901,7 +901,7 @@ export interface InboxItemSnapshot {
   category?: string;
 }
 
-export interface BackgroundTaskSnapshot {
+export interface BackgroundTask {
   id: string;
   kind: string;
   label: string;
@@ -982,7 +982,7 @@ export interface ReviewModelGroups {
   advanced: ReviewModelRef[];
 }
 
-export interface BrowserSnapshot {
+export interface Browser {
   url: string;
   layout: "hidden" | "split" | "fullscreen";
   split_ratio: number;
@@ -1025,7 +1025,7 @@ export type {
   ArenaConfig,
   ArenaFinding,
   ArenaRun,
-  ArenaRunSnapshot,
+  ArenaRunView,
   ArenaRunSummary,
   ArenaScope,
   ArenaSeverity,
@@ -1129,14 +1129,14 @@ export interface RiskFilesView {
 }
 
 /** The Settings form rows by page section. Risk rules are their own commands. */
-export interface SettingsSnapshot {
+export interface SettingsView {
   general: ConfigHubField[];
   app: ConfigHubField[];
   terminal: ConfigHubField[];
 }
 
 export interface GetConfigHubResponse {
-  settings: SettingsSnapshot;
+  settings: SettingsView;
   providers: AiProviderInfo[];
   /** Models eligible for each Review flow stage. */
   reviewModels: ReviewModelGroups;
@@ -1147,7 +1147,7 @@ export interface GetConfigHubResponse {
   familyOptions?: string[];
 }
 
-export interface FeatureFlagsSnapshot {
+export interface FeatureFlagsView {
   viewBranch: boolean;
   viewUnstaged: boolean;
   viewStaged: boolean;
@@ -1157,7 +1157,7 @@ export interface FeatureFlagsSnapshot {
   viewTour: boolean;
 }
 
-export interface DisplayConfigSnapshot {
+export interface DisplayConfigView {
   lineNumbers: boolean;
   wrapLines: boolean;
   splitDiff: boolean;

@@ -1,6 +1,6 @@
 import type { FlowAcceptanceOrigin } from "$lib/arenaFlowAcceptance";
 import type { PageView } from "$lib/pageTypes";
-import type { ArenaRunSnapshot } from "$lib/types/arena";
+import type { ArenaRunView } from "$lib/types/arena";
 
 /** Quick and Standard expose seeded verification, which retains its own
  * read-only history path. Only Deep owns explicit flow acceptance. */
@@ -18,10 +18,10 @@ export async function openArenaHistory(
   runId: string,
   currentFlow: FlowAcceptanceOrigin | null,
   readers: {
-    loadArena: (runId: string) => Promise<ArenaRunSnapshot>;
-    loadFlow: (origin: FlowAcceptanceOrigin) => Promise<ArenaRunSnapshot>;
+    loadArena: (runId: string) => Promise<ArenaRunView>;
+    loadFlow: (origin: FlowAcceptanceOrigin) => Promise<ArenaRunView>;
   },
-): Promise<{ snapshot: ArenaRunSnapshot; flowOrigin: FlowAcceptanceOrigin | null }> {
+): Promise<{ snapshot: ArenaRunView; flowOrigin: FlowAcceptanceOrigin | null }> {
   const flowOrigin = currentFlow?.runId === runId ? { ...currentFlow } : null;
   const snapshot = flowOrigin
     ? await readers.loadFlow(flowOrigin)

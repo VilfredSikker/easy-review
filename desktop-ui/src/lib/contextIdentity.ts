@@ -1,5 +1,5 @@
 import { detectedPrNumber, sidebarProjects } from "./sidebarReads";
-import type { PageView, PrInfo, ProjectSnapshot } from "./pageTypes";
+import type { PageView, PrInfo, ProjectView } from "./pageTypes";
 
 function firstNonEmpty(...vals: Array<string | null | undefined>): string {
   for (const v of vals) {
@@ -8,7 +8,7 @@ function firstNonEmpty(...vals: Array<string | null | undefined>): string {
   return "";
 }
 
-function prsInProject(project: ProjectSnapshot): PrInfo[] {
+function prsInProject(project: ProjectView): PrInfo[] {
   return [
     ...(project.saved_prs ?? []),
     ...(project.my_prs ?? []),
@@ -19,7 +19,7 @@ function prsInProject(project: ProjectSnapshot): PrInfo[] {
 }
 
 function findPrInProjects(
-  projects: ProjectSnapshot[] | undefined,
+  projects: ProjectView[] | undefined,
   prNumber: number,
   remoteSlug?: string | null,
 ): PrInfo | null {

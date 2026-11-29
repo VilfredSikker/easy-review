@@ -1,7 +1,7 @@
 import type { ArenaRunSummary } from "./types/arena";
 import type {
   AgentCommandStatus,
-  BackgroundTaskSnapshot,
+  BackgroundTask,
   TabSummary,
 } from "./pageTypes";
 
@@ -25,7 +25,7 @@ export interface RunningJob {
 }
 
 export interface JobsInput {
-  backgroundTasks?: readonly BackgroundTaskSnapshot[];
+  backgroundTasks?: readonly BackgroundTask[];
   /** Commands of the active tab only; the snapshot carries no tab for them. */
   agentCommands?: readonly AgentCommandStatus[];
   arenaRuns?: readonly ArenaRunSummary[];
@@ -43,7 +43,7 @@ function taskStatus(s: string): JobStatus {
 
 function matchTab(
   tabs: readonly TabSummary[],
-  t: BackgroundTaskSnapshot,
+  t: BackgroundTask,
 ): number | null {
   if (t.pr_number != null) {
     const hit = tabs.find(

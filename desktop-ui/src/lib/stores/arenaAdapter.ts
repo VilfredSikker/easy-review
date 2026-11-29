@@ -11,7 +11,7 @@ import type { PageView } from "$lib/pageTypes";
 import type {
   ArenaEstimate,
   ArenaProgressState,
-  ArenaRunSnapshot,
+  ArenaRunView,
   ArenaRunSummary,
   ReviewerRef,
 } from "$lib/types/arena";
@@ -178,10 +178,10 @@ export class ArenaAdapter {
     return Number(created ?? 0);
   }
 
-  async get(runId: string): Promise<ArenaRunSnapshot> {
+  async get(runId: string): Promise<ArenaRunView> {
     const value = await this.fetch({ kind: "arena_run", tab: this.tab(), run_id: runId });
     if (value?.kind !== "arena_run") throw new Error("The run did not answer");
-    return JSON.parse(value.json) as ArenaRunSnapshot;
+    return JSON.parse(value.json) as ArenaRunView;
   }
 
   /** A live run's progress: from `jobs`, empty for a run nothing runs. */
@@ -205,7 +205,7 @@ export class ArenaAdapter {
   }
 
   /** Records the reviewer's verdict, then reads the run back. */
-  async override(runId: string, findingId: string, verdict: string, note: string): Promise<ArenaRunSnapshot> {
+  async override(runId: string, findingId: string, verdict: string, note: string): Promise<ArenaRunView> {
     await this.send({ kind: "arena_override", tab: this.tab(), runId, findingId, verdict, note });
     return this.get(runId);
   }

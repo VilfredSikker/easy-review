@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AiProviderInfo, ConfigHubField, ProjectSnapshot } from "$lib/pageTypes";
+import type { AiProviderInfo, ConfigHubField, ProjectView } from "$lib/pageTypes";
 import type { RiskRuleRow } from "./riskRules";
 import { AI_ROWS, GENERAL_ROWS, PROJECT_ROWS, buildSearchIndex, tabMatchCounts, type SearchInputs } from "./settingsSearch";
 
@@ -57,8 +57,8 @@ const provider = {
   models: [{ id: "m", label: "M", is_selected: true }],
 } as unknown as AiProviderInfo;
 
-const project = (over: Partial<ProjectSnapshot>): ProjectSnapshot =>
-  ({ id: "x", name: "easy-review", root_path: "/r", remote: null, is_active: true, ...over }) as ProjectSnapshot;
+const project = (over: Partial<ProjectView>): ProjectView =>
+  ({ id: "x", name: "easy-review", root_path: "/r", remote: null, is_active: true, ...over }) as ProjectView;
 
 const rule = {
   source: "user",

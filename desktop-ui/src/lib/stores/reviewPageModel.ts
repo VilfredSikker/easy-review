@@ -4,8 +4,8 @@
 // engine's mode set is what ADR 0006 asks for, so this module translates a page
 // into a main view plus, at most, one `set_mode`.
 
-import { detectedPrNumber, type DetectSnapshot } from "../sidebarReads";
-import type { PageView, FeatureFlagsSnapshot, TabSummary } from "../pageTypes";
+import { detectedPrNumber, type DetectView } from "../sidebarReads";
+import type { PageView, FeatureFlagsView, TabSummary } from "../pageTypes";
 import type { MainViewMode } from "./app.svelte";
 
 export type ReviewPage = "overview" | "tour" | "diff";
@@ -15,7 +15,7 @@ export interface SetModeArgs {
   prNumber?: number | null;
 }
 
-type ModeSnapshot = Pick<PageView, "mode" | "tour" | "features" | "github" | "pr"> & DetectSnapshot;
+type ModeView = Pick<PageView, "mode" | "tour" | "features" | "github" | "pr"> & DetectView;
 
 /** The main views that show a review page; every other main view replaces it. */
 export function isReviewMainView(view: MainViewMode): boolean {
@@ -40,7 +40,7 @@ export function currentReviewPage(
  */
 export function reviewPageAvailable(
   page: ReviewPage,
-  features: Pick<FeatureFlagsSnapshot, "viewTour"> | null | undefined,
+  features: Pick<FeatureFlagsView, "viewTour"> | null | undefined,
   overviewRendered = false,
 ): boolean {
   if (page === "overview") return overviewRendered;
@@ -54,7 +54,7 @@ export function reviewPageAvailable(
  * (`tour_is_pr`, ADR 0025), not to whatever mode preceded it, so a PR tour
  * never drops the reader into the local branch diff.
  */
-export function setModeArgsFor(page: ReviewPage, snap: ModeSnapshot): SetModeArgs | null {
+export function setModeArgsFor(page: ReviewPage, snap: ModeView): SetModeArgs | null {
   if (page === "tour") return snap.mode === "tour" ? null : { mode: "tour" };
   if (page === "overview" || snap.mode !== "tour") return null;
   if (snap.tour?.scope === "pr") {

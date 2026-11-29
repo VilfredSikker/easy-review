@@ -22,7 +22,7 @@
     staleSnapshot,
   } from "$lib/stories/fixtures";
   import type { PageView } from "$lib/pageTypes";
-  import type { InboxItemSnapshot } from "$lib/pageTypes";
+  import type { InboxItemView } from "$lib/pageTypes";
 
   /**
    * Tauri-invoke safety: Terminal.svelte calls invoke("terminal_spawn") on mount
@@ -58,7 +58,7 @@
   }: Props = $props();
 
   // ── inbox fixture items ───────────────────────────────────────────────────
-  const inboxFixture: InboxItemSnapshot[] = [
+  const inboxFixture: InboxItemView[] = [
     {
       id: "inbox-1",
       kind: "review_requested",

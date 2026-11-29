@@ -3,7 +3,7 @@ import type { Prs } from "$lib/protocol/generated/Prs";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TabPr } from "$lib/protocol/generated/TabPr";
-import type { PageView, GithubStatusRecord, PrSnapshot, StackSnapshot, TabSummary } from "$lib/pageTypes";
+import type { PageView, GithubStatusRecord, Pr, StackView, TabSummary } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
 export function prKey(tab: TabKey): ResourceKey {
@@ -130,10 +130,10 @@ export class PrAdapter {
     const next: PageView = { ...raw };
     const branch = raw.local_branch ?? raw.branch;
     if (held) {
-      next.pr = held.pr as PrSnapshot | null;
+      next.pr = held.pr as Pr | null;
       const restrict = this.restrict(this.deps.activeTab());
       next.stack = held.stack
-        ? ({ ...held.stack, likely_stacked: branchInPrStack(branch, restrict, this.deps.heldPrs()) } as StackSnapshot)
+        ? ({ ...held.stack, likely_stacked: branchInPrStack(branch, restrict, this.deps.heldPrs()) } as StackView)
         : null;
     }
     const target = this.target(branch);

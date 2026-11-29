@@ -1,4 +1,4 @@
-import type { StackSnapshot } from "./pageTypes";
+import type { StackView } from "./pageTypes";
 
 /**
  * Pure view-model for the BranchCard stack control.
@@ -32,7 +32,7 @@ export interface StackRow {
  * `position` / `size` stay about stack layers only — the trunk isn't a layer and
  * isn't part of the `n / size` count.
  */
-export function stackRows(stack: StackSnapshot | null | undefined): StackRow[] {
+export function stackRows(stack: StackView | null | undefined): StackRow[] {
   if (!stack || stack.layers.length === 0) return [];
 
   const rows: StackRow[] = stack.layers.map((layer) => ({
@@ -69,7 +69,7 @@ export function stackRows(stack: StackSnapshot | null | undefined): StackRow[] {
  * The `n / size` badge, or `null` when there's no position to show (no stack, or
  * the current branch isn't one of its layers).
  */
-export function stackBadge(stack: StackSnapshot | null | undefined): string | null {
+export function stackBadge(stack: StackView | null | undefined): string | null {
   if (!stack || stack.position === null || stack.size === 0) return null;
   return `${stack.position} / ${stack.size}`;
 }
@@ -78,14 +78,14 @@ export function stackBadge(stack: StackSnapshot | null | undefined): string | nu
  * Short label for the control's collapsed button: the badge when we have one,
  * otherwise a placeholder for a lookup that hasn't landed (or failed).
  */
-export function stackSummary(stack: StackSnapshot | null | undefined): string | null {
+export function stackSummary(stack: StackView | null | undefined): string | null {
   if (!stack) return null;
   if (stack.loading) return "Reading…";
   return stackBadge(stack) ?? "Stack";
 }
 
 /** Tooltip/aria text explaining the control's state. */
-export function stackTitle(stack: StackSnapshot | null | undefined): string {
+export function stackTitle(stack: StackView | null | undefined): string {
   if (!stack) return "Stacked PRs";
   if (stack.unavailable) return `Stacked PRs — ${stack.unavailable}`;
   const badge = stackBadge(stack);
@@ -97,7 +97,7 @@ export function stackTitle(stack: StackSnapshot | null | undefined): string {
 }
 
 /** Whether a lookup has yet to say whether this branch belongs to a stack. */
-export function stackUnknown(stack: StackSnapshot | null | undefined): boolean {
+export function stackUnknown(stack: StackView | null | undefined): boolean {
   return !stack || (stack.unavailable === null && stack.layers.length === 0);
 }
 
@@ -109,7 +109,7 @@ export function stackUnknown(stack: StackSnapshot | null | undefined): boolean {
  * (`likely_stacked`), so a PR with no stack never grows one. Once a lookup
  * lands, the layer count decides.
  */
-export function shouldShowStackControl(stack: StackSnapshot | null | undefined): boolean {
+export function shouldShowStackControl(stack: StackView | null | undefined): boolean {
   if (!stack) return false;
   // A definitive "not in a stack" (or missing extension) has nothing to show —
   // hiding the control keeps the branch header quiet. A *failed* lookup keeps it

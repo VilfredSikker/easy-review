@@ -1,13 +1,13 @@
 <script lang="ts">
   import ArenaStatsStrip from "$lib/components/arena/ArenaStatsStrip.svelte";
   import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
 
-  const multi: ArenaRunSnapshot = {
+  const multi: ArenaRunView = {
     ...MOCK_ARENA_SNAPSHOT,
     panel: { rounds: 2, round1_confirmed: 2, round2_confirmed: 3, quorum_changed: true },
   };
-  const single: ArenaRunSnapshot = {
+  const single: ArenaRunView = {
     ...MOCK_ARENA_SNAPSHOT,
     panel: { rounds: 1, round1_confirmed: 3, quorum_changed: false },
   };

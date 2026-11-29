@@ -15,12 +15,12 @@ import {
   stepInboxSelection,
   withDaySeparators,
 } from "./inboxThreads";
-import type { InboxItemSnapshot, PrInfo, ProjectSnapshot, TabSummary } from "./pageTypes";
+import type { InboxItemView, PrInfo, ProjectView, TabSummary } from "./pageTypes";
 
 const NOW = new Date(2026, 9, 30, 15, 0, 0).getTime();
 const HOUR = 3_600_000;
 
-function item(id: string, o: Partial<InboxItemSnapshot> = {}): InboxItemSnapshot {
+function item(id: string, o: Partial<InboxItemView> = {}): InboxItemView {
   return {
     id,
     kind: "pr_comment",
@@ -36,7 +36,7 @@ function item(id: string, o: Partial<InboxItemSnapshot> = {}): InboxItemSnapshot
   };
 }
 
-function project(o: Partial<ProjectSnapshot> = {}): ProjectSnapshot {
+function project(o: Partial<ProjectView> = {}): ProjectView {
   return {
     id: "p1",
     name: "discovery",

@@ -4,7 +4,7 @@ import type { ReviewFlowAction } from "$lib/protocol/generated/ReviewFlowAction"
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { ResourceClient } from "$lib/protocol/client";
 import type { PageView, ReviewFlowRecord } from "$lib/pageTypes";
-import type { ArenaRunSnapshot } from "$lib/types/arena";
+import type { ArenaRunView } from "$lib/types/arena";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
 
@@ -77,12 +77,12 @@ export class ReviewFlowAdapter {
   }
 
   /** A flow's run, read from the bucket the flow captured. */
-  async getRun(erDir: string, runId: string): Promise<ArenaRunSnapshot> {
+  async getRun(erDir: string, runId: string): Promise<ArenaRunView> {
     const tab = this.deps.activeKey();
     if (tab === null) throw new Error("No tab is open");
     const [entry] = await this.deps.client.fetch([{ kind: "review_flow_run", tab, er_dir: erDir, run_id: runId }]);
     const value: Resource | undefined = entry?.value;
     if (value?.kind !== "review_flow_run") throw new Error("The flow's run did not answer");
-    return JSON.parse(value.json) as ArenaRunSnapshot;
+    return JSON.parse(value.json) as ArenaRunView;
   }
 }

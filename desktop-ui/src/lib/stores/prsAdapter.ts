@@ -1,7 +1,7 @@
 import type { PrRow } from "$lib/protocol/generated/PrRow";
 import type { Prs } from "$lib/protocol/generated/Prs";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
-import type { PrInfo, ProjectSnapshot, TabSummary } from "$lib/pageTypes";
+import type { PrInfo, ProjectView, TabSummary } from "$lib/pageTypes";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
 
@@ -46,7 +46,7 @@ export function prInfo(row: PrRow): PrInfo {
  * carried in the value, so the resource's version never moves with time.
  */
 export function prCacheAge(
-  project: Pick<ProjectSnapshot, "remote" | "remote_only">,
+  project: Pick<ProjectView, "remote" | "remote_only">,
   fetchedAtMs: number | null,
   nowMs: number,
 ): { pr_cache_stale: boolean; pr_cache_age_ms: number | null } {
@@ -57,7 +57,7 @@ export function prCacheAge(
 }
 
 export type ProjectPrFields = Pick<
-  ProjectSnapshot,
+  ProjectView,
   | "saved_prs"
   | "my_prs"
   | "prs_to_review"
@@ -74,7 +74,7 @@ export type ProjectPrFields = Pick<
  * dismissed numbers out of mine, to review and recently merged.
  */
 export function projectPrFields(
-  project: Pick<ProjectSnapshot, "id" | "remote" | "remote_only">,
+  project: Pick<ProjectView, "id" | "remote" | "remote_only">,
   prs: Prs | undefined,
   nowMs: number,
 ): ProjectPrFields {

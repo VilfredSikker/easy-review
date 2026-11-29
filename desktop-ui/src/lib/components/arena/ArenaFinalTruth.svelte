@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type { ArenaFinding, ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaFinding, ArenaRunView } from "$lib/types/arena";
   import { arenaStats, finalTruthFindings, pendingAcceptanceFindings } from "$lib/arena/projections";
   import { basename, severityTone, verdictLabel, verdictPillClass } from "$lib/arena/display";
 
   import { arena } from "$lib/stores/arena.svelte";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     selectedId: string | null;
     onSelect: (id: string) => void;
     flowAcceptance?: boolean;

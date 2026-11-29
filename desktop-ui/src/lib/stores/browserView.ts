@@ -1,10 +1,10 @@
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-import type { BrowserSnapshot } from "$lib/pageTypes";
+import type { Browser } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
 /** What the browser pane shows before a tab's browser state was ever written. */
-export const NO_BROWSER: BrowserSnapshot = {
+export const NO_BROWSER: Browser = {
   url: "",
   layout: "hidden",
   split_ratio: 0.45,
@@ -37,7 +37,7 @@ export class BrowserViewAdapter {
 
   constructor(private readonly deps: BrowserViewDeps) {}
 
-  read(): BrowserSnapshot {
+  read(): Browser {
     const tab = this.deps.activeKey();
     if (tab === null) return NO_BROWSER;
     if (tab !== this.shownTab) this.follow(tab);

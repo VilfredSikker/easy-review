@@ -10,7 +10,7 @@
   import { inboxResource } from "$lib/stores/inboxResource.svelte";
   import AppMark from "$lib/components/AppMark.svelte";
   import InboxPanel from "$lib/components/InboxPanel.svelte";
-  import type { BackgroundTaskSnapshot, ProjectSnapshot, PrInfo } from "$lib/pageTypes";
+  import type { BackgroundTask, ProjectView, PrInfo } from "$lib/pageTypes";
   import { invoke } from "@tauri-apps/api/core";
   import {
     buildPrHint,
@@ -50,7 +50,7 @@
   const snapshot = $derived(pageView.current);
   const theme = $derived(themeByName(sessionResource.theme));
   const worktrees = $derived(worktreesResource.worktrees);
-  const projects = $derived<ProjectSnapshot[]>(projectsResource.projects);
+  const projects = $derived<ProjectView[]>(projectsResource.projects);
   const loadingPrList = $derived(prListRefreshing(resources));
   $effect(() => resources.show(JOBS));
   const activeTab = $derived(tabsResource.activeTab);
@@ -265,7 +265,7 @@
     branchPickerAnchor = null;
   }
 
-  function projectBadge(p: ProjectSnapshot): number {
+  function projectBadge(p: ProjectView): number {
     return p.local_branches.length + p.my_prs.length + p.prs_to_review.length + (p.recent_prs?.length ?? 0) + p.recently_merged.length;
   }
 
@@ -309,7 +309,7 @@
     !sidebarSearchNeedle && expandedProject !== null,
   );
 
-  function isProjectOpen(p: ProjectSnapshot): boolean {
+  function isProjectOpen(p: ProjectView): boolean {
     if (sidebarSearchNeedle) return true;
     return expandedProject === p.id;
   }
@@ -318,39 +318,39 @@
     expandedProject = null;
   }
 
-  function visibleBranches(project: ProjectSnapshot) {
+  function visibleBranches(project: ProjectView) {
     return searchActive ? project.local_branches.filter((br) => matchesSearch(br.name)) : project.local_branches;
   }
 
-  function visibleSavedPrs(project: ProjectSnapshot) {
+  function visibleSavedPrs(project: ProjectView) {
     const list = project.saved_prs ?? [];
     return searchActive
       ? list.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : list;
   }
 
-  function visibleRecentPrs(project: ProjectSnapshot) {
+  function visibleRecentPrs(project: ProjectView) {
     const list = project.recent_prs ?? [];
     return searchActive
       ? list.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : list;
   }
 
-  function visibleMyPrs(project: ProjectSnapshot) {
+  function visibleMyPrs(project: ProjectView) {
     return searchActive
       ? project.my_prs.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : project.my_prs;
   }
 
   // item 6: exclude CLOSED PRs from To Review
-  function visibleToReviewPrs(project: ProjectSnapshot) {
+  function visibleToReviewPrs(project: ProjectView) {
     const base = project.prs_to_review.filter((pr) => pr.state === "OPEN");
     return searchActive
       ? base.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : base;
   }
 
-  function visibleRecentlyMergedPrs(project: ProjectSnapshot) {
+  function visibleRecentlyMergedPrs(project: ProjectView) {
     return searchActive
       ? project.recently_merged.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : project.recently_merged;
@@ -381,7 +381,7 @@
     sectionCollapsed = { ...sectionCollapsed, [key]: !sectionCollapsed[key] };
   }
 
-  function toggleProject(p: ProjectSnapshot) {
+  function toggleProject(p: ProjectView) {
     expandedProject = expandedProject === p.id ? null : p.id;
   }
 
@@ -496,7 +496,7 @@
     sectionOrder.set(ordered);
   }
 
-  async function deleteProject(project: ProjectSnapshot) {
+  async function deleteProject(project: ProjectView) {
     if (pendingDeleteProjectId !== project.id) {
       pendingDeleteProjectId = project.id;
       if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
@@ -516,7 +516,7 @@
     await projectsResource.deleteProject(project.id);
   }
 
-  async function syncProject(project: ProjectSnapshot) {
+  async function syncProject(project: ProjectView) {
     projectMenuOpen = null;
     syncingProject = project.id;
     try {
@@ -526,9 +526,9 @@
     }
   }
 
-  function isBranchTriageRunning(project: ProjectSnapshot, branchName: string): boolean {
+  function isBranchTriageRunning(project: ProjectView, branchName: string): boolean {
     return (snapshot?.background_tasks ?? []).some(
-      (t: BackgroundTaskSnapshot) =>
+      (t: BackgroundTask) =>
         t.kind === "triage" &&
         t.status === "running" &&
         t.repo_root === project.root_path &&
@@ -537,9 +537,9 @@
     );
   }
 
-  function isPrTriageRunning(project: ProjectSnapshot, prNumber: number): boolean {
+  function isPrTriageRunning(project: ProjectView, prNumber: number): boolean {
     return (snapshot?.background_tasks ?? []).some(
-      (t: BackgroundTaskSnapshot) =>
+      (t: BackgroundTask) =>
         t.kind === "triage" &&
         t.status === "running" &&
         t.pr_number === prNumber &&
@@ -547,7 +547,7 @@
     );
   }
 
-  async function runPrTriage(project: ProjectSnapshot, pr: PrInfo) {
+  async function runPrTriage(project: ProjectView, pr: PrInfo) {
     const key = `${project.id}:${pr.number}`;
     if (triagingPrKey === key) return;
     triagingPrKey = key;
@@ -558,7 +558,7 @@
     }
   }
 
-  async function runBranchTriage(project: ProjectSnapshot, name: string) {
+  async function runBranchTriage(project: ProjectView, name: string) {
     const key = `${project.id}:${name}`;
     if (triagingBranchKey === key) return;
     triagingBranchKey = key;
@@ -573,14 +573,14 @@
   type RowActionMenu =
     | {
         kind: "pr";
-        project: ProjectSnapshot;
+        project: ProjectView;
         pr: PrInfo;
         anchor: MenuAnchor;
         flip: boolean;
       }
     | {
         kind: "branch";
-        project: ProjectSnapshot;
+        project: ProjectView;
         branch: string;
         isActiveView: boolean;
         isCurrent: boolean;
@@ -609,7 +609,7 @@
     );
   }
 
-  function openPrRowMenu(project: ProjectSnapshot, pr: PrInfo, e: MouseEvent) {
+  function openPrRowMenu(project: ProjectView, pr: PrInfo, e: MouseEvent) {
     e.stopPropagation();
     closeProjectMenu();
     if (isPrRowMenuOpen(project.id, pr.number)) {
@@ -622,7 +622,7 @@
   }
 
   function openBranchRowMenu(
-    project: ProjectSnapshot,
+    project: ProjectView,
     branch: string,
     isActiveView: boolean,
     isCurrent: boolean,
@@ -652,12 +652,12 @@
     };
   }
 
-  async function triagePrFromMenu(project: ProjectSnapshot, pr: PrInfo) {
+  async function triagePrFromMenu(project: ProjectView, pr: PrInfo) {
     closeRowActionMenu();
     await runPrTriage(project, pr);
   }
 
-  async function triageBranchFromMenu(project: ProjectSnapshot, name: string) {
+  async function triageBranchFromMenu(project: ProjectView, name: string) {
     closeRowActionMenu();
     await runBranchTriage(project, name);
   }
@@ -667,15 +667,15 @@
     void projectsResource.removeTrackedBranch(projectId, name);
   }
 
-  function isPrPinned(project: ProjectSnapshot, prNumber: number): boolean {
+  function isPrPinned(project: ProjectView, prNumber: number): boolean {
     return (project.saved_prs ?? []).some((p) => p.number === prNumber);
   }
 
-  function isPrIgnored(project: ProjectSnapshot, prNumber: number): boolean {
+  function isPrIgnored(project: ProjectView, prNumber: number): boolean {
     return (project.dismissed_prs ?? []).includes(prNumber);
   }
 
-  function togglePinPr(project: ProjectSnapshot, pr: PrInfo) {
+  function togglePinPr(project: ProjectView, pr: PrInfo) {
     closeRowActionMenu();
     if (isPrPinned(project, pr.number)) {
       void projectsResource.unsavePr(project.id, pr.number);
@@ -684,7 +684,7 @@
     }
   }
 
-  async function syncPr(project: ProjectSnapshot, pr: PrInfo) {
+  async function syncPr(project: ProjectView, pr: PrInfo) {
     closeRowActionMenu();
     const key = `${project.id}:${pr.number}`;
     if (syncingPrKey === key) return;
@@ -696,7 +696,7 @@
     }
   }
 
-  async function syncBranch(project: ProjectSnapshot, name: string) {
+  async function syncBranch(project: ProjectView, name: string) {
     closeRowActionMenu();
     const key = `${project.id}:${name}`;
     if (syncingBranchKey === key) return;
@@ -708,7 +708,7 @@
     }
   }
 
-  function toggleIgnorePr(project: ProjectSnapshot, pr: PrInfo) {
+  function toggleIgnorePr(project: ProjectView, pr: PrInfo) {
     closeRowActionMenu();
     if (isPrIgnored(project, pr.number)) {
       void projectsResource.undismissPr(project.id, pr.number);
@@ -755,12 +755,12 @@
   }
 
   /** The sidebar PR open waiting on the tab-open modal's answer. */
-  let pendingPrOpen = $state<{ project: ProjectSnapshot; prNumber: number; hint?: PrInfo } | null>(null);
+  let pendingPrOpen = $state<{ project: ProjectView; prNumber: number; hint?: PrInfo } | null>(null);
 
   /** A PR click asks "new tab or here?" (P1C's modal) unless the click already
    *  said (⌘/middle-click), the reader opted out, the PR is open in a tab, or
    *  there is no tab to replace. */
-  async function openPr(project: ProjectSnapshot, prNumber: number, _headRef: string, e: MouseEvent, hint?: PrInfo) {
+  async function openPr(project: ProjectView, prNumber: number, _headRef: string, e: MouseEvent, hint?: PrInfo) {
     // Clear any pending hover-prefetch timer for this PR — the click supersedes it.
     cancelPrPrefetch(project.id, prNumber);
     const tabs = tabsResource.tabs;
@@ -791,7 +791,7 @@
     if (p) void openPrIn(p.project, p.prNumber, !newTab, p.hint);
   }
 
-  async function openPrIn(project: ProjectSnapshot, prNumber: number, replace: boolean, hint?: PrInfo) {
+  async function openPrIn(project: ProjectView, prNumber: number, replace: boolean, hint?: PrInfo) {
     const projectId = project.id;
     const prKey = `${projectId}:${prNumber}`;
     if (pendingPrKey === prKey) return;

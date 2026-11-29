@@ -7,7 +7,7 @@ import type { Project } from "$lib/protocol/generated/Project";
 import type { ProjectReviewSettingsPatch } from "$lib/protocol/generated/ProjectReviewSettingsPatch";
 import type { Prs } from "$lib/protocol/generated/Prs";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
-import type { BranchInfo, ProjectSnapshot, TabSummary } from "$lib/pageTypes";
+import type { BranchInfo, ProjectView, TabSummary } from "$lib/pageTypes";
 import { projectPrFields, prsKey } from "./prsAdapter";
 import { resourceKeyId, type ResourceStore } from "./resourceStore";
 
@@ -71,7 +71,7 @@ export function projectsFromResource(
   prs: (remote: string) => Prs | undefined,
   active: TabSummary | null,
   nowMs: number,
-): ProjectSnapshot[] {
+): ProjectView[] {
   return wire.map((project) => {
     const isActive = isActiveProject(project, active);
     const held = branches(project.id);
@@ -122,7 +122,7 @@ export class ProjectsAdapter {
   }
 
   /** Empty until the `projects` resource first arrives. */
-  get projects(): ProjectSnapshot[] {
+  get projects(): ProjectView[] {
     const held = this.deps.store.get(PROJECTS_KEY)?.value;
     if (held?.kind !== "projects") return [];
     const branches = (project: string) => {

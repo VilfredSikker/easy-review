@@ -5,8 +5,8 @@ import type { Session } from "$lib/protocol/generated/Session";
 import type { Settings } from "$lib/protocol/generated/Settings";
 import type {
   AiProviderInfo,
-  DisplayConfigSnapshot,
-  FeatureFlagsSnapshot,
+  DisplayConfigView,
+  FeatureFlagsView,
   ReviewerInfo,
   WatchStatusRecord,
 } from "$lib/pageTypes";
@@ -18,7 +18,7 @@ export const SESSION_KEY: ResourceKey = { kind: "session" };
 export type Panel = "left" | "tree" | "right";
 
 const DEFAULT_THEME = "graphite";
-const DEFAULT_FEATURES: FeatureFlagsSnapshot = {
+const DEFAULT_FEATURES: FeatureFlagsView = {
   viewBranch: true,
   viewUnstaged: true,
   viewStaged: true,
@@ -27,7 +27,7 @@ const DEFAULT_FEATURES: FeatureFlagsSnapshot = {
   viewHidden: true,
   viewTour: true,
 };
-const DEFAULT_DISPLAY: DisplayConfigSnapshot = {
+const DEFAULT_DISPLAY: DisplayConfigView = {
   lineNumbers: true,
   wrapLines: false,
   splitDiff: false,
@@ -55,11 +55,11 @@ export class SessionAdapter {
     return this.settings()?.theme ?? DEFAULT_THEME;
   }
 
-  get features(): FeatureFlagsSnapshot {
+  get features(): FeatureFlagsView {
     return this.settings()?.features ?? DEFAULT_FEATURES;
   }
 
-  get display(): DisplayConfigSnapshot {
+  get display(): DisplayConfigView {
     return this.settings()?.display ?? DEFAULT_DISPLAY;
   }
 

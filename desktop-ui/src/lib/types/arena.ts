@@ -209,7 +209,7 @@ export interface PanelSummary {
   quorum_changed: boolean;
 }
 
-export interface ArenaRunSnapshot {
+export interface ArenaRunView {
   run: ArenaRun;
   matrix: MatrixRow[];
   funnel: FunnelStages;

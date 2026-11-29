@@ -34,9 +34,9 @@
   } from "$lib/inboxThreads";
   import { loadAlwaysOpenHere, resolvePrOpen, saveAlwaysOpenHere, sendPrefetch, type TabOpenRequest } from "$lib/prOpen";
   import { longAge, shortAge } from "$lib/relativeTime";
-  import type { InboxItemSnapshot, ProjectSnapshot, TabSummary } from "$lib/pageTypes";
+  import type { InboxItemView, ProjectView, TabSummary } from "$lib/pageTypes";
 
-  const projects = $derived<ProjectSnapshot[]>(projectsResource.projects);
+  const projects = $derived<ProjectView[]>(projectsResource.projects);
   const tabs = $derived<TabSummary[]>(tabsResource.tabs);
   const lastRefreshMs = $derived(inboxResource.lastRefreshMs);
   const threads = $derived(groupInboxThreads(inboxResource.items, projects));
@@ -202,7 +202,7 @@
     return () => window.removeEventListener("keydown", onKeydown);
   });
 
-  function rowSnippet(item: InboxItemSnapshot): string {
+  function rowSnippet(item: InboxItemView): string {
     const cat = inboxItemCategory(item);
     const quoted = cat === "pr_comment" || cat === "comment_reply" || cat === "mention";
     return quoted && item.body.trim() ? item.body : item.title;
@@ -211,7 +211,7 @@
   const ROLE_LABEL = { author: "You opened this", reviewer: "Your review is requested" } as const;
 </script>
 
-{#snippet typeIcon(item: InboxItemSnapshot, size: number)}
+{#snippet typeIcon(item: InboxItemView, size: number)}
   {@const tone = INBOX_CATEGORY_TONE[inboxItemCategory(item)]}
   <span class="w-[26px] h-[26px] rounded-[7px] grid place-items-center shrink-0" style={inboxToneStyle(tone)}>
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d={inboxKindMeta(item).path} /></svg>

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import { ARBITER_COLOR, pageStats, panelLine, panelMeasurement, reviewerColorVar, roundsRun, runDuration } from "$lib/arena/arenaView";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     /** Effort the run used, already labelled; null hides it. */
     effort: string | null;
   }

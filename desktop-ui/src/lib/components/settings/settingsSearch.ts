@@ -1,4 +1,4 @@
-import type { AiProviderInfo, ConfigHubField, ProjectSnapshot, SettingsTab } from "$lib/pageTypes";
+import type { AiProviderInfo, ConfigHubField, ProjectView, SettingsTab } from "$lib/pageTypes";
 import { groupInboxFields } from "./inboxGroups";
 import { tierLabel, type RiskFileRow, type RiskRuleRow } from "./riskRules";
 import {
@@ -186,7 +186,7 @@ export const PROJECT_ROWS = {
 } satisfies Record<string, RowCopy>;
 
 /** The rows ProjectSettingsCard shows for `project`, under the same conditions. */
-export function projectRows(project: ProjectSnapshot): RowCopy[] {
+export function projectRows(project: ProjectView): RowCopy[] {
   const rows: RowCopy[] = [PROJECT_ROWS.location];
   if (project.remote) {
     rows.push(PROJECT_ROWS.sizeLimit);
@@ -203,7 +203,7 @@ export interface SearchInputs {
   terminal: ConfigHubField[];
   providers?: AiProviderInfo[];
   /** The project the Projects tab opens on. */
-  project?: ProjectSnapshot | null;
+  project?: ProjectView | null;
   riskRules?: RiskRuleRow[];
   riskFiles?: RiskFileRow[];
   riskDefault?: string;

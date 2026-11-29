@@ -1,11 +1,11 @@
 <script lang="ts">
   import ArenaOverlay from "$lib/components/arena/ArenaOverlay.svelte";
   import type { ArenaLayoutMode } from "$lib/components/arena/ArenaOverlay.svelte";
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
 
   interface Props {
-    snapshot?: ArenaRunSnapshot;
+    snapshot?: ArenaRunView;
     layoutMode?: ArenaLayoutMode;
   }
 

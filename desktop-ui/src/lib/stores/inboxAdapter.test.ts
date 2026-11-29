@@ -3,7 +3,7 @@ import { resourceClient, type Invoke } from "$lib/protocol/client";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { InboxItem } from "$lib/protocol/generated/InboxItem";
 import type { ErError } from "$lib/protocol/generated/ErError";
-import type { InboxItemSnapshot } from "$lib/pageTypes";
+import type { InboxItemView } from "$lib/pageTypes";
 import { INBOX_KEY, InboxAdapter, inboxItemFromWire } from "./inboxAdapter";
 import { ResourceStore } from "./resourceStore";
 
@@ -24,7 +24,7 @@ function wireItem(id: string, readAtMs: number | null): InboxItem {
 }
 
 /** The snapshot's inbox, which the flag-off page reads. */
-function snapshotItem(id: string): InboxItemSnapshot {
+function snapshotItem(id: string): InboxItemView {
   return { ...inboxItemFromWire(wireItem(id, null)), read_at_ms: null };
 }
 

@@ -3,7 +3,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TaskJob } from "$lib/protocol/generated/TaskJob";
 import type { ResourceClient } from "$lib/protocol/client";
-import type { AgentCommandStatus, AgentLogEntry, PageView, BackgroundTaskSnapshot } from "$lib/pageTypes";
+import type { AgentCommandStatus, AgentLogEntry, PageView, BackgroundTask } from "$lib/pageTypes";
 import { viewTaskTarget } from "$lib/viewIdentity";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
@@ -107,7 +107,7 @@ function onPaintedTab(task: TaskJob, view: PageView): boolean {
 }
 
 /** A `jobs` task row as the page's task shape. */
-function asSnapshot(task: TaskJob): BackgroundTaskSnapshot {
+function asSnapshot(task: TaskJob): BackgroundTask {
   return { ...task, recent_log: [] };
 }
 
@@ -140,7 +140,7 @@ export class TasksAdapter {
   }
 
   /** The tasks `jobs` lists; null before it answers. */
-  tasks(): BackgroundTaskSnapshot[] | null {
+  tasks(): BackgroundTask[] | null {
     return this.rows()?.map(asSnapshot) ?? null;
   }
 
