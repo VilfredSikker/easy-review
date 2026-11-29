@@ -430,12 +430,14 @@ fn the_mark_read_reports_its_median() {
     with_storage(|dir| {
         let state = inbox_fixture(dir);
         seed(&state, |inbox| {
-            inbox.items = vec![item("one", "ci_failed", 1, None)]
+            inbox.items = vec![item("one", "ci_failed", 1, None)];
         });
         let mut samples = Vec::with_capacity(RUNS);
         let mut bytes = 0;
         for run in 0..RUNS {
-            seed(&state, |inbox| inbox.items[0].read_at_ms = None);
+            seed(&state, |inbox| {
+                inbox.items[0].read_at_ms = None;
+            });
             state.app_owner.publish();
             let started = Instant::now();
             let ack = send(&state, Command::MarkInboxItemRead { id: "one".into() });

@@ -265,25 +265,24 @@ impl AppOwner {
                     new_items.extend(inbox_items_from_pr_transition(prev.as_ref(), &view, &ctx));
                 }
 
-                if is_my_pr && pr.state == "OPEN" {
+                let should_fetch_ci = is_my_pr && pr.state == "OPEN" && {
                     let ci_key = format!("{remote}#{}", pr.number);
-                    let should_fetch_ci = inbox
+                    inbox
                         .ci_state
                         .get(&ci_key)
                         .map(|c| now.saturating_sub(c.fetched_at_ms) >= inbox::CI_TTL_MS)
-                        .unwrap_or(true);
-                    if should_fetch_ci {
-                        if let Some((owner, repo_name)) = remote.split_once('/') {
-                            ci_work.push((
-                                remote.clone(),
-                                owner.to_string(),
-                                pr.number,
-                                repo_name.to_string(),
-                                pr.title.clone(),
-                                pr.head_ref.clone(),
-                            ));
-                        }
-                    }
+                        .unwrap_or(true)
+                };
+                let owner_repo = remote.split_once('/').filter(|_| should_fetch_ci);
+                if let Some((owner, repo_name)) = owner_repo {
+                    ci_work.push((
+                        remote.clone(),
+                        owner.to_string(),
+                        pr.number,
+                        repo_name.to_string(),
+                        pr.title.clone(),
+                        pr.head_ref.clone(),
+                    ));
                 }
 
                 inbox.observed_pr.insert(
@@ -427,13 +426,9 @@ impl AppOwner {
                     continue;
                 }
                 let project = project_by_remote.get(&remote).or_else(|| {
-                    project_by_remote.iter().find_map(|(key, p)| {
-                        if projects::normalize_remote_slug(key) == remote {
-                            Some(p)
-                        } else {
-                            None
-                        }
-                    })
+                    let mut all = project_by_remote.iter();
+                    let same = all.find(|(key, _)| projects::normalize_remote_slug(key) == remote);
+                    same.map(|(_, p)| p)
                 });
                 let note = InboxNotification {
                     id: gh_note.id.clone(),
