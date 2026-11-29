@@ -88,7 +88,7 @@ fn a_stack_refresh_moves_pr_tab_and_carries_the_stack() {
     });
 }
 
-fn status(title: &str) -> GithubStatusSnapshot {
+pub(super) fn status(title: &str) -> GithubStatusSnapshot {
     serde_json::from_value(serde_json::json!({
         "owner": "acme", "repo": "widgets", "number": 7, "url": "https://github.com/acme/widgets/pull/7",
         "state": "OPEN", "is_draft": false, "title": title, "body": "", "author": "Octo",
@@ -292,7 +292,7 @@ fn a_guard_dropped_in_a_panic_ends_its_refresh_and_fetch() {
 }
 
 /// Every source file under `src`, outside the tests, with its path.
-fn sources() -> Vec<(String, String)> {
+pub(super) fn sources() -> Vec<(String, String)> {
     fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
         let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{dir:?}: {e}"));
         for entry in entries.flatten() {
@@ -355,20 +355,8 @@ fn every_refresh_and_status_fetch_goes_through_its_guard() {
             );
         }
     }
-    // The body of `fn name` in `text`, up to the next item at column 0.
-    let body = |name: &str| -> String {
-        let pattern = format!("fn {name}(");
-        let (_, text) = sources
-            .iter()
-            .find(|(_, text)| text.contains(&pattern))
-            .unwrap_or_else(|| panic!("no fn {name}"));
-        let rest = text.split_once(&pattern).map_or("", |(_, rest)| rest);
-        rest.split("\n}\n").next().unwrap_or_default().to_string()
-    };
-    // The two kicks live with the owner, whose tests hold them to their
-    // guards; the desktop's own synchronous fetch is held here.
-    let (name, begin) = ("refresh_status_now", "begin_status_fetch(");
-    assert!(body(name).contains(begin), "{name} skips {begin}");
+    // The two kicks and the synchronous fetch an action waits for live with
+    // the owner, whose tests hold them to their guards.
     // Each fetch call outside its definition sits under a begin whose guard
     // is kept.
     for (path, text) in &sources {

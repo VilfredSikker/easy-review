@@ -1,7 +1,9 @@
 //! The owner's fetches: the PR-list refresh, one PR fetched on its own, and
 //! the GitHub status fetch, with the bookkeeping `jobs` and `pr_status`
-//! read. Each refresh or fetch that may wait on `gh` starts through a guard
-//! and runs on a thread of its own, so its caller never waits.
+//! read. Each refresh or fetch that may wait on `gh` starts through a guard.
+//! The kicks run on threads of their own, so their callers never wait;
+//! `refresh_status_now` fetches on its caller's thread under the same guard,
+//! so its caller waits for the status.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,6 +17,10 @@ use crate::app_records::{gh_status_cache, pr_cache, status_fetch};
 
 /// A status's key: `(owner, repo, number)`.
 pub type StatusKey = (String, String, u64);
+
+#[cfg(any(test, feature = "test-support"))]
+/// What [`AppOwner::set_status_source`] takes: one PR's status, fetched.
+pub type StatusSource = dyn Fn(&str, &str, u64) -> Option<GithubStatusSnapshot> + Send + Sync;
 
 #[derive(Default)]
 pub(super) struct Fetches {
@@ -30,6 +36,9 @@ pub(super) struct Fetches {
     /// end of a first fetch that stored nothing still reaches the page as
     /// `fetching: false`.
     clocks: Mutex<HashMap<StatusKey, u64>>,
+    /// Where a status fetch gets its status in place of `gh`, once set.
+    #[cfg(any(test, feature = "test-support"))]
+    source: std::sync::OnceLock<Box<StatusSource>>,
 }
 
 impl AppOwner {
@@ -153,6 +162,32 @@ impl AppOwner {
         });
     }
 
+    /// Fetches the status of `(owner, repo, number)` on the caller's thread,
+    /// saves it and publishes, so a caller that answers after it shows the
+    /// result. A kick would skip a key whose fetch already runs and leave the
+    /// card on the state from before the caller's change until the next
+    /// poll; the ticket keeps that older fetch from overwriting this one.
+    pub fn refresh_status_now(self: &Arc<Self>, owner: &str, repo: &str, number: u64) {
+        let key = (owner.to_string(), repo.to_string(), number);
+        // A fetch already running ends on its own guard; this one shows only
+        // when it began the fetch.
+        let _fetch = self.begin_status_fetch(&key);
+        if self.fetch_and_store_github_status(owner, repo, number) {
+            self.save_statuses();
+        }
+        self.publish();
+    }
+
+    /// Has every status fetch from here on ask `source` in place of `gh`,
+    /// so a test runs one with no subprocess. The first call wins.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_status_source(
+        &self,
+        source: impl Fn(&str, &str, u64) -> Option<GithubStatusSnapshot> + Send + Sync + 'static,
+    ) {
+        let _ = self.fetches.source.set(Box::new(source));
+    }
+
     /// Moves `clock` and wakes the relay.
     fn tick(&self, clock: &AtomicU64) {
         clock.fetch_add(1, Ordering::AcqRel);
@@ -191,8 +226,18 @@ impl AppOwner {
     /// Persisting is left to the caller. Answers whether it stored.
     pub fn fetch_and_store_github_status(&self, owner: &str, repo: &str, number: u64) -> bool {
         let ticket = gh_status_cache::begin_fetch();
-        let hook = self.change_hook();
-        let Some(status) = status_fetch::fetch_github_status(owner, repo, number, hook) else {
+        #[cfg(any(test, feature = "test-support"))]
+        let scripted = self
+            .fetches
+            .source
+            .get()
+            .map(|source| source(owner, repo, number));
+        #[cfg(not(any(test, feature = "test-support")))]
+        let scripted: Option<Option<GithubStatusSnapshot>> = None;
+        let status = scripted.unwrap_or_else(|| {
+            status_fetch::fetch_github_status(owner, repo, number, self.change_hook())
+        });
+        let Some(status) = status else {
             return false;
         };
         let key = (owner.to_string(), repo.to_string(), number);

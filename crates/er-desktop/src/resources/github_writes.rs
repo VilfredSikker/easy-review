@@ -10,6 +10,7 @@ use er_protocol::{
     Ack, Command, ErError, ErErrorKind, PendingReview, PendingReviewComment, Resource,
     ResourceChanged, ResourceKey, ResourceVersion, ReviewLine, ReviewRequest,
 };
+use er_service::app_records::SidebarOwner;
 use er_service::{resolve_tab_key, Reply, ReviewEvent, WorkspaceError};
 
 use super::content_routes;
@@ -43,12 +44,63 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         Command::SubmitPendingReview { tab, mode, summary } => {
             submit_pending(desktop, tab, &mode, summary)
         }
-        Command::RunGithubPrAction { tab, pr, action } => {
-            crate::gh_pr_actions::run_on_tab(desktop, tab, &pr, &action)
-        }
+        Command::RunGithubPrAction { tab, pr, action } => run_pr_action(desktop, tab, pr, &action),
         other => return Routed::Other(other),
     };
     Routed::Applied(applied)
+}
+
+/// A branch action can make several `gh` calls in a row, each with its own
+/// timeout, so it gets a longer deadline than a post.
+const PR_ACTION_DEADLINE: std::time::Duration = std::time::Duration::from_mins(2);
+
+/// `action` on the PR `wire`'s card shows. Which PR that is comes from the
+/// tab's content and the PR cache, and an action built for another PR is
+/// refused. The action runs in the tab's workspace; the owner then fetches
+/// the PR's status before the command answers, so the card shows the result,
+/// and the `Ack` names `pr_status` after it.
+fn run_pr_action(
+    desktop: &DesktopState,
+    wire: er_protocol::TabKey,
+    pr: er_protocol::PrTarget,
+    action: &er_protocol::PrAction,
+) -> Result<Ack, ErError> {
+    let key = resolve_tab_key(&desktop.service.app_registry().tabs_view(), wire)?;
+    let (owner, repo, number) = super::pr::status_key(desktop, key)
+        .ok_or_else(|| refused("No GitHub PR detected for this tab".into()))?;
+    let pr = er_service::PrRef {
+        owner: pr.owner,
+        repo: pr.repo,
+        number: pr.number,
+    };
+    er_service::pr_actions::still_shown(&pr, &owner, &repo, number).map_err(refused)?;
+    let action = er_service::pr_actions::PrActionRequest::from_wire(action).map_err(refused)?;
+    let (_, tab) = content_routes::keyed_content(desktop, key, None).map_err(refused)?;
+    let status = (owner.clone(), repo.clone(), number);
+    let command = er_service::Command::RunGithubPrAction {
+        pr: er_service::PrRef {
+            owner: owner.clone(),
+            repo: repo.clone(),
+            number,
+        },
+        action,
+        cached: desktop.app_owner.status(&status).map(Box::new),
+    };
+    let ran = desktop
+        .service
+        .handle_for(&actor_key(&tab))
+        .send_and_wait_with(command, PR_ACTION_DEADLINE);
+    desktop.app_owner.refresh_status_now(&owner, &repo, number);
+    ran.map_err(ErError::from)?;
+    let remote = format!("{owner}/{repo}");
+    let (version, _) = desktop.app_owner.pr_status(&remote, number);
+    Ok(Ack {
+        changed: vec![ResourceChanged {
+            key: ResourceKey::PrStatus { remote, number },
+            version: ResourceVersion(version),
+        }],
+        created: None,
+    })
 }
 
 /// `wire`'s pending review, read now through its workspace's ports.

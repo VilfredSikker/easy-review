@@ -41,6 +41,7 @@ mod hunks;
 mod job_rows;
 mod jobs;
 mod pending_review;
+pub mod pr_actions;
 mod pr_posts;
 mod pr_resource;
 mod protocol;

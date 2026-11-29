@@ -998,6 +998,12 @@ fn handle_command(
                 crate::pr_posts::submit_decision(deps, context, event, &summary)
             });
         }
+        Command::RunGithubPrAction { pr, action, cached } => {
+            let deps = deps.clone();
+            spawn_effect(tx, reply, move || {
+                crate::pr_actions::run(&deps, &pr, &action, cached.as_deref())
+            });
+        }
         Command::LoadTab { key, tab, mode } => {
             // A key the app registry no longer lists belongs to a closed tab.
             // Its drop reached no actor when this one was not up yet, so the

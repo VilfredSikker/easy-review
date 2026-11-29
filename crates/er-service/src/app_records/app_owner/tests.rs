@@ -487,6 +487,19 @@ fn each_kick_fetches_on_its_own_thread_under_its_guard() {
         assert!(begun < spawned, "{name} spawns before {begin}");
         assert!(spawned < fetched, "{name} fetches on its caller's thread");
     }
+    // The fetch an action waits for runs on its caller's thread, under its
+    // guard all the same.
+    let name = "refresh_status_now";
+    let body = text
+        .split_once(&format!("fn {name}("))
+        .map_or("", |(_, rest)| rest);
+    let body = body.split("\n    }\n").next().unwrap_or_default();
+    let begun = body.find("begin_status_fetch(");
+    let fetched = body.find("fetch_and_store_github_status(");
+    assert!(
+        matches!((begun, fetched), (Some(b), Some(f)) if b < f),
+        "{name} skips begin_status_fetch("
+    );
 }
 
 fn status_of(number: u64, title: &str) -> crate::app_records::sidebar::GithubStatusSnapshot {
@@ -543,6 +556,26 @@ fn a_pruned_status_leaves_pr_status_by_itself() {
             "the pruned status is still published"
         );
         assert!(owner.status(&status_key(8)).is_none());
+    });
+}
+
+/// A refresh on the caller's thread stores what it fetched and publishes
+/// before it returns, so a command that answers after it shows the result,
+/// and its guard ends with it.
+#[test]
+fn a_refresh_now_shows_its_status_before_it_returns() {
+    in_storage(|| {
+        let owner = Arc::new(owner());
+        owner.set_status_source(|_, _, number| Some(status_of(number, "Closed")));
+        owner.publish();
+        let clock = owner.status_fetch_revision(&status_key(7));
+
+        owner.refresh_status_now("acme", "widgets", 7);
+        let (version, held) = owner.pr_status("acme/widgets", 7);
+        assert!(version > 0, "the refresh moved no version");
+        assert_eq!(held.status.map(|s| s.title).as_deref(), Some("Closed"));
+        assert_eq!(owner.status_fetch_revision(&status_key(7)), clock + 2);
+        assert!(!owner.status_fetching(&status_key(7)));
     });
 }
 

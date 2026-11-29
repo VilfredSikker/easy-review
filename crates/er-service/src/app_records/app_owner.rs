@@ -50,6 +50,8 @@ mod inbox_sweep;
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use fetches::StatusSource;
 pub use fetches::{PrListRefresh, StatusFetch, StatusKey};
 pub use inbox_sweep::{Notifier, SweepBumps};
 
