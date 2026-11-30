@@ -106,8 +106,11 @@ fn the_review_json_from_the_loaded_section_matches_the_bucket_read() -> anyhow::
         let content = content_of(&handle.view(), key)?;
 
         let json = review_json_resource(&content).map_err(anyhow::Error::msg)?;
-        assert_eq!(json, read_from_bucket(er_dir, hash));
         let json = json.ok_or_else(|| anyhow::anyhow!("no review"))?;
+        let old = read_from_bucket(er_dir, hash).ok_or_else(|| anyhow::anyhow!("no read"))?;
+        // Parsed, since `files` is a hash map and two serialize in their own order.
+        let parsed = |text: &str| serde_json::from_str::<serde_json::Value>(text);
+        assert_eq!(parsed(&json)?, parsed(&old)?);
         let review: ai::ErReview = serde_json::from_str(&json)?;
         let titles = |path: &str| -> Vec<String> {
             review.files[path]
