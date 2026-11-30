@@ -15,3 +15,7 @@ The trait mirrors the spawning functions one to one. A typed API or a narrow fir
 - `FakeGit` ships in normal builds because the test constructors are production code.
 - A new git command is a new trait method, added by the PR that needs it.
 - Trait-backed free functions become crate-private once the migration lands, so callers cannot bypass the port.
+
+## Choices that would surprise a reader
+
+- **One spawn rule covers git and gh.** `er::git_spawn` and `er::gh_spawn` are the same implementation over a program name: a home crate may spawn the program, `allow` lists files that still do, and an allow entry with no findings fails as stale, so the list only shrinks as callers move to the port.

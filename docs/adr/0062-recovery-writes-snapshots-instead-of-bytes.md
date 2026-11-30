@@ -45,3 +45,7 @@ gain the read-then-write lock they lacked.
 bounded by the store's size cap. A caller that legitimately needs new bytes at
 an artifact path must go through the typed write; if it cannot, that is a new
 decision, not a helper.
+
+## Choices that would surprise a reader
+
+- **`er::store_bytes` ignores a plain `&Path` parameter and exempts test code.** A byte buffer counts only together with a store selector (`ArtifactKey`, `Scope`, `RelPath` or a snapshot). `er_store::atomic::write_atomic` takes a plain path and is the store's low-level writer; the engine's sidecar-fs deny list (ADR 0063) is what keeps callers from aiming it at an artifact.

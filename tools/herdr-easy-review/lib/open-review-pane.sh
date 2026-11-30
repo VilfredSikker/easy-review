@@ -1,4 +1,4 @@
-# ADR @the-herdr-plugin-opens-er-in-a-review-pane@
+# ADR 0095
 open_review_pane() {
   local herdr_bin="${HERDR_BIN_PATH:-herdr}"
   local args=(plugin pane open --plugin easy-review --entrypoint review --placement tab)

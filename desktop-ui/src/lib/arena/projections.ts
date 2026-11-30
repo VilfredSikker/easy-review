@@ -85,7 +85,7 @@ export function arenaStats(findings: ArenaFinding[]) {
   };
 }
 
-// ADR @arena-views-derive-from-the-run@
+// ADR 0080
 export function finalTruthFindings<T extends Pick<ArenaFinding, "id" | "verdict" | "accepted_at">>(
   findings: T[],
   flowAcceptance = false,

@@ -207,7 +207,7 @@ bundle_dmg_hdiutil() {
   detach_easy_review_volume
 
   staging="$(mktemp -d "${TMPDIR:-/tmp}/er-dmg-stage.XXXXXX")"
-  # ADR @macos-builds-pack-and-sign-their-own-dmg@
+  # ADR 0088
   ditto "$APP_PATH" "$staging/Easy Review.app"
   ln -s /Applications "$staging/Applications"
 
@@ -276,7 +276,7 @@ install_to_applications() {
   fi
   echo "Installing to $dest …" >&2
   ditto "$APP_PATH" "$dest"
-  # ADR @macos-builds-pack-and-sign-their-own-dmg@
+  # ADR 0088
   xattr -cr "$dest" 2>/dev/null || true
 }
 

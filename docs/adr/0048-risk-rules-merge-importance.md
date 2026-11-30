@@ -47,3 +47,13 @@ nowhere else.
   and `normal` are no longer read (1.0.0).
 - An `ai` file has no tier until a review rates it, and a view with no review
   (ADR 0004) shows it unrated rather than defaulting it to `low`.
+
+## Choices that would surprise a reader
+
+- A path no rule claims resolves to `RiskTier::Ai`, not a declared tier: a declared tier the user never wrote would read as a judgement nobody made.
+- An unreadable rule never fails the config load. `RiskTier::parse` returns nothing for an unknown spelling, and the on-disk rule value accepts every shape (a typo'd key, a number, a non-text label) as a rule with no readable tier that is listed as unreadable and claims nothing. Failing the parse would cost the user every other section of their config, and a save after it would write the defaults over their file.
+- `RiskRuleSource` declares `Project` before `User` because that is the order resolution consults the tables, and its derived `Ord` relies on it: reordering the variants would change which table wins anywhere that sorts by source.
+- `[risk.<repo>]`, `[user_risk]` and `[file_kinds.<repo>]` resolve through one precedence implementation, `crates/er-core/src/path_rules.rs`, so the tables cannot drift into resolving the same key differently.
+- Path-shaped globs match separator by separator, so `src/*` names only the files directly under `src`; without it the glob would claim the whole subtree. Bare extension patterns never reach glob matching: the file-type level matches them against the basename.
+- A winning key whose value does not parse resolves to nothing at its level and falls through to the next level, never to the next-shortest matching key, so a typo cannot silently promote a broader rule into the answer.
+- `tier_of` returns the tier without allocating because it runs in filters per file per keystroke.

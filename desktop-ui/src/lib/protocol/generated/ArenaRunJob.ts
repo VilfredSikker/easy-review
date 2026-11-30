@@ -2,11 +2,4 @@
 import type { ArenaRunProgress } from "./ArenaRunProgress";
 import type { ArenaRunStatus } from "./ArenaRunStatus";
 
-/**
- * A run a workspace is running, as `jobs` lists it.
- */
-export type ArenaRunJob = { run_id: string, 
-/**
- * The bucket the run writes to.
- */
-er_dir: string, status: ArenaRunStatus, progress: ArenaRunProgress, };
+export type ArenaRunJob = { run_id: string, er_dir: string, status: ArenaRunStatus, progress: ArenaRunProgress, };

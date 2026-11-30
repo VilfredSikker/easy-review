@@ -6,3 +6,10 @@ A finding is stale when the diff it was generated against no longer hashes to th
 
 - Comment staleness is runtime-only and recomputed on load by relocating each anchor against the current diff; its persisted counterpart is `anchor_status` (`original` / `relocated` / `lost`), not a boolean. Finding staleness derives from the diff hash stored in the sidecar. The two live in different storage paths, so anything that unifies them has to change both.
 - Tour staleness is a third instance of the same pattern and is likewise kept out of `is_stale`: a tour is generated against one view's diff and drifts on its own, so it carries `tour_stale` per context.
+
+## Choices that would surprise a reader
+
+- `Finding::refresh_stale` recomputes the flag against the current diff and never re-anchors the finding: a moved line is not stale, a lost one is. A `None` diff file means the file left the diff and an anchored finding there is stale, so a caller that has not parsed the file yet must not pass `None`. File- and hunk-level findings never go stale on their own; the file-level staleness already covers them.
+- Comment relocation's exact-content pass returns `Relocated` only when the anchor's content occurs exactly once; a duplicate falls through to context scoring. Content such as a lone closing brace repeats, and taking the first match would attach the comment to the wrong line.
+- A fuzzy match more than 50 lines from the original anchor that only meets the minimum context threshold is `Lost`. In repetitive files (JSON, YAML, protobuf) such a match is likely a false positive, and lost is better than silently attached to the wrong place.
+- A hunk-level anchor with no hunk header is `Lost`, never matched by hunk index: nothing would verify that the hunk at the same index is the same hunk.

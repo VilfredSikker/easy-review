@@ -39,3 +39,11 @@ kinds is written with its own kind and payload.
 **Costs.** A pre-1.0 sidecar on disk does not survive the upgrade: it reads as
 malformed until it is regenerated or re-uploaded. The rejection message says
 so.
+
+## Choices that would surprise a reader
+
+- The registry audit of unaccounted files reports a symlink to a file (`is_file` follows the link) but does not walk a symlinked directory, so a link loop cannot form.
+- **`er::registry` has no allow list.** It fails a stored kind no front end registers, or a registered kind nothing reads. A kind the rule cannot see is fixed in the composition, not exempted.
+- **A kind is read when it appears in a function that also makes a store read.** Most keys are bound to a local before use, so detection is per function. A store-reading function's return type counts as read, because a loader returns the kind it loaded; a type that appears only as a parameter does not, or a signature mention could satisfy the check.
+- **A text artifact is used only when a `RelPath` literal reaches `read_text` or `write_text`,** directly or through a local. `delete_text` on a host file is cleanup, not a use.
+- **`er::sidecar_fs` fails a `std::fs`, `fs::`, `File::` or `OpenOptions::` call in a file on its deny list.** Those files read and write sidecars through `er_store::ArtifactStore`, which owns the envelope, the lock and the tmp-plus-rename write. Test code is exempt so a test can stage a broken file on disk. The deny list only grows, and an entry with no findings is not stale, because a migration may add a file before its calls exist.

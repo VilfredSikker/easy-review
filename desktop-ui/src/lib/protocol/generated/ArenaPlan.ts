@@ -2,13 +2,4 @@
 import type { ArenaAgentGroup } from "./ArenaAgentGroup";
 import type { ArenaReviewer } from "./ArenaReviewer";
 
-/**
- * What an arena run reviews and with whom. The launcher prices a plan and
- * then starts it. With `groups` empty it is one run of `reviewers`;
- * otherwise one run per group.
- */
-export type ArenaPlan = { 
-/**
- * `branch`, `staged` or `unstaged`.
- */
-scope: string, files: Array<string> | null, rounds: number | null, arbiter: ArenaReviewer | null, reviewers: Array<ArenaReviewer>, groups: Array<ArenaAgentGroup>, };
+export type ArenaPlan = { scope: string, files: Array<string> | null, rounds: number | null, arbiter: ArenaReviewer | null, reviewers: Array<ArenaReviewer>, groups: Array<ArenaAgentGroup>, };

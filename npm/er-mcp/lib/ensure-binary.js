@@ -102,7 +102,7 @@ async function ensureBinary() {
     try {
       await fsp.chmod(fromPkg, 0o755);
     } catch {
-      // ADR @the-er-mcp-launcher-never-spawns-itself@
+      // ADR 0094
     }
     if (await pathLooksExecutable(fromPkg)) {
       return fromPkg;

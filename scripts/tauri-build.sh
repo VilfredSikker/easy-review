@@ -96,7 +96,7 @@ patch_macos_bundle_plist() {
   if [[ ! -f "$plist" ]]; then
     return 0
   fi
-  # ADR @macos-builds-pack-and-sign-their-own-dmg@
+  # ADR 0088
   if /usr/libexec/PlistBuddy -c "Print :LSRequiresCarbon" "$plist" >/dev/null 2>&1; then
     /usr/libexec/PlistBuddy -c "Delete :LSRequiresCarbon" "$plist"
   fi

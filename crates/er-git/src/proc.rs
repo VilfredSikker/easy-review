@@ -1,4 +1,4 @@
-//! ADR @subprocesses-are-bounded-and-never-prompt@
+//! ADR 0093
 
 use std::io::Read;
 use std::process::{Command, Output, Stdio};

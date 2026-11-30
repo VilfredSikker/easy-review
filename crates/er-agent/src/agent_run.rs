@@ -1,4 +1,4 @@
-//! ADR @agent-runs-are-killed-as-a-process-group@
+//! ADR 0078
 
 #[cfg(any(unix, windows))]
 use std::process::Stdio;

@@ -35,3 +35,8 @@ provenance.
 **Costs.** Pre-release buckets show accepted rows without provider pills.
 Re-accepting is not offered for them because the run's own record still says
 accepted; the rows themselves stay visible.
+
+## Choices that would surprise a reader
+
+- Arena raiser normalisation accepts reviewer ids (deep runs) and lens ids (seeded runs), falls back to a run-wide kind only for older imported rows with no reviewer records, and ignores an unknown raiser when reviewer metadata exists, so it is never attributed to a guessed lens.
+- A finding's provider ids come from the reviewers that raised it; an arbiter endorsing a claim is not counted as another independent raiser.

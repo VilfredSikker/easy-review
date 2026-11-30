@@ -4,33 +4,4 @@ import type { ArenaRunJob } from "./ArenaRunJob";
 import type { ReviewFlowJob } from "./ReviewFlowJob";
 import type { TaskJob } from "./TaskJob";
 
-/**
- * The work in flight that the page shows while it runs.
- */
-export type Jobs = { 
-/**
- * The ask-AI replies being written, by thread id, or `finding:<id>`.
- */
-ai_replies: Array<AiReplyJob>, 
-/**
- * The arena runs every started workspace is running, by run id.
- */
-arena_runs: Array<ArenaRunJob>, 
-/**
- * The review flows every started workspace holds, by bucket.
- */
-review_flows: Array<ReviewFlowJob>, 
-/**
- * The background agent tasks queued, running or just finished, oldest
- * first. Their output lines are read per task through `task_log`.
- */
-tasks: Array<TaskJob>, 
-/**
- * The sidebar triage requests still being prepared, before their task
- * is queued, by remote and PR or branch.
- */
-triage: Array<string>, 
-/**
- * A refresh of the sidebar's PR lists is running.
- */
-pr_list_refresh: boolean, };
+export type Jobs = { ai_replies: Array<AiReplyJob>, arena_runs: Array<ArenaRunJob>, review_flows: Array<ReviewFlowJob>, tasks: Array<TaskJob>, triage: Array<string>, pr_list_refresh: boolean, };

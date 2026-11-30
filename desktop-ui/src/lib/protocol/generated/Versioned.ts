@@ -2,9 +2,4 @@
 import type { ResourceKey } from "./ResourceKey";
 import type { ResourceVersion } from "./ResourceVersion";
 
-/**
- * A resource's content at the version it was read.
- *
- * It carries its key, so a batched fetch answer names what each entry is.
- */
 export type Versioned<T> = { key: ResourceKey, version: ResourceVersion, value: T, };

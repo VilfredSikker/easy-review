@@ -5,7 +5,7 @@ use crate::lookup::PrRef;
 use crate::repo::remote_matches_repo;
 use crate::{default_handle, CliGitHub, GhError};
 
-// ADR @pr-diffs-match-githubs-files-changed@
+// ADR 0089
 pub fn fetch_pr_head(git: &dyn Git, number: u64, root: &str) -> Result<String> {
     let ref_name = format!("refs/er/pr/{}/head", number);
     let refspec = format!("+pull/{}/head:{}", number, ref_name);

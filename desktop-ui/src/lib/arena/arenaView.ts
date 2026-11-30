@@ -20,7 +20,7 @@ export interface OverlayAccess {
   flowManaged: boolean;
   readOnlyFlow: boolean;
   readOnly: boolean;
-  // ADR @arena-views-derive-from-the-run@
+  // ADR 0080
   keepAnyway: boolean;
 }
 
@@ -121,7 +121,7 @@ function dropMajority(ballots: Ballot[]): boolean {
   return voting.filter((b) => b.vote === "drop").length * 2 > voting.length;
 }
 
-// ADR @arena-views-derive-from-the-run@
+// ADR 0080
 export function outAfterRound(f: Pick<ArenaFinding, "rounds" | "verdict">, rounds: number[]): number | null {
   const v = verdictKey(f.verdict);
   if (v !== "dropped" && v !== "pending") return null;

@@ -152,7 +152,7 @@ function isInteractive(options = {}) {
   if (process.env.CI === "true" || process.env.CI === "1") {
     return false;
   }
-  // ADR @the-skills-package-is-held-to-the-app@
+  // ADR 0096
   return Boolean(process.stdout.isTTY);
 }
 

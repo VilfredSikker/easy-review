@@ -2,7 +2,4 @@
 import type { ResourceKey } from "./ResourceKey";
 import type { ResourceVersion } from "./ResourceVersion";
 
-/**
- * A resource moved to a new version; the frontend refetches the keys it shows.
- */
 export type ResourceChanged = { key: ResourceKey, version: ResourceVersion, };

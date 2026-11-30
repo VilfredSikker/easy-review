@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR @dev-tooling-works-around-its-hosts@
+# ADR 0082
 set -euo pipefail
 
 MIN_RUST_VERSION="${MIN_RUST_VERSION:-1.88.0}"

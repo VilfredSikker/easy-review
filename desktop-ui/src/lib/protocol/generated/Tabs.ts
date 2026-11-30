@@ -2,7 +2,4 @@
 import type { TabKey } from "./TabKey";
 import type { TabRow } from "./TabRow";
 
-/**
- * The open tabs in strip order, and the active one.
- */
 export type Tabs = { tabs: Array<TabRow>, active: TabKey | null, };
