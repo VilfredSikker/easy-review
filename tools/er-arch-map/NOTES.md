@@ -72,7 +72,24 @@ wrong category on an importer makes everything it imports look test-only.
 - `test-data.*`, `*-test-data.*`, `*-test-helpers.*`, `*-mocks.*` and `*.mocks.*` are test support,
   except under a tooling folder (a mocks generator in `scripts/` stays tooling).
 
+## Added in 2026.11.30
+
+- `adrs`: `[file, title, [[event, line], …]]` for each ADR (`adr/`, `adrs/` or `decisions/` folder) that names an
+  emitted event in a code span. A name in plain prose does not count.
+- er Map: when a part sends commands down and gets events back, the events close no loop. With a record (an ADR that
+  names every one of them, an exception in architecture.json, or a project rule) the "Commands down, events up" entry
+  cites it. Without one, the pair is listed as "Loop through events", labelled Intentional, left out of the loop
+  counts, and stays listed until something records it.
+- er Map: a loop lists the file and lines of each back-reference (the loop entry's `sites`, and the chat `level` tool).
+- er Map: each layer records whether it was declared, inferred, or added by the map for outside systems, and the
+  layering entry and the chat tools report it.
+- er Map: a fit, the suggestion made from it and the task made from that suggestion take "Adds N parts" from one
+  function, `changeLedger`, measured from your design at that level.
+
 ## Checking er Map
+
+Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
+`desktop-ui` (or `ER_PLAYWRIGHT_FROM`). The fixture is cut from a run on easy-review release/v1.0.0.
 
 `er-map.html` loads `data.js` (its built-in snapshots), which is not committed, so the page fails on its
 own. A headless run serves an empty `data.js`, calls `useImport(text, false)` and `loadSnap(key)`, then
