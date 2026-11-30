@@ -1570,19 +1570,47 @@ pub(crate) fn git_branch_merged(root: &str, base: &str) -> Result<String, GitErr
 
 /// Write the `ER_DEBUG` log. A fixed name in a shared temp directory invites a
 /// planted symlink, so the file is created 0600 and never follows a symlink at
-/// the path; any failure is ignored, as before.
+/// the path. `mode` applies only on create, so on Unix the opened file is also
+/// checked: a file that is not a regular file of ours with one link is left
+/// alone, and a log of ours with group or other bits is tightened to 0600
+/// before the old contents are dropped. Any failure is ignored, as before.
 fn write_debug_log(path: &Path, contents: &str) {
     use std::io::Write;
     let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    opts.write(true).create(true);
+    #[cfg(not(unix))]
+    opts.truncate(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    if let Ok(mut f) = opts.open(path) {
-        let _ = f.write_all(contents.as_bytes());
+    let Ok(mut f) = opts.open(path) else { return };
+    #[cfg(unix)]
+    if !debug_log_is_ours(&f) {
+        return;
     }
+    let _ = f.write_all(contents.as_bytes());
+}
+
+/// Check the open file, not the path, so nothing can be swapped in between.
+/// Truncates only once the file is ours, which is why the open does not.
+#[cfg(unix)]
+fn debug_log_is_ours(f: &std::fs::File) -> bool {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let Ok(meta) = f.metadata() else { return false };
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let euid = unsafe { libc::geteuid() };
+    if !meta.is_file() || meta.uid() != euid || meta.nlink() != 1 {
+        return false;
+    }
+    if meta.mode() & 0o077 != 0
+        && f.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .is_err()
+    {
+        return false;
+    }
+    f.set_len(0).is_ok()
 }
 
 #[cfg(test)]
@@ -1612,6 +1640,51 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "two");
         let mode = std::fs::metadata(&log).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn debug_log_of_ours_with_open_mode_is_tightened() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("er_debug.log");
+        std::fs::write(&log, "old log from an older er").unwrap();
+        std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_debug_log(&log, "new");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "new");
+        let mode = std::fs::metadata(&log).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn debug_log_is_not_written_through_a_hardlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        let log = dir.path().join("er_debug.log");
+        std::fs::hard_link(&victim, &log).unwrap();
+        write_debug_log(&log, "overwritten");
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+    }
+
+    /// Needs root to hand a file to another uid; CI runs non-root, so it is
+    /// skipped there.
+    #[cfg(unix)]
+    #[test]
+    fn debug_log_owned_by_another_user_is_not_written() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("er_debug.log");
+        std::fs::write(&log, "theirs").unwrap();
+        std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o666)).unwrap();
+        std::os::unix::fs::chown(&log, Some(12345), Some(12345)).unwrap();
+        write_debug_log(&log, "overwritten");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "theirs");
     }
 
     #[test]
