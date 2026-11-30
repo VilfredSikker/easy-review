@@ -448,9 +448,6 @@ impl CliGitHub {
 
 impl CliGitHub {
     pub(crate) fn stack_view_json(&self, repo_root: &str) -> Result<String, GhError> {
-        // `gh stack view` opens an interactive TUI under a TTY; `--json` avoids
-        // it, and these keep any prompt from blocking the worker thread that
-        // runs this.
         const ENV: &[(&str, &str)] = &[("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1")];
         let args = [
             "stack".to_string(),
@@ -461,15 +458,7 @@ impl CliGitHub {
         Ok(String::from_utf8_lossy(&out.body).to_string())
     }
 
-    /// Open PRs of `owner/repo` with just the refs needed to walk a stack chain.
-    /// Blocking; callers run it on a worker thread.
-    ///
-    /// A single `gh pr list` read, so it takes the same 10 s bound as every
-    /// other gh call: a worker stuck on a stalled gh is worse than a timeout
-    /// the caller can retry.
     pub(crate) fn open_pr_refs_json(&self, repo_slug: &str) -> Result<String, GhError> {
-        // Same prompt guards as `gh stack view`: this runs on a worker thread
-        // with no terminal, so a prompt would block it.
         const ENV: &[(&str, &str)] = &[("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1")];
         let args = vec![
             "pr".to_string(),
@@ -553,8 +542,6 @@ impl CliGitHub {
 }
 
 impl CliGitHub {
-    /// `gh auth token` for `hostname`. The token arrives on stdout, which no
-    /// error path copies, so a [`GhError`] never carries it.
     pub(crate) fn auth_token(&self, hostname: &str) -> Result<String, GhError> {
         let out = self.run_gh_args(&["auth", "token", "--hostname", hostname], None)?;
         let token = String::from_utf8_lossy(&out.body).trim().to_string();
@@ -641,8 +628,6 @@ impl CliGitHub {
             ],
             None,
         )?;
-        // A failed login lookup only loses the "review requested of me"
-        // decoration; the queue itself is still worth listing.
         let me = self.current_login().ok().flatten();
         parse_pr_list_queue(&String::from_utf8_lossy(&out.body), me.as_deref())
             .map_err(GhError::from)

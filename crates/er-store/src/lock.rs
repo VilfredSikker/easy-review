@@ -45,10 +45,6 @@ impl LockKind {
     }
 }
 
-/// Process-wide re-entrancy map: the thread holding each canonical scope
-/// directory for a lock kind. It is not a substitute for the OS lock; it turns
-/// a same-thread re-lock into an immediate error. Another thread's entry is
-/// ignored and the file poll handles it.
 static HELD_LOCKS: OnceLock<Mutex<HashMap<(PathBuf, LockKind), std::thread::ThreadId>>> =
     OnceLock::new();
 
@@ -265,7 +261,7 @@ mod tests {
     }
 
     fn increment(current: Option<TestCounter>) -> Result<TestCounter, std::convert::Infallible> {
-        // Widen the read-to-write window a lost update would need.
+        // ADR 0057
         std::thread::sleep(Duration::from_millis(2));
         Ok(TestCounter {
             version: TestCounter::VERSION,
@@ -628,7 +624,6 @@ mod tests {
                     assert_eq!(holder.pid, std::process::id());
                     assert_eq!(holder.label, "write");
                 } else {
-                    // Windows may not allow reading the locked file.
                     #[cfg(not(windows))]
                     panic!("holder JSON missing");
                 }
@@ -728,7 +723,6 @@ mod tests {
                     assert_eq!(holder.pid, std::process::id());
                     assert_eq!(holder.label, "first");
                 } else {
-                    // Windows may not allow reading the locked file.
                     #[cfg(not(windows))]
                     panic!("holder JSON missing");
                 }
@@ -761,9 +755,6 @@ mod tests {
             .unwrap();
         store.write(&key, &TestEnveloped { value: 1 }).unwrap();
         assert!(store.path(&key).is_file());
-        // Sidecar writers use `update`, which takes the write lock; it must not
-        // wait on the lease the flow holds. A zero timeout makes a shared lock
-        // fail here instead of sleeping for the default.
         let (updated, _) = store
             .update(&key, Duration::ZERO, |current| {
                 let mut value = current.expect("the record was just written");

@@ -33,8 +33,6 @@ pub enum Loaded<T> {
     Unreadable(Unreadable),
 }
 
-/// The borrowed write form of the envelope. A struct keeps the field order
-/// stable; `serde_json::Value` would sort the keys.
 #[derive(Serialize)]
 pub(crate) struct Envelope<'a, T> {
     pub kind: &'static str,

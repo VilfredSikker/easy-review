@@ -1,11 +1,3 @@
-//! GitHub access behind a port.
-//!
-//! GitHub access shells out to `gh` (docs/adr/0026-gh-cli-not-http-api.md).
-//! This crate owns the subprocess behind the [`GitHub`] trait: [`CliGitHub`]
-//! runs the real binary, [`FakeGitHub`] answers from a script, and
-//! `classify` turns exit codes and `gh api --include` status lines into
-//! [`GhError`] in one place (docs/adr/0055-gh-errors-are-classified-by-http-status-then-stderr.md).
-
 pub mod actions;
 mod cache;
 mod checkout;
@@ -432,8 +424,6 @@ pub trait GitHub: Send + Sync {
         fields: &str,
     ) -> Result<Vec<u8>, GhError>;
     fn repo_name_with_owner(&self, dir: &str) -> Result<String, GhError>;
-    /// The signed-in token for `hostname`. Only the caller that fetches bytes
-    /// with it sees it; no error path carries it.
     fn auth_token(&self, hostname: &str) -> Result<String, GhError>;
     fn open_pr_in_browser(&self, dir: &str, number: u64, repo_slug: Option<&str>) -> bool;
     fn pr_metadata_remote(

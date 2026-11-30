@@ -55,9 +55,6 @@ impl GhRunner for ProcessRunner {
     }
 }
 
-/// Wait for a detached child on its own thread: `gh` outlives the caller (it
-/// hands the URL to the browser), the caller must not block on that launch, and
-/// the child must not linger as a zombie until the app exits.
 fn reap_on_a_thread(mut child: std::process::Child) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let _ = child.wait();

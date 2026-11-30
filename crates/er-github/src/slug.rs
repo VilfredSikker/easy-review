@@ -53,8 +53,6 @@ impl RepoSlug {
             }
             (Some(host.to_string()), path)
         } else if let Some((left, right)) = trimmed.split_once(':') {
-            // scp-like `[user@]host:path`; a slash before the colon means a path.
-            // A drive letter (`C:/…`, `C:\…`) is a path too, not a host.
             let drive_letter = left.len() == 1
                 && left.chars().all(|c| c.is_ascii_alphabetic())
                 && (right.starts_with('/') || right.starts_with('\\'));

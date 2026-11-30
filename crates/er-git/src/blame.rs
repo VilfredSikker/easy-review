@@ -1,13 +1,3 @@
-//! Per-line commit attribution for one file of a commit range.
-//!
-//! Added lines come from `git blame <start>..<end>`; lines whose blame stops at
-//! the range boundary existed before the range and are not attributed.
-//! Deleted lines come from `git blame --reverse`, which names the last commit a
-//! line still existed in; the commit that removed it is that commit's successor
-//! on the first-parent chain. That successor is exact on linear history and a
-//! best guess across merges, which is why deleted-line attribution is
-//! best-effort and its failure never fails the added side.
-
 use crate::error::{failed, invalid, spawn_error, GitError};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -189,7 +179,6 @@ fn run_blame(
                 .arg(contents);
         }
         (None, false) => {
-            // Without `--root` git reports a root commit as a boundary.
             cmd.arg("--root").arg(end);
         }
         (None, true) => {}
@@ -212,9 +201,6 @@ struct BlameLine {
     boundary: bool,
 }
 
-/// Porcelain output repeats `<sha> <orig> <final>[ <count>]` before every
-/// line, but names `boundary` only the first time a commit appears, so the
-/// flag is applied after the whole output is read.
 fn parse_porcelain(output: &str) -> Vec<BlameLine> {
     let mut lines = Vec::new();
     let mut boundary = HashSet::new();

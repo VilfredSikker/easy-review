@@ -58,7 +58,6 @@ pub fn parse_github_updated_at(updated_at: &str) -> Option<i64> {
         .and_then(|x| x.split('.').next())
         .and_then(|x| x.parse().ok())
         .unwrap_or(0);
-    // Days from civil date → Unix (algorithm from Howard Hinnant).
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;

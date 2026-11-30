@@ -1,13 +1,4 @@
-//! Snapshot, archive and restore for recovery paths.
-//!
-//! A typed read or write is the normal way to touch an artifact. Recovery is
-//! the exception: an acceptance can replace a sidecar and then fail, and the
-//! bytes that were there must come back exactly, including bytes the store
-//! would call malformed. These operations write only bytes the store itself
-//! read (an [`ArtifactSnapshot`]) or moved into a backup ([`BackupSnapshot`]),
-//! so they cannot put arbitrary caller bytes at an artifact path. A public
-//! function that took a byte buffer plus a path would be that hole; the
-//! `er::store_bytes` gate rejects one.
+//! ADR 0062
 
 use std::path::{Component, Path, PathBuf};
 
@@ -19,11 +10,6 @@ use crate::lock::{ScopeGuard, DEFAULT_LOCK_TIMEOUT};
 use crate::store::{file_state, serialize, ArtifactStore, FileState, MAX_ARTIFACT_BYTES};
 use crate::time::format_rfc3339_utc;
 
-/// The bytes one artifact held, tied to the key they were read from.
-///
-/// The fields are private and there is no public constructor: a caller can
-/// only get one from [`ArtifactStore::snapshot`], so a restore puts back bytes
-/// that were already at that path.
 pub struct ArtifactSnapshot<T: Artifact> {
     key: ArtifactKey<T>,
     bytes: Vec<u8>,
@@ -59,11 +45,6 @@ impl<T: Artifact> ArtifactSnapshot<T> {
     }
 }
 
-/// A file the store moved into a backup directory, with where it came from.
-///
-/// Like [`ArtifactSnapshot`], this has no public constructor. Restoring it
-/// copies the bytes the store archived back to the artifact path they were
-/// moved from, and never clobbers a file that appeared since.
 #[derive(Clone, Debug)]
 pub struct BackupSnapshot {
     scope: Scope,

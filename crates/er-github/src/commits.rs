@@ -2,10 +2,6 @@ use anyhow::{Context, Result};
 
 use crate::{default_handle, with_gh_sentence, CliGitHub, GhError};
 
-/// Parse `gh pr view --json commits` output into commit metadata.
-///
-/// GitHub returns PR commits in chronological order. The desktop scroller
-/// matches GitHub's PR Commits tab by showing newest first.
 pub fn parse_pr_commits_view_json(bytes: &[u8], limit: usize) -> Result<Vec<er_git::CommitInfo>> {
     let value: serde_json::Value =
         serde_json::from_slice(bytes).context("Failed to parse PR commits JSON")?;
@@ -75,10 +71,6 @@ pub fn parse_pr_commits_view_value(
         .collect()
 }
 
-/// GraphQL query behind [`gh_pr_commits_remote`]. `gh pr view --json commits`
-/// cannot return a commit's diffstat, and a remote tab has no object DB to
-/// read one from, so the remote listing asks GraphQL directly — still one `gh`
-/// process per fetch, paginated by `gh api --paginate`.
 const PR_COMMITS_GRAPHQL: &str =
     "query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {

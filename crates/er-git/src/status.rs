@@ -17,9 +17,6 @@ pub struct CommitInfo {
     pub adds: usize,
     pub dels: usize,
     pub is_merge: bool,
-    /// Whether `file_count`/`adds`/`dels` came from a real diffstat. `git log
-    /// --shortstat` always gives one; `gh pr view --json commits` never does,
-    /// and its zeros mean unknown, not an empty commit.
     #[serde(default)]
     pub diffstat_known: bool,
 }
@@ -28,10 +25,6 @@ pub struct CommitInfo {
 pub struct Worktree {
     pub path: String,
     pub branch: String,
-    /// The commit this worktree has checked out, from the `HEAD <oid>` line of
-    /// `git worktree list --porcelain`. Carried so callers that cache worktree
-    /// metadata have a change signal to key on, instead of a timer: a commit,
-    /// a rebase, or a branch switch all move it.
     pub head: String,
 }
 
@@ -112,9 +105,6 @@ fn detect_base_branch_impl(repo_root: Option<&str>) -> Result<String, GitError> 
         cmd.args(args);
         if let Some(root) = repo_root {
             cmd.current_dir(root);
-            // Isolate git to this repo: clear inherited GIT_* env vars
-            // (e.g., from git hooks or worktrees) that would leak refs
-            // from the parent repo into this context
             cmd.env_remove("GIT_DIR");
             cmd.env_remove("GIT_WORK_TREE");
             cmd.env_remove("GIT_COMMON_DIR");
@@ -133,10 +123,6 @@ fn detect_base_branch_impl(repo_root: Option<&str>) -> Result<String, GitError> 
         }
     };
 
-    // Targeted `rev-parse` probes, not a `for-each-ref` enumeration: enumerating
-    // every local and remote-tracking ref costs more on a large repo than the
-    // few names this chain asks about, and `for-each-ref` does not populate
-    // `%(HEAD)`, so the current-branch exclusion has to come from somewhere else.
     let current = run(&["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
 
     if let Some(upstream) = run(&["rev-parse", "--abbrev-ref", "@{upstream}"]) {
@@ -352,7 +338,6 @@ pub(crate) fn unmerged_files(repo_root: &str) -> Result<Vec<String>, GitError> {
 }
 
 pub(crate) fn is_merge_in_progress(repo_root: &str) -> bool {
-    // Use git rev-parse --git-dir to find the correct .git directory (handles worktrees)
     let output = Command::new("git")
         .args(["rev-parse", "--git-dir"])
         .current_dir(repo_root)
@@ -732,11 +717,6 @@ pub(crate) fn git_log_head(repo_root: &str, limit: usize) -> Result<Vec<CommitIn
 
 const LOG_FORMAT: &str = "--format=%H\x1e%h\x1e%s\x1e%an\x1e%aI\x1e%ar\x1e%P";
 
-/// Parse the output of `git log --format=... --shortstat`
-///
-/// The format string uses `\x1e` (ASCII record separator) as the field delimiter,
-/// so each commit's metadata appears on one line regardless of subject content.
-/// `--shortstat` output follows on the next line(s), still newline-separated.
 fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
     let mut commits = Vec::new();
     let mut lines = output.lines().peekable();
@@ -760,8 +740,6 @@ fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
         let parents = parts[6];
         let is_merge = parents.split_whitespace().count() > 1;
 
-        // Git separates the format line from its --shortstat with a blank line;
-        // the stat itself is absent for empty commits and merges.
         while lines.next_if(|next| next.trim().is_empty()).is_some() {}
         let (file_count, adds, dels) = lines
             .next_if(|next| !next.contains('\x1e'))
@@ -785,14 +763,6 @@ fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
     Ok(commits)
 }
 
-/// Diffstat of the commits named in `shas`, keyed by full hash, as
-/// `(files, additions, deletions)`.
-///
-/// For commit lists that came from somewhere other than `git log` (the PR
-/// commits `gh` returns carry no stats). A sha missing from the object DB is
-/// skipped rather than failing the batch, so a PR whose head was never fetched
-/// yields an empty map; merges map to zeros, as `--shortstat` prints nothing
-/// for them.
 pub(crate) fn git_commit_shortstats(
     repo_root: &str,
     shas: &[&str],
@@ -825,15 +795,6 @@ pub(crate) fn git_commit_shortstats(
         .collect()
 }
 
-/// Full hashes of up to `limit` commits reachable from `head` that no
-/// remote-tracking ref (and none of `pushed_refs`) contains.
-///
-/// "Pushed" means present on some remote, not on this branch's upstream: a
-/// branch never pushed has no upstream, yet its commits may already be on
-/// `origin` under another name. `pushed_refs` covers heads fetched outside
-/// `refs/remotes`, such as a PR's `refs/er/pr/<N>/head`; one that does not
-/// exist is ignored. Any failure yields an empty set, so a commit is shown as
-/// unpushed only when git positively says so.
 pub(crate) fn git_unpushed_shas(
     repo_root: &str,
     head: &str,
@@ -908,8 +869,6 @@ fn parse_shortstat(line: &str) -> (usize, usize, usize) {
 }
 
 pub(crate) fn git_diff_commit(hash: &str, repo_root: &str) -> Result<String, GitError> {
-    // `hash` must be the full %H hash from CommitInfo.hash, never short_hash —
-    // ambiguous short prefixes make git fail.
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
     let output = Command::new("git")
         .args([
@@ -972,9 +931,6 @@ fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
 pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Vec<WatchedFile>> {
     let mut files = Vec::new();
     for pattern in patterns {
-        // Normalize patterns so they match files recursively:
-        // - "dir/**" → "dir/**/*" (glob's ** alone yields directories)
-        // - "dir/*"  → "dir/**/*" (user likely wants all files under dir)
         let normalized = if pattern.ends_with("/**") {
             format!("{}/*", pattern)
         } else if pattern.ends_with("/*") {
@@ -1021,16 +977,6 @@ pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Ve
     Ok(files)
 }
 
-/// Return the subset of `paths` that git treats as ignored, resolved in a single
-///
-/// `git check-ignore -z --stdin` call rather than one subprocess per path (the
-/// former `verify_gitignored` spawned one `git` per watched file — ~15ms each, so
-/// a dozen watched files cost ~200ms on every tab open).
-///
-/// `-z` makes both stdin and stdout NUL-delimited and disables path quoting, so
-/// echoed paths match the inputs verbatim (no `core.quotePath` escaping on
-/// non-ASCII paths). A spawn or I/O failure yields an empty set — i.e. "nothing
-/// ignored" — matching the conservative fallback of the former per-path check.
 pub(crate) fn gitignored_paths(
     repo_root: &str,
     paths: &[String],
@@ -1053,8 +999,6 @@ pub(crate) fn gitignored_paths(
         Ok(c) => c,
         Err(_) => return HashSet::new(),
     };
-    // Watched-file lists are tiny (well under the pipe buffer), so writing all
-    // input before draining stdout can't deadlock. Dropping stdin signals EOF.
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(paths.join("\0").as_bytes());
     }
@@ -1074,9 +1018,6 @@ pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> Re
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    // Copy via tmp + rename so a crash mid-copy can't leave a truncated
-    // snapshot that would later produce a misleading diff. The temporary
-    // carries the pid and a counter: two saves of one file must not share it.
     let tmp = snapshot_tmp_path(&dst);
     std::fs::copy(src, &tmp)?;
     if let Err(error) = std::fs::rename(&tmp, dst) {
@@ -1111,8 +1052,6 @@ pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Opti
         .map_err(|_| anyhow::anyhow!("Watched file is not valid UTF-8: {}", rel_path))
 }
 
-/// Delete a watched file. The path must stay inside the repo once links are
-/// resolved, so a symlinked directory cannot carry the delete outside it.
 pub fn delete_watched_file(repo_root: &str, rel_path: &str) -> Result<()> {
     let path = join_within(repo_root, rel_path)?;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {

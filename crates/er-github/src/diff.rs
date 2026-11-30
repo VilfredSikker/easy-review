@@ -89,13 +89,6 @@ pub fn gh_pr_diff_remote(git: &dyn Git, owner: &str, repo: &str, number: u64) ->
 }
 
 impl CliGitHub {
-    /// Get raw unified diff for a PR using the local repo context.
-    ///
-    /// This intentionally delegates PR-source rendering to GitHub instead of
-    /// reconstructing the range with local refs. GitHub PR diffs are not just
-    /// "whatever local `origin/<base>...refs/pull/N/head` happens to produce"
-    /// in every edge case, and using `gh pr diff` keeps Easy Review aligned
-    /// with the Files changed view.
     pub(crate) fn pr_diff(
         &self,
         git: &dyn Git,
@@ -169,8 +162,6 @@ impl CliGitHub {
             .filter(|(base, head)| !base.is_empty() && !head.is_empty())
             .ok_or_else(|| anyhow::anyhow!("Unexpected gh pr view output: {text}"))?;
 
-        // By SHA rather than by branch name: it works for forks and for a head
-        // branch that has since been deleted. No refs are created.
         match git.fetch(repo_root, &["--no-tags", "origin", base_sha, head_sha]) {
             Ok(()) => {}
             Err(GitError::Failed { stderr, .. }) => {
@@ -188,9 +179,6 @@ impl CliGitHub {
     }
 }
 
-/// `git diff base...head`: against the merge base, which is what GitHub's
-/// Files changed view shows. A two-dot diff against the base tip would also
-/// show the base branch's own newer commits, reversed.
 pub(crate) fn git_merge_base_diff(
     git: &dyn Git,
     repo_root: &str,
@@ -259,11 +247,6 @@ impl CliGitHub {
     ) -> Result<String, GhError> {
         let (base_sha, head_sha) = self.commit_shas_remote(owner, repo, number)?;
         let repo_url = format!("https://github.com/{owner}/{repo}.git");
-        // tempfile::Builder::tempdir: random name + 0700, so an attacker cannot
-        // pre-create the clone dir (the old fixed `er-remote-{owner}-{repo}-{n}`
-        // name with remove_dir_all + clone let an attacker win the dir, then swap
-        // .git/config — core.sshCommand + ssh origin → code execution on the
-        // fetch below; or poison the diff). 0700 also blocks reading the clone.
         let tmp_dir = tempfile::Builder::new()
             .prefix("er-remote-")
             .tempdir()
@@ -292,7 +275,6 @@ impl CliGitHub {
             }
         }
 
-        // Fetch exact base/head commits (branch names fail for merged/deleted heads and some forks).
         match git.fetch(&tmp_path, &["--depth=1", "origin", &base_sha, &head_sha]) {
             Ok(()) => {}
             Err(GitError::Failed { stderr, .. }) => {

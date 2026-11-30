@@ -1,9 +1,3 @@
-//! A TTL cache with a generation guard.
-//!
-//! `get_or_fetch_for` stores only when nothing bumped the cache's own
-//! generation while the fetch ran, so an invalidation or a write made during a
-//! lookup cannot be overwritten by the older answer.
-
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};

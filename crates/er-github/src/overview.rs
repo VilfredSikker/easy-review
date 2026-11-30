@@ -31,9 +31,6 @@ pub struct ReviewerStatus {
     pub state: String,
 }
 
-/// Deduplicate reviewers by login from the reviews array.
-/// APPROVED and CHANGES_REQUESTED are "decisive" — a later COMMENTED review
-/// does not downgrade them (matches GitHub's displayed review state).
 fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatus> {
     let mut reviewer_map: HashMap<String, String> = HashMap::new();
     for r in reviews_arr {
@@ -306,16 +303,9 @@ pub struct PrOverviewFull {
     pub base_ref_name: String,
     pub labels: Vec<String>,
     pub merge_state_status: Option<String>,
-    /// Head commit the PR points at now. The desktop merge pins to the reviewed
-    /// diff's head when one is on screen, and to this only otherwise (ADR 0040).
     pub head_ref_oid: String,
-    /// Head branch lives in a fork. Branch delete/restore is offered only for
-    /// same-repo PRs (ADR 0040).
     pub is_cross_repository: bool,
     pub auto_merge_method: Option<String>,
-    /// ISO-8601 time the PR was opened. `gh pr view --json` has no timeline,
-    /// so "opened N ago" and the opening activity event are built from this
-    /// instead of a timeline query (ADR 0026).
     pub created_at: Option<String>,
     pub review_requests: Vec<PrReviewRequest>,
     pub commit_count: usize,
@@ -419,14 +409,6 @@ fn parse_review_request(r: &serde_json::Value) -> Option<PrReviewRequest> {
     Some(PrReviewRequest { reviewer, is_team })
 }
 
-/// Fold pending requests and submitted reviews into one reviewer list:
-/// requested reviewers first in request order, then everyone else who
-/// reviewed, in order of their first review. The PR author's own reviews are
-/// replies on their PR, not a review of it, so they are left out.
-///
-/// The state that counts is the reviewer's latest approve/request-changes/
-/// dismiss; a later plain comment does not undo an approval on GitHub either.
-/// Someone who only commented shows `COMMENTED`.
 pub fn pr_reviewers(
     author: &str,
     requests: &[PrReviewRequest],
@@ -446,8 +428,6 @@ pub fn pr_reviewers(
         .filter(|r| !r.author.is_empty() && !r.author.eq_ignore_ascii_case(author))
         .filter(|r| r.state != "PENDING")
         .collect();
-    // `gh` returns reviews oldest first; sort anyway so the latest-wins rule
-    // does not lean on that. ISO-8601 in UTC sorts as text.
     ordered.sort_by(|a, b| a.submitted_at.cmp(&b.submitted_at));
     for review in ordered {
         let idx = match out
@@ -544,20 +524,10 @@ pub fn parse_pr_checks(json: &str) -> Result<Vec<CheckRun>> {
         .collect())
 }
 
-/// `gh` serializes an unset check time as Go's zero time rather than null.
 fn check_time(v: &serde_json::Value) -> Option<String> {
     non_empty_str(v).filter(|s| !s.starts_with("0001-01-01"))
 }
 
-/// Combined overview + conversation-comments + reviews for a remote PR, in
-/// ONE `gh pr view --json` subprocess. Collapses three separate `gh pr view`
-/// calls (`gh_pr_overview_remote_full` + `gh_pr_comments_overview` +
-/// `gh_pr_reviews`) into one GraphQL-backed call — verified empirically that
-/// requesting `comments`/`reviews` alongside other fields returns byte-identical
-/// data to requesting them alone.
-///
-/// `gh pr checks` (CI status) is intentionally NOT folded in here — it's a
-/// different `gh` subcommand and must stay a separate call (`gh_pr_checks_remote`).
 #[derive(Debug, Clone)]
 pub struct PrStatusBundle {
     pub overview: PrOverviewFull,
@@ -603,8 +573,6 @@ impl CliGitHub {
         number: u64,
     ) -> Result<Vec<CheckRun>, GhError> {
         let repo_slug = format!("{owner}/{repo}");
-        // No checks configured is an empty list; a gh that could not run at
-        // all is an error, not "no checks".
         let out = match self.run_gh_args(
             &[
                 "pr",

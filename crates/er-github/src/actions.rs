@@ -1,11 +1,4 @@
-//! Branch actions on a pull request: merge, update branch, close/reopen,
-//! ready/draft, and deleting or restoring the head branch.
-//!
-//! Every call names the repository (`--repo` or a REST path) and none runs
-//! against a working tree. `gh pr merge --delete-branch` from inside a checkout
-//! deletes the local branch and switches to the base, which ADR 0020 forbids,
-//! so the head branch is removed with a separate `git/refs` call instead
-//! (ADR 0040).
+//! ADR 0040
 
 use crate::classify::is_unknown_command;
 use crate::cli::CliGitHub;
@@ -114,9 +107,6 @@ fn action_error(action: &PrAction, error: GhError) -> GhError {
     error
 }
 
-/// Only GitHub's 422 for a missing ref counts. A 404 is also what a viewer
-/// without access to the repo gets, and reading that as "deleted" would
-/// report a failed delete as done and offer Restore for a branch still there.
 fn already_gone(error: &GhError) -> bool {
     matches!(
         error,
@@ -191,7 +181,6 @@ fn parse_branch_ruleset_ids(json: &str) -> Result<Vec<u64>, GhError> {
     Ok(ids)
 }
 
-/// `pull_requests_only` is enough: the bypass happens through a merge.
 fn parse_ruleset_bypassable(json: &str) -> Result<bool, GhError> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|_| GhError::Local {
         message: "invalid ruleset JSON".to_string(),
@@ -215,8 +204,6 @@ pub struct RepoMergeSettings {
     pub viewer_permission: Option<String>,
 }
 
-/// `gh repo view --json` has no `autoMergeAllowed`, so the settings come from
-/// one GraphQL query instead.
 const REPO_SETTINGS_QUERY: &str = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge autoMergeAllowed viewerPermission } }";
 
@@ -227,8 +214,6 @@ pub fn parse_repo_merge_settings(json: &str) -> anyhow::Result<RepoMergeSettings
     if !v.is_object() {
         anyhow::bail!("repo settings response has no repository");
     }
-    // A missing merge-method flag reads as allowed, so the merge box never
-    // hides a method GitHub would accept; GitHub still rejects a disallowed one.
     let allowed = |key: &str| v[key].as_bool().unwrap_or(true);
     Ok(RepoMergeSettings {
         merge_commit_allowed: allowed("mergeCommitAllowed"),
@@ -247,7 +232,6 @@ fn repo_key(owner: &str, repo: &str) -> String {
     format!("{owner}/{repo}").to_ascii_lowercase()
 }
 
-/// Branch names, unlike owner and repo, are case-sensitive.
 fn branch_key(owner: &str, repo: &str, branch: &str) -> String {
     format!("{}/{branch}", repo_key(owner, repo))
 }
@@ -283,8 +267,6 @@ impl CliGitHub {
         repo: &str,
         branch: &str,
     ) -> Result<Option<String>, GhError> {
-        // Singular `git/ref` matches exactly; plural `git/refs` would also match
-        // every branch that has this one as a prefix.
         let path = format!("repos/{owner}/{repo}/git/ref/heads/{}", encode_ref(branch));
         let args = vec![
             "api".to_string(),
@@ -320,15 +302,6 @@ impl CliGitHub {
             .map_err(|error| action_error(action, error))
     }
 
-    /// Delete `branch` on `owner/repo`. A branch that is already gone counts as
-    /// deleted: a repo that deletes merged branches itself gets there first, and
-    /// reporting that as a failure would read as a failed merge.
-    ///
-    /// `expected_tip` is the PR's head commit. A long-lived branch (`dev`,
-    /// `staging`) can gain commits after its PR closed; deleting it then would
-    /// drop work no PR holds, and Restore would bring back only the old head. So
-    /// the branch is deleted only while it still points at the PR head, as
-    /// GitHub's own "can be safely deleted" requires.
     pub(crate) fn delete_remote_branch(
         &self,
         owner: &str,
@@ -336,8 +309,6 @@ impl CliGitHub {
         branch: &str,
         expected_tip: &str,
     ) -> Result<(), GhError> {
-        // A missing tip is left to the DELETE below: a 404 here can also mean no
-        // access, which must surface as a failure.
         if let Some(tip) = self.remote_branch_tip(owner, repo, branch)? {
             check_tip_matches(branch, &tip, expected_tip)?;
         }
@@ -422,10 +393,6 @@ impl CliGitHub {
         parse_in_merge_queue(&out)
     }
 
-    /// Whether the viewer may merge a PR into `base` without its requirements
-    /// met (`gh pr merge --admin`). `viewerCanMergeAsAdmin` covers classic branch
-    /// protection only and reads false for a ruleset bypass actor, so the
-    /// rulesets on `base` are asked too.
     pub(crate) fn viewer_can_bypass(
         &self,
         owner: &str,
@@ -491,8 +458,6 @@ impl CliGitHub {
         Ok(())
     }
 
-    /// Whether `branch` still exists on `owner/repo`. `Err` when GitHub could not
-    /// answer, so a network failure is never read as "deleted".
     pub(crate) fn remote_branch_exists(
         &self,
         owner: &str,
@@ -530,13 +495,6 @@ impl CliGitHub {
             .ok()
     }
 
-    /// Cached [`CliGitHub::remote_branch_exists`]; `None` when GitHub could not
-    /// answer.
-    ///
-    /// `deleting_itself`: the repo deletes merged branches, a moment after the
-    /// merge. A "present" seen then is likely to turn false soon, so it is kept
-    /// only briefly; GitHub skips that delete for a protected branch or the base
-    /// of another PR, so it is still kept, rather than asked for every poll.
     pub(crate) fn cached_remote_branch_exists(
         &self,
         owner: &str,

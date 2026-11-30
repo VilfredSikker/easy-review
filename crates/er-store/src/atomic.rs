@@ -1,11 +1,3 @@
-//! One atomic file write: a unique temporary, then a rename.
-//!
-//! Two writers of the same path are normal — a cancel and a run's supervisor,
-//! two settings commands — so the temporary name carries the pid and a
-//! process-wide counter. A shared fixed name would let one rename consume the
-//! file the other still means to rename. A failed rename removes the
-//! temporary it named.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -66,10 +66,6 @@ pub struct IssueComment {
     pub created_at: String,
 }
 
-/// Parse `gh api --paginate` output: one array, or several concatenated arrays.
-///
-/// Any parse error propagates: a chunk that fails must not be skipped, or a
-/// partial list would look complete to a caller reconciling a retry.
 pub(crate) fn parse_paginated<T: serde::de::DeserializeOwned>(stdout: &str) -> Result<Vec<T>> {
     let mut out = Vec::new();
     for batch in serde_json::Deserializer::from_str(stdout).into_iter::<Vec<T>>() {
@@ -413,8 +409,6 @@ impl CliGitHub {
                 let stdout = String::from_utf8_lossy(&output.body);
                 parse_review_threads_response(&stdout).map_err(GhError::from)
             }
-            // A spawn or timeout failure is not "no threads"; only a gh answer
-            // that is a non-zero exit falls back to all-unresolved.
             Err(error) => match error {
                 GhError::NotInstalled | GhError::Timeout | GhError::Tool { status: -1, .. } => {
                     Err(error)
@@ -436,8 +430,6 @@ impl CliGitHub {
                 let stdout = String::from_utf8_lossy(&output.body);
                 parse_review_threads_response(&stdout).map_err(GhError::from)
             }
-            // A spawn or timeout failure is not "no threads"; only a gh answer
-            // that is a non-zero exit falls back to all-unresolved.
             Err(error) => match error {
                 GhError::NotInstalled | GhError::Timeout | GhError::Tool { status: -1, .. } => {
                     Err(error)
@@ -520,9 +512,6 @@ impl CliGitHub {
         })
     }
 
-    /// Drop all cached PR comment bundles. Called on push: a comment pushed
-    /// while the 60 s TTL is warm would otherwise be absent from the stale
-    /// bundle and dropped from `github-comments.json` on the next pull.
     pub(crate) fn invalidate_comments(&self) {
         self.cache().pr_comments.clear();
     }
@@ -832,11 +821,6 @@ pub fn summarize_thread_addressing_from_graphql(
 }
 
 impl CliGitHub {
-    /// Fetch review threads and summarize whether feedback is already addressed.
-    ///
-    /// Paginates GraphQL `reviewThreads` (100/page, up to 10 pages). If more
-    /// threads remain after the cap, `truncated` is set and `all_addressed` is
-    /// forced false.
     pub(crate) fn pr_thread_addressing_remote(
         &self,
         owner: &str,
@@ -863,8 +847,6 @@ impl CliGitHub {
                 .run_gh_args(&["api", "graphql", "-f", &format!("query={query}")], None)
             {
                 Ok(out) => out,
-                // A gh that could not run at all is an error; a gh answer we
-                // cannot use degrades to the default summary.
                 Err(error)
                     if matches!(
                         error,

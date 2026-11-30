@@ -107,8 +107,6 @@ impl CliGitHub {
     ) -> Result<(), GhError> {
         let payload =
             pr_review_payload_json(review.commit_id, review.event, review.body, review.comments);
-        // NamedTempFile: O_EXCL + 0600, so no symlink/race exposure in world-
-        // writable /tmp and no world-readable payload. Deleted on drop.
         let mut tmp = tempfile::NamedTempFile::new().map_err(|error| GhError::Local {
             message: format!("Failed to create review payload file: {error}"),
         })?;

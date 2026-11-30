@@ -1,11 +1,4 @@
-//! The reviewer's GitHub pending review: line comments collected before one
-//! Comment / Approve / Request changes decision posts them together.
-//!
-//! GitHub holds the draft (a review in state PENDING, visible only to its
-//! author), not a sidecar. So it survives a restart, matches what github.com
-//! shows as "Pending", and a second device sees the same list. GitHub allows
-//! one pending review per reviewer per PR, which is why the first comment
-//! starts it and every later one is appended to it.
+//! ADR 0049
 
 use crate::cli::CliGitHub;
 use crate::default_handle;
@@ -26,8 +19,6 @@ pub struct PendingReview {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PendingReviewComment {
-    /// GraphQL id; removal goes through the GraphQL mutation, which accepts
-    /// a comment that is still pending.
     pub id: String,
     pub database_id: Option<u64>,
     pub path: String,
@@ -64,13 +55,10 @@ const DELETE_COMMENT_MUTATION: &str = r#"mutation($id:ID!){
   deletePullRequestReviewComment(input:{id:$id}){clientMutationId}
 }"#;
 
-/// GitHub rejects a Comment or Request changes review that says nothing: no
-/// summary and no line comments. Approve may be empty.
 pub fn review_body_required(event: &str, comment_count: usize) -> bool {
     event != "APPROVE" && comment_count == 0
 }
 
-/// A review payload without `event`, which GitHub stores as PENDING.
 fn start_review_payload(commit_id: &str, entry: &ReviewBatchEntry) -> serde_json::Value {
     serde_json::json!({
         "commit_id": commit_id,
@@ -111,16 +99,12 @@ fn parse_pending_review(json: &str) -> Result<PendingReview, GhError> {
         viewer: viewer.clone(),
         ..PendingReview::default()
     };
-    // Pending reviews are only ever the viewer's, but the flag keeps a
-    // future API change from handing someone else's draft to this one.
     let review = pr["reviews"]["nodes"].as_array().and_then(|nodes| {
         nodes
             .iter()
             .find(|r| r["viewerDidAuthor"].as_bool() != Some(false))
     });
     if let Some(review) = review {
-        // GitHub keeps the side on the thread, not on the comment: asking a
-        // comment for `diffSide` fails the whole query.
         let sides = thread_sides(&pr["reviewThreads"]["nodes"]);
         out.review_id = review["databaseId"].as_u64();
         out.review_node_id = review["id"].as_str().map(str::to_string);
@@ -175,8 +159,6 @@ fn parse_pending_comment(
     sides: &HashMap<String, String>,
 ) -> Option<PendingReviewComment> {
     let id = n["id"].as_str()?.to_string();
-    // A pending comment's `line` is null once the head moves past it; the
-    // original anchor is still the one GitHub will post it on.
     let line = n["line"].as_u64().or_else(|| n["originalLine"].as_u64());
     let start_line = n["startLine"]
         .as_u64()
@@ -197,8 +179,6 @@ fn parse_pending_comment(
 
 impl CliGitHub {
     fn post_json(&self, path: &str, payload: &serde_json::Value) -> Result<(), GhError> {
-        // A temp file rather than an argument: the body is user text, and a
-        // NamedTempFile is 0600 and O_EXCL (see `post_pr_review`).
         let mut tmp = tempfile::NamedTempFile::new().map_err(|error| GhError::Local {
             message: format!("Failed to create review payload file: {error}"),
         })?;

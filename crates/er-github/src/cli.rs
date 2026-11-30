@@ -17,10 +17,6 @@ use crate::{
 use std::collections::HashMap;
 
 pub struct Caches {
-    /// Origin `owner/repo` per repo root. `git remote get-url` runs on every
-    /// agent spawn of a remote PR via `local_checkout_for_repo`; the remote is
-    /// effectively static, so a short TTL keeps the subprocess off the hot
-    /// path.
     pub repo_info: TtlCache<String, Arc<(String, String)>>,
     pub pr_comments: TtlCache<(String, String, u64), Arc<crate::comments::PrCommentBundle>>,
     pub merge_queue: TtlCache<String, bool>,
@@ -31,16 +27,11 @@ pub struct Caches {
 
 impl Caches {
     pub fn new() -> Self {
-        // Repo settings rarely change, and the status loop runs every 30s; one
-        // query per repo per TTL keeps it off the rate limit (ADR 0026).
         Self {
             repo_info: TtlCache::new(Duration::from_secs(60), Some(64)),
             pr_comments: TtlCache::new(Duration::from_secs(60), Some(32)),
             merge_queue: TtlCache::new(Duration::from_mins(15), None),
             bypass: TtlCache::new(Duration::from_mins(15), None),
-            // A merged PR's branch rarely changes, but the status loop asks
-            // every 30s. Delete and restore update the entry, so the box
-            // reflects its own actions at once (ADR 0026).
             branch_exists: TtlCache::new(Duration::from_mins(5), None),
             repo_settings: TtlCache::new(Duration::from_mins(15), None),
         }
@@ -70,8 +61,6 @@ impl CliGitHub {
         &self.caches
     }
 
-    /// The only path to the runner. `gh api` calls get `--include`, so the
-    /// status line and headers are available to the classifier.
     pub(crate) fn run_gh(
         &self,
         args: &[String],
@@ -785,8 +774,6 @@ impl GitHub for CliGitHub {
     }
 }
 
-/// `gh api graphql` with string variables (`-f`, so a numeric repo name stays
-/// a string) and typed ones (`-F`, for `Int!`).
 pub(crate) fn graphql_args(
     query: &str,
     strings: &[(&str, &str)],

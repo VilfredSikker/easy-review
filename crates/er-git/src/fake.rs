@@ -1,7 +1,4 @@
-//! A scripted in-memory git for tests.
-//!
-//! It compiles in normal builds because the engine's test constructors are
-//! production code.
+//! ADR 0054
 
 use crate::blame::{BlameRequest, LineAttribution};
 use crate::cli::Git;

@@ -199,8 +199,6 @@ fn walk(
         if file_type.is_dir() {
             walk(&entry.path(), &child, registry, ignore, out)?;
         } else if entry.path().is_file() && !registry.accounted(&child, ignore) {
-            // `is_file` follows a symlink, so a link to a file is reported.
-            // A symlinked directory is not walked, so a loop cannot form.
             out.push(child);
         }
     }

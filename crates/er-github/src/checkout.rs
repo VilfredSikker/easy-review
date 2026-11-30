@@ -5,14 +5,7 @@ use crate::lookup::PrRef;
 use crate::repo::remote_matches_repo;
 use crate::{default_handle, CliGitHub, GhError};
 
-/// Fetch PR head to a local ref without checking out. Returns the local ref name.
-///
-/// Uses a force refspec (`+`): PR heads are force-pushable, so when a PR branch
-/// is rebased or force-pushed the new head is no longer a descendant of the
-/// previously fetched commit. A plain fetch rejects that as non-fast-forward,
-/// leaving the stale `refs/er/pr/<n>/head` and breaking re-entry into PR diff.
-/// The `+` only affects this `refs/er/` destination ref — never local branches
-/// (`refs/heads/`), remote-tracking refs, HEAD, or the working tree.
+// ADR @pr-diffs-match-githubs-files-changed@
 pub fn fetch_pr_head(git: &dyn Git, number: u64, root: &str) -> Result<String> {
     let ref_name = format!("refs/er/pr/{}/head", number);
     let refspec = format!("+pull/{}/head:{}", number, ref_name);
@@ -25,10 +18,6 @@ pub fn fetch_pr_head(git: &dyn Git, number: u64, root: &str) -> Result<String> {
     }
 }
 
-/// Whether an error came from a local branch that genuinely has no upstream.
-///
-/// Callers may fall back to a local-only diff for this case, but not for fetch
-/// failures where falling back would show stale remote-backed state.
 pub fn is_no_upstream_to_refresh(err: &anyhow::Error) -> bool {
     err.chain()
         .any(|cause| cause.to_string().contains("has no upstream to refresh"))
@@ -77,9 +66,6 @@ pub fn fetch_base_branch_ref(git: &dyn Git, repo_root: &str, base_branch: &str) 
     }
 }
 
-/// Whether a fetch failed because origin no longer has the branch. A stacked
-/// PR's base is usually deleted once it merges, and only this case may fall
-/// back to the PR's recorded base commit — a network failure must still fail.
 pub fn is_missing_remote_ref(err: &anyhow::Error) -> bool {
     err.chain()
         .any(|cause| cause.to_string().contains("couldn't find remote ref"))
@@ -90,9 +76,6 @@ pub fn is_pinned_pr_base(base: &str) -> bool {
 }
 
 impl CliGitHub {
-    /// [`fetch_base_branch_ref`] for a PR whose base branch may be gone from
-    /// origin. Falls back to the PR's `baseRefOid`, which GitHub keeps after
-    /// the branch is deleted. The extra `gh` call happens only on that failure.
     pub(crate) fn fetch_pr_base_ref(
         &self,
         git: &dyn Git,
@@ -121,7 +104,6 @@ impl CliGitHub {
             Some(repo_root),
         )?;
         let sha = String::from_utf8_lossy(&out.body).trim().to_string();
-        // Hex-only, so the value can never parse as a git option below.
         if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(GhError::Local {
                 message: format!("PR #{pr_number} has no usable base commit: '{sha}'"),
@@ -213,7 +195,6 @@ impl CliGitHub {
 pub fn verify_remote_matches(git: &dyn Git, repo_root: &str, pr_ref: &PrRef) -> Result<()> {
     let remote = match git.remote_url(repo_root, "origin") {
         Ok(remote) => remote,
-        // No remote — can't verify, let gh handle it
         Err(GitError::Failed { .. }) => return Ok(()),
         Err(e) => return Err(anyhow::Error::from(e).context("Failed to get git remote URL")),
     };
@@ -258,10 +239,6 @@ pub fn ensure_base_ref_available(
         return Ok(remote_ref);
     }
 
-    // Fetch from origin. Guard against option injection: a dash-prefixed
-    // ref (e.g. `--upload-pack=…`) parses as a git option, not a refspec —
-    // qualify bare names as `refs/heads/<name>` so the value never starts
-    // with `-` (the fetch then simply fails to resolve, no injection).
     let qualified = format!("refs/heads/{base_branch}");
     let fetch_ref = if base_branch.starts_with("refs/") {
         base_branch.as_str()
