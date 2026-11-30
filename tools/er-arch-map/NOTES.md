@@ -104,6 +104,17 @@ From checking a run on easy-review release/v1.0.0 finding by finding against the
   Its `to` may name an outside system as `rules.ports` does (`disk`, `network`, `process:<name>`, `service:<name>`).
 - er Map: "Send outside calls through their port" gives the ports evidence as its reason.
 
+## Added in 2026.11.30.3
+
+- er Map: a door an exception or project rule fully allows is on record, so it is not an extra door in the ports entry,
+  the gateway fits or the single-writer fit.
+- er Map: the folded "other processes" and programs named only at run time are buckets of unrelated programs, not one
+  outside system, so they get no doors and no gateway.
+- er Map: counts of references say "production references" while functional code only is on (the default), issue text
+  gives the real number of files (the import keeps 8 per pair), and the evidence for a pair is read once even when the
+  pair sits under several leaves (it was counted once per leaf).
+- The extractor accepts an exception whose `to` names an outside system, and warns about a `path` that matches no file.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
