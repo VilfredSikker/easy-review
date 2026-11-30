@@ -1,9 +1,7 @@
-//! The watched files (P69.2). The list and the selected
-//! file's snapshot diff are read on one worker thread through the service's
-//! watched-file reads, so no key waits on the disk, and in snapshot mode no frame
-//! does. In content mode the shared renderer still reads the file during the
-//! draw. A snapshot save or a delete is a
-//! service command; this module writes nothing.
+//! The watched files (P69.2). The list and the selected file's snapshot diff
+//! and text are read on one worker thread through the service's watched-file
+//! reads, so neither a key nor a frame waits on the disk. A snapshot save or a
+//! delete is a service command; this module writes nothing.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -11,8 +9,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use er_service::front_end::config::WatchedConfig;
-use er_service::front_end::watched::{scan, snapshot_diff, SnapshotDiff, WatchedFile};
+use er_service::front_end::watched::{content, scan, snapshot_diff, SnapshotDiff, WatchedFile};
 use er_service::front_end::{Git, TabKey};
+
+use crate::screen::watched::{FileRead, WatchedContent, LARGE_FILE_BYTES};
 
 /// How often the active tab's watched files are listed again.
 const RESCAN_INTERVAL: Duration = Duration::from_secs(5);
@@ -25,11 +25,13 @@ enum Request {
         root: String,
         patterns: Vec<String>,
     },
-    Diff {
+    File {
         key: TabKey,
         root: String,
         path: String,
-        snapshots: String,
+        size: u64,
+        /// The snapshots directory in snapshot mode; `None` in content mode.
+        snapshots: Option<String>,
     },
 }
 
@@ -41,10 +43,10 @@ pub enum Landed {
         files: Vec<WatchedFile>,
         not_ignored: Vec<String>,
     },
-    Diff {
+    File {
         key: TabKey,
         path: String,
-        diff: SnapshotDiff,
+        read: FileRead,
     },
 }
 
@@ -131,12 +133,15 @@ impl Reader {
         });
     }
 
-    pub fn diff(&self, key: TabKey, root: &str, path: String, er_dir: &str) {
-        let _ = self.requests.send(Request::Diff {
+    /// Reads `file`: its diff against the snapshots under `er_dir` when one is
+    /// given, and its text when the view shows it.
+    pub fn read(&self, key: TabKey, root: &str, file: &WatchedFile, er_dir: Option<&str>) {
+        let _ = self.requests.send(Request::File {
             key,
             root: root.to_string(),
-            path,
-            snapshots: format!("{er_dir}/snapshots"),
+            path: file.path.clone(),
+            size: file.size,
+            snapshots: er_dir.map(|er_dir| format!("{er_dir}/snapshots")),
         });
     }
 }
@@ -157,15 +162,31 @@ fn read(git: &dyn Git, request: Request) -> Landed {
                 not_ignored,
             }
         }
-        Request::Diff {
+        Request::File {
             key,
             root,
             path,
+            size,
             snapshots,
         } => {
-            let diff = snapshot_diff(&root, &path, &snapshots);
-            Landed::Diff { key, path, diff }
+            let diff = snapshots.map(|snapshots| snapshot_diff(&root, &path, &snapshots));
+            // A diff that read draws alone; the view shows the text otherwise.
+            let shows_text = !matches!(
+                diff,
+                Some(SnapshotDiff::Unchanged | SnapshotDiff::Changed(_))
+            );
+            let content = (shows_text && size <= LARGE_FILE_BYTES).then(|| text(&root, &path));
+            let read = FileRead { diff, content };
+            Landed::File { key, path, read }
         }
+    }
+}
+
+fn text(root: &str, path: &str) -> WatchedContent {
+    match content(root, path) {
+        Ok(Some(text)) => WatchedContent::Text(text),
+        Ok(None) => WatchedContent::Binary,
+        Err(error) => WatchedContent::Unreadable(error.to_string()),
     }
 }
 
@@ -180,8 +201,8 @@ pub struct TabWatched {
     pub selected: Option<usize>,
     /// The path a delete prompt asks about.
     pub deleting: Option<String>,
-    /// The last snapshot diff read, and its path.
-    snapshot: Option<(String, SnapshotDiff)>,
+    /// The last read of a file, and its path.
+    last: Option<(String, FileRead)>,
     /// Paths whose delete was sent, with when, while a listing still shows
     /// the file as it was then. A read sent before the delete can land after
     /// it, and a first snapshot saved then would fail on the missing file.
@@ -214,13 +235,23 @@ impl TabWatched {
         self.selected.and_then(|idx| self.files.get(idx))
     }
 
-    /// The snapshot diff read for the selected file.
-    pub fn snapshot(&self) -> Option<&SnapshotDiff> {
+    /// The last read of the selected file.
+    fn selected_read(&self) -> Option<&FileRead> {
         let path = &self.selected_file()?.path;
-        match &self.snapshot {
-            Some((read, diff)) if read == path => Some(diff),
+        match &self.last {
+            Some((read, last)) if read == path => Some(last),
             _ => None,
         }
+    }
+
+    /// The snapshot diff read for the selected file.
+    pub fn snapshot(&self) -> Option<&SnapshotDiff> {
+        self.selected_read()?.diff.as_ref()
+    }
+
+    /// The text read for the selected file.
+    pub fn content(&self) -> Option<&WatchedContent> {
+        self.selected_read()?.content.as_ref()
     }
 
     /// `W`: shows or hides the section. Answers the status line's message,
@@ -267,14 +298,15 @@ impl TabWatched {
         self.stale = true;
     }
 
-    /// A snapshot diff landed. Answers the path to save a snapshot of when
+    /// A file read landed. Answers the path to save a snapshot of when
     /// the file had none, which the frame shows as created until the save
     /// lands and the diff is read again.
-    pub fn read(&mut self, path: String, diff: SnapshotDiff) -> Option<String> {
+    pub fn read(&mut self, path: String, read: impl Into<FileRead>) -> Option<String> {
+        let read = read.into();
         self.reading = false;
-        let created = matches!(diff, SnapshotDiff::Created) && !self.deleted.contains_key(&path);
-        let created = created.then(|| path.clone());
-        self.snapshot = Some((path, diff));
+        let created = matches!(read.diff, Some(SnapshotDiff::Created));
+        let created = (created && !self.deleted.contains_key(&path)).then(|| path.clone());
+        self.last = Some((path, read));
         created
     }
 
@@ -295,19 +327,22 @@ impl TabWatched {
         self.stale = true;
     }
 
-    /// The path whose diff to read now: the selection reached a file this
-    /// has not read, or something asked for it again.
-    pub fn wants_read(&mut self) -> Option<String> {
+    /// The file to read now: the selection reached a file this has not read
+    /// in the current mode, or something asked for it again. A rescan asks,
+    /// so a file edited on disk draws its new text.
+    pub fn wants_read(&mut self, snapshot_mode: bool) -> Option<WatchedFile> {
         if self.reading {
             return None;
         }
-        let path = self.selected_file()?.path.clone();
-        let read = matches!(&self.snapshot, Some((read, _)) if *read == path);
+        let file = self.selected_file()?.clone();
+        let read = self
+            .selected_read()
+            .is_some_and(|read| read.diff.is_some() == snapshot_mode);
         if read && !self.stale {
             return None;
         }
         self.reading = true;
         self.stale = false;
-        Some(path)
+        Some(file)
     }
 }

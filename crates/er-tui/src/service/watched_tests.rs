@@ -279,13 +279,14 @@ fn emptied_watched_paths_clear_the_list() {
 /// answers in order, so once the diff lands every earlier scan has landed
 /// or been dropped.
 fn scans_before_a_diff(reader: &Reader, key: er_engine::TabKey, root: &str) -> usize {
-    reader.diff(key, root, "a.env".into(), root);
+    let file = listed("a.env", SystemTime::now());
+    reader.read(key, root, &file, Some(root));
     let deadline = Instant::now() + WAIT;
     let mut scans = 0;
     while Instant::now() < deadline {
         match reader.try_landed() {
             Some(Landed::Scanned { .. }) => scans += 1,
-            Some(Landed::Diff { .. }) => return scans,
+            Some(Landed::File { .. }) => return scans,
             None => std::thread::sleep(Duration::from_millis(10)),
         }
     }

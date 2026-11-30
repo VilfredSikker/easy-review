@@ -85,10 +85,10 @@ pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     let ports = er_service::front_end::Ports::cli();
     let start = startup::plan(args, &ports)?;
     let (tx, events) = std::sync::mpsc::channel();
-    let git = Arc::clone(&ports.git);
+    let (git, github) = (Arc::clone(&ports.git), Arc::clone(&ports.github));
     let host = ServiceHost::new(ports, er_service::front_end::config::managed_config_path())
         .with_events(tx);
-    let mut shell = Shell::start(host, events, &start, git)?;
+    let mut shell = Shell::start(host, events, &start, git, github)?;
     shell.listen_for_update(updates);
     shell.first_launch(er_service::front_end::first_launch::notice());
     let mut highlighter = Highlighter::new();
@@ -175,6 +175,9 @@ pub struct Shell {
     /// answer, until the tab it probed has content.
     probe: Option<Probe>,
     probed: Option<(TabKey, BranchPrProbe)>,
+    /// The GitHub port the PR probe and the browser open take, both off the
+    /// loop; every other GitHub call is a service command.
+    github: Arc<dyn er_service::front_end::github::GitHub>,
     /// The PR the probe found for a working tab's branch, and that branch.
     branch_prs: HashMap<TabKey, (u64, String)>,
     /// The tabs with a stack lookup on the way.
@@ -223,12 +226,14 @@ pub struct Shell {
 
 impl Shell {
     /// Lists the start's tabs and loads the first. A flag with no service
-    /// route yet goes on the status line. `git` lists the watched files.
+    /// route yet goes on the status line. `git` lists the watched files, and
+    /// `github` probes the first tab's branch and opens a PR in the browser.
     pub fn start(
         host: ServiceHost,
         events: Receiver<Event>,
         start: &Start,
         git: Arc<dyn er_service::front_end::Git>,
+        github: Arc<dyn er_service::front_end::github::GitHub>,
     ) -> anyhow::Result<Self> {
         let (keys, pending) = startup::open(&host, start)?;
         let mut view = TuiView::default();
@@ -239,8 +244,7 @@ impl Shell {
         let probe = first
             .filter(|_| start.tabs.iter().all(|t| t.tab.kind == TabKind::Working))
             .map(|(key, first)| {
-                let github = Arc::clone(&host.ports().github);
-                Probe::spawn(github, key, first.tab.repo_root.clone())
+                Probe::spawn(Arc::clone(&github), key, first.tab.repo_root.clone())
             });
         let starts = keys.into_iter().zip(start.tabs.iter().cloned()).collect();
         #[cfg(test)]
@@ -273,6 +277,7 @@ impl Shell {
             watch: Watch::default(),
             probe,
             probed: None,
+            github,
             branch_prs: HashMap::new(),
             stacks_reading: HashSet::new(),
             worktrees: HashMap::new(),
@@ -387,6 +392,11 @@ impl Shell {
     #[cfg(test)]
     pub fn reviewed_builds(&self) -> usize {
         self.reviewed.builds
+    }
+
+    #[cfg(test)]
+    pub fn github_mut(&mut self) -> &mut Arc<dyn er_service::front_end::github::GitHub> {
+        &mut self.github
     }
 
     #[cfg(test)]
@@ -2337,22 +2347,17 @@ impl Shell {
             }
             OpenStep::Browser => {
                 if let Some(number) = content.tab.pr_number {
-                    let (root, slug) = (&content.tab.repo_root, content.tab.remote_repo.as_deref());
-                    self.host
-                        .ports()
-                        .github
-                        .open_pr_in_browser(root, number, slug);
+                    let (root, slug) = (&content.tab.repo_root, content.tab.remote_repo.clone());
+                    handoff::open_pr(&self.github, root, number, slug);
                     self.notify("Opening PR in browser...".into());
                 }
             }
             OpenStep::StackBrowser(pr) => {
                 let slug = github_pr_slug(&pr.url);
                 let root = &content.tab.repo_root;
-                let github = &self.host.ports().github;
-                if github.open_pr_in_browser(root, pr.number, slug.as_deref()) {
-                    let (branch, number) = (pr.branch, pr.number);
-                    self.notify(format!("Opening {branch} (#{number}) in browser..."));
-                }
+                handoff::open_pr(&self.github, root, pr.number, slug);
+                let (branch, number) = (pr.branch, pr.number);
+                self.notify(format!("Opening {branch} (#{number}) in browser..."));
             }
             OpenStep::ChangeBase => {
                 self.view.base_input.clear();
@@ -2630,7 +2635,7 @@ impl Shell {
         while let Some(landed) = self.watched.try_landed() {
             self.redraw = true;
             let key = match &landed {
-                Landed::Scanned { key, .. } | Landed::Diff { key, .. } => *key,
+                Landed::Scanned { key, .. } | Landed::File { key, .. } => *key,
             };
             let Some(state) = self.view.tab_mut_if_open(key) else {
                 continue;
@@ -2642,7 +2647,7 @@ impl Shell {
                     state.watched.scanned(files, not_ignored);
                     None
                 }
-                Landed::Diff { path, diff, .. } => state.watched.read(path, diff),
+                Landed::File { path, read, .. } => state.watched.read(path, read),
             };
             let workspace = self.workspace_of(key);
             if let (Some(path), Some(workspace)) = (save, workspace) {
@@ -2674,11 +2679,10 @@ impl Shell {
             state.diff_scroll = 0;
             state.h_scroll = 0;
         }
-        if config.diff_mode == "snapshot" {
-            if let Some(path) = state.watched.wants_read() {
-                let er_dir = &content.context.er_dir;
-                self.watched.diff(key, &tab.repo_root, path, er_dir);
-            }
+        let snapshot_mode = config.diff_mode == "snapshot";
+        if let Some(file) = state.watched.wants_read(snapshot_mode) {
+            let er_dir = snapshot_mode.then_some(content.context.er_dir.as_str());
+            self.watched.read(key, &tab.repo_root, &file, er_dir);
         }
     }
 

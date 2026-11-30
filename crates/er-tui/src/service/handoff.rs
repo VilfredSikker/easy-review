@@ -1,8 +1,20 @@
-//! The clipboard and editor handoffs. They run on the loop at the key press,
-//! behind a trait so a test records them and no test
-//! reaches a real clipboard or editor.
+//! The clipboard, editor and browser handoffs. The clipboard and editor run
+//! on the loop at the key press, behind a trait so a test records them and no
+//! test reaches a real clipboard or editor. The browser open goes through the
+//! GitHub port on a thread of its own, so a test scripts it as any port call.
 
 use std::path::Path;
+use std::sync::Arc;
+
+/// Opens PR `number` in the browser; the key never waits on it (ADR 0073).
+pub fn open_pr(
+    github: &Arc<dyn er_service::front_end::github::GitHub>,
+    root: &str,
+    number: u64,
+    slug: Option<String>,
+) {
+    er_service::front_end::os_launch::open_pr(Arc::clone(github), root, number, slug);
+}
 
 pub trait Launch {
     fn clipboard(&self, text: &str) -> anyhow::Result<()>;

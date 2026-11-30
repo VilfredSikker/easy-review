@@ -9,7 +9,7 @@ use super::highlight::Highlighter;
 use super::styles;
 use super::utils::word_wrap;
 use crate::screen::view::SplitSide;
-use crate::screen::watched::SnapshotDiff;
+use crate::screen::watched::{SnapshotDiff, WatchedContent, LARGE_FILE_BYTES};
 use crate::screen::{Screen, TabView};
 use er_service::front_end::ai::AiState;
 use er_service::front_end::ai::{CommentRef, CommentType, Finding, RiskLevel};
@@ -2875,7 +2875,7 @@ fn render_empty(f: &mut Frame, area: Rect) {
 /// Render a watched file's content in the diff view area
 fn render_watched(f: &mut Frame, area: Rect, screen: &Screen, path: &str, size: u64) {
     let tab = &screen.tab;
-    let repo_root = tab.repo_root;
+    let content = tab.watched_content;
     let not_ignored = tab.watched_not_ignored.iter().any(|p| p == path);
 
     let mut lines: Vec<Line> = Vec::new();
@@ -2941,16 +2941,16 @@ fn render_watched(f: &mut Frame, area: Rect, screen: &Screen, path: &str, size: 
                     ratatui::style::Style::default().fg(styles::GREEN()),
                 )));
                 // Fall through to show content
-                render_watched_content_lines(&mut lines, repo_root, path, size);
+                render_watched_content_lines(&mut lines, content, size);
             }
             SnapshotDiff::Unreadable => {
                 // Error — fall back to content mode
-                render_watched_content_lines(&mut lines, repo_root, path, size);
+                render_watched_content_lines(&mut lines, content, size);
             }
         }
     } else {
         // Content mode — show full file content
-        render_watched_content_lines(&mut lines, repo_root, path, size);
+        render_watched_content_lines(&mut lines, content, size);
     }
 
     let title = format!(" {} ", path);
@@ -3051,10 +3051,15 @@ fn push_snapshot_diff(
     }
 }
 
-/// Render watched file content lines (content mode)
-fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &str, size: u64) {
+/// Render watched file content lines (content mode). The text is what the
+/// reader thread read; a draw never reads the file (ADR 0073).
+fn render_watched_content_lines(
+    lines: &mut Vec<Line>,
+    content: Option<&WatchedContent>,
+    size: u64,
+) {
     // Binary check
-    if size > 10 * 1024 * 1024 {
+    if size > LARGE_FILE_BYTES {
         lines.push(Line::from(Span::styled(
             format!(
                 "  Binary or large file ({:.1} MB)",
@@ -3065,8 +3070,9 @@ fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &s
         return;
     }
 
-    match er_service::front_end::watched::content(repo_root, path) {
-        Ok(Some(content)) => {
+    match content {
+        None => {}
+        Some(WatchedContent::Text(content)) => {
             let total_lines = content.lines().count();
             if total_lines > 10_000 {
                 lines.push(Line::from(Span::styled(
@@ -3098,14 +3104,14 @@ fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &s
                 )));
             }
         }
-        Ok(None) => {
+        Some(WatchedContent::Binary) => {
             // Binary file
             lines.push(Line::from(Span::styled(
                 format!("  Binary file ({:.1} KB)", size as f64 / 1024.0),
                 ratatui::style::Style::default().fg(styles::MUTED()),
             )));
         }
-        Err(e) => {
+        Some(WatchedContent::Unreadable(e)) => {
             lines.push(Line::from(Span::styled(
                 format!("  Error reading file: {}", e),
                 ratatui::style::Style::default().fg(styles::RED()),
