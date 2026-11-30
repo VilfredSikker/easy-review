@@ -1,12 +1,3 @@
-//! `validation.json`: the validate pass's outcomes, applied to the projection
-//! between provenance and the arbiter.
-//!
-//! The agent writes this file into the job's staging directory; the host
-//! commits it through the store, which adds the envelope. A direct write into
-//! the bucket would leave the payload unenveloped and unreadable. Its freshness
-//! lives in the projection, not in the store: a file is applied only when it
-//! names the same diff hash and the same review generation it read.
-
 use super::identity::finding_key;
 use super::review::{Confidence, ErReview, EvidenceItem};
 use crate::artifact::Artifact;
@@ -87,8 +78,6 @@ impl Artifact for ValidationReview {
     }
 }
 
-/// Drop individual outcomes that fail to parse rather than the whole file,
-/// mirroring `lenient_findings` for agent-written JSON.
 fn lenient_outcomes<'de, D>(deserializer: D) -> Result<Vec<ValidationOutcome>, D::Error>
 where
     D: serde::Deserializer<'de>,

@@ -44,9 +44,6 @@ pub struct RunOutcome {
     pub report: String,
 }
 
-/// Directories never analyzed, mirroring cargo-crap's default exclusions:
-/// integration-test and bench/example code exists to cover production code,
-/// so it would only add 0%-coverage noise.
 const SKIP_DIRS: &[&str] = &[
     "target",
     ".git",
@@ -76,8 +73,6 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) -> anyhow::Re
             entry.with_context(|| format!("failed to read dir entry in {}", dir.display()))?;
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        // Use the dirent file type (does not follow symlinks) so a link cycle
-        // cannot recurse forever; symlinked dirs/files are simply skipped.
         let file_type = entry
             .file_type()
             .with_context(|| format!("failed to stat dir entry {} in {}", name, dir.display()))?;
@@ -142,9 +137,6 @@ pub fn run(opts: &Opts) -> anyhow::Result<RunOutcome> {
     Ok(RunOutcome { exit_code, report })
 }
 
-/// Per-function coverage percent from the parsed LCOV report: functions with
-/// no coverage data at all score 0% (pessimistic — the same default as
-/// cargo-crap's `--missing pessimistic`).
 fn coverage_pct_of(
     coverage: Option<&lcov::LcovCoverage>,
     file: &str,

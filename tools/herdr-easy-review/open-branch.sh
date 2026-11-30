@@ -21,7 +21,6 @@ if [[ "$is_event" -eq 1 ]]; then
   fi
 fi
 
-# Automatic opens (event hooks) run in the background; manual invocations focus.
 focus_flag="--focus"
 if [[ "$is_event" -eq 1 ]]; then
   focus_flag="--no-focus"

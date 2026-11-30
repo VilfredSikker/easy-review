@@ -16,10 +16,6 @@ pub fn slugify(s: &str) -> String {
         .to_string()
 }
 
-/// Sanitize a branch name for use as a directory component.
-///
-/// The readable part is the slugified name; the hash keeps branches that
-/// slugify alike (`feat/x` and `feat-x`) in separate folders.
 pub fn slug_branch(branch: &str) -> String {
     named_slug(branch, &readable_part(branch))
 }

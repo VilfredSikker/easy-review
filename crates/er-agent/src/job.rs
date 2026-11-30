@@ -140,8 +140,6 @@ impl JobRunner {
     }
 
     pub fn run(&self, spec: &JobSpec) -> Result<JobOutput, JobError> {
-        // One pool: the same process-wide semaphore every spawn site draws
-        // from. A second pool here would break the cap ADR 0021 describes.
         let _slot = agent_slots::acquire_blocking(spec.workload, self.slot_cap, self.ceiling);
         let provider = Self::provider_for(spec);
         let output = provider::run(&provider, &spec.work_dir)?;
@@ -154,18 +152,6 @@ impl JobRunner {
         })
     }
 
-    /// Run to completion while streaming both pipes as progress, on a handle
-    /// the caller owns. The slot wait is cancellable through `run.handle`.
-    ///
-    /// Each attempt runs on a fresh handle bridged to the caller's cancel
-    /// flag. The caller's handle is the stop control; the attempt's handle owns
-    /// the finished, timed-out and pid state its watchdog and kill consult, so
-    /// a watchdog from an earlier attempt cannot fire into the next one and a
-    /// retried attempt still has its own deadline.
-    ///
-    /// The verdict order is timeout first: a run killed by its deadline also
-    /// has its cancel flag set, and reporting that as a user stop would tell
-    /// the wrong story.
     pub fn run_controlled(&self, spec: &JobSpec, run: JobRun<'_>) -> Result<JobOutput, JobError> {
         let JobRun {
             handle,
@@ -281,13 +267,6 @@ impl JobRunner {
         })
     }
 
-    /// Run until a usable `stream-json` result arrives, or until the child
-    /// exits. Each stdout line is offered to `progress`.
-    ///
-    /// On a reply the slot, the rest of stdout and the stderr drain move to a
-    /// reaper thread, so a CLI that answered but has not exited still counts
-    /// against the cap. Dropping the pipe instead would kill it on its next
-    /// write.
     pub fn run_until_result(
         &self,
         spec: &JobSpec,
@@ -306,8 +285,6 @@ impl JobRunner {
                 "provider stdout was not piped"
             )));
         };
-        // Drained alongside stdout: a child blocked on a full stderr pipe never
-        // gets as far as its result line.
         let stderr_reader = std::thread::spawn(move || {
             let mut buf = Vec::new();
             if let Some(mut stderr) = stderr {

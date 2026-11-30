@@ -101,12 +101,6 @@ pub fn parse_reviewer_kind(kind: &str) -> Option<ReviewerKind> {
     }
 }
 
-/// The `Finding.lens` a producer id maps to.
-///
-/// Producer ids are *task kinds* (`general`, `professor`, `expert:<id>`,
-/// `triage`); `lens` is the flat finding vocabulary in CONTEXT.md. Anything
-/// that is not a named reviewer — an unset kind, or `triage`, which routes
-/// rather than producing findings — attributes to the general pass.
 pub fn lens_for_producer_id(kind: &str) -> &'static str {
     match parse_reviewer_kind(kind) {
         Some(ReviewerKind::Expert(id)) => expert_by_id(&id).map_or(GENERAL_LENS, |e| e.id),
@@ -153,12 +147,6 @@ pub fn expert_id_for_id_prefix(prefix: &str) -> Option<&'static str> {
     EXPERTS.iter().find(|e| e.id_prefix == prefix).map(|e| e.id)
 }
 
-/// Fill `lens` for findings whose sidecar predates the field.
-///
-/// Expert and professor findings are recognised by the id prefix their merge
-/// path assigns; anything else in `review.json` is general-review output. Call
-/// this once, right after `review.json` is parsed and before the sidecar merges
-/// — they set `lens` themselves and skip anything already attributed.
 pub fn backfill_finding_lenses(review: &mut ErReview) {
     for file in review.files.values_mut() {
         for finding in &mut file.findings {
@@ -179,12 +167,6 @@ pub fn backfill_finding_lenses(review: &mut ErReview) {
     }
 }
 
-/// Whether an expert sidecar belongs on the review card: generated against the
-/// diff the tab shows now, or against the same diff as the general review it is
-/// merged into. A selected-files run hashes only the filtered diff, so its
-/// general + expert sidecars share a hash the full tab diff never matches — the
-/// card is already flagged stale for that, and skipping the experts on top
-/// silently hid their findings.
 pub fn expert_hash_accepted(
     expert: &ExpertReview,
     review_hash: &str,

@@ -9,19 +9,11 @@ pub enum RiskTier {
     High,
     Med,
     Low,
-    /// No fixed tier: the review rates the file from what the code does. Also
-    /// the answer for a path nothing claims, because a declared tier the user
-    /// never wrote would read as a judgement nobody made.
     #[default]
     Ai,
 }
 
 impl RiskTier {
-    /// Read a tier out of a config value.
-    ///
-    /// An unrecognized spelling resolves to nothing rather than failing the
-    /// load: one typo in a rule table must not cost the user every other
-    /// section of their config.
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "high" => Some(Self::High),
@@ -69,12 +61,6 @@ impl From<&str> for RiskRule {
     }
 }
 
-/// Every shape a rule value can take on disk, including the wrong ones.
-///
-/// An unreadable shape (a typo'd `teir` key, a number, a non-text label) still
-/// deserializes: it becomes a rule with no readable tier, which is listed as
-/// unreadable and claims nothing. Failing here would fail the whole config
-/// parse, and a save after that writes the defaults back over the user's file.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum RiskRuleWire {
@@ -159,10 +145,6 @@ impl RiskRuleTable {
     }
 }
 
-/// `[risk.<repo>]`: each repo's project rules, keyed by `storage::rules_key`.
-///
-/// Keyed by repo rather than carried in a repo file: per-repo config was removed
-/// for cause (`docs/adr/0005-global-only-config.md`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct RiskConfig {
@@ -170,7 +152,6 @@ pub struct RiskConfig {
     pub items: BTreeMap<String, RiskRuleTable>,
 }
 
-/// Which table a rule came from. Ordered the way resolution consults them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskRuleSource {
@@ -213,13 +194,6 @@ impl RiskRules {
         !self.project.is_empty() || !self.user.is_empty()
     }
 
-    /// The rule that claims `path`, and the table it came from.
-    ///
-    /// Project rules are searched to the end of their precedence before the
-    /// user's are consulted, so a broad project glob beats a narrow user rule:
-    /// the project table is the one written about this repo. Within a table the
-    /// order is [`path_rules::matching_rule`]'s, and this is the only place the
-    /// two tables are combined, so no caller can order them differently.
     pub fn matching_rule(&self, path: &str) -> Option<(RiskRuleSource, &str, &RiskRule, RiskTier)> {
         [
             (RiskRuleSource::Project, &self.project),
@@ -233,8 +207,6 @@ impl RiskRules {
         })
     }
 
-    /// What a path no rule claims resolves to. A default is weaker than any
-    /// rule, so the project's default never hides a user rule.
     pub fn default_tier(&self) -> RiskTier {
         self.project
             .default_tier()
@@ -242,8 +214,6 @@ impl RiskRules {
             .unwrap_or_default()
     }
 
-    /// The tier alone, without allocating: for filters run per file per
-    /// keystroke.
     pub fn tier_of(&self, path: &str) -> RiskTier {
         self.matching_rule(path)
             .map_or_else(|| self.default_tier(), |(_, _, _, tier)| tier)

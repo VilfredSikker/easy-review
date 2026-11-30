@@ -1,14 +1,3 @@
-//! `er::command_shape` — the return type of a desktop command.
-//!
-//! A `#[tauri::command]` function in er-desktop returns `Result<T, ErError>`
-//! or a type that is not a `Result`, and no path segment of its return type
-//! ends in `Snapshot`. There is no allow-list: the commands that predated the
-//! rule are gone.
-//!
-//! The source is read with syn, so a body under either arm of a `cfg` is
-//! checked. A `type` alias declared in the same file is expanded first, so
-//! `type R = Result<u8, String>` cannot hide the shape.
-
 use std::collections::{BTreeMap, HashMap};
 
 use syn::visit::{self, Visit};

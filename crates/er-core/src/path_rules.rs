@@ -1,15 +1,8 @@
-//! Matching a repo-relative path against a per-repo rule table.
-//!
-//! `[risk.<repo>]`, `[user_risk]` and `[file_kinds.<repo>]` are all tables whose
-//! keys are paths, globs or file types. They share one precedence order here so
-//! they cannot drift into resolving the same key differently.
+//! ADR 0048
 
 use glob::{MatchOptions, Pattern};
 use std::collections::BTreeMap;
 
-/// Path-shaped rules match separator by separator, so `src/*` names the files
-/// directly under `src`. A bare extension pattern never reaches here — the
-/// file-type level matches those against the basename.
 const MATCH_OPTIONS: MatchOptions = MatchOptions {
     case_sensitive: true,
     require_literal_separator: true,
@@ -47,16 +40,6 @@ fn matches_pattern(pattern: &str, target: &str) -> bool {
     })
 }
 
-/// The rule that claims `path`: the key as it was written, and its parsed value.
-///
-/// Precedence runs most-specific-first: exact path, then glob, then file type.
-/// Within the pattern levels the longest matching key wins, so a narrow rule can
-/// carve an exception out of a broader one that would otherwise claim the same
-/// path.
-///
-/// A winning key whose value does not parse resolves to nothing at its level:
-/// the fall-through goes to the next level, never to the next-shortest matching
-/// key, so a typo cannot silently promote a broader rule into the answer.
 pub fn matching_rule<'a, T>(
     rules: &'a BTreeMap<String, String>,
     path: &str,

@@ -1,17 +1,3 @@
-//! `er::front_end_deps` — a front end names the service and the wire types only.
-//!
-//! er-tui, er-desktop and er-mcp reach the engine, the store, git and GitHub
-//! through er-service, so a new effectful call has to pass a reviewed service
-//! function (ADR 0073). This rule fails a front end whose normal or build
-//! dependencies, in any target table, name a workspace crate other than
-//! er-service and er-protocol. A renamed key names the package it renames, not
-//! its own key. Dev-dependencies are exempt: a test builds fixtures with the
-//! engine's `test-support` half.
-//!
-//! It reads `cargo metadata --no-deps`, which already folds `[target.*]`
-//! tables, renames and `workspace = true` entries into one list. The rule has
-//! no allow list and no budget; clippy's baseline cannot reach it.
-
 use std::collections::BTreeSet;
 
 use serde_json::Value;

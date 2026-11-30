@@ -11,9 +11,6 @@ pub struct InlineLayers {
     pub show_github_comments: bool,
     pub show_ai_findings: bool,
     pub hide_resolved: bool,
-    /// Least trustworthy grade a finding may carry and still render. Resolved
-    /// from whether an arbiter has graded the current diff, so the gate follows
-    /// the state of the review rather than a remembered preference.
     pub min_trust: Confidence,
     pub min_trust_pinned: bool,
     pub show_dropped: bool,
@@ -72,13 +69,6 @@ pub struct ErFileReview {
     pub findings: Vec<Finding>,
 }
 
-/// Deserialize an optional line anchor from model-authored JSON without
-///
-/// failing the whole sidecar. The annotated diff tags deleted lines as
-/// `[h<N> L-<old>]`, and models sometimes copy the negative number into
-/// `line_start` verbatim — which `Option<usize>` would reject, silently
-/// discarding the entire review. Anything that isn't a non-negative integer
-/// degrades to `None` (hunk-level anchor).
 pub fn lenient_line_anchor<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -90,11 +80,6 @@ where
         .and_then(|n| usize::try_from(n).ok()))
 }
 
-/// Deserialize a findings array, skipping individual entries that fail to
-///
-/// parse instead of rejecting the whole sidecar. AI-authored files
-/// occasionally contain one malformed finding; losing that finding is far
-/// better than showing "no findings" for the entire review.
 pub fn lenient_findings<'de, D>(deserializer: D) -> Result<Vec<Finding>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -106,9 +91,6 @@ where
         .collect())
 }
 
-/// Deserialize a verdicts array, skipping entries that fail to parse instead of
-/// rejecting the whole `arbiter.json`. Same trade as `lenient_findings`: losing
-/// one verdict beats losing every grade in the file.
 pub fn lenient_verdicts<'de, D>(
     deserializer: D,
 ) -> Result<Vec<super::arbiter::ArbiterVerdict>, D::Error>
@@ -122,10 +104,6 @@ where
         .collect())
 }
 
-/// Deserialize a risk level, degrading an unrecognised value to `Info` rather
-/// than rejecting the sidecar that holds it. Models write free-form words here
-/// (`"moderate"`, `"unknown"`), and losing a whole triage verdict over one
-/// adjective is a worse trade than an imprecise tier.
 pub fn lenient_risk_level<'de, D>(deserializer: D) -> Result<RiskLevel, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -151,10 +129,6 @@ pub enum RiskLevel {
 }
 
 impl RiskLevel {
-    /// Lowercase level name, matching serde's serialization: `"high"`,
-    /// `"medium"`, `"low"`, `"info"`. The desktop's file-risk dot uses its own
-    /// shorter vocabulary (`severity_str`, where `Medium` is `"med"`), so the
-    /// two are deliberately not interchangeable.
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::High => "high",
@@ -193,11 +167,6 @@ pub enum Confidence {
 }
 
 impl Confidence {
-    /// This level as the 0..1 the arena carries.
-    ///
-    /// The pair with `from_score` has to stay a round trip: a grade written by
-    /// one mapping and read back by a diverging copy would silently change a
-    /// finding's confidence on the way through the arena.
     pub const fn score(self) -> f32 {
         match self {
             Self::Confirmed => 0.9,
@@ -217,11 +186,6 @@ impl Confidence {
         }
     }
 
-    /// Trust ordering, **lower meaning more trustworthy**.
-    ///
-    /// Named `trust_rank` rather than `rank` so a call site cannot misread the
-    /// direction: every gate and sort in the codebase compares these with `<=`
-    /// or ascending order.
     pub const fn trust_rank(self) -> u8 {
         match self {
             Self::Confirmed => 0,
@@ -340,28 +304,10 @@ impl Finding {
         !self.resolved && !matches!(self.confidence, Confidence::Dropped)
     }
 
-    /// Whether this finding clears the layers' confidence gate.
-    ///
-    /// `is_active()` runs first, so `Dropped` never reaches the comparison and a
-    /// `min_trust` of `Dropped` cannot resurrect a removed finding.
     pub fn passes(&self, layers: &InlineLayers) -> bool {
         self.is_active() && self.confidence.trust_rank() <= layers.min_trust.trust_rank()
     }
 
-    /// Recompute `stale` against the current diff.
-    ///
-    /// A finding whose target line can no longer be found is suspect; one whose
-    /// line merely moved is not — the same distinction the comment path draws
-    /// with `relocate_comment`. Findings are never re-anchored, so the position
-    /// the reviewer wrote stays put and only the flag moves.
-    ///
-    /// `diff_file` is `None` when the file itself has left the diff, which is
-    /// the comment path's `Missing → Lost` case: an anchored finding there is
-    /// stale. A caller that merely hasn't parsed the file yet must not pass
-    /// `None` — see er-engine's `tab_refresh::refresh_finding_staleness`.
-    ///
-    /// File- and hunk-level findings carry no `line_content` and stay fresh:
-    /// `AiState::stale_files` already covers the file as a whole.
     pub fn refresh_stale(&mut self, diff_file: Option<&DiffFile>) {
         if self.line_content.is_empty() || self.line_start.is_none() {
             self.stale = false;
@@ -402,20 +348,6 @@ impl Finding {
             .collect()
     }
 
-    /// Compact `producers · category` tag for a finding row.
-    ///
-    /// Both are displayed (see CONTEXT.md), and either is skipped when empty. A
-    /// `general` raiser is left out — it is the fallback producer, and naming it
-    /// on every row of the general review is noise. So a general finding shows
-    /// its defect kind, an expert finding shows `security · correctness`, and a
-    /// claim two experts both found shows `reliability, security · correctness`.
-    ///
-    /// A repeated value collapses to one: sidecars written before the two fields
-    /// were separated stored the producer in `category`, so an old
-    /// `professor.json` would otherwise read `professor · professor`. The stored
-    /// `category` is left as it was — nothing can tell such a value apart from a
-    /// finding genuinely categorised `professor`, and dropping a real defect kind
-    /// costs more than showing one twice.
     pub fn lens_category_tag(&self) -> String {
         let producers = self.named_raisers().join(", ");
         let collapsed = if self.lens == self.category {

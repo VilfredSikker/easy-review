@@ -60,9 +60,6 @@ async function main() {
     return;
   }
 
-  // A launcher spawns the real server exactly once. Two levels deep means the
-  // binary resolved back to this launcher through some shim that cannot be
-  // recognised by inspection, and spawning it again would never end.
   if (LAUNCH_DEPTH >= 2) {
     console.error(
       `easy-review-mcp: er-mcp keeps resolving back to this launcher. ` +

@@ -1,22 +1,4 @@
-//! Load-time findings projection: one pure function folds the general review,
-//! the expert sidecars, the professor file and the arbiter overlay into the
-//! review every consumer reads.
-//!
-//! The stages run in the order the loader applied them in place before this
-//! module existed:
-//!
-//! 1. Backfill lenses on the general review.
-//! 2. Append the accepted-findings artifact, in acceptance order.
-//! 3. Append accepted expert rows, in ascending `expert_id` order.
-//! 4. Merge professor rows.
-//! 5. Clear agent-written providers and restore the accepted artifact's.
-//! 6. Overlay arbiter verdicts last, so they grade every row above.
-//!
-//! Scoped re-review overlays replace their paths in [`ProjectionInputs`]
-//! before stage 1, and validation runs between provenance and the arbiter.
-//! A row added after provenance would keep agent-written providers and miss
-//! the artifact restore. Only validation sits between provenance and the
-//! arbiter; the arbiter stays last so it grades the final rows.
+//! ADR 0058
 
 use super::accepted_findings::AcceptedFinding;
 use super::arbiter::{merge_arbiter_into_review, ArbiterEffect, ArbiterReview, ArbiterRuling};
@@ -32,8 +14,6 @@ pub struct ProjectionInputs<'a> {
     pub accepted: &'a [AcceptedFinding],
     pub experts: &'a [ExpertReview],
     pub professor: Option<&'a ProfessorReview>,
-    /// The arbitrated overlay captured from `arbiter.json`, never a second
-    /// disk read.
     pub arbiter: Option<&'a ArbiterReview>,
     pub validation: Option<&'a ValidationReview>,
     pub current_diff_hash: &'a str,
@@ -78,12 +58,6 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
         }
     }
 
-    // The hash rules differ, and stay as they were before this module:
-    // experts ride along with a general review's own generation (a
-    // selected-files run hashes the filtered diff, which the tab's full diff
-    // never matches); without a general review only the current hash counts,
-    // because the synthesized review is new output; the professor and the
-    // arbiter require the current hash.
     let mut accepted: Vec<&ExpertReview> = experts
         .iter()
         .filter(|expert| expert_hash_accepted(expert, &general_hash, current_diff_hash))
@@ -233,8 +207,6 @@ fn apply_accepted_provenance(review: &mut ErReview, accepted: &[AcceptedFinding]
         .collect();
     for file_review in review.files.values_mut() {
         for finding in &mut file_review.findings {
-            // Provider attribution from review/expert producer JSON is never
-            // authoritative. Only the accepted artifact or the arbiter restores it.
             finding.providers.clear();
             if let Some(providers) = restored.get(finding.id.as_str()) {
                 finding.providers = providers.to_vec();

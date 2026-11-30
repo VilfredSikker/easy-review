@@ -25,9 +25,6 @@ pub struct Evaluation {
     pub failures: Vec<Diagnostic>,
     pub budgeted: Vec<Diagnostic>,
     pub ratchet: RatchetResult,
-    /// Whether every crate was linted. An error in one crate stops its
-    /// dependents from being checked, so their budgeted counts read zero;
-    /// stale reports and baseline writes are refused until the run is whole.
     pub complete: bool,
 }
 

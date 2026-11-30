@@ -152,7 +152,7 @@ function isInteractive(options = {}) {
   if (process.env.CI === "true" || process.env.CI === "1") {
     return false;
   }
-  // bunx often leaves stdin.isTTY false while stdout is a real terminal.
+  // ADR @the-skills-package-is-held-to-the-app@
   return Boolean(process.stdout.isTTY);
 }
 

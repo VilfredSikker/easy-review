@@ -8,12 +8,6 @@ pub fn compute_diff_hash(raw_diff: &str) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// Compute a fast (non-cryptographic) hash for internal change detection.
-///
-/// Much faster than SHA-256 — used for detecting if the diff has changed
-/// between ticks without the overhead of a full cryptographic hash.
-// `DefaultHasher` has no stability guarantee across Rust releases or program runs,
-// so this hash is for in-process change detection only — never persist or compare it across processes.
 pub fn compute_diff_hash_fast(raw_diff: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     raw_diff.hash(&mut hasher);
@@ -24,15 +18,6 @@ pub fn compute_per_file_hashes(raw_diff: &str) -> HashMap<String, String> {
     section_hashes(raw_diff, None)
 }
 
-/// Per-file hashes for the named paths only.
-///
-/// Same sectioning and path extraction as [`compute_per_file_hashes`], but a
-/// section whose file is not wanted is skipped without being accumulated or
-/// hashed. That is the point: a watch-event refresh only needs hashes for the
-/// files whose review state something consults without a user action, and
-/// hashing the rest is the cost this removes.
-///
-/// Hashes for a wanted path are identical to [`compute_per_file_hashes`].
 pub fn compute_per_file_hashes_for(
     raw_diff: &str,
     wanted: &HashSet<String>,

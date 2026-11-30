@@ -1,18 +1,4 @@
-//! `er::impl_cohesion` — an inherent `impl` block that is several types in one.
-//!
-//! The Rust counterpart of desktop-ui's `class-cohesion` rule (LCOM4). Methods
-//! that take `self` are nodes; two are joined when one reaches the other, or
-//! a field the other touches, through `self` (`self.x`, `self.m()`,
-//! `Self::m(..)`). Each connected group never touches another group's state
-//! or methods, so it could be its own type.
-//!
-//! Associated functions (no receiver) are left out: constructors initialise
-//! every field, which would join every group. Trait impls are skipped, since
-//! their methods answer to the trait, and so is `#[cfg(test)]` code.
-//!
-//! `syn` does not parse macro bodies, so `self.x` inside `format!` or
-//! `matches!` is read from the macro's tokens; missing it would split groups
-//! that do share state.
+//! ADR 0038
 
 use std::collections::{HashMap, HashSet};
 
@@ -45,9 +31,6 @@ pub fn impl_cohesion(source: &str, opts: Options) -> Vec<Finding> {
     out
 }
 
-/// An impl under an attribute macro (`#[tool_router]`) is shaped by that
-/// macro's contract, the way a trait impl is: each method is an independent
-/// handler by design.
 fn has_attribute_macro(attrs: &[syn::Attribute]) -> bool {
     const BUILTIN: &[&str] = &["cfg", "cfg_attr", "allow", "expect", "warn", "deny", "doc"];
     attrs

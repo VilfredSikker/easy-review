@@ -1,41 +1,4 @@
-//! Cancellable agent subprocesses.
-//!
-//! Every AI spawn path (background reviews, card AI, tab-local prompts) needs
-//! the same three things: a child process that can be killed on demand, a
-//! cancel flag the worker can poll so it never writes results for a run the
-//! user stopped, and a process *group* so killing the CLI also takes down the
-//! grandchildren it spawned (MCP servers, ripgrep, git).
-//!
-//! ## Ordering
-//!
-//! The sequence below is what a **caller** does; this module supplies the
-//! pieces, not the pipes. It mirrors the arena's, and exists because `Child`
-//! is not `Clone` and the registry lock must not be held across a blocking
-//! `wait`:
-//!
-//! ```ignore
-//! let mut child = handle.spawn(&mut cmd)?;   // own process group + record pid
-//! let id = child.id();
-//! let stdout = child.stdout.take();          // pipes first…
-//! handle.register(child);                    // …then hand ownership over
-//! let (out, err) = read_pipes_concurrently(stdout, stderr);   // caller's own
-//! let child = handle.take_child(id).expect("registered");
-//! let status = handle.wait_for(child)?;      // waits, then marks finished
-//! if handle.is_cancelled() { return Err(cancelled()); }   // ← the verdict
-//! ```
-//!
-//! [`AgentRunHandle::wait_for`] exists so marking the run finished cannot be
-//! forgotten alongside the wait: skipping it leaves `kill` free to signal a
-//! pid the OS may since have recycled.
-//!
-//! ## The single-writer rule
-//!
-//! [`AgentRunHandle::kill`] only sets the flag and signals the process. It
-//! never records an outcome. The worker that owns the child decides the
-//! outcome exactly once, after `wait()` returns, by consulting
-//! [`AgentRunHandle::is_cancelled`]. That split is what makes "never both
-//! write a reply and report cancelled" provable rather than a race: whoever
-//! reads the flag last still sees a single consistent verdict.
+//! ADR @agent-runs-are-killed-as-a-process-group@
 
 #[cfg(any(unix, windows))]
 use std::process::Stdio;
@@ -114,31 +77,17 @@ pub fn is_run_timed_out(err: &anyhow::Error) -> bool {
 #[derive(Debug)]
 pub struct AgentRunHandle {
     cancel: AtomicBool,
-    /// Set by the worker once it has reaped the child. After this, `kill` must
-    /// not signal the recorded pid: reaping frees the pid for reuse, so a
-    /// signal sent now could land on an unrelated process group.
     finished: AtomicBool,
-    /// The process group `spawn` created, when it created one. Only ever set
-    /// by `spawn`; a child handed over by `register` leads no group, and
-    /// signalling `-pid` for it would target whatever group owns that number —
-    /// which on a bad day is er's own.
     pgid: Mutex<Option<i32>>,
     children: Mutex<Vec<Child>>,
     pid: Mutex<Option<i32>>,
     timed_out: AtomicBool,
-    /// Set by the runner once it holds a slot and is about to spawn. Under
-    /// its lock, so a stop that is only for a run still waiting and the
-    /// runner's step past the wait cannot both win.
     launched: Mutex<bool>,
 }
 
 const TIMEOUT_POLL: Duration = Duration::from_millis(100);
 
 impl AgentRunHandle {
-    /// Handles are always shared, so there is no plain-`Self` constructor and
-    /// deliberately no `Default`: a lone handle could never be `kill`ed from
-    /// another thread, and `Arc::new(AgentRunHandle::default())` would hand
-    /// out exactly that.
     pub fn new() -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self {
             cancel: AtomicBool::new(false),
@@ -151,17 +100,6 @@ impl AgentRunHandle {
         })
     }
 
-    /// Kill the run if it is still going `limit` after this call.
-    ///
-    /// A watchdog thread rather than a deadline polled inside the worker,
-    /// because the hang this exists for is an agent that never closes its
-    /// stdout — which blocks the caller's reader threads *before* it ever
-    /// reaches a `wait`. Polling there would never run. Killing the process
-    /// group closes the pipes, so the watchdog unblocks whichever stage is
-    /// stuck, not just the wait.
-    ///
-    /// Idempotent and safe to call once per run; `limit` of zero arms nothing,
-    /// which is how a caller disables it.
     pub fn arm_timeout(self: &Arc<Self>, limit: Duration) {
         if limit.is_zero() {
             return;
@@ -178,8 +116,6 @@ impl AgentRunHandle {
             if handle.is_finished() {
                 return;
             }
-            // Set before signalling: the worker's verdict reads this after
-            // `wait` returns, and the signal is what makes it return.
             handle.timed_out.store(true, Ordering::SeqCst);
             handle.kill();
         });
@@ -250,13 +186,6 @@ impl AgentRunHandle {
         status
     }
 
-    /// [`Self::wait_for`] for callers that want the pipes collected too.
-    ///
-    /// A separate method rather than `wait_for` plus the callers reading pipes
-    /// themselves, because `wait_with_output` drains stdout and stderr
-    /// *concurrently*. Reading them in sequence deadlocks as soon as the child
-    /// fills the buffer of the pipe nobody is reading yet — which for an agent
-    /// writing a JSON event per line is not a large amount of output.
     pub fn wait_for_output(&self, child: Child) -> std::io::Result<std::process::Output> {
         let out = child.wait_with_output();
         self.mark_finished();
@@ -286,17 +215,6 @@ impl AgentRunHandle {
         Some(kids.remove(idx))
     }
 
-    /// Stop the run: set the flag, then signal the process.
-    ///
-    /// The flag is set *first*, and unconditionally, so any worker about to
-    /// record an outcome already sees it even if every signal below fails.
-    /// Idempotent, and harmless after the run finished.
-    ///
-    /// Takes no lock the caller owns and never re-enters caller state, so it
-    /// is safe to call from any thread. It does fork `kill`, though, so
-    /// AGENTS.md's "never hold the app mutex during network or subprocess
-    /// work" applies the usual way: a caller holding a long-lived lock should
-    /// clone the handle, release the lock, then call this.
     pub fn kill(&self) {
         self.cancel.store(true, Ordering::SeqCst);
 
@@ -306,14 +224,6 @@ impl AgentRunHandle {
 
         let pid = *self.pid.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pid) = pid {
-            // SIGTERM so a well-behaved CLI can clean up, then SIGKILL
-            // immediately: these agents are read-only, so there is no state
-            // worth waiting for, and a grace period would need a timer thread
-            // plus a pid-reuse guard for no benefit.
-            //
-            // Signal the group only when this handle created one. A child that
-            // arrived via `register` leads no group, so `-pid` names someone
-            // else's, and the pid is signalled directly instead.
             let pgid = *self.pgid.lock().unwrap_or_else(|e| e.into_inner());
             match pgid {
                 Some(pgid) => {
@@ -327,11 +237,6 @@ impl AgentRunHandle {
             }
         }
 
-        // Reaches children the worker has not taken out yet — between
-        // `register` and `take_child`, and on a non-unix target, where the
-        // signal above is a no-op and this loop is the only kill that lands.
-        // Once the worker holds the child for `wait`, the pid signal above is
-        // what reaches it.
         let mut kids = self.children.lock().unwrap_or_else(|e| e.into_inner());
         for child in kids.iter_mut() {
             let _ = child.kill();
@@ -339,31 +244,11 @@ impl AgentRunHandle {
     }
 }
 
-/// A handle dropped before its run finished means nothing else is going to
-/// stop it: the worker panicked, or the app is shutting down. Kill, so the CLI
-/// tree is not orphaned.
-///
-/// This fires only when the *last* clone drops, and never after
-/// `mark_finished`, so the normal completion path is unaffected.
-///
-/// Two consequences worth knowing at a call site:
-///
-/// - **It cancels the run.** The flag is set, so a worker that is mid-flight
-///   will find `is_cancelled()` true after its `wait` and report the run
-///   stopped, discarding whatever it produced. That is the right reading of
-///   "nobody holds this handle any more", but it is a decision, not a no-op.
-/// - **It forks `kill`.** Avoid dropping a live handle while holding a lock
-///   you would mind holding across a subprocess; dropping a *finished* one
-///   signals nothing and is free.
 impl Drop for AgentRunHandle {
     fn drop(&mut self) {
         if !self.is_finished() {
             self.kill();
         }
-        // Reap whatever we still own. `kill` leaves children as zombies and no
-        // worker is left to collect them once the handle is gone. Draining
-        // *after* the waits keeps this clear of the arena's mistake — that one
-        // cleared unreaped children, which is a zombie leak.
         let mut kids = self.children.lock().unwrap_or_else(|e| e.into_inner());
         for child in kids.iter_mut() {
             let _ = child.wait();
@@ -382,17 +267,6 @@ fn signal_pid(pid: i32, sig: &str) {
     signal(&pid.to_string(), sig);
 }
 
-/// `kill -s <sig> -- <target>`.
-///
-/// `--` stops a negative target being parsed as an option, which some `kill`
-/// builds require.
-///
-/// Both candidates are absolute so a GUI launch with a thin `PATH` still finds
-/// one, and so a shadowing `kill` earlier on `PATH` can never be picked up.
-/// Shelling out is the only option: std exposes no signalling API and this
-/// crate deliberately carries no `libc`/`nix` dependency. If neither binary
-/// can be launched, the caller's registered-children loop is the only kill
-/// that lands.
 #[cfg(unix)]
 fn signal(target: &str, sig: &str) {
     for bin in ["/bin/kill", "/usr/bin/kill"] {
@@ -408,9 +282,6 @@ fn signal(target: &str, sig: &str) {
     }
 }
 
-/// Windows has no process groups, but `taskkill /T` walks the child tree,
-/// which is the same thing the group signal buys on unix. So the group call is
-/// a no-op and the pid call carries the weight.
 #[cfg(windows)]
 fn signal_group(_pid: i32, _sig: &str) {}
 
@@ -602,14 +473,6 @@ mod tests {
         assert!(!handle.is_timed_out());
     }
 
-    /// After reaping, the pid is free for reuse, so `kill` must stop
-    /// signalling — but it must still set the flag, because the worker's
-    /// verdict comes from the flag and a stop that raced completion must not
-    /// silently evaporate.
-    ///
-    /// The child is deliberately left unreaped and alive to stand in for
-    /// whatever process may since have inherited the pid: it surviving the
-    /// kill is what proves no signal was sent.
     #[cfg(unix)]
     #[test]
     fn kill_after_finish_sets_the_flag_without_signalling() {
@@ -645,13 +508,6 @@ mod tests {
         assert!(h.is_finished());
     }
 
-    /// The point of the process group: a grandchild the CLI spawned must die
-    /// too. Before this module, killing only the direct child left it running.
-    ///
-    /// The child is taken out before the kill, exactly as a worker does before
-    /// `wait`, so the registered-children fallback is empty and the group
-    /// signal is the only mechanism that can reach it. That is the real path,
-    /// and it is what makes this test meaningful rather than incidental.
     #[cfg(unix)]
     #[test]
     fn kill_takes_down_grandchildren_in_the_group() {
@@ -775,12 +631,6 @@ mod tests {
         false
     }
 
-    /// Signal-0 probe on a single **pid** (positive), not a process group.
-    ///
-    /// Deliberately positive: the grandchild here is not a group leader, so a
-    /// `-pid` probe would test for a group that never existed and report
-    /// "dead" no matter what — which is exactly how an earlier version of this
-    /// test passed while proving nothing.
     #[cfg(unix)]
     fn proc_alive(pid: i32) -> bool {
         Command::new("/bin/kill")
@@ -860,14 +710,6 @@ mod tests {
         drop(handle);
     }
 
-    /// Dropping the last clone of a live handle stops the run, so a worker
-    /// that panicked mid-flight cannot orphan the CLI tree.
-    ///
-    /// The child is 30s from writing a marker file. Observing the *marker*
-    /// rather than the process is deliberate: `Drop` reaps its children, so
-    /// "the process is gone" is true either way — without the kill it is
-    /// merely true 30 seconds later, once the child has finished the job the
-    /// drop was supposed to prevent.
     #[cfg(unix)]
     #[test]
     fn drop_of_a_live_handle_kills_the_child() {

@@ -1,18 +1,3 @@
-//! The MCP contract as a skill sees it: the `er-mcp` binary is started for
-//! each scenario with its own storage root and home under a temp dir, driven
-//! over stdio, and its JSON-RPC replies are compared with the goldens in
-//! `tests/contract/goldens/`.
-//!
-//! The policy these goldens hold (README, "Stability policy") lets a reply
-//! gain keys and a tool gain optional arguments. A golden that changes for
-//! any other reason is a break of the contract. `ER_UPDATE_GOLDENS=1`
-//! records them; a re-record is a reviewed change, named up front in its PR.
-//!
-//! Every child runs with a fake `gh` first on its `PATH`. It serves the
-//! fixtures listed in `tests/contract/gh/index.tsv` and logs any other call,
-//! and a scenario that made a logged call fails even when the tool swallowed
-//! the error.
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -314,9 +299,6 @@ fn mask_clocks(value: &mut Value) {
     }
 }
 
-/// `value` with every object's keys in sorted order. serde_json keeps
-/// insertion order when another crate in the build turns on
-/// `preserve_order`, so the goldens fix one order for both builds.
 pub fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(map) => {

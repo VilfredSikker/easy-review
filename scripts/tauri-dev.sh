@@ -25,9 +25,6 @@ if [[ -n "$LOGS" ]]; then
   export ER_LOG="$LOGS"
 fi
 
-# Pick a free dev-server port (start at 5183, the default), so a stale server
-# holding 5183 doesn't block launch. Vite (VITE_DEV_PORT) and Tauri (devUrl)
-# are both pointed at the same chosen port so the webview loads the right server.
 find_free_port() {
   local port="$1"
   local max=$((port + 20))

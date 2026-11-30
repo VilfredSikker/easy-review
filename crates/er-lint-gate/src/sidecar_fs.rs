@@ -1,13 +1,3 @@
-//! `er::sidecar_fs` — a direct filesystem call in a file that must go through
-//! the artifact store.
-//!
-//! `deny` is a grow-only list of workspace-relative paths. Inside one of them,
-//! a path expression rooted at `std::fs::` or `fs::`, or a `File::` /
-//! `OpenOptions::` call, is an error: those files read and write sidecars
-//! through `er_store::ArtifactStore`, which owns the envelope, the lock and the
-//! tmp+rename write. Test code (`#[cfg(test)]` and `#[test]`) is exempt, since
-//! a test may stage a broken file on disk.
-
 use std::collections::BTreeMap;
 
 use syn::spanned::Spanned;
@@ -75,9 +65,6 @@ pub fn findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Turn findings into gate diagnostics, only for the files on the deny list.
-/// The list grows as modules move to the store; an entry with no findings is
-/// not stale, because a later migration may add the file before its calls do.
 pub fn evaluate(
     findings_by_file: &BTreeMap<String, Vec<Finding>>,
     deny: &[String],

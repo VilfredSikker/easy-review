@@ -1,15 +1,3 @@
-//! `er::headless_graph` — er-service's own graph stays headless.
-//!
-//! `build-service-headless` cannot see a front-end effect turned on in
-//! er-service's own graph: an extra feature still compiles. The front ends
-//! turn `watch` and `highlight` on through er-service's features, so no normal
-//! dependency of er-service may. This check asks cargo whether `notify` (the
-//! watcher) or `syntect` (the highlighter) is reachable from er-service
-//! through normal dependencies, and fails when either is.
-//!
-//! `cargo tree -i <package>` answers "did not match any packages" when the
-//! package is not in the selected graph, which is the passing case.
-
 use crate::diagnostics::Diagnostic;
 
 pub const CODE: &str = "er::headless_graph";

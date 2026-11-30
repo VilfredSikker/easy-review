@@ -10,14 +10,6 @@ pub struct ErQuestions {
     pub questions: Vec<PrivateAnnotation>,
 }
 
-// ── notes.json — local actionable notes ──
-//
-// Notes are private (never pushed to GitHub) like questions, but framed as
-// instructions to hand off to a coding agent. They reuse the `PrivateAnnotation`
-// shape so all comment machinery (anchoring, replies, staleness) works
-// unchanged; the separate file + `n-` id prefix keep them distinct from
-// questions.
-
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErNotes {
     pub version: u32,
@@ -95,9 +87,6 @@ pub const AI_ACTION_ASK: &str = "ask";
 pub const AI_ACTION_ELABORATE: &str = "elaborate";
 
 impl PrivateAnnotation {
-    /// Anchored to a line of the document rather than a hunk: written from the
-    /// desktop preview on a line the diff does not show. Relocation searches
-    /// hunks, so it would mark these lost on every pass; it leaves them alone.
     pub fn is_document_anchor(&self) -> bool {
         self.hunk_index.is_none() && self.line_start.is_some()
     }
@@ -203,14 +192,6 @@ fn default_anchor_status() -> String {
 fn default_author() -> String {
     "You".to_string()
 }
-
-// ── Artifact kinds ──
-//
-// Agents still author these three files, but they cannot write them into the
-// store directly: a payload without an envelope reads as unreadable. The agent
-// writes its output into the job's staging directory, and the host commits that
-// output through the store, which adds the envelope, so the store only ever
-// sees its own shape.
 
 impl Artifact for ErQuestions {
     const KIND: &'static str = "questions";

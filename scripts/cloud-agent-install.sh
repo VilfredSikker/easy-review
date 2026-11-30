@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Only runs `rustup update` when stable is older than MIN_RUST_VERSION.
-# Unconditional updates fail on overlayfs when RUSTUP_HOME=/usr/local/rustup (EXDEV on rename).
+# ADR @dev-tooling-works-around-its-hosts@
 set -euo pipefail
 
 MIN_RUST_VERSION="${MIN_RUST_VERSION:-1.88.0}"

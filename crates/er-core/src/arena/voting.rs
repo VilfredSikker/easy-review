@@ -3,11 +3,6 @@ use crate::panel::Agreement;
 use crate::review::RiskLevel;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The agreement signal over one round's ballots.
-///
-/// `propose`, `keep`, `escalate` and `lower` all say the claim is real;
-/// `drop`, `merge`, `flag` and `abstain` do not back it. A reviewer counts
-/// once however many ballots it casts for the same claim.
 pub fn quorum<'a>(votes: impl IntoIterator<Item = (&'a str, &'a Ballot)>) -> Agreement {
     let mut backers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for (finding, ballot) in votes {
@@ -49,7 +44,6 @@ const fn backs(vote: &Vote) -> bool {
     )
 }
 
-/// Majority severity from cross-check votes in round `round`; ties break toward higher severity.
 pub fn severity_from_cross_check(
     findings: &mut [ArenaFinding],
     ballots: &[(String, super::schema::Round2Output)],
@@ -163,11 +157,6 @@ pub fn apply_round3_verdicts(
             continue;
         };
         let verdict = parse_verdict(&v.verdict, v.merged_into.as_deref());
-        // A merge folds one claim into another, so the survivor answers for
-        // every producer that raised either — CONTEXT.md's "a finding merged
-        // from several producers carries all of them". Without this the
-        // survivor under-reports, and the merged finding is the one that
-        // disappears.
         if let Verdict::Merged { into } = &verdict {
             if !f.raised_by.is_empty() {
                 inherited.push((into.clone(), f.raised_by.clone()));

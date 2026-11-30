@@ -118,11 +118,6 @@ pub fn findings_from_round1(
     out
 }
 
-/// Record `severity` for `round`, keeping whichever is worse.
-///
-/// Three callers need this — round-1 assembly, the seeded dedupe's id merge, and
-/// its group collapse — and a merge that quietly downgraded a severity is the
-/// kind of bug that only shows up as a finding nobody looked at.
 pub fn raise_severity(finding: &mut ArenaFinding, round: u8, severity: RiskLevel) {
     let worse = finding
         .severity_by_round

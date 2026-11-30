@@ -61,7 +61,6 @@ fn pass1_exact(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocatio
         }
     }
 
-    // Only return Relocated from pass1 if the content is unique
     if matches.len() == 1 {
         Some(RelocationResult::Relocated {
             new_hunk_index: matches[0].0,
@@ -176,10 +175,6 @@ fn pass3_fuzzy(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocatio
     }
 
     if let Some((best_hunk_idx, best_line)) = best {
-        // Proximity guard: a match that only barely meets the threshold is likely a false
-        // positive in files with repetitive structure (JSON, YAML, protobuf). If the best
-        // candidate is more than 50 lines away and only matched the minimum required context
-        // lines, treat it as Lost rather than silently attaching to the wrong location.
         if let Some(original_line) = anchor.line_start {
             let distance = (best_line as isize - original_line as isize).unsigned_abs();
             if distance > 50 && best_score <= min_required {
@@ -198,7 +193,6 @@ fn pass3_fuzzy(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocatio
 
 fn relocate_hunk_level(anchor: &CommentAnchor, diff_file: &DiffFile) -> RelocationResult {
     if anchor.hunk_header.is_empty() {
-        // No header to verify identity — can't confirm the hunk at the same index is the same one
         let _ = diff_file;
         return RelocationResult::Lost;
     }

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Mutation testing is deliberately NOT scheduled: it is expensive, so we run
-# it on demand and let this check tell us when the log has gone stale.
 set -eu
 
 LOG="$(cd "$(dirname "$0")/.." && pwd)/quality/mutants-last-run.txt"

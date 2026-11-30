@@ -1,18 +1,4 @@
-//! `er::store_bytes` — a public byte-writing API on the artifact store.
-//!
-//! The store writes a kind through its typed value, so the version, envelope
-//! and shape rules apply. Recovery needs to put back bytes it read, but a
-//! public function taking both a byte buffer and a store selector
-//! (`ArtifactKey`, `Scope`, `RelPath`, a snapshot) would let any caller put
-//! arbitrary bytes at a registered kind's path. Recovery exposes snapshots and
-//! backups instead, so this rule rejects the old shape if it grows back.
-//!
-//! A byte parameter named `expected` does not count: it is the comparison
-//! value of a compare-and-swap, never the written value. Plain paths
-//! (`&Path`) do not count either: `er_store::atomic::write_atomic` is the
-//! store's low-level writer, and the engine's sidecar-fs deny list is what
-//! keeps callers from aiming it at an artifact. Test code (`#[cfg(test)]` and
-//! `#[test]`) is exempt.
+//! ADR 0062
 
 use std::collections::BTreeMap;
 

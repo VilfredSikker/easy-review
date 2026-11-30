@@ -1,16 +1,3 @@
-//! `er::comment_boundary` — a hand-built GitHub comment intent.
-//!
-//! A private annotation reaches GitHub only through `ai::promote`, which is the
-//! one conversion the write path accepts. The comment write types are built in
-//! a few boundary files, listed in `allow`; a construction anywhere else is an
-//! error. The list may only shrink, because an entry with no findings fails as
-//! stale.
-//!
-//! Only *expressions* count. A struct definition is an item, a destructuring
-//! `let NewLineComment { .. } = comment` is a pattern, and a `use` import names
-//! the type without building it. Test code (`#[cfg(test)]` and `#[test]`) is
-//! exempt.
-
 use std::collections::BTreeMap;
 
 use syn::spanned::Spanned;
@@ -103,9 +90,6 @@ fn comment_type(path: &Path, impl_owner: Option<&str>) -> Option<String> {
     }
 }
 
-/// A guarded construction inside a macro's token stream, e.g.
-/// `vec![NewGitHubComment::Line { .. }]`. `syn` does not parse macro tokens as
-/// expressions, so the tokens are walked directly.
 fn macro_comment_type(
     tokens: proc_macro2::TokenStream,
     impl_owner: Option<&str>,

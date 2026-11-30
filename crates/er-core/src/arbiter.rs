@@ -71,16 +71,7 @@ pub struct ArbiterEffect {
     pub dropped: usize,
     pub merged: usize,
     pub regraded: usize,
-    /// Findings the arbiter looked at and let stand.
-    ///
-    /// Counted even though nothing about those findings changed: it is the only
-    /// evidence that a pass ran at all when the arbiter agreed with every
-    /// producer, and the confidence gate tightens on whether the diff has been
-    /// graded rather than on how many findings moved.
     pub kept: usize,
-    /// Verdicts that matched no finding. Non-zero means the file and the review
-    /// disagree — a stale hash, or keys that moved — and the pass did nothing.
-    /// Without this, a silent no-op looks exactly like a clean result.
     pub unmatched: usize,
 }
 
@@ -94,28 +85,10 @@ impl ArbiterEffect {
     }
 }
 
-/// Whether an `AiResponse` is an arbiter ruling rather than a validation reply.
-///
-/// `regrade_response` assigns the `arbiter-` prefix, and the desktop reads that
-/// prefix to tag a finding's response trail, so the format is a contract
-/// between the crates. `a_regrade_is_tagged_as_the_arbiters_own` pins it, and
-/// it is a predicate rather than a sentence match so no reader has to parse
-/// what the arbiter happened to write.
 pub fn is_arbiter_ruling(response: &AiResponse) -> bool {
     response.id.starts_with("arbiter-")
 }
 
-/// Apply `arbiter` to `review` in place.
-///
-/// Matching runs on the same key `arena::seeded` grouped on —
-/// `sha1(file + line + canonical(title))`. An unchanged claim at an unchanged
-/// anchor keeps its verdict across re-runs; a reworded claim, or one whose
-/// anchor moved, gets a new key and its old verdict is orphaned rather than
-/// applied to something the arbiter never read.
-///
-/// A verdict is only applied when the arbiter's `diff_hash` is the diff the
-/// review was written against — grading a diff that has since moved would be
-/// the same theatre as gating on an unverified self-report.
 pub fn merge_arbiter_into_review(review: &mut ErReview, arbiter: &ArbiterReview) -> ArbiterEffect {
     let mut effect = ArbiterEffect::default();
     if arbiter.diff_hash != review.diff_hash {
@@ -136,18 +109,10 @@ pub fn merge_arbiter_into_review(review: &mut ErReview, arbiter: &ArbiterReview)
             let Some(verdict) = by_id.get(id.as_str()) else {
                 continue;
             };
-            // Two rows can share a key — the expert merge does not dedupe, so a
-            // claim two experts raised is two review rows. The verdict applies to
-            // both so the display stays consistent, but it is *one* ruling, and
-            // the counters say so rather than reporting it twice.
             let first_application = matched.insert(verdict.id.as_str());
             apply_verdict(finding, verdict, &mut effect, first_application);
         }
     }
-    // A verdict that matched nothing is the tell that the two sides disagree
-    // about the diff or the keys — the pass did nothing, and silence would let
-    // that read as "everything was fine". Counted over the verdicts as written,
-    // so a duplicated id in the file cannot flatter the total.
     effect.unmatched = arbiter
         .verdicts
         .iter()
@@ -174,11 +139,6 @@ fn apply_verdict(
         finding.providers = verdict.providers.clone();
     }
 
-    // A ruling that hides the finding settles its confidence outright, so the
-    // regrade is skipped: recording "regraded from tentative to confirmed" on a
-    // finding the arbiter then dropped would describe a grade nothing reads.
-    // `Confidence::Dropped` is also what `is_active()` reads, so a ruling the
-    // reviewer should stop acting on has to land there whichever it was.
     match verdict.verdict {
         ArbiterRuling::Dropped => {
             finding.confidence = Confidence::Dropped;
@@ -214,9 +174,7 @@ fn apply_verdict(
     }
 }
 
-/// The response row a regrade appends. Its `arbiter-` prefix is the tag the
-/// desktop reads to recognise the arbiter's own reply, so the format is a
-/// cross-crate contract rather than a private detail.
+// ADR 0035
 pub fn regrade_response(
     finding: &Finding,
     confidence: Confidence,

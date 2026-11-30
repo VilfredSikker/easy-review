@@ -13,7 +13,6 @@ const { platformPackage } = require("./platform.js");
 
 const LAUNCHER = path.resolve(__dirname, "..", "bin", "er-mcp.js");
 const PLATFORM_PKG = platformPackage();
-// `which` only exists on the hosts the platform packages cover.
 const SKIP = !PLATFORM_PKG || process.platform === "win32";
 
 const tmpDirs = [];
@@ -245,8 +244,6 @@ describe("ensureBinary", () => {
       clearBinaryEnv();
       const dir = tmpDir();
       const binary = path.join(dir, "er-mcp");
-      // Larger than any shim, and naming the launcher entry, so only the size
-      // gate keeps it from being mistaken for one.
       fs.writeFileSync(binary, `#!/bin/sh\n# ${LAUNCHER}\n${"#".repeat(20 * 1024)}\n`, {
         mode: 0o755,
       });

@@ -1,16 +1,3 @@
-//! `er::registry` — a stored kind that no front end registers, or a
-//! registered kind nothing reads.
-//!
-//! The rule scans every crate source (test items are exempt). It collects
-//! three facts: `impl Artifact for T` with its `KIND`/`FILE` literals, the
-//! typed registrations (`register::<T>()`, `register_text(kind, file)`), and
-//! the typed store calls (`ArtifactKey::<T>`, `key::<T>`, `read_found::<T>`,
-//! …). A type counts as read when it appears in a function that also makes a
-//! store read call, because most keys are bound to a local before use.
-//!
-//! There is no allow list: a kind the rule cannot see is fixed in the
-//! composition, not exempted here.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use syn::spanned::Spanned;
@@ -186,9 +173,6 @@ impl<'ast> Visit<'ast> for Scanner {
 }
 
 impl Scanner {
-    /// Mark the types a store-reading function returns: a loader's return
-    /// type is the kind it loaded. A type that only appears as a parameter is
-    /// not a read, so a signature mention cannot satisfy the reader check.
     fn record_return_types(&mut self, output: &syn::ReturnType) {
         let syn::ReturnType::Type(_, ty) = output else {
             return;
@@ -280,9 +264,6 @@ fn segment_type(arguments: &PathArguments) -> Option<String> {
     }
 }
 
-/// Text artifacts count as used only when a `RelPath` literal reaches a
-/// `read_text`/`write_text` call, directly or through a local binding. A
-/// `delete_text` over a host file is cleanup, not a use.
 fn text_uses_in_block(block: &syn::Block) -> Vec<TextUse> {
     struct Collector {
         bindings: HashMap<String, (String, usize)>,

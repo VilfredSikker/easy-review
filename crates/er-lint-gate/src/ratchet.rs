@@ -1,8 +1,3 @@
-//! Per-file, per-lint counts compared against a baseline that may only shrink.
-//!
-//! The file format matches the desktop UI's `eslint-warning-budget.json`, so
-//! both halves of the repo read the same way: `{ file: { lint: { count } } }`.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

@@ -1207,7 +1207,6 @@ impl ErMcp {
                 tokio::task::spawn_blocking(move || resolve_question_in_dir(&er_dir, &id))
             }
             "note" => tokio::task::spawn_blocking(move || resolve_note_in_dir(&er_dir, &id)),
-            // ADR 0009: findings are AI-owned and the reviewer removes them.
             "finding" => {
                 return Err(tool_err(
                     "findings cannot be resolved over MCP; reply with pr_feedback_reply and \
@@ -1416,9 +1415,7 @@ impl ErMcp {
 }
 
 impl ErMcp {
-    /// The macro-generated `list_tools` leaves `ttlMs` and `cacheScope` out,
-    /// though 2026-07-28 requires both. Defining `list_tools` stops the macro
-    /// generating one. Remove this once rmcp fills the fields itself.
+    // ADR 0075
     fn tool_list(&self) -> ListToolsResult {
         ListToolsResult::with_all_items(self.tool_router.list_all())
             .with_ttl_ms(0)

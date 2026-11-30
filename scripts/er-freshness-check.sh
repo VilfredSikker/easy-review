@@ -5,7 +5,6 @@ set -euo pipefail
 BASE="$1"
 shift
 
-# Validate base branch is a real ref (prevents injection from crafted .er/review.json)
 if ! git rev-parse --verify "$BASE" >/dev/null 2>&1; then
   echo "error: invalid base branch '$BASE'" >&2
   exit 1

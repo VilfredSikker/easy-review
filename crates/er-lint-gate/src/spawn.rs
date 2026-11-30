@@ -1,10 +1,3 @@
-//! `er::git_spawn` — a program spawn outside the crate that owns it.
-//!
-//! The rule is generic over the program name so one implementation covers the
-//! git and gh gates. `home` is the crate that may spawn it, and `allow` lists
-//! files that still do; the list may only shrink, because an entry with no
-//! findings fails as stale.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use syn::spanned::Spanned;

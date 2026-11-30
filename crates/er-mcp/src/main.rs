@@ -1,4 +1,3 @@
-// stdout is the JSON-RPC channel: one stray print breaks every client.
 #![deny(clippy::print_stdout)]
 
 mod projects;

@@ -40,9 +40,6 @@ export default tseslint.config(
     ignores: ["node_modules", "dist", "storybook-static", ".tmp"],
   },
   {
-    // Written by `just protocol-gen` from the Rust wire types: a lint fix here
-    // would be overwritten, and `just protocol-check` holds the files to the
-    // generator's output. svelte-check still type-checks them.
     ignores: ["src/lib/protocol/generated/**", "src/lib/types.ts"],
   },
   {
@@ -74,8 +71,7 @@ export default tseslint.config(
 
   {
     rules: {
-      // TypeScript already reports undefined names; no-undef misfires on
-      // type-only names, ambient globals and Svelte 5 runes.
+      // ADR 0038
       "no-undef": "off",
 
       eqeqeq: ["error", "smart"],
@@ -95,11 +91,6 @@ export default tseslint.config(
       radix: "error",
       "no-console": ["error", { allow: ["warn", "error", "info", "debug"] }],
       "no-unmodified-loop-condition": "error",
-      // Probed and left off, because every hit was an idiom they misread:
-      // no-return-assign (`onclick={() => (open = false)}`),
-      // no-promise-executor-return (`new Promise((r) => requestAnimationFrame(r))`),
-      // svelte/no-top-level-browser-globals (a Tauri webview has no SSR, so
-      // top-level `window` is always defined).
 
       curly: ["error", "multi-line"],
       "no-else-return": "error",
@@ -124,8 +115,7 @@ export default tseslint.config(
           ignoreRestSiblings: true,
         },
       ],
-      // Off: a bare read (`diffFileCollapse.revision;`) is how a Svelte 5
-      // effect or $derived.by subscribes to state it does not otherwise use.
+      // ADR 0038
       "@typescript-eslint/no-unused-expressions": "off",
       "@typescript-eslint/consistent-type-imports": [
         "error",
@@ -165,7 +155,6 @@ export default tseslint.config(
     },
   },
   {
-    // Svelte props destructure with `let`; svelte/prefer-const understands runes.
     files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
     rules: {
       "prefer-const": "off",
@@ -173,23 +162,16 @@ export default tseslint.config(
     },
   },
   {
-    // Dev CLIs print to stdout by design, and the dev loggers are the one
-    // place app code reaches console.log (gated by ER_LOG groups).
     files: ["scripts/**", "src/lib/dev/log.ts", "src/lib/arena/log.ts"],
     rules: { "no-console": "off" },
   },
   {
-    // The one markdown renderer: markdown.ts escapes every text run before it
-    // reaches {@html}. New {@html} anywhere else stays an error.
+    // ADR 0038
     files: ["src/lib/components/ui/MarkdownText.svelte"],
     rules: { "svelte/no-at-html-tags": "off" },
   },
 
   {
-    // A file or class is flagged when its code falls into groups that never
-    // reference each other, and the warning names the groups: that list is the
-    // split (scripts/eslint-rules/). There is deliberately no file-length cap,
-    // because a length cap splits one coherent idea across two files.
     plugins: { er },
     rules: {
       "er/module-cohesion": ["warn", { maxGroups: 2, minGroupLines: 60 }],
@@ -203,8 +185,6 @@ export default tseslint.config(
     },
   },
   {
-    // Tests and stories probe shapes loosely, stub freely, and group by
-    // describe block rather than by responsibility.
     files: ["**/*.test.ts", "src/lib/stories/**"],
     rules: {
       "@typescript-eslint/no-non-null-assertion": "off",

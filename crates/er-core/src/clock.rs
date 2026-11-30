@@ -1,9 +1,3 @@
-//! The wall clock as epoch numbers.
-//!
-//! The one place a crate reads `SystemTime::now()` for a stored or compared
-//! timestamp. A clock set before 1970 reads as 0, so a caller never sees an
-//! error for a fault it cannot act on.
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_epoch_ms() -> u64 {

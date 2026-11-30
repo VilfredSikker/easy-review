@@ -55,8 +55,5 @@ pub struct DiffFile {
     pub dels: usize,
     pub compacted: bool,
     pub raw_hunk_count: usize,
-    /// Git's `similarity index N%` for a rename or copy; `None` for every other
-    /// status. Kept beside `status` rather than inside `FileStatus::Renamed` so
-    /// the many matches on that variant do not change shape.
     pub similarity: Option<u8>,
 }

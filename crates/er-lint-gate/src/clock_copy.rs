@@ -1,15 +1,4 @@
-//! `er::clock_copy` — a second wall-clock helper.
-//!
-//! `er_core::clock` holds the one `now_epoch_ms` and the one `now_epoch_secs`.
-//! A crate that wants the time calls them, so the pre-epoch fallback and the
-//! integer width are decided once. This rule fails a function with one of the
-//! helper names and no parameters beyond `self` anywhere else, tests included: a
-//! test that needs the time calls `er_core::clock` too. A converter that takes a
-//! `SystemTime` is not a clock read and is not flagged.
-//!
-//! It reads names, not bodies. A formatter that renders the time, an id built
-//! from the milliseconds and a monotonic `Instant` counter are not helpers
-//! and keep their own names.
+//! ADR @er-core-does-no-io-and-owns-the-clock@
 
 use std::collections::BTreeMap;
 

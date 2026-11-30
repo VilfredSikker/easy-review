@@ -1,13 +1,4 @@
-//! `er::agent_spawn` — a program spawn outside the agent runtime or a reviewed
-//! OS-launch module.
-//!
-//! `crates/er-agent` owns the process runtime. Every other spawn is an OS
-//! handoff (clipboard, editor, file manager, tar), and those are whole files,
-//! listed under `agent-spawn-os-launch`. There is no allow list: an agent call
-//! site outside `er-agent` is an error. A literal `git` or `gh` spawn is left
-//! to `er::git_spawn` / `er::gh_spawn`. Test code (`#[cfg(test)]` and
-//! `#[test]`) is exempt, and so is the reviewed test-support module, which
-//! compiles only under `test` or a `test-support` feature.
+//! ADR 0021
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,9 +16,6 @@ pub const HOME: &str = "crates/er-agent";
 
 const TOOL_CRATES: [&str; 2] = ["crates/er-lint-gate", "crates/er-crap"];
 
-/// Test scaffolding that compiles only under `test` or a `test-support`
-/// feature. The path is exact, so a normal module cannot borrow the exemption
-/// by name.
 const TEST_SUPPORT_FILES: [&str; 1] = ["crates/er-engine/src/test_support.rs"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,9 +51,6 @@ impl<'ast> Visit<'ast> for SpawnFinder<'_> {
                 message: message_for(call.args.first()),
             });
         }
-        // A matching path callee was just reported; walking it again would
-        // report the same call twice. Every other callee still gets visited,
-        // because an immediately invoked closure keeps its body there.
         let func: &Expr = &call.func;
         match func {
             Expr::Path(path) if is_command_new_path(&path.path, self.aliases) => {}
@@ -103,8 +88,6 @@ pub fn findings(source: &str) -> Vec<Finding> {
         return Vec::new();
     };
     let mut collector = AliasCollector::default();
-    // Type aliases can point at each other in any order, so collect until the
-    // set stops growing.
     loop {
         let before = collector.aliases.len();
         collector.visit_file(&file);
@@ -206,9 +189,6 @@ fn message_for(first: Option<&Expr>) -> String {
     }
 }
 
-/// A `Command::new` inside a macro's token stream, e.g.
-/// `vec![Command::new("sh")]`. `syn` does not parse macro tokens as
-/// expressions, so the tokens are walked directly.
 fn command_new_in_tokens(
     tokens: TokenStream,
     aliases: &BTreeSet<String>,
@@ -285,9 +265,6 @@ pub fn evaluate(
     out
 }
 
-/// Every `agent-spawn-os-launch` entry must be `crates/<crate>/src/os_launch.rs`,
-/// with at most one per crate. The list is permanent, so an entry with no
-/// findings is not stale; the path check is what keeps the carve-out small.
 pub fn validate_os_launch(entries: &[String], code: &str) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let mut seen: BTreeSet<&str> = BTreeSet::new();
@@ -331,9 +308,6 @@ fn os_launch_crate(entry: &str) -> Option<&str> {
     }
 }
 
-/// The rule exempts the reviewed test-support module by path. That is safe
-/// only while the module itself is gated to test builds; this check fails when
-/// `crates/er-engine/src/lib.rs` declares `mod test_support` without that gate.
 pub fn validate_test_support_gate(source: &str, code: &str) -> Vec<Diagnostic> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();

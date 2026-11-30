@@ -1,13 +1,4 @@
-//! `er::core_io` — IO in a crate that must stay pure.
-//!
-//! `crates/er-core` holds the domain types and the artifact contract, so it
-//! reads no file, starts no process and starts no thread or channel. The rule
-//! also fails a dependency outside the crate's allow-list. Test code is not
-//! exempt: a core test that needs a file belongs in the crate that consumes it.
-//!
-//! `crates/er-protocol`, the wire types, has an allow-list of its own and no
-//! source scan: its generator writes files, and what keeps the crate a leaf is
-//! that it depends on nothing from the workspace.
+//! ADR @er-core-does-no-io-and-owns-the-clock@
 
 use std::collections::BTreeMap;
 
@@ -159,8 +150,6 @@ fn banned(segments: &[String]) -> Option<String> {
     (segments.len() >= 2 && BANNED_ROOTS.contains(&root.as_str())).then(|| segments.join("::"))
 }
 
-/// The glob entry points that walk the filesystem; `Pattern` and `MatchOptions`
-/// stay allowed, because matching a string is pure.
 fn glob_walk(segments: &[String]) -> Option<String> {
     let [root, call] = segments else {
         return None;

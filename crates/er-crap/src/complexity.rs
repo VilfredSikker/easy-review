@@ -1,25 +1,4 @@
-//! Cyclomatic complexity analysis for Rust source files.
-//!
-//! The analyzer is a [`syn`] AST walker that scores every function in a
-//! file — inherent/trait methods, trait default methods, and nested `fn`
-//! items (each nested item gets its own entry and is excluded from the
-//! enclosing function's count, see below).
-//! The definition is deliberately McCabe-classic and documented so the
-//! numbers are reproducible:
-//!
-//! - base score 1 for every function;
-//! - `+1` per `if` / `else if` / `if let` (each condition, including
-//!   `else if` chains);
-//! - `+1` per `for`, `while` / `while let`, and `loop`;
-//! - `+1` per `match` arm (including the `_` arm);
-//! - `+1` per short-circuit boolean `&&` / `||`;
-//! - `?`, `async`, and `unsafe` blocks add nothing;
-//! - decisions inside closures count toward the enclosing function;
-//! - a nested `fn` item inside a function body gets its own entry and its
-//!   decisions do not count toward the outer function.
-//!
-//! Files that fail to parse are skipped (they cannot be scored); callers
-//! can detect this by comparing the returned count with expectation.
+//! ADR 0028
 
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};

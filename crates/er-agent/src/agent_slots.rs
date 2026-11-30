@@ -1,23 +1,4 @@
-//! Process-wide cap on concurrently running AI agent subprocesses.
-//!
-//! Every path that spawns a review agent acquires a slot here first, so
-//! starting many reviews or several arena runs at once cannot fork more agent
-//! processes than the caps allow. A path that spawns something other than a
-//! review agent takes none.
-//!
-//! Two caps, not one, because the two workloads starve each other. A long
-//! background review and a short arena round competing for a single pool means
-//! whichever arrives first wins; with separate caps each makes progress, and a
-//! shared ceiling still bounds the total so the machine is not asked to run
-//! both at full size at once.
-//!
-//! All three counters live under one mutex, so an acquisition that satisfies
-//! both conditions takes both in one step. Acquiring them one after the other
-//! would need a lock ordering and could deadlock.
-//!
-//! The pool is a counting semaphore built on `Mutex` + `Condvar` so it works
-//! from plain OS threads (no async runtime required). Waiters re-check a
-//! cancel flag every 200ms so cancelled arena runs stop waiting promptly.
+//! ADR 0021
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -197,9 +178,6 @@ impl Default for SlotPool {
 }
 
 /// Block until a slot in the process-wide pool is free or `cancel` is set.
-///
-/// Private to `er-agent`: every spawn goes through a `JobRunner`, which takes
-/// the slot, so nothing outside can hold one without a job that releases it.
 pub(crate) fn acquire(
     workload: Workload,
     cap: usize,

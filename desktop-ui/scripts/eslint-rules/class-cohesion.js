@@ -1,24 +1,3 @@
-/**
- * er/class-cohesion — flag a class that is several classes in one (LCOM4).
- *
- * A class's members (methods, fields, accessors) are nodes. Two members are
- * joined when one uses the other through `this` (`this.x`, `this.#x`,
- * `this.method()`). The connected groups are the class's responsibilities: a
- * group never touches another group's state or methods, so it could be its own
- * class. The constructor is left out because it initialises everything, which
- * would join every group; that is the standard LCOM4 convention.
- *
- * Classes that `extend` another class or `implement` an interface are skipped:
- * their members answer to that contract and often share state through
- * inherited members this rule can't see (a storage port's methods are each an
- * independent query, by design).
- *
- * A group counts once its members span `minGroupLines` lines, so a class with
- * a few small independent getters is left alone. The rule reports when a class
- * has more than `maxGroups` groups that size and names each group's biggest
- * members: that list is the split.
- */
-
 function memberName(member) {
   const key = member.key;
   if (!key) return null;

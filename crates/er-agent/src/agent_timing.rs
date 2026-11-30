@@ -1,8 +1,3 @@
-//! Timestamps are always recorded — three `Instant::now()` calls per agent run
-//! round to nothing beside spawning a subprocess, and keeping the marks
-//! unconditional means the numbers cannot silently differ between an
-//! instrumented and an uninstrumented build. Only the reporting is gated.
-
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -12,10 +7,6 @@ static ENV_READ: OnceLock<()> = OnceLock::new();
 
 pub fn enabled() -> bool {
     ENV_READ.get_or_init(|| {
-        // Read the process environment directly: er-agent has no thread-scoped
-        // override. The only test that sets this variable is the single-test
-        // `arena_timing` binary; a new test must call `set_enabled`, never
-        // `set_var`, because other tests share this process.
         if std::env::var("ER_AGENT_TIMING").ok().as_deref() == Some("1") {
             ENABLED.store(true, Ordering::Relaxed);
         }

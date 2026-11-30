@@ -116,8 +116,6 @@ async function main(argv: string[]): Promise<number> {
   if (acceptWarnings) writeBaseline(budgetPath, warningCheck.current);
   else if (prune) writeBaseline(budgetPath, warningCheck.pruned);
 
-  // Print the violations that fail: every message of an over-budget
-  // (file, rule) pair, since a count can't say which one is new.
   const failing = new Set([
     ...errorCheck.over.map((o) => `2|${o.file}|${o.rule}`),
     ...(acceptWarnings ? [] : warningCheck.over.map((o) => `1|${o.file}|${o.rule}`)),

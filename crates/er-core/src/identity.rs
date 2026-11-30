@@ -1,8 +1,4 @@
-//! How a finding is identified across runs.
-//!
-//! Lives in `ai` rather than `arena` because it keys a `Finding`, and any
-//! consumer that reads `arbiter.json` needs to compute these without running an
-//! arena.
+//! ADR 0035
 
 use sha1::{Digest, Sha1};
 
@@ -11,19 +7,6 @@ pub fn canonical_finding_text(text: &str) -> String {
     collapsed.to_lowercase()
 }
 
-/// Stable key for a finding: `sha1(file + line + canonical_text)`.
-///
-/// The anchor line is part of the key so two *different* issues that happen to
-/// share a title in one file stay distinct rows instead of collapsing into one.
-/// Title alone could not do that, and the key has to be unique per row.
-///
-/// The cost is deliberate: an edit above a finding changes the line and so its
-/// key, orphaning whatever verdict it had. A grade is never carried over to a
-/// claim the arbiter did not read, which is the safer way round — the finding
-/// simply reads as ungraded until the next arbiter pass.
-///
-/// Separate from `arena::finding_id`, which keys the arena's own debate findings
-/// and carries a nearest-function instead of a line.
 pub fn finding_key(file: &str, line: Option<usize>, text: &str) -> String {
     let canonical = canonical_finding_text(text);
     let anchor = line.map(|l| l.to_string()).unwrap_or_default();
