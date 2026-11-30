@@ -86,6 +86,24 @@ wrong category on an importer makes everything it imports look test-only.
 - er Map: a fit, the suggestion made from it and the task made from that suggestion take "Adds N parts" from one
   function, `changeLedger`, measured from your design at that level.
 
+## Added in 2026.11.30.2
+
+From checking a run on easy-review release/v1.0.0 finding by finding against the code.
+
+- Rust: a module or item gated on a cfg that only tests build (`cfg(test)`, a feature named for tests such as
+  `test-support`, or `any(...)` of those) is test code, including a single gated `use`, `fn` or statement.
+  `not(test)` and `any(unix, test)` stay production.
+- Rust: a name used through another crate's `pub use` counts against the crate named in the path (er-tui naming
+  `er_service::front_end::TabKey` depends on er-service). `reexports` keeps `[from, via, defined in, references]`. Inside
+  the re-exporting crate the name still resolves to where it is defined.
+- `repo`: `detached`, `pushed` and `remoteBranches` (from local refs). A detached checkout takes the name of the
+  remote branch that holds its commit.
+- er Map: references a declared `rules.allowed` list permits (wire types, say) do not count as reaching past the service.
+- er Map: a tool part is not a door to an outside system, in the ports entry or in the gateway and writer fits.
+- architecture.json: an exception may carry `path` (a glob) and then covers only references made from files it matches.
+  Its `to` may name an outside system as `rules.ports` does (`disk`, `network`, `process:<name>`, `service:<name>`).
+- er Map: "Send outside calls through their port" gives the ports evidence as its reason.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
