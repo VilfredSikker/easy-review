@@ -18,7 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.11.30.2';
+const VERSION = '2026.11.30.3';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
 const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity'];
 
@@ -229,7 +229,8 @@ if (MODEL) {
   const r = MODEL.rules || {}, chk = (x, where) => { if (x && !known(x)) warnings.push(`${where} names "${x}", which is not a part or group.`); };
   for (const [k, v] of Object.entries(r.allowed || {})) { chk(k, 'rules.allowed'); (v || []).forEach((x) => chk(x, `rules.allowed.${k}`)); }
   (r.independent || []).forEach((x) => chk(x, 'rules.independent'));
-  (r.exceptions || []).forEach((x, n) => { chk(x.from, `rules.exceptions[${n}].from`); chk(x.to, `rules.exceptions[${n}].to`); });
+  // an exception's "to" may name an outside system the way rules.ports does; a "path" must still match a file
+  (r.exceptions || []).forEach((x, n) => { chk(x.from, `rules.exceptions[${n}].from`); if (!/^(network|disk|ipc|process:.+|service:.+)$/.test(x.to || '')) chk(x.to, `rules.exceptions[${n}].to`); if (x.path) { const re = globRe(x.path, true); if (!all.some((p) => re.test(p))) warnings.push(`rules.exceptions[${n}].path "${x.path}" matches no file.`); } });
   for (const [k, v] of Object.entries(r.ports || {})) { chk(v, `rules.ports["${k}"]`); if (!/^(network|disk|ipc|process:.+|service:.+)$/.test(k)) warnings.push(`rules.ports key "${k}" should be network, disk, ipc, process:<command> or service:<name>.`); }
   (MODEL.flows || []).forEach((fl) => (fl.steps || []).forEach((s) => { chk(s[0], `flow "${fl.name}"`); chk(s[1], `flow "${fl.name}"`); }));
 }
