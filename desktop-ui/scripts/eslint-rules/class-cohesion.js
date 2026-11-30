@@ -31,14 +31,12 @@ function memberName(member) {
 const CLASS_NODES = new Set(["ClassBody", "ClassDeclaration", "ClassExpression"]);
 const SKIP_KEYS = new Set(["parent", "loc", "range"]);
 
-/** A nested class, or a plain function (which rebinds `this`), starts a new `this`. */
 function startsNewThis(node) {
   if (CLASS_NODES.has(node.type)) return true;
   const isFunction = node.type === "FunctionDeclaration" || node.type === "FunctionExpression";
   return isFunction && node.parent?.type !== "MethodDefinition";
 }
 
-/** The member a `this.x` / `this.#x` expression names, if it is one. */
 function thisMemberName(node) {
   if (node.type !== "MemberExpression" || node.object.type !== "ThisExpression" || node.computed) {
     return null;
@@ -58,7 +56,6 @@ function childNodes(node) {
   return out;
 }
 
-/** Member names this subtree reaches through `this`, not entering a new `this` scope. */
 function thisUses(node, out = new Set()) {
   if (startsNewThis(node)) return out;
   const name = thisMemberName(node);
@@ -102,7 +99,6 @@ export default {
         .filter((m) => m.name !== null);
       if (members.length <= maxGroups) return;
 
-      // Getter/setter pairs share a name: treat them as one member.
       const index = new Map();
       for (const m of members) if (!index.has(m.name)) index.set(m.name, index.size);
       const uf = makeUnionFind(index.size);

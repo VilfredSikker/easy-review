@@ -1,5 +1,3 @@
-//! The panel round's shared vocabulary.
-
 use serde::{Deserialize, Serialize};
 
 /// The claims a round backs with a quorum: two or more distinct reviewers

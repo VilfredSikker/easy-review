@@ -5,7 +5,6 @@ use std::path::Path;
 use std::process::Command;
 use std::time::SystemTime;
 
-/// Metadata for a single commit (used in History mode)
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CommitInfo {
     pub hash: String,
@@ -25,7 +24,6 @@ pub struct CommitInfo {
     pub diffstat_known: bool,
 }
 
-/// A git worktree entry
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Worktree {
     pub path: String,
@@ -39,9 +37,6 @@ pub struct Worktree {
 
 pub use er_core::status::FileStatus;
 
-// ── Repo Info ──
-
-/// Get the repository root directory
 pub(crate) fn get_repo_root() -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
@@ -55,7 +50,6 @@ pub(crate) fn get_repo_root() -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Get the repository root directory for a specific path
 pub(crate) fn get_repo_root_in(dir: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
@@ -72,7 +66,6 @@ pub(crate) fn get_repo_root_in(dir: &str) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Get the repository root for a path inside a worktree (file or directory).
 pub(crate) fn get_repo_root_at(path: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["-C", path, "rev-parse", "--show-toplevel"])
@@ -88,7 +81,6 @@ pub(crate) fn get_repo_root_at(path: &str) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Get current branch for a specific repo root
 pub(crate) fn get_current_branch_in(repo_root: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
@@ -106,7 +98,6 @@ pub(crate) fn get_current_branch_in(repo_root: &str) -> Result<String, GitError>
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Auto-detect base branch for a specific repo root
 pub(crate) fn detect_base_branch_in(repo_root: &str) -> Result<String, GitError> {
     detect_base_branch_impl(Some(repo_root))
 }
@@ -116,7 +107,6 @@ pub(crate) fn detect_base_branch_in(repo_root: &str) -> Result<String, GitError>
     reason = "\"@{upstream}\" is a literal git refspec, not a format arg"
 )]
 fn detect_base_branch_impl(repo_root: Option<&str>) -> Result<String, GitError> {
-    // Helper: run a git command and return trimmed stdout on success
     let run = |args: &[&str]| -> Option<String> {
         let mut cmd = Command::new("git");
         cmd.args(args);
@@ -149,26 +139,20 @@ fn detect_base_branch_impl(repo_root: Option<&str>) -> Result<String, GitError> 
     // `%(HEAD)`, so the current-branch exclusion has to come from somewhere else.
     let current = run(&["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
 
-    // Try upstream tracking branch
     if let Some(upstream) = run(&["rev-parse", "--abbrev-ref", "@{upstream}"]) {
-        // Strip remote name prefix (first component) to get the branch name.
-        // e.g. "origin/stack/foo" → "stack/foo", "origin/main" → "main"
         let branch = upstream
             .split_once('/')
             .map_or(upstream.as_str(), |(_, branch)| branch);
         if branch != current && !branch.is_empty() {
-            // Verify the short name is a valid revision
             if run(&["rev-parse", "--verify", branch]).is_some() {
                 return Ok(branch.to_string());
             }
-            // Fall back to the full upstream ref (e.g. origin/main)
             if run(&["rev-parse", "--verify", &upstream]).is_some() {
                 return Ok(upstream);
             }
         }
     }
 
-    // Common local branch names (prefer main/master over develop/dev)
     for candidate in &["main", "master"] {
         if *candidate != current && run(&["rev-parse", "--verify", candidate]).is_some() {
             return Ok(candidate.to_string());
@@ -180,7 +164,6 @@ fn detect_base_branch_impl(repo_root: Option<&str>) -> Result<String, GitError> 
         }
     }
 
-    // Remote-tracking branches as last resort
     for candidate in &["origin/main", "origin/master", "origin/develop"] {
         if run(&["rev-parse", "--verify", candidate]).is_some() {
             return Ok(candidate.to_string());
@@ -190,10 +173,6 @@ fn detect_base_branch_impl(repo_root: Option<&str>) -> Result<String, GitError> 
     Ok("main".to_string())
 }
 
-// ── Diff ──
-
-/// Get the raw diff output from git for a given mode.
-/// `head_ref` overrides the "HEAD" ref used in branch diffs (for no-checkout PR review).
 pub(crate) fn git_diff_raw(
     mode: &str,
     base: &str,
@@ -258,10 +237,6 @@ pub(crate) fn git_diff_raw(
     Ok(stdout)
 }
 
-/// Get the raw diff output for a single file.
-///
-/// `context_lines` overrides the default context (pass `None` for `DEFAULT_CONTEXT_LINES`).
-/// `head_ref` overrides the "HEAD" ref used in branch diffs (for no-checkout PR review).
 pub(crate) fn git_diff_raw_file(
     mode: &str,
     base: &str,
@@ -314,7 +289,6 @@ pub(crate) fn git_diff_raw_file(
     Ok(stdout)
 }
 
-/// Append synthetic unified diffs for untracked text files to `combined`.
 pub(crate) fn append_untracked_synthetic_diffs(
     repo_root: &str,
     combined: String,
@@ -332,7 +306,6 @@ pub(crate) fn append_untracked_synthetic_diffs(
     Ok(combined)
 }
 
-/// List untracked files (excluding gitignored)
 fn untracked_files(repo_root: &str) -> Result<Vec<String>, GitError> {
     let output = Command::new("git")
         .args(["ls-files", "--others", "--exclude-standard"])
@@ -348,7 +321,6 @@ fn untracked_files(repo_root: &str) -> Result<Vec<String>, GitError> {
         .collect())
 }
 
-/// Build a unified diff for a new untracked file
 fn synthetic_new_file_diff(path: &str, content: &str) -> String {
     let lines: Vec<&str> = content.lines().collect();
     let count = lines.len();
@@ -364,9 +336,6 @@ fn synthetic_new_file_diff(path: &str, content: &str) -> String {
     diff
 }
 
-// ── Conflicts ──
-
-/// List files with unresolved merge conflicts
 pub(crate) fn unmerged_files(repo_root: &str) -> Result<Vec<String>, GitError> {
     let output = Command::new("git")
         .args(["diff", "--name-only", "--diff-filter=U"])
@@ -382,7 +351,6 @@ pub(crate) fn unmerged_files(repo_root: &str) -> Result<Vec<String>, GitError> {
         .collect())
 }
 
-/// Check if a merge is currently in progress (MERGE_HEAD exists)
 pub(crate) fn is_merge_in_progress(repo_root: &str) -> bool {
     // Use git rev-parse --git-dir to find the correct .git directory (handles worktrees)
     let output = Command::new("git")
@@ -394,7 +362,6 @@ pub(crate) fn is_merge_in_progress(repo_root: &str) -> bool {
         _ => return false,
     };
 
-    // git_dir may be relative to repo_root
     let git_dir_path = if std::path::Path::new(&git_dir).is_absolute() {
         std::path::PathBuf::from(&git_dir)
     } else {
@@ -404,19 +371,10 @@ pub(crate) fn is_merge_in_progress(repo_root: &str) -> bool {
     git_dir_path.join("MERGE_HEAD").exists()
 }
 
-/// Get a combined unified diff representing the full merge changeset.
-///
-/// Combines:
-/// 1. Staged changes (resolved/auto-merged files) via `git diff --cached HEAD`
-/// 2. Working-tree changes for each unmerged file via `git diff HEAD -- <file>`
-///
-/// This ensures the Conflicts view shows the complete picture — not just files
-/// that still have conflict markers.
 pub(crate) fn git_diff_conflicts(repo_root: &str) -> Result<String, GitError> {
     let mut combined = String::new();
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
 
-    // Part 1: staged changes (resolved and auto-merged files)
     let staged_output = Command::new("git")
         .args([
             "diff",
@@ -436,7 +394,6 @@ pub(crate) fn git_diff_conflicts(repo_root: &str) -> Result<String, GitError> {
     }
     combined.push_str(&String::from_utf8_lossy(&staged_output.stdout));
 
-    // Part 2: working-tree diff for each unmerged (conflict) file
     let unmerged = unmerged_files(repo_root)?;
     for file in &unmerged {
         let output = Command::new("git")
@@ -468,9 +425,6 @@ pub(crate) fn git_diff_conflicts(repo_root: &str) -> Result<String, GitError> {
     Ok(combined)
 }
 
-// ── Worktrees ──
-
-/// List all git worktrees for the repo
 pub(crate) fn list_worktrees(repo_root: &str) -> Result<Vec<Worktree>, GitError> {
     let output = Command::new("git")
         .args(["worktree", "list", "--porcelain"])
@@ -493,7 +447,6 @@ pub(crate) fn list_worktrees(repo_root: &str) -> Result<Vec<Worktree>, GitError>
 
     for line in stdout.lines() {
         if let Some(path) = line.strip_prefix("worktree ") {
-            // Save previous entry
             if !current_path.is_empty() {
                 worktrees.push(Worktree {
                     path: current_path.clone(),
@@ -517,7 +470,6 @@ pub(crate) fn list_worktrees(repo_root: &str) -> Result<Vec<Worktree>, GitError>
         }
     }
 
-    // Don't forget the last entry
     if !current_path.is_empty() {
         worktrees.push(Worktree {
             path: current_path,
@@ -533,9 +485,6 @@ pub(crate) fn list_worktrees(repo_root: &str) -> Result<Vec<Worktree>, GitError>
     Ok(worktrees)
 }
 
-// ── Staging ──
-
-/// Stage a single file
 pub(crate) fn git_stage_file(repo_root: &str, file_path: &str) -> Result<(), GitError> {
     let output = Command::new("git")
         .args(["add", "--", file_path])
@@ -550,7 +499,6 @@ pub(crate) fn git_stage_file(repo_root: &str, file_path: &str) -> Result<(), Git
     Ok(())
 }
 
-/// Unstage a single file
 pub(crate) fn git_unstage_file(repo_root: &str, file_path: &str) -> Result<(), GitError> {
     let output = Command::new("git")
         .args(["reset", "HEAD", "--", file_path])
@@ -565,7 +513,6 @@ pub(crate) fn git_unstage_file(repo_root: &str, file_path: &str) -> Result<(), G
     Ok(())
 }
 
-/// At most `max` bytes of `s`, backed off to a char boundary.
 fn byte_prefix(s: &str, max: usize) -> &str {
     let end = (0..=max.min(s.len()))
         .rev()
@@ -574,7 +521,6 @@ fn byte_prefix(s: &str, max: usize) -> &str {
     s.get(..end).unwrap_or_default()
 }
 
-/// Stage all files
 pub(crate) fn git_stage_all(repo_root: &str) -> Result<(), GitError> {
     let output = Command::new("git")
         .args(["add", "-A"])
@@ -589,7 +535,6 @@ pub(crate) fn git_stage_all(repo_root: &str) -> Result<(), GitError> {
     Ok(())
 }
 
-/// Push current branch to remote, returning trimmed stderr output on success
 pub(crate) fn git_push(repo_root: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["push"])
@@ -605,7 +550,6 @@ pub(crate) fn git_push(repo_root: &str) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&output.stderr).trim().to_string())
 }
 
-/// Get raw diff output between two refs (e.g. "HEAD~1" and "HEAD")
 pub(crate) fn git_diff_raw_range(
     from: &str,
     to: &str,
@@ -629,11 +573,6 @@ pub(crate) fn git_diff_raw_range(
     Ok(stdout)
 }
 
-/// Diff the working tree of `root` (a checked-out branch) against its merge
-///
-/// base with `base`. Includes committed changes plus staged/unstaged tracked
-/// edits, so live edits in the checked-out branch surface immediately.
-/// Read-only; never mutates the working tree.
 pub(crate) fn git_diff_checkout_against_base(root: &str, base: &str) -> Result<String, GitError> {
     if base.starts_with('-') {
         return Err(invalid(format!("Invalid base branch: {base}")));
@@ -671,10 +610,6 @@ pub(crate) fn git_diff_checkout_against_base(root: &str, base: &str) -> Result<S
     append_untracked_synthetic_diffs(root, stdout)
 }
 
-/// Get raw diff output between a base branch and a target branch using the
-///
-/// symmetric-difference range `base...branch` (everything on `branch` since
-/// it diverged from `base`). Read-only; never mutates the working tree.
 pub(crate) fn git_diff_against_branch(
     root: &str,
     base: &str,
@@ -693,7 +628,6 @@ pub(crate) fn git_diff_against_branch(
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// Commit staged changes with the given message
 pub(crate) fn git_commit(repo_root: &str, message: &str) -> Result<(), GitError> {
     let output = Command::new("git")
         .args(["commit", "-m", message])
@@ -708,17 +642,12 @@ pub(crate) fn git_commit(repo_root: &str, message: &str) -> Result<(), GitError>
     Ok(())
 }
 
-// ── History (commit log + commit diffs) ──
-
-/// Get commit log for the branch (relative to base), skipping `skip` commits.
 pub fn git_log_branch(
     base: &str,
     repo_root: &str,
     limit: usize,
     skip: usize,
 ) -> Result<Vec<CommitInfo>> {
-    // If the ranged `git log` fails (e.g. unknown base ref), this falls back to an
-    // unranged log — the caller gets full repo history instead of branch commits.
     let range = format!("{}..HEAD", base);
     let limit_str = format!("--max-count={}", limit);
     let skip_str = format!("--skip={}", skip);
@@ -737,7 +666,6 @@ pub fn git_log_branch(
         .context("Failed to run git log")?;
 
     if !output.status.success() {
-        // Might be on a detached HEAD or base doesn't exist — try without range
         let output = Command::new("git")
             .args(["log", &limit_str, &skip_str, LOG_FORMAT, "--shortstat"])
             .current_dir(repo_root)
@@ -750,14 +678,6 @@ pub fn git_log_branch(
     parse_git_log(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// Get the most recent commits on HEAD, no range filter. Used when the user is
-///
-/// sitting on the base branch itself (`base..HEAD` is empty) but we still want
-/// to show recent history in the file viewer's commit scroller.
-/// Log commits in the range `from..to` (e.g. `main..feature`). Used to list a
-/// branch's own commits even when that branch is NOT the checked-out HEAD of
-/// `repo_root` — pass the branch ref as `to`. On failure (ref missing), falls
-/// back to logging just `to` so the scroller still shows the branch history.
 pub(crate) fn git_log_range(
     from: &str,
     to: &str,
@@ -783,7 +703,6 @@ pub(crate) fn git_log_range(
         .map_err(|e| spawn_error("Failed to run git log", e))?;
 
     if !output.status.success() {
-        // `from` or `to` may not exist locally — fall back to logging `to` alone.
         let output = Command::new("git")
             .args(["log", to, &limit_str, &skip_str, LOG_FORMAT, "--shortstat"])
             .current_dir(repo_root)
@@ -811,7 +730,6 @@ pub(crate) fn git_log_head(repo_root: &str, limit: usize) -> Result<Vec<CommitIn
     parse_git_log(&String::from_utf8_lossy(&output.stdout)).map_err(|e| invalid(e.to_string()))
 }
 
-/// The `--format` every commit-listing `git log` passes, so one parser reads them all.
 const LOG_FORMAT: &str = "--format=%H\x1e%h\x1e%s\x1e%an\x1e%aI\x1e%ar\x1e%P";
 
 /// Parse the output of `git log --format=... --shortstat`
@@ -824,7 +742,6 @@ fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
     let mut lines = output.lines().peekable();
 
     while let Some(line) = lines.next() {
-        // Format lines are identified by the \x1e delimiter we injected
         if !line.contains('\x1e') {
             continue;
         }
@@ -947,8 +864,6 @@ pub(crate) fn git_unpushed_shas(
     }
 }
 
-/// `(files, additions, deletions)` for the working-tree (unstaged) or index
-/// (staged) diff. Cheap `--shortstat` call; all zeros on any failure.
 pub(crate) fn diff_shortstat(repo_root: &str, staged: bool) -> (usize, usize, usize) {
     let mut args: Vec<&str> = vec!["diff", "--no-color", "--no-ext-diff", "--shortstat"];
     if staged {
@@ -967,7 +882,6 @@ pub(crate) fn diff_shortstat(repo_root: &str, staged: bool) -> (usize, usize, us
     parse_shortstat(line)
 }
 
-/// Parse a --shortstat line like " 3 files changed, 45 insertions(+), 12 deletions(-)"
 fn parse_shortstat(line: &str) -> (usize, usize, usize) {
     let mut file_count = 0;
     let mut adds = 0;
@@ -993,12 +907,10 @@ fn parse_shortstat(line: &str) -> (usize, usize, usize) {
     (file_count, adds, dels)
 }
 
-/// Get the diff for a single commit, handling merge commits and root commits
 pub(crate) fn git_diff_commit(hash: &str, repo_root: &str) -> Result<String, GitError> {
     // `hash` must be the full %H hash from CommitInfo.hash, never short_hash —
     // ambiguous short prefixes make git fail.
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    // Try diff against first parent
     let output = Command::new("git")
         .args([
             "diff",
@@ -1015,7 +927,6 @@ pub(crate) fn git_diff_commit(hash: &str, repo_root: &str) -> Result<String, Git
         return Ok(String::from_utf8_lossy(&output.stdout).to_string());
     }
 
-    // Fallback: might be the initial commit (no parent) — use diff-tree --root
     let output = Command::new("git")
         .args([
             "diff-tree",
@@ -1038,9 +949,6 @@ pub(crate) fn git_diff_commit(hash: &str, repo_root: &str) -> Result<String, Git
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-// ── Watched Files ──
-
-/// A git-ignored file opted into visibility via the config's `[watched]` globs
 #[derive(Debug, Clone)]
 pub struct WatchedFile {
     pub path: String,
@@ -1048,10 +956,6 @@ pub struct WatchedFile {
     pub size: u64,
 }
 
-/// Join a watched-file relative path onto a root directory, rejecting paths
-/// that would escape it (absolute paths or `..` components). `rel_path` comes
-/// from user-configured `[watched]` glob patterns, so it is not
-/// trusted to stay inside the repository.
 fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
     use std::path::Component;
     let rel = Path::new(rel_path);
@@ -1065,7 +969,6 @@ fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
     Ok(Path::new(root).join(rel))
 }
 
-/// Discover watched files matching glob patterns relative to repo root
 pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Vec<WatchedFile>> {
     let mut files = Vec::new();
     for pattern in patterns {
@@ -1075,7 +978,7 @@ pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Ve
         let normalized = if pattern.ends_with("/**") {
             format!("{}/*", pattern)
         } else if pattern.ends_with("/*") {
-            format!("{}*/*", pattern) // dir/* → dir/**/*
+            format!("{}*/*", pattern)
         } else if pattern.ends_with("**") {
             format!("{}/*", pattern)
         } else {
@@ -1090,8 +993,6 @@ pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Ve
                 Err(_) => continue,
             };
             if path.is_file() {
-                // Only include files inside the repo — a pattern containing
-                // `..` would otherwise expand to paths outside the root.
                 let rel_path = match path.strip_prefix(repo_root) {
                     Ok(p)
                         if !p
@@ -1116,7 +1017,6 @@ pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Ve
             }
         }
     }
-    // Sort by modification time (most recent first)
     files.sort_by_key(|f| std::cmp::Reverse(f.modified));
     Ok(files)
 }
@@ -1168,10 +1068,6 @@ pub(crate) fn gitignored_paths(
         .collect()
 }
 
-/// Save a snapshot of a watched file for later diffing.
-///
-/// `snapshots_dir` is the absolute path to the snapshots directory (e.g. from
-/// `tab.er_root.snapshots_dir()`).
 pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> Result<()> {
     let src = join_within(repo_root, rel_path)?;
     let dst = join_within(snapshots_dir, rel_path)?;
@@ -1190,7 +1086,6 @@ pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> Re
     Ok(())
 }
 
-/// `<file>.tmp-snapshot.<pid>.<counter>` beside the destination.
 fn snapshot_tmp_path(dst: &std::path::Path) -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1201,13 +1096,11 @@ fn snapshot_tmp_path(dst: &std::path::Path) -> std::path::PathBuf {
     dst.with_file_name(format!("{name}.tmp-snapshot.{}.{nth}", std::process::id()))
 }
 
-/// Read the content of a watched file, returning None if binary
 pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Option<String>> {
     let full_path = join_within(repo_root, rel_path)?;
     let bytes = std::fs::read(&full_path)
         .with_context(|| format!("Failed to read watched file: {}", rel_path))?;
 
-    // Check for binary content (null bytes in first 8KB)
     let check_len = bytes.len().min(8192);
     if bytes[..check_len].contains(&0) {
         return Ok(None);
@@ -1234,11 +1127,6 @@ pub fn delete_watched_file(repo_root: &str, rel_path: &str) -> Result<()> {
     Ok(())
 }
 
-/// Diff a watched file against its snapshot, saving a snapshot when there
-/// is none yet and answering `None` for it.
-///
-/// `snapshots_dir` is the absolute path to the snapshots directory (e.g. from
-/// `tab.er_root.snapshots_dir()`).
 pub(crate) fn diff_watched_file_snapshot(
     repo_root: &str,
     rel_path: &str,
@@ -1251,8 +1139,6 @@ pub(crate) fn diff_watched_file_snapshot(
     Ok(diff)
 }
 
-/// Diff a watched file against its snapshot using `git diff --no-index`.
-/// Writes nothing: with no snapshot yet it answers `None`.
 pub fn read_watched_snapshot_diff(
     repo_root: &str,
     rel_path: &str,
@@ -1281,13 +1167,12 @@ pub fn read_watched_snapshot_diff(
 
     let raw = String::from_utf8_lossy(&output.stdout).to_string();
     if raw.is_empty() {
-        return Ok(Some(String::new())); // No changes since snapshot
+        return Ok(Some(String::new()));
     }
 
     Ok(Some(raw))
 }
 
-/// Resolve a retained file version without reading its contents.
 pub(crate) fn git_blob_oid(root: &str, spec: &str) -> Result<String, GitError> {
     let output = crate::proc::run_with_bounded_stdout(
         Command::new("git")
@@ -1308,7 +1193,6 @@ pub(crate) fn git_blob_oid(root: &str, spec: &str) -> Result<String, GitError> {
         .map_err(|e| invalid(e.to_string()))
 }
 
-/// Read a Git blob without buffering beyond the caller's content limit.
 pub(crate) fn git_read_blob(root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError> {
     let output = crate::proc::run_with_bounded_stdout(
         Command::new("git")
@@ -1327,8 +1211,6 @@ pub(crate) fn git_read_blob(root: &str, spec: &str, max_bytes: usize) -> Result<
     Ok(output.stdout)
 }
 
-/// Which of `paths` exist as files at `rev`. One `git ls-tree` for all of
-/// them; a path that is absent is simply not listed.
 pub(crate) fn git_paths_present_at(
     root: &str,
     rev: &str,
@@ -1370,7 +1252,6 @@ pub(crate) fn git_paths_present_at(
         .collect())
 }
 
-/// Read a configured remote's URL, trimmed.
 pub(crate) fn git_remote_url(root: &str, name: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["remote", "get-url", name])
@@ -1386,7 +1267,6 @@ pub(crate) fn git_remote_url(root: &str, name: &str) -> Result<String, GitError>
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Resolve a revision to its oid; `None` when it does not resolve.
 pub(crate) fn git_rev_parse_verify(root: &str, rev: &str) -> Result<Option<String>, GitError> {
     let output = Command::new("git")
         .args(["rev-parse", "--verify", rev])
@@ -1401,7 +1281,6 @@ pub(crate) fn git_rev_parse_verify(root: &str, rev: &str) -> Result<Option<Strin
     Ok((!oid.is_empty()).then_some(oid))
 }
 
-/// Run `git fetch` with the given arguments under the fetch timeout.
 pub(crate) fn git_fetch(root: &str, args: &[&str]) -> Result<(), GitError> {
     let output = Command::new("git")
         .arg("fetch")
@@ -1417,7 +1296,6 @@ pub(crate) fn git_fetch(root: &str, args: &[&str]) -> Result<(), GitError> {
     Ok(())
 }
 
-/// Point a ref at a commit.
 pub(crate) fn git_update_ref(root: &str, name: &str, target: &str) -> Result<(), GitError> {
     let output = Command::new("git")
         .args(["update-ref", name, target])
@@ -1432,7 +1310,6 @@ pub(crate) fn git_update_ref(root: &str, name: &str, target: &str) -> Result<(),
     Ok(())
 }
 
-/// Diff two revisions with the shared context width.
 pub(crate) fn git_diff_revs(root: &str, revs: &[&str]) -> Result<String, GitError> {
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
     let output = Command::new("git")
@@ -1450,7 +1327,6 @@ pub(crate) fn git_diff_revs(root: &str, revs: &[&str]) -> Result<String, GitErro
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// Clone a remote without a checkout, under the fetch timeout.
 pub(crate) fn git_shallow_clone(url: &str, dest: &str) -> Result<(), GitError> {
     let output = Command::new("git")
         .args([
@@ -1471,7 +1347,6 @@ pub(crate) fn git_shallow_clone(url: &str, dest: &str) -> Result<(), GitError> {
     Ok(())
 }
 
-/// Whether a ref resolves, from `show-ref --verify --quiet`.
 pub(crate) fn git_show_ref_verify(root: &str, refname: &str) -> Result<bool, GitError> {
     let output = Command::new("git")
         .args(["show-ref", "--verify", "--quiet", refname])
@@ -1481,7 +1356,6 @@ pub(crate) fn git_show_ref_verify(root: &str, refname: &str) -> Result<bool, Git
     Ok(output.status.success())
 }
 
-/// The checked-out branch from `branch --show-current` (empty on a detached HEAD).
 pub(crate) fn git_current_branch_show(root: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["branch", "--show-current"])
@@ -1496,7 +1370,6 @@ pub(crate) fn git_current_branch_show(root: &str) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// One `for-each-ref` query, optionally sorted.
 pub(crate) fn git_for_each_ref(
     root: &str,
     format: &str,
@@ -1525,7 +1398,6 @@ pub(crate) fn git_for_each_ref(
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// Ask a remote for one ref's oid under the fetch timeout.
 pub(crate) fn git_ls_remote(root: &str, remote: &str, refname: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["ls-remote", remote, refname])
@@ -1540,7 +1412,6 @@ pub(crate) fn git_ls_remote(root: &str, remote: &str, refname: &str) -> Result<S
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// The local config entries matching a regexp, one line per match.
 pub(crate) fn git_config_get_regexp(root: &str, pattern: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["config", "--local", "--get-regexp", pattern])
@@ -1555,7 +1426,6 @@ pub(crate) fn git_config_get_regexp(root: &str, pattern: &str) -> Result<String,
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// Commit count between two revs, without lazy-fetching in a partial clone.
 pub(crate) fn git_rev_list_count(root: &str, range: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["rev-list", "--count", range])
@@ -1571,7 +1441,6 @@ pub(crate) fn git_rev_list_count(root: &str, range: &str) -> Result<String, GitE
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Local branches merged into `base`, bare names.
 pub(crate) fn git_branch_merged(root: &str, base: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["branch", "--merged", base, "--format=%(refname:short)"])
@@ -1592,13 +1461,11 @@ mod tests {
 
     #[test]
     fn byte_prefix_backs_off_to_a_char_boundary() {
-        // "é" is two bytes, so byte 2 falls inside the first one.
         assert_eq!(byte_prefix("aéé", 2), "a");
         assert_eq!(byte_prefix("aéé", 3), "aé");
         assert_eq!(byte_prefix("aéé", 200), "aéé");
     }
 
-    /// The read-only diff saves no snapshot, where the port's read saves one.
     #[test]
     fn a_snapshot_read_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();
@@ -1618,8 +1485,6 @@ mod tests {
         );
         assert!(dir.path().join("snapshots/a.env").exists());
     }
-
-    // ── FileStatus::symbol ──
 
     #[test]
     fn file_status_symbol_added() {
@@ -1651,11 +1516,8 @@ mod tests {
         assert_eq!(FileStatus::Unmerged.symbol(), "!");
     }
 
-    // ── upstream branch name extraction (detect_base_branch) ──
-
     #[test]
     fn upstream_strip_simple_branch() {
-        // "origin/main" → strip remote prefix → "main"
         let upstream = "origin/main";
         let branch = upstream
             .split_once('/')
@@ -1665,8 +1527,6 @@ mod tests {
 
     #[test]
     fn upstream_strip_slashed_branch() {
-        // "origin/stack/foo-bar" → strip remote prefix → "stack/foo-bar"
-        // This must match current branch "stack/foo-bar" to skip upstream detection
         let upstream = "origin/stack/foo-bar";
         let branch = upstream
             .split_once('/')
@@ -1685,8 +1545,6 @@ mod tests {
 
     #[test]
     fn detect_base_branch_in_uses_stripped_upstream() {
-        // Integration test through the REAL detect_base_branch_in: a slashed
-        // upstream ("origin/stack/foo-bar") must come back stripped.
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::process::Command::new("git")
@@ -1709,15 +1567,11 @@ mod tests {
             .current_dir(root)
             .output()
             .unwrap();
-        // The stripped short name must resolve as a revision for the strip path to
-        // win (production requires it), so create the local branch too.
         std::process::Command::new("git")
             .args(["branch", "stack/foo-bar", "HEAD"])
             .current_dir(root)
             .output()
             .unwrap();
-        // Real remote (provides the fetch refspec) + remote-tracking ref + upstream
-        // config so `@{upstream}` resolves to origin/stack/foo-bar.
         std::process::Command::new("git")
             .args(["remote", "add", "origin", "git@github.com:x/y.git"])
             .current_dir(root)
@@ -1743,8 +1597,6 @@ mod tests {
         assert_eq!(base, "stack/foo-bar");
     }
 
-    /// A throwaway repo checked out on `branch`, carrying the given extra local
-    /// branches and remote-tracking refs, all pointing at one commit.
     fn repo_with_refs(branch: &str, heads: &[&str], remotes: &[&str]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -1784,8 +1636,6 @@ mod tests {
 
     #[test]
     fn detect_base_branch_skips_the_checked_out_branch() {
-        // Checked out on `main` with only `develop` alongside: the answer must
-        // not be `main`, because the branch being viewed is never its own base.
         let dir = repo_with_refs("main", &["develop"], &[]);
         assert_eq!(
             detect_base_branch_in(dir.path().to_str().unwrap()).unwrap(),
@@ -1804,7 +1654,6 @@ mod tests {
 
     #[test]
     fn detect_base_branch_returns_main_when_nothing_matches() {
-        // The documented last resort: no candidate branch of any kind exists.
         let dir = repo_with_refs("feature", &[], &[]);
         assert_eq!(
             detect_base_branch_in(dir.path().to_str().unwrap()).unwrap(),
@@ -1812,7 +1661,6 @@ mod tests {
         );
     }
 
-    /// Commit `content` to `file` in `root` and return the new full hash.
     fn commit_file(root: &std::path::Path, file: &str, content: &str) -> String {
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git")
@@ -1848,9 +1696,7 @@ mod tests {
         let root = dir.path();
         let tip = commit_file(root, "g.txt", "y\n");
         let root_str = root.to_str().unwrap();
-        // No remotes at all: everything on the branch is unpushed.
         assert_eq!(git_unpushed_shas(root_str, "HEAD", &[], 10).len(), 2);
-        // A PR head fetched outside refs/remotes counts as pushed.
         std::process::Command::new("git")
             .args(["update-ref", "refs/er/pr/7/head", &tip])
             .current_dir(root)
@@ -1882,8 +1728,6 @@ mod tests {
         assert_eq!(diff_shortstat(root.to_str().unwrap(), false), (1, 1, 0));
         assert_eq!(diff_shortstat(root.to_str().unwrap(), true), (0, 0, 0));
     }
-
-    // ── parse_shortstat ──
 
     #[test]
     fn parse_shortstat_typical_output() {
@@ -1918,8 +1762,6 @@ mod tests {
         assert_eq!(dels, 0);
     }
 
-    // ── parse_git_log ──
-
     #[test]
     fn parse_git_log_single_commit() {
         let output = "abc1234def5678901234567890abcdef12345678\x1eabc1234\x1eFix token expiry bug\x1eWill\x1e2026-02-25T10:00:00+01:00\x1e2 hours ago\x1eparenthash1234567890abcdef12345678901234\n 3 files changed, 45 insertions(+), 12 deletions(-)\n";
@@ -1945,8 +1787,6 @@ mod tests {
 
     #[test]
     fn parse_git_log_reads_the_stat_after_gits_blank_separator() {
-        // Real `git log --format=... --shortstat` output: a blank line between
-        // each format line and its stat, and none after a stat-less merge.
         let output = concat!(
             "aaaa1234567890abcdef1234567890abcdef1234\x1eaaaa123\x1eMerge\x1eAlice\x1e2026-02-25T10:00:00+01:00\x1e1 hour ago\x1ep1 p2\n",
             "bbbb1234567890abcdef1234567890abcdef1234\x1ebbbb123\x1eSecond\x1eBob\x1e2026-02-24T10:00:00+01:00\x1e1 day ago\x1ep1\n",
@@ -1996,9 +1836,6 @@ mod tests {
         assert_eq!(commits[1].short_hash, "bbbb123");
     }
 
-    // ── strip upstream remote logic (used in detect_base_branch) ──
-
-    /// Helper to replicate the upstream branch name extraction logic from detect_base_branch_impl
     fn strip_upstream(upstream: &str) -> &str {
         upstream
             .split_once('/')
@@ -2020,7 +1857,6 @@ mod tests {
 
     #[test]
     fn strip_upstream_empty_after_slash() {
-        // Edge case: "origin/" → empty string after slash
         assert_eq!(strip_upstream("origin/"), "");
     }
 
@@ -2109,11 +1945,6 @@ mod tests {
 
     #[test]
     fn parse_git_log_subject_with_special_chars() {
-        // With \x1e delimiters, subjects containing characters that would
-        // confuse a line-count parser (colons, parentheses, numbers) are
-        // handled safely.
-        // git's %s outputs only the first line of the subject, so embedded newlines
-        // cannot occur in real output.
         let output = "abc123def5678901234567890abcdef12345678\x1eabc123\x1efix(auth): handle 401 errors\x1eAuthor Name\x1e2025-01-01T00:00:00Z\x1e1 hour ago\x1edef456\n 1 file changed, 5 insertions(+)\n";
         let commits = parse_git_log(output).unwrap();
         assert_eq!(commits.len(), 1);
@@ -2122,8 +1953,6 @@ mod tests {
         assert_eq!(commits[0].adds, 5);
     }
 
-    /// One `git check-ignore -q <path>` call — the per-path behavior the batched
-    /// `gitignored_paths` replaced. Used only to prove equivalence in the test below.
     fn per_path_ignored(repo_root: &str, path: &str) -> bool {
         let out = Command::new("git")
             .args(["check-ignore", "-q", path])
@@ -2155,14 +1984,11 @@ mod tests {
         ];
         let ignored = gitignored_paths(root_str, &paths);
 
-        // Exact ignored subset — not just "non-empty".
         assert!(ignored.contains("ignored/a.txt"));
         assert!(ignored.contains("secret.txt"));
         assert!(!ignored.contains("visible.txt"));
         assert_eq!(ignored.len(), 2);
 
-        // Equivalence: the batched result agrees with the former per-path check on
-        // every input — the optimization is behavior-preserving.
         for p in &paths {
             assert_eq!(
                 ignored.contains(p),
@@ -2174,9 +2000,6 @@ mod tests {
 
     #[test]
     fn gitignored_paths_handles_non_ascii_paths() {
-        // `-z` disables `core.quotePath`, so a non-ASCII path echoes back verbatim.
-        // Line-based parsing would receive `"caf\303\251.txt"` (quoted+escaped) and
-        // fail the `contains` lookup — silently mis-flagging the file as not ignored.
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::process::Command::new("git")

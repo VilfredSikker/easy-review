@@ -17,13 +17,11 @@ use syn::{ExprPath, Item};
 use crate::attrs::{is_test_item, item_attrs};
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::sidecar_fs";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub line: usize,
-    /// The call as the diagnostic words it, e.g. `` `std::fs::write` ``.
     pub message: String,
 }
 
@@ -50,9 +48,6 @@ impl<'ast> Visit<'ast> for FsFinder {
     }
 }
 
-/// The rendered path when `path` reaches the filesystem. A `use std::fs;`
-/// import does not hide `fs::write(..)`: the call itself is still a path
-/// expression starting `fs::`.
 fn fs_path(path: &ExprPath) -> Option<String> {
     let segments: Vec<String> = path
         .path
@@ -69,7 +64,6 @@ fn fs_path(path: &ExprPath) -> Option<String> {
     rooted.then(|| segments.join("::"))
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();

@@ -14,13 +14,11 @@ use syn::{Expr, ExprCall, ExprLit, Item, Lit, UseTree};
 use crate::attrs::{impl_item_attrs, is_cfg_test, is_test_item, item_attrs};
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::git_spawn";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub line: usize,
-    /// The call as the diagnostic words it, e.g. `` `Command::new("git")` ``.
     pub message: String,
 }
 
@@ -64,7 +62,6 @@ impl<'ast> Visit<'ast> for SpawnFinder<'_> {
     }
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str, program: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -80,8 +77,6 @@ pub fn findings(source: &str, program: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Collects the local names `Command` is imported under, so a renamed import
-/// cannot hide a spawn from the rule.
 #[derive(Default)]
 struct AliasCollector {
     aliases: BTreeSet<String>,
@@ -121,9 +116,6 @@ fn collect_use_aliases(tree: &UseTree, aliases: &mut BTreeSet<String>) {
     }
 }
 
-/// Turn findings into gate diagnostics. A file under `home` is the owner; a
-/// file in `allow` is a known remaining caller; anything else fails. An allow
-/// entry with no findings fails as stale, which is what makes the list shrink.
 pub fn evaluate(
     findings_by_file: &BTreeMap<String, Vec<Finding>>,
     home: &str,

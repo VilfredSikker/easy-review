@@ -12,7 +12,6 @@ pub struct FileHunks {
     pub hunks: Vec<Hunk>,
 }
 
-/// Field names follow the snapshot's hunk, so both reads have one shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Hunk {
     pub header: String,

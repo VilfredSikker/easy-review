@@ -4,11 +4,6 @@ use crate::artifact::Artifact;
 use crate::error::StoreError;
 use crate::key::{validated_template, RelPath};
 
-/// A glob for an artifact file.
-///
-/// `*` matches any run of characters inside one component, including a leading
-/// dot. `**` matches any number of components. A pattern with no `/` matches a
-/// file name at any depth in [`Pattern::matches_ignore`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pattern(String);
 
@@ -21,13 +16,10 @@ impl Pattern {
         &self.0
     }
 
-    /// Match the whole path relative to a bucket root.
     pub fn matches_rooted(&self, relative: &Path) -> bool {
         matches(&self.0, &path_to_slash(relative))
     }
 
-    /// Match an ignore pattern: a pattern with no `/` matches the file name at
-    /// any depth; otherwise it matches the whole relative path.
     pub fn matches_ignore(&self, relative: &Path) -> bool {
         if self.0.contains('/') {
             return self.matches_rooted(relative);
@@ -85,7 +77,6 @@ fn match_segment(pattern: &str, name: &str) -> bool {
     }
 }
 
-/// Which kinds and file patterns a store directory is expected to hold.
 #[derive(Clone, Debug, Default)]
 pub struct Registry {
     entries: Vec<Entry>,
@@ -140,8 +131,6 @@ impl Registry {
         Ok(())
     }
 
-    /// Files under `dir` that neither a registered pattern nor an ignore
-    /// pattern claims, sorted relative to `dir`.
     pub fn unaccounted(&self, dir: &Path, ignore: &[Pattern]) -> Result<Vec<PathBuf>, StoreError> {
         let mut out = Vec::new();
         walk(dir, Path::new(""), self, ignore, &mut out)?;
@@ -149,7 +138,6 @@ impl Registry {
         Ok(out)
     }
 
-    /// The registered kind for a path relative to the scope directory.
     pub fn kind_for(&self, relative: &Path) -> Option<&'static str> {
         self.entries
             .iter()

@@ -1,11 +1,5 @@
 "use strict";
 
-/**
- * Resolution order of `ensureBinary`, and the bound on how far the entrypoint
- * re-spawns itself. The PATH cases pin the machine's own PATH to temp dirs, so
- * a real `er-mcp` on the developer's PATH cannot decide the outcome.
- */
-
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -41,7 +35,6 @@ function clearBinaryEnv() {
   delete process.env.ER_MCP_BINARY;
 }
 
-/** Point `${PLATFORM_PKG}/package.json` at dir, or at nothing when dir is null. */
 function stubPlatformPackage(dir) {
   const original = Module._resolveFilename;
   Module._resolveFilename = function (request, ...rest) {
@@ -56,7 +49,6 @@ function stubPlatformPackage(dir) {
   };
 }
 
-/** A temp platform package holding an er-mcp file, as npm installs one. */
 function fakePlatformPackage() {
   const dir = tmpDir();
   fs.writeFileSync(
@@ -68,13 +60,11 @@ function fakePlatformPackage() {
   return { dir, binary };
 }
 
-/** PATH of the given dirs plus the directory `which` itself lives in. */
 function pathOf(...dirs) {
   const which = execFileSync("which", ["which"], { encoding: "utf8" }).trim();
   return [...dirs, path.dirname(which)].join(path.delimiter);
 }
 
-/** A bin entry shaped like the one pnpm writes: a script naming the launcher. */
 function writeShim(dir) {
   const shim = path.join(dir, "er-mcp");
   fs.writeFileSync(shim, `#!/bin/sh\nexec node "${LAUNCHER}" "$@"\n`, {
@@ -83,14 +73,12 @@ function writeShim(dir) {
   return shim;
 }
 
-/** An executable named `er-mcp` that is not this package's launcher. */
 function writeRealErMcp(dir) {
   const binary = path.join(dir, "er-mcp");
   fs.writeFileSync(binary, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   return binary;
 }
 
-/** Run fn with PATH set to the given dirs. */
 async function onPath(dirs, fn) {
   const saved = process.env.PATH;
   process.env.PATH = pathOf(...dirs);
@@ -111,7 +99,6 @@ describe("ensureBinary", () => {
 
       const restore = stubPlatformPackage(dir);
       try {
-        // Also covers the defensive chmod: the file is written without +x.
         assert.equal(await ensureBinary(), binary);
       } finally {
         restore();
@@ -218,7 +205,6 @@ describe("ensureBinary", () => {
   it("does not take this launcher's own er-mcp shim", { skip: SKIP }, async () => {
     clearBinaryEnv();
     const dir = tmpDir();
-    // What npm links: both bin names of this package, at ./bin/er-mcp.js.
     fs.symlinkSync(LAUNCHER, path.join(dir, "er-mcp"));
 
     const restore = stubPlatformPackage(null);
@@ -275,7 +261,6 @@ describe("ensureBinary", () => {
   );
 
   it("stops when it is already two launchers deep", () => {
-    // The entrypoint's bound, whatever shim shape sent it back here.
     const result = spawnSync(process.execPath, [LAUNCHER], {
       encoding: "utf8",
       input: "",
@@ -305,7 +290,6 @@ describe("ensureBinary", () => {
     const expected = writeRealErMcp(tmpDir());
     const realWhich = execFileSync("which", ["which"], { encoding: "utf8" }).trim();
     const stubDir = tmpDir();
-    // What BusyBox `which` does with -a: fail, while the plain call works.
     fs.writeFileSync(
       path.join(stubDir, "which"),
       `#!/bin/sh\ncase "$1" in -a) exit 1;; esac\nexec "${realWhich}" "$@"\n`,

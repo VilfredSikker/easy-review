@@ -28,19 +28,13 @@ use super::validation::{apply_validation, ValidationEffect, ValidationReview};
 use std::collections::{HashMap, HashSet};
 
 pub struct ProjectionInputs<'a> {
-    /// The parsed `review.json`, not yet backfilled.
     pub general: Option<ErReview>,
-    /// The bucket's accepted findings, in acceptance order. Appended after the
-    /// general review and before the expert rows, which is where the import
-    /// left them.
     pub accepted: &'a [AcceptedFinding],
     pub experts: &'a [ExpertReview],
     pub professor: Option<&'a ProfessorReview>,
     /// The arbitrated overlay captured from `arbiter.json`, never a second
     /// disk read.
     pub arbiter: Option<&'a ArbiterReview>,
-    /// The validate pass's outcomes; applied between provenance and the
-    /// arbiter.
     pub validation: Option<&'a ValidationReview>,
     pub current_diff_hash: &'a str,
 }
@@ -74,9 +68,6 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
         backfill_finding_lenses(general);
     }
 
-    // Accepted rows sit where the import used to leave them: after the general
-    // review's own rows and before the expert rows. Provenance clears their
-    // providers and restores them from the artifact row.
     if let Some(general) = review.as_mut() {
         append_accepted_findings(general, accepted_rows);
     } else if let Some(first) = accepted_rows.first() {
@@ -197,8 +188,6 @@ fn append_accepted_findings(review: &mut ErReview, accepted: &[AcceptedFinding])
                 summary: String::new(),
                 findings: Vec::new(),
             });
-        // A bucket that somehow holds both an imported copy and an artifact
-        // row shows the finding once.
         match entry
             .findings
             .iter_mut()
@@ -228,8 +217,6 @@ fn append_expert_findings(review: &mut ErReview, accepted: &[&ExpertReview]) {
             for mut finding in expert_file.findings.clone() {
                 finding.id = prefix_finding_id(def.id_prefix, &finding.id);
                 finding.lens = def.id.to_string();
-                // A sidecar's own findings come from this one expert, so it is
-                // the whole raiser set until something merges several.
                 if finding.raised_by.is_empty() {
                     finding.raised_by = vec![def.id.to_string()];
                 }
@@ -301,8 +288,6 @@ mod tests {
         }
     }
 
-    /// A bucket that holds both an imported copy and an artifact row shows the
-    /// finding once, with the artifact's fields.
     #[test]
     fn an_artifact_row_with_the_same_id_as_a_review_row_is_not_duplicated() {
         let review: ErReview = serde_json::from_value(serde_json::json!({
@@ -396,9 +381,6 @@ mod tests {
         assert_eq!(f.findings[0].lens, "security");
     }
 
-    /// The projection must not overwrite an expert's own `category`: an expert
-    /// that classifies its finding as a correctness issue keeps that
-    /// classification, and the producer name goes to `lens` instead.
     #[test]
     fn merge_keeps_the_experts_defect_category() {
         let hash = "abc123";
@@ -477,10 +459,6 @@ mod tests {
 
     #[test]
     fn merge_keeps_experts_sharing_the_review_hash_after_tab_diff_moved_on() {
-        // Selected-files run: general + expert sidecars hash the filtered diff
-        // ("scoped") while the tab hashes the full diff ("full"). The review
-        // loads as stale; its experts must ride along instead of vanishing.
-        // An expert from an older generation still stays out.
         let review = ErReview {
             version: 1,
             diff_hash: "scoped".to_string(),
@@ -576,8 +554,6 @@ mod tests {
         })
     }
 
-    /// Validation runs before the arbiter, so a shifted row is re-keyed and an
-    /// arbiter verdict keyed to the old anchor no longer matches it.
     #[test]
     fn a_shifted_finding_loses_an_arbiter_verdict_keyed_to_its_old_anchor() {
         use crate::validation::{

@@ -9,7 +9,6 @@
 
   interface Props {
     snapshot: PageView;
-    /** True draws the shell's layering; false remounts each page, as before F1. */
     keepMounted: boolean;
   }
   const { snapshot, keepMounted }: Props = $props();
@@ -33,7 +32,6 @@
 
   const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
-  /** Median time from asking for the diff to the second frame after it, over 7 returns. */
   async function measure() {
     result = "";
     const samples: number[] = [];

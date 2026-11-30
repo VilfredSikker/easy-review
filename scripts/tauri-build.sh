@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Release desktop bundle (.app install by default; DMG/open are opt-in).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/preflight-desktop.sh"
@@ -66,7 +65,6 @@ bundle_dmg_hdiutil() {
   clean_stale_dmg_temps
   detach_easy_review_volume
 
-  # Stage app + Applications alias (same drag-to-install layout as create-dmg).
   staging="$(mktemp -d "${TMPDIR:-/tmp}/er-dmg-stage.XXXXXX")"
   ditto "$app_path" "$staging/Easy Review.app"
   ln -s /Applications "$staging/Applications"

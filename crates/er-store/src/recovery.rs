@@ -51,8 +51,6 @@ impl<T: Artifact> ArtifactSnapshot<T> {
         self.bytes.is_empty()
     }
 
-    /// Parse the captured bytes with the same envelope and version rules a
-    /// typed read applies.
     pub fn parse(&self) -> Loaded<T> {
         match serde_json::from_slice::<serde_json::Value>(&self.bytes) {
             Ok(value) => envelope::parse::<T>(value),
@@ -75,23 +73,16 @@ pub struct BackupSnapshot {
 }
 
 impl BackupSnapshot {
-    /// Where the archived bytes live. The archive keeps them after a restore.
     pub fn backup_path(&self) -> &Path {
         &self.backup
     }
 
-    /// The artifact path the bytes were moved from.
     pub fn origin_path(&self) -> &Path {
         &self.origin
     }
 }
 
 impl ArtifactStore {
-    /// Read one artifact's raw bytes without parsing them.
-    ///
-    /// The size cap, the absent case and the "not a regular file" case match
-    /// [`ArtifactStore::read`]. A symlink anywhere below the scope is an error,
-    /// so a validation read cannot reach a file outside the bucket.
     pub fn snapshot<T: Artifact>(
         &self,
         key: &ArtifactKey<T>,
@@ -120,10 +111,6 @@ impl ArtifactStore {
         }
     }
 
-    /// Refuse a symlink on the way to the artifact without reading it.
-    ///
-    /// An archive call runs the same check under the lock; this lets a caller
-    /// reject an unsafe path before it creates a backup directory.
     pub fn check_artifact_path<T: Artifact>(&self, key: &ArtifactKey<T>) -> Result<(), StoreError> {
         let root = match std::fs::canonicalize(self.scope_dir(key.scope())) {
             Ok(root) => root,
@@ -136,11 +123,6 @@ impl ArtifactStore {
 }
 
 impl ArtifactStore {
-    /// Write `value` only when the artifact still holds the bytes `expected`
-    /// captured. Returns the written snapshot, or `None` when it changed.
-    ///
-    /// The comparison and the write happen under one scope lock, so another
-    /// store writer cannot slip a write between them.
     pub fn write_typed_if_unchanged<T: Artifact>(
         &self,
         expected: &ArtifactSnapshot<T>,
@@ -164,8 +146,6 @@ impl ArtifactStore {
         }))
     }
 
-    /// Put `snapshot` back only when the artifact still holds the bytes
-    /// `expected` captured. Returns whether it wrote.
     pub fn restore_if_unchanged<T: Artifact>(
         &self,
         snapshot: &ArtifactSnapshot<T>,
@@ -181,9 +161,6 @@ impl ArtifactStore {
         Ok(true)
     }
 
-    /// Move the artifact into `backup_dir`, keeping its relative path below the
-    /// directory. Returns `None` when the artifact is absent, and refuses to
-    /// replace a backup that already exists.
     pub fn archive_to_dir<T: Artifact>(
         &self,
         key: &ArtifactKey<T>,
@@ -229,8 +206,6 @@ impl ArtifactStore {
         }))
     }
 
-    /// Copy a snapshot's bytes into `backup_dir`, keeping its relative path.
-    /// Refuses to replace a file that already exists.
     pub fn write_backup_to_dir<T: Artifact>(
         &self,
         snapshot: &ArtifactSnapshot<T>,
@@ -262,8 +237,6 @@ impl ArtifactStore {
         Ok(())
     }
 
-    /// Copy an archived file back to the artifact path it was moved from. An
-    /// existing destination is left alone; the backup is retained either way.
     pub fn restore_backup(&self, backup: &BackupSnapshot) -> Result<(), StoreError> {
         let guard = self.lock_scope(&backup.scope, DEFAULT_LOCK_TIMEOUT)?;
         let root = guard.scope_dir();
@@ -304,8 +277,6 @@ impl ArtifactStore {
         Ok(())
     }
 
-    /// Put an archived file back only when the artifact still holds the bytes
-    /// `expected` names. Returns whether it wrote.
     pub fn restore_backup_if_unchanged(
         &self,
         backup: &BackupSnapshot,
@@ -332,8 +303,6 @@ impl ArtifactStore {
         Ok(true)
     }
 
-    /// Read an archived file's bytes. The backup path is checked for symlinks
-    /// and for the store's size cap, like an artifact read.
     pub fn read_backup(&self, backup: &BackupSnapshot) -> Result<Loaded<Vec<u8>>, StoreError> {
         let backup_rel = relative_to(&backup.root, &backup.backup)?;
         let path = checked_below(&backup.root, backup_rel)?;
@@ -350,7 +319,6 @@ impl ArtifactStore {
         }
     }
 
-    /// Create one backup directory, and its parents, refusing to reuse one.
     pub fn create_backup_dir(&self, scope: &Scope, dir: &RelPath) -> Result<(), StoreError> {
         let guard = self.lock_scope(scope, DEFAULT_LOCK_TIMEOUT)?;
         let root = guard.scope_dir();
@@ -363,8 +331,6 @@ impl ArtifactStore {
         Ok(())
     }
 
-    /// Remove a backup directory and its contents. A missing directory is not
-    /// an error, so a cleanup after a failed archive is safe.
     pub fn remove_backup_dir(&self, scope: &Scope, dir: &RelPath) -> Result<(), StoreError> {
         let guard = self.lock_scope(scope, DEFAULT_LOCK_TIMEOUT)?;
         let path = checked_below(guard.scope_dir(), dir.as_path())?;
@@ -376,8 +342,6 @@ impl ArtifactStore {
     }
 }
 
-/// Join `relative` below a canonical root, rejecting a symlink on the way.
-/// A missing component ends the walk: nothing below it can exist yet.
 fn checked_below(root: &Path, relative: &Path) -> Result<PathBuf, StoreError> {
     if relative.is_absolute() {
         return Err(StoreError::InvalidPath {
@@ -524,8 +488,6 @@ mod tests {
         );
 
         store.write(&key, &bare(1)).unwrap();
-        // Each write stamps its own `written_at`, so the expectation to compare
-        // against is this write's bytes, not the earlier snapshot's.
         let current = match store.snapshot(&key).unwrap() {
             Loaded::Found(stored) => stored.value,
             other => panic!("expected Found, got {other:?}"),
@@ -573,7 +535,6 @@ mod tests {
             third.bytes()
         );
         store.write(&key, &bare(2)).unwrap();
-        // The rewrite stamps a new `written_at`, so capture what it wrote.
         let changed_now = match store.snapshot(&key).unwrap() {
             Loaded::Found(stored) => stored.value,
             other => panic!("expected Found, got {other:?}"),
@@ -597,8 +558,6 @@ mod tests {
         let store = std::sync::Arc::new(store);
         for _ in 0..32 {
             store.write(&key, &bare(2)).unwrap();
-            // Each write stamps its own `written_at`, so the bytes to compare
-            // against are the ones this round wrote, not an earlier snapshot's.
             let changed = match store.snapshot(&key).unwrap() {
                 Loaded::Found(stored) => stored.value,
                 other => panic!("expected Found, got {other:?}"),

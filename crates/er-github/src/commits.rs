@@ -1,5 +1,3 @@
-//! PR commit listings, local and remote.
-
 use anyhow::{Context, Result};
 
 use crate::{default_handle, with_gh_sentence, CliGitHub, GhError};
@@ -49,8 +47,6 @@ pub fn parse_pr_commits_view_value(
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string();
-            // `gh pr view --json commits` has no diffstat; only the GraphQL
-            // listing (`gh_pr_commits_remote`) carries these fields.
             let count = |key: &str| {
                 commit
                     .get(key)
@@ -105,9 +101,6 @@ const PR_COMMITS_GRAPHQL: &str =
   }
 }";
 
-/// Parse `gh api graphql --paginate` output for [`PR_COMMITS_GRAPHQL`] — one
-/// JSON document per page, concatenated — into the newest-first list
-/// [`parse_pr_commits_view_value`] produces, each commit with its diffstat.
 pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<er_git::CommitInfo>> {
     let mut commits = Vec::new();
     for page in serde_json::Deserializer::from_slice(bytes).into_iter::<serde_json::Value>() {
@@ -144,7 +137,6 @@ pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<er_git
 }
 
 impl CliGitHub {
-    /// Fetch the commits on a local-clone PR using the GitHub API via `gh`.
     pub(crate) fn pr_commits(
         &self,
         repo_root: &str,
@@ -158,13 +150,6 @@ impl CliGitHub {
         parse_pr_commits_view_json(&out.body, limit).map_err(GhError::from)
     }
 
-    /// A PR's base branch and commit list, from one `gh pr view`.
-    ///
-    /// [`Self::pr_base_branch`] and [`Self::pr_commits`] are two `gh pr view
-    /// --json` invocations against the same PR, so asking for both costs two
-    /// network round trips (~0.6s each) to read two fields of one object.
-    /// Callers that need both — the desktop Sync path — should use this
-    /// instead.
     pub(crate) fn pr_base_branch_and_commits(
         &self,
         repo_root: &str,
@@ -201,7 +186,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrappers for front ends and engine callers.
 pub fn gh_pr_commits(
     repo_root: &str,
     number: u64,
@@ -223,12 +207,6 @@ pub fn gh_pr_base_branch_and_commits(
 }
 
 impl CliGitHub {
-    /// Fetch the list of commits on a remote PR (no local clone required),
-    /// through the paginated GraphQL query.
-    ///
-    /// Returns commits in reverse-chronological order (newest first), capped at
-    /// `limit`, each with its diffstat — see [`PR_COMMITS_GRAPHQL`] for why this
-    /// one listing is GraphQL rather than `gh pr view --json commits`.
     pub(crate) fn commits_remote(
         &self,
         owner: &str,
@@ -258,10 +236,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
-///
-/// On any failure (gh unavailable, no auth, etc.) returns an empty list so the
-/// caller degrades gracefully.
 pub fn gh_pr_commits_remote(
     owner: &str,
     repo: &str,

@@ -1,33 +1,4 @@
 #!/usr/bin/env bash
-# Signed + notarized macOS desktop release (.app + .dmg).
-#
-# Uses your Developer ID Application identity and Apple notarization credentials.
-# Unlike tauri-build.sh, this never ad-hoc re-signs (which would wipe Developer ID).
-#
-# Credentials — export in the shell, or put in repo-root `.env.signing` (gitignored):
-#
-#   APPLE_SIGNING_IDENTITY="Developer ID Application: Name (TEAMID)"  # optional; auto-detected
-#   APPLE_ID="you@example.com"
-#   APPLE_PASSWORD="xxxx-xxxx-xxxx-xxxx"   # app-specific password
-#   APPLE_TEAM_ID="XXXXXXXXXX"
-#
-# Or App Store Connect API key auth instead of Apple ID:
-#   APPLE_API_KEY / APPLE_API_ISSUER / APPLE_API_KEY_PATH
-#
-# Optional, for the in-app updater archive (skipped when unset):
-#   TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-#
-# Usage:
-#   ./scripts/tauri-sign-release.sh
-#   cargo desktop-sign-release
-#   just sign-release-desktop
-#
-# Env knobs:
-#   ER_SKIP_DMG=1          skip DMG (default: build DMG)
-#   ER_SKIP_INSTALL=0      also copy .app to /Applications (default: skip)
-#   ER_SKIP_OPEN_DMG=0     open the DMG in Finder when done (default: skip)
-#   ER_SKIP_NOTARIZE=1     sign only (no notarization) — Gatekeeper will still warn
-#   ER_SIGNING_ENV=path    load credentials from a different file
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -98,7 +69,6 @@ resolve_team_id() {
     printf '%s\n' "$APPLE_TEAM_ID"
     return 0
   fi
-  # Identity form: Developer ID Application: Name (TEAMID)
   if [[ "${APPLE_SIGNING_IDENTITY}" =~ \(([A-Z0-9]+)\)\s*$ ]]; then
     printf '%s\n' "${BASH_REMATCH[1]}"
     return 0
@@ -162,7 +132,6 @@ notarytool_submit() {
 resign_and_notarize_app() {
   local app="$1"
   echo "Re-signing $app …" >&2
-  # Clear extended attrs that can break Gatekeeper after local copies.
   xattr -cr "$app" 2>/dev/null || true
   codesign --force --deep --options runtime --timestamp \
     --sign "$APPLE_SIGNING_IDENTITY" "$app"
@@ -326,8 +295,6 @@ install_to_applications() {
   xattr -cr "$dest" 2>/dev/null || true
 }
 
-# ── main ──────────────────────────────────────────────────────────────────────
-
 APPLE_SIGNING_IDENTITY="$(resolve_signing_identity)"
 export APPLE_SIGNING_IDENTITY
 echo "Signing identity: $APPLE_SIGNING_IDENTITY" >&2
@@ -363,7 +330,6 @@ else
   echo "Verifying existing signature …" >&2
   codesign --verify --deep --strict --verbose=2 "$APP_PATH"
   if [[ "${ER_SKIP_NOTARIZE}" != "1" ]]; then
-    # Tauri should have notarized; staple if Apple's ticket is available.
     xcrun stapler staple "$APP_PATH" 2>/dev/null \
       || echo "note: stapler could not staple yet (notarization may still be processing)" >&2
     spctl -a -vv "$APP_PATH" || true

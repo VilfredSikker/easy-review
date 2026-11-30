@@ -47,12 +47,10 @@ export const PrDiff: Story = {
   args: { snapshot: withPr({ ...richSnapshot, mode: "pr" }) },
 };
 
-/** The PR head moved: Stale pill in the bar and the amber banner under it. */
 export const Stale: Story = {
   args: { snapshot: withPr(staleSnapshot) },
 };
 
-/** Local branch view of a local PR tab that diverges from the PR head. */
 export const LocalBranch: Story = {
   args: { snapshot: withPr(localBranchBannerSnapshot) },
 };
@@ -92,17 +90,14 @@ const asReviewer = (snap: PageView): PageView => ({
   },
 });
 
-/** Two comments in the pending review: the Review button carries the count. */
 export const PendingComments: Story = {
   args: { snapshot: withPr({ ...richSnapshot, mode: "pr" }), pending },
 };
 
-/** The Review popover: the request, pending comments, summary and decision. */
 export const ReviewPopover: Story = {
   args: { snapshot: asReviewer(withPr({ ...richSnapshot, mode: "pr" })), pending, reviewOpen: true },
 };
 
-/** Nothing pending yet: the popover explains how comments collect. */
 export const ReviewPopoverEmpty: Story = {
   args: {
     snapshot: withPr({ ...richSnapshot, mode: "pr" }),
@@ -111,7 +106,6 @@ export const ReviewPopoverEmpty: Story = {
   },
 };
 
-/** GitHub refuses an approval from the author, so the popover offers Approve disabled. */
 export const OwnPr: Story = {
   args: {
     snapshot: withPr({ ...richSnapshot, mode: "pr" }, { is_authored_by_me: true }),
@@ -120,7 +114,6 @@ export const OwnPr: Story = {
   },
 };
 
-/** A branch with no PR: PR Diff and Review are disabled with the reason. */
 export const NoPr: Story = {
   args: { snapshot: { ...richSnapshot, mode: "branch", detected_pr_number: null, github: null } },
 };

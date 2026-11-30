@@ -37,10 +37,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * Mock 01-main recreation — the canonical "feature-complete" view.
- * Uses pinned + multi-project sidebar fixtures.
- */
 export const Full: Story = {
   args: {
     snapshot: richSnapshot,
@@ -50,9 +46,6 @@ export const Full: Story = {
   },
 };
 
-/**
- * AI Review state — findings interleaved with hunks.
- */
 export const AiReviewWithFindings: Story = {
   args: {
     snapshot: { ...richSnapshot, pr: null, commits: [] },
@@ -62,10 +55,6 @@ export const AiReviewWithFindings: Story = {
   },
 };
 
-/**
- * GitHub sync state — working tab with PR metadata + commit scroller visible.
- * ScopeSelector must show Unstaged/Staged and Commits despite snapshot.pr being set.
- */
 export const GitHubSyncState: Story = {
   args: {
     snapshot: {
@@ -81,9 +70,6 @@ export const GitHubSyncState: Story = {
   },
 };
 
-/**
- * Multi-folder tree — files spread across packages/, apps/, infra/.
- */
 export const MultiFolder: Story = {
   args: {
     snapshot: multiFolderSnapshot,
@@ -93,9 +79,6 @@ export const MultiFolder: Story = {
   },
 };
 
-/**
- * Multi-project sidebar — Pinned + 3 projects + 1 nested worktree.
- */
 export const MultiProject: Story = {
   args: {
     snapshot: richSnapshot,
@@ -128,7 +111,6 @@ export const RemoteOnlyProjectRecent: Story = {
   },
 };
 
-/** Sparse snapshot — no AI data, no PR. */
 export const SparseData: Story = {
   args: {
     snapshot: {

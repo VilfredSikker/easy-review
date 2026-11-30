@@ -11,17 +11,12 @@ use std::collections::HashMap;
 
 use anyhow::Context;
 
-/// Parsed coverage: source-file path → (line number → hit count).
-/// File paths are keyed exactly as they appear in `SF:` records.
 #[derive(Debug, Default)]
 pub struct LcovCoverage {
     files: HashMap<String, HashMap<usize, u64>>,
 }
 
 impl LcovCoverage {
-    /// Look up the coverage in `[start, end]` (inclusive) for the source
-    /// file that best matches `file_path`. Returns `(covered_lines,
-    /// total_lines)`; `None` when no matching file section exists.
     pub fn coverage_for(
         &self,
         file_path: &str,
@@ -47,8 +42,6 @@ impl LcovCoverage {
     }
 }
 
-/// Parse LCOV text into [`LcovCoverage`]. Malformed `DA` records (the only
-/// ones we consume) are errors; everything else is ignored.
 pub fn parse_lcov(contents: &str) -> anyhow::Result<LcovCoverage> {
     let mut cov = LcovCoverage::default();
     let mut current: Option<String> = None;
@@ -84,7 +77,6 @@ pub fn parse_lcov(contents: &str) -> anyhow::Result<LcovCoverage> {
                 .with_context(|| format!("internal error: missing SF map for {file}"))?;
             map.insert(line_no, hits);
         }
-        // FN:, FNDA:, FNL:, BRDA:, BRF:, BRH:, LF:, LH:, end_of_record — ignored.
     }
     Ok(cov)
 }
@@ -133,13 +125,12 @@ mod tests {
     fn coverage_for_intersects_function_range() {
         let c = cov("SF:lib.rs\nDA:1,1\nDA:2,0\nDA:3,1\nDA:9,1\nend_of_record\n");
         let (covered, total) = c.coverage_for("lib.rs", 1, 3).expect("matched");
-        assert_eq!((covered, total), (2, 3)); // line 2 has 0 hits
+        assert_eq!((covered, total), (2, 3));
     }
 
     #[test]
     fn coverage_for_matches_paths_by_suffix() {
         let c = cov("SF:crates/er-engine/src/lib.rs\nDA:7,1\nend_of_record\n");
-        // Analyzed path may be relative to a different root.
         let (covered, total) = c
             .coverage_for("er-engine/src/lib.rs", 7, 8)
             .expect("matched");
@@ -159,8 +150,6 @@ mod tests {
         let c = cov("SF:lib.rs\nDA:1,1\nend_of_record\n");
         assert_eq!(c.coverage_for("lib.rs", 5, 3).unwrap(), (0, 0));
     }
-
-    // ── Negative tests: malformed input must fail loudly ──────────────────
 
     #[test]
     fn da_before_any_sf_record_is_an_error() {

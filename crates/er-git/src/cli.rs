@@ -1,12 +1,8 @@
-//! The git port and its CLI adapter.
-
 use crate::blame::{BlameRequest, LineAttribution};
 use crate::error::GitError;
 use crate::status::{CommitInfo, Worktree};
 use std::collections::{HashMap, HashSet};
 
-/// One method per function that spawns git, so a caller holds the seam rather
-/// than reaching a free function.
 pub trait Git: Send + Sync {
     fn repo_root_cwd(&self) -> Result<String, GitError>;
     fn repo_root_in(&self, dir: &str) -> Result<String, GitError>;
@@ -113,7 +109,6 @@ pub trait Git: Send + Sync {
     fn branch_merged(&self, root: &str, base: &str) -> Result<String, GitError>;
 }
 
-/// The adapter that runs the real git binary.
 #[derive(Debug, Clone, Copy)]
 pub struct CliGit;
 
@@ -483,8 +478,6 @@ mod tests {
         assert!(names.lines().any(|l| l == "main"), "{names}");
     }
 
-    /// Commit with a fixed author and committer date, so a date sort can be
-    /// told apart from the default refname order.
     fn commit_at(root: &std::path::Path, date: &str, message: &str) {
         std::fs::write(root.join("f"), format!("{message}\n")).unwrap();
         git(root, &["add", "."]);
@@ -528,8 +521,6 @@ mod tests {
             "{sorted}"
         );
 
-        // The default order is refname, so the assertion above only holds when
-        // the sort argument reaches git.
         let unsorted = CliGit
             .for_each_ref(
                 root.to_str().unwrap(),

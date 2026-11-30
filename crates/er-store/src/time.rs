@@ -1,9 +1,3 @@
-//! RFC 3339 UTC timestamps without a date dependency.
-
-/// Format Unix seconds as `YYYY-MM-DDTHH:MM:SSZ`.
-///
-/// The store writes this into an envelope's `written_at`. Values before the
-/// epoch are not representable because the input is unsigned.
 pub fn format_rfc3339_utc(epoch_secs: u64) -> String {
     let days = i64::try_from(epoch_secs / 86_400).unwrap_or(i64::MAX);
     let seconds = epoch_secs % 86_400;
@@ -14,7 +8,6 @@ pub fn format_rfc3339_utc(epoch_secs: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
-/// Civil date from days since 1970-01-01, using Howard Hinnant's algorithm.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let shifted = days + 719_468;
     let era = if shifted >= 0 {

@@ -1,12 +1,3 @@
-//! The job model: one provider run with a prompt, a workload and a stdout
-//! contract.
-//!
-//! The engine builds a [`JobSpec`]; the runner owns the process, the slot and
-//! the final-text decode. Three run modes exist: a plain blocking run; a
-//! controlled run that streams both pipes and stops through the host's handle;
-//! and a run that returns as soon as a `stream-json` result arrives (the card
-//! reply).
-
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::process::ExitStatus;
@@ -20,9 +11,6 @@ use crate::agent_timing::AgentRunTimer;
 use crate::decode::{decode_final_text, is_final_result_line, OutputProtocol};
 use crate::provider::{self, ProviderSpec};
 
-/// What the job is for. Mirrors the engine's `AgentTaskKind` so the two can be
-/// mapped one-to-one; `Shell` covers the configured shell commands, which are
-/// jobs the runner caps and stops but which are not agent tasks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobKind {
     Review,
@@ -40,8 +28,6 @@ pub enum JobKind {
     Other(String),
 }
 
-/// What the job must produce. Typed artifacts arrive with the host-commit
-/// work; this slice only decodes stdout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputContract {
     Stdout,
@@ -59,7 +45,6 @@ pub struct JobSpec {
 
 #[derive(Debug)]
 pub struct JobOutput {
-    /// The provider's final text, decoded under its output protocol.
     pub text: String,
     pub stdout: String,
     pub stderr: String,
@@ -70,7 +55,6 @@ pub struct JobOutput {
 pub enum JobError {
     Spawn(anyhow::Error),
     TimedOut(Duration),
-    /// The run was stopped, either while queued for a slot or while running.
     Cancelled,
 }
 
@@ -95,43 +79,31 @@ impl From<provider::ProviderError> for JobError {
     }
 }
 
-/// One progress event from a running job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobProgress {
     StdoutLine(String),
     StderrLine(String),
 }
 
-/// The host-owned pieces of a run: the handle it keeps for a stop control,
-/// the progress sink, and where to put the timing marks.
 pub struct JobRun<'a> {
     pub handle: Arc<AgentRunHandle>,
     pub progress: Option<SyncSender<JobProgress>>,
     pub timer: Option<&'a mut AgentRunTimer>,
 }
 
-/// What a run that may return before exit came to.
 #[derive(Debug)]
 pub enum JobReply {
-    /// The reply, handed back while the child may still be shutting down. The
-    /// slot stays held until that child is reaped.
     Reply(String),
-    /// The child closed stdout without a usable result and has been reaped, so
-    /// the run settles on its exit status.
     Exited(JobOutput),
 }
 
-/// How a job that may be retried waits between attempts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryPolicy {
-    /// Extra attempts after the first.
     pub retries: u32,
-    /// The step: attempt `n` waits `backoff * (n + 1)`.
     pub backoff: Duration,
 }
 
 impl RetryPolicy {
-    /// One attempt, no retry.
     pub const fn none() -> Self {
         Self {
             retries: 0,
@@ -139,13 +111,11 @@ impl RetryPolicy {
         }
     }
 
-    /// The wait after the attempt numbered `attempt` (zero-based).
     pub fn wait_after(self, attempt: u32) -> Duration {
         self.backoff * (attempt.saturating_add(1))
     }
 }
 
-/// Runs one job at a time, drawing from the process-wide slot pool.
 pub struct JobRunner {
     slot_cap: usize,
     ceiling: usize,
@@ -153,9 +123,6 @@ pub struct JobRunner {
 }
 
 impl JobRunner {
-    /// `slot_cap` and `ceiling` are the engine's resolved limits for the runs
-    /// this runner will start. They configure each acquisition from the one
-    /// global pool; the runner never creates a pool of its own.
     pub fn new(slot_cap: usize, ceiling: usize) -> Self {
         Self {
             slot_cap,
@@ -164,9 +131,6 @@ impl JobRunner {
         }
     }
 
-    /// A runner that retries a transient failure. The slot is released after
-    /// each attempt, so a backoff sleep never holds capacity another run is
-    /// waiting for.
     pub fn with_retry(slot_cap: usize, ceiling: usize, retry: RetryPolicy) -> Self {
         Self {
             slot_cap,
@@ -175,7 +139,6 @@ impl JobRunner {
         }
     }
 
-    /// Run to completion and decode the final text.
     pub fn run(&self, spec: &JobSpec) -> Result<JobOutput, JobError> {
         // One pool: the same process-wide semaphore every spawn site draws
         // from. A second pool here would break the cap ADR 0021 describes.
@@ -236,7 +199,6 @@ impl JobRunner {
         }
     }
 
-    /// One attempt, holding its slot from acquisition to the child's reap.
     fn run_controlled_once(
         &self,
         spec: &JobSpec,
@@ -248,8 +210,6 @@ impl JobRunner {
             progress,
             mut timer,
         } = run;
-        // The caller's flag aborts the wait for a slot directly; the attempt
-        // handle only starts mattering once the child exists.
         let _slot = agent_slots::acquire(
             spec.workload,
             self.slot_cap,
@@ -291,8 +251,6 @@ impl JobRunner {
         });
 
         let Some(child) = handle.take_child(id) else {
-            // Nothing is left under the id to wait on; signal whatever the
-            // handle still holds so the run cannot outlive this call.
             handle.kill();
             return Err(JobError::Spawn(anyhow::anyhow!(
                 "provider: lost its own child"
@@ -412,8 +370,6 @@ impl JobRunner {
         }))
     }
 
-    /// Stop a run whose caller is returning early and reap its child, so the
-    /// pid cannot outlive the call.
     fn stop_and_reap(handle: &AgentRunHandle, id: u32) {
         handle.kill();
         if let Some(child) = handle.take_child(id) {
@@ -431,8 +387,6 @@ impl JobRunner {
         }
     }
 
-    /// Whether an attempt is worth repeating. A timeout or a transient exit is
-    /// retried; a cancel, a spawn failure or a fatal exit is not.
     fn retryable(result: &Result<JobOutput, JobError>) -> bool {
         match result {
             Err(JobError::TimedOut(_)) => true,
@@ -441,8 +395,6 @@ impl JobRunner {
         }
     }
 
-    /// Wait between attempts in short slices, so a cancel ends the wait at
-    /// once instead of after the whole backoff.
     fn wait_backoff(retry: RetryPolicy, handle: &AgentRunHandle, attempt: u32) -> bool {
         #[cfg(any(test, feature = "test-support"))]
         retry_probe::entered();
@@ -460,7 +412,6 @@ impl JobRunner {
     }
 }
 
-/// Stderr markers the arena adapter treated as transient.
 fn stderr_looks_transient(stderr: &str) -> bool {
     let text = stderr.to_lowercase();
     ["rate limit", "429", "timed out", "temporar"]
@@ -468,11 +419,6 @@ fn stderr_looks_transient(stderr: &str) -> bool {
         .any(|marker| text.contains(marker))
 }
 
-/// Test hook: a latch that fires when a retry enters its backoff.
-///
-/// The backoff is otherwise invisible to a test, which would have to guess with
-/// a sleep whether the runner got there; a cancel before it does kills the
-/// finishing attempt and never exercises the wait.
 #[cfg(any(test, feature = "test-support"))]
 pub mod retry_probe {
     use std::sync::mpsc::{Receiver, Sender};
@@ -480,8 +426,6 @@ pub mod retry_probe {
 
     static ENTERED: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
-    /// Watch for the next backoff entry. The retry tests run serial, so one
-    /// watcher at a time is enough.
     pub fn watch() -> Receiver<()> {
         let (tx, rx) = std::sync::mpsc::channel();
         *ENTERED.lock().unwrap_or_else(|error| error.into_inner()) = Some(tx);
@@ -499,11 +443,6 @@ pub mod retry_probe {
     }
 }
 
-/// Maps the caller's stop flag onto one attempt's fresh handle.
-///
-/// The caller kills its own handle; that handle has no child in a retried
-/// attempt, so the attempt's handle has to be told separately. Polling keeps
-/// the attempt's own finished/pid state authoritative for its watchdog.
 struct CancelWatch {
     stop: Arc<std::sync::atomic::AtomicBool>,
     join: Option<std::thread::JoinHandle<()>>,
@@ -541,9 +480,6 @@ impl Drop for CancelWatch {
     }
 }
 
-/// Offer one event to the progress sink without blocking past the run's
-/// deadline. A slow or absent drain turns into the provider timeout rather
-/// than a thread stuck on the channel.
 fn send_progress(
     progress: Option<&SyncSender<JobProgress>>,
     event: JobProgress,
@@ -557,8 +493,6 @@ fn send_progress(
         match tx.try_send(event) {
             Ok(()) | Err(TrySendError::Disconnected(_)) => return true,
             Err(TrySendError::Full(returned)) => {
-                // A stopped run stops reading too: a stalled sink must not
-                // keep a cancelled job alive until its deadline.
                 if run.is_timed_out() || run.is_cancelled() {
                     return false;
                 }
@@ -569,8 +503,6 @@ fn send_progress(
     }
 }
 
-/// Read one pipe line by line, forwarding each line as progress and returning
-/// the full text. `None` when the run timed out while the sink was full.
 fn read_progress_lines(
     pipe: impl Read,
     progress: Option<SyncSender<JobProgress>>,
@@ -600,8 +532,6 @@ fn read_progress_lines(
     Some(String::from_utf8_lossy(&seen).to_string())
 }
 
-/// Substitute `{prompt}` in the provider's args. Without a placeholder, a
-/// non-empty prompt is appended, matching the config's argv builder.
 fn substituted_args(args: &[String], prompt: &str) -> Vec<String> {
     let has_placeholder = args.iter().any(|arg| arg.contains("{prompt}"));
     let mut out: Vec<String> = args
@@ -646,8 +576,6 @@ mod tests {
         assert_eq!(empty, ["run"]);
     }
 
-    /// The runner draws from the process-wide pool: holding that pool through
-    /// another `agent_slots` call site must park it.
     #[test]
     fn the_runner_waits_for_a_slot() {
         let _serial = agent_slots::test_serial();
@@ -678,8 +606,6 @@ mod tests {
         assert_eq!(out.text, "done");
     }
 
-    /// A retried job releases its slot during the backoff: a second job on a
-    /// one-slot pool runs between the first job's attempts.
     #[cfg(unix)]
     #[test]
     fn a_retry_waits_without_holding_the_slot() {
@@ -738,8 +664,6 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
-        // The first attempt has failed and the first job is backing off; a
-        // one-slot pool must be free for the second job now.
         other_runner.run(&other).expect("the second job runs");
         handle.join().unwrap().expect("the retry succeeds");
 
@@ -752,8 +676,6 @@ mod tests {
         );
     }
 
-    /// A cancel during the backoff ends the retry at once, and no further
-    /// attempt runs.
     #[cfg(unix)]
     #[test]
     fn a_cancel_ends_a_retry_backoff_at_once() {
@@ -780,7 +702,6 @@ mod tests {
                 backoff: Duration::from_secs(2),
             },
         );
-        // Armed before the run starts, so the test cannot miss the entry.
         let entered = retry_probe::watch();
         let run = AgentRunHandle::new();
         let cancel = Arc::clone(&run);
@@ -795,9 +716,6 @@ mod tests {
                 },
             )
         });
-        // Wait until the runner is actually in the backoff, with no sleep to
-        // guess at: a cancel before this kills the finishing attempt and never
-        // exercises the wait.
         entered
             .recv_timeout(Duration::from_secs(5))
             .expect("the runner never entered the backoff");
@@ -821,8 +739,6 @@ mod tests {
         );
     }
 
-    /// Each attempt carries its own deadline: a retry that overruns its
-    /// timeout is killed by it, not left running.
     #[cfg(unix)]
     #[test]
     fn a_retried_attempt_has_its_own_timeout() {
@@ -869,7 +785,6 @@ mod tests {
         );
     }
 
-    /// A cancel during a retried attempt reaches that attempt's process group.
     #[cfg(unix)]
     #[test]
     fn a_cancel_during_a_retried_attempt_kills_it_at_once() {
@@ -943,8 +858,6 @@ mod tests {
         );
     }
 
-    /// A retry that succeeds is a success: the timed-out first attempt's verdict
-    /// does not follow it forward.
     #[cfg(unix)]
     #[test]
     fn a_retry_that_succeeds_is_not_reported_timed_out() {
@@ -992,8 +905,6 @@ mod tests {
         );
     }
 
-    /// The point of the early reply: hand it back on the result line, then keep
-    /// the slot until the child is reaped. The stderr flood proves the drain.
     #[cfg(unix)]
     #[test]
     fn a_reply_returns_on_the_result_line_and_the_slot_waits_for_exit() {
@@ -1048,7 +959,6 @@ mod tests {
         );
     }
 
-    /// A child that never prints a `result` line settles on its exit status.
     #[cfg(unix)]
     #[test]
     fn a_child_exiting_without_a_result_line_reports_its_exit() {
@@ -1075,8 +985,6 @@ mod tests {
         assert_eq!(agent_slots::active_count(), 0);
     }
 
-    /// The controlled path draws from the same process-wide pool: holding it
-    /// through another `agent_slots` call site must park the job.
     #[test]
     fn a_controlled_job_waits_for_a_slot() {
         let _serial = agent_slots::test_serial();
@@ -1116,7 +1024,6 @@ mod tests {
         assert_eq!(out.text, "done");
     }
 
-    /// A run past its deadline is a timeout, and the slot it held is freed.
     #[test]
     fn a_run_past_its_deadline_times_out_and_frees_its_slot() {
         let _serial = agent_slots::test_serial();
@@ -1147,8 +1054,6 @@ mod tests {
         drop(agent_slots::acquire_blocking(Workload::Background, 1, 1));
     }
 
-    /// A stop while the job is queued ends it promptly instead of parking
-    /// until a slot frees.
     #[test]
     fn a_stop_while_waiting_for_a_slot_reports_cancelled() {
         let _serial = agent_slots::test_serial();
@@ -1176,8 +1081,6 @@ mod tests {
         });
         std::thread::sleep(Duration::from_millis(200));
         stop.kill();
-        // Free the slot so a runner that ignored the stop runs the job and
-        // shows it, instead of parking until the suite gives up.
         drop(held);
 
         let result = handle.join().expect("the waiter returns");
@@ -1185,8 +1088,6 @@ mod tests {
         assert!(!marker.exists(), "a stopped waiter still ran its job");
     }
 
-    /// A stop after the child spawned is a cancellation, not the exit it
-    /// happened to leave behind.
     #[cfg(unix)]
     #[test]
     fn a_stopped_run_reports_cancelled() {
@@ -1238,8 +1139,6 @@ mod tests {
         guard.disarm();
     }
 
-    /// A stalled progress sink must not keep a cancelled run alive until its
-    /// deadline.
     #[test]
     fn a_cancelled_run_stops_a_stalled_progress_sink() {
         let _serial = agent_slots::test_serial();
@@ -1256,8 +1155,6 @@ mod tests {
         let runner = JobRunner::new(1, 1);
         let run = AgentRunHandle::new();
         let stop = Arc::clone(&run);
-        // Capacity one and nobody draining: the reader parks on the second
-        // line until the run is stopped.
         let (tx, _rx) = std::sync::mpsc::sync_channel(1);
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let handle = std::thread::spawn(move || {
@@ -1274,9 +1171,6 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         let stopped = std::time::Instant::now();
         stop.kill();
-        // Bounded receive, not a join: without the cancel check the reader
-        // retries forever once the killed child has been reaped, because the
-        // timeout watchdog stands down at that point.
         let result = done_rx
             .recv_timeout(Duration::from_secs(2))
             .expect("a cancelled run with a stalled sink stayed alive");
@@ -1286,13 +1180,9 @@ mod tests {
             "the stop waited for the provider timeout: {:?}",
             stopped.elapsed()
         );
-        // The run returned, so the worker thread is done. Leave the handle out
-        // of the plant's failure path: a join there would hang the suite.
         drop(handle);
     }
 
-    /// Both pipes reach the progress sink while the job runs, and the returned
-    /// output holds the full text.
     #[test]
     fn a_controlled_run_streams_stdout_and_stderr() {
         let _serial = agent_slots::test_serial();
@@ -1330,8 +1220,6 @@ mod tests {
         assert_eq!(out.text, "out\n");
     }
 
-    /// Kills the child on drop unless disarmed, so a failing assertion leaves
-    /// no sleeper behind.
     #[cfg(unix)]
     struct GrandchildGuard(Option<i32>);
 

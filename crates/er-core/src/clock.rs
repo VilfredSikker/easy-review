@@ -6,7 +6,6 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Milliseconds since the Unix epoch, 0 on a clock set before it.
 pub fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -14,7 +13,6 @@ pub fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Seconds since the Unix epoch, 0 on a clock set before it.
 pub fn now_epoch_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

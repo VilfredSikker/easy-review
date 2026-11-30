@@ -5,9 +5,6 @@
   const props: ComponentProps<typeof TourRail> = $props();
 </script>
 
-<!-- The app mounts the rail inside FlatDiffView's `.tour-split`: a flex row
-     of definite height with the column filling the rest. Without that row the
-     ruler's strip drops below the rail and collapses to its content height. -->
 <div class="split">
   <TourRail {...props} />
   <div class="column"></div>

@@ -5,9 +5,6 @@ use super::relocate::{relocate_comment, CommentAnchor, RelocationResult};
 use crate::artifact::Artifact;
 use crate::diff::DiffFile;
 
-// ── Inline layer visibility ──
-
-/// Inline annotation layer visibility (replaces ViewMode)
 #[derive(Debug, Clone)]
 pub struct InlineLayers {
     pub show_questions: bool,
@@ -18,11 +15,7 @@ pub struct InlineLayers {
     /// from whether an arbiter has graded the current diff, so the gate follows
     /// the state of the review rather than a remembered preference.
     pub min_trust: Confidence,
-    /// The gate was set by hand, so a review reload must not overwrite it.
     pub min_trust_pinned: bool,
-    /// List the findings the arbiter ruled out, under the count of them. Off by
-    /// default: the count is the signal, and the rows are what you ask for when
-    /// the count surprises you.
     pub show_dropped: bool,
 }
 
@@ -39,8 +32,6 @@ impl Default for InlineLayers {
         }
     }
 }
-
-// ── .er-review.json ──
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErReview {
@@ -216,7 +207,6 @@ impl Confidence {
         }
     }
 
-    /// The level a 0..1 score represents. Thresholds are `score`'s, inverted.
     pub const fn from_score(score: f32) -> Self {
         if score >= 0.75 {
             Self::Confirmed
@@ -254,8 +244,6 @@ pub struct EvidenceItem {
     pub note: String,
 }
 
-/// Lens id for findings produced by the general review pass — the fallback when
-/// nothing else claims a finding. See CONTEXT.md, "Lens".
 pub const GENERAL_LENS: &str = "general";
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -344,14 +332,10 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// Whether at least one producer assigned this finding to the security lens.
     pub fn is_security_stage(&self) -> bool {
         self.raisers().contains(&"security")
     }
 
-    /// Whether this finding still demands the reviewer's attention. False
-    /// when the user has fixed it (`resolved`) or the AI dismissed it as a
-    /// false positive (`Confidence::Dropped`).
     pub const fn is_active(&self) -> bool {
         !self.resolved && !matches!(self.confidence, Confidence::Dropped)
     }
@@ -399,8 +383,6 @@ impl Finding {
         self.stale = matches!(relocate_comment(&anchor, diff_file), RelocationResult::Lost);
     }
 
-    /// The full set of raisers, falling back to `lens` for a finding written
-    /// before `raised_by` existed. Never empty when the finding is attributed.
     pub fn raisers(&self) -> Vec<&str> {
         if self.raised_by.is_empty() {
             if self.lens.is_empty() {
@@ -413,8 +395,6 @@ impl Finding {
         }
     }
 
-    /// The producers worth naming on a row: every raiser except the `general`
-    /// fallback, which is noise on the general review's own findings.
     pub fn named_raisers(&self) -> Vec<&str> {
         self.raisers()
             .into_iter()
@@ -437,9 +417,6 @@ impl Finding {
     /// finding genuinely categorised `professor`, and dropping a real defect kind
     /// costs more than showing one twice.
     pub fn lens_category_tag(&self) -> String {
-        // Every raiser, not just the one it is filed under: a claim three experts
-        // independently found reads as such on the row, which is the whole point
-        // of merging them.
         let producers = self.named_raisers().join(", ");
         let collapsed = if self.lens == self.category {
             ""

@@ -76,7 +76,6 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
     paths=()
     if [[ "$KEEP_CONFIG" -eq 0 ]]; then
         paths+=("$config_home/er")
-        # Platform config dir when it differs from XDG (macOS Application Support).
         if [[ "$os" == "Darwin" ]]; then
             paths+=("$HOME/Library/Application Support/er")
         fi
@@ -116,7 +115,6 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
         fi
     fi
 
-    # Deduplicate while preserving order.
     deduped=()
     for p in "${paths[@]}"; do
         skip=0
@@ -153,7 +151,6 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
     exit 0
 fi
 
-# Detect OS and architecture
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 
@@ -171,7 +168,6 @@ esac
 
 TARGET="${ARCH_TARGET}-${OS_TARGET}"
 
-# Get latest version if not specified
 if [[ -z "$VERSION" ]]; then
     VERSION=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
     if [[ -z "$VERSION" ]]; then
@@ -185,10 +181,8 @@ URL="https://github.com/$REPO/releases/download/$VERSION/$TARBALL"
 
 echo "Installing er $VERSION ($TARGET)..."
 
-# Create install directory
 mkdir -p "$INSTALL_DIR"
 
-# Download and extract
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
@@ -202,14 +196,12 @@ tar -xzf "$TMPDIR/$TARBALL" -C "$TMPDIR"
 mv "$TMPDIR/er" "$INSTALL_DIR/er"
 chmod +x "$INSTALL_DIR/er"
 
-# Verify
 if "$INSTALL_DIR/er" --version >/dev/null 2>&1; then
     echo "Installed er $VERSION to $INSTALL_DIR/er"
 else
     echo "Warning: er was installed but could not run. Check $INSTALL_DIR/er"
 fi
 
-# PATH hint
 case ":$PATH:" in
     *":$INSTALL_DIR:"*) ;;
     *)

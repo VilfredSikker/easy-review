@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// A document's text, and the keys of the view it was read in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct FilePreview {
     pub path: String,
@@ -21,7 +20,6 @@ pub struct ImagePreview {
     pub preview_key: String,
 }
 
-/// Every path a tab's diff holds, whatever its filter keeps.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct DiffPaths {
     pub paths: Vec<String>,

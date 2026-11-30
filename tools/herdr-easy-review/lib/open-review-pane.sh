@@ -1,7 +1,3 @@
-# Shared Review-pane opener for Herdr plugin actions / event hooks.
-# Requires: lib/json-field.sh already sourced.
-#
-# Usage: open_review_pane [--focus|--no-focus] [--workspace ID] [--env KEY=VAL]...
 # Opens the review entrypoint as a tab, then renames it to "Review"
 # (Herdr lowercases the manifest pane title).
 #

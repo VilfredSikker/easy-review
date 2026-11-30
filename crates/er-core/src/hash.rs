@@ -1,11 +1,7 @@
-//! Diff hashes: the persisted staleness hash and the fast in-process one.
-
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-/// Compute SHA-256 hash of raw diff output (for staleness detection).
-/// Used for .er-review.json compatibility where the hash is persisted.
 pub fn compute_diff_hash(raw_diff: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(raw_diff.as_bytes());
@@ -24,8 +20,6 @@ pub fn compute_diff_hash_fast(raw_diff: &str) -> u64 {
     hasher.finish()
 }
 
-/// Split a combined diff into per-file sections and hash each one.
-/// Returns a map of file path → SHA-256 hash of that file's diff section.
 pub fn compute_per_file_hashes(raw_diff: &str) -> HashMap<String, String> {
     section_hashes(raw_diff, None)
 }
@@ -46,17 +40,12 @@ pub fn compute_per_file_hashes_for(
     section_hashes(raw_diff, Some(wanted))
 }
 
-/// Hash of a single file's diff section, or `None` when the diff has no such
-/// file. Used to resolve a file's hash at the moment it is marked reviewed,
-/// after the watch path has stopped caching hashes for every file.
 pub fn compute_per_file_hash(raw_diff: &str, path: &str) -> Option<String> {
     let mut wanted = HashSet::new();
     wanted.insert(path.to_string());
     section_hashes(raw_diff, Some(&wanted)).remove(path)
 }
 
-/// One pass over the diff. `None` hashes every section; `Some(set)` hashes only
-/// those paths, leaving the others unaccumulated as well as unhashed.
 fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<String, String> {
     let mut hashes = HashMap::new();
     if matches!(wanted, Some(w) if w.is_empty()) {
@@ -68,16 +57,11 @@ fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<S
 
     for line in raw_diff.lines() {
         if line.starts_with("diff --git a/") {
-            // Flush previous section
             if let Some(file) = current_file.take() {
                 if current_wanted {
                     hashes.insert(file, compute_diff_hash(&current_section));
                 }
             }
-            // Parse file path from "diff --git a/path b/path".
-            // For renames ("diff --git a/old.rs b/new.rs") this extracts the old
-            // path, so per-file staleness lookups keyed by the new path miss
-            // renamed files.
             let path = line
                 .strip_prefix("diff --git a/")
                 .and_then(|rest| rest.split(" b/").next())
@@ -96,7 +80,6 @@ fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<S
         }
     }
 
-    // Flush last section
     if let Some(file) = current_file {
         if current_wanted {
             hashes.insert(file, compute_diff_hash(&current_section));

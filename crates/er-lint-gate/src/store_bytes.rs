@@ -22,10 +22,8 @@ use syn::{Item, Pat, Signature};
 use crate::attrs::{impl_item_attrs, is_test_item, item_attrs};
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::store_bytes";
 
-/// Only files below this path are scanned.
 pub const HOME: &str = "crates/er-store/src/";
 
 const SELECTORS: [&str; 6] = [
@@ -84,8 +82,6 @@ impl<'ast> Visit<'ast> for ByteFinder {
     }
 }
 
-/// A signature that pairs a written byte buffer with a way to name a store
-/// path. `expected` is the compare-and-swap comparison value, not a write.
 fn risky(sig: &Signature) -> bool {
     let mut bytes = false;
     let mut selector = false;
@@ -126,7 +122,6 @@ fn mentions(ty: &syn::Type, name: &str) -> bool {
     names.names.iter().any(|found| found == name)
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -138,8 +133,6 @@ pub fn findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Turn findings into gate diagnostics. The caller passes only `er-store`
-/// files, so every finding is an error.
 pub fn evaluate(findings_by_file: &BTreeMap<String, Vec<Finding>>, code: &str) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (file, findings) in findings_by_file {

@@ -17,15 +17,10 @@ use syn::{ExprPath, ItemUse, TypePath, UseTree};
 
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::core_io";
-/// The crate source the rule scans, workspace-relative.
 pub const SOURCE: &str = "crates/er-core/src";
-/// The manifest whose `[dependencies]` the allow-list checks.
 pub const MANIFEST: &str = "crates/er-core/Cargo.toml";
-/// The core's arena module, the one place a `crate::arena` path is expected.
 pub const ARENA_SOURCE: &str = "crates/er-core/src/arena/";
-/// The dependencies the core crate may declare.
 pub const ALLOWED: &[&str] = &[
     "anyhow",
     "glob",
@@ -35,20 +30,15 @@ pub const ALLOWED: &[&str] = &[
     "sha1",
     "sha2",
 ];
-/// The wire crate's manifest, held to its own allow-list.
 pub const PROTOCOL_MANIFEST: &str = "crates/er-protocol/Cargo.toml";
-/// The dependencies the wire crate may declare.
 pub const PROTOCOL_ALLOWED: &[&str] = &["serde", "ts-rs"];
 
-/// A crate whose `[dependencies]` may only name the listed crates.
 pub struct AllowList {
     pub crate_name: &'static str,
-    /// Workspace-relative path of the crate's manifest.
     pub manifest: &'static str,
     pub allowed: &'static [&'static str],
 }
 
-/// Every manifest the rule checks.
 pub const ALLOW_LISTS: &[AllowList] = &[
     AllowList {
         crate_name: "er-core",
@@ -62,7 +52,6 @@ pub const ALLOW_LISTS: &[AllowList] = &[
     },
 ];
 
-/// Module prefixes that reach the outside world.
 const BANNED: &[&[&str]] = &[
     &["std", "fs"],
     &["std", "process"],
@@ -70,13 +59,11 @@ const BANNED: &[&[&str]] = &[
     &["std", "sync", "mpsc"],
 ];
 
-/// Bare roots a `use std::fs;` leaves behind at a call site.
 const BANNED_ROOTS: &[&str] = &["fs", "process", "thread", "mpsc"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub line: usize,
-    /// The path as the diagnostic words it, e.g. `` `std::fs::copy` ``.
     pub message: String,
 }
 
@@ -130,7 +117,6 @@ fn path_segments(path: &syn::Path) -> Vec<String> {
         .collect()
 }
 
-/// Every full path a `use` tree names, groups included.
 fn collect_use_paths(tree: &UseTree, prefix: &mut Vec<String>, out: &mut Vec<String>) {
     match tree {
         UseTree::Path(path) => {
@@ -157,8 +143,6 @@ fn collect_use_paths(tree: &UseTree, prefix: &mut Vec<String>, out: &mut Vec<Str
     }
 }
 
-/// The rendered path when `segments` reaches the filesystem, a process, a
-/// thread or a channel.
 fn banned(segments: &[String]) -> Option<String> {
     for prefix in BANNED {
         if segments.len() >= prefix.len()
@@ -184,7 +168,6 @@ fn glob_walk(segments: &[String]) -> Option<String> {
     (root == "glob" && (call == "glob" || call == "glob_with")).then(|| segments.join("::"))
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -196,12 +179,10 @@ pub fn findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Whether `file` is inside the core's arena module.
 pub fn is_arena_file(file: &str) -> bool {
     file.starts_with(ARENA_SOURCE)
 }
 
-/// A path into the core's arena module, from a file outside it.
 fn arena_path(segments: &[String]) -> Option<String> {
     let [root, arena, ..] = segments else {
         return None;
@@ -245,7 +226,6 @@ impl<'ast> Visit<'ast> for ArenaFinder {
     }
 }
 
-/// Findings for an arena reference in a source file outside the arena module.
 pub fn arena_findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -257,7 +237,6 @@ pub fn arena_findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Turn findings into gate diagnostics for every file the rule scanned.
 pub fn evaluate(findings_by_file: &BTreeMap<String, Vec<Finding>>, code: &str) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (file, findings) in findings_by_file {
@@ -268,7 +247,6 @@ pub fn evaluate(findings_by_file: &BTreeMap<String, Vec<Finding>>, code: &str) -
     out
 }
 
-/// The dependencies in `[dependencies]` that `allowed` does not name.
 pub fn manifest_findings(manifest: &str, allowed: &[&str]) -> Vec<String> {
     let Ok(value) = manifest.parse::<toml::Table>() else {
         return Vec::new();
@@ -285,7 +263,6 @@ pub fn manifest_findings(manifest: &str, allowed: &[&str]) -> Vec<String> {
     extra
 }
 
-/// Diagnostics for dependencies outside `list`, reported at its manifest.
 pub fn manifest_diagnostics(manifest: &str, list: &AllowList, code: &str) -> Vec<Diagnostic> {
     manifest_findings(manifest, list.allowed)
         .into_iter()

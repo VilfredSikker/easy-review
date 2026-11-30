@@ -22,7 +22,6 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{ExprField, ExprMethodCall, ExprPath, ImplItem, Item, ItemImpl, Macro, Member};
 
-/// The code the gate reports and budgets these findings under.
 pub const CODE: &str = "er::impl_cohesion";
 
 #[derive(Debug, Clone, Copy)]
@@ -37,7 +36,6 @@ pub struct Finding {
     pub message: String,
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn impl_cohesion(source: &str, opts: Options) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -79,7 +77,6 @@ fn check_items(items: &[Item], opts: Options, out: &mut Vec<Finding>) {
     }
 }
 
-/// Names reached through `self` / `Self` in one method body.
 #[derive(Default)]
 struct SelfUses(HashSet<String>);
 
@@ -117,7 +114,6 @@ impl<'ast> Visit<'ast> for SelfUses {
     }
 }
 
-/// `self . name` and `Self :: name` sequences in a macro's tokens.
 fn scan_tokens(tokens: TokenStream, out: &mut HashSet<String>) {
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tree) in trees.iter().enumerate() {
@@ -197,8 +193,6 @@ fn check_impl(imp: &ItemImpl, opts: Options) -> Option<Finding> {
         return None;
     }
 
-    // Nodes are method names plus every name reached through `self`, so two
-    // methods that touch the same field end up joined through it.
     let mut index: HashMap<&str, usize> = HashMap::new();
     for m in &methods {
         let next = index.len();
@@ -239,7 +233,6 @@ fn check_impl(imp: &ItemImpl, opts: Options) -> Option<Finding> {
             .members
             .sort_by(|a, b| b.lines.cmp(&a.lines).then(a.name.cmp(&b.name)));
     }
-    // Largest group first; ties by name, so the message is stable run to run.
     substantial.sort_by(|a, b| {
         b.lines
             .cmp(&a.lines)

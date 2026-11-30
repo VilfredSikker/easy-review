@@ -1,11 +1,7 @@
-//! Folder-name helpers shared by the storage paths and the branch scope.
-
 use sha2::{Digest, Sha256};
 
-/// The slugified name is cut to this many bytes, on a character boundary.
 const READABLE_MAX_BYTES: usize = 80;
 
-/// Sanitize a string for use as a directory name component.
 pub fn slugify(s: &str) -> String {
     s.chars()
         .map(|c| {
@@ -28,8 +24,6 @@ pub fn slug_branch(branch: &str) -> String {
     named_slug(branch, &readable_part(branch))
 }
 
-/// The slugified name, lowercased and cut to at most [`READABLE_MAX_BYTES`]
-/// on a character boundary.
 pub fn readable_part(raw: &str) -> String {
     let slug = slugify(raw).to_lowercase();
     if slug.len() <= READABLE_MAX_BYTES {
@@ -42,7 +36,6 @@ pub fn readable_part(raw: &str) -> String {
     slug.get(..end).map(str::to_string).unwrap_or(slug)
 }
 
-/// The first 8 hex characters of SHA-256 over `raw`.
 pub fn short_hash(raw: &str) -> String {
     let digest = Sha256::digest(raw.as_bytes());
     format!(
@@ -51,7 +44,6 @@ pub fn short_hash(raw: &str) -> String {
     )
 }
 
-/// `<readable>-<8 hex>`; an empty readable part still yields a valid name.
 pub fn named_slug(raw: &str, readable: &str) -> String {
     format!("{readable}-{}", short_hash(raw))
 }

@@ -1,5 +1,3 @@
-//! Attribute predicates shared by the gate's source checks.
-
 use syn::punctuated::Punctuated;
 
 /// Whether an item carries `#[cfg(...)]` that can only hold in a test build.
@@ -66,8 +64,6 @@ pub(crate) fn impl_item_attrs(item: &syn::ImplItem) -> &[syn::Attribute] {
     }
 }
 
-/// The attributes an item can carry. `None` for items that cannot be
-/// conditionally compiled, which no rule needs to inspect.
 pub(crate) fn item_attrs(item: &syn::Item) -> Option<&[syn::Attribute]> {
     match item {
         syn::Item::Const(item) => Some(&item.attrs),
@@ -89,8 +85,6 @@ pub(crate) fn item_attrs(item: &syn::Item) -> Option<&[syn::Attribute]> {
     }
 }
 
-/// Whether the predicate can hold only under `test` or the `test-support`
-/// feature. Every arm of an `any` must qualify; one arm of an `all` is enough.
 fn predicate_is_test_or_support(meta: &syn::Meta) -> bool {
     match meta {
         syn::Meta::Path(path) => path.is_ident("test"),
@@ -124,11 +118,6 @@ fn predicate_is_test_or_support(meta: &syn::Meta) -> bool {
     }
 }
 
-/// True when the predicate cannot hold outside a test build.
-///
-/// `all` holds only when every arm holds, so one test-only arm keeps the whole
-/// predicate in test builds. `any` can hold outside tests unless every arm is
-/// test-only. `not(..)` and value predicates can hold in production.
 fn predicate_is_test_only(meta: &syn::Meta) -> bool {
     match meta {
         syn::Meta::Path(path) => path.is_ident("test"),

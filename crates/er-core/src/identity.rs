@@ -6,7 +6,6 @@
 
 use sha1::{Digest, Sha1};
 
-/// Normalize finding text for stable cross-run IDs.
 pub fn canonical_finding_text(text: &str) -> String {
     let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     collapsed.to_lowercase()
@@ -37,8 +36,6 @@ pub fn finding_key(file: &str, line: Option<usize>, text: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Two issues sharing a title in one file are different claims, and the key
-    /// has to say so.
     #[test]
     fn finding_key_separates_same_title_different_line() {
         let at_ten = finding_key("src/a.rs", Some(10), "missing null check");
@@ -58,8 +55,6 @@ mod tests {
         assert_eq!(a.len(), 40);
     }
 
-    /// A hunk-level finding has no line; it still needs a key, and it must not
-    /// collide with a line-anchored one.
     #[test]
     fn finding_key_without_a_line_differs_from_line_one() {
         assert_ne!(

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Dev launcher with log groups: ./scripts/tauri-dev.sh --logs arena
-# Equivalent: ER_LOG=arena cargo tauri dev  (from crates/er-desktop)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/preflight-desktop.sh"
@@ -40,7 +38,7 @@ find_free_port() {
     fi
     port=$((port + 1))
   done
-  echo "$1" # all busy: fall back to the base; Vite's strictPort will fail loudly
+  echo "$1"
 }
 DEV_PORT="$(find_free_port "${ER_DEV_PORT:-5183}")"
 export VITE_DEV_PORT="$DEV_PORT"

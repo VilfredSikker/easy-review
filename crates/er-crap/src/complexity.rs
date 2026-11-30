@@ -28,22 +28,14 @@ use syn::{
     ItemImpl, TraitItemFn,
 };
 
-/// Complexity of one function, with its source location for coverage lookup.
 #[derive(Debug, Clone)]
 pub struct FnComplexity {
-    /// Readable name: method names are prefixed with their impl type
-    /// (e.g. `TabState::refresh_diff`); trait defaults use the bare name.
     pub name: String,
-    /// 1-based line of the `fn` item start (used to match LCOV coverage).
     pub start_line: usize,
-    /// 1-based line of the item end (the closing brace, usually).
     pub end_line: usize,
-    /// Cyclomatic complexity per the definition above.
     pub complexity: usize,
 }
 
-/// Analyze a Rust source file and return one entry per scored function.
-/// Unparseable files yield an empty vector.
 pub fn analyze_file(source: &str) -> Vec<FnComplexity> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -56,10 +48,7 @@ pub fn analyze_file(source: &str) -> Vec<FnComplexity> {
 #[derive(Default)]
 struct Visitor {
     frames: Vec<FnComplexity>,
-    /// Indices into `frames` for function bodies currently being walked;
-    /// decision nodes bump the innermost (last) open frame.
     open: Vec<usize>,
-    /// Current impl self type name (for method display names).
     current_impl: Option<String>,
 }
 
@@ -148,8 +137,6 @@ impl<'ast> Visit<'ast> for Visitor {
     }
 }
 
-/// Best-effort human name for an impl self type (e.g. `TabState` for
-/// `impl TabState`). Falls back to `impl` for exotic self types.
 fn self_type_name(ty: &syn::Type) -> String {
     if let syn::Type::Path(p) = ty {
         if let Some(seg) = p.path.segments.last() {
@@ -162,7 +149,6 @@ fn self_type_name(ty: &syn::Type) -> String {
 mod tests {
     use super::*;
 
-    /// Score the single function in `src`; panics if there isn't exactly one.
     fn cc(src: &str) -> usize {
         let fns = analyze_file(src);
         assert_eq!(fns.len(), 1, "expected exactly one function in: {src}");
@@ -279,15 +265,12 @@ mod tests {
 
     #[test]
     fn module_level_conditionals_are_not_scored_as_functions() {
-        // A const-evaluated block at module level has no function to own it.
         let fns = analyze_file("const _: () = { if true {} };");
         assert!(fns.is_empty());
     }
 
     #[test]
     fn outer_decisions_after_a_nested_fn_belong_to_outer() {
-        // The nested fn pushes its own frame; once it closes, outer's own
-        // decisions must keep counting toward outer (not the closed inner).
         let fns = analyze_file("fn outer() { fn inner(x: bool) { if x {} } if true {} }");
         assert_eq!(fns.len(), 2);
         assert_eq!(fns[0].name, "outer");

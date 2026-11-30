@@ -64,7 +64,6 @@ pub mod testing {
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-/// One method per public function that spawns `gh`.
 pub trait GitHub: Send + Sync {
     fn run_pr_action(
         &self,
@@ -164,15 +163,6 @@ pub trait GitHub: Send + Sync {
         repo_root: &str,
     ) -> Result<(String, String), GhError>;
 
-    /// The local checkout to run a remote PR review in, when `repo_root`'s
-    /// `origin` is the same GitHub repository the PR belongs to (`remote_repo`
-    /// is an `"owner/repo"` slug).
-    ///
-    /// Remote reviews otherwise run from the managed artifact directory with no
-    /// repository around them, which pushes the agent into hunting the
-    /// filesystem for a copy of the code. Returns `None` whenever the match
-    /// cannot be established — no origin, unparseable remote, or a different
-    /// repository — so the caller keeps the artifact-dir behaviour.
     fn local_checkout_for_repo(
         &self,
         git: &dyn er_git::Git,
@@ -341,7 +331,6 @@ pub trait GitHub: Send + Sync {
         number: u64,
     ) -> Result<Option<PrOverviewData>, GhError>;
 
-    /// One bounded `gh api` read whose body is returned without headers.
     fn api_get_bounded(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, GhError>;
 
     fn fetch_pr_base_ref(
@@ -428,8 +417,6 @@ pub trait GitHub: Send + Sync {
     fn stack_view_json(&self, repo_root: &str) -> Result<String, GhError>;
     fn open_pr_refs_json(&self, repo_slug: &str) -> Result<String, GhError>;
 
-    /// Raw `gh pr view --json <fields>` bytes; the caller keeps its own serde
-    /// shape. `dir` is the checkout to run in, for a PR of the local repo.
     fn pr_view_json(
         &self,
         repo_slug: Option<&str>,
@@ -437,8 +424,6 @@ pub trait GitHub: Send + Sync {
         number: u64,
         fields: &str,
     ) -> Result<Vec<u8>, GhError>;
-    /// Raw `gh pr list --json <fields>` bytes for one state window. Bounded at
-    /// 60 s: the desktop's cache refresh used to wait forever.
     fn pr_list_json(
         &self,
         repo_slug: &str,
@@ -446,12 +431,10 @@ pub trait GitHub: Send + Sync {
         limit: usize,
         fields: &str,
     ) -> Result<Vec<u8>, GhError>;
-    /// `owner/repo` for the checkout in `dir`.
     fn repo_name_with_owner(&self, dir: &str) -> Result<String, GhError>;
     /// The signed-in token for `hostname`. Only the caller that fetches bytes
     /// with it sees it; no error path carries it.
     fn auth_token(&self, hostname: &str) -> Result<String, GhError>;
-    /// Open the PR's page, detached. False when `gh` could not be started.
     fn open_pr_in_browser(&self, dir: &str, number: u64, repo_slug: Option<&str>) -> bool;
     fn pr_metadata_remote(
         &self,
@@ -483,7 +466,6 @@ pub trait GitHub: Send + Sync {
         repo: &str,
         pr: u64,
     ) -> Result<ThreadAddressingSummary, GhError>;
-    /// The review queue's PR rows for one repo and state (`gh pr list`).
     fn pr_list_queue(
         &self,
         owner: &str,
@@ -493,15 +475,10 @@ pub trait GitHub: Send + Sync {
     ) -> Result<Vec<QueuePr>, GhError>;
 }
 
-/// The prefix the old free functions put in front of gh's reason, kept so
-/// callers that match the rendered text keep working.
 pub(crate) fn with_prefix(prefix: &str, error: GhError) -> anyhow::Error {
     anyhow::anyhow!("{prefix}: {error}")
 }
 
-/// [`with_prefix`] for a sentence that names the PR or size, and for errors
-/// that already read on their own: a spawn failure or a local sentence passes
-/// through unchanged, as it did before.
 pub fn with_gh_sentence(prefix: impl std::fmt::Display, error: GhError) -> anyhow::Error {
     match error {
         GhError::Local { .. }
@@ -516,14 +493,10 @@ static DEFAULT_HANDLE: OnceLock<Arc<CliGitHub>> = OnceLock::new();
 
 #[cfg(test)]
 thread_local! {
-    /// The handle `with_test_handle` installed on this test thread. The
-    /// compatibility wrappers call `default_handle`, so tests that drive them
-    /// point it at a scripted runner instead of the process-wide one.
     static TEST_HANDLE: std::cell::RefCell<Option<Arc<CliGitHub>>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// The process-wide handle the compatibility wrappers use.
 pub fn default_handle() -> Arc<CliGitHub> {
     #[cfg(test)]
     if let Some(handle) = TEST_HANDLE.with(|slot| slot.borrow().clone()) {
@@ -534,8 +507,6 @@ pub fn default_handle() -> Arc<CliGitHub> {
         .clone()
 }
 
-/// Run `f` with `handle` as this thread's default, then restore the previous
-/// one so a failing assertion cannot leak the handle into a later test.
 #[cfg(test)]
 pub(crate) fn with_test_handle<T>(handle: Arc<CliGitHub>, f: impl FnOnce() -> T) -> T {
     let previous = TEST_HANDLE.with(|slot| slot.replace(Some(handle)));

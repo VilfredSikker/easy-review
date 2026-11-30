@@ -8,11 +8,9 @@ use crate::error::GhError;
 use std::collections::BTreeMap;
 use std::process::{ExitStatus, Output};
 
-/// One HTTP response block from `gh api --include`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GhHeaders {
     status: u16,
-    /// Header names lowercased.
     headers: BTreeMap<String, String>,
 }
 
@@ -31,9 +29,7 @@ impl GhHeaders {
 #[derive(Debug)]
 pub struct GhOutput {
     pub status: ExitStatus,
-    /// stdout with every header block removed.
     pub body: Vec<u8>,
-    /// The first non-2xx block, else the first block.
     pub http: Option<GhHeaders>,
 }
 
@@ -287,7 +283,6 @@ fn reset_epoch_secs(block: &GhHeaders) -> Option<u64> {
     None
 }
 
-/// GitHub's reason, gh's own line, and the status code when neither carries it.
 fn http_message(body: &[u8], stderr: &str, code: u16) -> String {
     let body_message = match (json_message(body), json_error_detail(body)) {
         (Some(message), Some(detail)) => format!("{message}: {detail}"),
@@ -445,7 +440,6 @@ fn stderr_error(stderr: &str, exit_code: i32) -> GhError {
     }
 }
 
-/// The first `HTTP NNN` in stderr, with word boundaries on both sides.
 fn stderr_http_code(stderr: &str) -> Option<u16> {
     let bytes = stderr.as_bytes();
     for (i, _) in stderr.char_indices() {
@@ -474,8 +468,6 @@ fn stderr_http_code(stderr: &str) -> Option<u16> {
     None
 }
 
-/// A `gh` that does not know `pr update-branch`; the caller turns its own
-/// sentence around it.
 pub fn is_unknown_command(err: &GhError) -> bool {
     matches!(err, GhError::Tool { stderr, .. } if stderr.contains("unknown command"))
 }

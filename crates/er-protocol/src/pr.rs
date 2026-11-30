@@ -7,10 +7,7 @@ use ts_rs::TS;
 /// version 0, as `diff(tab)` does.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct TabPr {
-    /// None for a tab with no PR, or one GitHub could not describe.
     pub pr: Option<PrCard>,
-    /// None when the tab has nowhere to read a stack from: a local PR or
-    /// branch view whose head is not checked out and that has no PR chain.
     pub stack: Option<Stack>,
 }
 
@@ -26,22 +23,16 @@ pub struct PrCard {
     pub author: String,
 }
 
-/// The tab's `gh stack`. Before the first lookup `layers` is empty and
-/// `unavailable` none, which the page reads as "not looked up yet".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Stack {
     pub trunk: String,
-    /// Top of the stack first.
     pub layers: Vec<StackLayer>,
-    /// 1-based from the top; none when the viewed branch is not a layer.
     #[ts(type = "number | null")]
     pub position: Option<u64>,
     #[ts(type = "number")]
     pub size: u64,
     pub unavailable: Option<String>,
-    /// `unavailable` is a failed lookup the page can retry.
     pub retryable: bool,
-    /// The page holds its own in-flight flag, so this is false.
     pub loading: bool,
 }
 
@@ -57,13 +48,9 @@ pub struct StackLayer {
     pub needs_rebase: bool,
 }
 
-/// One pull request's GitHub status, as the status cache last stored it;
-/// none until a fetch stores one. Field names follow the snapshot's
-/// `github`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct PrStatus {
     pub status: Option<GithubStatus>,
-    /// A fetch of this status is running.
     pub fetching: bool,
 }
 
@@ -155,14 +142,12 @@ pub struct PrTarget {
     pub number: u64,
 }
 
-/// A branch action on the card's PR. Field names follow the merge box's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PrAction {
     Merge {
         method: MergeMethod,
         auto: bool,
-        /// Merge past unmet requirements (`gh pr merge --admin`).
         admin: bool,
         /// The head of the diff the page showed; GitHub refuses the merge
         /// when the branch moved since.
@@ -189,7 +174,6 @@ pub enum MergeMethod {
     Rebase,
 }
 
-/// A line the composer picked for a review comment, in its side's numbering.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewLine {
@@ -198,17 +182,13 @@ pub struct ReviewLine {
     pub line_num: u64,
     #[ts(type = "number | null")]
     pub line_num_end: Option<u64>,
-    /// `LEFT` or `RIGHT`; none is the new side.
     pub side: Option<String>,
 }
 
-/// The viewer's pending review on a tab's PR, read from GitHub on each fetch
-/// and never pushed. Field names follow the Review popover's.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct PendingReview {
     #[ts(type = "number")]
     pub pr_number: u64,
-    /// None until a first comment starts one.
     #[ts(type = "number | null")]
     pub review_id: Option<u64>,
     pub comments: Vec<PendingReviewComment>,
@@ -218,7 +198,6 @@ pub struct PendingReview {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct PendingReviewComment {
-    /// What removal takes.
     pub id: String,
     #[ts(type = "number | null")]
     pub database_id: Option<u64>,

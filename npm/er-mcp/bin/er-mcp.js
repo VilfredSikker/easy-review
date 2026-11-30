@@ -1,16 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
-/**
- * npx entrypoint for Easy Review MCP.
- * Resolves the native `er-mcp` binary, then execs it with
- * inherited stdio so MCP clients can speak the protocol over stdin/stdout.
- */
-
 const { spawn } = require("node:child_process");
 const { ensureBinary } = require("../lib/ensure-binary.js");
 
-/** How many launchers deep this process is; see the check in main(). */
 const LAUNCH_DEPTH = Number(process.env.ER_MCP_LAUNCH_DEPTH || 0);
 
 function printTtyUsage() {
@@ -62,8 +55,6 @@ async function main() {
     return;
   }
 
-  // Interactive terminal (both ends are TTYs) — don't hang silently.
-  // MCP clients use pipes for stdin/stdout, so this stays false for them.
   if (process.stdin.isTTY && process.stdout.isTTY) {
     printTtyUsage();
     return;
@@ -91,7 +82,6 @@ async function main() {
       try {
         child.kill(signal);
       } catch {
-        // ignore
       }
     }
   };

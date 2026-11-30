@@ -69,7 +69,6 @@ pub struct ValidationPatch {
     pub line_end: Option<usize>,
 }
 
-/// What the validate pass applied on this load (diagnostics only in 1.0).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ValidationEffect {
     pub applied: usize,
@@ -101,7 +100,6 @@ where
         .collect())
 }
 
-/// Apply the validate pass to the merged review, before the arbiter overlay.
 pub fn apply_validation(review: &mut ErReview, validation: &ValidationReview) -> ValidationEffect {
     let mut effect = ValidationEffect::default();
     if validation.review_created_at != review.created_at || validation.diff_hash != review.diff_hash
@@ -329,9 +327,6 @@ mod tests {
         assert!(review.files["src/a.rs"].findings[0].is_active());
     }
 
-    /// Keys are the pre-validation identity: the row map is built once from the
-    /// loaded rows, so an outcome keyed to the original anchor still matches
-    /// after an earlier outcome in the same file moved it.
     #[test]
     fn second_validation_resolves_a_row_the_first_moved() {
         let mut review = sample_review(vec![("src/a.rs", vec![finding("a1", "Bug", 3)])]);

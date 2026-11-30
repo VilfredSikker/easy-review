@@ -19,13 +19,10 @@ use syn::{Expr, ExprCall, ExprLit, ExprPath, Item, Lit, Macro, Path, UseTree};
 use crate::attrs::{impl_item_attrs, is_test_item, is_test_support_gate, item_attrs};
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::agent_spawn";
 
-/// The crate that owns the process runtime.
 pub const HOME: &str = "crates/er-agent";
 
-/// Crates that shell out to cargo themselves; they are tooling, not agents.
 const TOOL_CRATES: [&str; 2] = ["crates/er-lint-gate", "crates/er-crap"];
 
 /// Test scaffolding that compiles only under `test` or a `test-support`
@@ -36,7 +33,6 @@ const TEST_SUPPORT_FILES: [&str; 1] = ["crates/er-engine/src/test_support.rs"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub line: usize,
-    /// The call as the diagnostic words it, e.g. `` `Command::new("pbcopy")` ``.
     pub message: String,
 }
 
@@ -102,7 +98,6 @@ impl<'ast> Visit<'ast> for SpawnFinder<'_> {
     }
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -125,8 +120,6 @@ pub fn findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Collects the local names `Command` is imported under, so a renamed import
-/// cannot hide a spawn from the rule.
 #[derive(Default)]
 struct AliasCollector {
     aliases: BTreeSet<String>,
@@ -158,7 +151,6 @@ impl<'ast> Visit<'ast> for AliasCollector {
     }
 }
 
-/// Whether the last segment names `Command` or one of its aliases.
 fn path_names_command(path: &Path, aliases: &BTreeSet<String>) -> bool {
     path.segments.last().is_some_and(|segment| {
         segment.ident == "Command" || aliases.contains(&segment.ident.to_string())
@@ -184,8 +176,6 @@ fn is_command_new(func: &Expr, aliases: &BTreeSet<String>) -> bool {
     matches!(func, Expr::Path(path) if is_command_new_path(&path.path, aliases))
 }
 
-/// Whether the path names `Command::new`, an alias of it, or the PTY crate's
-/// `CommandBuilder::new`, whether called or passed as a value.
 fn is_command_new_path(path: &Path, aliases: &BTreeSet<String>) -> bool {
     let segments = &path.segments;
     if segments.len() < 2 {
@@ -196,7 +186,6 @@ fn is_command_new_path(path: &Path, aliases: &BTreeSet<String>) -> bool {
         && segments[segments.len() - 1].ident == "new"
 }
 
-/// A literal `git` or `gh` program belongs to the spawn rule for that tool.
 fn is_literal_owned_spawn(first: Option<&Expr>) -> bool {
     matches!(
         first,
@@ -269,8 +258,6 @@ fn first_macro_token_is_owned_spawn(tokens: &TokenStream) -> bool {
     matches!(text.trim_matches('"'), "git" | "gh")
 }
 
-/// Turn findings into gate diagnostics. A file under the home crate, on the
-/// OS-launch list, or in a tool crate passes; anything else fails.
 pub fn evaluate(
     findings_by_file: &BTreeMap<String, Vec<Finding>>,
     os_launch: &[String],
@@ -441,8 +428,6 @@ mod tests {
 
     #[test]
     fn a_spawn_inside_an_immediately_invoked_closure_is_flagged() {
-        // The closure is the callee of an IIFE, not an argument: the finder
-        // must still walk it.
         let source = r#"
             struct App;
             impl App {

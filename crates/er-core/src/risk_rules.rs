@@ -1,11 +1,8 @@
-//! The declared risk tables and the resolution order over them.
-
 use super::path_rules;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
-/// How closely a path needs reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskTier {
@@ -35,7 +32,6 @@ impl RiskTier {
         }
     }
 
-    /// The canonical spelling, which `parse` reads back.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::High => "high",
@@ -154,13 +150,10 @@ impl RiskRuleTable {
         self.default.is_none() && self.rules.is_empty()
     }
 
-    /// The rule that claims `path`: its key as written, the rule, and its tier.
-    /// Precedence is [`path_rules::matching_rule`]'s.
     pub fn matching_rule(&self, path: &str) -> Option<(&str, &RiskRule, RiskTier)> {
         path_rules::matching_entry(&self.rules, path, RiskRule::tier)
     }
 
-    /// The default as it resolves; `None` when unset or unreadable.
     pub fn default_tier(&self) -> Option<RiskTier> {
         self.default.as_deref().and_then(RiskTier::parse)
     }
@@ -181,9 +174,7 @@ pub struct RiskConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskRuleSource {
-    /// `[risk.<repo>]`: rules for this repo.
     Project,
-    /// `[user_risk]`: the user's rules, applied in every repo.
     User,
 }
 
@@ -196,18 +187,14 @@ impl RiskRuleSource {
     }
 }
 
-/// The rule that decided a path's tier, for "why is this one high?".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchedRiskRule {
-    /// The rule key as written.
     pub key: String,
     pub label: Option<String>,
     pub source: RiskRuleSource,
 }
 
-/// A path's tier and the rule behind it; `rule` is `None` when a default (or
-/// nothing at all) answered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedRisk {
@@ -215,8 +202,6 @@ pub struct ResolvedRisk {
     pub rule: Option<MatchedRiskRule>,
 }
 
-/// Everything one repo's paths resolve against: its project rules, then the
-/// user's. What a tab carries.
 #[derive(Debug, Clone, Default)]
 pub struct RiskRules {
     pub project: RiskRuleTable,
@@ -224,8 +209,6 @@ pub struct RiskRules {
 }
 
 impl RiskRules {
-    /// Whether anything was declared at all. A repo with nothing declared reads
-    /// every path as `ai`, and a surface must not present that as a judgement.
     pub fn is_declared(&self) -> bool {
         !self.project.is_empty() || !self.user.is_empty()
     }
@@ -266,7 +249,6 @@ impl RiskRules {
             .map_or_else(|| self.default_tier(), |(_, _, _, tier)| tier)
     }
 
-    /// The tier and the rule that produced it.
     pub fn resolve(&self, path: &str) -> ResolvedRisk {
         match self.matching_rule(path) {
             Some((source, key, rule, tier)) => ResolvedRisk {
@@ -284,8 +266,6 @@ impl RiskRules {
         }
     }
 
-    /// How many of `paths` each rule claims, keyed by (source, rule key).
-    /// A rule that claims nothing is absent, which is how an idle rule reads.
     pub fn claim_counts<'p>(
         &self,
         paths: impl IntoIterator<Item = &'p str>,

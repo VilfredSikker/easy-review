@@ -6,7 +6,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { syncSkills, SKILL_DIRS, OUT_ROOT } = require("../scripts/sync-skills.js");
 
-// Repo checkout only — `crates/` is not part of the published package.
 const EXPORT_RS = path.join(__dirname, "..", "..", "..", "crates", "er-engine", "src", "review_export.rs");
 
 describe("sync-skills", () => {

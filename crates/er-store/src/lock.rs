@@ -1,8 +1,3 @@
-//! Cross-process locks on a store bucket.
-//!
-//! The engine's `ARTIFACT_LOCK` (`ai/prepared_diff.rs`) is a separate in-process
-//! mutex for `diff-tmp` and `diff-annotated`: agent inputs, not store artifacts.
-
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -15,16 +10,12 @@ use crate::key::Scope;
 use crate::store::ArtifactStore;
 use er_core::clock::now_epoch_secs;
 
-/// How long a caller waits for a busy bucket before `Locked` or `LeaseHeld`.
 pub const DEFAULT_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
-/// How often a waiting caller retries `try_lock`.
 pub const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
-/// Who holds a lock, written into the lock file for a failed acquirer.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HolderInfo {
     pub pid: u32,
-    /// Unix seconds when the lock was acquired.
     pub acquired_at_unix: u64,
     pub label: String,
 }
@@ -39,7 +30,6 @@ impl HolderInfo {
     }
 }
 
-/// The two lock files a scope can carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LockKind {
     Write,
@@ -73,7 +63,6 @@ fn release(dir: &Path, kind: LockKind) {
     held.remove(&(dir.to_path_buf(), kind));
 }
 
-/// The write lock on one bucket. Dropping it unlocks the bucket.
 pub struct ScopeGuard {
     file: File,
     scope: Scope,
@@ -98,7 +87,6 @@ impl Drop for ScopeGuard {
     }
 }
 
-/// A lease held by a workflow across many writes. Dropping it releases the lease.
 pub struct LeaseGuard {
     file: File,
     scope: Scope,
@@ -129,7 +117,6 @@ impl Drop for LeaseGuard {
 }
 
 impl ArtifactStore {
-    /// Take the scope's write lock, waiting up to `timeout` for a busy bucket.
     pub fn lock_scope(&self, scope: &Scope, timeout: Duration) -> Result<ScopeGuard, StoreError> {
         let (file, dir) = self.acquire(scope, LockKind::Write, timeout)?;
         if let Err(error) = write_holder(&file, &HolderInfo::new("write")) {
@@ -144,7 +131,6 @@ impl ArtifactStore {
         })
     }
 
-    /// Take the scope's lease, waiting up to `timeout` for a busy bucket.
     pub fn lease(
         &self,
         scope: &Scope,
@@ -712,7 +698,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_dead_holder_releases_the_lock() {
-        // No CI job runs this; the Windows lock path is unverified.
         let (directory, store) = temp_store();
         let mut child = wait_for_line(spawn_helper(directory.path(), "write"), "LOCKED");
         child.kill().unwrap();

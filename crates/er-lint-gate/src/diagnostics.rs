@@ -1,17 +1,11 @@
-//! Read `cargo clippy --message-format=json` into one diagnostic per site.
-
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
-    /// `warning` or `error`.
     pub level: String,
-    /// Lint or error code, e.g. `clippy::unwrap_used` or `E0308`.
     pub code: Option<String>,
-    /// Workspace-relative file. `None` when no span in the expansion chain
-    /// lands in the workspace, which the gate treats as a failure.
     pub file: Option<String>,
     pub line: usize,
     pub column: usize,
@@ -153,8 +147,6 @@ mod tests {
         assert_eq!(unwraps[0].level, "warning");
     }
 
-    /// The feature pass lints shared code a second time; the same site from
-    /// two passes is one diagnostic, so the budget counts it once.
     #[test]
     fn a_site_seen_in_both_passes_is_one_diagnostic() {
         let line = FIXTURE

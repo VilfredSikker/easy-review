@@ -30,7 +30,6 @@
 
   const ESTIMATE: ArenaEstimate = { diff_bytes: 18_000, cost_usd: 0.42, latency_sec: 140, cost_limit_usd: 25, max_rounds: 3 };
 
-  // Set before the launcher mounts: its effect asks for providers on first run.
   const previous = Reflect.get(window, "__TAURI_INTERNALS__");
   Reflect.set(window, "__TAURI_INTERNALS__", {
     invoke: async (command: string) => {

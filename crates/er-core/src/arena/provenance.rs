@@ -1,11 +1,8 @@
-//! Resolve arena reviewer identities to the lens and provider that raised a finding.
-
 use super::model::{ArenaFinding, Reviewer};
 use crate::experts::{expert_by_id, lens_for_producer_id};
 use crate::review::GENERAL_LENS;
 use std::collections::BTreeSet;
 
-/// Lens names accepted from a reviewer task kind.
 fn lens_for_kind(kind: &str) -> Option<&'static str> {
     match kind {
         "general" => Some(GENERAL_LENS),

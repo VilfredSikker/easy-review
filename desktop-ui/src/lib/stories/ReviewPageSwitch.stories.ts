@@ -3,11 +3,6 @@ import ReviewPageSwitchHarness from "./ReviewPageSwitchHarness.svelte";
 import { richSnapshot } from "./fixtures";
 import type { PageView, FileView, HunkView, Line } from "$lib/pageTypes";
 
-/**
- * Overview → Diff with the diff kept mounted under the Overview, against the
- * old remount. "Measure" reports the median time to the second frame after
- * the switch, so the two stories give the before and after for the same diff.
- */
 const meta = {
   title: "Shell/Review page switch",
   component: ReviewPageSwitchHarness,

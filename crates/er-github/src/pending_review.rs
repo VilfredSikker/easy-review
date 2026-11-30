@@ -14,18 +14,13 @@ use crate::review::{review_comment_json, ReviewBatchEntry};
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// The viewer's pending review on one PR, plus the request that asked for it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct PendingReview {
-    /// REST id of the pending review; `None` until a first comment starts one.
     pub review_id: Option<u64>,
-    /// GraphQL id of the pending review, which the append mutation takes.
     #[serde(skip)]
     pub review_node_id: Option<String>,
     pub comments: Vec<PendingReviewComment>,
-    /// The `gh` login the review belongs to.
     pub viewer: Option<String>,
-    /// The latest request for the viewer's review, when one was made.
     pub review_request: Option<ReviewRequest>,
 }
 
@@ -38,7 +33,6 @@ pub struct PendingReviewComment {
     pub path: String,
     pub line: Option<u64>,
     pub start_line: Option<u64>,
-    /// "LEFT" | "RIGHT"
     pub side: String,
     pub body: String,
 }
@@ -46,7 +40,6 @@ pub struct PendingReviewComment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewRequest {
     pub requested_by: String,
-    /// ISO-8601.
     pub requested_at: String,
 }
 
@@ -85,9 +78,6 @@ fn start_review_payload(commit_id: &str, entry: &ReviewBatchEntry) -> serde_json
     })
 }
 
-/// `-f` (string) and `-F` (typed) fields for the append mutation. A range
-/// sends `startLine`; a single line leaves it unset, which GraphQL reads as
-/// null.
 fn add_thread_fields(review_node_id: &str, entry: &ReviewBatchEntry) -> (Vec<String>, Vec<String>) {
     let mut strings = vec![
         format!("query={ADD_THREAD_MUTATION}"),
@@ -165,7 +155,6 @@ fn parse_pending_review(json: &str) -> Result<PendingReview, GhError> {
     Ok(out)
 }
 
-/// Comment node id -> the `diffSide` of the thread it belongs to.
 fn thread_sides(threads: &serde_json::Value) -> HashMap<String, String> {
     let mut sides = HashMap::new();
     for thread in threads.as_array().into_iter().flatten() {
@@ -230,8 +219,6 @@ impl CliGitHub {
 }
 
 impl CliGitHub {
-    /// The viewer's pending review on `owner/repo#pr`. An empty review (no
-    /// `review_id`) when none has been started.
     pub(crate) fn pending_review(
         &self,
         owner: &str,
@@ -246,8 +233,6 @@ impl CliGitHub {
         parse_pending_review(&stdout)
     }
 
-    /// Add one line comment to the viewer's pending review, starting the review
-    /// when there is none yet.
     pub(crate) fn pending_review_add_comment(
         &self,
         owner: &str,
@@ -279,8 +264,6 @@ impl CliGitHub {
         }
     }
 
-    /// Drop one comment from the pending review. The review itself stays, empty,
-    /// until it is submitted.
     pub(crate) fn pending_review_remove_comment(
         &self,
         comment_node_id: &str,
@@ -289,9 +272,6 @@ impl CliGitHub {
             .map(|_| ())
     }
 
-    /// Submit the viewer's review with `event`, posting its pending comments with
-    /// it. Without a pending review this is a plain review carrying only the
-    /// summary. Returns how many line comments went out with it.
     pub(crate) fn pending_review_submit(
         &self,
         owner: &str,
@@ -328,8 +308,6 @@ impl CliGitHub {
         Ok(count)
     }
 }
-
-// Free-function wrappers over the default handle.
 
 pub fn gh_pending_review(owner: &str, repo: &str, pr: u64) -> anyhow::Result<PendingReview> {
     default_handle()
@@ -432,7 +410,6 @@ mod tests {
         assert_eq!(r.comments.len(), 2);
         assert_eq!(r.comments[0].line, Some(12));
         assert_eq!(r.comments[0].start_line, Some(10));
-        // An outdated pending comment keeps its original anchor.
         assert_eq!(r.comments[1].line, Some(4));
         assert_eq!(r.comments[1].side, "LEFT");
         let req = r.review_request.unwrap();

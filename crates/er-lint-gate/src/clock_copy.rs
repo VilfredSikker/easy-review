@@ -17,13 +17,10 @@ use syn::visit::{self, Visit};
 
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::clock_copy";
 
-/// The one file that may define the helpers, workspace-relative.
 pub const HOME: &str = "crates/er-core/src/clock.rs";
 
-/// The names the helpers have had in this workspace.
 const NAMES: &[&str] = &[
     "now_epoch_ms",
     "now_epoch_secs",
@@ -79,7 +76,6 @@ impl<'ast> Visit<'ast> for CopyFinder {
     }
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -91,7 +87,6 @@ pub fn findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Turn findings into gate diagnostics; every finding is an error.
 pub fn evaluate(findings_by_file: &BTreeMap<String, Vec<Finding>>) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (file, findings) in findings_by_file {

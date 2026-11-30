@@ -15,7 +15,6 @@
   }: Props = $props();
 
   let open = $state(true);
-  // Follows the story arg, but the overlay can still switch layouts locally.
   let layoutMode = $derived<ArenaLayoutMode>(initialLayout);
 </script>
 

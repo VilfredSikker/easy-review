@@ -20,21 +20,16 @@ use syn::{ExprStruct, Item, Path};
 use crate::attrs::{is_test_item, item_attrs};
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::comment_boundary";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub line: usize,
-    /// The construction as the diagnostic words it, e.g.
-    /// `` `NewLineComment { .. }` ``.
     pub message: String,
 }
 
 struct CommentFinder {
     findings: Vec<Finding>,
-    /// The type whose `impl` is being visited, so `Self::Reply { .. }` inside
-    /// `impl From<..> for NewGitHubComment` is resolved to its owner.
     impl_owner: Option<String>,
 }
 
@@ -74,7 +69,6 @@ impl<'ast> Visit<'ast> for CommentFinder {
     }
 }
 
-/// The last path segment of a type, when it is a named path type.
 fn type_path_name(ty: &syn::Type) -> Option<String> {
     match ty {
         syn::Type::Path(path) => path.path.segments.last().map(|s| s.ident.to_string()),
@@ -82,13 +76,9 @@ fn type_path_name(ty: &syn::Type) -> Option<String> {
     }
 }
 
-/// The comment type `path` builds, when it is one of the guarded ones. The
-/// last segment names the type or enum variant, so a qualified or aliased
-/// module path cannot hide it. `Self` resolves through the enclosing `impl`.
 fn comment_type(path: &Path, impl_owner: Option<&str>) -> Option<String> {
     let segments: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
     let last = segments.last()?;
-    // A bare `Self { .. }` in an `impl` for one of the guarded structs.
     if segments.len() == 1 && last == "Self" {
         return impl_owner
             .filter(|owner| matches!(*owner, "ReviewBatchEntry" | "NewLineComment"))
@@ -184,7 +174,6 @@ fn macro_comment_type(
     None
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -197,9 +186,6 @@ pub fn findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Turn findings into gate diagnostics. A file under `allow` is a known
-/// builder; anything else fails. An allow entry with no findings fails as
-/// stale, which is what makes the list shrink.
 pub fn evaluate(
     findings_by_file: &BTreeMap<String, Vec<Finding>>,
     allow: &[String],
@@ -411,7 +397,6 @@ mod tests {
             "crates/er-desktop/src/route_helpers.rs",
             "fn f() { let _ = NewLineComment { path: \"a\" }; }",
         );
-        // The allowed entry is live, so the only diagnostic is the outsider.
         map.extend(by_file(
             LISTED,
             "fn f() { let _ = NewLineComment { path: \"a\" }; }",

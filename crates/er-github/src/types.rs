@@ -1,12 +1,5 @@
-//! GitHub payload types shared with the engine's review queue.
-//!
-//! `QueuePr` and `ThreadAddressingSummary` are what `github.rs` returns and
-//! parses; the engine re-exports them from `review_queue` so its callers keep
-//! their paths.
-
 use serde::{Deserialize, Serialize};
 
-/// Open-PR metadata used for ranking / status classification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueuePr {
     pub number: u64,
@@ -16,10 +9,8 @@ pub struct QueuePr {
     pub state: String,
     #[serde(default)]
     pub review_decision: Option<String>,
-    /// GitHub `mergeable`: MERGEABLE | CONFLICTING | UNKNOWN
     #[serde(default)]
     pub mergeable: Option<String>,
-    /// GitHub `mergeStateStatus`: BEHIND | BLOCKED | CLEAN | DIRTY | DRAFT | …
     #[serde(default)]
     pub merge_state_status: Option<String>,
     pub additions: u64,
@@ -29,7 +20,6 @@ pub struct QueuePr {
     pub updated_at: String,
     #[serde(default)]
     pub labels: Vec<String>,
-    /// Pending review-request logins.
     #[serde(default)]
     pub reviewers: Vec<String>,
     #[serde(default)]
@@ -38,29 +28,21 @@ pub struct QueuePr {
     pub head_ref: String,
     #[serde(default)]
     pub base_ref: String,
-    /// When known, production-only changed lines (adds+dels). Overrides size scoring.
     #[serde(default)]
     pub production_lines: Option<u64>,
-    /// True when the current user was explicitly requested as a reviewer.
     #[serde(default)]
     pub review_requested_of_me: bool,
-    /// Current user's latest review state on this PR, if any
-    /// (`APPROVED` / `CHANGES_REQUESTED` / `COMMENTED` / `DISMISSED` / …).
     #[serde(default)]
     pub my_latest_review_state: Option<String>,
-    /// Optional CI signal when enriched: `failing` | `passing` | `pending` | `unknown`.
     #[serde(default)]
     pub checks_state: Option<String>,
 }
 
-/// Parse a GitHub `updatedAt` ISO-8601 timestamp into epoch seconds.
 pub fn parse_github_updated_at(updated_at: &str) -> Option<i64> {
-    // Accept `2026-07-01T00:00:00Z` and `2026-07-01T00:00:00+00:00`.
     let s = updated_at.trim();
     if s.is_empty() {
         return None;
     }
-    // Prefer chrono-free parsing: take YYYY-MM-DDTHH:MM:SS prefix.
     let (date, rest) = s.split_once('T')?;
     let mut dp = date.split('-');
     let year: i64 = dp.next()?.parse().ok()?;
@@ -87,17 +69,13 @@ pub fn parse_github_updated_at(updated_at: &str) -> Option<i64> {
     Some(days * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
-/// Summary of review-thread addressing for "already fixed" detection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadAddressingSummary {
     pub thread_count: usize,
     pub resolved: usize,
     pub outdated: usize,
     pub open: usize,
-    /// True when there is at least one thread and every thread is resolved or outdated.
     pub all_addressed: bool,
-    /// True when the GraphQL fetch hit a page cap and more threads may exist.
-    /// When set, [`Self::all_addressed`] is forced false (conservative).
     #[serde(default)]
     pub truncated: bool,
 }
@@ -108,7 +86,6 @@ impl ThreadAddressingSummary {
     }
 
     pub fn from_thread_flags_truncated(threads: &[(bool, bool)], truncated: bool) -> Self {
-        // (resolved, outdated)
         let thread_count = threads.len();
         let mut resolved = 0;
         let mut outdated = 0;

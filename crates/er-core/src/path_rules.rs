@@ -16,19 +16,13 @@ const MATCH_OPTIONS: MatchOptions = MatchOptions {
     require_literal_leading_dot: false,
 };
 
-/// Whether a rule key is a pattern rather than the name of one path.
 pub fn is_pattern(key: &str) -> bool {
     key.contains(['*', '?', '['])
 }
 
-/// Distinct rule keys kept compiled per thread. Rule tables hold tens of keys;
-/// past this the cache is dropped and refilled rather than grown.
 const PATTERN_CACHE_CAP: usize = 512;
 
 thread_local! {
-    /// Compiled form of each rule key, `None` when it does not compile. A key
-    /// is matched against every changed file whenever a filter or the line
-    /// counts are rebuilt, so it is compiled once instead of once per file.
     static PATTERNS: std::cell::RefCell<std::collections::HashMap<String, Option<Pattern>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
     #[cfg(test)]
@@ -71,9 +65,6 @@ pub fn matching_rule<'a, T>(
     matching_entry(rules, path, |value: &String| parse(value)).map(|(key, _, parsed)| (key, parsed))
 }
 
-/// [`matching_rule`] over a table whose values are richer than a string, handing
-/// back the winning value beside its parsed form so a caller reading more than
-/// the tier (a label, say) does not look the key up a second time.
 pub fn matching_entry<'a, V, T>(
     rules: &'a BTreeMap<String, V>,
     path: &str,
@@ -91,9 +82,6 @@ pub fn matching_entry<'a, V, T>(
     exact().or_else(glob).or_else(file_type)
 }
 
-/// A key carrying a separator names a place in the tree and is matched against
-/// the whole path; one without names a kind of file and is matched against the
-/// basename.
 fn pattern_rule<'a, V, T>(
     rules: &'a BTreeMap<String, V>,
     target: &str,

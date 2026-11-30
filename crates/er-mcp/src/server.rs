@@ -1,6 +1,3 @@
-//! MCP tool surface for Easy Review — thin REST API over er-service's
-//! `headless` functions.
-
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -282,7 +279,6 @@ fn resolve_feedback_target(
     }
 }
 
-/// Repo slug for queue/list tools: explicit `repo`, or `ref` when it names a repo (`owner/repo`).
 fn query_repo_args(target: &PrRefFields) -> (Option<&str>, Option<&str>) {
     if target.repo.as_deref().is_some_and(|s| !s.trim().is_empty()) {
         return (target.repo.as_deref(), target.project_id.as_deref());
@@ -695,7 +691,6 @@ impl ErMcp {
         Self::with_ports(Ports::cli())
     }
 
-    /// A server over `ports`; tests pass scripted fakes.
     pub fn with_ports(ports: Ports) -> Self {
         Self {
             tool_router: Self::tool_router(),
@@ -1480,8 +1475,6 @@ mod tests {
 
     #[test]
     fn tools_list_carries_the_2026_cache_fields() {
-        // Claude Code rejects a 2026-07-28 tools/list without both fields and
-        // then shows the server with no tools at all.
         let value = serde_json::to_value(ErMcp::new().tool_list()).unwrap();
         assert_eq!(value["ttlMs"], json!(0));
         assert_eq!(value["cacheScope"], json!("private"));
@@ -1546,8 +1539,6 @@ mod tests {
         .unwrap()
     }
 
-    /// The queue comes from the server's GitHub port and from nowhere else:
-    /// a `gh` call that bypasses it reaches no script and fails the query.
     #[test]
     fn prs_query_lists_the_queue_through_the_github_port() {
         let github = std::sync::Arc::new(

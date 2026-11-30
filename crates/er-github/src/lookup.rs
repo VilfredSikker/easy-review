@@ -1,6 +1,3 @@
-//! Lookups: PR URLs and refs, the checked-out branch's PR, notifications,
-//! the viewer, and the review-queue listing.
-
 use crate::{with_gh_sentence, with_prefix};
 use anyhow::{Context, Result};
 use er_git::Git;
@@ -9,7 +6,6 @@ use serde::Deserialize;
 use crate::repo::parse_origin_remote;
 use crate::{default_handle, CliGitHub, GhError};
 
-/// Parsed reference to a GitHub PR
 #[derive(Debug, Clone)]
 pub struct PrRef {
     pub owner: String,
@@ -17,22 +13,14 @@ pub struct PrRef {
     pub number: u64,
 }
 
-/// Parse a GitHub PR URL into its components.
-///
-/// Supports: https://github.com/owner/repo/pull/42
-/// Also handles: trailing /files, /commits, /checks, etc.
-/// Also handles: github.com/owner/repo/pull/42 (no scheme)
 pub fn parse_github_pr_url(url: &str) -> Option<PrRef> {
-    // Strip scheme
     let stripped = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
         .unwrap_or(url);
 
-    // Must start with github.com
     let rest = stripped.strip_prefix("github.com/")?;
 
-    // Split: owner/repo/pull/number[/...]
     let parts: Vec<&str> = rest.split('/').collect();
     if parts.len() < 4 {
         return None;
@@ -56,13 +44,11 @@ pub fn parse_github_pr_url(url: &str) -> Option<PrRef> {
     })
 }
 
-/// Check if a string looks like a GitHub PR URL
 pub fn is_github_pr_url(s: &str) -> bool {
     parse_github_pr_url(s).is_some()
 }
 
 impl CliGitHub {
-    /// Check that `gh` is installed and authenticated.
     pub(crate) fn ensure_installed(&self) -> Result<(), GhError> {
         match self.run_gh_args(&["--version"], None) {
             Ok(_) => {}
@@ -86,7 +72,6 @@ impl CliGitHub {
         }
     }
 
-    /// Participating unread notifications (not the full watched-repo firehose).
     pub(crate) fn list_participating_notifications(&self) -> Result<Vec<GhNotification>, GhError> {
         let out = self.run_gh_args(
             &["api", "notifications?participating=true&per_page=50"],
@@ -97,7 +82,6 @@ impl CliGitHub {
         })
     }
 
-    /// Get the base branch for a PR using `gh pr view`.
     pub(crate) fn pr_base_branch(
         &self,
         pr_number: u64,
@@ -125,7 +109,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrappers for front ends and engine callers.
 pub fn ensure_gh_installed() -> Result<()> {
     default_handle()
         .ensure_installed()
@@ -144,7 +127,6 @@ pub fn gh_pr_base_branch(pr_number: u64, repo_root: &str) -> Result<String> {
         .map_err(|error| with_gh_sentence(format!("Failed to get PR #{pr_number}"), error))
 }
 
-/// A GitHub notification thread from `GET /notifications`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GhNotification {
     pub id: String,
@@ -173,9 +155,6 @@ pub struct GhNotificationRepo {
     pub full_name: String,
 }
 
-/// Pull request number from a notification subject URL.
-///
-/// Handles both `/pulls/N` and `/issues/N` (PR comments use the issues path).
 pub fn pr_number_from_notification_url(url: &str) -> Option<u64> {
     let path = url.split('?').next().unwrap_or(url);
     let mut parts = path.rsplit('/');
@@ -188,7 +167,6 @@ pub fn pr_number_from_notification_url(url: &str) -> Option<u64> {
 }
 
 impl CliGitHub {
-    /// Get the base and head branch names for a PR with a single `gh pr view`.
     pub(crate) fn pr_branch_names(
         &self,
         pr_number: u64,
@@ -219,25 +197,16 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_pr_branch_names(pr_number: u64, repo_root: &str) -> Result<(String, String)> {
     default_handle()
         .pr_branch_names(pr_number, repo_root)
         .map_err(|error| with_gh_sentence(format!("Failed to get PR #{pr_number}"), error))
 }
 
-/// Result of probing the checked-out branch's PR. gh's explicit "no pull
-/// request" answer is [`BranchPrProbe::Absent`]; a probe that could not ask is
-/// [`BranchPrProbe::Unknown`] for the old wrappers, an `Err` for the handle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BranchPrProbe {
-    Present {
-        number: u64,
-        base: String,
-    },
-    /// gh answered that this branch has no pull request.
+    Present { number: u64, base: String },
     Absent,
-    /// The probe itself failed (offline, unauthenticated, timeout, …).
     Unknown,
 }
 
@@ -246,7 +215,6 @@ impl CliGitHub {
         &self,
         repo_root: &str,
     ) -> Result<BranchPrProbe, GhError> {
-        // Use --jq to extract "number<tab>baseRefName" — robust against JSON formatting
         let out = match self.run_gh_args(
             &[
                 "pr",
@@ -288,31 +256,23 @@ impl CliGitHub {
         })
     }
 
-    /// The PR for the checked-out branch, when gh says the branch has one.
-    ///
-    /// Prefer [`Self::probe_pr_for_current_branch`] when "no PR" and "could
-    /// not ask" must be told apart.
     pub(crate) fn pr_for_current_branch(
         &self,
         repo_root: &str,
     ) -> Result<Option<(u64, String)>, GhError> {
         match self.probe_pr_for_current_branch(repo_root)? {
             BranchPrProbe::Present { number, base } => Ok(Some((number, base))),
-            // The handle reports a failed probe as `Err`; the variant is the
-            // wrapper's old shape.
             BranchPrProbe::Absent | BranchPrProbe::Unknown => Ok(None),
         }
     }
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn probe_pr_for_current_branch(repo_root: &str) -> BranchPrProbe {
     default_handle()
         .probe_pr_for_current_branch(repo_root)
         .unwrap_or(BranchPrProbe::Unknown)
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_for_current_branch(repo_root: &str) -> Option<(u64, String)> {
     default_handle()
         .pr_for_current_branch(repo_root)
@@ -320,7 +280,6 @@ pub fn gh_pr_for_current_branch(repo_root: &str) -> Option<(u64, String)> {
         .flatten()
 }
 
-/// Result of a PR lookup for the checked-out branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrLookup {
     Present {
@@ -328,15 +287,11 @@ pub enum PrLookup {
         repo: String,
         number: u64,
     },
-    /// gh answered that this branch has no pull request.
     Absent,
-    /// The lookup itself failed (offline, unauthenticated, timeout, …).
     Unknown(String),
 }
 
 impl CliGitHub {
-    /// Resolve the checked-out branch's PR without collapsing "no PR" and
-    /// "could not ask" into one answer.
     pub(crate) fn lookup_pr_for_current_branch(
         &self,
         git: &dyn Git,
@@ -384,7 +339,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn lookup_pr_for_current_branch(git: &dyn Git, repo_root: &str) -> PrLookup {
     default_handle()
         .lookup_pr_for_current_branch(git, repo_root)
@@ -392,8 +346,6 @@ pub fn lookup_pr_for_current_branch(git: &dyn Git, repo_root: &str) -> PrLookup 
 }
 
 impl CliGitHub {
-    /// Open PR number whose head branch matches `head` on `owner/repo` (first
-    /// non-draft).
     pub(crate) fn open_pr_number_for_head(
         &self,
         owner: &str,
@@ -428,7 +380,6 @@ impl CliGitHub {
             .and_then(|row| row.get("number").and_then(|v| v.as_u64())))
     }
 
-    /// PR title via `gh pr view --repo`; `None` when the JSON has no title.
     pub(crate) fn pr_title(
         &self,
         owner: &str,
@@ -458,7 +409,6 @@ impl CliGitHub {
             .map(|s| s.to_string()))
     }
 
-    /// Get PR info (owner, repo, number) for the current branch.
     pub(crate) fn get_pr_info(
         &self,
         git: &dyn Git,
@@ -478,15 +428,12 @@ impl CliGitHub {
             PrLookup::Absent => Err(GhError::Local {
                 message: "No PR associated with current branch".to_string(),
             }),
-            // The handle reports a failed lookup as `Err`; the variant is the
-            // wrapper's old shape.
             PrLookup::Unknown(e) => Err(GhError::Local {
                 message: format!("Failed to get PR info: {e}"),
             }),
         }
     }
 
-    /// Login of the authenticated `gh` user.
     pub(crate) fn viewer_login(&self, repo_root: Option<&str>) -> Result<String, GhError> {
         let out = self.run_gh_args(&["api", "user", "--jq", ".login"], repo_root)?;
         let login = String::from_utf8_lossy(&out.body).trim().to_string();
@@ -499,15 +446,7 @@ impl CliGitHub {
     }
 }
 
-/// Stack lookups the TUI's hub uses: the extension's own view, and the open-PR
-/// list it falls back to when no checkout exists.
 impl CliGitHub {
-    /// Run `gh stack view --json` (github/gh-stack extension) for the repo at
-    /// `repo_root` and return its stdout.
-    ///
-    /// A non-zero exit is an expected steady state — the branch may not be in a
-    /// stack, or the extension may not be installed — so `gh`'s stderr
-    /// diagnostic is the error message.
     pub(crate) fn stack_view_json(&self, repo_root: &str) -> Result<String, GhError> {
         // `gh stack view` opens an interactive TUI under a TTY; `--json` avoids
         // it, and these keep any prompt from blocking the worker thread that
@@ -549,10 +488,7 @@ impl CliGitHub {
     }
 }
 
-/// Raw `gh pr view`/`gh pr list` reads the desktop parses with its own structs.
 impl CliGitHub {
-    /// `gh pr view <n> --json <fields>` bytes, in `dir` or from the current
-    /// directory when the PR lives in a remote repo (`repo_slug`).
     pub(crate) fn pr_view_json(
         &self,
         repo_slug: Option<&str>,
@@ -570,9 +506,6 @@ impl CliGitHub {
         Ok(self.run_gh(&args, dir, None)?.body)
     }
 
-    /// `gh pr list --repo <slug> --state <state> --json <fields> --limit <n>`
-    /// bytes. The 60 s bound replaces the desktop cache refresh's unbounded
-    /// wait: a stalled gh should fail the refresh, not pin the worker forever.
     pub(crate) fn pr_list_json(
         &self,
         repo_slug: &str,
@@ -598,10 +531,7 @@ impl CliGitHub {
     }
 }
 
-/// Open a PR's page in the browser.
 impl CliGitHub {
-    /// Detached `gh pr view --web`; the child is not waited for, so the caller
-    /// gets only whether it started.
     pub(crate) fn open_pr_in_browser(
         &self,
         dir: &str,
@@ -622,7 +552,6 @@ impl CliGitHub {
     }
 }
 
-/// The signed-in token, used only by the desktop's image fetch.
 impl CliGitHub {
     /// `gh auth token` for `hostname`. The token arrives on stdout, which no
     /// error path copies, so a [`GhError`] never carries it.
@@ -638,7 +567,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrappers for front ends and engine callers.
 pub fn gh_open_pr_number_for_head(owner: &str, repo: &str, head: &str) -> Result<Option<u64>> {
     default_handle()
         .open_pr_number_for_head(owner, repo, head)
@@ -658,7 +586,6 @@ pub fn get_pr_info(git: &dyn Git, repo_root: &str) -> Result<(String, String, u6
         .map_err(anyhow::Error::from)
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_viewer_login(repo_root: Option<&str>) -> Result<String> {
     default_handle()
         .viewer_login(repo_root)
@@ -678,7 +605,6 @@ pub fn gh_open_pr_refs_json(repo_slug: &str) -> Result<String> {
 }
 
 impl CliGitHub {
-    /// Login of the authenticated `gh` user, when there is one.
     pub(crate) fn current_login(&self) -> Result<Option<String>, GhError> {
         let out = self.run_gh_args(&["api", "user", "--jq", ".login"], None)?;
         let login = String::from_utf8_lossy(&out.body).trim().to_string();
@@ -686,21 +612,11 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_current_login() -> Option<String> {
     default_handle().current_login().ok().flatten()
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Review-queue listing (MCP / headless). Includes size + merge-state fields that
-// the desktop PR list intentionally omits for latency.
-// ─────────────────────────────────────────────────────────────────────────────
-
 impl CliGitHub {
-    /// List PRs for a repo with the fields the engine's review queue needs.
-    ///
-    /// `state` is passed to `gh pr list --state` (`open`, `closed`, `merged`,
-    /// `all`).
     pub(crate) fn pr_list_queue(
         &self,
         owner: &str,
@@ -733,7 +649,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_pr_list_queue(
     owner: &str,
     repo: &str,
@@ -745,7 +660,6 @@ pub fn gh_pr_list_queue(
         .map_err(|error| with_gh_sentence("gh pr list failed", error))
 }
 
-/// Pure parser for `gh pr list --json …` review-queue payloads.
 pub fn parse_pr_list_queue(
     json: &str,
     current_login: Option<&str>,

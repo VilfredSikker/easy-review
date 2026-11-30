@@ -1,10 +1,9 @@
-/// File change status in git
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileStatus {
     Added,
     Modified,
     Deleted,
-    Renamed(String), // old path
+    Renamed(String),
     Copied(String),
     Unmerged,
 }

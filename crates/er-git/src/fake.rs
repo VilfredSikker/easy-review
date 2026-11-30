@@ -68,8 +68,6 @@ struct FakeState {
     branch_merged: Option<Result<String, GitError>>,
 }
 
-/// Runs inside a call before it answers, so a test can change the world
-/// while a reader is between its reads.
 #[derive(Default, Clone)]
 struct Hook(Option<Arc<dyn Fn() + Send + Sync>>);
 
@@ -101,7 +99,6 @@ impl FakeGit {
         state
     }
 
-    /// Every call made so far, in order.
     pub fn calls(&self) -> Vec<String> {
         self.lock().calls.clone()
     }
@@ -256,8 +253,6 @@ impl FakeGit {
         self
     }
 
-    /// Runs `hook` inside each `list_worktrees` call, before it answers, so
-    /// a test can hold the read.
     #[must_use]
     pub fn with_list_worktrees_hook(self, hook: impl Fn() + Send + Sync + 'static) -> Self {
         self.lock().list_worktrees_hook = Hook(Some(Arc::new(hook)));
@@ -276,7 +271,6 @@ impl FakeGit {
         self
     }
 
-    /// `hook` runs on every `read_blob` before it answers, with no lock held.
     #[must_use]
     pub fn with_read_blob_hook(self, hook: impl Fn() + Send + Sync + 'static) -> Self {
         self.lock().read_blob_hook = Hook(Some(Arc::new(hook)));

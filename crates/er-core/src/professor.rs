@@ -1,5 +1,3 @@
-//! The professor reviewer's sidecar type and merge.
-
 use crate::artifact::Artifact;
 use crate::review::{ErFileReview, ErReview, Finding, RiskLevel};
 use std::collections::HashMap;
@@ -51,7 +49,6 @@ fn prefix_finding_id(id: &str) -> String {
     }
 }
 
-/// Merge professor insights into `review` (skip stale).
 pub fn merge_professor_into_review(
     review: &mut ErReview,
     professor: &ProfessorReview,
@@ -81,7 +78,6 @@ pub fn merge_professor_into_review(
     }
 }
 
-/// Background task kind for professor runs.
 pub fn professor_task_kind() -> String {
     PROFESSOR_ID.to_string()
 }

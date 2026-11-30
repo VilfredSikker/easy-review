@@ -22,7 +22,6 @@ use crate::diagnostics::Diagnostic;
 
 pub const CODE: &str = "er::registry";
 
-/// The call names whose turbofish names a stored kind.
 const TYPED_CALLS: &[&str] = &[
     "ArtifactKey",
     "app_key",
@@ -38,7 +37,6 @@ const TYPED_CALLS: &[&str] = &[
     "write_durable",
 ];
 
-/// Method names that make their enclosing function a reader.
 const READ_CALLS: &[&str] = &[
     "read",
     "read_found",
@@ -83,7 +81,6 @@ pub struct FileFacts {
     pub text_uses: Vec<TextUse>,
 }
 
-/// Scan one source file.
 pub fn findings(source: &str) -> FileFacts {
     let Ok(file) = syn::parse_file(source) else {
         return FileFacts::default();
@@ -227,7 +224,6 @@ impl Scanner {
     }
 }
 
-/// `impl Artifact for T { const KIND = "…"; const FILE = "…"; }`.
 fn artifact_definition(item: &syn::ItemImpl) -> Option<KindDef> {
     let (trait_path, _) = item.trait_.as_ref()?;
     if trait_path.segments.last()?.ident != "Artifact" {
@@ -264,8 +260,6 @@ fn artifact_definition(item: &syn::ItemImpl) -> Option<KindDef> {
     })
 }
 
-/// The single type in `::<T>` / `<T>`, if there is exactly one and it is a
-/// plain path type.
 fn turbofish_type(arguments: Option<&syn::AngleBracketedGenericArguments>) -> Option<String> {
     let arguments = arguments?;
     let mut types = arguments.args.iter().filter_map(|argument| match argument {
@@ -396,8 +390,6 @@ fn str_literal(expression: Option<&Expr>) -> Option<String> {
     }
 }
 
-/// Whether the body contains a store read call. Keys are usually bound to a
-/// local first, so the read marks the whole function.
 fn body_has_read_call(block: &syn::Block) -> bool {
     struct ReadFinder {
         found: bool,
@@ -423,8 +415,6 @@ fn body_has_read_call(block: &syn::Block) -> bool {
     finder.found
 }
 
-/// The workspace-level conditions. `by_file` maps workspace-relative paths to
-/// their facts.
 pub fn evaluate(by_file: &BTreeMap<String, FileFacts>) -> Vec<Diagnostic> {
     let mut definitions: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
     for facts in by_file.values() {
@@ -597,8 +587,6 @@ fn read_summary(store: &er_store::ArtifactStore) {
         assert!(evaluate(&scope(&[("crates/er-engine/src/a.rs", source)])).is_empty());
     }
 
-    /// A registered kind named only as a parameter type, in a function that
-    /// reads a text artifact, is still unread.
     #[test]
     fn a_parameter_type_is_not_a_reader() {
         let source = format!(

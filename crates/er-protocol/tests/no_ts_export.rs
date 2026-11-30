@@ -45,7 +45,6 @@ fn the_scan_passes_other_ts_attributes() {
     assert!(!exports_itself("let ts = 1;"));
 }
 
-/// Whether `source` holds a `ts(...)` attribute with an `export` key.
 fn exports_itself(source: &str) -> bool {
     let mut rest = source;
     while let Some(at) = rest.find("ts(") {

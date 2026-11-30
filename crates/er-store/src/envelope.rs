@@ -3,7 +3,6 @@ use serde_json::Value;
 
 use crate::artifact::{Artifact, MigrateError};
 
-/// The wrapper fields a `Found` file carried, when it was enveloped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnvelopeMeta {
     pub version: u32,
@@ -12,14 +11,12 @@ pub struct EnvelopeMeta {
     pub written_at: Option<String>,
 }
 
-/// A value the store found on disk.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stored<T> {
     pub value: T,
     pub meta: Option<EnvelopeMeta>,
 }
 
-/// Why a file exists but cannot be used.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unreadable {
     Malformed(String),
@@ -29,7 +26,6 @@ pub enum Unreadable {
     TooLarge { bytes: u64 },
 }
 
-/// The result of reading one artifact.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Loaded<T> {
     Absent,
@@ -49,10 +45,6 @@ pub(crate) struct Envelope<'a, T> {
     pub payload: &'a T,
 }
 
-/// Parse a JSON document as one artifact kind.
-///
-/// Public so a caller holding a captured copy of a file (a stamped overlay)
-/// can apply the same version and shape rules as a store read.
 pub fn parse<T: Artifact>(value: Value) -> Loaded<T> {
     parse_enveloped::<T>(value)
 }

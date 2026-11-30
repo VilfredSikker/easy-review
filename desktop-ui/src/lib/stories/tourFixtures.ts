@@ -15,8 +15,6 @@ const ref = (path: string, related: RelatedFileRef[] = []): TourFileRef => ({
   related,
 });
 
-/** A three-pillar tour over `richSnapshot`'s files: a nested test, a pillar
- *  whose narrative names its files, and one with a markdown file link. */
 export const tourPillarsFixture: Pillar[] = [
   {
     id: "p-1",
@@ -68,7 +66,6 @@ export function tourSnapshot(fresh = true): PageView {
   return snap;
 }
 
-/** A timestamped migration, to show the rail leading with its descriptive name. */
 export const migrationFile: FileView = {
   ...fileExperimentTemplate,
   path: "supabase/migrations/20261029093502_add_variant_warning.sql",

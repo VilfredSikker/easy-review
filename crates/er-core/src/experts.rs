@@ -1,19 +1,15 @@
-//! The expert reviewer table and the expert sidecar types.
-
 use super::professor::{PROFESSOR_ID, PROFESSOR_ID_PREFIX};
 use super::review::{ErReview, Finding, GENERAL_LENS};
 use crate::artifact::Artifact;
 use crate::slot::ExpertId;
 use std::collections::HashMap;
 
-/// One registered expert reviewer (v1 hardcoded list).
 #[derive(Debug, Clone, Copy)]
 pub struct ExpertDef {
     pub id: &'static str,
     pub label: &'static str,
     pub description: &'static str,
     pub skill_name: &'static str,
-    /// Short prefix for finding ids (`sec-1`, `pat-2`).
     pub id_prefix: &'static str,
 }
 
@@ -92,7 +88,6 @@ pub enum ReviewerKind {
     Professor,
 }
 
-/// Parse `reviewer_kind` from UI/API.
 pub fn parse_reviewer_kind(kind: &str) -> Option<ReviewerKind> {
     match kind {
         "general" => Some(ReviewerKind::General),
@@ -154,7 +149,6 @@ impl Artifact for ExpertReview {
     }
 }
 
-/// Expert id owning a finding-id prefix (`sec` → `security`).
 pub fn expert_id_for_id_prefix(prefix: &str) -> Option<&'static str> {
     EXPERTS.iter().find(|e| e.id_prefix == prefix).map(|e| e.id)
 }
@@ -200,7 +194,6 @@ pub fn expert_hash_accepted(
         || (!review_hash.is_empty() && expert.diff_hash == review_hash)
 }
 
-/// Background task kind label, e.g. `expert:security`.
 pub fn expert_task_kind(expert_id: &str) -> String {
     format!("expert:{expert_id}")
 }

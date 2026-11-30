@@ -1,22 +1,16 @@
-//! Review submission: the batch review body and its line comments.
-
 use crate::cli::CliGitHub;
 use crate::default_handle;
 use crate::error::GhError;
 
-/// A single comment entry for a batch PR review submission.
 #[derive(Debug, Clone)]
 pub struct ReviewBatchEntry {
     pub file: String,
-    /// End line of the anchor (GitHub `line` field).
     pub line: usize,
-    /// Start line when the comment spans multiple lines (GitHub `start_line`).
     pub start_line: Option<usize>,
     pub body: String,
     pub side: String,
 }
 
-/// One line of a pending review, validated against the API's shape.
 pub fn review_batch_entry(
     file: &str,
     line_num: usize,
@@ -44,7 +38,6 @@ pub fn review_batch_entry(
     })
 }
 
-/// The body of one `POST /pulls/{pr}/reviews` call.
 struct ReviewSubmission<'a> {
     commit_id: &'a str,
     event: &'a str,
@@ -71,8 +64,6 @@ fn pr_review_payload_json(
     payload
 }
 
-/// One entry of a review's `comments` array, as `POST /pulls/{pr}/reviews`
-/// takes it.
 pub(crate) fn review_comment_json(entry: &ReviewBatchEntry) -> serde_json::Value {
     let mut obj = serde_json::json!({
         "path": entry.file,
@@ -91,7 +82,6 @@ pub(crate) fn review_comment_json(entry: &ReviewBatchEntry) -> serde_json::Value
     obj
 }
 
-/// The head oid `gh pr view` reports, or a typed error.
 fn head_oid_args(pr: u64, repo: Option<&str>) -> Vec<String> {
     let mut args = vec!["pr".to_string(), "view".to_string(), pr.to_string()];
     if let Some(repo) = repo {
@@ -139,8 +129,6 @@ impl CliGitHub {
 }
 
 impl CliGitHub {
-    /// Head oid of a remote PR (no local clone needed) — the staleness baseline
-    /// for remote tabs.
     pub(crate) fn pr_head_oid_remote(
         &self,
         owner: &str,
@@ -158,10 +146,6 @@ impl CliGitHub {
         Ok(oid)
     }
 
-    /// Submit a batch PR review with multiple comments in one API call.
-    ///
-    /// `comments` is a slice of `ReviewBatchEntry`. No individual comment ids are
-    /// returned by the review API; the next pull rebuilds them from GitHub.
     #[expect(
         clippy::too_many_arguments,
         reason = "the review inputs travel together and match the wrapper's signature"
@@ -198,8 +182,6 @@ impl CliGitHub {
         )
     }
 
-    /// Submit a batch PR review with multiple comments on a remote PR (no local
-    /// repo required).
     pub(crate) fn submit_review_remote(
         &self,
         owner: &str,
@@ -231,8 +213,6 @@ impl CliGitHub {
         )
     }
 }
-
-// ── Compatibility wrappers ──────────────────────────────────────────────────
 
 pub fn gh_pr_head_oid_remote(owner: &str, repo: &str, pr: u64) -> anyhow::Result<String> {
     default_handle()

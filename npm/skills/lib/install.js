@@ -381,7 +381,6 @@ async function runInstall(options = {}) {
   return { bundleDir, installed, skipped, skills: selectedSkills };
 }
 
-/** Non-interactive install for tests and scripted use. */
 function install(options = {}) {
   const bundleDir = ensureBundle();
   const global = options.global !== false;

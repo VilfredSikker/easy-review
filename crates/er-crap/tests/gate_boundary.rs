@@ -1,7 +1,3 @@
-//! Boundary gate test: a function scoring EXACTLY the threshold (30.0) must
-//! NOT be flagged — the gate uses strict `>` semantics. This closes the
-//! `>` vs `>=` mutation gap through the full pipeline.
-
 use er_crap::run;
 
 mod common;
@@ -32,7 +28,6 @@ fn exactly_threshold_is_not_crappy() {
 
 #[test]
 fn just_above_threshold_is_crappy() {
-    // Same shape but with one extra decision: CC 6 at 0% → 42 > 30.
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("above.rs"),

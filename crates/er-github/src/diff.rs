@@ -1,21 +1,13 @@
-//! PR diffs: the remote endpoint, the local and shallow-clone fallbacks for
-//! oversized PRs, and bounded file reads at a ref.
-
 use anyhow::Result;
 use er_git::{Git, GitError};
 
 use crate::repo::parse_origin_remote;
 use crate::{default_handle, with_gh_sentence, CliGitHub, GhError};
 
-/// Remote-only PRs above these limits are rejected up front with a clear message.
-/// The IPC line budget (SNAPSHOT_DIFF_LINE_BUDGET) enforces what reaches the UI;
-/// these gates only guard against pathological network / memory usage.
 const REMOTE_PR_MAX_CHANGED_FILES: u64 = 10_000;
 const REMOTE_PR_MAX_LINE_CHANGES: u64 = 5_000_000;
 
 impl CliGitHub {
-    /// Quick size check via `gh pr view` so we do not clone multi-GB repos for
-    /// hopeless PRs.
     pub(crate) fn pr_size_check_remote(
         &self,
         owner: &str,
@@ -59,13 +51,10 @@ impl CliGitHub {
     }
 }
 
-/// Whether a failed `gh pr diff` means GitHub refused to render the diff. The
-/// stderr table that decides it lives in [`crate::classify`].
 fn diff_is_too_large(error: &GhError) -> bool {
     matches!(error, GhError::TooLarge { .. })
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_pr_size_check_remote(owner: &str, repo: &str, number: u64) -> Result<()> {
     default_handle()
         .pr_size_check_remote(owner, repo, number)
@@ -73,11 +62,6 @@ pub fn gh_pr_size_check_remote(owner: &str, repo: &str, number: u64) -> Result<(
 }
 
 impl CliGitHub {
-    /// Get raw unified diff for a PR via `gh pr diff N --repo owner/repo`.
-    ///
-    /// Works without a local clone — uses GitHub API via gh CLI. Falls back to
-    /// shallow clone + local git diff when the PR exceeds GitHub's API line
-    /// limit (HTTP 406 / diff_too_large).
     pub(crate) fn pr_diff_remote(
         &self,
         git: &dyn Git,
@@ -98,7 +82,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_pr_diff_remote(git: &dyn Git, owner: &str, repo: &str, number: u64) -> Result<String> {
     default_handle()
         .pr_diff_remote(git, owner, repo, number)
@@ -130,7 +113,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_pr_diff(git: &dyn Git, pr_number: u64, repo_root: &str) -> Result<String> {
     default_handle()
         .pr_diff(git, pr_number, repo_root)
@@ -138,9 +120,6 @@ pub fn gh_pr_diff(git: &dyn Git, pr_number: u64, repo_root: &str) -> Result<Stri
 }
 
 impl CliGitHub {
-    /// A PR the diff endpoint refused: build the diff from the local checkout,
-    /// and only if that cannot work (no usable `origin`, a shallow clone with
-    /// no merge base) clone the repo into a temp dir.
     fn pr_diff_too_large_fallback(
         &self,
         git: &dyn Git,
@@ -229,9 +208,6 @@ pub(crate) fn git_merge_base_diff(
 }
 
 impl CliGitHub {
-    /// Base and head commit SHAs for a PR (from `gh pr view`). Works for merged
-    /// PRs and deleted head branches — unlike branch names, which may no longer
-    /// exist on origin.
     pub(crate) fn commit_shas_remote(
         &self,
         owner: &str,
@@ -267,7 +243,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_pr_commit_shas_remote(owner: &str, repo: &str, number: u64) -> Result<(String, String)> {
     default_handle()
         .commit_shas_remote(owner, repo, number)
@@ -275,9 +250,6 @@ pub fn gh_pr_commit_shas_remote(owner: &str, repo: &str, number: u64) -> Result<
 }
 
 impl CliGitHub {
-    /// Fallback for large PRs: shallow-clone the repo into a temp dir, fetch
-    /// both commits by SHA, and produce the diff locally. The temp dir is
-    /// cleaned up automatically.
     fn pr_diff_via_clone(
         &self,
         git: &dyn Git,
@@ -306,7 +278,6 @@ impl CliGitHub {
             })?
             .to_string();
 
-        // Shallow clone with only the two refs we need
         match git.shallow_clone(&repo_url, &tmp_path) {
             Ok(()) => {}
             Err(GitError::Failed { stderr, .. }) => {
@@ -336,11 +307,9 @@ impl CliGitHub {
             }
         }
 
-        // Generate the diff
         let diff = match git.diff_revs(&tmp_path, &[&base_sha, &head_sha]) {
             Ok(diff) => diff,
             Err(e) => {
-                // Clean up (TempDir removes the clone on drop — including on error).
                 drop(tmp_dir);
                 return Err(match e {
                     GitError::Failed { stderr, .. } => GhError::Local {
@@ -354,7 +323,6 @@ impl CliGitHub {
             }
         };
 
-        // Clean up (TempDir removes the clone on drop — including on error).
         drop(tmp_dir);
 
         Ok(diff)
@@ -362,7 +330,6 @@ impl CliGitHub {
 }
 
 impl CliGitHub {
-    /// One bounded `gh api` read whose body is returned without headers.
     pub(crate) fn api_get_bounded(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, GhError> {
         let args = vec![
             "api".to_string(),
@@ -374,7 +341,6 @@ impl CliGitHub {
         Ok(output.body)
     }
 
-    /// Raw contents of `path` at `git_ref` on GitHub, capped at `max_bytes`.
     pub(crate) fn file_at_ref(
         &self,
         repo_slug: &str,
@@ -404,7 +370,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_file_at_ref(
     repo_slug: &str,
     path: &str,

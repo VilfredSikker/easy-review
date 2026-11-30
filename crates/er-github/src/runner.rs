@@ -1,19 +1,14 @@
-//! The process seam below the port.
-
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use er_git::proc::CommandTimeoutExt;
 
-/// One `gh` invocation.
 #[derive(Debug, Clone)]
 pub struct GhCall<'a> {
     pub args: &'a [String],
     pub dir: Option<&'a str>,
     pub timeout: Duration,
-    /// Body cap; the process runner adds the header allowance.
     pub max_stdout: Option<usize>,
-    /// Extra environment for this call, for the few commands that prompt.
     pub env: &'a [(&'a str, &'a str)],
 }
 
@@ -22,7 +17,6 @@ pub trait GhRunner: Send + Sync {
     fn spawn_detached(&self, args: &[String], dir: Option<&str>) -> std::io::Result<()>;
 }
 
-/// The runner that executes the real binary.
 pub struct ProcessRunner;
 
 impl GhRunner for ProcessRunner {
@@ -75,8 +69,6 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    /// A reaper that returned without waiting would leave `gh` a zombie; this
-    /// child must be alive when the thread is joined.
     #[test]
     fn the_detached_reaper_waits_for_the_child() {
         let child = Command::new("sh")
@@ -98,8 +90,6 @@ mod tests {
     }
 }
 
-/// A runner for tests and for downstream crates' tests. Unconditional, so
-/// #382 and #383 can use it.
 pub mod testing {
     use super::{GhCall, GhRunner};
     use std::collections::VecDeque;
@@ -111,7 +101,6 @@ pub mod testing {
     pub struct ScriptedRunner {
         scripts: Mutex<VecDeque<(Vec<String>, io::Result<Output>)>>,
         calls: Mutex<Vec<Vec<String>>>,
-        /// One entry per `run`, in call order.
         timeouts: Mutex<Vec<std::time::Duration>>,
     }
 
@@ -120,9 +109,6 @@ pub mod testing {
             Self::default()
         }
 
-        /// Queue `result` for the first call whose argv starts with `args_prefix`.
-        /// The prefix is matched against the final argv (`gh` first), including
-        /// an inserted `--include`.
         pub fn script(&self, args_prefix: &[&str], result: io::Result<Output>) -> &Self {
             let prefix: Vec<String> = args_prefix.iter().map(ToString::to_string).collect();
             self.scripts
@@ -139,7 +125,6 @@ pub mod testing {
                 .clone()
         }
 
-        /// The timeout each `run` was given, in call order.
         pub fn timeouts(&self) -> Vec<std::time::Duration> {
             self.timeouts
                 .lock()
@@ -190,7 +175,6 @@ pub mod testing {
         }
     }
 
-    /// The argv the process runner would execute, with the program first.
     fn argv(args: &[String]) -> Vec<String> {
         let mut argv = vec!["gh".to_string()];
         argv.extend(args.iter().cloned());

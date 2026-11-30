@@ -3,10 +3,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// One tab's annotations, built on the server from its AI section: the AI
-/// review card, the threads, the tour and what the other view's bucket holds.
-/// Field names follow the snapshot's `ai`, `tour` and `other_bucket`, so
-/// both reads have one shape. The in-flight ask-AI replies are in `jobs`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct Annotations {
     pub ai: AiAnnotations,
@@ -17,7 +13,6 @@ pub struct Annotations {
     pub view: crate::PaintedView,
 }
 
-/// The AI section as the cards read it, counts and thread order included.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct AiAnnotations {
     pub fresh: bool,
@@ -40,7 +35,6 @@ pub struct AiAnnotations {
     pub questions: u64,
     #[ts(type = "number")]
     pub notes: u64,
-    /// Root threads: questions, then notes, then comments, each in file order.
     pub threads: Vec<Thread>,
     pub findings: Vec<Finding>,
     #[ts(type = "number")]
@@ -66,11 +60,9 @@ pub struct AiAnnotations {
     pub diagram_presets: Vec<DiagramPreset>,
 }
 
-/// A root thread with its replies, oldest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Thread {
     pub id: String,
-    /// `comment`, `question` or `note`.
     pub kind: String,
     pub file: String,
     #[ts(type = "number")]
@@ -78,9 +70,7 @@ pub struct Thread {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub line_end: Option<u64>,
-    /// `LEFT` or `RIGHT`.
     pub side: String,
-    /// `local` or `github`.
     pub source: String,
     pub stale: bool,
     pub resolved: bool,
@@ -101,7 +91,6 @@ pub struct Thread {
 pub struct ThreadMessage {
     pub id: String,
     pub author: String,
-    /// `you`, `human` or `ai`.
     pub kind: String,
     pub timestamp: String,
     pub body_markdown: String,
@@ -122,7 +111,6 @@ pub struct Finding {
     pub line: Option<u64>,
     #[ts(type = "number | null")]
     pub hunk_index: Option<u64>,
-    /// `high`, `med` or `low`.
     pub severity: String,
     pub confidence: String,
     pub arbiter_verdict: Option<String>,
@@ -180,8 +168,6 @@ pub struct Triage {
     pub sensitive: Vec<TriageSensitiveReason>,
     pub created_at: String,
     pub diff_hash: String,
-    /// The review's regrading of triage's call, once a review of this diff
-    /// exists.
     pub review_update: Option<TriageReviewUpdate>,
 }
 
@@ -208,9 +194,7 @@ pub struct TriageSensitiveReason {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct TriageReviewUpdate {
-    /// `high`, `med` or `low`.
     pub approx_risk: String,
-    /// `fix`, `check` or `done`.
     pub next: String,
     #[ts(type = "number")]
     pub high: u64,
@@ -258,13 +242,11 @@ pub struct DiagramPreset {
     pub description: String,
 }
 
-/// The guided tour for the view the tab shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Tour {
     pub available: bool,
     pub fresh: bool,
-    /// `pr` or `branch`, set even with no tour.
     pub scope: String,
     pub title: String,
     pub overview_markdown: String,
@@ -273,7 +255,6 @@ pub struct Tour {
     pub diff_hash: String,
 }
 
-/// One pillar with its review progress, which counts the reviewed marks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TourPillar {
@@ -307,10 +288,8 @@ pub struct TourRelatedFile {
     pub reason: String,
 }
 
-/// What the other view of a local PR tab holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct OtherBucket {
-    /// `pr` or `branch`.
     pub view: String,
     pub has_triage: bool,
     pub has_review: bool,
@@ -322,7 +301,6 @@ pub struct OtherBucket {
     pub same_diff: bool,
 }
 
-/// The browser annotations of a tab's view bucket.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct UiAnnotations {
     pub rows: Vec<UiAnnotation>,
@@ -345,18 +323,14 @@ pub struct UiAnnotation {
     pub screenshot_path: Option<String>,
     pub stale: bool,
     pub element_context: Option<String>,
-    /// The DOM context as JSON text, which the page parses.
     pub dom_context_json: Option<String>,
 }
 
-/// The tab's review projected as the reviewer sees it, as pretty JSON.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ReviewJson {
-    /// None while the tab is unloaded or when its bucket holds no review.
     pub json: Option<String>,
 }
 
-/// The review revisions a tab's bucket holds: at most the current one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ReviewRevisions {
     pub revisions: Vec<ReviewRevision>,
@@ -372,7 +346,6 @@ pub struct ReviewRevision {
     pub agents: Vec<String>,
 }
 
-/// A saved annotation screenshot as a `data:` URL.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct AnnotationScreenshot {
     pub data_url: String,

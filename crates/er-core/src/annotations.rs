@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::artifact::Artifact;
 
-// ── .er-questions.json — personal review notes ──
-
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErQuestions {
     pub version: u32,
@@ -65,8 +63,6 @@ pub struct PrivateAnnotation {
     pub hunk_header: String,
     /// "original" | "relocated" | "lost"
     #[serde(default = "default_anchor_status")]
-    // Matched elsewhere against the string values "original"/"relocated"/"lost";
-    // any other value falls through unmatched.
     pub anchor_status: String,
     /// Diff hash when this comment was last relocated
     #[serde(default)]
@@ -95,9 +91,7 @@ pub struct PrivateAnnotation {
     pub ai_action: Option<String>,
 }
 
-/// An AI reply that answers the question or note it hangs off.
 pub const AI_ACTION_ASK: &str = "ask";
-/// An AI reply that rewrites its question or note into a self-contained one.
 pub const AI_ACTION_ELABORATE: &str = "elaborate";
 
 impl PrivateAnnotation {
@@ -108,13 +102,10 @@ impl PrivateAnnotation {
         self.hunk_index.is_none() && self.line_start.is_some()
     }
 
-    /// No anchor at all: neither a hunk nor a line.
     pub fn is_file_level(&self) -> bool {
         self.hunk_index.is_none() && self.line_start.is_none() && self.hunk_header.is_empty()
     }
 }
-
-// ── .er-github-comments.json — GitHub PR comments ──
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 pub struct GitHubSyncState {

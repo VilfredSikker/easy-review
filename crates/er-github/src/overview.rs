@@ -1,13 +1,9 @@
-//! PR overview and status: title, body, reviewers, CI checks, the combined
-//! status bundle, and the PR-wide writes that ride with it.
-
 use crate::{with_gh_sentence, with_prefix};
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 
 use crate::{default_handle, CliGitHub, GhError};
 
-/// Fetched PR overview data for the PrOverview panel
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PrOverviewData {
     pub number: u64,
@@ -44,7 +40,6 @@ fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatu
         if let Some(login) = r["author"]["login"].as_str() {
             let state = r["state"].as_str().unwrap_or("PENDING").to_string();
             if let Some(existing) = reviewer_map.get(login) {
-                // Don't let COMMENTED overwrite a decisive review state
                 if (existing == "APPROVED" || existing == "CHANGES_REQUESTED")
                     && state == "COMMENTED"
                 {
@@ -61,14 +56,11 @@ fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatu
 }
 
 impl CliGitHub {
-    /// Update the PR body with the given content via `gh pr edit --body`.
     pub(crate) fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
         self.run_gh_args(&["pr", "edit", "--body", body], Some(repo_root))
             .map(|_| ())
     }
 
-    /// Approve a PR via `gh pr review --approve`. Uses `--repo` and PR number
-    /// when reviewing a remote PR.
     pub(crate) fn approve(
         &self,
         repo_root: &str,
@@ -90,9 +82,6 @@ impl CliGitHub {
 }
 
 impl CliGitHub {
-    /// Fetch PR overview data: title, body, state, author, branches, reviewers.
-    /// If `pr_number` is Some, fetches that specific PR; otherwise auto-detects
-    /// from the current branch.
     pub(crate) fn overview(
         &self,
         repo_root: &str,
@@ -101,12 +90,6 @@ impl CliGitHub {
         Ok(self.overview_impl(repo_root, pr_number, true))
     }
 
-    /// Like [`Self::overview`], but skips the separate `gh pr checks`
-    /// subprocess (`checks` is always empty in the result). Use this when the
-    /// caller already has a fresher CI-checks source for the same PR — e.g. the
-    /// desktop's 30s gh-status loop (`fetch_github_status` / `gh_status_cache`)
-    /// — and only needs title/state/author/branch/reviewer metadata, to avoid a
-    /// duplicate `gh pr checks` call on every tick.
     pub(crate) fn overview_no_checks(
         &self,
         repo_root: &str,
@@ -148,7 +131,6 @@ impl CliGitHub {
             Vec::new()
         };
 
-        // Fetch CI checks (separate call — may fail if no checks configured).
         let checks = if include_checks {
             self.checks_data(repo_root).unwrap_or_default()
         } else {
@@ -169,7 +151,6 @@ impl CliGitHub {
         })
     }
 
-    /// Fetch CI check runs for the current PR; a failure reads as no checks.
     fn checks_data(&self, repo_root: &str) -> Result<Vec<CiCheck>, GhError> {
         let Ok(output) = self.run_gh_args(
             &["pr", "checks", "--json", "name,state,bucket"],
@@ -184,8 +165,6 @@ impl CliGitHub {
             .iter()
             .filter_map(|c| {
                 let name = c["name"].as_str()?;
-                // gh pr checks uses "state" (e.g. SUCCESS, FAILURE, PENDING)
-                // and "bucket" (pass, fail, pending) for grouping
                 let state = c["state"].as_str().unwrap_or("unknown");
                 let bucket = c["bucket"].as_str().map(|s| s.to_string());
                 Some(CiCheck {
@@ -199,11 +178,6 @@ impl CliGitHub {
         Ok(checks)
     }
 
-    // Rich GitHub status for the SourcesCard: review decision, mergeable,
-    // labels, checks, recent comments/reviews. Parsing lives in pure functions
-    // so it can be unit-tested against fixed JSON blobs.
-
-    /// Get PR metadata (base branch, head branch) via `gh pr view --repo`.
     pub(crate) fn pr_metadata_remote(
         &self,
         owner: &str,
@@ -233,7 +207,6 @@ impl CliGitHub {
         Ok((base.to_string(), head.to_string()))
     }
 
-    /// Fetch PR overview data for a remote repo (no local clone needed).
     pub(crate) fn overview_remote(
         &self,
         owner: &str,
@@ -276,7 +249,6 @@ impl CliGitHub {
             Vec::new()
         };
 
-        // Skip CI checks for remote (would need --repo flag on gh pr checks too)
         Ok(Some(PrOverviewData {
             number,
             title,
@@ -292,7 +264,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrappers for front ends and engine callers.
 pub fn gh_pr_metadata_remote(owner: &str, repo: &str, number: u64) -> Result<(String, String)> {
     default_handle()
         .pr_metadata_remote(owner, repo, number)
@@ -334,8 +305,6 @@ pub struct PrOverviewFull {
     pub head_ref_name: String,
     pub base_ref_name: String,
     pub labels: Vec<String>,
-    /// GitHub's merge-box verdict: `CLEAN`, `BEHIND`, `BLOCKED`, `DIRTY`,
-    /// `UNSTABLE`, `HAS_HOOKS`, `DRAFT`, `UNKNOWN`.
     pub merge_state_status: Option<String>,
     /// Head commit the PR points at now. The desktop merge pins to the reviewed
     /// diff's head when one is on screen, and to this only otherwise (ADR 0040).
@@ -343,36 +312,26 @@ pub struct PrOverviewFull {
     /// Head branch lives in a fork. Branch delete/restore is offered only for
     /// same-repo PRs (ADR 0040).
     pub is_cross_repository: bool,
-    /// Merge method of a pending auto-merge (`MERGE`, `SQUASH`, `REBASE`).
     pub auto_merge_method: Option<String>,
     /// ISO-8601 time the PR was opened. `gh pr view --json` has no timeline,
     /// so "opened N ago" and the opening activity event are built from this
     /// instead of a timeline query (ADR 0026).
     pub created_at: Option<String>,
-    /// Reviews requested and not yet submitted. GitHub drops a request once
-    /// the reviewer submits, and adds it back on a re-request.
     pub review_requests: Vec<PrReviewRequest>,
-    /// Commits on the PR, counted from the `commits` list `gh` returns.
     pub commit_count: usize,
 }
 
-/// One pending review request: a user, or a team named by its `org/slug`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrReviewRequest {
     pub reviewer: String,
     pub is_team: bool,
 }
 
-/// A person on the PR's reviewer list, folded from pending requests and
-/// submitted reviews.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrReviewer {
     pub reviewer: String,
     pub is_team: bool,
-    /// Their review currently has a pending request (first ask or re-ask).
     pub requested: bool,
-    /// State of the review that counts for them (`APPROVED`,
-    /// `CHANGES_REQUESTED`, `DISMISSED`, `COMMENTED`); `None` until they review.
     pub state: Option<String>,
 }
 
@@ -398,18 +357,12 @@ pub struct CheckRun {
     pub status: String,
     pub conclusion: String,
     pub url: Option<String>,
-    /// ISO-8601 start/end. `gh` reports a not-yet-reached time as Go's zero
-    /// time; that parses to `None`, not to year 1.
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
-    /// Status-context text, e.g. a deploy preview's "Ready". It is what a
-    /// check without timings shows in place of a duration.
     pub description: Option<String>,
 }
 
 impl CheckRun {
-    /// Wall time of a finished check. `None` while it runs, when either time
-    /// is missing, or when the clock order is inverted.
     pub fn duration_secs(&self) -> Option<u64> {
         let start = crate::types::parse_github_updated_at(self.started_at.as_deref()?)?;
         let end = crate::types::parse_github_updated_at(self.completed_at.as_deref()?)?;
@@ -417,7 +370,6 @@ impl CheckRun {
     }
 }
 
-/// Pure parser for `gh pr view --json number,title,state,isDraft,author,reviewDecision,mergeable,headRefName,baseRefName,labels,url` output.
 pub fn parse_pr_overview(json: &str) -> Result<PrOverviewFull> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid PR overview JSON")?;
     Ok(PrOverviewFull {
@@ -449,7 +401,6 @@ pub fn parse_pr_overview(json: &str) -> Result<PrOverviewFull> {
         merge_state_status: non_empty_str(&v["mergeStateStatus"]),
         head_ref_oid: v["headRefOid"].as_str().unwrap_or("").to_string(),
         is_cross_repository: v["isCrossRepository"].as_bool().unwrap_or(false),
-        // `autoMergeRequest` is null when auto-merge is off.
         auto_merge_method: non_empty_str(&v["autoMergeRequest"]["mergeMethod"]),
         created_at: non_empty_str(&v["createdAt"]),
         review_requests: v["reviewRequests"]
@@ -460,8 +411,6 @@ pub fn parse_pr_overview(json: &str) -> Result<PrOverviewFull> {
     })
 }
 
-/// `gh` flattens a requested reviewer to `{__typename, login}` for a user or
-/// bot and `{__typename, name, slug}` for a team, where `slug` is `org/slug`.
 fn parse_review_request(r: &serde_json::Value) -> Option<PrReviewRequest> {
     let is_team = r["__typename"].as_str() == Some("Team");
     let reviewer = non_empty_str(&r["login"])
@@ -529,7 +478,6 @@ fn non_empty_str(v: &serde_json::Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(|s| s.to_string())
 }
 
-/// Pure parser for `gh pr view --json comments` output (the wrapping object).
 pub fn parse_pr_comments(json: &str) -> Result<Vec<PrComment>> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid comments JSON")?;
     let arr = v["comments"].as_array().cloned().unwrap_or_default();
@@ -544,7 +492,6 @@ pub fn parse_pr_comments(json: &str) -> Result<Vec<PrComment>> {
         .collect())
 }
 
-/// Pure parser for `gh pr view --json reviews` output (the wrapping object).
 pub fn parse_pr_reviews(json: &str) -> Result<Vec<PrReview>> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid reviews JSON")?;
     let arr = v["reviews"].as_array().cloned().unwrap_or_default();
@@ -559,7 +506,6 @@ pub fn parse_pr_reviews(json: &str) -> Result<Vec<PrReview>> {
         .collect())
 }
 
-/// Pure parser for `gh pr checks --json name,state,bucket,link,startedAt,completedAt,description` output.
 pub fn parse_pr_checks(json: &str) -> Result<Vec<CheckRun>> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid checks JSON")?;
     let arr = v.as_array().cloned().unwrap_or_default();
@@ -568,9 +514,6 @@ pub fn parse_pr_checks(json: &str) -> Result<Vec<CheckRun>> {
         .map(|c| {
             let state = c["state"].as_str().unwrap_or("").to_string();
             let bucket = c["bucket"].as_str().unwrap_or("").to_string();
-            // Map `gh pr checks` semantics into status/conclusion:
-            //   state ~ PENDING|IN_PROGRESS|QUEUED|SUCCESS|FAILURE|...
-            //   bucket ~ pass|fail|pending|cancel|skipping
             let state_l = state.to_ascii_lowercase();
             let (status, conclusion) = if state_l == "pending"
                 || state_l == "in_progress"
@@ -623,8 +566,6 @@ pub struct PrStatusBundle {
 }
 
 impl CliGitHub {
-    /// Fetch overview + comments + reviews for a remote PR in one `gh pr view`
-    /// call. No local clone required.
     pub(crate) fn pr_status_remote(
         &self,
         owner: &str,
@@ -645,11 +586,7 @@ impl CliGitHub {
             None,
         )?;
         let json = String::from_utf8_lossy(&out.body);
-        // overview parse failure is fatal (the caller treats a failed overview
-        // as "no status available").
         let overview = parse_pr_overview(&json)?;
-        // comments/reviews failures are non-fatal (the old call sites wrapped
-        // these in `.unwrap_or_default()`).
         let comments = parse_pr_comments(&json).unwrap_or_default();
         let reviews = parse_pr_reviews(&json).unwrap_or_default();
         Ok(PrStatusBundle {
@@ -659,7 +596,6 @@ impl CliGitHub {
         })
     }
 
-    /// Fetch CI check runs for a remote PR; no checks configured is not an error.
     pub(crate) fn pr_checks_remote(
         &self,
         owner: &str,
@@ -696,7 +632,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrappers for front ends and engine callers.
 pub fn gh_pr_status_remote(owner: &str, repo: &str, number: u64) -> Result<PrStatusBundle> {
     default_handle()
         .pr_status_remote(owner, repo, number)
@@ -709,14 +644,12 @@ pub fn gh_pr_checks_remote(owner: &str, repo: &str, number: u64) -> Result<Vec<C
         .map_err(anyhow::Error::from)
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_edit_body(repo_root: &str, body: &str) -> Result<()> {
     default_handle()
         .edit_body(repo_root, body)
         .map_err(|error| with_prefix("Failed to update PR body", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_approve(
     repo_root: &str,
     remote_repo: Option<&str>,
@@ -727,7 +660,6 @@ pub fn gh_pr_approve(
         .map_err(|error| with_prefix("gh pr approve failed", error))
 }
 
-/// Whether a CI check run counts as failing.
 pub fn check_run_is_failing(check: &CheckRun) -> bool {
     let conclusion = check.conclusion.to_ascii_lowercase();
     matches!(
@@ -743,7 +675,6 @@ pub fn check_run_is_failing(check: &CheckRun) -> bool {
     )
 }
 
-/// Aggregate CI state for a PR from `gh pr checks` results.
 pub fn summarize_checks_state(checks: &[CheckRun]) -> &'static str {
     if checks.is_empty() {
         return "unknown";
@@ -767,7 +698,6 @@ fn check_run_is_pending(c: &CheckRun) -> bool {
 }
 
 impl CliGitHub {
-    /// Fetch checks and return rollup state for a remote PR.
     pub(crate) fn pr_checks_state_remote(
         &self,
         owner: &str,
@@ -779,7 +709,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_pr_checks_state_remote(owner: &str, repo: &str, number: u64) -> Result<&'static str> {
     default_handle()
         .pr_checks_state_remote(owner, repo, number)

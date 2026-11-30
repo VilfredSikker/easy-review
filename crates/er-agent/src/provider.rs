@@ -63,9 +63,6 @@ pub fn spawn(
     Ok((run, child))
 }
 
-/// Spawn the provider on a handle the caller already holds, so a host can keep
-/// a stop control on the same run. Null stdin, env, process group and timeout
-/// arming are the same as [`spawn`].
 pub fn spawn_with(
     run: Arc<AgentRunHandle>,
     spec: &ProviderSpec,
@@ -85,7 +82,6 @@ pub fn spawn_with(
     Ok(child)
 }
 
-/// Run to completion, draining both pipes concurrently. No slot.
 pub fn run(spec: &ProviderSpec, work_dir: &str) -> Result<ProviderOutput, ProviderError> {
     let (run, child) = spawn(spec, work_dir)?;
     let output = run

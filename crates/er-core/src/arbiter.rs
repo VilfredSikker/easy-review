@@ -66,15 +66,10 @@ impl Artifact for ArbiterReview {
     }
 }
 
-/// What applying the overlay did, so the UI can say so rather than silently
-/// showing fewer findings.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArbiterEffect {
-    /// Findings the arbiter ruled out, now hidden.
     pub dropped: usize,
-    /// Findings folded into another, now hidden.
     pub merged: usize,
-    /// Findings whose confidence the arbiter regraded.
     pub regraded: usize,
     /// Findings the arbiter looked at and let stand.
     ///
@@ -94,11 +89,6 @@ impl ArbiterEffect {
         self.dropped + self.merged
     }
 
-    /// Whether an arbiter has graded anything on this diff.
-    ///
-    /// `kept` counts: a pass that affirmed every finding still read the code,
-    /// which is the difference the confidence gate is about. One definition, so
-    /// the gate and anything that explains the gate cannot drift apart.
     pub const fn graded(&self) -> bool {
         self.dropped + self.merged + self.regraded + self.kept > 0
     }
@@ -129,8 +119,6 @@ pub fn is_arbiter_ruling(response: &AiResponse) -> bool {
 pub fn merge_arbiter_into_review(review: &mut ErReview, arbiter: &ArbiterReview) -> ArbiterEffect {
     let mut effect = ArbiterEffect::default();
     if arbiter.diff_hash != review.diff_hash {
-        // Not silently: every verdict is reported as unapplied, because the
-        // grades exist but describe a diff this review is not.
         effect.unmatched = arbiter.verdicts.len();
         return effect;
     }
@@ -174,8 +162,6 @@ fn apply_verdict(
     effect: &mut ArbiterEffect,
     first_application: bool,
 ) {
-    // The raiser set is the arbiter's, because it is the thing that saw every
-    // producer's version of the claim and merged them.
     if !verdict.raised_by.is_empty() {
         finding.raised_by = verdict.raised_by.clone();
         if let Some(primary) = verdict.raised_by.first() {
@@ -215,8 +201,6 @@ fn apply_verdict(
         }
     }
 
-    // The producer's original grade goes into the response trail rather than
-    // being overwritten, so the disagreement between the two stays readable.
     if let Some(confidence) = verdict.confidence {
         if confidence != finding.confidence {
             finding

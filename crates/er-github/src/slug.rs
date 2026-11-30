@@ -1,11 +1,5 @@
-//! Owner/repo parsing from git remotes and bare slugs.
-//!
-//! One parser for every place that turns remote text into an owner and repo, so
-//! `git@github.com:o/r` and `ssh://git@github.com/o/r` agree everywhere.
-
 use std::fmt;
 
-/// An `owner/repo` pair, keeping the spelling of the input.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RepoSlug {
     pub owner: String,
@@ -13,35 +7,26 @@ pub struct RepoSlug {
 }
 
 impl RepoSlug {
-    /// Parse a remote URL, an scp-like `[user@]host:owner/repo`, or a bare
-    /// `owner/repo`.
-    ///
-    /// Any host is accepted; use [`Self::parse_github_com`] to require
-    /// `github.com`.
     pub fn parse(input: &str) -> Option<Self> {
         Self::parse_with_host(input).map(|(_, slug)| slug)
     }
 
-    /// [`Self::parse`], requiring the host to be `github.com`, case-insensitively.
     pub fn parse_github_com(input: &str) -> Option<Self> {
         let (host, slug) = Self::parse_with_host(input)?;
         let host = host?;
         host.eq_ignore_ascii_case("github.com").then_some(slug)
     }
 
-    /// The remote forms only: a bare `owner/repo` has no host to return.
     pub(crate) fn parse_remote(input: &str) -> Option<Self> {
         let (host, slug) = Self::parse_with_host(input)?;
         host?;
         Some(slug)
     }
 
-    /// Lowercase `owner/repo`, the key caches and config tables use.
     pub fn key(&self) -> String {
         format!("{}/{}", self.owner, self.repo).to_ascii_lowercase()
     }
 
-    /// Whether `other` names the same repository, ignoring case.
     pub fn eq_ignore_case(&self, other: &Self) -> bool {
         self.owner.eq_ignore_ascii_case(&other.owner) && self.repo.eq_ignore_ascii_case(&other.repo)
     }
@@ -82,7 +67,6 @@ impl RepoSlug {
             }
             (Some(host.to_string()), right)
         } else {
-            // Bare `owner/repo`; a filesystem path is not a slug.
             if trimmed.starts_with('/') || trimmed.starts_with('~') || trimmed.starts_with('.') {
                 return None;
             }
@@ -90,7 +74,6 @@ impl RepoSlug {
             return Some((None, Self { owner, repo }));
         };
 
-        // URL and scp forms ignore anything past the second path segment.
         let (owner, repo) = split_owner_repo(path, false)?;
         Some((host, Self { owner, repo }))
     }
@@ -102,9 +85,7 @@ impl fmt::Display for RepoSlug {
     }
 }
 
-/// Split `owner/repo`, stripping one trailing `/` and one trailing `.git`.
 fn split_owner_repo(path: &str, exact: bool) -> Option<(String, String)> {
-    // Remote forms may carry a leading slash (`git@host:/o/r`, `host//o/r`).
     let path = path.trim_start_matches('/');
     let path = path.strip_suffix('/').unwrap_or(path);
     let path = path.strip_suffix(".git").unwrap_or(path);
@@ -143,7 +124,6 @@ mod tests {
                 "My-Repo",
             ),
             ("https://github.com/Acme/My-Repo/", "Acme", "My-Repo"),
-            // One-letter hosts are hosts, not drive letters, without `:/`.
             ("a:o/r.git", "o", "r"),
             ("git@a:o/r.git", "o", "r"),
         ] {

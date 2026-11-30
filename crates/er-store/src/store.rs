@@ -9,7 +9,6 @@ use crate::key::{ArtifactKey, RelPath, Scope, SlotName};
 use crate::lock::{ScopeGuard, DEFAULT_LOCK_TIMEOUT};
 use crate::time::format_rfc3339_utc;
 
-/// The largest artifact or text file a read accepts and a write produces.
 pub const MAX_ARTIFACT_BYTES: u64 = 10_000_000;
 
 pub(crate) enum FileState {
@@ -55,7 +54,6 @@ pub(crate) fn serialize<T: Artifact>(value: &T, written_at: &str) -> Result<Stri
     })?)
 }
 
-/// A typed view over one store root.
 #[derive(Clone, Debug)]
 pub struct ArtifactStore {
     root: PathBuf,
@@ -208,8 +206,6 @@ impl ArtifactStore {
         Self::write_bytes(&self.path(key), text.as_bytes(), durable)
     }
 
-    /// Read, apply and write under one hold, so a second writer cannot lose
-    /// an update between the read and the write.
     pub fn update<T, E, F>(
         &self,
         key: &ArtifactKey<T>,
@@ -223,7 +219,6 @@ impl ArtifactStore {
         self.update_with(key, timeout, false, f)
     }
 
-    /// [`Self::update`] with the durable write path.
     pub fn update_durable<T, E, F>(
         &self,
         key: &ArtifactKey<T>,

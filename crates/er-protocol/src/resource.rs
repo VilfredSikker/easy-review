@@ -21,7 +21,6 @@ pub struct TabKey(
     #[ts(type = "number")] pub u64,
 );
 
-/// The revision a resource's one writer stamped when it last replaced it.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS,
 )]
@@ -30,42 +29,43 @@ pub struct ResourceVersion(
     #[ts(type = "number")] pub u64,
 );
 
-/// Names one resource: a piece of published state with one writer.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ResourceKey {
-    /// The open tabs and the active one.
     Tabs,
-    /// The registered projects.
     Projects,
-    /// One project's branches, by project id.
-    Branches { project: String },
+    Branches {
+        project: String,
+    },
     /// One project's local branches that are neither checked out nor tracked,
     /// computed on each read and never pushed.
-    AvailableBranches { project: String },
-    /// The Settings page's rows and AI defaults.
+    AvailableBranches {
+        project: String,
+    },
     Settings,
-    /// One repo's risk rules, by the rules key `load_risk` answered.
-    Risk { key: String },
-    /// One remote's pull requests, by the exact remote string the projects
-    /// record holds (`owner/repo`).
-    Prs { remote: String },
+    Risk {
+        key: String,
+    },
+    Prs {
+        remote: String,
+    },
     /// One project's pull requests no list shows, computed on each read and
     /// never pushed.
-    AvailablePrs { project: String },
-    /// The worktrees of the repository an open tab shows, by that tab's root.
-    /// The backend tick lists the active tab's.
-    Worktrees { root: String },
-    /// The app-wide inbox.
+    AvailablePrs {
+        project: String,
+    },
+    Worktrees {
+        root: String,
+    },
     Inbox,
-    /// The app chrome: AI pick labels, watcher, version, update check.
     Session,
-    /// Which side panels are open.
     Panels,
-    /// One open tab's desktop view, by its key.
-    View { tab: TabKey },
-    /// One open tab's file list and diff summary, by its key.
-    Diff { tab: TabKey },
+    View {
+        tab: TabKey,
+    },
+    Diff {
+        tab: TabKey,
+    },
     /// One file's hunks by the hash `diff(tab)` names for it. The tab and
     /// the path find the workspace that holds them. Never pushed: what a
     /// hash names does not change.
@@ -74,8 +74,9 @@ pub enum ResourceKey {
         path: String,
         hash: String,
     },
-    /// One open tab's reviewed marks and counts, by its key.
-    Reviewed { tab: TabKey },
+    Reviewed {
+        tab: TabKey,
+    },
     /// A document's text in a tab's view, read on each fetch. `context` is
     /// the preview context key the page holds; a view that moved since
     /// answers `Stale`.
@@ -84,43 +85,60 @@ pub enum ResourceKey {
         path: String,
         context: String,
     },
-    /// Both sides of an image change in a tab's view, as `FilePreview`.
     ImagePreview {
         tab: TabKey,
         path: String,
         context: String,
     },
     /// Every path a tab's diff holds, read on each fetch.
-    DiffPaths { tab: TabKey },
-    /// One open tab's findings, threads, tour, checklist, triage and diagrams, by its key.
-    Annotations { tab: TabKey },
-    /// One open tab's browser annotations, from its view's bucket.
-    UiAnnotations { tab: TabKey },
-    /// The app-wide work in flight.
+    DiffPaths {
+        tab: TabKey,
+    },
+    Annotations {
+        tab: TabKey,
+    },
+    UiAnnotations {
+        tab: TabKey,
+    },
     Jobs,
     /// One background task's output lines, read on each fetch and never
     /// pushed: a line moves no version.
-    TaskLog { id: String },
+    TaskLog {
+        id: String,
+    },
     /// One open tab's review as JSON, read on each fetch and never pushed.
-    ReviewJson { tab: TabKey },
+    ReviewJson {
+        tab: TabKey,
+    },
     /// One open tab's review revisions, read on each fetch and never pushed.
-    ReviewRevisions { tab: TabKey },
+    ReviewRevisions {
+        tab: TabKey,
+    },
     /// A saved annotation screenshot by its path, read on each fetch and
     /// never pushed.
-    AnnotationScreenshot { path: String },
+    AnnotationScreenshot {
+        path: String,
+    },
     /// What a plan would cost on a tab's diff, read on each fetch and never
     /// pushed.
-    ArenaEstimate { tab: TabKey, plan: ArenaPlan },
+    ArenaEstimate {
+        tab: TabKey,
+        plan: ArenaPlan,
+    },
     /// The runs in a tab's bucket on the tab's branch, read on each fetch and
     /// never pushed; `jobs` moves while a run there changes.
-    ArenaRuns { tab: TabKey },
+    ArenaRuns {
+        tab: TabKey,
+    },
     /// One run, looked up from a tab's buckets, read on each fetch and never
     /// pushed.
-    ArenaRun { tab: TabKey, run_id: String },
-    /// One open tab's pull request card and stack, by its key.
-    Pr { tab: TabKey },
-    /// One pull request's GitHub status, by the `owner/repo` it lives in and
-    /// its number.
+    ArenaRun {
+        tab: TabKey,
+        run_id: String,
+    },
+    Pr {
+        tab: TabKey,
+    },
     PrStatus {
         remote: String,
         #[ts(type = "number")]
@@ -128,7 +146,9 @@ pub enum ResourceKey {
     },
     /// The viewer's pending review on one open tab's PR, read from GitHub on
     /// each fetch and never pushed.
-    PendingReview { tab: TabKey },
+    PendingReview {
+        tab: TabKey,
+    },
     /// A review flow's run, read from the bucket the flow captured on the
     /// actor that runs it, on each fetch and never pushed.
     ReviewFlowRun {
@@ -138,7 +158,6 @@ pub enum ResourceKey {
     },
 }
 
-/// One resource's content, tagged with the kind of key it answers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Resource {
@@ -177,7 +196,6 @@ pub enum Resource {
     ReviewFlowRun(ArenaRun),
 }
 
-/// The open tabs in strip order, and the active one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Tabs {
@@ -185,9 +203,6 @@ pub struct Tabs {
     pub active: Option<TabKey>,
 }
 
-/// A resource's content at the version it was read.
-///
-/// It carries its key, so a batched fetch answer names what each entry is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Versioned<T> {
@@ -196,7 +211,6 @@ pub struct Versioned<T> {
     pub value: T,
 }
 
-/// A resource moved to a new version; the frontend refetches the keys it shows.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceChanged {

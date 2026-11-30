@@ -25,7 +25,6 @@
 
 const VALUE_DECL = new Set(["FunctionDeclaration", "ClassDeclaration", "VariableDeclaration"]);
 
-/** The declaration statement a top-level node stands for (unwraps `export`). */
 function declOf(statement) {
   if (
     (statement.type === "ExportNamedDeclaration" ||
@@ -37,7 +36,6 @@ function declOf(statement) {
   return statement;
 }
 
-/** Top-level statements, including those inside a Svelte instance `<script>`. */
 function topLevelStatements(program) {
   const out = [];
   for (const node of program.body) {
@@ -98,7 +96,6 @@ export default {
         const indexOfNode = new Map(decls.map((d, i) => [d, i]));
         const uf = makeUnionFind(decls.length);
 
-        // Which top-level declaration contains a given node, if any.
         const owner = (node) => {
           for (let n = node; n; n = n.parent) {
             const decl = indexOfNode.get(n) ?? indexOfNode.get(n.declaration);

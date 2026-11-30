@@ -13,9 +13,7 @@ pub struct Notice {
     #[ts(type = "number")]
     pub seq: u64,
     pub level: NoticeLevel,
-    /// Text for the person, never parsed.
     pub message: String,
-    /// Worth leaving up longer than the page's default.
     pub long: bool,
 }
 

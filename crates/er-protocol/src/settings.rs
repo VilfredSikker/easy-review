@@ -1,31 +1,21 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// What the Settings page shows: the form rows, the provider editor's lists
-/// and the AI defaults, as the settings actor last published them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub settings: SettingsRows,
-    /// Every provider, the saved default selection marked.
     pub providers: Vec<AiProvider>,
     pub review_models: ReviewModelGroups,
-    /// The saved default effort; none is Auto.
     pub active_effort: Option<String>,
-    /// Known `family =` ids for the provider editor.
     pub family_options: Vec<String>,
-    /// What an uninstall would remove, once a preview was asked for.
     pub uninstall_preview: Option<UninstallPreview>,
-    /// `display.theme`, which every view paints with.
     pub theme: String,
-    /// Which diff views the page offers.
     pub features: FeatureFlags,
     pub display: DisplayConfig,
-    /// The arena has no switch, so this is always on.
     pub arena_enabled: bool,
 }
 
-/// The `[features]` view switches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FeatureFlags {
@@ -38,7 +28,6 @@ pub struct FeatureFlags {
     pub view_tour: bool,
 }
 
-/// The `[display]` settings the diff view reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayConfig {
@@ -48,7 +37,6 @@ pub struct DisplayConfig {
     pub tab_width: u8,
 }
 
-/// The form rows by page section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct SettingsRows {
     pub general: Vec<ConfigHubField>,
@@ -56,7 +44,6 @@ pub struct SettingsRows {
     pub terminal: Vec<ConfigHubField>,
 }
 
-/// One row of the Settings form.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ConfigHubField {
@@ -117,9 +104,7 @@ pub struct AiModel {
     pub cost_per_1k_in: Option<f32>,
     pub cost_per_1k_out: Option<f32>,
     pub avg_latency_ms: Option<u32>,
-    /// Empty means the provider's default.
     pub effort_levels: Vec<String>,
-    /// Listed by the provider's CLI rather than written in the config.
     pub discovered: bool,
     pub args: Option<String>,
 }
@@ -154,8 +139,6 @@ pub struct UninstallTarget {
     pub description: String,
 }
 
-/// One config field's new value. The patch names the field; its value is one
-/// scalar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(untagged)]
 pub enum ConfigFieldValue {
@@ -165,7 +148,6 @@ pub enum ConfigFieldValue {
     Number(#[ts(type = "number")] u64),
 }
 
-/// A provider as the editor saves it; `original_id` names it before a rename.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUpsert {
@@ -178,7 +160,6 @@ pub struct ProviderUpsert {
     pub models_command: Option<String>,
 }
 
-/// A model as the editor saves it; `original_id` names it before a rename.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelUpsert {
@@ -193,7 +174,6 @@ pub struct ModelUpsert {
     pub avg_latency_ms: Option<u32>,
 }
 
-/// Which categories an uninstall removes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct UninstallOptions {

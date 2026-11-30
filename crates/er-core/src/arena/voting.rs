@@ -28,7 +28,6 @@ pub fn quorum<'a>(votes: impl IntoIterator<Item = (&'a str, &'a Ballot)>) -> Agr
     }
 }
 
-/// `quorum` over the ballots a finding set already records for `round`.
 pub fn quorum_from_findings(findings: &[ArenaFinding], round: u8) -> Agreement {
     let votes = findings
         .iter()
@@ -152,15 +151,11 @@ const fn severity_rank(s: RiskLevel) -> u8 {
     severity_key(s)
 }
 
-/// Apply round-3 arbiter verdicts and compute confidence.
 pub fn apply_round3_verdicts(
     findings: &mut [ArenaFinding],
     output: &super::schema::Round3Output,
     auto_accept: f32,
 ) {
-    // Raisers a merged-away finding contributes to its survivor. Collected
-    // first: the survivor is found by id, and every finding already raised
-    // before the merge keeps its own attribution.
     let mut inherited: Vec<(String, Vec<String>)> = Vec::new();
 
     for v in &output.verdicts {
@@ -199,7 +194,6 @@ pub fn apply_round3_verdicts(
     }
 }
 
-/// Record arbiter ballots on each finding for the consensus matrix.
 pub fn record_arbiter_ballots(
     findings: &mut [ArenaFinding],
     output: &super::schema::Round3Output,
@@ -253,9 +247,6 @@ fn parse_verdict(s: &str, merged_into: Option<&str>) -> Verdict {
 mod tests {
     use super::*;
 
-    /// A merge folds one claim into another, and CONTEXT.md says the result
-    /// carries every producer. The merged finding is the one that disappears, so
-    /// without this the survivor under-reports exactly the case merging is for.
     #[test]
     fn a_merged_verdict_moves_its_raisers_onto_the_survivor() {
         use super::super::model::ArenaFinding;
@@ -366,8 +357,6 @@ mod tests {
         }
     }
 
-    /// The signal ADR 0024 names: a claim two reviewers reached independently.
-    /// One reviewer's opinion, however many ballots it casts, is not a quorum.
     #[test]
     fn a_quorum_needs_two_distinct_backers() {
         let alone = [ballot("a", Vote::Propose)];
@@ -409,8 +398,6 @@ mod tests {
         }
     }
 
-    /// Round two is read from the ballots the cross round recorded, not from
-    /// the proposals that opened the finding.
     #[test]
     fn quorum_from_findings_reads_one_round_at_a_time() {
         use super::super::model::{ArenaFinding, RoundLog};
@@ -452,9 +439,4 @@ mod tests {
             "the cross round's keep votes are the round-two quorum"
         );
     }
-
-    // NOTE: a previous `confidence_monotonic_with_agreement` test exercised a
-    // private re-implementation of a formula that does not exist in production
-    // (apply_round3_verdicts copies the arbiter's confidence verbatim), so it
-    // could never fail on a real regression. Removed rather than kept as dead weight.
 }

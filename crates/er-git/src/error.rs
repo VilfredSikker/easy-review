@@ -1,8 +1,5 @@
-//! The git port's error type.
-
 use std::fmt;
 
-/// A git call that did not produce its answer.
 #[derive(Debug)]
 pub enum GitError {
     NotARepo {
@@ -76,10 +73,6 @@ fn clone_io(source: &std::io::Error) -> std::io::Error {
     std::io::Error::new(source.kind(), source.to_string())
 }
 
-/// Turn a failed spawn into the variant its io error calls for.
-///
-/// An empty `context` falls back to the io error's own text, for the calls that
-/// never had a caller-supplied message.
 pub(crate) fn spawn_error(context: impl Into<String>, source: std::io::Error) -> GitError {
     let context = context.into();
     let context = if context.is_empty() {
@@ -94,7 +87,6 @@ pub(crate) fn spawn_error(context: impl Into<String>, source: std::io::Error) ->
     }
 }
 
-/// A non-zero exit whose stderr was kept.
 pub(crate) fn failed(context: impl Into<String>, stderr: &str) -> GitError {
     GitError::Failed {
         context: context.into(),
@@ -102,7 +94,6 @@ pub(crate) fn failed(context: impl Into<String>, stderr: &str) -> GitError {
     }
 }
 
-/// A validation or conversion failure, not a git exit.
 pub(crate) fn invalid(message: impl ToString) -> GitError {
     GitError::Invalid {
         message: message.to_string(),

@@ -12,29 +12,22 @@
 
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::headless_graph";
 
-/// The manifest the finding points at.
 pub const MANIFEST: &str = "crates/er-service/Cargo.toml";
 
-/// The crate each front-end effect pulls in, and the er-engine feature that does it.
 pub const LEAKS: &[(&str, &str)] = &[
     ("notify", "er-engine/watch"),
     ("syntect", "er-engine/highlight"),
 ];
 
-/// What `cargo tree -p er-service -e normal -i <package>` showed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Absent,
-    /// The package is in the graph: the tree cargo printed.
     Present(String),
-    /// Cargo failed for another reason.
     Failed(String),
 }
 
-/// Read one finished `cargo tree` run.
 pub fn classify(package: &str, success: bool, stdout: &str, stderr: &str) -> Outcome {
     if success {
         return if stdout.trim().is_empty() {
@@ -50,7 +43,6 @@ pub fn classify(package: &str, success: bool, stdout: &str, stderr: &str) -> Out
     }
 }
 
-/// Turn the outcomes, one per entry of `LEAKS`, into gate diagnostics.
 pub fn evaluate(outcomes: &[(&str, &str, Outcome)]) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (package, feature, outcome) in outcomes {

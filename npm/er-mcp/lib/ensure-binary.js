@@ -47,11 +47,6 @@ async function pathLooksExecutable(file) {
   }
 }
 
-/**
- * Locate the binary shipped by the platform-specific optional dependency
- * (installed by npm at install time via os/cpu filtering). Resolving the
- * package's package.json finds it wherever npm put it.
- */
 function platformPackageBinary(pkg) {
   try {
     // eslint-disable-next-line import/no-dynamic-require, global-require
@@ -62,13 +57,11 @@ function platformPackageBinary(pkg) {
   }
 }
 
-/** The bin file npm links for this package — the path in package.json `bin`. */
 const LAUNCHER_ENTRY = path.basename(
   // eslint-disable-next-line global-require
   require("../package.json").bin["er-mcp"],
 );
 
-/** Enough of a shim to name the file it runs; real binaries are far larger. */
 const SHIM_SCAN_LIMIT = 16 * 1024;
 
 /**
@@ -104,17 +97,6 @@ function isLauncherItself(file) {
   }
 }
 
-/**
- * Resolve the native er-mcp binary.
- *
- * Order:
- * 1. ER_MCP_PATH / ER_MCP_BINARY env
- * 2. Platform optional-dependency package (installed by npm)
- * 3. `er-mcp` on PATH
- *
- * er-mcp ships only through its npm platform packages, so there is nothing to
- * download: a missing package is reported with how to get one.
- */
 async function ensureBinary() {
   const envPath = process.env.ER_MCP_PATH || process.env.ER_MCP_BINARY;
   if (envPath) {

@@ -1,9 +1,3 @@
-//! Positive gate tests: clean, fully covered fixtures must pass the gate.
-//!
-//! This is the "way to test for it": the fixtures pin both the analyzer's
-//! complexity numbers and the coverage merge, and the assertion is on the
-//! gate exit code plus the JSON report.
-
 use er_crap::run;
 
 mod common;
@@ -40,7 +34,6 @@ fn clean_fixtures_are_fully_covered_and_score_their_complexity() {
             "every clean fixture function must be fully covered (pins clean.lcov):\n{}",
             outcome.report
         );
-        // At 100% coverage CRAP collapses to CC, so score == complexity.
         assert_eq!(
             entry["crap"],
             entry["cyclomatic"].as_f64().unwrap(),

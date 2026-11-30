@@ -1,11 +1,7 @@
-//! Read the Easy Review projects record from the app store.
-
 use anyhow::{Context, Result};
 use er_service::app_records::projects::{ProjectRecord, ProjectsFile};
 use er_service::headless::pr_resolve::{self, ProjectHint, ResolvePrRefInput, ResolvedPrRef};
 
-/// The `projects_list` tool description. The macro needs an expression it can
-/// read, so the description lives here and the test below pins its wording.
 pub const PROJECTS_LIST_DESCRIPTION: &str = "List Easy Review projects from the app store.";
 
 pub fn load_projects() -> ProjectsFile {
@@ -24,14 +20,12 @@ pub fn project_hints(file: &ProjectsFile) -> Vec<ProjectHint> {
         .collect()
 }
 
-/// Normalize `owner/repo` or a GitHub URL into `(owner, repo)`.
 pub fn parse_repo_slug(remote: &str) -> Result<(String, String)> {
     er_service::headless::RepoSlug::parse(remote)
         .map(|slug| (slug.owner, slug.repo))
         .with_context(|| format!("invalid repo slug: {remote}"))
 }
 
-/// Resolved PR target for MCP tools.
 pub type ResolvedPr = ResolvedPrRef;
 
 #[derive(Debug, Clone, Default)]
@@ -63,7 +57,6 @@ pub fn resolve_pr_target(
     )
 }
 
-/// Resolve `(owner, repo)` from explicit slug, project id, or active project.
 pub fn resolve_repo(
     repo: Option<&str>,
     project_id: Option<&str>,

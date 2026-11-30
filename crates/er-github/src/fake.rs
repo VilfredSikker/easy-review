@@ -1,5 +1,3 @@
-//! A scripted in-memory GitHub for tests.
-
 use crate::actions::{PrAction, RepoMergeSettings};
 use crate::error::GhError;
 use crate::pending_review::PendingReview;
@@ -16,7 +14,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 #[derive(Debug, Default)]
 pub struct FakeGitHub {
     state: Mutex<FakeState>,
-    /// Held by a test to keep a bundle read in flight.
     bundle_hold: Mutex<()>,
 }
 
@@ -64,7 +61,6 @@ struct FakeState {
     reply_comment_remote: Option<Result<u64, GhError>>,
     update_review_comment: Option<Result<(), GhError>>,
     delete_comment: Option<Result<(), GhError>>,
-    /// Answers taken one per call before `delete_comment`'s.
     delete_comment_answers: std::collections::VecDeque<Result<(), GhError>>,
     edit_body: Option<Result<(), GhError>>,
     approve: Option<Result<(), GhError>>,
@@ -137,12 +133,10 @@ impl FakeGitHub {
         state
     }
 
-    /// Every call made so far, in order.
     pub fn calls(&self) -> Vec<String> {
         self.lock().calls.clone()
     }
 
-    /// Holds every `pr_comment_bundle_cached` call, once recorded, until the guard drops.
     pub fn hold_pr_comment_bundle(&self) -> MutexGuard<'_, ()> {
         self.bundle_hold
             .lock()
@@ -233,8 +227,6 @@ impl FakeGitHub {
         self
     }
 
-    /// Rescripts the pending review after the fake was handed out, as
-    /// another writer would change it.
     pub fn set_pending_review(&self, value: Result<PendingReview, GhError>) {
         self.lock().pending_review = Some(value);
     }
@@ -383,8 +375,6 @@ impl FakeGitHub {
         self
     }
 
-    /// Answers the next `delete_comment` calls in turn; once they run out,
-    /// the `with_delete_comment` answer applies.
     #[must_use]
     pub fn with_delete_comment_answers(self, answers: Vec<Result<(), GhError>>) -> Self {
         self.lock().delete_comment_answers = answers.into();
@@ -424,8 +414,6 @@ impl FakeGitHub {
         self
     }
 
-    /// Rescripts the overview after the fake was handed out, as GitHub's
-    /// answer would change between two reads.
     pub fn set_overview(&self, value: Result<Option<PrOverviewData>, GhError>) {
         self.lock().overview = Some(value);
     }
@@ -586,8 +574,6 @@ impl FakeGitHub {
         self
     }
 
-    /// Rescripts `gh stack view` after the fake was handed out, as a stack
-    /// that gained a layer would answer.
     pub fn set_stack_view_json(&self, value: Result<String, GhError>) {
         self.lock().stack_view_json = Some(value);
     }

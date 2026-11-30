@@ -1,5 +1,3 @@
-/** Dev log groups — mirrors Rust `ER_LOG` / `--logs` (see `crates/er-engine/src/dev_log.rs`). */
-
 export const GROUP_ARENA = "arena";
 export const GROUP_PROFILE = "profile";
 export const GROUP_ERP = "erp";
@@ -20,7 +18,6 @@ function parseSpec(raw: string | undefined): Set<string> | null {
   return new Set(parts);
 }
 
-/** Call once on app mount (dev builds). */
 export async function initDevLog(): Promise<void> {
   if (!import.meta.env.DEV || initialized) return;
   initialized = true;
@@ -38,7 +35,6 @@ export async function initDevLog(): Promise<void> {
   }
 }
 
-/** True after `initDevLog()` has run (dev builds). */
 export function isDevLogInitialized(): boolean {
   return initialized;
 }

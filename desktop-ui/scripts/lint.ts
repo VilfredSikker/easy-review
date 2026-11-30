@@ -1,27 +1,3 @@
-/**
- * Lint gate: ESLint plus two ratcheted baselines (docs/adr/0038-lint-is-a-ratcheted-gate.md).
- *
- * - Errors: pre-existing violations live in `eslint-suppressions.json` (ESLint's
- *   own bulk-suppressions format, so `eslint --suppress-rule` and
- *   `eslint --prune-suppressions` keep working). New errors fail.
- * - Warnings: per-file, per-rule counts live in `eslint-warning-budget.json`.
- *   A file may not gain warnings of a rule it is budgeted for, and a file with
- *   no budget may not have any.
- *
- * Both baselines only shrink. When a count drops below its baseline the check
- * fails until the baseline is pruned, so a fix can't leave slack that the next
- * change silently spends.
- *
- * Usage:
- *   bun run lint                  # check (CI gate)
- *   bun run lint:prune            # shrink both baselines to the current counts
- *   bun run lint -- --accept-warnings
- *                                 # rewrite the warning budget to the current
- *                                 # counts, growth included (the diff is reviewed)
- *   bun run lint -- --no-cache    # skip .tmp/.eslintcache
- *
- * Exit codes: 0 = clean; 1 = new violations or a stale baseline.
- */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { ESLint } from "eslint";
@@ -39,17 +15,12 @@ interface Violation {
 }
 
 export interface RatchetResult {
-  /** Violations in (file, rule) pairs that exceed their baseline. */
   over: { file: string; rule: string; count: number; allowed: number }[];
-  /** Baseline entries whose current count is lower: the baseline must be pruned. */
   stale: { file: string; rule: string; count: number; allowed: number }[];
-  /** The baseline shrunk to current counts (never grown). */
   pruned: Baseline;
-  /** The current counts, growth included. */
   current: Baseline;
 }
 
-/** Count violations per (file, rule). */
 export function countByFileRule(violations: readonly Pick<Violation, "file" | "rule">[]): Baseline {
   const out: Baseline = {};
   for (const { file, rule } of violations) {
@@ -59,7 +30,6 @@ export function countByFileRule(violations: readonly Pick<Violation, "file" | "r
   return sortBaseline(out);
 }
 
-/** Compare current counts against a baseline. Pure: no IO. */
 export function ratchet(current: Baseline, baseline: Baseline): RatchetResult {
   const over: RatchetResult["over"] = [];
   const stale: RatchetResult["stale"] = [];
