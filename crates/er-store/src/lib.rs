@@ -15,6 +15,7 @@ pub mod recovery;
 pub mod registry;
 pub mod store;
 pub mod time;
+pub mod tree;
 
 pub use artifact::Artifact;
 pub use envelope::{EnvelopeMeta, Loaded, Stored, Unreadable};
