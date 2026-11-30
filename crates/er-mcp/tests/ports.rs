@@ -213,3 +213,182 @@ fn mcp_writes_no_projects_record_itself() {
         }
     }
 }
+
+/// The names of the `fn`s declared in the block that opens at `header`.
+fn trait_methods(code: &str, header: &str) -> Vec<String> {
+    let at = code.find(header).unwrap_or_else(|| panic!("no {header}"));
+    let open = at + code.get(at..).and_then(|rest| rest.find('{')).unwrap_or(0);
+    let block = code
+        .get(open..source_scan::block_end(code, open))
+        .unwrap_or_default();
+    block
+        .match_indices("fn ")
+        .map(|(at, _)| {
+            (block.get(at + 3..).unwrap_or_default().chars())
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect()
+        })
+        .collect()
+}
+
+/// Every method of the `GitHub` and `Git` ports. Each one is a direct port
+/// call: er-mcp passes its `Ports` to a `headless` function and calls none
+/// of them itself.
+fn port_methods() -> Vec<String> {
+    let github = code_of(&read(&crates().join("er-github/src/lib.rs")));
+    let git = code_of(&read(&crates().join("er-git/src/cli.rs")));
+    let mut names = trait_methods(&github, "pub trait GitHub:");
+    names.extend(trait_methods(&git, "pub trait Git:"));
+    names
+}
+
+/// A name that writes: the verbs the store and the annotation store use.
+const WRITE_VERBS: [&str; 7] = [
+    "write", "update", "delete", "remove", "restore", "archive", "create",
+];
+
+/// Every store writer: the `pub fn`s of er-store and of the engine's
+/// annotation store whose name starts with a write verb.
+fn store_writers() -> Vec<String> {
+    let mut files = rust_files(&crates().join("er-store/src"));
+    files.push(crates().join("er-engine/src/ai/annotation_store.rs"));
+    let mut names: Vec<String> = files
+        .iter()
+        .flat_map(|file| functions(&code_of(&read(file))))
+        .map(|(name, _)| name)
+        .filter(|name| {
+            WRITE_VERBS
+                .iter()
+                .any(|verb| name == verb || name.starts_with(&format!("{verb}_")))
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+const FILE_WRITES: [&str; 13] = [
+    "fs::write",
+    "remove_file",
+    "remove_dir",
+    "create_dir",
+    "rename(",
+    "File::create",
+    "File::options",
+    "OpenOptions",
+    "fs::copy",
+    "set_permissions",
+    "hard_link",
+    "::symlink(",
+    "::soft_link(",
+];
+
+/// Whether `flat` calls `name` as a method (`.name(`), or also as a path
+/// (`::name(`) when `paths` is set. A one-word name counts only with an
+/// argument, so `RwLock::write()` is not a store write.
+fn calls(flat: &str, name: &str, paths: bool) -> bool {
+    let seps: &[&str] = if paths { &[".", "::"] } else { &["."] };
+    seps.iter().any(|sep| {
+        let needle = format!("{sep}{name}(");
+        flat.match_indices(&needle).any(|(at, _)| {
+            name.contains('_')
+                || !(flat.get(at + needle.len()..)).is_some_and(|rest| rest.starts_with(')'))
+        })
+    })
+}
+
+/// Whether a `use` names `fs`, so no alias or grouped import hides a file write.
+fn uses_fs(code: &str) -> bool {
+    code.split(';').any(|piece| {
+        let words: Vec<&str> = piece
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|word| !word.is_empty())
+            .collect();
+        words
+            .iter()
+            .rposition(|word| *word == "use")
+            .is_some_and(|at| words[at..].contains(&"fs"))
+    })
+}
+
+/// Whether a `use` renames a name a needle names (`use …::write_text as keep;`),
+/// which would call the write under a name the needles do not hold. As in
+/// er-tui's `tests/writes.rs`.
+fn renames_a_write(code: &str, needles: &[&str]) -> Option<String> {
+    let segments: Vec<&str> = needles
+        .iter()
+        .flat_map(|needle| needle.split(['.', ':']))
+        .map(|segment| segment.trim_matches(|c: char| !c.is_alphanumeric() && c != '_'))
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    code.split(';').find_map(|piece| {
+        let words: Vec<&str> = piece
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|word| !word.is_empty())
+            .collect();
+        let start = words.iter().rposition(|word| *word == "use")?;
+        words[start..].windows(2).find_map(|pair| {
+            let named = segments
+                .iter()
+                .any(|s| pair[0] == *s || (s.ends_with('_') && pair[0].starts_with(s)));
+            (named && pair[1] == "as").then(|| pair[0].to_string())
+        })
+    })
+}
+
+/// er-mcp's writes go through er-service's `headless` functions, whose
+/// effects ADR 0075 lists: its own code calls no port method, no store
+/// writer and no file write, and renames none on import. A `Vec`'s `push`
+/// reads like the git port's, so that one counts only on a `git` receiver.
+#[test]
+fn mcp_writes_only_through_headless_functions() {
+    let ports = port_methods();
+    let store = store_writers();
+    for known in ["submit_review", "pr_list_queue", "stage_file", "push"] {
+        assert!(ports.iter().any(|name| name == known), "{known}: {ports:?}");
+    }
+    for known in ["write_text", "delete", "update_questions"] {
+        assert!(store.iter().any(|name| name == known), "{known}: {store:?}");
+    }
+    let sources = mcp_sources();
+    assert!(sources.iter().any(|(file, _)| file.ends_with("server.rs")));
+    let mut all: Vec<&str> = FILE_WRITES.to_vec();
+    all.extend(ports.iter().chain(&store).map(String::as_str));
+    for (file, code) in &sources {
+        let named = |what: &str| format!("{} names {what}", file.display());
+        let flat: String = code.split_whitespace().collect();
+        let renamed = renames_a_write(code, &all);
+        assert!(renamed.is_none(), "{} renames {renamed:?}", file.display());
+        for name in ports.iter().filter(|name| *name != "push") {
+            assert!(!calls(&flat, name, false), "{}", named(name));
+        }
+        assert!(!flat.contains("git.push("), "{}", named("git.push("));
+        for name in &store {
+            let word = name.contains('_') && mentions(code, name) > 0;
+            assert!(!word && !calls(&flat, name, true), "{}", named(name));
+        }
+        for needle in FILE_WRITES {
+            assert!(!flat.contains(needle), "{}", named(needle));
+        }
+        assert!(!uses_fs(code), "{}", named("fs"));
+    }
+}
+
+#[test]
+fn an_import_rename_of_a_write_is_found() {
+    let all = ["write_text", "fs::write", "pr_list_queue"];
+    for code in [
+        "use er_store::write_text as keep;",
+        "use std::{io, fs::write as keep};",
+        "use er_service::headless::{x, pr_list_queue as list};",
+    ] {
+        assert!(renames_a_write(code, &all).is_some(), "{code}");
+    }
+    for code in [
+        "use er_store::write_text;",
+        "use std::fmt::Write as _;",
+        "use er_service::other as keep; fn write_text() {}",
+    ] {
+        assert!(renames_a_write(code, &all).is_none(), "{code}");
+    }
+}
