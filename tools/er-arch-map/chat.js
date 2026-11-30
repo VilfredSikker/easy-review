@@ -35,7 +35,9 @@ function tLevel({ level }) {
       references: own.slice(0, 40).map(i => ({ from: i.from, to: i.to, count: i.w, kinds: Object.keys(i.kinds || {}).join(','), status: i.cat, why: i.cat === 'break' || i.cat === 'bend' ? (i.cls && (i.cls.reason || i.cls.short)) : undefined })),
       moreReferences: Math.max(0, own.length - 40),
       exceptions: own.filter(i => i.cat === 'break' || i.cat === 'bend').map(i => `${i.from} → ${i.to} (${i.w}): ${i.cls && (i.cls.reason || i.cls.short)}`),
-      tangles: VW.tangles.map(t => t.nodes.join(' ⇄ ')),
+      tangles: VW.tangles.map(t => ({ parts: t.nodes.length, backReferences: t.back.length, referencesInBackReferences: t.back.reduce((s, k) => s + ((VW.items.get(k) || {}).w || 0), 0), backReferenceChoiceIsGuess: V.source.kind !== 'declared', members: t.nodes.slice(0, 12).join(' ⇄ ') + (t.nodes.length > 12 ? ' …' : '') })),
+      layering: (() => { const own2 = [...VW.items.values()].filter(i => !i.boundary && i.w > 0), tot = own2.reduce((s, i) => s + i.w, 0) || 1, sh = f => Math.round(own2.filter(f).reduce((s, i) => s + i.w, 0) / tot * 100); return { references: tot, downPct: sh(i => i.cls.dir === 'down' || i.cls.dir === 'skip'), sidewaysPct: sh(i => i.cls.dir === 'side'), upPct: sh(i => i.cls.dir === 'up') }; })(),
+      drawing: (() => { try { const M = drModel(lv); return { arrowsDrawn: M.arrows.length, notDrawn: M.hidden }; } catch (_) { return null; } })(),
       patternsFound: PT.list.map(p => ({ name: p.name, status: p.st, evidence: p.ev })),
       fits, design: { changes: df.added.length + df.removed.length + df.moved.length + df.eAdded.length + df.eRemoved.length, placedPatterns: (m.inst || []).map(i => PL_BY[i.pat].name) },
     };
@@ -115,6 +117,7 @@ How to work:
 - When the person agrees, or asks for a plan, call task for each piece of work: a clear title, why (with the evidence), steps, how to tell it is done, size. Link the proposal id when there is one.
 - Use the existing advice (advice tool) instead of repeating it; add what it misses.
 - Lean lens (Poppendieck): every added part is inventory; say what each change removes. Name one-way vs two-way doors. Cite library patterns by name and source.
+- Quote numbers from the tool's named fields (parts, backReferences, downPct…), not from the prose of a pattern.
 - If the code and the repo show an exception is on purpose (an ADR, a commands-down/events-up pair), say so and offer suggest_rule instead of calling it broken. Where layers are inferred, call "pointing up" an estimate.
 - Be brief: at most 150 words of prose per reply, plain sentences, no headings. The cards for shows, proposals and tasks speak for themselves.`;
 }

@@ -227,12 +227,12 @@ function bFits(m) {
   // Single writer: a store written from several parts
   for (const s of m.nodes.filter(n => n.kind === 'store' || (n.kind === 'ext' && /disk|stor|file|database|db\b/i.test(n.name)))) {
     const ws = m.edges.filter(e => e.b === s.id && e.kind === 'd'); const writers = [...new Set(ws.map(e => e.a))]; if (writers.length < 2 || placed('single-writer', 'store', s.id)) continue;
-    const wsum = id => ws.filter(e => e.a === id).reduce((t, e) => t + (e.w || 1), 0), owner = writers.slice().sort((a, b) => wsum(b) - wsum(a))[0], others = writers.filter(w => w !== owner);
+    const wsum = id => ws.filter(e => e.a === id).reduce((t, e) => t + (e.w || 1), 0), owner = writers.slice().sort((a, b) => (N.get(b).layer - N.get(a).layer) || (wsum(b) - wsum(a)))[0], others = writers.filter(w => w !== owner);
     const why = `${writers.length} parts write it directly: ${names(m, writers)}.`;
     out.push({ id: 'sw:' + s.id, pat: 'single-writer', title: `Give ${s.name} one writer`, why, focus: [s.id, ...writers],
       apply: (mm, by) => { mm.edges = mm.edges.filter(e => !(e.b === s.id && others.includes(e.a) && e.kind === 'd')); others.forEach(o => bOpOn(mm, { op: 'add_edge', from: o, to: owner, kind: 'm', label: 'request' }, by)); bOpOn(mm, { op: 'place_pattern', pattern: 'single-writer', roles: { owner: [owner], store: [s.id], others }, note: why }, by); return `${nm(mm, owner)} is now the only writer of ${s.name}`; } });
   }
-  return out.filter(f => f.id.startsWith('si:') || fitPreview(m, f).removed > 0);
+  return out.filter(f => { const L = fitPreview(m, f); return L.worse === 0 && L.removed > 0; });
 }
 /* run an op against a model other than B.m (fit previews work on a clone) */
 function bOpOn(mm, o, by) { const keep = B.m; B.m = mm; try { return bOp(o, by); } finally { B.m = keep; } }
@@ -514,7 +514,7 @@ async function bAsk(text) {
 function bPt(ev) { const svg = $('blSvg'), p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
 const rowAt = y => Math.max(0, Math.min(B.m.layers.length - 1, Math.floor((y - 8) / RH)));
 document.addEventListener('pointerdown', ev => {
-  const svg = $('blSvg'); if (!svg || !svg.contains(ev.target) || ev.button !== 0) return;
+  if (typeof state === 'undefined') return; const svg = $('blSvg'); if (!svg || !svg.contains(ev.target) || ev.button !== 0) return;
   if (ev.target.closest('[data-bopen]')) return;
   const h = ev.target.closest('[data-bhandle]'), g = ev.target.closest('[data-bnode]');
   if (!h && !B.place && !ev.shiftKey && (g || !ev.target.closest('[data-bedge],[data-binst]'))) { const now = performance.now(), key = g ? g.dataset.bnode : 'bg', last = B.lastTap; B.lastTap = { key, t: now, x: ev.clientX, y: ev.clientY };
@@ -546,7 +546,7 @@ function bUnoverlap(ids) {
     for (let guard = 0; guard < 40; guard++) { const hit = B.m.nodes.find(o => o !== n && !ids.includes(o.id) && o.layer === n.layer && n.x < o.x + nW(o) + 8 && o.x < n.x + nW(n) + 8); if (!hit) break; n.x = hit.x + nW(hit) + 14; } }
 }
 document.addEventListener('mouseover', ev => {
-  const svg = $('blSvg'); if (!svg || B.drag || B.conn || B.sel.length === 1 || !svg.contains(ev.target)) return; const g = ev.target.closest('[data-bnode]'), id = g ? g.dataset.bnode : null;
+  if (typeof state === 'undefined') return; const svg = $('blSvg'); if (!svg || B.drag || B.conn || B.sel.length === 1 || !svg.contains(ev.target)) return; const g = ev.target.closest('[data-bnode]'), id = g ? g.dataset.bnode : null;
   if (svg.dataset.hov === (id || '')) return; svg.dataset.hov = id || ''; svg.classList.toggle('hov', !!id);
   svg.querySelectorAll('.bl-e.on,.bl-n.on').forEach(x => x.classList.remove('on')); if (!id) return;
   g.classList.add('on'); svg.querySelectorAll(`.bl-e[data-a="${CSS.escape(id)}"],.bl-e[data-b="${CSS.escape(id)}"]`).forEach(x => { x.classList.add('on'); const o = x.dataset.a === id ? x.dataset.b : x.dataset.a; const n = svg.querySelector(`[data-bnode="${CSS.escape(o)}"]`); if (n) n.classList.add('on'); });
@@ -560,7 +560,7 @@ function bDouble(id, p) {
 }
 const goDiagram = () => { state.mode = 'map'; state.view = 'dgm'; try { localStorage.setItem('er-map-view', 'dgm'); } catch (_) {} };
 document.addEventListener('click', ev => {
-  const q = s => ev.target.closest && ev.target.closest(s); let el;
+  if (typeof state === 'undefined') return; const q = s => ev.target.closest && ev.target.closest(s); let el;
   if ((el = q('[data-dsopen]'))) { goDiagram(); bGoLevel(el.dataset.dsopen); return; }
   if ((el = q('[data-bgo]'))) { goDiagram(); render(); return; }
   const host = $('bld') && $('bld').contains(ev.target) ? $('bld') : $('dgm') && $('dgm').contains(ev.target) ? $('dgm') : null; if (!host) return;
@@ -616,6 +616,7 @@ function bAct(a) {
   }
 }
 document.addEventListener('change', ev => {
+  if (typeof state === 'undefined') return;
   if (ev.target.matches && ev.target.matches('[data-bkindsel]')) { B.kind = ev.target.value; return; }
   if (ev.target.matches && ev.target.matches('[data-ball]')) { B.all = ev.target.checked; bDraw(); return; }
   const t = ev.target, inHost = ($('bld') && $('bld').contains(t)) || ($('dgm') && $('dgm').contains(t)); if (!inHost || !B.m) return;
