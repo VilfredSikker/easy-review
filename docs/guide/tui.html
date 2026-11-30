@@ -211,7 +211,7 @@ er --target release/v2                    <span class="cmt"># diff against a spe
 
     <h2>Debug mode</h2>
     <p>Run with <code>ER_DEBUG=1</code> to write a debug log and show the memory budget in the status bar:</p>
-    <pre><code>ER_DEBUG=1 er   <span class="cmt"># writes /tmp/er_debug.log (overwritten each git diff)</span></code></pre>
+    <pre><code>ER_DEBUG=1 er   <span class="cmt"># writes er_debug.log in the system temp dir: /tmp on Linux, $TMPDIR on macOS (overwritten each git diff)</span></code></pre>
 
     <div class="callout tip">
       <span class="ico">✦</span>
