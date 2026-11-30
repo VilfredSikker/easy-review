@@ -51,7 +51,7 @@ function tFind({ query }) { const q = String(query || '').toLowerCase(); return 
 function tAdvice() {
   const out = {}; try { const R = buildRecs(); out.introduce = R.intro.slice(0, 12).map(x => ({ title: x.title, pattern: x.pattern, why: x.why })); out.remove = R.remove.slice(0, 12).map(x => ({ title: x.title, pattern: x.pattern, why: x.why })); } catch (e) { out.recommendError = String(e.message || e); }
   try { const P = buildPlan(); out.plan = P.phases.map(p => ({ phase: p.name, steps: p.steps.slice(0, 8).map(s => s.title) })); } catch (e) { out.planError = String(e.message || e); }
-  out.tasks = CHT.tasks.map(t => ({ id: t.id, title: t.title, status: t.status })); return out;
+  out.tasks = CHT.tasks.map(t => ({ id: t.id, title: t.title, status: t.status })); out.suggestions = sgList().map(g => ({ id: g.id, title: g.title, level: g.level || '(root)', state: g.state, ledger: g.ledger })); return out;
 }
 function tPattern({ id }) { const p = PL_BY[String(id)] || plFind(String(id)); if (!p) throw new Error('No such pattern'); return { id: p.id, name: p.name, summary: p.sum, how: p.how, flow: p.flow, use: p.use, overkill: p.avoid, cost: p.cost, door: p.door + '-way: ' + p.doorWhy, lean: p.lean, roles: PL_ROLES[p.id] ? PL_ROLES[p.id].roles.map(r => r[0] + (r[2] ? '[]' : '')) : null, rules: PL_ROLES[p.id] ? PL_ROLES[p.id].rules.map(r => r.why) : null, sources: p.src.map(r => `${PL_SRC[r[0]].a}, ${PL_SRC[r[0]].t}: ${r[1]}`) }; }
 
@@ -69,18 +69,15 @@ function tPropose({ level, title, why, ops }) {
   const lv = level == null || level === '' || level === '(root)' ? '' : chResolve(level); if (lv == null || !byId[lv] || !byId[lv].children) throw new Error('Propose at a level that has parts: ' + level);
   const m = dsApply(bFromMap(lv), dsDoc().levels[lv]); m.origin = { kind: 'map', level: lv, name: chLevelName(lv) };
   const results = (Array.isArray(ops) ? ops.slice(0, 40) : []).map(o => { try { return bOpOn(m, Object.assign({}, o, { op: String(o.op || '') }), 'ai').msg; } catch (e) { return 'Error: ' + e.message; } });
-  const L = bLedger(m), t = ledgerText(L), steps = bSteps(m, bDiff(m)), id = chId();
-  const card = { type: 'proposal', id, level: lv, title: String(title || 'Suggestion').slice(0, 120), why: String(why || '').slice(0, 600), ops: ops || [], results, ledger: `Adds ${t.inv}; ${t.ex}.`, verdict: L.verdict, steps: steps.slice(0, 12), state: 'open' };
-  CHT.cards.push(card); CHT.props = CHT.props || {}; CHT.props[id] = m;
-  DR.preview = { level: lv, m, title: card.title, id }; state.view = 'drw'; drShow(lv, [], '');
-  return { proposal: id, ledger: card.ledger, verdict: L.verdict, steps, errors: results.filter(r => /^Error/.test(r)) };
+  const steps = bSteps(m, bDiff(m)), sg = sgAdd({ level: lv, title, why, m, by: 'claude', steps, results }), id = sg.id;
+  CHT.cards.push({ type: 'proposal', id }); VER.cur = 'sug:' + id; state.view = 'drw'; drShow(lv, [], '');
+  return { proposal: id, ledger: sg.ledger, verdict: sg.verdict, steps, errors: sg.errors };
 }
 function chPreviewAct(act, id) {
-  id = id || (DR.preview && DR.preview.id); const card = chFindCard(id), m = (CHT.props || {})[id] || (DR.preview && DR.preview.id === id ? DR.preview.m : null);
-  if (act === 'accept' && m) { const d = dsDoc(); d.levels[m.origin.level] = dsDiff(m); dsPersist(); if (typeof B !== 'undefined') B.ctxKey = ''; if (card) card.state = 'accepted'; }
-  if (act === 'discard' && card) card.state = 'discarded';
-  if (act === 'preview' && m) { DR.preview = { level: m.origin.level, m, title: card ? card.title : 'Suggestion', id }; state.view = 'drw'; drShow(m.origin.level, [], ''); chSave(); chRender(); return; }
-  DR.preview = null; chSave(); render(); chRender();
+  if (act === 'preview') { sgOpen(id); chRender(); return; }
+  if (act === 'accept') { const s = sgGet(id); if (s && sgStale(s) && !confirm('Your design at this level changed after this suggestion was made. Accepting replaces it with the suggestion. Continue?')) return; sgAccept(id); }
+  if (act === 'discard') sgDiscard(id);
+  render(); chRender();
 }
 function chFindCard(id) { for (const msg of CHT.msgs) for (const c of (msg.cards || [])) if (c.id === id) return c; return CHT.cards.find(c => c.id === id); }
 function tTask(input) {
@@ -123,7 +120,7 @@ async function chAsk(text) {
   await chInit(); if (!CHT.sample) { chRender(); return; }
   CHT.msgs.push({ role: 'user', content: text }); CHT.cards = []; CHT.busy = true; CHT.status = 'Thinking…'; CHT.live = ''; chRender();
   const ctx = `Right now the person is on the ${state.mode === 'map' ? (state.view === 'drw' ? 'Drawing' : state.view === 'dgm' ? 'Diagram' : 'Map') : state.mode} view at level "${state.path || '(root)'}" (${chLevelName(state.path)}).`;
-  const turns = CHT.msgs.slice(-12).map(m => ({ role: m.role, content: m.content + (m.cards && m.cards.length ? '\n[' + m.cards.map(c => c.type === 'proposal' ? `proposal ${c.id} "${c.title}" ${c.state}` : c.type === 'task' ? `task ${c.id} "${c.title}"` : `showed ${c.parts.join(', ')} at ${c.level || 'root'}`).join('; ') + ']' : '') }));
+  const turns = CHT.msgs.slice(-12).map(m => ({ role: m.role, content: m.content + (m.cards && m.cards.length ? '\n[' + m.cards.map(c => c.type === 'proposal' ? (g => `suggestion ${c.id} "${g ? g.title : ''}" ${g ? g.state : 'gone'}`)(sgGet(c.id)) : c.type === 'task' ? `task ${c.id} "${c.title}"` : `showed ${c.parts.join(', ')} at ${c.level || 'root'}`).join('; ') + ']' : '') }));
   while (turns.length && turns[0].role === 'assistant') turns.shift();
   const tools = CH_TOOLS().map(t => Object.assign({}, t, { execute: async (inp, c) => { if (c.signal.aborted) throw new Error('stopped'); CHT.status = CH_STATUS[t.name] || 'Working…'; chRenderLive(); const r = await t.execute(inp || {}); chRenderLive(); return r; } }));
   CHT.ctl = new AbortController();
@@ -142,8 +139,9 @@ async function chAsk(text) {
 function chCardHtml(c) {
   if (c.type === 'show') return `<div class="ch-card show"><span class="ch-k">Shown</span><span>${esc(c.label || c.parts.map(id => byId[id] ? byId[id].name : id).join(', '))}</span><button type="button" class="linkbtn" data-chshow='${esc(JSON.stringify({ level: c.level, parts: c.parts, label: c.label, view: c.view }))}'>Show again</button></div>`;
   if (c.type === 'task') { const t = CHT.tasks.find(x => x.id === c.id); return `<div class="ch-card task"><span class="ch-k">Task</span><span>${esc(t ? t.title : c.title)} <span class="sz">${esc(c.size)}</span></span><button type="button" class="linkbtn" data-chtab="tasks">Open tasks</button></div>`; }
-  if (c.type === 'proposal') return `<div class="ch-card prop ${c.state}"><div class="row" style="justify-content:space-between"><span class="ch-k">Proposal</span><span class="stt s-${c.state === 'accepted' ? 'holds' : c.state === 'discarded' ? 'neutral' : 'partly'}">${c.state === 'open' ? 'Not applied' : c.state === 'accepted' ? 'In your design' : 'Discarded'}</span></div><b>${esc(c.title)}</b>${c.why ? `<p class="note">${esc(c.why)}</p>` : ''}<p class="bl-led ${c.verdict}">${esc(c.ledger)}</p>${c.steps.length ? `<ol class="ch-steps">${c.steps.slice(0, 6).map(s => `<li>${esc(s)}</li>`).join('')}${c.steps.length > 6 ? `<li class="note">and ${c.steps.length - 6} more</li>` : ''}</ol>` : ''}${c.results.some(r => /^Error/.test(r)) ? `<p class="bl-viol">${esc(c.results.filter(r => /^Error/.test(r)).join('; '))}</p>` : ''}
-    <div class="row">${c.state === 'open' && CHT.props && CHT.props[c.id] ? `<button type="button" class="bl-btn" data-chprop="preview" data-id="${c.id}">Preview</button><button type="button" class="bl-btn" data-chprop="accept" data-id="${c.id}">Accept into design</button><button type="button" class="bl-btn" data-chprop="discard" data-id="${c.id}">Discard</button>` : c.state === 'open' ? '<span class="note">The preview was from an earlier visit. Ask again to redraw it.</span>' : ''}<button type="button" class="linkbtn" data-chtask="${c.id}">Make it a task</button></div></div>`;
+  if (c.type === 'proposal') { const g = sgGet(c.id); if (!g) return `<div class="ch-card prop discarded"><span class="ch-k">Proposal</span><span class="note">${esc(c.title || 'No longer saved.')}</span></div>`; const st = g.state, showing = VER.cur === 'sug:' + g.id;
+    return `<div class="ch-card prop ${st}"><div class="row" style="justify-content:space-between"><span class="ch-k">Suggestion</span><span class="stt s-${st === 'accepted' ? 'holds' : st === 'discarded' ? 'neutral' : 'partly'}">${st === 'open' ? (showing ? 'Showing' : 'Open') : st === 'accepted' ? 'In your design' : 'Discarded'}</span></div><b>${esc(g.title)}</b>${g.why ? `<p class="note">${esc(g.why)}</p>` : ''}<p class="bl-led ${g.verdict}">${esc(g.ledger)}</p>${g.steps.length ? `<ol class="ch-steps">${g.steps.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}${g.steps.length > 6 ? `<li class="note">and ${g.steps.length - 6} more</li>` : ''}</ol>` : ''}${g.errors && g.errors.length ? `<p class="bl-viol">${esc(g.errors.join('; '))}</p>` : ''}
+    <div class="row">${st === 'open' ? `${showing ? '' : `<button type="button" class="bl-btn" data-chprop="preview" data-id="${g.id}">Show it</button>`}<button type="button" class="bl-btn" data-chprop="accept" data-id="${g.id}">Accept into design</button><button type="button" class="bl-btn" data-chprop="discard" data-id="${g.id}">Discard</button>` : ''}<button type="button" class="linkbtn" data-chtask="${g.id}">Make it a task</button></div></div>`; }
   return '';
 }
 function chMsgsHtml() {
@@ -191,10 +189,10 @@ document.addEventListener('click', ev => {
   if ((el = q('[data-chtab]'))) { CHT.tab = el.dataset.chtab; chRender(); return; }
   if ((el = q('[data-chsugg]'))) { chAsk(el.dataset.chsugg); return; }
   if ((el = q('[data-chstop]'))) { if (CHT.ctl) CHT.ctl.abort(); return; }
-  if ((el = q('[data-chclear]'))) { CHT.msgs = []; CHT.props = {}; DR.preview = null; chSave(); chRender(); return; }
+  if ((el = q('[data-chclear]'))) { CHT.msgs = []; chSave(); chRender(); return; }
   if ((el = q('[data-chshow]'))) { const s = JSON.parse(el.dataset.chshow); if (s.view) state.view = s.view; CHT.hlMap = { level: s.level || '', ids: s.parts || [], label: s.label || '' }; drShow(s.level || '', s.parts || [], s.label || ''); return; }
   if ((el = q('[data-chprop]'))) { chPreviewAct(el.dataset.chprop, el.dataset.id); return; }
-  if ((el = q('[data-chtask]'))) { const c = chFindCard(el.dataset.chtask); if (c) { tTask({ title: c.title, why: c.why + (c.ledger ? ' ' + c.ledger : ''), steps: c.steps, level: c.level, proposal: c.id }); CHT.tab = 'tasks'; chRender(); } return; }
+  if ((el = q('[data-chtask]'))) { const g = sgGet(el.dataset.chtask); if (g) { tTask({ title: g.title, why: g.why + ' ' + g.ledger, steps: g.steps, level: g.level, proposal: g.id }); CHT.tab = 'tasks'; chRender(); } return; }
   if ((el = q('[data-chcopy]'))) { const id = el.dataset.chcopy; if (id === 'all') chCopy(CHT.tasks.filter(t => t.status !== 'done').map(chIssue).join('\n---\n\n'), 'All open tasks'); else { const t = CHT.tasks.find(x => x.id === id); if (t) chCopy(chIssue(t), 'The issue'); } return; }
   if ((el = q('[data-chdel]'))) { CHT.tasks = CHT.tasks.filter(t => t.id !== el.dataset.chdel); chSave(); chRender(); return; }
 }, true);
@@ -222,9 +220,9 @@ document.addEventListener('keydown', ev => { if (ev.target.id === 'chIn' && ev.k
 .ch-msg.user{align-self:flex-end;background:var(--bg3);color:var(--tx);border-radius:10px 10px 2px 10px;padding:7px 10px;max-width:90%;white-space:pre-wrap}
 .ch-card{border:1px solid var(--line);border-radius:8px;background:var(--bg1);padding:8px 10px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--tx2)}
 .ch-card.show,.ch-card.task{flex-direction:row;align-items:baseline;gap:8px;flex-wrap:wrap} .ch-card.show span:nth-child(2),.ch-card.task span:nth-child(2){flex:1;min-width:0;color:var(--tx)}
-.ch-card.prop{border-color:color-mix(in srgb,var(--accent) 45%,transparent)} .ch-card.prop.accepted{border-color:color-mix(in srgb,var(--good) 45%,transparent)} .ch-card.prop.discarded{opacity:.6}
+.ch-card.prop{border-color:color-mix(in srgb,var(--sanc) 50%,transparent)} .ch-card.prop.accepted{border-color:color-mix(in srgb,var(--good) 45%,transparent)} .ch-card.prop.discarded{opacity:.6}
 .ch-k{font:600 9.5px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--sanc)}
-.ch-card.prop .ch-k{color:var(--accent)} .ch-card.task .ch-k{color:var(--good)}
+.ch-card.prop .ch-k{color:var(--sanc)} .ch-card.task .ch-k{color:var(--good)}
 .ch-steps{margin:0;padding-left:18px;font-size:12px;color:var(--tx2);display:flex;flex-direction:column;gap:2px}
 .ch-task{border:1px solid var(--line);border-radius:8px;background:var(--bg1);padding:9px 11px;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
 .ch-task.done{opacity:.55} .ch-task.done b{text-decoration:line-through} .ch-tt{display:flex;gap:7px;align-items:baseline;cursor:pointer}

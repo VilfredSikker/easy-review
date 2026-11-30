@@ -408,6 +408,7 @@ svg.focus path.e.hl.pat:not(.break){stroke:var(--tx);opacity:.8;marker-end:none}
 <script src="patterns.js"></script>
 <script src="builder.js"></script>
 <script src="drawing.js"></script>
+<script src="versions.js"></script>
 <script src="chat.js"></script>
 <script>
 /* ───────── model ───────── */
@@ -1355,8 +1356,8 @@ function renderNav() {
   for (const [k, s] of Object.entries(SNAPS)) { if (s.imported) add(s.repo.name, 'imported', k, s); else add('easy-review', 'hand-built', k, s); }
   const row = (k, s) => {
     const cur = state.snap === k, r = s.repo, when = r && r.generatedAt ? r.generatedAt.slice(0, 10) : '';
-    const title = s.imported ? (r.branch && r.branch !== 'HEAD' ? r.branch : 'detached') : s.label, meta = s.imported ? `${r.commit.slice(0, 7)}${s.prs.length ? ` · ${s.prs[0].files} changed` : r.dirty ? ' · local changes' : ''}${when ? ' · ' + when : ''}${s.outdated ? ' · old extractor' : ''}` : s.ver;
-    return `<div class="snrow" aria-current="${cur}"><button type="button" class="go" data-snap="${esc(k)}" title="${esc((s.imported ? r.name + ' · ' : '') + title)}"><b>${esc(title)}</b><small>${esc(meta)}</small></button>${s.imported ? `<button type="button" class="del" data-del="${esc(k)}" aria-label="Delete ${esc(r.name + ' ' + title)}" title="Delete this import">✕</button>` : ''}${delPending === k ? `<div class="snconfirm" role="alert"><span>Delete this import? It is removed from this browser only.</span><button type="button" class="yes" data-delyes="${esc(k)}">Delete</button><button type="button" data-delno>Keep</button></div>` : ''}</div>`;
+    const title = s.imported ? (r.branch && r.branch !== 'HEAD' ? r.branch : 'detached') : s.label, meta = s.imported ? `${r.commit.slice(0, 7)}${s.prs.length ? ` · ${s.prs[0].files} changed` : r.dirty ? ' · local changes' : ''}${when ? ' · ' + when : ''}${s.outdated ? ' · old extractor' : ''}` : s.ver, nsg = typeof sgCountFor === 'function' ? sgCountFor(k) : 0;
+    return `<div class="snrow" aria-current="${cur}"><button type="button" class="go" data-snap="${esc(k)}" title="${esc((s.imported ? r.name + ' · ' : '') + title)}"><b>${esc(title)}</b><small>${esc(meta)}${nsg ? ` · <span style="color:var(--sanc)">${nsg} suggestion${nsg > 1 ? "s" : ""}</span>` : ""}</small></button>${s.imported ? `<button type="button" class="del" data-del="${esc(k)}" aria-label="Delete ${esc(r.name + ' ' + title)}" title="Delete this import">✕</button>` : ''}${delPending === k ? `<div class="snconfirm" role="alert"><span>Delete this import? It is removed from this browser only.</span><button type="button" class="yes" data-delyes="${esc(k)}">Delete</button><button type="button" data-delno>Keep</button></div>` : ''}</div>`;
   };
   $('snlist').innerHTML = [...groups.values()].map(g => { const repo = g.repo; return g; }).map(g => `<div class="sngrp"><div class="repo"><span class="dot" style="background:${g.sub === 'imported' ? 'var(--accent)' : 'var(--tx3)'}"></span><span style="flex:1;min-width:0">${esc(g.repo)}</span><small>${g.sub}</small></div>${g.rows.map(([k, s]) => row(k, s)).join('')}</div>`).join('');
 }
