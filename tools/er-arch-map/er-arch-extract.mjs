@@ -18,9 +18,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.11.29';
+const VERSION = '2026.11.30';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -548,6 +548,19 @@ mark("events");
   for (const [nm, ls] of listens) for (const [ei, eL] of (emits.get(nm) || [])) for (const [li] of ls) add(ei, li, 'event', `emit("${nm}")`, eL);
 }
 
+mark("decisions");
+// ── ADRs that name an emitted event in a code span, so a recorded upward event can be told apart from a loop
+const adrs = [];
+{
+  const names = new Set(); for (const e of E.values()) if (e.kind === 'event') for (const s of e.s.keys()) { const m = /^emit\("(.+)"\)$/.exec(s); if (m) names.add(m[1]); }
+  if (names.size) for (const p of all.filter((p) => /(^|\/)(adr|adrs|decisions)\/[^/]+\.md$/i.test(p)).sort()) {
+    let text = ''; try { text = fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch { continue; }
+    const lines = text.split('\n'), hits = new Map(), title = (lines.find((l) => l.startsWith('# ')) || '').slice(2).trim() || path.basename(p, '.md');
+    lines.forEach((l, k) => { const sp = l.split('`'); for (let q = 1; q < sp.length - 1; q += 2) if (names.has(sp[q]) && !hits.has(sp[q])) hits.set(sp[q], k + 1); });
+    if (hits.size) adrs.push([p, title, [...hits.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))]);
+  }
+}
+
 mark("fold");
 // ── fold rarely used processes into one, so test-only commands don't crowd the map
 {
@@ -678,6 +691,7 @@ const out = {
   tables,
   entries: [...entries].sort((a, b) => a - b),
   pathRefs,
+  adrs,
   orphans,
   mentions,
   change: CHANGE,
