@@ -70,6 +70,14 @@ An open goes through `er_send` like every other command: its `Ack` names the
 resources it moved, and the page refetches `tabs` and the new tab's content
 from the published view (ADR 0072).
 
+**er-github depends on er-git on purpose.** A PR open runs local git as well
+as `gh`: it fetches and pins the PR's base and diffs against the merge base,
+through er-git's `Git` port. It also runs `gh` through er-git's subprocess
+runner, so both tools get the same timeout and stdout cap. That runner cannot
+move to er-core, which starts no process (`er::core_io`). Plain types the two
+crates share, such as `CommitInfo`, live in er-core and er-git re-exports
+them, so er-github needs er-git only for the port and the runner.
+
 ## Consequences
 
 **Good.** An open takes no lock that a read needs, so a slow `gh` call

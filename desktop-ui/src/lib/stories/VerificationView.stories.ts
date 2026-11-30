@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import type { ArenaRunView } from "$lib/types/arena";
-import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 import VerificationView from "$lib/components/arena/VerificationView.svelte";
 import ArenaHarness from "./ArenaHarness.svelte";
 

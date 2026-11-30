@@ -4,6 +4,7 @@ pub mod arbiter;
 pub mod arena;
 pub mod artifact;
 pub mod clock;
+pub mod commit;
 pub mod diff;
 pub mod experts;
 pub mod hash;

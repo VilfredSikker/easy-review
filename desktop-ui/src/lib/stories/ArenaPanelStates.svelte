@@ -1,6 +1,6 @@
 <script lang="ts">
   import ArenaStatsStrip from "$lib/components/arena/ArenaStatsStrip.svelte";
-  import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+  import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
   import type { ArenaRunView } from "$lib/types/arena";
 
   const multi: ArenaRunView = {

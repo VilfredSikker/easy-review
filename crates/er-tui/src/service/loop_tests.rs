@@ -341,7 +341,6 @@ impl Git for GatedGit {
         blob_oid(root: &str, spec: &str) -> Result<String, GitError>;
         read_blob(root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError>;
         paths_present_at(root: &str, rev: &str, paths: &[String]) -> Result<Vec<String>, GitError>;
-        diff_watched_file_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> Result<Option<String>, GitError>;
         blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution, GitError>;
         merge_base(repo_root: &str, a: &str, b: &str) -> Result<String, GitError>;
         rev_parse_commit(repo_root: &str, rev: &str) -> Result<String, GitError>;

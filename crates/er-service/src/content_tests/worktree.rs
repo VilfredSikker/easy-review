@@ -409,6 +409,34 @@ fn a_watched_delete_outside_the_root_is_refused() -> anyhow::Result<()> {
     })
 }
 
+/// A snapshot save lands below the tab's own snapshots directory through the
+/// store, and a path out of the repo is refused with er-git's old message.
+#[test]
+fn a_watched_snapshot_lands_in_the_tabs_snapshots_dir() -> anyhow::Result<()> {
+    with_root(|repo| {
+        repo_at(repo);
+        write(repo, "config/a.env", "A=1\n");
+        let handle = cli_actor();
+        let key = TabKey::next();
+        load_in(&handle, key, repo, DiffMode::Unstaged);
+        let save = |path: &str| {
+            let path = path.to_string();
+            handle.send_and_wait_with(Command::SaveWatchedSnapshot { key, path }, WAIT)
+        };
+
+        assert_eq!(save("config/a.env")?, written(key, "Snapshot updated"));
+        let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+        let saved = Path::new(&er_dir).join("snapshots/config/a.env");
+        assert_eq!(std::fs::read_to_string(saved)?, "A=1\n");
+        let refused = save("../a.env").err().map(|error| error.to_string());
+        assert_eq!(
+            refused.as_deref(),
+            Some("Snapshot error: Watched file path escapes its root: ../a.env")
+        );
+        Ok(())
+    })
+}
+
 /// A watched write waits for the one sent before it, so a first snapshot
 /// sent just before a delete of the same file runs first.
 #[test]

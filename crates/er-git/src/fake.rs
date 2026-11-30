@@ -46,7 +46,6 @@ struct FakeState {
     read_blob_hook: Hook,
     paths_present_at: Option<Result<Vec<String>, GitError>>,
     gitignored_paths: Option<HashSet<String>>,
-    diff_watched_file_snapshot: Option<Result<Option<String>, GitError>>,
     blame_range: Option<Result<LineAttribution, GitError>>,
     merge_base: Option<Result<String, GitError>>,
     rev_parse_commit: Option<Result<String, GitError>>,
@@ -283,12 +282,6 @@ impl FakeGit {
     #[must_use]
     pub fn with_gitignored_paths(self, value: HashSet<String>) -> Self {
         self.lock().gitignored_paths = Some(value);
-        self
-    }
-
-    #[must_use]
-    pub fn with_diff_watched_file_snapshot(self, value: Result<Option<String>, GitError>) -> Self {
-        self.lock().diff_watched_file_snapshot = Some(value);
         self
     }
 
@@ -675,20 +668,6 @@ impl Git for FakeGit {
         .gitignored_paths
         .clone()
         .unwrap_or_else(|| panic!("FakeGit: unscripted gitignored_paths"))
-    }
-
-    fn diff_watched_file_snapshot(
-        &self,
-        repo_root: &str,
-        rel_path: &str,
-        snapshots_dir: &str,
-    ) -> Result<Option<String>, GitError> {
-        self.record(format!(
-            "diff_watched_file_snapshot(repo_root={repo_root:?}, rel_path={rel_path:?}, snapshots_dir={snapshots_dir:?})"
-        ))
-        .diff_watched_file_snapshot
-        .clone()
-        .unwrap_or_else(|| Err(unscripted("diff_watched_file_snapshot")))
     }
 
     fn blame_range(&self, request: &BlameRequest<'_>) -> Result<LineAttribution, GitError> {

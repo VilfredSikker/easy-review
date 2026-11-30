@@ -19,6 +19,11 @@
       "count": 12
     }
   },
+  "crates/er-core/src/commit.rs": {
+    "comment": {
+      "count": 4
+    }
+  },
   "crates/er-core/src/experts.rs": {
     "comment": {
       "count": 2
@@ -686,7 +691,7 @@
   },
   "crates/er-engine/src/ai/review_cleanup.rs": {
     "comment": {
-      "count": 28
+      "count": 30
     }
   },
   "crates/er-engine/src/ai/review_flow.rs": {
@@ -1254,6 +1259,16 @@
       "count": 26
     }
   },
+  "crates/er-git/src/snapshot.rs": {
+    "comment": {
+      "count": 10
+    }
+  },
+  "crates/er-git/src/status.rs": {
+    "comment": {
+      "count": 10
+    }
+  },
   "crates/er-mcp/src/server.rs": {
     "comment": {
       "count": 22
@@ -1466,7 +1481,7 @@
   },
   "crates/er-service/src/content_tests/worktree.rs": {
     "comment": {
-      "count": 26
+      "count": 28
     }
   },
   "crates/er-service/src/content_tests/worktrees.rs": {
@@ -1486,7 +1501,7 @@
   },
   "crates/er-service/src/finding_writes.rs": {
     "comment": {
-      "count": 19
+      "count": 23
     }
   },
   "crates/er-service/src/flow_driver_tests/driver.rs": {
@@ -1781,12 +1796,12 @@
   },
   "crates/er-service/src/ui_annotations.rs": {
     "comment": {
-      "count": 49
+      "count": 53
     }
   },
   "crates/er-service/src/ui_annotations/tests.rs": {
     "comment": {
-      "count": 14
+      "count": 16
     }
   },
   "crates/er-service/src/workspace.rs": {
@@ -1812,6 +1827,16 @@
   "crates/er-service/tests/support/source_scan.rs": {
     "comment": {
       "count": 12
+    }
+  },
+  "crates/er-store/src/snapshot.rs": {
+    "comment": {
+      "count": 22
+    }
+  },
+  "crates/er-store/src/tree.rs": {
+    "comment": {
+      "count": 13
     }
   },
   "crates/er-tui/src/golden.rs": {
@@ -2407,11 +2432,6 @@
   "desktop-ui/src/lib/components/AgentOutputCard.svelte": {
     "comment": {
       "count": 3
-    }
-  },
-  "desktop-ui/src/lib/components/AiReviewCard.svelte": {
-    "comment": {
-      "count": 21
     }
   },
   "desktop-ui/src/lib/components/AiReviewFilesModal.svelte": {
@@ -3217,11 +3237,6 @@
   "desktop-ui/src/lib/components/ui/Disclosure.test.ts": {
     "comment": {
       "count": 2
-    }
-  },
-  "desktop-ui/src/lib/components/ui/IconButton.svelte": {
-    "comment": {
-      "count": 1
     }
   },
   "desktop-ui/src/lib/components/ui/ModalShell.svelte": {
@@ -4412,11 +4427,6 @@
   "desktop-ui/src/lib/threadJoin.ts": {
     "comment": {
       "count": 11
-    }
-  },
-  "desktop-ui/src/lib/threadLabels.ts": {
-    "comment": {
-      "count": 1
     }
   },
   "desktop-ui/src/lib/time.test.ts": {

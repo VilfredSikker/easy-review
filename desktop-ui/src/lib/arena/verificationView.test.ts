@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { ArenaFinding, Verdict } from "$lib/types/arena";
 import type { HunkView } from "$lib/pageTypes";
 import { ARBITER_ROUND } from "./arenaView";
-import { MOCK_ARENA_SNAPSHOT } from "./mockRun";
+import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 import {
   evidenceExcerpt,
   lensNames,

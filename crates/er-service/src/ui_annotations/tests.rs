@@ -279,3 +279,32 @@ fn a_saved_screenshot_reads_back_byte_for_byte() {
     let read = read_annotation_screenshot(path).unwrap();
     assert_eq!(decode_data_url_png(&read), Some(bytes));
 }
+
+/// Clearing a page's annotations removes their screenshots, while a clear of
+/// another page leaves them.
+#[test]
+fn a_clear_removes_the_cleared_rows_screenshots() {
+    let tmp = tempfile::tempdir().unwrap();
+    er_engine::storage::with_test_storage_root(tmp.path(), || {
+        let bucket = tmp.path().to_string_lossy().into_owned();
+        let deps = deps();
+        write(&deps, &bucket, added("ui-shot")).unwrap();
+        let screenshot = UiAnnotationWrite::Screenshot {
+            id: "ui-shot".into(),
+            data_url: format!("data:image/png;base64,{}", base64_encode(b"png")),
+        };
+        let (created, _) = write(&deps, &bucket, screenshot).unwrap();
+        let path = std::path::PathBuf::from(created.expect("the write names the screenshot"));
+        let clear = |page: &str| UiAnnotationWrite::Clear {
+            page_url: Some(page.into()),
+        };
+
+        write(&deps, &bucket, clear("/elsewhere")).unwrap();
+        assert!(
+            path.exists(),
+            "a clear of another page removed the screenshot"
+        );
+        write(&deps, &bucket, clear("/a")).unwrap();
+        assert!(!path.exists(), "the cleared row's screenshot stayed");
+    });
+}

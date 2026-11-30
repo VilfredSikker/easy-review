@@ -314,16 +314,11 @@ impl ArtifactStore {
 
     pub fn remove_backup_dir(&self, scope: &Scope, dir: &RelPath) -> Result<(), StoreError> {
         let guard = self.lock_scope(scope, DEFAULT_LOCK_TIMEOUT)?;
-        let path = checked_below(guard.scope_dir(), dir.as_path())?;
-        match std::fs::remove_dir_all(&path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        self.remove_dir_locked(&guard, dir)
     }
 }
 
-fn checked_below(root: &Path, relative: &Path) -> Result<PathBuf, StoreError> {
+pub(crate) fn checked_below(root: &Path, relative: &Path) -> Result<PathBuf, StoreError> {
     if relative.is_absolute() {
         return Err(StoreError::InvalidPath {
             value: relative.display().to_string(),

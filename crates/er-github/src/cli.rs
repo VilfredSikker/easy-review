@@ -594,7 +594,7 @@ impl GitHub for CliGitHub {
         repo_root: &str,
         number: u64,
         limit: usize,
-    ) -> Result<Vec<er_git::CommitInfo>, GhError> {
+    ) -> Result<Vec<er_core::commit::CommitInfo>, GhError> {
         CliGitHub::pr_commits(self, repo_root, number, limit)
     }
 
@@ -603,7 +603,7 @@ impl GitHub for CliGitHub {
         repo_root: &str,
         number: u64,
         limit: usize,
-    ) -> Result<(String, Vec<er_git::CommitInfo>), GhError> {
+    ) -> Result<(String, Vec<er_core::commit::CommitInfo>), GhError> {
         CliGitHub::pr_base_branch_and_commits(self, repo_root, number, limit)
     }
 
@@ -613,7 +613,7 @@ impl GitHub for CliGitHub {
         repo: &str,
         number: u64,
         limit: usize,
-    ) -> Result<Vec<er_git::CommitInfo>, GhError> {
+    ) -> Result<Vec<er_core::commit::CommitInfo>, GhError> {
         CliGitHub::commits_remote(self, owner, repo, number, limit)
     }
 
