@@ -77,17 +77,20 @@ mod tests {
     use crate::store::ArtifactStore;
 
     fn rel(path: &str) -> RelPath {
-        RelPath::new(path).unwrap()
+        RelPath::new(path).unwrap_or_else(|error| panic!("test path {path}: {error}"))
     }
 
     /// A bucket and a directory beside it that a link in the bucket points at.
     fn bucket_and_outside() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
-        let root = TempDir::new().unwrap();
-        let (bucket, outside) = (root.path().join("bucket"), root.path().join("outside"));
-        std::fs::create_dir_all(&bucket).unwrap();
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::write(outside.join("keep.json"), "{}").unwrap();
-        (root, bucket, outside)
+        let staged = || -> std::io::Result<_> {
+            let root = TempDir::new()?;
+            let (bucket, outside) = (root.path().join("bucket"), root.path().join("outside"));
+            std::fs::create_dir_all(&bucket)?;
+            std::fs::create_dir_all(&outside)?;
+            std::fs::write(outside.join("keep.json"), "{}")?;
+            Ok((root, bucket, outside))
+        };
+        staged().unwrap_or_else(|error| panic!("test bucket: {error}"))
     }
 
     #[test]
