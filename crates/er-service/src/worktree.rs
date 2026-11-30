@@ -288,7 +288,7 @@ fn write_watched(
     let notice = match write {
         Watched::Snapshot(path) => {
             let snapshots = format!("{}/snapshots", content.context.er_dir);
-            er_git::save_snapshot(root, &path, &snapshots)
+            er_store::snapshot::save_snapshot(root, &path, &snapshots)
                 .map_err(|error| failed(format!("Snapshot error: {error}")))?;
             "Snapshot updated".to_string()
         }

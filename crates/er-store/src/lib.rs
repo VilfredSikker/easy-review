@@ -13,6 +13,7 @@ pub mod key;
 pub mod lock;
 pub mod recovery;
 pub mod registry;
+pub mod snapshot;
 pub mod store;
 pub mod time;
 
