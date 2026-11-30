@@ -225,10 +225,37 @@ fn clear_ui_annotations_in(dir: &str, page_url: Option<&str>) -> Result<(), Stri
     let (removed, kept): (Vec<_>, Vec<_>) = anns
         .into_iter()
         .partition(|a| page_url.is_none_or(|url| a.url == url));
-    for path in removed.iter().filter_map(|a| a.screenshot_path.as_deref()) {
-        let _ = std::fs::remove_file(path);
-    }
+    let screenshots: Vec<&str> = removed
+        .iter()
+        .filter_map(|a| a.screenshot_path.as_deref())
+        .collect();
+    remove_screenshots(dir, &screenshots);
     save_ui_annotations(dir, &kept).map_err(|e| e.to_string())
+}
+
+/// Removes the screenshots at `paths` through the store, each named below the
+/// bucket. A row whose path leads outside the bucket keeps its file: the
+/// store removes only what lies below its scope.
+fn remove_screenshots(dir: &str, paths: &[&str]) {
+    if paths.is_empty() {
+        return;
+    }
+    let store = er_engine::store_registry::store();
+    let Ok(scope) = er_store::Scope::dir(dir) else {
+        return;
+    };
+    let Ok(guard) = store.lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT) else {
+        return;
+    };
+    for path in paths.iter().map(std::path::Path::new) {
+        // A saved path is canonical, and `dir` may not be.
+        let below = path
+            .strip_prefix(guard.scope_dir())
+            .or_else(|_| path.strip_prefix(dir));
+        if let Some(file) = below.ok().and_then(|rel| er_store::RelPath::new(rel).ok()) {
+            let _ = store.delete_text_locked(&guard, &file);
+        }
+    }
 }
 
 /// Saves `bytes` as `id`'s screenshot in `dir` and points its row at it.
