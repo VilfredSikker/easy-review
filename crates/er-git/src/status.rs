@@ -1034,7 +1034,7 @@ pub struct WatchedFile {
 /// that would escape it (absolute paths or `..` components). `rel_path` comes
 /// from user-configured `[watched]` glob patterns, so it is not
 /// trusted to stay inside the repository.
-fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
+pub(crate) fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
     use std::path::Component;
     let rel = Path::new(rel_path);
     if rel.is_absolute()
@@ -1150,39 +1150,6 @@ pub(crate) fn gitignored_paths(
         .collect()
 }
 
-/// Save a snapshot of a watched file for later diffing.
-///
-/// `snapshots_dir` is the absolute path to the snapshots directory (e.g. from
-/// `tab.er_root.snapshots_dir()`).
-pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> Result<()> {
-    let src = join_within(repo_root, rel_path)?;
-    let dst = join_within(snapshots_dir, rel_path)?;
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    // Copy via tmp + rename so a crash mid-copy can't leave a truncated
-    // snapshot that would later produce a misleading diff. The temporary
-    // carries the pid and a counter: two saves of one file must not share it.
-    let tmp = snapshot_tmp_path(&dst);
-    std::fs::copy(src, &tmp)?;
-    if let Err(error) = std::fs::rename(&tmp, dst) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(error.into());
-    }
-    Ok(())
-}
-
-/// `<file>.tmp-snapshot.<pid>.<counter>` beside the destination.
-fn snapshot_tmp_path(dst: &std::path::Path) -> std::path::PathBuf {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = dst
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("snapshot");
-    dst.with_file_name(format!("{name}.tmp-snapshot.{}.{nth}", std::process::id()))
-}
-
 /// Read the content of a watched file, returning None if binary
 pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Option<String>> {
     let full_path = join_within(repo_root, rel_path)?;
@@ -1214,59 +1181,6 @@ pub fn delete_watched_file(repo_root: &str, rel_path: &str) -> Result<()> {
     }
     std::fs::remove_file(parent.join(name))?;
     Ok(())
-}
-
-/// Diff a watched file against its snapshot, saving a snapshot when there
-/// is none yet and answering `None` for it.
-///
-/// `snapshots_dir` is the absolute path to the snapshots directory (e.g. from
-/// `tab.er_root.snapshots_dir()`).
-pub(crate) fn diff_watched_file_snapshot(
-    repo_root: &str,
-    rel_path: &str,
-    snapshots_dir: &str,
-) -> Result<Option<String>, GitError> {
-    let diff = read_watched_snapshot_diff(repo_root, rel_path, snapshots_dir)?;
-    if diff.is_none() {
-        save_snapshot(repo_root, rel_path, snapshots_dir).map_err(|e| invalid(e.to_string()))?;
-    }
-    Ok(diff)
-}
-
-/// Diff a watched file against its snapshot using `git diff --no-index`.
-/// Writes nothing: with no snapshot yet it answers `None`.
-pub fn read_watched_snapshot_diff(
-    repo_root: &str,
-    rel_path: &str,
-    snapshots_dir: &str,
-) -> Result<Option<String>, GitError> {
-    let current_path = join_within(repo_root, rel_path).map_err(|e| invalid(e.to_string()))?;
-    let snapshot_path = join_within(snapshots_dir, rel_path).map_err(|e| invalid(e.to_string()))?;
-    if !snapshot_path.exists() {
-        return Ok(None);
-    }
-
-    let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = Command::new("git")
-        .args([
-            "diff",
-            "--no-index",
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-        ])
-        .arg(&snapshot_path)
-        .arg(&current_path)
-        .current_dir(repo_root)
-        .output()
-        .map_err(|e| spawn_error("Failed to run git diff --no-index", e))?;
-
-    let raw = String::from_utf8_lossy(&output.stdout).to_string();
-    if raw.is_empty() {
-        return Ok(Some(String::new())); // No changes since snapshot
-    }
-
-    Ok(Some(raw))
 }
 
 /// Resolve a retained file version without reading its contents.
@@ -1693,27 +1607,6 @@ mod tests {
         assert_eq!(byte_prefix("aéé", 2), "a");
         assert_eq!(byte_prefix("aéé", 3), "aé");
         assert_eq!(byte_prefix("aéé", 200), "aéé");
-    }
-
-    /// The read-only diff saves no snapshot, where the port's read saves one.
-    #[test]
-    fn a_snapshot_read_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_string_lossy().into_owned();
-        let snapshots = dir.path().join("snapshots");
-        let snapshots = snapshots.to_string_lossy().into_owned();
-        std::fs::write(dir.path().join("a.env"), "A=1\n").unwrap();
-        let read = read_watched_snapshot_diff(&root, "a.env", &snapshots).unwrap();
-        assert_eq!(read, None);
-        assert!(
-            !dir.path().join("snapshots/a.env").exists(),
-            "the read saved"
-        );
-        assert_eq!(
-            diff_watched_file_snapshot(&root, "a.env", &snapshots).unwrap(),
-            None
-        );
-        assert!(dir.path().join("snapshots/a.env").exists());
     }
 
     // ── FileStatus::symbol ──

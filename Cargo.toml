@@ -147,6 +147,7 @@ sidecar-fs-deny = [
   "crates/er-service/src/app_records/gh_status_cache.rs",
   "crates/er-service/src/finding_writes.rs",
   "crates/er-desktop/src/tabs.rs",
+  "crates/er-git/src/snapshot.rs",
 ]
 
 # A hand-built GitHub comment intent is an error outside these files; every

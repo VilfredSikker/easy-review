@@ -80,12 +80,6 @@ pub trait Git: Send + Sync {
     ) -> Result<Vec<String>, GitError>;
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String>;
-    fn diff_watched_file_snapshot(
-        &self,
-        repo_root: &str,
-        rel_path: &str,
-        snapshots_dir: &str,
-    ) -> Result<Option<String>, GitError>;
 
     fn blame_range(&self, request: &BlameRequest<'_>) -> Result<LineAttribution, GitError>;
     fn merge_base(&self, repo_root: &str, a: &str, b: &str) -> Result<String, GitError>;
@@ -273,15 +267,6 @@ impl Git for CliGit {
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {
         crate::status::gitignored_paths(repo_root, paths)
-    }
-
-    fn diff_watched_file_snapshot(
-        &self,
-        repo_root: &str,
-        rel_path: &str,
-        snapshots_dir: &str,
-    ) -> Result<Option<String>, GitError> {
-        crate::status::diff_watched_file_snapshot(repo_root, rel_path, snapshots_dir)
     }
 
     fn blame_range(&self, request: &BlameRequest<'_>) -> Result<LineAttribution, GitError> {
