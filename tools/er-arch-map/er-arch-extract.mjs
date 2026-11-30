@@ -18,7 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.11.30.3';
+const VERSION = '2026.11.30.4';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
 const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity'];
 
@@ -85,7 +85,7 @@ const RX = {
 };
 // A scripts/ or tools/ folder is build tooling, except under src/, where the name is the code's own
 // word (an MCP server's tools/, say) and production code imports it.
-const TOOL_DIRS = new Set(['scripts', 'tools', 'tooling', 'ci']);
+const TOOL_DIRS = new Set(['scripts', 'tools', 'tooling', 'ci', 'docs']); // code under docs/ is run by hand or by an agent, not shipped
 const toolingDir = (rel) => { const s = rel.split('/'); for (let k = 0; k < s.length - 1; k++) { if (s[k] === 'src') return false; if (TOOL_DIRS.has(s[k])) return true; } return false; };
 // Test support named by its suffix (test-data.ts, api-test-helpers.ts, supabase-mocks.ts). Checked after the
 // tooling folders, so a mocks generator under scripts/ stays tooling.
@@ -150,6 +150,21 @@ let AUTO_TOOLING = 0;
     for (const f of F) { if (hasLib && f.rel.startsWith(c.src + '/bin/') && /gen|codegen|export|schema|bindings|xtask/i.test(path.posix.basename(f.rel))) auto.add(f.rel); if (/(^|\/)xtask$/.test(c.dir) && f.rel.startsWith(c.dir + '/')) auto.add(f.rel); }
   }
   for (const [rel, name, run] of scriptRuns) if (run && name.split(/[^a-z0-9]+/i).some((w) => TOOL_STEPS.has(w.toLowerCase()))) auto.add(rel);
+  // a crate a justfile or Makefile runs from a build, lint or quality step (`clippy: cargo run -p er-lint-gate`) is tooling,
+  // unless another crate depends on it at run time; with --bin, only that binary
+  const QUALITY_STEPS = new Set([...TOOL_STEPS, 'clippy', 'crap', 'coverage', 'mutants', 'bench', 'audit']);
+  const runtimeDeps = new Set();
+  for (const [, c] of crates) { let t = ''; try { t = fs.readFileSync(path.join(ROOT, c.dir, 'Cargo.toml'), 'utf8'); } catch {} for (const sec of t.split(/^\[/m)) { const head = sec.slice(0, sec.indexOf(']')); if (!/(^|\.)dependencies$/.test(head) || /dev-dependencies$/.test(head)) continue; for (const m of sec.matchAll(/^\s*([A-Za-z_][\w-]*)\s*=/gm)) runtimeDeps.add(m[1].replace(/-/g, '_')); } }
+  for (const jf of all.filter((p) => /^(justfile|Justfile|\.justfile|Makefile|makefile|GNUmakefile)$/.test(p))) {
+    let recipe = '', text = ''; try { text = fs.readFileSync(path.join(ROOT, jf), 'utf8'); } catch {}
+    for (const line of text.split('\n')) {
+      if (/^[A-Za-z_]/.test(line)) { const h = /^([A-Za-z_][\w-]*)[^:=]*:(?!=)/.exec(line); recipe = h ? h[1] : ''; continue; }
+      const m = /\bcargo\s+run\b.*?(?:-p|--package)\s+([\w-]+)/.exec(line); if (!m || !recipe || !recipe.split(/[^a-z0-9]+/i).some((w) => QUALITY_STEPS.has(w.toLowerCase()))) continue;
+      const name = m[1].replace(/-/g, '_'), c = crates.get(name), bin = (/--bin\s+([\w-]+)/.exec(line) || [])[1]; if (!c) continue;
+      if (bin) { for (const f of [c.src + '/bin/' + bin + '.rs', c.src + '/bin/' + bin + '/main.rs']) if (fileSet.has(f)) auto.add(f); }
+      else if (!runtimeDeps.has(name)) F.forEach((f) => { if (f.rel.startsWith((c.dir ? c.dir + '/' : '') + 'src/')) auto.add(f.rel); });
+    }
+  }
   F.forEach((f) => { if (!f.cat && auto.has(f.rel)) { f.cat = 'tooling'; f.nf = f.lines; f.t0 = 0; AUTO_TOOLING++; } });
 }
 
@@ -450,6 +465,15 @@ const sdkOf = (spec) => { for (const [re, id, name] of SDK) if (re.test(spec)) r
 // [from, via, defined in, references]: names used through another crate's re-export
 const reexports = new Map();
 const addRs = (i, r, line) => { add(i, r.i, 'import', r.sym, line); if (r.def != null) { const k = i + '|' + r.i + '|' + r.def; reexports.set(k, (reexports.get(k) || 0) + 1); } };
+// a line that defines or declares a method named like a network call (`private async fetch(key) {`, an interface's
+// `fetch(keys: Key[]): Promise<R>;`) is not a call: modifiers, or a `:` or `{` right after the parameter list
+const NET_NAMES = new Set(['fetch', 'axios', 'got', 'ky', 'ofetch']);
+const methodDef = (ln) => {
+  const t = ln.trim(), m = /^((?:(?:public|private|protected|static|async|override|readonly)\s+)*)([\w$]+)\s*(?:<[^>]*>)?\s*\(/.exec(t);
+  if (!m || !NET_NAMES.has(m[2])) return false; if (m[1]) return true;
+  let d = 0, k = m[0].length - 1; for (; k < t.length; k++) { if (t[k] === '(') d++; else if (t[k] === ')' && --d === 0) break; }
+  const after = t.slice(k + 1).trimStart(); return after.startsWith(':') || after.startsWith('{');
+};
 function scanFile(f, i) {
   if (!f.text) return; const T = f.text, LI = lineIndex(T), at = (pos) => lineAt(LI, pos);
   const C = f.code, CL = C.split('\n'), OL = T.split('\n');
@@ -484,7 +508,7 @@ function scanFile(f, i) {
     const usesCp = /['"](node:)?child_process['"]|['"]execa['"]|@tauri-apps\/(plugin-shell|api\/shell)/.test(T), usesFs = /['"](node:)?fs(\/promises)?['"]|['"]fs-extra['"]/.test(T), tauri = /@tauri-apps\/api/.test(T), electron = /ipcRenderer/.test(T);
     eachLine((ln, L) => {
       if (usesCp) { const c = ln.match(/\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|execa|execaSync|execaCommand)\(\s*['"`]([^'"`\s)]+)/) || ln.match(/Command\.(?:create|sidecar)\(\s*['"]([^'"]+)/); if (c) add(i, procId(path.posix.basename(c[1])), 'spawn', c[0].slice(0, 40), L); else if (/\b(spawn|exec|execFile|fork|execa)\(/.test(ln)) add(i, procId(''), 'spawn', 'spawn(…)', L); }
-      if (/(?:^|[^\w.])(fetch|axios|got|ky|ofetch|\$fetch)\s*[.(]|new (WebSocket|EventSource)\(|\bhttps?\.(request|get)\(/.test(ln) && !/function fetch|fetch:\s/.test(ln)) net(i, L, (ln.match(/(fetch|axios|got|ky|WebSocket|EventSource|http)/) || ['', 'network'])[1]);
+      if (/(?:^|[^\w.])(fetch|axios|got|ky|ofetch|\$fetch)\s*[.(]|new (WebSocket|EventSource)\(|\bhttps?\.(request|get)\(/.test(ln) && !/function fetch|fetch:\s/.test(ln) && !methodDef(ln)) net(i, L, (ln.match(/(fetch|axios|got|ky|WebSocket|EventSource|http)/) || ['', 'network'])[1]);
       if (usesFs && /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|unlink|unlinkSync|rm|rmSync|outputFile|writeJson)\(/.test(ln)) write(i, L);
       if (tauri) { const c = ln.match(/\binvoke(?:<[^>]*>)?\(\s*['"]([\w:./-]+)/); if (c && !/^[a-z_][a-z0-9_]*$/.test(c[1])) add(i, tauriEntry ?? ext('x-ipc', 'native backend', 'ipc'), 'ipc', `invoke("${c[1]}")`, L); }
       if (electron) { const c = ln.match(/ipcRenderer\.(invoke|send|sendSync)\(\s*['"]([\w:./-]+)/); if (c) add(i, electronMain >= 0 ? electronMain : ext('x-ipc', 'main process', 'ipc'), 'ipc', `${c[1]}("${c[2]}")`, L); }
