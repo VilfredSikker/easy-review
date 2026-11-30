@@ -21,8 +21,10 @@ function tOverview() {
   const levels = sysLevels().map(l => chWithLevel(l, () => { const own = [...VW.items.values()].filter(i => !i.boundary && i.w > 0), ex = own.filter(i => i.cat === 'break' || i.cat === 'bend'); return { level: l || '(root)', name: chLevelName(l), parts: (byId[l].children || []).filter(c => !c.virtual && c.kind !== 'external').length, exceptions: ex.length, tangles: VW.tangles.length, patterns: PT.list.filter(p => p.st !== 'neutral').map(p => `${p.name}: ${p.st}`).slice(0, 6) }; }));
   const root = byId[''], outs = (root.children || []).filter(c => c.kind === 'external').map(c => c.name), r = S.repo || {};
   const d = dsDoc(), designed = dsLevels();
-  return { repo: r.name || S.label, branch: r.branch, commit: (r.commit || S.ver || '').slice(0, 10), model: S.root && S.root.source ? S.root.source.kind : 'hand-built', layersAtRoot: root.layers, outsideSystems: outs, functionalLinesOnly: state.func, levels, designedLevels: designed.map(l => chLevelName(l)), tasks: CHT.tasks.length, currentlyViewing: { tab: state.mode, view: state.view, level: state.path || '(root)' } };
+  return { repo: r.name || S.label, branch: r.branch, commit: (r.commit || S.ver || '').slice(0, 10), import: chImportId(), model: S.root && S.root.source ? S.root.source.kind : 'hand-built', layersAtRoot: root.layers, outsideSystems: outs, functionalLinesOnly: state.func, levels, designedLevels: designed.map(l => chLevelName(l)), tasks: CHT.tasks.length, currentlyViewing: { tab: state.mode, view: state.view, level: state.path || '(root)' } };
 }
+/* what identifies an import, so two people comparing numbers can tell whether they read the same one */
+function chImportId() { const r = S.repo || {}, x = S.extractor || {}; return { commit: (r.commit || '').slice(0, 10) || S.ver, uncommittedChanges: !!r.dirty, extractedAt: r.generatedAt || null, extractor: x.version ? x.version + (x.sha ? ' · ' + String(x.sha).slice(0, 10) : '') : 'unknown (older than version stamps)', note: r.dirty ? 'This import includes uncommitted local changes, so another import of the same commit can differ.' : undefined }; }
 function tLevel({ level }) {
   const l = chResolve(level, '') ?? (level === '' || level === '(root)' ? '' : null); const lv = l == null ? '' : byId[l] && byId[l].children ? l : parentOf(l);
   return chWithLevel(lv, () => {
@@ -30,7 +32,7 @@ function tLevel({ level }) {
     const m = dsApply(bFromMap(lv), dsDoc().levels[lv]), fits = bFits(m).map(f => { const t = ledgerText(fitPreview(m, f)); return { fit: f.id, pattern: f.pat, title: f.title, why: f.why, ledger: `adds ${t.inv}; ${t.ex}` }; });
     const df = bDiff(m);
     return {
-      level: lv || '(root)', name: chLevelName(lv), layers: V.layers, layersInferred: V.source.kind !== 'declared', layerNote: V.source.kind !== 'declared' ? 'These layers are inferred from who uses whom, not declared. Treat "pointing up" here as an estimate and say so.' : undefined, projectRules: prjRules().map(r => `${r.fromName} → ${r.toName}${r.kind ? ' (' + r.kind + ')' : ''}: ${r.why}`),
+      import: chImportId(), level: lv || '(root)', name: chLevelName(lv), layers: V.layers, layersInferred: V.source.kind !== 'declared', layerNote: V.source.kind !== 'declared' ? 'These layers are inferred from who uses whom, not declared. Treat "pointing up" here as an estimate and say so.' : undefined, projectRules: prjRules().map(r => `${r.fromName} → ${r.toName}${r.kind ? ' (' + r.kind + ')' : ''}: ${r.why}`),
       parts: kids.map(c => ({ id: c.id, name: c.name, layer: (V.layers || [])[c.layer || 0], kind: c.kind === 'external' ? 'outside' : c.kind || 'part', lines: c.loc || 0, holds: (c.children || []).filter(k => !k.virtual).length, opens: !!(c.children && c.children.length) })),
       references: own.slice(0, 40).map(i => ({ from: i.from, to: i.to, count: i.w, kinds: Object.keys(i.kinds || {}).join(','), status: i.cat, why: i.cat === 'break' || i.cat === 'bend' ? (i.cls && (i.cls.reason || i.cls.short)) : undefined })),
       moreReferences: Math.max(0, own.length - 40),
@@ -117,6 +119,7 @@ How to work:
 - When the person agrees, or asks for a plan, call task for each piece of work: a clear title, why (with the evidence), steps, how to tell it is done, size. Link the proposal id when there is one.
 - Use the existing advice (advice tool) instead of repeating it; add what it misses.
 - Lean lens (Poppendieck): every added part is inventory; say what each change removes. Name one-way vs two-way doors. Cite library patterns by name and source.
+- When comparing numbers with a report or another session, first compare the import field (commit, uncommitted changes, extractor). Different imports give different counts.
 - Quote numbers from the tool's named fields (parts, backReferences, downPct…), not from the prose of a pattern.
 - If the code and the repo show an exception is on purpose (an ADR, a commands-down/events-up pair), say so and offer suggest_rule instead of calling it broken. Where layers are inferred, call "pointing up" an estimate.
 - Be brief: at most 150 words of prose per reply, plain sentences, no headings. The cards for shows, proposals and tasks speak for themselves.`;
