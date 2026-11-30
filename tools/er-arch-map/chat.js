@@ -41,7 +41,7 @@ function tLevel({ level }) {
       layering: (() => { const own2 = [...VW.items.values()].filter(i => !i.boundary && i.w > 0), tot = own2.reduce((s, i) => s + i.w, 0) || 1, sh = f => Math.round(own2.filter(f).reduce((s, i) => s + i.w, 0) / tot * 100); return { references: tot, downPct: sh(i => i.cls.dir === 'down' || i.cls.dir === 'skip'), sidewaysPct: sh(i => i.cls.dir === 'side'), upPct: sh(i => i.cls.dir === 'up') }; })(),
       drawing: (() => { try { const M = drModel(lv); return { arrowsDrawn: M.arrows.length, notDrawn: M.hidden }; } catch (_) { return null; } })(),
       patternsFound: PT.list.map(p => ({ name: p.name, status: p.st, evidence: p.ev })),
-      fits, design: { changes: df.added.length + df.removed.length + df.moved.length + df.eAdded.length + df.eRemoved.length, placedPatterns: (m.inst || []).map(i => PL_BY[i.pat].name) },
+      fits, design: { changes: df.added.length + df.removed.length + df.moved.length + df.eAdded.length + df.eRemoved.length, placedPatterns: (m.inst || []).map(i => PL_BY[i.pat].name), staleFromEarlierImport: m.stale ? m.stale.n : 0, staleDetails: m.stale ? m.stale.what : [] },
     };
   });
 }

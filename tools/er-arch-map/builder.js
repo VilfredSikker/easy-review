@@ -65,21 +65,42 @@ function dsDiff(m) {
   m.edges.forEach(e => { const b = be.get(ek(e)); if (b && e.label) x.lab[ek(e)] = e.label; });
   return x;
 }
+/* apply a saved design to the code as built. A design survives re-imports, so anything it names that the new import
+   no longer has (a part, a reference, a layer from an older model) is counted as stale instead of silently misapplied. */
 function dsApply(base, x) {
-  const m = clone(base); m.base = clone(base); if (!x) return m;
-  if (x.layers && x.layers.length) { const ids = new Set(x.layers.map(l => l.id)); m.layers = x.layers.map(l => ({ id: l.id, name: l.name })).concat(base.layers.filter(l => !ids.has(l.id))); }
+  const m = clone(base); m.base = clone(base); m.stale = { n: 0, what: [] }; if (!x) return m;
+  const stale = w => { m.stale.n++; if (m.stale.what.length < 8) m.stale.what.push(w); };
+  const bIds = new Set(base.nodes.map(n => n.id)), bE = new Set(base.edges.map(ek)), bL = new Set(base.layers.map(l => l.id));
+  if (x.layers && x.layers.length) {
+    const gone = x.layers.filter(l => l.id.startsWith('L:') && !bL.has(l.id));
+    if (!gone.length && base.layers.every(l => x.layers.some(s => s.id === l.id))) m.layers = x.layers.map(l => ({ id: l.id, name: l.name }));
+    else { // the model changed: keep the new import's layers in order, and slot your own layers back in where they were
+      gone.forEach(l => stale(`layer "${l.name}" from an earlier import`));
+      const out = base.layers.map(l => ({ id: l.id, name: l.name }));
+      x.layers.forEach((l, i) => { if (l.id.startsWith('L:')) { const o = out.find(q => q.id === l.id); if (o) o.name = l.name; return; } let j = i - 1; while (j >= 0 && !out.some(q => q.id === x.layers[j].id)) j--; const at = j < 0 ? 0 : out.findIndex(q => q.id === x.layers[j].id) + 1; out.splice(at, 0, { id: l.id, name: l.name }); });
+      m.layers = out;
+    }
+  }
   const li = id => m.layers.findIndex(l => l.id === id), remap = n => { const old = base.layers[n.layer]; const i = old ? li(old.id) : -1; return i < 0 ? Math.min(n.layer, m.layers.length - 1) : i; };
   m.nodes.forEach(n => { n.layer = remap(n); });
+  (x.del || []).forEach(id => { if (!bIds.has(id)) stale('removing a part that is no longer in the code'); });
   const del = new Set(x.del || []); m.nodes = m.nodes.filter(n => !del.has(n.id));
+  ['move', 'ren', 'kind', 'note'].forEach(k => Object.keys(x[k] || {}).forEach(id => { if (!bIds.has(id) && !(x.add || []).some(n => n.id === id)) stale(`a change to ${id.replace(/^p:/, '')}, which is no longer in the code`); }));
   m.nodes.forEach(n => { if (x.move && x.move[n.id] != null && li(x.move[n.id]) >= 0) n.layer = li(x.move[n.id]); if (x.ren && x.ren[n.id]) n.name = x.ren[n.id]; if (x.kind && x.kind[n.id]) n.kind = x.kind[n.id]; if (x.note && x.note[n.id]) n.note = x.note[n.id]; if (x.by && x.by[n.id]) n.by = x.by[n.id]; if (x.pos && x.pos[n.id] != null) n.x = x.pos[n.id]; });
-  (x.add || []).forEach(n => { const c = Object.assign({}, n); const i = li(n.lid); c.layer = i >= 0 ? i : Math.min(n.layer || 0, m.layers.length - 1); delete c.lid; if (x.pos && x.pos[c.id] != null) c.x = x.pos[c.id]; m.nodes.push(c); });
+  const homeless = [];
+  (x.add || []).forEach(n => { const c = Object.assign({}, n); const i = li(n.lid); if (i >= 0) c.layer = i; else { c.layer = 0; homeless.push(c); } delete c.lid; if (x.pos && x.pos[c.id] != null) c.x = x.pos[c.id]; m.nodes.push(c); });
   const ids = new Set(m.nodes.map(n => n.id)), edel = new Set(x.eDel || []);
+  (x.eDel || []).forEach(k => { if (!bE.has(k)) stale('removing a reference that is no longer in the code'); });
   m.edges = m.edges.filter(e => !edel.has(ek(e)) && ids.has(e.a) && ids.has(e.b));
   m.edges.forEach(e => { if (x.lab && x.lab[ek(e)]) e.label = x.lab[ek(e)]; });
-  (x.eAdd || []).forEach(e => { if (ids.has(e.a) && ids.has(e.b) && !m.edges.some(o => ek(o) === ek(e))) m.edges.push(Object.assign({}, e)); });
-  m.inst = (x.inst || []).map(i => Object.assign({}, i, { roles: Object.fromEntries(Object.entries(i.roles).map(([k, v]) => [k, v.filter(id => ids.has(id))])) }));
+  (x.eAdd || []).forEach(e => { if (ids.has(e.a) && ids.has(e.b)) { if (!m.edges.some(o => ek(o) === ek(e))) m.edges.push(Object.assign({}, e)); } else stale(`a new reference to or from a part that is no longer in the code`); });
+  // a designed part whose layer came from an older model goes next to what it connects to
+  homeless.forEach(c => { const N = id => m.nodes.find(n => n.id === id), ins = m.edges.filter(e => e.b === c.id).map(e => N(e.a)).filter(Boolean), outs = m.edges.filter(e => e.a === c.id).map(e => N(e.b)).filter(Boolean);
+    c.layer = ins.length ? Math.max(...ins.map(n => n.layer)) : outs.length ? Math.max(0, Math.min(...outs.map(n => n.layer)) - 1) : 0; c.x = bFreeXIn(m, c.layer, c); stale(`${c.name} was in a layer that no longer exists; placed again`); });
+  m.inst = (x.inst || []).map(i => Object.assign({}, i, { roles: Object.fromEntries(Object.entries(i.roles).map(([k, v]) => { const keep = v.filter(id => ids.has(id)); if (keep.length < v.length) stale(`${PL_BY[i.pat] ? PL_BY[i.pat].name : i.pat}: a role names a part that is no longer in the code`); return [k, keep]; })) }));
   return m;
 }
+function bFreeXIn(m, layer, self) { const xs = m.nodes.filter(n => n !== self && n.layer === layer).map(n => n.x + nW(n)); return Math.max(GUT + 14, ...xs.map(x => x + 22)); }
 /* open a context: builds B.m from the map plus the stored design, or from the blank canvas */
 function bOpen(ctx) {
   const key = ctx.kind === 'map' ? 'map|' + state.snap + '|' + ctx.level + '|' + state.func : 'blank|' + state.snap;
@@ -258,7 +279,8 @@ function bStartCard() {
 function bToolbar() {
   const kinds = Object.entries(BK).map(([k, l]) => `<option value="${k}" ${B.kind === k ? 'selected' : ''}>${l}</option>`).join('');
   const d = B.m.base ? bDiff(B.m) : null, n = d ? d.added.length + d.removed.length + d.moved.length + d.renamed.length + d.eAdded.length + d.eRemoved.length + d.layers.length : 0;
-  return `<span class="bl-org">${B.ctx.kind === 'map' ? `<span class="bl-pill ${n ? 'on' : ''}">${n ? n + ' design change' + (n > 1 ? 's' : '') : 'As built'}</span>` : '<b>Blank canvas</b>'}</span>
+  const st = B.m.stale && B.m.stale.n ? B.m.stale : null;
+  return `<span class="bl-org">${B.ctx.kind === 'map' ? `<span class="bl-pill ${n ? 'on' : ''}">${n ? n + ' design change' + (n > 1 ? 's' : '') : 'As built'}</span>` : '<b>Blank canvas</b>'}</span>${st ? `<span class="bl-pill warn" title="${esc('This design was drawn on an earlier import. Not applied: ' + st.what.join('; ') + (st.n > st.what.length ? '; …' : ''))}">${st.n} stale</span><button type="button" class="bl-btn" data-bact="cleanstale" title="Save the design as it applies to this import, dropping what no longer exists">Clean up</button>` : ''}
     <button type="button" class="bl-btn" data-bact="part" title="Add a part (or double-click a layer)">+ Part</button><button type="button" class="bl-btn" data-bact="layer">+ Layer</button>
     <label class="bl-lbl" title="The kind of edge you draw by dragging from a part's handle">New edge <select class="bl-sel sm" data-bkindsel>${kinds}</select></label>
     <button type="button" class="bl-btn" data-bact="undo" ${B.hist.length ? '' : 'disabled'} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button><button type="button" class="bl-btn" data-bact="redo" ${B.fut.length ? '' : 'disabled'} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
@@ -367,7 +389,7 @@ function bPlaceHtml() {
 function bChangesHtml() {
   const m = B.m, steps = bSteps(m, bDiff(m)), L = bLedger(m), lt = ledgerText(L), all = B.ctx.kind === 'map' ? dsLevels() : [];
   const decs = (m.inst || []).map(i => { const p = PL_BY[i.pat], r = instCheck(m, i); return `<div class="pstep" style="padding:10px 12px"><div class="t"><b>${esc(p.name)}</b><span class="stt s-${p.door === 'one' ? 'against' : 'holds'}">${p.door === 'one' ? 'One-way door' : 'Two-way door'}</span><span class="stt s-${r.ok ? 'holds' : 'against'}">${r.ok ? 'Holds' : 'Not yet true'}</span></div><p class="note">${esc(p.doorWhy)}</p><p class="note">Sources: ${esc(p.src.map(x => PL_SRC[x[0]].a.split(' and ')[0].split(',')[0] + ', ' + x[1]).join(' · '))}</p></div>`; }).join('');
-  return `<div class="bl-lean ${L.verdict}"><b>Lean ledger.</b> Adds ${lt.inv}; ${lt.ex}.</div>
+  return `${m.stale && m.stale.n ? `<div class="bl-lean worse"><b>${m.stale.n} stale change${m.stale.n > 1 ? 's' : ''}.</b> This design was drawn on an earlier import. Not applied here: ${esc(m.stale.what.join('; '))}${m.stale.n > m.stale.what.length ? '; …' : ''}. <button type="button" class="linkbtn" data-bact="cleanstale">Clean up</button></div>` : ''}<div class="bl-lean ${L.verdict}"><b>Lean ledger.</b> Adds ${lt.inv}; ${lt.ex}.</div>
     <h3>Steps at this level <b>${steps.length}</b></h3>${steps.length ? `<ol class="steps">${steps.map((s, i) => `<li><i>${i + 1}</i><span>${esc(s)}</span></li>`).join('')}</ol>` : '<p class="note">No design changes here yet.</p>'}
     <h3>Decisions <b>${(m.inst || []).length}</b></h3>${decs || '<p class="note">Each pattern you place becomes a decision here, with its door, the ledger and its sources.</p>'}
     ${B.ctx.kind === 'map' ? `<p class="note">${all.length ? `The design has changes at ${all.length} level${all.length > 1 ? 's' : ''}. The Plan tab lists them all, first.` : 'The Plan tab lists every designed level, first.'}</p>` : ''}
@@ -595,6 +617,7 @@ function bAct(a) {
     case 'part': bPush(); bOp({ op: 'add_part', name: 'New part', layer: B.selLayer ?? (n ? n.layer : 0) }, 'you'); B.sel = [m.nodes[m.nodes.length - 1].id]; done(); { const i = document.querySelector('[data-bf="name"]'); if (i) { i.focus(); i.select(); } } return;
     case 'layer': bPush(); bOp({ op: 'add_layer', name: 'New layer', at: B.selLayer != null ? B.selLayer + 1 : m.layers.length }, 'you'); B.selLayer = B.selLayer != null ? B.selLayer + 1 : m.layers.length - 1; B.sel = []; done(); return;
     case 'undo': return bUndo(); case 'redo': return bRedo();
+    case 'cleanstale': bPush(); m.stale = { n: 0, what: [] }; clearTimeout(bSaveT); bSaveNow(); B.ctxKey = ''; return render();
     case 'reset': if (B.ctx.kind === 'map') { if (!confirm('Drop the design at this level and go back to the code as built?')) return; bPush(); B.m = Object.assign(dsApply(bFromMap(B.ctx.level), null), { origin: m.origin }); B.sel = []; return done(); }
       if (confirm('Throw this canvas away and start again?')) { B.m = null; B.ctxKey = ''; try { localStorage.removeItem(blankKey()); } catch (_) {} renderBuilder($('bld')); } return;
     case 'del': bPush(); m.nodes = m.nodes.filter(x => !B.sel.includes(x.id)); m.edges = m.edges.filter(e => !B.sel.includes(e.a) && !B.sel.includes(e.b)); (m.inst || []).forEach(i => Object.keys(i.roles).forEach(k => { i.roles[k] = i.roles[k].filter(id => !B.sel.includes(id)); })); B.sel = []; return done();
@@ -650,6 +673,7 @@ new ResizeObserver(() => { if (bActive() && !B.drag) bDrawFast(); }).observe(doc
 #pat.pl-full .bld,#dgm{flex:1;min-height:0;display:flex;flex-direction:column}
 .bl-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 16px;border-bottom:1px solid var(--line);font-size:12.5px}
 .bl-org{color:var(--tx3);margin-right:6px} .bl-org b{color:var(--tx);font-family:var(--mono);font-weight:600}
+.bl-pill.warn{border-color:var(--bend);color:var(--bend);background:none;cursor:help}
 .bl-pill{font:600 11px var(--mono);padding:3px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--tx2)} .bl-pill.on{border-color:var(--accent);color:var(--accent);background:var(--accent-tint)}
 .bl-lbl{color:var(--tx3);font-size:11.5px;margin-left:6px}
 .bl-btn{border:1px solid var(--line2);background:var(--bg1);border-radius:7px;padding:4px 10px;cursor:pointer;font-size:12.5px;color:var(--tx2)}
