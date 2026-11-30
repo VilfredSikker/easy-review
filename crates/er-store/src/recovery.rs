@@ -367,18 +367,13 @@ impl ArtifactStore {
     /// an error, so a cleanup after a failed archive is safe.
     pub fn remove_backup_dir(&self, scope: &Scope, dir: &RelPath) -> Result<(), StoreError> {
         let guard = self.lock_scope(scope, DEFAULT_LOCK_TIMEOUT)?;
-        let path = checked_below(guard.scope_dir(), dir.as_path())?;
-        match std::fs::remove_dir_all(&path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        self.remove_dir_locked(&guard, dir)
     }
 }
 
 /// Join `relative` below a canonical root, rejecting a symlink on the way.
 /// A missing component ends the walk: nothing below it can exist yet.
-fn checked_below(root: &Path, relative: &Path) -> Result<PathBuf, StoreError> {
+pub(crate) fn checked_below(root: &Path, relative: &Path) -> Result<PathBuf, StoreError> {
     if relative.is_absolute() {
         return Err(StoreError::InvalidPath {
             value: relative.display().to_string(),
