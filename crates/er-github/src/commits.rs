@@ -1,6 +1,7 @@
 //! PR commit listings, local and remote.
 
 use anyhow::{Context, Result};
+use er_core::commit::CommitInfo;
 
 use crate::{default_handle, with_gh_sentence, CliGitHub, GhError};
 
@@ -8,16 +9,13 @@ use crate::{default_handle, with_gh_sentence, CliGitHub, GhError};
 ///
 /// GitHub returns PR commits in chronological order. The desktop scroller
 /// matches GitHub's PR Commits tab by showing newest first.
-pub fn parse_pr_commits_view_json(bytes: &[u8], limit: usize) -> Result<Vec<er_git::CommitInfo>> {
+pub fn parse_pr_commits_view_json(bytes: &[u8], limit: usize) -> Result<Vec<CommitInfo>> {
     let value: serde_json::Value =
         serde_json::from_slice(bytes).context("Failed to parse PR commits JSON")?;
     Ok(parse_pr_commits_view_value(&value, limit))
 }
 
-pub fn parse_pr_commits_view_value(
-    value: &serde_json::Value,
-    limit: usize,
-) -> Vec<er_git::CommitInfo> {
+pub fn parse_pr_commits_view_value(value: &serde_json::Value, limit: usize) -> Vec<CommitInfo> {
     let Some(commits) = value.get("commits").and_then(|v| v.as_array()) else {
         return Vec::new();
     };
@@ -58,7 +56,7 @@ pub fn parse_pr_commits_view_value(
                     .and_then(|n| usize::try_from(n).ok())
             };
             let (adds, dels) = (count("additions"), count("deletions"));
-            Some(er_git::CommitInfo {
+            Some(CommitInfo {
                 hash: oid.to_string(),
                 short_hash: oid.chars().take(7).collect(),
                 subject: commit
@@ -108,7 +106,7 @@ const PR_COMMITS_GRAPHQL: &str =
 /// Parse `gh api graphql --paginate` output for [`PR_COMMITS_GRAPHQL`] — one
 /// JSON document per page, concatenated — into the newest-first list
 /// [`parse_pr_commits_view_value`] produces, each commit with its diffstat.
-pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<er_git::CommitInfo>> {
+pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<CommitInfo>> {
     let mut commits = Vec::new();
     for page in serde_json::Deserializer::from_slice(bytes).into_iter::<serde_json::Value>() {
         let page = page.context("Failed to parse PR commits GraphQL JSON")?;
@@ -150,7 +148,7 @@ impl CliGitHub {
         repo_root: &str,
         number: u64,
         limit: usize,
-    ) -> Result<Vec<er_git::CommitInfo>, GhError> {
+    ) -> Result<Vec<CommitInfo>, GhError> {
         let out = self.run_gh_args(
             &["pr", "view", &number.to_string(), "--json", "commits"],
             Some(repo_root),
@@ -170,7 +168,7 @@ impl CliGitHub {
         repo_root: &str,
         number: u64,
         limit: usize,
-    ) -> Result<(String, Vec<er_git::CommitInfo>), GhError> {
+    ) -> Result<(String, Vec<CommitInfo>), GhError> {
         let out = self.run_gh_args(
             &[
                 "pr",
@@ -202,11 +200,7 @@ impl CliGitHub {
 }
 
 /// Compatibility wrappers for front ends and engine callers.
-pub fn gh_pr_commits(
-    repo_root: &str,
-    number: u64,
-    limit: usize,
-) -> Result<Vec<er_git::CommitInfo>> {
+pub fn gh_pr_commits(repo_root: &str, number: u64, limit: usize) -> Result<Vec<CommitInfo>> {
     default_handle()
         .pr_commits(repo_root, number, limit)
         .map_err(|error| with_gh_sentence(format!("Failed to get PR #{number} commits"), error))
@@ -216,7 +210,7 @@ pub fn gh_pr_base_branch_and_commits(
     repo_root: &str,
     number: u64,
     limit: usize,
-) -> Result<(String, Vec<er_git::CommitInfo>)> {
+) -> Result<(String, Vec<CommitInfo>)> {
     default_handle()
         .pr_base_branch_and_commits(repo_root, number, limit)
         .map_err(|error| with_gh_sentence(format!("Failed to get PR #{number}"), error))
@@ -235,7 +229,7 @@ impl CliGitHub {
         repo: &str,
         number: u64,
         limit: usize,
-    ) -> Result<Vec<er_git::CommitInfo>, GhError> {
+    ) -> Result<Vec<CommitInfo>, GhError> {
         let query = format!("query={PR_COMMITS_GRAPHQL}");
         let owner_arg = format!("owner={owner}");
         let repo_arg = format!("repo={repo}");
@@ -262,12 +256,7 @@ impl CliGitHub {
 ///
 /// On any failure (gh unavailable, no auth, etc.) returns an empty list so the
 /// caller degrades gracefully.
-pub fn gh_pr_commits_remote(
-    owner: &str,
-    repo: &str,
-    number: u64,
-    limit: usize,
-) -> Vec<er_git::CommitInfo> {
+pub fn gh_pr_commits_remote(owner: &str, repo: &str, number: u64, limit: usize) -> Vec<CommitInfo> {
     default_handle()
         .commits_remote(owner, repo, number, limit)
         .unwrap_or_default()

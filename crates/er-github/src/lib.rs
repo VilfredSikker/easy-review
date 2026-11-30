@@ -385,20 +385,20 @@ pub trait GitHub: Send + Sync {
         repo_root: &str,
         number: u64,
         limit: usize,
-    ) -> Result<Vec<er_git::CommitInfo>, GhError>;
+    ) -> Result<Vec<er_core::commit::CommitInfo>, GhError>;
     fn pr_base_branch_and_commits(
         &self,
         repo_root: &str,
         number: u64,
         limit: usize,
-    ) -> Result<(String, Vec<er_git::CommitInfo>), GhError>;
+    ) -> Result<(String, Vec<er_core::commit::CommitInfo>), GhError>;
     fn commits_remote(
         &self,
         owner: &str,
         repo: &str,
         number: u64,
         limit: usize,
-    ) -> Result<Vec<er_git::CommitInfo>, GhError>;
+    ) -> Result<Vec<er_core::commit::CommitInfo>, GhError>;
 
     fn ensure_installed(&self) -> Result<(), GhError>;
     fn list_participating_notifications(&self) -> Result<Vec<GhNotification>, GhError>;
