@@ -10,6 +10,7 @@ use crate::{
     BranchPrProbe, CheckRun, CreatedComment, GhNotification, GitHubComment, IssueComment,
     NewLineComment, PrCommentBundle, PrLookup, PrOverviewData, PrStatusBundle, ReviewThreadState,
 };
+use er_core::commit::CommitInfo;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -81,9 +82,9 @@ struct FakeState {
     pr_diff: Option<Result<String, GhError>>,
     commit_shas_remote: Option<Result<(String, String), GhError>>,
     file_at_ref: Option<Result<Vec<u8>, GhError>>,
-    pr_commits: Option<Result<Vec<er_git::CommitInfo>, GhError>>,
-    pr_base_branch_and_commits: Option<Result<(String, Vec<er_git::CommitInfo>), GhError>>,
-    commits_remote: Option<Result<Vec<er_git::CommitInfo>, GhError>>,
+    pr_commits: Option<Result<Vec<CommitInfo>, GhError>>,
+    pr_base_branch_and_commits: Option<Result<(String, Vec<CommitInfo>), GhError>>,
+    commits_remote: Option<Result<Vec<CommitInfo>, GhError>>,
     ensure_installed: Option<Result<(), GhError>>,
     list_participating_notifications: Option<Result<Vec<GhNotification>, GhError>>,
     pr_base_branch: Option<Result<String, GhError>>,
@@ -491,7 +492,7 @@ impl FakeGitHub {
     }
 
     #[must_use]
-    pub fn with_pr_commits(self, value: Result<Vec<er_git::CommitInfo>, GhError>) -> Self {
+    pub fn with_pr_commits(self, value: Result<Vec<CommitInfo>, GhError>) -> Self {
         self.lock().pr_commits = Some(value);
         self
     }
@@ -499,14 +500,14 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_pr_base_branch_and_commits(
         self,
-        value: Result<(String, Vec<er_git::CommitInfo>), GhError>,
+        value: Result<(String, Vec<CommitInfo>), GhError>,
     ) -> Self {
         self.lock().pr_base_branch_and_commits = Some(value);
         self
     }
 
     #[must_use]
-    pub fn with_commits_remote(self, value: Result<Vec<er_git::CommitInfo>, GhError>) -> Self {
+    pub fn with_commits_remote(self, value: Result<Vec<CommitInfo>, GhError>) -> Self {
         self.lock().commits_remote = Some(value);
         self
     }
@@ -1366,7 +1367,7 @@ impl GitHub for FakeGitHub {
         repo_root: &str,
         number: u64,
         limit: usize,
-    ) -> Result<Vec<er_git::CommitInfo>, GhError> {
+    ) -> Result<Vec<CommitInfo>, GhError> {
         self.record(format!(
             "pr_commits(repo_root={repo_root:?}, number={number:?}, limit={limit:?})"
         ))
@@ -1380,7 +1381,7 @@ impl GitHub for FakeGitHub {
         repo_root: &str,
         number: u64,
         limit: usize,
-    ) -> Result<(String, Vec<er_git::CommitInfo>), GhError> {
+    ) -> Result<(String, Vec<CommitInfo>), GhError> {
         self.record(format!(
             "pr_base_branch_and_commits(repo_root={repo_root:?}, number={number:?}, limit={limit:?})"
         ))
@@ -1395,7 +1396,7 @@ impl GitHub for FakeGitHub {
         repo: &str,
         number: u64,
         limit: usize,
-    ) -> Result<Vec<er_git::CommitInfo>, GhError> {
+    ) -> Result<Vec<CommitInfo>, GhError> {
         self.record(format!(
             "commits_remote(owner={owner:?}, repo={repo:?}, number={number:?}, limit={limit:?})"
         ))
