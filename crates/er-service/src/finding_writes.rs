@@ -3,8 +3,6 @@
 //! then reads its readers' AI state again, so the workspace stays the one
 //! writer of the AI section.
 
-use std::path::Path;
-
 use er_engine::ai;
 
 use crate::handle::WorkspaceError;
@@ -141,11 +139,63 @@ pub(crate) fn delete_diagram(ctx: &TabContext, id: &str) -> Result<(), Workspace
     if !ai::is_safe_diagram_id(id) {
         return Err(WorkspaceError::Failed(format!("Invalid diagram id: {id}")));
     }
-    let path = Path::new(&ctx.er_dir)
-        .join("diagrams")
-        .join(format!("{id}.json"));
-    if path.exists() {
-        std::fs::remove_file(&path).map_err(|error| failed("Failed to delete diagram", error))?;
+    let delete_failed = |error| failed("Failed to delete diagram", error);
+    let scope = er_store::Scope::dir(&ctx.er_dir).map_err(delete_failed)?;
+    let slot =
+        er_store::DiagramId::new(id).map_err(|error| failed("Failed to delete diagram", error))?;
+    let key = er_store::ArtifactKey::<ai::ErDiagram>::new(scope, slot).map_err(delete_failed)?;
+    let store = er_engine::store_registry::store();
+    // An absent diagram has nothing to delete, and the lock would create the
+    // bucket it is taken in.
+    if store.exists(&key) {
+        store.delete(&key).map_err(delete_failed)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn context(bucket: &std::path::Path) -> TabContext {
+        TabContext {
+            er_dir: bucket.to_string_lossy().into_owned(),
+            comments_dir: bucket.to_string_lossy().into_owned(),
+            is_remote: false,
+            repo_root: "/repo".to_string(),
+            base_branch: "main".to_string(),
+            scope: "branch".to_string(),
+            remote_repo: None,
+            pr_number: None,
+            pr_head_ref: None,
+            local_branch_view: None,
+            checkout_root: None,
+            branch_diff_hash: String::new(),
+            diff_hash: String::new(),
+        }
+    }
+
+    /// A diagram delete removes that diagram's file and no other; a missing
+    /// diagram is no error and creates no bucket.
+    #[test]
+    fn a_diagram_delete_removes_only_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        er_engine::storage::with_test_storage_root(dir.path(), || {
+            let bucket = dir.path().join("bucket");
+            std::fs::create_dir_all(bucket.join("diagrams")).unwrap();
+            for file in ["diagrams/flows.json", "diagrams/kept.json"] {
+                std::fs::write(bucket.join(file), "{}").unwrap();
+            }
+
+            delete_diagram(&context(&bucket), "flows").unwrap();
+            assert!(!bucket.join("diagrams/flows.json").exists());
+            assert!(bucket.join("diagrams/kept.json").exists());
+            delete_diagram(&context(&bucket), "flows").unwrap();
+
+            let missing = dir.path().join("missing");
+            delete_diagram(&context(&missing), "flows").unwrap();
+            assert!(!missing.exists(), "the delete created the bucket");
+            assert!(delete_diagram(&context(&bucket), "../flows").is_err());
+        });
+    }
 }

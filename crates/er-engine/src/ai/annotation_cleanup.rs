@@ -17,10 +17,12 @@ pub fn cleanup_questions_and_notes(er_dir: &str) -> Result<(), StoreError> {
         &er_store::ArtifactKey::<ErQuestions>::new(scope.clone(), ())?,
     )?;
     store.delete_locked(&guard, &er_store::ArtifactKey::<ErNotes>::new(scope, ())?)?;
-    // The `.prev.json` backups stay plain files.
-    let base = std::path::Path::new(er_dir);
-    let _ = std::fs::remove_file(base.join("questions.prev.json"));
-    let _ = std::fs::remove_file(base.join("notes.prev.json"));
+    // The `.prev.json` backups are no store kind, so they go by name.
+    for backup in ["questions.prev.json", "notes.prev.json"] {
+        if let Ok(file) = er_store::RelPath::new(backup) {
+            let _ = store.delete_text_locked(&guard, &file);
+        }
+    }
     Ok(())
 }
 
