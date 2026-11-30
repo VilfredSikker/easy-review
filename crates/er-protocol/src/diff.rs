@@ -3,11 +3,6 @@ use ts_rs::TS;
 
 use crate::MatchedRiskRule;
 
-/// One open tab's diff: the file list in the order the list shows it, and
-/// what the toolbar and header read about it.
-///
-/// A key the registry lists but no workspace has loaded answers this empty at
-/// version 0; the push after the load brings the rows.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct TabDiff {
     pub mode: String,
@@ -87,7 +82,6 @@ pub struct FileRow {
     #[ts(type = "number")]
     pub question_count: u64,
     pub is_lazy_stub: bool,
-    /// The file's position in the whole diff, which file commands name.
     #[ts(type = "number")]
     pub source_index: u64,
     pub cache_key: String,

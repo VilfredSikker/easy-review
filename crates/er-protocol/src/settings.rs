@@ -109,8 +109,6 @@ pub struct AiModel {
     pub args: Option<String>,
 }
 
-/// The provider and model pairs each review-flow stage may run, in the order
-/// assignment rotates through them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ReviewModelGroups {
     pub fast: Vec<ReviewModelRef>,
@@ -144,7 +142,6 @@ pub struct UninstallTarget {
 pub enum ConfigFieldValue {
     Bool(bool),
     String(String),
-    // JSON over IPC delivers a number, never a BigInt; config numbers are small.
     Number(#[ts(type = "number")] u64),
 }
 

@@ -53,8 +53,6 @@ pub enum Command {
         remote_repo: Option<String>,
         paths: Vec<String>,
     },
-    /// Saves the default AI provider and model, and the effort when one is
-    /// named. Every pick saves: there is no session-only pick on the wire.
     SetAiSelection {
         provider_id: String,
         model_id: Option<String>,
@@ -257,10 +255,6 @@ pub enum Command {
         path: String,
         compacted: bool,
     },
-    /// Adds a question on a diff line of the tab the page painted, whichever
-    /// tab is active. Refused when the tab shows another view than `view`,
-    /// the one `annotations(tab)` named. `client_id` is the id of the row
-    /// the page painted; the `Ack`'s `created` is the row's id.
     AddQuestion {
         tab: TabKey,
         view: PaintedView,
@@ -386,8 +380,6 @@ pub enum Command {
         view: PaintedView,
         id: String,
     },
-    /// Adds a browser annotation to the view bucket. `client_id` is the row's
-    /// id, which starts `ui-`; the `Ack`'s `created` is the id it took.
     AddUiAnnotation {
         tab: TabKey,
         view: PaintedView,
@@ -574,10 +566,6 @@ pub enum Command {
         pr: PrTarget,
         action: PrAction,
     },
-    /// Controls the review flow on `er_dir`, the bucket the page painted for
-    /// `tab`. A control other than acceptance is refused when the tab's
-    /// content shows another bucket. Accepting answers in `created` how
-    /// many findings it took.
     ReviewFlow {
         tab: TabKey,
         er_dir: String,
@@ -645,10 +633,6 @@ pub struct ProjectReviewSettingsPatch {
     pub review_ignore_glob_remove: Option<u32>,
 }
 
-/// A command was applied.
-///
-/// It names the versions the command moved, so the frontend refetches them
-/// as soon as the answer arrives instead of waiting for the push.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Ack {

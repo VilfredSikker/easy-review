@@ -8,8 +8,6 @@ pub struct Annotations {
     pub ai: AiAnnotations,
     pub tour: Tour,
     pub other_bucket: Option<OtherBucket>,
-    /// The view these annotations were read in. A write the page paints from
-    /// them sends it back, and is refused once the tab shows another view.
     pub view: crate::PaintedView,
 }
 
@@ -207,7 +205,6 @@ pub struct TriageReviewUpdate {
     pub created_at: String,
 }
 
-/// The review checklist, in file order: an item's index is its toggle address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Checklist {
     pub items: Vec<ChecklistItem>,

@@ -1,9 +1,3 @@
-//! The JSON each wire type puts on the wire, pinned both ways.
-//!
-//! A serialize-then-deserialize of one type passes whatever its field names
-//! are, so each case compares against a literal: a rename on the Rust side
-//! fails here before the frontend sees a missing field.
-
 use er_protocol::{
     Ack, AvailableBranches, AvailablePrs, Branch, Branches, BrowserLayout, BrowserView, Command,
     ConfigFieldValue, ErError, ErErrorKind, Inbox, InboxItem, InboxTarget, ModelUpsert, Notice,
@@ -264,8 +258,6 @@ fn the_session_commands_are_tagged_and_carry_no_persist_flag() -> serde_json::Re
     )
 }
 
-/// JSON over IPC delivers numbers, so a 64-bit key or version must not be
-/// typed `bigint` in TypeScript, which ts-rs does for `u64` by default.
 #[test]
 fn wire_integers_are_typescript_numbers() {
     let cfg = Config::new();

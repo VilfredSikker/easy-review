@@ -15,13 +15,9 @@ pub enum OpenSourceKind {
     NeedsCheckout,
 }
 
-/// Which commit introduced or removed each changed line of one file.
-/// Asked per file, never pushed: blame is a git call per file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LineCommits {
     pub path: String,
-    /// The file row's `cache_key` it was computed for, so a reply for hunks
-    /// the page no longer shows can be dropped.
     pub cache_key: String,
     pub unavailable: Option<String>,
     pub commits: Vec<String>,
@@ -37,11 +33,6 @@ pub struct BlameSpan {
     pub commit: u32,
 }
 
-/// What the review export includes. Every field may be left out: a category
-/// toggle left out is on, apart from `include_checklist` and
-/// `only_unresolved`, which are off. An `include_*_ids` list keeps only the
-/// items it names; an `exclude_*_ids` list drops the items it names, which
-/// lets the page leave out an item without listing the ones it never sees.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(optional_fields)]

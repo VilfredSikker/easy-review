@@ -1,10 +1,6 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// One open tab's pull request: the card and the stack.
-///
-/// A key the registry lists but no workspace has loaded answers this empty at
-/// version 0, as `diff(tab)` does.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct TabPr {
     pub pr: Option<PrCard>,
@@ -132,8 +128,6 @@ pub struct StatusReviewer {
     pub state: Option<String>,
 }
 
-/// The PR a card action was clicked on. The action runs only while it is
-/// still the PR the tab's card shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct PrTarget {
     pub owner: String,
@@ -149,8 +143,6 @@ pub enum PrAction {
         method: MergeMethod,
         auto: bool,
         admin: bool,
-        /// The head of the diff the page showed; GitHub refuses the merge
-        /// when the branch moved since.
         expected_head: String,
         delete_branch: bool,
     },

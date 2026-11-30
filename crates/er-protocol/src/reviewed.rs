@@ -8,8 +8,6 @@ pub struct TabReviewed {
     pub reviewed_count: u64,
     #[ts(type = "number")]
     pub total_count: u64,
-    /// The view these marks were read in. A write that paints from them sends
-    /// it back, and the backend refuses it once the tab shows another view.
     pub view: PaintedView,
 }
 

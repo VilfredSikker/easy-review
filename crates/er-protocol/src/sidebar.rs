@@ -1,10 +1,6 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The registered projects in sidebar order.
-///
-/// Whether a project is the active one is left out: the frontend derives it
-/// from the `tabs` resource, so a tab switch moves no sidebar version.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Projects {
@@ -23,11 +19,6 @@ pub struct Project {
     pub review_ignore_globs: Vec<String>,
 }
 
-/// One project's branches, from the metadata cache.
-///
-/// Which branch is current is left out: for the project the active tab
-/// shows it is the branch that tab views, and otherwise the checkout's
-/// branch, which `current_branch` carries.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Branches {
@@ -43,23 +34,14 @@ pub struct Branch {
     pub upstream: Option<String>,
     pub is_merged: bool,
     pub worktree_path: Option<String>,
-    /// The open pull request whose head is this branch, when there is one.
-    // JSON over IPC delivers a number, never a BigInt; PR numbers stay below 2^53.
     #[ts(type = "number | null")]
     pub pr_number: Option<u64>,
 }
 
-/// One remote's cached pull requests, and each project's lists of them.
-///
-/// The value moves whenever any row field moves, `head_oid` included. How
-/// old the fetch is, and so whether it is stale, is left to the frontend:
-/// an age in the value would move it on every read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Prs {
     pub rows: Vec<PrRow>,
-    /// When the remote's list was last fetched, in ms since the epoch.
-    // JSON over IPC delivers a number, never a BigInt; epoch ms stay below 2^53.
     #[ts(type = "number | null")]
     pub fetched_at_ms: Option<u64>,
     pub projects: Vec<ProjectPrs>,
@@ -110,11 +92,6 @@ pub struct AvailablePrs {
     pub prs: Vec<PrRow>,
 }
 
-/// The worktrees of the repository at one root, as `git worktree list`
-/// gives them, dismissed branches and detached checkouts included.
-///
-/// Which one is current is left out: the frontend compares each path with
-/// the root its tab shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Worktrees {
@@ -139,15 +116,10 @@ pub struct AvailableBranches {
     pub branches: Vec<String>,
 }
 
-/// The inbox, built on the server: the items newest first with the kinds the
-/// person hid left out, how many of those are unread, and when the PR sweep
-/// last ran. The frontend shows the count and never counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Inbox {
     pub items: Vec<InboxItem>,
-    /// The unread items among `items`.
-    // JSON over IPC delivers a number, never a BigInt; the inbox keeps 200 items.
     #[ts(type = "number")]
     pub unread_count: u64,
     #[ts(type = "number")]

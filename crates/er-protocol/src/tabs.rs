@@ -48,8 +48,6 @@ pub enum BrowserLayout {
     Fullscreen,
 }
 
-/// What the sidebar row knew about a PR when the pointer rested on it: the
-/// open cache keeps a prefetched diff only while these still match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PrOpenHint {

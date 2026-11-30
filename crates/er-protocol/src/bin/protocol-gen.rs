@@ -1,12 +1,4 @@
-//! Writes the TypeScript for every wire type into one directory, and
-//! optionally a barrel that re-exports them.
-//!
-//! Usage: `protocol-gen <directory> [<barrel>]`. Files a previous run wrote in
-//! the directory are removed first, so a type that left the crate leaves no
-//! file behind. The barrel imports from `./protocol/generated/`, the
-//! directory's place beside desktop-ui's `lib/types.ts`, wherever either is
-//! written, so a check that writes both to a temporary place compares the
-//! same text.
+//! ADR 0072
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -46,8 +38,6 @@ fn main() -> ExitCode {
 fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(dir)?;
     remove_generated(dir)?;
-    // An explicit config, so the caller's TS_RS_* variables cannot change
-    // what is written.
     let cfg = Config::new().with_out_dir(dir);
     TabKey::export_all(&cfg)?;
     ResourceVersion::export_all(&cfg)?;
