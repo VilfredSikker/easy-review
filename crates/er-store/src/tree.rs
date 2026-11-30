@@ -12,7 +12,8 @@ use crate::store::ArtifactStore;
 
 impl ArtifactStore {
     /// The entries directly in `dir`, as paths below the scope. A missing
-    /// directory has none.
+    /// directory has none, and an entry whose name no `RelPath` takes is
+    /// skipped, so one odd name does not hide the rest from a cleanup.
     pub fn list_dir_locked(
         &self,
         guard: &ScopeGuard,
@@ -26,7 +27,9 @@ impl ArtifactStore {
         };
         let mut found = Vec::new();
         for entry in entries {
-            found.push(RelPath::new(dir.as_path().join(entry?.file_name()))?);
+            if let Ok(file) = RelPath::new(dir.as_path().join(entry?.file_name())) {
+                found.push(file);
+            }
         }
         Ok(found)
     }
@@ -98,6 +101,7 @@ mod tests {
         let (_root, bucket, outside) = bucket_and_outside();
         std::fs::create_dir_all(bucket.join("experts")).unwrap();
         std::fs::write(bucket.join("experts/a.prev.json"), "{}").unwrap();
+        std::fs::write(bucket.join("experts/odd\\name.json"), "{}").unwrap();
         symlink(&outside, bucket.join("linked")).unwrap();
         let store = ArtifactStore::new(&bucket);
         let guard = store
@@ -147,5 +151,24 @@ mod tests {
         assert!(!store.remove_link_locked(&guard, &rel("experts")).unwrap());
         assert!(bucket.join("experts").is_dir());
         assert!(!store.remove_link_locked(&guard, &rel("missing")).unwrap());
+    }
+
+    #[test]
+    fn a_link_below_a_linked_parent_is_refused_and_stays() {
+        let (_root, bucket, outside) = bucket_and_outside();
+        symlink(outside.join("keep.json"), outside.join("back")).unwrap();
+        symlink(&outside, bucket.join("linkdir")).unwrap();
+        let store = ArtifactStore::new(&bucket);
+        let guard = store
+            .lock_scope(&Scope::dir(&bucket).unwrap(), DEFAULT_LOCK_TIMEOUT)
+            .unwrap();
+
+        assert!(store
+            .remove_link_locked(&guard, &rel("linkdir/back"))
+            .is_err());
+        assert!(std::fs::symlink_metadata(outside.join("back"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 }
