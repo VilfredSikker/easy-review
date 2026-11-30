@@ -434,6 +434,22 @@ const real = id => id.startsWith('g:') ? id.slice(2) : id;
 const nameOf = id => byId[real(id)] ? byId[real(id)].name : id;
 const fullName = id => segs(id).map((_, i, s) => byId[s.slice(0, i + 1).join('/')].name).join(' › ') || byId[''].name;
 const isEx = c => c === 'break' || c === 'bend';
+// where each layer name came from: 'declared' in architecture.json, 'inferred' from import direction, or 'map' for a row er Map adds itself (outside systems)
+const layerSrc = V => V.layerSrc || (V.layers || []).map(() => V.source && V.source.kind === 'declared' ? 'declared' : 'inferred');
+const layerCounts = V => layerSrc(V).reduce((o, s) => (o[s] = (o[s] || 0) + 1, o), { declared: 0, inferred: 0, map: 0 });
+const layerList = V => (V.layers || []).map((name, i) => ({ name, source: layerSrc(V)[i] }));
+const layerPhrase = V => { const c = layerCounts(V); return [c.declared ? c.declared + ' declared' : '', c.inferred ? c.inferred + ' inferred from imports' : '', c.map ? (c.map === 1 ? 'one' : c.map) + ' for outside systems' : ''].filter(Boolean).join(', '); };
+/* Commands down, events up: a sends commands (ipc) to b and b pushes events back. The loop precedence in build() and the
+   cmd pattern both read their pairs from here, so the two cannot disagree about which references form one. */
+function cmdPairs(list, get) { const out = []; for (const a of list) { if (a.boundary || !a.kinds.ipc) continue; const b = get(a.to + '>' + a.from); if (b && !b.boundary && b.kinds.event) out.push([a, b]); } return out; }
+// the ADR lines that name every event in a reference, or null when any of its references is not an event an ADR names
+function adrCover(g) {
+  if (!g.leaves.length || !g.leaves.every(l => l.kind === 'event' && l.adr && (l.adrW || 0) >= l.w)) return null;
+  const at = new Set(), names = new Set(); g.leaves.forEach(l => Object.entries(l.adr).forEach(([nm, a]) => { names.add(nm); a.forEach(x => at.add(x)); }));
+  return { at: [...at].sort(), names: [...names].sort() };
+}
+// the code behind each back-reference of a loop: [file, lines, references]
+function loopSites(vw, t) { return t.back.map(k => vw.items.get(k)).filter(Boolean).map(it => ({ from: it.from, to: it.to, w: it.w, files: evData(it).FF.map(([f, [n, ls]]) => [f, [...new Set(ls)].sort((a, b) => a - b), n]) })); }
 
 /* Project rules: decisions written down for one repository (any branch, any import), so the map treats a reference
    as allowed instead of broken. Stored in this browser; they can be copied into architecture.json as exceptions. */
@@ -499,9 +515,14 @@ function build(viewId, edges) {
     g.w += ed.w; g.leaves.push(ed); g.kinds[ed.kind] = (g.kinds[ed.kind] || 0) + ed.w;
     const rk = c => ({ break: 3, bend: 2, ok: 1, sanc: 0 })[c.verdict] || 1; if ((cls.verdict !== 'sanc' && g.cls.verdict === 'sanc') || (cls.verdict !== 'sanc' && rk(cls) > rk(g.cls))) g.cls = cls;
   }
-  // events that answer commands coming down are the commands-down/events-up pattern, not a loop
-  for (const g of aggs.values()) { if (g.boundary || g.cls.verdict === 'sanc') continue; const ks = Object.keys(g.kinds); if (!ks.length || ks.some(k => k !== 'event')) continue; const r = aggs.get(g.to + '>' + g.from); if (!r || !r.kinds.ipc) continue;
-    g.cls = { dir: g.cls.dir, verdict: 'sanc', short: 'Events back up', reason: `${nameOf(g.from)} answers the commands ${nameOf(g.to)} sends down with events. That is the commands-down, events-up pattern, so it is allowed and not counted as a loop. Write a project rule to name the decision behind it.`, rule: 'Commands down, events up', evup: true }; }
+  // precedence: events in a command/event pair that an ADR names flow up on purpose, so they close no loop
+  for (const [, b] of cmdPairs([...aggs.values()], k => aggs.get(k))) {
+    if (b.cls.verdict === 'sanc') continue;
+    const c = adrCover(b);
+    if (c) b.cls = Object.assign({}, b.cls, { verdict: 'sanc', short: 'Allowed on purpose', reason: `${c.at.join(', ')} name${c.at.length > 1 ? '' : 's'} ${c.names.join(', ')}, so these events flow up on purpose.`, rule: 'A recorded decision (ADR)', adr: c.at });
+    // nothing on record: still intentional by shape, so it is listed under its own label and left out of the loop counts
+    else if (b.leaves.every(l => l.kind === 'event')) b.cls = Object.assign({}, b.cls, { verdict: 'sanc', short: 'Intentional, not on record', reason: `${nameOf(b.from)} answers the commands ${nameOf(b.to)} sends down with events. No ADR names these events and no exception or project rule allows them yet, so this is listed as intentional and left out of the loop counts.`, rule: 'Commands down, events up', evup: true, unrecorded: true });
+  }
   // tangles: strongly connected sets among this level's own parts; mark the references that close them
   const internal = [...aggs.values()].filter(g => !g.boundary && g.cls.verdict !== 'sanc');
   const tangles = sccs(internal).map((c, ti) => {
@@ -555,7 +576,7 @@ function patterns(vw) {
   if (total >= 20) {
     const m = vw.mAfter, declared = V.source.kind === 'declared', dirW = d => inner.filter(i => d.includes(i.cls.dir) && i.cls.verdict !== 'sanc').reduce((s, i) => s + i.w, 0), down = dirW(['down', 'skip']) / total, up = dirW(['up']) / total;
     const side = dirW(['side']) / total, st = up > .1 ? 'against' : up > .02 || side > .3 ? 'partly' : 'holds';
-    out.push({ id: 'layers', glyph: 'layers', name: declared ? 'Layered, as declared' : 'Layered', st, ev: `${Math.round(down * 100)}% of ${total.toLocaleString()} references point down through ${V.layers.length} layers${dirW(['side']) ? `, ${Math.round(dirW(['side']) / total * 100)}% move sideways` : ''}${up ? `, ${Math.max(1, Math.round(up * 100))}% point back up` : ', none point up'}${m.sanc ? `, ${Math.max(1, Math.round(m.sanc / total * 100))}% flow up on purpose` : ''}.${side > .3 ? ' The layers are coarse: much of the traffic stays inside one of them.' : ''}${!declared ? ' These layers are inferred from who uses whom, not declared, so "up" and "sideways" are estimates.' : ''}`, nodes: [], keys: inner.filter(i => i.cat === 'follow').map(i => i.key) });
+    out.push({ id: 'layers', layerSource: layerCounts(V), glyph: 'layers', name: declared ? 'Layered, as declared' : 'Layered', st, ev: `${Math.round(down * 100)}% of ${total.toLocaleString()} references point down through ${V.layers.length} layers (${layerPhrase(V)})${dirW(['side']) ? `, ${Math.round(dirW(['side']) / total * 100)}% move sideways` : ''}${up ? `, ${Math.max(1, Math.round(up * 100))}% point back up` : ', none point up'}${m.sanc ? `, ${Math.max(1, Math.round(m.sanc / total * 100))}% flow up on purpose` : ''}.${side > .3 ? ' The layers are coarse: much of the traffic stays inside one of them.' : ''}${!declared ? ' These layers are inferred from who uses whom, not declared, so "up" and "sideways" are estimates.' : ''}`, nodes: [], keys: inner.filter(i => i.cat === 'follow').map(i => i.key) });
   }
   // service layer adoption (declared: one part alone in the row under the top)
   if (V.source.kind === 'declared' && V.id === '' && V.layers.length >= 4) {
@@ -634,16 +655,19 @@ function patterns(vw) {
     if (ok) roles.set(top[0], 'bridge');
   }
   // commands down, events up
-  for (const a of inner) {
-    const b = vw.items.get(a.to + '>' + a.from);
-    if (a.kinds.ipc && b && b.kinds.event) out.push({ id: 'cmd', glyph: 'updown', name: 'Commands down, events up', st: 'holds', ev: `${nameOf(a.from)} sends ${a.w} commands down to ${nameOf(a.to)}; ${nameOf(a.to)} pushes ${b.w} events back up. ${(why => why ? 'The upward flow is allowed: ' + why : 'The upward flow is this pattern working as intended, so it is not counted as a loop. Write a project rule to record the decision behind it.')((b.leaves.find(l => l.sanc) || {}).sanc || ((b.leaves.map(prjMatch).find(Boolean)) || {}).why || '')}`, nodes: [a.from, a.to], keys: [a.key, b.key] });
+  // the pair is the pattern either way; the entry cites what records it, and an unrecorded pair is also listed as an intentional loop
+  for (const [a, b] of cmdPairs(inner, k => vw.items.get(k))) {
+    const rec = b.cls.verdict === 'sanc' && !b.cls.unrecorded ? b.cls.reason : '', open = !!b.cls.unrecorded;
+    out.push({ id: 'cmd', glyph: 'updown', name: 'Commands down, events up', st: rec || open ? 'holds' : 'partly', ev: `${nameOf(a.from)} sends ${a.w} commands down to ${nameOf(a.to)}; ${nameOf(a.to)} pushes ${b.w} events back up. ${rec ? 'On record: ' + rec : open ? 'Not on record yet: an ADR naming these events, or a project rule, would record the decision.' : 'Other references go up too, so this pair closes a loop.'}`, nodes: [a.from, a.to], keys: [a.key, b.key] });
+    if (open) { const sites = [{ from: b.from, to: b.to, w: b.w, files: evData(b).FF.map(([f, [n, ls]]) => [f, [...new Set(ls)].sort((x, y) => x - y), n]) }], where = sites[0].files.slice(0, 3).map(f => f[0] + ':' + f[1].join(','));
+      out.push({ id: 'evloop:' + b.key, glyph: 'knot', name: 'Loop through events', label: 'Intentional', st: 'neutral', ev: `${nameOf(a.from)} and ${nameOf(a.to)} reach each other only because ${nameOf(a.to)} answers commands with events. Marked intentional and left out of the loop counts; it stays listed until an ADR or project rule records it.${where.length ? ' Events sent from ' + where.join('; ') + '.' : ''}`, nodes: [a.from, a.to], keys: [b.key], sites }); }
   }
   // tangles
   vw.tangles.forEach((t, i) => {
-    const bw = t.back.reduce((s, k) => s + vw.items.get(k).w, 0), single = t.back.filter(k => vw.items.get(k).w <= 2).length;
+    const bw = t.back.reduce((s, k) => s + vw.items.get(k).w, 0), single = t.back.filter(k => vw.items.get(k).w <= 2).length, sites = loopSites(vw, t), where = sites.flatMap(s => s.files.slice(0, 1).map(f => f[0] + ':' + f[1].join(','))).slice(0, 3);
     out.push({ id: 'tangle:' + i, glyph: 'knot', name: t.nodes.length > 2 ? 'Tangle (cyclic dependencies)' : 'Loop', st: 'against',
-      ev: `${t.nodes.length > 4 ? t.nodes.length + ' parts' : t.nodes.map(nameOf).join(', ')} can all reach each other, so none can change or move alone. ${t.back.length} back-reference${t.back.length > 1 ? 's' : ''} (${bw} reference${bw === 1 ? '' : 's'} in all) close${t.back.length > 1 ? '' : 's'} the loop${single ? `; ${single} of them ${single > 1 ? 'are' : 'is'} one or two references` : ''}.${!vw.V.source || vw.V.source.kind !== 'declared' ? ' The loop is real; which references count as the back ones is a guess, because the layers here are inferred.' : ''}`,
-      nodes: t.nodes, keys: t.keys });
+      ev: `${t.nodes.length > 4 ? t.nodes.length + ' parts' : t.nodes.map(nameOf).join(', ')} can all reach each other, so none can change or move alone. ${t.back.length} back-reference${t.back.length > 1 ? 's' : ''} (${bw} reference${bw === 1 ? '' : 's'} in all) close${t.back.length > 1 ? '' : 's'} the loop${single ? `; ${single} of them ${single > 1 ? 'are' : 'is'} one or two references` : ''}.${!vw.V.source || vw.V.source.kind !== 'declared' ? ' The loop is real; which references count as the back ones is a guess, because the layers here are inferred.' : ''}${where.length ? ` Closed in ${where.join('; ')}.` : ''}`,
+      nodes: t.nodes, keys: t.keys, sites });
   });
   // no loops (worth saying when true)
   if (!vw.tangles.length && inner.length >= 4) out.push({ id: 'acyclic', glyph: 'check', name: 'No loops', st: 'holds', ev: S === SNAPS.v1 && V.id === '' ? 'Nothing here imports in a circle. Between crates, Cargo refuses to build one, so the split enforces it.' : 'Nothing at this level imports in a circle.', nodes: [], keys: [] });
@@ -1293,7 +1317,7 @@ function importArch(j) {
   const byPart = new Map(); files.forEach((f, i) => { if (!byPart.has(f[1])) byPart.set(f[1], []); byPart.get(f[1]).push(i); });
   const groups = new Map((M.groups || []).map(g => [g.id, g])), gfull = id => { const g = groups.get(id); return g && g.group && groups.has(g.group) && g.group !== id ? gfull(g.group) + '/' + id : id; }, full = new Map(j.parts.map(p => [p.id, p.group && groups.has(p.group) ? gfull(p.group) + '/' + p.id : p.id])), fid = x => full.get(slugId(x)) || (groups.has(slugId(x)) ? gfull(slugId(x)) : slugId(x));
   const nodeOf = [], parts = [], gnodes = new Map();
-  for (const g of groups.values()) { const pl = g.group && groups.has(g.group) ? (groups.get(g.group).layers || []) : declared ? M.layers : [], li = pl.indexOf(g.layer); gnodes.set(g.id, { id: gfull(g.id), parentG: g.group && groups.has(g.group) ? g.group : null, name: g.name, layer: li < 0 ? 0 : li, kind: 'group', desc: g.description || '', layers: g.layers.length ? g.layers : ['Parts'], source: { kind: 'declared', text: `Declared as a group in ${M.file || 'architecture.json'}.` }, ruleText: ['Dependencies point down the layers declared for this group.'], children: [] }); }
+  for (const g of groups.values()) { const pl = g.group && groups.has(g.group) ? (groups.get(g.group).layers || []) : declared ? M.layers : [], li = pl.indexOf(g.layer); gnodes.set(g.id, { id: gfull(g.id), parentG: g.group && groups.has(g.group) ? g.group : null, name: g.name, layer: li < 0 ? 0 : li, kind: 'group', desc: g.description || '', layers: g.layers.length ? g.layers : ['Parts'], layerSrc: g.layers.length ? g.layers.map(() => 'declared') : ['map'], source: { kind: 'declared', text: `Declared as a group in ${M.file || 'architecture.json'}.` }, ruleText: ['Dependencies point down the layers declared for this group.'], children: [] }); }
   for (const p of j.parts) {
     const list = byPart.get(p.id) || []; if (!list.length) continue;
     const g = p.group && gnodes.get(p.group), lnames = g ? g.layers : declared ? M.layers : null;
@@ -1322,8 +1346,11 @@ function importArch(j) {
   leafParts.forEach(p => { if (p.children) { p.layers = layerKids(p.children, p.id, fedges); p.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; p.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
   // part-level edges and evidence
   const partOfFile = i => full.get(files[i][1]) || files[i][1], pe = new Map(), ev = {}, evx = {};
+  // which event names an ADR names (from the extractor's adrs), counted onto each part-level event edge
+  const adrOf = new Map(); (j.adrs || []).forEach(([p, , ns]) => ns.forEach(([nm, ln]) => { if (!adrOf.has(nm)) adrOf.set(nm, []); adrOf.get(nm).push(p + ':' + ln); }));
+  const adrCount = (r, syms) => syms.forEach(([s, c]) => { const m = /^emit\("(.+)"\)$/.exec(s), at = m && adrOf.get(m[1]); if (at) { r.adrW = (r.adrW || 0) + c; (r.adr = r.adr || {})[m[1]] = at; } });
   for (const e of j.edges) { const a = partOfFile(e[0]), b = typeof e[1] === 'number' ? partOfFile(e[1]) : e[1]; if (!a || !b || a === b) continue;
-    const k = a + '|' + b + '|' + e[2], r = pe.get(k) || { a, b, kind: e[2], w: 0, nf: 0 }; r.w += e[4]; if (e[3]) r.nf += e[4]; pe.set(k, r);
+    const k = a + '|' + b + '|' + e[2], r = pe.get(k) || { a, b, kind: e[2], w: 0, nf: 0 }; r.w += e[4]; if (e[3]) r.nf += e[4]; pe.set(k, r); if (e[2] === 'event' && adrOf.size) adrCount(r, e[5]);
     const M2 = e[3] ? evx : ev, ek = a + '|' + b, x = M2[ek] = M2[ek] || { n: 0, sm: new Map(), fm: new Map() }; x.n += e[4]; e[5].forEach(([s, c]) => x.sm.set(s, (x.sm.get(s) || 0) + c)); const fp = files[e[0]][0], fr = x.fm.get(fp) || [0, []]; fr[0] += e[4]; fr[1] = fr[1].concat(e[6]).slice(0, 3); x.fm.set(fp, fr); }
   const pack = o => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { n: x.n, s: [...x.sm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10), f: [...x.fm.entries()].sort((a, b) => b[1][0] - a[1][0]).slice(0, 8).map(([f, v]) => [f, v[0], v[1]]) }]));
   const exc = (rules.exceptions || []).map(x => ({ from: fid(x.from), to: fid(x.to), kind: x.kind || null, why: x.why || 'Allowed in architecture.json.' }));
@@ -1340,7 +1367,7 @@ function importArch(j) {
   if (Object.keys(allowed).length) R.push((A, B, la, lb, dir, ed) => { const a = ed ? Object.keys(allowed).find(k => isUnder(ed.a, k)) : A.id, b = ed ? ed.b : B.id; return a && allowed[a] && B.kind !== 'external' && !allowed[a].some(x => isUnder(b, x)) ? { verdict: 'bend', short: 'Not on the allowed list', reason: `${nameOf(a)} may only use ${allowed[a].map(x => (byId[x] || {}).name || x).join(', ') || 'nothing'}. ${nameOf(b)} is not on that list.`, rule: 'architecture.json · rules.allowed' } : null; });
   if (indep.size) R.push((A, B, la, lb, dir, ed) => { const a = ed ? [...indep].find(k => isUnder(ed.a, k)) : A.id, b = ed ? [...indep].find(k => isUnder(ed.b, k)) : B.id; return a && b && a !== b && indep.has(a) && indep.has(b) ? { verdict: 'bend', short: 'Should be independent', reason: `${nameOf(a)} and ${nameOf(b)} are declared independent of each other.`, rule: 'architecture.json · rules.independent' } : null; });
   const ruleText = declared ? ['Dependencies point down the declared layers.'].concat(Object.keys(allowed).length ? ['Parts listed under rules.allowed may only use what is listed.'] : [], Object.keys(portOf).length ? ['Outside systems listed under rules.ports are reached only through their port.'] : [], indep.size ? ['Parts under rules.independent do not depend on each other.'] : [], exc.length ? [`${exc.length} dependencies are allowed as exceptions.`] : []) : ['No architecture.json: layers are inferred from which way imports point.', 'Anything pointing up, or closing a loop, is an exception.'];
-  const root = { id: '', name: j.repo.name, kind: 'workspace', desc: M.description || `Imported from ${j.repo.name} at ${j.repo.commit.slice(0, 10)}.`, layers: layerNames, rules: R, ruleText,
+  const root = { id: '', name: j.repo.name, kind: 'workspace', desc: M.description || `Imported from ${j.repo.name} at ${j.repo.commit.slice(0, 10)}.`, layers: layerNames, layerSrc: (declared ? M.layers.map(() => 'declared') : layerNames.slice(0, -1).map(() => 'inferred')).concat(['map']), rules: R, ruleText,
     source: declared ? { kind: 'declared', text: `Declared in ${M.file || 'architecture.json'}.` } : { kind: 'inferred', text: 'No architecture.json in the repo: parts come from packages and folders, layers from which way imports point.' },
     children: parts.concat(exts) };
   const flows = (M.flows || []).map(f => ({ name: f.name || 'Flow', steps: (f.steps || []).map(s => [fid(s[0]), fid(s[1]), s[2] || '', ['call', 'ipc', 'event', 'spawn', 'fs', 'net'].includes(s[3]) ? s[3] : 'call']) }));

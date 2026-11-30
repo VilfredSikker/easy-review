@@ -7,9 +7,10 @@ function sgList() { const d = dsDoc(); d.sugs = d.sugs || []; return d.sugs; }
 function sgGet(id) { return sgList().find(s => s.id === id); }
 const sgKey = lv => JSON.stringify(dsDoc().levels[lv] || null);
 function sgAdd({ level, title, why, m, before, by, steps, results }) {
-  const rel = before ? Object.assign({}, m, { base: { layers: before.layers, nodes: before.nodes, edges: before.edges, inst: before.inst || [] } }) : m, L = bLedger(rel), t = ledgerText(L);
-  steps = bSteps(rel, bDiff(rel));
-  const s = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), level, title: String(title || 'Suggestion').slice(0, 120), why: String(why || '').slice(0, 600), by: by || 'claude', at: new Date().toISOString().slice(0, 16).replace('T', ' '), diff: dsDiff(m), baseKey: sgKey(level), ledger: `Adds ${t.inv}; ${t.ex}.`, verdict: L.verdict, steps: (steps || bSteps(m, bDiff(m))).slice(0, 12), errors: (results || []).filter(r => /^Error/.test(r)), state: 'open' };
+  // measured from the design at this level, which is what the suggestion is drawn against
+  const c = changeLedger(before || dsApply(bFromMap(level), dsDoc().levels[level]), m), L = c.L;
+  steps = bSteps(c.rel, bDiff(c.rel));
+  const s = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), level, title: String(title || 'Suggestion').slice(0, 120), why: String(why || '').slice(0, 600), by: by || 'claude', at: new Date().toISOString().slice(0, 16).replace('T', ' '), diff: dsDiff(m), baseKey: sgKey(level), ledger: c.text, verdict: L.verdict, steps: (steps || bSteps(m, bDiff(m))).slice(0, 12), errors: (results || []).filter(r => /^Error/.test(r)), state: 'open' };
   sgList().push(s); dsPersist(); return s;
 }
 function sgModel(s) { const m = dsApply(bFromMap(s.level), s.diff); m.origin = { kind: 'map', level: s.level, name: fullName(s.level) || 'whole system' }; return m; }

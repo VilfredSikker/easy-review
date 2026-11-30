@@ -257,7 +257,11 @@ function bFits(m) {
 }
 /* run an op against a model other than B.m (fit previews work on a clone) */
 function bOpOn(mm, o, by) { const keep = B.m; B.m = mm; try { return bOp(o, by); } finally { B.m = keep; } }
-function fitPreview(m, f) { const c = clone(m); c.base = { layers: clone(m.layers), nodes: clone(m.nodes), edges: clone(m.edges), inst: clone(m.inst || []) }; f.apply(c, 'you'); return bLedger(c); }
+/* What one change adds and removes, measured from the design it is applied to. A fit, the suggestion made from it and
+   the task made from that suggestion all take their "Adds N parts" from here. */
+function changeLedger(before, after) { const rel = Object.assign({}, after, { base: before }), L = bLedger(rel), t = ledgerText(L); return { L, rel, inv: t.inv, ex: t.ex, text: `Adds ${t.inv}; ${t.ex}.` }; }
+function fitLedger(m, f) { const c = clone(m); c.base = m.base; f.apply(c, 'you'); return changeLedger(m, c); }
+function fitPreview(m, f) { return fitLedger(m, f).L; }
 
 /* ───────── rendering ───────── */
 function renderDiagram(host) { bOpen({ kind: 'map', level: state.path }); bShell(host); }
@@ -361,7 +365,7 @@ function bPatHtml(ck) {
   const fits = bFits(m);
   const inst = (m.inst || []).map((i, ix) => { const r = ck.rules[ix], p = PL_BY[i.pat]; return `<div class="bl-inst ${r.ok ? 'ok' : 'bad'}"><div class="row" style="justify-content:space-between"><button type="button" class="bl-row" data-bhl="i:${i.id}"><b>${esc(p.name)}</b></button><span class="stt s-${r.ok ? 'holds' : 'against'}">${r.ok ? 'Holds' : r.viol.length + ' broken'}</span></div><div class="note">${PL_ROLES[i.pat].roles.map(([k, l]) => `${l}: <span class="mono">${esc(names(m, i.roles[k]))}</span>`).join('<br>')}</div>${r.viol.map(v => `<div class="bl-viol">✕ ${esc(v.why)}${v.miss ? ' (missing)' : ''}</div>`).join('')}<div class="row">${libLink(i.pat, 'Read')}<button type="button" class="linkbtn" data-binstdel="${i.id}">Remove</button></div></div>`; }).join('');
   const det = B.ctx.kind === 'map' ? (() => { try { return patterns(view(B.ctx.level, null)).list; } catch (_) { return []; } })() : [];
-  const fitRows = fits.map(f => { const L = fitPreview(m, f), t = ledgerText(L); return `<div class="bl-fit"><div class="row" style="justify-content:space-between;align-items:baseline"><b>${esc(f.title)}</b>${libLink(f.pat, PL_BY[f.pat].name)}</div><p class="note">${esc(f.why)}</p><p class="bl-led ${L.verdict}">Adds ${esc(t.inv)} · ${esc(t.ex)}</p><div class="row"><button type="button" class="bl-btn" data-bhl="${f.focus.join(',')}">Show</button><button type="button" class="bl-btn" data-bfit="${esc(f.id)}">Apply</button></div></div>`; }).join('');
+  const fitRows = fits.map(f => { const t = fitLedger(m, f), L = t.L; return `<div class="bl-fit"><div class="row" style="justify-content:space-between;align-items:baseline"><b>${esc(f.title)}</b>${libLink(f.pat, PL_BY[f.pat].name)}</div><p class="note">${esc(f.why)}</p><p class="bl-led ${L.verdict}">Adds ${esc(t.inv)} · ${esc(t.ex)}</p><div class="row"><button type="button" class="bl-btn" data-bhl="${f.focus.join(',')}">Show</button><button type="button" class="bl-btn" data-bfit="${esc(f.id)}">Apply</button></div></div>`; }).join('');
   const q = B.q.toLowerCase(), cand = PL.filter(p => !p.anti && p.lvl !== 'read' && (!q || (p.name + ' ' + (p.aka || '')).toLowerCase().includes(q)));
   return `${(m.inst || []).length ? `<h3>Placed here <b>${m.inst.length}</b></h3><div class="stack">${inst}</div>` : ''}
     <h3>Where patterns fit <b>${fits.length}</b></h3>${fits.length ? `<div class="stack">${fitRows}</div>` : '<p class="note">Nothing here that a pattern would fix: no extra doors, upward references, loops, shared reach into lower parts, or stores with several writers.</p>'}
@@ -506,7 +510,7 @@ const B_TOOLS = () => [
       return { results: res, canvas: bCanvasText(B.m) };
     } },
   { name: 'find_sites', description: 'Find where library patterns would remove a structural exception at this level: extra doors to outside systems, upward references, loops, several callers reaching into the same lower parts, stores with several writers. Returns each fit with its id, pattern, why, and Lean ledger preview. Deterministic and cheap.',
-    execute: () => { B.status = 'Looking for fits…'; bDrawSide(); return bFits(B.m).map(f => { const t = ledgerText(fitPreview(B.m, f)); return { fit: f.id, pattern: f.pat, title: f.title, why: f.why, ledger: `adds ${t.inv}; ${t.ex}` }; }); } },
+    execute: () => { B.status = 'Looking for fits…'; bDrawSide(); return bFits(B.m).map(f => ({ fit: f.id, pattern: f.pat, title: f.title, why: f.why, ledger: fitLedger(B.m, f).text })); } },
   { name: 'read_pattern', description: 'Read one library pattern in full: how it works, when to use it, when it is overkill, its costs, its door, its Lean check, its roles and rules, and its sources.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     execute: input => { const p = PL_BY[String(input.id)] || plFind(String(input.id)); if (!p) throw new Error('No such pattern'); B.status = 'Reading ' + p.name + '…'; bDrawSide(); return { name: p.name, how: p.how, flow: p.flow, use: p.use, avoid: p.avoid, cost: p.cost, door: p.door + '-way: ' + p.doorWhy, lean: p.lean, roles: PL_ROLES[p.id] ? PL_ROLES[p.id].roles.map(r => r[0]) : null, rules: PL_ROLES[p.id] ? PL_ROLES[p.id].rules.map(r => r.why) : null, sources: p.src.map(r => PL_SRC[r[0]].a + ', ' + PL_SRC[r[0]].t + ': ' + r[1]) }; } },
