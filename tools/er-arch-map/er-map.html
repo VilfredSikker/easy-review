@@ -42,7 +42,7 @@ html,body{height:100%}
 body{background:var(--ground);color:var(--tx);font:13px/1.5 var(--sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 button,select{font:inherit;color:inherit}
 .mono{font-family:var(--mono)}
-.frame{height:100%;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr);background:var(--bg);overflow:hidden}
+.frame{height:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr);background:var(--bg);overflow:hidden}
 .app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--bg);min-width:0;min-height:0}
 .snav{width:236px;height:100%;border-right:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-height:0;overflow:hidden;padding-left:env(safe-area-inset-left,0px)}
 .snav.collapsed{width:48px}
@@ -366,6 +366,7 @@ svg.focus path.e.hl.pat:not(.break){stroke:var(--tx);opacity:.8;marker-end:none}
     <div class="seg" role="group" aria-label="Show this level as" id="viewSeg"></div>
     <div class="grow"></div>
     <div class="find"><input id="find" list="parts" placeholder="Find a part…" aria-label="Find a part by name"><datalist id="parts"></datalist></div>
+    <button type="button" id="chBtn" aria-pressed="false" title="Plan and find improvements with Claude"><i aria-hidden="true">✦</i> Claude</button>
     <label class="funcl" id="funcLbl"><input type="checkbox" id="funcTgl" checked> Functional code only</label>
     <div class="prctl" id="prctl"><span>PR</span><select id="prSel" aria-label="Overlay a pull request"></select><button type="button" id="prClear" hidden aria-label="Remove PR overlay">✕</button></div>
   </header>
@@ -396,6 +397,7 @@ svg.focus path.e.hl.pat:not(.break){stroke:var(--tx);opacity:.8;marker-end:none}
     </section>
   </div>
 </div>
+<aside class="chd" id="chat" hidden aria-label="Claude"></aside>
 </div>
 <div class="tip" id="tip" hidden></div>
 <div class="dlg" id="impDlg" hidden role="dialog" aria-modal="true" aria-label="Import a project"><div class="dlgcard"><button type="button" class="x" id="impClose" aria-label="Close">✕</button><div id="impBody" class="stack" style="gap:16px"></div></div></div>
@@ -406,6 +408,7 @@ svg.focus path.e.hl.pat:not(.break){stroke:var(--tx);opacity:.8;marker-end:none}
 <script src="patterns.js"></script>
 <script src="builder.js"></script>
 <script src="drawing.js"></script>
+<script src="chat.js"></script>
 <script>
 /* ───────── model ───────── */
 const $ = id => document.getElementById(id);
@@ -744,6 +747,7 @@ function edgePath(it) {
 }
 
 function render() {
+  if (typeof chRender === 'function') { if (CHT.snap !== state.snap) chRender(); if (CHT.open && !CHT.ready) chInit().then(() => chRender()); }
   const dgmOn = state.mode === 'map' && state.view === 'dgm', drwOn = state.mode === 'map' && state.view === 'drw';
   $('main').hidden = state.mode !== 'map' || dgmOn || drwOn; $('dgm').hidden = !dgmOn; $('drw').hidden = !drwOn; $('arch').hidden = state.mode !== 'arch'; $('plan').hidden = state.mode !== 'plan'; $('rec').hidden = state.mode !== 'rec'; $('pat').hidden = state.mode !== 'pat'; $('funcLbl').hidden = state.mode === 'pat'; $('prctl').hidden = document.querySelector('.find').hidden = state.mode === 'pat' || dgmOn || drwOn;
   if (state.mode !== 'map') { VW = view(state.path, state.pr); PT = patterns(VW); renderChrome(); if (state.mode === 'arch') renderArch(); else if (state.mode === 'rec') renderRec(); else if (state.mode === 'pat') renderPatterns(); else renderPlan(); return; }
@@ -834,6 +838,7 @@ function render() {
     tg.push(`<path class="flowline ${st[3]}" d="M${A[0]},${A[1]} Q${qx},${qy} ${B[0]},${B[1]}"/><g class="fnum"><circle cx="${mx}" cy="${my}" r="9.5"/><text x="${mx}" y="${my + 3.6}" text-anchor="middle">${i + 1}</text></g>`);
   }); }
   if (typeof dsMapTags === 'function') tg.push(dsMapTags(L, state.path));
+  if (typeof chMapTags === 'function') tg.push(chMapTags(L, state.path));
   svg.querySelector('#tags').innerHTML = tg.join('');
   applyFocus(); renderChrome();
 }
@@ -1244,7 +1249,7 @@ function renderPlan() {
   el.innerHTML = `<div class="sheet"><header><div class="eyebrow">Plan · ${esc(S.label)} ${esc(S.ver)}</div><h1 class="lead">${n ? `${n} steps, in ${P.phases.length} phases, from today to a clean structure` : 'Nothing to do: no exceptions at any level'}</h1>
     <p class="para">Every exception the map finds becomes one step: what to change, in which files, how big it is, and how to tell it is done. Steps are ordered so that small ones go first and structures exist before anything moves onto them. The numbers after each phase come from simulating its steps on the map.</p>
     <p class="note" style="margin-top:8px">${esc(nfNote())} Issue text follows this repo's convention: markdown with a Status line, for <span class="mono">.scratch/&lt;feature-slug&gt;/</span>.</p>
-    <div class="row" style="margin-top:14px">${stat(last, P.base)}${n ? '<button type="button" class="openbtn" data-issue="all">Write the whole plan as issues</button>' : ''}</div><div data-issuebox="all" hidden class="pstep" style="margin-top:12px"></div></header>${typeof bldPlanHtml === 'function' ? bldPlanHtml() : ''}
+    <div class="row" style="margin-top:14px">${stat(last, P.base)}${n ? '<button type="button" class="openbtn" data-issue="all">Write the whole plan as issues</button>' : ''}</div><div data-issuebox="all" hidden class="pstep" style="margin-top:12px"></div></header>${typeof bldPlanHtml === 'function' ? bldPlanHtml() : ''}${typeof chPlanHtml === 'function' ? chPlanHtml() : ''}
     ${P.phases.map((p, i) => { const html = `<section class="phase"><div class="phase-h"><span class="no">${i + 1}</span><div class="stack" style="gap:2px;max-width:62ch"><h2>${esc(p.name)} <span class="note" style="font-weight:400">· ${p.steps.length} step${p.steps.length > 1 ? 's' : ''}</span></h2><p>${esc(p.why)}</p></div><div class="after">${stat(p.after, prev)}</div></div>${p.steps.map(step).join('')}</section>`; prev = p.after; return html; }).join('')}
   </div>`;
 }
