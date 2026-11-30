@@ -6,8 +6,9 @@ const VER = { cur: 'design' };
 function sgList() { const d = dsDoc(); d.sugs = d.sugs || []; return d.sugs; }
 function sgGet(id) { return sgList().find(s => s.id === id); }
 const sgKey = lv => JSON.stringify(dsDoc().levels[lv] || null);
-function sgAdd({ level, title, why, m, by, steps, results }) {
-  const L = bLedger(m), t = ledgerText(L);
+function sgAdd({ level, title, why, m, before, by, steps, results }) {
+  const rel = before ? Object.assign({}, m, { base: { layers: before.layers, nodes: before.nodes, edges: before.edges, inst: before.inst || [] } }) : m, L = bLedger(rel), t = ledgerText(L);
+  steps = bSteps(rel, bDiff(rel));
   const s = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), level, title: String(title || 'Suggestion').slice(0, 120), why: String(why || '').slice(0, 600), by: by || 'claude', at: new Date().toISOString().slice(0, 16).replace('T', ' '), diff: dsDiff(m), baseKey: sgKey(level), ledger: `Adds ${t.inv}; ${t.ex}.`, verdict: L.verdict, steps: (steps || bSteps(m, bDiff(m))).slice(0, 12), errors: (results || []).filter(r => /^Error/.test(r)), state: 'open' };
   sgList().push(s); dsPersist(); return s;
 }

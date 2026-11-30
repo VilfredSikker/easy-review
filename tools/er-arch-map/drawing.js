@@ -37,7 +37,7 @@ function drModel(level) {
   const upIds = new Set(ck.up.map(e => e.id).concat(ck.loopEdges.map(e => e.id))), edges = [];
   for (const e of m.edges) {
     const real = e.id.startsWith('b:') ? v.items.get(e.id.slice(2)) : null;
-    edges.push({ key: e.id, from: e.a, to: e.b, w: e.w || (real ? real.w : 1), kinds: real ? Object.assign({}, real.kinds) : { [DR_REV[e.kind] || 'import']: 1 }, cat: real && (real.cat === 'break' || real.cat === 'bend') ? real.cat : upIds.has(e.id) ? 'break' : 'follow', cls: real ? real.cls : null, design: !real, proposed: !real && !!dm && !de.has(ek(e)), label: e.label || '' });
+    edges.push({ key: e.id, from: e.a, to: e.b, w: e.w || (real ? real.w : 1), kinds: real ? Object.assign({}, real.kinds) : { [DR_REV[e.kind] || 'import']: 1 }, cat: real ? (real.cat === 'break' || real.cat === 'bend' ? real.cat : 'follow') : upIds.has(e.id) ? 'break' : 'follow', cls: real ? real.cls : null, design: !real, proposed: !real && !!dm && !de.has(ek(e)), label: e.label || '' });
   }
   const bad = it => it.cat === 'break' || it.cat === 'bend';
   // keep: every exception, everything designed, every arrow to an outside system, and each part's two strongest dependencies
@@ -78,7 +78,8 @@ async function renderDrawing(host) {
 }
 function drPaint(M, L) {
   const pos = Object.fromEntries(L.children.map(c => [c.id, c])), padX = 28, W = L.width + padX * 2, H = L.height + 34, o = [];
-  const frames = M.layers.map(l => ({ name: l.name, ys: l.parts.map(p => pos[p.id]).filter(Boolean) })).concat(M.outs.length ? [{ name: 'Outside systems', ys: M.outs.map(x => pos[x.id]).filter(Boolean), out: true }] : []);
+  const inf = byId[state.path] && byId[state.path].source && byId[state.path].source.kind !== 'declared';
+  const frames = M.layers.map(l => ({ name: l.name + (inf ? ' · inferred' : ''), ys: l.parts.map(p => pos[p.id]).filter(Boolean) })).concat(M.outs.length ? [{ name: 'Outside systems', ys: M.outs.map(x => pos[x.id]).filter(Boolean), out: true }] : []);
   frames.forEach(f => { if (!f.ys.length) return; const y1 = Math.min(...f.ys.map(r => r.y)) + 15 - 26, y2 = Math.max(...f.ys.map(r => r.y + r.height)) + 15 + 10; o.push(`<g class="dr-frame ${f.out ? 'out' : ''}"><rect x="6" y="${y1}" width="${W - 12}" height="${y2 - y1}" rx="10"/><text x="16" y="${y1 + 15}">${esc(f.name)}</text></g>`); });
   // outlines: placed patterns, and whatever Claude is pointing at
   const hullOf = (ids, pad) => { const rs = ids.map(id => pos[id]).filter(Boolean); if (!rs.length) return null; return { x: Math.min(...rs.map(r => r.x)) + padX - pad, y: Math.min(...rs.map(r => r.y)) + 15 - pad, x2: Math.max(...rs.map(r => r.x + r.width)) + padX + pad, y2: Math.max(...rs.map(r => r.y + r.height)) + 15 + pad }; };

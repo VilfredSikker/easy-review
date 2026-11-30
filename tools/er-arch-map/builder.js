@@ -236,7 +236,7 @@ function bFits(m) {
 }
 /* run an op against a model other than B.m (fit previews work on a clone) */
 function bOpOn(mm, o, by) { const keep = B.m; B.m = mm; try { return bOp(o, by); } finally { B.m = keep; } }
-function fitPreview(m, f) { const c = clone(m); c.base = m.base; f.apply(c, 'you'); return bLedger(c); }
+function fitPreview(m, f) { const c = clone(m); c.base = { layers: clone(m.layers), nodes: clone(m.nodes), edges: clone(m.edges), inst: clone(m.inst || []) }; f.apply(c, 'you'); return bLedger(c); }
 
 /* ───────── rendering ───────── */
 function renderDiagram(host) { bOpen({ kind: 'map', level: state.path }); bShell(host); }
