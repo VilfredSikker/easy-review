@@ -244,7 +244,7 @@ pub(crate) fn git_diff_raw(
             stderr,
             byte_prefix(&stdout, 200),
         );
-        let _ = std::fs::write("/tmp/er_debug.log", debug);
+        write_debug_log(&std::env::temp_dir().join("er_debug.log"), &debug);
     }
 
     if !stderr.is_empty() && !output.status.success() {
@@ -1586,9 +1586,51 @@ pub(crate) fn git_branch_merged(root: &str, base: &str) -> Result<String, GitErr
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+/// Write the `ER_DEBUG` log. A fixed name in a shared temp directory invites a
+/// planted symlink, so the file is created 0600 and never follows a symlink at
+/// the path; any failure is ignored, as before.
+fn write_debug_log(path: &Path, contents: &str) {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    if let Ok(mut f) = opts.open(path) {
+        let _ = f.write_all(contents.as_bytes());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn debug_log_does_not_follow_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        let log = dir.path().join("er_debug.log");
+        std::os::unix::fs::symlink(&victim, &log).unwrap();
+        write_debug_log(&log, "overwritten");
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn debug_log_is_written_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("er_debug.log");
+        write_debug_log(&log, "one");
+        write_debug_log(&log, "two");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "two");
+        let mode = std::fs::metadata(&log).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
 
     #[test]
     fn byte_prefix_backs_off_to_a_char_boundary() {
