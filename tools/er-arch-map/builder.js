@@ -32,6 +32,7 @@ function bFromMap(level) {
   const v = view(level, null), K = { import: 'c', net: 'n', ipc: 'm', event: 'e', spawn: 'n', fs: 'd' }, edges = [];
   for (const it of v.items.values()) {
     if (it.w <= 0 || it.boundary || it.from.startsWith('g:') || it.to.startsWith('g:')) continue;
+    if ((byId[it.from] || {}).kind === 'tool' && (byId[it.to] || {}).kind === 'external') continue; // a build or lint step is not a door the product uses
     const top = Object.entries(it.kinds || {}).sort((a, b) => b[1] - a[1])[0], k = top ? (K[top[0]] || 'c') : 'c';
     edges.push({ id: 'b:' + it.from + '>' + it.to, a: 'p:' + it.from, b: 'p:' + it.to, kind: k, w: it.w, by: 'map' });
   }
