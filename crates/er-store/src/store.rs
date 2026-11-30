@@ -7,6 +7,7 @@ use crate::envelope::{self, Envelope, Loaded, Stored, Unreadable};
 use crate::error::{StoreError, UpdateError};
 use crate::key::{ArtifactKey, RelPath, Scope, SlotName};
 use crate::lock::{ScopeGuard, DEFAULT_LOCK_TIMEOUT};
+use crate::recovery::checked_below;
 use crate::time::format_rfc3339_utc;
 
 /// The largest artifact or text file a read accepts and a write produces.
@@ -411,6 +412,42 @@ impl ArtifactStore {
 
     pub fn text_path(&self, scope: &Scope, file: &RelPath) -> PathBuf {
         self.scope_dir(scope).join(file.as_path())
+    }
+
+    /// The bytes of a file no kind names, such as a screenshot beside a
+    /// bucket's rows, by its full path. The path may start with the scope's
+    /// directory as given or as resolved; one outside the scope, or one that
+    /// passes through a link, is refused. The read takes no lock, as the
+    /// writer renames each file into place.
+    pub fn read_file_below(
+        &self,
+        scope: &Scope,
+        path: &Path,
+    ) -> Result<Loaded<Vec<u8>>, StoreError> {
+        let raw = self.scope_dir(scope);
+        let root = match std::fs::canonicalize(&raw) {
+            Ok(root) => root,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => raw.clone(),
+            Err(error) => return Err(error.into()),
+        };
+        let below = path
+            .strip_prefix(&root)
+            .or_else(|_| path.strip_prefix(&raw))
+            .map_err(|_| StoreError::InvalidPath {
+                value: path.display().to_string(),
+            })?;
+        let file = checked_below(&root, RelPath::new(below)?.as_path())?;
+        match file_state(&file)? {
+            FileState::Missing => Ok(Loaded::Absent),
+            FileState::NotFile => Ok(Loaded::Unreadable(Unreadable::Malformed(
+                "not a regular file".to_string(),
+            ))),
+            FileState::TooLarge(bytes) => Ok(Loaded::Unreadable(Unreadable::TooLarge { bytes })),
+            FileState::Readable => Ok(Loaded::Found(Stored {
+                value: std::fs::read(&file)?,
+                meta: None,
+            })),
+        }
     }
 }
 

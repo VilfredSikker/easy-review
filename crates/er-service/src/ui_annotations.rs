@@ -172,11 +172,7 @@ fn write_ui_annotation(dir: &str, new: NewUiAnnotation) -> Result<String, String
                 .unwrap_or(0)
         )
     });
-    if !id.starts_with("ui-")
-        || id.contains(['/', '\\'])
-        || id.contains("..")
-        || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-    {
+    if !valid_id(&id) {
         return Err("invalid annotation id".to_string());
     }
 
@@ -218,6 +214,11 @@ fn delete_ui_annotation_in(dir: &str, id: &str) -> Result<(), String> {
     save_ui_annotations(dir, &anns).map_err(|e| e.to_string())
 }
 
+/// An id the page or the workspace chose, safe as a file name.
+fn valid_id(id: &str) -> bool {
+    id.starts_with("ui-") && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Removes the annotations on `page_url`, or every one with none, and their
 /// screenshots.
 fn clear_ui_annotations_in(dir: &str, page_url: Option<&str>) -> Result<(), String> {
@@ -225,10 +226,37 @@ fn clear_ui_annotations_in(dir: &str, page_url: Option<&str>) -> Result<(), Stri
     let (removed, kept): (Vec<_>, Vec<_>) = anns
         .into_iter()
         .partition(|a| page_url.is_none_or(|url| a.url == url));
-    for path in removed.iter().filter_map(|a| a.screenshot_path.as_deref()) {
-        let _ = std::fs::remove_file(path);
-    }
+    let screenshots: Vec<&str> = removed
+        .iter()
+        .filter_map(|a| a.screenshot_path.as_deref())
+        .collect();
+    remove_screenshots(dir, &screenshots);
     save_ui_annotations(dir, &kept).map_err(|e| e.to_string())
+}
+
+/// Removes the screenshots at `paths` through the store, each named below the
+/// bucket. A row whose path leads outside the bucket keeps its file: the
+/// store removes only what lies below its scope.
+fn remove_screenshots(dir: &str, paths: &[&str]) {
+    if paths.is_empty() {
+        return;
+    }
+    let store = er_engine::store_registry::store();
+    let Ok(scope) = er_store::Scope::dir(dir) else {
+        return;
+    };
+    let Ok(guard) = store.lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT) else {
+        return;
+    };
+    for path in paths.iter().map(std::path::Path::new) {
+        // A saved path is canonical, and `dir` may not be.
+        let below = path
+            .strip_prefix(guard.scope_dir())
+            .or_else(|_| path.strip_prefix(dir));
+        if let Some(file) = below.ok().and_then(|rel| er_store::RelPath::new(rel).ok()) {
+            let _ = store.delete_text_locked(&guard, &file);
+        }
+    }
 }
 
 /// Saves `bytes` as `id`'s screenshot in `dir` and points its row at it.
@@ -293,24 +321,34 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
-/// Atomically save PNG bytes to `<comments_dir>/screenshots/<id>.png`. Returns
-/// the absolute path written. Atomic: tmp file → rename.
+/// Atomically save PNG bytes to `<comments_dir>/screenshots/<id>.png` with
+/// the store's writer. Returns the absolute path written.
 fn save_screenshot_bytes(comments_dir: &str, id: &str, bytes: &[u8]) -> std::io::Result<String> {
-    let screenshots_dir = format!("{comments_dir}/screenshots");
-    let final_path = format!("{screenshots_dir}/{id}.png");
-    er_store::atomic::write_atomic(std::path::Path::new(&final_path), bytes)?;
-    // Best-effort canonicalize for absolute path; fall back to the raw join.
-    let abs = std::fs::canonicalize(&final_path)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or(final_path);
-    Ok(abs)
+    if !valid_id(id) {
+        return Err(std::io::Error::other("invalid annotation id"));
+    }
+    let path = std::path::absolute(format!("{comments_dir}/screenshots/{id}.png"))?;
+    er_store::atomic::write_atomic(&path, bytes)?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
-/// Reads a saved screenshot back as a `data:image/png;base64,<...>` URL so the
-/// frontend can render it without configuring the Tauri asset protocol.
-pub fn read_annotation_screenshot(path: String) -> Result<String, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("read {path}: {e}"))?;
-    Ok(format!("data:image/png;base64,{}", base64_encode(&bytes)))
+/// Reads the screenshot at `path` in the bucket `er_dir` back as a
+/// `data:image/png;base64,<...>` URL, so the frontend can render it without
+/// configuring the Tauri asset protocol. The store refuses a path outside the
+/// bucket.
+pub fn read_annotation_screenshot(er_dir: &str, path: &str) -> Result<String, String> {
+    let read = er_store::Scope::dir(er_dir).and_then(|scope| {
+        er_engine::store_registry::store().read_file_below(&scope, std::path::Path::new(path))
+    });
+    match read {
+        Ok(er_store::Loaded::Found(stored)) => Ok(format!(
+            "data:image/png;base64,{}",
+            base64_encode(&stored.value)
+        )),
+        Ok(er_store::Loaded::Absent) => Err(format!("read {path}: no such file")),
+        Ok(er_store::Loaded::Unreadable(why)) => Err(format!("read {path}: {why:?}")),
+        Err(e) => Err(format!("read {path}: {e}")),
+    }
 }
 
 /// Minimal standard-base64 encoder. Mirrors `base64_decode`.

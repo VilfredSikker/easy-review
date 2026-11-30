@@ -378,7 +378,7 @@ impl ArtifactStore {
 
 /// Join `relative` below a canonical root, rejecting a symlink on the way.
 /// A missing component ends the walk: nothing below it can exist yet.
-fn checked_below(root: &Path, relative: &Path) -> Result<PathBuf, StoreError> {
+pub(crate) fn checked_below(root: &Path, relative: &Path) -> Result<PathBuf, StoreError> {
     if relative.is_absolute() {
         return Err(StoreError::InvalidPath {
             value: relative.display().to_string(),

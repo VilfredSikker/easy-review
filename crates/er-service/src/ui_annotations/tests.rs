@@ -276,6 +276,24 @@ fn a_saved_screenshot_reads_back_byte_for_byte() {
     let row = load_ui_annotations(&bucket);
     assert_eq!(row[0].screenshot_path.as_deref(), Some(path.as_str()));
 
-    let read = read_annotation_screenshot(path).unwrap();
+    let read = read_annotation_screenshot(&bucket, &path).unwrap();
     assert_eq!(decode_data_url_png(&read), Some(bytes));
+}
+
+#[test]
+fn a_screenshot_path_outside_the_bucket_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bucket = tmp.path().join("bucket");
+    let bucket = bucket.to_string_lossy().into_owned();
+    let path = save_screenshot_bytes(&bucket, "ui-shot", b"png").unwrap();
+    let beside = tmp.path().join("beside.png");
+    std::fs::write(&beside, b"png").unwrap();
+    let beside = beside.to_string_lossy().into_owned();
+
+    assert!(read_annotation_screenshot(&bucket, &path).is_ok());
+    let escaped = format!("{bucket}/screenshots/../../beside.png");
+    for outside in [beside, escaped] {
+        let read = read_annotation_screenshot(&bucket, &outside);
+        assert!(read.is_err(), "{outside} read as {read:?}");
+    }
 }

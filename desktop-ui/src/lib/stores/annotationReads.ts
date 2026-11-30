@@ -37,8 +37,10 @@ export async function listReviewRevisions(): Promise<ReviewRevision[]> {
   return value.kind === "review_revisions" ? value.revisions : [];
 }
 
-/** A saved annotation screenshot as a `data:` URL. */
+/** A saved annotation screenshot in the active tab's bucket as a `data:` URL. */
 export async function readAnnotationScreenshot(path: string): Promise<string> {
-  const value = await fetchOne({ kind: "annotation_screenshot", path });
+  const tab = annotationsResource.fetchedTab();
+  if (tab === null) throw new Error("No tab to read the screenshot from");
+  const value = await fetchOne({ kind: "annotation_screenshot", tab, path });
   return value.kind === "annotation_screenshot" ? value.data_url : "";
 }

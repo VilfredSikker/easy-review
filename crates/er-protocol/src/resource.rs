@@ -105,9 +105,9 @@ pub enum ResourceKey {
     ReviewJson { tab: TabKey },
     /// One open tab's review revisions, read on each fetch and never pushed.
     ReviewRevisions { tab: TabKey },
-    /// A saved annotation screenshot by its path, read on each fetch and
-    /// never pushed.
-    AnnotationScreenshot { path: String },
+    /// A saved annotation screenshot by its path in one open tab's view
+    /// bucket, read on each fetch and never pushed.
+    AnnotationScreenshot { tab: TabKey, path: String },
     /// What a plan would cost on a tab's diff, read on each fetch and never
     /// pushed.
     ArenaEstimate { tab: TabKey, plan: ArenaPlan },
