@@ -336,10 +336,69 @@ fn renames_a_write(code: &str, needles: &[&str]) -> Option<String> {
     })
 }
 
+/// `code` with each string literal, raw or not, emptied to `""`, so a URL
+/// such as `….github.io` does not read as a field.
+fn without_strings(code: &str) -> String {
+    let mut out = String::new();
+    let mut rest = code;
+    while let Some(at) = rest.find('"') {
+        let head = rest.get(..at).unwrap_or_default();
+        let hashes = head.len() - head.trim_end_matches('#').len();
+        let raw = head.get(..head.len() - hashes).unwrap_or_default();
+        let is_raw = raw.ends_with('r')
+            && !raw
+                .get(..raw.len() - 1)
+                .unwrap_or_default()
+                .ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        let tail = rest.get(at + 1..).unwrap_or_default();
+        let end = if is_raw {
+            let close = format!("\"{}", "#".repeat(hashes));
+            tail.find(&close).map_or(tail.len(), |n| n + close.len())
+        } else {
+            let mut escaped = false;
+            tail.char_indices()
+                .find(|&(_, c)| {
+                    let done = c == '"' && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    done
+                })
+                .map_or(tail.len(), |(n, _)| n + 1)
+        };
+        out.push_str(head);
+        out.push_str("\"\"");
+        rest = tail.get(end..).unwrap_or_default();
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether `code` reaches a port field: `.git` or `.github` as a whole
+/// word, or a `Ports { … }` pattern. A port method can only be called on a
+/// handle taken from one, under any receiver name, so this catches what a
+/// method-name scan cannot (a `Vec`'s `push` reads like the git port's).
+fn reaches_a_port(code: &str) -> Option<&'static str> {
+    let code = without_strings(code);
+    let flat: String = code.split_whitespace().collect();
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let field = |name: &'static str| {
+        let needle = format!(".{name}");
+        flat.match_indices(&needle).any(|(at, _)| {
+            !(flat.get(at + needle.len()..))
+                .and_then(|rest| rest.chars().next())
+                .is_some_and(word)
+        })
+    };
+    ["git", "github"]
+        .into_iter()
+        .find(|name| field(name))
+        .or_else(|| flat.contains("Ports{").then_some("Ports {"))
+}
+
 /// er-mcp's writes go through er-service's `headless` functions, whose
-/// effects ADR 0075 lists: its own code calls no port method, no store
-/// writer and no file write, and renames none on import. A `Vec`'s `push`
-/// reads like the git port's, so that one counts only on a `git` receiver.
+/// effects ADR 0075 lists: its own code takes no port handle and calls no
+/// port method, store writer or file write, and renames none on import.
+/// A call a macro builds from fragments (`$p.$v(…)`) is out of a text
+/// scan's reach.
 #[test]
 fn mcp_writes_only_through_headless_functions() {
     let ports = port_methods();
@@ -359,10 +418,15 @@ fn mcp_writes_only_through_headless_functions() {
         let flat: String = code.split_whitespace().collect();
         let renamed = renames_a_write(code, &all);
         assert!(renamed.is_none(), "{} renames {renamed:?}", file.display());
+        let port = reaches_a_port(code);
+        assert!(
+            port.is_none(),
+            "{} reaches the port {port:?}",
+            file.display()
+        );
         for name in ports.iter().filter(|name| *name != "push") {
             assert!(!calls(&flat, name, false), "{}", named(name));
         }
-        assert!(!flat.contains("git.push("), "{}", named("git.push("));
         for name in &store {
             let word = name.contains('_') && mentions(code, name) > 0;
             assert!(!word && !calls(&flat, name, true), "{}", named(name));
@@ -390,5 +454,24 @@ fn an_import_rename_of_a_write_is_found() {
         "use er_service::other as keep; fn write_text() {}",
     ] {
         assert!(renames_a_write(code, &all).is_none(), "{code}");
+    }
+}
+
+#[test]
+fn a_port_field_is_found_outside_strings_only() {
+    for code in [
+        "let g = ports.git.clone(); let _ = g.push(\"/\");",
+        "run(&*self.ports.github, x)",
+        "let Ports { git, .. } = ports;",
+    ] {
+        assert!(reaches_a_port(code).is_some(), "{code}");
+    }
+    for code in [
+        "let url = \"https://x.github.io/a.git\";",
+        "let url = r#\"see \"x\".github.io\"#;",
+        "let s = \"a\\\"b.git\"; list.push(s);",
+        "let gitlab = self.github_token;",
+    ] {
+        assert!(reaches_a_port(code).is_none(), "{code}");
     }
 }
