@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ArenaHarness from "./ArenaHarness.svelte";
-import { MOCK_ARENA_SNAPSHOT, MOCK_MODEL_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+import { MOCK_ARENA_SNAPSHOT, MOCK_MODEL_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 
 const meta = {
   title: "Arena/Page",

@@ -5,7 +5,7 @@ import ArenaFindingDetail from "$lib/components/arena/ArenaFindingDetail.svelte"
 import ArenaStatsStrip from "$lib/components/arena/ArenaStatsStrip.svelte";
 import ArenaPanelStates from "./ArenaPanelStates.svelte";
 import ArenaSwatch from "./ArenaSwatch.svelte";
-import { MOCK_ARENA_SNAPSHOT, MOCK_MODEL_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+import { MOCK_ARENA_SNAPSHOT, MOCK_MODEL_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 
 const meta = {
   title: "Arena/Components",

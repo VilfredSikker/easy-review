@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ArenaFinding, ArenaRunView, Ballot, Vote } from "$lib/types/arena";
-import { MOCK_ARENA_SNAPSHOT } from "./mockRun";
+import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 import {
   aliveInRound,
   ballotTrail,
