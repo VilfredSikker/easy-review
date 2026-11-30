@@ -26,6 +26,7 @@ mod branch_pr;
 mod context;
 mod gaps;
 mod hunks;
+mod review_json;
 mod reviewed;
 mod stamps;
 mod worktree;

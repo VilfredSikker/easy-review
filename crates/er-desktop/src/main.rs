@@ -907,7 +907,9 @@ fn main() {
                 }
             }
             // The app registry owns the PR-open cache file and prunes it.
-            state.service.registry().prune_pr_open_cache(&pr_open_keep);
+            let prune = er_service::AppCommand::PrunePrOpenCache { keep: pr_open_keep };
+            // A prune always acknowledges, so there is no reply to read.
+            let _ = state.service.registry().send(prune);
             app_owner.prune_statuses(&gh_status_keep);
         }
     }
