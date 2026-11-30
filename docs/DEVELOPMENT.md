@@ -86,7 +86,7 @@ cargo test -p er-engine
 ./scripts/er-tui.sh test -p er-engine
 
 # Debug logging (git diffs)
-ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # overwrites /tmp/er_debug.log per diff call
+ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # overwrites er_debug.log in the system temp dir (/tmp on Linux, $TMPDIR on macOS) per diff call
 ```
 
 ### `er-tui` (terminal `er`)
