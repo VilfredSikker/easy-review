@@ -2,7 +2,7 @@
   import ArenaOverlay from "$lib/components/arena/ArenaOverlay.svelte";
   import type { ArenaLayoutMode } from "$lib/components/arena/ArenaOverlay.svelte";
   import type { ArenaRunView } from "$lib/types/arena";
-  import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+  import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 
   interface Props {
     snapshot?: ArenaRunView;
