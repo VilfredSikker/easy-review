@@ -50,7 +50,7 @@ function tEvidence({ from, to, level }) {
   const a = chResolve(from), b = chResolve(to); if (!a || !b) throw new Error('Unknown part: ' + (!a ? from : to));
   const lv = level != null && byId[chResolve(level) || ''] ? chResolve(level) : lca(a, b);
   return chWithLevel(lv, () => { const ca = childAt(a, lv), cb = childAt(b, lv), it = VW.items.get(ca + '>' + cb); if (!it) throw new Error(`No references from ${ca} to ${cb} at ${chLevelName(lv)}`);
-    const d = evData(it); return { from: ca, to: cb, references: it.w, status: it.cat, why: it.cls && (it.cls.reason || it.cls.short), files: d.FF.slice(0, 8).map(f => `${f[0]}:${f[1][1].join(',')} ×${f[1][0]}`), names: d.SS.slice(0, 10).map(s => s[0]), note: S.ev ? undefined : 'Site-level evidence is still loading or not available for this import.' }; });
+    const d = evData(it); return { from: ca, to: cb, references: it.w, unit: state.func ? 'production references (tests and tooling left out)' : 'references, tests included', filesInAll: d.nFiles, status: it.cat, why: it.cls && (it.cls.reason || it.cls.short), files: d.FF.slice(0, 8).map(f => `${f[0]}:${f[1][1].join(',')} ×${f[1][0]}`), names: d.SS.slice(0, 10).map(s => s[0]), note: S.ev ? undefined : 'Site-level evidence is still loading or not available for this import.' }; });
 }
 function tFind({ query }) { const q = String(query || '').toLowerCase(); return Object.values(byId).filter(n => n.id && !n.virtual && (n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q))).slice(0, 25).map(n => ({ id: n.id, name: n.name, level: parentOf(n.id) || '(root)', lines: n.loc || 0, kind: n.kind || 'part' })); }
 function tAdvice() {

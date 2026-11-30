@@ -29,7 +29,7 @@ async function inMap(json, probe) {
 }
 
 // fe (front end) uses svc and the wire types in core; lint is a tool part; store is the disk port.
-function arch({ other = false } = {}) {
+function arch({ other = false, many = false, mixed = false } = {}) {
   const files = ['fe/src/main.rs', 'fe/src/update.rs', 'fe/src/other.rs', 'svc/src/lib.rs', 'core/src/lib.rs', 'lint/src/main.rs', 'store/src/lib.rs'];
   const part = (f) => f.split('/')[0], F = (f) => files.indexOf(f);
   const edges = [
@@ -42,6 +42,8 @@ function arch({ other = false } = {}) {
     [F('lint/src/main.rs'), 'x-disk', 'fs', 0, 4, [['file write', 4]], [7], 0],
   ];
   if (other) edges.push([F('fe/src/other.rs'), 'x-disk', 'fs', 0, 1, [['file write', 1]], [8], 0]);
+  if (mixed) { edges.push([F('fe/src/main.rs'), 'x-proc-other', 'spawn', 0, 1, [['Command::new("tar")', 1]], [10], 0]); edges.push([F('svc/src/lib.rs'), 'x-proc-other', 'spawn', 0, 1, [['Command::new(…)', 1]], [11], 0]); }
+  if (many) for (let k = 0; k < 10; k++) { files.push('fe/src/w' + k + '.rs'); edges.push([files.length - 1, 'x-disk', 'fs', 0, 1, [['file write', 1]], [9], 0]); }
   return {
     format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
     repo: { name: 'rules', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
@@ -49,7 +51,7 @@ function arch({ other = false } = {}) {
       rules: { allowed: { fe: ['svc', 'core'] }, ports: { disk: 'store' }, exceptions: [{ from: 'fe', to: 'disk', kind: 'fs', path: 'fe/src/update.rs', why: 'ADR 0073: the self-update replaces its own binary.' }] } },
     parts: [['fe', 'Front ends'], ['lint', 'Front ends', 'tool'], ['svc', 'Service'], ['store', 'Adapters'], ['core', 'Core']].map(([id, layer, kind]) => ({ id, name: id, layer, group: '', inferredLayer: 0, description: '', kind: kind || '', paths: [id + '/**'] })),
     inferredLayers: ['All parts'], files: files.map((f) => [f, part(f), 10, 0, '', 'rust']),
-    externals: [{ id: 'x-disk', name: 'files on disk', ext: 'on disk' }], edges, writers: [], tables: [], entries: [], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+    externals: [{ id: 'x-disk', name: 'files on disk', ext: 'on disk' }].concat(mixed ? [{ id: 'x-proc-other', name: 'other processes', ext: 'subprocess', note: 'Folded: tar, sleep' }] : []), edges, writers: [], tables: [], entries: [], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
   };
 }
 
@@ -60,7 +62,7 @@ test('references a declared allowed list permits do not count as reaching past t
 });
 
 test('a tool part is not a door to an outside system', async () => {
-  const r = await inMap(arch(), () => ({ ports: patterns(view('', null)).list.find((x) => x.id === 'ports').ev, doors: bCheck(bFromMap('')).doors.map((d) => [d.id, d.from.slice().sort()]) }));
+  const r = await inMap(arch({ other: true }), () => ({ ports: patterns(view('', null)).list.find((x) => x.id === 'ports').ev, doors: bCheck(bFromMap('')).doors.map((d) => [d.id, d.from.slice().sort()]) }));
   assert.match(r.ports, /files on disk from 2 parts/);
   assert.deepEqual(r.doors, [['p:x-disk', ['p:fe', 'p:store']]]);
 });
@@ -77,4 +79,27 @@ test('the advice to send calls through their port gives the ports evidence as it
   assert.equal(r.length, 1);
   assert.match(r[0], /files on disk from 2 parts/);
   assert.doesNotMatch(r[0], /front ends ask for/);
+});
+
+test('counts say they are production references, and how many files they sit in', async () => {
+  const r = await inMap(arch({ many: true }), () => { const s = buildPlan().phases.flatMap((p) => p.steps).find((x) => /fe → files on disk/.test(x.title)); return { md: issueMd(s), box: evidenceBox(view('', null).items.get('fe>x-disk')), layers: patterns(view('', null)).list.find((x) => x.id === 'layers').ev, chat: tEvidence({ from: 'fe', to: 'x-disk' }) }; });
+  assert.match(r.md, /12 production references in 11 files/);
+  assert.match(r.md, /…and 3 more files/);
+  assert.match(r.box, /Where exactly <b>12 production references<\/b>/);
+  assert.match(r.layers, /production references point down/);
+  assert.deepEqual([r.chat.references, r.chat.filesInAll], [12, 11]);
+  assert.match(r.chat.unit, /^production references/);
+});
+
+test('a door an exception fully allows is on record, so it is not an extra door', async () => {
+  const r = await inMap(arch(), () => ({ ports: patterns(view('', null)).list.find((x) => x.id === 'ports').ev, doors: bCheck(bFromMap('')).doors.length, fits: bFits(dsApply(bFromMap(''), dsDoc().levels[''])).map((f) => f.id) }));
+  assert.match(r.ports, /One door each: files on disk via store/);
+  assert.equal(r.doors, 0);
+  assert.deepEqual(r.fits.filter((id) => /x-disk/.test(id)), []);
+});
+
+test('a bucket of unrelated programs is not one outside system with doors', async () => {
+  const r = await inMap(arch({ mixed: true }), () => ({ ports: patterns(view('', null)).list.find((x) => x.id === 'ports').ev, doors: bCheck(bFromMap('')).doors.map((d) => d.id) }));
+  assert.doesNotMatch(r.ports, /other processes/);
+  assert.ok(!r.doors.includes('p:x-proc-other'));
 });

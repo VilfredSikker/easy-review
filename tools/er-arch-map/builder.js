@@ -28,13 +28,13 @@ function bFromMap(level) {
   const kids = V.children.filter(c => !c.virtual), layers = (V.layers || ['Layer']).map(n => ({ id: 'L:' + n, name: n }));
   const byRow = {}; kids.forEach(c => { const r = Math.max(0, Math.min(layers.length - 1, c.layer || 0)); (byRow[r] = byRow[r] || []).push(c); });
   const nodes = [];
-  Object.entries(byRow).forEach(([r, cs]) => { cs.sort((a, b) => (b.loc || 0) - (a.loc || 0)).forEach(c => nodes.push({ id: 'p:' + c.id, name: c.name, layer: +r, x: 0, kind: c.kind === 'external' ? 'ext' : 'part', ref: c.id, by: 'map', open: !!(c.children && c.children.length) })); });
+  Object.entries(byRow).forEach(([r, cs]) => { cs.sort((a, b) => (b.loc || 0) - (a.loc || 0)).forEach(c => nodes.push(Object.assign({ id: 'p:' + c.id, name: c.name, layer: +r, x: 0, kind: c.kind === 'external' ? 'ext' : 'part', ref: c.id, by: 'map', open: !!(c.children && c.children.length) }, c.mixed ? { mixed: true } : {}))); });
   const v = view(level, null), K = { import: 'c', net: 'n', ipc: 'm', event: 'e', spawn: 'n', fs: 'd' }, edges = [];
   for (const it of v.items.values()) {
     if (it.w <= 0 || it.boundary || it.from.startsWith('g:') || it.to.startsWith('g:')) continue;
     if ((byId[it.from] || {}).kind === 'tool' && (byId[it.to] || {}).kind === 'external') continue; // a build or lint step is not a door the product uses
     const top = Object.entries(it.kinds || {}).sort((a, b) => b[1] - a[1])[0], k = top ? (K[top[0]] || 'c') : 'c';
-    edges.push({ id: 'b:' + it.from + '>' + it.to, a: 'p:' + it.from, b: 'p:' + it.to, kind: k, w: it.w, by: 'map' });
+    edges.push(Object.assign({ id: 'b:' + it.from + '>' + it.to, a: 'p:' + it.from, b: 'p:' + it.to, kind: k, w: it.w, by: 'map' }, it.cat === 'sanc' ? { sanc: true } : {}));
   }
   bLayout(nodes, edges);
   return { layers, nodes, edges, inst: [] };
@@ -123,7 +123,8 @@ function bCheck(m) {
   const N = new Map(m.nodes.map(n => [n.id, n])), parts = m.nodes.filter(n => n.kind !== 'ext'), dep = m.edges.filter(e => DEP(e) && N.has(e.a) && N.has(e.b));
   const up = dep.filter(e => N.get(e.b).layer < N.get(e.a).layer && N.get(e.b).kind !== 'ext');
   const loops = sccOf(m.nodes.map(n => n.id), dep), inLoop = new Set(loops.flat()), loopEdges = dep.filter(e => loops.some(l => l.includes(e.a) && l.includes(e.b)));
-  const doors = m.nodes.filter(n => n.kind === 'ext').map(x => ({ id: x.id, from: [...new Set(m.edges.filter(e => e.b === x.id && N.has(e.a)).map(e => e.a))] })).filter(d => d.from.length > 1);
+  // an edge the model allows on purpose (an exception, a project rule) is not an extra door
+  const doors = m.nodes.filter(n => n.kind === 'ext' && !n.mixed).map(x => ({ id: x.id, from: [...new Set(m.edges.filter(e => e.b === x.id && N.has(e.a) && !e.sanc).map(e => e.a))] })).filter(d => d.from.length > 1);
   const hubs = parts.length >= 5 ? parts.filter(n => new Set(dep.filter(e => e.a === n.id && N.get(e.b).kind !== 'ext').map(e => e.b)).size >= Math.max(4, Math.ceil((parts.length - 1) * .6))) : [];
   const rules = (m.inst || []).map(i => instCheck(m, i));
   return { up, loops, inLoop, loopEdges, doors, hubs, rules, broken: rules.filter(r => r.viol.length).length, parts: parts.length, edges: m.edges.length };
@@ -248,7 +249,7 @@ function bFits(m) {
   }
   // Single writer: a store written from several parts
   for (const s of m.nodes.filter(n => n.kind === 'store' || (n.kind === 'ext' && /disk|stor|file|database|db\b/i.test(n.name)))) {
-    const ws = m.edges.filter(e => e.b === s.id && e.kind === 'd'); const writers = [...new Set(ws.map(e => e.a))]; if (writers.length < 2 || placed('single-writer', 'store', s.id)) continue;
+    const ws = m.edges.filter(e => e.b === s.id && e.kind === 'd' && !e.sanc); const writers = [...new Set(ws.map(e => e.a))]; if (writers.length < 2 || placed('single-writer', 'store', s.id)) continue;
     const wsum = id => ws.filter(e => e.a === id).reduce((t, e) => t + (e.w || 1), 0), owner = writers.slice().sort((a, b) => (N.get(b).layer - N.get(a).layer) || (wsum(b) - wsum(a)))[0], others = writers.filter(w => w !== owner);
     const why = `${writers.length} parts write it directly: ${names(m, writers)}.`;
     out.push({ id: 'sw:' + s.id, pat: 'single-writer', title: `Give ${s.name} one writer`, why, focus: [s.id, ...writers],

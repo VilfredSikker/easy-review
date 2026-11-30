@@ -434,6 +434,8 @@ const real = id => id.startsWith('g:') ? id.slice(2) : id;
 const nameOf = id => byId[real(id)] ? byId[real(id)].name : id;
 const fullName = id => segs(id).map((_, i, s) => byId[s.slice(0, i + 1).join('/')].name).join(' › ') || byId[''].name;
 const isEx = c => c === 'break' || c === 'bend';
+// a count with its unit: with "functional lines only" on (the default) test and tooling references are left out, so say so
+const refWord = n => `${n.toLocaleString()} ${typeof state !== 'undefined' && state.func ? 'production ' : ''}reference${n === 1 ? '' : 's'}`;
 // a path glob (** any depth, * within one folder, ? one character) as a regex over repo-relative paths
 const globToRe = g => new RegExp('^' + g.split('**').map(p => p.split('*').map(q => q.split('?').map(s => s.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('[^/]')).join('[^/]*')).join('.*') + '$');
 // where each layer name came from: 'declared' in architecture.json, 'inferred' from import direction, or 'map' for a row er Map adds itself (outside systems)
@@ -578,7 +580,7 @@ function patterns(vw) {
   if (total >= 20) {
     const m = vw.mAfter, declared = V.source.kind === 'declared', dirW = d => inner.filter(i => d.includes(i.cls.dir) && i.cls.verdict !== 'sanc').reduce((s, i) => s + i.w, 0), down = dirW(['down', 'skip']) / total, up = dirW(['up']) / total;
     const side = dirW(['side']) / total, st = up > .1 ? 'against' : up > .02 || side > .3 ? 'partly' : 'holds';
-    out.push({ id: 'layers', layerSource: layerCounts(V), glyph: 'layers', name: declared ? 'Layered, as declared' : 'Layered', st, ev: `${Math.round(down * 100)}% of ${total.toLocaleString()} references point down through ${V.layers.length} layers (${layerPhrase(V)})${dirW(['side']) ? `, ${Math.round(dirW(['side']) / total * 100)}% move sideways` : ''}${up ? `, ${Math.max(1, Math.round(up * 100))}% point back up` : ', none point up'}${m.sanc ? `, ${Math.max(1, Math.round(m.sanc / total * 100))}% flow up on purpose` : ''}.${side > .3 ? ' The layers are coarse: much of the traffic stays inside one of them.' : ''}${!declared ? ' These layers are inferred from who uses whom, not declared, so "up" and "sideways" are estimates.' : ''}`, nodes: [], keys: inner.filter(i => i.cat === 'follow').map(i => i.key) });
+    out.push({ id: 'layers', layerSource: layerCounts(V), glyph: 'layers', name: declared ? 'Layered, as declared' : 'Layered', st, ev: `${Math.round(down * 100)}% of ${total.toLocaleString()} ${state.func ? 'production ' : ''}references point down through ${V.layers.length} layers (${layerPhrase(V)})${dirW(['side']) ? `, ${Math.round(dirW(['side']) / total * 100)}% move sideways` : ''}${up ? `, ${Math.max(1, Math.round(up * 100))}% point back up` : ', none point up'}${m.sanc ? `, ${Math.max(1, Math.round(m.sanc / total * 100))}% flow up on purpose` : ''}.${side > .3 ? ' The layers are coarse: much of the traffic stays inside one of them.' : ''}${!declared ? ' These layers are inferred from who uses whom, not declared, so "up" and "sideways" are estimates.' : ''}`, nodes: [], keys: inner.filter(i => i.cat === 'follow').map(i => i.key) });
   }
   // service layer adoption (declared: one part alone in the row under the top)
   if (V.source.kind === 'declared' && V.id === '' && V.layers.length >= 4) {
@@ -609,10 +611,12 @@ function patterns(vw) {
     b.forEach(k => roles.set(k.id, 'base'));
   }
   // ports to the outside
-  const exts = kids.filter(k => k.kind === 'external');
+  // a bucket of unrelated programs (the folded "other processes", or programs named only at run time) is not one system with doors
+  const exts = kids.filter(k => k.kind === 'external' && !k.mixed);
   if (exts.length) {
     // tool parts (build steps, lint gates) are not doors to the outside the product uses
-    const rows = exts.map(x => ({ x, from: [...new Set(ins(x.id).filter(i => (byId[i.from] || {}).kind !== 'tool').map(i => i.from))] })).filter(r => r.from.length);
+    // nor is a reference an exception or project rule fully allows: that door is on record
+    const rows = exts.map(x => ({ x, from: [...new Set(ins(x.id).filter(i => (byId[i.from] || {}).kind !== 'tool' && i.cat !== 'sanc').map(i => i.from))] })).filter(r => r.from.length);
     const leaky = rows.filter(r => r.from.length > 1), tight = rows.filter(r => r.from.length === 1);
     const declared = V.source.kind === 'declared';
     out.push({ id: 'ports', marks: rows.map(r => [r.x.id, r.from.length + (r.from.length > 1 ? ' doors' : ' door')]), glyph: 'port', name: declared ? 'Ports and adapters' : 'Doors to the outside', st: !leaky.length ? 'holds' : tight.length ? 'partly' : 'against',
@@ -1035,14 +1039,14 @@ function evidenceBox(it) {
   if (!S.ev) return '<p class="note">Loading the references…</p>';
   const syms = new Map(), files = new Map(); let n = 0;
   for (const l of it.leaves) if (l.s) { n += l.w; l.s.forEach(([s2, c]) => syms.set(s2, (syms.get(s2) || 0) + c)); const fp = (byId[l.a] && byId[l.a].path) || nameOf(l.a), x = files.get(fp) || [0, []]; x[0] += l.w; x[1] = x[1].concat(l.l).slice(0, 3); files.set(fp, x); }
-  for (const l of it.leaves) for (const src of state.func ? [S.ev.ev] : [S.ev.ev, S.ev.evx || {}]) { const e = src[l.a + '|' + l.b]; if (!e) continue; n += e.n; e.s.forEach(([s, c]) => syms.set(s, (syms.get(s) || 0) + c)); e.f.forEach(([f, c, ls]) => { const x = files.get(f) || [0, []]; x[0] += c; x[1] = x[1].concat(ls).slice(0, 3); files.set(f, x); }); }
+  const pairs = new Set(); for (const l of it.leaves) { if (pairs.has(l.a + '|' + l.b)) continue; pairs.add(l.a + '|' + l.b); for (const src of state.func ? [S.ev.ev] : [S.ev.ev, S.ev.evx || {}]) { const e = src[l.a + '|' + l.b]; if (!e) continue; n += e.n; e.s.forEach(([s, c]) => syms.set(s, (syms.get(s) || 0) + c)); e.f.forEach(([f, c, ls]) => { const x = files.get(f) || [0, []]; x[0] += c; x[1] = x[1].concat(ls).slice(0, 3); files.set(f, x); }); } }
   if (!n) return `<div class="stack"><h3>Where exactly</h3><p class="note">No site-level record for this one. ${it.leaves.some(l => l.kind !== 'import') ? 'It is counted from spawn, file or IPC calls.' : 'Its count was split by hand from a module total.'}</p></div>`;
   const SS = [...syms.entries()].sort((x, y) => y[1] - x[1]), FF = [...files.entries()].sort((x, y) => y[1][0] - x[1][0]), tot = SS.reduce((s, x) => s + x[1], 0), isType = s => /^[A-Z]/.test(s.split(/::| · /).pop());
   const ty = SS.filter(x => isType(x[0])).reduce((s, x) => s + x[1], 0) / (tot || 1), isTest = f => /test|golden|stories/.test(f), tshare = FF.filter(x => isTest(x[0])).reduce((s, x) => s + x[1][0], 0) / n, todo = [];
   if (FF[0][1][0] / n >= .6) todo.push(`${FF[0][1][0]} of the ${n} references sit in one file, ${FF[0][0].split('/').pop()}, so this is a local change.`);
   if (tshare >= .3) todo.push(`${Math.round(tshare * 100)}% of them are in test files. Those can wait.`);
   if (isEx(it.cat)) todo.push(it.cls.short === 'Goes around er-service' ? (ty >= .6 ? 'Mostly types. They belong in a shared lower part (the core or the protocol), so the front end no longer needs this import for them.' : 'Mostly functions and modules. Each needs a service command or resource before this import can go.') : it.cls.loop || it.cat === 'break' ? (ty >= .6 ? 'Mostly types. Moving them to a part below both sides removes this reference without changing behaviour.' : `Mostly functions. ${nameOf(it.to)} could hand in what is needed, or ${nameOf(it.from)} could own an interface that ${nameOf(it.to)} implements.`) : 'Give the owning adapter a method for this, then call that.');
-  return `<div class="stack"><h3>Where exactly <b>${n} sites</b></h3><p class="note">The names it reaches for</p><div class="evrow">${SS.slice(0, 8).map(x => `<span>${esc(x[0])}</span><span>×${x[1]}</span>`).join('')}</div>${SS.length > 8 ? `<p class="note">and ${SS.length - 8} more names</p>` : ''}<p class="note">The files they sit in</p><div class="evrow">${FF.slice(0, 6).map(x => `<span>${esc(x[0])}:${x[1][1].join(',')}${isTest(x[0]) ? ' · test' : ''}</span><span>×${x[1][0]}</span>`).join('')}</div></div>${todo.length ? `<div class="todo"><h3>What to do</h3>${todo.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}`;
+  return `<div class="stack"><h3>Where exactly <b>${refWord(n)}</b></h3><p class="note">The names it reaches for</p><div class="evrow">${SS.slice(0, 8).map(x => `<span>${esc(x[0])}</span><span>×${x[1]}</span>`).join('')}</div>${SS.length > 8 ? `<p class="note">and ${SS.length - 8} more names</p>` : ''}<p class="note">The files they sit in</p><div class="evrow">${FF.slice(0, 6).map(x => `<span>${esc(x[0])}:${x[1][1].join(',')}${isTest(x[0]) ? ' · test' : ''}</span><span>×${x[1][0]}</span>`).join('')}</div></div>${todo.length ? `<div class="todo"><h3>What to do</h3>${todo.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}`;
 }
 function exRow(it, extra) {
   const sel = state.sel && state.sel.type === 'edge' && state.sel.key === it.key;
@@ -1070,7 +1074,7 @@ function renderRead() {
   const T = VW.tangles, backs = T.reduce((s, t) => s + t.back.length, 0), ups = own.filter(i => i.cat === 'break' && !i.cls.loop && i.w > 0).length, bends = own.filter(i => i.cat === 'bend' && i.w > 0);
   if (!declared && (ups || backs)) h.push(`<p class="note" style="margin-bottom:-12px">Layers here are inferred (${esc(V.layers.slice(1, 3).join(', '))}…), not declared. ${backs ? 'The loops are real, but which references count as the back ones is a guess. ' : ''}${ups ? '"Pointing up" is an estimate, not a broken rule. ' : ''}Declare the layers in architecture.json, or write a project rule, to make it a rule.</p>`);
   h.push(`<div class="stack"><div class="counters"><div><b style="color:${backs ? 'var(--break)' : 'inherit'}">${backs}</b><span>back-reference${backs === 1 ? '' : 's'}</span></div><div><b style="color:${ups ? 'var(--break)' : 'inherit'}">${ups}</b><span>pointing up</span></div>${declared || state.path === '' ? `<div><b style="color:${bends.length ? 'var(--bend)' : 'inherit'}">${bends.length}</b><span>rule bend${bends.length === 1 ? '' : 's'}</span></div>` : `<div><b style="color:${inh.length ? 'var(--bend)' : 'inherit'}">${inh.filter(i => i.w > 0).length}</b><span>crossing the boundary</span></div>`}</div>
-    ${declared ? `<div class="prog" title="References on the declared path"><i style="width:${m.conf * 100}%;background:var(--good)"></i><i style="flex:1;background:var(--bend)"></i></div><p class="note">${pct(m.conf)} of ${m.total.toLocaleString()} references take the declared path${pr && Math.round(mb.conf * 100) !== Math.round(m.conf * 100) ? `, up from ${pct(mb.conf)} without this PR` : ''}.</p>` : ''}</div>`);
+    ${declared ? `<div class="prog" title="References on the declared path"><i style="width:${m.conf * 100}%;background:var(--good)"></i><i style="flex:1;background:var(--bend)"></i></div><p class="note">${pct(m.conf)} of ${refWord(m.total)} take the declared path${pr && Math.round(mb.conf * 100) !== Math.round(m.conf * 100) ? `, up from ${pct(mb.conf)} without this PR` : ''}.</p>` : ''}</div>`);
   // patterns
   h.push(`<div class="stack"><h3>${good ? 'Patterns that hold' : 'Patterns found'} <b>${pl.length}</b></h3>${pl.map(p => `<button type="button" class="pat" data-pat="${esc(p.id)}" aria-pressed="${!!(state.sel && state.sel.pid === p.id)}"><span class="glyph s-${p.st}"><svg viewBox="0 0 18 18">${GLYPH[p.glyph]}</svg></span><span class="nm">${esc(p.name)}<span class="st s-${p.st}">${ST[p.st]}</span></span><span class="ev">${esc(p.ev)}</span>${state.sel && state.sel.pid === p.id ? `<span class="why">How this is decided: ${esc(WHY[p.id.split(':')[0]] || '')}</span>` : ''}</button>`).join('')}</div>`);
   if (!good) h.push(happyBox());
@@ -1236,11 +1240,13 @@ function renderArch() {
 /* ───────── plan: findings turned into ordered steps ───────── */
 let PLAN = null;
 function evData(it) {
-  const syms = new Map(), files = new Map(); let n = 0;
+  // files beyond the 8 the import keeps per pair are still counted, so a count of files is the real one
+  const syms = new Map(), files = new Map(); let n = 0, unlisted = 0;
   for (const l of it.leaves) if (l.s) { n += l.w; l.s.forEach(([s2, c]) => syms.set(s2, (syms.get(s2) || 0) + c)); const fp = (byId[l.a] && byId[l.a].path) || l.a.replace(/·/g, '/'), x = files.get(fp) || [0, []]; x[0] += l.w; x[1] = x[1].concat(l.l || []).slice(0, 3); files.set(fp, x); }
-  if (S.ev) for (const l of it.leaves) for (const src of state.func ? [S.ev.ev] : [S.ev.ev, S.ev.evx || {}]) { const e = src[l.a + '|' + l.b]; if (!e) continue; n += e.n; e.s.forEach(([s, c]) => syms.set(s, (syms.get(s) || 0) + c)); e.f.forEach(([f, c, ls]) => { const x = files.get(f) || [0, []]; x[0] += c; x[1] = x[1].concat(ls).slice(0, 3); files.set(f, x); }); }
+  // evidence is kept per pair of parts, and one pair can sit under several leaves (several kinds, or a path exception): read each pair once
+  const pairs = new Set(); if (S.ev) for (const l of it.leaves) { if (pairs.has(l.a + '|' + l.b)) continue; pairs.add(l.a + '|' + l.b); for (const src of state.func ? [S.ev.ev] : [S.ev.ev, S.ev.evx || {}]) { const e = src[l.a + '|' + l.b]; if (!e) continue; n += e.n; unlisted += Math.max(0, (e.fc || e.f.length) - e.f.length); e.s.forEach(([s, c]) => syms.set(s, (syms.get(s) || 0) + c)); e.f.forEach(([f, c, ls]) => { const x = files.get(f) || [0, []]; x[0] += c; x[1] = x[1].concat(ls).slice(0, 3); files.set(f, x); }); } }
   const SS = [...syms.entries()].sort((x, y) => y[1] - x[1]), FF = [...files.entries()].sort((x, y) => y[1][0] - x[1][0]), tot = SS.reduce((s, x) => s + x[1], 0);
-  return { n, SS, FF, ty: tot ? SS.filter(x => /^[A-Z]/.test(x[0].split(/::| · /).pop())).reduce((s, x) => s + x[1], 0) / tot : null };
+  return { n, nFiles: files.size + unlisted, SS, FF, ty: tot ? SS.filter(x => /^[A-Z]/.test(x[0].split(/::| · /).pop())).reduce((s, x) => s + x[1], 0) / tot : null };
 }
 function buildPlan() {
   const ap = S.applied; S.applied = []; rebuildSim();
@@ -1279,8 +1285,8 @@ function buildPlan() {
   return { base, phases, flat };
 }
 function issueMd(s) {
-  const L = fullName(s.level), d = s.ev, lines = ['# ' + s.title, '', 'Status: needs-triage', `Level: ${L} · Pattern: ${s.pattern} · Size: ${s.size}${s.it ? ` · ${s.it.w} references` : ''}`, '', '## Why', s.why || '', ''];
-  if (d && d.n) { lines.push('## Where'); d.FF.slice(0, 8).forEach(f => lines.push(`- \`${f[0]}:${f[1][1].join(',')}\` (${f[1][0]} references)`)); if (d.SS.length) lines.push('', 'Names involved: ' + d.SS.slice(0, 8).map(x => '`' + x[0] + '`').join(', ')); lines.push(''); }
+  const L = fullName(s.level), d = s.ev, lines = ['# ' + s.title, '', 'Status: needs-triage', `Level: ${L} · Pattern: ${s.pattern} · Size: ${s.size}${s.it ? ` · ${refWord(s.it.w)}${d && d.nFiles ? ` in ${d.nFiles} file${d.nFiles === 1 ? '' : 's'}` : ''}` : ''}`, '', '## Why', s.why || '', ''];
+  if (d && d.n) { lines.push('## Where'); d.FF.slice(0, 8).forEach(f => lines.push(`- \`${f[0]}:${f[1][1].join(',')}\` (${refWord(f[1][0])})`)); if (d.nFiles > Math.min(8, d.FF.length)) lines.push(`- …and ${d.nFiles - Math.min(8, d.FF.length)} more files`); if (d.SS.length) lines.push('', 'Names involved: ' + d.SS.slice(0, 8).map(x => '`' + x[0] + '`').join(', ')); lines.push(''); }
   lines.push('## What to do', s.how, '', '## Done when', '- ' + s.done, '- `just test` and `just clippy` pass.');
   return lines.join('\n');
 }
@@ -1343,7 +1349,7 @@ function importArch(j) {
   for (const g of [...gnodes.values()].reverse()) if (g.parentG) gnodes.get(g.parentG).children.push(g);
   for (const g of gnodes.values()) { g.children = g.children.filter(c => c.kind !== 'group' || sizeOf(c)); if (!g.parentG && sizeOf(g)) parts.push(g); }
   const leafParts = []; const walkP = n => n.kind === 'group' ? n.children.forEach(walkP) : leafParts.push(n); parts.forEach(walkP);
-  const exts = (j.externals || []).map(x => ({ id: x.id, name: x.name, layer: lastL, loc: 0, kind: 'external', ext: x.ext, desc: x.note || `Reached from the code as ${x.ext}.` }));
+  const exts = (j.externals || []).map(x => ({ id: x.id, name: x.name, layer: lastL, loc: 0, kind: 'external', ext: x.ext, mixed: x.id === 'x-proc-other' || x.id === 'x-proc-dynamic' || undefined, desc: x.note || `Reached from the code as ${x.ext}.` }));
   const target = t => typeof t === 'number' ? nodeOf[t] : t;
   // file-level edges, functional and test sites merged into one record each
   const fm = new Map(); for (const e of j.edges) { const a = nodeOf[e[0]], b = target(e[1]); if (!a || !b || a === b) continue; const k = a + '|' + b + '|' + e[2]; let r = fm.get(k); if (!r) { r = { a, b, kind: e[2], w: 0, nf: 0, sm: new Map(), l: [] }; fm.set(k, r); } r.w += e[4]; if (e[3]) r.nf += e[4]; e[5].forEach(([s, c]) => r.sm.set(s, (r.sm.get(s) || 0) + c)); r.l = r.l.concat(e[6]).slice(0, 3); }
@@ -1361,7 +1367,7 @@ function importArch(j) {
   for (const e of j.edges) { const a = partOfFile(e[0]), b = typeof e[1] === 'number' ? partOfFile(e[1]) : e[1]; if (!a || !b || a === b) continue;
     const xp = excPath(files[e[0]][0], a, b, e[2]), k = a + '|' + b + '|' + e[2] + (xp ? '|' + xp.path : ''), r = pe.get(k) || Object.assign({ a, b, kind: e[2], w: 0, nf: 0 }, xp ? { sanc: xp.why } : {}); r.w += e[4]; if (e[3]) r.nf += e[4]; pe.set(k, r); if (e[2] === 'event' && adrOf.size) adrCount(r, e[5]);
     const M2 = e[3] ? evx : ev, ek = a + '|' + b, x = M2[ek] = M2[ek] || { n: 0, sm: new Map(), fm: new Map() }; x.n += e[4]; e[5].forEach(([s, c]) => x.sm.set(s, (x.sm.get(s) || 0) + c)); const fp = files[e[0]][0], fr = x.fm.get(fp) || [0, []]; fr[0] += e[4]; fr[1] = fr[1].concat(e[6]).slice(0, 3); x.fm.set(fp, fr); }
-  const pack = o => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { n: x.n, s: [...x.sm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10), f: [...x.fm.entries()].sort((a, b) => b[1][0] - a[1][0]).slice(0, 8).map(([f, v]) => [f, v[0], v[1]]) }]));
+  const pack = o => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { n: x.n, fc: x.fm.size, s: [...x.sm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10), f: [...x.fm.entries()].sort((a, b) => b[1][0] - a[1][0]).slice(0, 8).map(([f, v]) => [f, v[0], v[1]]) }]));
   const exc = excAll;
   const edges = [...pe.values()].map(r => { if (r.sanc) return r; const x = exc.find(q => !q.re && isUnder(r.a, q.from) && isUnder(r.b, q.to) && (!q.kind || q.kind === r.kind)); if (x) x.used = true; return Object.assign({}, r, x ? { sanc: x.why } : {}); });
   const writers = {}, writersX = {}; (j.writers || []).forEach(([i, f, t]) => { const p = partOfFile(i); if (f) writers[p] = (writers[p] || 0) + f; if (t) writersX[p] = (writersX[p] || 0) + t; });
