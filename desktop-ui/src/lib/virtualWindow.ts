@@ -7,9 +7,6 @@ export interface VirtualWindow {
 
 const DEFAULT_OVERSCAN = 5;
 
-/**
- * Fixed-height mode: all rows share the same height.
- */
 export function windowFromScroll(
   totalItems: number,
   itemHeight: number,
@@ -36,23 +33,10 @@ export function windowFromScroll(
 }
 
 export interface WindowOverscan {
-  /** Rows rendered beyond the viewport in each direction. */
   overscan?: number;
   overscanPx?: number;
 }
 
-/**
- * Variable-height mode: uses precomputed cumulative offsets array.
- *
- * **Contract (must match `diffRenderModel.ts` prefix-sum convention):**
- * - `cumulativeOffsets.length === rowCount + 1` (terminal entry holds `totalHeight`).
- * - `cumulativeOffsets[i]` = top of row `i` (so `cumulativeOffsets[0] === 0`).
- * - `cumulativeOffsets[rowCount] === totalHeight`.
- * - Empty input: `cumulativeOffsets = [0]` (length 1, rowCount 0).
- *
- * Returned `start` / `end` index `rowCount` rows. `end` is exclusive and may
- * equal `rowCount` but never exceed it.
- */
 export function windowFromScrollVariable(
   cumulativeOffsets: number[],
   totalHeight: number,
@@ -87,27 +71,11 @@ export function windowFromScrollVariable(
 }
 
 export interface EffectiveGeometry {
-  /** length = rowCount + 1; cumulativeOffsets[rowCount] === totalHeight */
   cumulativeOffsets: number[];
   totalHeight: number;
   rowCount: number;
 }
 
-/**
- * Returns the row index whose `[top, bottom)` range contains `offsetPx`.
- *
- * Boundary semantics:
- * - `offsetPx <= 0` → row 0 (or -1 if empty).
- * - `offsetPx >= totalHeight` → last row (`rowCount - 1`).
- * - Exact row-top boundary returns that row's index (not the predecessor).
- * - Empty geometry (`rowCount === 0`) → -1.
- */
-/**
- * Map a viewport pointer Y to a document row offset (px into `effectiveGeometry`).
- *
- * `contentTopPx` is the non-scrollable band at the top of the scroll container
- * (e.g. FlatDiffView's sticky file header, `STICKY_HEADER_PX = 40`).
- */
 export function rowOffsetFromViewportY(
   clientY: number,
   containerTop: number,
@@ -117,24 +85,10 @@ export function rowOffsetFromViewportY(
   return clientY - containerTop - contentTopPx + scrollTopPx;
 }
 
-/**
- * Map a viewport pointer Y to a document row offset using the rendered content
- * surface's top edge as the origin.
- *
- * For FlatDiffView this should be the `.hscroll` element. Its bounding rect
- * already includes current scroll position, so callers must not add scrollTop
- * or subtract sticky-header height again.
- */
 export function rowOffsetFromContentTopY(clientY: number, contentTop: number): number {
   return clientY - contentTop;
 }
 
-/**
- * File path for the row at the top of the diff content band (just below the
- * global sticky file-header overlay). Uses raw `scrollTopPx` from `.vscroll`,
- * not `scrollTopPx - stickyHeaderPx` (that adjustment is only for hscroll
- * virtual-window coordinates).
- */
 export function filePathAtContentTop(
   geom: EffectiveGeometry,
   rows: ReadonlyArray<{ filePath?: string }>,
@@ -145,7 +99,6 @@ export function filePathAtContentTop(
   return rows[idx].filePath ?? null;
 }
 
-/** True when the real in-flow file-header row sits under the sticky overlay band. */
 export function stickyFileHeaderOverlayHidden(
   headerTopPx: number,
   scrollTopPx: number,
@@ -156,11 +109,6 @@ export function stickyFileHeaderOverlayHidden(
   );
 }
 
-/**
- * True when a file-header at `headerTopPx` is already on screen below the sticky
- * overlay band — so collapsing the file above it needs no scroll to keep the next
- * file in view. Skipping that scroll avoids a viewport repaint on every click.
- */
 export function fileHeaderInView(
   headerTopPx: number,
   scrollTopPx: number,
@@ -184,10 +132,6 @@ export function rowIndexAtOffset(geom: EffectiveGeometry, offsetPx: number): num
   return Math.max(0, i - 1);
 }
 
-/**
- * Binary search: returns the index of the first element >= target.
- * If all elements are < target, returns arr.length.
- */
 export function binarySearchLeft(arr: number[], target: number): number {
   let lo = 0;
   let hi = arr.length;

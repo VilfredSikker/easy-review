@@ -1,12 +1,5 @@
 import type { AiSnapshot, GithubStatusSnapshot } from "./types";
 
-/**
- * One row of the Overview's Activity timeline. `gh pr view --json` has no
- * timeline (ADR 0026), so every event is rebuilt from fields it does return:
- * the PR's `createdAt`, its review requests, submitted reviews and comments,
- * plus the local AI review. Events GitHub alone knows about (force-pushes,
- * label changes, request times) are deliberately absent rather than guessed.
- */
 export type ActivityEvent =
   | { kind: "opened"; key: string; at: string; actor: string; commits: number | null }
   | { kind: "requested"; key: string; at: null; reviewer: string; isTeam: boolean }
@@ -18,7 +11,6 @@ export type ReviewState = "approved" | "changes" | "commented" | "dismissed";
 
 export interface ActivityTimeline {
   events: ActivityEvent[];
-  /** Comments GitHub counts that `recent_comments` did not carry. */
   olderComments: number;
 }
 
@@ -29,7 +21,6 @@ const REVIEW_STATES: Record<string, ReviewState> = {
   DISMISSED: "dismissed",
 };
 
-/** What the review row says after the reviewer's name. */
 export const REVIEW_VERB: Record<ReviewState, string> = {
   approved: "approved",
   changes: "requested changes",
@@ -47,11 +38,6 @@ type AiInput = Pick<
   "summary_markdown" | "findings" | "fresh" | "has_review_json" | "review_created_at"
 >;
 
-/**
- * The AI review as one card. It is the bucket's review, not a person's: the
- * lenses that wrote it stay on the findings (CONTEXT.md, Lens), so the card
- * never takes a reviewer's name. "Blocking" is the open high-severity count.
- */
 function aiReviewEvent(ai: AiInput | null | undefined): ActivityEvent | null {
   if (!ai) return null;
   const summary = ai.summary_markdown?.trim() ?? "";
@@ -93,11 +79,6 @@ function githubEvents(gh: GithubStatusSnapshot): ActivityEvent[] {
   return events;
 }
 
-/**
- * Oldest first, like GitHub's own conversation. A review request has no time
- * on `gh pr view`, so it sits right after "opened", where the prototype and
- * most PRs put it; an undated AI review goes last, as the newest thing local.
- */
 function sortKey(e: ActivityEvent, openedAt: number): number {
   if (e.kind === "requested") return openedAt;
   return time(e.at);
@@ -127,18 +108,11 @@ export function buildActivity(
   return { events: sorted, olderComments };
 }
 
-/** "opened with 2 commits": the count is dropped when GitHub did not send it. */
 export function openedText(actor: string, commits: number | null): string {
   if (commits == null || commits <= 0) return `${actor} opened this PR`;
   return `${actor} opened with ${commits} commit${commits === 1 ? "" : "s"}`;
 }
 
-/**
- * Avatar tints, cycled by a hash of the name so a person keeps one colour on
- * every row. Semantic accents, never the prototype's fixed hex (ADR 0030):
- * they follow the theme, and the risk/diff colours stay out so an avatar never
- * reads as a severity.
- */
 export const AVATAR_TOKENS = [
   "--color-action",
   "--color-periwinkle",
@@ -154,7 +128,6 @@ export function avatarToken(name: string): string {
   return AVATAR_TOKENS[h % AVATAR_TOKENS.length];
 }
 
-/** Up to two letters: "Sune Ørnemark" → "SØ", "maria-c" → "MC", "owner/backend" → "B". */
 export function initials(name: string): string {
   const local = name.includes("/") ? (name.split("/").pop() ?? name) : name;
   const parts = local.split(/[\s._-]+/u).filter(Boolean);

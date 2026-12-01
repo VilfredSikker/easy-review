@@ -1,12 +1,5 @@
 import { devLogEnabled, GROUP_PROFILE, isDevLogInitialized } from "$lib/dev/log";
 
-/**
- * Dev idle profiler — opt-in only.
- * Enable: `ER_DESKTOP_PROFILE_POLL=1 ER_LOG=profile ./scripts/tauri-dev.sh`
- * Or: `localStorage.setItem("erProfilePoll", "1"); location.reload()`
- * Disable override: `localStorage.setItem("erProfilePoll", "0"); location.reload()`
- */
-
 const STORAGE_KEY = "erProfilePoll";
 
 const lastByKind = new Map<string, number>();
@@ -63,7 +56,6 @@ export function profileLog(kind: string, fields: Record<string, string | number 
   console.info("[er-profile]", payload);
 }
 
-/** Rate-limit noisy kinds (e.g. dev_height_fix). */
 export function profileLogRateLimited(
   kind: string,
   fields: Record<string, string | number | boolean>,

@@ -1,4 +1,3 @@
-/** Registry entry for a syntax-highlighting theme (Shiki bundled name or custom JSON). */
 export interface SyntaxTheme {
   id: string;
   label: string;

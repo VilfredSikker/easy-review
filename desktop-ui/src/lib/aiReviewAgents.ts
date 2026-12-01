@@ -1,6 +1,5 @@
 import type { AiSnapshot, FlatFinding } from "$lib/types";
 
-/** Matches `list_ai_reviewers` / EXPERTS registry order in er-engine. */
 export const AGENT_LABEL_ORDER: readonly string[] = [
   "Triage",
   "General",
@@ -82,10 +81,6 @@ export function countBySeverity(findings: FlatFinding[]): {
   return { high, med, low };
 }
 
-/**
- * Finding counts for Review badges / AI Review severity tiles.
- * Unfiltered: backend `high`/`med`/`low`. Agent filter: scoped findings.
- */
 export function reviewFindingCounts(
   ai: Pick<AiSnapshot, "high" | "med" | "low" | "findings">,
   agentFilter: AgentFilter,
@@ -112,13 +107,11 @@ export function filterByAgent(
   return findings.filter((f) => findingAgentLabels(f).includes(agentFilter));
 }
 
-/** Default agent filter when findings load or agent set changes. */
 export function defaultAgentFilter(agentLabels: string[]): AgentFilter {
   if (agentLabels.length <= 1) return agentLabels[0] ?? ALL_REVIEWERS;
   return ALL_REVIEWERS;
 }
 
-/** Keep current filter when still valid; otherwise apply default. */
 export function coerceAgentFilter(
   labels: string[],
   current: AgentFilter,
@@ -144,19 +137,16 @@ export function findingAgentLabel(finding: FlatFinding): string {
   return finding.agent_label ?? finding.expert_label ?? "General";
 }
 
-/** All visible reviewer labels contributing to a merged finding row. */
 export function findingAgentLabels(finding: FlatFinding): string[] {
   const raisers = finding.raised_by ?? [];
   const labels = [findingAgentLabel(finding), ...raisers.map(raiserLabel)];
   return [...new Set(labels)];
 }
 
-/** Stable group decision based on the backend's normalized security marker. */
 export function findingGroup(finding: FlatFinding): "security" | "ordinary" {
   return finding.security_stage ? "security" : "ordinary";
 }
 
-/** Partition the already filtered visible rows, preserving order within each group. */
 export function groupVisibleFindings(findings: FlatFinding[]): {
   security: FlatFinding[];
   ordinary: FlatFinding[];
@@ -176,7 +166,6 @@ export function contributingProviderSummary(providers: string[]): { label: strin
   };
 }
 
-/** True when global markdown summary should be hidden (single non-General agent). */
 export function useAgentScopedSummary(agentFilter: AgentFilter): boolean {
   return agentFilter !== ALL_REVIEWERS && agentFilter !== "General";
 }
@@ -193,7 +182,6 @@ export function agentScopedSummaryLine(
 
 export type ResolvedSummary = { text: string; markdown: boolean };
 
-/** Completed review with zero findings. Distinct from missing sidecar output. */
 export const EMPTY_FINDINGS_STATUS = "No findings.";
 
 const MISSING_REVIEW_OUTPUT =
@@ -205,7 +193,6 @@ export type ReviewSummarySource = Pick<
 > &
   Partial<Pick<AiSnapshot, "has_review_json">>;
 
-/** True when the summary block should lead with EMPTY_FINDINGS_STATUS. */
 export function showEmptyFindingsStatus(
   isEmpty: boolean,
   summary: ResolvedSummary,
@@ -213,7 +200,6 @@ export function showEmptyFindingsStatus(
   return isEmpty && (summary.markdown || summary.text === EMPTY_FINDINGS_STATUS);
 }
 
-/** Summary text for the AI Review card for the current agent filter. */
 export function resolveAgentSummary(
   ai: ReviewSummarySource,
   agentFilter: AgentFilter,

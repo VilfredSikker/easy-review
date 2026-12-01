@@ -2,13 +2,8 @@ import { arbiterBallot, roundsRun, verdictKey, type VerdictKey } from "$lib/aren
 import type { ArenaFinding, ArenaRunSnapshot, ArenaSeverity, Reviewer, RunStatus } from "$lib/types/arena";
 import type { HunkSnapshot } from "$lib/types";
 
-/** The stat tiles double as the list filter; "all" clears it. */
 export type VerificationFilter = "all" | VerdictKey;
 
-/**
- * List order puts what needs a decision first: escalations the arbiter raised,
- * then what it kept, then what it folded away or threw out.
- */
 const GROUP_ORDER: VerdictKey[] = ["escalated", "kept", "merged", "dropped", "pending"];
 
 export interface VerificationGroup<T> {
@@ -30,7 +25,6 @@ export function verificationGroups<T extends Pick<ArenaFinding, "verdict">>(
   })).filter((g) => g.findings.length > 0);
 }
 
-/** The ids in the order the list shows them, which is what j/k walks. */
 export function visibleOrder<T extends Pick<ArenaFinding, "id" | "verdict">>(
   findings: T[],
   filter: VerificationFilter,
@@ -38,7 +32,6 @@ export function visibleOrder<T extends Pick<ArenaFinding, "id" | "verdict">>(
   return verificationGroups(findings, filter).flatMap((g) => g.findings.map((f) => f.id));
 }
 
-/** j/k stop at the ends rather than wrap, so holding a key never loops past the last finding. */
 export function stepSelection(order: string[], current: string | null, delta: 1 | -1): string | null {
   if (order.length === 0) return null;
   const i = current === null ? -1 : order.indexOf(current);
@@ -46,7 +39,6 @@ export function stepSelection(order: string[], current: string | null, delta: 1 
   return order[Math.max(0, Math.min(order.length - 1, i + delta))] ?? null;
 }
 
-/** "low → med" when the severity changed between the first and the last recorded round. */
 export function regrade(f: Pick<ArenaFinding, "severity_by_round">): string | null {
   const rounds = Object.keys(f.severity_by_round).map(Number).sort((a, b) => a - b);
   if (rounds.length < 2) return null;
@@ -55,7 +47,6 @@ export function regrade(f: Pick<ArenaFinding, "severity_by_round">): string | nu
   return first && last && first !== last ? `${first} → ${last}` : null;
 }
 
-/** "General", "General + Security", or "General +2" for a finding several lenses raised. */
 export function lensNames(f: Pick<ArenaFinding, "raised_by">, reviewers: Pick<Reviewer, "id" | "name">[]): string {
   const names = f.raised_by.map((id) => reviewers.find((r) => r.id === id)?.name ?? id);
   if (names.length === 0) return "Finder";
@@ -65,12 +56,6 @@ export function lensNames(f: Pick<ArenaFinding, "raised_by">, reviewers: Pick<Re
 
 const WHY_BUDGET = 220;
 
-/**
- * The engine records one ruling per finding, so the comparison card shows its
- * opening and "Read full reasoning" continues from there instead of repeating
- * it. The arbiter's ballot note is a separate record; it joins the remainder
- * only when it says something the rationale does not.
- */
 export function splitReasoning(
   f: Pick<ArenaFinding, "rationale" | "rounds">,
 ): { why: string; full: string } {
@@ -94,12 +79,6 @@ export interface ExcerptLine {
   text: string;
 }
 
-/**
- * Source lines around the finding, read from the diff already loaded for the
- * tab. Evidence ranges win over the finding's own line; a line outside every
- * loaded hunk has no text to show, and the excerpt is left out rather than
- * fetched, because the arena records lines, not their contents.
- */
 export function evidenceExcerpt(
   hunks: Pick<HunkSnapshot, "lines">[],
   f: Pick<ArenaFinding, "file" | "line" | "evidence">,
@@ -132,10 +111,6 @@ function runActive(status: RunStatus): boolean {
   return status === "queued" || (typeof status === "object" && status !== null && "running" in status);
 }
 
-/**
- * What happens to the results. A seeded verification applies itself to the
- * review; a flow's Deep pass waits for an explicit accept (ADR 0024).
- */
 export function verificationNote(opts: {
   seeded: boolean;
   status: RunStatus;
@@ -163,7 +138,6 @@ export function verificationNote(opts: {
   };
 }
 
-/** The header's run line: what was checked, by what, and against which diff. */
 export function verificationMeta(snapshot: ArenaRunSnapshot): string {
   const run = snapshot.run;
   const n = run.findings.length;
@@ -182,7 +156,6 @@ export function verificationMeta(snapshot: ArenaRunSnapshot): string {
     .join(" · ");
 }
 
-/** The severity dot has three tiers; "info" sits with low rather than getting a fourth colour. */
 export function severityKey(sev: ArenaSeverity): "high" | "med" | "low" {
   return sev === "high" || sev === "med" ? sev : "low";
 }

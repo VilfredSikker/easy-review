@@ -8,11 +8,8 @@
   interface Props {
     file: FileSnapshot;
     depth: number;
-    /** Selected in the backend (the file the diff cursor is on). */
     selected: boolean;
-    /** Scrolled into view in the diff but not the selected file. */
     inViewport: boolean;
-    /** AI file picker: the row is a multi-select checkbox, not a reviewed toggle. */
     pickerMode?: boolean;
     pickerFocused?: boolean;
     checked?: boolean;
@@ -55,9 +52,6 @@
     return "text-fg-2";
   }
 
-  /** The checkbox is a sibling target of the row click, so it must not also
-   *  jump to the file. The write paints at once and rolls back on failure
-   *  (ADR 0017), so the box answers the click without waiting for the engine. */
   function toggleReviewed(e: MouseEvent) {
     e.stopPropagation();
     e.preventDefault();

@@ -1,6 +1,5 @@
 import type { Vote } from "$lib/types/arena";
 
-/** Background tint for matrix vote cells (derived from the arena palette vars). */
 export function voteCellClass(vote: Vote | undefined): string {
   if (!vote) return "";
   switch (vote) {

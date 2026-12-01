@@ -28,12 +28,6 @@ export function fromProxyUrl(url: string): string {
   return url;
 }
 
-/**
- * Canonical form used to decide whether two URLs point at the same page.
- * Strips the proxy scheme, normalizes the root path so `host` and `host/`
- * compare equal, and lowercases the protocol+host. Query and hash are
- * preserved so genuine in-page navigations are still seen as different.
- */
 export function canonicalizeBrowserUrl(url: string): string {
   if (!url) return "";
   if (url === BLANK_BROWSER_URL) return BLANK_BROWSER_URL;
@@ -47,12 +41,10 @@ export function canonicalizeBrowserUrl(url: string): string {
   }
 }
 
-/** True when two URLs refer to the same page after canonicalization. */
 export function sameBrowserUrl(a: string, b: string): boolean {
   return canonicalizeBrowserUrl(a) === canonicalizeBrowserUrl(b);
 }
 
-/** Normalize hash-router paths for page identity (#/, #/foo → /foo). Ignores bare #frag anchors. */
 function normalizeHashPath(hash: string): string | null {
   if (!hash || hash === "#") return null;
   const m = hash.match(/^#\/(.*)$/);
@@ -61,10 +53,6 @@ function normalizeHashPath(hash: string): string | null {
   return rest ? `/${rest}` : "/";
 }
 
-/**
- * Canonical page identity for persisted UI annotations. Uses origin + path,
- * plus hash-router paths when the hash looks like a route (#/, #/dashboard).
- */
 export function pageKey(url: string): string {
   const real = fromProxyUrl(url);
   try {
@@ -79,7 +67,6 @@ export function pageKey(url: string): string {
   }
 }
 
-/** Legacy: match annotations stored with full URL including hash. */
 function legacyHashMatch(stored: string, current: string): boolean {
   try {
     const u = new URL(/^[a-z]+:\/\//i.test(current) ? current : `http://${current}`);
@@ -91,7 +78,6 @@ function legacyHashMatch(stored: string, current: string): boolean {
   }
 }
 
-/** Compatibility for annotations saved before page keys included origin or hash routes. */
 export function annotationMatchesPage(annotationUrl: string, currentUrl: string): boolean {
   return (
     annotationUrl === pageKey(currentUrl) ||
@@ -100,12 +86,6 @@ export function annotationMatchesPage(annotationUrl: string, currentUrl: string)
   );
 }
 
-/**
- * Best-effort default dev-server URL. Asks the backend to inspect the project's
- * `package.json` (scripts.dev / scripts.start) and infer the dev port. Returns
- * the Vite default when the backend yields no answer, or when `invoke` is
- * unavailable (e.g. unit tests, web preview).
- */
 export async function defaultDevUrl(repoRoot?: string): Promise<string> {
   if (!repoRoot) return DEFAULT_DEV_URL;
   try {
@@ -116,10 +96,6 @@ export async function defaultDevUrl(repoRoot?: string): Promise<string> {
   }
 }
 
-/**
- * Strip query + hash from a URL, returning just the path. Kept for display and
- * legacy annotation compatibility; new annotation storage should use pageKey().
- */
 export function urlPath(url: string): string {
   try {
     const u = new URL(url);

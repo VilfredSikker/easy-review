@@ -11,7 +11,6 @@
     sessionId: string;
     cwd: string;
     visible: boolean;
-    /** Increment to refit after drawer resize. */
     refitToken?: number;
   }
 
@@ -23,7 +22,6 @@
   let unlistenExit: (() => void) | null = null;
   let resizeObs: ResizeObserver | null = null;
   let mountedSessionId = $state<string | null>(null);
-  /** After killSession, block remount until the drawer is hidden and reopened. */
   let sessionEnded = $state(false);
 
   const branch = $derived(app.snapshot?.branch ?? "");

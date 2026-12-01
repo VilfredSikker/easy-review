@@ -56,7 +56,6 @@ function postRequest(
   });
 }
 
-/** Prime Shiki in the worker so the first visible file highlights faster. */
 export function warmHighlightWorker(theme: SyntaxTheme): void {
   const id = nextId++;
   const request: HighlightWorkerRequest = {

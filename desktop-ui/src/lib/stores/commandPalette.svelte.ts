@@ -1,4 +1,3 @@
-/** A root menu the palette can open straight into. */
 export type CommandPaletteMenu =
   | "menu-actions"
   | "menu-navigate"
@@ -35,11 +34,6 @@ function createCommandPaletteStore() {
       pendingView = "ai-providers";
       open = true;
     },
-    /**
-     * Opens on one menu, with ← leading back to the root. Lets a control that
-     * stands for a group of actions (a breadcrumb, an overflow button) hand
-     * over to the palette instead of growing its own menu.
-     */
     showMenu(menu: CommandPaletteMenu) {
       pendingView = menu;
       open = true;

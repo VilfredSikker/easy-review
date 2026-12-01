@@ -1,24 +1,16 @@
 import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadSnapshot } from "./types";
 
-/** One thing a reviewer said on the PR, as the reviewer popover lists it. */
 export interface ReviewerEntry {
   key: string;
-  /** `review`: the review's own body or verdict; `pr`: a conversation comment. */
   kind: "review" | "pr" | "comment" | "reply";
   text: string;
   at: string;
-  /** Inline entries only: where the thread sits and its id for the jump. */
   file: string | null;
   line: number | null;
   lineEnd: number | null;
   threadId: string | null;
 }
 
-/**
- * GitHub names the same account `copilot-pull-request-reviewer` on a review,
- * `Copilot` on the reviewer list and `copilot-pull-request-reviewer[bot]` on a
- * comment. Matching on a normalised login keeps those one person.
- */
 export function sameAuthor(a: string, b: string): boolean {
   const norm = (s: string) =>
     s.trim().toLowerCase().replace(/\[bot\]$/, "").replace(/^copilot-pull-request-reviewer$/, "copilot");
@@ -32,13 +24,11 @@ const STATE_LABEL: Record<string, string> = {
   DISMISSED: "dismissed",
 };
 
-/** The reviewer row's status word: their verdict, or "requested" before they review. */
 export function reviewerStateLabel(reviewer: Pick<GhReviewerSummary, "state" | "requested">): string {
   if (reviewer.state) return STATE_LABEL[reviewer.state] ?? reviewer.state.toLowerCase().replace(/_/g, " ");
   return reviewer.requested ? "requested" : "";
 }
 
-/** The status button's tone: approval is good news, a change request is a blocker. */
 export function reviewerStateTone(state: string | null): "ok" | "block" | "neutral" {
   if (state === "APPROVED") return "ok";
   if (state === "CHANGES_REQUESTED") return "block";
@@ -51,12 +41,6 @@ export interface ReviewerSources {
   threads?: readonly ThreadSnapshot[] | null;
 }
 
-/**
- * Everything one reviewer left: review verdicts and bodies, newest first, then
- * conversation comments, then inline comments and replies in file and line
- * order. Only GitHub threads count; questions and notes never left the machine,
- * and an AI reply inside a thread is not the reviewer's.
- */
 export function reviewerEntries(login: string, src: ReviewerSources): ReviewerEntry[] {
   const reviews: ReviewerEntry[] = (src.reviews ?? [])
     .filter((r) => sameAuthor(r.author, login))
@@ -108,7 +92,6 @@ function capitalise(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
-/** `schema.sql:12` / `schema.sql:12–18`; `review` or `PR` for entries off the diff. */
 export function entryWhere(entry: ReviewerEntry): string {
   if (entry.file == null || entry.line == null) return entry.kind === "review" ? "review" : "PR";
   const name = entry.file.split("/").pop() ?? entry.file;

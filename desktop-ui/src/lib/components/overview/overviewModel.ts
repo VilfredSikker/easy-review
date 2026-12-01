@@ -9,21 +9,13 @@ import { reviewFlowControls } from "$lib/reviewFlow";
 export interface OverviewHeader {
   title: string;
   prNumber: number | null;
-  /** GitHub login of the PR's author; null off a PR. */
   author: string | null;
   base: string;
   head: string;
-  /** Null when neither GitHub nor the local log has counted them. */
   commits: number | null;
-  /** When the PR was opened (ISO); null off a PR or before GitHub answers. */
   openedAt: string | null;
 }
 
-/**
- * The page title and its meta line. A local branch has no PR title, so it
- * reads the branch the same way the top bar does, and leaves out what only a
- * PR has (author, opening time) rather than inventing it.
- */
 export function overviewHeader(snap: AppSnapshot | null): OverviewHeader {
   const { title, prNumber } = resolveContextTitle(snap);
   const { branch, base } = resolveContextIdentity(snap);
@@ -49,11 +41,6 @@ function lowerFirst(s: string): string {
   return s ? s[0].toLowerCase() + s.slice(1) : s;
 }
 
-/**
- * "Open · ready to merge": the PR's state, then the merge box's verdict. Both
- * come from the merge box's own model, so the aside and the box under it never
- * disagree about whether the PR can merge.
- */
 export function prStatus(github: GithubStatusSnapshot): PrStatus {
   const model = mergeBoxModel(github);
   if (model.phase === "merged") return { label: "Merged", tone: "merged" };
@@ -68,12 +55,10 @@ export type CheckState = "ok" | "pend" | "fail" | "neutral";
 export interface CheckRow {
   name: string;
   state: CheckState;
-  /** Duration of a finished check, its status text, or "pending". */
   detail: string;
   url: string | null;
 }
 
-/** "41s", "1m 52s", "1h 3m": the precision a CI duration is read at. */
 export function formatDuration(secs: number): string {
   const s = Math.max(0, Math.round(secs));
   if (s < 60) return `${s}s`;
@@ -98,7 +83,6 @@ function checkDetail(c: CheckSummary, state: CheckState): string {
   return c.description?.trim() ?? "";
 }
 
-/** Failing checks first, then running ones: what blocks the merge reads first. */
 export function checkRows(checks: readonly CheckSummary[]): CheckRow[] {
   const ORDER: Record<CheckState, number> = { fail: 0, pend: 1, ok: 2, neutral: 3 };
   return checks
@@ -113,10 +97,8 @@ export type Generator = "triage" | "review" | "tour";
 
 export interface GeneratorState {
   id: Generator;
-  /** When this view's artifact was made; null when it has none. */
   at: string | null;
   busy: boolean;
-  /** A Deep review flow is waiting for the reviewer to confirm its estimate. */
   confirm?: boolean;
 }
 
@@ -140,11 +122,6 @@ function reviewGenerator(snap: GeneratorSnapshot | null, taskBusy: boolean): Gen
   };
 }
 
-/**
- * Triage, AI review and Tour as the quick actions show them: the age of what
- * this view already has, and whether a run for this branch is in flight. A run
- * for another tab does not spin this page's button.
- */
 export function generatorStates(snap: GeneratorSnapshot | null): GeneratorState[] {
   const tab = snap?.tabs.find((t) => t.is_active);
   const branch = snap?.local_branch ?? snap?.branch;
@@ -162,11 +139,6 @@ export function generatorStates(snap: GeneratorSnapshot | null): GeneratorState[
   ];
 }
 
-/**
- * The command the Overview's AI review button sends: the same review flow
- * (triage, finders, verification) as the palette's Review entry, not the
- * single general review.
- */
 export function reviewFlowCommand(
   snap: Pick<AppSnapshot, "review_flow" | "review_bucket_er_dir"> | null,
   scope: string | null,
@@ -179,7 +151,6 @@ export function reviewFlowCommand(
   return { command: "start_review_flow", args: { scope, erDir } };
 }
 
-/** The newest arena run and how many there are, for the Arena button's caption. */
 export function latestArenaRun(
   snap: Pick<AppSnapshot, "arena_runs"> | null,
 ): { count: number; at: string } | null {
@@ -191,17 +162,14 @@ export function latestArenaRun(
 
 export interface AsideFile {
   path: string;
-  /** The engine's index, which `select_file` takes. */
   sourceIndex: number;
   name: string;
-  /** Short language tag from the extension ("TS", "SQL"); empty without one. */
   lang: string;
   reviewed: boolean;
   renamed: boolean;
 }
 
 export interface AsideFileGroup {
-  /** Pillar title; null when the diff has no tour to group by. */
   title: string | null;
   additions: number;
   deletions: number;
@@ -215,11 +183,6 @@ export function langTag(path: string): string {
   return name.slice(dot + 1).slice(0, 4).toUpperCase();
 }
 
-/**
- * The aside's file list, grouped the way the Tour walks it. Without a tour the
- * diff is one untitled group: grouping by folder would be a second structure
- * the reader has to learn for one page.
- */
 export function asideFileGroups(snap: Pick<AppSnapshot, "files" | "tour"> | null): AsideFileGroup[] {
   const files = snap?.files ?? [];
   if (files.length === 0) return [];

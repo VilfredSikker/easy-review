@@ -25,8 +25,6 @@
     rules: RiskRuleRow[];
     defaultTier: RiskTier;
     files: RiskFileRow[];
-    /** Send one `risk.rule` edit; resolves to the rules after the write, or
-     *  null when the write itself failed (already reported). */
     onedit: (edit: string) => Promise<RiskRuleRow[] | null>;
     onpropose: () => void;
   }

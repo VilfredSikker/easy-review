@@ -63,7 +63,6 @@ function checklistItem(
   };
 }
 
-/** A snapshot carrying a checklist, which is what the toggle addresses. */
 function withChecklist(items: ChecklistItemSnapshot[], fresh = true): AppSnapshot {
   return snap({ ai: emptyAi({ checklist: { items, fresh } }) });
 }
@@ -805,7 +804,6 @@ function inboxItem(id: string, overrides: Partial<InboxItemSnapshot> = {}): Inbo
   };
 }
 
-/** A snapshot from a different review view (tab 1, other branch). */
 function otherView(overrides: Partial<AppSnapshot> = {}): AppSnapshot {
   return snap({
     active_tab: 1,

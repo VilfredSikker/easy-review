@@ -1,9 +1,5 @@
-/** Where a rename's old and new names actually differ, so the header can mark
- *  only that span instead of two near-identical long names. */
 export interface RenameSpans {
-  /** [start, end) of the changed span in the old name. */
   old: [number, number];
-  /** [start, end) of the changed span in the new name. */
   new: [number, number];
 }
 
@@ -24,20 +20,13 @@ function dirOf(p: string): string {
   return p.slice(0, p.lastIndexOf("/") + 1);
 }
 
-/** Basename of the old path when it sits in the same directory as the new one;
- *  a move across directories keeps the full old path so the change is visible. */
 export function renamedFromLabel(oldPath: string, path: string): string {
   return dirOf(oldPath) === dirOf(path) ? oldPath.slice(dirOf(oldPath).length) : oldPath;
 }
 
-/** The header's two sides of a rename, each split into [before, changed, after].
- *  Within one directory only the names are compared. A move across directories
- *  compares the full paths: comparing basenames would show `x.ts → x.ts` with
- *  nothing marked and hide the old directory, which is the part that changed. */
 export interface RenameHeader {
   old: [string, string, string];
   new: [string, string, string];
-  /** The new side carries the full path, so the dimmed directory is redundant. */
   crossDir: boolean;
 }
 

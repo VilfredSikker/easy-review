@@ -2,23 +2,11 @@ import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { fetchLineCommits, lineCommitsCurrent, type LineCommits } from "$lib/lineCommits";
 
-/**
- * Per-file line attribution for the diff on screen. The diff view asks for the
- * files in its window; the rows and the file header read it back. Keyed by
- * path, and a reply counts only for the `cache_key` it was computed for, so a
- * refreshed file asks again instead of colouring lines it no longer has.
- */
 const results = new SvelteMap<string, LineCommits>();
-/** Requests in flight or failed, by `path\0cacheKey`. A failed request is not
- *  retried for the same content: the window effect would ask on every scroll. */
 // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping nothing renders; reactive, it would make the window effect depend on its own writes
 const asked = new Set<string>();
-/** The newest `cacheKey` requested per path. Replies can finish in any order;
- *  an older one landing last would replace the current result, and no effect
- *  would ask again, so it is dropped. */
 // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping nothing renders, same as `asked`
 const latest = new Map<string, string>();
-/** Bumped by `clear`, so a reply for the previous diff is dropped. */
 let generation = 0;
 
 function get(path: string, cacheKey: string): LineCommits | null {

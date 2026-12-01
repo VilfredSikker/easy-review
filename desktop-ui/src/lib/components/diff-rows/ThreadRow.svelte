@@ -8,7 +8,6 @@
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "inline-thread" | "fallback-thread" }>;
     thread: ThreadSnapshot;
-    /** Constrain the card to the old/new pane (split diff). */
     split?: boolean;
   }
   const { row, thread, split = false }: Props = $props();

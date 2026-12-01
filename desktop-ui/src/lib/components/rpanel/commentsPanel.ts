@@ -1,11 +1,6 @@
 import type { ThreadSnapshot } from "$lib/types";
 import { visibleCommentThreads, type CommentVisibility } from "$lib/commentVisibility";
 
-/**
- * What the Comments tab lists: GitHub comments under the diff's own hide
- * filters (so the panel never shows a thread the diff is hiding), then every
- * question and note. The tab count, the collapsed rail and the list share it.
- */
 export function panelThreads(
   threads: ThreadSnapshot[] | null | undefined,
   visibility: CommentVisibility,
@@ -39,11 +34,6 @@ export function kindCounts(threads: readonly ThreadSnapshot[]): KindCounts {
   return counts;
 }
 
-/**
- * Unresolved first, then in the diff's file order, then by line — the order a
- * reader meets them scrolling the diff. A file the diff does not list (a filter
- * hid it) sorts after every listed one rather than jumping to the top.
- */
 export function commentRows(
   threads: readonly ThreadSnapshot[],
   kind: KindFilter,
@@ -62,7 +52,6 @@ export function commentRows(
     );
 }
 
-/** `12` or `12–18`: the lines a thread is anchored to. */
 export function lineRange(line: number, lineEnd?: number | null): string {
   return lineEnd != null && lineEnd !== line ? `${line}–${lineEnd}` : String(line);
 }
@@ -76,12 +65,10 @@ export function replyTally(thread: Pick<ThreadSnapshot, "replies">): ReplyTally 
   return { replies: thread.replies.length, ai: thread.replies.filter((r) => r.kind === "ai").length };
 }
 
-/** Comments go to GitHub; questions and notes never leave the machine. */
 export function threadAudience(kind: ThreadKind): string {
   return kind === "comment" ? "GitHub" : "only you";
 }
 
-/** First line of a markdown body, flattened for a one-line row. */
 export function threadExcerpt(body: string, max = 110): string {
   const flat = body.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 2)}…` : flat;
@@ -90,7 +77,6 @@ export function threadExcerpt(body: string, max = 110): string {
 const NOTES_SUBTAB_KEY = "notesPanelSubTab";
 export const COMMENTS_KIND_KEY = "er.rightPanel.commentsKind";
 
-/** Reads the kind filter, carrying over the old Notes tab's sub-filter once. */
 export function loadKindFilter(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">): KindFilter {
   const current = storage.getItem(COMMENTS_KIND_KEY);
   if (current === "all" || current === "comment" || current === "question" || current === "note") {

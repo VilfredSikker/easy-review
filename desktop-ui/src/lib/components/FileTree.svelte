@@ -16,18 +16,12 @@
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
 
   interface Props {
-    /** When true, render narrow icon-only rail (mock lines 414–421). */
     collapsed?: boolean;
-    /** Checkbox multi-select for AI file picker modals. */
     pickerMode?: boolean;
-    /** Fill parent flex area (no fixed sidebar width). */
     embedded?: boolean;
-    /** Override file list (picker uses full diff paths, not filtered snapshot). */
     files?: FileSnapshot[];
-    /** Checked paths when `pickerMode` is true. */
     selectedPaths?: Set<string>;
     onSelectedPathsChange?: (paths: Set<string>) => void;
-    /** Enter in picker mode (e.g. run review). */
     onPickerEnter?: () => void;
   }
   const {
@@ -45,8 +39,6 @@
 
   const snapshot = $derived(app.snapshot);
 
-  /** Accurate tooltip for the annotation badge — breaks out comments / questions
-   *  / findings so a question never reads as a "comment". */
   const hiddenFindings = $derived(
     hiddenFindingCounts(app.snapshot?.ai, (fallback) => findingsVisibility.minTrust(fallback)),
   );
@@ -116,11 +108,9 @@
     else app.cmd("clear_filter");
   }
 
-  /** Quick filters listed under the box for the current draft. */
   const suggestions = $derived(
     pickerMode ? [] : visibleSuggestions(snapshot?.filter_suggestions ?? [], filterDraft),
   );
-  /** Row the arrow keys have moved to; -1 while the caret is in the input. */
   let highlight = $state(-1);
   let suggestionsEl: HTMLDivElement | null = $state(null);
 
@@ -236,7 +226,6 @@
     return selectedPaths?.has(path) ?? false;
   }
 
-  /** All file paths under `folderPath` (this folder and nested subfolders). */
   function filePathsUnderFolder(folderPath: string): string[] {
     const prefix = `${folderPath}/`;
     return files.filter((f) => f.path.startsWith(prefix)).map((f) => f.path);
@@ -263,7 +252,6 @@
     onSelectedPathsChange?.(toggledPaths(selectedPaths, under, allSelected));
   }
 
-  /** Sets the native `indeterminate` property (not an HTML attribute). */
   function indeterminateCheckbox(
     node: HTMLInputElement,
     indeterminate: boolean,

@@ -1,7 +1,6 @@
 import type { AppSnapshot, FileSnapshot } from './types';
 import type { TabSummary } from './types';
 
-/** How a document file shows in the diff. `side` keeps the raw rows and renders the document beside them. */
 export type DocumentViewMode = 'raw' | 'preview' | 'side';
 export type PreviewState = { status: 'loading' } | { status: 'ready'; text: string } | { status: 'error'; message: string };
 export interface PreviewResponse { path: string; text: string; preview_context_key: string; preview_key: string }

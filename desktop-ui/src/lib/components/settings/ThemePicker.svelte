@@ -3,8 +3,6 @@
   import { optionLabel } from "./settingsModel";
 
   interface Props {
-    /** The engine's theme names; a name themes.ts does not define still gets a
-     *  card, drawn in the current theme's own colors. */
     options: string[];
     value: string;
     onchange: (value: string) => void;

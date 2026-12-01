@@ -11,7 +11,6 @@
 
   interface Props {
     snapshot: AppSnapshot;
-    /** Seeds the pending review GitHub would return, since stories have no backend. */
     pending?: PendingReview;
     reviewOpen?: boolean;
   }

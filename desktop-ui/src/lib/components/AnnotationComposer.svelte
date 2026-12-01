@@ -1,7 +1,6 @@
 <script module lang="ts">
   import type { UiDomContext } from "$lib/types";
 
-  /** What a saved annotation carries to `onSave`. */
   export type AnnotationSubmission = {
     bbox: [number, number, number, number];
     selector: string | null;

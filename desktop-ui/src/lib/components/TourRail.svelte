@@ -6,17 +6,12 @@
 
   interface Props {
     pillars: RailPillar[];
-    /** Expanded pillar: the one under the reading line. */
     activePillarId: string | null;
-    /** File under the reading line; gets the accent bar. */
     currentPath: string | null;
     onpillar: (pillarId: string) => void;
     onjump: (path: string) => void;
     ontogglefile: (file: FileSnapshot) => void;
-    /** `allReviewed` true clears the pillar, false reviews every file in it. */
     onreviewpillar: (pillarId: string, allReviewed: boolean) => void;
-    /** The tour and the files the column draws, for the ruler beside the
-     *  rail; without them the rail stands alone (stories). */
     rulerPillars?: readonly PillarSnapshot[];
     rulerFiles?: readonly FileSnapshot[];
   }

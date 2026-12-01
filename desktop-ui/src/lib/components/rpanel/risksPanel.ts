@@ -2,14 +2,8 @@ import type { FileRiskSnapshot, MatchedRiskRule, RiskRuleSource, RiskTier } from
 
 export type { RiskRuleSource, RiskTier };
 
-/**
- * The rule table the tab lists under the files, from `get_config_hub`. The
- * per-file tier and matching rule are not here: they ride on each
- * `FileSnapshot` (ADR 0048), so only the table itself still needs the call.
- */
 export interface RiskRuleWire {
   pattern: string;
-  /** Canonical tier, or the text as written when it does not read. */
   tier: string;
   readable: boolean;
   label: string | null;
@@ -23,16 +17,9 @@ export interface RiskSettingsWire {
 
 export interface RiskRow {
   path: string;
-  /** The tier the rules gave the file. */
   tier: RiskTier;
-  /**
-   * The tier the row is grouped under: the declared one, or for an `ai` file
-   * the review's rating of it. Still `ai` when no review has rated the file —
-   * ADR 0048 shows it unrated rather than defaulting it to `low`.
-   */
   shown: RiskTier;
   rule: MatchedRiskRule | null;
-  /** The review's reason, kept only where the review set the tier. */
   aiReason: string | null;
   reviewed: boolean;
 }
@@ -43,17 +30,11 @@ const TIER_RANK: Record<RiskTier, number> = { high: 0, med: 1, low: 2, ai: 3 };
 interface FileLike {
   path: string;
   reviewed: boolean;
-  /** The review's rating, when the snapshot carries one on the file. */
   risk?: FileRiskSnapshot["risk"] | null;
-  /** The tier the repo's risk rules give the path; absent only in fixtures. */
   risk_tier?: RiskTier;
   risk_rule?: MatchedRiskRule | null;
 }
 
-/**
- * One row per changed file. A declared tier wins; the AI review only answers
- * for files the rules left to it, which is what a tier of `ai` means.
- */
 export function riskRows(files: readonly FileLike[], aiRisks: readonly FileRiskSnapshot[]): RiskRow[] {
   const aiByPath = new Map(aiRisks.map((r) => [r.path, r]));
   const rows = files.map((file): RiskRow => {
@@ -90,12 +71,10 @@ export function tierCounts(rows: readonly RiskRow[]): Record<RiskTier, number> {
   return counts;
 }
 
-/** High-risk files still to read — the one number the tab exists to surface. */
 export function unreviewedHigh(rows: readonly RiskRow[]): number {
   return rows.filter((r) => r.shown === "high" && !r.reviewed).length;
 }
 
-/** Group header text. `ai` with no rating is the review's job, not a level. */
 export function tierHeading(tier: RiskTier): string {
   return tier === "ai" ? "AI · not rated yet" : tier;
 }

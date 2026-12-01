@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 
-/** Open an http(s) URL in the system browser (Tauri) or a new tab (web/Storybook). */
 export async function openExternalUrl(url: string): Promise<void> {
   const trimmed = url.trim();
   if (!trimmed) return;
@@ -11,7 +10,6 @@ export async function openExternalUrl(url: string): Promise<void> {
   }
 }
 
-/** True when href is an absolute http(s) URL suitable for external open. */
 export function isExternalHttpUrl(href: string | null | undefined): boolean {
   if (!href) return false;
   try {
@@ -22,7 +20,6 @@ export function isExternalHttpUrl(href: string | null | undefined): boolean {
   }
 }
 
-/** Capture-phase handler: prevent in-app navigation for external links. */
 export function onExternalLinkClick(e: MouseEvent): void {
   if (e.defaultPrevented || e.button !== 0) return;
   const anchor = (e.target as HTMLElement | null)?.closest?.("a[href]");
@@ -34,7 +31,6 @@ export function onExternalLinkClick(e: MouseEvent): void {
   void openExternalUrl(href);
 }
 
-/** Install a document-level capture listener (runs for welcome + review UI). */
 export function installExternalLinkGuard(): () => void {
   document.addEventListener("click", onExternalLinkClick, true);
   return () => document.removeEventListener("click", onExternalLinkClick, true);

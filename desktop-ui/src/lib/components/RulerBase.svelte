@@ -1,17 +1,4 @@
 <script lang="ts">
-  /**
-   * Shared body of the Tour and Diff rulers: one tick per file along the
-   * scroll edge, and a popover that lists them on hover or keyboard focus.
-   * The two rulers differ only in how files are grouped and what the popover
-   * heading says, so those arrive as props and the geometry lives in
-   * `rulerGeometry`. Prop-driven so the host owns navigation.
-   *
-   * The root is a reserved strip the host lays out beside the code column,
-   * never an overlay on it: an overlay painted its ticks over line numbers
-   * and code, and stacked under the sticky file header (z-30) so the header
-   * covered both ticks and popover. As a flex sibling the code column simply
-   * gets narrower, and the band width the row model measures follows.
-   */
   import { extChip } from "$lib/fileTreeModel";
   import { baseName, shortFileName } from "$lib/shortFileName";
   import { rulerFileCount, tickGap, tickState, type RulerGroup, type RulerItem } from "$lib/rulerGeometry";

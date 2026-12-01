@@ -6,7 +6,6 @@
   import { otherJobs, ownAgentCommands, runningPillView } from "$lib/runningPill";
   import JobsPopover from "./JobsPopover.svelte";
 
-  /** The top bar's AI pill: hidden while nothing runs, opens the jobs popover. */
   const snapshot = $derived(app.snapshot);
 
   let now = $state(Date.now());

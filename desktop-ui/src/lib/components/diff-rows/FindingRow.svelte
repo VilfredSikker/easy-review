@@ -14,7 +14,6 @@
     row: Extract<CrossFileFlatRow, { type: "inline-finding" | "fallback-finding" }>;
     finding: FlatFinding;
     thread: ThreadSnapshot | null;
-    /** Constrain the card to the old/new pane (split diff). */
     split?: boolean;
     hunkLines?: LineSnapshot[];
   }

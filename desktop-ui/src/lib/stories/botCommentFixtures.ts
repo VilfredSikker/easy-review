@@ -4,7 +4,6 @@ import { githubStatusOpen } from "./fixtures";
 const VERCEL_STATE =
   "eyJpc01vbm9yZXBvIjp0cnVlLCJ0eXBlIjoiZ2l0aHViIiwicHJvamVjdHMiOlt7Im5hbWUiOiJ3ZWIiLCJyb290RGlyZWN0b3J5IjoiYXBwcy93ZWIiLCJpbnNwZWN0b3JVcmwiOiJodHRwczovL3ZlcmNlbC5jb20vYWNtZS93ZWIvM0ZxY1h5UjdKZ2hWbTR0Wk5rWGRQcVc4c0x5RSIsInByZXZpZXdVcmwiOiJ3ZWItZ2l0LWZpeC1taWdyYXRpb24tb3JkZXItYWNtZS52ZXJjZWwuYXBwIiwibmV4dENvbW1pdFN0YXR1cyI6IkRFUExPWUVEIiwibGl2ZUZlZWRiYWNrIjp7InJlc29sdmVkIjowLCJ1bnJlc29sdmVkIjowLCJ0b3RhbCI6MCwibGluayI6IndlYi1naXQtZml4LW1pZ3JhdGlvbi1vcmRlci1hY21lLnZlcmNlbC5hcHAifX1dfQ==";
 
-/** Vercel's deployment summary: a hidden state line, a markdown table, a skipped-deploys <details>. */
 export const VERCEL_COMMENT_BODY = `[vc]: #cZBX/0gIGmMnCZ8tBQyy2cnfu4PFkFnS5ztHZPpj7ZU=:${VERCEL_STATE}
 **The latest updates on your projects**. Learn more about [Vercel for GitHub ↗︎](https://vercel.link/github-learn-more)
 
@@ -22,7 +21,6 @@ export const VERCEL_COMMENT_BODY = `[vc]: #cZBX/0gIGmMnCZ8tBQyy2cnfu4PFkFnS5ztHZ
 </details>
 `;
 
-/** Vercel's newer layout: everything in raw HTML, with theme-switching <picture> badges. */
 export const VERCEL_HTML_COMMENT_BODY = `[vc]: #Qm9vdHN0cmFw/aGVsbG8=:${VERCEL_STATE}
 <!-- vercel-deployment-summary -->
 <p><strong>The latest updates on your projects</strong>. Learn more about <a href="https://vercel.link/github-learn-more">Vercel for GitHub</a>.</p>
@@ -38,7 +36,6 @@ export const VERCEL_HTML_COMMENT_BODY = `[vc]: #Qm9vdHN0cmFw/aGVsbG8=:${VERCEL_S
 </table>
 `;
 
-/** Linear's link-back: a marker comment and an HTML paragraph, plus the issue's description folded away. */
 export const LINEAR_COMMENT_BODY = `<!-- linear-linkback -->
 <p><a href="https://linear.app/acme/issue/DEV-298/deploy-db-fails-on-out-of-order-migrations">DEV-298 deploy-db fails on out-of-order migrations</a></p>
 
@@ -50,7 +47,6 @@ export const LINEAR_COMMENT_BODY = `<!-- linear-linkback -->
 </details>
 `;
 
-/** A person pasting a log line and a long URL: the cases that wrap or scroll in place. */
 export const HUMAN_LONG_COMMENT_BODY = `Still red on my machine after \`just reseed\`:
 
 \`\`\`text
@@ -75,7 +71,6 @@ const comment = (author: string, body: string, m: number, id: string) => ({
   url: `https://github.com/acme/web/pull/1756#issuecomment-${id}`,
 });
 
-/** An open PR whose conversation is mostly bots, then one long human reply. */
 export const botConversation: GithubStatusSnapshot = {
   ...githubStatusOpen,
   owner: "acme",

@@ -2,7 +2,6 @@ export const HIDE_REVIEWED_KEY = "er.hideReviewed";
 export const LINE_NUMBERS_KEY = "er.lineNumbers";
 export const MARK_LINES_KEY = "er.markLines";
 
-/** A stored flag, or `fallback` when it is unset or storage is unavailable. */
 export function loadFlag(key: string, fallback: boolean): boolean {
   try {
     const v = globalThis.localStorage?.getItem(key);

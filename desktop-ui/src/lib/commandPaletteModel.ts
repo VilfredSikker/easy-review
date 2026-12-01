@@ -2,7 +2,6 @@ export type PaletteKeyIntent =
   | "none"
   | "swallow"
   | "back"
-  /** Escape outside the search field: the palette backs out of a submenu or closes. */
   | "leave"
   | "clear-query"
   | "blur-search"
@@ -18,13 +17,10 @@ export type PaletteKeyIntent =
   | "reviewer-run";
 
 export interface PaletteKeyContext {
-  /** The reviewer picker owns the keyboard instead of the list. */
   reviewersView: boolean;
   searchFocused: boolean;
-  /** The search query has non-whitespace text. */
   hasQuery: boolean;
   inSubmenu: boolean;
-  /** `paletteQuickActionKey` for this key. */
   quickAction: "search" | "letter" | null;
 }
 

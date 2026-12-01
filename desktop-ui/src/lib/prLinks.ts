@@ -1,33 +1,26 @@
 import type { GhCommentSummary } from "./types";
 
-/** A PR or issue on GitHub, as a `#123` or URL in a PR body names it. */
 export interface GithubRef {
   owner: string;
   repo: string;
   number: number;
-  /** `pull` and `issue` come from a URL; a bare `#123` could be either. */
   kind: "pull" | "issue" | "unknown";
 }
 
 export type PrLinkKind = "preview" | "linear" | "pull" | "issue" | "ref" | "actions" | "sentry" | "generic";
 
-/** What a row's buttons do. The first one is the row's main button. */
 export type PrLinkAction = "browser-split" | "open-issue" | "open-tab" | "view-log" | "open" | "copy";
 
-/** A deploy preview's state, as the bot comment that posted it reports it. */
 export type DeployStatus = "ready" | "building" | "failed" | "canceled" | "ignored";
 
 export interface PrLink {
-  /** Normalised URL: one row per link however often it is repeated. */
   key: string;
   kind: PrLinkKind;
   url: string;
   title: string;
   detail: string;
-  /** Short tag at the row's end: the status for a preview, else the link's type. */
   chip: string;
   status: DeployStatus | null;
-  /** Where the link was found; the description outranks a bot. */
   source: "description" | "bot";
   ref: GithubRef | null;
   actions: PrLinkAction[];
@@ -36,7 +29,6 @@ export interface PrLink {
 export interface PrLinkSources {
   body: string;
   comments?: readonly GhCommentSummary[];
-  /** The PR being reviewed: links back to itself are not listed. */
   owner?: string;
   repo?: string;
   number?: number;
@@ -53,7 +45,6 @@ function parseUrl(raw: string): URL | null {
   }
 }
 
-/** `owner/repo#12`, `#12` (resolved against the PR's repo) or a GitHub pull/issue URL. */
 export function parseGithubRef(text: string, base?: { owner?: string; repo?: string }): GithubRef | null {
   const short = /^(?:([\w.-]+)\/([\w.-]+))?#(\d+)$/.exec(text.trim());
   if (short) {
@@ -71,23 +62,15 @@ export function parseGithubRef(text: string, base?: { owner?: string; repo?: str
   return null;
 }
 
-/** `https://github.com/o/r/issues/12` redirects to the PR when 12 is one, so it suits a bare `#12`. */
 export function githubRefUrl(ref: GithubRef): string {
   return `https://${GITHUB_HOST}/${ref.owner}/${ref.repo}/${ref.kind === "pull" ? "pull" : "issues"}/${ref.number}`;
 }
 
-/** How a ref is opened: as a review tab, or on GitHub in the system browser. */
 export interface RefOpeners {
-  /** Opens the PR as a review tab; rejects when it cannot (an issue, no access). */
   openPr: (ref: GithubRef) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
 }
 
-/**
- * Open a PR in a review tab, or its page on GitHub when it is not one. An issue
- * goes straight to the browser: `open_remote_pr` only caches PRs. A bare `#12`
- * may be either, so it tries the tab and falls back to the GitHub page.
- */
 export async function openGithubRef(
   ref: GithubRef,
   openers: RefOpeners,
@@ -105,7 +88,6 @@ export async function openGithubRef(
   return "browser";
 }
 
-/** A bot's login: GitHub apps end in `[bot]`; some post as plain users. */
 export function isBotAuthor(author: string): boolean {
   const login = author.toLowerCase();
   return login.endsWith("[bot]") || /^(vercel|netlify|linear|sentry-io|codecov|github-actions)$/.test(login);
@@ -121,9 +103,7 @@ function stripNonProse(md: string): string {
 interface Found {
   url: string;
   label: string | null;
-  /** The source line, for a bot's status column. */
   line: string;
-  /** Inside `![…](…)` or an `<img>`: a picture, not a link. */
   image: boolean;
 }
 
@@ -168,7 +148,6 @@ const STATUS_WORDS: [RegExp, DeployStatus][] = [
   [/\b(ready|deployed|ready!|succeeded)\b|✅/i, "ready"],
 ];
 
-/** The status a bot reports next to a preview: its table row first, then the comment's headline. */
 export function deployStatus(line: string, comment: string): DeployStatus | null {
   for (const text of [line, comment]) {
     for (const [re, status] of STATUS_WORDS) if (re.test(text)) return status;
@@ -201,17 +180,13 @@ function isNoise(url: URL): boolean {
 
 interface ClassifyOpts {
   label?: string | null;
-  /** The source line, for a bot's status column. */
   line?: string;
-  /** The whole bot comment, for a status only its headline states. */
   comment?: string;
   source: "description" | "bot";
   self?: PrLinkSources;
 }
 
-/** What every row shares; each classifier fills in the rest. */
 type LinkBase = Pick<PrLink, "key" | "url" | "status" | "source" | "ref">;
-/** A row, `null` to drop the link outright, or `undefined` when not this kind. */
 type Classifier = (url: URL, base: LinkBase, opts: ClassifyOpts) => PrLink | null | undefined;
 
 const previewLink: Classifier = (url, base, opts) => {
@@ -316,7 +291,6 @@ const genericLink: Classifier = (url, base, opts) => {
 
 const CLASSIFIERS: readonly Classifier[] = [previewLink, linearLink, githubRefLink, actionsLink, sentryLink, genericLink];
 
-/** One row for a URL, or null when it is not worth a row. The first classifier that knows the URL decides. */
 export function classifyLink(raw: string, opts: ClassifyOpts): PrLink | null {
   const url = parseUrl(raw);
   if (!url || isNoise(url)) return null;
@@ -336,7 +310,6 @@ export function classifyLink(raw: string, opts: ClassifyOpts): PrLink | null {
 
 const LINEAR_KEY_RE = /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?|part of|related to|contributes to)\s*:?\s+([A-Z][A-Z0-9]{1,9}-\d+)\b/gi;
 
-/** Bare `DEV-298` keys after a magic word, upper-cased and de-duplicated. */
 export function linearKeys(md: string): string[] {
   const keys = new Set<string>();
   for (const m of stripNonProse(md).matchAll(LINEAR_KEY_RE)) {
@@ -347,7 +320,6 @@ export function linearKeys(md: string): string[] {
 
 const REF_RE = /(^|[\s(,;])(?:([\w.-]+)\/([\w.-]+))?#(\d+)\b/g;
 
-/** `#12` and `owner/repo#12` in prose, skipping headings' `#`, code and HTML entities. */
 export function bareRefs(md: string, base: { owner?: string; repo?: string }): GithubRef[] {
   const refs: GithubRef[] = [];
   for (const m of stripNonProse(md).replace(URL_RE, " ").matchAll(REF_RE)) {
@@ -361,11 +333,6 @@ const KIND_ORDER: Record<PrLinkKind, number> = {
   preview: 0, linear: 1, pull: 2, issue: 3, ref: 4, actions: 5, sentry: 6, generic: 7,
 };
 
-/**
- * The Links section: every link in the description, plus the typed links bots
- * comment (deploy previews with their status, Linear issues, CI runs, Sentry).
- * A link both mention keeps the description's label and the bot's status.
- */
 export function extractPrLinks(src: PrLinkSources): PrLink[] {
   const rows = new Map<string, PrLink>();
   const add = (link: PrLink | null) => {
@@ -433,7 +400,6 @@ export function extractPrLinks(src: PrLinkSources): PrLink[] {
     .map(({ link }) => link);
 }
 
-/** Label for an action button. */
 export const ACTION_LABEL: Record<PrLinkAction, string> = {
   "browser-split": "Open in browser split",
   "open-issue": "Open issue",

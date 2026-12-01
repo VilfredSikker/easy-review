@@ -320,7 +320,6 @@ const MODEL_REVIEWERS: Reviewer[] = [
   },
 ];
 
-/** Snapshot matching a 3-model arena run (matrix/funnel UI). */
 export const MOCK_MODEL_ARENA_SNAPSHOT: ArenaRunSnapshot = buildSnapshot({
   ...MOCK_ARENA_RUN,
   id: "arena-mock-models-001",

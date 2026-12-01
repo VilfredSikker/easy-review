@@ -5,8 +5,6 @@ import type {
   TabSummary,
 } from "./types";
 
-/** How long a finished job stays listed so the pill can show "done" before it
- *  disappears; matches the prototype. */
 export const DONE_WINDOW_MS = 8000;
 
 export type JobSource = "background_task" | "agent_command" | "arena";
@@ -17,7 +15,6 @@ export interface RunningJob {
   source: JobSource;
   label: string;
   status: JobStatus;
-  /** Tab the job belongs to; null when it cannot be attributed to one. */
   tabIdx: number | null;
   startedAtMs: number | null;
   finishedAtMs: number | null;
@@ -26,14 +23,11 @@ export interface RunningJob {
 
 export interface JobsInput {
   backgroundTasks?: readonly BackgroundTaskSnapshot[];
-  /** Commands of the active tab only; the snapshot carries no tab for them. */
   agentCommands?: readonly AgentCommandStatus[];
   arenaRuns?: readonly ArenaRunSummary[];
   tabs: readonly TabSummary[];
   activeTabIdx: number | null;
   nowMs: number;
-  /** Agent commands carry no timestamps, so the caller records when it first
-   *  saw each one finish. Without it a finished command is dropped at once. */
   commandDoneAtMs?: ReadonlyMap<string, number>;
 }
 
@@ -74,9 +68,6 @@ function isActive(s: JobStatus): boolean {
   return s === "queued" || s === "running";
 }
 
-/** One list over the three places the backend reports AI work. Active jobs are
- *  always kept; finished ones only inside the done window, so the run pill
- *  settles instead of lingering. Newest first. */
 export function aggregateJobs(input: JobsInput): RunningJob[] {
   const { nowMs } = input;
   const jobs: RunningJob[] = [];

@@ -5,9 +5,7 @@
 
   interface Props {
     fixture: string;
-    /** Optional: render the toolbar mock (no real PTY wiring). */
     showToolbar?: boolean;
-    /** Optional: branch shown in the toolbar mock. */
     branch?: string;
   }
   const { fixture, showToolbar = false, branch = "main" }: Props = $props();

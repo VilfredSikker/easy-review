@@ -9,7 +9,6 @@
     hideReviewed: boolean;
     onHideReviewed: (on: boolean) => void;
     note: CommitNote;
-    /** Leaves the single-commit view for the diff it was opened from. */
     onShowAllChanges: () => void;
     reviewed: number;
     total: number;

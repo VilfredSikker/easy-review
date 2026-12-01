@@ -8,7 +8,6 @@ const src = readFileSync(
   "utf8",
 );
 
-/** The source of an `{#if …}` block, from its opening to its `{/if}`. */
 function ifBlock(opening: string): string {
   const start = src.indexOf(opening);
   expect(start).toBeGreaterThan(-1);

@@ -2,13 +2,6 @@ import type { AppSnapshot, CommitSummary, FileSnapshot } from "./types";
 
 type DiffModeName = AppSnapshot["mode"];
 
-/**
- * The files the diff column draws. Hiding reviewed files is a presentation
- * filter over the snapshot, never the engine's unreviewed-only filter: that one
- * rebuilds `files` on every checkmark, which the reviewed-revision path exists
- * to avoid (ADR 0016). The Tour keeps its files, because its pillar layout is
- * built from the full list and a reviewed file there is already collapsed.
- */
 export function visibleDiffFiles<F extends Pick<FileSnapshot, "reviewed">>(
   files: F[],
   hideReviewed: boolean,
@@ -18,13 +11,6 @@ export function visibleDiffFiles<F extends Pick<FileSnapshot, "reviewed">>(
   return files.filter((f) => !f.reviewed);
 }
 
-/**
- * Where the view lands after `path` collapses: the next file still drawn,
- * else the nearest one before it, else nowhere (null: the column is empty).
- * `path` may already be gone from `visible`, because checking off a file
- * under Hide reviewed removes it before the scroll runs, and its rows are gone
- * with it; without a target the reader ends up part-way into the next file.
- */
 export function nextVisibleFile<F extends Pick<FileSnapshot, "path">>(
   ordered: readonly F[],
   visible: readonly F[],
@@ -40,7 +26,6 @@ export function nextVisibleFile<F extends Pick<FileSnapshot, "path">>(
 
 export type DiffEmptyState = "all-reviewed" | "nothing-staged" | "no-changes";
 
-/** Why the diff column is empty, which decides what it tells the reader to do. */
 export function diffEmptyState(mode: DiffModeName, totalFiles: number): DiffEmptyState {
   if (totalFiles > 0) return "all-reviewed";
   return mode === "staged" ? "nothing-staged" : "no-changes";
@@ -54,8 +39,6 @@ export const DIFF_EMPTY_TEXT: Record<DiffEmptyState, string> = {
 
 export interface CommitChip {
   sha: string;
-  /** Position in the engine's commit list, the index the rail colours by;
-   *  null when the commit is not in that list. */
   colorIndex: number | null;
 }
 
@@ -66,11 +49,6 @@ export type CommitNote =
 
 const SHORT_SHA = 7;
 
-/**
- * What the toolbar says about commits: the single commit on screen, or the
- * colour legend while lines are marked by commit. A single commit wins,
- * because marking lines within one commit would colour every line the same.
- */
 export function commitNote(
   commits: readonly Pick<CommitSummary, "sha" | "title">[],
   selectedSha: string | null | undefined,

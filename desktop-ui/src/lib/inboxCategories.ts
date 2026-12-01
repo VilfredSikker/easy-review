@@ -169,12 +169,6 @@ export function applyInboxFilters(
   });
 }
 
-/** Which project an inbox item belongs to, for the per-project filter chips.
- *
- *  A stored id counts only while that project exists. Items outlive projects:
- *  one can be deleted, and older items name phantom projects that were
- *  registered from a subdirectory before roots were normalized to the
- *  repository root. Trusting a dead id hid those items behind every chip. */
 export function inboxItemProjectId(
   item: InboxItemSnapshot,
   projects: ProjectSnapshot[],

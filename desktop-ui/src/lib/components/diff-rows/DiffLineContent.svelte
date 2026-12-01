@@ -14,7 +14,6 @@
     wordSpans: WordSpan[] | null;
     syntaxSpans: SpanSnapshot[] | undefined;
     changedBgClass: string;
-    /** Diff background this line renders on — drives syntax contrast correction. */
     kind: DiffBgKind;
   }
   const { text, wordSpans, syntaxSpans, changedBgClass, kind }: Props = $props();

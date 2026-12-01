@@ -190,7 +190,6 @@ interface KeyInit {
   inTerminal?: boolean;
 }
 
-/** Dispatch one keydown; returns the calls it made and whether it prevented default. */
 function press(init: KeyInit): { calls: string[]; prevented: boolean } {
   calls.length = 0;
   let prevented = false;

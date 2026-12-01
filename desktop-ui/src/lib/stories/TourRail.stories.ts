@@ -46,16 +46,12 @@ const base = {
   onreviewpillar: noop,
 };
 
-/** The first pillar open: summary, progress, Review all and its files, with a
- *  migration led by its descriptive name and a test nested under its source. */
 export const FirstPillarOpen: Story = { args: base };
 
-/** Scroll-spy moved on: the second pillar expands, the first folds to its count. */
 export const SecondPillarOpen: Story = {
   args: { ...base, activePillarId: "p-2", currentPath: fileExperimentTemplate.path },
 };
 
-/** Every file in the pillar reviewed: the button reads Clear. */
 export const PillarDone: Story = {
   args: {
     ...base,
@@ -66,9 +62,6 @@ export const PillarDone: Story = {
   },
 };
 
-/** Mounted as in the Tour, inside a full-height flex row like `.tour-split`:
- *  the ruler takes its own strip beside the rail, vertically centred, with
- *  ticks grouped by pillar. Hover it for the list. */
 export const WithRuler: Story = {
   args: { ...base, rulerPillars: pillars, rulerFiles: files },
   render: (args) => ({ Component: TourRailHarness, props: args }),

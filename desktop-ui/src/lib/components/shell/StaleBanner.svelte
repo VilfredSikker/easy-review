@@ -3,7 +3,6 @@
   import { oidSegments, staleBannerCopy } from "$lib/shellBanners";
   import { diffSync } from "./diffSync.svelte";
 
-  /** Under the view bar while the open diff is behind origin (`diff_stale`). */
   const stale = $derived(app.snapshot?.diff_stale ?? null);
   const copy = $derived(stale ? staleBannerCopy(stale, app.snapshot?.base ?? null) : null);
 </script>

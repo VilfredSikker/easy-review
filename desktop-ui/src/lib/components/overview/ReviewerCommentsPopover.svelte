@@ -16,13 +16,8 @@
   } from "$lib/reviewerComments";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
 
-  /**
-   * A reviewer row's status, as a button counting what they left; it opens a
-   * popover listing each entry with a jump to its line.
-   */
   interface Props {
     reviewer: GhReviewerSummary;
-    /** Full name for the popover header; the login otherwise. */
     displayName?: string;
     reviews?: readonly GhReviewSummary[];
     comments?: readonly GhCommentSummary[];

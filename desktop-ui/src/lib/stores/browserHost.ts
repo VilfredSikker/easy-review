@@ -8,7 +8,6 @@ function activeTabIdx(tabIdx?: number): number {
   return tabIdx ?? app.snapshot?.active_tab ?? 0;
 }
 
-/** Subscribe to messages from the review-browser content script. */
 export async function listenBrowserMessages(
   handler: (payload: Record<string, unknown>) => void,
 ): Promise<UnlistenFn> {
@@ -27,7 +26,6 @@ export async function browserHide(tabIdx?: number): Promise<void> {
   await invoke("browser_hide", { tabIdx: tabIdx ?? null });
 }
 
-/** Destroy all review child webviews so modals receive clicks (macOS). */
 export async function browserSuspendForOverlay(): Promise<void> {
   await invoke("browser_suspend_for_overlay");
 }

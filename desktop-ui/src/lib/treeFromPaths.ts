@@ -1,9 +1,5 @@
 import type { FileSnapshot } from "$lib/types";
 
-/**
- * Renderable tree node. Folders carry no `file` reference; files do.
- * `depth` is the indentation level (0 = top-level row).
- */
 export interface TreeNode {
   name: string;
   fullPath: string;
@@ -30,21 +26,12 @@ function isFolder(n: MutableFolder | MutableFile): n is MutableFolder {
 
 const FOLDER_SEP = " › ";
 
-/** Display label for a collapsed single-child folder chain. */
 export function formatFolderLabel(parts: string[]): string {
   if (parts.length === 0) return "";
   if (parts.length < 4) return parts.join(FOLDER_SEP);
   return `${parts[0]}${FOLDER_SEP}…${FOLDER_SEP}${parts[parts.length - 1]}`;
 }
 
-/**
- * Build a folder tree from a flat list of files. VS Code-style collapsing:
- * single-child folder chains get joined into one row
- * (e.g. `packages/discovery-platform` instead of two nested rows).
- *
- * Returns a pre-order flat array of `TreeNode`s in render order, with `depth`
- * set so the caller can apply `pl-{depth*4}` (or similar) indentation.
- */
 function _buildTree(files: FileSnapshot[]): TreeNode[] {
   const root: MutableFolder = { name: "", fullPath: "", children: new Map() };
 
@@ -124,18 +111,6 @@ export function buildTree(files: FileSnapshot[]): TreeNode[] {
   return _memoResult;
 }
 
-/**
- * Returns leaf file paths in visual (depth-first, render) order — the same
- * order `FileTree.svelte` displays. Subfolders come before files within each
- * directory (alphabetical), matching `buildTree`'s sort.
- *
- * Used by keyboard navigation so `j`/`k` step through files in the order the
- * user sees them, not the path-sorted backend order.
- */
-/**
- * Hide file rows under collapsed folders. Folder rows stay visible.
- * `collapsedPaths` uses folder `fullPath` keys from `buildTree`.
- */
 export function visibleTree(
   tree: TreeNode[],
   collapsedPaths: ReadonlySet<string>,
@@ -165,10 +140,6 @@ export function flattenForNav(
   return out;
 }
 
-/**
- * Current `FileSnapshot` for a tree row. `buildTree` memoizes shape by path only;
- * always resolve through the latest `files` list (or map) before rendering metadata.
- */
 export function resolveTreeFile(
   filesByPath: Map<string, FileSnapshot>,
   node: TreeNode,

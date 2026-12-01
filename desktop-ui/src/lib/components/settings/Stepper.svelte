@@ -2,7 +2,6 @@
   import { stepOption } from "./settingsModel";
 
   interface Props {
-    /** The engine's option list; the stepper never leaves it. */
     options: string[];
     value: string;
     label: string;

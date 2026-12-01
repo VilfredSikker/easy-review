@@ -1,7 +1,6 @@
 import { baseName } from "./shortFileName";
 import type { PrInfo, ProjectSnapshot } from "./types";
 
-/** How long a run keeps its row flashed before the palette closes. */
 export const RUN_FLASH_MS = 140;
 
 export type PaletteGroup =
@@ -31,17 +30,10 @@ export function palettePlaceholder(menuLabel: string | null): string {
   return menuLabel ? `Search ${menuLabel}… or press a letter` : "Press a letter, or / to search";
 }
 
-/** A single character is the key that runs the row; chords only document a global shortcut. */
 export function isSingleKey(kbd: string): boolean {
   return [...kbd].length === 1;
 }
 
-/**
- * Whether an unchorded key should run a row in view. `paletteQuickActionKey`
- * only knows letters; the menus also bind digits (1/2/3 pages) and
- * punctuation (`,` settings, `[` `]` panels), which would otherwise be
- * swallowed as stray typing.
- */
 export function isRowKey(
   e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean },
   searchFocused: boolean,
@@ -54,15 +46,9 @@ export function isRowKey(
 
 export interface GroupedRow<T> {
   item: T;
-  /** Set on the first row of each group. */
   header: string | null;
 }
 
-/**
- * Orders search hits so each menu's results sit together under one header,
- * menus in the order they first appear. The returned order is the one arrow
- * keys walk, so it must be the order the rows render in.
- */
 export function groupByMenu<T extends { group: string }>(items: readonly T[]): GroupedRow<T>[] {
   const buckets = new Map<string, T[]>();
   for (const item of items) {
@@ -77,7 +63,6 @@ export function groupByMenu<T extends { group: string }>(items: readonly T[]): G
   return rows;
 }
 
-/** Right-hand footer text naming what the palette acts on. */
 export function paletteFooterContext(ctx: { repo: string; prNumber: number | null }): string {
   const parts = ["er"];
   if (ctx.repo) parts.push(ctx.prNumber != null ? `${ctx.repo} #${ctx.prNumber}` : ctx.repo);
@@ -89,11 +74,6 @@ export interface RecentPr {
   pr: PrInfo;
 }
 
-/**
- * Recently opened PRs across every project, newest first, without the one on
- * screen. Read from the snapshot's sidebar lists (ADR 0026): the palette never
- * asks GitHub itself.
- */
 export function recentPrs(
   projects: readonly ProjectSnapshot[] | undefined,
   current: { projectId: string | null; prNumber: number | null },
@@ -114,7 +94,6 @@ export function recentPrs(
   return out.slice(0, limit);
 }
 
-/** Directory of a Files row, shown dimmed after its name. */
 export function fileDir(path: string): string {
   const name = baseName(path);
   return path.length > name.length ? path.slice(0, path.length - name.length - 1) : "";

@@ -6,7 +6,6 @@
   import AppMark from "$lib/components/AppMark.svelte";
 
   interface Props {
-    /** When true, render as a dismissible layer over an active review. */
     overlay?: boolean;
   }
 

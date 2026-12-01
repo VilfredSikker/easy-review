@@ -7,7 +7,6 @@ export type PillTone = "running" | "need" | "done" | "failed";
 export interface RunningPillView {
   tone: PillTone;
   text: string;
-  /** Other running jobs beside the review, shown as "+N". */
   extra: number;
 }
 
@@ -17,10 +16,6 @@ const FLOW_STATE_LABEL: Partial<Record<ReviewFlowSnapshot["state"], string>> = {
   verifying: "verifying",
 };
 
-/** Agent commands minus the copies of background tasks. The snapshot mirrors
- *  each background task on the active tab into `agent_commands` under its
- *  kind, for the per-tab badges; counting both would show one job as two. A
- *  copy carries the task's kind and status verbatim, so match on both. */
 export function ownAgentCommands(
   commands: readonly AgentCommandStatus[] | null | undefined,
   tasks: readonly BackgroundTaskSnapshot[] | null | undefined,
@@ -29,9 +24,6 @@ export function ownAgentCommands(
   return (commands ?? []).filter((c) => !mirrored.has(`${c.name}\u0000${c.status}`));
 }
 
-/** Jobs that are not part of the review flow. Its finders run as background
- *  tasks and a Deep review runs as an arena run; both are already drawn on the
- *  review card, so listing them again would count the same work twice. */
 export function otherJobs(
   jobs: readonly RunningJob[],
   flow: ReviewFlowSnapshot | null | undefined,
@@ -45,8 +37,6 @@ export function otherJobs(
   return jobs.filter((j) => !owned.has(j.id));
 }
 
-/** What the top bar's AI pill says, or null when it should be hidden. A
- *  review flow wins because it is the one job that can wait on the user. */
 export function runningPillView(
   flow: ReviewFlowSnapshot | null | undefined,
   jobs: readonly RunningJob[],
@@ -69,14 +59,12 @@ export function runningPillView(
 }
 
 export interface ReviewRing {
-  /** Stroke length of the progress arc on a circle of `circumference`. */
   arc: number;
   circumference: number;
   label: string;
   complete: boolean;
 }
 
-/** Reviewed-file ring. Real counts from the snapshot, so a determinate arc. */
 export function reviewRing(reviewed: number, total: number, radius = 6): ReviewRing {
   const circumference = 2 * Math.PI * radius;
   const done = Math.max(0, Math.min(reviewed, total));

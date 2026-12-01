@@ -7,7 +7,6 @@ export type MarkdownNode =
   | { t: "code"; lang: string; v: string }
   | { t: "table"; align: CellAlign[]; header: string[]; rows: string[][] };
 
-/** Split a GFM table row into its cells, honoring escaped pipes (`\|`). */
 function splitRow(line: string): string[] {
   let s = line.trim();
   if (s.startsWith("|")) s = s.slice(1);
@@ -39,7 +38,6 @@ function cellAlign(left: boolean, right: boolean): CellAlign {
   return null;
 }
 
-/** A delimiter row is the second line of a GFM table, e.g. `| --- | :--: |`. */
 function parseDelimiterRow(line: string): CellAlign[] | null {
   if (!line.includes("-")) return null;
   const cells = splitRow(line);
@@ -52,7 +50,6 @@ function parseDelimiterRow(line: string): CellAlign[] | null {
   return align.length ? align : null;
 }
 
-/** A block parsed at `lines[i]`, and the index of the first line after it. */
 type BlockParse = { node: MarkdownNode; next: number } | null;
 
 function parseHeading(lines: string[], i: number): BlockParse {
@@ -151,12 +148,6 @@ export function parseMarkdown(md: string): MarkdownNode[] {
   return out;
 }
 
-/**
- * Wrap bare http(s) URLs in anchors. Runs last, over already-generated HTML,
- * so it must skip URLs that are part of a tag we emitted: the preceding char
- * must not be `"` (an href value), `>` (anchor text / a code span), `=` (an
- * attribute), or a word char (mid-token). `^` covers the start of the string.
- */
 function linkifyUrls(html: string): string {
   return html.replace(/(^|[^"=>\w])(https?:\/\/[^\s<]+)/g, (_full, pre: string, rawUrl: string) => {
     let url = rawUrl;
@@ -182,7 +173,6 @@ function linkifyUrls(html: string): string {
   });
 }
 
-/** Render inline markdown (bold, italic, code, links, bare URLs) to safe HTML. */
 export function renderInline(s: string): string {
   const escaped = s
     .replace(/&/g, "&amp;")

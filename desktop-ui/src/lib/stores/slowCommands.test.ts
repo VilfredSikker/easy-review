@@ -8,7 +8,6 @@ const src = readFileSync(
   "utf8",
 );
 
-/** Commands that paint locally first and confirm in the background. */
 const LOCAL_FIRST_COMMANDS = [
   "add_comment",
   "add_question",
@@ -43,7 +42,6 @@ const LOCAL_FIRST_COMMANDS = [
   "undismiss_remote_pr",
 ];
 
-/** The composer guard: refuse to paint, keep the draft, say why. */
 const PAINT_GUARD = "if (!app.canPaintOptimistic()) return app.explainPaintBlocked(";
 
 describe("SLOW_COMMANDS", () => {

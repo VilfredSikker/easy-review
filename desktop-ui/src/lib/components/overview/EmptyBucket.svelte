@@ -9,7 +9,6 @@
   import { reviewFlowControls } from "$lib/reviewFlow";
 
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
     snapshot?: AppSnapshot | null;
   }
 

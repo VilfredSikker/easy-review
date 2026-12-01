@@ -6,9 +6,7 @@
     row: Extract<CrossFileFlatRow, { type: "pillar-header" }>;
     reviewed: number;
     total: number;
-    /** Tour-level freshness (ADR 0025): a stale tour stays readable, flagged. */
     fresh: boolean;
-    /** Drawn diff paths; narrative references resolve only against these. */
     paths: readonly string[];
     onjump: (path: string) => void;
     onreviewpillar: (pillarId: string, allReviewed: boolean) => void;

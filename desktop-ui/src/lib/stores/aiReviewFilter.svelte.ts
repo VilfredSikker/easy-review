@@ -21,7 +21,6 @@ class AiReviewFilterStore {
     this.filter = coerceAgentFilter(labels, this.filter);
   }
 
-  /** Clear sticky agent filter when switching PR/tab. */
   reset() {
     this.filter = ALL_REVIEWERS;
     this.labelsKey = "";

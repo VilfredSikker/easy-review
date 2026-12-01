@@ -29,9 +29,6 @@
   let inputEl = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLDivElement | null>(null);
 
-  /** Stack of submenu entries — the top entry is the currently-open submenu.
-   *  Each entry remembers the selected index + query of the view it was opened
-   *  from, so ← returns to the same active item. */
   let submenuStack = $state<{ item: CommandItem; selectedIdx: number; query: string }[]>([]);
 
   let aiProviders = $state<AiProviderInfo[]>([]);
@@ -39,7 +36,6 @@
   let reviewerHighlight = $state(0);
   let reviewerPickerRef = $state<{ moveHighlight: (d: number) => void; toggleHighlighted: () => void } | null>(null);
 
-  /** The row showing the run flash; its action fires when the flash ends. */
   let flashId = $state<string | null>(null);
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -51,7 +47,6 @@
     flashId = null;
   }
 
-  /** Also clears the submenu stack, so the next open lands at the root. */
   function close() {
     cancelFlash();
     commandPalette.close();
@@ -61,7 +56,6 @@
     reviewerSelection = new Set();
   }
 
-  /** Close the palette, let it paint, then run a heavy (IPC / snapshot) action. */
   async function dismissAndRun(fn: () => unknown) {
     close();
     await Promise.resolve();
@@ -71,7 +65,6 @@
     await fn();
   }
 
-  /** Instant local UI — no IPC. Close immediately and run. */
   function dismissLocal(fn: () => void) {
     close();
     fn();
@@ -417,8 +410,6 @@
     return containers;
   }
 
-  /** Every item below the root menus, for search. Nested menus (AI · Advanced)
-   *  are listed themselves and through their items. */
   function flattenLeaves(items: CommandItem[]): CommandItem[] {
     const out: CommandItem[] = [];
     for (const item of items) {
@@ -428,7 +419,6 @@
     return out;
   }
 
-  /** Fuzzy match: query characters must appear in order, not necessarily contiguous. */
   function matches(label: string, q: string): boolean {
     if (!q) return true;
     const lower = label.toLowerCase();
@@ -440,10 +430,6 @@
     return qi === lowerQ.length;
   }
 
-  /** Push a submenu (a parent entry) onto the stack and reset nav.
-   *  Records the current view's selected index + query so ← restores them.
-   *  Search stays focused only if it already was — letter jumps do not steal
-   *  the filter, and opening a menu does not auto-focus the field. */
   function pushSubmenu(parent: CommandItem) {
     const keepSearchFocus = document.activeElement === inputEl;
     submenuStack = [...submenuStack, { item: parent, selectedIdx, query }];
@@ -457,8 +443,6 @@
     return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  /** Flash the row, then run it. The flash confirms which row a letter hit
-   *  before the palette disappears; closing the palette meanwhile cancels it. */
   function runWithFlash(item: CommandItem) {
     if (flashTimer !== null) return;
     if (prefersReducedMotion()) {
@@ -473,14 +457,11 @@
     }, RUN_FLASH_MS);
   }
 
-  /** Open a list item: push a submenu if it has one, otherwise run it. */
   function openItem(item: CommandItem) {
     if (item.submenuItems || item.view) pushSubmenu(item);
     else runWithFlash(item);
   }
 
-  /** Pop the current submenu (Esc or ←). Restores the position (selected item
-   *  + filter) of the view we came from, at any nesting level. */
   function goBack() {
     const prev = submenuStack[submenuStack.length - 1];
     submenuStack = submenuStack.slice(0, -1);
@@ -490,40 +471,31 @@
     if (keepSearchFocus) queueMicrotask(() => inputEl?.focus());
   }
 
-  /** The top item of the submenu stack, or null when showing the root list. */
   const activeSubmenu = $derived(submenuStack[submenuStack.length - 1]?.item ?? null);
 
-  /** Root items: the menu containers (Actions / Navigate / … / Files).
-   *  Only build while open — when closed, `$effect`s below still subscribe to
-   *  `navList`, and rebuilding the full file list on every poll snapshot was
-   *  free work that amplified ⌘K action jank. */
   const allRootItems = $derived(commandPalette.open ? buildItems() : []);
 
   const searchableItems = $derived(
     commandPalette.open ? flattenLeaves(allRootItems.flatMap((menu) => menu.submenuItems ?? [])) : [],
   );
 
-  /** Root search: every menu's matches, each menu's together under its name. */
   const searchRows = $derived(
     query.trim() === ""
       ? []
       : groupByMenu(searchableItems.filter((item) => matches(item.label, query))),
   );
 
-  /** Items shown in a submenu (filtered by the query). */
   const filtered = $derived(
     activeSubmenu
       ? (activeSubmenu.submenuItems ?? []).filter((item) => matches(item.label, query))
       : [],
   );
 
-  /** The list navigated by arrows/Enter in the current view, in render order. */
   const navList = $derived.by(() => {
     if (activeSubmenu) return filtered;
     return query.trim() !== "" ? searchRows.map((row) => row.item) : allRootItems;
   });
 
-  /** Group header to draw above each row; only root search has them. */
   const rowHeaders = $derived(
     !activeSubmenu && query.trim() !== "" ? searchRows.map((row) => row.header) : [],
   );
@@ -531,8 +503,6 @@
   const crumb = $derived(submenuStack.map((entry) => entry.item.label).join(" › "));
   const footerContext = $derived(paletteFooterContext(resolveContextTitle(snapshot)));
 
-  /** Single-letter keybinds for the current view's items (root containers or
-   *  the active submenu's actions), e.g. a → AI, t → Triage, r → Run review. */
   const viewKeybinds = $derived(keybindIndex(navList));
 
   $effect(() => {
@@ -540,7 +510,6 @@
     if (selectedIdx >= navList.length) selectedIdx = 0;
   });
 
-  /** Keep the active row in view when keyboard-navigating. */
   $effect(() => {
     if (!commandPalette.open) return;
     void selectedIdx;
@@ -568,7 +537,6 @@
     return active ? "bg-[color-mix(in_srgb,var(--color-accent)_12%,var(--color-hover))]" : "";
   }
 
-  /** A single key runs the row, so it is filled; a chord only documents a global shortcut. */
   function keyTone(single: boolean, active: boolean): string {
     if (!single) return "text-muted border-border";
     if (active) return "bg-hover font-medium text-accent border-[color-mix(in_srgb,var(--color-accent)_60%,transparent)]";

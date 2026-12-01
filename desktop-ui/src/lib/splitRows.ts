@@ -1,15 +1,3 @@
-/**
- * Partition a unified-diff hunk's lines into aligned left/right rows
- * for side-by-side ("split") rendering.
- *
- * Rules:
- * - A `context` line appears identically on both sides.
- * - A standalone `add` puts the line on the right with an empty left placeholder.
- * - A standalone `del` puts the line on the left with an empty right placeholder.
- * - A run of consecutive `del` then `add` lines pairs up by index (classic
- *   modify alignment). Extras on either side fall through as unpaired rows.
- * - `fold` lines pass through on both sides.
- */
 import type { LineSnapshot } from "./types";
 
 export interface SplitRow {

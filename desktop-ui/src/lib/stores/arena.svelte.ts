@@ -36,7 +36,6 @@ export interface AgentGroupConfig {
 
 export interface ArenaStartConfig {
   title?: string;
-  /** Run-level lens for a single-agent review, so it files under that agent's label. */
   agent_kind?: string;
   mode?: LauncherReviewerMode;
   reviewers?: ReviewerRef[];
@@ -46,7 +45,6 @@ export interface ArenaStartConfig {
   arbiter?: ReviewerRef;
   files?: string[];
   confirm?: boolean;
-  /** Per-run effort override; omit to use global session effort. */
   effort?: string;
 }
 
@@ -80,31 +78,23 @@ class ArenaStore {
   runningOpen = $state(false);
   runningMinimized = $state(false);
   overlayOpen = $state(false);
-  /** Live run tracked for progress modal + pill. */
   liveRunId = $state<string | null>(null);
   liveRuns = $state<LiveRunEntry[]>([]);
-  /** Per-run poll state when batching multiple agent arenas. */
   liveRunStates = $state<Record<string, LiveRunState>>({});
-  /** Run shown in results overlay (may be historical). */
   overlayRunId = $state<string | null>(null);
-  /** Flow overlays accept through the bucket-bound flow command. */
   flowAcceptanceOrigin = $state<FlowAcceptanceOrigin | null>(null);
   lastConfig = $state<ArenaStartConfig | null>(null);
   liveSnapshot = $state<ArenaRunSnapshot | null>(null);
   overlaySnapshot = $state<ArenaRunSnapshot | null>(null);
   progress = $state<ArenaProgressState | null>(null);
   layoutMode = $state<"bracket" | "matrix" | "funnel">("matrix");
-  /** Matrix round; null follows the last round of whichever run is open. */
   matrixRound = $state<number | null>(null);
-  /** Findings the reviewer chose to leave out of the import, per run. */
   importExcluded = $state<Record<string, string[]>>({});
-  /** Rounds and survivors per run, filled as runs are loaded (see ArenaRunDigest). */
   digests = $state<Record<string, ArenaRunDigest>>({});
   private overlaySeq = 0;
   loading = $state(false);
   runStartedAt = $state<number | null>(null);
 
-  /** @deprecated use liveSnapshot — kept for components not yet migrated */
   get snapshot(): ArenaRunSnapshot | null {
     return this.overlayOpen ? this.overlaySnapshot : this.liveSnapshot;
   }
@@ -121,14 +111,12 @@ class ArenaStore {
     return app.snapshot?.arena_runs ?? [];
   }
 
-  /** Runs on the current branch (snapshot list is already branch-filtered; keep client filter as guard). */
   get branchSummaries(): ArenaRunSummary[] {
     const branch = app.snapshot?.branch;
     if (!branch) return this.summaries;
     return this.summaries.filter((s) => s.branch_ref === branch);
   }
 
-  /** Active arena runs across ALL tabs (tab-independent background runs). */
   get backgroundRuns(): ArenaRunSummary[] {
     return app.snapshot?.background_arena_runs ?? [];
   }
@@ -240,12 +228,6 @@ class ArenaStore {
     }
   }
 
-  /**
-   * Validate the current tab's expert findings: dedupe them, then rule on the
-   * result with one arbiter call. Returns the run id, or null when the experts
-   * produced nothing to validate — in which case the toast says so rather than
-   * a run being started against an empty set.
-   */
   async validateFindings(): Promise<string | null> {
     try {
       const runId = await invoke<string | null>("arena_validate_findings");
@@ -309,7 +291,6 @@ class ArenaStore {
     }
   }
 
-  /** Import a completed single review into managed review.json and focus the Review tab filter. */
   private async importSingleReviewToTab(runId: string, snap: ArenaRunSnapshot) {
     const label = agentLabelFromSnapshot(snap);
     try {
@@ -589,13 +570,6 @@ class ArenaStore {
     }
   }
 
-  /**
-   * Open a run on the arena page. Switching between runs keeps the page up
-   * while the next one loads; the flow origin is replaced only once the new
-   * snapshot is in hand, so acceptance never pairs one run with another's
-   * origin. The sequence number drops a slower response for a run the user
-   * already clicked away from.
-   */
   async openOverlay(runId?: string) {
     const id = runId ?? this.branchSummaries[0]?.id;
     if (!id) return;
@@ -633,25 +607,18 @@ class ArenaStore {
     return new Set(this.importExcluded[runId] ?? []);
   }
 
-  /** "Leave out of import" and its undo; held in memory, scoped to the run. */
   toggleImportExcluded(runId: string, findingId: string) {
     const cur = this.importExcluded[runId] ?? [];
     const next = cur.includes(findingId) ? cur.filter((id) => id !== findingId) : [...cur, findingId];
     this.importExcluded = { ...this.importExcluded, [runId]: next };
   }
 
-  /** The page's single import action: survivors minus what was left out. */
   async importSurvivors(snapshot: ArenaRunSnapshot): Promise<number> {
     const ids = importableFindings(snapshot.run, this.excludedFor(snapshot.run.id)).map((f) => f.id);
     if (ids.length === 0) return 0;
     return this.acceptFindings(snapshot.run.id, ids);
   }
 
-  /**
-   * "Keep anyway": a human override recorded beside the arbiter's ruling,
-   * which the engine keeps as the round-255 ballot and rationale (ADR 0035).
-   * The finding still needs the explicit import afterwards (ADR 0024).
-   */
   async keepAnyway(runId: string, findingId: string) {
     if (this.flowAcceptanceOrigin?.runId === runId) {
       arenaWarn("store: keepAnyway refused — run is flow-managed", { runId });
@@ -678,7 +645,6 @@ class ArenaStore {
     }
   }
 
-  /** Leave the arena for the diff, with the finding's file in view. */
   async openFileInDiff(path: string) {
     this.closeOverlay();
     app.setMainView("diff");
@@ -693,7 +659,6 @@ class ArenaStore {
     this.digests = { ...this.digests, [snap.run.id]: runDigest(snap) };
   }
 
-  /** Load a run once to learn its rounds and survivors, for summaries outside the page. */
   async loadDigest(runId: string): Promise<ArenaRunDigest | null> {
     const known = this.digests[runId];
     if (known) return known;
@@ -707,8 +672,6 @@ class ArenaStore {
     }
   }
 
-  /** Open a Deep run through its captured bucket and retain that origin for
-   * acceptance and later overlay refreshes, even after switching tabs. */
   async openFlowOverlay(erDir: string, runId: string) {
     if (!erDir || !runId) return;
     try {

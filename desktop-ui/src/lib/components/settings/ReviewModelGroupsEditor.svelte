@@ -54,7 +54,6 @@
     });
   }
 
-  /** Models the group does not hold yet, grouped by provider for the add picker. */
   function addable(group: ReviewModelGroup) {
     return providers
       .map((provider) => ({

@@ -11,7 +11,6 @@ import type { FileSnapshot, SpanSnapshot } from "./types";
 
 export { fileNeedsSyntaxSpans, lineNeedsSyntaxSpans } from "./highlightPlan";
 
-/** Convert flat worker spans (legacy single-buffer layout) into per-hunk layout. */
 export function spansToHunks(file: FileSnapshot, lineSpans: SpanSnapshot[][]): HunkHighlight[] {
   let cursor = 0;
   return file.hunks.map((hunk, hunk_index) => ({

@@ -1,7 +1,5 @@
 import type { AppSnapshot, TabSummary } from "./types";
 
-/** Resolved filesystem root for the active tab: the linked worktree path when
- *  the viewed branch is checked out in one, otherwise the tab's `repo_root`. */
 export function resolveTabRoot(
   snapshot: AppSnapshot | null | undefined,
   activeTab: TabSummary | undefined,

@@ -17,7 +17,6 @@ import { reviewPage, type ReviewPage } from "./reviewPage.svelte";
 import { copyReviewExport } from "./quickExport";
 import { arena } from "./arena.svelte";
 
-/** Bare digits pick the review page, in the order the shell lists them. */
 const REVIEW_PAGE_KEYS: Partial<Record<string, ReviewPage>> = { "1": "overview", "2": "tour", "3": "diff" };
 
 interface OpenSourceResult {
@@ -32,12 +31,10 @@ function openExportReviewView(): void {
 
 let dismissBrowserAnnotationComposer: (() => void) | null = null;
 
-/** AnnotationOverlay registers while the browser note composer is open. */
 export function registerBrowserAnnotationComposerDismiss(fn: (() => void) | null): void {
   dismissBrowserAnnotationComposer = fn;
 }
 
-/** Close the in-page annotation composer (e.g. after deleting from the side panel). */
 export function dismissBrowserAnnotationComposerNow(): void {
   dismissBrowserAnnotationComposer?.();
 }
@@ -53,12 +50,6 @@ function blurActiveField(): boolean {
   return false;
 }
 
-/**
- * Cmd+F prefill: the diff's active text selection (first line, trimmed,
- * length-capped — see `searchPrefillFromSelection`). Only selections inside
- * the diff scroll viewport (`.vscroll`) qualify; selections in side panels,
- * comments, or inputs fall back to the identifier-highlight prefill.
- */
 function diffSelectionPrefill(): string | null {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
@@ -106,12 +97,6 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
   return false;
 }
 
-/**
- * Move file selection in visual tree order (not flat `files` order, which is
- * path-sorted from `git diff`). The snapshot's `files` already reflects any
- * active filter, so we build the tree directly from it. The Tour hides the
- * tree and reads in pillar order, so there `j`/`k` follow the column instead.
- */
 function moveFile(direction: 1 | -1) {
   const snap = app.snapshot;
   if (!snap || snap.files.length === 0) return;
@@ -130,8 +115,6 @@ function moveFile(direction: 1 | -1) {
   });
 }
 
-/** `r` toggles reviewed on the file being read, falling back to the selected
- *  one when the reading line sits on a Tour pillar header. */
 function toggleReviewedHere() {
   const snap = app.snapshot;
   if (!snap) return;
@@ -159,13 +142,11 @@ interface KeyContext {
   modalOpen: boolean;
 }
 
-/** One shortcut: acts and returns true when it owns the key, else false. */
 type Shortcut = (e: KeyboardEvent, ctx: KeyContext) => boolean;
 
 const withMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 const isLetter = (e: KeyboardEvent, lower: string) => e.key === lower || e.key === lower.toUpperCase();
 
-/** Stop after preventDefault; the shared tail of most shortcuts. */
 function handled(e: KeyboardEvent): true {
   e.preventDefault();
   return true;
@@ -210,7 +191,6 @@ function selectTabByDigit(e: KeyboardEvent, { inField }: KeyContext): boolean {
   return true;
 }
 
-/** Checked in order; the first that returns true ends the keydown. */
 const GLOBAL_SHORTCUTS: Shortcut[] = [
   handleEscape,
   (e) => {
@@ -307,7 +287,6 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
   },
 ];
 
-/** Single-key shortcuts, only outside fields and modals and without modifiers. */
 function handleBareKey(e: KeyboardEvent) {
   if (arena.overlayOpen) return;
   const page = REVIEW_PAGE_KEYS[e.key];

@@ -32,15 +32,12 @@
   let providers = $state<AiProviderInfo[]>([]);
   let agents = $state<ReviewerInfo[]>([]);
   let loadingProviders = $state(false);
-  /** Model picks (`m:provider::model`) and lens picks (`a:kind`) in one set. */
   let picks = $state<Set<string>>(new Set());
-  /** `provider::model` every lens runs on. */
   let agentModelKey = $state<string | null>(null);
   let rounds = $state(3);
   let costApproved = $state(false);
   let scope = $state<ArenaLauncherScope>("branch");
   let selectedPaths = $state<string[]>([]);
-  /** `provider::model` for the arbiter's ruling after the last round. */
   let arbiterKey = $state<string | null>(null);
   let effortUseGlobal = $state(true);
   let effortOverride = $state("high");
@@ -50,11 +47,6 @@
   let estimateError = $state<string | null>(null);
   let estimateSeq = 0;
 
-  /**
-   * The engine clamps rounds to its own maximum (`effective_arena_rounds`), so
-   * the picker takes its limit from the estimate rather than a hardcoded
-   * number; 3 is only the pre-load fallback.
-   */
   const maxRounds = $derived(estimate?.max_rounds ?? 3);
   const roundOptions = $derived(Array.from({ length: maxRounds }, (_, i) => i + 1));
 
@@ -86,7 +78,6 @@
   const reviewers = $derived(picksToReviewers(picks, agentModel));
   const isArena = $derived(!isSingleMode && reviewers.length >= 2);
   const effectiveRounds = $derived(isArena ? Math.min(maxRounds, Math.max(1, rounds)) : 1);
-  /** ADR 0024: a multi-round run always ends with an arbiter, a one-round run never does. */
   const arbiterOn = $derived(effectiveRounds >= 2);
   const arbiterRef = $derived(arbiterKey ? refFromKey(arbiterKey) : null);
   const arbiterLabel = $derived(arbiterRef && providers.length ? modelLabel(providers, arbiterRef) : "—");
@@ -128,7 +119,6 @@
   const exceedsCostLimit = $derived(estimate != null && estimate.cost_usd > estimate.cost_limit_usd);
   const noDiff = $derived(estimate != null && estimate.diff_bytes === 0);
 
-  /** PR tabs and read-only branch views have no working-tree unstaged/staged diff. */
   const arenaDiffReadOnly = $derived(
     app.snapshot?.pr != null || (app.snapshot?.local_branch != null && !app.snapshot?.local_branch_checked_out),
   );

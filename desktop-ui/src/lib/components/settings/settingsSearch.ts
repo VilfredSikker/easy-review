@@ -11,8 +11,6 @@ import {
   type ConfigValueField,
 } from "./settingsModel";
 
-/** What one row shows: its label, its description, and the controls it
- *  carries that a reader might search for (a button's label). */
 export interface RowCopy {
   label?: string;
   description?: string;
@@ -75,8 +73,6 @@ export const VIEW_KEY_DESCRIPTIONS: DescriptionOverrides = {
   "features.view_hidden": "Key 6",
 };
 
-/** The text FieldRows renders for one engine field. A list-add row shows only
- *  its input, so its label is that row's keyword. */
 export function fieldRowCopy(field: ConfigValueField, descriptions: DescriptionOverrides = {}): RowCopy {
   if (field.kind === "listAdd") return { keywords: [field.label] };
   if (field.kind === "listEntry") return { label: field.label };
@@ -101,7 +97,6 @@ export const GENERAL_ROWS = {
   },
 } satisfies Record<string, RowCopy>;
 
-/** The desktop diff display (Settings → General), the values the display menu flips. */
 export const DISPLAY_LAYOUT_ROWS = {
   split: { label: "Split view", description: "Old and new side by side instead of one unified column." },
   wrap: { label: "Wrap long lines", description: "Wrap long lines instead of scrolling each panel sideways." },
@@ -142,8 +137,6 @@ export const AI_ROWS = {
   },
 } satisfies Record<string, RowCopy>;
 
-/** The model groups editor lays out cards rather than rows, so its section
- *  matches on these. */
 export const MODEL_GROUP_KEYWORDS = ["Fast", "Standard", "Advanced", "Add model"];
 
 export function riskRows(defaultTier: string) {
@@ -159,7 +152,6 @@ export function riskRows(defaultTier: string) {
   } satisfies Record<string, RowCopy>;
 }
 
-/** The rule table and the changed-files list sit outside any row. */
 export function riskKeywords(rules: RiskRuleRow[], files: RiskFileRow[]): string[] {
   return [
     ...rules.flatMap((r) => [r.pattern, r.label ?? ""]),
@@ -182,7 +174,6 @@ export const PROJECT_ROWS = {
   },
 } satisfies Record<string, RowCopy>;
 
-/** The rows ProjectSettingsCard shows for `project`, under the same conditions. */
 export function projectRows(project: ProjectSnapshot): RowCopy[] {
   const rows: RowCopy[] = [PROJECT_ROWS.location];
   if (project.remote) {
@@ -194,14 +185,12 @@ export function projectRows(project: ProjectSnapshot): RowCopy[] {
   return rows;
 }
 
-/** Searchable text per tab, as the rows and section titles render it. */
 export type SettingsSearchIndex = Record<SettingsTab, string[]>;
 
 export interface SearchInputs {
   general: ConfigHubField[];
   terminal: ConfigHubField[];
   providers?: AiProviderInfo[];
-  /** The project the Projects tab opens on. */
   project?: ProjectSnapshot | null;
   riskRules?: RiskRuleRow[];
   riskFiles?: RiskFileRow[];
@@ -286,8 +275,6 @@ export function buildSearchIndex(inputs: SearchInputs): SettingsSearchIndex {
   };
 }
 
-/** How many indexed terms on each tab match, so the nav can point at the tab
- * holding a setting the open tab does not. */
 export function tabMatchCounts(index: SettingsSearchIndex, query: string): Record<SettingsTab, number> {
   const count = (terms: string[]) => (query.trim() ? terms.filter((t) => matchesQuery(query, t)).length : 0);
   return {

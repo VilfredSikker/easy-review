@@ -22,10 +22,6 @@ function coalesceRenderSegments(segs: RenderSegment[]): RenderSegment[] {
   return out;
 }
 
-/**
- * Intersect word-diff regions with Shiki syntax spans so intra-line change
- * backgrounds coexist with per-token colors on add/del lines.
- */
 export function mergeWordDiffWithSyntax(
   wordSpans: WordSpan[],
   syntaxSpans: SpanSnapshot[] | undefined,

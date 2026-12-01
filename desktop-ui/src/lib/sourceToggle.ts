@@ -1,6 +1,3 @@
-/** Which sides of the [Local Branch | PR Diff] toggle can be selected. The
- *  toggle is always shown so the current source stays visible; a side that
- *  cannot be reached is disabled with the reason as its tooltip. */
 export interface SourceToggleState {
   localAvailable: boolean;
   prAvailable: boolean;
@@ -30,9 +27,6 @@ export function sourceToggleState(input: {
 
 export type DiffSource = "local" | "pr";
 
-/** The side of the toggle the open diff belongs to. A tour reads as the side
- *  it was generated for, so opening a PR tour never flips the toggle to Local
- *  Branch. */
 export function activeDiffSource(
   mode: string | undefined,
   tourScope: string | undefined,

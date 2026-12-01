@@ -8,7 +8,6 @@ export type UpdatePhase =
   | { kind: "installing" }
   | { kind: "failed"; message: string };
 
-/** The plugin's surface this flow touches, so tests can drive it without Tauri. */
 export interface UpdaterDeps {
   check: () => Promise<{
     downloadAndInstall: (
@@ -25,12 +24,6 @@ export interface UpdaterDeps {
 
 const tauriDeps: UpdaterDeps = { check, relaunch };
 
-/**
- * Download, verify and install the latest release, then relaunch. Returns false
- * when the manifest names no newer version, so the caller can fall back to the
- * release page. A release without `latest.json` is not that case: the plugin
- * rejects the 404, and it surfaces as a `failed` phase.
- */
 export async function installAppUpdate(
   onPhase: (phase: UpdatePhase) => void,
   deps: UpdaterDeps = tauriDeps,

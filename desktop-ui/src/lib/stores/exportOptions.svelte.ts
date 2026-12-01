@@ -42,12 +42,10 @@ class ExportOptionsStore {
   readonly current: ExportOpts = $derived(buildExportOpts(this.prefs, this.items, this.excluded));
   private rendered = $state<{ key: string; body: string } | null>(null);
   private readonly renderKey = $derived(JSON.stringify([exportTabKey(app.snapshot), this.current]));
-  /** Null until the current options have been rendered once. */
   readonly itemCount: number | null = $derived(
     this.rendered?.key === this.renderKey ? countExportedItems(this.rendered.body) : null,
   );
 
-  /** Renders the export with the current choices and remembers it for the count. */
   async render(): Promise<string> {
     const key = this.renderKey;
     const body = await invoke<string>("export_review", { opts: this.current });
@@ -76,7 +74,6 @@ class ExportOptionsStore {
     this.excludedByTab = { ...this.excludedByTab, [key]: new Set(next) };
   }
 
-  /** Copies the export with the current choices, from anywhere in the app. */
   async quickCopy(): Promise<void> {
     try {
       const body = await this.render();

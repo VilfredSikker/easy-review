@@ -11,8 +11,6 @@ function sameIdentity(left: OverlayIdentity, right: OverlayIdentity): boolean {
     left.flowOrigin?.erDir === right.flowOrigin?.erDir;
 }
 
-/** Commit an async refresh only if the overlay still owns the same run and
- * flow bucket after the read finishes. */
 export async function refreshOverlayIfCurrent<T>(
   requested: OverlayIdentity,
   current: () => OverlayIdentity,

@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** Tour ruler: ticks grouped by pillar, so the edge shows how the tour
-   *  divides the diff; the popover lists the pillars with their files. */
   import RulerBase from "./RulerBase.svelte";
   import { tourGroups, type RulerFilter } from "$lib/rulerGeometry";
   import type { FileSnapshot, PillarSnapshot } from "$lib/types";

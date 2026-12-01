@@ -1,28 +1,4 @@
 <script lang="ts">
-  /**
-   * Cmd+click usages popover — a fixed-position panel anchored
-   * near the clicked token, listing every word-boundary usage of the
-   * highlighted identifier across the whole diff (collapsed files included),
-   * grouped by file.
-   *
-   * - Click a usage (or ArrowUp/Down + Enter) to jump via `onJump`
-   *   (`jumpToUsageLine` in FlatDiffView), which expands the file first when
-   *   it's collapsed, then routes through the same shared scroll + `.flash`
-   *   ring a ruler-mark click uses — then close.
-   * - Long one-line content never truncates: the list scrolls vertically
-   *   (capped height) and horizontally (file-path headers and code previews
-   *   are unwrappable single lines; the `min-w-full w-max` inner wrapper
-   *   lets them extend past the popover width and scroll into view).
-   * - Each row has a chevron that expands a window of adjacent context lines
-   *   inline under the row (match emphasized) — wide enough to show a
-   *   referenced function's body, not just its signature. Multiple rows can be
-   *   expanded;
-   *   expansion never affects keyboard navigation — arrows still move
-   *   between usage rows and Enter still jumps.
-   * - Esc closes the popover first (global handler in `keyboard.ts`); a
-   *   second Esc clears the highlight. Click-outside also closes.
-   * - The list is capped (first 100 usages) with a "+N more" footer.
-   */
   import { tick } from "svelte";
   import { toggled } from "$lib/immutableSet";
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
@@ -40,17 +16,13 @@
     identifier: string;
     usages: UsageLine[];
     anchor: { x: number; y: number } | null;
-    /** Jump to a usage. The parent expands the file first when it's collapsed,
-     *  so the whole usage (with its stable anchor) is handed over, not a row. */
     onJump: (usage: UsageLine) => void;
-    /** Surrounding lines for a usage (shown when a row is expanded). */
     getContext: (u: UsageLine) => UsageContextLine[];
   }
   const { identifier, usages, anchor, onJump, getContext }: Props = $props();
 
   const USAGE_CAP = 100;
   const grouped = $derived(groupUsagesByFile(usages, USAGE_CAP));
-  /** Capped flat list in display order — index space for keyboard nav. */
   const flat = $derived(grouped.groups.flatMap((g) => g.usages));
   const overflow = $derived(grouped.total - grouped.shown);
   const fileCount = $derived(grouped.groups.length);
@@ -59,7 +31,6 @@
   let popW = $state(0);
   let popH = $state(0);
   let selectedIdx = $state(0);
-  /** Flat indices with their context lines expanded inline. */
   let expanded = $state(new Set<number>());
 
   $effect(() => {
@@ -107,7 +78,6 @@
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  /** Match emphasis for expanded context lines (popover = identifier mode). */
   function segments(text: string): Array<{ text: string; match: boolean }> {
     const ranges = findMatchRanges(text, identifier, refHighlight.matchOptions);
     if (ranges.length === 0) return [{ text, match: false }];

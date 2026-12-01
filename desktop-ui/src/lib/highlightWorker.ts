@@ -88,7 +88,6 @@ async function ensureHighlighter(): Promise<WorkerHighlighter> {
   return initPromise;
 }
 
-/** Load the requested theme and return the name to tokenize with (falls back to the default). */
 async function ensureTheme(
   hl: WorkerHighlighter,
   themeName: string,
@@ -127,14 +126,6 @@ async function ensureLang(hl: WorkerHighlighter, lang: string): Promise<boolean>
   }
 }
 
-/**
- * Tokenize each line independently with fresh grammar state (mirrors the
- * TUI's per-line syntect highlighting). The input is stitched diff hunks,
- * not a contiguous source file: a multi-line construct whose opener lies
- * outside the diff (e.g. the closing `"""` of a module docstring as hunk
- * context) would otherwise flip the lexer into string/comment mode and
- * poison every line after it.
- */
 function tokenizeLinesStateless(
   hl: WorkerHighlighter,
   lines: string[],

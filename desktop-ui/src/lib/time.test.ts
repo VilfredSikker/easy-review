@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { timeAgo } from "./time";
 
-/** ISO string `ms` milliseconds before now. */
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 const MIN = 60_000;

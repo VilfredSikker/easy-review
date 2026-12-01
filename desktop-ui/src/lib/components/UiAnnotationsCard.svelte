@@ -14,7 +14,6 @@
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
 
-  /** Only annotations for the URL currently loaded in the review browser. */
   const annotations = $derived.by(() => {
     if (!browser.open) return [];
     const url = browser.url.trim();
@@ -26,7 +25,6 @@
 
   const pageLabel = $derived(urlPath(pageKey(browser.url) || browser.url));
 
-  /** Lazy-loaded thumbnails keyed by screenshot_path. */
   const thumbs = $state<Record<string, string>>({});
 
   function ensureThumb(path: string | null) {
