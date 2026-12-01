@@ -121,6 +121,8 @@ pub(crate) fn submit_decision(
         let root = context.repo_root.as_str();
         github.submit_review(&pr.owner, &pr.repo, pr.number, &[], root, event, summary)?;
     }
+    // A review's summary is in what the next pull returns.
+    github.invalidate_comments();
     Ok(posted(context, pr, true))
 }
 

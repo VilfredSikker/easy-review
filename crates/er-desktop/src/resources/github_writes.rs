@@ -293,7 +293,7 @@ fn add_pending(
     .map_err(|sent| worded(sent, er_service::review_write_message))?;
     match reply {
         Reply::PendingReview { pr, .. } => {
-            after_github_write(desktop, pr.owner, pr.repo, pr.number);
+            refresh_status(desktop, pr.owner, pr.repo, pr.number);
             Ok(Ack::default())
         }
         other => Err(unexpected(&other)),
@@ -318,12 +318,12 @@ fn submit_pending(
     posted(desktop, reply)
 }
 
-/// A post or a decision landed: drop the comment cache and refresh the
-/// status, which the push brings.
+/// A post or a decision landed: refresh the status, which the push brings.
+/// The service's effect already dropped the comment cache.
 fn posted(desktop: &DesktopState, reply: Reply) -> Result<Ack, ErError> {
     match reply {
         Reply::CommentPosted { pr } | Reply::ReviewSubmitted { pr } => {
-            after_github_write(desktop, pr.owner, pr.repo, pr.number);
+            refresh_status(desktop, pr.owner, pr.repo, pr.number);
             Ok(Ack::default())
         }
         other => Err(unexpected(&other)),
@@ -370,10 +370,8 @@ fn review_comment_body(text: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-/// A posted or submitted comment changes what `pull_github_comments` should
-/// return, so drop its cache and let the status card recount.
-fn after_github_write(state: &DesktopState, owner: String, repo: String, number: u64) {
-    er_service::front_end::github::invalidate_pr_comments_cache();
+/// A posted or submitted comment changes the status card's counts.
+fn refresh_status(state: &DesktopState, owner: String, repo: String, number: u64) {
     state
         .app_owner
         .kick_github_status_refresh(owner, repo, number);

@@ -33,9 +33,8 @@ pub mod agent_prompt {
 
 pub mod ai {
     pub use er_engine::ai::{
-        arbiter_overlay_stamp, count_eligible_github_comments, find_finding_thread_root,
-        list_ai_reviewers, load_ai_state_with_arbiter, min_trust_for, project_visible_findings,
-        review_file_exists, strip_diff_links, triage_is_fresh, verdict_primary_str, AiState,
+        count_eligible_github_comments, find_finding_thread_root, list_ai_reviewers, min_trust_for,
+        project_visible_findings, strip_diff_links, triage_is_fresh, verdict_primary_str, AiState,
         CommentRef, CommentType, Confidence, ErFileReview, Finding, HintType, InlineLayers,
         PanelContent, ReachLevel, ReviewFocus, RiskLevel, TriageReach, UiAnnotation,
         AI_ACTION_ELABORATE, EXPERTS,
@@ -137,9 +136,8 @@ pub mod git {
 
 pub mod github {
     pub use er_engine::github::{
-        get_repo_info, invalidate_pr_comments_cache, is_github_pr_url, is_pinned_pr_base,
-        parse_github_pr_url, BranchPrProbe, GitHub, PendingReview, PrOverviewData, PrRef, RepoSlug,
-        ReviewerStatus,
+        is_github_pr_url, is_pinned_pr_base, parse_github_pr_url, BranchPrProbe, GitHub,
+        PendingReview, PrOverviewData, PrRef, RepoSlug, ReviewerStatus,
     };
 }
 

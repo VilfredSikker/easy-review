@@ -276,6 +276,11 @@ pub enum AppCommand {
         repo: String,
         number: u64,
     },
+    /// Keep only the local open entries whose `(project_id, pr_number)` is in
+    /// `keep`, and save the rest of the cache.
+    PrunePrOpenCache {
+        keep: HashSet<(String, u64)>,
+    },
 }
 
 type OpenCache = Arc<Mutex<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>>;
@@ -355,6 +360,10 @@ impl AppRegistry {
                 self.prefetch_remote(owner, repo, number);
                 Ok(Reply::Acknowledged)
             }
+            AppCommand::PrunePrOpenCache { keep } => {
+                self.prune_pr_open_cache(&keep);
+                Ok(Reply::Acknowledged)
+            }
             tab_command => self.apply_tabs(tab_command).map(Reply::Tabs),
         }
     }
@@ -391,7 +400,7 @@ impl AppRegistry {
     }
 
     /// Keeps only the `(project_id, pr_number)` entries in `keep`, then saves.
-    pub fn prune_pr_open_cache(&self, keep: &HashSet<(String, u64)>) {
+    pub(crate) fn prune_pr_open_cache(&self, keep: &HashSet<(String, u64)>) {
         prune_pr_open_cache(&mut lock(self.pr_open()), keep);
         self.save_pr_open();
     }
@@ -703,7 +712,9 @@ fn apply_tab_command(state: &mut TabsView, command: AppCommand) -> Result<(), Wo
             let idx = state.position(key)?;
             state.tabs[idx].descriptor.base_ref = Some(base_ref);
         }
-        AppCommand::PrefetchOpenTarget { .. } | AppCommand::PrefetchRemoteOpenTarget { .. } => {}
+        AppCommand::PrefetchOpenTarget { .. }
+        | AppCommand::PrefetchRemoteOpenTarget { .. }
+        | AppCommand::PrunePrOpenCache { .. } => {}
     }
     Ok(())
 }

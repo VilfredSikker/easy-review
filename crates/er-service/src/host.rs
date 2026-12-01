@@ -629,8 +629,9 @@ mod tests {
             let first = new_tab(&host, working("/a"))?;
             new_tab(&host, working("/b"))?;
             host.registry().send(AppCommand::CloseTab { key: first })?;
-            host.registry()
-                .prune_pr_open_cache(&std::collections::HashSet::new());
+            host.registry().send(AppCommand::PrunePrOpenCache {
+                keep: std::collections::HashSet::new(),
+            })?;
 
             let after = files
                 .iter()
