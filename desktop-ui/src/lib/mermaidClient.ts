@@ -1,4 +1,3 @@
-
 import type { MermaidConfig } from "mermaid";
 import type { AppTheme } from "./themes";
 

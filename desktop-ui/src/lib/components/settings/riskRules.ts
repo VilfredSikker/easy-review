@@ -1,4 +1,3 @@
-
 export type RiskTier = "high" | "med" | "low" | "ai";
 export type RiskRuleSource = "project" | "user";
 

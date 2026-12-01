@@ -1,4 +1,3 @@
-
 export interface Span {
   text: string;
   changed: boolean;

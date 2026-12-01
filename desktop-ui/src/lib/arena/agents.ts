@@ -1,4 +1,3 @@
-
 export interface AgentCatalogEntry {
   kind: string;
   label: string;

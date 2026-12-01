@@ -1,4 +1,3 @@
-
 const KEY = "er.overview.sections";
 
 function load(): Record<string, boolean> {

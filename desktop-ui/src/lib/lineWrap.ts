@@ -1,4 +1,3 @@
-
 export const CODE_PREFIX_COLS = 2;
 
 export const MIN_WRAP_COLS = 24;

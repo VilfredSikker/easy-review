@@ -1,4 +1,3 @@
-
 export type ArenaScope = "branch" | "unstaged" | "staged";
 
 export type ArenaLauncherScope = ArenaScope | "selected";

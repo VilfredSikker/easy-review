@@ -1,4 +1,3 @@
-
 export function dropSlot(
   clientPos: number,
   start: number,

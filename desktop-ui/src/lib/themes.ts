@@ -1,4 +1,3 @@
-
 import { DEFAULT_SYNTAX_THEME_ID } from "./syntaxThemes";
 
 export interface AppTheme {

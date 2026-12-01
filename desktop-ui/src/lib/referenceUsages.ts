@@ -1,4 +1,3 @@
-
 import {
   findMatchRanges,
   IDENTIFIER_MATCH_OPTIONS,

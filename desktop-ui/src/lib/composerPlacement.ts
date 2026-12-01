@@ -1,4 +1,3 @@
-
 export interface AnchorScanRow {
   filePath: string;
 }

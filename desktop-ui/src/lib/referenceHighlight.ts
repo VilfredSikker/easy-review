@@ -1,4 +1,3 @@
-
 import type { RenderSegment } from "./mergeWordDiffWithSyntax";
 
 export interface RefSegment extends RenderSegment {

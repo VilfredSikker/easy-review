@@ -1,4 +1,3 @@
-
 import { selectionRangeHint } from "./selectionRangeHint";
 import { DRAG_SLOP_PX, exceededDragSlop as slopExceeded } from "$lib/dragSlop";
 

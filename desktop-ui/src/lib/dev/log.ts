@@ -1,4 +1,3 @@
-
 export const GROUP_ARENA = "arena";
 export const GROUP_PROFILE = "profile";
 export const GROUP_ERP = "erp";
