@@ -1,9 +1,9 @@
 //! What a front end takes from below the service: the engine's data types and
 //! pure helpers, named one by one, and the effects that run in the front
 //! end's own process (the highlighter, the file watcher, the editor and
-//! clipboard launch, the copy and export text, the directory browser, the
-//! release update, the uninstall, the first-launch notice, the view file and
-//! the watched-file reads).
+//! clipboard launch, the PR browser open, the copy and export text, the
+//! directory browser, the release update, the uninstall, the first-launch
+//! notice, the view file and the watched-file reads).
 //!
 //! A front end's manifest names er-service and er-protocol only (ADDENDUM-08
 //! decision 6), so a new engine call from a front end is a line added here,
@@ -162,7 +162,21 @@ pub mod navigation {
 }
 
 pub mod os_launch {
+    use std::sync::Arc;
+
     pub use er_engine::os_launch::{copy_to_clipboard, open_editor};
+
+    /// Opens PR `number` in the browser through `github`, on a thread of its
+    /// own, so the key that asked never waits on starting `gh` (ADR 0073).
+    pub fn open_pr(
+        github: Arc<dyn er_engine::github::GitHub>,
+        root: &str,
+        number: u64,
+        slug: Option<String>,
+    ) {
+        let root = root.to_string();
+        std::thread::spawn(move || github.open_pr_in_browser(&root, number, slug.as_deref()));
+    }
 }
 
 pub mod pr_open_entry {

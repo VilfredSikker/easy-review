@@ -436,6 +436,35 @@ fn the_history_rows_age_collapses_in_a_frozen_frame() {
     });
 }
 
+/// A watched file's text draws from what the reader landed, so the draw
+/// reads no file: the fixture's repo has no `.env.local`, and a draw that
+/// read it would show the read's error in place of the landed text.
+#[test]
+fn a_watched_file_draws_the_landed_text_and_reads_no_file() {
+    use crate::screen::watched::{FileRead, WatchedContent};
+    with_loaded(|loaded, settings| {
+        let mut hl = Highlighter::new();
+        let mut drawn = |content: Option<WatchedContent>| {
+            let mut scene = scene(loaded, settings);
+            let watched = &mut scene.state.watched;
+            watched.shown = Some(true);
+            watched.files = vec![watched_file(".env.local", 48, 42)];
+            watched.selected = Some(0);
+            let read = FileRead {
+                diff: None,
+                content,
+            };
+            watched.read(".env.local".into(), read);
+            super::parity::stable_text(&draw(&scene, 100, 16, &mut hl))
+        };
+        let landed = drawn(Some(WatchedContent::Text("TOKEN=landed\n".into())));
+        assert!(landed.contains("TOKEN=landed"), "{landed}");
+        assert!(!landed.contains("Error reading file"), "{landed}");
+        let pending = drawn(None);
+        assert!(!pending.contains("Error reading file"), "{pending}");
+    });
+}
+
 /// The app chrome, the hubs, the other overlays and the status-bar input
 /// modes. The search line is pinned by the frozen frames of
 /// `filter_tests::search_keys_match_the_app`.

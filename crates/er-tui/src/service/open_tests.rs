@@ -306,6 +306,59 @@ fn rooted_path(shell: &mut Shell, own: Option<String>) -> Option<String> {
     Some(std::mem::replace(path, to))
 }
 
+/// The browser opens the port ran, once the open's own thread has run it.
+fn browser_opens(github: &FakeGitHub) -> Vec<String> {
+    let deadline = Instant::now() + super::tests::WAIT;
+    while Instant::now() < deadline {
+        let opens = calls(github, "open_pr_in_browser");
+        if !opens.is_empty() {
+            return opens;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the browser never opened");
+}
+
+/// A `gh` that records the thread each browser open starts on.
+#[derive(Default)]
+struct OpenThreads(Mutex<Vec<std::thread::ThreadId>>);
+
+impl er_github::GhRunner for OpenThreads {
+    fn run(&self, _call: &er_github::GhCall<'_>) -> std::io::Result<std::process::Output> {
+        Err(std::io::Error::other("unscripted"))
+    }
+
+    fn spawn_detached(&self, _args: &[String], _dir: Option<&str>) -> std::io::Result<()> {
+        let mut threads = self.0.lock().unwrap_or_else(|e| panic!("{e}"));
+        threads.push(std::thread::current().id());
+        Ok(())
+    }
+}
+
+/// "Open PR in browser" starts `gh` on a thread of its own, so the key
+/// that asked never waits on it (ADR 0073).
+#[test]
+fn the_browser_opens_off_the_key_thread() {
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        let (_repos, mut shell, _github) = pr_tab(FakeGitHub::default(), storage.path());
+        let threads = Arc::new(OpenThreads::default());
+        let runner: Arc<dyn er_github::GhRunner> = threads.clone();
+        *shell.github_mut() = Arc::new(er_github::CliGitHub::new(runner));
+        open_row(&mut shell, "Open PR in browser");
+        let deadline = Instant::now() + super::tests::WAIT;
+        let opened = loop {
+            let opened = threads.0.lock().map(|t| t.clone()).unwrap_or_default();
+            if !opened.is_empty() || Instant::now() > deadline {
+                break opened;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(opened.len(), 1, "the browser never opened");
+        assert_ne!(opened[0], std::thread::current().id(), "the key ran gh");
+    });
+}
+
 /// "Open PR in browser" names the tab's PR and repo; `b` on a stack row
 /// names the layer's PR and the repo of its URL.
 #[test]
@@ -320,7 +373,7 @@ fn the_browser_rows_go_through_the_github_port() {
         open_row(&mut shell, "Open PR in browser");
         let (root, slug) = (&content.tab.repo_root, content.tab.remote_repo.as_deref());
         let want = format!("open_pr_in_browser(dir={root:?}, number=7, repo_slug={slug:?})");
-        assert_eq!(calls(&github, "open_pr_in_browser"), [want]);
+        assert_eq!(browser_opens(&github), [want]);
         assert_eq!(notice(&shell), "Opening PR in browser...");
     });
 
@@ -340,7 +393,7 @@ fn the_browser_rows_go_through_the_github_port() {
         let root = path_of(&repo);
         let want =
             format!("open_pr_in_browser(dir={root:?}, number=8, repo_slug=Some(\"acme/widgets\"))");
-        assert_eq!(calls(&github, "open_pr_in_browser"), [want]);
+        assert_eq!(browser_opens(&github), [want]);
         assert_eq!(notice(&shell), "Opening feature-2 (#8) in browser...");
     });
 
@@ -370,7 +423,7 @@ fn the_browser_rows_go_through_the_github_port() {
         let root = &content.tab.repo_root;
         let want =
             format!("open_pr_in_browser(dir={root:?}, number=9, repo_slug=Some(\"acme/widgets\"))");
-        assert_eq!(calls(&github, "open_pr_in_browser"), [want]);
+        assert_eq!(browser_opens(&github), [want]);
     });
 }
 

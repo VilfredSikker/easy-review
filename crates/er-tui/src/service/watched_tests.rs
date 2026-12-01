@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crossterm::event::KeyCode;
 use er_engine::config::{ConfigFieldValue, WatchedConfig};
 use er_engine::tab_identity::DiffMode;
+use er_engine::watch::WatchEvent;
 use er_service::{Command, SettingsCommand};
 
 use super::loop_tests::{Gate, GatedGit};
@@ -19,7 +20,7 @@ use super::tests::{
     fixture, key, loaded, path_of, settle, settle_within, shell, shell_frame, WAIT,
 };
 use super::watched::{Landed, Reader, TabWatched};
-use crate::screen::watched::SnapshotDiff;
+use crate::screen::watched::{SnapshotDiff, WatchedContent};
 use crate::ui::highlight::Highlighter;
 
 /// Sets `path`'s mtime `secs` back. A watched row draws its age, so an age
@@ -140,6 +141,52 @@ fn the_watched_files_draw_like_the_app() {
             });
             assert_frame(step, &shell_frame(&mut shell, &mut hl));
         }
+    });
+}
+
+/// The selected file's text as the reader landed it.
+fn text(shell: &Shell) -> String {
+    match watched(shell).and_then(TabWatched::content) {
+        Some(WatchedContent::Text(text)) => text.clone(),
+        _ => String::new(),
+    }
+}
+
+/// A watcher refresh reads the selected watched file's text again, so an
+/// edit shows without waiting for the five-second rescan. The loop's clock
+/// stays a minute back, where no rescan comes due.
+#[test]
+fn a_watcher_refresh_reads_the_selected_text_again() {
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let repo = watched_repo(storage.path());
+    let config = "[watched]\npaths = [\"*.env\"]\ndiff_mode = \"content\"\n";
+    std::fs::write(storage.path().join("config.toml"), config).unwrap_or_else(|e| panic!("{e}"));
+    let path = path_of(&repo);
+    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        let mut shell = start(&path, storage.path());
+        shell.handle_key(key(KeyCode::Char('k')));
+        settle(&mut shell, |shell| text(shell) == "A=1\n");
+        shell.watch_mut().on = true;
+        shell.tick(Instant::now());
+        shell.watch_mut().on = false;
+        shell.tick(Instant::now());
+
+        let selected = selected_path(&shell);
+        std::fs::write(repo.path().join(&selected), "A=2\n").unwrap_or_else(|e| panic!("{e}"));
+        let past = Instant::now().checked_sub(Duration::from_secs(60));
+        let past = past.unwrap_or_else(|| panic!("no instant a minute back"));
+        let changed = vec![format!("{path}/{selected}")];
+        let sender = shell.watch_mut().sender();
+        sender
+            .send(WatchEvent::FilesChanged(changed))
+            .unwrap_or_else(|e| panic!("{e}"));
+        shell.tick(past);
+        let deadline = Instant::now() + WAIT;
+        while text(&shell) != "A=2\n" && Instant::now() < deadline {
+            shell.tick(past + Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(text(&shell), "A=2\n", "the refresh read nothing again");
     });
 }
 
@@ -279,13 +326,14 @@ fn emptied_watched_paths_clear_the_list() {
 /// answers in order, so once the diff lands every earlier scan has landed
 /// or been dropped.
 fn scans_before_a_diff(reader: &Reader, key: er_engine::TabKey, root: &str) -> usize {
-    reader.diff(key, root, "a.env".into(), root);
+    let file = listed("a.env", SystemTime::now());
+    reader.read(key, root, &file, Some(root));
     let deadline = Instant::now() + WAIT;
     let mut scans = 0;
     while Instant::now() < deadline {
         match reader.try_landed() {
             Some(Landed::Scanned { .. }) => scans += 1,
-            Some(Landed::Diff { .. }) => return scans,
+            Some(Landed::File { .. }) => return scans,
             None => std::thread::sleep(Duration::from_millis(10)),
         }
     }
