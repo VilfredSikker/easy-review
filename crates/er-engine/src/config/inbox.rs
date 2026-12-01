@@ -1,6 +1,3 @@
-//! Desktop inbox preferences: which event kinds appear in the sidebar, and
-//! which fire OS notifications.
-
 use super::desktop_settings::ConfigHubFieldDto;
 use super::ErConfig;
 use serde::{Deserialize, Serialize};
@@ -9,7 +6,6 @@ const fn default_true() -> bool {
     true
 }
 
-/// One row in Settings → Inbox / Inbox notifications.
 pub struct InboxKindMeta {
     pub key: &'static str,
     pub label: &'static str,
@@ -17,7 +13,6 @@ pub struct InboxKindMeta {
     pub notify_description: &'static str,
 }
 
-/// Event kinds the desktop inbox can emit. Settings keys match `key`.
 pub const INBOX_KIND_CATALOG: &[InboxKindMeta] = &[
     InboxKindMeta {
         key: "review_requested",
@@ -167,7 +162,6 @@ inbox_kind_toggles!(
     ai_triage_failed,
 );
 
-/// `[inbox]` section — desktop sidebar inbox and OS notifications.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InboxConfig {
@@ -175,10 +169,6 @@ pub struct InboxConfig {
     pub notify: InboxKindToggles,
 }
 
-/// Map a stored/emitted inbox `kind` string onto a settings key.
-///
-/// `review_rerequested` is the only alias: the GitHub path still writes that
-/// string. Unknown kinds stay visible and do not notify.
 fn canonicalize_inbox_kind(kind: &str) -> Option<&'static str> {
     Some(match kind {
         "review_requested" | "review_rerequested" => "review_requested",
@@ -215,8 +205,6 @@ impl InboxConfig {
         }
     }
 
-    /// Persist the item when it should appear or notify. Both-off kinds are
-    /// dropped so they do not consume the inbox cap.
     pub fn stores(&self, kind: &str) -> bool {
         self.shows(kind) || self.notifies(kind)
     }

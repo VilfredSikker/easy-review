@@ -1,17 +1,3 @@
-//! `[file_kinds.<repo>]` — per-repo corrections to how a path is classified.
-//!
-//! [`classify_path`] knows the common conventions (lockfiles, `dist/`, `*.test.ts`)
-//! but not a project's own codegen directory or e2e folder. A repo names those
-//! here, keyed the same way as `[importance.<repo>]` and for the same reason:
-//! there is no repo-local config (ADR 0005).
-//!
-//! ```toml
-//! [file_kinds.my-service]
-//! "src/api/schema/**" = "generated"
-//! "e2e/**" = "test"
-//! "scripts/**" = "production"
-//! ```
-
 use super::path_rules;
 use crate::git::{classify_path, FileKind};
 use serde::{Deserialize, Serialize};
@@ -24,11 +10,6 @@ pub struct FileKindsConfig {
     pub items: BTreeMap<String, FileKindRepoConfig>,
 }
 
-/// One repo's overrides: keys are paths, globs or file types, values are kinds.
-///
-/// The rules are private so they cannot change under the cache: a path's kind
-/// is a pure function of the path and these rules, and the header and the
-/// `kind:` filter ask for every file on every frame.
 #[derive(Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct FileKindRepoConfig {
@@ -53,14 +34,11 @@ impl PartialEq for FileKindRepoConfig {
 impl Eq for FileKindRepoConfig {}
 
 impl FileKindsConfig {
-    /// The overrides declared for `repo`, if there are any.
     pub fn repo(&self, repo: &str) -> Option<&FileKindRepoConfig> {
         self.items.get(repo)
     }
 }
 
-/// Paths kept classified per table: more than any one diff shows, so a session
-/// that moves between branches refills it instead of growing without end.
 const KIND_CACHE_CAP: usize = 50_000;
 
 impl FileKindRepoConfig {
@@ -71,9 +49,6 @@ impl FileKindRepoConfig {
         }
     }
 
-    /// Kind of a repo-relative path: the override that claims it, else the
-    /// built-in conventions. An override whose kind does not read is ignored
-    /// rather than failing the load, same as an unreadable importance tier.
     pub fn classify(&self, path: &str) -> FileKind {
         let mut kinds = self.kinds.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(kind) = kinds.get(path) {
@@ -153,8 +128,6 @@ mod tests {
         assert_eq!(table.classify("e2e/a.ts"), FileKind::Test);
     }
 
-    /// The desktop rewrites the whole config on every settings save, and the
-    /// overrides are hand-written, so a save must carry them through intact.
     #[test]
     fn overrides_survive_a_config_save_round_trip() {
         let text = "[file_kinds.my-service]\n\"src/api/schema/**\" = \"generated\"\n\"*.gen.ts\" = \"generated\"\n\n[display]\ntheme = \"slate\"\n";

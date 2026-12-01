@@ -47,16 +47,10 @@ pub struct ErConfig {
     pub ai_hub: AiHubConfig,
     #[serde(default)]
     pub packages: PackagesConfig,
-    /// `[risk.<repo>]`: each repo's risk rules.
     #[serde(default)]
     pub risk: RiskConfig,
-    /// `[user_risk]`: the user's risk rules, consulted in every repo after its
-    /// own. `docs/adr/0048-risk-rules-merge-importance.md`.
     #[serde(default, skip_serializing_if = "RiskRuleTable::is_empty")]
     pub user_risk: RiskRuleTable,
-    /// The `[importance.<repo>]` tables, read as risk rules for a
-    /// repo with no `[risk]` table and retired when that repo's rules are
-    /// next written.
     #[serde(default, skip_serializing_if = "ImportanceConfig::is_empty")]
     pub importance: ImportanceConfig,
     #[serde(default)]
@@ -65,32 +59,20 @@ pub struct ErConfig {
     pub inbox: InboxConfig,
 }
 
-/// [commands] section — configurable shell commands for hub actions.
-///
-/// Each command is a shell string run via `sh -c`. Placeholders:
-/// `{base}` (base branch), `{branch}` (current branch), `{repo}` (repo root),
-/// `{output}` (default output path, e.g. managed `{er_dir}/summary.md`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CommandsConfig {
-    /// Generate diff summary (AI hub)
     #[serde(default)]
     pub summary: Option<String>,
-    /// Run tests (Verify hub)
     #[serde(default)]
     pub test: Option<String>,
-    /// Run linter (Verify hub)
     #[serde(default)]
     pub lint: Option<String>,
-    /// Type check (Verify hub)
     #[serde(default)]
     pub typecheck: Option<String>,
-    /// Security scan (Verify hub)
     #[serde(default)]
     pub security: Option<String>,
 }
 
-/// Per-package command overrides for mono-repo setups.
-/// Each key under [packages] is a package ID with its own commands.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct PackageConfig {
@@ -110,8 +92,6 @@ impl PackageConfig {
     }
 }
 
-/// [packages] section — per-package command definitions for mono-repos.
-/// Each key maps to a PackageConfig with its own test/lint/typecheck/security commands.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct PackagesConfig {
@@ -120,9 +100,6 @@ pub struct PackagesConfig {
 }
 
 impl ErConfig {
-    /// The risk rules `repo`'s paths resolve against (`repo` is
-    /// `storage::rules_key`). A repo with a `[risk]` table reads only that one;
-    /// a repo with only a `[importance]` table reads it in its place.
     pub fn risk_rules(&self, repo: &str) -> RiskRules {
         let project = self.risk.items.get(repo).cloned().or_else(|| {
             self.importance
@@ -137,13 +114,10 @@ impl ErConfig {
     }
 }
 
-/// [watched] section configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WatchedConfig {
-    /// Glob patterns for git-ignored paths to include in the UI
     #[serde(default)]
     pub paths: Vec<String>,
-    /// How to diff watched files: "content" or "snapshot"
     #[serde(default = "default_diff_mode")]
     pub diff_mode: String,
 }
@@ -170,19 +144,14 @@ pub struct FeatureFlags {
     pub view_conflicts: bool,
     #[serde(default = "default_true")]
     pub view_hidden: bool,
-    /// Guided Tour walkthrough mode (AI-grouped pillars). Tab appears only when a
-    /// `tour.json` exists for the branch.
     #[serde(default = "default_true")]
     pub view_tour: bool,
-    /// Multi-round AI Review Arena (orchestrated debate + consensus UI).
     #[serde(default = "default_true")]
     pub arena: bool,
-    /// Discover models from provider CLIs (`models_command`) and merge into pickers.
     #[serde(default = "default_true")]
     pub model_discovery: bool,
 }
 
-/// Claude-compatible effort levels passed as `--effort` when spawning agents.
 pub const AGENT_EFFORT_OPTIONS: &[&str] = &["low", "medium", "high"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,102 +162,47 @@ pub struct AgentConfig {
     pub args: Vec<String>,
     #[serde(default)]
     pub model: String,
-    /// Claude Code `--effort` when ai_hub is empty (legacy fallback).
     #[serde(default)]
     pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AiHubConfig {
-    /// Provider IDs allowed to receive review-flow input. Empty allows every
-    /// installed configured provider.
     #[serde(default)]
     pub flow_providers: Vec<String>,
-    /// Exact model choices available to review flows at each review depth.
     #[serde(default)]
     pub review_models: ReviewModelGroups,
     #[serde(default)]
     pub default_provider: Option<String>,
     #[serde(default)]
     pub default_model: Option<String>,
-    /// Default reasoning/effort override for ordinary AI Hub spawns.
-    /// Arena reviewer and arbiter selections remain exact per-run values.
     #[serde(default)]
     pub default_effort: Option<String>,
     #[serde(default)]
     pub providers: BTreeMap<String, AiProviderConfig>,
-    /// Catalog provider ids the user deleted — `supplement_ai_hub` will not
-    /// re-insert them.
     #[serde(default)]
     pub removed_catalog_providers: Vec<String>,
-    /// Max agent processes running at once (background reviews + arena
-    /// reviewers). Extra requests queue and start as slots free up.
-    /// 0 means "use the default".
     #[serde(default)]
     pub max_concurrent_reviews: usize,
-    /// Wall-clock limit for a single agent process, in seconds. A run past it
-    /// is killed and reported as timed out rather than held open forever.
-    /// 0 means "use the default".
     #[serde(default)]
     pub agent_timeout_secs: u64,
-    /// Agent processes arena reviewer rounds may run at once. Separate from
-    /// `max_concurrent_reviews` so an arena run and a background review cannot
-    /// starve each other out of a shared pool. 0 means "use the default".
     #[serde(default)]
     pub max_concurrent_arena_reviews: usize,
-    /// Hard ceiling on agent processes across *both* workloads.
-    ///
-    /// The per-workload caps say how big each may get; this says how big they
-    /// may get together, so raising one cannot quietly double the load. 0
-    /// means "use the default".
     #[serde(default)]
     pub max_concurrent_agents: usize,
 }
 
-/// Default cap on concurrently running agent processes.
 pub const DEFAULT_MAX_CONCURRENT_REVIEWS: usize = 3;
 
-/// Accepted range for `ai_hub.max_concurrent_reviews`.
-///
-/// One definition, because the picker and the setter behind it disagreed:
-/// the settings UI offered 1-6 while the write path accepted 1-16, so a
-/// value set elsewhere was silently kept but not selectable, and a value
-/// chosen from the picker could never reach the top of its own range.
 pub const MAX_CONCURRENT_REVIEWS_RANGE: std::ops::RangeInclusive<usize> = 1..=16;
 
-/// Default cap on concurrent arena reviewer rounds.
-///
-/// Matches the background default: an arena round is a different shape of
-/// work, not a smaller one, and the shared ceiling is what keeps the pair
-/// bounded rather than a lower per-workload number.
 pub const DEFAULT_MAX_CONCURRENT_ARENA_REVIEWS: usize = 3;
 
-/// Default hard ceiling across both workloads.
-///
-/// The sum of the two defaults, so each workload can reach its own cap when
-/// the other is idle, and neither can exceed it when both are busy.
 pub const DEFAULT_MAX_CONCURRENT_AGENTS: usize =
     DEFAULT_MAX_CONCURRENT_REVIEWS + DEFAULT_MAX_CONCURRENT_ARENA_REVIEWS;
 
-/// Default wall-clock limit for one agent process.
-///
-/// Deliberately generous, because the asymmetry is not close: cutting off a
-/// review that was still working destroys work the user waited for and cannot
-/// recover, while letting a hung one sit a little longer costs a slot.
-///
-/// The number is a judgement, not a measurement. Phase 0 timed ~60 s of
-/// provider latency, but for `claude -p "Reply with exactly the word ok and
-/// nothing else."` — a trivial prompt — so that is a floor on the round trip,
-/// not what a review costs. A real review reads files and thinks, and nobody
-/// has timed one. Fifteen minutes is chosen to sit well clear of that
-/// unknown rather than because it is known to be safe. Lower it if you know
-/// your providers and diffs finish faster than this.
 pub const DEFAULT_AGENT_TIMEOUT_SECS: u64 = 900;
 
-/// A validated provider/model/effort choice used by ordinary AI actions.
-///
-/// Arena reviewers intentionally do not use this type: their `ReviewerRef`
-/// values are exact per-run selections.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AiSelection {
     pub provider_id: Option<String>,
@@ -297,7 +211,6 @@ pub struct AiSelection {
 }
 
 impl AiHubConfig {
-    /// Effective concurrency cap — configured value, or the default when unset.
     pub const fn effective_max_concurrent_reviews(&self) -> usize {
         if self.max_concurrent_reviews == 0 {
             DEFAULT_MAX_CONCURRENT_REVIEWS
@@ -306,7 +219,6 @@ impl AiHubConfig {
         }
     }
 
-    /// Effective arena reviewer cap — configured value, or the default.
     pub const fn effective_max_concurrent_arena_reviews(&self) -> usize {
         if self.max_concurrent_arena_reviews == 0 {
             DEFAULT_MAX_CONCURRENT_ARENA_REVIEWS
@@ -315,10 +227,6 @@ impl AiHubConfig {
         }
     }
 
-    /// Effective ceiling across both workloads.
-    ///
-    /// Floored at each workload's own cap: a ceiling below a cap would make
-    /// that cap unreachable, which reads as a bug rather than as a limit.
     pub fn effective_max_concurrent_agents(&self) -> usize {
         let configured = if self.max_concurrent_agents == 0 {
             DEFAULT_MAX_CONCURRENT_AGENTS
@@ -330,10 +238,6 @@ impl AiHubConfig {
             .max(self.effective_max_concurrent_arena_reviews())
     }
 
-    /// Effective per-agent deadline — configured value, or the default when
-    /// unset. Zero resolves to the default rather than to "no limit": a run
-    /// with no deadline is the failure this setting exists to prevent, so the
-    /// off switch is a very large number, not a zero someone set by accident.
     pub const fn effective_agent_timeout(&self) -> std::time::Duration {
         let secs = if self.agent_timeout_secs == 0 {
             DEFAULT_AGENT_TIMEOUT_SECS
@@ -352,17 +256,12 @@ pub struct AiProviderConfig {
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
-    /// Optional family override (`"claude"|"codex"|"cursor"|"opencode"`) so a
-    /// custom command can adopt an existing family's arg conventions.
     #[serde(default)]
     pub family: Option<String>,
-    /// CLI that lists model ids (e.g. `["agent", "--list-models"]`). Empty = no discovery.
     #[serde(default)]
     pub models_command: Vec<String>,
     #[serde(default)]
     pub models: Vec<AiModelConfig>,
-    /// Catalog model ids the user deleted for this provider — `supplement_ai_hub`
-    /// will not re-insert them.
     #[serde(default)]
     pub removed_catalog_models: Vec<String>,
 }
@@ -376,37 +275,26 @@ pub struct AiModelConfig {
     pub description: Option<String>,
     #[serde(default)]
     pub args: Vec<String>,
-    /// USD per 1k input tokens (arena cost estimate).
     #[serde(default)]
     pub cost_per_1k_in: Option<f32>,
     #[serde(default)]
     pub cost_per_1k_out: Option<f32>,
     #[serde(default)]
     pub avg_latency_ms: Option<u32>,
-    /// Explicit reasoning/effort levels supported by this model. An empty
-    /// list means the provider default (Auto); support is never inferred from
-    /// a model ID.
     #[serde(default)]
     pub effort_levels: Vec<String>,
-    /// Runtime-only overlay marker for models from CLI discovery. Never persisted.
     #[serde(skip)]
     pub discovered: bool,
-    /// Set when the user saves this model from Settings. An unedited preset is
-    /// rebuilt from the catalog on load and never written to disk (ADR 0042).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
 }
 
-/// [summary] section — configuration for diff summary / changelog generation
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SummaryConfig {
-    /// Command to run for summary generation (defaults to agent.command)
     #[serde(default)]
     pub command: Option<String>,
-    /// Args for the summary command ({diff} is replaced with the raw diff)
     #[serde(default)]
     pub args: Option<Vec<String>>,
-    /// Whether to auto-push the summary to the GitHub PR body
     #[serde(default)]
     pub push_to_pr: bool,
 }
@@ -421,15 +309,12 @@ pub struct DisplayConfig {
     pub wrap_lines: bool,
     #[serde(default)]
     pub split_diff: bool,
-    /// Auto-pick unified context per file using a tiered ladder
-    /// (small files → more context, big files → less). Set to `0` to disable.
     #[serde(default = "default_auto_context_threshold")]
     pub auto_context_threshold: usize,
     #[serde(default = "default_theme")]
     pub theme: String,
 }
 
-/// [hints] section — toggle visibility of key hint groups in the bottom bar
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HintConfig {
     #[serde(default = "default_true")]
@@ -507,7 +392,6 @@ impl Default for AgentConfig {
 }
 
 impl AgentConfig {
-    /// Human-readable name for the agent (derived from command basename).
     pub fn display_name(&self) -> String {
         let basename = self.command.rsplit('/').next().unwrap_or(&self.command);
         let mut chars = basename.chars();
@@ -519,8 +403,6 @@ impl AgentConfig {
 }
 
 impl AiHubConfig {
-    /// Validate configured review-flow model groups without consulting the
-    /// machine's PATH. Availability is checked separately at flow admission.
     pub fn validate_review_models(&self, groups: &ReviewModelGroups) -> Result<()> {
         for (tier, models) in [
             ("fast", groups.fast.as_slice()),
@@ -610,9 +492,6 @@ impl AiHubConfig {
             .or_else(|| provider.models.first().map(|m| m.id.clone()))
     }
 
-    /// Resolve the persisted default into a provider/model/effort tuple that
-    /// is valid against the current catalog. This is the single fallback
-    /// path shared by Settings, Desktop, TUI, and ordinary AI spawns.
     pub fn resolve_default_selection(&self, agent: &AgentConfig) -> AiSelection {
         let provider_id = self.resolve_provider_id(self.default_provider.as_deref());
         let model_id = provider_id
@@ -633,8 +512,6 @@ impl AiHubConfig {
         }
     }
 
-    /// Validate a provider/model choice and normalize effort without mutating
-    /// persisted defaults. Used for session-only (palette) selection.
     pub fn resolve_selection(
         &self,
         provider_id: &str,
@@ -670,10 +547,6 @@ impl AiHubConfig {
         })
     }
 
-    /// Validate and persist a new global provider/model selection. A missing
-    /// model means the provider's first valid model (or no model for a
-    /// command-only provider). Existing effort is retained only when the
-    /// selected model still supports it.
     pub fn set_default_selection(
         &mut self,
         provider_id: &str,
@@ -683,8 +556,6 @@ impl AiHubConfig {
         self.set_default_selection_with_effort(provider_id, model_id, None, agent)
     }
 
-    /// Like [`Self::set_default_selection`], but pins `effort` when given.
-    /// Unsupported non-Auto effort is rejected before any defaults change.
     pub fn set_default_selection_with_effort(
         &mut self,
         provider_id: &str,
@@ -735,7 +606,6 @@ impl AiHubConfig {
         Ok(self.resolve_default_selection(agent))
     }
 
-    /// Whether any configured provider exposes this model id.
     pub fn hub_model_exists(&self, model_id: &str) -> bool {
         self.providers
             .values()
@@ -748,20 +618,12 @@ struct AiHubCatalogFile {
     ai_hub: AiHubConfig,
 }
 
-/// Built-in `[ai_hub]` presets shipped with `er` (see `ai_hub_catalog.toml`).
 pub fn ai_hub_catalog() -> AiHubConfig {
     toml::from_str::<AiHubCatalogFile>(include_str!("../ai_hub_catalog.toml"))
         .map(|f| f.ai_hub)
         .unwrap_or_default()
 }
 
-/// Presets dropped from the catalog: `(provider, retired id, successor id)`.
-///
-/// Presets are no longer saved (ADR 0042), but configs written before that hold
-/// copies with no `edited` mark, and an unknown id there could equally be the
-/// user's own model, so only this list may drop one. The successor keeps a
-/// retired default on the same tier rather than falling back to the catalog
-/// default.
 const RETIRED_PRESET_MODELS: &[(&str, &str, &str)] = &[
     ("claude", "sonnet-4.6", "sonnet-5.5"),
     ("claude", "sonnet-5", "sonnet-5.5"),
@@ -800,8 +662,6 @@ fn retire_preset_models(hub: &mut AiHubConfig) {
     }
 }
 
-/// The catalog owns its presets: each comes from the catalog, in catalog order,
-/// unless the user edited it. The user's own models stay first, in saved order.
 fn merge_catalog_models(
     saved: Vec<AiModelConfig>,
     presets: Vec<AiModelConfig>,
@@ -820,11 +680,6 @@ fn merge_catalog_models(
     models
 }
 
-/// Merge catalog providers and their presets into `hub` (in-memory only; does not write config files).
-///
-/// Respects tombstones (`removed_catalog_providers` / `removed_catalog_models`) so
-/// user deletes stick across reloads. Backfills unset `family` / `models_command`
-/// from the catalog so new metadata reaches previously-saved configs.
 pub fn supplement_ai_hub(hub: &mut AiHubConfig) {
     let catalog = ai_hub_catalog();
     retire_preset_models(hub);
@@ -924,7 +779,6 @@ impl AiProviderConfig {
             .unwrap_or_else(|| title_case(provider_id))
     }
 
-    /// Resolve the CLI family: explicit `family` override when valid, else detect from `command`.
     pub fn cli_family(&self) -> CliFamily {
         self.family
             .as_deref()
@@ -932,14 +786,11 @@ impl AiProviderConfig {
             .unwrap_or_else(|| CliFamily::detect(&self.command))
     }
 
-    /// True when this provider's CLI emits Claude/Cursor-style `stream-json` on stdout.
     pub fn uses_stream_json_log(&self) -> bool {
         matches!(self.cli_family(), CliFamily::Claude | CliFamily::Cursor)
     }
 }
 
-/// Overlay CLI-discovered models onto a provider: presets win on id collision;
-/// previous discovered rows are replaced. Safe to call repeatedly.
 pub fn overlay_discovered_models(
     provider: &mut AiProviderConfig,
     models: &[crate::model_discovery::DiscoveredModel],
@@ -965,8 +816,6 @@ pub fn overlay_discovered_models(
     }
 }
 
-/// Remove a provider; tombstone catalog ids so `supplement_ai_hub` does not resurrect them.
-/// User-created providers are removed with no tombstone.
 pub fn remove_ai_provider(hub: &mut AiHubConfig, id: &str) {
     hub.providers.remove(id);
     if ai_hub_catalog().providers.contains_key(id)
@@ -976,7 +825,6 @@ pub fn remove_ai_provider(hub: &mut AiHubConfig, id: &str) {
     }
 }
 
-/// Remove a model; tombstone catalog model ids only. Returns Err when provider is unknown.
 pub fn remove_ai_model(
     hub: &mut AiHubConfig,
     provider_id: &str,
@@ -1003,7 +851,6 @@ pub fn remove_ai_model(
     Ok(())
 }
 
-/// Known agent CLI families. Controls arg injection, effort flags, and storage access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CliFamily {
     Claude,
@@ -1049,13 +896,8 @@ impl CliFamily {
     }
 }
 
-/// Known family ids accepted by `family = "..."` in provider config.
 pub const KNOWN_FAMILY_IDS: &[&str] = &["claude", "codex", "cursor", "opencode"];
 
-/// Validate a provider config for the desktop editor (and optional load-time checks).
-///
-/// Returns soft warnings separately — missing `{prompt}` is a warning, not an error,
-/// because `build_argv` appends the prompt as a trailing arg when the placeholder is absent.
 pub fn validate_provider_config(id: &str, p: &AiProviderConfig) -> Result<Vec<String>, String> {
     let id = id.trim();
     if id.is_empty() {
@@ -1097,15 +939,10 @@ pub fn validate_provider_config(id: &str, p: &AiProviderConfig) -> Result<Vec<St
     Ok(warnings)
 }
 
-/// CLI commands that emit Claude/Cursor-style `stream-json` on stdout.
 pub fn agent_command_uses_stream_json(command: &str) -> bool {
     matches!(agent_command_stem(command), "claude" | "agent")
 }
 
-/// Basename stem of a provider command (`/bin/opencode.exe` / `C:\bin\opencode.exe` → `opencode`).
-///
-/// Uses `/` and `\` so Windows-style command strings still resolve on Unix hosts
-/// (Path separators alone would treat `C:\bin\opencode.exe` as a single name).
 pub fn agent_command_stem(command: &str) -> &str {
     let trimmed = command.trim();
     let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
@@ -1114,30 +951,22 @@ pub fn agent_command_stem(command: &str) -> &str {
         .unwrap_or(base)
 }
 
-/// True when the provider command is the Claude CLI (supports `--effort`).
 pub fn agent_command_is_claude(command: &str) -> bool {
     agent_command_stem(command) == "claude"
 }
 
-/// True when the provider command is the Codex CLI (supports `-c model_reasoning_effort=...`).
 pub fn agent_command_is_codex(command: &str) -> bool {
     agent_command_stem(command) == "codex"
 }
 
-/// True when the provider command is Cursor Agent (supports `--add-dir`).
 pub fn agent_command_is_cursor(command: &str) -> bool {
     agent_command_stem(command) == "agent"
 }
 
-/// True when the provider command is OpenCode (`opencode run`).
 pub fn agent_command_is_opencode(command: &str) -> bool {
     agent_command_stem(command) == "opencode"
 }
 
-/// Merge model args onto provider args.
-///
-/// OpenCode treats the prompt as a trailing positional (`opencode run [message..]`),
-/// so model flags must land *before* `{prompt}` or they become part of the message.
 pub fn extend_provider_model_args(
     family: CliFamily,
     args: &mut Vec<String>,
@@ -1159,7 +988,6 @@ pub fn extend_provider_model_args(
     }
 }
 
-/// Ensure OpenCode non-interactive runs include `--auto` (auto-approve asks).
 pub fn ensure_opencode_auto(args: &mut Vec<String>) {
     if args.iter().any(|arg| arg == "--auto") {
         return;
@@ -1173,15 +1001,6 @@ pub fn ensure_opencode_auto(args: &mut Vec<String>) {
     args.insert(insert_at, "--auto".to_string());
 }
 
-/// Env var granting OpenCode write access to a managed review bucket outside cwd.
-///
-/// OpenCode has no `--add-dir`; `external_directory` defaults to ask. With
-/// `opencode run --auto`, asks auto-approve unless explicitly **denied** — so we
-/// deny all other external paths and only allow the active review bucket.
-///
-/// `OPENCODE_PERMISSION` is the bare permission object (not a full config with a
-/// nested `permission` key). Last matching rule wins, so `"*":"deny"` is listed
-/// before the bucket allow.
 pub fn opencode_storage_permission_env(storage_dir: Option<&str>) -> Option<(String, String)> {
     let directory = storage_dir.map(str::trim).filter(|dir| !dir.is_empty())?;
     let normalized = directory
@@ -1200,11 +1019,6 @@ pub fn opencode_storage_permission_env(storage_dir: Option<&str>) -> Option<(Str
     Some(("OPENCODE_PERMISSION".to_string(), value))
 }
 
-/// Read-only OpenCode permission object for card AI (Ask / Validate).
-///
-/// Card AI still uses `--auto` so headless runs do not hang on asks, but edit and
-/// unrestricted bash/external paths are denied. Grep/git-show style bash matches
-/// Claude's `--allowedTools` allowlist for the same feature.
 pub fn opencode_readonly_permission_env() -> (String, String) {
     let value = serde_json::json!({
         "edit": "deny",
@@ -1224,10 +1038,6 @@ pub fn opencode_readonly_permission_env() -> (String, String) {
     ("OPENCODE_PERMISSION".to_string(), value)
 }
 
-/// Ensure `--auto` and return a read-only `OPENCODE_PERMISSION` that can still
-/// *read* a managed review bucket (for `diff-tmp`) but cannot edit anything.
-///
-/// Used by diagram generation: the host writes the sidecar from agent stdout.
 pub fn apply_opencode_readonly_storage_spawn(
     family: CliFamily,
     args: &mut Vec<String>,
@@ -1240,7 +1050,6 @@ pub fn apply_opencode_readonly_storage_spawn(
     opencode_readonly_storage_permission_env(storage_dir)
 }
 
-/// OpenCode permission: deny all edits; allow reading only `storage_dir`.
 pub fn opencode_readonly_storage_permission_env(
     storage_dir: Option<&str>,
 ) -> Option<(String, String)> {
@@ -1269,12 +1078,6 @@ pub fn opencode_readonly_storage_permission_env(
     Some(("OPENCODE_PERMISSION".to_string(), value))
 }
 
-/// Ensure `--auto` and return storage permission env for OpenCode artifact spawns.
-///
-/// Non-OpenCode commands are left unchanged and return `None`. When OpenCode is
-/// detected but `storage_dir` is empty, `--auto` is still applied and the return
-/// is `None` (callers that need read-only policy should use
-/// [`apply_opencode_readonly_spawn`]).
 pub fn apply_opencode_spawn(
     family: CliFamily,
     args: &mut Vec<String>,
@@ -1287,9 +1090,6 @@ pub fn apply_opencode_spawn(
     opencode_storage_permission_env(storage_dir)
 }
 
-/// Ensure `--auto` and return a read-only `OPENCODE_PERMISSION` for Card AI / Ask.
-///
-/// Non-OpenCode commands are left unchanged and return `None`.
 pub fn apply_opencode_readonly_spawn(
     family: CliFamily,
     args: &mut Vec<String>,
@@ -1301,23 +1101,6 @@ pub fn apply_opencode_readonly_spawn(
     Some(opencode_readonly_permission_env())
 }
 
-/// Narrow an invocation so the agent cannot write anything.
-///
-/// Claude is covered by the caller's `--allowedTools` allowlist and OpenCode by
-/// its permission env, so neither needs anything here. Codex and Cursor have no
-/// tool list at all — their only write control is the sandbox — so for those two
-/// the sandbox itself has to be narrowed:
-///
-/// - **Codex**: `--sandbox read-only`. Verified to still read paths outside the
-///   working directory, so the prepared diff stays reachable.
-/// - **Cursor**: `--mode plan`, the CLI's read-only mode. `--force` is dropped,
-///   because permitting what plan mode forbids is the whole of what it does.
-///
-/// Unknown families are left untouched: their command-line contracts are not
-/// known here, and guessing at one would be worse than the gap.
-///
-/// Callers must *also* withhold any `--add-dir` grant — that flag is documented
-/// as adding a *writable* directory, so it reopens what this closes.
 pub fn apply_readonly_spawn(family: CliFamily, args: &mut Vec<String>) {
     match family {
         CliFamily::Codex => {
@@ -1344,15 +1127,6 @@ pub fn apply_readonly_spawn(family: CliFamily, args: &mut Vec<String>) {
     }
 }
 
-/// Allow built-in agent CLIs to access a specific Easy Review storage directory.
-///
-/// Managed sidecars normally live outside the repository, so a child CLI with
-/// a workspace sandbox cannot reach them through its current working directory.
-/// Callers must pass the active review bucket (`er_dir`), never the global
-/// storage root — Codex `--add-dir` under `workspace-write` makes that path
-/// writable. Pass `None` for read-only invocations or when artifacts already
-/// live inside the worktree. Unknown/custom provider families are left
-/// unchanged because their command line contracts are not known to us.
 pub fn inject_agent_storage_access(
     family: CliFamily,
     args: &mut Vec<String>,
@@ -1412,11 +1186,6 @@ fn inject_additional_dir(
     }
 }
 
-/// App-launched Codex runs should be hermetic from user plugins/MCP hooks.
-///
-/// Codex still reads auth from CODEX_HOME with this flag, but skips
-/// `$CODEX_HOME/config.toml`, which prevents unrelated user-global hooks from
-/// aborting Easy Review background jobs before they can write sidecars.
 pub fn inject_codex_ignore_user_config(args: &mut Vec<String>) {
     if args.iter().any(|arg| arg == "--ignore-user-config") {
         return;
@@ -1431,13 +1200,6 @@ pub fn inject_codex_ignore_user_config(args: &mut Vec<String>) {
     args.insert(insert_at, "--ignore-user-config".to_string());
 }
 
-/// Skip the user's MCP servers and skill listing in app-launched Claude runs.
-///
-/// `er` agents use only built-in tools and self-contained prompts, yet each
-/// fresh process paid 2–4 s connecting MCP servers and ~20k tokens of cache
-/// write for the listings. User settings still load, so auth, env and an
-/// explicit `--mcp-config` in the provider args keep working. Every Claude
-/// argv builder calls this; one that skips it pays that startup again.
 pub fn inject_claude_startup_trim(family: CliFamily, args: &mut Vec<String>) {
     if family != CliFamily::Claude {
         return;
@@ -1452,7 +1214,6 @@ pub fn inject_claude_startup_trim(family: CliFamily, args: &mut Vec<String>) {
 pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 pub const AUTO_EFFORT: &str = "Auto";
 
-/// Title-case a catalog effort id for picker labels (`xhigh` → `XHigh`).
 pub fn effort_display_label(level: &str) -> String {
     if level.eq_ignore_ascii_case("xhigh") {
         return "XHigh".to_string();
@@ -1464,7 +1225,6 @@ pub fn effort_display_label(level: &str) -> String {
     }
 }
 
-/// Return the effort metadata advertised by the selected hub model.
 pub fn effort_levels_for_hub_model<'a>(
     hub: &'a AiHubConfig,
     provider_id: Option<&str>,
@@ -1479,8 +1239,6 @@ pub fn effort_levels_for_hub_model<'a>(
         .unwrap_or(&[])
 }
 
-/// Normalize an effort selection. Auto and invalid/unsupported values are
-/// represented as `None`, so command construction cannot leak them to a CLI.
 pub fn normalize_effort(
     hub: &AiHubConfig,
     provider_id: Option<&str>,
@@ -1497,7 +1255,6 @@ pub fn normalize_effort(
         .then(|| value.to_string())
 }
 
-/// Precedence: run override → runtime → hub default → agent fallback.
 pub fn resolve_effort(
     hub: &AiHubConfig,
     agent: &AgentConfig,
@@ -1514,8 +1271,6 @@ pub fn resolve_effort(
         .or_else(|| pick(agent.effort.as_deref()))
 }
 
-/// Resolve the configured effort and discard values unsupported by the
-/// selected model. Invocation code should use this resolver.
 pub fn resolve_effort_for_model(
     hub: &AiHubConfig,
     agent: &AgentConfig,
@@ -1528,7 +1283,6 @@ pub fn resolve_effort_for_model(
     normalize_effort(hub, provider_id, model_id, candidate.as_deref())
 }
 
-/// Append `--effort <level>` when not already present.
 pub fn inject_claude_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
@@ -1540,7 +1294,6 @@ pub fn inject_claude_effort(args: &mut Vec<String>, effort: Option<&str>) {
     args.push(level.to_string());
 }
 
-/// Append Codex's per-invocation reasoning override when not already present.
 pub fn inject_codex_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
@@ -1555,7 +1308,6 @@ pub fn inject_codex_effort(args: &mut Vec<String>, effort: Option<&str>) {
     args.push(format!("model_reasoning_effort={level}"));
 }
 
-/// Append OpenCode `--variant <level>` before `{prompt}` when not already present.
 pub fn inject_opencode_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
@@ -1571,9 +1323,6 @@ pub fn inject_opencode_effort(args: &mut Vec<String>, effort: Option<&str>) {
     args.insert(insert_at + 1, level.to_string());
 }
 
-/// Inject the configured effort using the target provider CLI's argument format.
-///
-/// Codex only supports this override for models with advertised effort levels.
 pub fn inject_provider_effort(
     family: CliFamily,
     args: &mut Vec<String>,
@@ -1616,9 +1365,6 @@ impl Default for DisplayConfig {
 }
 
 impl ErConfig {
-    /// Resolve a command by name from the [commands] config section.
-    /// Returns None if the command is not configured — callers should
-    /// disable the action and show a "not configured" hint.
     pub fn resolve_command(&self, name: &str) -> Option<String> {
         match name {
             "summary" => self.commands.summary.clone(),
@@ -1634,7 +1380,6 @@ impl ErConfig {
         !self.packages.items.is_empty()
     }
 
-    /// Resolve a command for a specific package. Returns None if package or command not configured.
     pub fn resolve_package_command(&self, package_id: &str, command: &str) -> Option<String> {
         let pkg = self.packages.items.get(package_id)?;
         match command {
@@ -1647,14 +1392,6 @@ impl ErConfig {
     }
 }
 
-/// Split a string into args respecting single and double quotes.
-/// Unquoted segments are split on whitespace. Quoted segments preserve
-/// inner whitespace and strip the outer quotes.
-///
-/// Examples:
-///   `--print -p {prompt}`         → `["--print", "-p", "{prompt}"]`
-///   `--print -p "hello world"`    → `["--print", "-p", "hello world"]`
-///   `--flag 'it'\''s quoted'`     → `["--flag", "it's quoted"]`
 pub fn split_shell_args(s: &str) -> Vec<String> {
     let mut args = Vec::new();
     let mut current = String::new();
@@ -1691,8 +1428,6 @@ pub fn split_shell_args(s: &str) -> Vec<String> {
     args
 }
 
-/// Global config directory (`$XDG_CONFIG_HOME/er`, else `~/.config/er`, else
-/// the platform config dir). Used by migration (legacy source) and uninstall.
 pub fn global_config_dir() -> Option<std::path::PathBuf> {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
         if !xdg.is_empty() {
@@ -1713,9 +1448,6 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Point [`managed_config_path`] at `path` for the duration of `f`, on this
-/// thread only. Tests use a temp dir without `set_var`, which would race with
-/// parallel tests reading the environment.
 #[cfg(test)]
 pub(crate) fn with_managed_config_path<R>(path: &std::path::Path, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<std::path::PathBuf>);
@@ -1731,10 +1463,6 @@ pub(crate) fn with_managed_config_path<R>(path: &std::path::Path, f: impl FnOnce
     f()
 }
 
-/// Path to the managed `config.toml`.
-///
-/// Overridden by `ER_CONFIG_PATH` when set (full file path). Otherwise
-/// `<storage_root>/config.toml`.
 pub fn managed_config_path() -> std::path::PathBuf {
     #[cfg(test)]
     if let Some(path) = TEST_CONFIG_PATH.with(|slot| slot.borrow().clone()) {
@@ -1761,8 +1489,6 @@ fn legacy_config_candidates() -> Vec<std::path::PathBuf> {
     paths
 }
 
-/// One-time copy of legacy `~/.config/er/config.toml` into managed storage.
-/// Copy-only — never moves or deletes the legacy file.
 fn migrate_legacy_config() {
     let dest = managed_config_path();
     if dest.exists() {
@@ -1788,15 +1514,9 @@ fn migrate_legacy_config() {
     }
 }
 
-/// Shown persistently while a failed config load disables saving. The full
-/// parse error goes to the notification and the config file's backup.
 pub const CONFIG_LOAD_BANNER: &str =
     "config.toml failed to load; saving is disabled until it is reloaded";
 
-/// Paths whose last load failed. A save refuses while its path is here, even
-/// after the user repairs the file: the in-memory config is still the default,
-/// so writing it would replace the repaired values. Only a successful
-/// [`load_config_from`] of that path clears the entry.
 static FAILED_CONFIG_LOADS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>,
 > = std::sync::OnceLock::new();
@@ -1825,17 +1545,10 @@ fn config_load_failed(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether the managed config has a recorded failed load. The config hub reads
-/// this after a refused save, so the persistent banner also appears when the
-/// file went bad after startup.
 pub(crate) fn managed_config_load_failed() -> bool {
     config_load_failed(&managed_config_path())
 }
 
-/// Why a config file could not be loaded.
-///
-/// The file is left untouched. [`save_config_to`] refuses to overwrite it
-/// until it parses again, so a failed load cannot turn into silent data loss.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigLoadError {
     path: std::path::PathBuf,
@@ -1888,8 +1601,6 @@ fn parse_config_from_path(path: &std::path::Path) -> Result<ErConfig, ConfigRead
         .map_err(ConfigReadError::Parse)
 }
 
-/// The newest existing backup with the same bytes, if one exists. A repeated
-/// failed load of unchanged bytes must not add another copy.
 fn newest_identical_backup(path: &std::path::Path, bytes: &[u8]) -> Option<std::path::PathBuf> {
     let name = path.file_name()?.to_str()?;
     let prefix = format!("{name}.invalid-");
@@ -1916,10 +1627,6 @@ fn newest_identical_backup(path: &std::path::Path, bytes: &[u8]) -> Option<std::
     newest.map(|(_, path)| path)
 }
 
-/// Copy an unreadable config beside itself, with a name no earlier backup
-/// holds. `create_new` reserves the name, so two failures in the same
-/// nanosecond still leave two files. The copy's failure is returned, never
-/// discarded: a backup that did not happen is not a backup.
 fn backup_invalid_config(path: &std::path::Path) -> (Option<std::path::PathBuf>, Option<String>) {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return (None, Some("the config path has no file name".to_string()));
@@ -1962,8 +1669,6 @@ fn backup_invalid_config(path: &std::path::Path) -> (Option<std::path::PathBuf>,
     (None, Some("could not find a free backup name".to_string()))
 }
 
-/// Load `path`, returning the default config and the error when the file
-/// exists but cannot be read or parsed. A missing file is not an error.
 pub fn load_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadError>) {
     match parse_config_from_path(path) {
         Ok(config) => (config, None),
@@ -1986,10 +1691,6 @@ pub fn load_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadE
     }
 }
 
-/// Load `path` and, on success, clear a recorded failed-load mark. Call this
-/// only where the result becomes the app's config (startup and the Settings
-/// reload). A load whose result is used and discarded must use
-/// [`load_config_from`], which never clears the mark.
 pub fn adopt_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadError>) {
     let (config, error) = load_config_from(path);
     if error.is_none() {
@@ -1998,14 +1699,10 @@ pub fn adopt_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoad
     (config, error)
 }
 
-/// Load the global config from managed storage (with one-time legacy migration).
 pub fn load_global_config() -> ErConfig {
     load_managed_config(false).0
 }
 
-/// Load the global config, reporting a failed managed-config load instead of
-/// only defaulting. A legacy fallback is best-effort and never blocks a save:
-/// saves write the managed path, so the legacy file is not at risk.
 pub fn load_global_config_checked() -> (ErConfig, Option<ConfigLoadError>) {
     load_managed_config(true)
 }
@@ -2034,9 +1731,6 @@ fn load_managed_config(adopt: bool) -> (ErConfig, Option<ConfigLoadError>) {
     (config, error)
 }
 
-/// What `save_config` writes: discovered models and unedited catalog presets
-/// are rebuilt on load, so writing them would only freeze a copy that goes
-/// stale on the next release (ADR 0042).
 pub fn persisted_config(config: &ErConfig) -> ErConfig {
     let catalog = ai_hub_catalog();
     let mut to_save = config.clone();
@@ -2051,14 +1745,10 @@ pub fn persisted_config(config: &ErConfig) -> ErConfig {
     to_save
 }
 
-/// Save config to managed storage (`<storage_root>/config.toml`).
 pub fn save_config(config: &ErConfig) -> Result<()> {
     save_config_to(&managed_config_path(), config)
 }
 
-/// Save `config` to `path`, refusing to overwrite a file that exists and does
-/// not load. The bytes the user must fix stay exactly as they were until the
-/// file parses again; a missing file is simply written.
 pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
     if config_load_failed(path) {
         anyhow::bail!(
@@ -2093,7 +1783,6 @@ pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
     Ok(())
 }
 
-/// Config hub item types for the enhanced config hub UI.
 #[derive(Clone)]
 pub enum ConfigItem {
     SectionHeader(String),
@@ -2169,7 +1858,6 @@ impl std::fmt::Debug for ConfigItem {
     }
 }
 
-/// Build config hub items for one settings tab.
 pub fn config_hub_items_for_scope(config: &ErConfig, scope: SettingsScope) -> Vec<ConfigItem> {
     match scope {
         SettingsScope::General => general_config_hub_items(config),
@@ -2178,7 +1866,6 @@ pub fn config_hub_items_for_scope(config: &ErConfig, scope: SettingsScope) -> Ve
     }
 }
 
-/// Flat list (all tabs) for tests.
 pub fn config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
     let mut items = config_hub_items_for_scope(config, SettingsScope::General);
     items.extend(config_hub_items_for_scope(config, SettingsScope::Terminal));
@@ -2526,13 +2213,10 @@ fn terminal_config_hub_items(_config: &ErConfig) -> Vec<ConfigItem> {
     ]
 }
 
-/// Fixtures the risk rule tests share across modules, so a change to the shape
-/// of a rule table cannot leave one module testing an older one.
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::{RiskRule, RiskRuleTable, RiskRules};
 
-    /// Project rules holding `entries`, falling back to `default`.
     pub(crate) fn risk_rules(entries: &[(&str, &str)], default: Option<&str>) -> RiskRules {
         RiskRules {
             project: RiskRuleTable {
