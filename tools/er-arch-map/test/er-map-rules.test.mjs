@@ -163,3 +163,17 @@ test('parts most of the system uses (the shared base) are not offered a front do
   const fits = await inMap(baseArch(), () => bFits(dsApply(bFromMap(''), dsDoc().levels[''])).map((f) => f.id));
   assert.deepEqual(fits.filter((id) => id.startsWith('fa:')), []);
 });
+
+test('the page opens with no built-in snapshots and offers an import', async () => {
+  const page = await browser.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await page.route('**/data.js', (r) => r.fulfill({ status: 404, body: '' }));
+    await page.goto('file://' + path.join(tool, 'er-map.html'));
+    await page.waitForFunction(() => !document.getElementById('impDlg').hidden, null, { timeout: 5000 });
+    assert.deepEqual(errors, []);
+    const name = await page.evaluate((text) => { const k = useImport(text, false); loadSnap(k); return S.repo.name; }, JSON.stringify(arch()));
+    assert.equal(name, 'rules');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});

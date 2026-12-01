@@ -413,6 +413,7 @@ svg.focus path.e.hl.pat:not(.break){stroke:var(--tx);opacity:.8;marker-end:none}
 <script src="chat.js"></script>
 <script>
 /* ───────── model ───────── */
+if (typeof SNAPS === 'undefined') window.SNAPS = {}; // data.js (the built-in snapshots) is not committed; the page still opens for imports
 const $ = id => document.getElementById(id);
 let byId = {}, S, cache = new Map();
 const state = { snap: 'main', path: '', pr: null, sel: null, hover: null, full: false, show: 'problems', mode: 'map', flow: null, func: true, view: (() => { try { const v = localStorage.getItem('er-map-view'); return v === 'dgm' || v === 'drw' ? v : 'map'; } catch (_) { return 'map'; } })() };
@@ -1742,10 +1743,12 @@ function loadSnap(k) {
   render();
 }
 let start = 'main', want = null; try { want = localStorage.getItem('er-map-snap'); if (want && SNAPS[want]) start = want; } catch (_) {}
-loadSnap(start);
+if (!SNAPS[start]) start = Object.keys(SNAPS)[0];
+if (start) loadSnap(start); else renderNav();
 IDB.all().then(list => {
   for (const [k, text] of list) { try { const key = useImport(text, false); if (k !== key) { IDB.put(key, text); IDB.del(k); } } catch (_) {} }
   importMsg = '';
-  if (want && want !== state.snap && SNAPS[want]) loadSnap(want); else renderNav();
+  if (want && want !== state.snap && SNAPS[want]) loadSnap(want); else if (!S && Object.keys(SNAPS).length) loadSnap(Object.keys(SNAPS)[0]); else renderNav();
+  if (!S) openImport();
 });
 </script>

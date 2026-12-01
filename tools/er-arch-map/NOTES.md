@@ -142,8 +142,8 @@ From checking a run on easy-review release/v1.0.0 finding by finding against the
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
 `desktop-ui` (or `ER_PLAYWRIGHT_FROM`). The fixture is cut from a run on easy-review release/v1.0.0.
 
-`er-map.html` loads `data.js` (its built-in snapshots), which is not committed, so the page fails on its
-own. A headless run serves an empty `data.js`, calls `useImport(text, false)` and `loadSnap(key)`, then
+`er-map.html` loads `data.js` (its built-in snapshots), which is not committed. Without it the page opens
+empty with the import dialog. A headless run serves an empty `data.js`, calls `useImport(text, false)` and `loadSnap(key)`, then
 reads `patterns(view(level))` for each of `sysLevels()` and `buildRecs()`. Use easy-review with its
 model as the control.
 
