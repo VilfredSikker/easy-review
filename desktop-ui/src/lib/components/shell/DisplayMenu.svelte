@@ -10,12 +10,6 @@
     type CommentVisibility,
   } from "$lib/commentVisibility";
 
-  /**
-   * The diff display menu: layout, wrap, line numbers and which annotation
-   * kinds the diff draws. Each row shows the total of its kind whatever the
-   * current filters, so it says what turning the row on would reveal. Rows
-   * apply at once and the menu stays open, so several can be flipped in a row.
-   */
   let open = $state(false);
   let root = $state<HTMLDivElement | null>(null);
   let trigger = $state<HTMLButtonElement | null>(null);

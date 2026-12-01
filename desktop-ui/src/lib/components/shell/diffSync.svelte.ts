@@ -7,8 +7,6 @@ export const diffSync = {
     return syncing;
   },
 
-  /** Rebuild the diff against origin. `app.cmd` toasts where it landed and
-   *  the Reviewed marks it cleared, for every Sync path alike. */
   async sync(): Promise<void> {
     if (syncing) return;
     syncing = true;
