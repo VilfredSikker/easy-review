@@ -41,8 +41,6 @@
     props.onClose();
   }
 
-  // Track only `open`. Overlay acquire/register and keydown wiring run inside untrack
-  // so depth/stack updates cannot retrigger this effect (infinite loop + depth runaway).
   $effect(() => {
     if (!props.open) return;
 
