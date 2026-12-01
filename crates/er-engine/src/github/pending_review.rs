@@ -1,12 +1,3 @@
-//! The reviewer's GitHub pending review: line comments collected before one
-//! Comment / Approve / Request changes decision posts them together.
-//!
-//! GitHub holds the draft (a review in state PENDING, visible only to its
-//! author), not a sidecar. So it survives a restart, matches what github.com
-//! shows as "Pending", and a second device sees the same list. GitHub allows
-//! one pending review per reviewer per PR, which is why the first comment
-//! starts it and every later one is appended to it.
-
 use super::ReviewBatchEntry;
 use super::{gh_pr_head_oid_remote, gh_pr_submit_review_remote, review_comment_json};
 use crate::proc::CommandTimeoutExt;
@@ -15,31 +6,23 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::process::Command;
 
-/// The viewer's pending review on one PR, plus the request that asked for it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct PendingReview {
-    /// REST id of the pending review; `None` until a first comment starts one.
     pub review_id: Option<u64>,
-    /// GraphQL id of the pending review, which the append mutation takes.
     #[serde(skip)]
     pub review_node_id: Option<String>,
     pub comments: Vec<PendingReviewComment>,
-    /// The `gh` login the review belongs to.
     pub viewer: Option<String>,
-    /// The latest request for the viewer's review, when one was made.
     pub review_request: Option<ReviewRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PendingReviewComment {
-    /// GraphQL id; removal goes through the GraphQL mutation, which accepts
-    /// a comment that is still pending.
     pub id: String,
     pub database_id: Option<u64>,
     pub path: String,
     pub line: Option<u64>,
     pub start_line: Option<u64>,
-    /// "LEFT" | "RIGHT"
     pub side: String,
     pub body: String,
 }
@@ -47,7 +30,6 @@ pub struct PendingReviewComment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewRequest {
     pub requested_by: String,
-    /// ISO-8601.
     pub requested_at: String,
 }
 
@@ -72,8 +54,6 @@ const DELETE_COMMENT_MUTATION: &str = r#"mutation($id:ID!){
   deletePullRequestReviewComment(input:{id:$id}){clientMutationId}
 }"#;
 
-/// The viewer's pending review on `owner/repo#pr`. An empty review (no
-/// `review_id`) when none has been started.
 pub fn gh_pending_review(owner: &str, repo: &str, pr: u64) -> Result<PendingReview> {
     let stdout = gh_graphql(
         &[
@@ -87,8 +67,6 @@ pub fn gh_pending_review(owner: &str, repo: &str, pr: u64) -> Result<PendingRevi
     parse_pending_review(&stdout)
 }
 
-/// Add one line comment to the viewer's pending review, starting the review
-/// when there is none yet.
 pub fn gh_pending_review_add_comment(
     owner: &str,
     repo: &str,
@@ -115,8 +93,6 @@ pub fn gh_pending_review_add_comment(
     }
 }
 
-/// Drop one comment from the pending review. The review itself stays, empty,
-/// until it is submitted.
 pub fn gh_pending_review_remove_comment(comment_node_id: &str) -> Result<()> {
     gh_graphql(
         &[
@@ -129,9 +105,6 @@ pub fn gh_pending_review_remove_comment(comment_node_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Submit the viewer's review with `event`, posting its pending comments with
-/// it. Without a pending review this is a plain review carrying only the
-/// summary. Returns how many line comments went out with it.
 pub fn gh_pending_review_submit(
     owner: &str,
     repo: &str,
@@ -171,13 +144,10 @@ pub fn gh_pending_review_submit(
     Ok(count)
 }
 
-/// GitHub rejects a Comment or Request changes review that says nothing: no
-/// summary and no line comments. Approve may be empty.
 pub fn review_body_required(event: &str, comment_count: usize) -> bool {
     event != "APPROVE" && comment_count == 0
 }
 
-/// A review payload without `event`, which GitHub stores as PENDING.
 fn start_review_payload(commit_id: &str, entry: &ReviewBatchEntry) -> serde_json::Value {
     serde_json::json!({
         "commit_id": commit_id,
@@ -185,9 +155,6 @@ fn start_review_payload(commit_id: &str, entry: &ReviewBatchEntry) -> serde_json
     })
 }
 
-/// `-f` (string) and `-F` (typed) fields for the append mutation. A range
-/// sends `startLine`; a single line leaves it unset, which GraphQL reads as
-/// null.
 fn add_thread_fields(review_node_id: &str, entry: &ReviewBatchEntry) -> (Vec<String>, Vec<String>) {
     let mut strings = vec![
         format!("query={ADD_THREAD_MUTATION}"),
@@ -258,7 +225,6 @@ fn parse_pending_review(json: &str) -> Result<PendingReview> {
     Ok(out)
 }
 
-/// Comment node id -> the `diffSide` of the thread it belongs to.
 fn thread_sides(threads: &serde_json::Value) -> HashMap<String, String> {
     let mut sides = HashMap::new();
     for thread in threads.as_array().into_iter().flatten() {
@@ -330,8 +296,6 @@ fn gh_api_post_json(path: &str, payload: &serde_json::Value) -> Result<()> {
     Ok(())
 }
 
-/// `gh api` puts GitHub's JSON error on stdout and its own summary on stderr;
-/// the JSON names the field that was rejected, so keep both.
 fn gh_failure_detail(stdout: &[u8], stderr: &[u8]) -> String {
     let stderr = String::from_utf8_lossy(stderr);
     let stdout = String::from_utf8_lossy(stdout);

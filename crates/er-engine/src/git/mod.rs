@@ -4,25 +4,12 @@ mod diff_stats;
 mod file_kind;
 mod status;
 
-/// Default `--unified=N` context lines for every `git diff` invocation and
-/// for the in-process context fold. Per-file overrides via `+`/`-` build on
-/// top of this; `CONTEXT_STEPS` starts here.
 pub const DEFAULT_CONTEXT_LINES: usize = 10;
 
-/// Sentinel value passed as `--unified=N` to mean "show the entire file".
-/// Git accepts arbitrarily large values; any value larger than the file's
-/// line count yields the full file as a single hunk.
 pub const FULL_CONTEXT: usize = 99999;
 
-/// `+`/`-` ladder for per-file context expansion. First entry is the default;
-/// last entry is `FULL_CONTEXT`. Pressing `+` walks forward, `-` walks back.
 pub const CONTEXT_STEPS: &[usize] = &[DEFAULT_CONTEXT_LINES, 20, 40, 80, FULL_CONTEXT];
 
-/// Auto-expand size ladder: `(max_diff_lines, context_value)`. A file whose
-///
-/// total diff line count is `<= max_diff_lines` is auto-expanded to the
-/// matching `context_value`. Files larger than the last tier fall back to
-/// `DEFAULT_CONTEXT_LINES`. Ordered small → large.
 pub const SIZE_LADDER: &[(usize, usize)] = &[(60, FULL_CONTEXT), (180, 80), (500, 40), (1500, 20)];
 
 pub use blame::{

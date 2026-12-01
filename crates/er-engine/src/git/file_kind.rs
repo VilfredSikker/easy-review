@@ -1,21 +1,10 @@
-//! Classify diff file paths into review-relevant buckets.
-//!
-//! Separates production churn from tests, Storybook, generated/lock files and
-//! docs, for the code-only line count and MCP queue tooling.
-
-/// Coarse file category for production-vs-noise diff accounting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
-    /// Application / library source a human should review carefully.
     Production,
-    /// Unit/integration/e2e tests and fixtures.
     Test,
-    /// Storybook / component gallery stories.
     Storybook,
-    /// Lockfiles, minified assets, codegen, snapshots, protobuf stubs, etc.
     Generated,
-    /// Markdown / docs / README-style paths.
     Docs,
 }
 
@@ -30,7 +19,6 @@ impl FileKind {
         }
     }
 
-    /// Read a kind out of a config value; the spellings `as_str` produces.
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "production" => Some(Self::Production),
@@ -43,7 +31,6 @@ impl FileKind {
     }
 }
 
-/// Classify a repo-relative path. Order matters: generated → storybook → test → docs → production.
 pub fn classify_path(path: &str) -> FileKind {
     let path = path.trim_start_matches("./");
     let lower = path.to_ascii_lowercase();
@@ -95,7 +82,6 @@ fn is_generated(path: &str, filename: &str) -> bool {
         || path.starts_with("build/generated/")
 }
 
-/// True when `segment` is a path component (`seg/...` or `.../seg/...`).
 fn path_segment(path: &str, segment: &str) -> bool {
     path.starts_with(&format!("{segment}/")) || path.contains(&format!("/{segment}/"))
 }

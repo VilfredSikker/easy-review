@@ -1,10 +1,7 @@
-//! Aggregate add/delete line counts by [`FileKind`](super::file_kind::FileKind).
-
 use super::file_kind::{classify_path, FileKind};
 use super::DiffFileHeader;
 use std::collections::BTreeMap;
 
-/// Per-kind and total line change stats for a diff.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DiffKindStats {
     pub files: usize,
@@ -24,7 +21,6 @@ impl DiffKindStats {
     }
 }
 
-/// Full breakdown of a PR/diff into production vs noise buckets.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProdDiffStats {
     pub total: DiffKindStats,
@@ -33,7 +29,6 @@ pub struct ProdDiffStats {
     pub storybook: DiffKindStats,
     pub generated: DiffKindStats,
     pub docs: DiffKindStats,
-    /// Per-path breakdown (path → kind + adds/dels). Useful for MCP detail views.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<FileDiffStat>,
 }
@@ -47,7 +42,6 @@ pub struct FileDiffStat {
 }
 
 impl ProdDiffStats {
-    /// Build stats from header-only scan results (no hunk allocation).
     pub fn from_headers(headers: &[DiffFileHeader]) -> Self {
         let mut out = Self::default();
         for h in headers {
@@ -56,14 +50,10 @@ impl ProdDiffStats {
         out
     }
 
-    /// Build stats from a raw unified diff string.
     pub fn from_raw_diff(raw: &str) -> Self {
         Self::from_headers(&super::parse_diff_headers(raw))
     }
 
-    /// Totals only, no per-file list, with the caller's classifier — the
-    /// header path, where a repo's `[file_kinds]` overrides apply and the
-    /// per-file breakdown would be an allocation per refresh nobody reads.
     pub fn summarize<'a>(
         files: impl IntoIterator<Item = (&'a str, usize, usize)>,
         classify: impl Fn(&str) -> FileKind,
@@ -97,7 +87,6 @@ impl ProdDiffStats {
         }
     }
 
-    /// Compact summary without the per-file list (cheaper over MCP).
     #[must_use]
     pub fn summary_only(&self) -> Self {
         Self {
@@ -111,7 +100,6 @@ impl ProdDiffStats {
         }
     }
 
-    /// Counts keyed by kind name for JSON-friendly tooling.
     pub fn by_kind(&self) -> BTreeMap<&'static str, DiffKindStats> {
         BTreeMap::from([
             ("production", self.production.clone()),
@@ -122,7 +110,6 @@ impl ProdDiffStats {
         ])
     }
 
-    /// Top production files by changed lines (adds+dels), descending.
     pub fn production_hotspots(&self, limit: usize) -> Vec<FileDiffStat> {
         let mut files: Vec<_> = self
             .files

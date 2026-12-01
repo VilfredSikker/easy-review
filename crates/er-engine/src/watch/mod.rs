@@ -5,21 +5,16 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// Events emitted by the file watcher
 #[derive(Debug, Clone)]
 pub enum WatchEvent {
-    /// One or more files changed — time to refresh diffs
     FilesChanged(Vec<String>),
 }
 
-/// A debounced file watcher that monitors a git working tree
 pub struct FileWatcher {
     _watcher: notify_debouncer_mini::Debouncer<RecommendedWatcher>,
 }
 
 impl FileWatcher {
-    /// Start watching a directory. Changed file events are sent to the provided sender.
-    /// Events are debounced by `debounce_ms` milliseconds.
     pub fn new(root: &Path, debounce_ms: u64, tx: mpsc::Sender<WatchEvent>) -> Result<Self> {
         let mut debouncer = new_debouncer(
             Duration::from_millis(debounce_ms),

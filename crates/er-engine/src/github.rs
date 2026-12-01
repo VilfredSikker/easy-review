@@ -13,7 +13,6 @@ pub use pending_review::{
     ReviewRequest,
 };
 
-/// Parsed reference to a GitHub PR
 #[derive(Debug, Clone)]
 pub struct PrRef {
     pub owner: String,
@@ -21,7 +20,6 @@ pub struct PrRef {
     pub number: u64,
 }
 
-/// Fetched PR overview data for the PrOverview panel
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PrOverviewData {
     pub number: u64,
@@ -49,10 +47,6 @@ pub struct ReviewerStatus {
     pub state: String,
 }
 
-/// Parse `gh pr view --json commits` output into commit metadata.
-///
-/// GitHub returns PR commits in chronological order. The desktop scroller
-/// matches GitHub's PR Commits tab by showing newest first.
 pub fn parse_pr_commits_view_json(
     bytes: &[u8],
     limit: usize,
@@ -125,10 +119,6 @@ pub fn parse_pr_commits_view_value(
         .collect()
 }
 
-/// GraphQL query behind [`gh_pr_commits_remote`]. `gh pr view --json commits`
-/// cannot return a commit's diffstat, and a remote tab has no object DB to
-/// read one from, so the remote listing asks GraphQL directly — still one `gh`
-/// process per fetch, paginated by `gh api --paginate`.
 const PR_COMMITS_GRAPHQL: &str =
     "query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -151,9 +141,6 @@ const PR_COMMITS_GRAPHQL: &str =
   }
 }";
 
-/// Parse `gh api graphql --paginate` output for [`PR_COMMITS_GRAPHQL`] — one
-/// JSON document per page, concatenated — into the newest-first list
-/// [`parse_pr_commits_view_value`] produces, each commit with its diffstat.
 pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<crate::git::CommitInfo>> {
     let mut commits = Vec::new();
     for page in serde_json::Deserializer::from_slice(bytes).into_iter::<serde_json::Value>() {
@@ -189,7 +176,6 @@ pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<crate:
     ))
 }
 
-/// Fetch the commits on a local-clone PR using the GitHub API via `gh`.
 pub fn gh_pr_commits(
     repo_root: &str,
     number: u64,
@@ -207,12 +193,6 @@ pub fn gh_pr_commits(
     parse_pr_commits_view_json(&output.stdout, limit)
 }
 
-/// A PR's base branch and commit list, from one `gh pr view`.
-///
-/// [`gh_pr_base_branch`] and [`gh_pr_commits`] are two `gh pr view --json`
-/// invocations against the same PR, so asking for both costs two network round
-/// trips (~0.6s each) to read two fields of one object. Callers that need both
-/// — the desktop Sync path — should use this instead.
 pub fn gh_pr_base_branch_and_commits(
     repo_root: &str,
     number: u64,
@@ -249,9 +229,6 @@ pub fn gh_pr_base_branch_and_commits(
     Ok((base, commits))
 }
 
-/// Deduplicate reviewers by login from the reviews array.
-/// APPROVED and CHANGES_REQUESTED are "decisive" — a later COMMENTED review
-/// does not downgrade them (matches GitHub's displayed review state).
 fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatus> {
     let mut reviewer_map: HashMap<String, String> = HashMap::new();
     for r in reviews_arr {
@@ -273,7 +250,6 @@ fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatu
         .collect()
 }
 
-/// GitHub review comment from the API
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitHubComment {
     pub id: u64,
@@ -289,7 +265,6 @@ pub struct GitHubComment {
     pub created_at: String,
     pub updated_at: String,
     pub diff_hunk: Option<String>,
-    /// GitHub marks a comment outdated when the lines it was left on have since changed.
     #[serde(default)]
     pub outdated: bool,
 }
@@ -299,17 +274,11 @@ pub struct GitHubUser {
     pub login: String,
 }
 
-/// Response from creating a comment (we only need the id)
 #[derive(Debug, Deserialize)]
 struct CreateCommentResponse {
     id: u64,
 }
 
-/// Parse a GitHub PR URL into its components.
-///
-/// Supports: https://github.com/owner/repo/pull/42
-/// Also handles: trailing /files, /commits, /checks, etc.
-/// Also handles: github.com/owner/repo/pull/42 (no scheme)
 pub fn parse_github_pr_url(url: &str) -> Option<PrRef> {
     let stripped = url
         .strip_prefix("https://")
@@ -352,7 +321,6 @@ pub(crate) fn gh_spawn_context(err: std::io::Error) -> anyhow::Error {
     }
 }
 
-/// Check if `gh` CLI is installed and authenticated
 pub fn ensure_gh_installed() -> Result<()> {
     let output = Command::new("gh")
         .args(["--version"])
@@ -375,7 +343,6 @@ pub fn ensure_gh_installed() -> Result<()> {
     Ok(())
 }
 
-/// A GitHub notification thread from `GET /notifications`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GhNotification {
     pub id: String,
@@ -404,7 +371,6 @@ pub struct GhNotificationRepo {
     pub full_name: String,
 }
 
-/// Participating unread notifications (not the full watched-repo firehose).
 pub fn gh_list_participating_notifications() -> Result<Vec<GhNotification>> {
     let output = Command::new("gh")
         .args(["api", "notifications?participating=true&per_page=50"])
@@ -419,9 +385,6 @@ pub fn gh_list_participating_notifications() -> Result<Vec<GhNotification>> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-/// Pull request number from a notification subject URL.
-///
-/// Handles both `/pulls/N` and `/issues/N` (PR comments use the issues path).
 pub fn pr_number_from_notification_url(url: &str) -> Option<u64> {
     let path = url.split('?').next().unwrap_or(url);
     let mut parts = path.rsplit('/');
@@ -433,7 +396,6 @@ pub fn pr_number_from_notification_url(url: &str) -> Option<u64> {
     last.parse().ok()
 }
 
-/// Get the base branch for a PR using `gh pr view`
 pub fn gh_pr_base_branch(pr_number: u64, repo_root: &str) -> Result<String> {
     let mut cmd = Command::new("gh");
     cmd.args([
@@ -462,7 +424,6 @@ pub fn gh_pr_base_branch(pr_number: u64, repo_root: &str) -> Result<String> {
     Ok(base)
 }
 
-/// Get the base and head branch names for a PR with a single `gh pr view` call.
 pub fn gh_pr_branch_names(pr_number: u64, repo_root: &str) -> Result<(String, String)> {
     let output = Command::new("gh")
         .args([
@@ -494,14 +455,6 @@ pub fn gh_pr_branch_names(pr_number: u64, repo_root: &str) -> Result<(String, St
     Ok((base, head))
 }
 
-/// Fetch PR head to a local ref without checking out. Returns the local ref name.
-///
-/// Uses a force refspec (`+`): PR heads are force-pushable, so when a PR branch
-/// is rebased or force-pushed the new head is no longer a descendant of the
-/// previously fetched commit. A plain fetch rejects that as non-fast-forward,
-/// leaving the stale `refs/er/pr/<n>/head` and breaking re-entry into PR diff.
-/// The `+` only affects this `refs/er/` destination ref — never local branches
-/// (`refs/heads/`), remote-tracking refs, HEAD, or the working tree.
 pub fn fetch_pr_head(number: u64, root: &str) -> Result<String> {
     let ref_name = format!("refs/er/pr/{}/head", number);
     let mut cmd = std::process::Command::new("git");
@@ -520,10 +473,6 @@ pub fn fetch_pr_head(number: u64, root: &str) -> Result<String> {
     Ok(ref_name)
 }
 
-/// Whether an error came from a local branch that genuinely has no upstream.
-///
-/// Callers may fall back to a local-only diff for this case, but not for fetch
-/// failures where falling back would show stale remote-backed state.
 pub fn is_no_upstream_to_refresh(err: &anyhow::Error) -> bool {
     err.chain()
         .any(|cause| cause.to_string().contains("has no upstream to refresh"))
@@ -537,7 +486,6 @@ pub fn ref_exists_locally(repo_root: &str, ref_name: &str) -> bool {
     out.map(|o| o.status.success()).unwrap_or(false)
 }
 
-/// Resolve a git ref to its commit oid (full sha). Returns None on any failure.
 pub fn rev_parse_oid(repo_root: &str, ref_name: &str) -> Option<String> {
     let out = Command::new("git")
         .args(["rev-parse", "--verify", ref_name])
@@ -555,8 +503,6 @@ pub fn rev_parse_oid(repo_root: &str, ref_name: &str) -> Option<String> {
     }
 }
 
-/// Force-fetch a base branch from origin, updating `origin/<base>` even if it already exists.
-/// Returns `origin/<base_branch>` on success.
 pub fn fetch_base_branch_ref(repo_root: &str, base_branch: &str) -> Result<String> {
     let remote_ref = format!("origin/{}", base_branch);
     let refspec = format!(
@@ -597,23 +543,15 @@ pub fn fetch_base_branch_ref(repo_root: &str, base_branch: &str) -> Result<Strin
     Ok(remote_ref)
 }
 
-/// Whether a fetch failed because origin no longer has the branch. A stacked
-/// PR's base is usually deleted once it merges, and only this case may fall
-/// back to the PR's recorded base commit — a network failure must still fail.
 pub fn is_missing_remote_ref(err: &anyhow::Error) -> bool {
     err.chain()
         .any(|cause| cause.to_string().contains("couldn't find remote ref"))
 }
 
-/// Whether a base ref is a commit pinned by [`fetch_pr_base_ref`] rather than a
-/// branch: there is nothing on origin to re-fetch, and it is not a name to show.
 pub fn is_pinned_pr_base(base: &str) -> bool {
     base.starts_with("refs/er/")
 }
 
-/// [`fetch_base_branch_ref`] for a PR whose base branch may be gone from
-/// origin. Falls back to the PR's `baseRefOid`, which GitHub keeps after the
-/// branch is deleted. The extra `gh` call happens only on that failure.
 pub fn fetch_pr_base_ref(repo_root: &str, pr_number: u64, base_branch: &str) -> Result<String> {
     fetch_pr_base_ref_with(repo_root, pr_number, base_branch, || {
         gh_pr_base_oid(pr_number, repo_root)
@@ -665,9 +603,6 @@ fn gh_pr_base_oid(pr_number: u64, repo_root: &str) -> Result<String> {
     Ok(sha)
 }
 
-/// Point `refs/er/pr/<n>/base` at `sha`, fetching it from origin only when the
-/// commit is not already local (it usually is: the base was fetched before it
-/// was deleted). Returns the ref name.
 fn pin_pr_base_commit(repo_root: &str, pr_number: u64, sha: &str) -> Result<String> {
     let ref_name = format!("refs/er/pr/{pr_number}/base");
     if !ref_exists_locally(repo_root, &format!("{sha}^{{commit}}")) {
@@ -694,7 +629,6 @@ fn pin_pr_base_commit(repo_root: &str, pr_number: u64, sha: &str) -> Result<Stri
     Ok(ref_name)
 }
 
-/// Get the head branch name of a PR via gh CLI
 pub fn gh_pr_head_branch_name(number: u64, root: &str) -> Result<String> {
     let output = std::process::Command::new("gh")
         .args([
@@ -716,7 +650,6 @@ pub fn gh_pr_head_branch_name(number: u64, root: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Verify the local repo's remote matches the PR's owner/repo
 pub fn verify_remote_matches(repo_root: &str, pr_ref: &PrRef) -> Result<()> {
     let output = Command::new("git")
         .args(["remote", "get-url", "origin"])
@@ -741,9 +674,6 @@ pub fn verify_remote_matches(repo_root: &str, pr_ref: &PrRef) -> Result<()> {
     Ok(())
 }
 
-/// Ensure a remote ref is available locally by fetching if needed.
-/// Returns the ref name that actually resolves — may be `origin/<base>` if
-/// no local branch exists.
 pub fn ensure_base_ref_available(repo_root: &str, base_branch: &str) -> Result<String> {
     let base_branch = base_branch.trim();
     let base_branch = if base_branch.is_empty() {
@@ -809,8 +739,6 @@ pub fn ensure_base_ref_available(repo_root: &str, base_branch: &str) -> Result<S
     )
 }
 
-/// Check if the current branch has an open PR. Returns (number, base_branch) or None.
-/// Silently returns None if gh is unavailable, not authenticated, or no PR exists.
 pub fn gh_pr_for_current_branch(repo_root: &str) -> Option<(u64, String)> {
     let output = Command::new("gh")
         .args([
@@ -841,7 +769,6 @@ pub fn gh_pr_for_current_branch(repo_root: &str) -> Option<(u64, String)> {
     Some((number, base.to_string()))
 }
 
-/// Open PR number whose head branch matches `head` on `owner/repo` (first non-draft).
 pub fn gh_open_pr_number_for_head(owner: &str, repo: &str, head: &str) -> Result<Option<u64>> {
     let output = Command::new("gh")
         .args([
@@ -875,7 +802,6 @@ pub fn gh_open_pr_number_for_head(owner: &str, repo: &str, head: &str) -> Result
     Ok(number)
 }
 
-/// PR title via `gh pr view --repo` (returns `None` when `gh` fails).
 pub fn gh_pr_title(owner: &str, repo: &str, number: u64) -> Option<String> {
     let output = Command::new("gh")
         .args([
@@ -899,12 +825,10 @@ pub fn gh_pr_title(owner: &str, repo: &str, number: u64) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// Check if a string looks like a GitHub PR URL
 pub fn is_github_pr_url(s: &str) -> bool {
     parse_github_pr_url(s).is_some()
 }
 
-/// Get PR info (owner, repo, number) for the current branch
 pub fn get_pr_info(repo_root: &str) -> Result<(String, String, u64)> {
     let output = Command::new("gh")
         .args(["pr", "view", "--json", "number,headRepository"])
@@ -940,7 +864,6 @@ pub fn get_pr_info(repo_root: &str) -> Result<(String, String, u64)> {
     Ok((owner.to_string(), repo_name.to_string(), number))
 }
 
-/// Parse owner/repo from a git remote URL
 fn parse_owner_repo_from_remote(remote: &str) -> Result<(String, String)> {
     let stripped = remote
         .strip_prefix("https://github.com/")
@@ -960,11 +883,6 @@ fn parse_owner_repo_from_remote(remote: &str) -> Result<(String, String)> {
 type RepoInfoEntry = (Arc<(String, String)>, Instant);
 type RepoInfoMap = HashMap<String, RepoInfoEntry>;
 
-/// Process-wide cache of [`get_repo_info`] results (origin owner/repo per repo
-/// root). `git remote get-url` runs on every agent spawn of a remote PR via
-/// [`local_checkout_for_repo`]; the origin remote is effectively static per
-/// repo, so a short TTL removes the subprocess from the hot path.
-/// Failures are not cached; expired and excess entries are pruned on insert.
 struct RepoInfoCache {
     inner: Mutex<RepoInfoMap>,
     ttl: Duration,
@@ -1013,7 +931,6 @@ impl RepoInfoCache {
 
 static REPO_INFO_CACHE: OnceLock<RepoInfoCache> = OnceLock::new();
 
-/// Get GitHub owner/repo from the repository's `origin` remote.
 pub fn get_repo_info(repo_root: &str) -> Result<(String, String)> {
     let cache = REPO_INFO_CACHE.get_or_init(|| RepoInfoCache {
         inner: Mutex::new(HashMap::new()),
@@ -1040,8 +957,6 @@ pub fn get_repo_info(repo_root: &str) -> Result<(String, String)> {
     Ok(parsed)
 }
 
-/// True when `owner`/`repo` name the same GitHub repository as the `"owner/repo"` slug.
-/// GitHub treats owner and repo names case-insensitively.
 fn owner_repo_matches_slug(owner: &str, repo: &str, slug: &str) -> bool {
     let (slug_owner, slug_repo) = match slug.split_once('/') {
         Some(parts) => parts,
@@ -1052,13 +967,6 @@ fn owner_repo_matches_slug(owner: &str, repo: &str, slug: &str) -> bool {
     owner.eq_ignore_ascii_case(slug_owner) && repo.eq_ignore_ascii_case(slug_repo)
 }
 
-/// The local checkout to run a remote PR review in, when `repo_root`'s `origin` is the same
-/// GitHub repository the PR belongs to (`remote_repo` is an `"owner/repo"` slug).
-///
-/// Remote reviews otherwise run from the managed artifact directory with no repository
-/// around them, which pushes the agent into hunting the filesystem for a copy of the code.
-/// Returns `None` whenever the match cannot be established — no origin, unparseable remote,
-/// or a different repository — so the caller keeps the artifact-dir behaviour.
 pub fn local_checkout_for_repo(repo_root: &str, remote_repo: &str) -> Option<String> {
     if repo_root.is_empty() || remote_repo.is_empty() {
         return None;
@@ -1067,7 +975,6 @@ pub fn local_checkout_for_repo(repo_root: &str, remote_repo: &str) -> Option<Str
     owner_repo_matches_slug(&owner, &repo, remote_repo).then(|| repo_root.to_string())
 }
 
-/// Fetch all review comments for a PR
 pub fn gh_pr_comments(
     owner: &str,
     repo: &str,
@@ -1120,7 +1027,6 @@ pub fn gh_pr_comments(
     Ok(all_comments)
 }
 
-/// Build `gh api -f/-F` args for a line or multi-line review comment.
 fn review_comment_field_args(
     path: &str,
     line_start: usize,
@@ -1146,8 +1052,6 @@ fn review_comment_field_args(
     args
 }
 
-/// A new line-anchored review comment to push. `line_end` is inclusive; omit it
-/// or set it equal to `line_start` for a single-line comment.
 #[derive(Debug, Clone, Copy)]
 pub struct NewLineComment<'a> {
     pub path: &'a str,
@@ -1157,7 +1061,6 @@ pub struct NewLineComment<'a> {
     pub side: &'a str,
 }
 
-/// Push a new review comment to a PR.
 pub fn gh_pr_push_comment(
     owner: &str,
     repo: &str,
@@ -1231,7 +1134,6 @@ pub fn gh_pr_push_comment(
     Ok(resp.id)
 }
 
-/// Push a reply to an existing review comment
 pub fn gh_pr_reply_comment(
     owner: &str,
     repo: &str,
@@ -1267,7 +1169,6 @@ pub fn gh_pr_reply_comment(
     Ok(resp.id)
 }
 
-/// Update a review comment body on a PR
 pub fn gh_pr_update_review_comment(
     owner: &str,
     repo: &str,
@@ -1296,7 +1197,6 @@ pub fn gh_pr_update_review_comment(
     Ok(())
 }
 
-/// Delete a review comment from a PR
 pub fn gh_pr_delete_comment(
     owner: &str,
     repo: &str,
@@ -1324,7 +1224,6 @@ pub fn gh_pr_delete_comment(
     Ok(())
 }
 
-/// Update the PR body with the given content via `gh pr edit --body`
 pub fn gh_pr_edit_body(repo_root: &str, body: &str) -> Result<()> {
     let output = Command::new("gh")
         .args(["pr", "edit", "--body", body])
@@ -1340,8 +1239,6 @@ pub fn gh_pr_edit_body(repo_root: &str, body: &str) -> Result<()> {
     Ok(())
 }
 
-/// Approve a PR via `gh pr review --approve`.
-/// Uses `--repo` and PR number when reviewing a remote PR.
 pub fn gh_pr_approve(
     repo_root: &str,
     remote_repo: Option<&str>,
@@ -1363,19 +1260,10 @@ pub fn gh_pr_approve(
     Ok(())
 }
 
-/// Fetch PR overview data: title, body, state, author, branches, reviewers.
-/// If `pr_number` is Some, fetches that specific PR; otherwise auto-detects from current branch.
 pub fn gh_pr_overview(repo_root: &str, pr_number: Option<u64>) -> Option<PrOverviewData> {
     gh_pr_overview_impl(repo_root, pr_number, true)
 }
 
-/// Like `gh_pr_overview`, but skips the separate `gh pr checks` subprocess
-///
-/// (`checks` is always empty in the result). Use this when the caller already
-/// has a fresher CI-checks source for the same PR — e.g. the desktop's 30s
-/// gh-status loop (`fetch_github_status` / `gh_status_cache`) — and only needs
-/// title/state/author/branch/reviewer metadata, to avoid a duplicate
-/// `gh pr checks` call on every tick.
 pub fn gh_pr_overview_no_checks(repo_root: &str, pr_number: Option<u64>) -> Option<PrOverviewData> {
     gh_pr_overview_impl(repo_root, pr_number, false)
 }
@@ -1443,7 +1331,6 @@ fn gh_pr_overview_impl(
     })
 }
 
-/// Fetch CI check runs for the current PR
 fn gh_pr_checks_data(repo_root: &str) -> Result<Vec<CiCheck>> {
     let output = Command::new("gh")
         .args(["pr", "checks", "--json", "name,state,bucket"])
@@ -1475,20 +1362,14 @@ fn gh_pr_checks_data(repo_root: &str) -> Result<Vec<CiCheck>> {
     Ok(checks)
 }
 
-/// Test whether a remote URL belongs to the given owner/repo.
-/// HTTPS URLs contain "/owner/repo" and SSH URLs contain ":owner/repo".
 fn remote_matches_repo(remote: &str, owner: &str, repo: &str) -> bool {
     let expected = format!("{}/{}", owner, repo);
     remote.contains(&format!("/{}", expected)) || remote.contains(&format!(":{}", expected))
 }
 
-/// Remote-only PRs above these limits are rejected up front with a clear message.
-/// The IPC line budget (SNAPSHOT_DIFF_LINE_BUDGET) enforces what reaches the UI;
-/// these gates only guard against pathological network / memory usage.
 const REMOTE_PR_MAX_CHANGED_FILES: u64 = 10_000;
 const REMOTE_PR_MAX_LINE_CHANGES: u64 = 5_000_000;
 
-/// Quick size check via `gh pr view` so we do not clone multi‑GB repos for hopeless PRs.
 pub fn gh_pr_size_check_remote(owner: &str, repo: &str, number: u64) -> Result<()> {
     let repo_slug = format!("{}/{}", owner, repo);
     let output = Command::new("gh")
@@ -1533,11 +1414,6 @@ pub fn gh_pr_size_check_remote(owner: &str, repo: &str, number: u64) -> Result<(
     Ok(())
 }
 
-/// Get raw unified diff for a PR via `gh pr diff N --repo owner/repo`.
-///
-/// Works without a local clone — uses GitHub API via gh CLI.
-/// Falls back to shallow clone + local git diff when the PR exceeds GitHub's
-/// API line limit (HTTP 406 / diff_too_large).
 pub fn gh_pr_diff_remote(owner: &str, repo: &str, number: u64) -> Result<String> {
     gh_pr_size_check_remote(owner, repo, number)?;
     let repo_slug = format!("{}/{}", owner, repo);
@@ -1557,13 +1433,6 @@ pub fn gh_pr_diff_remote(owner: &str, repo: &str, number: u64) -> Result<String>
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// Get raw unified diff for a PR using the local repo context.
-///
-/// This intentionally delegates PR-source rendering to GitHub instead of
-/// reconstructing the range with local refs. GitHub PR diffs are not just
-/// "whatever local `origin/<base>...refs/pull/N/head` happens to produce" in
-/// every edge case, and using `gh pr diff` keeps Easy Review aligned with the
-/// Files changed view.
 pub fn gh_pr_diff(pr_number: u64, repo_root: &str) -> Result<String> {
     let output = Command::new("gh")
         .args(["pr", "diff", &pr_number.to_string()])
@@ -1582,20 +1451,12 @@ pub fn gh_pr_diff(pr_number: u64, repo_root: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// Whether `gh pr diff` stderr says GitHub refused to render the diff.
-///
-/// GitHub caps the diff endpoint by file count (300) and by size, and the cap
-/// has nothing to do with how many lines changed: a few thousand lines spread
-/// over more than 300 files is refused, as is a small change to one huge file.
 fn gh_diff_too_large(stderr: &str) -> bool {
     stderr.contains("HTTP 406")
         || stderr.contains("too_large")
         || stderr.contains("exceeded the maximum number")
 }
 
-/// A PR the diff endpoint refused: build the diff from the local checkout, and
-/// only if that cannot work (no usable `origin`, a shallow clone with no merge
-/// base) clone the repo into a temp dir.
 fn gh_pr_diff_too_large_fallback(pr_number: u64, repo_root: &str) -> Result<String> {
     let local = gh_pr_diff_via_local_git(pr_number, repo_root);
     let Err(local_err) = local else {
@@ -1650,9 +1511,6 @@ fn gh_pr_diff_via_local_git(pr_number: u64, repo_root: &str) -> Result<String> {
     git_merge_base_diff(repo_root, base_sha, head_sha)
 }
 
-/// `git diff base...head`: against the merge base, which is what GitHub's
-/// Files changed view shows. A two-dot diff against the base tip would also
-/// show the base branch's own newer commits, reversed.
 fn git_merge_base_diff(repo_root: &str, base: &str, head: &str) -> Result<String> {
     let unified_arg = format!("--unified={}", crate::git::DEFAULT_CONTEXT_LINES);
     let range = format!("{base}...{head}");
@@ -1668,8 +1526,6 @@ fn git_merge_base_diff(repo_root: &str, base: &str, head: &str) -> Result<String
     Ok(String::from_utf8_lossy(&diff.stdout).to_string())
 }
 
-/// Base and head commit SHAs for a PR (from `gh pr view`). Works for merged PRs and
-/// deleted head branches — unlike branch names, which may no longer exist on origin.
 pub fn gh_pr_commit_shas_remote(owner: &str, repo: &str, number: u64) -> Result<(String, String)> {
     let repo_slug = format!("{}/{}", owner, repo);
     let output = Command::new("gh")
@@ -1706,8 +1562,6 @@ pub fn gh_pr_commit_shas_remote(owner: &str, repo: &str, number: u64) -> Result<
     Ok((base_sha.to_string(), head_sha.to_string()))
 }
 
-/// Fallback for large PRs: shallow-clone the repo into a temp dir, fetch both
-/// commits by SHA, and produce the diff locally. The temp dir is cleaned up automatically.
 fn gh_pr_diff_via_clone(owner: &str, repo: &str, number: u64) -> Result<String> {
     let (base_sha, head_sha) = gh_pr_commit_shas_remote(owner, repo, number)?;
     let repo_url = format!("https://github.com/{}/{}.git", owner, repo);
@@ -1781,7 +1635,6 @@ fn gh_pr_diff_via_clone(owner: &str, repo: &str, number: u64) -> Result<String> 
     Ok(String::from_utf8_lossy(&diff.stdout).to_string())
 }
 
-/// Raw contents of `path` at `git_ref` on GitHub, capped at `max_bytes`.
 pub fn gh_file_at_ref(
     repo_slug: &str,
     path: &str,
@@ -1819,8 +1672,6 @@ pub fn gh_file_at_ref(
     Ok(output.stdout)
 }
 
-/// Get PR metadata (base branch, head branch) via `gh pr view --repo`.
-/// Returns (base_ref_name, head_ref_name).
 pub fn gh_pr_metadata_remote(owner: &str, repo: &str, number: u64) -> Result<(String, String)> {
     let repo_slug = format!("{}/{}", owner, repo);
     let output = Command::new("gh")
@@ -1852,12 +1703,6 @@ pub fn gh_pr_metadata_remote(owner: &str, repo: &str, number: u64) -> Result<(St
     Ok((base.to_string(), head.to_string()))
 }
 
-/// Run `gh stack view --json` (github/gh-stack extension) for the repo at
-/// `repo_root` and return its stdout.
-///
-/// A non-zero exit is an expected steady state — the branch may not be in a
-/// stack, or the extension may not be installed — so `gh`'s stderr diagnostic is
-/// returned as the error message and surfaced to the user as the reason.
 pub fn gh_stack_view_json(repo_root: &str) -> Result<String> {
     let output = Command::new("gh")
         .args(["stack", "view", "--json"])
@@ -1883,9 +1728,6 @@ pub fn gh_stack_view_json(repo_root: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// Open PRs of `owner/repo` with just the refs needed to walk a stack chain
-/// (`gh pr list --json number,url,headRefName,baseRefName`). Blocking; callers
-/// run it on a worker thread.
 pub fn gh_open_pr_refs_json(repo_slug: &str) -> Result<String> {
     let output = Command::new("gh")
         .args([
@@ -1911,7 +1753,6 @@ pub fn gh_open_pr_refs_json(repo_slug: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// Fetch PR overview data for a remote repo (no local clone needed).
 pub fn gh_pr_overview_remote(owner: &str, repo: &str, number: u64) -> Option<PrOverviewData> {
     let repo_slug = format!("{}/{}", owner, repo);
     let view_output = Command::new("gh")
@@ -1965,7 +1806,6 @@ pub fn gh_pr_overview_remote(owner: &str, repo: &str, number: u64) -> Option<PrO
     })
 }
 
-/// Fetch PR comments for a remote repo (no local clone needed).
 pub fn gh_pr_comments_remote(owner: &str, repo: &str, pr: u64) -> Result<Vec<GitHubComment>> {
     let output = Command::new("gh")
         .args([
@@ -2012,7 +1852,6 @@ pub fn gh_pr_comments_remote(owner: &str, repo: &str, pr: u64) -> Result<Vec<Git
     Ok(all_comments)
 }
 
-/// Response from GraphQL review threads query
 #[derive(Debug, Deserialize)]
 struct ReviewThreadsResponse {
     data: ReviewThreadsData,
@@ -2071,15 +1910,12 @@ struct ReviewThreadComment {
     database_id: Option<u64>,
 }
 
-/// GitHub review thread state keyed by REST review comment ID.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReviewThreadState {
     pub resolved: bool,
     pub outdated: bool,
 }
 
-/// Fetch review thread state for a PR (local repo).
-/// Returns a map of comment_id -> thread state for all review-thread comments.
 pub fn gh_pr_review_threads(
     owner: &str,
     repo: &str,
@@ -2105,10 +1941,6 @@ pub fn gh_pr_review_threads(
     parse_review_threads_response(&stdout)
 }
 
-/// Run two independent closures concurrently and return both results.
-///
-/// Used so REST comments and GraphQL review-threads (and similar gh pairs)
-/// overlap instead of stacking ~2.5–3 s of sequential CLI time.
 pub(crate) fn run_parallel<A, B>(
     left: impl FnOnce() -> A + Send,
     right: impl FnOnce() -> B + Send,
@@ -2131,13 +1963,6 @@ where
     })
 }
 
-/// Cached PR comment sync bundle (hover-prefetch warming).
-///
-/// Keyed by (owner, repo, pr); 60s TTL; failures never cached. The two gh calls
-/// (REST comments + GraphQL review threads) cost ~2.5–3 s sequentially — they
-/// run in parallel here, and the sidebar hover prefetch warms this cache so the
-/// post-open `pull_github_comments` is served from memory instead of the
-/// network.
 pub struct PrCommentBundle {
     pub comments: Vec<GitHubComment>,
     pub threads: HashMap<u64, ReviewThreadState>,
@@ -2196,8 +2021,6 @@ impl PrCommentsCache {
 
 static PR_COMMENTS_CACHE: OnceLock<PrCommentsCache> = OnceLock::new();
 
-/// Fetch REST comments + GraphQL review-thread state in parallel.
-/// `repo_root = None` uses the remote variants (no local clone needed).
 pub fn fetch_pr_comment_bundle(
     owner: &str,
     repo: &str,
@@ -2220,10 +2043,6 @@ pub fn fetch_pr_comment_bundle(
     })
 }
 
-/// Fetch (and cache) the PR comment sync bundle: REST comments + GraphQL
-///
-/// review-thread state. `repo_root = None` uses the remote variants (no local
-/// clone needed). A warm cache makes `sync_github_comments` network-free.
 pub fn gh_pr_comment_bundle_cached(
     owner: &str,
     repo: &str,
@@ -2243,9 +2062,6 @@ pub fn gh_pr_comment_bundle_cached(
     Ok(bundle)
 }
 
-/// Drop all cached PR comment bundles. Called on push: a comment pushed while
-/// the 60 s TTL is warm would otherwise be absent from the stale bundle and
-/// dropped from `github-comments.json` on the next pull.
 pub fn invalidate_pr_comments_cache() {
     if let Some(cache) = PR_COMMENTS_CACHE.get() {
         if let Ok(mut g) = cache.inner.lock() {
@@ -2254,8 +2070,6 @@ pub fn invalidate_pr_comments_cache() {
     }
 }
 
-/// Head oid of a remote PR (no local clone needed) — the staleness baseline
-/// for remote tabs.
 pub fn gh_pr_head_oid_remote(owner: &str, repo: &str, pr: u64) -> Result<String> {
     let remote = format!("{owner}/{repo}");
     let output = Command::new("gh")
@@ -2283,7 +2097,6 @@ pub fn gh_pr_head_oid_remote(owner: &str, repo: &str, pr: u64) -> Result<String>
     Ok(oid)
 }
 
-/// Fetch review thread state for a remote PR (no local clone needed).
 pub fn gh_pr_review_threads_remote(
     owner: &str,
     repo: &str,
@@ -2307,7 +2120,6 @@ pub fn gh_pr_review_threads_remote(
     parse_review_threads_response(&stdout)
 }
 
-/// Parse the GraphQL response into a comment_id -> review thread state map.
 fn parse_review_threads_response(json: &str) -> Result<HashMap<u64, ReviewThreadState>> {
     let mut state_map = HashMap::new();
     let response: ReviewThreadsResponse = match serde_json::from_str(json) {
@@ -2332,7 +2144,6 @@ fn parse_review_threads_response(json: &str) -> Result<HashMap<u64, ReviewThread
     Ok(state_map)
 }
 
-/// Push a new review comment to a remote PR (no local clone needed).
 pub fn gh_pr_push_comment_remote(
     owner: &str,
     repo: &str,
@@ -2406,21 +2217,14 @@ pub fn gh_pr_push_comment_remote(
     Ok(resp.id)
 }
 
-/// A single comment entry for a batch PR review submission.
 pub struct ReviewBatchEntry {
     pub file: String,
-    /// End line of the anchor (GitHub `line` field).
     pub line: usize,
-    /// Start line when the comment spans multiple lines (GitHub `start_line`).
     pub start_line: Option<usize>,
     pub body: String,
     pub side: String,
 }
 
-/// Submit a batch PR review with multiple comments in one API call.
-///
-/// `comments` is a slice of `ReviewBatchEntry`. Marks all included comments as synced
-/// (no individual comment IDs are returned by the review API).
 pub fn gh_pr_submit_review(
     owner: &str,
     repo: &str,
@@ -2470,7 +2274,6 @@ pub fn gh_pr_submit_review(
     )
 }
 
-/// The body of one `POST /pulls/{pr}/reviews` call.
 struct ReviewSubmission<'a> {
     commit_id: &'a str,
     event: &'a str,
@@ -2497,8 +2300,6 @@ fn pr_review_payload_json(
     payload
 }
 
-/// One entry of a review's `comments` array, as `POST /pulls/{pr}/reviews`
-/// takes it.
 fn review_comment_json(entry: &ReviewBatchEntry) -> serde_json::Value {
     let mut obj = serde_json::json!({
         "path": entry.file,
@@ -2562,7 +2363,6 @@ fn post_pr_review(
     Ok(())
 }
 
-/// Submit a batch PR review with multiple comments on a remote PR (no local repo required).
 pub fn gh_pr_submit_review_remote(
     owner: &str,
     repo: &str,
@@ -2613,8 +2413,6 @@ pub fn gh_pr_submit_review_remote(
     )
 }
 
-/// Post a general comment on a PR (not attached to any file/line).
-/// Uses the Issues API — PRs are issues in GitHub.
 pub fn gh_pr_general_comment(
     owner: &str,
     repo: &str,
@@ -2647,7 +2445,6 @@ pub fn gh_pr_general_comment(
     Ok(resp.id)
 }
 
-/// Post a general comment on a remote PR (no local repo required).
 pub fn gh_pr_general_comment_remote(owner: &str, repo: &str, pr: u64, body: &str) -> Result<u64> {
     let output = Command::new("gh")
         .args([
@@ -2687,45 +2484,26 @@ pub struct PrOverviewFull {
     pub head_ref_name: String,
     pub base_ref_name: String,
     pub labels: Vec<String>,
-    /// GitHub's merge-box verdict: `CLEAN`, `BEHIND`, `BLOCKED`, `DIRTY`,
-    /// `UNSTABLE`, `HAS_HOOKS`, `DRAFT`, `UNKNOWN`.
     pub merge_state_status: Option<String>,
-    /// Head commit the PR points at now. The desktop merge pins to the reviewed
-    /// diff's head when one is on screen, and to this only otherwise (ADR 0040).
     pub head_ref_oid: String,
-    /// Head branch lives in a fork. Branch delete/restore is offered only for
-    /// same-repo PRs (ADR 0040).
     pub is_cross_repository: bool,
-    /// Merge method of a pending auto-merge (`MERGE`, `SQUASH`, `REBASE`).
     pub auto_merge_method: Option<String>,
-    /// ISO-8601 time the PR was opened. `gh pr view --json` has no timeline,
-    /// so "opened N ago" and the opening activity event are built from this
-    /// instead of a timeline query (ADR 0026).
     pub created_at: Option<String>,
-    /// Reviews requested and not yet submitted. GitHub drops a request once
-    /// the reviewer submits, and adds it back on a re-request.
     pub review_requests: Vec<PrReviewRequest>,
-    /// Commits on the PR, counted from the `commits` list `gh` returns.
     pub commit_count: usize,
 }
 
-/// One pending review request: a user, or a team named by its `org/slug`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrReviewRequest {
     pub reviewer: String,
     pub is_team: bool,
 }
 
-/// A person on the PR's reviewer list, folded from pending requests and
-/// submitted reviews.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrReviewer {
     pub reviewer: String,
     pub is_team: bool,
-    /// Their review currently has a pending request (first ask or re-ask).
     pub requested: bool,
-    /// State of the review that counts for them (`APPROVED`,
-    /// `CHANGES_REQUESTED`, `DISMISSED`, `COMMENTED`); `None` until they review.
     pub state: Option<String>,
 }
 
@@ -2751,18 +2529,12 @@ pub struct CheckRun {
     pub status: String,
     pub conclusion: String,
     pub url: Option<String>,
-    /// ISO-8601 start/end. `gh` reports a not-yet-reached time as Go's zero
-    /// time; that parses to `None`, not to year 1.
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
-    /// Status-context text, e.g. a deploy preview's "Ready". It is what a
-    /// check without timings shows in place of a duration.
     pub description: Option<String>,
 }
 
 impl CheckRun {
-    /// Wall time of a finished check. `None` while it runs, when either time
-    /// is missing, or when the clock order is inverted.
     pub fn duration_secs(&self) -> Option<u64> {
         let start = crate::review_queue::parse_github_updated_at(self.started_at.as_deref()?)?;
         let end = crate::review_queue::parse_github_updated_at(self.completed_at.as_deref()?)?;
@@ -2770,7 +2542,6 @@ impl CheckRun {
     }
 }
 
-/// Pure parser for `gh pr view --json number,title,state,isDraft,author,reviewDecision,mergeable,headRefName,baseRefName,labels,url` output.
 pub fn parse_pr_overview(json: &str) -> Result<PrOverviewFull> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid PR overview JSON")?;
     Ok(PrOverviewFull {
@@ -2812,8 +2583,6 @@ pub fn parse_pr_overview(json: &str) -> Result<PrOverviewFull> {
     })
 }
 
-/// `gh` flattens a requested reviewer to `{__typename, login}` for a user or
-/// bot and `{__typename, name, slug}` for a team, where `slug` is `org/slug`.
 fn parse_review_request(r: &serde_json::Value) -> Option<PrReviewRequest> {
     let is_team = r["__typename"].as_str() == Some("Team");
     let reviewer = non_empty_str(&r["login"])
@@ -2822,14 +2591,6 @@ fn parse_review_request(r: &serde_json::Value) -> Option<PrReviewRequest> {
     Some(PrReviewRequest { reviewer, is_team })
 }
 
-/// Fold pending requests and submitted reviews into one reviewer list:
-/// requested reviewers first in request order, then everyone else who
-/// reviewed, in order of their first review. The PR author's own reviews are
-/// replies on their PR, not a review of it, so they are left out.
-///
-/// The state that counts is the reviewer's latest approve/request-changes/
-/// dismiss; a later plain comment does not undo an approval on GitHub either.
-/// Someone who only commented shows `COMMENTED`.
 pub fn pr_reviewers(
     author: &str,
     requests: &[PrReviewRequest],
@@ -2879,7 +2640,6 @@ fn non_empty_str(v: &serde_json::Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(|s| s.to_string())
 }
 
-/// Pure parser for `gh pr view --json comments` output (the wrapping object).
 pub fn parse_pr_comments(json: &str) -> Result<Vec<PrComment>> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid comments JSON")?;
     let arr = v["comments"].as_array().cloned().unwrap_or_default();
@@ -2894,7 +2654,6 @@ pub fn parse_pr_comments(json: &str) -> Result<Vec<PrComment>> {
         .collect())
 }
 
-/// Pure parser for `gh pr view --json reviews` output (the wrapping object).
 pub fn parse_pr_reviews(json: &str) -> Result<Vec<PrReview>> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid reviews JSON")?;
     let arr = v["reviews"].as_array().cloned().unwrap_or_default();
@@ -2909,7 +2668,6 @@ pub fn parse_pr_reviews(json: &str) -> Result<Vec<PrReview>> {
         .collect())
 }
 
-/// Pure parser for `gh pr checks --json name,state,bucket,link,startedAt,completedAt,description` output.
 pub fn parse_pr_checks(json: &str) -> Result<Vec<CheckRun>> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid checks JSON")?;
     let arr = v.as_array().cloned().unwrap_or_default();
@@ -2948,19 +2706,10 @@ pub fn parse_pr_checks(json: &str) -> Result<Vec<CheckRun>> {
         .collect())
 }
 
-/// `gh` serializes an unset check time as Go's zero time rather than null.
 fn check_time(v: &serde_json::Value) -> Option<String> {
     non_empty_str(v).filter(|s| !s.starts_with("0001-01-01"))
 }
 
-/// Fetch the list of commits on a remote PR (no local clone required).
-///
-/// Returns commits in reverse-chronological order (newest first), capped at
-/// `limit`, each with its diffstat — see [`PR_COMMITS_GRAPHQL`] for why this one
-/// listing is GraphQL rather than `gh pr view --json commits`.
-///
-/// On any failure (gh unavailable, no auth, etc.) returns an empty list so the
-/// caller degrades gracefully.
 pub fn gh_pr_commits_remote(
     owner: &str,
     repo: &str,
@@ -2989,23 +2738,12 @@ pub fn gh_pr_commits_remote(
     parse_pr_commits_graphql(&output.stdout, limit).unwrap_or_default()
 }
 
-/// Combined overview + conversation-comments + reviews for a remote PR, in
-/// ONE `gh pr view --json` subprocess. Collapses three separate `gh pr view`
-/// calls (`gh_pr_overview_remote_full` + `gh_pr_comments_overview` +
-/// `gh_pr_reviews`) into one GraphQL-backed call — verified empirically that
-/// requesting `comments`/`reviews` alongside other fields returns byte-identical
-/// data to requesting them alone.
-///
-/// `gh pr checks` (CI status) is intentionally NOT folded in here — it's a
-/// different `gh` subcommand and must stay a separate call (`gh_pr_checks_remote`).
 pub struct PrStatusBundle {
     pub overview: PrOverviewFull,
     pub comments: Vec<PrComment>,
     pub reviews: Vec<PrReview>,
 }
 
-/// Fetch overview + comments + reviews for a remote PR in one `gh pr view` call.
-/// No local clone required.
 pub fn gh_pr_status_remote(owner: &str, repo: &str, number: u64) -> Result<PrStatusBundle> {
     let repo_slug = format!("{}/{}", owner, repo);
     let output = Command::new("gh")
@@ -3035,7 +2773,6 @@ pub fn gh_pr_status_remote(owner: &str, repo: &str, number: u64) -> Result<PrSta
     })
 }
 
-/// Fetch CI check runs for a remote PR.
 pub fn gh_pr_checks_remote(owner: &str, repo: &str, number: u64) -> Result<Vec<CheckRun>> {
     let repo_slug = format!("{}/{}", owner, repo);
     let output = Command::new("gh")
@@ -3056,14 +2793,6 @@ pub fn gh_pr_checks_remote(owner: &str, repo: &str, number: u64) -> Result<Vec<C
     parse_pr_checks(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// Parse a git remote URL into `(owner, repo)` without making any network call.
-///
-/// Handles:
-/// - HTTPS:  `https://github.com/owner/repo[.git]`
-/// - SSH:    `git@github.com:owner/repo[.git]`
-/// - ssh://: `ssh://git@github.com/owner/repo[.git]`
-///
-/// Returns `None` if the URL cannot be parsed into at least two path components.
 pub fn parse_remote_url(url: &str) -> Option<(String, String)> {
     let url = url.trim();
 
@@ -3088,7 +2817,6 @@ pub fn parse_remote_url(url: &str) -> Option<(String, String)> {
     parse_path_components(path)
 }
 
-/// Split `owner/repo[.git]` path into `(owner, repo)`.
 fn parse_path_components(path: &str) -> Option<(String, String)> {
     let path = path.strip_suffix(".git").unwrap_or(path);
     let path = path.trim_start_matches('/');
@@ -3098,10 +2826,6 @@ fn parse_path_components(path: &str) -> Option<(String, String)> {
     Some((owner, repo))
 }
 
-/// Parse `(owner, repo)` from the `origin` remote of the given repo root.
-///
-/// Runs `git -C <repo_root> remote get-url origin`. Returns `None` if the
-/// remote is absent, unreachable, or the URL cannot be parsed.
 pub fn parse_origin_remote(repo_root: &str) -> Option<(String, String)> {
     let out = Command::new("git")
         .args(["remote", "get-url", "origin"])
@@ -3115,14 +2839,6 @@ pub fn parse_origin_remote(repo_root: &str) -> Option<(String, String)> {
     parse_remote_url(&url)
 }
 
-/// Derive the canonical owner/repo slug for a local clone, matching the slug
-/// produced by `er --remote` for the same repository.
-///
-/// Parses `(owner, repo)` from `origin`, then slugifies `"owner/repo"` using
-/// the same `crate::storage::slug_branch` function the storage layer uses, so a
-/// local clone and a remote session always resolve the same directory name.
-///
-/// Returns `None` when the origin remote is absent or unparseable.
 pub fn canonical_owner_repo_slug(repo_root: &str) -> Option<String> {
     let (owner, repo) = parse_origin_remote(repo_root)?;
     Some(crate::storage::slug_branch(
@@ -3130,7 +2846,6 @@ pub fn canonical_owner_repo_slug(repo_root: &str) -> Option<String> {
     ))
 }
 
-/// Push a reply to an existing review comment on a remote PR.
 pub fn gh_pr_reply_comment_remote(
     owner: &str,
     repo: &str,
@@ -3164,7 +2879,6 @@ pub fn gh_pr_reply_comment_remote(
     Ok(resp.id)
 }
 
-/// Login of the authenticated `gh` user, if available.
 pub fn gh_current_login() -> Option<String> {
     let output = Command::new("gh")
         .args(["api", "user", "--jq", ".login"])
@@ -3181,9 +2895,6 @@ pub fn gh_current_login() -> Option<String> {
     }
 }
 
-/// List PRs for a repo with fields needed by [`crate::review_queue`].
-///
-/// `state` is passed to `gh pr list --state` (`open`, `closed`, `merged`, `all`).
 pub fn gh_pr_list_queue(
     owner: &str,
     repo: &str,
@@ -3215,7 +2926,6 @@ pub fn gh_pr_list_queue(
     parse_pr_list_queue(&String::from_utf8_lossy(&output.stdout), me.as_deref())
 }
 
-/// Pure parser for `gh pr list --json …` review-queue payloads.
 pub fn parse_pr_list_queue(
     json: &str,
     current_login: Option<&str>,
@@ -3326,7 +3036,6 @@ pub fn parse_pr_list_queue(
         .collect())
 }
 
-/// Production-vs-noise line stats for a remote PR (fetches `gh pr diff`).
 pub fn gh_pr_prod_diff_stats(
     owner: &str,
     repo: &str,
@@ -3336,7 +3045,6 @@ pub fn gh_pr_prod_diff_stats(
     Ok(crate::git::ProdDiffStats::from_raw_diff(&raw))
 }
 
-/// Whether a CI check run counts as failing.
 pub fn check_run_is_failing(check: &CheckRun) -> bool {
     let conclusion = check.conclusion.to_ascii_lowercase();
     matches!(
@@ -3352,7 +3060,6 @@ pub fn check_run_is_failing(check: &CheckRun) -> bool {
     )
 }
 
-/// Aggregate CI state for a PR from `gh pr checks` results.
 pub fn summarize_checks_state(checks: &[CheckRun]) -> &'static str {
     if checks.is_empty() {
         return "unknown";
@@ -3375,13 +3082,11 @@ fn check_run_is_pending(c: &CheckRun) -> bool {
     ) || matches!(conclusion.as_str(), "pending" | "in_progress" | "queued")
 }
 
-/// Fetch checks and return rollup state for a remote PR.
 pub fn gh_pr_checks_state_remote(owner: &str, repo: &str, number: u64) -> Result<&'static str> {
     let checks = gh_pr_checks_remote(owner, repo, number)?;
     Ok(summarize_checks_state(&checks))
 }
 
-/// Thread-level addressing summary (resolved / outdated / open).
 pub fn summarize_thread_addressing_from_graphql(
     json: &str,
 ) -> crate::review_queue::ThreadAddressingSummary {
@@ -3400,10 +3105,6 @@ pub fn summarize_thread_addressing_from_graphql(
     crate::review_queue::ThreadAddressingSummary::from_thread_flags(&flags)
 }
 
-/// Fetch review threads and summarize whether feedback is already addressed.
-///
-/// Paginates GraphQL `reviewThreads` (100/page, up to 10 pages). If more threads
-/// remain after the cap, `truncated` is set and `all_addressed` is forced false.
 pub fn gh_pr_thread_addressing_remote(
     owner: &str,
     repo: &str,
@@ -3470,7 +3171,6 @@ pub fn gh_pr_thread_addressing_remote(
     )
 }
 
-/// Owner/repo slug used for managed PR buckets (`owner-repo`).
 pub fn owner_repo_storage_slug(owner: &str, repo: &str) -> String {
     crate::storage::slug_branch(&format!("{}/{}", owner, repo).to_lowercase())
 }
@@ -4401,8 +4101,6 @@ mod tests {
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
 
-    /// A clone whose origin had a `stack-base` branch that was then deleted —
-    /// a stacked PR's base after it merged. Returns (tempdir, clone, base sha).
     fn clone_with_deleted_base() -> (tempfile::TempDir, std::path::PathBuf, String) {
         let dir = tempfile::tempdir().unwrap();
         let origin = dir.path().join("origin.git");
