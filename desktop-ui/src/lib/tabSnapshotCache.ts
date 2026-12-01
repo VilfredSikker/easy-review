@@ -1,6 +1,5 @@
 import type { AppSnapshot, TabSummary } from "./types";
 
-/** Max tab snapshots kept for instant revisit. Matches backend sent-files cap. */
 export const TAB_SNAPSHOT_CACHE_CAP = 8;
 
 export type TabCacheEntry = {
@@ -11,14 +10,6 @@ export type TabCacheEntry = {
 
 type TabCacheIdentity = Pick<TabSummary, "idx" | "repo_root" | "kind" | "branch" | "pr_number">;
 
-/**
- * Stable per-tab key. Includes kind + branch so closing tab 0 cannot make the
- * remaining local-branch tab reuse the closed slot (idx is compacted).
- * Mode lives on the snapshot, not the key — last visit of that tab wins.
- * A PR tab keys on its number alone: its branch starts as the `pr/<N>`
- * placeholder and is renamed once GitHub reports the head, and a key that
- * moved with it made every later poll look like it came from another tab.
- */
 export function tabSnapshotCacheKeyFromTab(tab: TabCacheIdentity): string {
   const branch = tab.pr_number != null ? "" : (tab.branch ?? "");
   return `${tab.idx}|${tab.repo_root}|${tab.kind}|${branch}|${tab.pr_number ?? ""}`;
@@ -50,12 +41,6 @@ export function openTabCacheKeys(snap: AppSnapshot | null): Set<string> {
   return keys;
 }
 
-/**
- * Keep the live app-wide chrome (tab strip, project lists, inbox) while
- * painting a cached diff. The inbox is global state: a cached entry may be
- * minutes old, and repainting its items would flash read/cleared
- * notifications back onto the screen on every tab switch.
- */
 export function applyCachedTabSnapshot(
   cached: AppSnapshot,
   live: AppSnapshot,
@@ -75,7 +60,6 @@ export function applyCachedTabSnapshot(
   };
 }
 
-/** Drop a command snapshot that belongs to a different tab than the one painted. */
 export function shouldDropCommandSnapshot(
   painted: AppSnapshot | null,
   incoming: AppSnapshot,
@@ -110,7 +94,6 @@ export class TabSnapshotCache {
     return entry.snapshot;
   }
 
-  /** Read without LRU bump or change_token eviction. */
   peek(key: string): AppSnapshot | null {
     return this.entries.find((e) => e.key === key)?.snapshot ?? null;
   }
@@ -135,7 +118,6 @@ export class TabSnapshotCache {
     this.entries = this.entries.filter((e) => e.key !== key);
   }
 
-  /** Drop entries whose tabs are no longer open. */
   retain(openKeys: Set<string>): void {
     this.entries = this.entries.filter((e) => openKeys.has(e.key));
   }
@@ -144,7 +126,6 @@ export class TabSnapshotCache {
     return this.entries.length;
   }
 
-  /** Test helper. */
   keys(): string[] {
     return this.entries.map((e) => e.key);
   }

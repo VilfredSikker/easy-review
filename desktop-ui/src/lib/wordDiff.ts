@@ -1,11 +1,3 @@
-/**
- * Token-level diff for highlighting intra-line changes between a paired
- * deletion + addition. LCS-based — naive O(n*m) DP, fine for short lines.
- *
- * Tokens are runs of whitespace or runs of non-whitespace. This keeps the
- * implementation simple while producing readable highlights for typical
- * code edits (variable renames, literal changes, signature tweaks).
- */
 
 export interface Span {
   text: string;
@@ -21,7 +13,6 @@ const MAX_TOKENS = 200;
 const CACHE_LIMIT = 1000;
 const cache = new Map<string, WordDiffResult>();
 
-/** Split into runs of whitespace / non-whitespace. Empty input → []. */
 function tokenize(s: string): string[] {
   if (!s) return [];
   const out: string[] = [];
@@ -31,7 +22,6 @@ function tokenize(s: string): string[] {
   return out;
 }
 
-/** Collapse adjacent same-`changed` spans for cleaner DOM output. */
 function coalesce(spans: Span[]): Span[] {
   if (spans.length <= 1) return spans;
   const out: Span[] = [];
@@ -46,7 +36,6 @@ function coalesce(spans: Span[]): Span[] {
   return out;
 }
 
-/** Build the LCS DP table for tokens. */
 function lcsTable(a: string[], b: string[]): Uint16Array {
   const n = a.length;
   const m = b.length;
@@ -66,7 +55,6 @@ function lcsTable(a: string[], b: string[]): Uint16Array {
   return dp;
 }
 
-/** Walk the DP table to emit spans for both sides. */
 function walk(a: string[], b: string[], dp: Uint16Array): WordDiffResult {
   const n = a.length;
   const m = b.length;
@@ -137,7 +125,6 @@ export function wordDiff(oldText: string, newText: string): WordDiffResult {
   return result;
 }
 
-/** Test helper — clear the memoization cache. */
 export function _clearWordDiffCache(): void {
   cache.clear();
 }

@@ -2,24 +2,15 @@ import { parseMarkdown, renderInline } from "./markdown";
 import { filesByPillar } from "./pillarFiles";
 import type { FileSnapshot, PillarSnapshot } from "./types";
 
-/** What the render model needs to place one pillar-header row. */
 export interface PillarHeaderSpec {
   pillarId: string;
-  /** 1-based position in the tour. */
   index: number;
   total: number;
   title: string;
   narrativeMarkdown: string;
-  /** The drawn file the header sits above; null puts it after every file. */
   anchorPath: string | null;
 }
 
-/**
- * One header per pillar, anchored on the first file that pillar owns. Ownership
- * follows `filesByPillar` (first claim wins), which is also how the Tour orders
- * files, so each header lands directly above its own files. A pillar with no
- * drawn file borrows the next pillar's anchor, keeping headers in tour order.
- */
 export function pillarHeaderSpecs(
   pillars: readonly PillarSnapshot[],
   files: readonly FileSnapshot[],
@@ -45,11 +36,6 @@ export function pillarHeaderSpecs(
   return specs;
 }
 
-/**
- * The pillar being read: the last header at or above `readingLinePx` (row
- * space). Above the first header the first pillar is active, so the rail never
- * shows nothing expanded.
- */
 export function activePillarAt(
   pillarStartRow: ReadonlyMap<string, number>,
   cumulativeOffsets: readonly number[],
@@ -73,33 +59,24 @@ export function activePillarAt(
   return best ?? first;
 }
 
-/**
- * The row to scroll to when moving on to the file whose header is `fileRow`.
- * The first file of a pillar sits under that pillar's header, and landing on
- * the file would put the pillar's narrative above the viewport.
- */
 export function fileEntryRow(rows: readonly { type: string }[], fileRow: number): number {
   let row = fileRow;
   while (row > 0 && rows[row - 1]?.type === "pillar-header") row--;
   return row;
 }
 
-/** Pillar ids in reading order. */
 export function pillarOrder(pillarStartRow: ReadonlyMap<string, number>): string[] {
   return [...pillarStartRow.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
 }
 
-/** The pillar after `current`; stays on the last one, as the prototype does. */
 export function nextPillarId(order: readonly string[], current: string | null): string | null {
   if (order.length === 0) return null;
   const i = current === null ? -1 : order.indexOf(current);
   return order[Math.min(order.length - 1, i + 1)];
 }
 
-/** A rail row: a pillar's file, or a related file nested under it. */
 export interface RailFile {
   file: FileSnapshot;
-  /** Related-file kind (test, style, story, snapshot); null for a primary. */
   relatedKind: string | null;
 }
 
@@ -112,11 +89,6 @@ export interface RailPillar {
   files: RailFile[];
 }
 
-/**
- * The rail's pillars with their files in reading order. Counts come from the
- * snapshot, which owns them across views (ADR 0025); files a pillar shares
- * with an earlier one appear only under the first, matching the column.
- */
 export function railPillars(
   pillars: readonly PillarSnapshot[],
   files: readonly FileSnapshot[],
@@ -150,17 +122,10 @@ export function railPillars(
   });
 }
 
-/** Two-digit progress count, as the rail prints it (`03/12`). */
 export function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/**
- * The diff path a narrative reference names, or null. Accepts the full path,
- * a `./` or `/` prefix, a `:line` or `#L…` suffix, or a trailing path suffix
- * (a basename) when exactly one drawn file ends with it. Anything else stays
- * plain text: a reference must point into this diff, never outside it.
- */
 export function resolveDiffPath(target: string, paths: readonly string[]): string | null {
   const t = target
     .trim()
@@ -177,12 +142,6 @@ const decodeEntities = (s: string) =>
 const encodeAttr = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/**
- * Turns file references in already-rendered inline HTML into `.ref` links that
- * carry `data-goto`. Two forms count: a markdown link whose target is a diff
- * path (`[schema](db/schema.sql)`, left literal by the inline renderer, which
- * only links http URLs) and a code span naming one (`` `schema.sql` ``).
- */
 export function linkFileRefs(html: string, paths: readonly string[]): string {
   return html.replace(
     /\[([^\]]+)\]\(([^)\s]+)\)|<code>([^<]+)<\/code>/g,
@@ -196,12 +155,6 @@ export function linkFileRefs(html: string, paths: readonly string[]): string {
   );
 }
 
-/**
- * A pillar narrative as HTML with its file references linked. Every text run
- * goes through `renderInline`, which escapes it first, and code blocks are
- * escaped here; `linkFileRefs` adds anchors only, with escaped attributes.
- * Tables and heading levels collapse to paragraphs: a narrative is prose.
- */
 export function narrativeHtml(markdown: string, paths: readonly string[]): string {
   const inline = (s: string) => linkFileRefs(renderInline(s), paths);
   const list = (tag: "ul" | "ol", items: string[]) =>

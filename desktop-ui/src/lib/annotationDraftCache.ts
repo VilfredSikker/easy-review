@@ -9,7 +9,6 @@ export interface AnnotationDraft {
   showReply: boolean;
 }
 
-/** Review-owned drafts outlive virtualized annotation cards. */
 export class AnnotationDraftCache {
   private drafts = new Map<string, AnnotationDraft>();
 

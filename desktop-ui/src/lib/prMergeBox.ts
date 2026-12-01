@@ -1,22 +1,14 @@
-/**
- * Pure view-model for the GitHub card's merge box: what GitHub's PR page shows
- * under the checks (headline, merge button, update branch, delete/restore
- * branch) plus the overflow menu. Kept out of the component so every state is
- * unit-tested away from the DOM.
- */
 import type { GithubStatusSnapshot } from "$lib/types";
 import { countChecks } from "$lib/checkCounts";
 
 export type MergeMethod = "merge" | "squash" | "rebase";
 export type MergeBoxTone = "ok" | "warn" | "danger" | "muted" | "merged";
 
-/** Mirrors `PrActionRequest` in `crates/er-desktop/src/gh_pr_actions.rs`. */
 export type PrActionRequest =
   | {
       kind: "merge";
       method: MergeMethod;
       auto: boolean;
-      /** Merge now past unmet requirements (`gh pr merge --admin`). */
       admin: boolean;
       expected_head: string;
       delete_branch: boolean;
@@ -35,7 +27,6 @@ export type PrActionKind = PrActionRequest["kind"];
 export interface MenuItem {
   action: Exclude<PrActionRequest, { kind: "merge" }>;
   label: string;
-  /** Asks for a second click before it runs. */
   destructive: boolean;
 }
 
@@ -44,25 +35,15 @@ export interface MergeBoxModel {
   tone: MergeBoxTone;
   headline: string;
   detail: string | null;
-  /** False hides every write action (READ / TRIAGE access). */
   canWrite: boolean;
-  /** Empty on a merge-queue base, where the queue picks the method. */
   methods: MergeMethod[];
-  /** The base has a merge queue: merging only enqueues the PR. */
   mergeQueue: boolean;
-  /** The merge button: absent when the PR is not open or is a draft. */
   merge: { enabled: boolean; auto: boolean; reason: string | null } | null;
-  /** Offer "Merge without waiting for requirements" (bypass rules). */
   offerBypass: boolean;
-  /** Method of a pending auto-merge. */
   autoMerge: MergeMethod | null;
-  /** Update branch shown as a button (out of date) rather than only in the menu. */
   updateProminent: boolean;
-  /** Offer "Delete branch after merge" — off when GitHub deletes it anyway. */
   offerDeleteOnMerge: boolean;
-  /** Ready for review shown as the primary action for a draft. */
   readyPrimary: boolean;
-  /** Delete / Restore / Reopen shown in the box after merge or close. */
   primaryActions: MenuItem[];
   menu: MenuItem[];
 }
@@ -94,7 +75,6 @@ export function allowedMethods(github: GithubStatusSnapshot): MergeMethod[] {
   return allowed.length > 0 ? allowed : [...METHOD_ORDER];
 }
 
-/** The remembered method when it is still allowed, else the first allowed. */
 export function pickMethod(allowed: MergeMethod[], remembered: string | null): MergeMethod {
   const hit = allowed.find((m) => m === remembered);
   return hit ?? allowed[0] ?? "merge";
@@ -111,7 +91,6 @@ function toMethod(raw: string | null | undefined): MergeMethod | null {
   return m === "merge" || m === "squash" || m === "rebase" ? m : null;
 }
 
-/** Why GitHub blocks the merge, in the order its merge box lists reasons. */
 function blockedReason(github: GithubStatusSnapshot): string {
   if (github.review_decision === "CHANGES_REQUESTED") return "Changes requested";
   if (github.review_decision === "REVIEW_REQUIRED") return "Review required";
@@ -121,10 +100,6 @@ function blockedReason(github: GithubStatusSnapshot): string {
   return "Branch protection rules are not met";
 }
 
-/**
- * The headline detail names the branch, so the button does not. A fork's
- * branch is not ours to delete or restore (ADR 0040).
- */
 function branchItem(github: GithubStatusSnapshot): MenuItem | null {
   if (github.is_cross_repository) return null;
   if (github.head_branch_exists === true) {
@@ -243,7 +218,6 @@ export function mergeBoxModel(github: GithubStatusSnapshot): MergeBoxModel {
   return mergeStateModel(github, open);
 }
 
-/** An open, ready-for-review PR without auto-merge: GitHub's merge state decides. */
 function mergeStateModel(github: GithubStatusSnapshot, open: MergeBoxModel): MergeBoxModel {
   const write = open.canWrite;
   const status = github.merge_state_status ?? (github.mergeable === "CONFLICTING" ? "DIRTY" : null);
@@ -302,13 +276,7 @@ function mergeStateModel(github: GithubStatusSnapshot, open: MergeBoxModel): Mer
 export interface MergeRequestOptions {
   auto: boolean;
   deleteBranch: boolean;
-  /**
-   * Head of the PR diff on screen. The merge is pinned to it when there is
-   * one, so a push after the review makes GitHub refuse the merge (ADR 0040).
-   * A local-branch view has none; the live PR head is pinned.
-   */
   prDiffHeadOid?: string | null;
-  /** Merge now past unmet requirements (`--admin`). */
   bypass?: boolean;
 }
 
@@ -328,13 +296,11 @@ export function mergeRequest(
   };
 }
 
-/** The merge button once the bypass checkbox is applied. */
 export function effectiveMerge(model: MergeBoxModel, bypass: boolean): MergeBoxModel["merge"] {
   if (model.merge && bypass && model.offerBypass) return { enabled: true, auto: false, reason: null };
   return model.merge;
 }
 
-/** Mirrors `PrTarget` in `crates/er-desktop/src/gh_pr_actions.rs`. */
 export interface PrTarget {
   owner: string;
   repo: string;
@@ -345,11 +311,6 @@ export function prTarget(github: GithubStatusSnapshot): PrTarget {
   return { owner: github.owner, repo: github.repo, number: github.number };
 }
 
-/**
- * What the merge lands relative to what is on screen. `blocksMerge` when the
- * PR moved past the reviewed diff: the merge is pinned to that diff's head
- * (see `mergeRequest`), so GitHub would refuse it.
- */
 export function mergeHeadNote(
   github: GithubStatusSnapshot,
   prDiffHeadOid: string | null | undefined,
@@ -374,7 +335,6 @@ export function mergeHeadNote(
   return null;
 }
 
-/** Text of the confirm step for an action that asks twice. */
 export function confirmLabel(action: PrActionRequest, github: GithubStatusSnapshot): string {
   switch (action.kind) {
     case "merge":

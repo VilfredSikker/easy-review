@@ -5,18 +5,6 @@ import { diffNav } from "$lib/stores/diffNav.svelte";
 import { diffPreview } from "$lib/stores/diffPreview.svelte";
 import type { FlatFinding, ThreadSnapshot } from "$lib/types";
 
-/**
- * Scroll an element into view and pulse its outline.
- * Retained for callers that flash arbitrary IDs (not threads/findings).
- *
- * IDs follow the mock conventions:
- * - finding cards: `finding-<id>` (e.g. `finding-medium-1`)
- * - comment threads: `thread-comment-<id>` or just `thread-<id>`
- * - question threads: `thread-question-<id>`
- *
- * `behavior: "auto"` (not "smooth") — smooth scroll through long virtualized
- * lists triggers IntersectionObserver storms during the animation.
- */
 export function jumpTo(id: string): void {
   const el = document.getElementById(id);
   if (!el) return;
@@ -27,12 +15,6 @@ export function jumpTo(id: string): void {
   setTimeout(() => el.classList.remove("flash"), 1300);
 }
 
-/**
- * Navigate to a thread, switching files first if needed. The Rust
- * `select_file` command takes a file index (not a path), so we look up the
- * index from the current snapshot before invoking. Engine sync runs FIRST
- * (reviewed flags, navigation cursor) before the visual scroll.
- */
 export async function navigateToThread(thread: ThreadSnapshot): Promise<void> {
   const snap = app.snapshot;
   if (!snap) return;
@@ -64,9 +46,6 @@ export async function navigateToThread(thread: ThreadSnapshot): Promise<void> {
   }
 }
 
-/**
- * Navigate to a finding, switching files first if needed.
- */
 export async function navigateToFinding(finding: FlatFinding): Promise<void> {
   const snap = app.snapshot;
   if (!snap) return;

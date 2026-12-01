@@ -2,13 +2,6 @@ import type { DiffStaleSnapshot, TriagePriorityFileSnapshot, TriageSnapshot } fr
 import type { PillTone } from "$lib/components/ui/Pill.svelte";
 import { longAge } from "$lib/relativeTime";
 
-/**
- * What the triage card shows before anything is opened, and what its one
- * button does: the pills, the one-line teasers of its collapsed rows, and the
- * verdict-to-command mapping. Everything here is a pure read of the snapshot,
- * so the card's first impression is testable without mounting it.
- */
-
 const VERDICT_LABELS: Record<string, string> = {
   general: "General review",
   expert: "Expert review",
@@ -23,7 +16,6 @@ export function verdictLabel(primary: string): string {
 
 export type TriageGuard = NonNullable<TriageSnapshot["guard"]>;
 
-/** The guard, only when the agent cited where it is checked (ADR 0039). */
 export function evidencedGuard(triage: TriageSnapshot): TriageGuard | null {
   const guard = triage.guard;
   return guard && guard.evidence ? guard : null;
@@ -32,7 +24,6 @@ export function evidencedGuard(triage: TriageSnapshot): TriageGuard | null {
 export interface TriagePill {
   label: string;
   tone: PillTone;
-  /** Hover text; the pill itself stays one or two words. */
   title?: string;
 }
 
@@ -49,10 +40,6 @@ function plural(n: number, word: string): string {
   return `${n} ${word} finding${n === 1 ? "" : "s"}`;
 }
 
-/**
- * The next step once a review has graded the diff, which says more than the
- * routing call triage made before anything was read. `null` until then.
- */
 export function reviewedNext(triage: TriageSnapshot): string | null {
   const u = triage.review_update;
   if (!u) return null;
@@ -61,29 +48,21 @@ export function reviewedNext(triage: TriageSnapshot): string | null {
   return "Nothing flagged — read the diff";
 }
 
-/** Who graded it, for the line under the verdict. */
 export function reviewedBy(triage: TriageSnapshot): string {
   const by = triage.review_update?.reviewed_by ?? [];
   return by.length > 0 ? `Updated by review · ${by.join(", ")}` : "Updated by review";
 }
 
-/** Priority files as the review regraded them, falling back to triage's. */
 export function priorityFiles(triage: TriageSnapshot): TriagePriorityFileSnapshot[] {
   return triage.review_update?.priority_files ?? triage.priority_files;
 }
 
-/** `isolated` is the good case and `broad` the one to slow down for; `contained` is the norm. */
 const REACH_TONE: Record<string, PillTone> = {
   broad: "warning",
   contained: "neutral",
   isolated: "success",
 };
 
-/**
- * The pills in reading order: how risky, how far it reaches, whether a guard
- * keeps it off, how sure the agent is, and how big the diff is. A signal the
- * triage did not record gets no pill.
- */
 export function summaryPills(triage: TriageSnapshot): TriagePill[] {
   const pills: TriagePill[] = [];
 
@@ -149,10 +128,6 @@ export function summaryPills(triage: TriageSnapshot): TriagePill[] {
   return pills;
 }
 
-/**
- * What the follow-up button does for a verdict. `arena` opens the launcher;
- * `skip` and an unknown verdict do nothing.
- */
 export type FollowUp =
   | { kind: "command"; command: string; args: Record<string, unknown> }
   | { kind: "arena" };
@@ -185,7 +160,6 @@ export function followUpFor(triage: TriageSnapshot, scope: string): FollowUp | n
   }
 }
 
-/** Whether the reach row has anything to show beyond its pill. */
 export function hasReachDetail(triage: TriageSnapshot): boolean {
   if ((triage.reach ?? "unknown") === "unknown") return false;
   return (
@@ -195,7 +169,6 @@ export function hasReachDetail(triage: TriageSnapshot): boolean {
   );
 }
 
-/** The reach row's teaser: the reason, or the first touch point when the agent gave none. */
 export function reachPreview(triage: TriageSnapshot): string {
   return previewLine(triage.reach_reason ?? "") || (triage.touch_points ?? [])[0] || "";
 }
@@ -204,12 +177,6 @@ const HORIZONTAL_RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const CODE_FENCE = /^\s*(`{3,}|~{3,})/;
 const BLOCK_PREFIX = /^\s*(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s*)+/;
 
-/**
- * The first line of a markdown text with its markup stripped, for a collapsed
- * row's teaser. Rules and fences are skipped, since they carry no words.
- * Underscores stay: `snake_case` identifiers are common in these texts and
- * emphasis with underscores is not.
- */
 export function previewLine(text: string): string {
   for (const raw of text.split("\n")) {
     if (HORIZONTAL_RULE.test(raw) || CODE_FENCE.test(raw)) continue;
@@ -219,7 +186,6 @@ export function previewLine(text: string): string {
   return "";
 }
 
-/** A private-use character marks a held code span; it never occurs in agent text. */
 const HOLD = String.fromCharCode(0xe000);
 
 function stripInline(raw: string): string {
@@ -242,7 +208,6 @@ export function basename(path: string): string {
   return i === -1 ? path : path.slice(i + 1);
 }
 
-/** The top priority file and why, as the Priority files row's teaser. */
 export function filesPreview(files: TriagePriorityFileSnapshot[]): string {
   const top = files[0];
   if (!top) return "";
@@ -256,31 +221,20 @@ const PRIORITY_DOT: Record<string, string> = {
   low: "bg-risk-low",
 };
 
-/** The dot before a priority file; `info` and anything unexpected read as muted. */
 export function priorityDotClass(risk: string): string {
   return PRIORITY_DOT[risk] ?? "bg-muted";
 }
 
-/** One labelled line under the impression. Prose and a code-styled part stay
- *  apart so the card can set the code in mono without parsing text. */
 export interface Takeaway {
   key: "reach" | "touch" | "guard" | "sensitive";
   label: string;
   text: string;
   code?: string;
-  /** True when the triage recorded nothing: shown dim rather than dropped, so
-   *  "nothing sensitive" reads as a finding, not as an omission. */
   empty?: boolean;
 }
 
 const MAX_TOUCH_POINTS = 3;
 
-/**
- * The impression's supporting lines, read only from fields the triage already
- * carries. Reach, Touches and Guard appear when the agent said something;
- * Sensitive always appears, since its absence is the point (ADR 0039: only
- * evidenced reasons count).
- */
 export function takeaways(triage: TriageSnapshot): Takeaway[] {
   const rows: Takeaway[] = [];
 
@@ -322,20 +276,9 @@ const OID_DISPLAY_LEN = 7;
 
 export interface TriageFreshness {
   stale: boolean;
-  /** "fresh · 2 min ago" or "stale · built from 7be0d14". */
   text: string;
 }
 
-/**
- * Whether the triage still describes what origin has, and what to call it.
- *
- * Two signals: `triage.fresh` says whether the triage matches the on-screen
- * diff, and `diffStale` says whether origin has moved past the commit that diff
- * was built from. A fresh triage on a stale diff was built from that commit, so
- * the chip names it. A triage that no longer matches the on-screen diff was not
- * built from `built_from_oid`, and its own `diff_hash` is a diff hash, not a
- * commit, so the chip labels it as a diff rather than "built from".
- */
 export function triageFreshness(
   triage: TriageSnapshot,
   diffStale: Pick<DiffStaleSnapshot, "built_from_oid"> | null | undefined,

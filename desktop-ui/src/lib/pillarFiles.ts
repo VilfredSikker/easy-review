@@ -3,18 +3,11 @@ import type { FileSnapshot, PillarSnapshot } from "./types";
 export const OTHER_FILES_TITLE = "Other files";
 
 export interface PillarFileGroup {
-  /** Pillar id; null for the trailing "Other files" group. */
   pillarId: string | null;
   title: string;
   files: FileSnapshot[];
 }
 
-/** Joins the diff's files to tour pillars by path. A tour covers the files the
- *  model chose to explain, so files it left out land in a trailing "Other
- *  files" group rather than disappearing from the list. A ref's related files
- *  (tests, styles, stories) belong to its pillar, matching the backend's
- *  pillar totals. A file claimed by two pillars is listed under the first so
- *  counts add up to the diff. */
 export function filesByPillar(
   pillars: readonly PillarSnapshot[],
   files: readonly FileSnapshot[],

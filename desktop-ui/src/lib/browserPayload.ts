@@ -7,13 +7,11 @@ export function stringField(data: Record<string, unknown>, key: string): string 
   return typeof value === "string" ? value : null;
 }
 
-/** `data[key]` when it is a non-null object; the shape is trusted from the page script. */
 export function objectField<T>(data: Record<string, unknown>, key: string): T | null {
   const value = data[key];
   return value && typeof value === "object" ? (value as T) : null;
 }
 
-/** An in-page composer submit: its box (24×24 at the origin when missing) and text. */
 export function composerSubmission(data: Record<string, unknown>) {
   const box = data.box;
   const bbox: [number, number, number, number] = Array.isArray(box) && box.length >= 4
@@ -28,7 +26,6 @@ export function composerSubmission(data: Record<string, unknown>) {
   };
 }
 
-/** The element under the pointer, or null when the page found none. */
 export function hoverTarget(data: Record<string, unknown>) {
   const rect = objectField<PageRect>(data, "rect");
   if (!rect) return null;
@@ -40,7 +37,6 @@ export function hoverTarget(data: Record<string, unknown>) {
   };
 }
 
-/** Anchor updates from a reanchor pass, shaped for `update_ui_annotation_anchors`. */
 export function reanchorUpdates(data: Record<string, unknown>) {
   const results = Array.isArray(data.results)
     ? (data.results as Array<{ id: string; fresh: boolean; new_box?: [number, number, number, number] }>)
@@ -52,7 +48,6 @@ export function reanchorUpdates(data: Record<string, unknown>) {
   }));
 }
 
-/** A click the page captured while annotate mode was on. */
 export function iframeClick(data: Record<string, unknown>) {
   return {
     x: Number(data.x) || 0,

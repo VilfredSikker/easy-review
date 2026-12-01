@@ -1,7 +1,6 @@
 import type { FlatFinding, ThreadSnapshot } from "$lib/types";
 
 export type MergedReply = {
-  /** Dedupe key, unique within one merge; also the `{#each}` key. */
   key: string;
   id: string;
   author: string;

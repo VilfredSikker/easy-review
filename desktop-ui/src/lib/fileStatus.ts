@@ -3,14 +3,12 @@ import type { FileSnapshot } from "$lib/types";
 export type FileStatusIconKind = "pencil" | "plus-circle" | "minus-circle" | "alert";
 
 export interface FileStatusDisplay {
-  /** Single-char TUI symbol (crates/er-tui/src/ui/file_tree.rs). */
   glyph: string;
   icon: FileStatusIconKind;
   className: string;
   title: string;
 }
 
-/** TUI glyphs + desktop tree status SVG kinds. */
 export function fileStatusDisplay(status: FileSnapshot["status"]): FileStatusDisplay {
   switch (status) {
     case "added":
@@ -30,12 +28,6 @@ export function fileStatusDisplay(status: FileSnapshot["status"]): FileStatusDis
   }
 }
 
-/** The colour of the dot that marks a file's risk.
- *
- * One definition for the file tree and the risk queue: the same verdict drawn
- * in two colours in two places is the kind of drift nobody notices until a
- * reader trusts the wrong one.
- */
 export function riskDotClass(risk: "high" | "med" | "low"): string {
   if (risk === "high") return "bg-risk-high";
   if (risk === "med") return "bg-risk-med";

@@ -3,8 +3,6 @@ import { findComposerAnchorRow, foldRowExtras, type AnchorScanRow } from "$lib/c
 
 const FILE = "src/Media.svelte";
 
-/** Row list mirroring a flat diff: file header, hunk header, content rows, an
- *  inline comment thread between two of them, then more content. */
 const rows: AnchorScanRow[] = [
   { filePath: FILE },
   { filePath: FILE },

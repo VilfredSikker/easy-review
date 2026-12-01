@@ -3,7 +3,6 @@ import { Marked, type Tokens } from "marked";
 import { langForPath } from "./extToLang";
 import { githubRefUrl, parseGithubRef, type GithubRef } from "./prLinks";
 
-/** The repo a bare `#12` in the body belongs to. */
 export interface DescriptionContext {
   owner?: string;
   repo?: string;
@@ -31,13 +30,6 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
 
-/**
- * How an image in the body is loaded. GitHub's own attachment hosts can sit
- * behind the viewer's session (private repos), so they go through the
- * backend's authenticated fetch; a plain `<img>` would 404 or leak nothing
- * useful. Other https images load directly. Keep in step with `route` in
- * crates/er-desktop/src/github_image.rs.
- */
 export function imageRoute(src: string): "github" | "direct" | "blocked" {
   let url: URL;
   try {
@@ -68,7 +60,6 @@ const SHIKI_LANGS = new Set([
 ]);
 const FENCE_ALIASES: Record<string, string> = { shell: "bash", console: "bash", rs: "rust", golang: "go" };
 
-/** The Shiki language for a fence's info string (`ts`, `rust`, `sh`…), or null. */
 export function fenceLanguage(info: string | null | undefined): string | null {
   const tag = info?.trim().split(/\s+/)[0]?.toLowerCase();
   if (!tag) return null;
@@ -178,7 +169,6 @@ const parser = new Marked({
   },
 });
 
-/** The body as GitHub-flavoured HTML, before sanitizing. Exposed for tests. */
 export function prMarkdownHtml(body: string, ctx: DescriptionContext = {}): string {
   context = ctx;
   try {
@@ -206,11 +196,6 @@ function httpUrl(value: string | null): value is string {
   }
 }
 
-/**
- * The ref a link opens as a tab, or null for a plain external link. Pull URLs
- * and the refs the `ghref` extension drew (a `#12` may be a PR) qualify; an
- * issue URL does not, since only PRs open as review tabs.
- */
 function tabRef(anchor: Element, href: string): GithubRef | null {
   const ref = parseGithubRef(href);
   if (!ref) return null;
@@ -218,16 +203,12 @@ function tabRef(anchor: Element, href: string): GithubRef | null {
   return ref.kind === "pull" ? ref : null;
 }
 
-/** A click on a description link that opens a tab, as the component acts on it. */
 export interface RefClick {
   ref: GithubRef;
-  /** The link's GitHub URL, for the browser. */
   url: string;
-  /** A plain left click opens a tab; a modified or middle click opens the browser. */
   plain: boolean;
 }
 
-/** The tab ref a click or auxclick landed on, or null when it is not on one. */
 export function refClickTarget(e: MouseEvent): RefClick | null {
   if (e.button > 1) return null;
   const anchor = (e.target as Element | null)?.closest?.("a[data-er-ref]") as HTMLElement | null | undefined;
@@ -240,12 +221,6 @@ export function refClickTarget(e: MouseEvent): RefClick | null {
   return { ref, url, plain };
 }
 
-/**
- * Render a PR description: GitHub-flavoured markdown, then DOMPurify, then the
- * attributes the component acts on. Those `data-er-*` attributes are set only
- * after sanitizing, from values this function checked, so a body cannot plant
- * them. Outside a DOM (tests, SSR) it fails closed to escaped text.
- */
 export function renderPrDescription(body: string, ctx: DescriptionContext = {}): string {
   if (typeof document === "undefined") return escapeHtml(body);
   const fragment = DOMPurify.sanitize(prMarkdownHtml(body, ctx), {

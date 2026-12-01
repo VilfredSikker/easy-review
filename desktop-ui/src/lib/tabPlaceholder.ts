@@ -1,6 +1,5 @@
 import type { TabSummary } from "./types";
 
-/** The repo a tab views: its remote slug's name when known, else the clone's folder. */
 export function tabPlaceholderRepo(tab: Pick<TabSummary, "remote" | "repo_root">): string {
   const remote = tab.remote?.trim();
   if (remote) return remote.split("/").pop() ?? remote;
@@ -8,7 +7,6 @@ export function tabPlaceholderRepo(tab: Pick<TabSummary, "remote" | "repo_root">
   return parts[parts.length - 1] ?? "";
 }
 
-/** The tab an uncached switch is heading to; null when the shell has nothing to name. */
 export function tabPlaceholderTarget(
   tabs: readonly TabSummary[] | undefined,
   switchingIdx: number | null,

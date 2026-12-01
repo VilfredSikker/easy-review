@@ -8,12 +8,6 @@ import {
 } from "./diffContrast";
 import { APP_THEMES, themeByName, type AppTheme } from "./themes";
 
-/**
- * Representative token colors per Shiki theme, lifted verbatim from the bundled
- * `@shikijs/themes/*` JSON (comment / string / keyword / function / variable /
- * type / constant). These are the tones that land on diff backgrounds; the
- * audit asserts every one clears WCAG AA after correction, on every app theme.
- */
 const SYNTAX_TOKENS: Record<string, Record<string, string>> = {
   "one-dark-pro": {
     comment: "#5c6370",

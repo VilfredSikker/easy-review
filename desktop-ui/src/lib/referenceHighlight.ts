@@ -1,18 +1,6 @@
-/**
- * Lexical "highlight all references" for the diff view.
- *
- * Clicking an identifier token (function name, variable, constant) highlights
- * every other occurrence of that identifier across the rendered diff. This is
- * a purely lexical match — word-boundary aware, no language server.
- *
- * Word characters follow the common identifier alphabet `[A-Za-z0-9_$]`, so
- * clicking `foo` never highlights `foobar`, and `$state` / `snake_case` are
- * matched whole.
- */
 
 import type { RenderSegment } from "./mergeWordDiffWithSyntax";
 
-/** A render segment optionally marked as a reference-highlight match. */
 export interface RefSegment extends RenderSegment {
   ref?: boolean;
 }
@@ -23,14 +11,6 @@ function isWordChar(ch: string | undefined): boolean {
   return ch !== undefined && WORD_CHAR.test(ch);
 }
 
-/**
- * Extract the identifier under a caret offset in `text`.
- *
- * Caret semantics: prefer the character at `offset`; if it is not a word
- * character (caret sits just past a token), fall back to the character
- * before. Pure-numeric tokens are rejected — highlighting every `2` in a
- * diff is noise, and numerals are not identifiers in any mainstream language.
- */
 export function identifierAt(text: string, offset: number): string | null {
   if (text.length === 0 || offset < 0 || offset > text.length) return null;
   let i = offset;
@@ -50,42 +30,22 @@ export function identifierAt(text: string, offset: number): string | null {
   return word;
 }
 
-/** How a query is matched against line text (see `findMatchRanges`). */
 export interface MatchOptions {
-  /** Require non-word characters (or string edges) around each match. */
   wordBoundary: boolean;
   caseSensitive: boolean;
 }
 
-/** Identifier-click semantics: whole-word, exact case. */
 export const IDENTIFIER_MATCH_OPTIONS: MatchOptions = {
   wordBoundary: true,
   caseSensitive: true,
 };
 
-/**
- * Smart-case rule for the Cmd+F diff search: a query containing any uppercase
- * letter is matched case-sensitively; an all-lowercase query matches
- * case-insensitively.
- */
 export function smartCaseSensitive(query: string): boolean {
   return /[A-Z]/.test(query);
 }
 
-/**
- * Maximum length of a text selection accepted as a Cmd+F prefill. Longer
- * selections are almost certainly accidental whole-block sweeps, and a
- * truncated query would silently search for a different string — reject
- * instead and fall back to the active identifier highlight.
- */
 export const SEARCH_PREFILL_MAX_LEN = 200;
 
-/**
- * Derive a Cmd+F prefill from raw selected text (`window.getSelection()`
- * stringified). Multi-line selections contribute only their first line.
- * Returns null when the (trimmed) first line is empty or exceeds
- * `maxLen` — callers then fall back to the active identifier highlight.
- */
 export function searchPrefillFromSelection(
   raw: string,
   maxLen = SEARCH_PREFILL_MAX_LEN,
@@ -97,10 +57,6 @@ export function searchPrefillFromSelection(
   return trimmed;
 }
 
-/**
- * What a click on the diff text does to the reference-highlight state
- * (pure routing — applied by the store's `toggle` / `openUsages`).
- */
 export type IdentifierClickAction =
   | { kind: "noop" }
   | { kind: "clear" }
@@ -108,19 +64,6 @@ export type IdentifierClickAction =
   | { kind: "toggle"; ident: string }
   | { kind: "open-popover"; ident: string };
 
-/**
- * Route a diff click to a highlight action.
- *
- * - Cmd/Ctrl+click on an identifier ALWAYS opens the usages popover — the
- *   popover is the point of the gesture. This holds whether or not the Cmd+F
- *   search bar is open (when it is, the bar's query syncs to the clicked
- *   identifier as a side effect of the highlight changing).
- * - Plain click while the bar is open routes to the search query instead of
- *   toggling; non-identifier clicks are then no-ops so diff clicks never
- *   close or clear the bar.
- * - With the bar closed, plain clicks toggle the highlight and clicks that
- *   do not resolve to an identifier clear it.
- */
 export function identifierClickAction(
   ident: string | null,
   opts: { cmd: boolean; searchOpen: boolean },
@@ -135,10 +78,6 @@ export function identifierClickAction(
   return ident !== null ? { kind: "toggle", ident } : { kind: "clear" };
 }
 
-/**
- * Find all occurrences of `query` in `text` under `opts`.
- * Returns sorted, non-overlapping `[start, end)` ranges (in `text` offsets).
- */
 export function findMatchRanges(
   text: string,
   query: string,
@@ -177,10 +116,6 @@ export function findMatchRanges(
   return ranges;
 }
 
-/**
- * Find all word-boundary occurrences of `identifier` in `text`.
- * Returns sorted, non-overlapping `[start, end)` ranges.
- */
 export function findIdentifierRanges(
   text: string,
   identifier: string,
@@ -188,17 +123,6 @@ export function findIdentifierRanges(
   return findMatchRanges(text, identifier, IDENTIFIER_MATCH_OPTIONS);
 }
 
-/**
- * Split render segments at the boundaries of `identifier` matches over the
- * concatenated line text, marking matched slices with `ref: true`. Existing
- * word-diff / syntax-color attributes are preserved on each slice, so the
- * reference highlight composes with intra-line change backgrounds and token
- * colors. Returns the input array unchanged when there is no match (cheap
- * common case for non-matching lines).
- *
- * `opts` defaults to identifier semantics (whole-word, exact case); the
- * Cmd+F search passes substring / smart-case options instead.
- */
 export function splitSegmentsByIdentifier(
   segments: RenderSegment[],
   identifier: string,
@@ -236,14 +160,6 @@ export function splitSegmentsByIdentifier(
   return out.filter((s) => s.text.length > 0);
 }
 
-/**
- * Character offset of a mouse event's caret position within `container`,
- * counted over the container's concatenated text content. Returns null when
- * the point does not resolve to a position inside the container.
- *
- * Uses `caretRangeFromPoint` (WebKit/Chromium — what Tauri webviews ship)
- * with a `caretPositionFromPoint` fallback (Firefox / the CSSOM standard).
- */
 export function caretTextOffset(e: MouseEvent, container: HTMLElement): number | null {
   const doc = document as Document & {
     caretRangeFromPoint?: (x: number, y: number) => Range | null;

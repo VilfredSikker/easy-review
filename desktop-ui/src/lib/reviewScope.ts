@@ -1,6 +1,5 @@
 export type ReviewScope = "branch" | "unstaged" | "staged";
 
-/** Maps snapshot diff mode to the scope string passed to Tauri AI commands. */
 export function reviewScopeFromMode(mode: string | undefined): ReviewScope | null {
   if (mode === "pr" || mode === "branch" || mode === "tour") return "branch";
   if (mode === "unstaged" || mode === "staged") return mode;

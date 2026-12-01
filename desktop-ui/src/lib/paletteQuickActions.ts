@@ -39,11 +39,6 @@ export function openPrLink(url: string): Promise<void> {
   return openExternalUrl(url);
 }
 
-/**
- * Opens a listed PR in a new tab, the way a modified click in the sidebar
- * does. The hint pins the head the list saw (ADR 0040); a remote-only project
- * names its repo explicitly because there is no local clone to resolve it.
- */
 export async function openListedPr(project: ProjectSnapshot, pr: PrInfo): Promise<void> {
   if (project.remote_only) {
     const parts = remoteParts(project);

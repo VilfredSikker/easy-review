@@ -154,13 +154,6 @@ const KIND_ORDER: Record<ThreadSnapshot["kind"], number> = {
   comment: 2,
 };
 
-/**
- * The backend emits `ai.threads` as questions → notes → comments, append
- * order within a kind. Insert where the confirming snapshot will put it, so the
- * annotation fingerprint (which folds `ai.threads` in order) matches between
- * the optimistic paint and the confirm and the cross-file render model cache
- * hits instead of rebuilding every row.
- */
 export function insertThreadInKindOrder(
   threads: ThreadSnapshot[],
   thread: ThreadSnapshot,

@@ -9,18 +9,14 @@ export interface RunStep {
   stage: RunStage;
   label: string;
   state: StepState;
-  /** Share of the stage's task rows that finished, 0..1. Counted, never
-   *  estimated: the backend reports no per-task percentage. */
   fill: number;
 }
 
 export interface RunTaskRow {
   task: ReviewFlowTaskProgress;
   title: string;
-  /** "round 2/3" when the task runs several rounds. */
   round: string | null;
   statusLabel: string;
-  /** Provider and model, e.g. "OpenAI · GPT-5". */
   model: string;
   dotColor: string;
 }
@@ -28,7 +24,6 @@ export interface RunTaskRow {
 export interface RunTaskGroup {
   stage: RunStage;
   label: string;
-  /** "3 lenses · deep" beside the Findings heading. */
   note: string | null;
   rows: RunTaskRow[];
 }
@@ -41,15 +36,10 @@ export interface ReviewRunCard {
   confirm: { lenses: { id: string; label: string; color: string }[]; estimate: string | null } | null;
   done: { kept: number; dropped: number; awaitingAccept: number; finders: number } | null;
   groups: RunTaskGroup[];
-  /** Run id whose results wait in the verification overlay. */
   openRunId: string | null;
   canCancel: boolean;
   canConfirm: boolean;
-  /** Run the triaged lenses at Standard depth instead of the Deep arena,
-   *  without triaging again. Only a pending Deep plan can be downgraded. */
   canRunStandard: boolean;
-  /** A terminal flow can be started again, which is what Retry means here:
-   *  the backend has no per-finder retry. */
   canRestart: boolean;
 }
 
@@ -71,22 +61,17 @@ const STATUS_LABEL: Record<ReviewFlowTaskProgress["status"], string> = {
 
 const FINISHED = new Set<ReviewFlowTaskProgress["status"]>(["done", "failed", "cancelled", "skipped"]);
 
-/** Lens ids are slugs ("security", "data-model"); show them as words. */
 export function lensLabel(lens: string): string {
   const words = lens.replace(/[-_]+/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : lens;
 }
 
-/** One colour per lens, stable for the run: its position in `flow.lenses`.
- *  Triage and the arbiter have no lens and stay neutral. */
 export function lensColor(flow: ReviewFlowSnapshot, lens: string | null): string {
   if (!lens) return "var(--color-fg-3)";
   const i = flow.lenses.indexOf(lens);
   return i < 0 ? "var(--color-fg-3)" : commitColorVar(i);
 }
 
-/** Stage order of the flow state; `awaiting_confirmation` sits between triage
- *  and findings, so triage reads as done while findings wait. */
 function stateStep(state: ReviewFlowSnapshot["state"]): number {
   switch (state) {
     case "triaging":
@@ -179,8 +164,6 @@ function row(flow: ReviewFlowSnapshot, task: ReviewFlowTaskProgress): RunTaskRow
   };
 }
 
-/** Everything the jobs popover draws for one review flow. Pure, so the card
- *  can be tested without a DOM. */
 export function reviewRunCard(flow: ReviewFlowSnapshot): ReviewRunCard {
   const controls = reviewFlowControls(flow);
   const tasks = flow.tasks ?? [];
@@ -219,8 +202,6 @@ export function reviewRunCard(flow: ReviewFlowSnapshot): ReviewRunCard {
   };
 }
 
-/** A flow worth a card: running, waiting on the user, or finished with
- *  results still waiting to be accepted. */
 export function reviewRunVisible(flow: ReviewFlowSnapshot | null | undefined): flow is ReviewFlowSnapshot {
   if (!flow) return false;
   if (reviewFlowControls(flow).busy) return true;

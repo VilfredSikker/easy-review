@@ -2,14 +2,11 @@ import type { AppSnapshot, FileSnapshot } from './types';
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg']);
 
-/** Kept apart from `documentPreviewKind`: the document paths (Preview, Side by
- *  side, comments from Preview) all assume the file is text. */
 export function isImagePath(path: string): boolean {
   const dot = path.lastIndexOf('.');
   return dot !== -1 && IMAGE_EXTENSIONS.has(path.slice(dot + 1).toLowerCase());
 }
 
-/** The backend sets `preview_key` only when it can serve the image. */
 export function imagePreviewKey(file: FileSnapshot): string | null {
   return file.preview_key && isImagePath(file.path) ? file.preview_key : null;
 }
@@ -18,8 +15,6 @@ export function isImagePreview(file: FileSnapshot): boolean {
   return imagePreviewKey(file) !== null;
 }
 
-/** `before`/`after` are `data:` URLs; null where that side does not exist or
- *  cannot be read (the old blob of a remote review). */
 export interface ImagePreviewResponse {
   path: string;
   before: string | null;
@@ -34,24 +29,15 @@ export type ImagePreviewState =
 export type ImagePreviewLoader = (path: string, context: string) => Promise<ImagePreviewResponse>;
 
 const CACHE_LIMIT = 16;
-/** Images are base64 `data:` URLs of up to 8 MiB a side, so count limits alone could pin hundreds of MB. */
 const CACHE_BYTE_BUDGET = 64 * 1024 * 1024;
 
-/**
- * Results are keyed by path and `preview_key`, which already fingerprints the
- * repo, mode, commit and blob. The context key also changes when any other file
- * changes, so keying on it would refetch every image on each live refresh. It is
- * still checked on the response, so an answer for a stale request is dropped.
- */
 export class ImagePreviewCache {
   private results = new Map<string, { context: string; state: ImagePreviewState; bytes: number }>();
   private pending = new Map<string, Promise<ImagePreviewState | null>>();
   private bytes = 0;
-  /** Bumped on clear, so a read that started before it does not refill the cache. */
   private generation = 0;
   constructor(private loader: ImagePreviewLoader, private byteBudget = CACHE_BYTE_BUDGET) {}
 
-  /** Drop everything once no review is open, as the document cache does. */
   sync(snap: AppSnapshot | null): void {
     if (snap && snap.tabs.length > 0) return;
     this.results.clear();
@@ -120,7 +106,6 @@ export class ImagePreviewCache {
 
 export interface ImagePane { label: string; src: string; note: string }
 
-/** The panes a ready image shows, Before then After. */
 export function imagePanes(
   { before, after }: Extract<ImagePreviewState, { status: 'ready' }>,
   status: FileSnapshot['status'],
@@ -133,7 +118,6 @@ export function imagePanes(
   return [{ label: 'After', src: after, note: changed ? 'Before unavailable' : '' }];
 }
 
-/** ←/→ in the full-screen view. Stops at the ends so the key never jumps from After back to Before. */
 export function stepPane(index: number, key: string, count: number): number {
   if (key === 'ArrowLeft') return Math.max(0, index - 1);
   if (key === 'ArrowRight') return Math.min(count - 1, index + 1);

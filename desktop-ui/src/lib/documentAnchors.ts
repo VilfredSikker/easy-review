@@ -1,7 +1,6 @@
 import type { DocumentBlock } from "./documentPreview";
 import type { FileSnapshot, ThreadSnapshot } from "./types";
 
-/** Inclusive 1-based source line range. */
 export interface LineRange {
   start: number;
   end: number;
@@ -17,12 +16,6 @@ function words(text: string): string[] {
   return normalize(text).split(" ").filter(Boolean);
 }
 
-/**
- * Narrow a highlight in the rendered document to the source lines holding it.
- * The highlight is located by its first and last few words inside `range`, the
- * lines of the blocks it touched; when either end cannot be found the whole
- * range is returned, which still points at the right blocks.
- */
 export function quoteSourceLines(source: string, range: LineRange, quote: string): LineRange {
   const quoteWords = words(quote);
   if (quoteWords.length === 0) return range;
@@ -49,23 +42,12 @@ export function quoteSourceLines(source: string, range: LineRange, quote: string
   return { start: lineAt[headAt], end: lineAt[tailAt + tail.length - 1] };
 }
 
-/**
- * Where `phrase` starts in `haystack` at or after `from`, preferring a match on
- * whole words so a short highlight like "is" does not land inside "this". A
- * highlight that starts or ends mid-word only matches unbounded, so that is the
- * fallback.
- */
 function findPhrase(haystack: string, phrase: string, from: number): number {
   const padded = ` ${haystack} `;
   const bounded = padded.indexOf(` ${phrase} `, from);
   return bounded !== -1 ? bounded : haystack.indexOf(phrase, from);
 }
 
-/**
- * The hunk holding every line of `range` on the new side, or null when any
- * line sits outside the diff. Only an in-diff range can carry a GitHub
- * comment, and only it shows in the diff view too.
- */
 export function hunkForLines(file: FileSnapshot, range: LineRange): number | null {
   for (let hunkIdx = 0; hunkIdx < file.hunks.length; hunkIdx++) {
     const shown = new Set<number>();
@@ -79,19 +61,12 @@ export function hunkForLines(file: FileSnapshot, range: LineRange): number | nul
   return null;
 }
 
-/** Fold a highlight into the quote line that opens a saved question or note. */
 export function quotedBody(quote: string, body: string): string {
   const flat = quote.replace(/\s+/g, " ").trim();
   const clipped = flat.length > 200 ? `${flat.slice(0, 199)}…` : flat;
   return `> ${clipped}\n\n${body.trim()}`;
 }
 
-/**
- * Place each new-side thread on the file after the block holding its line.
- * File-level threads (line 0) are left out. Threads whose line no block holds
- * (a blank line, or past a shortened file) go under the key `-1`, shown after
- * the document.
- */
 export function threadsByBlock(
   blocks: readonly DocumentBlock[],
   threads: readonly ThreadSnapshot[],

@@ -2,16 +2,8 @@ import type { PrInfo } from "./types";
 
 export type StackedPrRow = { pr: PrInfo; depth: number };
 
-/** Trunk names a stack is based on. A PR *from* one (a main → production
- * release PR) is not a stack layer, or every main-based PR would nest under it. */
 const TRUNK_BRANCHES = new Set(["main", "master", "develop", "dev"]);
 
-/**
- * Order PRs so stacked layers sit together: a PR whose base branch is another
- * listed PR's head is that PR's child, rendered right after it one level
- * deeper. Built from the refs already in the PR list, so it costs no `gh`
- * call. Unstacked PRs and stack roots keep their original relative order.
- */
 export function orderPrsByStack(prs: PrInfo[]): StackedPrRow[] {
   const byHead = new Map<string, PrInfo>();
   for (const pr of prs) {

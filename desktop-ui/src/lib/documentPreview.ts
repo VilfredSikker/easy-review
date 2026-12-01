@@ -56,10 +56,6 @@ function isMermaidFence(token: Token): token is Tokens.Code {
   return token.type === "code" && (token as Tokens.Code).lang?.trim().split(/\s+/)[0]?.toLowerCase() === "mermaid";
 }
 
-/**
- * Split a document at its top-level ```mermaid fences so the preview can draw
- * them as diagrams. Fences nested in lists or quotes stay code blocks.
- */
 export function documentMarkdownSegments(text: string): DocumentSegment[] {
   if (typeof document === "undefined") return [{ kind: "html", html: escapeHtml(text) }];
   const segments: DocumentSegment[] = [];
@@ -82,7 +78,6 @@ export function documentMarkdownSegments(text: string): DocumentSegment[] {
   return segments;
 }
 
-/** One top-level markdown block and the 1-based source lines it came from. */
 export interface DocumentBlock {
   startLine: number;
   endLine: number;
@@ -95,12 +90,6 @@ function countNewlines(text: string): number {
   return count;
 }
 
-/**
- * Render each top-level block on its own, tagged with its source line range,
- * so the side-by-side view can place it beside the raw lines it came from.
- * Line numbers come from the tokens' `raw` text, which marked guarantees
- * concatenates back to the input.
- */
 export function documentBlocks(text: string): DocumentBlock[] {
   const tokens = parser.lexer(text);
   const blocks: DocumentBlock[] = [];
@@ -122,11 +111,6 @@ export function documentBlocks(text: string): DocumentBlock[] {
   return blocks;
 }
 
-/**
- * Split a plain-text document into paragraphs at blank lines, tagged with
- * their source lines like `documentBlocks`, so a highlight in the preview
- * maps back to a line.
- */
 export function documentTextBlocks(text: string): DocumentBlock[] {
   const blocks: DocumentBlock[] = [];
   const lines = text.split("\n");
@@ -147,7 +131,6 @@ export function renderDocumentMarkdown(text: string): string {
   return sanitizeDocumentHtml(parser.parse(text, { async: false }));
 }
 
-/** Sanitize first, then constrain even raw HTML links and images to external URLs. */
 function sanitizeDocumentHtml(markup: string): string {
   const fragment = DOMPurify.sanitize(markup, {
     ALLOWED_TAGS: [

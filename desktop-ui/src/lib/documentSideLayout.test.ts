@@ -10,8 +10,6 @@ function block(startLine: number, endLine: number): DocumentBlock {
   return { startLine, endLine, segment: { kind: "html", html: `<p>${startLine}</p>` } };
 }
 
-/** Rows for one hunk: a header, then one content row per line, with a thread
- *  row after any line listed in `threadsAfter`. */
 function fixture(lines: Pick<LineSnapshot, "kind" | "old_num" | "new_num">[], threadsAfter: number[] = []) {
   const file = {
     path: PATH,

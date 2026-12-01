@@ -1,11 +1,3 @@
-/**
- * Lazy-loaded mermaid renderer with a small SVG cache.
- *
- * Mermaid is a heavy dependency (~2 MB), so it is loaded on first use via
- * dynamic import and configured with `securityLevel: "strict"` (diagram source
- * is AI-generated — no click handlers, links, or raw HTML). Renders are cached
- * by `theme::source` so re-polls and modal open/close don't re-render.
- */
 
 import type { MermaidConfig } from "mermaid";
 import type { AppTheme } from "./themes";
@@ -36,7 +28,6 @@ async function getMermaid(): Promise<Mermaid> {
   return mermaidPromise;
 }
 
-/** Mermaid `themeVariables` derived from an app theme (pure — exported for tests). */
 export function mermaidThemeVariables(t: AppTheme): MermaidConfig["themeVariables"] {
   return {
     background: t.surface,
@@ -70,7 +61,6 @@ export function mermaidThemeVariables(t: AppTheme): MermaidConfig["themeVariable
   };
 }
 
-/** (Re-)initialize mermaid for the given app theme. Idempotent per theme name. */
 async function ensureInitialized(theme: AppTheme): Promise<Mermaid> {
   const mermaid = await getMermaid();
   if (initializedTheme === theme.name) return mermaid;
@@ -89,10 +79,6 @@ async function ensureInitialized(theme: AppTheme): Promise<Mermaid> {
   return mermaid;
 }
 
-/**
- * Render mermaid source to an SVG string, themed to the given app theme.
- * Throws on parse errors — callers show their own error state.
- */
 export async function renderMermaid(source: string, theme: AppTheme): Promise<string> {
   const cacheKey = `${theme.name}::${source}`;
   const cached = svgCache.get(cacheKey);

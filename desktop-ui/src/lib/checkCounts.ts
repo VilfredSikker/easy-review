@@ -7,12 +7,6 @@ export interface CheckCounts {
   total: number;
 }
 
-/**
- * Tally CI checks. `gh pr checks` reports conclusions as `SUCCESS`/`FAILURE`
- * or as its `pass`/`fail` buckets depending on the source, so both spellings
- * count. The card's check row and the merge box headline share this, so the
- * two never disagree on how many checks fail.
- */
 export function countChecks(checks: CheckSummary[]): CheckCounts {
   let pass = 0;
   let fail = 0;

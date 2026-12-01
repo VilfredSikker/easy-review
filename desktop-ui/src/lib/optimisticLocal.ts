@@ -60,7 +60,6 @@ export function isOptimisticCommand(command: string): command is OptimisticComma
   return (OPTIMISTIC_COMMANDS as readonly string[]).includes(command);
 }
 
-/** Sidebar PR lists the backend filters `dismissed_prs` out of. */
 export type DismissablePrList = "my_prs" | "prs_to_review" | "recently_merged";
 const DISMISSABLE_PR_LISTS: readonly DismissablePrList[] = [
   "my_prs",
@@ -68,7 +67,6 @@ const DISMISSABLE_PR_LISTS: readonly DismissablePrList[] = [
   "recently_merged",
 ];
 
-/** Backend keeps at most this many saved PRs per project (`projects.rs`). */
 export const MAX_SAVED_PRS = 50;
 
 export type OptimisticOp =
@@ -115,9 +113,7 @@ export type OptimisticOp =
       type: "resolve-finding";
       id: string;
       viewIdentity: string;
-      /** The finding as painted, before the move. */
       finding: FlatFinding;
-      /** True resolves; false reopens. */
       target: boolean;
     }
   | {
@@ -151,9 +147,7 @@ export type OptimisticOp =
       type: "checklist-toggle";
       id: string;
       viewIdentity: string;
-      /** Position in `ai.checklist.items` — the address the backend toggles. */
       index: number;
-      /** The id that position held when painted; a regenerated checklist moves it. */
       itemId: string;
       target: boolean;
     }
@@ -196,11 +190,8 @@ export type OptimisticOp =
       viewIdentity: string;
       findingId: string;
       target:
-        /** Append to the finding's existing thread. */
         | { kind: "existing"; parentId: string; reply: ThreadMessage }
-        /** No thread yet: the backend creates one, so paint it. */
         | { kind: "new"; created: OptimisticThread; prevThreadId: string | null }
-        /** AI-assisted: the backend adds its own "…thinking" row, nothing to paint. */
         | { kind: "ai" };
     }
   | {
@@ -208,14 +199,12 @@ export type OptimisticOp =
       id: string;
       viewIdentity: string;
       nowMs: number;
-      /** Visible items that were unread when painted. Reapply only touches these. */
       ids: string[];
     }
   | {
       type: "inbox-clear";
       id: string;
       viewIdentity: string;
-      /** Visible read items dropped when painted. */
       removed: InboxItemSnapshot[];
     }
   | {
@@ -226,7 +215,6 @@ export type OptimisticOp =
       prNumber: number;
       target: boolean;
       pr: PrInfo;
-      /** Position in `saved_prs` when painted, -1 when absent. */
       prevIndex: number;
     }
   | {
@@ -237,7 +225,6 @@ export type OptimisticOp =
       prNumber: number;
       target: boolean;
       wasDismissed: boolean;
-      /** Rows the paint removed from the sidebar lists (dismiss only). */
       removed: { list: DismissablePrList; index: number; pr: PrInfo }[];
     };
 
@@ -248,12 +235,6 @@ const GLOBAL_OP_TYPES: ReadonlySet<OptimisticOp["type"]> = new Set<OptimisticOp[
   "dismissed-pr",
 ]);
 
-/**
- * Global ops mutate app-wide chrome (inbox, project pins) rather than the
- * active review view. They reapply on every snapshot regardless of view
- * identity, never roll back because the view changed, and are confirmed by a
- * chrome-only snapshot merged onto whatever view is showing.
- */
 export function isGlobalOp(op: OptimisticOp): boolean {
   return GLOBAL_OP_TYPES.has(op.type);
 }
@@ -299,11 +280,6 @@ function findPrInProject(project: ProjectSnapshot, prNumber: number): PrInfo | u
   return undefined;
 }
 
-/**
- * Stub for a PR the snapshot does not know yet, mirroring the backend's
- * `minimal_pr_info` (empty strings, not `null`s). The backend drops saved
- * entries with an empty title, so never produce one.
- */
 export function minimalPrInfo(number: number, title: string): PrInfo {
   return {
     number,
@@ -324,7 +300,6 @@ export function minimalPrInfo(number: number, title: string): PrInfo {
   };
 }
 
-/** The backend derives `inbox_unread_count` from the visible list; do the same. */
 function recountInboxUnread(snap: AppSnapshot): void {
   snap.inbox_unread_count = (snap.inbox_items ?? []).filter((i) => i.read_at_ms == null).length;
 }
@@ -461,15 +436,12 @@ function youMessage(id: string, text: string, nowIso: string): ThreadMessage {
   };
 }
 
-/** Inputs every op builder shares, resolved once by `buildOptimisticOp`. */
 interface BuildCtx {
   args: Record<string, unknown>;
   snap: AppSnapshot;
   viewIdentity: string;
   nowIso: string;
-  /** Op id for ops that do not create a thread. */
   id: string;
-  /** Caller-supplied id, passed through to the threads an op creates. */
   optsId: string | undefined;
 }
 
@@ -941,7 +913,6 @@ export function buildOptimisticOp(
   return OP_BUILDERS[command]({ args, snap, viewIdentity, nowIso, id, optsId: opts?.id }, command);
 }
 
-/** One paint or rollback step per op type, each typed to its own op variant. */
 type OpHandlers = {
   [K in OptimisticOp["type"]]: (snap: AppSnapshot, op: Extract<OptimisticOp, { type: K }>) => void;
 };
@@ -965,11 +936,6 @@ function restoreFinding(snap: AppSnapshot, finding: FlatFinding): void {
   }
 }
 
-/**
- * Move a finding between the open list and `resolved_findings`, mirroring how
- * the backend splits them. Idempotent, so a reapply onto a snapshot that
- * already shows the move changes nothing.
- */
 function setFindingResolved(snap: AppSnapshot, finding: FlatFinding, resolved: boolean): void {
   const resolvedList = snap.ai.resolved_findings ?? [];
   if (resolved) {

@@ -29,20 +29,14 @@ export interface CommandItem {
   description?: string;
   group: PaletteGroup;
   kbd?: string;
-  /** Action to run when the row is activated (leaf items). */
   run: () => void;
-  /** Files rows show the basename and keep the full path for matching. */
   file?: { path: string; additions: number; deletions: number };
-  /** Sub-items shown in a second-level list when this item is activated. */
   submenuItems?: CommandItem[];
-  /** Render a custom submenu body instead of a list (currently: reviewer picker). */
   view?: "reviewers";
 }
 
 export interface PaletteRunners {
-  /** Close, let the palette paint away, then run an IPC-heavy action. */
   dismissAndRun: (fn: () => unknown) => void;
-  /** Close and run instant local UI. */
   dismissLocal: (fn: () => void) => void;
 }
 
@@ -84,7 +78,6 @@ function exportItems(r: PaletteRunners): CommandItem[] {
   ];
 }
 
-/** Copy branch / worktree path / reveal: the branch context bar's quick actions. */
 function checkoutItems(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
   const branch = resolveContextIdentity(snapshot).branch;
   const worktree = resolveTabRoot(snapshot, activeTabOf(snapshot)) || null;
@@ -177,7 +170,6 @@ const PAGES: { page: ReviewPage; key: string; label: string }[] = [
   { page: "diff", key: "3", label: "Go to Diff" },
 ];
 
-/** Only pages the shell can draw are listed: an unavailable page's key does nothing. */
 function pageItems(r: PaletteRunners): CommandItem[] {
   return PAGES.filter(({ page }) => reviewPage.available(page)).map(({ page, key, label }) => ({
     id: `go-${page}`,
@@ -237,10 +229,6 @@ export function navigateMenu(snapshot: AppSnapshot | null, r: PaletteRunners): C
   ];
 }
 
-/**
- * The Local Branch | PR Diff switch as one row naming the side it goes to.
- * A tour attached to the PR diff counts as PR, as in the toggle (ADR 0025).
- */
 function sourceItem(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem | null {
   const tab = activeTabOf(snapshot);
   if (!snapshot || !tab) return null;

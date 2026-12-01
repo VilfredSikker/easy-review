@@ -2,18 +2,12 @@ import type { CrossFileFlatRow } from "./diffRenderModel";
 import type { DocumentBlock } from "./documentPreview";
 import type { FileSnapshot, LineSnapshot } from "./types";
 
-/** A rendered block and the flat rows of raw lines it sits beside. */
 export interface SideBlockSpan {
   key: string;
   filePath: string;
   block: DocumentBlock;
-  /** Global row index of the block's first raw line. */
   firstRow: number;
-  /** Last row the block covers: everything up to the next block, a hunk
-   *  break or the file end, so padding lands after trailing blank lines,
-   *  deleted lines and comment cards rather than in the middle of them. */
   lastRow: number;
-  /** True when any of its lines is added in this diff. */
   changed: boolean;
 }
 
@@ -29,10 +23,6 @@ function endsSpan(row: CrossFileFlatRow): boolean {
     row.type === "fallback-thread" || row.type === "fallback-finding";
 }
 
-/**
- * Match each block to the rows showing its new-side lines. Blocks with no line
- * in the diff are skipped: an edited document shows only its changed sections.
- */
 export function sideBlockSpans(
   blocks: readonly DocumentBlock[],
   rows: readonly CrossFileFlatRow[],
@@ -72,11 +62,6 @@ export function sideBlockSpans(
   return spans;
 }
 
-/**
- * Extra height after each block's last row, so the raw lines are never shorter
- * than the rendered block beside them. Keyed by row index; read from offsets
- * that exclude this padding, so it cannot feed back into itself.
- */
 export function sideBlockPadding(
   spans: readonly SideBlockSpan[],
   offsets: readonly number[],

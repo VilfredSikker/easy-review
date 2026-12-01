@@ -1,12 +1,9 @@
 import type { TabSummary } from "./types";
 import type { ArenaRunSummary } from "./types/arena";
 
-/** Trailing state mark on a tab. One at a time: a running review outranks a
- *  stale diff, which outranks unread changes, so the strip never stacks dots. */
 export type TabMark = "running" | "stale" | "unseen" | null;
 
 export interface TabRowModel {
-  /** "#412" for PR tabs, else null. Rendered faint ahead of the title. */
   prefix: string | null;
   title: string;
   mark: TabMark;
@@ -17,8 +14,6 @@ export interface TabRowFacts {
   unseen: boolean;
 }
 
-/** The backend names a PR tab `repo#412` (TabState::tab_name); the prefix owns
- *  the number, so drop it from whichever end of the label carries it. */
 function titleWithoutNumber(label: string, pr: number): string {
   const num = `#${pr}`;
   if (label.startsWith(`${num} `)) return label.slice(num.length + 1);
@@ -26,8 +21,6 @@ function titleWithoutNumber(label: string, pr: number): string {
   return label;
 }
 
-/** `summaries` holds only the active tab's branch; runs on other tabs reach
- *  the frontend solely through `background`. A run in both counts once. */
 export function arenaRunsAcrossTabs(
   summaries: readonly ArenaRunSummary[],
   background: readonly ArenaRunSummary[],

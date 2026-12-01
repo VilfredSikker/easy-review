@@ -6,7 +6,6 @@ function sourceKey(path: string, hunkIdx: number, line: LineSnapshot): string {
   return JSON.stringify([path, hunkIdx, line.kind, line.old_num, line.new_num]);
 }
 
-/** Syntax highlighting can replace line objects while split rows retain their source anchors. */
 export function collectDiffUsageSources(
   files: FileSnapshot[],
   model: Pick<CrossFileModel, "rows" | "splitRowsByFile">,

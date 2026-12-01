@@ -1,36 +1,16 @@
-/**
- * Desktop port of the shared theme system (mirrors
- * `crates/er-tui/src/ui/themes.rs` and the design's `theme-tokens.js`).
- *
- * Each theme is a pure data swap of role tokens; every value the desktop UI
- * needs that isn't a raw token (borders, diff backgrounds, selection) is
- * *derived* from the tokens by alpha-compositing over the canvas, so adding or
- * editing a theme touches data alone.
- *
- * Themes override the CSS custom properties declared in `app.css` (`@theme`
- * block) on the document root, so every Tailwind utility and semantic alias
- * (`--color-bg`, `--color-card`, …) follows the active theme. The
- * `--color-ink-*` ladder is interpolated from the theme's four anchor surfaces
- * (bg → surface → panel → border) so intermediate shades stay consistent for
- * light and dark palettes alike.
- */
 
 import { DEFAULT_SYNTAX_THEME_ID } from "./syntaxThemes";
 
 export interface AppTheme {
   name: string;
-  /** True for light palettes — drives `color-scheme` on the root element. */
   light: boolean;
-  /** Shiki theme id from `syntaxThemes.ts` used for diff syntax highlighting. */
   syntaxThemeId: string;
 
-  /** Canvas beneath the app frame — one step deeper than `bg`. */
   ground: string;
   bg: string;
   surface: string;
   panel: string;
   border: string;
-  /** Hairline divider, fainter than `border` (which maps to the prototype's line2). */
   line: string;
 
   text: string;
@@ -53,15 +33,12 @@ export interface AppTheme {
   delBg: string;
   delText: string;
   hunkBg: string;
-  /** Opaque background under a changed-word highlight box on an add line. */
   addChangedBg: string;
-  /** Opaque background under a changed-word highlight box on a del line. */
   delChangedBg: string;
 
   selectedBg: string;
 }
 
-/** Raw role tokens for one theme — hex strings mirror `theme-tokens.js`. */
 interface ThemeTokens {
   name: string;
   light: boolean;
@@ -70,7 +47,6 @@ interface ThemeTokens {
   bg1: string;
   bg2: string;
   bg3: string;
-  /** Hairline border; may carry an 8-digit alpha suffix (e.g. `ffffff26`). */
   line2: string;
   tx: string;
   tx2: string;
@@ -100,7 +76,6 @@ function rgbToHex([r, g, b]: [number, number, number]): string {
   return `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Composite a (possibly 8-digit) hex `fg` over an opaque `bg`. */
 function over(fg: string, bg: string): string {
   const h = fg.replace("#", "");
   const a = h.length >= 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
@@ -113,7 +88,6 @@ function over(fg: string, bg: string): string {
   ]);
 }
 
-/** Composite `fg` at explicit opacity `t` over an opaque `bg`. */
 function overAt(fg: string, t: number, bg: string): string {
   const f = hexToRgb(fg);
   const b = hexToRgb(bg);
@@ -124,23 +98,10 @@ function overAt(fg: string, t: number, bg: string): string {
   ]);
 }
 
-/**
- * Opacity of the intra-line "changed word" highlight box (`--color-wd-*-bg`),
- * composited over the add/del line background. Single-sourced here so the CSS
- * var, the derived `addChangedBg`/`delChangedBg` anchors, and the syntax
- * contrast corrector (`diffContrast.ts`) all agree on the same background.
- */
 export const WORD_DIFF_HIGHLIGHT_ALPHA = 0.3;
 
-/** Opacity of the add/del line tint composited over the canvas. */
 const DIFF_LINE_ALPHA = 0.15;
 
-/**
- * Ground and line are derived, not authored per theme (ADR 0030): ground
- * recedes from the canvas toward black (barely on light palettes, where a
- * dark ground would read as a different theme), and the hairline is the
- * border pulled back toward the canvas so dividers stay quieter than outlines.
- */
 const GROUND_DEPTH_DARK = 0.5;
 const GROUND_DEPTH_LIGHT = 0.065;
 const HAIRLINE_STRENGTH = 0.55;
@@ -149,11 +110,6 @@ function deriveGround(bg: string, light: boolean): string {
   return mix(bg, "#000000", light ? GROUND_DEPTH_LIGHT : GROUND_DEPTH_DARK);
 }
 
-/**
- * Categorical series for per-commit marks (blame stripes, sha chips). Reuses
- * the accent ladder so it follows every theme without new hex; order keeps
- * neighbours maximally distinct in hue.
- */
 export function commitSeriesFor(t: AppTheme): string[] {
   return [t.orange, t.blue, t.purple, t.green, t.cyan, t.yellow];
 }
@@ -306,7 +262,6 @@ export const APP_THEMES: AppTheme[] = THEME_TOKENS.map(buildTheme);
 
 export const DEFAULT_THEME_NAME = "graphite";
 
-/** Backward-compat aliases for the retired theme set. */
 const THEME_ALIASES: Record<string, string> = {
   "ocean-depth": "graphite",
   moonlight: "slate",
@@ -334,7 +289,6 @@ function alpha(hex: string, a: number): string {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-/** Linear blend of two hex colors; t=0 → a, t=1 → b. */
 function mix(a: string, b: string, t: number): string {
   const ra = hexToRgb(a);
   const rb = hexToRgb(b);
@@ -345,7 +299,6 @@ function mix(a: string, b: string, t: number): string {
   ]);
 }
 
-/** CSS custom-property overrides for a theme, keyed by the vars in app.css. */
 export function cssVarsFor(t: AppTheme): Record<string, string> {
   return {
     "--color-ground": t.ground,
@@ -423,7 +376,6 @@ export function cssVarsFor(t: AppTheme): Record<string, string> {
   };
 }
 
-/** xterm.js theme derived from an app theme (embedded terminal drawer). */
 export function xtermThemeFor(t: AppTheme): Record<string, string> {
   return {
     background: t.surface,
@@ -452,10 +404,6 @@ export function xtermThemeFor(t: AppTheme): Record<string, string> {
 
 let appliedThemeName: string | null = null;
 
-/**
- * Apply a theme by name to the document root. Idempotent per name —
- * safe to call from a reactive effect on every snapshot.
- */
 export function applyTheme(name: string | null | undefined): AppTheme {
   const theme = themeByName(name);
   if (appliedThemeName === theme.name) return theme;
@@ -470,7 +418,6 @@ export function applyTheme(name: string | null | undefined): AppTheme {
   return theme;
 }
 
-/** Syntax theme id for a TUI theme name (used to drive the Shiki worker). */
 export function syntaxThemeIdForTheme(name: string | null | undefined): string {
   return themeByName(name)?.syntaxThemeId ?? DEFAULT_SYNTAX_THEME_ID;
 }

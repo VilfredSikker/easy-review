@@ -1,6 +1,5 @@
 import type { AppSnapshot } from "./types";
 
-/** Fields the backend uses to refuse an optimistic write on a switched view. */
 export type SnapshotViewParts = {
   active_tab: number;
   repo_root: string;
@@ -9,11 +8,6 @@ export type SnapshotViewParts = {
   mode: string;
 };
 
-/**
- * Identity of the review view a snapshot belongs to. Chrome-only polls must not
- * keep `prev.ai` across a change here — that leaves Branch/Review/Notes badges
- * stuck on the previous PR while the card shows the new one (or vice versa).
- */
 export function snapshotViewParts(snap: AppSnapshot): SnapshotViewParts {
   const tab =
     snap.tabs?.find((t) => t.is_active) ??
@@ -34,12 +28,6 @@ export function snapshotViewIdentity(snap: AppSnapshot): string {
 
 export type ChromeMergeAiSource = "prev" | "next";
 
-/**
- * Patch chrome/sidebar fields from a poll snapshot while keeping diff hunks/spans.
- * `aiSource: "prev"` is the normal chrome-only path (same view).
- * `aiSource: "next"` is required when the view identity changed — never keep the
- * previous PR's AI/pr onto the new chrome (chrome stubs carry empty AI).
- */
 export function mergeChromeSnapshot(
   prev: AppSnapshot,
   next: AppSnapshot,
@@ -75,11 +63,6 @@ export function mergeChromeSnapshot(
   };
 }
 
-/**
- * A PR-list refresh after a push moves the PR head with no content change, so
- * the head and `ahead` must come from the chrome-only poll. Only the unstaged
- * count, which that poll does not re-read, is kept from the last full build.
- */
 function mergeLocalBranchDivergence(
   prev: AppSnapshot["local_branch_divergence"],
   next: AppSnapshot["local_branch_divergence"],
@@ -88,7 +71,6 @@ function mergeLocalBranchDivergence(
   return prev?.unstaged_files === undefined ? next : { ...next, unstaged_files: prev.unstaged_files };
 }
 
-/** True when a chrome-style poll may merge onto `prev` (same view identity). */
 export function canChromeMerge(
   prev: AppSnapshot | null,
   next: AppSnapshot,
@@ -99,10 +81,6 @@ export function canChromeMerge(
   return snapshotViewIdentity(prev) === snapshotViewIdentity(next);
 }
 
-/**
- * Chrome-style poll whose view identity differs. Never merge files across
- * views (that poisons the tab cache with the other tab's diff).
- */
 export function canChromeMergeTakingNextAi(
   prev: AppSnapshot | null,
   next: AppSnapshot,
@@ -113,11 +91,6 @@ export function canChromeMergeTakingNextAi(
   return snapshotViewIdentity(prev) !== snapshotViewIdentity(next);
 }
 
-/**
- * Chrome-only poll for a *different* view (including Branch vs PR Diff):
- * skip applying it. Chrome stubs carry empty AI/files; merging them would
- * keep the previous view's diff. Wait for the full content snapshot.
- */
 export function shouldDeferChromeIdentityChange(
   prev: AppSnapshot | null,
   next: AppSnapshot,
@@ -126,7 +99,6 @@ export function shouldDeferChromeIdentityChange(
   return opts.chromeOnly && canChromeMergeTakingNextAi(prev, next, opts);
 }
 
-/** Pure helper so poll generation discard is unit-testable. */
 export function isStaleSnapshotGeneration(
   captured: number,
   current: number,
