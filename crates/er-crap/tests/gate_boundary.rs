@@ -1,7 +1,3 @@
-//! Boundary gate test: a function scoring EXACTLY the threshold (30.0) must
-//! NOT be flagged — the gate uses strict `>` semantics. This closes the
-//! `>` vs `>=` mutation gap through the full pipeline.
-
 use er_crap::run;
 
 mod common;

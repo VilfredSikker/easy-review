@@ -1,9 +1,3 @@
-//! Negative gate tests: complex, barely-tested fixtures must FAIL the gate.
-//!
-//! "Bad input must fail the gate" is the canonical negative test for the CRAP
-//! tooling: the assertion is that exit code 1 is returned and the JSON report
-//! proves *why* (score above threshold, coverage as declared).
-
 use er_crap::report::OutputFormat;
 use er_crap::{run, Opts};
 
