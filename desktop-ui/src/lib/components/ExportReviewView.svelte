@@ -18,7 +18,6 @@
   let loadingPreview = $state(false);
   let error = $state<string | null>(null);
   let previewRequestId = 0;
-  // Which item lists are expanded is view state only; it resets with the page.
   let open = $state<Partial<Record<ExportCategory, boolean>>>({});
 
   const prefs = $derived(exportOptions.prefs);
@@ -29,8 +28,6 @@
     return isPickable(key) ? visibleItems(exportOptions.items[key], prefs.onlyUnresolved) : null;
   }
 
-  // Annotations and the checklist cannot be picked item by item, so their row
-  // shows a plain total instead of picked/total.
   function rowCount(key: ExportCategory, items: ExportItem[] | null): string {
     if (items) return `${items.filter((i) => !exportOptions.isExcluded(i.id)).length}/${items.length}`;
     if (key === "annotations") {
@@ -74,8 +71,6 @@
     }
   }
 
-  // The preview follows the options and the review itself: a comment added
-  // while this page is open shows up without touching a toggle.
   $effect(() => {
     if (app.mainView !== "export-review") return;
     void exportOptions.current;
@@ -85,12 +80,9 @@
     void refreshPreview();
   });
 
-  // The hint on Copy markdown. Bound here rather than globally: the shortcut
-  // belongs to this page, and outside it ⌘⇧C stays free.
   function onKeydown(e: KeyboardEvent) {
     if (app.mainView !== "export-review") return;
     if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "c") return;
-    // Ctrl+Shift+C is copy in a terminal and in text fields on Linux.
     const target = e.target as HTMLElement | null;
     if (target?.closest?.(".xterm, input, textarea, select, [contenteditable='true']")) return;
     e.preventDefault();
@@ -208,7 +200,6 @@
       {#if error}
         <pre class="ex-md err">{error}</pre>
       {:else if preview}
-        <!-- highlightMarkdown escapes the source before adding its spans. -->
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- escaped in highlightMarkdown -->
         <pre class="ex-md">{@html highlighted}</pre>
       {:else}

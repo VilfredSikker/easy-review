@@ -45,8 +45,6 @@
   const showResolve = $derived(hasThread && !threadResolved && !isQuestion);
   let pushing = $state(false);
 
-  // Copy, Push, Edit and Validate are rarer than Ask AI / Resolve / Delete, so
-  // they sit behind the menu rather than crowding every reply.
   const overflow = $derived.by((): OverflowItem[] => {
     const items: OverflowItem[] = [
       { id: "copy", label: "Copy reply", onselect: () => void copyReply() },

@@ -13,7 +13,6 @@
 
   const { open, messageId, initialBody, onSubmit, onClose }: Props = $props();
 
-  // Seeded once; the effect below re-seeds when a different source opens.
   let body = $state(untrack(() => initialBody));
   let submitting = $state(false);
   let textareaEl: HTMLTextAreaElement | null = $state(null);

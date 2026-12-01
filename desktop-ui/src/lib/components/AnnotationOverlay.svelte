@@ -108,7 +108,6 @@
     const y = e.clientY - rect.top;
 
     if (hoveredEl?.rect) {
-      // Content script is running and has a fresh hover result — use it directly.
       composer = {
         x: hoveredEl.rect.left,
         y: hoveredEl.rect.top,
@@ -122,8 +121,6 @@
       };
       onPointerLeave?.();
     } else {
-      // No hover result yet. Fire an immediate hover query and wait up to 200ms
-      // for the result to arrive. If nothing arrives we fall back to approximate placement.
       queryHoverAt?.(x, y);
       pendingNativeClick = { x, y };
       if (pendingNativeClickTimer !== null) clearTimeout(pendingNativeClickTimer);
@@ -139,8 +136,6 @@
     }
   }
 
-  // Pick up clicks reported via the iframe content-script.
-  // Prefer hoveredEl (more accurate bbox from hover tracking) over the click event coords.
   $effect(() => {
     if (pageHandlesAnnotate) return;
     const p = browser.pendingIframeClick;
@@ -215,7 +210,6 @@
     return a.element_context ? `${a.element_context}\n${a.text}` : a.text;
   }
 
-  // When a hoveredEl result arrives and there's a pending native click, resolve it.
   $effect(() => {
     if (!pendingNativeClick || !hoveredEl?.rect) return;
     if (pendingNativeClickTimer !== null) { clearTimeout(pendingNativeClickTimer); pendingNativeClickTimer = null; }
@@ -235,7 +229,6 @@
     onPointerLeave?.();
   });
 
-  // When hovering a pin, ask the parent to query the live DOM for its current rect.
   $effect(() => {
     if (hoveredPinId) {
       const a = annotations.find((x) => x.id === hoveredPinId);
@@ -247,7 +240,6 @@
 
   const hoveredBbox = $derived.by(() => {
     if (!hoveredPinId) return null;
-    // Prefer live rect from DOM query; fall back to viewport-scaled stored coords.
     if (livePinRect) return livePinRect;
     const a = annotations.find((x) => x.id === hoveredPinId);
     if (!a || !a.selector || a.box_w <= 0 || a.box_h <= 0 || a.viewport_w <= 0 || a.viewport_h <= 0) return null;
@@ -264,7 +256,6 @@
   const hoverRect = $derived(hoveredEl?.rect ? clampRect(hoveredEl.rect) : null);
 </script>
 
-<!-- Wrapper covers the iframe; click events only when annotate-mode is on. -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
@@ -275,7 +266,6 @@
   onpointerleave={onOverlayPointerLeave}
   onclick={onOverlayClick}
 >
-  <!-- DOM element highlight while in annotation mode (from content script hover query) -->
   {#if browser.annotateMode && hoverRect && !composer && !pageHandlesAnnotate}
     {@const hr = hoverRect}
     <div

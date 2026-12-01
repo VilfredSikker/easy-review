@@ -25,7 +25,6 @@ describe("PrMergeBox", () => {
   });
 
   it("asks for confirmation before merging", () => {
-    // The merge button only stages the request; confirmNow runs it.
     const start = src.slice(src.indexOf("function startMerge"), src.indexOf("function confirmNow"));
     expect(start).toContain("ask(mergeRequest(");
     expect(start).not.toContain("run(");

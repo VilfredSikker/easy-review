@@ -97,7 +97,6 @@
       return;
     }
     try {
-      // browser_ensure creates the child webview if navigate runs before initial open finishes
       await browserEnsure(url, activeTabIdx);
       await syncPaneBounds();
     } catch (err) {
@@ -399,7 +398,6 @@
     void browser.setAnnotateMode(false);
   }
 
-  // Two-step inline confirm (native confirm() is a no-op in the Tauri webview).
   let pendingClearPage = $state(false);
   let pendingClearAll = $state(false);
   let clearPageTimer: ReturnType<typeof setTimeout> | undefined;
@@ -675,8 +673,6 @@
     void browserHide();
   });
 
-  // Sync URL bar from tab state when switching tabs or when committed URL changes
-  // (Go, in-page navigation) — never while the user is typing (snapshot polls).
   $effect(() => {
     const tab = activeTabIdx;
     const snapUrl = browser.url;
@@ -750,7 +746,6 @@
     syncAnnotateModeToPage();
   });
 
-  // Single debounced path for poll/resize-driven pin sync (avoids triple IPC per snapshot).
   $effect(() => {
     if (!showBrowserPane) return;
     void activeTabIdx;

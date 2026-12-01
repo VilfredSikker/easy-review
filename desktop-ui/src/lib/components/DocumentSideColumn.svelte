@@ -20,8 +20,6 @@
   }
 </script>
 
-<!-- Rendered beside the raw rows, outside the virtual window, so a block stays
-     drawn while any of its lines is on screen. -->
 <div class="document-side-column">
   {#each blocks as { span, topPx } (span.key)}
     <div class="side-block" class:changed={span.changed} data-first-line={span.block.startLine} style="top:{topPx}px" use:measure={span.key}>

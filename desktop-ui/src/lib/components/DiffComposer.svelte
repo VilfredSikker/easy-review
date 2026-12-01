@@ -34,10 +34,6 @@
   const canSubmit = $derived(diffSel.text.trim().length > 0);
   let composerEl: HTMLTextAreaElement | null = $state(null);
 
-  // Focus once per selection, using the store's pending flag so a remount of
-  // this card never re-focuses (the browser scrolls a focused element into view,
-  // which would drag the diff back to the comment). `preventScroll` leaves that
-  // decision to the diff view's own one-shot scroll.
   $effect(() => {
     if (!diffSel.focusPending || !composerEl) return;
     untrack(() => {
@@ -106,8 +102,6 @@
     diffSel.clear();
   }
 
-  // A GitHub comment goes to the PR, either now on its own or into the
-  // pending review; both wait for GitHub, so the draft stays until it lands.
   const github = $derived(reviewGate(resolveActivePrNumber(app.snapshot), app.snapshot?.github));
   const canPost = $derived(canSubmit && github.enabled && !pendingReview.busy);
   const singleBlocked = $derived(singleCommentBlockedReason(github, pendingReview.review));
@@ -134,7 +128,6 @@
     const ok = single
       ? await pendingReview.postSingle(target, text)
       : await pendingReview.add(target, text);
-    // Only clear the draft that was sent; a new selection made meanwhile stays.
     if (ok && diffSel.file === target.file && diffSel.text.trim() === text) diffSel.clear();
   }
 

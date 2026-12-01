@@ -13,13 +13,9 @@
   }
   const { file, lines, quote, onclose }: Props = $props();
 
-  // A GitHub comment needs a diff line; a question or note can sit anywhere.
   const hunkIdx = $derived(hunkForLines(file, lines));
   const kinds = $derived<Kind[]>(hunkIdx === null ? ["question", "note"] : ["question", "note", "comment"]);
   let picked = $state<Kind>("question");
-  // A new highlight or a diff refresh can take the line off the diff; a
-  // picked "comment" then falls back to a question instead of being sent where
-  // it cannot land.
   const kind = $derived<Kind>(kinds.includes(picked) ? picked : "question");
   let text = $state("");
   let textarea: HTMLTextAreaElement | null = $state(null);

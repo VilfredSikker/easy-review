@@ -35,16 +35,12 @@
 
   let open = $state(true);
 
-  // The verdict, pills, impression and takeaways are the first read; the
-  // reasoning rows stay collapsed until the reader wants them.
   let verdictOpen = $state(false);
   let filesOpen = $state(false);
   let advancedFollowUpPending = $state(false);
 
   const reviewScope = $derived(reviewScopeFromMode(app.snapshot?.mode));
   const label = $derived(verdictLabel(triage.verdict_primary));
-  // A review of this diff answers "what next" better than triage's routing
-  // call; the routing call stays under Verdict.
   const reviewed = $derived(reviewedNext(triage));
   const files = $derived(priorityFiles(triage));
   const pills = $derived(summaryPills(triage));

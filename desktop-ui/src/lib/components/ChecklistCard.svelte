@@ -33,8 +33,6 @@
     ),
   );
 
-  // The address is the item's position in the flat list — grouping moves rows
-  // around on screen without changing what a click targets.
   function toggle(index: number) {
     void app.cmd("toggle_checklist_item", { index });
   }
@@ -44,8 +42,6 @@
     if (!snap) return;
     const f = snap.files.find((file) => file.path === path);
     if (f) {
-      // Mounted on the Overview: show the diff first, or the jump lands in a
-      // view that is not on screen.
       reviewPage.show("diff");
       await tick();
       await app.cmd("select_file", { idx: f.source_index });
@@ -53,8 +49,6 @@
     }
   }
 
-  // A related finding can be gone (dismissed, dropped by the arbiter) while the
-  // item that referred to it stays; the id is then all there is to show.
   function findingFor(id: string) {
     return app.snapshot?.ai.findings.find((f) => f.id === id) ?? null;
   }

@@ -19,8 +19,6 @@
 
   const { risks }: Props = $props();
 
-  /// A walk-the-list surface, so the order is the reader's choice. Every signal
-  /// here needs no AI: the level comes from the risk rules, churn from the diff.
   const SORTS: { value: RiskQueueSort; label: string; hint: string }[] = [
     { value: "risk", label: "risk", hint: "Risk level, highest first" },
     { value: "churn", label: "churn", hint: "Added + deleted lines, most first" },
@@ -57,8 +55,6 @@
 
   const jumpTo = (path: string, e?: MouseEvent) => openOverviewFile(path, e);
 
-  /// Reviewed rows dim rather than vanish, so the queue keeps its shape while
-  /// you work down it.
   function toggleReviewed(path: string, reviewed: boolean) {
     void app.cmd(reviewed ? "unmark_reviewed" : "mark_reviewed", { path });
   }

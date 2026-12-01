@@ -54,9 +54,6 @@
   const ON = "bg-[color-mix(in_srgb,var(--color-accent)_9%,var(--color-hover))]";
 </script>
 
-<!-- Pinned under the file list, so the commit context stays in view while the
-     list scrolls. Colours are by position in the engine's list, the index the
-     line attribution uses too. -->
 <section class="shrink-0 border-t border-line bg-surface px-2.5 pt-2 pb-1.5 grid gap-[2px]" aria-label="Commits">
   {#if commits.length > 0}
     <button

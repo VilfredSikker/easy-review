@@ -97,7 +97,6 @@
   async function submitReview() {
     submitting = true;
     try {
-      // Sync local diff with remote before bundling inline comments into the review.
       await app.cmd("force_refresh_diff", {});
       await app.cmd("submit_github_review", { mode: ghEvent, summary });
       pushMode = null;
@@ -190,7 +189,6 @@
     {/each}
   </div>
 
-  <!-- Push group -->
   <div class="mt-4 border-t border-hairline pt-3">
     <div class="flex items-center justify-between mb-2">
       <SectionLabel size="sm">Push to GitHub</SectionLabel>

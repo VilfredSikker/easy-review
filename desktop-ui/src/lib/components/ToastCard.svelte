@@ -22,9 +22,8 @@
   let msgEl = $state<HTMLDivElement | null>(null);
   let overflowing = $state(false);
 
-  // Check overflow after render or when expanded toggles
   $effect(() => {
-    expanded; // track
+    expanded;
     if (!msgEl) return;
     overflowing = msgEl.scrollHeight - 2 > msgEl.clientHeight;
   });
@@ -137,7 +136,6 @@
     ? 'pb-3'
     : 'pb-2.5'} rounded-[10px] bg-ink-800 border border-ink-500/40 shadow-[0_12px_32px_rgba(0,0,0,0.28)] font-mono text-xs motion-safe:animate-[toast-in_180ms_ease-out] items-start"
 >
-  <!-- Kind icon -->
   <span class="shrink-0 w-5 h-5 rounded-md grid place-items-center {ks.iconClass} {ks.chipClass}">
     {#if toast.kind === "progress"}
       <span
@@ -151,9 +149,7 @@
     {/if}
   </span>
 
-  <!-- Body -->
   <div class="flex-1 min-w-0 flex flex-col gap-1.5">
-    <!-- Message text -->
     <div
       bind:this={msgEl}
       style:overflow-wrap="anywhere"
@@ -172,7 +168,6 @@
       <div class="text-muted leading-[1.4] -mt-1" style:overflow-wrap="anywhere">{parts.detail}</div>
     {/if}
 
-    <!-- Footer: action + show-more + copy (only when multiline or action present) -->
     {#if isMultiline || toast.action}
       <div class="flex items-center gap-2">
         {#if toast.action}
@@ -230,7 +225,6 @@
     {/if}
   </div>
 
-  <!-- Close × on every kind: hover holds the timer, this is the explicit way out. -->
   <button
     type="button"
     onclick={() => app.closeToast(toast.id)}
@@ -244,7 +238,6 @@
     </svg>
   </button>
 
-  <!-- Countdown: drains over the dismiss delay, freezes while hovered, refills on leave. -->
   {#if showBar}
     {#key barRun}
       <span
@@ -258,8 +251,6 @@
 </div>
 
 <style>
-  /* Animate only when motion is allowed; a frozen full bar would misreport the
-   * time left, so reduced motion hides it instead. */
   .toast-bar {
     display: none;
   }

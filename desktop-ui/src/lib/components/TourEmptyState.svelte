@@ -18,9 +18,6 @@
     }
   }
 
-  // The tour lives on the other view of this tab, so land on that view's Tour
-  // rather than its Diff: leaving Tour picks the source, entering it again
-  // reads that source's tour.
   async function switchViews(to: "pr" | "branch") {
     const prNumber = resolveActivePrNumber(snapshot);
     await app.cmd("set_mode", to === "pr" ? { mode: "pr_diff", prNumber } : { mode: "branch" });

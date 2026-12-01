@@ -30,8 +30,6 @@
     return { start: Number(el.dataset.blockStart), end: Number(el.dataset.blockEnd) };
   }
 
-  // A highlight inside the rendered document opens the composer under its last
-  // block. Highlights in cards, the composer, or across them are ignored.
   function onmouseup() {
     const selection = window.getSelection();
     const quote = selection?.toString().trim() ?? "";

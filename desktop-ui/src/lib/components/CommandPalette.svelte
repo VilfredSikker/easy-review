@@ -34,7 +34,6 @@
    *  from, so ← returns to the same active item. */
   let submenuStack = $state<{ item: CommandItem; selectedIdx: number; query: string }[]>([]);
 
-  // ── AI submenu state ─────────────────────────────────────────────────────
   let aiProviders = $state<AiProviderInfo[]>([]);
   let reviewerSelection = $state<Set<string>>(new Set());
   let reviewerHighlight = $state(0);
@@ -83,7 +82,6 @@
     dismissLocal,
   };
 
-  // ── AI actions ───────────────────────────────────────────────────────────
   function buildAiItems(): CommandItem[] {
     const mode = snapshot?.mode;
     const reviewScope = reviewScopeFromMode(mode);
@@ -299,7 +297,6 @@
     };
   }
 
-  // ── Provider / model / effort nested picker ──────────────────────────────
   function providerItems(): CommandItem[] {
     const currentEffort = snapshot?.active_ai_effort ?? null;
     return aiProviders.map((p) => ({
@@ -398,7 +395,6 @@
     );
   }
 
-  // ── Root menu containers ──────────────────────────────────────────────────
   function buildItems(): CommandItem[] {
     const reviewScope = reviewScopeFromMode(snapshot?.mode);
     const activeAiLabel = snapshot?.active_ai_label ?? "";
@@ -411,7 +407,6 @@
       { id: "menu-actions", label: "Actions", description: "Export, settings, logs", group: "Actions", kbd: "s", run: () => {}, submenuItems: actionsMenu(snapshot, runners) },
       { id: "menu-navigate", label: "Navigate", description: "Refresh, terminal, agent output", group: "Navigate", kbd: "n", run: () => {}, submenuItems: navigateMenu(snapshot, runners) },
       { id: "menu-view", label: "View & Layout", description: "Diff mode, browser, panels", group: "View & Layout", kbd: "v", run: () => {}, submenuItems: viewMenu(snapshot, runners) },
-      // The active provider/model rides on the AI row: the top bar no longer shows it.
       { id: "menu-ai", label: "AI", description: activeAiLabel ? `${aiDescription} · ${activeAiLabel}` : aiDescription, group: "AI", kbd: "a", run: () => {}, submenuItems: buildAiItems() },
       { id: "menu-pr", label: "PR", description: "Open by URL, arena", group: "PR", kbd: "p", run: () => {}, submenuItems: prMenu(snapshot, runners) },
       ...(fileItems.length > 0
@@ -542,7 +537,6 @@
 
   $effect(() => {
     if (!commandPalette.open) return;
-    // Reset selection when filter narrows past current index.
     if (selectedIdx >= navList.length) selectedIdx = 0;
   });
 
@@ -674,8 +668,6 @@
     });
   });
 
-  // The store can be closed from outside (another modal, a view switch); a
-  // pending run must not fire into whatever comes next.
   $effect(() => {
     if (!commandPalette.open) untrack(cancelFlash);
   });
@@ -718,7 +710,6 @@
   </button>
 {/snippet}
 
-<!-- Prototype .palette: --bg1 → card, --bg2 → hover, --line → line, --line2 → border, --tx3 → muted (ADR 0030). -->
 <ModalShell
   open={commandPalette.open}
   ariaLabel="Command palette"

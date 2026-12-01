@@ -62,7 +62,6 @@
   const selectedCount = $derived(selected.size);
   const reviewerCount = $derived(selectedReviewers.size);
 
-  // Triage-recommended files present in this view — drives the quick-select button.
   const triagePaths = $derived.by(() => {
     const recommended = triageRecommendedPaths(app.snapshot?.ai.triage);
     if (recommended.length === 0) return [];

@@ -110,8 +110,6 @@
     aria-hidden="true"
   >{chip.label}</span>
 
-  <!-- A dot per row for the review's file-level risk; a file the review never
-       reached carries none, which is the distinction the dot makes. -->
   {#if file.risk}
     <span class="w-1.5 h-1.5 rounded-full shrink-0 {riskDotClass(file.risk)}" title="Risk: {file.risk}" aria-hidden="true"></span>
   {/if}

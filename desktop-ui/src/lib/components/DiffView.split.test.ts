@@ -26,7 +26,6 @@ const del = (oldN: number, text = "del"): LineSnapshot => ({
 
 describe("splitRows", () => {
   it("pairs equal-length del/add runs (modify pair)", () => {
-    // 2 context + 2 del + 2 add → 4 rows (2 ctx + 2 paired)
     const rows = splitRows([
       ctx(1, 1),
       ctx(2, 2),
@@ -46,7 +45,6 @@ describe("splitRows", () => {
   });
 
   it("handles a mixed run with extra adds", () => {
-    // 1 del + 2 add → 2 rows: row0 = (del, add); row1 = (null, add)
     const rows = splitRows([del(1), add(1), add(2)]);
     expect(rows.length).toBe(2);
     expect(rows[0].left?.kind).toBe("del");

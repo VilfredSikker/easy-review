@@ -31,7 +31,6 @@
   const prDiffHead = $derived(app.snapshot?.pr_diff_head_oid ?? null);
   const headNote = $derived(mergeHeadNote(github, prDiffHead));
 
-  // ── Menus (fixed: the right panel clips overflow) ──────────────────────
   let methodMenu = $state<{ top: number; left: number } | null>(null);
   let overflowMenu = $state<{ top: number; left: number } | null>(null);
 
@@ -40,7 +39,6 @@
     return anchoredMenuPosition(el.getBoundingClientRect(), window.innerWidth);
   }
 
-  // ── Merge method, remembered per repo ───────────────────────────────────
   const methodKey = $derived(`er.mergeMethod.${github.owner}/${github.repo}`);
   let rememberedMethod = $state<string | null>(null);
   $effect(() => {
@@ -62,17 +60,12 @@
     }
   }
 
-  // ── Running actions ────────────────────────────────────────────────────
   let busy = $state<PrActionKind | null>(null);
   let confirming = $state<PrActionRequest | null>(null);
-  // The PR the confirm was built for; the backend refuses if it is no longer
-  // the active tab's PR.
   let confirmTarget = $state<PrTarget | null>(null);
   let deleteAfterMerge = $state(true);
-  // "Merge without waiting for requirements": GitHub's bypass-rules checkbox.
   let bypass = $state(false);
   const merge = $derived(effectiveMerge(model, bypass));
-  // GitHub would refuse a merge pinned to a head the PR has moved past.
   const mergeBlocked = $derived(confirming?.kind === "merge" && headNote?.blocksMerge === true);
 
   async function run(action: PrActionRequest, pr: PrTarget) {
@@ -120,9 +113,6 @@
     void run(action, confirmTarget);
   }
 
-  // Drop a pending confirm when the PR it was built for changes underneath.
-  // Keyed on a derived string: `github` is a new object on every poll, so
-  // reading it directly would cancel the confirm every 30s.
   const confirmKey = $derived(
     `${github.owner}/${github.repo}#${github.number}:${github.head_oid ?? ""}:${github.state}`,
   );
@@ -148,7 +138,6 @@
 </script>
 
 <div class="rounded-md border {tone.border} bg-card" data-testid="merge-box">
-  <!-- Headline -->
   <div class="flex items-start gap-2 px-2 py-1.5">
     <span class="mt-[5px] w-1.5 h-1.5 rounded-full shrink-0 {tone.dot}"></span>
     <div class="flex-1 min-w-0">
@@ -178,7 +167,6 @@
   {#if model.canWrite}
     <div class="border-t border-hairline px-2 py-1.5 flex flex-col gap-1.5">
       {#if confirming}
-        <!-- Confirm step -->
         <div class="text-[11px] text-fg-1">{confirmLabel(confirming, github)}</div>
         {#if confirming.kind === "merge"}
           {#if !confirming.auto}
@@ -195,7 +183,6 @@
               </div>
             {/if}
           {/if}
-          <!-- Auto-merge pins the head too, so the note applies to both. -->
           {#if headNote}
             <div class="text-[10px] {headNote.warn ? 'text-warning' : 'text-muted'}">{headNote.text}</div>
           {/if}
@@ -215,7 +202,6 @@
           >Cancel</button>
         </div>
       {:else if merge}
-        <!-- Merge split button -->
         <div class="flex items-center gap-1.5 flex-wrap">
           <div class="inline-flex rounded overflow-hidden">
             <button
