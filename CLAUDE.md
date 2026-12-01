@@ -21,8 +21,8 @@ Binary name is `er`. Run it from any git repo.
   of the above. Read it before editing a doc.
 - **`AGENTS.md`** — routing for tools other than Claude Code.
 
-The code carries what and how; these files carry why. Code in `crates/` and
-`desktop-ui/src` has no inline or doc comments: a why that a reader needs goes
+The code carries what and how; these files carry why. Code in `crates/`,
+`desktop-ui/src` and `scripts/` has no inline or doc comments: a why that a reader needs goes
 in an ADR (ADR 0098). Only lint and
 tool directives with their reasons, `// SAFETY:` notes and empty-block fillers
 stay; `docs/agents/writing-docs.md` says why each one does.

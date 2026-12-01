@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Release desktop bundle (.app install by default; DMG/open are opt-in).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/preflight-desktop.sh"
@@ -16,8 +15,6 @@ DMG_DIR="$BUNDLE_ROOT/dmg"
 "$ROOT/scripts/cargo-gc.sh" --quiet
 cd "$ROOT/crates/er-desktop"
 
-# ACL manifests live in gen/ (gitignored). Wipe so build.rs always re-embeds
-# permission changes from permissions/*.toml into the binary.
 rm -rf gen/schemas
 
 clean_stale_dmg_temps() {
@@ -37,7 +34,6 @@ open_easy_review_dmg() {
   local dmg_path="$1"
   detach_easy_review_volume
   open "$dmg_path"
-  # Ensure Finder shows the install window (open on an already-mounted dmg is a no-op).
   for _ in 1 2 3 4 5; do
     if [[ -d "/Volumes/Easy Review" ]]; then
       open "/Volumes/Easy Review"
@@ -66,14 +62,10 @@ bundle_dmg_hdiutil() {
   clean_stale_dmg_temps
   detach_easy_review_volume
 
-  # Stage app + Applications alias (same drag-to-install layout as create-dmg).
   staging="$(mktemp -d "${TMPDIR:-/tmp}/er-dmg-stage.XXXXXX")"
   ditto "$app_path" "$staging/Easy Review.app"
   ln -s /Applications "$staging/Applications"
 
-  # Ad-hoc sign the staged app. A fully unsigned + quarantined app gets Gatekeeper's
-  # "is damaged and can't be opened" dialog with no override; ad-hoc signing upgrades
-  # that to the standard "can't verify developer" prompt (right-click → Open works).
   xattr -cr "$staging/Easy Review.app" 2>/dev/null || true
   codesign --force --deep --sign - "$staging/Easy Review.app" 2>/dev/null \
     || echo "codesign skipped — DMG app may show Gatekeeper's damaged dialog" >&2
@@ -93,8 +85,6 @@ bundle_dmg_hdiutil() {
   fi
 }
 
-# Build the .app only — Tauri's bundle_dmg.sh (create-dmg) often fails on macOS with
-# `hdiutil convert: Resource temporarily unavailable` during the compress step.
 cargo tauri build -c "$CONF" --bundles app "$@"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -106,8 +96,6 @@ patch_macos_bundle_plist() {
   if [[ ! -f "$plist" ]]; then
     return 0
   fi
-  # Tauri currently emits this legacy key in generated app bundles. On modern
-  # macOS it can abort during AppKit registration before logs start.
   if /usr/libexec/PlistBuddy -c "Print :LSRequiresCarbon" "$plist" >/dev/null 2>&1; then
     /usr/libexec/PlistBuddy -c "Delete :LSRequiresCarbon" "$plist"
   fi
@@ -128,8 +116,6 @@ install_to_applications() {
   fi
   echo "Installing to $dest ..." >&2
   ditto "$src" "$dest"
-  # Local unsigned builds: Finder double-click often does nothing until quarantine
-  # is cleared and the bundle is ad-hoc signed.
   xattr -cr "$dest" 2>/dev/null || true
   codesign --force --deep --sign - "$dest" 2>/dev/null \
     || echo "codesign skipped (install may need Right-click → Open once)" >&2

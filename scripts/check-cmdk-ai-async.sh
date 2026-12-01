@@ -1,18 +1,9 @@
 #!/usr/bin/env bash
-# Regression guard for ⌘K / AI Hub action freezes.
-#
-# Sync Tauri commands run on the main thread. Palette actions that lock App and
-# rebuild a snapshot (run review, change model, …) must be `pub async fn` whose
-# body uses `run_blocking` (or is a thin `.await` wrapper around another such
-# command) — same pattern as the file-filter freeze fix.
-#
-# Exit 0 = green. Exit 1 = red.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/crates/er-desktop/src/commands.rs"
 
-# Leaf commands: must be async AND contain run_blocking in their body.
 MUST_RUN_BLOCKING=(
   set_ai_selection
   set_ai_model
@@ -28,15 +19,12 @@ MUST_RUN_BLOCKING=(
   force_refresh_diff
 )
 
-# Thin wrappers that only .await another async command (no own run_blocking).
 MUST_BE_ASYNC_WRAPPER=(
   run_ai_triage_review
   run_ai_review_files
   run_ai_professor_review
 )
 
-# Extract the source slice for `pub async fn NAME` up to the next top-level
-# `pub (async )?fn` / `#[tauri::command]` / end of file.
 function_body() {
   local name="$1"
   python3 - "$SRC" "$name" <<'PY'
