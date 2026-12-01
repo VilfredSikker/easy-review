@@ -38,8 +38,6 @@ pub const DEFAULT_THRESHOLD: f64 = 30.0;
 /// Coverage is clamped to `[0, 100]` and the uncovered rate to `[0, 1]`, so
 /// out-of-range inputs never produce NaN or negative scores.
 pub fn crap_score(cyclomatic: f64, coverage_pct: f64) -> f64 {
-    // Non-finite inputs (NaN, ±inf) are treated as "no data": complexity 0,
-    // coverage 0% (pessimistic), so the score is always a real number.
     let cc = if cyclomatic.is_finite() {
         cyclomatic.max(0.0)
     } else {
@@ -119,8 +117,6 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) -> anyhow::Re
             entry.with_context(|| format!("failed to read dir entry in {}", dir.display()))?;
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        // Use the dirent file type (does not follow symlinks) so a link cycle
-        // cannot recurse forever; symlinked dirs/files are simply skipped.
         let file_type = entry
             .file_type()
             .with_context(|| format!("failed to stat dir entry {} in {}", name, dir.display()))?;
@@ -221,8 +217,6 @@ mod tests {
         );
     }
 
-    // ── Golden values from the NDepend blog post ──────────────────────────
-
     #[test]
     fn minimum_score_is_one() {
         assert_close(crap_score(1.0, 100.0), 1.0);
@@ -286,8 +280,6 @@ mod tests {
         assert!(crap_score(40.0, 100.0) > 30.0);
     }
 
-    // ── Clamping / edge inputs (negative tests) ──────────────────────────
-
     #[test]
     fn coverage_above_100_is_clamped() {
         assert_close(crap_score(1.0, 150.0), 1.0);
@@ -296,8 +288,8 @@ mod tests {
 
     #[test]
     fn negative_coverage_is_clamped_to_zero() {
-        assert_close(crap_score(2.0, -10.0), 6.0); // 4 × 1³ + 2
-        assert_close(crap_score(5.0, -1.0), 30.0); // 25 + 5
+        assert_close(crap_score(2.0, -10.0), 6.0);
+        assert_close(crap_score(5.0, -1.0), 30.0);
     }
 
     #[test]
@@ -322,7 +314,6 @@ mod tests {
 
     #[test]
     fn coverage_math_matches_formula_shape() {
-        // Higher coverage always lowers the score for a fixed complexity.
         let low = crap_score(12.0, 10.0);
         let high = crap_score(12.0, 90.0);
         assert!(low > high);

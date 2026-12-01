@@ -28,9 +28,6 @@ impl LcovCoverage {
         start: usize,
         end: usize,
     ) -> Option<(usize, usize)> {
-        // Multiple SF sections can suffix-match (e.g. two crates with a
-        // lib.rs); pick the longest (most specific) match so the attribution
-        // is deterministic regardless of HashMap iteration order.
         let entry = self
             .files
             .iter()
@@ -84,7 +81,6 @@ pub fn parse_lcov(contents: &str) -> anyhow::Result<LcovCoverage> {
                 .with_context(|| format!("internal error: missing SF map for {file}"))?;
             map.insert(line_no, hits);
         }
-        // FN:, FNDA:, FNL:, BRDA:, BRF:, BRH:, LF:, LH:, end_of_record — ignored.
     }
     Ok(cov)
 }
@@ -133,13 +129,12 @@ mod tests {
     fn coverage_for_intersects_function_range() {
         let c = cov("SF:lib.rs\nDA:1,1\nDA:2,0\nDA:3,1\nDA:9,1\nend_of_record\n");
         let (covered, total) = c.coverage_for("lib.rs", 1, 3).expect("matched");
-        assert_eq!((covered, total), (2, 3)); // line 2 has 0 hits
+        assert_eq!((covered, total), (2, 3));
     }
 
     #[test]
     fn coverage_for_matches_paths_by_suffix() {
         let c = cov("SF:crates/er-engine/src/lib.rs\nDA:7,1\nend_of_record\n");
-        // Analyzed path may be relative to a different root.
         let (covered, total) = c
             .coverage_for("er-engine/src/lib.rs", 7, 8)
             .expect("matched");
@@ -159,8 +154,6 @@ mod tests {
         let c = cov("SF:lib.rs\nDA:1,1\nend_of_record\n");
         assert_eq!(c.coverage_for("lib.rs", 5, 3).unwrap(), (0, 0));
     }
-
-    // ── Negative tests: malformed input must fail loudly ──────────────────
 
     #[test]
     fn da_before_any_sf_record_is_an_error() {

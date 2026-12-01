@@ -32,7 +32,6 @@ fn exactly_threshold_is_not_crappy() {
 
 #[test]
 fn just_above_threshold_is_crappy() {
-    // Same shape but with one extra decision: CC 6 at 0% → 42 > 30.
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("above.rs"),
