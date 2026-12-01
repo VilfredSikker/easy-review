@@ -150,6 +150,9 @@ From checking the ink-booking run against `ib-model/REVIEW.md`:
 - er Map: no "Merge" suggestion for two parts the model declares apart, or for a leftover `(other)` or `(files)` bucket.
   The tangle's shared-kernel suggestion still covers the loop.
 - er Map: without `data.js` the page opens with the import dialog instead of failing on startup.
+- er Map: a front end that reaches an outside system past its declared port goes around the service. ink-booking's pages
+  query Supabase in 150 places, and the service check said "None reach past it". A path exception inside the pair still
+  does not count.
 
 ## Checking er Map
 
