@@ -32,7 +32,6 @@ use er_engine::config::InboxConfig;
 
 const DEFAULT_ASK_AI_PROMPT: &str = "Elaborate on this and answer any question directly.";
 
-/// Per-card validation: check whether a comment, question, or finding still holds.
 const VALIDATE_CARD_AI_PROMPT: &str = r#"Validate whether this review note is still accurate against the current code context provided.
 
 Use Read / grep / rg in the repository (see system context for repo_root and diff excerpt) before concluding. Up to ~10 reads for this finding; cite file:line evidence.
@@ -44,8 +43,6 @@ Reply in markdown with:
 
 Be concise. If the concern is already addressed in the current diff, say so clearly."#;
 
-/// One-click Ask AI on a question: investigate and answer. "Validate" does not
-/// fit a question — there is nothing to confirm or refute.
 const ANSWER_QUESTION_AI_PROMPT: &str = r#"Answer and elaborate on this review question against the current code.
 
 Use Read / grep / rg in the repository (see system context for repo_root and diff excerpt) before answering. Up to ~10 reads; cite file:line evidence.
@@ -57,9 +54,6 @@ Reply in markdown with:
 
 Be concise and concrete."#;
 
-/// One-click Ask AI on a note. A note is an instruction for a coding agent, so
-/// the useful answer is whether the change is right and what it would touch —
-/// not the change itself, which stays the agent's job once the note is sent.
 const ANSWER_NOTE_AI_PROMPT: &str = r#"Assess this review note against the current code. The note is an instruction the reviewer intends to hand to a coding agent.
 
 Use Read / grep / rg in the repository (see system context for repo_root and diff excerpt) before answering. Up to ~10 reads; cite file:line evidence. Do not edit any file.
@@ -71,10 +65,6 @@ Reply in markdown with:
 
 Be concise and concrete."#;
 
-/// Elaborate on a question: rewrite it, do not answer it. A terse question
-/// written mid-review ("why fetch-depth?") only makes sense next to the line it
-/// sits on; the rewrite has to survive export and being read by someone, or
-/// some agent, who never saw that line.
 const ELABORATE_QUESTION_AI_PROMPT: &str = r#"Rewrite this review question so it stands on its own, without the diff beside it.
 
 Use Read / grep / rg in the repository (see system context for repo_root and diff excerpt) to learn what the question refers to. Up to ~10 reads.
@@ -87,9 +77,6 @@ The rewritten question must:
 Do not answer the question. Keep the reviewer's intent and tone; do not add concerns they did not raise.
 Reply with only the rewritten question in markdown — no preamble, no heading."#;
 
-/// Elaborate on a note: rewrite it into an instruction a coding agent can carry
-/// out without the review open. Same reason as the question variant; the note
-/// variant names the change and its outcome instead of what to settle.
 const ELABORATE_NOTE_AI_PROMPT: &str = r#"Rewrite this review note into a self-contained instruction for a coding agent that will not see the diff.
 
 Use Read / grep / rg in the repository (see system context for repo_root and diff excerpt) to learn what the note refers to. Up to ~10 reads. Do not edit any file.
@@ -102,9 +89,6 @@ The instruction must:
 Keep the reviewer's intent; do not widen the change beyond what the note asks.
 Reply with only the instruction in markdown — no preamble, no heading."#;
 
-/// The prompt for a one-click AI action on a question or note, keyed on the
-/// thread id prefix the stores use (`q-` question, `n-` note). `None` for any
-/// other thread: Ask AI and Elaborate act on the private stores only.
 fn card_action_prompt(thread_id: &str, ai_action: &str) -> Option<&'static str> {
     let is_note = thread_id.starts_with("n-");
     if !is_note && !thread_id.starts_with("q-") {
@@ -121,17 +105,11 @@ fn card_action_prompt(thread_id: &str, ai_action: &str) -> Option<&'static str> 
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PollResponse {
-    /// Legacy combined revision (`max(content_revision, chrome_revision)`).
     pub revision: u64,
     pub content_revision: u64,
     pub chrome_revision: u64,
-    /// Monotonic counter bumped only when the reviewed set changes. Kept out of
-    /// content_revision and chrome_revision so reviewed-only changes can return
-    /// snapshot=None + chrome_only=true without triggering a full hunk rebuild.
     pub reviewed_revision: u64,
-    /// When true, the frontend should merge chrome fields and keep existing file hunks/spans.
     pub chrome_only: bool,
-    /// Full snapshot — `None` when both revisions are unchanged since the last poll.
     pub snapshot: Option<AppSnapshot>,
 }
 
@@ -156,65 +134,29 @@ pub struct AppState {
     pub app: Arc<Mutex<App>>,
     pub pr_cache: Arc<Mutex<HashMap<String, Vec<PrInfo>>>>,
     pub pr_cache_fetched_at: PrCacheFetchedAtMap,
-    /// Background-probed remote oid of the active branch tab's base branch,
-    /// keyed by "{repo_root}\0{base_short}". Compared in build_snapshot against
-    /// the local origin/<base> oid to detect a stale ("behind main") branch diff.
     pub branch_base_remote_oid: Arc<Mutex<HashMap<String, String>>>,
     pub pr_open_cache: Arc<Mutex<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>>,
     pub meta_cache: MetaCache,
     pub gh_user: GhUser,
-    /// Active PTY sessions keyed by frontend session_id (e.g. `tab-<idx>`).
-    /// Dropping an entry kills its child shell via `PtySession::drop`.
     pub terminals: Arc<Mutex<HashMap<String, crate::terminal::PtySession>>>,
-    /// Threads with an in-flight `ask_ai` subprocess. Snapshot reads this
-    /// to render a synthetic "…thinking" reply until the real reply lands.
     pub pending_ai_replies: PendingAiReplies,
-    /// Per-PR GitHub status (review decision, mergeable, checks, etc).
-    /// Populated by a background thread on a 60s cadence and on explicit refresh.
     pub gh_status_cache: GhStatusCache,
-    /// Which background fetches are currently in-flight — surfaced in every snapshot.
     pub loading: LoadingState,
-    /// Keys with an in-flight gh_status fetch. Prevents duplicate concurrent fetches.
     pub gh_status_in_flight: Arc<Mutex<HashSet<(String, String, u64)>>>,
-    /// Keys (project_id, pr_number) with an in-flight PR-open prefetch,
-    /// mapped to a claim the open path can wait on. Prevents duplicate
-    /// background `gh` invocations when the user hovers the same row
-    /// repeatedly, and lets a click during a hover-prefetch join the
-    /// in-flight fetch instead of running a duplicate `gh pr diff`.
     pub pr_open_prefetch_in_flight: Arc<Mutex<PrOpenPrefetchMap>>,
-    /// Keys (repo-or-slug, pr_number) with an in-flight branch-scope preload
-    /// (`kick_branch_preload`). Prevents duplicate background `gh`/git calls
-    /// when the same PR is opened repeatedly.
     pub branch_preload_in_flight: Arc<Mutex<HashSet<(String, u64)>>>,
-    /// Keys (repo-root, pr_number) with an in-flight background PR ref fetch
-    /// (`kick_pr_ref_fetch`). Prevents duplicate `git fetch` pairs when the
-    /// same PR is opened repeatedly.
     pub pr_ref_fetch_in_flight: Arc<Mutex<HashSet<(String, u64)>>>,
-    /// Remote-only PR open cache + in-flight claims (see remote_pr_open_cache.rs).
-    /// Warms on sidebar hover (`prefetch_remote_pr_open`); a hit opens the PR
-    /// with zero `gh` calls.
     pub remote_pr_open_cache: crate::remote_pr_open_cache::RemotePrOpenCache,
     pub remote_pr_open_in_flight: crate::remote_pr_open_cache::RemotePrOpenInFlight,
-    /// Monotonic counter bumped whenever background-owned durable state changes
-    /// so that poll() can detect changes not visible in App state.
     pub desktop_revision: Arc<AtomicU64>,
-    /// Last content revision included in a poll response.
     pub last_sent_content_revision: Arc<AtomicU64>,
-    /// Last chrome revision included in a poll response.
     pub last_sent_chrome_revision: Arc<AtomicU64>,
-    /// Last reviewed_revision included in a poll response.
     pub last_sent_reviewed_revision: Arc<AtomicU64>,
-    /// Active-branch watcher status. Read by `build_snapshot` so the UI can
-    /// show `Watching` when the desktop watcher is following a checkout.
     pub watch_status: WatchStatusState,
     pub inbox: InboxHandle,
     pub tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>>,
-    /// Dedupes concurrent auto-triage workers per remote/pr/head.
     pub auto_triage_in_flight: crate::auto_triage::AutoTriageInFlight,
-    /// Differential snapshots: per-file content keys the frontend currently
-    /// holds, so unchanged hunks can be omitted from later snapshots.
     pub sent_files: crate::snapshot::SentFilesHandle,
-    /// Per-file "Mark lines" attribution, outside the snapshot on purpose.
     pub line_commits_cache: line_commits::LineCommitsCache,
 }
 
@@ -237,24 +179,12 @@ pub struct PrOpenFreshness {
 pub struct PrOpenCacheEntry {
     pub(crate) freshness: PrOpenFreshness,
     pub(crate) raw_diff: String,
-    /// Cached PR overview so a click after a hover-prefetch can render the
-    /// right panel without re-running `gh pr view`.
     pub(crate) pr_data: Option<er_engine::github::PrOverviewData>,
-    /// Cached GitHub PR commits, newest first, keyed by the same freshness.
     pub(crate) pr_commits: Option<Vec<er_engine::git::CommitInfo>>,
-    /// Monotonic tick from `pr_open_clock()` recording the last read or write.
-    /// Drives LRU eviction (`evict_lru`) when the cache exceeds its entry cap.
-    /// Older persisted entries deserialize to 0 (treated as least-recent).
     #[serde(default)]
     pub(crate) last_touched: u64,
 }
 
-/// In-flight PR-open prefetch claim. The open path (`load_pr_open_inputs`)
-///
-/// waits on `cv` (bounded) when the claim's freshness matches its own, so a
-/// click during a hover-prefetch consumes the prefetched cache entry instead
-/// of running a duplicate `gh pr diff`. `freshness` is the prefetch's own, so
-/// a waiter whose hint changed mid-flight skips the wait entirely.
 pub type PrOpenPrefetchMap = HashMap<(String, u64), Arc<PrOpenPrefetchClaim>>;
 
 pub struct PrOpenPrefetchClaim {
@@ -278,9 +208,6 @@ struct PrOpenInputs {
     cache_hit: bool,
 }
 
-/// Hint passed from the frontend sidebar when opening or prefetching a PR.
-/// Carries the freshness fields the sidebar already has from `gh pr list`,
-/// so we can skip a `gh pr view` round-trip.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrOpenHint {
@@ -299,14 +226,6 @@ pub fn start_window_drag(window: tauri::Window) -> Result<(), String> {
     window.start_dragging().map_err(|e| e.to_string())
 }
 
-/// Run a blocking command body on the async runtime's blocking pool.
-///
-/// Sync Tauri commands execute on the main thread — any command that waits
-/// on the `App` mutex or shells out to git can freeze the window while it
-/// runs. Heavy commands are declared `async` and wrap their original body
-/// with this helper so the main thread stays responsive; the bodies remain
-/// plain blocking code (`AppState` is all `Arc`s, so it is cloned into the
-/// closure).
 pub async fn run_blocking<T, F>(f: F) -> Result<T, String>
 where
     T: Send + 'static,
@@ -324,8 +243,6 @@ macro_rules! snap {
     }};
 }
 
-/// Build a snapshot using the lock guards directly (when callers already hold them).
-/// Differential: hunks the frontend already holds are omitted (`hunks_omitted`).
 pub fn snap_from(app: &App, state: &AppState) -> AppSnapshot {
     crate::snapshot::build_snapshot_with_delta(app, &snapshot_sources(state))
 }
@@ -353,9 +270,6 @@ fn snapshot_sources(state: &AppState) -> crate::snapshot::SnapshotSources<'_> {
     }
 }
 
-/// Skip the sidecar write when the active view is no longer the one the
-/// frontend painted. Returns a snapshot of the *current* view and does not
-/// toast; the client rolls back the origin paint.
 fn abort_wrong_view(
     app: &App,
     state: &AppState,
@@ -368,10 +282,6 @@ fn abort_wrong_view(
     Some(Ok(snap_from(app, state)))
 }
 
-/// Build a full snapshot for a tab-switch / open command and invalidate poll
-///
-/// `last_sent_*` so the next poll emits a clean full content snapshot for the
-/// new view (does not merely align to the current revision).
 pub fn snap_from_command(app: &App, state: &AppState) -> AppSnapshot {
     let snap = snap_from(app, state);
     let content = compute_content_revision(app);
@@ -388,10 +298,6 @@ pub fn snap_from_command(app: &App, state: &AppState) -> AppSnapshot {
     snap
 }
 
-/// Full snapshot for a mutation the frontend already painted optimistically
-/// (thread and finding writes). Records the revisions as sent, the same way
-/// `poll_impl` does after a send, so the follow-up poll is a `poll_skip`
-/// instead of rebuilding and re-sending the identical content a second time.
 pub fn snap_from_confirmed(app: &App, state: &AppState) -> AppSnapshot {
     let t0 = std::time::Instant::now();
     let overlay = other_bucket_arbiter(app);
@@ -416,12 +322,6 @@ pub fn snap_from_confirmed(app: &App, state: &AppState) -> AppSnapshot {
     snap
 }
 
-/// First-paint snapshot for hot open paths (two-phase open): full chrome
-/// (tabs/projects/mode/branch/base) + PR card, but no diff files, AI, or
-/// annotations, with `bg_loading.tab_diff` set so the frontend renders the
-/// "Loading diff…" pane. The background offload worker
-/// ([`kick_post_open_offload`]) then bumps the revision and the poll delivers
-/// the full snapshot within ~40–120 ms.
 pub fn lite_snap_from_command(app: &App, state: &AppState) -> AppSnapshot {
     let mut snap = chrome_snap_from(app, state);
     snap.pr = crate::snapshot::build_pr_snapshot(app.tab());
@@ -469,7 +369,6 @@ fn now_ms() -> u64 {
     crate::inbox::now_epoch_ms()
 }
 
-/// Clone inbox prefs from the live `App`. Callers must not hold the inbox lock.
 pub fn clone_inbox_prefs(app: &Arc<Mutex<App>>) -> InboxConfig {
     app.lock()
         .ok()
@@ -477,8 +376,6 @@ pub fn clone_inbox_prefs(app: &Arc<Mutex<App>>) -> InboxConfig {
         .unwrap_or_default()
 }
 
-/// Show native notifications for inbox items that were created before the Tauri
-/// `AppHandle` was stored (startup PR refresh races setup in release builds).
 pub fn flush_pending_native_notifications(
     inbox_handle: &InboxHandle,
     app_handle_state: &Arc<Mutex<Option<tauri::AppHandle>>>,
@@ -550,12 +447,6 @@ fn maybe_send_native_notification(
     }
 }
 
-/// Fetch a PR's status and store it, bumping the revision when stored. Blocks
-/// on `gh`, so call it off the main thread. Every writer of the status cache
-/// goes through here: the ticket taken before the fetch is what keeps an
-/// older fetch from overwriting a newer one, and a writer that inserted
-/// directly would bring that race back. Persisting is left to the caller.
-/// Returns whether the entry was stored.
 pub fn fetch_and_store_github_status(
     cache: &Mutex<HashMap<(String, String, u64), GithubStatusSnapshot>>,
     desktop_revision: &AtomicU64,
@@ -575,10 +466,6 @@ pub fn fetch_and_store_github_status(
     stored
 }
 
-/// Spawn a background fetch of the GitHub status for the given (owner, repo, number).
-///
-/// Returns immediately. The cache is updated on success; failures are logged.
-/// Deduplicates: if a fetch for the same key is already in-flight, this is a no-op.
 pub fn kick_github_status_refresh(
     cache: GhStatusCache,
     in_flight: Arc<Mutex<HashSet<(String, String, u64)>>>,
@@ -659,9 +546,6 @@ fn is_own_pr_approval_error(raw: &str) -> bool {
         || lower.contains("cannot approve your own pull request")
 }
 
-/// GitHub keeps one pending review per reviewer per PR and refuses a
-/// standalone review comment while it exists, so "Add single comment" has to
-/// wait until the review is submitted (as github.com hides it meanwhile).
 fn pending_review_blocks_single_comment() -> String {
     "You have a pending review — add this to it or submit the review first".to_string()
 }
@@ -762,13 +646,6 @@ fn process_ai_task_inbox(app: &App, state: &AppState) {
     }
 }
 
-/// Fetch all GitHub status data for a PR. Runs 2 gh calls in parallel: one
-///
-/// combined `gh pr view --json` for overview+comments+reviews, one `gh pr
-/// checks` for CI status (separate subcommand, can't be merged into `pr view`).
-/// Returns None when the overview/status-bundle fetch fails (e.g. no network,
-/// gh not authed). Comments/reviews parse failures inside the bundle are
-/// non-fatal; checks failures are non-fatal — the snapshot still populates.
 pub fn fetch_github_status(owner: &str, repo: &str, number: u64) -> Option<GithubStatusSnapshot> {
     let t = std::time::Instant::now();
     let (bundle_res, checks, repo_merge) = std::thread::scope(|s| {
@@ -870,10 +747,6 @@ pub fn fetch_github_status(owner: &str, repo: &str, number: u64) -> Option<Githu
     })
 }
 
-/// Delete/Restore branch only make sense once a same-repo PR is merged or
-/// closed, so the extra `gh api` lookup runs only then. A fork's branch is
-/// never looked up in the base repo: a same-named branch there is a different
-/// branch (ADR 0040).
 fn head_branch_exists_after_close(
     owner: &str,
     repo: &str,
@@ -894,9 +767,6 @@ fn head_branch_exists_after_close(
     )
 }
 
-/// `(base has a merge queue, PR is in it)` for an open PR. Queue presence is
-/// cached per repo and base; the membership lookup costs a `gh` call, so it
-/// runs only on a base that has a queue.
 fn merge_queue_status(
     owner: &str,
     repo: &str,
@@ -910,8 +780,6 @@ fn merge_queue_status(
     (has_queue, queued)
 }
 
-/// Only a blocked PR can use a bypass, so other states skip the lookup. A
-/// merge-queue base is skipped too: `--admin` there merges past the queue.
 fn can_bypass_rules(
     owner: &str,
     repo: &str,
@@ -930,9 +798,6 @@ fn can_bypass_rules(
         ) == Some(true)
 }
 
-/// Kick a background refresh of the active tab's GitHub status.
-/// Works for remote PR tabs (remote_repo + pr_number) and for working-tree /
-/// local-branch tabs where the viewed branch has an open PR in pr_cache.
 fn kick_active_gh_status(app: &App, state: &AppState) {
     if let Some((owner, repo, number)) = active_github_key(app, state) {
         let last_updated = state.gh_status_cache.lock().ok().and_then(|cache| {
@@ -959,9 +824,6 @@ fn kick_active_gh_status(app: &App, state: &AppState) {
     }
 }
 
-/// Kick off an async meta-cache refresh so the *next* poll reflects the
-/// mutation that just happened. The refresh runs on a background thread and
-/// does NOT touch the App mutex.
 fn kick_meta_refresh(state: &AppState, root: String) {
     let cache = state.meta_cache.clone();
     let desktop_revision = Arc::clone(&state.desktop_revision);
@@ -1005,15 +867,6 @@ pub async fn toggle_panel(panel: String, state: State<'_, AppState>) -> Result<(
     .await
 }
 
-/// Parse one or more lazy-stub files and return *only those* `FileSnapshot`s
-///
-/// (not the full `AppSnapshot`), without changing the navigation selection. The
-/// frontend merges each returned file into its existing snapshot in place.
-///
-/// Returning per-file payloads instead of re-serializing the entire diff via
-/// `snap_from` keeps the viewport-driven lazy round-trip cheap on large diffs —
-/// a fast-scroll burst that reveals several stubs is one call, not N full
-/// snapshots. History mode has no lazy stubs, so it returns an empty vec.
 #[tauri::command]
 pub async fn request_file_content(
     source_indices: Vec<usize>,
@@ -1126,7 +979,6 @@ pub async fn request_file_preview(
 #[derive(serde::Serialize)]
 pub struct ImagePreviewResponse {
     path: String,
-    /// `data:` URLs, so the webview needs no file access to show them.
     before: Option<String>,
     after: Option<String>,
     preview_context_key: String,
@@ -1322,9 +1174,6 @@ pub async fn set_mode(
     .await
 }
 
-/// The snapshot a mode switch returns, with the switch and the snapshot build
-/// logged apart: a slow switch is either a re-fetched diff or a large snapshot,
-/// and the fix for each is different.
 fn set_mode_snapshot(
     app: &App,
     state: &AppState,
@@ -1346,10 +1195,6 @@ fn set_mode_snapshot(
     snap
 }
 
-/// Change the compare/base branch the active tab diffs against. Only valid on
-/// local working-tree / local-branch / local-PR tabs; remote PR diffs come from
-/// GitHub and cannot be re-based client-side. Persists the new base so a
-/// restart restores the same comparison.
 #[tauri::command]
 pub async fn change_base(
     branch: String,
@@ -1403,10 +1248,6 @@ pub fn unmark_reviewed(path: String, state: State<AppState>) -> Result<AppSnapsh
     Ok(chrome_snap_from(&app, &state))
 }
 
-/// Paths of a tour pillar's files that are present in the current diff. The
-/// synthetic `__other__` pillar resolves to diff files no pillar references.
-/// Filtering to in-diff files keeps stale-tour entries out of the shared branch
-/// `reviewed` set (mirrors `mark_reviewed`'s `active_diff_files` guard).
 fn pillar_file_paths(tab: &er_engine::app::TabState, pillar_id: &str) -> Vec<String> {
     let diff_paths: std::collections::HashSet<&str> = tab
         .active_diff_files()
@@ -1503,8 +1344,6 @@ pub fn open_in_editor(state: State<AppState>) -> Result<OpenSourceResult, String
     open_source(state)
 }
 
-/// Open the selected file in VS Code (`code -g path:line`) when a local checkout exists.
-/// No GitHub/browser fallback — desktop `e` key uses this exclusively.
 #[tauri::command]
 pub fn open_in_vscode(state: State<AppState>) -> Result<OpenSourceResult, String> {
     let app = state.app.lock().map_err(|e| e.to_string())?;
@@ -1621,7 +1460,6 @@ fn open_vscode_at(repo_root: &str, file_path: &Path, line_num: usize) -> anyhow:
     Ok(())
 }
 
-/// Open an http(s) URL in the system default browser (shared by Tauri command + nav policy).
 pub fn open_external_url(url: &str) -> Result<(), String> {
     let result = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(url).spawn()
@@ -1640,7 +1478,6 @@ pub fn open_url_in_browser(url: String) -> Result<(), String> {
     open_external_url(&url)
 }
 
-/// Result of comparing the running desktop build to GitHub Releases latest.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AppUpdateInfo {
     pub current: String,
@@ -1691,7 +1528,6 @@ fn check_app_update_inner() -> AppUpdateInfo {
     }
 }
 
-/// Compare the running app version to GitHub Releases latest (1h cache).
 #[tauri::command]
 pub async fn check_app_update() -> Result<AppUpdateInfo, String> {
     use std::sync::Mutex;
@@ -1811,7 +1647,6 @@ fn normalize_check_state(checks: &[er_engine::github::CheckRun]) -> (String, Vec
     }
 }
 
-/// The shared state a PR-list refresh hands to [`process_inbox_after_pr_refresh`].
 #[derive(Clone, Copy)]
 pub struct InboxRefreshHandles<'a> {
     pub pr_cache: &'a Arc<Mutex<HashMap<String, Vec<PrInfo>>>>,
@@ -2273,7 +2108,6 @@ fn mark_pr_triaged(inbox_handle: &InboxHandle, remote: &str, pr_number: u64, hea
     }
 }
 
-/// Start triage for a single PR from the sidebar (does not open the review tab).
 #[tauri::command]
 pub fn run_pr_triage(
     project_id: String,
@@ -2312,7 +2146,6 @@ pub fn run_pr_triage(
     Ok(snap_from(&app, &state))
 }
 
-/// Triage a tracked branch: uses the open PR when `branch` is a PR head, else local branch diff.
 #[tauri::command]
 pub fn run_branch_triage(
     project_id: String,
@@ -2347,8 +2180,6 @@ pub fn run_branch_triage(
     Ok(snap_from(&app, &state))
 }
 
-/// Remove a queued (not yet started) review from the AI review queue.
-/// Running reviews are unaffected.
 #[tauri::command]
 pub fn cancel_queued_review(id: String, state: State<AppState>) -> Result<AppSnapshot, String> {
     let mut app = state.app.lock().map_err(|e| e.to_string())?;
@@ -2359,11 +2190,6 @@ pub fn cancel_queued_review(id: String, state: State<AppState>) -> Result<AppSna
     Ok(snap_from(&app, &state))
 }
 
-/// Stop a running review.
-///
-/// The handle is cloned and the lock released *before* signalling: `kill`
-/// forks a process, and holding the app mutex across a fork would block every
-/// other command — including the poll that would show the stop took effect.
 #[tauri::command]
 pub fn cancel_running_review(id: String, state: State<AppState>) -> Result<AppSnapshot, String> {
     let run = {
@@ -2625,11 +2451,6 @@ pub async fn add_note(
     .await
 }
 
-/// A question or note on a document line the diff does not show, written from
-/// the preview. The file text is read outside the lock, as the preview does,
-/// since a remote review fetches it over the network. `preview_key` names the
-/// text the line was picked in; a document that changed since would put the
-/// line on different text, so the save is refused.
 #[tauri::command]
 pub async fn add_document_thread(
     file: String,
@@ -2786,7 +2607,6 @@ pub async fn delete_thread(
     .await
 }
 
-/// Remove all question/github threads linked to a finding (`finding_ref`), keeping the finding.
 fn finding_linked_thread_ids(ai: &er_engine::ai::AiState, finding_id: &str) -> Vec<String> {
     let mut ids = Vec::new();
     if let Some(qs) = ai.questions.as_ref() {
@@ -2855,9 +2675,6 @@ fn write_json_atomic<T: serde::Serialize>(path: &str, value: &T) -> Result<(), S
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-/// Mark a thread root resolved in whichever sidecar holds it. Returns the path
-/// of the sidecar that holds the thread (written only if it was unresolved),
-/// or `None` when no sidecar knows the id.
 fn mark_thread_resolved_in_files(
     id: &str,
     q_path: &str,
@@ -2903,8 +2720,6 @@ fn mark_thread_resolved_in_files(
     Ok(None)
 }
 
-/// Mirror `mark_thread_resolved_in_files` on the in-memory AI state so the
-/// handler does not need `reload_ai_state()` (which re-reads every sidecar).
 fn mark_thread_resolved_in_memory(ai: &mut er_engine::ai::AiState, id: &str) {
     if let Some(qs) = ai.questions.as_mut() {
         for q in qs.questions.iter_mut().filter(|q| q.id == id) {
@@ -3000,13 +2815,6 @@ pub async fn refresh_diff(state: State<'_, AppState>) -> Result<AppSnapshot, Str
     .await
 }
 
-/// Fetch the `gh stack` (github/gh-stack) stack for the active tab's branch and
-/// return the refreshed snapshot.
-///
-/// `gh stack view` talks to GitHub, so the subprocess runs with the `App` lock
-/// released (the heavy-command rule) and the result is written back through
-/// `App::apply_stack_result`, which caches it on the tab for `build_snapshot`.
-/// Called lazily when the BranchCard stack control is first opened.
 #[tauri::command]
 pub async fn refresh_stack(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
     let state = state.inner().clone();
@@ -3049,9 +2857,6 @@ fn refresh_stack_impl(state: &AppState) -> Result<AppSnapshot, String> {
     Ok(snapshot)
 }
 
-/// Latest known PR `head_oid` for `pr_number` from the PR-list cache. This is
-/// the exact source the stale-pill compares against (see `build_snapshot`), so
-/// callers can align a tab's `last_diff_head_oid` with it to clear the pill.
 fn pr_cache_head_oid_for_pr(state: &AppState, pr_number: u64) -> Option<String> {
     state.pr_cache.lock().ok().and_then(|cache| {
         cache
@@ -3063,12 +2868,6 @@ fn pr_cache_head_oid_for_pr(state: &AppState, pr_number: u64) -> Option<String> 
     })
 }
 
-/// A Sync's snapshot plus how many Reviewed marks it cleared.
-///
-/// The snapshot is flattened so the reply still applies as a plain
-/// `AppSnapshot`; `reviewed_cleared` rides alongside for the "Reviewed cleared
-/// on N changed files" toast. The count cannot be recovered afterwards: the
-/// marks are gone from the reviewed set by the time the snapshot is built.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SyncOutcome {
     #[serde(flatten)]
@@ -3120,11 +2919,6 @@ pub async fn force_refresh_diff(state: State<'_, AppState>) -> Result<SyncOutcom
     .await
 }
 
-/// A Sync moves the diff on screen to a newer PR head, but the cached status
-/// can be up to a poll older. The merge box compares the two and blocks a
-/// merge when they differ, so a Sync with no status refresh would leave the
-/// merge blocked, telling the user to sync again. Ignores the freshness skip
-/// for that reason.
 fn refresh_active_status_after_sync(state: &AppState) {
     let key = state
         .app
@@ -3144,8 +2938,6 @@ fn refresh_active_status_after_sync(state: &AppState) {
     }
 }
 
-/// Trigger an immediate background refresh of the GitHub status for the active tab.
-/// Returns the current snapshot without waiting — the next poll will pick up the fresh data.
 #[tauri::command]
 pub fn refresh_github_status(state: State<AppState>) -> Result<AppSnapshot, String> {
     let key = {
@@ -3166,12 +2958,6 @@ pub fn refresh_github_status(state: State<AppState>) -> Result<AppSnapshot, Stri
     snap!(state)
 }
 
-/// Pull GitHub review comments for the active tab.
-///
-/// Runs off the main thread and does not hold the App mutex during `gh`
-/// (same three-phase pattern as the background 45s comment sync). Pass
-/// `force: true` to bypass the 60s hover-prefetch cache (the Comments
-/// panel re-fetch button); auto-pull omits it so a warm cache stays instant.
 #[tauri::command]
 pub async fn pull_github_comments(
     force: Option<bool>,
@@ -3279,7 +3065,6 @@ pub async fn push_github_comments(state: State<'_, AppState>) -> Result<AppSnaps
     .await
 }
 
-/// Push a single local comment thread (root + replies) to GitHub.
 #[tauri::command]
 pub async fn push_github_comment_thread(
     id: String,
@@ -3296,7 +3081,6 @@ pub async fn push_github_comment_thread(
     .await
 }
 
-/// Push a single unsynced local GitHub comment reply (parent must already be on GitHub).
 #[tauri::command]
 pub async fn push_github_comment_reply(
     reply_id: String,
@@ -3316,9 +3100,6 @@ pub async fn push_github_comment_reply(
     .await
 }
 
-/// Submit pending local comments as a GitHub PR review with an explicit decision.
-/// `mode` must be "COMMENT", "APPROVE", or "REQUEST_CHANGES".
-/// `summary` is the top-level review body sent to GitHub.
 fn gh_review_submit_err(e: anyhow::Error) -> String {
     let raw = e.to_string();
     if is_own_pr_approval_error(&raw) {
@@ -3652,13 +3433,6 @@ pub async fn submit_github_review(
     .await
 }
 
-/// Submit a bare PR review decision (APPROVE / REQUEST_CHANGES / COMMENT) from
-///
-/// the GitHub card. Unlike `submit_github_review`, this **does not** bundle any
-/// pending line-anchored comments — it sends only the body + event. This avoids
-/// HTTP 422s when local drafts have stale line anchors vs the remote PR head
-/// (the GitHub card is for decisions, not for pushing inline drafts — that's
-/// what the Comments card is for).
 #[tauri::command]
 pub fn submit_github_pr_decision(
     mode: String,
@@ -3732,9 +3506,6 @@ pub fn submit_github_pr_decision(
     Ok(snap_from(&app, &state))
 }
 
-/// Post a PR-wide (issue-stream) comment on the active tab's PR. Used by the
-/// GitHub card's "Comment / Review" action — distinct from line-anchored
-/// review comments handled by `submit_github_review`.
 #[tauri::command]
 pub async fn post_github_pr_comment(
     body: String,
@@ -3744,7 +3515,6 @@ pub async fn post_github_pr_comment(
     run_blocking(move || post_github_pr_comment_impl(body, &state)).await
 }
 
-/// `gh` network call; runs on the blocking pool so the window stays responsive.
 fn post_github_pr_comment_impl(body: String, state: &AppState) -> Result<AppSnapshot, String> {
     let trimmed = body.trim();
     if trimmed.is_empty() {
@@ -3774,7 +3544,6 @@ fn post_github_pr_comment_impl(body: String, state: &AppState) -> Result<AppSnap
     Ok(snap_from(&app, state))
 }
 
-/// The pending review as the Review popover reads it.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PendingReviewView {
     pub pr_number: u64,
@@ -3782,14 +3551,12 @@ pub struct PendingReviewView {
     pub review: er_engine::github::PendingReview,
 }
 
-/// A line the composer selected, in the numbering of its side.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewLineTarget {
     pub file: String,
     pub line_num: usize,
     pub line_num_end: Option<usize>,
-    /// "LEFT" | "RIGHT"
     pub side: Option<String>,
 }
 
@@ -3841,8 +3608,6 @@ fn read_pending_review(state: &AppState) -> Result<PendingReviewView, String> {
     })
 }
 
-/// A posted or submitted comment changes what `pull_github_comments` should
-/// return, so drop its cache and let the status card recount.
 fn after_github_write(state: &AppState, owner: String, repo: String, number: u64) {
     er_engine::github::invalidate_pr_comments_cache();
     kick_github_status_refresh(
@@ -3894,8 +3659,6 @@ pub async fn remove_pending_review_comment(
     .await
 }
 
-/// Submit the pending review with a decision. Without pending comments this
-/// is the bare decision the Branch card's Approve used to send.
 #[tauri::command]
 pub async fn submit_pending_review(
     mode: String,
@@ -3938,8 +3701,6 @@ pub async fn submit_pending_review(
     .await
 }
 
-/// "Add single comment": one line comment posted to the PR now, outside any
-/// review.
 #[tauri::command]
 pub async fn post_github_line_comment(
     target: ReviewLineTarget,
@@ -4144,12 +3905,6 @@ pub async fn run_ai_review(
     .await
 }
 
-/// Generate a guided Tour with AI: captures the active view's diff and spawns the
-///
-/// er-tour agent, which writes `tour.json` into that view's bucket. The PR Diff view
-/// tours the PR head-vs-base diff (PR bucket); the Local branch / working-tree views
-/// tour the branch diff (branch bucket). The mtime poll reloads it automatically on
-/// completion, surfacing the Guide tab.
 #[tauri::command]
 pub async fn generate_tour(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
     let state = state.inner().clone();
@@ -4235,13 +3990,6 @@ pub async fn generate_tour(state: State<'_, AppState>) -> Result<AppSnapshot, St
     .await
 }
 
-/// Run the agent that proposes this repo's importance rules.
-///
-/// This only enqueues. The worker validates the rule table the agent prints and
-/// merges it into the global config, replacing one repo's table and leaving
-/// every other section alone; the task poll then lifts the new rules onto the
-/// open tabs, so the file filter and the settings view both see them without a
-/// restart (`docs/adr/0037-config-reaches-a-tab-by-sync.md`).
 #[tauri::command]
 pub async fn run_importance_agent(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
     let state = state.inner().clone();
@@ -4254,13 +4002,6 @@ pub async fn run_importance_agent(state: State<'_, AppState>) -> Result<AppSnaps
     .await
 }
 
-/// Generate a mermaid diagram of the active view's diff (`kind` =
-///
-/// `mental-model` | `subsystems` | `flows` | `custom`). The agent writes one
-/// sidecar, `{er_dir}/diagrams/<kind>.json` (presets overwrite on re-run;
-/// customs get a timestamped id and accumulate). Diagrams are per-view-bucket,
-/// like triage: the active bucket is both write target and (via
-/// `load_ai_state`) read source. The mtime poll picks up the result.
 #[tauri::command]
 pub async fn generate_diagram(
     kind: String,
@@ -4365,8 +4106,6 @@ pub async fn generate_diagram(
     .await
 }
 
-/// Delete one diagram sidecar (`{er_dir}/diagrams/<id>.json`) from the active
-/// view bucket.
 #[tauri::command]
 pub async fn delete_diagram(id: String, state: State<'_, AppState>) -> Result<AppSnapshot, String> {
     let state = state.inner().clone();
@@ -4886,8 +4625,6 @@ pub struct AiModelInfo {
     pub args: Option<String>,
 }
 
-/// Map hub providers to wire DTOs. `selected_*` are already-resolved highlight ids
-/// (live current selection for the palette and title bar; persisted defaults for Settings).
 pub fn map_ai_providers(
     hub: &er_engine::config::AiHubConfig,
     selected_provider_id: Option<&str>,
@@ -5058,8 +4795,6 @@ pub async fn set_ai_effort(
     .await
 }
 
-/// Compose a markdown body that includes the question's text plus any replies
-/// rendered as quoted blocks. Mirrors what the user sees in the inline thread.
 fn build_promoted_body(root_text: &str, replies: &[(&str, &str)]) -> String {
     let mut out = root_text.trim().to_string();
     for (author, body) in replies {
@@ -5185,10 +4920,6 @@ pub async fn promote_to_comment(
     .await
 }
 
-/// Promote a question to a local note. Notes are still private but framed as
-///
-/// actionable hand-offs to a coding agent. Mirrors `promote_to_comment` but the
-/// target is `notes.json`. The source question (and its replies) is removed.
 #[tauri::command]
 pub async fn promote_to_note(
     id: String,
@@ -5302,8 +5033,6 @@ fn save_finding_promotions(
     std::fs::rename(&tmp, &path)
 }
 
-/// Validate a comment, question, or finding with AI — adds a local reply on the card
-/// (finding responses in review.json; thread replies in sidecars).
 #[tauri::command]
 pub async fn validate_with_ai(
     thread_id: Option<String>,
@@ -5335,9 +5064,6 @@ pub async fn validate_with_ai(
     .await
 }
 
-/// Elaborate on a question or note: the AI rewrites it into a self-contained
-/// question or instruction and adds that as a local reply. It does not answer;
-/// a one-click `ask_ai` does.
 #[tauri::command]
 pub async fn elaborate_with_ai(
     thread_id: String,
@@ -5357,11 +5083,8 @@ pub async fn elaborate_with_ai(
     .await
 }
 
-/// Tracked agent-command name for Send to agent. Single-flight per tab: two
-/// agents editing one working tree would race over the same files.
 const SEND_NOTE_COMMAND: &str = "send-to-agent";
 
-/// What the Send-to-agent prompt says about the note and where it sits.
 struct SendNotePromptParams<'a> {
     repo_root: &'a str,
     base_branch: &'a str,
@@ -5370,12 +5093,9 @@ struct SendNotePromptParams<'a> {
     line_start: Option<usize>,
     line_end: Option<usize>,
     line_content: &'a str,
-    /// The note followed by its replies, oldest first. An Elaborate rewrite is
-    /// one of those replies, so the agent gets the expanded instruction too.
     thread_body: &'a str,
 }
 
-/// "L8", "L8–9", or `None` for a file-level note.
 fn note_range_label(line_start: Option<usize>, line_end: Option<usize>) -> Option<String> {
     let a = line_start?;
     Some(match line_end {
@@ -5384,10 +5104,6 @@ fn note_range_label(line_start: Option<usize>, line_end: Option<usize>) -> Optio
     })
 }
 
-/// The prompt that hands a note to a coding agent, compiled in like every other
-/// prompt (ADR 0023). The agent edits the working tree and nothing else: the
-/// review's sidecars stay `er`'s to write, and committing stays the reviewer's
-/// call, since the diff under review is the working tree being changed.
 fn build_send_note_prompt(p: &SendNotePromptParams<'_>) -> String {
     let location = match note_range_label(p.line_start, p.line_end) {
         Some(range) => format!("{}, {range}", p.file),
@@ -5429,11 +5145,6 @@ Finish with a short markdown summary: the files you changed and what changed in 
     )
 }
 
-/// Why this tab cannot send a note to an agent. The agent edits files, so the
-/// viewed branch has to be checked out at `repo_root`, which is where a tracked
-/// agent command runs. A remote PR tab has no working tree and opening one must
-/// not check anything out (ADR 0020); a local PR or branch view whose head is
-/// not checked out would have the agent edit some other branch.
 fn send_note_blocked_reason(tab: &er_engine::app::TabState) -> Result<(), String> {
     if tab.is_remote() {
         return Err(
@@ -5458,10 +5169,6 @@ fn send_note_blocked_reason(tab: &er_engine::app::TabState) -> Result<(), String
     }
 }
 
-/// "Run standard instead" on a pending Deep confirmation: the triaged lenses
-/// run as Standard finders, each queued for an agent slot (ADR 0021), with the
-/// prompts the flow already builds in Rust (ADR 0023). Declining cancels, and
-/// starting a new flow re-triages, which is why neither stands in for this.
 #[tauri::command]
 pub async fn run_standard_review_flow(
     er_dir: String,
@@ -5479,11 +5186,6 @@ pub async fn run_standard_review_flow(
     .await
 }
 
-/// Hand a note to the configured agent CLI to carry out (ADR 0031). It runs as
-/// a tracked agent command, so it shows in the running-jobs pill and the agent
-/// log, can be stopped, and waits for an agent slot like a review agent
-/// (ADR 0021). Its edits land in the working tree and reach the diff through
-/// the watcher; nothing is written back to the note.
 #[tauri::command]
 pub async fn send_note_to_agent(
     note_id: String,
@@ -5551,12 +5253,6 @@ pub async fn send_note_to_agent(
     .await
 }
 
-/// Invoke the configured AI agent (`claude` CLI by default) on a question or
-///
-/// comment thread. The subprocess runs on a background thread so this command
-/// returns immediately — the reply is added asynchronously and picked up by
-/// the next snapshot poll. While the subprocess is running a synthetic
-/// "…thinking" reply is rendered (see `pending_ai_replies` in `AppState`).
 #[tauri::command]
 pub async fn ask_ai(
     thread_id: String,
@@ -5581,10 +5277,6 @@ pub async fn ask_ai(
     .await
 }
 
-/// Body of `ask_ai`; also reached from `validate_with_ai`, `elaborate_with_ai`
-/// and `reply_to_finding`. Blocking: builds the prompt context (raw diff,
-/// files) under the app lock, so callers run it on the blocking pool.
-/// `ai_action` is stamped on the reply when the thread is a question or note.
 fn ask_ai_impl(
     thread_id: String,
     prompt: String,
@@ -5887,7 +5579,6 @@ fn lookup_finding_fields(
     Err(format!("Finding not found: {finding_id}"))
 }
 
-/// Run AI validation on a finding; reply is stored in `Finding.responses`.
 fn ask_ai_for_finding(
     finding_id: String,
     prompt: String,
@@ -6129,15 +5820,6 @@ fn finding_fields_for_ref(
     (None, None)
 }
 
-/// Resolve the working-tree path where `branch` is checked out: the project
-///
-/// root (if `git rev-parse --abbrev-ref HEAD` == `branch`) or a linked
-/// worktree. Returns `None` when the branch isn't checked out anywhere.
-///
-/// Shared by the PR-open path (`open_pr_review_impl`) and the desktop
-/// active-branch watcher (`main.rs::desired_local_branch_watch`) so both
-/// attach a checkout root using the same logic — making Saved/My PRs/Recent
-/// behave like Tracked when the PR's head branch is checked out.
 pub fn resolve_head_checkout(repo_root: &str, branch: &str) -> Option<String> {
     if branch.is_empty() {
         return None;
@@ -6158,8 +5840,6 @@ pub fn resolve_head_checkout(repo_root: &str, branch: &str) -> Option<String> {
     Some(wt.path)
 }
 
-/// Place `tab` into the app: replace the active slot when `replace` is true
-/// (Cmd-click / middle-click semantics), otherwise push a new tab.
 pub fn place_tab(
     app: &mut App,
     tab: er_engine::app::TabState,
@@ -6188,10 +5868,6 @@ pub fn place_tab(
     projects::sync_projects_from_tabs(&app.tabs);
 }
 
-/// Internal helper: open a remote PR view. If the same PR is already open,
-/// just focus it. Otherwise place it via `replace` semantics.
-/// Everything [`build_remote_pr_tab`] needs from the network, fetched once and
-/// reused for both the tab and the cache entry.
 struct RemotePrOpenInputs {
     base_branch: String,
     head_branch: String,
@@ -6252,10 +5928,6 @@ fn fetch_remote_pr_open_inputs(
     })
 }
 
-/// Build a remote PR tab from a cached open entry — no network, no subprocess.
-/// Pure (only disk reads for managed storage), so it is unit-testable. Seeds
-/// the tab's branch preload from the entry (for remote tabs the branch-scope
-/// diff IS `raw_diff`), so the first Branch-view switch needs no `gh` call.
 fn remote_pr_tab_from_entry(
     pr_ref: &er_engine::github::PrRef,
     entry: crate::remote_pr_open_cache::RemotePrOpenEntry,
@@ -6288,9 +5960,6 @@ fn remote_pr_tab_from_entry(
     Ok(tab)
 }
 
-/// Build a remote PR tab outside the App lock: cache hit → zero `gh` calls;
-/// miss → fetch metadata/diff/commits/overview, then warm the cache so the
-/// next open (or a hover prefetch landing later) is instant.
 fn build_remote_pr_tab(
     owner: &str,
     repo: &str,
@@ -6372,10 +6041,6 @@ fn build_remote_pr_tab(
     Ok(tab)
 }
 
-/// Open (or activate, if already open) a remote-only PR. The heavy path
-/// (`gh` calls + diff parse) runs WITHOUT the App lock: holding the app mutex
-/// across the network calls blocks every other command. On a cache hit there
-/// is no network at all.
 fn activate_or_open_remote_pr(
     owner: &str,
     repo: &str,
@@ -6780,13 +6445,6 @@ fn refresh_branch_open_diff(tab: &mut er_engine::app::TabState) -> Result<(), St
     }
 }
 
-/// Background branch-refresh workers currently running, keyed
-/// `(repo_root, branch)`.
-///
-/// The frontend dedups repeats of the *same* branch, but nothing there stops a
-/// run of clicks across different branches stacking one worker per click, each
-/// paying its own network fetch — and every worker whose tab is no longer
-/// active still pays, then discards the result.
 static BRANCH_REFRESH_IN_FLIGHT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 fn branch_refresh_finished(key: &(String, String)) {
@@ -6978,7 +6636,6 @@ fn cached_pr_open_diff(
     Some(raw_diff)
 }
 
-/// Cached PR-open entry: `(raw diff, freshness, optional overview, optional commits)`.
 type CachedPrOpenEntry = (
     String,
     PrOpenFreshness,
@@ -6986,18 +6643,6 @@ type CachedPrOpenEntry = (
     Option<Vec<er_engine::git::CommitInfo>>,
 );
 
-/// Look up a cached open-diff for the hint path, treating it as a hit when the
-/// **base branch** matches — head/`updated_at` drift is allowed: render the
-/// diff we already hold instantly; the 30s `pr_head_probe` lights the stale pill,
-/// Sync refreshes). A base **retarget** is the one hard miss: the staleness pill
-/// (`compute_oid_staleness`) watches only `head_oid`, so a silently re-based diff
-/// would render with no warning — re-fetch instead.
-///
-/// Returns the cached diff together with the entry's **own** freshness (and cached
-/// `pr_data`/`pr_commits` when present). The caller seeds the staleness probe with
-/// this freshness's `head_oid` — the oid the diff was actually built against — so a
-/// head that moved since lights the pill. Returning the newer *requested* oid would
-/// suppress the pill and silently show a stale diff (the bug this fixes).
 fn cached_pr_open_entry(
     cache: &Arc<Mutex<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>>,
     key: &PrOpenCacheKey,
@@ -7021,20 +6666,13 @@ fn cached_pr_open_entry(
     Some(out)
 }
 
-/// Monotonic counter for `PrOpenCacheEntry::last_touched`. Strictly increasing
-/// per process; only relative ordering matters for LRU eviction, never the
-/// absolute value.
 fn pr_open_clock() -> u64 {
     static CLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     CLOCK.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Per-process cap on the open-diff cache. Over this, the least-recently-touched
-/// entry is evicted (LRU) so a hot PR survives a churn of one-off opens.
 pub const MAX_PR_OPEN_CACHE_ENTRIES: usize = 32;
 
-/// Evict the least-recently-touched entry when the map exceeds `MAX_PR_OPEN_CACHE_ENTRIES`.
-/// Pure (operates on the borrowed map) so the LRU policy is unit-testable without a lock.
 pub fn evict_lru(map: &mut HashMap<PrOpenCacheKey, PrOpenCacheEntry>) {
     if map.len() <= MAX_PR_OPEN_CACHE_ENTRIES {
         return;
@@ -7181,9 +6819,6 @@ fn run_gh_pr_commits_for_open(repo_root: &str, pr_number: u64) -> Vec<er_engine:
         .unwrap_or_default()
 }
 
-/// Build a minimal `PrOverviewData` from a sidebar hint. Used when opening a PR
-/// without first fetching `gh pr view` — the panel renders immediately with the
-/// fields the sidebar already had, and a background refresh fills in body/checks/reviews.
 fn pr_overview_from_hint(
     hint: &PrOpenHint,
     pr_number: u64,
@@ -7215,16 +6850,6 @@ fn freshness_from_hint(hint: &PrOpenHint) -> PrOpenFreshness {
     }
 }
 
-/// Build the freshness key from a freshly-fetched `PrInfo` (the same metadata the
-/// sidebar carries). `sync_pr` uses this to persist the refreshed diff so the next
-/// open is a cache hit. It must agree field-for-field with `freshness_from_hint`
-/// (sidebar-hint open) and `run_gh_pr_view_for_open` (no-hint open) — otherwise a
-/// freshness mismatch makes every post-sync open a (safe) miss. `diff_head_oid` is
-/// the oid the cached diff was actually computed against (`tab.last_diff_head_oid`,
-/// set in `refetch_and_refresh_diff`); it falls back to the PR head oid. Pinning the
-/// diff's own oid keeps the post-Sync reopen a clean hit — the persisted oid matches
-/// the diff it was built against, so the staleness pill stays dark until the head
-/// actually moves again.
 fn freshness_from_pr_info(pr: &PrInfo, diff_head_oid: Option<&str>) -> PrOpenFreshness {
     PrOpenFreshness {
         base_branch: pr.base_ref.clone(),
@@ -7237,19 +6862,12 @@ fn freshness_from_pr_info(pr: &PrInfo, diff_head_oid: Option<&str>) -> PrOpenFre
     }
 }
 
-/// Sidebar hints can omit fields (e.g. Recent entries resolved without pr_cache).
-/// Incomplete hints must not skip `gh pr view` — that leaves `base_branch` empty.
 fn pr_open_hint_is_complete(hint: &PrOpenHint) -> bool {
     !hint.base_ref.trim().is_empty()
         && !hint.head_ref.trim().is_empty()
         && !hint.head_oid.trim().is_empty()
 }
 
-/// If a hover-prefetch is in flight for `(project_id, pr_number)` with a
-/// freshness matching `freshness`, wait (bounded) for it to populate the
-/// cache and return the fresh entry. Returns `None` when there is nothing to
-/// join (no claim, freshness mismatch, or the wait timed out) — the caller
-/// falls back to fetching the diff itself.
 fn join_in_flight_pr_prefetch(
     state: &AppState,
     project_id: &str,
@@ -7285,10 +6903,6 @@ fn join_in_flight_pr_prefetch(
     cached_pr_open_entry(&state.pr_open_cache, key, freshness)
 }
 
-/// Cheap pre-check: does the PR-open cache already hold a fresh-enough entry
-/// for this PR (complete hint + matching base)? Lets `open_pr_review_impl`
-/// branch hit (inputs are in memory — the existing fast flow) vs miss (place
-/// a stub, fetch in the offload worker) BEFORE touching the network.
 fn pr_open_cache_is_hit(
     project_id: &str,
     pr_number: u64,
@@ -7630,9 +7244,6 @@ fn load_pr_open_inputs(
     })
 }
 
-/// Open a PR for read-only review. Fetches the PR head to a local ref without
-/// running `gh pr checkout` and without touching the working tree or requiring
-/// the repo to be clean.
 #[tauri::command]
 pub async fn open_pr_review(
     project_id: String,
@@ -7770,11 +7381,6 @@ fn open_pr_review_impl(
     Ok(snapshot)
 }
 
-/// Async-miss PR open: place a stub tab (chrome-only, "Loading diff…") and
-/// return immediately; `kick_miss_open_offload` fetches the inputs and
-/// populates the tab in the background. Mirrors the cache-hit two-phase flow
-/// so misses get the same instant-command behavior — the network phase
-/// (~1.5–2.5 s for `gh pr view` + `gh pr diff` + commits) leaves the command.
 fn open_pr_review_miss_async(
     project_id: &str,
     pr_number: u64,
@@ -7878,13 +7484,6 @@ fn open_pr_review_miss_async(
     Ok(snapshot)
 }
 
-/// Background offload for the async-miss PR open: runs the network phase
-/// (`load_pr_open_inputs` — parallel `gh pr view` + `gh pr diff` + commits)
-/// WITHOUT the app lock, populates the stub under a brief lock (parse + AI
-/// reload), seeds the branch preload from the fetched parity diff, and bumps
-/// `desktop_revision` so the poll delivers the full diff. On failure the tab
-/// stays `needs_initial_refresh = true` with a notify — a later click on the
-/// tab retries via the deferred-refresh worker.
 fn kick_miss_open_offload(
     state: &AppState,
     project_id: &str,
@@ -7988,7 +7587,6 @@ fn kick_miss_open_offload(
     });
 }
 
-/// Kept for backwards compatibility — delegates to the no-checkout PR review flow.
 #[tauri::command]
 pub async fn open_pr_branch(
     project_id: String,
@@ -8002,11 +7600,6 @@ pub async fn open_pr_branch(
     run_blocking(move || open_pr_review_impl(project_id, pr_number, replace, None, &state)).await
 }
 
-/// Fire-and-forget background warmup of the PR-open cache. Invoked from the
-///
-/// sidebar's `onmouseenter` (after a short debounce). Returns immediately —
-/// the actual fetch runs on a worker thread. If the cache is already fresh
-/// for the hint or another prefetch is already in flight, this is a no-op.
 #[tauri::command]
 pub fn prefetch_pr_open(
     project_id: String,
@@ -8129,11 +7722,6 @@ fn prefetch_pr_open_impl(
     Ok(())
 }
 
-/// Fire-and-forget background warmup of the remote-only PR open cache.
-///
-/// Invoked from the sidebar's `onmouseenter` (after a short debounce) for
-/// remote-only projects, whose open path (`open_remote_pr`) has no local git
-/// clone to fall back on — a cache hit opens with zero `gh` calls.
 #[tauri::command]
 pub fn prefetch_remote_pr_open(
     owner: String,
@@ -8218,9 +7806,6 @@ fn prefetch_remote_pr_open_impl(
     Ok(())
 }
 
-/// Trigger a manual PR-list refresh. Returns the current snapshot immediately
-/// (the refresh runs in the background). Deduplicates: if a refresh is already
-/// running, this is a no-op.
 #[tauri::command]
 pub fn refresh_pr_list(state: State<AppState>) -> Result<AppSnapshot, String> {
     let already_running = {
@@ -8278,11 +7863,6 @@ pub fn refresh_pr_list(state: State<AppState>) -> Result<AppSnapshot, String> {
     snap!(state)
 }
 
-/// Trigger a PR-list refresh scoped to a single project's remote. Returns the
-///
-/// current snapshot immediately (the refresh runs in the background).
-/// Deduplicates: if a full PR refresh is already running, this is a no-op.
-/// If the project has no remote configured, returns the current snapshot without error.
 #[tauri::command]
 pub fn refresh_project_pr_list(
     project_id: String,
@@ -8356,12 +7936,6 @@ pub fn refresh_project_pr_list(
     snap!(state)
 }
 
-/// Apply an inbox mutation the frontend has already painted optimistically.
-///
-/// Returns a chrome-only snapshot: the inbox is app-wide chrome, so there is no
-/// reason to rebuild files/AI/commits (git subprocesses included) for a
-/// read-state flip. The frontend merges it onto whatever view is showing.
-/// Runs on the blocking pool — callers wrap it in `run_blocking`.
 fn mutate_inbox(
     state: &AppState,
     command: &'static str,
@@ -8466,8 +8040,6 @@ pub fn test_native_notification(state: State<AppState>) -> Result<(), String> {
     }
 }
 
-/// Open a notification's target. `new_tab` opens it in a fresh tab; the
-/// default replaces the active tab (the inbox dialog offers both).
 #[tauri::command]
 pub async fn open_inbox_item(
     id: String,
@@ -8478,13 +8050,6 @@ pub async fn open_inbox_item(
     run_blocking(move || open_inbox_item_impl(id, new_tab.unwrap_or(false), &state)).await
 }
 
-/// Build a `PrOpenHint` for an inbox PR open from the cached PR list. Returns
-/// `None` if the PR is not cached or a required field is missing; the open
-/// then falls back to the no-hint (async-miss) path.
-///
-/// The cache is keyed by each project's `remote` as written in projects.json
-/// (`VilfredSikker/easy-review`), while inbox targets carry the lowercased
-/// slug, so the key has to be matched after normalizing both sides.
 fn inbox_pr_hint_from_cache(
     cache: &HashMap<String, Vec<crate::snapshot::PrInfo>>,
     pr_number: u64,
@@ -8511,15 +8076,12 @@ fn inbox_pr_hint_from_cache(
     })
 }
 
-/// What an inbox item opens, resolved the way the sidebar picks its command,
-/// so a notification open and a sidebar click take the same path.
 enum InboxOpenTarget {
     LocalPr {
         project_id: String,
         pr_number: u64,
         hint: Option<PrOpenHint>,
     },
-    /// A remote-only project has no clone for `open_pr_review` to run in.
     RemotePr {
         owner: String,
         repo: String,
@@ -8576,8 +8138,6 @@ fn inbox_open_target_in(
     })
 }
 
-/// Split a project remote into `(owner, repo)` keeping its spelling, which is
-/// what the sidebar passes and so what the remote open cache is keyed by.
 fn remote_owner_repo(remote: &str) -> Option<(String, String)> {
     let slug = projects::remote_slug_as_written(remote);
     let (owner, repo) = slug.split_once('/')?;
@@ -8596,9 +8156,6 @@ fn inbox_item_target(id: &str, state: &AppState) -> Option<InboxTarget> {
         .map(|i| i.target.clone())
 }
 
-/// Warm the open cache for an inbox item while its message dialog is up, the
-/// same warmup the sidebar runs on hover. A cold open pays the full
-/// `gh pr diff` round-trip that a warmed sidebar click skips.
 #[tauri::command]
 pub fn prefetch_inbox_item(id: String, state: State<AppState>) -> Result<(), String> {
     let Some(target) = inbox_item_target(&id, &state) else {
@@ -9083,13 +8640,6 @@ fn resolve_pr_title_for_project(
     Ok(format!("PR #{pr_number}"))
 }
 
-/// Confirm a projects.json mutation the frontend already painted (pin/ignore).
-///
-/// Chrome-only: the sidebar lists are chrome, so no files/AI/commits rebuild.
-/// The bump is required — `compute_chrome_revision` does not hash
-/// projects.json, so without it the poll would never notice the change.
-/// No `kick_meta_refresh`: that repopulates branch metadata (a git sweep over
-/// every project) which pinning never touches.
 fn confirm_projects_chrome(state: &AppState, reason: &'static str) -> Result<AppSnapshot, String> {
     crate::profile_log::bump_desktop_revision(&state.desktop_revision, reason);
     let app = state.app.lock().map_err(|e| e.to_string())?;
@@ -9241,11 +8791,6 @@ fn delete_review_artifact_from_app(app: &mut App, kind: &str) -> Result<(), Stri
     Ok(())
 }
 
-/// Toggle the checklist item at `index` and persist it to the view bucket.
-///
-/// The index addresses the flat `checklist.json` item list — the same address
-/// the TUI cursor resolves to — and `view` gates the write so a click that
-/// lands after the reviewer switched views does not write to the new bucket.
 #[tauri::command]
 pub async fn toggle_checklist_item(
     index: usize,
@@ -9300,8 +8845,6 @@ pub async fn dismiss_finding(
     .await
 }
 
-/// A person marks a finding resolved: it stays on record, dimmed, instead of
-/// being removed as `dismiss_finding` does. ADR 0047.
 #[tauri::command]
 pub async fn resolve_finding(
     finding_id: String,
@@ -9320,7 +8863,6 @@ pub async fn resolve_finding(
     .await
 }
 
-/// Reopen a finding a person, or the validate pass, resolved. ADR 0047.
 #[tauri::command]
 pub async fn unresolve_finding(
     finding_id: String,
@@ -9674,8 +9216,6 @@ pub async fn update_thread_message(
 
 use crate::export::{render_markdown, ExportOpts};
 
-/// Render the active tab's annotations as markdown and return the body to
-/// the UI for clipboard copy / preview.
 #[tauri::command]
 pub async fn export_review(opts: ExportOpts, state: State<'_, AppState>) -> Result<String, String> {
     let state = state.inner().clone();
@@ -9686,8 +9226,6 @@ pub async fn export_review(opts: ExportOpts, state: State<'_, AppState>) -> Resu
     .await
 }
 
-/// Render and write to disk. Empty `path` writes to `<comments_dir>/export.md`.
-/// Returns the resolved absolute path so the UI can show it in a toast.
 #[tauri::command]
 pub async fn export_review_to_file(
     opts: ExportOpts,
@@ -9712,8 +9250,6 @@ pub async fn export_review_to_file(
     .await
 }
 
-/// Back-compat shim: delegate to `export_review_to_file` with all-defaults
-/// opts. Kept so older bindings / CommandPalette entries don't break.
 #[tauri::command]
 pub async fn export_to_agent(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
     let state = state.inner().clone();
@@ -9768,9 +9304,6 @@ pub async fn select_commit(sha: String, state: State<'_, AppState>) -> Result<Ap
     .await
 }
 
-/// "All changes" from the single-commit view. The engine recorded which view
-/// History was entered from, so the frontend does not have to guess between
-/// `pr_diff` and `branch`.
 #[tauri::command]
 pub async fn exit_history(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
     let state = state.inner().clone();
@@ -9860,13 +9393,6 @@ pub async fn select_tab(
     .await
 }
 
-/// If the active tab was restored as a lazy stub, kick its first
-/// `refresh_diff()` to a background thread and return immediately. The
-/// caller's snapshot shows the stub with `loading.tab_diff = true`; the
-/// loaded diff arrives via the revision-event poll when the worker finishes.
-///
-/// Running this inline would hold the App lock across the git diff + parse,
-/// serializing every other command behind it — seconds, for a large stub tab.
 pub fn kick_deferred_tab_refresh(app: &mut App, state: &AppState) {
     let idx = app.active_tab;
     let tab = app.tab_mut();
@@ -9940,16 +9466,6 @@ pub fn kick_deferred_tab_refresh(app: &mut App, state: &AppState) {
     });
 }
 
-/// Background offload for the two-phase PR open.
-///
-/// Phase 1 (`open_pr_review_impl`) returns a chrome-only snapshot with
-/// `bg_loading.tab_diff` set; this worker then performs the deferred work the
-/// full snapshot needs — the single authoritative AI reload (or the deferred
-/// first diff fetch when the fallback path flagged `needs_initial_refresh`),
-/// tab persistence, clearing the loading flag — and bumps `desktop_revision`
-/// so the revision-event poll delivers the full snapshot in ~40–120 ms.
-/// Mirrors `kick_deferred_tab_refresh`: never holds the app lock during the
-/// slow part beyond the re-resolution, and re-checks tab identity.
 pub fn kick_post_open_offload(app: &App, state: &AppState) {
     let idx = app.active_tab;
     let tab = app.tab();
@@ -9965,15 +9481,10 @@ pub fn kick_post_open_offload(app: &App, state: &AppState) {
     std::thread::spawn(move || {
         let t = std::time::Instant::now();
 
-        /// What this worker owes, decided under the first brief lock.
         enum Work {
-            /// The tab is gone, or is no longer the one we were asked to load.
             Nothing,
-            /// Cache-hit path: the AI reload ran in phase 1 and nothing is left.
             Done,
-            /// Fallback path with nothing to fetch: refresh the diff as it stands.
             RefreshOnly,
-            /// Fallback path on a local PR tab: fetch these first.
             Fetch(er_engine::app::PrRefreshInputs),
         }
 
@@ -10049,16 +9560,6 @@ pub fn kick_post_open_offload(app: &App, state: &AppState) {
     });
 }
 
-/// Decide whether tab `idx` is a PR tab whose branch-scope diff is worth
-/// prefetching in the background. Returns the captured fetch inputs, or `None`.
-///
-/// Rules:
-/// - Requires a PR number (local PR tab or remote tab).
-/// - Local PR tabs whose head branch is checked out locally are skipped: the
-///   working-tree diff is a local `git` call (fast) and preloading it would
-///   risk serving a stale diff after the user edits the working tree.
-/// - Remote tabs are eligible — their branch scope is `gh pr diff --repo`, a
-///   network call with no cache.
 pub fn branch_preload_target(
     app: &App,
     idx: usize,
@@ -10082,17 +9583,6 @@ pub fn branch_preload_target(
     })
 }
 
-/// Kick a background fetch of the active tab's branch-scope raw diff so the
-///
-/// first switch to the Branch view consumes the preload (`TabState`'s
-/// `preloaded_branch_raw`) instead of running `gh pr diff` / `git diff`
-/// synchronously under the App lock.
-///
-/// Invisible to the frontend: no revision bump, no loading flag. The preload
-/// is consumed one-shot by the next branch-scope refresh, and dropped if any
-/// input moved (base, PR, branch, checkout, remote). Errors are logged and
-/// otherwise ignored; a second kick for the same PR while one is in flight is
-/// a no-op.
 pub fn kick_branch_preload(app: &App, state: &AppState) {
     let idx = app.active_tab;
     let Some(inputs) = branch_preload_target(app, idx) else {
@@ -10238,27 +9728,6 @@ pub fn kick_branch_preload(app: &App, state: &AppState) {
     });
 }
 
-/// Kick a background fetch of a local PR tab's git refs
-///
-/// (`refs/er/pr/<n>/head` and a fresh `origin/<base>`) so a tab opened via the
-/// fast `enter_pr_diff_preloaded` path — which deliberately skips the two
-/// sequential network ref-fetches on the open critical path — ends up with
-/// real local refs shortly after placement. The PR Diff view renders from the
-/// already-fetched `gh pr diff` text and never needs these refs; they serve
-/// local-ref consumers: the Branch-scope staged diff for `committed_unpushed`,
-/// History-mode commit diffs, `refetch_and_refresh_diff`, and the TUI.
-///
-/// Applying the results under a brief lock replicates exactly the state the
-/// synchronous first-entry block of `enter_pr_diff_impl` would have set
-/// (`pr_head_ref`, `base_branch`, `last_diff_head_oid`, `pr_refs_fetched`), so
-/// behavior is identical whether the refs land on the critical path or in the
-/// background. Invisible to the frontend until applied: no loading flag; a
-/// `desktop_revision` bump on success so the next poll reflects the applied
-/// refs. Errors are logged and otherwise ignored — every consumer that needs
-/// the refs either fetches on demand (History mode) or re-fetches anyway
-/// (sync). Skipped when the refs already exist locally (e.g. an earlier sync
-/// materialized them). Deduped via `pr_ref_fetch_in_flight`; a second kick for
-/// the same PR while one is in flight is a no-op.
 pub fn kick_pr_ref_fetch(app: &App, state: &AppState) {
     let idx = app.active_tab;
     let Some(tab) = app.tabs.get(idx) else {
@@ -10511,9 +9980,6 @@ pub async fn add_ui_annotation(
     .await
 }
 
-/// Decode a `data:image/png;base64,<payload>` URL into raw PNG bytes. Returns
-/// `None` if the prefix is missing or base64 is malformed. We accept any
-/// `data:image/*;base64,` MIME — the caller is trusted to produce PNG.
 fn decode_data_url_png(data_url: &str) -> Option<Vec<u8>> {
     let (header, payload) = data_url.split_once(',')?;
     if !header.starts_with("data:image/") || !header.ends_with(";base64") {
@@ -10522,8 +9988,6 @@ fn decode_data_url_png(data_url: &str) -> Option<Vec<u8>> {
     base64_decode(payload).ok()
 }
 
-/// Minimal standard-base64 decoder (RFC 4648). Skips whitespace, requires the
-/// canonical alphabet. Avoids adding a base64 crate dep just for screenshots.
 fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
     const fn val(b: u8) -> Result<u8, &'static str> {
         match b {
@@ -10556,8 +10020,6 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
-/// Atomically save PNG bytes to `<comments_dir>/screenshots/<id>.png`. Returns
-/// the absolute path written. Atomic: tmp file → rename.
 fn save_screenshot_bytes(comments_dir: &str, id: &str, bytes: &[u8]) -> std::io::Result<String> {
     let screenshots_dir = format!("{comments_dir}/screenshots");
     std::fs::create_dir_all(&screenshots_dir)?;
@@ -10571,9 +10033,6 @@ fn save_screenshot_bytes(comments_dir: &str, id: &str, bytes: &[u8]) -> std::io:
     Ok(abs)
 }
 
-/// Save raw PNG bytes for an existing annotation. Returns the absolute path.
-/// Used when the frontend captures a screenshot AFTER the annotation row
-/// already exists (e.g. via a separate "Capture" action).
 #[tauri::command]
 pub fn save_annotation_screenshot(
     id: String,
@@ -10593,15 +10052,12 @@ pub fn save_annotation_screenshot(
     Ok(path)
 }
 
-/// Read a saved screenshot back as a `data:image/png;base64,<...>` URL so the
-/// frontend can render it without configuring the Tauri asset protocol.
 #[tauri::command]
 pub fn read_annotation_screenshot(path: String) -> Result<String, String> {
     let bytes = std::fs::read(&path).map_err(|e| format!("read {path}: {e}"))?;
     Ok(format!("data:image/png;base64,{}", base64_encode(&bytes)))
 }
 
-/// Minimal standard-base64 encoder. Mirrors `base64_decode`.
 fn base64_encode(input: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
@@ -10691,8 +10147,6 @@ pub struct AnchorUpdate {
     pub new_box: Option<[f64; 4]>,
 }
 
-/// Apply a list of anchor updates to the annotations file in `dir`. Pure I/O
-/// helper exposed for tests; the Tauri command is a thin wrapper.
 pub fn apply_anchor_updates(dir: &str, updates: &[AnchorUpdate]) -> std::io::Result<()> {
     let mut anns = er_engine::ai::load_ui_annotations(dir);
     for upd in updates {
@@ -10734,7 +10188,6 @@ pub fn list_ui_annotations(
     Ok(anns)
 }
 
-/// Minimal RFC3339-ish timestamp. Avoids pulling chrono just for this.
 fn chrono_like_timestamp() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
@@ -11225,9 +10678,6 @@ pub fn terminal_close(session_id: String, state: State<AppState>) -> Result<(), 
     Ok(())
 }
 
-/// Pure helper: given the textual contents of a `package.json`, return the
-/// best-guess local dev-server URL. Returns the Vite default if a
-/// `package.json` was found but no signal matched.
 fn detect_dev_url_from_package_json(text: &str) -> Option<String> {
     let json: serde_json::Value = serde_json::from_str(text).ok()?;
     let scripts = json.get("scripts").and_then(|v| v.as_object());
@@ -11246,7 +10696,6 @@ fn detect_dev_url_from_package_json(text: &str) -> Option<String> {
     Some("http://localhost:5173".to_string())
 }
 
-/// Scan a script string for `--port N` or `-p N` and return N.
 fn explicit_port(cmd: &str) -> Option<u16> {
     let tokens: Vec<&str> = cmd.split_whitespace().collect();
     let mut i = 0;
@@ -11272,7 +10721,6 @@ fn explicit_port(cmd: &str) -> Option<u16> {
     None
 }
 
-/// Recognize common dev-server commands and return their conventional port.
 fn port_from_command(cmd: &str) -> Option<u16> {
     let c = cmd.to_lowercase();
     if c.contains("next dev") {
@@ -11315,8 +10763,6 @@ pub fn detect_dev_url(repo_root: String) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// Return the recent log entries for a specific background task.
-/// Returns an empty list if the task is not found (may have been reaped).
 #[tauri::command]
 pub fn get_background_task_log(
     task_id: String,
@@ -11850,8 +11296,6 @@ mod tests {
         assert_eq!(resolve_review_scope("current", &tab).unwrap(), "branch");
     }
 
-    /// Insert directly into the cache map for read-side gating tests, bypassing
-    /// `remember_pr_open_entry` so the test never triggers a real disk write.
     fn insert_pr_open_test_entry(
         cache: &Arc<Mutex<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>>,
         key: PrOpenCacheKey,
@@ -12475,10 +11919,6 @@ mod tests {
         app
     }
 
-    /// `open_local_branch` with `replace = Some(true)` swaps the active tab's
-    /// slot instead of pushing — `tabs.len()` stays constant. We exercise the
-    /// shared placement helper (`place_tab`) used by the Tauri command, which
-    /// avoids needing a full `State<AppState>` plus on-disk projects.json.
     #[test]
     fn open_local_branch_replace_swaps_active_slot() {
         use er_engine::app::TabState;
@@ -12496,8 +11936,6 @@ mod tests {
         assert_eq!(app.tabs[0].repo_root, "tab0", "other tab is untouched");
     }
 
-    /// Replacing a slot skips `push_tab`; the incoming tab must still get its
-    /// repo's `[file_kinds]`, or the header count ignores the overrides.
     #[test]
     fn place_tab_replace_hands_the_tab_its_repo_rules() {
         use er_engine::app::TabState;
@@ -12885,8 +12323,6 @@ mod tests {
         }
     }
 
-    /// Verifies that comments without a line anchor are detected as unsubmittable
-    /// before any GitHub API call would be made.
     #[test]
     fn submit_review_detects_unanchored_local_comments() {
         let gc = ErGitHubComments {
@@ -12914,8 +12350,6 @@ mod tests {
         );
     }
 
-    /// Verifies that all-anchored unsynced comments produce a zero unsubmittable count,
-    /// meaning the validation passes and submission proceeds normally.
     #[test]
     fn submit_review_no_false_positive_when_all_comments_have_anchors() {
         let gc = ErGitHubComments {
@@ -12942,8 +12376,6 @@ mod tests {
         );
     }
 
-    /// Regression: `process_ai_task_inbox` must not call `maybe_send_native_notification`
-    /// while holding the inbox mutex (non-reentrant lock → permanent deadlock on review done).
     #[test]
     fn ai_review_done_inbox_notify_does_not_deadlock() {
         use std::sync::mpsc;
@@ -13107,15 +12539,6 @@ mod tests {
         );
     }
 
-    /// Every palette-hot leaf command must be `pub async fn` whose body
-    /// contains `run_blocking`. Running one synchronously locks `App` and
-    /// rebuilds a full snapshot (for reviews, also shelling out to git and
-    /// writing diff artifacts) on the **main thread**, freezing the window for
-    /// a noticeable stretch — the same class of bug as the file-filter freeze
-    /// (`set_filter` → `run_blocking`).
-    ///
-    /// Thin `.await` wrappers (triage / files / professor → scoped_review) must
-    /// stay async and lock-free.
     #[test]
     fn cmdk_ai_actions_must_run_off_main_thread() {
         let src = include_str!("commands.rs");
@@ -13327,8 +12750,6 @@ mod tests {
         pr
     }
 
-    /// Inbox targets carry the lowercased slug; the cache keeps the project's
-    /// spelling. A miss drops the hint and the open takes the slow path.
     #[test]
     fn inbox_pr_hint_matches_mixed_case_cache_key() {
         let mut cache = HashMap::new();
@@ -13380,8 +12801,6 @@ mod tests {
         }
     }
 
-    /// A remote-only project has no clone for `open_pr_review` to run in, so
-    /// its PR must open the way the sidebar opens it, via `open_remote_pr`.
     #[test]
     fn inbox_open_routes_remote_only_project_to_remote_pr() {
         let file = projects::ProjectsFile {
@@ -13420,8 +12839,6 @@ mod tests {
         ));
     }
 
-    /// Keeps the project's spelling: the remote open cache is keyed by what the
-    /// sidebar passes, so a lowercased owner would miss its prefetch.
     #[test]
     fn remote_owner_repo_keeps_spelling_and_strips_url() {
         assert_eq!(
