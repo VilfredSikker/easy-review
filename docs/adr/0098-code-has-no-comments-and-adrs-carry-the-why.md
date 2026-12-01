@@ -1,6 +1,6 @@
 # Code has no comments, and ADRs carry the why
 
-Code in `crates/` and `desktop-ui/src` holds no inline comments and no doc comments. The owner's decision: "We should have ADRs instead of inline comments. Code is the documentation and ADRs document decisions." A comment fails the way the docs did in the audit behind `docs/agents/writing-docs.md`, where 39% of checkable claims were wrong: it restates code that then changes under it, or it cites a review, plan or tracker the reader cannot reach, which is the shape `scripts/comments-check.sh` was written to catch. An ADR holds one decision in one place, and `just docs-check` fails when a reference to it stops resolving.
+The owner decided that code is the documentation and ADRs document decisions, so code in `crates/` and `desktop-ui/src` holds no inline comments and no doc comments. A comment fails the way the docs did in the audit behind `docs/agents/writing-docs.md`, where 39% of checkable claims were wrong: it restates code that then changes under it, or it cites a review, plan or tracker the reader cannot reach. An ADR holds one decision in one place, and `just docs-check` fails when a reference to it stops resolving.
 
 ## Consequences
 
