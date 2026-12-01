@@ -1,17 +1,14 @@
-//! Report rendering: human table and machine-readable JSON.
-
 use std::fmt;
 
 use anyhow::Context;
 use serde::Serialize;
 
-/// Output format for [`crate::run`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub enum OutputFormat {
-    /// Aligned terminal table plus a summary line.
     #[default]
+    #[value(help = "Aligned terminal table plus a summary line")]
     Human,
-    /// Versioned-ish JSON envelope (field names mirror cargo-crap's schema).
+    #[value(help = "Versioned-ish JSON envelope (field names mirror cargo-crap's schema)")]
     Json,
 }
 
@@ -24,25 +21,16 @@ impl fmt::Display for OutputFormat {
     }
 }
 
-/// One scored function.
 #[derive(Debug, Clone, Serialize)]
 pub struct Entry {
-    /// Path relative to the analysis root.
     pub file: String,
-    /// Readable function name (impl methods prefixed with their type).
     pub function: String,
-    /// 1-based start line in the file.
     pub line: usize,
-    /// Cyclomatic complexity.
     pub cyclomatic: usize,
-    /// Test coverage in percent (0.0 when absent from the coverage report).
     pub coverage: f64,
-    /// CRAP score.
     pub crap: f64,
 }
 
-/// Render the human report. With `summary_only`, only the aggregate line is
-/// printed (the table is skipped).
 pub fn render_human(entries: &[Entry], threshold: f64, summary_only: bool) -> String {
     let mut s = String::new();
     if !summary_only && !entries.is_empty() {
@@ -90,11 +78,6 @@ pub fn render_human(entries: &[Entry], threshold: f64, summary_only: bool) -> St
     s
 }
 
-/// Render the JSON report. With `summary`, per-function entries are omitted
-///
-/// and only the envelope (`threshold`/`total`/`crappy`) is emitted, matching
-/// `--summary` behavior in the human format. Serialization failures bubble up
-/// as errors instead of being swallowed.
 pub fn render_json(entries: &[Entry], threshold: f64, summary: bool) -> anyhow::Result<String> {
     #[derive(Serialize)]
     struct Envelope<'a> {

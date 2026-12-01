@@ -1,5 +1,3 @@
-//! Command-line interface (clap derive).
-
 use std::path::PathBuf;
 
 use clap::Parser;
@@ -7,38 +5,41 @@ use clap::Parser;
 use crate::report::OutputFormat;
 use crate::{Opts, DEFAULT_THRESHOLD};
 
-/// Compute the CRAP (Change Risk Anti-Patterns) metric for Rust functions.
-///
-/// CRAP combines cyclomatic complexity with unit-test coverage; functions
-/// scoring above the threshold (30 by default) are risky to change. Feed it
-/// an LCOV report from `cargo llvm-cov --lcov` for real coverage data.
 #[derive(Parser, Debug)]
 #[command(name = "er-crap", version, about, long_about = None)]
 pub struct Cli {
-    /// LCOV coverage report (from `cargo llvm-cov --lcov`).
-    #[arg(long, value_name = "FILE")]
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "LCOV coverage report (from `cargo llvm-cov --lcov`)"
+    )]
     pub lcov: Option<PathBuf>,
 
-    /// Root directory(ies) to walk for `.rs` files (repeatable; default
-    /// `.`). Scope to the crates a coverage run measured so functions
-    /// outside it are not scored as pessimistically 0%-covered.
-    #[arg(long, value_name = "PATH", default_value = ".")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        default_value = ".",
+        help = "Root directory(ies) to walk for `.rs` files (repeatable; default `.`). Scope to the crates a coverage run measured so functions outside it are not scored as pessimistically 0%-covered"
+    )]
     pub path: Vec<PathBuf>,
 
-    /// Score above which a function is flagged as CRAPpy.
-    #[arg(long, default_value_t = DEFAULT_THRESHOLD)]
+    #[arg(
+        long,
+        default_value_t = DEFAULT_THRESHOLD,
+        help = "Score above which a function is flagged as CRAPpy"
+    )]
     pub threshold: f64,
 
-    /// Exit 1 when any function exceeds the threshold (CI gate).
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Exit 1 when any function exceeds the threshold (CI gate)"
+    )]
     pub fail_above: bool,
 
-    /// Output format.
-    #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
+    #[arg(long, value_enum, default_value_t = OutputFormat::Human, help = "Output format")]
     pub format: OutputFormat,
 
-    /// Print only the aggregate summary (human format only).
-    #[arg(long)]
+    #[arg(long, help = "Print only the aggregate summary (human format only)")]
     pub summary: bool,
 }
 
