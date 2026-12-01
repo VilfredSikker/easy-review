@@ -180,7 +180,6 @@ export const SideBySideLong: Story = {
   },
 };
 
-/** Two hunks of an edited document: one changed line in each, three lines of context around it. */
 function editedHunk(changedLine: number) {
   const from = Math.max(1, changedLine - 3);
   const to = Math.min(longLines.length, changedLine + 3);

@@ -61,11 +61,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Alerts, a task list, a scrolling table, <details>, highlighted SQL, a
- *  mention and #refs, and an attachment loaded through the backend. */
 export const Rich: Story = {};
 
-/** The attachment fetch fails: the image becomes a link to open it on GitHub. */
 export const ImageUnavailable: Story = {
   args: { loadImage: () => Promise.reject(new Error("404")) },
 };

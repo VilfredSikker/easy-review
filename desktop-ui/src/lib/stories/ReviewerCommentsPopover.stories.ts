@@ -52,10 +52,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** "approved · 3": the verdict, an inline comment and a reply, each jumping to its line. */
 export const Approved: Story = {};
 
-/** Requested and silent: the status is plain text, there is nothing to open. */
 export const Requested: Story = {
   args: { reviewer: { reviewer: "copilot", is_team: false, requested: true, state: null }, displayName: "GitHub Copilot", reviews: [], threads: [] },
 };

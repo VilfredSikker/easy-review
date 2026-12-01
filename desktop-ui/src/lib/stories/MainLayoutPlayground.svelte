@@ -23,26 +23,13 @@
   import type { AppSnapshot } from "$lib/types";
   import type { InboxItemSnapshot } from "$lib/types";
 
-  /**
-   * Tauri-invoke safety: Terminal.svelte calls invoke("terminal_spawn") on mount
-   * (via dynamic import of @tauri-apps/api/core) and also calls listen() for PTY
-   * output events. Both throw in Storybook. Rather than mounting the real Terminal
-   * (which would emit an unhandled rejection), we render a lightweight visual
-   * stand-in when mockTerminal is true (default in Storybook context).
-   *
-   * If you set mockTerminal=false you must be running inside a real Tauri window.
-   */
-
   interface Props {
     leftRail?: "expanded" | "collapsed" | "hidden";
     treeRail?: boolean;
     rightRail?: "expanded" | "collapsed" | "hidden";
     terminalOpen?: boolean;
     inboxOpen?: boolean;
-    /** Which review state the shell chrome shows: the banners and the Tour empty state hang off it. */
     shellState?: "pr" | "stale" | "local" | "tour-empty";
-    /** When true (default), render a visual terminal stand-in instead of the real
-     *  Terminal component so Storybook never calls Tauri's invoke/listen APIs. */
     mockTerminal?: boolean;
   }
 

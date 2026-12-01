@@ -5,19 +5,12 @@
   import { app } from "$lib/stores/app.svelte";
   import type { AppSnapshot } from "$lib/types";
 
-  /**
-   * Storybook harness for the three composer placements. The diff view decides
-   * which one is live (anchor row in the window → `flow`, anchor known but
-   * scrolled away → `absolute`, no rendered anchor row → `sticky`); this pins
-   * each one in isolation.
-   */
   interface Props {
     placement: { kind: "flow" } | { kind: "absolute"; topPx: number } | { kind: "sticky" };
     splitPane?: "old" | "new" | null;
     kind?: "comment" | "question" | "note";
     text?: string;
     range?: [number, number];
-    /** With a PR, the comment kind's GitHub actions are enabled. */
     snapshot?: AppSnapshot;
   }
   const {

@@ -8,7 +8,6 @@
   interface Props {
     inboxItems?: InboxItemSnapshot[];
     projects?: ProjectSnapshot[];
-    /** Render the full Inbox page beside the rail rather than the rail alone. */
     page?: boolean;
   }
 

@@ -180,9 +180,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * The rail's Inbox row with its unread-PR badge. Clicking it opens the page.
- */
 export const NavRow: Story = {
   args: {
     inboxItems: allKindsItems,
@@ -191,9 +188,6 @@ export const NavRow: Story = {
   },
 };
 
-/**
- * The Inbox page: one row per PR, type chips, and the selected PR's timeline.
- */
 export const Page: Story = {
   args: {
     inboxItems: allKindsItems,
@@ -202,9 +196,6 @@ export const Page: Story = {
   },
 };
 
-/**
- * More PRs than the viewport, so the list scrolls across day separators.
- */
 function manyInboxItems(): InboxItemSnapshot[] {
   const comments: InboxItemSnapshot[] = Array.from({ length: 15 }, (_, i) => ({
     id: `inbox-comment-${i + 1}`,
@@ -248,9 +239,6 @@ export const PageManyItems: Story = {
   },
 };
 
-/**
- * Empty state: "Inbox zero for this filter."
- */
 export const Empty: Story = {
   args: {
     inboxItems: [],

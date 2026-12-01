@@ -53,10 +53,6 @@ function file(i: number): FileSnapshot {
   };
 }
 
-/** Twenty-four files, some reviewed and some annotated. The ruler keeps its
- *  own strip left of the column, so its ticks never land on line numbers or
- *  code; scrolled into a file, the sticky header runs beside the strip, and
- *  the hovered list opens over that header rather than behind it. */
 export const ManyFiles: Story = {
   args: (() => {
     const files = Array.from({ length: 24 }, (_, i) => file(i));

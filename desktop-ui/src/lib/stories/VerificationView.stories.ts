@@ -20,7 +20,6 @@ const meta = {
 
 export default meta;
 
-/** A Deep pass opened from the review flow: results wait for Accept. */
 export const AwaitingAccept: StoryObj = {
   render: () =>
     ({
@@ -29,7 +28,6 @@ export const AwaitingAccept: StoryObj = {
     }) as never,
 };
 
-/** The same pass reopened from history: read only, nothing to accept. */
 export const HistoricalFlow: StoryObj = {
   render: () => ({ Component: ArenaHarness, props: { snapshot: flowSnapshot } }) as never,
 };

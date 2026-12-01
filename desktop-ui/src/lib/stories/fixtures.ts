@@ -218,7 +218,6 @@ export const filePageTest: FileSnapshot = {
   reviewed: true,
 };
 
-/** Pure rename: no hunks, the source path and git's similarity carried explicitly. */
 export const fileRenamedPure: FileSnapshot = {
   ...fileBase,
   path: "packages/discovery-platform/src/lib/components/qc/ReplicateDeviationSection.svelte",
@@ -229,9 +228,6 @@ export const fileRenamedPure: FileSnapshot = {
   deletions: 0,
 };
 
-/** Mirrors `diagram_presets()` in er-engine for Storybook (no live snapshot).
- *  Production UI reads `ai.diagram_presets` from the snapshot wire contract;
- *  fixtures can't import the Rust catalog, so keep this list aligned manually. */
 export const diagramPresetsFixture = [
   {
     kind: "mental-model",
@@ -250,8 +246,6 @@ export const diagramPresetsFixture = [
   },
 ];
 
-/** Outcome-shaped checklist: the categories the generator prompt asks for, one
- *  per group, with a related file and finding for the card's jump links. */
 export const checklistFixture: ChecklistSnapshot = {
   fresh: true,
   items: [
@@ -298,7 +292,6 @@ export const checklistFixture: ChecklistSnapshot = {
   ],
 };
 
-/** A feature built as new code behind a flag, wired in through one shared loader. */
 export const triageBroadGuarded: TriageSnapshot = {
   fresh: true,
   created_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
@@ -402,7 +395,6 @@ export const triageSkip: TriageSnapshot = {
   sensitive: [],
 };
 
-/** `triage.json` from before reach existed: no reach block, so no reach pill or row. */
 export const triageBeforeReach: TriageSnapshot = {
   fresh: true,
   first_impression: "Adds retry with backoff to the upload client.",
@@ -423,7 +415,6 @@ export const triageBeforeReach: TriageSnapshot = {
   sensitive: [],
 };
 
-/** The quiet case: info risk, a guard the agent could not point at, and a known reach with nothing to say. */
 export const triageLowSignal: TriageSnapshot = {
   fresh: true,
   first_impression: "Bumps the copyright year in the footer.",
@@ -605,7 +596,6 @@ export const aiEmpty: AiSnapshot = {
   diagram_presets: diagramPresetsFixture,
 };
 
-/** Completed review that wrote summary.md but no findings. */
 export const aiEmptyWithSummary: AiSnapshot = {
   ...aiEmpty,
   has_review_json: true,
@@ -613,7 +603,6 @@ export const aiEmptyWithSummary: AiSnapshot = {
     "No actionable findings were identified. JSON files were validated successfully.\n\nThe plates page was removed and templates now live under Settings. Behavior matches the previous page for the cases covered by tests.",
 };
 
-/** Completed review with file risk assessments but no line findings. */
 export const aiFileRisksOnly: AiSnapshot = {
   ...aiEmpty,
   has_review_json: true,
@@ -672,7 +661,6 @@ function professorFinding(id: string, file: string, line: number, title: string)
   };
 }
 
-/** Professor-only review (matches single-agent dropdown UX). */
 export const aiProfessorOnly: AiSnapshot = {
   fresh: false,
   stale_reason: "Review was generated for an older diff. Re-run or validate the review.",
@@ -720,7 +708,6 @@ export const aiProfessorOnly: AiSnapshot = {
   diagram_presets: diagramPresetsFixture,
 };
 
-/** General + Professor + Security for multi-agent dropdown. */
 export const aiMultiAgent: AiSnapshot = {
   ...aiWithFindings,
   agent_summaries: {
@@ -782,7 +769,6 @@ export const commitsRich: CommitSummary[] = [
   { sha: "2356d55a", title: "Merge branch 'main' into show-experiment-params", author: "Vilfred", committed_at: isoAgo(60 * 60_000), additions: 0, deletions: 0, unpushed: false },
 ];
 
-/** Active working-tree tab — ScopeSelector shows unstaged/staged/commits even when pr is set. */
 export const tabsWorkingActive: TabSummary[] = [
   {
     idx: 0,
@@ -887,10 +873,8 @@ const baseSnapshot: AppSnapshot = {
   active_ai_model_label: "GPT-5.6 Luna",
 };
 
-/** Snapshot used for full-page mock recreation. */
 export const richSnapshot: AppSnapshot = { ...baseSnapshot };
 
-/** PR head moved on origin two commits past the diff on screen (stale banner, Stale pill). */
 export const diffStalePrHead: DiffStaleSnapshot = {
   kind: "pr_head",
   message: "PR head updated on origin — Sync to refresh",
@@ -906,7 +890,6 @@ export const staleSnapshot: AppSnapshot = {
   tabs: tabsWorkingActive.map((t) => ({ ...t, stale: true })),
 };
 
-/** Inactive PR tabs whose dots differ: the second one's PR head moved. */
 export const tabsWithStalePr: TabSummary[] = [
   ...tabsWorkingActive,
   {
@@ -923,7 +906,6 @@ export const tabsWithStalePr: TabSummary[] = [
   },
 ];
 
-/** Local PR tab, local branch view: one unpushed commit and one unstaged file (info banner). */
 export const localBranchDivergence: LocalBranchDivergenceSnapshot = {
   pr_head_oid: "7be0d14c2a9f5e3b8d61f0a4c7e2b9d3a5f81c60",
   ahead: 1,
@@ -936,7 +918,6 @@ export const localBranchBannerSnapshot: AppSnapshot = {
   local_branch_divergence: localBranchDivergence,
 };
 
-/** The PR diff view of a local PR tab holds the artifacts; the diffs diverged. */
 export const otherBucketPr: OtherBucketSnapshot = {
   view: "pr",
   has_triage: true,
@@ -947,19 +928,16 @@ export const otherBucketPr: OtherBucketSnapshot = {
   same_diff: false,
 };
 
-/** Local branch view with an empty bucket of its own, pointing at the PR view. */
 export const localBranchEmptyBucketSnapshot: AppSnapshot = {
   ...localBranchBannerSnapshot,
   other_bucket: otherBucketPr,
 };
 
-/** Same diff in both views: the PR view's tour is the one on screen (ADR 0025). */
 export const localBranchSharedTourSnapshot: AppSnapshot = {
   ...localBranchBannerSnapshot,
   other_bucket: { ...otherBucketPr, tour_shared: true, same_diff: true },
 };
 
-/** Open PR with reviewers, commit count, opening time and timed checks. */
 export const githubStatusOpen: GithubStatusSnapshot = {
   owner: "owner",
   repo: "repo",
@@ -1069,7 +1047,6 @@ export const remoteOnlyProjectSnapshot: AppSnapshot = {
   active_tab: 0,
 };
 
-/** Snapshot for the "empty / no AI data" scenario. */
 export const emptySnapshot: AppSnapshot = {
   ...baseSnapshot,
   ai: aiEmpty,
@@ -1080,7 +1057,6 @@ export const emptySnapshot: AppSnapshot = {
   commits: [],
 };
 
-/** Snapshot for the multi-folder file tree scenario. */
 export const multiFolderSnapshot: AppSnapshot = {
   ...baseSnapshot,
   files: multiFolderFiles,
@@ -1088,7 +1064,6 @@ export const multiFolderSnapshot: AppSnapshot = {
   reviewed_count: 1,
 };
 
-/** Classic file-tree mock: mixed git statuses, findings, deep folder breadcrumb. */
 export const classicTreeFiles: FileSnapshot[] = [
   {
     ...fileBase,

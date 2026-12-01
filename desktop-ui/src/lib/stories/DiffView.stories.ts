@@ -26,12 +26,6 @@ export const Split: Story = {
   args: { snapshot: richSnapshot, viewModeOverride: "split" },
 };
 
-/**
- * Word-diff highlights — a hunk with clear modify pairs (variable rename,
- * string-literal change, signature tweak). In split mode the differing
- * tokens get a darker background on each side; the rest of the line keeps
- * the standard add/del tint.
- */
 export const WordDiff: Story = {
   args: (() => {
     const ctx = (o: number, n: number, t: string): LineSnapshot => ({
@@ -124,12 +118,6 @@ export const WordDiffUnified: Story = {
   })(),
 };
 
-/**
- * Long-line content that exceeds viewport width — exercises word wrap (the
- * default) and, with wrap toggled off, in-panel horizontal scrolling. The
- * panel width never grows past the viewport; add/del backgrounds stay
- * viewport-wide.
- */
 export const LongLinesHorizontalScroll: Story = {
   args: (() => {
     const ctx = (o: number, n: number, t: string): LineSnapshot => ({
@@ -182,11 +170,6 @@ export const LongLinesHorizontalScroll: Story = {
   })(),
 };
 
-/**
- * Split mode with an inline comment thread on an added line. Comment,
- * question, and finding cards sit in the right (new) pane, matching the
- * composer width.
- */
 export const SplitWithThreads: Story = {
   args: (() => {
     const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
@@ -201,11 +184,6 @@ export const SplitWithThreads: Story = {
   })(),
 };
 
-/**
- * Split view with long lines — the 50/50 split must hold regardless of line
- * length. With word wrap on (default) long lines wrap inside their panel;
- * with wrap off each panel scrolls horizontally on its own.
- */
 export const LongLinesSplit: Story = {
   args: (() => {
     const ctx = (o: number, n: number, t: string): LineSnapshot => ({
@@ -257,13 +235,10 @@ export const LongLinesSplit: Story = {
   })(),
 };
 
-/** The Tour: the pillar rail beside one column, each pillar opened by a
- *  pillar-header row whose narrative links into the diff. */
 export const Tour: Story = {
   args: { snapshot: tourSnapshot(), viewModeOverride: "unified" },
 };
 
-/** A tour generated before the latest changes: stale chips, dimmed prose. */
 export const TourStale: Story = {
   args: { snapshot: tourSnapshot(false), viewModeOverride: "unified" },
 };

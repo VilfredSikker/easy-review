@@ -44,7 +44,6 @@ const templateWithHunks: FileSnapshot = {
   hunks: [makeHunk("experiment-template", 12)],
 };
 
-/** Three files in one continuous scroll — sticky per-file headers, hunks visible for each. */
 export const ThreeFileScroll: Story = {
   args: (() => {
     const snap: AppSnapshot = {
@@ -58,11 +57,6 @@ export const ThreeFileScroll: Story = {
   })(),
 };
 
-/**
- * 30-file scroll for exercising the per-file virtualization. Off-screen files
- * render a height-estimated stub, mount lazily when they enter the ±1
- * viewport window, and un-mount once they leave it.
- */
 function makeBigFile(idx: number): FileSnapshot {
   const path = `src/generated/file-${String(idx).padStart(2, "0")}.ts`;
   return {
