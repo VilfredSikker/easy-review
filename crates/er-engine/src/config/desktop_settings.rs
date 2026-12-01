@@ -1,5 +1,3 @@
-//! Serializable settings schema for the desktop app (excludes diff-view fields).
-
 use super::settings::{agent_effort_label, settings_fields_grouped};
 use super::{
     apply_risk_rule_edit, split_shell_args, ErConfig, ResolvedRisk, RiskRuleEdit, RiskRuleSource,
@@ -7,7 +5,6 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Wire value for a single config field patch from the desktop settings UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ConfigFieldValue {
@@ -16,7 +13,6 @@ pub enum ConfigFieldValue {
     Number(u64),
 }
 
-/// One row in the desktop settings page.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ConfigHubFieldDto {
@@ -55,30 +51,19 @@ pub enum ConfigHubFieldDto {
     },
 }
 
-/// The patch key that edits one risk rule. Its value is a [`RiskRuleEdit`] as
-/// JSON text: a rule is four fields, and the patch wire carries one scalar.
 pub const RISK_RULE_PATCH_KEY: &str = "risk.rule";
 
-/// One declared risk rule, for the Settings rule table.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskRuleDto {
     pub pattern: String,
-    /// The canonical tier, or the text as written when it does not read — the
-    /// table must show a typo rather than hide the rule it broke.
     pub tier: String,
-    /// Whether `tier` reads. A rule that does not is listed but claims nothing.
     pub readable: bool,
     pub label: Option<String>,
     pub source: RiskRuleSource,
-    /// How many of the active tab's changed files this rule claims. Zero is an
-    /// idle rule, which the table dims.
     pub file_count: usize,
 }
 
-/// One changed file's resolution: the tier it reads as, and the rule that said
-/// so. The rules list shows what was declared; this shows what a given file
-/// resolved to, which precedence and the defaults sit between.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskFileDto {
@@ -87,8 +72,6 @@ pub struct RiskFileDto {
     pub resolved: ResolvedRisk,
 }
 
-/// The `importance_*` shape of [`RiskRuleDto`], still read by the desktop's current
-/// Settings card; removed once that card reads `risk_rules`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportanceRuleDto {
@@ -96,7 +79,6 @@ pub struct ImportanceRuleDto {
     pub tier: String,
 }
 
-/// The `importance_*` shape of [`RiskFileDto`]; see [`ImportanceRuleDto`].
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportanceFileDto {
@@ -113,26 +95,15 @@ pub struct DesktopSettingsSnapshot {
     pub terminal: Vec<ConfigHubFieldDto>,
     pub agent_effort: String,
     pub repo_root: String,
-    /// The rules key a project rule edit names (`TabState::rules_key`), so the
-    /// edit lands in the table this tab resolves against.
     pub risk_repo: String,
-    /// The active repo's project rules, then the user's.
     pub risk_rules: Vec<RiskRuleDto>,
-    /// What a path no rule claims resolves to.
     pub risk_default: RiskTier,
-    /// The active tab's changed files, resolved. Empty when nothing is
-    /// declared: there is nothing to explain about a path that reads as `ai`
-    /// because nobody wrote a rule.
     pub risk_files: Vec<RiskFileDto>,
     pub importance_rules: Vec<ImportanceRuleDto>,
     pub importance_default: String,
     pub importance_files: Vec<ImportanceFileDto>,
 }
 
-/// Resolve the active tab's changed files against `rules`.
-///
-/// Split from the snapshot so the wire values are testable without shelling out
-/// to git for the repo slug.
 fn risk_file_rows(rules: &RiskRules, changed_paths: &[String]) -> Vec<RiskFileDto> {
     if !rules.is_declared() {
         return Vec::new();
@@ -170,8 +141,6 @@ fn risk_rule_rows(rules: &RiskRules, changed_paths: &[String]) -> Vec<RiskRuleDt
     .collect()
 }
 
-/// `repo_key` is the active tab's `TabState::rules_key`, so Settings shows the
-/// rules the tab's filter and header resolve against.
 pub fn desktop_settings_snapshot(
     config: &ErConfig,
     repo_root: &str,
@@ -591,9 +560,6 @@ mod tests {
         assert!(validate_config_text_field("agent.args", "-p {prompt}").is_none());
     }
 
-    /// A remote-only tab's `repo_root` is the process's working directory;
-    /// Settings must list the table under the tab's key, not one derived from
-    /// that directory.
     #[test]
     fn settings_read_risk_rules_under_the_tabs_key() {
         let mut config = ErConfig::default();

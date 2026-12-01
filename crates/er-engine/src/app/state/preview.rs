@@ -1,4 +1,3 @@
-//! Complete document reads own their inputs so callers can release the app lock.
 use super::{DiffMode, TabState};
 use crate::git::FileStatus;
 use anyhow::{bail, Context, Result};
@@ -8,7 +7,6 @@ use std::path::{Component, Path};
 use std::process::Command;
 
 pub const MAX_PREVIEW_BYTES: usize = 1024 * 1024;
-/// Screenshots and diagrams routinely pass the 1 MiB text cap.
 pub const MAX_IMAGE_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -45,7 +43,6 @@ pub fn supports_preview(path: &str) -> bool {
         })
 }
 
-/// The MIME type an image file is rendered as, or `None` when it is not an image.
 pub fn image_mime(path: &str) -> Option<&'static str> {
     let extension = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
@@ -226,8 +223,6 @@ impl TabState {
         self.capture_preview(path).map(|(request, _)| request)
     }
 
-    /// Both sides of an image change. A modified image's earlier side is read
-    /// from the old blob, which a remote review cannot reach locally.
     pub fn capture_image_preview(&self, path: &str) -> Result<ImagePreviewRequest> {
         if image_mime(path).is_none() {
             bail!("This file is not an image");
@@ -380,7 +375,6 @@ fn validate_path(path: &str) -> Result<()> {
     Ok(())
 }
 
-/// The old and new blob ids from a diff section's `index` line.
 fn index_oids(section: &str) -> Option<(&str, &str)> {
     section
         .lines()
@@ -389,7 +383,6 @@ fn index_oids(section: &str) -> Option<(&str, &str)> {
         .and_then(|line| line.split_once(".."))
 }
 
-/// False for the all-zero id git writes on the missing side of an add or delete.
 fn valid_oid(oid: &str) -> bool {
     !oid.is_empty() && oid.bytes().all(|b| b.is_ascii_hexdigit()) && !oid.bytes().all(|b| b == b'0')
 }
@@ -611,8 +604,6 @@ impl FilePreviewRequest {
     }
 }
 
-/// Both sides of an image change. Each is `None` when that side does not exist
-/// or cannot be read locally.
 #[derive(Debug, Clone)]
 pub struct ImagePreviewRequest {
     pub before: Option<FilePreviewRequest>,

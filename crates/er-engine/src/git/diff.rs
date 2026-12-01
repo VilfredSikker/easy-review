@@ -1,6 +1,5 @@
 use super::status::FileStatus;
 
-/// A single line in a diff hunk
 #[derive(Debug, Clone)]
 pub struct DiffLine {
     pub line_type: LineType,
@@ -14,11 +13,9 @@ pub enum LineType {
     Context,
     Add,
     Delete,
-    /// A folded run of context lines. Carries the count of hidden lines.
     Fold(usize),
 }
 
-/// A diff hunk with header and lines
 #[derive(Debug, Clone)]
 pub struct DiffHunk {
     pub header: String,
@@ -30,7 +27,6 @@ pub struct DiffHunk {
 }
 
 impl DiffHunk {
-    /// Format this hunk as displayable text (for clipboard)
     pub fn to_text(&self) -> String {
         let mut text = String::new();
         text.push_str(&self.header);
@@ -50,7 +46,6 @@ impl DiffHunk {
     }
 }
 
-/// A file with its diff hunks and metadata
 #[derive(Debug, Clone)]
 pub struct DiffFile {
     pub path: String,
@@ -58,18 +53,11 @@ pub struct DiffFile {
     pub hunks: Vec<DiffHunk>,
     pub adds: usize,
     pub dels: usize,
-    /// Whether this file is compacted (hunks not parsed/rendered)
     pub compacted: bool,
-    /// Raw hunk count before compaction (for display)
     pub raw_hunk_count: usize,
-    /// Git's `similarity index N%` for a rename or copy; `None` for every other
-    /// status. Kept beside `status` rather than inside `FileStatus::Renamed` so
-    /// the many matches on that variant do not change shape.
     pub similarity: Option<u8>,
 }
 
-/// Lightweight file header extracted from a fast scan of the raw diff.
-/// Contains metadata but no parsed hunks — used for lazy parsing.
 #[derive(Debug, Clone)]
 pub struct DiffFileHeader {
     pub path: String,
@@ -77,21 +65,11 @@ pub struct DiffFileHeader {
     pub adds: usize,
     pub dels: usize,
     pub hunk_count: usize,
-    /// See [`DiffFile::similarity`].
     pub similarity: Option<u8>,
-    /// Byte offset of this file's section start in the raw diff string
     pub byte_offset: usize,
-    /// Length of this file's section in bytes
     pub byte_length: usize,
 }
 
-/// The path from a "diff --git a/PATH b/PATH" line.
-///
-/// For non-rename diffs both paths are identical, so after stripping
-/// "diff --git a/" the rest is "PATH b/PATH": total = 2*PATH_len + 3, so
-/// PATH_len = (total - 3) / 2. Both halves are compared to tell a non-rename
-/// from a rename; a rename (or a split point inside a multi-byte char) falls
-/// back to the path after the last " b/".
 fn path_from_diff_git_line(line: &str) -> String {
     let Some(after_a) = line.strip_prefix("diff --git a/") else {
         return line.split(" b/").last().unwrap_or("").to_string();
@@ -103,7 +81,6 @@ fn path_from_diff_git_line(line: &str) -> String {
     }
 }
 
-/// The percentage from a `similarity index N%` extended header line.
 fn parse_similarity(line: &str) -> Option<u8> {
     line.strip_prefix("similarity index ")?
         .trim_end()
@@ -112,9 +89,6 @@ fn parse_similarity(line: &str) -> Option<u8> {
         .ok()
 }
 
-/// Fast header-only scan of a raw diff.
-/// Extracts file paths, status, +/- counts, and byte offsets without
-/// allocating DiffLine structs. ~10x faster than full parse for large diffs.
 pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
     let mut headers: Vec<DiffFileHeader> = Vec::new();
     let mut current_header: Option<DiffFileHeader> = None;
@@ -173,9 +147,6 @@ pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
     headers
 }
 
-/// Keep only file sections whose paths appear in `paths`.
-///
-/// Uses header byte offsets from [`parse_diff_headers`] — no full re-parse.
 pub fn filter_raw_diff_by_paths(raw: &str, paths: &[String]) -> String {
     if raw.is_empty() || paths.is_empty() {
         return String::new();
@@ -192,7 +163,6 @@ pub fn filter_raw_diff_by_paths(raw: &str, paths: &[String]) -> String {
     out
 }
 
-/// Drop file sections whose paths match any glob in `globs` (see [`compact_files_match`]).
 pub fn filter_raw_diff_exclude_globs(raw: &str, globs: &[String]) -> String {
     if raw.is_empty() || globs.is_empty() {
         return raw.to_string();
@@ -212,8 +182,6 @@ pub fn filter_raw_diff_exclude_globs(raw: &str, globs: &[String]) -> String {
     out
 }
 
-/// Parse hunks for a single file from a raw diff section.
-/// Used for on-demand (lazy) parsing when a file is selected.
 pub fn parse_file_at_offset(raw: &str, header: &DiffFileHeader) -> DiffFile {
     let end = (header.byte_offset + header.byte_length).min(raw.len());
     let section = raw.get(header.byte_offset..end).unwrap_or("");
@@ -237,20 +205,8 @@ pub fn parse_file_at_offset(raw: &str, header: &DiffFileHeader) -> DiffFile {
     }
 }
 
-/// Above this file count, lazy mode keeps small files as on-demand stubs
-/// instead of eager-parsing them. Protects the pathological case (a codemod /
-/// formatting sweep touching thousands of small files) from parsing the whole
-/// diff up front — exactly what lazy mode exists to defer. Ordinary review
-/// diffs are far below this, so small files there parse eagerly and render
-/// immediately.
 const MAX_EAGER_LAZY_PARSE_FILES: usize = 500;
 
-/// Build the file list for lazy mode (raw diff > 200KB): large files (≥ size
-///
-/// threshold or matching a compaction pattern) become compacted stubs to expand
-/// on demand; everything else is parsed eagerly so small files render without a
-/// lazy round-trip. `is_user_expanded` returns true for paths the user has
-/// explicitly expanded this session (those are parsed, never re-compacted).
 pub fn lazy_files_with_compaction(
     raw: &str,
     headers: &[DiffFileHeader],
@@ -284,7 +240,6 @@ pub fn lazy_files_with_compaction(
         .collect()
 }
 
-/// Convert a DiffFileHeader to a DiffFile with no hunks (for display in file tree)
 pub fn header_to_stub(header: &DiffFileHeader) -> DiffFile {
     DiffFile {
         path: header.path.clone(),
@@ -298,7 +253,6 @@ pub fn header_to_stub(header: &DiffFileHeader) -> DiffFile {
     }
 }
 
-/// Parse unified diff output into structured data
 pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
     let mut files: Vec<DiffFile> = Vec::new();
     let mut current_file: Option<DiffFile> = None;
@@ -431,7 +385,6 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
     files
 }
 
-/// Parse a hunk header like "@@ -10,4 +10,15 @@ fn foo()"
 fn parse_hunk_header(line: &str) -> Option<DiffHunk> {
     let after_first = line.strip_prefix("@@ ")?;
     let (range_str, context) = after_first.split_once(" @@")?;
@@ -467,7 +420,6 @@ fn parse_hunk_header(line: &str) -> Option<DiffHunk> {
     })
 }
 
-/// Parse "start,count" or just "start" (count defaults to 1)
 fn parse_range(s: &str) -> Option<(usize, usize)> {
     if let Some((start, count)) = s.split_once(',') {
         Some((start.parse().ok()?, count.parse().ok()?))
@@ -476,9 +428,6 @@ fn parse_range(s: &str) -> Option<(usize, usize)> {
     }
 }
 
-/// Collapse long runs of consecutive context lines within a hunk.
-/// Keeps `keep` lines before and after each change; replaces the middle with a Fold marker.
-/// No-op when a run has `keep * 2` or fewer context lines.
 pub fn fold_context_lines(lines: &mut Vec<DiffLine>, keep: usize) {
     let min_foldable = keep * 2 + 1;
     let mut result: Vec<DiffLine> = Vec::with_capacity(lines.len());
@@ -521,7 +470,6 @@ pub fn fold_context_lines(lines: &mut Vec<DiffLine>, keep: usize) {
     *lines = result;
 }
 
-/// Default glob patterns for files that should be auto-compacted
 const DEFAULT_COMPACTION_PATTERNS: &[&str] = &[
     "*.lock",
     "package-lock.json",
@@ -540,7 +488,6 @@ const DEFAULT_COMPACTION_PATTERNS: &[&str] = &[
     "*.g.dart",
 ];
 
-/// Configuration for auto-compaction of low-value files
 #[derive(Debug, Clone)]
 pub struct CompactionConfig {
     pub enabled: bool,
@@ -561,9 +508,6 @@ impl Default for CompactionConfig {
     }
 }
 
-/// Check if a file path matches a glob-like pattern.
-/// Supports: `*.ext`, `exact_name`, `prefix*suffix`, `dir/**`
-/// Public alias for use in lazy-mode compaction.
 pub fn compact_files_match(pattern: &str, path: &str) -> bool {
     glob_match(pattern, path)
 }
@@ -587,8 +531,6 @@ fn glob_match(pattern: &str, path: &str) -> bool {
     }
 }
 
-/// Apply compaction to files based on pattern matching and size thresholds.
-/// Compacted files have their hunks cleared to save memory.
 pub fn compact_files(files: &mut [DiffFile], config: &CompactionConfig) {
     if !config.enabled {
         return;
@@ -607,8 +549,6 @@ pub fn compact_files(files: &mut [DiffFile], config: &CompactionConfig) {
     }
 }
 
-/// Expand a previously compacted file by re-parsing its diff from git.
-/// Uses `git diff -- <path>` for just that one file.
 pub fn expand_compacted_file(
     file: &mut DiffFile,
     repo_root: &str,
@@ -628,8 +568,6 @@ pub fn expand_compacted_file(
     Ok(())
 }
 
-/// Re-fetch a file's diff with a custom context level (`--unified=N`).
-/// Replaces hunks, adds, and dels. Does not touch the `compacted` flag.
 pub fn refetch_file_with_context(
     file: &mut DiffFile,
     repo_root: &str,
@@ -1501,7 +1439,6 @@ index aaa..bbb 100644
         assert_eq!(lines[3].line_type, LineType::Fold(1));
     }
 
-    /// Build a realistic unified-diff section for `n` added lines in `path`.
     fn make_file_diff(path: &str, n_adds: usize) -> String {
         let mut s = format!(
             "diff --git a/{path} b/{path}\nindex 000000..aaaaaa 100644\n--- a/{path}\n+++ b/{path}\n@@ -0,0 +1,{n_adds} @@\n",

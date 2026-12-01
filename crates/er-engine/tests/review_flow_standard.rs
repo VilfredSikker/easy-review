@@ -1,4 +1,3 @@
-//! End-to-end Quick flow coverage with a fake producer CLI and fake arbiter.
 #![expect(
     clippy::unwrap_used,
     reason = "integration fixture setup should fail immediately"

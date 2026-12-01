@@ -1,16 +1,3 @@
-//! Prepare/list/upload PR Mermaid diagrams for MCP clients.
-//!
-//! Parallel to [`crate::sidecar_upload`] (triage/review/tour), but diagrams
-//! don't fit [`crate::sidecar_upload::SidecarKind`]'s fixed-filename-per-kind
-//! model: presets overwrite in place (`<kind>.json`) while `custom` diagrams
-//! accumulate under timestamped ids, so a bucket can hold any number of
-//! `diagrams/*.json` files. This module owns that variable-id upload path;
-//! [`crate::ai::diagrams`] owns the sidecar shape and validation itself.
-//!
-//! Flow: [`prepare_diagram_kit`] writes shared `diff-tmp` + a prompt for one
-//! kind; the MCP client (the reviewing agent itself — no subprocess spawn)
-//! authors the diagram JSON; [`upload_diagram`] validates and stores it.
-
 use crate::ai::diagrams::{
     diagram_output_file, diagram_sidecar_path, is_safe_diagram_id, is_valid_diagram_kind,
     persist_diagram_json, DIAGRAM_KIND_CUSTOM,
@@ -24,7 +11,6 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Bucket + diff + prompt for one diagram kind (no agent spawn).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedDiagramKit {
     pub owner: String,
@@ -32,17 +18,13 @@ pub struct PreparedDiagramKit {
     pub pr: u64,
     pub er_dir: String,
     pub diff_tmp_path: String,
-    /// SHA-256 hex of `diff-tmp` — embed this as `diff_hash` in the diagram JSON.
     pub diff_hash: String,
     pub kind: String,
-    /// Filename to upload as (`diagrams/<output_file>`). Presets are stable
-    /// (`<kind>.json`); `custom` is a fresh timestamped id each prepare call.
     pub output_file: String,
     pub prompt: String,
     pub instructions: String,
 }
 
-/// Fetch the PR diff into managed storage and return a prompt for one diagram kind.
 pub fn prepare_diagram_kit(
     owner: &str,
     repo: &str,
@@ -93,9 +75,6 @@ pub struct UploadDiagramResult {
     pub diff_hash: String,
 }
 
-/// Filename (minus `.json`) must match the kind's naming convention: presets
-/// upload as exactly `<kind>.json`; `custom` uploads accumulate under
-/// `custom-*` ids so they never clobber a preset or each other.
 fn validate_output_id(kind: &str, id: &str) -> Result<()> {
     if !is_safe_diagram_id(id) {
         bail!("invalid diagram id '{id}'");
@@ -115,19 +94,15 @@ fn resolve_er_dir(owner: &str, repo: &str, pr: u64) -> String {
     resolve_managed_root_for_pr_bucket(&slug, pr).er_dir()
 }
 
-/// One diagram file to upload into a PR bucket.
 #[derive(Debug, Clone, Copy)]
 pub struct DiagramUpload<'a> {
     pub kind: &'a str,
     pub file_name: &'a str,
     pub content: &'a str,
     pub custom_prompt: Option<&'a str>,
-    /// Re-fetch `diff-tmp` before validating, even when one already exists.
     pub refresh_diff: bool,
 }
 
-/// Resolve the PR bucket (optionally refresh `diff-tmp`), validate the
-/// diagram JSON against the current diff hash, and atomically write it.
 pub fn upload_diagram(
     owner: &str,
     repo: &str,
@@ -179,8 +154,6 @@ pub fn upload_diagram(
     })
 }
 
-/// List existing `diagrams/*.json` for a PR bucket, marking staleness against
-/// the last prepared `diff-tmp` (or unconditionally stale if none exists yet).
 pub fn list_diagrams(owner: &str, repo: &str, pr: u64) -> (String, Vec<ErDiagram>) {
     let er_dir = resolve_er_dir(owner, repo, pr);
     let current_hash = diff_tmp_hash(&er_dir).unwrap_or_default();

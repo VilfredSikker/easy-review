@@ -1,11 +1,5 @@
-//! Heuristic PR review-queue ranking and status labels.
-//!
-//! Pure scoring — no network I/O. Callers supply GitHub metadata (and optionally
-//! production-only line counts) from `gh` / diff stats.
-
 use serde::{Deserialize, Serialize};
 
-/// Open-PR metadata used for ranking / status classification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueuePr {
     pub number: u64,
@@ -15,10 +9,8 @@ pub struct QueuePr {
     pub state: String,
     #[serde(default)]
     pub review_decision: Option<String>,
-    /// GitHub `mergeable`: MERGEABLE | CONFLICTING | UNKNOWN
     #[serde(default)]
     pub mergeable: Option<String>,
-    /// GitHub `mergeStateStatus`: BEHIND | BLOCKED | CLEAN | DIRTY | DRAFT | …
     #[serde(default)]
     pub merge_state_status: Option<String>,
     pub additions: u64,
@@ -28,7 +20,6 @@ pub struct QueuePr {
     pub updated_at: String,
     #[serde(default)]
     pub labels: Vec<String>,
-    /// Pending review-request logins.
     #[serde(default)]
     pub reviewers: Vec<String>,
     #[serde(default)]
@@ -37,26 +28,19 @@ pub struct QueuePr {
     pub head_ref: String,
     #[serde(default)]
     pub base_ref: String,
-    /// When known, production-only changed lines (adds+dels). Overrides size scoring.
     #[serde(default)]
     pub production_lines: Option<u64>,
-    /// True when the current user was explicitly requested as a reviewer.
     #[serde(default)]
     pub review_requested_of_me: bool,
-    /// Current user's latest review state on this PR, if any
-    /// (`APPROVED` / `CHANGES_REQUESTED` / `COMMENTED` / `DISMISSED` / …).
     #[serde(default)]
     pub my_latest_review_state: Option<String>,
-    /// Optional CI signal when enriched: `failing` | `passing` | `pending` | `unknown`.
     #[serde(default)]
     pub checks_state: Option<String>,
 }
 
-/// Why a PR sits where it does in the queue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RankedPr {
     pub pr: QueuePr,
-    /// Higher = review sooner.
     pub priority_score: i32,
     pub status: ReviewStatus,
     pub reasons: Vec<String>,
@@ -77,23 +61,14 @@ pub enum SizeBucket {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewStatus {
-    /// Open, not draft, looks reviewable.
     ReadyToReview,
-    /// Author marked draft.
     Draft,
-    /// Needs rebase onto base (`mergeStateStatus == BEHIND`).
     Outdated,
-    /// Merge conflicts (`CONFLICTING` / `DIRTY`).
     BlockedConflicts,
-    /// Reviewer requested changes — waiting on author.
     WaitingOnAuthor,
-    /// Already approved (less urgent for reviewers).
     Approved,
-    /// Approved + clean merge state.
     MergeReady,
-    /// Closed / merged — usually filtered out of active queues.
     Inactive,
-    /// Catch-all when signals conflict or are incomplete.
     Unknown,
 }
 
@@ -113,7 +88,6 @@ impl ReviewStatus {
     }
 }
 
-/// Classify a PR's review/workflow status from GitHub fields.
 pub fn classify_status(pr: &QueuePr) -> ReviewStatus {
     let state = pr.state.to_ascii_uppercase();
     if state == "MERGED" || state == "CLOSED" {
@@ -173,7 +147,6 @@ pub const fn size_bucket(lines: u64) -> SizeBucket {
     }
 }
 
-/// Score one PR. Higher means "review sooner".
 pub fn score_pr(pr: &QueuePr) -> RankedPr {
     let status = classify_status(pr);
     let total_lines = size_lines(pr);
@@ -261,7 +234,6 @@ pub fn score_pr(pr: &QueuePr) -> RankedPr {
     }
 }
 
-/// Rank open PRs for a "what should I review next?" answer.
 pub fn rank_priority(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
     let mut ranked: Vec<_> = prs.iter().map(score_pr).collect();
     ranked.sort_by(|a, b| {
@@ -274,7 +246,6 @@ pub fn rank_priority(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
     ranked
 }
 
-/// Smallest reviewable PRs (skips drafts / inactive by default).
 pub fn rank_low_hanging(prs: &[QueuePr], limit: usize, include_drafts: bool) -> Vec<RankedPr> {
     let mut ranked: Vec<_> = prs
         .iter()
@@ -294,7 +265,6 @@ pub fn rank_low_hanging(prs: &[QueuePr], limit: usize, include_drafts: bool) -> 
     ranked
 }
 
-/// Filter ranked results by status label.
 pub fn filter_by_status(prs: &[QueuePr], status: ReviewStatus) -> Vec<RankedPr> {
     prs.iter()
         .map(score_pr)
@@ -306,7 +276,6 @@ fn is_open_non_draft(pr: &QueuePr) -> bool {
     pr.state.eq_ignore_ascii_case("OPEN") && !pr.is_draft
 }
 
-/// True when the authenticated user still owes a review on this PR.
 pub fn is_review_debt(pr: &QueuePr) -> bool {
     if !is_open_non_draft(pr) {
         return false;
@@ -322,7 +291,6 @@ pub fn is_review_debt(pr: &QueuePr) -> bool {
     }
 }
 
-/// PRs where you were requested and have not finished a review decision.
 pub fn filter_review_debt(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
     let mut ranked: Vec<_> = prs
         .iter()
@@ -338,7 +306,6 @@ pub fn filter_review_debt(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
     ranked
 }
 
-/// Parse a GitHub `updatedAt` ISO-8601 timestamp into epoch seconds.
 pub fn parse_github_updated_at(updated_at: &str) -> Option<i64> {
     let s = updated_at.trim();
     if s.is_empty() {
@@ -369,7 +336,6 @@ pub fn parse_github_updated_at(updated_at: &str) -> Option<i64> {
     Some(days * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
-/// Age of a PR's `updated_at` in whole days, relative to `now_epoch_secs`.
 pub fn age_days(pr: &QueuePr, now_epoch_secs: i64) -> Option<u64> {
     let updated = parse_github_updated_at(&pr.updated_at)?;
     let age = now_epoch_secs.saturating_sub(updated);
@@ -380,7 +346,6 @@ pub fn age_days(pr: &QueuePr, now_epoch_secs: i64) -> Option<u64> {
     }
 }
 
-/// True when the PR has had no GitHub activity for at least `days`.
 pub fn is_stale(pr: &QueuePr, days: u64, now_epoch_secs: i64) -> bool {
     is_open_non_draft(pr) && age_days(pr, now_epoch_secs).is_some_and(|age| age >= days)
 }
@@ -407,7 +372,6 @@ pub fn filter_stale(
     ranked
 }
 
-/// Merge conflicts or dirty merge state.
 pub fn has_merge_conflicts(pr: &QueuePr) -> bool {
     let mergeable = pr.mergeable.as_deref().unwrap_or("").to_ascii_uppercase();
     let mss = pr
@@ -418,7 +382,6 @@ pub fn has_merge_conflicts(pr: &QueuePr) -> bool {
     mergeable == "CONFLICTING" || mss == "DIRTY"
 }
 
-/// GitHub reports merge state blocked (often CI / review gates).
 pub fn is_merge_state_blocked(pr: &QueuePr) -> bool {
     pr.merge_state_status
         .as_deref()
@@ -426,7 +389,6 @@ pub fn is_merge_state_blocked(pr: &QueuePr) -> bool {
         .eq_ignore_ascii_case("BLOCKED")
 }
 
-/// Conflicts, failing CI (when known), or mergeStateStatus=BLOCKED.
 pub fn is_blocked(pr: &QueuePr) -> bool {
     if !is_open_non_draft(pr) {
         return false;
@@ -470,17 +432,13 @@ pub fn filter_failing_ci(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
     ranked
 }
 
-/// Summary of review-thread addressing for "already fixed" detection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadAddressingSummary {
     pub thread_count: usize,
     pub resolved: usize,
     pub outdated: usize,
     pub open: usize,
-    /// True when there is at least one thread and every thread is resolved or outdated.
     pub all_addressed: bool,
-    /// True when the GraphQL fetch hit a page cap and more threads may exist.
-    /// When set, [`Self::all_addressed`] is forced false (conservative).
     #[serde(default)]
     pub truncated: bool,
 }
@@ -516,7 +474,6 @@ impl ThreadAddressingSummary {
     }
 }
 
-/// How to open a PR in Easy Review (no OS deep-link yet — instructions + URLs).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenInEasyReview {
     pub owner: String,

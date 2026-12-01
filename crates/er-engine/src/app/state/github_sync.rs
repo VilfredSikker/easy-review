@@ -14,8 +14,6 @@ use super::chrono_now;
 use super::App;
 
 impl App {
-    /// Snapshot identity + files from the active tab. Call while holding the lock,
-    /// then release it before calling `fetch_comment_sync_data`.
     pub fn snapshot_for_comment_sync(
         &self,
         owner: String,
@@ -37,8 +35,6 @@ impl App {
         }
     }
 
-    /// Apply pre-fetched comment sync results. Finds the correct tab by identity
-    /// (safe against the user switching/closing tabs during network I/O).
     pub fn apply_comment_sync_result(&mut self, result: CommentSyncResult) {
         let (target_root, target_pr, target_is_remote) = &result.tab_key;
         let tab_idx = self.tabs.iter().position(|t| {
@@ -67,7 +63,6 @@ impl App {
     }
 }
 impl App {
-    /// Sync GitHub PR comments (pull)
     pub fn sync_github_comments(&mut self) -> Result<()> {
         let tab = self.tab();
         let repo_root = tab.repo_root.clone();
@@ -249,7 +244,6 @@ impl App {
         Ok(())
     }
 
-    /// Push all unpushed local comments to GitHub
     pub fn push_all_comments_to_github(&mut self) -> Result<()> {
         crate::github::invalidate_pr_comments_cache();
         let tab = self.tab();
@@ -432,7 +426,6 @@ impl App {
         Ok(())
     }
 
-    /// Push one local comment thread (root + unsynced replies) to GitHub.
     pub fn push_github_comment_thread(
         &mut self,
         thread_id: &str,
@@ -600,7 +593,6 @@ impl App {
         Ok(())
     }
 
-    /// Push one unsynced local reply whose parent comment is already on GitHub.
     pub fn push_github_comment_reply(
         &mut self,
         reply_id: &str,

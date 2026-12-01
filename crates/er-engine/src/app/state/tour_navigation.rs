@@ -1,7 +1,6 @@
 use super::*;
 
 impl TabState {
-    /// Move to the next pillar (jumps to its first file).
     pub fn tour_next_pillar(&mut self) {
         let tour = match self.tour.as_mut() {
             Some(t) => t,
@@ -21,7 +20,6 @@ impl TabState {
         }
     }
 
-    /// Move to the previous pillar (jumps to its first file).
     pub fn tour_prev_pillar(&mut self) {
         let tour = match self.tour.as_mut() {
             Some(t) => t,
@@ -41,7 +39,6 @@ impl TabState {
         }
     }
 
-    /// Move to the next file in the tour (crossing pillar boundaries).
     pub fn tour_next_file(&mut self) {
         let tour = match self.tour.as_mut() {
             Some(t) => t,
@@ -58,7 +55,6 @@ impl TabState {
         }
     }
 
-    /// Move to the previous file in the tour (crossing pillar boundaries).
     pub fn tour_prev_file(&mut self) {
         let tour = match self.tour.as_mut() {
             Some(t) => t,
@@ -75,7 +71,6 @@ impl TabState {
         }
     }
 
-    /// Move to the next line within the tour diff.
     pub fn tour_next_line(&mut self) {
         let tour = match self.tour.as_mut() {
             Some(t) => t,
@@ -120,7 +115,6 @@ impl TabState {
         }
     }
 
-    /// Move to the previous line within the tour diff.
     pub fn tour_prev_line(&mut self) {
         let tour = match self.tour.as_mut() {
             Some(t) => t,
@@ -182,7 +176,6 @@ impl TabState {
         }
     }
 
-    /// Scroll to the current file header in tour mode.
     fn tour_scroll_to_file(tour: &mut TourState) {
         let mut line_offset: usize = 0;
         for (file_idx, file) in tour.files.iter().enumerate() {
@@ -197,7 +190,6 @@ impl TabState {
         }
     }
 
-    /// Scroll to the current line position in tour mode.
     fn tour_scroll_to_current(tour: &mut TourState) {
         let mut line_offset: usize = 0;
         for (file_idx, file) in tour.files.iter().enumerate() {
@@ -213,7 +205,6 @@ impl TabState {
         }
     }
 
-    /// Scroll the tour diff down.
     pub fn tour_scroll_down(&mut self, amount: u16) {
         if let Some(ref mut t) = self.tour {
             t.diff_scroll = t.diff_scroll.saturating_add(amount);
@@ -223,7 +214,6 @@ impl TabState {
         }
     }
 
-    /// Scroll the tour diff up.
     pub fn tour_scroll_up(&mut self, amount: u16) {
         if let Some(ref mut t) = self.tour {
             t.diff_scroll = t.diff_scroll.saturating_sub(amount);
@@ -233,22 +223,18 @@ impl TabState {
         }
     }
 
-    /// Scroll the tour diff right.
     pub const fn tour_scroll_right(&mut self, amount: u16) {
         if let Some(ref mut t) = self.tour {
             t.h_scroll = t.h_scroll.saturating_add(amount);
         }
     }
 
-    /// Scroll the tour diff left.
     pub const fn tour_scroll_left(&mut self, amount: u16) {
         if let Some(ref mut t) = self.tour {
             t.h_scroll = t.h_scroll.saturating_sub(amount);
         }
     }
 
-    /// Toggle reviewed state for the tour's currently selected file. Shares the
-    /// branch `reviewed` set.
     pub fn tour_toggle_reviewed(&mut self) {
         let path = match self
             .tour
@@ -267,8 +253,6 @@ impl TabState {
         let _ = self.save_reviewed_files();
     }
 
-    /// Mark every file in the selected pillar as reviewed (bulk review). Shares
-    /// the branch `reviewed` set, so these also show reviewed in the Diff view.
     pub fn tour_bulk_review_pillar(&mut self) {
         let paths: Vec<String> = {
             let tour = match self.tour.as_ref() {

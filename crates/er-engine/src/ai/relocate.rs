@@ -1,6 +1,5 @@
 use crate::git::{DiffFile, LineType};
 
-/// Anchor data extracted from a comment for relocation matching
 pub struct CommentAnchor {
     pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
@@ -12,18 +11,14 @@ pub struct CommentAnchor {
 }
 
 pub enum RelocationResult {
-    /// Line found at same position with same content
     Unchanged,
-    /// Line found at a new position
     Relocated {
         new_hunk_index: usize,
         new_line_start: usize,
     },
-    /// Line was deleted or cannot be found
     Lost,
 }
 
-/// Try to relocate a comment to its new position in the updated diff.
 pub fn relocate_comment(anchor: &CommentAnchor, diff_file: &DiffFile) -> RelocationResult {
     if anchor.line_start.is_none() {
         return relocate_hunk_level(anchor, diff_file);
@@ -229,7 +224,6 @@ fn relocate_hunk_level(anchor: &CommentAnchor, diff_file: &DiffFile) -> Relocati
     RelocationResult::Lost
 }
 
-/// Extract the context string from a hunk header (the part after " @@ ")
 fn extract_hunk_context(header: &str) -> &str {
     header.split_once(" @@ ").map_or("", |(_, context)| context)
 }

@@ -1,17 +1,9 @@
-/// Read-budget line for card-level AI (Ask / Validate on a single thread).
 pub const CARD_AI_READ_BUDGET_LINE: &str = r#"### Investigation budget
 
 Up to **~10** file/range reads for **this** finding or thread only; **no global session cap**. Use `Read` / `grep` / `rg` under `repo_root`. Cite paths and line ranges in your reply.
 
 "#;
 
-/// Embedded prompt templates for guided AI actions.
-///
-/// These replicate the logic from the external Claude Code skills
-/// (`/er-review`, `/er-questions`) so the TUI can invoke them directly
-/// via the configured agent command without requiring skill files.
-///
-/// Shared rules live in `skills/REVIEW_RULES.md` and `review_rules_preamble()`.
 use super::experts::{expert_by_id, expert_summary_focus, FindingCaps};
 use super::professor::PROFESSOR_SUMMARY_FOCUS;
 use super::triage::TRIAGE_SKILL;
@@ -24,37 +16,16 @@ fn finding_caps_line(caps: FindingCaps) -> String {
         caps.per_file, caps.total
     )
 }
-/// Returns true if the value contains only characters safe for shell interpolation.
-/// Allows alphanumeric, dots, underscores, hyphens, colons, slashes, and @.
 #[cfg(test)]
 fn is_safe_shell_value(s: &str) -> bool {
     s.chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/' | '@'))
 }
 
-/// Wraps a value in single quotes and escapes any embedded single quotes.
-/// This makes the value safe to embed inside a shell command string.
 pub fn sanitize_for_shell(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Build the shell command that annotates a raw diff file with file line numbers.
-///
-/// Reads `input` (raw `git diff` / `gh pr diff` output) and writes `output` where each
-/// content line is prefixed with `[h<hunk> L<file_line>]`. `hunk` is the 0-based hunk
-/// index within the file; `file_line` is the new-side line number for `+`/context, and
-/// `L-<old>` for deleted lines.
-///
-/// The model reads the annotated file and copies these tags directly into `Finding.line_start`
-/// and `Finding.hunk_index`, eliminating the line-counting errors the prompt-side computation
-/// caused. Deleted-line tags (`L-<old>`) must not be copied into `line_start` — the prompt
-/// instructs the model to anchor those findings at hunk level (`line_start: null`), and
-/// `lenient_line_anchor` in `review.rs` degrades any negative value that slips through to
-/// `None` rather than failing the whole sidecar parse. The hash is still computed on the raw
-/// `input` so it matches what `er` itself sees.
-///
-/// POSIX-compatible awk; works on macOS BSD awk and gawk alike. Paths are shell-quoted
-/// inside the helper, so callers pass raw paths.
 fn annotate_diff_command(input: &str, output: &str) -> String {
     let safe_input = sanitize_for_shell(input);
     let safe_output = sanitize_for_shell(output);
@@ -71,10 +42,6 @@ fn annotate_diff_command(input: &str, output: &str) -> String {
     )
 }
 
-/// Canonical review rules block (aligned with `skills/REVIEW_RULES.md`).
-///
-/// When `prepared_diff` is false, pass `git_diff_capture` as the full step-1 shell command
-/// (e.g. `git diff main --unified=20 ... > {output_dir}/diff-tmp && shasum ...`).
 pub fn review_rules_preamble(
     output_dir: &str,
     prepared_diff: bool,
@@ -84,9 +51,6 @@ pub fn review_rules_preamble(
     review_rules_preamble_with_hash(output_dir, prepared_diff, caps, git_diff_capture, None)
 }
 
-/// Like [`review_rules_preamble`], but with the harness-computed diff hash:
-/// the agent skips `sha256sum` and the `awk` annotation — the parent wrote
-/// `diff-annotated` already and hands the hash over in the prompt.
 fn review_rules_preamble_with_hash(
     output_dir: &str,
     prepared_diff: bool,
@@ -408,11 +372,6 @@ fn expert_review_output_section(output_dir: &str, expert_id: &str) -> String {
     )
 }
 
-/// Build the review prompt for Desktop local-managed mode.
-///
-/// Same review logic as `build_review_prompt` but uses absolute `output_dir` paths
-/// instead of repo-relative `.er/` paths. The agent runs with cwd = repo root so
-/// `git diff` resolves correctly; all outputs land in `output_dir`.
 pub fn build_review_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -448,15 +407,6 @@ pub fn build_review_prompt_local_managed(
     )
 }
 
-/// Build the review prompt when `{output_dir}/diff-tmp` is already written by `er`.
-///
-/// Desktop uses this after materializing the tab's UI diff. The agent must not
-/// run `git diff` or `gh pr diff` — it hashes and annotates the prepared file.
-///
-/// `base_branch` / `head_branch` are baked verbatim into the review.json the
-/// agent writes. The head branch matters: `artifacts_branch_mismatch` discards
-/// the whole review when a stored `head_branch` doesn't match the tab's branch
-/// scope, so the agent must never have to guess it.
 pub fn build_review_prompt_prepared_diff(
     scope: &str,
     output_dir: &str,
@@ -497,10 +447,6 @@ pub fn build_review_prompt_prepared_diff(
     )
 }
 
-/// For a review that runs in a checkout of another branch, because the viewed
-/// PR or branch has no worktree of its own. The files on disk are not the
-/// change, so the agent reads `head_ref` instead. The PR's ref may still be
-/// fetching when the review starts, so the note names the exact fetch.
 pub fn reviewed_ref_section(head_ref: &str, pr_number: Option<u64>) -> String {
     let fetch = pr_number
         .map(|n| {
@@ -513,7 +459,6 @@ pub fn reviewed_ref_section(head_ref: &str, pr_number: Option<u64>) -> String {
     )
 }
 
-/// Append a [`reviewed_ref_section`] note to a prompt when there is one.
 pub fn with_reviewed_ref_note(prompt: String, note: Option<&str>) -> String {
     match note {
         Some(note) => format!("{prompt}\n\n{note}"),
@@ -521,7 +466,6 @@ pub fn with_reviewed_ref_note(prompt: String, note: Option<&str>) -> String {
     }
 }
 
-/// Specialized expert review for local-managed app/TUI runs.
 #[expect(
     clippy::expect_used,
     reason = "callers pass ids from the expert registry; an unknown id is a programming error"
@@ -564,7 +508,6 @@ pub fn build_expert_review_prompt_local_managed(
     )
 }
 
-/// Specialized expert review when `{output_dir}/diff-tmp` is already prepared (desktop).
 #[expect(
     clippy::expect_used,
     reason = "callers pass ids from the expert registry; an unknown id is a programming error"
@@ -602,12 +545,6 @@ pub fn build_expert_review_prompt_prepared_diff(
     )
 }
 
-/// Guided tour generation when `{output_dir}/diff-tmp` is already prepared
-/// (desktop "Generate tour"). Writes only `{output_dir}/{output_file}`.
-///
-/// `output_dir` is the active view's per-view tour bucket (`tour_bucket_er_dir`) and
-/// `output_file` is `tour.json` — the branch bucket holds the branch tour, the PR
-/// bucket holds the PR tour, so the tour stays attached to whichever diff was viewed.
 pub fn build_tour_prompt_prepared_diff(
     scope: &str,
     output_dir: &str,
@@ -617,9 +554,6 @@ pub fn build_tour_prompt_prepared_diff(
     build_tour_prompt_split_dirs(scope, output_dir, output_dir, output_file, diff_hash)
 }
 
-/// [`build_tour_prompt_prepared_diff`] with the prepared diff in its own
-/// directory, so a tour can run beside a review flow that has pinned the
-/// bucket's `diff-tmp`. Output and the optional `review.json` stay in `output_dir`.
 pub fn build_tour_prompt_split_dirs(
     scope: &str,
     diff_dir: &str,
@@ -687,8 +621,6 @@ Do NOT modify `review.json`, `order.json`, or any other file. Write only `{safe_
     )
 }
 
-/// Per-kind task instructions shared by [`build_diagram_prompt_prepared_diff`]
-/// (desktop, host-owned write) and [`build_diagram_prompt_mcp`] (MCP clients).
 fn diagram_task_for_kind(kind: &str) -> &'static str {
     match kind {
         super::diagrams::DIAGRAM_KIND_MENTAL_MODEL => {
@@ -719,16 +651,6 @@ fn diagram_task_for_kind(kind: &str) -> &'static str {
     }
 }
 
-/// Diagram generation when `{output_dir}/diff-tmp` is already prepared
-///
-/// (desktop "Generate diagram"). The agent emits JSON on stdout; the harness
-/// atomically writes `{output_dir}/diagrams/{output_file}` (no agent Write/Edit).
-/// Built with `push_str` instead of one `format!` so the mermaid examples and
-/// the user's custom prompt never collide with `format!` brace parsing.
-///
-/// `kind` is one of `mental-model` | `subsystems` | `flows` | `custom`; `custom_prompt`
-/// carries the user's free-form instructions for `custom`. One diagram per file, so
-/// re-running a preset replaces only that preset's diagram.
 pub fn build_diagram_prompt_prepared_diff(
     scope: &str,
     output_dir: &str,
@@ -800,13 +722,6 @@ Do NOT call Write, Edit, Bash redirects, or otherwise mutate the filesystem. Pri
     prompt
 }
 
-/// Diagram generation for MCP clients. Unlike
-///
-/// [`build_diagram_prompt_prepared_diff`] (a restricted subprocess with no
-/// Write/Edit, so it must emit stdout for host-owned write), an MCP caller is
-/// the reviewing agent itself with full tool access — so it embeds the
-/// diagram JSON directly in the `pr_diagram` `action=upload` call instead of
-/// printing a delimited block.
 pub fn build_diagram_prompt_mcp(
     scope: &str,
     output_dir: &str,
@@ -871,7 +786,6 @@ pub fn build_diagram_prompt_mcp(
     prompt
 }
 
-/// When `review-files.txt` exists, agents must limit analysis to those paths.
 pub fn file_scope_appendix(output_dir: &str) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
@@ -987,26 +901,11 @@ fn professor_output_section(output_dir: &str) -> String {
     )
 }
 
-/// Professor learning agent for local-managed app/TUI runs.
-/// Markers around the rules table in the agent's reply. The harness parses what
-/// is between them and writes the config itself: an agent that can write files
-/// can write anywhere, and this prompt carries a whole codebase.
 pub const IMPORTANCE_JSON_BEGIN: &str = "===IMPORTANCE_JSON_BEGIN===";
 pub const IMPORTANCE_JSON_END: &str = "===IMPORTANCE_JSON_END===";
 
-/// Background task kind for the risk-rules agent. The worker recognises its
-/// own reply by this kind and merges the table itself. Spelled `importance`
-/// because tasks already in logs and queues carry that kind (ADR 0048).
 pub const IMPORTANCE_TASK_KIND: &str = "importance";
 
-/// Prompt for the agent that proposes a repo's risk rules.
-///
-/// The agent reads the codebase and prints a rule table; the host validates it
-/// and merges it into `[risk.<repo>]`. Asking for a *rule table* rather than a
-/// ranking is what keeps the result inspectable: a number nobody can argue with
-/// is worse than no number at all
-/// (`docs/adr/0036-importance-as-declared-config.md`,
-/// `docs/adr/0048-risk-rules-merge-importance.md`).
 pub fn build_importance_prompt(repo: &str, repo_root: &str) -> String {
     let mut prompt = String::new();
     prompt.push_str(
@@ -1116,7 +1015,6 @@ pub fn build_professor_review_prompt_local_managed(
     )
 }
 
-/// Professor when `{output_dir}/diff-tmp` is already prepared (desktop).
 pub fn build_professor_review_prompt_prepared_diff(
     scope: &str,
     output_dir: &str,
@@ -1158,7 +1056,6 @@ fn file_scope_if_present(output_dir: &str) -> String {
     }
 }
 
-/// Append file-scope section to any prepared-diff prompt when manifest exists.
 pub fn append_file_scope_if_present(mut prompt: String, output_dir: &str) -> String {
     prompt.push_str(&file_scope_if_present(output_dir));
     prompt
@@ -1192,9 +1089,6 @@ Scan every changed file at **file + hunk-header** level. Do **not** hunt P0 bugs
     )
 }
 
-/// How triage judges reach and guards. The general review carries a one-line
-/// version in its `risk_reason` instruction; a rule changed here does not
-/// reach it.
 fn reach_instructions() -> String {
     format!(
         r#"### Reach: how much existing code this change touches
@@ -1261,7 +1155,6 @@ Skill reference: `/{TRIAGE_SKILL}`."#,
     )
 }
 
-/// Triage scan for local-managed app/TUI runs.
 pub fn build_triage_review_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1307,7 +1200,6 @@ pub fn build_triage_review_prompt_local_managed(
     )
 }
 
-/// Triage when `{output_dir}/diff-tmp` is already prepared (desktop).
 pub fn build_triage_review_prompt_prepared_diff(
     scope: &str,
     output_dir: &str,
@@ -1343,7 +1235,6 @@ pub fn build_triage_review_prompt_prepared_diff(
     )
 }
 
-/// Build the questions-answering prompt for local-managed app/TUI runs.
 pub fn build_questions_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1409,12 +1300,6 @@ Target: complete in under 60 seconds. Read the diff once, answer all questions i
     )
 }
 
-/// Build the validate prompt — validates and re-anchors existing findings.
-///
-/// Build the validate prompt with paths anchored at an absolute managed
-/// directory (`output_dir`). Use this for non-remote local-managed tabs so
-/// the agent updates the same `review.json` the UI loads from, rather than
-/// writing to the repo-local `<repo>/.er/`.
 pub fn build_validate_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1469,7 +1354,6 @@ Target: complete in under 5 minutes. Each evidence read should map to a specific
     )
 }
 
-/// Validate prompt when `{output_dir}/diff-tmp` is already written by `er`.
 pub fn build_validate_prompt_prepared_diff(
     _scope: &str,
     output_dir: &str,
@@ -1512,7 +1396,6 @@ Target: complete in under 5 minutes. Each evidence read should map to a specific
     )
 }
 
-/// Validate and re-anchor GitHub PR comments when `{output_dir}/diff-tmp` is already on disk.
 pub fn build_validate_github_comments_prompt_prepared_diff(
     output_dir: &str,
     diff_hash: &str,
@@ -1552,7 +1435,6 @@ Target: complete in under 5 minutes."#
     )
 }
 
-/// Build the summary-only prompt for local-managed app/TUI runs.
 pub fn build_summary_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1592,12 +1474,6 @@ pub fn build_summary_prompt_local_managed(
     )
 }
 
-/// Build review prompt for remote mode (uses gh pr diff instead of git diff).
-///
-/// The prompt instructs the agent to:
-/// 1. Fetch the PR diff via `gh pr diff`
-/// 2. Analyse all files
-/// 3. Write review artifacts to `output_dir/`
 pub fn build_review_prompt_remote(
     owner: &str,
     repo: &str,
@@ -1634,7 +1510,6 @@ Ensure `{safe_output_dir}/` exists before writing: `mkdir -p {safe_output_dir}`"
     )
 }
 
-/// Build the summary-only prompt for remote mode (uses gh pr diff instead of git diff).
 pub fn build_summary_prompt_remote(
     owner: &str,
     repo: &str,
@@ -1672,13 +1547,6 @@ pub fn build_summary_prompt_remote(
     )
 }
 
-/// Build questions-answering prompt for remote mode (uses gh pr diff instead of git diff).
-///
-/// The prompt instructs the agent to:
-/// 1. Read `output_dir/questions.json`
-/// 2. Fetch the PR diff via `gh pr diff`
-/// 3. Answer each unresolved question
-/// 4. Write updated `output_dir/questions.json`
 pub fn build_questions_prompt_remote(
     owner: &str,
     repo: &str,
@@ -1742,7 +1610,6 @@ Target: complete in under 60 seconds. Read the diff once, answer all questions i
     )
 }
 
-/// Build the note-addressing prompt for local-managed app/TUI runs.
 pub fn build_notes_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1809,7 +1676,6 @@ Target: complete in under 90 seconds. Read the diff once, address all notes in-c
     )
 }
 
-/// Build notes-addressing prompt for remote mode (uses gh pr diff instead of git diff).
 pub fn build_notes_prompt_remote(
     owner: &str,
     repo: &str,
@@ -1878,7 +1744,6 @@ pub fn build_arena_round1_prompt(diff_patch_path: &str, reviewer_label: &str) ->
     build_arena_round1_prompt_agent(diff_patch_path, reviewer_label, None, None)
 }
 
-/// Round-1 arena prompt; optional `agent_kind` applies specialized lens (general / expert / professor).
 pub fn build_arena_round1_prompt_agent(
     diff_patch_path: &str,
     reviewer_label: &str,
@@ -1917,8 +1782,6 @@ Rules:
     )
 }
 
-/// The base branch's `REVIEW.md` text, inline: arena workers answer on stdout
-/// from their run directory and have no bucket to read it from.
 fn arena_review_md_section(review_md: Option<&str>) -> String {
     match review_md {
         Some(text) => format!(
@@ -1994,14 +1857,6 @@ Respond ONLY with JSON:
     )
 }
 
-/// The arbiter's prompt.
-///
-/// `anchored_diff` is the excerpt covering the hunks the findings point at
-/// (`ai::prepared_diff::hunks_for_findings`). It is what lets the arbiter drop a
-/// finding for being wrong rather than only for being unproven — judging that
-/// needs the code, not just the claim. Empty when the diff could not be read,
-/// in which case the section is omitted and the arbiter grades on the findings
-/// alone, as it did before.
 pub fn build_arena_round3_prompt(
     findings_summary_json: &str,
     anchored_diff: &str,
@@ -2037,8 +1892,6 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
-    /// Dummy diff hash for prompt-builder tests (the real hash comes from
-    /// `ai::prepared_diff::ensure_diff_artifacts` at call time).
     const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
 
     #[test]
@@ -2561,9 +2414,6 @@ mod tests {
         assert!(!prompt.contains("experts/"));
     }
 
-    /// `ChecklistItem.category` is a free-form string, so the prompt is the only
-    /// thing keeping the checklist outcome-shaped. Left unpinned it drifts back
-    /// to restating the diff, which is the review humans already skip.
     #[test]
     fn checklist_prompt_pins_the_outcome_categories() {
         let prompt =
@@ -2679,8 +2529,6 @@ mod tests {
         assert!(prompt.contains("triage.json"));
     }
 
-    /// Triage and review both get pointed at the engine's facts and told what
-    /// a guard has to show before it lowers risk.
     #[test]
     fn triage_and_review_prompts_carry_reach_rules() {
         let triage = build_triage_review_prompt_prepared_diff("branch", "/tmp/out", HASH);

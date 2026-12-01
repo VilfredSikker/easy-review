@@ -1,12 +1,9 @@
-//! System context for desktop card-level AI (Ask AI / Validate with AI).
-
 use crate::ai::prompts::CARD_AI_READ_BUDGET_LINE;
 use crate::git::{filter_raw_diff_by_paths, DiffFile, DiffHunk};
 
 const MAX_CONTEXT_BYTES: usize = 16 * 1024;
 const MAX_DIFF_EXCERPT_BYTES: usize = 12 * 1024;
 
-/// Inputs for [`build_card_ai_system_context`].
 pub struct CardAiContextParams<'a> {
     pub repo_root: &'a str,
     pub base_branch: &'a str,
@@ -22,7 +19,6 @@ pub struct CardAiContextParams<'a> {
     pub finding_description: Option<&'a str>,
 }
 
-/// Build the system prompt for card-level AI: repo identity, diff excerpt, thread.
 pub fn build_card_ai_system_context(p: &CardAiContextParams<'_>) -> String {
     let mut out = String::new();
     out.push_str("## Repository\n\n");

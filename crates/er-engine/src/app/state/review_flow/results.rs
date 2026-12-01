@@ -1,5 +1,3 @@
-//! Read-only projection and explicit acceptance for review-flow arena results.
-
 use super::super::background::BackgroundTaskTarget;
 use super::super::{App, DiffMode};
 use crate::ai::accepted_provenance::invalidate_accepted_provenance;
@@ -60,9 +58,6 @@ fn rollback_review_acceptance(
     }
 }
 
-/// Accepted Deep rulings supersede older grades for exactly the accepted keys.
-/// Keep a byte snapshot so failure can restore both sidecars without clobbering
-/// an external writer that replaced either one during acceptance.
 struct AcceptedOverlay {
     original: Vec<u8>,
     replacement: Vec<u8>,
@@ -190,7 +185,6 @@ fn restore_after_import_error(
     }
 }
 
-/// Findings visible in the results overlay for one exact flow run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReviewFlowResults {
     pub er_dir: String,
@@ -199,7 +193,6 @@ pub struct ReviewFlowResults {
     pub findings: Vec<ReviewFlowResultFinding>,
 }
 
-/// A finding that survived flow arbitration and can be shown to the reviewer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReviewFlowResultFinding {
     pub id: String,
@@ -215,8 +208,6 @@ pub struct ReviewFlowResultFinding {
 }
 
 impl App {
-    /// Load a flow's surviving results without importing or changing any files.
-    /// Both the bucket and run ID are required; this never follows the active tab.
     pub fn review_flow_results(&self, er_dir: &str, run_id: &str) -> Result<ReviewFlowResults> {
         let target = self.require_review_flow_run_target(er_dir, run_id)?;
         self.validate_current_flow_identity(er_dir, run_id)?;
@@ -259,8 +250,6 @@ impl App {
         })
     }
 
-    /// Explicitly import only selected, still-eligible findings from a flow run.
-    /// Admission, captured-view checks, and a fresh diff hash guard the write.
     pub fn accept_review_flow_findings(
         &mut self,
         er_dir: &str,

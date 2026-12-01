@@ -1,11 +1,8 @@
-//! Specialized expert reviewers — registry, sidecar types, merge into general review.
-
 use super::professor::{PROFESSOR_ID, PROFESSOR_ID_PREFIX};
 use super::review::{ErFileReview, ErReview, Finding, RiskLevel, GENERAL_LENS};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Caps for findings in prompts (general vs expert).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FindingCaps {
     pub per_file: u32,
@@ -39,14 +36,12 @@ impl FindingCaps {
     }
 }
 
-/// One registered expert reviewer (v1 hardcoded list).
 #[derive(Debug, Clone, Copy)]
 pub struct ExpertDef {
     pub id: &'static str,
     pub label: &'static str,
     pub description: &'static str,
     pub skill_name: &'static str,
-    /// Short prefix for finding ids (`sec-1`, `pat-2`).
     pub id_prefix: &'static str,
 }
 
@@ -113,7 +108,6 @@ pub fn expert_by_id(id: &str) -> Option<&'static ExpertDef> {
     EXPERTS.iter().find(|e| e.id == id)
 }
 
-/// What the `summary` field in an expert sidecar should cover (prompt + skills).
 pub fn expert_summary_focus(expert_id: &str) -> &'static str {
     match expert_id {
         "security" => {
@@ -148,9 +142,6 @@ pub fn expert_label_for_id(id: &str) -> Option<&'static str> {
     expert_by_id(id).map(|e| e.label)
 }
 
-/// Display label for a producer: an expert id, `professor`, or `triage`. Fed a
-/// finding's `lens` and a background task's kind — the two places a producer id
-/// is recorded. Never a finding's `category`, which names a kind of defect.
 pub fn agent_label_for_id(id: &str) -> &'static str {
     if id == super::triage::TRIAGE_ID {
         return super::triage::TRIAGE_LABEL;
@@ -164,7 +155,6 @@ pub fn agent_label_for_id(id: &str) -> &'static str {
     "General"
 }
 
-/// One selectable reviewer in the AI Hub / file-review picker.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ReviewerInfo {
     pub kind: String,
@@ -200,7 +190,6 @@ pub fn list_ai_reviewers() -> Vec<ReviewerInfo> {
     out
 }
 
-/// Parse `reviewer_kind` from UI/API.
 pub fn parse_reviewer_kind(kind: &str) -> Option<ReviewerKind> {
     match kind {
         "general" => Some(ReviewerKind::General),
@@ -214,12 +203,6 @@ pub fn parse_reviewer_kind(kind: &str) -> Option<ReviewerKind> {
     }
 }
 
-/// The `Finding.lens` a producer id maps to.
-///
-/// Producer ids are *task kinds* (`general`, `professor`, `expert:<id>`,
-/// `triage`); `lens` is the flat finding vocabulary in CONTEXT.md. Anything
-/// that is not a named reviewer — an unset kind, or `triage`, which routes
-/// rather than producing findings — attributes to the general pass.
 pub fn lens_for_producer_id(kind: &str) -> &'static str {
     match parse_reviewer_kind(kind) {
         Some(ReviewerKind::Expert(id)) => expert_by_id(&id).map_or(GENERAL_LENS, |e| e.id),
@@ -236,7 +219,6 @@ pub enum ReviewerKind {
     Professor,
 }
 
-/// Desktop / Tauri list payload.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ExpertInfo {
     pub id: String,
@@ -255,7 +237,6 @@ pub fn list_expert_info() -> Vec<ExpertInfo> {
         .collect()
 }
 
-/// `.er/experts/{id}.json` — findings + lens-specific summary (no order/checklist/summary.md).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ExpertReview {
     pub version: u32,
@@ -265,7 +246,6 @@ pub struct ExpertReview {
     pub diff_scope: String,
     #[serde(default)]
     pub created_at: String,
-    /// 2–3 short markdown paragraphs from this expert's lens (shown in AI Review when filtered).
     #[serde(default)]
     pub summary: String,
     #[serde(default)]
@@ -289,7 +269,6 @@ fn read_expert_sidecar(path: &Path) -> Option<ExpertReview> {
     serde_json::from_str(&content).ok()
 }
 
-/// Load all `.er/experts/*.json` sidecars.
 pub fn load_expert_reviews(er_dir: &str) -> Vec<ExpertReview> {
     let experts_dir = Path::new(er_dir).join("experts");
     let Ok(entries) = std::fs::read_dir(&experts_dir) else {
@@ -316,17 +295,10 @@ fn prefix_finding_id(prefix: &str, id: &str) -> String {
     }
 }
 
-/// Expert id owning a finding-id prefix (`sec` → `security`).
 pub fn expert_id_for_id_prefix(prefix: &str) -> Option<&'static str> {
     EXPERTS.iter().find(|e| e.id_prefix == prefix).map(|e| e.id)
 }
 
-/// Fill `lens` for findings whose sidecar predates the field.
-///
-/// Expert and professor findings are recognised by the id prefix their merge
-/// path assigns; anything else in `review.json` is general-review output. Call
-/// this once, right after `review.json` is parsed and before the sidecar merges
-/// — they set `lens` themselves and skip anything already attributed.
 pub fn backfill_finding_lenses(review: &mut ErReview) {
     for file in review.files.values_mut() {
         for finding in &mut file.findings {
@@ -347,12 +319,6 @@ pub fn backfill_finding_lenses(review: &mut ErReview) {
     }
 }
 
-/// Whether an expert sidecar belongs on the review card: generated against the
-/// diff the tab shows now, or against the same diff as the general review it is
-/// merged into. A selected-files run hashes only the filtered diff, so its
-/// general + expert sidecars share a hash the full tab diff never matches — the
-/// card is already flagged stale for that, and skipping the experts on top
-/// silently hid their findings.
 pub fn expert_hash_accepted(
     expert: &ExpertReview,
     review_hash: &str,
@@ -362,7 +328,6 @@ pub fn expert_hash_accepted(
         || (!review_hash.is_empty() && expert.diff_hash == review_hash)
 }
 
-/// Merge expert findings into `review` at load time (skip stale expert files).
 pub fn merge_experts_into_review(
     review: &mut ErReview,
     experts: &[ExpertReview],
@@ -397,7 +362,6 @@ pub fn merge_experts_into_review(
     }
 }
 
-/// Build a minimal `ErReview` shell when only expert sidecars exist.
 pub fn synthesize_review_from_experts(
     experts: &[ExpertReview],
     current_diff_hash: &str,
@@ -426,7 +390,6 @@ pub fn synthesize_review_from_experts(
     Some(review)
 }
 
-/// Background task kind label, e.g. `expert:security`.
 pub fn expert_task_kind(expert_id: &str) -> String {
     format!("expert:{expert_id}")
 }
@@ -436,8 +399,6 @@ mod tests {
     use super::*;
     use crate::ai::review::{Confidence, RiskLevel};
 
-    /// A finding as an expert sidecar writes it: a defect kind, no lens (the
-    /// merge assigns that), no line text.
     fn sample_finding(id: &str) -> Finding {
         Finding {
             id: id.to_string(),
@@ -517,9 +478,6 @@ mod tests {
         assert_eq!(f.findings[0].lens, "security");
     }
 
-    /// The merge must not overwrite an expert's own `category`: an expert that
-    /// classifies its finding as a correctness issue keeps that classification,
-    /// and the producer name goes to `lens` instead.
     #[test]
     fn merge_keeps_the_experts_defect_category() {
         let hash = "abc123";
@@ -597,9 +555,6 @@ mod tests {
         }
     }
 
-    /// Producer ids are task kinds; `lens` is the flat finding vocabulary. An
-    /// unset kind or `triage` — which routes rather than producing findings —
-    /// attributes to the general pass.
     #[test]
     fn lens_for_producer_id_normalizes_task_kinds() {
         assert_eq!(lens_for_producer_id("expert:security"), "security");

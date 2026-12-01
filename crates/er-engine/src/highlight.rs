@@ -4,19 +4,15 @@ use syntect::easy::HighlightLines;
 use syntect::highlighting::ThemeSet;
 use syntect::parsing::{SyntaxDefinition, SyntaxSet};
 
-/// A syntax-highlighted text span with color as hex string.
 #[derive(Debug, Clone)]
 pub struct HighlightSpan {
     pub text: String,
-    /// Foreground color as "#RRGGBB", or empty string for default color.
     pub color: String,
 }
 
-/// Cache entry: (text, color_hex) per span in the line.
 #[derive(Debug, Clone)]
 struct CachedLine {
     spans: Vec<(String, String)>,
-    /// LRU generation counter for eviction
     access_gen: u64,
 }
 
@@ -31,21 +27,11 @@ fn cache_key(line: &str, filename: &str, theme_name: &str) -> u64 {
 const MAX_CACHE_SIZE: usize = 10_000;
 const EVICT_COUNT: usize = MAX_CACHE_SIZE / 4;
 
-/// Engine-side syntax highlighter. Outputs color-annotated spans without any
-/// dependency on a specific rendering library.
 pub struct Highlighter {
     syntax_set: SyntaxSet,
     theme_set: ThemeSet,
     cache: HashMap<u64, CachedLine>,
     gen: u64,
-    /// First-line sniff result per filename, as a resolved syntax name.
-    ///
-    /// `find_syntax_for_file` opens the file and reads its first line whenever
-    /// the filename and extension lookups miss, and caches nothing of its own —
-    /// `first_line_cache` inside syntect memoises the regex matching, not the
-    /// read. So an unrecognised file did one disk read per highlighted line.
-    /// The name is stored rather than the `&SyntaxReference` because that
-    /// borrows from `syntax_set` and would make this struct self-referential.
     file_sniff: HashMap<String, Option<String>>,
 }
 
@@ -70,8 +56,6 @@ impl Highlighter {
         }
     }
 
-    /// Highlight a single line. `theme_name` is a syntect theme name (e.g.
-    /// "OneHalfDark"). Falls back to "OneHalfDark" if not found.
     #[expect(
         clippy::expect_used,
         reason = "the theme set starts from syntect's bundled defaults, which are never empty"

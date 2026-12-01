@@ -1,8 +1,3 @@
-//! The decisions behind "is there a newer release, and can this binary replace
-//! itself with it". The front ends fetch: the engine has no HTTP client
-//! (ADR 0026), and release assets are anonymous public downloads that need no
-//! `gh` login. See `docs/adr/0043-in-app-updates.md`.
-
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -12,11 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const RELEASES_LATEST_API: &str =
     "https://api.github.com/repos/VilfredSikker/easy-review/releases/latest";
 
-/// Name of the checksum file the release workflow attaches next to the TUI archives.
 pub const CHECKSUMS_ASSET: &str = "SHA256SUMS";
 
-/// How long a launch reuses the last answer. The anonymous API allows 60
-/// requests an hour per IP, shared with every other tool on the machine.
 pub const CHECK_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,7 +30,6 @@ impl LatestRelease {
     }
 }
 
-/// Parse a `releases/latest` response. Drafts and prereleases are not offered.
 pub fn parse_latest_release(json: &str) -> Result<LatestRelease> {
     #[derive(Deserialize)]
     struct GhRelease {
@@ -72,8 +63,6 @@ fn parse_version_parts(raw: &str) -> Option<Vec<u64>> {
     core.split('.').map(|p| p.parse().ok()).collect()
 }
 
-/// True when `latest` is strictly newer than `current`. Unparseable input is
-/// never newer, so a malformed tag cannot trigger an install.
 pub fn version_is_newer(latest: &str, current: &str) -> bool {
     let (Some(mut a), Some(mut b)) = (parse_version_parts(latest), parse_version_parts(current))
     else {
@@ -85,8 +74,6 @@ pub fn version_is_newer(latest: &str, current: &str) -> bool {
     a > b
 }
 
-/// Archive name the release workflow publishes for this platform, or `None`
-/// when no prebuilt binary exists for it.
 pub fn tui_asset_name(os: &str, arch: &str) -> Option<String> {
     let triple = match (os, arch) {
         ("macos", "aarch64") => "aarch64-apple-darwin",
@@ -97,7 +84,6 @@ pub fn tui_asset_name(os: &str, arch: &str) -> Option<String> {
     Some(format!("er-{triple}.tar.gz"))
 }
 
-/// Look up `asset` in `sha256sum` output (`<hex>  <name>`, or `<hex> *<name>`).
 pub fn checksum_for(sums: &str, asset: &str) -> Option<String> {
     sums.lines().find_map(|line| {
         let (hex, name) = line.trim().split_once(char::is_whitespace)?;
@@ -114,15 +100,11 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<()> {
     Ok(())
 }
 
-/// A cargo-built `er` is updated by rebuilding. Swapping in a release binary
-/// would silently drop whatever the user built from source.
 pub fn is_cargo_install(exe: &Path) -> bool {
     let s = exe.to_string_lossy();
     s.contains("/.cargo/bin/") || s.contains("/target/")
 }
 
-/// Why `er update` cannot replace `exe`, or `None` when it can. The status-bar
-/// hint asks the same question, so it never names a command that would refuse.
 pub fn self_update_blocker(exe: &Path, os: &str, arch: &str) -> Option<String> {
     if is_cargo_install(exe) {
         return Some(format!(
@@ -138,9 +120,6 @@ pub fn self_update_blocker(exe: &Path, os: &str, arch: &str) -> Option<String> {
     None
 }
 
-/// Atomically replace `target` with `new_bin`. The copy is staged next to the
-/// target so the final rename never crosses a filesystem; a running process
-/// keeps its old inode and picks up the new binary on its next launch.
 pub fn replace_executable(target: &Path, new_bin: &Path) -> Result<()> {
     let dir = target
         .parent()
@@ -186,8 +165,6 @@ pub fn load_cached_release(path: &Path, ttl: Duration) -> Option<LatestRelease> 
     (unix_now().saturating_sub(cache.checked_at_unix) < ttl.as_secs()).then_some(cache.release)
 }
 
-/// Written through a uniquely named temp file: every worktree runs its own
-/// `er`, and they can all save at once on launch.
 pub fn save_cached_release(path: &Path, release: &LatestRelease) -> Result<()> {
     let dir = path
         .parent()

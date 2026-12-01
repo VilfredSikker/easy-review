@@ -1,13 +1,5 @@
-//! Augment `PATH` so CLI tools installed outside `/usr/bin` are discoverable.
-//!
-//! macOS GUI apps launched from Finder get a minimal PATH that usually omits
-//! Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) and user-local bins.
-
 use std::path::{Path, PathBuf};
 
-/// Prepend common CLI install locations to `PATH` when they are missing.
-///
-/// Call once near process startup (before any `git` / `gh` subprocess).
 pub fn init_cli_path() {
     let current = std::env::var_os("PATH").unwrap_or_default();
     let current = Path::new(&current);
@@ -36,11 +28,6 @@ pub fn init_cli_path() {
     std::env::set_var("PATH", merge_paths(prefix, current));
 }
 
-/// Join `prefix` and the entries of `current` into one PATH value, keeping the
-/// platform separator between the two halves. (A bare `OsString::push` of the
-/// old PATH fused the last prefix dir with the first existing entry — on a
-/// Finder/Spotlight launch that destroyed `/usr/bin`, making `git`
-/// unresolvable and aborting desktop startup.)
 #[expect(
     clippy::expect_used,
     reason = "entries are fixed dirs, $HOME subdirs, or came from split_paths; only a $HOME holding the separator fails, and startup should stop then"
@@ -56,14 +43,11 @@ fn path_is_on_path(path_env: &Path, candidate: &Path) -> bool {
     std::env::split_paths(path_env).any(|entry| entry == candidate)
 }
 
-/// Whether `command` names an executable file, using the process PATH.
 pub fn command_on_path(command: &str) -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
     command_on_path_in(command, &path)
 }
 
-/// Pure PATH lookup used by tests and callers that already captured an
-/// environment snapshot.
 pub fn command_on_path_in(command: &str, path_env: &std::ffi::OsStr) -> bool {
     command_on_path_for_platform(command, path_env, cfg!(windows))
 }

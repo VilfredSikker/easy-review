@@ -1,21 +1,9 @@
-//! Session-scoped, app-level background review tasks.
-//!
-//! Unlike per-tab `command_rx`/`command_status` state, these tasks live on
-//! the `App` so they survive tab switches. Used currently for AI *review*
-//! commands started from the desktop UI; summary/questions/validate stay
-//! tab-local.
-//!
-//! All state is session-only — no persistence across app restarts.
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{AgentLogEntry, AgentLogSource, CommandStatus, TabState};
 
-/// Stable identity used to dedup background tasks and match them back to
-/// the tab(s) they belong to. Two tasks for the same target cannot run
-/// concurrently.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BackgroundTaskTarget {
     pub repo_root: String,
@@ -25,13 +13,10 @@ pub struct BackgroundTaskTarget {
     pub scope: String,
     pub pr_number: Option<u64>,
     pub remote_repo: Option<String>,
-    /// True for Desktop managed-local reviews: er_dir is outside repo_root but
-    /// git commands still need cwd = repo_root (not er_dir).
     pub managed_local: bool,
 }
 
 impl BackgroundTaskTarget {
-    /// Stable string key for ID generation and HashMap lookups.
     pub fn key(&self) -> String {
         format!(
             "{}|{}|{}|{}|{}|{}",
@@ -44,9 +29,6 @@ impl BackgroundTaskTarget {
         )
     }
 
-    /// Human-readable label for the review *target* ("branch-name",
-    /// "owner/repo#123", etc.). This is the *where*, not the *what* — use
-    /// [`kind_label`] for the intent of the agent running against it.
     pub fn display_label(&self) -> String {
         if let (Some(slug), Some(n)) = (&self.remote_repo, self.pr_number) {
             return format!("{}#{}", slug, n);
@@ -59,13 +41,6 @@ impl BackgroundTaskTarget {
     }
 }
 
-/// Human-readable name for the *kind* of agent (the intent of the run) so
-/// concurrent tasks against the same target are distinguishable in the UI.
-/// Without this every agent on a branch shows the branch name and they look
-/// identical (e.g. a security pass and a professor pass running side by side).
-///
-/// Accepts the raw `BackgroundTask::kind` string: `"review"`/`"general"`,
-/// `"expert:<id>"`, `"professor"`, `"triage"`, `"tour"`, or `"diagram:<kind>"`.
 pub fn kind_label(kind: &str) -> String {
     match kind {
         "" | "review" | "general" => "Review".to_string(),
@@ -90,8 +65,6 @@ pub struct BackgroundTask {
     pub started_at_ms: u128,
     pub finished_at_ms: Option<u128>,
     pub error: Option<String>,
-    /// Captured checkout for flow-owned launches. Target identity continues to
-    /// name the project and bucket even when another worktree supplies code.
     pub(super) execution_root: Option<String>,
 }
 
@@ -120,8 +93,6 @@ impl BackgroundTask {
     }
 }
 
-/// Whether to emit `[bg]` debug logs about background task lifecycle.
-/// Opt-in only — set `ER_DESKTOP_DEBUG_BG=1` (poll/snapshot logging is very noisy).
 pub fn debug_bg_enabled() -> bool {
     std::env::var("ER_DESKTOP_DEBUG_BG").as_deref() == Ok("1")
 }
@@ -133,29 +104,17 @@ pub fn unix_now_ms() -> u128 {
         .unwrap_or(0)
 }
 
-/// A review/agent task accepted but not yet started because the
-/// concurrent-review cap was reached. Holds everything needed to launch
-/// later from the dispatch loop. `task.started_at_ms` is the enqueue time
-/// until launch, when it's refreshed.
 #[derive(Debug, Clone)]
 pub struct PendingBackgroundTask {
     pub task: BackgroundTask,
     pub command_name: String,
     pub prompt: String,
     pub prepared_diff: bool,
-    /// When set, the agent runs read-only and this sidecar is written by the
-    /// host from stdout (diagram confinement against prompt injection).
     pub host_write_diagram: Option<HostWriteDiagram>,
-    /// Optional action-bound provider/model/effort selection. This is captured
-    /// when a TUI action is queued so it cannot leak into later actions or be
-    /// replaced by a changed global default before launch.
     pub ai_selection: Option<crate::config::AiSelection>,
-    /// Full provider configuration captured for flow-owned tasks. Resource
-    /// limits remain live App policy and are deliberately not frozen here.
     pub launch_config: Option<crate::config::ErConfig>,
 }
 
-/// Host-owned diagram write target — agent emits JSON; Easy Review persists it.
 #[derive(Debug, Clone)]
 pub struct HostWriteDiagram {
     pub output_path: std::path::PathBuf,
@@ -164,28 +123,14 @@ pub struct HostWriteDiagram {
     pub custom_prompt: Option<String>,
 }
 
-/// In-flight + recently finished background task channels. The `App` owns
-/// this; one entry per task id.
 pub struct BackgroundTaskHandle {
     pub task: BackgroundTask,
-    /// The running agent process, for a stop control and the deadline.
-    ///
-    /// Held here rather than inside the worker so the App can reach it — the
-    /// worker keeps its own clone, and `AgentRunHandle` is built for exactly
-    /// that split. Nothing calls `kill` on it yet; the timeout watchdog does.
     pub run: std::sync::Arc<crate::agent_run::AgentRunHandle>,
-    /// One-shot result channel; produces `Ok(())` on success or an `Err`
-    /// describing the failure when the subprocess finishes.
     pub result_rx: std::sync::mpsc::Receiver<anyhow::Result<()>>,
-    /// Per-task log entries draining into `App` log buffer.
     pub log_rx: std::sync::mpsc::Receiver<AgentLogEntry>,
-    /// Ring buffer of recent log entries for app-wide log access (capped at 500).
     pub recent_log: VecDeque<AgentLogEntry>,
 }
 
-/// Drained view used by snapshot building. Includes Running plus
-/// Done/Failed within the recent window so the UI can render transient
-/// "task done" toasts.
 #[derive(Debug, Clone)]
 pub struct BackgroundTaskSnapshot {
     pub id: String,
@@ -193,7 +138,6 @@ pub struct BackgroundTaskSnapshot {
     pub label: String,
     pub target_label: String,
     pub scope: String,
-    /// Stable target identity for UI matching (not just display labels).
     pub repo_root: String,
     pub branch_label: String,
     pub pr_number: Option<u64>,
@@ -202,7 +146,6 @@ pub struct BackgroundTaskSnapshot {
     pub error: Option<String>,
     pub started_at_ms: u128,
     pub finished_at_ms: Option<u128>,
-    /// Last 40 log entries from the handle's ring buffer. Empty for retired tasks.
     pub recent_log: Vec<AgentLogEntry>,
 }
 
@@ -233,8 +176,6 @@ impl BackgroundTaskSnapshot {
 }
 
 impl TabState {
-    /// Does this tab represent the same review target? Used to merge
-    /// app-level task state into the per-tab snapshot view.
     pub fn matches_target(&self, target: &BackgroundTaskTarget) -> bool {
         if self.repo_root != target.repo_root {
             return false;
@@ -252,9 +193,6 @@ impl TabState {
         label == target.branch_label
     }
 
-    /// Convert a target's completion into a synthetic agent log entry so
-    /// the active tab's agent log panel surfaces status even when the
-    /// task started on a different tab.
     pub(crate) fn push_synthetic_log(&mut self, name: &str, text: String, source: AgentLogSource) {
         self.agent_log.push_back(AgentLogEntry {
             timestamp: std::time::Instant::now(),

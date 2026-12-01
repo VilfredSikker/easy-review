@@ -1,5 +1,3 @@
-//! Retained review-flow task metadata and incremental arena progress updates.
-
 use super::{App, ReviewFlowContext};
 use crate::ai::flow_providers::FlowProvider;
 use crate::ai::review_flow::{

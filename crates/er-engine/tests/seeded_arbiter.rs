@@ -1,9 +1,3 @@
-//! End-to-end cover for the seeded arbiter path (`.scratch/experts-arbiter`,
-//! slice 2): expert sidecars in, one arbiter call, verdicts applied, and
-//! `review.json` left exactly as it was.
-//!
-//! One test in the file on purpose — `ER_FAKE_ARENA_DIR` is process-wide, and a
-//! second test here would race this one for it.
 #![expect(
     clippy::unwrap_used,
     reason = "integration-test scaffolding: a failed setup step should abort the test"

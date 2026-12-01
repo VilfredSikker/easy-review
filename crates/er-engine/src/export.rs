@@ -1,23 +1,8 @@
-//! Markdown export of review annotations (comments, questions, AI findings)
-//! for handing off to a coding agent.
-//!
-//! See `.work/export-review/spec.md`. The renderer is pure: it walks the
-//! `TabState`'s AI data and produces a single markdown string. The Tauri
-//! commands in `commands.rs` wrap it and optionally write to disk.
-
 use serde::Deserialize;
 
 use crate::ai::{Confidence, Finding, GitHubReviewComment, ReviewQuestion, UiAnnotation};
 use crate::app::TabState;
 
-/// Toggles for which annotation kinds to include in the export.
-///
-/// Each category has an optional per-item allow-list: when `Some`, only the
-/// listed item ids from that category are exported (the category toggle must
-/// also be on). `None`/absent means "export the whole category". Replies are
-/// nested under their kept parent and are never filtered individually.
-///
-/// JSON shape from the UI uses camelCase (Tauri 2 default).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ExportOpts {
@@ -34,10 +19,6 @@ pub struct ExportOpts {
     pub include_finding_ids: Option<Vec<String>>,
 }
 
-/// The `serde(default)` above must keep missing fields as `true` for the
-/// historical category toggles, so we override the Default impl (the old
-/// `deserialize_with` used field-level defaults). All per-item lists default
-/// to `None` (whole category).
 impl Default for ExportOpts {
     fn default() -> Self {
         Self {
@@ -56,10 +37,6 @@ impl Default for ExportOpts {
     }
 }
 
-/// Item-type action semantics, emitted verbatim at the top of every non-empty
-/// export so a pasted export carries its own handling contract even when the
-/// agent has no `er-respond` skill installed. Keep in sync with
-/// `npm/skills/source/er-respond/SKILL.md`.
 pub const HANDLING_RULES: &str = "\
 ## Handling rules
 
@@ -72,16 +49,12 @@ pub const HANDLING_RULES: &str = "\
 > A question remains discussion-only even when it proposes or recommends a code change.
 ";
 
-/// True when an item should be skipped because the per-category allow-list is
-/// `Some` and does not contain `item_id`.
 fn allow_list_excludes(allow: Option<&[String]>, item_id: &str) -> bool {
     allow
         .map(|ids| !ids.iter().any(|id| id == item_id))
         .unwrap_or(false)
 }
 
-/// Render the active tab's annotations as a single markdown document, grouped
-/// by file path. Returns a placeholder body when there is nothing to export.
 pub fn render_markdown(tab: &TabState, opts: &ExportOpts) -> String {
     let branch = if tab.current_branch.is_empty() {
         "(unknown)"
@@ -235,12 +208,6 @@ pub fn render_markdown(tab: &TabState, opts: &ExportOpts) -> String {
     out
 }
 
-/// Render a `## Review checklist` section: the outcomes the review asked the
-/// reader to confirm, grouped by category.
-///
-/// Unchecked items are rendered rather than omitted — what is left to confirm
-/// is the useful half of a checklist, and this is the section people paste into
-/// a pull request description.
 fn render_checklist(out: &mut String, checklist: &crate::ai::ErChecklist) {
     if checklist.items.is_empty() {
         return;
@@ -275,9 +242,6 @@ fn render_checklist(out: &mut String, checklist: &crate::ai::ErChecklist) {
     }
 }
 
-/// Render a `## UI annotations` section grouped by `url`. Pins are numbered
-/// sequentially within each URL group, restarting at 1 per URL — matches the
-/// numbered overlay in the embedded browser.
 fn render_ui_annotations(out: &mut String, annotations: &[UiAnnotation]) {
     let mut url_order: Vec<String> = Vec::new();
     for a in annotations {
@@ -472,11 +436,6 @@ fn render_item(out: &mut String, item: &ItemBlock<'_>) {
     }
 }
 
-/// Findings live inside `ErFileReview` keyed by file path in `ErReview.files`,
-/// but the `Finding` struct itself doesn't carry the path. The caller has it;
-/// this helper exists only because `render_item` doesn't take the path as a
-/// separate arg. Returns an empty string — the file path is already in the
-/// `## <file>` group heading just above, so the per-item header can elide it.
 const fn first_file_of_finding(_f: &Finding) -> &'static str {
     ""
 }
@@ -495,8 +454,6 @@ fn push_blockquote(out: &mut String, body: &str, depth: usize) {
     out.push('\n');
 }
 
-/// Minimal "Xm ago" / "Xh ago" / "Xd ago" label from an ISO 8601 timestamp.
-/// Returns "" if parsing fails (we don't pull chrono just for this).
 const fn ago_label(ts: &str) -> String {
     if ts.is_empty() {
         return String::new();
@@ -538,8 +495,6 @@ mod tests {
         }
     }
 
-    /// The checklist is the section you paste into a pull request description,
-    /// so what is still unchecked has to survive the export.
     #[test]
     fn checklist_export_groups_by_category_and_keeps_unchecked_items() {
         let mut ai = AiState::default();

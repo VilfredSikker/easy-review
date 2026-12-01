@@ -1,16 +1,7 @@
-//! Managed review-artifact storage shared by TUI and Desktop.
-//!
-//! Flat branch-level layout under
-//! `<app_data>/easy-review/repos/<repo_slug>/branches/<branch_slug>/`.
-
 use std::path::{Path, PathBuf};
 
 use crate::ErRoot;
 
-/// Root of all managed review storage.
-///
-/// Overridden by `ER_STORAGE_ROOT` when set — used by tests to write under a
-/// temporary directory without touching the real user data dir.
 pub fn storage_root() -> PathBuf {
     if let Ok(override_path) = std::env::var("ER_STORAGE_ROOT") {
         if !override_path.is_empty() {
@@ -27,7 +18,6 @@ pub fn storage_root() -> PathBuf {
         .join("easy-review")
 }
 
-/// Sanitize a string for use as a directory name component.
 pub fn slugify(s: &str) -> String {
     s.chars()
         .map(|c| {
@@ -42,12 +32,6 @@ pub fn slugify(s: &str) -> String {
         .to_string()
 }
 
-/// The key a repo's `[importance]` / `[file_kinds]` tables live under.
-///
-/// Pass `remote_repo` (`owner/repo`) only for a target with no clone: its
-/// `repo_root` is whatever directory the process runs in, so the key comes from
-/// the repo name, which is what [`slug_repo`] returns for a clone of it. With
-/// `None` the clone is asked, so every view of one clone shares a key.
 pub fn rules_key(repo_root: &str, remote_repo: Option<&str>) -> String {
     match remote_repo.map(str::trim).filter(|r| !r.is_empty()) {
         Some(remote) => {
@@ -58,8 +42,6 @@ pub fn rules_key(repo_root: &str, remote_repo: Option<&str>) -> String {
     }
 }
 
-/// Derive a stable repo slug. Prefer the basename of the git remote origin URL;
-/// fall back to the basename of `repo_root`.
 pub fn slug_repo(repo_root: &str) -> String {
     if let Ok(out) = std::process::Command::new("git")
         .args(["remote", "get-url", "origin"])
@@ -87,27 +69,19 @@ pub fn slug_repo(repo_root: &str) -> String {
         .unwrap_or_else(|| "repo".to_string())
 }
 
-/// Sanitize a branch name for use as a directory component.
 pub fn slug_branch(branch: &str) -> String {
     slugify(&branch.replace('/', "-"))
 }
 
-/// Label a PR tab carries while its head branch is still unknown (`pr/<N>`).
-///
-/// It stands in for the branch in the tab title and the branch-bucket slug,
-/// but it is not a branch: sidecar scope checks must treat it as "no branch"
-/// (see [`is_pr_placeholder_branch`]).
 pub fn pr_placeholder_branch(pr_number: u64) -> String {
     format!("pr/{pr_number}")
 }
 
-/// True when `name` is a [`pr_placeholder_branch`] label rather than a real branch.
 pub fn is_pr_placeholder_branch(name: &str) -> bool {
     name.strip_prefix("pr/")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Directory for a specific branch under the managed storage root.
 pub fn branch_dir(repo_slug: &str, branch_slug: &str) -> PathBuf {
     storage_root()
         .join("repos")
@@ -116,7 +90,6 @@ pub fn branch_dir(repo_slug: &str, branch_slug: &str) -> PathBuf {
         .join(branch_slug)
 }
 
-/// Resolve managed storage from already-slugged components.
 pub fn resolve_managed_root_from_slugs(repo_slug: &str, branch_slug: &str) -> ErRoot {
     let branch_path = branch_dir(repo_slug, branch_slug);
     if std::fs::create_dir_all(&branch_path).is_err() {
@@ -129,10 +102,6 @@ pub fn resolve_managed_root_from_slugs(repo_slug: &str, branch_slug: &str) -> Er
     }
 }
 
-/// Directory for a specific view bucket under the managed storage root.
-///
-/// Layout: `<storage_root>/repos/<repo_slug>/branches/<branch_slug>/view-buckets/<bucket>`
-/// Bucket is one of `"branch"`, `"unstaged"`, `"staged"`, or `"history"`.
 pub fn view_bucket_dir(repo_slug: &str, branch_slug: &str, bucket: &str) -> PathBuf {
     storage_root()
         .join("repos")
@@ -143,10 +112,6 @@ pub fn view_bucket_dir(repo_slug: &str, branch_slug: &str, bucket: &str) -> Path
         .join(bucket)
 }
 
-/// Directory for the checked-out branch's local review bucket.
-///
-/// This follows the same storage rules as a local `er` tab: repo-local mode
-/// uses `<repo_root>/.er`, while managed storage uses the `branch` view bucket.
 pub fn local_branch_bucket_dir(repo_root: &str, branch: &str) -> PathBuf {
     if use_repo_local_storage() {
         return Path::new(repo_root).join(".er");
@@ -155,10 +120,6 @@ pub fn local_branch_bucket_dir(repo_root: &str, branch: &str) -> PathBuf {
     view_bucket_dir(&slug_repo(repo_root), &slug_branch(branch), "branch")
 }
 
-/// Directory for a PR bucket under the managed storage root.
-///
-/// Layout: `<storage_root>/repos/<owner_repo_slug>/prs/pr-<N>`
-/// `owner_repo_slug` is the slugified `owner-repo` string (e.g. `"myorg-myrepo"`).
 pub fn pr_bucket_dir(owner_repo_slug: &str, pr_number: u64) -> PathBuf {
     storage_root()
         .join("repos")
@@ -167,10 +128,6 @@ pub fn pr_bucket_dir(owner_repo_slug: &str, pr_number: u64) -> PathBuf {
         .join(format!("pr-{pr_number}"))
 }
 
-/// Resolve managed storage for a local view bucket (branch/unstaged/staged/history).
-///
-/// Creates the directory if it does not exist. Falls back to `ErRoot::RepoLocal("")`
-/// on failure (mirrors `resolve_managed_root_from_slugs`).
 pub fn resolve_managed_root_for_view_bucket(
     repo_slug: &str,
     branch_slug: &str,
@@ -187,10 +144,6 @@ pub fn resolve_managed_root_for_view_bucket(
     }
 }
 
-/// Resolve managed storage for a PR bucket.
-///
-/// Creates the directory if it does not exist. Falls back to `ErRoot::RepoLocal("")`
-/// on failure.
 pub fn resolve_managed_root_for_pr_bucket(owner_repo_slug: &str, pr_number: u64) -> ErRoot {
     let dir = pr_bucket_dir(owner_repo_slug, pr_number);
     if std::fs::create_dir_all(&dir).is_err() {
@@ -203,16 +156,10 @@ pub fn resolve_managed_root_for_pr_bucket(owner_repo_slug: &str, pr_number: u64)
     }
 }
 
-/// True when `ER_REPO_LOCAL=1` — use repo `.er/` instead of managed storage.
 pub fn use_repo_local_storage() -> bool {
     std::env::var("ER_REPO_LOCAL").as_deref() == Ok("1")
 }
 
-/// Shared mutex for tests that mutate `ER_STORAGE_ROOT`.
-///
-/// All tests setting `ER_STORAGE_ROOT` must hold this lock for the duration of the
-/// test.  Use `.lock().unwrap_or_else(|e| e.into_inner())` so a panicking test does
-/// not poison the mutex and cascade into sibling tests.
 #[cfg(test)]
 pub static STORAGE_TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

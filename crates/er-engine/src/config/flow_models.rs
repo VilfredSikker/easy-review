@@ -1,13 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-/// An exact provider/model pair allowed in a review-flow model group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewModelRef {
     pub provider_id: String,
     pub model_id: String,
 }
 
-/// Review-flow model pools. List order is preserved for assignment rotation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewModelGroups {
     #[serde(default = "default_fast_models")]

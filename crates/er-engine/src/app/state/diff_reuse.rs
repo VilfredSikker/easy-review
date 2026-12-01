@@ -1,30 +1,15 @@
-//! Reusing the loaded diff across a Tour ↔ source-view switch.
-//!
-//! The Tour regroups the diff of the view it was entered from, so switching
-//! between the two re-ran the same `git diff` / `gh pr diff`, re-parsed it and
-//! re-hashed it only to show the bytes already in memory. ADR 0050 records why
-//! the switch now trusts the loaded diff, and what keeps that safe.
-
 use super::{DiffMode, TabState};
 
-/// Which fetch a refresh in a given mode would run. Two modes share a loaded
-/// diff only when they would run the same one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DiffRoute {
-    /// `gh pr diff` (local clone or `--repo`): the PR's parity diff.
     PrParity,
-    /// The checked-out working tree against the base.
     CheckoutAgainstBase,
-    /// `git diff` of the branch against the base.
     Branch,
 }
 
-/// Everything a Branch / PR Diff / Tour refresh reads to decide what to load.
-/// Equal keys mean the refresh would fetch the same diff from the same refs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DiffSourceKey {
     route: DiffRoute,
-    /// Whether the refresh also resolves the PR head oid it pairs with the diff.
     pairs_preview_head: bool,
     base_branch: String,
     pr_head_ref: Option<String>,
@@ -34,14 +19,10 @@ pub(crate) struct DiffSourceKey {
     remote_repo: Option<String>,
     current_branch: String,
     last_diff_head_oid: Option<String>,
-    /// The hash the loaded diff carried; anything that replaced `files`
-    /// without going through a refresh also moved it.
     diff_hash: String,
 }
 
 impl TabState {
-    /// The key a refresh in `mode` would load under, or `None` for modes whose
-    /// diff is never shared with the Tour.
     fn diff_source_key(&self, mode: DiffMode) -> Option<DiffSourceKey> {
         if !matches!(mode, DiffMode::Branch | DiffMode::PrDiff | DiffMode::Tour) {
             return None;
@@ -77,19 +58,10 @@ impl TabState {
         })
     }
 
-    /// Note that `files` now holds the diff a refresh in the current mode loads.
     pub(super) fn record_loaded_diff_source(&mut self) {
         self.loaded_diff_source = self.diff_source_key(self.mode);
     }
 
-    /// Whether switching from `from` to `to` can keep the loaded diff instead of
-    /// fetching it again.
-    ///
-    /// Only the Tour and the view it regroups qualify, and only while nothing
-    /// that decides the fetch has moved since the diff was loaded. Content that
-    /// moved under unchanged refs (a working-tree edit) is the watcher's to
-    /// pick up: it refreshes whatever mode is current, so the diff it leaves
-    /// is the one both views would load.
     pub(crate) fn can_reuse_loaded_diff(&self, from: DiffMode, to: DiffMode) -> bool {
         let tour_and_source = match (from, to) {
             (DiffMode::Tour, other) | (other, DiffMode::Tour) => {

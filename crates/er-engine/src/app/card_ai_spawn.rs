@@ -1,32 +1,20 @@
-//! Subprocess invocation for desktop card-level AI (Ask AI / Validate with AI).
-
 use crate::config::{agent_command_uses_stream_json, ErConfig};
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command};
 use std::sync::Arc;
 
-/// Resolved agent command + args for a card AI subprocess.
 pub struct CardAiInvocation {
     pub command: String,
     pub args: Vec<String>,
     pub work_dir: String,
     pub is_claude_compatible: bool,
     pub uses_stream_json: bool,
-    /// Extra process environment (OpenCode read-only permissions).
     pub env: Vec<(String, String)>,
-    /// Wall-clock limit for this run, resolved from config when the invocation
-    /// is planned. Carried on the invocation because the spawn is the only
-    /// place that needs it, and it must not be re-resolved there against a
-    /// config the caller may since have changed.
     pub timeout: std::time::Duration,
-    /// Process-wide concurrency cap this run waits on before spawning,
-    /// resolved from config alongside the deadline.
     pub slot_cap: usize,
-    /// Shared ceiling across both workloads, resolved alongside `slot_cap`.
     pub slot_ceiling: usize,
 }
 
-/// Resolve provider/command/args from config (mirrors background review selection).
 pub fn plan_card_ai_invocation(
     config: &ErConfig,
     provider_id: Option<&str>,
@@ -85,8 +73,6 @@ pub fn plan_card_ai_invocation(
     }
 }
 
-/// Build argv: Claude uses `--append-system-prompt`; other CLIs (e.g. Codex) fold
-/// system context into the `{prompt}` placeholder or trailing prompt arg.
 pub fn build_card_ai_argv(inv: &CardAiInvocation, system: &str, user: &str) -> Vec<String> {
     let mut args = inv.args.clone();
     let has_placeholder = args.iter().any(|a| a.contains("{prompt}"));
@@ -125,7 +111,6 @@ pub fn build_card_ai_argv(inv: &CardAiInvocation, system: &str, user: &str) -> V
     args
 }
 
-/// Run card AI subprocess; honors `ER_FAKE_CLAUDE` for tests.
 pub fn run_card_ai_subprocess(
     inv: &CardAiInvocation,
     system: &str,
@@ -163,10 +148,6 @@ pub fn run_card_ai_subprocess(
     spawn_and_settle(inv, args, &run, slot)
 }
 
-/// Spawn the agent holding `slot`, and turn what it produced into the reply.
-///
-/// Split from [`run_card_ai_subprocess`] so a test can hand in a slot from its
-/// own pool: the process-wide one is shared with every other test running.
 fn spawn_and_settle(
     inv: &CardAiInvocation,
     mut args: Vec<String>,
@@ -248,10 +229,6 @@ fn finish_reply(mut s: String) -> String {
     }
 }
 
-/// Put a Claude run on `stream-json`, the one output format that marks the end
-/// of the answer before the process exits. Returns whether the run ends up on
-/// it: a format the user configured is left alone, and that run waits for exit
-/// as before.
 fn ensure_claude_stream_json(args: &mut Vec<String>) -> bool {
     let format = args.iter().enumerate().find_map(|(i, arg)| {
         if arg == "--output-format" {
@@ -274,17 +251,11 @@ fn ensure_claude_stream_json(args: &mut Vec<String>) -> bool {
     true
 }
 
-/// What reading a stream-json child up to its `result` event came to.
 enum StreamOutcome {
-    /// The reply, handed back while the child may still be shutting down.
     Reply(String),
-    /// The child closed stdout without a usable `result` and has been reaped,
-    /// so the run settles on its exit status exactly as the wait path does.
     Exited(std::io::Result<std::process::Output>),
 }
 
-/// An error result is not an answer: that run settles on its exit status, so
-/// the user sees the same message the wait path would give.
 fn is_final_result(line: &str) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
         return false;
@@ -296,8 +267,6 @@ fn is_final_result(line: &str) -> bool {
             .is_some_and(|r| !r.trim().is_empty())
 }
 
-/// Read stdout until the `result` event and hand the reply back then, leaving
-/// the child to be reaped on a thread of its own.
 fn read_until_result(
     run: &Arc<crate::agent_run::AgentRunHandle>,
     mut child: Child,
@@ -499,8 +468,6 @@ mod tests {
         assert_eq!(text, args(&["--print", "--output-format", "text"]));
     }
 
-    /// A Claude-family invocation that runs `sh -c <script>` in place of the
-    /// CLI. The flags card AI appends land in the script's positional args.
     #[cfg(unix)]
     fn fake_claude(script: &str) -> CardAiInvocation {
         CardAiInvocation {
@@ -526,12 +493,6 @@ mod tests {
             .is_ok_and(|s| s.success())
     }
 
-    /// The point of the change: the reply comes back on the `result` line,
-    /// while the CLI is still running, and the slot stays held until the
-    /// child is reaped.
-    ///
-    /// The child also writes more stderr than a pipe buffers before its
-    /// answer, so it only reaches the `result` line if stderr is drained.
     #[cfg(unix)]
     #[test]
     fn the_reply_returns_on_the_result_line_and_the_slot_waits_for_exit() {
@@ -583,8 +544,6 @@ mod tests {
         assert!(run.is_finished(), "the reaper must mark the run finished");
     }
 
-    /// A child that never prints a `result` line settles on its exit status,
-    /// with the same message the wait-for-exit path gives.
     #[cfg(unix)]
     #[test]
     fn a_child_exiting_without_a_result_line_reports_its_exit() {

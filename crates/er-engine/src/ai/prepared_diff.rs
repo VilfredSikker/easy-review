@@ -1,31 +1,8 @@
-//! Parent-side preparation of agent diff artifacts.
-//!
-//! Every agent command (review, expert, professor, triage, tour, validate,
-//! scoped multi-reviewer) hands the agent a prepared diff. The parent already
-//! holds the raw bytes in memory, so having each agent subprocess re-hash
-//! (`sha256sum`) and re-annotate (`awk`) them repeats work the parent can do
-//! once. This module centralizes that preparation:
-//!
-//! - [`ensure_diff_artifacts`] writes `diff-tmp` + `diff-annotated` only when
-//!   the content changed (marker files) and returns the SHA-256 hash the
-//!   agent must record as `diff_hash` — one hash + one annotation per changed
-//!   diff instead of N subprocesses.
-//! - [`annotate_diff_raw`] is the byte-identical Rust port of the agent-side
-//!   `awk` script (prompts.rs `annotate_diff_command`).
-
 use std::path::Path;
 use std::sync::Mutex;
 
-/// Serializes the check+write of the diff artifacts across threads: two
-/// concurrent commands on the same er_dir with different raws must not
-/// interleave, or one's prompt pins hash A while diff-tmp holds writer B's
-/// bytes. Held for microseconds per command — commands are seconds apart, so
-/// contention is negligible.
 static ARTIFACT_LOCK: Mutex<()> = Mutex::new(());
 
-/// Directory inside a bucket where a tour keeps its own prepared diff, so it
-/// never rewrites the `diff-tmp` that a review flow has pinned. The caller
-/// creates it; `ensure_diff_artifacts` does not.
 pub fn tour_input_dir(er_dir: &str) -> String {
     Path::new(er_dir)
         .join("tour-input")
@@ -33,24 +10,11 @@ pub fn tour_input_dir(er_dir: &str) -> String {
         .into_owned()
 }
 
-/// Write `diff-tmp` and `diff-annotated` under `er_dir` when their content
-/// changed since the last command, and return the SHA-256 of `raw` — the
-/// `diff_hash` the agent must record (contract: SHA-256 of `diff-tmp`).
-///
-/// Both markers record the **raw** hash they were derived from, not the hash
-/// of the file they name. `diff-annotated` is a pure function of `raw`, so one
-/// hash proves both artifacts current and the whole preparation can be skipped
-/// — otherwise every call rebuilds the annotated string and hashes it, only to
-/// discard both when the write turns out to be unnecessary.
-///
-/// Content files are written via tmp+rename (atomic): with the hash pinned
-/// into the prompt, a torn read would silently mismatch the pinned hash.
 pub fn ensure_diff_artifacts(er_dir: &str, raw: &str) -> Result<String, String> {
     let _guard = ARTIFACT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     ensure_diff_artifacts_locked(er_dir, raw)
 }
 
-/// The body of [`ensure_diff_artifacts`]; the caller holds `ARTIFACT_LOCK`.
 fn ensure_diff_artifacts_locked(er_dir: &str, raw: &str) -> Result<String, String> {
     let dir = Path::new(er_dir);
     let hash = crate::ai::compute_diff_hash(raw);
@@ -74,11 +38,6 @@ fn ensure_diff_artifacts_locked(er_dir: &str, raw: &str) -> Result<String, Strin
     Ok(hash)
 }
 
-/// [`ensure_diff_artifacts`], plus the `change-facts.md` triage and review read
-/// to judge reach, and the `review-md.md` holding the base branch's
-/// `REVIEW.md` text (removed when `review_md` is `None`, so no stale rules
-/// survive). Triage and review prepare through this one, so neither sees a
-/// diff without its facts.
 pub fn ensure_review_inputs(
     er_dir: &str,
     raw: &str,
@@ -92,10 +51,6 @@ pub fn ensure_review_inputs(
     Ok(hash)
 }
 
-/// [`ensure_review_inputs`] for callers holding no tab (MCP, background
-/// auto-triage): the rules come off the global config on disk, keyed by
-/// `repo_key` from `storage::rules_key`. A caller with a tab passes the tab's
-/// rules instead, so the facts agree with its header and filter.
 pub fn ensure_review_inputs_from_config(
     er_dir: &str,
     raw: &str,
@@ -107,10 +62,6 @@ pub fn ensure_review_inputs_from_config(
     ensure_review_inputs(er_dir, raw, rules.as_rules(), review_md)
 }
 
-/// Whether both artifacts on disk were already derived from `hash`.
-///
-/// The content files must exist as well as the markers: a surviving marker
-/// must never suppress a rewrite for a missing content file.
 fn artifacts_current(dir: &Path, hash: &str) -> bool {
     dir.join("diff-tmp").exists()
         && dir.join("diff-annotated").exists()
@@ -124,7 +75,6 @@ fn marker_matches(dir: &Path, marker: &str, hash: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// tmp+rename write (same pattern as the durable sidecar writers).
 pub(crate) fn atomic_write(dir: &Path, name: &str, content: &str) -> Result<(), String> {
     let path = dir.join(name);
     let tmp = dir.join(format!("{name}.tmp"));
@@ -135,8 +85,6 @@ pub(crate) fn atomic_write(dir: &Path, name: &str, content: &str) -> Result<(), 
     })
 }
 
-/// Read the recorded `diff-tmp` hash without touching the diff (used by the
-/// MCP sidecar-upload path when the raw diff is not in memory).
 pub fn diff_tmp_hash(er_dir: &str) -> Option<String> {
     std::fs::read_to_string(Path::new(er_dir).join(".diff-tmp.sha256"))
         .ok()
@@ -153,13 +101,6 @@ fn content_changed(dir: &Path, marker: &str, hash: &str, content_file: &str) -> 
     }
 }
 
-/// Parent-side port of the agent's `awk` annotation step (prompts.rs
-///
-/// `annotate_diff_command`): each content line is prefixed with
-/// `[h<hunk> L<file_line>]` (`L-<old>` for deleted lines), hunk headers get
-/// `[h<hunk>] `, and `diff --git`/`---`/`+++`/fallback lines pass through
-/// unchanged. Deterministic — the golden tests assert byte-identical output
-/// with the awk script it replaces.
 pub fn annotate_diff_raw(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len() * 2);
     let mut h: i64 = -1;
@@ -191,17 +132,6 @@ pub fn annotate_diff_raw(raw: &str) -> String {
     out
 }
 
-/// The hunks that `targets` anchor to, as a diff excerpt.
-///
-/// An arbiter that only sees the findings is judging claims about code it cannot
-/// read, and dropping one as wrong is exactly that judgement. Sending the hunks
-/// the findings point at keeps the cost proportional to how many findings there
-/// are, not to how big the diff is: N findings anchor to at most N hunks whether
-/// the change is 50 lines or 5,000.
-///
-/// Each target is a `(path, line)` pair; a `None` line (a hunk-level finding)
-/// takes the file's first hunk. Paths and lines that no longer match the diff
-/// contribute nothing, so a stale finding cannot drag an unrelated hunk in.
 pub fn hunks_for_findings(raw_diff: &str, targets: &[(String, Option<usize>)]) -> String {
     let files = crate::git::parse_diff(raw_diff);
     let mut out = String::new();
@@ -250,7 +180,6 @@ const fn line_prefix(line_type: crate::git::LineType) -> char {
     }
 }
 
-/// New-side start number from `@@ -old(,count)? +new(,count)? @@ ...`.
 fn parse_hunk_new_start(rest: &str) -> Option<i64> {
     let (_, after_plus) = rest.split_once('+')?;
     let num: String = after_plus
@@ -260,7 +189,6 @@ fn parse_hunk_new_start(rest: &str) -> Option<i64> {
     num.parse().ok()
 }
 
-/// Old-side start number from `@@ -old(,count)? +new(,count)? @@ ...`.
 fn parse_hunk_old_start(rest: &str) -> Option<i64> {
     let num: String = rest
         .strip_prefix('-')?

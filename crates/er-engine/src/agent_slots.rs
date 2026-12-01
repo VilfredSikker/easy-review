@@ -1,32 +1,7 @@
-//! Process-wide cap on concurrently running AI agent subprocesses.
-//!
-//! Every path that spawns a review agent acquires a slot here first, so
-//! starting many reviews or several arena runs at once cannot fork more agent
-//! processes than the caps allow. A path that spawns something other than a
-//! review agent takes none.
-//!
-//! Two caps, not one, because the two workloads starve each other. A long
-//! background review and a short arena round competing for a single pool means
-//! whichever arrives first wins; with separate caps each makes progress, and a
-//! shared ceiling still bounds the total so the machine is not asked to run
-//! both at full size at once.
-//!
-//! All three counters live under one mutex, so an acquisition that satisfies
-//! both conditions takes both in one step. Acquiring them one after the other
-//! would need a lock ordering and could deadlock.
-//!
-//! The pool is a counting semaphore built on `Mutex` + `Condvar` so it works
-//! from plain OS threads (no async runtime required). Waiters re-check a
-//! cancel flag every 200ms so cancelled arena runs stop waiting promptly.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// Which cap a run is charged against.
-///
-/// Arena rounds are one workload because they are already bounded by their own
-/// round structure; everything a user starts directly is the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Workload {
     Background,
@@ -63,8 +38,6 @@ pub struct SlotPool {
 
 static GLOBAL: SlotPool = SlotPool::new();
 
-/// Serialize tests that observe the process-wide slot pool and drain any
-/// subprocess slots before allowing the next pool-sensitive test to start.
 #[cfg(test)]
 pub(crate) struct TestSerialGuard(
     #[expect(
@@ -92,8 +65,6 @@ impl Drop for TestSerialGuard {
     }
 }
 
-/// RAII guard for one agent slot. Dropping it frees the slot and wakes
-/// waiting spawners.
 pub struct AgentSlotGuard<'a> {
     pool: &'a SlotPool,
     workload: Workload,
@@ -110,16 +81,6 @@ impl Drop for AgentSlotGuard<'_> {
     }
 }
 
-/// Tally a granted slot acquisition.
-///
-/// Only the success path calls this: a cancelled waiter never held a slot, so
-/// counting it would inflate `acquires` and — usually having waited over a
-/// millisecond — also `blocked`, which is the reading the plan's Phase 0
-/// numbers lean on.
-///
-/// Exists as a named function so the call sites can be counted in a test: the
-/// statistics themselves sit behind `ER_AGENT_TIMING`, and `enabled()` caches
-/// its answer once per process, so a test cannot turn them on for itself.
 fn record_grant(waited: Duration) {
     #[cfg(test)]
     GRANTS.with(|c| c.set(c.get() + 1));
@@ -131,7 +92,6 @@ thread_local! {
     static GRANTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Granted acquisitions on this thread. Tests only.
 #[cfg(test)]
 fn grants() -> u64 {
     GRANTS.with(|c| c.get())
@@ -153,11 +113,6 @@ impl SlotPool {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Block until this workload has room *and* the shared ceiling does, or
-    /// `cancel` is set. Returns `None` when cancelled while waiting.
-    ///
-    /// Both conditions are checked under the same lock and both counters move
-    /// in one step, so a caller can never hold one and wait for the other.
     pub fn acquire(
         &self,
         workload: Workload,
@@ -190,7 +145,6 @@ impl SlotPool {
         }
     }
 
-    /// Acquire without a cancel path.
     #[expect(
         clippy::expect_used,
         reason = "acquire returns None only when the cancel flag is set, and this one is a never-set static"
@@ -206,12 +160,10 @@ impl SlotPool {
             .expect("acquire with never-set cancel flag")
     }
 
-    /// Total slots currently held, across both workloads.
     pub fn active_count(&self) -> usize {
         self.lock_state().total
     }
 
-    /// Slots currently held by one workload.
     pub fn active_for(&self, workload: Workload) -> usize {
         self.lock_state().held(workload)
     }
@@ -223,7 +175,6 @@ impl Default for SlotPool {
     }
 }
 
-/// Block until a slot in the process-wide pool is free or `cancel` is set.
 pub fn acquire(
     workload: Workload,
     cap: usize,
@@ -233,13 +184,10 @@ pub fn acquire(
     GLOBAL.acquire(workload, cap, ceiling, cancel)
 }
 
-/// Acquire from the process-wide pool without a cancel path (background
-/// review queue — the App-level queue already bounds how many workers wait).
 pub fn acquire_blocking(workload: Workload, cap: usize, ceiling: usize) -> AgentSlotGuard<'static> {
     GLOBAL.acquire_blocking(workload, cap, ceiling)
 }
 
-/// Slots currently held in the process-wide pool. For debug output.
 pub fn active_count() -> usize {
     GLOBAL.active_count()
 }

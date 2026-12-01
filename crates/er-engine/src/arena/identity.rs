@@ -1,12 +1,6 @@
-//! Identity of an arena debate finding.
-//!
-//! The canonicaliser and the `Finding`-keyed variant live in `ai::identity` —
-//! always-on, because a headless consumer still reads `arbiter.json`.
-
 use crate::ai::canonical_finding_text;
 use sha1::{Digest, Sha1};
 
-/// Stable finding id: `sha1(file + nearest_function + canonical_text)` (hex).
 pub fn finding_id(file: &str, nearest_function: &str, text: &str) -> String {
     let canonical = canonical_finding_text(text);
     let payload = format!("{file}\0{nearest_function}\0{canonical}");

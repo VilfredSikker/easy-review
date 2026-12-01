@@ -1,26 +1,3 @@
-//! Phase 0 measurement for the agent runner: where does agent wall-clock go?
-//!
-//! Answers three questions the optimisation backlog turns on:
-//!
-//! 1. How much of an agent run is slot wait, versus the child process running,
-//!    versus our own post-processing?
-//! 2. How long do spawners park waiting for a slot — and is work that is
-//!    parked waiting reported to the user as "running"?
-//! 3. Is arena wall-clock set by the round count, or by the concurrency cap?
-//!
-//! Off by default. Enable with `ER_AGENT_TIMING=1`; lines go to stderr with an
-//! `er-agent` prefix so they can be separated from `er-desktop` profile lines.
-//! Run the app with `ER_AGENT_TIMING=1` to collect a session's numbers.
-//!
-//! Timestamps are always recorded — three `Instant::now()` calls per agent run
-//! round to nothing beside spawning a subprocess, and keeping the marks
-//! unconditional means the numbers cannot silently differ between an
-//! instrumented and an uninstrumented build. Only the reporting is gated.
-//!
-//! No new dependencies: `std::time::Instant` only. Child CPU time is measured
-//! externally (`/usr/bin/time -l <provider>`), because Rust's std does not
-//! expose `getrusage` for a reaped child.
-
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -28,11 +5,6 @@ use std::time::{Duration, Instant};
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static ENV_READ: OnceLock<()> = OnceLock::new();
 
-/// Whether agent timing is on for this process.
-///
-/// The env var is read once; the flag itself is an `AtomicBool` so a test can
-/// turn reporting on without depending on which test happened to call this
-/// first. Nothing a caller does can turn it back off.
 pub fn enabled() -> bool {
     ENV_READ.get_or_init(|| {
         if std::env::var("ER_AGENT_TIMING").as_deref() == Ok("1") {
@@ -42,7 +14,6 @@ pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
-/// Turn reporting on or off, ignoring the env var. Tests only.
 #[cfg(test)]
 pub fn set_enabled(on: bool) {
     let _ = ENV_READ.set(());
@@ -54,19 +25,14 @@ static SLOT_BLOCKED: AtomicU64 = AtomicU64::new(0);
 static SLOT_WAIT_TOTAL_MS: AtomicU64 = AtomicU64::new(0);
 static SLOT_WAIT_MAX_MS: AtomicU64 = AtomicU64::new(0);
 
-/// Process-wide slot-acquisition totals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotWaitStats {
     pub acquires: u64,
-    /// Acquisitions that had to wait at least 1ms — i.e. the cap was reached.
     pub blocked: u64,
     pub total_wait_ms: u64,
     pub max_wait_ms: u64,
 }
 
-/// Record one slot acquisition and how long it waited. Called from `SlotPool`
-/// rather than from each spawn site, so every path is covered — including paths
-/// added later.
 pub fn record_slot_wait(waited: Duration) {
     if !enabled() {
         return;
@@ -80,7 +46,6 @@ pub fn record_slot_wait(waited: Duration) {
     }
 }
 
-/// Current slot-wait totals for this process.
 pub fn slot_wait_stats() -> SlotWaitStats {
     SlotWaitStats {
         acquires: SLOT_ACQUIRES.load(Ordering::Relaxed),
@@ -95,23 +60,16 @@ thread_local! {
     static ANNOTATE_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Record one full annotation pass over a prepared diff.
-///
-/// Exists so a test can prove the pass was *skipped*. Counting writes cannot
-/// show that: the write was already conditional before the skip was added, so
-/// a write-counting test would pass against the unoptimised code too.
 #[cfg(test)]
 pub fn record_annotate_pass() {
     ANNOTATE_PASSES.with(|c| c.set(c.get() + 1));
 }
 
-/// Annotation passes performed on this thread. Tests only.
 #[cfg(test)]
 pub fn annotate_passes() -> u64 {
     ANNOTATE_PASSES.with(|c| c.get())
 }
 
-/// Write one measurement line to stderr. No-op when timing is off.
 pub fn emit(kind: &str, fields: &[(&str, String)]) {
     if !enabled() {
         return;
@@ -123,8 +81,6 @@ pub fn emit(kind: &str, fields: &[(&str, String)]) {
     eprintln!("er-agent {}", parts.join(" "));
 }
 
-/// Emit the process-wide slot-wait totals, so the cost of queueing behind the
-/// cap is legible without a profiler attached.
 pub fn emit_slot_summary(context: &str) {
     if !enabled() {
         return;
@@ -142,11 +98,6 @@ pub fn emit_slot_summary(context: &str) {
     );
 }
 
-/// Wall-clock split of one agent run, in milliseconds.
-///
-/// `queue` is acceptance to slot granted, so it covers both genuine slot wait
-/// and time the worker thread spent not yet scheduled. `run` is the child's own
-/// lifetime; on a healthy run it should dominate everything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RunPhases {
     pub queue_ms: u64,
@@ -156,9 +107,6 @@ pub struct RunPhases {
 }
 
 impl RunPhases {
-    /// Split a run into phases from its marks. A missing mark collapses the
-    /// phase it would have bounded, so a partly-instrumented path reports
-    /// unknown time as zero rather than inventing a slot wait.
     pub fn from_marks(
         started: Instant,
         slot_acquired: Option<Instant>,
@@ -179,7 +127,6 @@ impl RunPhases {
     }
 }
 
-/// Wall-clock marks for one agent run.
 #[derive(Debug)]
 pub struct AgentRunTimer {
     started: Instant,
@@ -189,7 +136,6 @@ pub struct AgentRunTimer {
 }
 
 impl AgentRunTimer {
-    /// Begin timing, `started` being the moment the run was accepted.
     pub fn start() -> Self {
         Self {
             started: Instant::now(),
@@ -199,22 +145,18 @@ impl AgentRunTimer {
         }
     }
 
-    /// The slot was granted.
     pub fn mark_slot_acquired(&mut self) {
         self.slot_acquired = Some(Instant::now());
     }
 
-    /// The child process was spawned.
     pub fn mark_spawned(&mut self) {
         self.spawned = Some(Instant::now());
     }
 
-    /// The child was reaped and the run is over.
     pub fn mark_finished(&mut self) {
         self.finished = Some(Instant::now());
     }
 
-    /// Phase split so far.
     pub fn phases(&self) -> RunPhases {
         RunPhases::from_marks(
             self.started,
@@ -224,16 +166,6 @@ impl AgentRunTimer {
         )
     }
 
-    /// Emit the phase breakdown for a run of `command` at spawn site `label`.
-    ///
-    /// `wait_pct` is slot wait as a percentage of the child's runtime — the
-    /// single number that says whether the cap, rather than the model, is
-    /// setting wall-clock.
-    ///
-    /// The four instrumented spawn sites all report the same two extras, so
-    /// they are parameters rather than a caller-built field list; see
-    /// `run_fields` for the names. Card AI and the arena arbiter hold no timer
-    /// and emit nothing, so this is not every site that spawns an agent.
     pub fn emit(self, label: &str, command: &str, ok: bool) {
         if !enabled() {
             return;
@@ -255,10 +187,6 @@ impl AgentRunTimer {
     }
 }
 
-/// The two fields every spawn site reports alongside the phase breakdown.
-///
-/// Split out so the names are reachable from a test: the emitting path sits
-/// behind `ER_AGENT_TIMING`, which `enabled()` resolves once per process.
 fn run_fields(command: &str, ok: bool) -> [(&'static str, String); 2] {
     [("command", command.to_string()), ("ok", ok.to_string())]
 }

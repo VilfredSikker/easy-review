@@ -2,7 +2,6 @@ use crate::ai::{EvidenceItem, RiskLevel};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Diff scope for an arena run (subset of app `DiffMode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ArenaScope {
@@ -11,7 +10,6 @@ pub enum ArenaScope {
     Staged,
 }
 
-/// Round index for arbiter ballots in finding logs (not a reviewer cross-check round).
 pub const ARENA_ARBITER_ROUND: u8 = 255;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,11 +65,8 @@ pub enum ArenaRunKind {
     #[default]
     Models,
     Agent,
-    /// Findings belong to the captured Review flow and require its acceptance guards.
     #[serde(rename = "review_flow")]
     ReviewFlow,
-    /// No debate: findings come from the expert sidecars, and the arbiter rules
-    /// on them directly. A validation pass, not a run of reviewers arguing.
     Seeded,
 }
 
@@ -96,7 +91,6 @@ pub struct ArenaConfig {
     pub run_kind: ArenaRunKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_kind: Option<String>,
-    /// Resolved Claude `--effort` for this run (`None` = CLI default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
 }

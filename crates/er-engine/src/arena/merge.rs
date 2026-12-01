@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 const LINE_PROXIMITY: isize = 5;
 const TITLE_JACCARD_THRESHOLD: f64 = 0.78;
 
-/// Heuristic merge-candidate proposer (round 1 only — does not merge).
 pub fn propose_merge_candidates(findings: &mut [ArenaFinding]) {
     let n = findings.len();
     for i in 0..n {
@@ -70,7 +69,6 @@ fn title_jaccard(a: &str, b: &str) -> f64 {
     }
 }
 
-/// Build findings from round-1 reviewer outputs (before merge proposal).
 pub fn findings_from_round1(
     proposals: &[(String, super::schema::Round1Output)],
 ) -> Vec<ArenaFinding> {
@@ -120,11 +118,6 @@ pub fn findings_from_round1(
     out
 }
 
-/// Record `severity` for `round`, keeping whichever is worse.
-///
-/// Three callers need this — round-1 assembly, the seeded dedupe's id merge, and
-/// its group collapse — and a merge that quietly downgraded a severity is the
-/// kind of bug that only shows up as a finding nobody looked at.
 pub(crate) fn raise_severity(finding: &mut ArenaFinding, round: u8, severity: RiskLevel) {
     let worse = finding
         .severity_by_round
@@ -135,8 +128,6 @@ pub(crate) fn raise_severity(finding: &mut ArenaFinding, round: u8, severity: Ri
     }
 }
 
-/// Higher is worse. Shared with the seeded dedupe, which picks the most severe
-/// member of a group as the survivor.
 pub(crate) const fn severity_rank(s: RiskLevel) -> u8 {
     match s {
         RiskLevel::High => 3,

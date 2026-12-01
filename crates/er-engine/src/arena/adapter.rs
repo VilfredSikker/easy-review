@@ -12,7 +12,6 @@ use std::thread;
 
 const MAX_RETRIES: u32 = 2;
 
-/// Shared process-wide lock for tests that read or write `ER_FAKE_ARENA_DIR`.
 #[cfg(test)]
 pub(crate) static ARENA_TEST_ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -65,7 +64,6 @@ pub fn resolve_provider_command(
     })
 }
 
-/// Run provider CLI with `{prompt}` substitution; returns parsed JSON value from stdout.
 pub fn run_provider_json(
     cmd: &ProviderCommand,
     prompt: &str,
@@ -99,13 +97,8 @@ pub fn run_provider_json(
     Err(last_err.unwrap_or_else(|| anyhow::anyhow!("provider failed")))
 }
 
-/// How many fake provider responses this process has served.
-///
-/// The seeded path's whole economic argument is that it costs *one* arbiter call
-/// however many experts contributed, and that is only assertable by counting.
 static FAKE_ARENA_CALLS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// Test hook: read `round1.json`, `round2.json`, or `round3.json` from a directory (in order).
 pub fn fake_arena_json_from_dir(dir: &str) -> Result<Value> {
     let n = FAKE_ARENA_CALLS.fetch_add(1, Ordering::SeqCst) + 1;
     let path = std::path::Path::new(dir).join(format!("round{}.json", n.min(3)));
@@ -114,8 +107,6 @@ pub fn fake_arena_json_from_dir(dir: &str) -> Result<Value> {
     serde_json::from_str(&text).context("parse fake arena json")
 }
 
-/// Provider responses served so far. A test records this before and after a run
-/// and asserts the delta — see `seeded_arbiter.rs`.
 pub fn fake_arena_call_count() -> u8 {
     FAKE_ARENA_CALLS.load(Ordering::SeqCst)
 }
@@ -221,7 +212,6 @@ fn read_lines<R: Read>(pipe: R) -> String {
         .join("\n")
 }
 
-/// Pull the model's final text from Claude/Cursor `stream-json` NDJSON logs.
 fn extract_agent_stdout_text(stdout: &str) -> String {
     let mut last_result: Option<String> = None;
     let mut assistant_text: Vec<String> = Vec::new();
@@ -319,14 +309,6 @@ fn truncate(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
 
-    /// Shared mutex for tests that read or write `ER_FAKE_ARENA_DIR`.
-    ///
-    /// It is process-global, so a test that inherits another test's fixture
-    /// silently gets someone else's JSON — and a test asserting a *real* spawn
-    /// fails outright, because the fake branch returns before the command runs.
-    /// Hold it for the duration of any test that touches the variable, with
-    /// `.lock().unwrap_or_else(|e| e.into_inner())` so one panic does not poison
-    /// the rest.
     #[test]
     fn extract_json_from_stream_json_result_event() {
         let stdout = concat!(
@@ -533,14 +515,6 @@ mod tests {
         assert!(cmd.args.iter().any(|a| a == "--auto"));
     }
 
-    /// The real spawn path, with no `ER_FAKE_ARENA_DIR` to short-circuit it.
-    ///
-    /// The fake-provider harness returns before the command is ever built, so
-    /// everything below `run_provider_json`'s first branch — spawning, reading
-    /// both pipes, the exit-status check, and pulling a JSON object out of the
-    /// output — is unexercised by every other test. Those are exactly the parts
-    /// that break against a real CLI, so they are worth a stub that behaves like
-    /// one rather than a model call.
     #[test]
     fn provider_output_is_parsed_from_a_real_process() {
         let _guard = ARENA_TEST_ENV_LOCK
@@ -585,8 +559,6 @@ mod tests {
         );
     }
 
-    /// A nonzero exit is an error with the stderr attached, not a silent empty
-    /// result — a failed arbiter must not read as "no verdicts".
     #[test]
     fn a_failing_provider_reports_its_stderr() {
         let _guard = ARENA_TEST_ENV_LOCK

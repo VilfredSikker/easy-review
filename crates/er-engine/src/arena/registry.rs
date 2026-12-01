@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-/// Bumped by the desktop host on every durable arena progress write.
 pub type ArenaNotify = Arc<dyn Fn() + Send + Sync>;
 
 pub struct ArenaRunHandle {
@@ -64,10 +63,6 @@ impl ArenaRegistry {
         self.runs.lock().ok()?.remove(run_id)
     }
 
-    /// Remove an active run from the registry without joining its supervisor thread.
-    ///
-    /// Must be called from the supervisor thread when the run finishes. Joining the
-    /// stored `JoinHandle` from that same thread would deadlock on macOS (EDEADLK).
     pub fn release_run(&self, run_id: &str) {
         let Ok(mut map) = self.runs.lock() else {
             return;
@@ -151,9 +146,6 @@ impl ArenaRegistry {
         self.runs.lock().is_ok_and(|m| m.contains_key(run_id))
     }
 
-    /// Register a run as active with a given status, without spawning a
-    /// supervisor thread. Test-only: lets unit tests exercise the
-    /// active-run-driven paths (e.g. `App::background_arena_runs`).
     #[cfg(test)]
     pub fn insert_active_for_test(&self, run_id: &str, status: RunStatus) {
         self.insert(

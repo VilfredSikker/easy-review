@@ -1,70 +1,41 @@
-//! Per-line commit attribution for one file of a commit range.
-//!
-//! Added lines come from `git blame <start>..<end>`; lines whose blame stops at
-//! the range boundary existed before the range and are not attributed.
-//! Deleted lines come from `git blame --reverse`, which names the last commit a
-//! line still existed in; the commit that removed it is that commit's successor
-//! on the first-parent chain. That successor is exact on linear history and a
-//! best guess across merges, which is why deleted-line attribution is
-//! best-effort and its failure never fails the added side.
-
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
-/// The zero oid git blame reports for lines not committed yet (`--contents`).
 const UNCOMMITTED: &str = "0000000000000000000000000000000000000000";
 
-/// A run of consecutive lines on one side of a diff, all from one commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BlameSpan {
-    /// 1-based line number on that side of the diff.
     pub start: u32,
     pub len: u32,
-    /// Index into [`LineAttribution::commits`].
     pub commit: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct LineAttribution {
-    /// Full shas of the range commits that touched this file, oldest first
-    /// along the first-parent chain; commits reached only through a merge
-    /// follow in first-seen order.
     pub commits: Vec<String>,
-    /// New-side lines, by the commit that introduced them.
     pub added: Vec<BlameSpan>,
-    /// Old-side lines, by the commit that removed them.
     pub deleted: Vec<BlameSpan>,
-    /// False when the old side could not be blamed at all (a new file, or a
-    /// path absent at the range start), as opposed to having no deletions.
     pub deleted_attributed: bool,
 }
 
-/// What the new side of the diff is read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlameEnd<'a> {
-    /// A committed revision (oid or ref).
     Rev(&'a str),
-    /// The checkout's working tree on top of `HEAD`. Uncommitted lines have no
-    /// commit and stay unattributed.
     WorkingTree,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct BlameRequest<'a> {
     pub repo_root: &'a str,
-    /// Exclusive start of the range; `None` for a root commit, where every
-    /// line of the end revision belongs to the range.
     pub start: Option<&'a str>,
     pub end: BlameEnd<'a>,
     pub path: &'a str,
-    /// The path at `start` when the file was renamed in the range.
     pub old_path: Option<&'a str>,
 }
 
-/// `git rev-parse --verify <rev>^{commit}` as a full oid.
 pub fn git_rev_parse_commit(repo_root: &str, rev: &str) -> Result<String> {
     if rev.starts_with('-') {
         bail!("Invalid revision: {rev}");
@@ -82,7 +53,6 @@ pub fn git_rev_parse_commit(repo_root: &str, rev: &str) -> Result<String> {
     Ok(oid)
 }
 
-/// `git merge-base <a> <b>`.
 pub fn git_merge_base(repo_root: &str, a: &str, b: &str) -> Result<String> {
     if a.starts_with('-') || b.starts_with('-') {
         bail!("Invalid revision");
@@ -99,7 +69,6 @@ pub fn git_merge_base(repo_root: &str, a: &str, b: &str) -> Result<String> {
     Ok(oid)
 }
 
-/// Attribute one file's changed lines to the range's commits.
 pub fn blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution> {
     let end_rev = match request.end {
         BlameEnd::Rev(rev) => rev,
@@ -161,7 +130,6 @@ pub fn blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution> {
     Ok(attribution)
 }
 
-/// Range commits on the first-parent chain, oldest first.
 fn first_parent_chain(repo_root: &str, start: Option<&str>, end_oid: &str) -> Result<Vec<String>> {
     let range = start.map_or_else(|| end_oid.to_owned(), |s| format!("{s}..{end_oid}"));
     if range.starts_with('-') {
@@ -184,7 +152,6 @@ fn first_parent_chain(repo_root: &str, start: Option<&str>, end_oid: &str) -> Re
         .collect())
 }
 
-/// `end` empty means the working tree, read through `--contents`.
 fn run_blame(
     request: &BlameRequest<'_>,
     end: &str,
@@ -228,9 +195,6 @@ struct BlameLine {
     boundary: bool,
 }
 
-/// Porcelain output repeats `<sha> <orig> <final>[ <count>]` before every
-/// line, but names `boundary` only the first time a commit appears, so the
-/// flag is applied after the whole output is read.
 fn parse_porcelain(output: &str) -> Vec<BlameLine> {
     let mut lines = Vec::new();
     let mut boundary = HashSet::new();
@@ -273,8 +237,6 @@ fn is_oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Commit order for [`LineAttribution::commits`]: the chain order for commits
-/// on it, first-seen order after it for the rest.
 struct CommitIndex<'a> {
     chain: &'a [String],
     used: HashMap<String, usize>,
@@ -288,7 +250,6 @@ impl<'a> CommitIndex<'a> {
         }
     }
 
-    /// Provisional key: chain position, or past the chain in first-seen order.
     fn index(&mut self, sha: &str) -> usize {
         if let Some(&i) = self.used.get(sha) {
             return i;
@@ -302,7 +263,6 @@ impl<'a> CommitIndex<'a> {
         key
     }
 
-    /// `(provisional key, sha)` in final order.
     fn into_order(self) -> Vec<(usize, String)> {
         let mut used: Vec<(usize, String)> =
             self.used.into_iter().map(|(sha, key)| (key, sha)).collect();
@@ -311,8 +271,6 @@ impl<'a> CommitIndex<'a> {
     }
 }
 
-/// Collapse `(line, provisional key)` pairs into spans. Keys become dense
-/// commit indices in [`densify`], once every commit has been seen.
 fn spans(lines: impl Iterator<Item = (u32, usize)>) -> Vec<BlameSpan> {
     let mut out: Vec<BlameSpan> = Vec::new();
     for (line, key) in lines {
@@ -331,7 +289,6 @@ fn spans(lines: impl Iterator<Item = (u32, usize)>) -> Vec<BlameSpan> {
     out
 }
 
-/// Rewrite provisional keys in `added`/`deleted` to indices into `commits`.
 fn densify(attribution: &mut LineAttribution, keys: &[usize]) {
     let dense: HashMap<usize, usize> = keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
     for span in attribution
@@ -369,7 +326,6 @@ mod tests {
         git(root, &["rev-parse", "HEAD"])
     }
 
-    /// main: a b c. feat: c1 rewrites b and adds d, c2 rewrites d and adds e.
     fn repo() -> (tempfile::TempDir, String, String, String) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

@@ -1,9 +1,3 @@
-//! App-owned orchestration for Quick and Standard review flows.
-//!
-//! The driver pins one filtered diff, one bucket lease, and exact background
-//! task IDs for the life of a flow. UI history is deliberately not used as
-//! orchestration state.
-
 mod deep;
 mod progress;
 pub mod results;
@@ -44,17 +38,12 @@ struct OwnedTask {
     archive_key: String,
 }
 
-/// Captured execution inputs. This is private App state because a later tab
-/// switch must not retarget accepted work.
 pub(super) struct ReviewFlowContext {
     lease: ReviewFlowLease,
     target: BackgroundTaskTarget,
     scope: String,
     arena_scope: ArenaScope,
-    /// Checkout used by providers, distinct from `target.repo_root` identity.
     repo_root: String,
-    /// Prompt note naming the ref that holds the reviewed code, set when
-    /// `repo_root` is a checkout of another branch. Every stage appends it.
     reviewed_ref_note: Option<String>,
     branch_ref: String,
     base_branch: String,
@@ -78,8 +67,6 @@ pub(super) struct ReviewFlowContext {
 }
 
 impl App {
-    /// Start a flow against the active local view. `scope` must identify that
-    /// exact view; branch, staged and unstaged diffs are supported.
     pub fn start_review_flow(&mut self, scope: &str) -> Result<()> {
         let (
             target,
@@ -326,8 +313,6 @@ impl App {
         result
     }
 
-    /// Advance every flow using exact registered task completions and captured
-    /// arena run IDs. Called by the background poll hook after queue dispatch.
     pub(super) fn advance_review_flows(&mut self) {
         let keys: Vec<String> = self.review_flow_contexts.keys().cloned().collect();
         for key in keys {
@@ -962,8 +947,6 @@ impl App {
         }
     }
 
-    /// Cancel orchestration. Running finder processes drain naturally; queued
-    /// owned tasks are retired with their exact completion records.
     pub fn cancel_review_flow(&mut self, er_dir: &str) -> bool {
         let Some(flow) = self.review_flows.get(er_dir) else {
             return false;
@@ -1028,14 +1011,10 @@ impl App {
         self.review_flows.get(er_dir)
     }
 
-    /// Revision for host snapshot invalidation. It changes when a flow's
-    /// visible projection changes, not on every poll.
     pub fn review_flow_revision(&self) -> u64 {
         self.review_flow_revision
     }
 
-    /// True while terminal flow state still has a process or arena supervisor
-    /// draining from the bucket.
     pub fn review_flow_is_draining(&self, er_dir: &str) -> bool {
         self.review_flow_contexts
             .get(er_dir)
@@ -1064,8 +1043,6 @@ impl App {
             .insert((target.er_dir.clone(), run_id.to_owned()), target.clone());
     }
 
-    /// Professor triage keeps its ordinary Quick review and exposes this
-    /// follow-up suggestion to a later snapshot/UI layer.
     pub fn review_flow_professor_follow_up_suggested(&self, er_dir: &str) -> bool {
         self.review_flows
             .get(er_dir)

@@ -5,31 +5,17 @@ use std::collections::{HashMap, HashSet};
 use super::relocate::{relocate_comment, CommentAnchor, RelocationResult};
 use crate::git::{DiffFile, DiffHunk};
 
-/// Inline annotation layer visibility (replaces ViewMode)
 #[derive(Debug, Clone)]
 pub struct InlineLayers {
     pub show_questions: bool,
     pub show_github_comments: bool,
     pub show_ai_findings: bool,
     pub hide_resolved: bool,
-    /// Least trustworthy grade a finding may carry and still render. Resolved
-    /// from whether an arbiter has graded the current diff, so the gate follows
-    /// the state of the review rather than a remembered preference.
     pub min_trust: Confidence,
-    /// The gate was set by hand, so a review reload must not overwrite it.
     pub min_trust_pinned: bool,
-    /// List the findings the arbiter ruled out, under the count of them. Off by
-    /// default: the count is the signal, and the rows are what you ask for when
-    /// the count surprises you.
     pub show_dropped: bool,
 }
 
-/// What the confidence gate defaults to for a review in this state.
-///
-/// Graded by an arbiter, `confidence` is a second opinion from something that
-/// read the code, so hiding `Informational` is meaningful. Ungraded, it is the
-/// producer grading its own finding, and hiding on that is the failure this
-/// whole plan exists to stop.
 pub fn min_trust_for(effect: &super::arbiter::ArbiterEffect) -> Confidence {
     if effect.graded() {
         Confidence::Tentative
@@ -52,7 +38,6 @@ impl Default for InlineLayers {
     }
 }
 
-/// What the right context panel shows (replaces ViewMode::SidePanel/AiReview)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelContent {
     PrOverview,
@@ -74,7 +59,6 @@ pub struct ErReview {
     pub head_branch: String,
     #[serde(default)]
     pub files: HashMap<String, ErFileReview>,
-    /// Per-file diff hashes for incremental staleness detection
     #[serde(default)]
     pub file_hashes: HashMap<String, String>,
 }
@@ -90,13 +74,6 @@ pub struct ErFileReview {
     pub findings: Vec<Finding>,
 }
 
-/// Deserialize an optional line anchor from model-authored JSON without
-///
-/// failing the whole sidecar. The annotated diff tags deleted lines as
-/// `[h<N> L-<old>]`, and models sometimes copy the negative number into
-/// `line_start` verbatim — which `Option<usize>` would reject, silently
-/// discarding the entire review. Anything that isn't a non-negative integer
-/// degrades to `None` (hunk-level anchor).
 pub fn lenient_line_anchor<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -108,11 +85,6 @@ where
         .and_then(|n| usize::try_from(n).ok()))
 }
 
-/// Deserialize a findings array, skipping individual entries that fail to
-///
-/// parse instead of rejecting the whole sidecar. AI-authored files
-/// occasionally contain one malformed finding; losing that finding is far
-/// better than showing "no findings" for the entire review.
 pub fn lenient_findings<'de, D>(deserializer: D) -> Result<Vec<Finding>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -124,9 +96,6 @@ where
         .collect())
 }
 
-/// Deserialize a verdicts array, skipping entries that fail to parse instead of
-/// rejecting the whole `arbiter.json`. Same trade as `lenient_findings`: losing
-/// one verdict beats losing every grade in the file.
 pub fn lenient_verdicts<'de, D>(
     deserializer: D,
 ) -> Result<Vec<super::arbiter::ArbiterVerdict>, D::Error>
@@ -140,10 +109,6 @@ where
         .collect())
 }
 
-/// Deserialize a risk level, degrading an unrecognised value to `Info` rather
-/// than rejecting the sidecar that holds it. Models write free-form words here
-/// (`"moderate"`, `"unknown"`), and losing a whole triage verdict over one
-/// adjective is a worse trade than an imprecise tier.
 pub fn lenient_risk_level<'de, D>(deserializer: D) -> Result<RiskLevel, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -160,17 +125,11 @@ pub enum RiskLevel {
     High,
     Medium,
     Low,
-    /// Default: no signal. Also where an unrecognised value lands — see
-    /// `lenient_risk_level`.
     #[default]
     Info,
 }
 
 impl RiskLevel {
-    /// Lowercase level name, matching serde's serialization: `"high"`,
-    /// `"medium"`, `"low"`, `"info"`. The desktop's file-risk dot uses its own
-    /// shorter vocabulary (`severity_str`, where `Medium` is `"med"`), so the
-    /// two are deliberately not interchangeable.
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::High => "high",
@@ -190,28 +149,17 @@ impl RiskLevel {
     }
 }
 
-/// Confidence in a finding, set by the AI based on what it could verify.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Confidence {
-    /// Default for older review.json files. Review pass uses this when a finding
-    /// couldn't be verified within the read budget. Validate pass should resolve.
     #[default]
     Tentative,
-    /// Evidence supports the finding; the reviewer should act on it.
     Confirmed,
-    /// Real, but pre-existing or low-impact relative to this PR. Optional fix.
     Informational,
-    /// Validate disproved the concern. Kept for audit trail; rendered dimmed.
     Dropped,
 }
 
 impl Confidence {
-    /// This level as the 0..1 the arena carries.
-    ///
-    /// The pair with `from_score` has to stay a round trip: a grade written by
-    /// one mapping and read back by a diverging copy would silently change a
-    /// finding's confidence on the way through the arena.
     pub const fn score(self) -> f32 {
         match self {
             Self::Confirmed => 0.9,
@@ -221,7 +169,6 @@ impl Confidence {
         }
     }
 
-    /// The level a 0..1 score represents. Thresholds are `score`'s, inverted.
     pub const fn from_score(score: f32) -> Self {
         if score >= 0.75 {
             Self::Confirmed
@@ -232,11 +179,6 @@ impl Confidence {
         }
     }
 
-    /// Trust ordering, **lower meaning more trustworthy**.
-    ///
-    /// Named `trust_rank` rather than `rank` so a call site cannot misread the
-    /// direction: every gate and sort in the codebase compares these with `<=`
-    /// or ascending order.
     pub const fn trust_rank(self) -> u8 {
         match self {
             Self::Confirmed => 0,
@@ -247,7 +189,6 @@ impl Confidence {
     }
 }
 
-/// One read or grep result the AI used to justify (or revise) a finding.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvidenceItem {
     pub file: String,
@@ -255,134 +196,74 @@ pub struct EvidenceItem {
     pub line_start: Option<usize>,
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub line_end: Option<usize>,
-    /// What the agent learned from this file/range.
     pub note: String,
 }
 
-/// Lens id for findings produced by the general review pass — the fallback when
-/// nothing else claims a finding. See CONTEXT.md, "Lens".
 pub const GENERAL_LENS: &str = "general";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Finding {
     pub id: String,
     pub severity: RiskLevel,
-    /// Who produced this finding — an expert id, or `general` / `professor` /
-    /// `arbiter`. Set at load time by whichever merge path owns the sidecar, so
-    /// a producer never writes it. See CONTEXT.md, "Lens". Empty on sidecars
-    /// written before the field existed; backfilled from the finding id prefix.
     #[serde(default)]
     pub lens: String,
-    /// What kind of defect this finding describes (`correctness`, …). Orthogonal
-    /// to `lens` — the security lens can raise a correctness finding.
     #[serde(default)]
     pub category: String,
-    /// Every lens that raised this claim. `lens` names the one it is filed
-    /// under; this is the full set, so a claim several experts independently
-    /// found reads as such. Empty on sidecars written before it existed, and
-    /// treated as `[lens]` when read.
     #[serde(default)]
     pub raised_by: Vec<String>,
-    /// Host-derived provider IDs. Producers cannot persist or author this field.
     #[serde(default, skip_serializing)]
     pub providers: Vec<String>,
     pub title: String,
     #[serde(default)]
     pub description: String,
-    /// 0-based index into the file's hunks
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub hunk_index: Option<usize>,
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub line_start: Option<usize>,
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub line_end: Option<usize>,
-    /// Text of the line this finding anchors to, as it was when the finding was
-    /// written. Mirrors the comment types. Empty for file- and hunk-level
-    /// findings, which cannot go stale individually.
     #[serde(default)]
     pub line_content: String,
-    /// Runtime-only: the anchored line is no longer in the diff. Recomputed on
-    /// each refresh from `line_content`; never persisted.
     #[serde(skip)]
     pub stale: bool,
     #[serde(default)]
     pub suggestion: String,
     #[serde(default)]
     pub related_files: Vec<String>,
-    /// True when the AI flagged the referenced code as outside the diff hunks
-    /// (i.e. the issue was not introduced by this PR). Downstream agents reading
-    /// this file should treat such findings as informational — fix is optional
-    /// and may belong in a separate change.
     #[serde(default)]
     pub outside_diff: bool,
-    /// AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative)
-    /// and refined by validate (confirmed/informational/dropped).
     #[serde(default)]
     pub confidence: Confidence,
-    /// One-line description of what would resolve a Tentative finding —
-    /// what file/symbol/test the validate pass should read or grep.
     #[serde(default)]
     pub verification_plan: String,
-    /// Files/ranges the AI actually read while evaluating this finding.
     #[serde(default)]
     pub evidence: Vec<EvidenceItem>,
     #[serde(default)]
     pub responses: Vec<AiResponse>,
-    /// User has fixed (or otherwise addressed) this finding. Set by validate
-    /// when the issue is no longer present in the current diff/file. Orthogonal
-    /// to `confidence` — a Confirmed finding can become resolved.
     #[serde(default)]
     pub resolved: bool,
-    /// One-line summary of what changed that resolved the finding (e.g.
-    /// "line 42 now has the null check", "function deleted").
     #[serde(default)]
     pub resolved_note: String,
-    /// ISO 8601 timestamp when validate marked this resolved. Empty otherwise.
     #[serde(default)]
     pub resolved_at: String,
-    /// ID of the GitHub comment this finding was promoted to (if any).
-    /// Populated from a sibling `.er/finding-promotions.json` mapping at load time
-    /// to avoid writing into AI-owned `.er/review.json`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub promoted_to: Option<String>,
 }
 
 impl Finding {
-    /// Whether at least one producer assigned this finding to the security lens.
     pub fn is_security_stage(&self) -> bool {
         self.raisers().contains(&"security")
     }
 
-    /// Whether this finding still demands the reviewer's attention. False
-    /// when the user has fixed it (`resolved`) or the AI dismissed it as a
-    /// false positive (`Confidence::Dropped`).
     pub const fn is_active(&self) -> bool {
         !self.resolved && !matches!(self.confidence, Confidence::Dropped)
     }
 
-    /// Whether this finding clears the layers' confidence gate.
-    ///
-    /// `is_active()` runs first, so `Dropped` never reaches the comparison and a
-    /// `min_trust` of `Dropped` cannot resurrect a removed finding.
     pub fn passes(&self, layers: &InlineLayers) -> bool {
         self.is_active() && self.confidence.trust_rank() <= layers.min_trust.trust_rank()
     }
 
-    /// Recompute `stale` against the current diff.
-    ///
-    /// A finding whose target line can no longer be found is suspect; one whose
-    /// line merely moved is not — the same distinction the comment path draws
-    /// with `relocate_comment`. Findings are never re-anchored, so the position
-    /// the reviewer wrote stays put and only the flag moves.
-    ///
-    /// `diff_file` is `None` when the file itself has left the diff, which is
-    /// the comment path's `Missing → Lost` case: an anchored finding there is
-    /// stale. A caller that merely hasn't parsed the file yet must not pass
-    /// `None` — see `TabState::refresh_finding_staleness`.
-    ///
-    /// File- and hunk-level findings carry no `line_content` and stay fresh:
-    /// `AiState::stale_files` already covers the file as a whole.
     pub fn refresh_stale(&mut self, diff_file: Option<&DiffFile>) {
         if self.line_content.is_empty() || self.line_start.is_none() {
             self.stale = false;
@@ -404,8 +285,6 @@ impl Finding {
         self.stale = matches!(relocate_comment(&anchor, diff_file), RelocationResult::Lost);
     }
 
-    /// The full set of raisers, falling back to `lens` for a finding written
-    /// before `raised_by` existed. Never empty when the finding is attributed.
     pub fn raisers(&self) -> Vec<&str> {
         if self.raised_by.is_empty() {
             if self.lens.is_empty() {
@@ -418,8 +297,6 @@ impl Finding {
         }
     }
 
-    /// The producers worth naming on a row: every raiser except the `general`
-    /// fallback, which is noise on the general review's own findings.
     pub fn named_raisers(&self) -> Vec<&str> {
         self.raisers()
             .into_iter()
@@ -427,20 +304,6 @@ impl Finding {
             .collect()
     }
 
-    /// Compact `producers · category` tag for a finding row.
-    ///
-    /// Both are displayed (see CONTEXT.md), and either is skipped when empty. A
-    /// `general` raiser is left out — it is the fallback producer, and naming it
-    /// on every row of the general review is noise. So a general finding shows
-    /// its defect kind, an expert finding shows `security · correctness`, and a
-    /// claim two experts both found shows `reliability, security · correctness`.
-    ///
-    /// A repeated value collapses to one: sidecars written before the two fields
-    /// were separated stored the producer in `category`, so an old
-    /// `professor.json` would otherwise read `professor · professor`. The stored
-    /// `category` is left as it was — nothing can tell such a value apart from a
-    /// finding genuinely categorised `professor`, and dropping a real defect kind
-    /// costs more than showing one twice.
     pub fn lens_category_tag(&self) -> String {
         let producers = self.named_raisers().join(", ");
         let collapsed = if self.lens == self.category {
@@ -457,9 +320,6 @@ impl Finding {
     }
 }
 
-/// Collapse repeated canonical claims after callers apply visibility rules.
-/// Only keys matched by the current arbiter overlay collapse; other producer
-/// rows stay separate. Producer records remain untouched in `ErReview`.
 pub fn project_visible_findings<'a>(
     findings: impl IntoIterator<Item = (&'a str, &'a Finding)>,
     arbiter_graded_keys: &HashSet<String>,
@@ -548,10 +408,8 @@ pub struct ErTour {
     pub diff_hash: String,
     #[serde(default)]
     pub created_at: String,
-    /// Short title for the whole tour, e.g. "Tour: OAuth token refresh".
     #[serde(default)]
     pub title: String,
-    /// Markdown intro shown above the first pillar.
     #[serde(default)]
     pub overview: String,
     #[serde(default)]
@@ -562,61 +420,40 @@ pub struct ErTour {
 pub struct TourPillar {
     pub id: String,
     pub title: String,
-    /// Markdown description — the sticky header body for this pillar.
     #[serde(default)]
     pub description: String,
-    /// One-line pillar summary for the overview's pillar list. Absent in older
-    /// version-1 tours, which stay readable and fall back to `description`.
     #[serde(default)]
     pub summary: String,
-    /// Lower sorts earlier.
     #[serde(default)]
     pub order: u32,
-    /// 0..=100 reviewer-attention weight; tie-break for ordering and a badge.
     #[serde(default)]
     pub importance: u32,
-    /// Foundational pillars sort before non-foundation at equal `order`.
     #[serde(default)]
     pub foundation: bool,
-    /// Files in this pillar, in intended reading order.
     #[serde(default)]
     pub files: Vec<TourFile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TourFile {
-    /// New-side path; matches `DiffFile.path`.
     pub path: String,
     #[serde(default)]
     pub reason: String,
-    /// Optional links to `review.json` finding ids surfaced for this file.
     #[serde(default)]
     pub finding_ids: Vec<String>,
-    /// Co-located files that belong with this one (its tests, styles, stories,
-    /// snapshots). They render nested beneath the parent in the guide instead of
-    /// as standalone rows, so a reviewer sees a file and its tests together.
     #[serde(default)]
     pub related: Vec<TourRelatedFile>,
 }
 
-/// A file co-located with a `TourFile` (a test, style, story, or snapshot for
-/// it). Rendered as an indented child row under its parent in the guide.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TourRelatedFile {
-    /// New-side path; matches `DiffFile.path`. Only rendered when present in the
-    /// current diff.
     pub path: String,
-    /// Relationship kind: `"test"`, `"style"`, `"story"`, `"snapshot"`, or
-    /// `"other"`. Drives the small label shown next to the nested row.
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
     pub reason: String,
 }
 
-/// Rewrite markdown links whose target is not an http(s) URL — the diff-path
-/// links a tour writes into its prose — to their bare link text, for surfaces
-/// that draw tour markdown as plain text and cannot follow them.
 pub fn strip_diff_links(md: &str) -> String {
     let mut out = String::with_capacity(md.len());
     let mut rest = md;
@@ -637,8 +474,6 @@ pub fn strip_diff_links(md: &str) -> String {
     out
 }
 
-/// `after` follows a `[`. Returns the link text and the remainder when it opens
-/// a `text](target)` link with a non-web target.
 fn split_diff_link(after: &str) -> Option<(&str, &str)> {
     let (text, tail) = after.split_once(']')?;
     let (target, rest) = tail.strip_prefix('(')?.split_once(')')?;
@@ -650,23 +485,18 @@ fn split_diff_link(after: &str) -> Option<(&str, &str)> {
 }
 
 impl TourFile {
-    /// This file's path followed by its related (co-located) file paths, in
-    /// reading order.
     pub fn all_paths(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.path.as_str()).chain(self.related.iter().map(|r| r.path.as_str()))
     }
 }
 
 impl TourPillar {
-    /// All paths assigned to this pillar — each file followed by its co-located
-    /// related files — in reading order.
     pub fn all_file_paths(&self) -> impl Iterator<Item = &str> {
         self.files.iter().flat_map(|f| f.all_paths())
     }
 }
 
 impl ErTour {
-    /// Pillars sorted by (order, !foundation, descending importance, title).
     pub fn ordered_pillars(&self) -> Vec<&TourPillar> {
         let mut pillars: Vec<&TourPillar> = self.pillars.iter().collect();
         pillars.sort_by(|a, b| {
@@ -679,16 +509,6 @@ impl ErTour {
         pillars
     }
 
-    /// Assign each in-diff path to the single pillar that owns it, in display
-    /// order. A primary present in the diff claims itself plus its in-diff
-    /// related files; the **first** pillar (in display order) to reference a
-    /// path wins (global `seen`). This is the one ownership rule the desktop
-    /// snapshot (`build_tour_snapshot`) and bulk-review (`pillar_file_paths`)
-    /// must agree on, so it lives here as the single source of truth.
-    ///
-    /// Returns `(pillar_id, owned_paths)` per pillar, `owned_paths` in reading
-    /// order (each primary followed by its related). Paths owned by no pillar
-    /// are the caller's "Other changes".
     pub fn pillar_ownership<F>(&self, in_diff: F) -> Vec<(String, Vec<String>)>
     where
         F: Fn(&str) -> bool,
@@ -713,8 +533,6 @@ impl ErTour {
         out
     }
 
-    /// The pillar a given file path belongs to, if any. Matches both a pillar's
-    /// primary files and their co-located related files.
     pub fn file_pillar(&self, path: &str) -> Option<&TourPillar> {
         self.pillars
             .iter()
@@ -746,16 +564,12 @@ pub struct ChecklistItem {
 
 use super::comments::{CommentRef, ErFeedback, ErGitHubComments, ErNotes, ErQuestions, HintType};
 
-/// Which column has focus in AiReview mode
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewFocus {
-    /// Left column: file risk overview
     Files,
-    /// Right column: checklist items
     Checklist,
 }
 
-/// Identifies which source collection a comment came from
 #[derive(Clone, Debug)]
 enum CommentSource {
     Question,
@@ -781,62 +595,31 @@ fn indexed_line_start(comment: &CommentRef<'_>) -> Option<usize> {
 
 type HunkIndexMap = HashMap<(String, Option<usize>), Vec<(CommentSource, usize)>>;
 
-/// Pre-built indexes for fast comment lookups.
-/// Built lazily on first query, invalidated when questions/github_comments change.
 struct CommentIndexData {
-    /// (file, hunk_index) -> vec of (source, index_in_source_vec)
     hunk_index: HunkIndexMap,
-    /// (file, line_start) -> vec of (source, index_in_source_vec)
-    /// Only top-level comments (in_reply_to.is_none())
     line_index: HashMap<(String, usize), Vec<(CommentSource, usize)>>,
-    /// file -> (question_count, github_comment_count, note_count)
-    /// Only top-level GitHub comments counted; all questions and notes counted
     file_comment_counts: HashMap<String, (usize, usize, usize)>,
 }
 
-/// All loaded AI data for a single repo tab
 pub struct AiState {
     pub review: Option<ErReview>,
     pub order: Option<ErOrder>,
-    /// Guided walkthrough (tour.json) — its own ordering/grouping into pillars.
     pub tour: Option<ErTour>,
     pub summary: Option<String>,
-    /// Per-agent markdown summaries keyed by display label (Security, Testing, Professor, …).
     pub agent_summaries: HashMap<String, String>,
     pub checklist: Option<ErChecklist>,
-    /// Personal review questions (questions.json)
     pub questions: Option<ErQuestions>,
-    /// Local actionable notes (notes.json) — private, agent hand-off oriented
     pub notes: Option<ErNotes>,
-    /// GitHub PR comments (.er-github-comments.json)
     pub github_comments: Option<ErGitHubComments>,
-    /// Fast branch triage (`.er/triage.json`) — routing verdict, not merged into review.
     pub triage: Option<super::triage::TriageReview>,
-    /// Mermaid diagrams of the diff (`diagrams/*.json`), newest preset state only.
     pub diagrams: Vec<super::diagrams::ErDiagram>,
-    /// Legacy feedback (kept for migration, not used for new comments)
     pub feedback: Option<ErFeedback>,
-    /// Whether the loaded data matches the current diff
     pub is_stale: bool,
-    /// Whether the loaded guided tour (`tour`) no longer matches the current
-    /// view's diff. Tracked independently from `is_stale` because the tour is a
-    /// separate, context-scoped view (branch vs PR) and its staleness should not
-    /// dim the other AI overlays. Drives the "Re-run guide" affordance.
     pub tour_stale: bool,
-    /// Files whose diff has changed since the review (per-file staleness)
     pub stale_files: HashSet<String>,
-    /// What the arbiter's verdicts hid or regraded on the loaded review. The
-    /// hidden findings are still in `review` — carrying `Confidence::Dropped` —
-    /// so a UI can list them rather than only counting them.
     pub arbiter_effect: super::arbiter::ArbiterEffect,
-    /// Canonical claim keys with an actual verdict from the matching review
-    /// hash. Only these keys may collapse duplicate producer rows.
     pub arbiter_graded_keys: HashSet<String>,
-    /// Verdicts matched to the loaded review, keyed by canonical claim identity.
-    /// This is a load-time overlay and is never written into producer sidecars.
     pub arbiter_verdicts: HashMap<String, (super::arbiter::ArbiterRuling, String)>,
-    /// Lazily-built comment index for O(1) lookups.
-    /// An empty cell means unbuilt; rebuilt on first query after invalidation.
     comment_index: RefCell<OnceCell<CommentIndexData>>,
 }
 
@@ -866,25 +649,19 @@ impl Default for AiState {
     }
 }
 
-/// A navigable hint: `(file, hunk_index, line_start, id, hint_type)`.
 pub type OrderedHint = (String, Option<usize>, Option<usize>, String, HintType);
 
 impl AiState {
-    /// Invalidate the comment index (forces rebuild on next query).
-    /// Call this after mutating `questions` or `github_comments` in-place.
     pub fn rebuild_comment_index(&self) {
         *self.comment_index.borrow_mut() = OnceCell::new();
     }
 
-    /// The comment index, built from current data on first use after invalidation.
     fn comment_index(&self) -> Ref<'_, CommentIndexData> {
         Ref::map(self.comment_index.borrow(), |cell| {
             cell.get_or_init(|| self.build_comment_index())
         })
     }
 
-    /// The comment an index entry points at, or `None` when that source is no
-    /// longer loaded or the entry is out of range.
     fn indexed_comment(&self, source: &CommentSource, idx: usize) -> Option<CommentRef<'_>> {
         match source {
             CommentSource::Question => self
@@ -989,12 +766,10 @@ impl AiState {
         }
     }
 
-    /// Whether a specific file's findings are stale (its diff changed since the review)
     pub fn is_file_stale(&self, path: &str) -> bool {
         self.stale_files.contains(path)
     }
 
-    /// Whether any AI-generated data is loaded (excludes user feedback).
     pub const fn has_data(&self) -> bool {
         self.review.is_some()
             || self.order.is_some()
@@ -1002,19 +777,16 @@ impl AiState {
             || self.checklist.is_some()
     }
 
-    /// Whether a non-empty guided tour is loaded.
     pub fn has_tour(&self) -> bool {
         self.tour.as_ref().is_some_and(|t| !t.pillars.is_empty())
     }
 
-    /// Whether any personal review questions are loaded.
     pub fn has_questions(&self) -> bool {
         self.questions
             .as_ref()
             .is_some_and(|qs| !qs.questions.is_empty())
     }
 
-    /// Unresolved top-level questions with no reply yet (Answer questions hub).
     pub fn has_unanswered_questions(&self) -> bool {
         self.questions.as_ref().is_some_and(|qs| {
             qs.questions.iter().any(|q| {
@@ -1028,7 +800,6 @@ impl AiState {
         })
     }
 
-    /// Unresolved top-level notes with no reply yet (Address notes hub).
     pub fn has_unaddressed_notes(&self) -> bool {
         self.notes.as_ref().is_some_and(|ns| {
             ns.notes.iter().any(|n| {
@@ -1042,20 +813,16 @@ impl AiState {
         })
     }
 
-    /// Get file review for a given path
     pub fn file_review(&self, path: &str) -> Option<&ErFileReview> {
         self.review.as_ref()?.files.get(path)
     }
 
-    /// Findings for a file path that clear the layers' gate: not resolved, not
-    /// dropped, and at least as trustworthy as `min_trust`.
     pub fn file_active_findings(&self, path: &str, layers: &InlineLayers) -> Vec<&Finding> {
         self.file_review(path)
             .map(|fr| fr.findings.iter().filter(|f| f.passes(layers)).collect())
             .unwrap_or_default()
     }
 
-    /// Get file-level findings (no hunk or line anchor) for a file path.
     #[cfg(test)]
     pub fn findings_for_file_level(&self, path: &str) -> Vec<&Finding> {
         match self.file_review(path) {
@@ -1068,7 +835,6 @@ impl AiState {
         }
     }
 
-    /// Get hunk-level findings (no line_start) for a specific file and hunk index.
     pub fn findings_for_hunk(
         &self,
         path: &str,
@@ -1097,7 +863,6 @@ impl AiState {
         }
     }
 
-    /// Get findings anchored to a specific line within a hunk (by hunk index).
     pub fn findings_for_line(
         &self,
         path: &str,
@@ -1119,8 +884,6 @@ impl AiState {
         }
     }
 
-    /// Get findings anchored to a specific line (by line number, no hunk index).
-    /// Used for non-branch diff modes where `hunk_index` doesn't match.
     pub fn findings_for_line_by_range(
         &self,
         path: &str,
@@ -1137,9 +900,6 @@ impl AiState {
         }
     }
 
-    /// Get hunk-level findings (no line_start) for non-branch diff modes.
-    /// Uses hunk_index when available; falls back to returning findings without
-    /// any line anchor that haven't been matched to a specific hunk.
     pub fn findings_for_hunk_by_line_range(
         &self,
         path: &str,
@@ -1170,7 +930,6 @@ impl AiState {
         }
     }
 
-    /// Get all comments (questions + GitHub) for a specific file and hunk (including replies)
     pub fn comments_for_hunk(&self, path: &str, hunk_index: usize) -> Vec<CommentRef<'_>> {
         if self.questions.is_some() || self.notes.is_some() || self.github_comments.is_some() {
             let index = self.comment_index();
@@ -1196,14 +955,6 @@ impl AiState {
         result
     }
 
-    /// Like `comments_for_hunk` but also matches comments whose `hunk_index` is missing
-    /// or stale by falling back to a line-range check against `new_start`/`old_start`.
-    ///
-    /// New-side comments (`side != LEFT`) match `line_start` against the new range
-    /// only. LEFT comments store an old-side number in `line_start` and match the
-    /// old range. Lined comments do not also attach via `hunk_index` to a hunk
-    /// that does not contain the line.
-    /// Returns both top-level comments and their replies (same contract as `comments_for_hunk`).
     pub fn comments_for_hunk_or_line_range(
         &self,
         path: &str,
@@ -1313,13 +1064,6 @@ impl AiState {
         result
     }
 
-    /// Attach comments to a parsed hunk using the @@ header span.
-    ///
-    /// Prefer this over [`Self::comments_for_hunk_or_line_range`] when a
-    /// [`DiffHunk`] is in hand. The header's `new_count` / `old_count` cover
-    /// folded context runs; counting visible Context+Add/Delete lines does not,
-    /// and drops GitHub comments whose `line_start` sits after a fold (the TUI
-    /// j/k auto-expand path for tiny files).
     pub fn comments_for_diff_hunk<'a>(
         &'a self,
         path: &str,
@@ -1336,7 +1080,6 @@ impl AiState {
         )
     }
 
-    /// Comments targeting a specific line within a hunk (top-level only, no replies)
     pub fn comments_for_line(
         &self,
         path: &str,
@@ -1372,7 +1115,6 @@ impl AiState {
         result
     }
 
-    /// Comments targeting the hunk as a whole (no specific line, top-level only)
     pub fn comments_for_hunk_only(&self, path: &str, hunk_idx: usize) -> Vec<CommentRef<'_>> {
         if self.questions.is_some() || self.notes.is_some() || self.github_comments.is_some() {
             let index = self.comment_index();
@@ -1403,8 +1145,6 @@ impl AiState {
         result
     }
 
-    /// Comments for a file that have no valid anchor (hunk_index is None).
-    /// Returns top-level comments only (no replies).
     pub fn comments_for_file_unanchored(&self, path: &str) -> Vec<CommentRef<'_>> {
         let mut result = Vec::new();
         if let Some(qs) = &self.questions {
@@ -1440,7 +1180,6 @@ impl AiState {
         result
     }
 
-    /// Replies to a specific comment (questions or GitHub comments)
     pub fn replies_to(&self, comment_id: &str) -> Vec<CommentRef<'_>> {
         let mut result = Vec::new();
         if let Some(qs) = &self.questions {
@@ -1476,7 +1215,6 @@ impl AiState {
         result
     }
 
-    /// Count of questions for a file (all questions, including replies)
     pub fn file_question_count(&self, path: &str) -> usize {
         if self.questions.is_some() {
             let index = self.comment_index();
@@ -1488,19 +1226,15 @@ impl AiState {
         0
     }
 
-    /// Whether any local notes are loaded.
     pub fn has_notes(&self) -> bool {
         self.notes.as_ref().is_some_and(|ns| !ns.notes.is_empty())
     }
 
-    /// Total count of private local drafts (questions + notes). These are the
-    /// sidecars cleared together by the `z` cleanup action.
     pub fn local_draft_count(&self) -> usize {
         self.questions.as_ref().map_or(0, |q| q.questions.len())
             + self.notes.as_ref().map_or(0, |n| n.notes.len())
     }
 
-    /// Count of notes for a file (all notes, including replies)
     pub fn file_note_count(&self, path: &str) -> usize {
         if self.notes.is_some() {
             let index = self.comment_index();
@@ -1512,7 +1246,6 @@ impl AiState {
         0
     }
 
-    /// Count of GitHub comments for a file (top-level only, not replies)
     pub fn file_github_comment_count(&self, path: &str) -> usize {
         if self.github_comments.is_some() {
             let index = self.comment_index();
@@ -1524,9 +1257,6 @@ impl AiState {
         0
     }
 
-    /// All top-level comments (questions + GitHub, excluding replies) across all files,
-    /// ordered by file path, then hunk index, then line_start.
-    /// Returns (file, hunk_index, line_start, comment_id) tuples for navigation.
     pub fn all_comments_ordered(&self) -> Vec<(String, Option<usize>, Option<usize>, String)> {
         let mut result = Vec::new();
         if let Some(qs) = &self.questions {
@@ -1554,7 +1284,6 @@ impl AiState {
         result
     }
 
-    /// All questions across all files, ordered by file path then hunk index.
     pub fn all_questions_ordered(&self) -> Vec<(String, Option<usize>, String)> {
         let mut result = Vec::new();
         if let Some(qs) = &self.questions {
@@ -1568,8 +1297,6 @@ impl AiState {
         result
     }
 
-    /// All findings across all files, ordered by file path then hunk index then line_start.
-    /// Returns (file, hunk_index, line_start, finding_id) tuples for navigation.
     pub fn all_findings_ordered(&self) -> Vec<(String, Option<usize>, Option<usize>, String)> {
         let mut result = Vec::new();
         if let Some(review) = &self.review {
@@ -1591,8 +1318,6 @@ impl AiState {
         result
     }
 
-    /// All navigable hints (comments + questions + findings) merged and sorted by file + line.
-    /// Replies are included and sorted immediately after their parent.
     pub fn all_hints_ordered(&self) -> Vec<OrderedHint> {
         type ExtendedHint = (
             String,
@@ -1674,7 +1399,6 @@ impl AiState {
             .collect()
     }
 
-    /// Find a comment by ID across all comment types
     pub fn find_comment(&self, id: &str) -> Option<CommentRef<'_>> {
         if let Some(qs) = &self.questions {
             if let Some(q) = qs.questions.iter().find(|q| q.id == id) {
@@ -1699,7 +1423,6 @@ impl AiState {
         None
     }
 
-    /// GitHub comments that reference a specific AI finding
     pub fn comments_for_finding(&self, finding_id: &str) -> Vec<CommentRef<'_>> {
         let mut result = Vec::new();
         if let Some(gc) = &self.github_comments {
@@ -1712,7 +1435,6 @@ impl AiState {
         result
     }
 
-    /// Total number of findings across all files
     pub fn total_findings(&self) -> usize {
         match &self.review {
             Some(r) => r.files.values().map(|f| f.findings.len()).sum(),
@@ -1720,17 +1442,14 @@ impl AiState {
         }
     }
 
-    /// Number of items in the left column (file risk list, sorted high→low)
     pub fn review_file_count(&self) -> usize {
         self.review.as_ref().map(|r| r.files.len()).unwrap_or(0)
     }
 
-    /// Number of items in the right column (checklist items)
     pub fn review_checklist_count(&self) -> usize {
         self.checklist.as_ref().map(|c| c.items.len()).unwrap_or(0)
     }
 
-    /// Get the file path at the given cursor index in the risk list (sorted high→low)
     pub fn review_file_at(&self, index: usize) -> Option<String> {
         let review = self.review.as_ref()?;
         let mut entries: Vec<(&String, &ErFileReview)> = review.files.iter().collect();
@@ -1748,7 +1467,6 @@ impl AiState {
         entries.get(index).map(|(path, _)| (*path).clone())
     }
 
-    /// Toggle checklist item at the given cursor index
     pub fn toggle_checklist_item(&mut self, index: usize) {
         if let Some(ref mut checklist) = self.checklist {
             if let Some(item) = checklist.items.get_mut(index) {
@@ -1757,7 +1475,6 @@ impl AiState {
         }
     }
 
-    /// Get the first related file from the checklist item at cursor
     pub fn checklist_file_at(&self, index: usize) -> Option<String> {
         let checklist = self.checklist.as_ref()?;
         let item = checklist.items.get(index)?;
@@ -1776,8 +1493,6 @@ mod tests {
     use crate::git::LineType;
     use std::collections::HashMap;
 
-    /// `score` and `from_score` have to be inverses: a grade written by one and
-    /// read back by the other must not change a finding's confidence.
     #[test]
     fn confidence_score_round_trips() {
         for level in [
@@ -1842,9 +1557,6 @@ mod tests {
         }
     }
 
-    /// Staleness is per-finding: a finding whose anchored line is gone goes
-    /// stale, while a sibling in the same file whose line merely moved stays
-    /// fresh. `stale_files` cannot draw that line — it marks the whole file.
     #[test]
     fn refresh_stale_is_per_finding() {
         let file = make_diff_file(
@@ -1880,8 +1592,6 @@ mod tests {
         );
     }
 
-    /// A file that has left the diff takes the verdict the comment path reaches
-    /// for a missing file: an anchored finding there is stale.
     #[test]
     fn refresh_stale_marks_a_missing_file_stale() {
         let mut anchored = make_finding_with_lines("a", Some(0), Some(3), None, RiskLevel::Low);
@@ -1896,9 +1606,6 @@ mod tests {
         assert!(!hunk_level.stale, "no anchored line to lose");
     }
 
-    /// The row tag shows the producer only when it is not the `general`
-    /// fallback, so today's output is preserved for general review findings
-    /// while expert and professor findings keep their identity.
     #[test]
     fn lens_category_tag_skips_general_and_empty() {
         let tagged = |lens: &str, category: &str| {
@@ -1915,8 +1622,6 @@ mod tests {
         assert_eq!(tagged("", ""), "");
     }
 
-    /// A claim several experts independently found names all of them on the
-    /// row — that is what merging them was for.
     #[test]
     fn lens_category_tag_names_every_raiser() {
         let mut f = make_finding("f", Some(0), RiskLevel::Low);
@@ -1927,8 +1632,6 @@ mod tests {
         assert_eq!(f.lens_category_tag(), "reliability, security · correctness");
     }
 
-    /// The general pass is the fallback producer, so it is not named even when
-    /// it appears in the raiser set alongside a real lens.
     #[test]
     fn lens_category_tag_drops_the_general_raiser() {
         let mut f = make_finding("f", Some(0), RiskLevel::Low);
@@ -1939,9 +1642,6 @@ mod tests {
         assert!(f.named_raisers().contains(&"security"));
     }
 
-    /// Before the two fields were separated, a producer name lived in
-    /// `category`. Backfill fills `lens` from it, and the tag must not then say
-    /// the same word twice.
     #[test]
     fn lens_category_tag_collapses_a_duplicated_value() {
         let mut f = make_finding("f", Some(0), RiskLevel::Low);
@@ -1950,12 +1650,10 @@ mod tests {
         assert_eq!(f.lens_category_tag(), "professor");
     }
 
-    /// The open gate. These tests are about matching and activity, not grading.
     fn layers() -> InlineLayers {
         InlineLayers::default()
     }
 
-    /// One file, "a.rs", holding `findings`.
     fn ai_with_findings(findings: Vec<Finding>) -> AiState {
         let mut files = HashMap::new();
         files.insert(
@@ -1992,8 +1690,6 @@ mod tests {
         assert!(Confidence::Informational.trust_rank() < Confidence::Dropped.trust_rank());
     }
 
-    /// The gate tightens only once an arbiter has graded the diff. Gating on a
-    /// producer's own self-assessment is the failure the plan exists to stop.
     #[test]
     fn gate_default_follows_whether_an_arbiter_graded_the_diff() {
         use crate::ai::ArbiterEffect;
@@ -2073,8 +1769,6 @@ mod tests {
         assert!(!resolved.passes(&open));
     }
 
-    /// The four inline queries returned everything and left the UI to dim it, so
-    /// inline findings disagreed with the panel. They filter now.
     #[test]
     fn inline_queries_drop_inactive_findings() {
         let mut active = make_finding_with_lines("act", Some(0), Some(1), None, RiskLevel::Low);
@@ -2115,7 +1809,6 @@ mod tests {
         );
     }
 
-    /// The gate reaches the inline path, not just the panel count.
     #[test]
     fn inline_queries_honour_min_trust() {
         let mut confirmed = make_finding_with_lines("conf", Some(0), Some(1), None, RiskLevel::Low);

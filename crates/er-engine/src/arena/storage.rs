@@ -82,9 +82,6 @@ pub fn load_run(paths: &ArenaPaths) -> Result<ArenaRun> {
     serde_json::from_str(&content).context("parse run.json")
 }
 
-/// Historical run directories can survive a failed start before run.json exists.
-/// Only absent or malformed metadata is recoverable. Filesystem failures remain
-/// admission failures, and recovery must never write through a symlink.
 pub(crate) fn load_historical_run(paths: &ArenaPaths) -> Result<Option<ArenaRun>> {
     for path in [
         &paths.root,
@@ -177,12 +174,10 @@ pub enum ProgressEvent {
     },
 }
 
-/// Latest reviewer activity derived from `progress.jsonl` (for running UI).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ArenaProgressState {
     pub round: u8,
     pub total_rounds: u8,
-    /// Empty during reviewer rounds; `"arbiter"` during final arbiter phase.
     #[serde(default)]
     pub phase: String,
     #[serde(default)]
@@ -295,7 +290,6 @@ pub fn list_run_ids(er_dir: &Path) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-/// Latest mtime under `.er/arena/` for poll fallback.
 pub fn latest_arena_mtime(er_dir: &Path) -> Option<std::time::SystemTime> {
     let arena_root = er_dir.join("arena");
     if !arena_root.is_dir() {
