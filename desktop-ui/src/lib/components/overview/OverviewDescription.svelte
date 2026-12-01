@@ -3,12 +3,9 @@
   import GithubMarkdown from "./GithubMarkdown.svelte";
 
   interface Props {
-    /** The PR body as written on GitHub (markdown with raw HTML). */
     body: string;
-    /** The PR's repo, so a bare `#12` links within it. */
     owner?: string;
     repo?: string;
-    /** See GithubMarkdown; stories stand in for the backend fetch. */
     loadImage?: (url: string) => Promise<string>;
     onOpenRef?: (ref: GithubRef, url: string, e: MouseEvent) => void;
   }

@@ -7,7 +7,6 @@
   import { shortAge } from "$lib/relativeTime";
 
   interface Props {
-    /** Defaults to the live snapshot's tour; stories pass one. */
     tour?: TourSnapshot | null;
   }
 
@@ -16,9 +15,6 @@
   const pillars = $derived(tour?.available ? tour.pillars : []);
   const age = $derived(tour?.createdAt ? shortAge(tour.createdAt) : "");
 
-  /** One line for the list: the pillar's summary, or the first line of its
-   *  description on a tour written before pillars had one, with the inline
-   *  markdown marks dropped since the row truncates rather than renders. */
   function summaryLine(p: PillarSnapshot): string {
     const source = p.summaryMarkdown?.trim() || p.descriptionMarkdown;
     const first = source.split(/\n\s*\n/u)[0] ?? "";
@@ -35,9 +31,6 @@
 
   const tourAvailable = $derived(reviewPage.available("tour"));
 
-  /** The tour regroups and pads files by pillar, so a file's offset is only
-   *  right once the tour snapshot is in: scrolling before `set_mode` lands
-   *  computes a branch-layout offset that the mode-change restore then uses. */
   async function openPillar(p: PillarSnapshot) {
     if (!reviewPage.available("tour")) return;
     app.setMainView("diff");

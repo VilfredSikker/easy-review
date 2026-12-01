@@ -3,12 +3,9 @@
   import { overviewCollapse } from "$lib/stores/overviewCollapse.svelte";
 
   interface Props {
-    /** Storage key; stable across releases or a reader's folds are lost. */
     name: string;
     title: string;
     defaultOpen?: boolean;
-    /** The section draws a Card: line the chevron up with its heading, and
-     *  keep the card's outline while folded so the column keeps its rhythm. */
     card?: boolean;
     id?: string;
     class?: string;

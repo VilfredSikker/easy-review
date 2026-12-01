@@ -22,7 +22,6 @@
   import OverviewSection from "./OverviewSection.svelte";
 
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
     snapshot?: AppSnapshot | null;
   }
 

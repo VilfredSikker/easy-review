@@ -14,7 +14,6 @@
   import { generatorStates, latestArenaRun, reviewFlowCommand, type Generator, type GeneratorState } from "./overviewModel";
 
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
     snapshot?: AppSnapshot | null;
   }
 

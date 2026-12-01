@@ -21,9 +21,7 @@
   } from "./findingsList";
 
   interface Props {
-    /** Defaults to the live snapshot's review; stories pass one. */
     ai?: AiSnapshot | null;
-    /** Defaults to whether the PR diff view is on screen. */
     onPrView?: boolean;
   }
 
