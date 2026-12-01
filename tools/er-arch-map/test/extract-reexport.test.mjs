@@ -18,7 +18,8 @@ before(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'er-arch-rx-'));
   put('Cargo.toml', '[workspace]\nmembers = ["crates/eng", "crates/svc", "crates/fe"]\n');
   crate('eng', []); crate('svc', ['eng']); crate('fe', ['svc']);
-  put('crates/eng/src/lib.rs', 'pub mod thing;\n');
+  put('crates/eng/src/lib.rs', 'pub mod thing;\npub mod config;\npub use config::Settings;\npub fn load() -> config::Settings { config::Settings }\n');
+  put('crates/eng/src/config.rs', 'pub struct Settings;\n');
   put('crates/eng/src/thing.rs', 'pub struct Thing;\n');
   put('crates/svc/src/lib.rs', 'pub mod front;\npub mod inside;\n');
   put('crates/svc/src/front.rs', 'pub use eng::thing::Thing;\n');
@@ -42,4 +43,8 @@ test('the crate that defines it is kept in reexports', () => {
 });
 test('inside the re-exporting crate, the name still resolves to where it is defined', () => {
   assert.equal(refs('crates/svc/src/inside.rs', 'crates/eng/src/thing.rs'), 2);
+});
+
+test('a module the file declares is referenced by its bare name', () => {
+  assert.equal(refs('crates/eng/src/lib.rs', 'crates/eng/src/config.rs'), 3);
 });

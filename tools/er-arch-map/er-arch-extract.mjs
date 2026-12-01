@@ -18,9 +18,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.12.01.1';
+const VERSION = '2026.12.01.2';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -499,10 +499,13 @@ function scanFile(f, i) {
   const eachLine = (fn) => OL.forEach((ln, li) => { if (!(CL[li] || '').trim()) return; fn(ln, li + 1, CL[li]); });
   if (f.lang === 'rust') {
     const tst = (L) => (f.modsAt && f.modsAt[L - 1]) || [];
-    for (const m of C.matchAll(/\buse\s+([^;]+);/g)) { const ln = at(m.index); { const head = m[1].trim().split('::')[0]; if (!rsMod[head] && !['crate', 'self', 'super', 'std', 'core', 'alloc'].includes(head)) { const svc = sdkOf(head); if (svc) add(i, svc, 'net', head, ln); } } for (const p of expandUse(m[1])) { const r = resolveRs(f, p.replace(/^::/, ''), 0, tst(ln)); if (r) addRs(i, r, ln); } }
+    // a module this file declares (`pub mod config;`) is in scope here by its bare name: `use config::X` and `config::f()` mean self::config
+    const localMods = new Set([...C.matchAll(/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+([a-z_][a-z0-9_]*)[ \t]*;/gm)].map((x) => x[1]));
+    const local = (p) => (localMods.has(p.split('::')[0]) ? 'self::' + p : p);
+    for (const m of C.matchAll(/\buse\s+([^;]+);/g)) { const ln = at(m.index); { const head = m[1].trim().split('::')[0]; if (!rsMod[head] && !['crate', 'self', 'super', 'std', 'core', 'alloc'].includes(head)) { const svc = sdkOf(head); if (svc) add(i, svc, 'net', head, ln); } } for (const p of expandUse(m[1])) { const r = resolveRs(f, p.startsWith('::') ? p.slice(2) : local(p), 0, tst(ln)); if (r) addRs(i, r, ln); } }
     const masked = C.replace(/\buse\s+[^;]+;/g, (s) => s.replace(/[^\n]/g, ' '));
     masked.split('\n').forEach((ln, li) => { const L = li + 1, orig = OL[li] || '';
-      for (const m of ln.matchAll(/\b(crate|super|self|[a-z_][a-z0-9_]*)::((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)/g)) { if (m[1] !== 'crate' && m[1] !== 'super' && m[1] !== 'self' && !rsMod[m[1]]) continue; if (m.index > 0 && ln[m.index - 1] === ':') continue; const r = resolveRs(f, m[1] + '::' + m[2], 0, tst(L)); if (r) addRs(i, r, L); }
+      for (const m of ln.matchAll(/\b(crate|super|self|[a-z_][a-z0-9_]*)::((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)/g)) { if (m[1] !== 'crate' && m[1] !== 'super' && m[1] !== 'self' && !rsMod[m[1]] && !localMods.has(m[1])) continue; if (m.index > 0 && ln[m.index - 1] === ':') continue; const r = resolveRs(f, local(m[1] + '::' + m[2]), 0, tst(L)); if (r) addRs(i, r, L); }
       const c = /Command::new\(/.test(ln) && orig.match(/Command::new\(\s*"([^"]+)"/); if (c) add(i, procId(path.posix.basename(c[1])), 'spawn', `Command::new("${c[1]}")`, L); else if (/Command::new\(/.test(ln)) add(i, procId(''), 'spawn', 'Command::new(…)', L);
       if (/\b(reqwest|ureq|hyper|surf|isahc|tungstenite|tonic)::/.test(ln)) net(i, L, (ln.match(/\b(reqwest|ureq|hyper|surf|isahc|tungstenite|tonic)::/) || [])[1]);
       if (/\b(fs::(write|rename|remove_file|remove_dir_all|create_dir_all|copy)|File::create|OpenOptions::new|tokio::fs::write)\b/.test(ln)) write(i, L);
@@ -608,7 +611,9 @@ mark("IPC");
   if (cmds.size) F.forEach((f, i) => {
     if (f.lang !== 'js' || !/@tauri-apps\/api/.test(f.text) && !/\binvoke\b/.test(f.code)) return;
     const LI = lineIndex(f.text);
-    for (const m of f.code.matchAll(/['"`]([a-z_][a-z0-9_]*)['"`]/g)) { const to = cmds.get(m[1]); if (to != null) add(i, to, 'ipc', `command "${m[1]}"`, lineAt(LI, m.index)); }
+    // a command name compared (`command === "mark_reviewed"`) or listed in a type union (`"a" | "b"`) calls nothing
+    const notCall = (at, len) => /(?:[=!]==?|(?<!\|)\|)\s*$/.test(f.code.slice(Math.max(0, at - 6), at)) || /^\s*(?:[=!]==?|\|(?!\|))/.test(f.code.slice(at + len, at + len + 6));
+    for (const m of f.code.matchAll(/['"`]([a-z_][a-z0-9_]*)['"`]/g)) { const to = cmds.get(m[1]); if (to != null && !notCall(m.index, m[0].length)) add(i, to, 'ipc', `command "${m[1]}"`, lineAt(LI, m.index)); }
   });
 }
 
