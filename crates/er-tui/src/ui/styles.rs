@@ -6,7 +6,6 @@
 
 use ratatui::style::{Color, Modifier, Style};
 
-// ── Background colors ──
 pub fn BG() -> Color {
     super::themes::current().bg
 }
@@ -41,7 +40,6 @@ pub fn BORDER() -> Color {
     super::themes::current().border
 }
 
-// ── Text colors ──
 pub fn TEXT() -> Color {
     super::themes::current().text
 }
@@ -55,7 +53,6 @@ pub fn BRIGHT() -> Color {
     super::themes::current().text_bright
 }
 
-// ── Accent colors ──
 pub fn BLUE() -> Color {
     super::themes::current().blue
 }
@@ -78,12 +75,10 @@ pub fn PURPLE() -> Color {
     super::themes::current().purple
 }
 
-// ── AI overlay colors ──
 pub fn ORANGE() -> Color {
     super::themes::current().orange
 }
 
-// ── Annotation kinds ──
 #[expect(
     dead_code,
     reason = "kind colour shared with the desktop; TUI call sites still use YELLOW/CYAN until they move"
@@ -113,7 +108,6 @@ pub fn FINDING() -> Color {
     super::themes::current().finding
 }
 
-// ── Diff colors ──
 pub fn ADD_BG() -> Color {
     super::themes::current().add_bg
 }
@@ -130,7 +124,6 @@ pub fn HUNK_BG() -> Color {
     super::themes::current().hunk_bg
 }
 
-// ── Interactive colors ──
 pub fn LINE_CURSOR_BG() -> Color {
     super::themes::current().line_cursor_bg
 }
@@ -150,7 +143,6 @@ pub fn COMMENT_FOCUS_BG() -> Color {
     super::themes::current().comment_focus_bg
 }
 
-// ── Status colors ──
 pub fn STALE() -> Color {
     super::themes::current().stale
 }
@@ -172,8 +164,6 @@ pub fn RELOCATED_INDICATOR() -> Color {
 pub fn LOST_INDICATOR() -> Color {
     super::themes::current().lost_indicator
 }
-
-// ── Composed styles ──
 
 pub fn default_style() -> Style {
     Style::default().fg(TEXT()).bg(BG())
@@ -274,8 +264,6 @@ pub fn watched_line_style() -> Style {
 pub fn watched_gutter_style() -> Style {
     Style::default().fg(DIM()).bg(WATCHED_BG())
 }
-
-// ── Split diff view styles ──
 
 /// Focused pane border in split diff view
 pub fn split_border_focused() -> Style {

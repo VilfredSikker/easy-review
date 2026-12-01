@@ -187,12 +187,10 @@ fn main() -> Result<()> {
         return update::run();
     }
 
-    // Reject conflicting --pr and PR URL arguments
     if cli.pr.is_some() && cli.paths.iter().any(|p| github::is_github_pr_url(p)) {
         anyhow::bail!("Cannot use --pr together with a PR URL argument");
     }
 
-    // Validate --remote flag
     if cli.remote {
         if cli.pr.is_some() {
             anyhow::bail!("Cannot use --remote together with --pr");
@@ -202,7 +200,6 @@ fn main() -> Result<()> {
         }
     }
 
-    // --target conflicts with PR-driven base resolution
     if cli.target.is_some() {
         if cli.pr.is_some() {
             anyhow::bail!("Cannot use --target together with --pr");
@@ -215,7 +212,6 @@ fn main() -> Result<()> {
         }
     }
 
-    // Remote mode: review PR(s) from GitHub API without local clone
     if cli.remote {
         github::ensure_gh_installed()?;
         let urls: Vec<&String> = cli
@@ -232,14 +228,12 @@ fn main() -> Result<()> {
         let mut app = App::new_remote(tab, pr_data);
         app.tab_mut().reload_remote_comments();
 
-        // Open additional remote PR tabs
         for url in &urls[1..] {
             if let Err(e) = app.open_remote_url(url) {
                 eprintln!("Warning: failed to open {}: {}", url, e);
             }
         }
 
-        // Apply --filter flag if provided
         if let Some(ref filter_expr) = cli.filter {
             app.tab_mut().apply_filter_expr(filter_expr);
         }
@@ -262,19 +256,15 @@ fn main() -> Result<()> {
             eprintln!("Error: {:?}", err);
         }
 
-        // Print resume hint for remote sessions
         print_resume_hint(&app);
 
         return Ok(());
     }
 
-    // Init app state (detects repo, branch, base branch, runs initial diff)
     let mut app = App::new_with_args(&cli.paths)?;
 
-    // Initialize theme from config
     ui::themes::set_theme_by_name(&app.config.display.theme);
 
-    // Apply --target flag: override base branch for all local tabs
     if let Some(ref target) = cli.target {
         for tab in &mut app.tabs {
             tab.base_branch = target.clone();
@@ -282,7 +272,6 @@ fn main() -> Result<()> {
         }
     }
 
-    // Handle --pr flag: fetch PR head ref and diff against it without checkout
     if let Some(pr_number) = cli.pr {
         github::ensure_gh_installed()?;
         let repo_root = app.tab().repo_root.clone();
@@ -299,17 +288,14 @@ fn main() -> Result<()> {
         tab.refresh_diff()?;
     }
 
-    // Apply --filter flag if provided
     if let Some(ref filter_expr) = cli.filter {
         app.tab_mut().apply_filter_expr(filter_expr);
     }
 
-    // Restore previous session if diff hash matches
     for tab in &mut app.tabs {
         tab.restore_session();
     }
 
-    // Hint + PR data: check for PR in background (avoids blocking startup on network)
     let repo_root = app.tab().repo_root.clone();
     let (hint_rx, pr_data_rx) =
         if cli.pr.is_none() && !cli.paths.iter().any(|p| github::is_github_pr_url(p)) {
@@ -324,7 +310,6 @@ fn main() -> Result<()> {
                             pr_num, pr_base, pr_num
                         ));
                     }
-                    // Fetch PR overview data regardless of base mismatch
                     if let Some(data) = github::gh_pr_overview(&repo_root, Some(pr_num)) {
                         let _ = pr_tx.send(data);
                     }
@@ -332,7 +317,6 @@ fn main() -> Result<()> {
             });
             (Some(hint_rx), Some(pr_rx))
         } else {
-            // For --pr flag or PR URL, fetch PR data synchronously (already in the right state)
             let pr_number_for_data = app.tab().pr_number;
             let pr_data = github::gh_pr_overview(&repo_root, pr_number_for_data);
             if let Some(data) = pr_data {
@@ -341,17 +325,14 @@ fn main() -> Result<()> {
             (None, None)
         };
 
-    // Load syntax highlighting (once, reused for all files)
     let mut highlighter = ui::highlight::Highlighter::new();
 
-    // Terminal setup
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    // Run event loop
     let result = run_app(
         &mut terminal,
         &mut app,
@@ -360,7 +341,6 @@ fn main() -> Result<()> {
         pr_data_rx,
     );
 
-    // Cleanup (the panic hook covers the panic path)
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
@@ -390,7 +370,6 @@ fn print_resume_hint(app: &App) {
                 }
             })
             .collect();
-        // Add --remote flag when all tabs are remote
         let prefix = if has_remote && !has_local {
             "er --remote"
         } else {
@@ -408,35 +387,27 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
     pr_data_rx: Option<mpsc::Receiver<github::PrOverviewData>>,
 ) -> Result<()> {
     let update_rx = update::spawn_background_check();
-    // Channel for file watch events
     let (watch_tx, watch_rx) = mpsc::channel::<WatchEvent>();
     let (discovery_tx, discovery_rx) = mpsc::channel::<(
         String,
         Result<Vec<er_engine::model_discovery::DiscoveredModel>, String>,
     )>();
-    // Stacked-PR lookups (`gh stack view`) run on worker threads; each result
-    // carries the tab index and lookup id it belongs to.
     let (stack_tx, stack_rx) = mpsc::channel::<(usize, u64, er_engine::gh_stack::StackInfo)>();
     let mut hint_rx = hint_rx;
     let mut pr_data_rx = pr_data_rx;
 
-    // Debounce state for file watcher refreshes
     let mut pending_refresh = false;
     let mut refresh_deadline = Instant::now();
     let mut pending_file_count = 0usize;
 
-    // Session auto-save: debounced at ~2 seconds
     let mut session_dirty = false;
     let mut session_save_deadline = Instant::now();
 
-    // Notification dwell — the seq last seen, and when to clear it
     let mut notification_seq = 0u64;
     let mut notification_clear_at: Option<Instant> = None;
 
-    // Start watching by default (disabled in remote mode — no local files to watch)
     let root_str = app.tab().repo_root.clone();
     let root = std::path::Path::new(&root_str);
-    // If FileWatcher::new fails, watch mode is silently disabled (app.watching stays false).
     let mut watcher: Option<FileWatcher> = if app.tab().is_remote() {
         None
     } else {
@@ -449,26 +420,18 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
         }
     };
 
-    // Ticks between AI-sidecar polls (1 s) and watched-file rescans (5 s).
-    // Expressed as multiples of the poll timeout below, which is the rate the
-    // loop actually runs at: written as bare tick counts they silently ran at
-    // half the intended period, doubling the `git check-ignore` spawn rate.
     const AI_POLL_TICKS: u16 = 20;
     const WATCHED_RESCAN_TICKS: u16 = 100;
 
     loop {
-        // Update terminal width for resize calculations
         if let Ok(size) = terminal.size() {
             app.last_terminal_width = size.width;
         }
 
-        // Draw
         terminal.draw(|f| ui::draw(f, app, hl))?;
 
-        // Poll for events with a timeout (lets us process watch events too)
         if event::poll(POLL_INTERVAL)? {
             if let Event::Key(key) = event::read()? {
-                // Route keys: overlay takes priority, then search, then normal
                 if app.overlay.is_some() {
                     handle_overlay_input(app, key)?;
                 } else {
@@ -487,20 +450,16 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
                 }
             }
 
-            // Mark session dirty after any key input
             session_dirty = true;
             session_save_deadline = Instant::now() + Duration::from_secs(2);
         }
 
-        // Check for file watch events (non-blocking) — debounced
-        // Drain all pending events each tick to avoid accumulation under rapid changes.
         while let Ok(WatchEvent::FilesChanged(paths)) = watch_rx.try_recv() {
             pending_file_count += paths.len();
             pending_refresh = true;
             refresh_deadline = Instant::now() + Duration::from_millis(200);
         }
 
-        // Execute debounced refresh when deadline passes
         if pending_refresh && Instant::now() >= refresh_deadline {
             pending_refresh = false;
             let count = pending_file_count;
@@ -522,7 +481,6 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
             }
         }
 
-        // Check for .er-* file changes (throttled to 1 s)
         app.ai_poll_counter = app.ai_poll_counter.wrapping_add(1);
         if app.ai_poll_counter.is_multiple_of(AI_POLL_TICKS)
             && app.tab_mut().check_ai_files_changed()
@@ -530,21 +488,15 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
             app.notify("✓ AI data refreshed");
         }
 
-        // Poll background commands for completion
         app.check_commands();
-        // App-level background tasks (review / tour / triage / diagram) are
-        // also spawned from the TUI; poll and surface their completion too.
         app.poll_background_tasks();
 
-        // Drain agent log entries from background threads
         app.drain_agent_log();
 
-        // Rescan watched files (5 s)
         if !app.tab().is_remote() && app.ai_poll_counter.is_multiple_of(WATCHED_RESCAN_TICKS) {
             app.tab_mut().refresh_watched_files();
         }
 
-        // Check for PR base hint from background thread (fires once)
         if let Some(rx) = &hint_rx {
             if let Ok(msg) = rx.try_recv() {
                 app.notify(&msg);
@@ -552,7 +504,6 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
             }
         }
 
-        // Check for PR overview data from background thread (fires once)
         if let Some(rx) = &pr_data_rx {
             if let Ok(data) = rx.try_recv() {
                 app.tab_mut().pr_data = Some(data);
@@ -560,9 +511,6 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
             }
         }
 
-        // Run a requested stacked-PR lookup off the UI thread. Either source
-        // talks to GitHub, so it must never run inline: the Open hub shows a
-        // loading row and the rows fill in when the result lands below.
         if let Some((tab_index, source, lookup_seq)) = app.take_stack_load_request() {
             let tx = stack_tx.clone();
             std::thread::spawn(move || {
@@ -571,12 +519,10 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
             });
         }
 
-        // Apply finished stacked-PR lookups (fills in the Open hub in place)
         while let Ok((tab_index, lookup_seq, info)) = stack_rx.try_recv() {
             app.apply_stack_result(tab_index, lookup_seq, info);
         }
 
-        // Spawn model discovery when requested (picker refresh / Refresh models)
         if let Some(provider_id) = app.pending_model_discovery.take() {
             let command = app
                 .config
@@ -600,13 +546,11 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
             app.available_update = Some(version);
         }
 
-        // Apply discovered models from background threads
         while let Ok((provider_id, result)) = discovery_rx.try_recv() {
             app.model_discovery_inflight.remove(&provider_id);
             match result {
                 Ok(models) => {
                     app.apply_discovered_models(&provider_id, &models);
-                    // Rebuild model picker if still open for this provider
                     let reopen = matches!(
                         &app.overlay,
                         Some(er_engine::app::OverlayData::ModalHub {
@@ -624,14 +568,11 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
             }
         }
 
-        // Debounced session auto-save (~2s after last change)
         if !app.tab().is_remote() && session_dirty && Instant::now() >= session_save_deadline {
             session_dirty = false;
             app.tab().save_session();
         }
 
-        // Notification dwell: a fresh seq restarts the timer, and clearing at
-        // the deadline is ours to do — the engine leaves the message set.
         if let Some(n) = app.notification.as_ref() {
             if n.seq != notification_seq {
                 notification_seq = n.seq;
@@ -651,7 +592,6 @@ fn run_app<B: Backend<Error: Send + Sync + 'static>>(
         }
 
         if app.should_quit {
-            // Save session on quit
             if !app.tab().is_remote() {
                 app.tab().save_session();
             }
@@ -668,8 +608,6 @@ mod tests {
     use er_engine::app::{ConfirmAction, InputMode};
     use er_engine::git::{DiffFile, DiffHunk, DiffLine, FileStatus, LineType};
     use std::sync::mpsc;
-
-    // ── Test helpers ──
 
     fn make_app(files: Vec<DiffFile>) -> App {
         App::new_for_test(files)
@@ -707,8 +645,6 @@ mod tests {
         handle_normal_input(app, key, &tx, &mut watcher).unwrap();
     }
 
-    // ── Ctrl+q vs bare q ──
-
     #[test]
     fn ctrl_q_sets_should_quit() {
         let mut app = make_app(vec![]);
@@ -739,8 +675,6 @@ mod tests {
         send_key(&mut app, KeyCode::Char('q'), KeyModifiers::NONE);
         assert!(!app.should_quit);
     }
-
-    // ── d scrolls down (bare and Ctrl+d) ──
 
     #[test]
     fn ctrl_d_scrolls_diff_when_no_focused_comment() {
@@ -781,7 +715,6 @@ mod tests {
         let mut app = make_app(vec![make_file_with_hunk()]);
         app.tab_mut().focused_comment_id = Some("q-123".to_string());
         send_key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
-        // Ctrl+d should scroll, not enter Confirm mode
         assert_eq!(
             app.input_mode,
             InputMode::Normal,
@@ -792,7 +725,6 @@ mod tests {
     #[test]
     fn bare_x_triggers_delete_confirm_when_comment_focused() {
         let mut app = make_app(vec![make_file_with_hunk()]);
-        // Add a question to AI state so find_comment + can_delete succeeds
         app.tab_mut().ai.questions = Some(er_engine::ai::ErQuestions {
             version: 1,
             diff_hash: String::new(),
@@ -835,8 +767,6 @@ mod tests {
     #[test]
     fn bare_x_closes_tab_when_no_comment_focused() {
         let mut app = make_app(vec![make_file_with_hunk()]);
-        // focused_comment_id is None by default — x falls through to close_tab
-        // With only one tab, close_tab is a no-op (doesn't crash)
         send_key(&mut app, KeyCode::Char('x'), KeyModifiers::NONE);
         assert_eq!(
             app.input_mode,
@@ -844,8 +774,6 @@ mod tests {
             "bare x with no focused comment must stay in Normal mode"
         );
     }
-
-    // ── u scrolls up (bare and Ctrl+u) ──
 
     #[test]
     fn ctrl_u_scrolls_diff_up() {
@@ -901,24 +829,18 @@ mod tests {
         assert_eq!(app.tab().diff_scroll, 20, "! must not change diff_scroll");
     }
 
-    // ── Ctrl+j vs bare j (panel not focused) ──
-
     #[test]
     fn ctrl_j_calls_prev_finding_not_panel_scroll() {
-        // Without any AI findings loaded, prev_finding is a no-op on selection
-        // but it must NOT change panel_scroll (which bare j would do in panel mode).
         let mut app = make_app(vec![make_file_with_hunk()]);
         app.tab_mut().panel = Some(PanelContent::FileDetail);
-        app.tab_mut().panel_focus = false; // panel not focused
+        app.tab_mut().panel_focus = false;
         app.tab_mut().panel_scroll = 5;
         send_key(&mut app, KeyCode::Char('j'), KeyModifiers::CONTROL);
-        // panel_scroll must be unchanged — Ctrl+j navigates findings, not panel
         assert_eq!(app.tab().panel_scroll, 5, "Ctrl+j must not scroll panel");
     }
 
     #[test]
     fn bare_j_navigates_files_not_panel() {
-        // bare j calls prev_file when panel is NOT focused
         let files = vec![
             make_file_with_hunk(),
             DiffFile {
@@ -933,18 +855,15 @@ mod tests {
             },
         ];
         let mut app = make_app(files);
-        app.tab_mut().selected_file = 1; // start at second file
+        app.tab_mut().selected_file = 1;
         app.tab_mut().panel_focus = false;
         send_key(&mut app, KeyCode::Char('j'), KeyModifiers::NONE);
-        // prev_file moves selected_file from 1 → 0
         assert_eq!(
             app.tab().selected_file,
             0,
             "bare j must navigate to previous file"
         );
     }
-
-    // ── Modifier isolation: Ctrl+k vs bare k ──
 
     #[test]
     fn ctrl_k_calls_next_finding_not_panel_scroll() {
@@ -956,16 +875,12 @@ mod tests {
         assert_eq!(app.tab().panel_scroll, 5, "Ctrl+k must not scroll panel");
     }
 
-    // ── KeyModifiers::NONE guard is exact ──
-
     #[test]
     fn d_with_shift_does_not_trigger_delete_or_scroll() {
-        // Shift+d has no handler in the current map, so nothing should change
         let mut app = make_app(vec![make_file_with_hunk()]);
         app.tab_mut().focused_comment_id = Some("q-abc".to_string());
         let before_scroll = app.tab().diff_scroll;
         send_key(&mut app, KeyCode::Char('d'), KeyModifiers::SHIFT);
-        // Shift+d is not handled — state unchanged
         assert_eq!(app.input_mode, InputMode::Normal);
         assert_eq!(app.tab().diff_scroll, before_scroll);
     }

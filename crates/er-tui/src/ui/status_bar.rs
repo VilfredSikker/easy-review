@@ -41,9 +41,9 @@ fn line_stat_spans(stats: &er_engine::git::ProdDiffStats) -> Vec<Span<'static>> 
 /// Calculate how many rows the top bar needs
 pub const fn top_bar_height(app: &App, _width: u16) -> u16 {
     if app.tabs.len() > 1 {
-        3 // tabs row + branch info row + modes row
+        3
     } else {
-        2 // branch info row + modes row
+        2
     }
 }
 
@@ -75,7 +75,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
     let panel_bg = ratatui::style::Style::default().bg(styles::PANEL());
     let has_tabs = app.tabs.len() > 1;
 
-    // Split area into rows
     let row_count = if has_tabs { 3u16 } else { 2u16 };
     let constraints: Vec<ratatui::layout::Constraint> = (0..row_count)
         .map(|_| ratatui::layout::Constraint::Length(1))
@@ -87,7 +86,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
 
     let mut row_idx: usize = 0;
 
-    // ── Tab row (multi-tab only) ──
     if has_tabs {
         let mut tab_spans: Vec<Span> = Vec::new();
         for (i, t) in app.tabs.iter().enumerate() {
@@ -118,8 +116,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
         row_idx += 1;
     }
 
-    // ── Branch info row: repo · branch (vs base) ──
-    // For remote tabs, show full owner/repo slug; tab_name() is compact for the tab bar
     let repo_label = tab
         .remote_repo
         .as_deref()
@@ -174,7 +170,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
             ratatui::style::Style::default().fg(styles::ORANGE()),
         ));
     }
-    // In History mode, show selected commit info
     if tab.mode == DiffMode::History {
         if let Some(ref history) = tab.history {
             if let Some(commit) = history.commits.get(history.selected_commit) {
@@ -185,14 +180,11 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
             }
         }
     }
-    // Last, so a narrow terminal truncates the counts before the merge warning
-    // or the selected commit.
     info_spans.extend(line_stat_spans(&tab.diff_line_stats()));
     let info_bar = Paragraph::new(Line::from(info_spans)).style(panel_bg);
     f.render_widget(info_bar, rows[row_idx]);
     row_idx += 1;
 
-    // ── Modes row: modes (left) + reviewed (right) ──
     let mut modes: Vec<Span> = vec![Span::raw(" ")];
     let visible = tab.visible_modes(&app.config);
     for (i, &vmode) in visible.iter().enumerate() {
@@ -238,7 +230,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
         right.push(Span::raw("  "));
     }
 
-    // Agent command status badges (persistent while running)
     for (name, _label, _is_running) in tab.agent_statuses() {
         let display_name = match name {
             "review" => "Review",
@@ -255,7 +246,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
         right.push(Span::raw("  "));
     }
 
-    // AI badge + panel label
     if tab.ai.has_data() {
         if tab.ai.is_stale {
             let stale_count = tab.ai.stale_files.len();
@@ -321,12 +311,10 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
         right.push(Span::raw("  "));
     }
 
-    // Show conflict status badge when in Conflicts mode
     if tab.mode == DiffMode::Conflicts {
         let total = tab.files.len();
         let unresolved = tab.unresolved_count;
         if unresolved > 0 {
-            // Unresolved conflicts: show unresolved count highlighted in orange
             let unresolved_label = format!(" {} unresolved ", unresolved);
             right.push(Span::styled(
                 unresolved_label,
@@ -335,7 +323,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
                     .bg(styles::ORANGE())
                     .add_modifier(ratatui::style::Modifier::BOLD),
             ));
-            // Show total merge file count in dimmer style
             if total > unresolved {
                 right.push(Span::styled(
                     format!(" / {} ", total),
@@ -343,7 +330,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
                 ));
             }
         } else {
-            // All conflicts resolved: green MERGE badge
             right.push(Span::styled(
                 " MERGE ",
                 ratatui::style::Style::default()
@@ -361,7 +347,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
         right.push(Span::raw("  "));
     }
 
-    // Show filtered reviewed count (yellow) then total reviewed count (blue)
     if let Some((f_reviewed, f_total)) = tab.filtered_reviewed_count() {
         right.push(Span::styled(
             format!("{}/{}", f_reviewed, f_total),
@@ -391,7 +376,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
         ));
     }
 
-    // Memory budget indicator (debug mode)
     if std::env::var("ER_DEBUG").is_ok() {
         let budget = &tab.mem_budget;
         if !right.is_empty() {
@@ -456,7 +440,6 @@ fn build_ai_panel_hints(app: &App) -> Vec<Hint> {
         Hint::new("Enter", " jump "),
     ];
 
-    // Show which column is focused
     let focus_label = match tab.review_focus {
         er_engine::ai::ReviewFocus::Files => " [Files] ",
         er_engine::ai::ReviewFocus::Checklist => " [Checklist] ",
@@ -490,7 +473,6 @@ fn build_history_hints(app: &App) -> Vec<Hint> {
     let h = &app.config.hints;
     let mut hints = Vec::new();
 
-    // Navigation
     if h.navigation {
         hints.push(Hint::new("j/k", " commits "));
         hints.push(Hint::new("n/N", " files "));
@@ -498,7 +480,6 @@ fn build_history_hints(app: &App) -> Vec<Hint> {
         hints.push(Hint::new("/", " search "));
     }
 
-    // Context-sensitive: focused comment actions
     if h.comments {
         if let Some(ref fid) = tab.focused_comment_id {
             if let Some(comment) = tab.ai.find_comment(fid) {
@@ -514,20 +495,17 @@ fn build_history_hints(app: &App) -> Vec<Hint> {
         }
     }
 
-    // Hub triggers
     hints.push(Hint::new("g", " git "));
     hints.push(Hint::new("a", " ai "));
     hints.push(Hint::new("?", " help "));
     hints.push(Hint::new("^q", " quit "));
 
-    // Verbose hints for history mode
     if h.verbose {
         hints.push(Hint::new("e", " edit "));
         hints.push(Hint::new("p", " panel "));
         hints.push(Hint::new("f", " filter "));
     }
 
-    // Show current file in commit if navigating
     if let Some(ref history) = tab.history {
         if !history.commit_files.is_empty() {
             let file_name = history
@@ -544,7 +522,6 @@ fn build_history_hints(app: &App) -> Vec<Hint> {
         }
     }
 
-    // Status indicators
     if !tab.filter_expr.is_empty() {
         hints.push(Hint {
             key: "F:".to_string(),
@@ -567,23 +544,17 @@ fn build_hints(app: &App) -> Vec<Hint> {
     let tab = app.tab();
     let h = &app.config.hints;
 
-    // Delegate to AI panel hints when focus is on the AI Summary panel
     if tab.panel_focus && tab.panel == Some(PanelContent::AiSummary) {
         return build_ai_panel_hints(app);
     }
 
-    // History mode has different hints
     if tab.mode == DiffMode::History {
         return build_history_hints(app);
     }
 
-    // Tour mode has its own hints
     if tab.mode == DiffMode::Tour {
         return build_tour_hints(app);
     }
-
-    // Conflicts mode uses same hint structure as normal mode (staging not applicable)
-    // — fall through to normal hint building below
 
     let mut hints: Vec<Hint> = Vec::new();
 
@@ -592,7 +563,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
     }
 
     if tab.panel.is_some() {
-        // Context: panel open — show panel controls
         if h.navigation {
             hints.push(Hint::new("j/k", " nav "));
             hints.push(Hint::new("n/N", " hunks "));
@@ -604,7 +574,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
         }
         hints.push(Hint::new("p", " close panel "));
 
-        // Context-sensitive: focused comment actions (panel open)
         if h.comments {
             if let Some(ref fid) = tab.focused_comment_id {
                 if let Some(comment) = tab.ai.find_comment(fid) {
@@ -620,7 +589,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
             }
         }
 
-        // Hub triggers — always shown
         hints.push(Hint::new("g", " git "));
         hints.push(Hint::new("a", " ai "));
         hints.push(Hint::new("o", " open "));
@@ -628,7 +596,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
         hints.push(Hint::new("?", " help "));
         hints.push(Hint::new("^q", " quit "));
 
-        // Verbose hints for panel-open mode
         if h.verbose {
             if tab.mode != DiffMode::Staged {
                 hints.push(Hint::new("q", " question "));
@@ -640,7 +607,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
             hints.push(Hint::new("{/}", " panel w "));
         }
     } else {
-        // Default normal mode — essential navigation only
         if h.navigation {
             hints.push(Hint::new("j/k", " nav "));
             hints.push(Hint::new("n/N", " hunks "));
@@ -649,7 +615,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
             hints.push(Hint::new("/", " search "));
         }
 
-        // Staging: the most common workflow keys stay visible
         if h.staging && (tab.mode == DiffMode::Unstaged || tab.mode == DiffMode::Staged) {
             hints.push(Hint::new("s", " stage "));
         }
@@ -657,7 +622,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
             hints.push(Hint::new("c", " commit "));
         }
 
-        // Context-sensitive: focused comment actions
         if h.comments {
             if let Some(ref fid) = tab.focused_comment_id {
                 if let Some(comment) = tab.ai.find_comment(fid) {
@@ -673,7 +637,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
             }
         }
 
-        // Hub triggers — always shown
         hints.push(Hint::new("g", " git "));
         hints.push(Hint::new("a", " ai "));
         hints.push(Hint::new("o", " open "));
@@ -681,7 +644,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
         hints.push(Hint::new("?", " help "));
         hints.push(Hint::new("^q", " quit "));
 
-        // Verbose hints — additional keybinds beyond hub triggers
         if h.verbose {
             if tab.mode != DiffMode::Staged {
                 hints.push(Hint::new("q", " question "));
@@ -696,7 +658,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
             if tab.ai.has_data() {
                 hints.push(Hint::new("A", " AI toggle "));
             }
-            // Show comment navigation hints when current file has comments
             if let Some(file) = tab.files.get(tab.selected_file) {
                 let has_comments = tab.ai.file_question_count(&file.path) > 0
                     || tab.ai.file_note_count(&file.path) > 0
@@ -715,7 +676,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
         }
     }
 
-    // Status indicators always shown
     if !tab.filter_expr.is_empty() {
         hints.push(Hint {
             key: "F:".to_string(),
@@ -748,12 +708,11 @@ fn build_hints(app: &App) -> Vec<Hint> {
 fn pack_hint_lines(hints: &[Hint], width: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     let mut current_spans: Vec<Span<'static>> = Vec::new();
-    let mut current_w: usize = 1; // leading space
+    let mut current_w: usize = 1;
 
     for hint in hints {
         let hw = hint.width();
         if current_w + hw > width && !current_spans.is_empty() {
-            // Wrap to next line
             lines.push(Line::from(current_spans));
             current_spans = Vec::new();
             current_w = 1;
@@ -767,14 +726,12 @@ fn pack_hint_lines(hints: &[Hint], width: usize) -> Vec<Line<'static>> {
         current_spans.push(Span::styled(
             hint.label.clone(),
             if hint.key.is_empty() {
-                // Indicator style (search, unreviewed)
                 if hint.label.contains("search") {
                     ratatui::style::Style::default().fg(styles::YELLOW())
                 } else {
                     ratatui::style::Style::default().fg(styles::PURPLE())
                 }
             } else if hint.key == "F:" {
-                // Filter expression indicator — yellow accent
                 ratatui::style::Style::default().fg(styles::YELLOW())
             } else {
                 ratatui::style::Style::default().fg(styles::DIM())
@@ -863,7 +820,6 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, app: &App) {
         InputMode::Comment => {
             let is_question = tab.comment_type == er_engine::ai::CommentType::Question;
             let is_note = tab.comment_type == er_engine::ai::CommentType::Note;
-            // Questions and notes share the yellow accent; GitHub comments are cyan.
             let yellow_kind = is_question || is_note;
             let is_reply = tab.comment_reply_to.is_some();
             let is_finding_reply = tab.comment_finding_ref.is_some();
@@ -896,7 +852,6 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, app: &App) {
                 format!("{}:h{}", file_short, tab.comment_hunk + 1)
             };
 
-            // Split: 1 row header, rest textarea
             let rows = ratatui::layout::Layout::default()
                 .direction(ratatui::layout::Direction::Vertical)
                 .constraints([
@@ -905,7 +860,6 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, app: &App) {
                 ])
                 .split(area);
 
-            // Header row
             let dim = ratatui::style::Style::default().fg(styles::DIM());
             let mut header_spans = vec![
                 Span::styled(
@@ -936,7 +890,6 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, app: &App) {
             let header = Paragraph::new(Line::from(header_spans)).style(panel_bg);
             f.render_widget(header, rows[0]);
 
-            // Textarea
             f.render_widget(&tab.comment_textarea, rows[1]);
         }
         InputMode::Filter => {
@@ -1094,8 +1047,6 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, app: &App) {
                 .constraints(constraints)
                 .split(area);
 
-            // rows has exactly row_count slots; the break below guards against
-            // pack_hint_lines producing more lines than were budgeted at layout time.
             for (i, line) in lines.into_iter().enumerate() {
                 if i >= rows.len() {
                     break;
@@ -1165,8 +1116,6 @@ pub fn render_config_error_banner(f: &mut Frame, area: Rect, message: &str) {
 mod tests {
     use super::*;
 
-    // ── spans_width ──
-
     #[test]
     fn spans_width_correct_counting() {
         let spans = vec![Span::raw("hello"), Span::raw(" "), Span::raw("world")];
@@ -1178,8 +1127,6 @@ mod tests {
         let spans: Vec<Span> = vec![];
         assert_eq!(spans_width(&spans), 0);
     }
-
-    // ── line_stat_spans ──
 
     /// The counts render last on the branch row, so a narrow terminal cuts
     /// them before the merge warning.
@@ -1244,8 +1191,6 @@ mod tests {
         assert!(line_stat_spans(&stats_of(&[])).is_empty());
     }
 
-    // ── pack_hint_lines ──
-
     #[test]
     fn pack_hint_lines_fits_in_one_line() {
         let hints = vec![Hint::new("j/k", " nav "), Hint::new("n/N", " hunks ")];
@@ -1263,7 +1208,6 @@ mod tests {
             Hint::new("!", " unreviewed "),
             Hint::new(",", " settings "),
         ];
-        // Total width of all hints > 20 chars, so they should wrap
         let lines = pack_hint_lines(&hints, 20);
         assert!(lines.len() > 1);
     }
@@ -1275,11 +1219,9 @@ mod tests {
         assert_eq!(lines.len(), 1);
     }
 
-    // ── Hint::width ──
-
     #[test]
     fn hint_width_includes_key_and_label() {
         let hint = Hint::new("j/k", " nav ");
-        assert_eq!(hint.width(), 8); // "j/k" (3) + " nav " (5)
+        assert_eq!(hint.width(), 8);
     }
 }

@@ -12,7 +12,6 @@ pub struct Theme {
     )]
     pub name: String,
 
-    // Background layer
     /// Canvas beneath the app frame — one step deeper than `bg`.
     pub ground: Color,
     pub bg: Color,
@@ -22,13 +21,11 @@ pub struct Theme {
     /// Hairline divider, fainter than `border`.
     pub line: Color,
 
-    // Text layer
     pub text: Color,
     pub text_bright: Color,
     pub text_dim: Color,
     pub text_muted: Color,
 
-    // Accent layer
     pub blue: Color,
     pub cyan: Color,
     pub green: Color,
@@ -37,22 +34,17 @@ pub struct Theme {
     pub purple: Color,
     pub orange: Color,
 
-    // Annotation kinds — the same mapping `cssVarsFor` emits in themes.ts
-    // (ADR 0030): no two kinds share a hue, and a finding never wears a
-    // question's colour.
     pub comment: Color,
     pub question: Color,
     pub note: Color,
     pub finding: Color,
 
-    // Diff layer
     pub add_bg: Color,
     pub add_text: Color,
     pub del_bg: Color,
     pub del_text: Color,
     pub hunk_bg: Color,
 
-    // Interactive layer
     pub line_cursor_bg: Color,
     pub selected_bg: Color,
     pub finding_bg: Color,
@@ -61,7 +53,6 @@ pub struct Theme {
     pub inline_comment_bg: Color,
     pub comment_focus_bg: Color,
 
-    // Status layer
     pub stale: Color,
     pub watched_text: Color,
     pub watched_muted: Color,
@@ -70,7 +61,6 @@ pub struct Theme {
     pub relocated_indicator: Color,
     pub lost_indicator: Color,
 
-    // Syntax highlighting
     #[expect(
         clippy::struct_field_names,
         reason = "the name of a syntect theme, which is not this struct"
@@ -81,15 +71,6 @@ pub struct Theme {
     /// follows every theme without new hex.
     pub commit_series: [Color; 6],
 }
-
-// ─────────────────────────────────────────────────────────────────────────
-// Token system — mirrors the design source of truth (`theme-tokens.js`).
-//
-// Each theme is a pure data swap of role tokens; every interactive/status
-// color the TUI needs that isn't a raw design token is *derived* from the
-// tokens below (alpha-composited over the canvas), so adding or editing a
-// theme touches data alone — matching the design's token philosophy.
-// ─────────────────────────────────────────────────────────────────────────
 
 /// Raw role tokens for one theme. Hex strings mirror `theme-tokens.js`.
 /// `line2` may carry an 8-digit alpha suffix (e.g. `ffffff26`).
@@ -302,7 +283,6 @@ pub fn theme_by_name(name: &str) -> Option<Theme> {
         "contrast-dark" => Some(contrast_dark()),
         "contrast-light" => Some(contrast_light()),
 
-        // Backward-compat aliases for the retired theme set.
         "ocean-depth" => Some(graphite()),
         "moonlight" => Some(slate()),
         "high-contrast" => Some(contrast_dark()),
@@ -329,8 +309,6 @@ pub fn available_themes() -> Vec<&'static str> {
         "contrast-light",
     ]
 }
-
-// ── DARK ──────────────────────────────────────────────────────────────────
 
 /// Graphite — neutral near-black. The signature default.
 pub fn graphite() -> Theme {
@@ -432,8 +410,6 @@ pub fn ember() -> Theme {
     })
 }
 
-// ── LIGHT ─────────────────────────────────────────────────────────────────
-
 /// Paper — a genuinely warm white, no blue cast.
 pub fn paper() -> Theme {
     build(&Tokens {
@@ -483,8 +459,6 @@ pub fn daylight() -> Theme {
         syntect: "base16-ocean.light",
     })
 }
-
-// ── ACCESSIBILITY ───────────────────────────────────────────────────────────
 
 /// Contrast Dark — pure black, AAA text, vivid semantics.
 pub fn contrast_dark() -> Theme {
@@ -570,8 +544,6 @@ mod tests {
     #[test]
     fn available_themes_returns_all() {
         let names = available_themes();
-        // Exact ordered list from the const registry — a renamed or duplicated
-        // entry keeping the count at 8 would fail this.
         assert_eq!(
             names,
             vec![
@@ -602,7 +574,6 @@ mod tests {
 
     #[test]
     fn legacy_theme_names_alias_to_new_themes() {
-        // Old config values must keep resolving after the rebrand.
         assert_eq!(theme_by_name("ocean-depth").unwrap().name, "graphite");
         assert_eq!(theme_by_name("moonlight").unwrap().name, "slate");
         assert_eq!(
@@ -616,14 +587,12 @@ mod tests {
 
     #[test]
     fn set_and_get_roundtrip() {
-        // Static state is shared across tests; use distinct values.
         set_theme(daylight());
         assert_eq!(current().name, "daylight");
 
         set_theme_by_name("contrast-dark");
         assert_eq!(current().name, "contrast-dark");
 
-        // Restore default so other tests are unaffected.
         set_theme_by_name("graphite");
         assert_eq!(current().name, "graphite");
     }
@@ -631,7 +600,6 @@ mod tests {
     #[test]
     fn graphite_token_derivation() {
         let t = graphite();
-        // Direct tokens.
         assert_eq!(t.bg, Color::Rgb(0x0b, 0x0b, 0x0d));
         assert_eq!(t.surface, Color::Rgb(0x16, 0x16, 0x1a));
         assert_eq!(t.panel, Color::Rgb(0x1d, 0x1d, 0x22));
@@ -642,17 +610,14 @@ mod tests {
         assert_eq!(t.blue, Color::Rgb(0x5f, 0x9c, 0xea));
         assert_eq!(t.green, Color::Rgb(0x46, 0xbd, 0x6c));
         assert_eq!(t.red, Color::Rgb(0xef, 0x5f, 0x5b));
-        // Border = line2 (#ffffff26 = white @ 0.149) composited over bg.
         assert_eq!(t.border, Color::Rgb(47, 47, 49));
-        assert_eq!(t.selected_bg, Color::Rgb(0x28, 0x28, 0x2f)); // bg3
+        assert_eq!(t.selected_bg, Color::Rgb(0x28, 0x28, 0x2f));
         assert_eq!(t.syntect_theme, "OneHalfDark");
     }
 
     #[test]
     fn ground_line_and_commit_series_derive_from_anchors() {
         let g = graphite();
-        // Same numbers are pinned in desktop-ui/src/lib/themes.test.ts, so a
-        // derivation changed on one side alone fails there (ADR 0030).
         assert_eq!(g.ground, Color::Rgb(6, 6, 7));
         assert_eq!(g.line, Color::Rgb(31, 31, 33));
         assert_eq!(
@@ -669,8 +634,6 @@ mod tests {
 
     #[test]
     fn annotation_kinds_match_the_desktop_mapping() {
-        // Mirrors cssVarsFor in desktop-ui/src/lib/themes.ts and its test
-        // (ADR 0030): comment blue, question purple, note amber, finding cyan.
         for t in [
             graphite(),
             slate(),

@@ -14,29 +14,22 @@ pub fn handle_normal_input(
     watch_tx: &mpsc::Sender<WatchEvent>,
     watcher: &mut Option<FileWatcher>,
 ) -> Result<()> {
-    // ── Global keys: work in all view modes including AiReview ──
-
     match key.code {
-        // Quit (Ctrl+q)
         KeyCode::Char('q') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.should_quit = true;
             return Ok(());
         }
 
-        // Personal question on current line (q)
         KeyCode::Char('q') => {
             app.start_comment(er_engine::ai::CommentType::Question);
             return Ok(());
         }
 
-        // Mode switching — dynamic tab numbers based on visible modes
         KeyCode::Char(c @ '1'..='9') => {
             let idx = (c as usize) - ('1' as usize);
             let visible = app.tab().visible_modes(&app.config);
             if let Some(&mode) = visible.get(idx) {
                 if mode == DiffMode::PrDiff {
-                    // Only enter PrDiff when not already there (avoids re-fetching refs
-                    // on a remote tab that is already in PrDiff from construction).
                     if app.tab().mode != DiffMode::PrDiff {
                         if let Err(e) = app.tab_mut().enter_pr_diff() {
                             app.notify(&format!("PR diff unavailable: {}", e));
@@ -48,7 +41,6 @@ pub fn handle_normal_input(
             }
             return Ok(());
         }
-        // Toggle mtime sort (works in any mode)
         KeyCode::Char('m') => {
             let tab = app.tab_mut();
             tab.sort_by_mtime = !tab.sort_by_mtime;
@@ -62,14 +54,12 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Reload/refresh diff
         KeyCode::Char('R') => {
             app.tab_mut().refresh_diff()?;
             app.notify("Refreshed");
             return Ok(());
         }
 
-        // Toggle watch mode
         KeyCode::Char('w') => {
             if app.tab().is_remote() {
                 app.notify("Watch not available in remote mode");
@@ -96,7 +86,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Open in editor (or edit focused comment if own top-level)
         KeyCode::Char('e') => {
             if let Some(id) = app.tab().focused_comment_id.clone() {
                 if let Some(comment) = app.tab().ai.find_comment(&id) {
@@ -114,7 +103,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Unified hint jumping across files (Shift+J / Shift+K)
         KeyCode::Char('J') => {
             app.prev_hint();
             return Ok(());
@@ -123,7 +111,6 @@ pub fn handle_normal_input(
             app.next_hint();
             return Ok(());
         }
-        // AI finding jumping across files (Ctrl+j / Ctrl+k)
         KeyCode::Char('k') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.next_finding();
             return Ok(());
@@ -132,7 +119,6 @@ pub fn handle_normal_input(
             app.prev_finding();
             return Ok(());
         }
-        // Delete watched file in Hidden mode
         KeyCode::Char('x')
             if key.modifiers == KeyModifiers::NONE && app.tab().mode == DiffMode::Hidden =>
         {
@@ -144,7 +130,6 @@ pub fn handle_normal_input(
             }
             return Ok(());
         }
-        // Delete focused comment (after J/K jump) — only if deletable
         KeyCode::Char('x')
             if key.modifiers == KeyModifiers::NONE && app.tab().focused_comment_id.is_some() =>
         {
@@ -159,7 +144,6 @@ pub fn handle_normal_input(
             }
             return Ok(());
         }
-        // Reply to focused comment/question or finding
         KeyCode::Char('r') => {
             if let Some(id) = app.tab().focused_comment_id.clone() {
                 if let Some(comment) = app.tab().ai.find_comment(&id) {
@@ -172,7 +156,6 @@ pub fn handle_normal_input(
             }
             return Ok(());
         }
-        // Cleanup AI sidecar files
         KeyCode::Char('z') if key.modifiers == KeyModifiers::NONE => {
             if app.tab().is_remote() {
                 return Ok(());
@@ -193,7 +176,6 @@ pub fn handle_normal_input(
             app.close_tab();
             return Ok(());
         }
-        // Tab switching ([ / ])
         KeyCode::Char(']') => {
             app.next_tab();
             return Ok(());
@@ -203,13 +185,11 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Repo overlays
         KeyCode::Char('o') => {
             app.open_open_hub();
             return Ok(());
         }
 
-        // Toggle watched files section visibility
         KeyCode::Char('W') => {
             let tab = app.tab_mut();
             if tab.watched_config.paths.is_empty() {
@@ -228,7 +208,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Resize file tree panel (</>)
         KeyCode::Char('<') => {
             let w = app.last_terminal_width;
             app.tab_mut().resize_file_tree(-2, w);
@@ -240,7 +219,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Resize side panel ({/})
         KeyCode::Char('{') => {
             let w = app.last_terminal_width;
             app.tab_mut().resize_panel(-4, w);
@@ -255,13 +233,10 @@ pub fn handle_normal_input(
         _ => {}
     }
 
-    // ── Panel focused: route navigation keys to the appropriate panel handler ──
     if app.tab().panel_focus && app.tab().panel.is_some() {
         if app.tab().panel == Some(PanelContent::AiSummary) {
             return handle_ai_review_input(app, key);
         }
-        // FileDetail: j/k navigate findings when the current file has any; fall back to scroll.
-        // PrOverview / other panels: always scroll.
         let has_findings = app.tab().panel == Some(PanelContent::FileDetail)
             && app
                 .tab()
@@ -301,11 +276,9 @@ pub fn handle_normal_input(
         }
     }
 
-    // ── Shared feature keys: work in all diff modes including History ──
     let mode = app.tab().mode;
 
     match key.code {
-        // Search
         KeyCode::Char('/') => {
             app.input_mode = InputMode::Search;
             let tab = app.tab_mut();
@@ -314,27 +287,22 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Filter
         KeyCode::Char('f') => {
             app.input_mode = InputMode::Filter;
-            // Pre-populate with current expression for editing
             app.tab_mut().filter_input = app.tab().filter_expr.clone();
             return Ok(());
         }
 
-        // Filter history
         KeyCode::Char('F') => {
             app.open_filter_history();
             return Ok(());
         }
 
-        // Open config hub overlay
         KeyCode::Char(',') => {
             app.open_config_hub();
             return Ok(());
         }
 
-        // Toggle AI findings layer (A)
         KeyCode::Char('A') => {
             app.tab_mut().toggle_layer_ai();
             let on = app.tab().layers.show_ai_findings;
@@ -346,12 +314,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Stop every running agent command (Ctrl+x).
-        //
-        // All of them rather than a chosen one: the Agent Log panel lists
-        // running commands but is not focusable, so there is no selection to
-        // act on. In practice a tab runs one command at a time; if that stops
-        // being true this wants a focusable list instead of a broader hammer.
         KeyCode::Char('x') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             let runs = app.running_commands();
             let count = runs.len();
@@ -366,7 +328,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Push current branch to remote (Staged mode only)
         KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             if app.tab().mode == DiffMode::Staged && !app.tab().is_remote() {
                 app.input_mode = InputMode::Confirm(ConfirmAction::Push);
@@ -374,13 +335,11 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Toggle context panel (p) — cycles through panel states
         KeyCode::Char('p') => {
             app.tab_mut().toggle_panel();
             return Ok(());
         }
 
-        // Tab: resume comment draft, or toggle split/panel focus
         KeyCode::Tab => {
             if app.has_comment_draft() {
                 app.resume_comment();
@@ -403,7 +362,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // In Staged mode, c = commit; otherwise c = GitHub comment
         KeyCode::Char('c') => {
             if app.tab().mode == DiffMode::Staged {
                 app.start_commit();
@@ -413,7 +371,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Toggle comment layer visibility (C)
         KeyCode::Char('C') => {
             app.tab_mut().toggle_layer_comments();
             let on = app.tab().layers.show_github_comments;
@@ -425,7 +382,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Toggle question layer visibility (Q)
         KeyCode::Char('Q') => {
             app.tab_mut().toggle_layer_questions();
             let on = app.tab().layers.show_questions;
@@ -437,7 +393,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Toggle hide resolved comments (X)
         KeyCode::Char('X') => {
             app.tab_mut().toggle_hide_resolved();
             let on = app.tab().layers.hide_resolved;
@@ -449,9 +404,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Cycle the confidence gate (T). Tightening it is only meaningful once
-        // an arbiter has graded the diff, so the message says which mode the
-        // review is in rather than leaving the behaviour change silent.
         KeyCode::Char('T') => {
             let graded = app.tab().ai.arbiter_effect.graded();
             let next = app.tab_mut().cycle_min_trust();
@@ -467,43 +419,36 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // GitHub comment sync (pull)
         KeyCode::Char('G') => {
             sync_github_comments(app)?;
             return Ok(());
         }
 
-        // Toggle context panel backward (P) — cycles through panel states in reverse
         KeyCode::Char('P') => {
             app.tab_mut().toggle_panel_reverse();
             return Ok(());
         }
 
-        // AI modal hub (a)
         KeyCode::Char('a') => {
             app.open_ai_hub();
             return Ok(());
         }
 
-        // Git modal hub (g)
         KeyCode::Char('g') => {
             app.open_git_hub();
             return Ok(());
         }
 
-        // Verify modal hub (v)
         KeyCode::Char('v') => {
             app.open_verify_hub();
             return Ok(());
         }
 
-        // Help modal hub (?)
         KeyCode::Char('?') => {
             app.open_help_hub();
             return Ok(());
         }
 
-        // Expand/compact toggle for compacted files (no-op in History — commit files aren't compacted)
         KeyCode::Enter => {
             let is_compacted = app.tab().selected_diff_file().is_some_and(|f| f.compacted);
             if is_compacted {
@@ -512,7 +457,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Expand / collapse context lines for current file
         KeyCode::Char('+' | '=') => {
             if app.tab().is_remote() {
                 app.notify("Context expansion not available in remote mode");
@@ -530,7 +474,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Clear search first, then filter (History gains filter-clear, which is correct)
         KeyCode::Esc => {
             if !app.tab().search_query.is_empty() {
                 let tab = app.tab_mut();
@@ -543,14 +486,12 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Stage/unstage file (or update snapshot for watched files) — not meaningful in History or remote mode
         KeyCode::Char('s')
             if !matches!(mode, DiffMode::History | DiffMode::Tour)
                 && !app.tab().is_remote()
                 && key.modifiers == KeyModifiers::NONE =>
         {
             if app.tab().selected_watched.is_some() {
-                // Update snapshot for watched file
                 if app.tab().watched_config.diff_mode == "snapshot" {
                     match app.tab_mut().update_watched_snapshot() {
                         Ok(()) => app.notify("Snapshot updated"),
@@ -565,20 +506,16 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Toggle unreviewed-only filter — not meaningful in History/Tour
         KeyCode::Char('!') if !matches!(mode, DiffMode::History | DiffMode::Tour) => {
             app.toggle_unreviewed_filter();
             return Ok(());
         }
 
-        // Toggle reviewed — review tracking is per-branch, not meaningful in History.
-        // Tour handles `space` in its own handler (operates on the tour file list).
         KeyCode::Char(' ') if !matches!(mode, DiffMode::History | DiffMode::Tour) => {
             app.toggle_reviewed()?;
             return Ok(());
         }
 
-        // Jump to next unreviewed file — not meaningful in History/Tour
         KeyCode::Char('U')
             if !matches!(mode, DiffMode::History | DiffMode::Tour)
                 && key.modifiers == KeyModifiers::NONE =>
@@ -587,7 +524,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Copy hub — offers full file, path, hunk, or line copy options
         KeyCode::Char('y')
             if !matches!(mode, DiffMode::History | DiffMode::Tour)
                 && key.modifiers == KeyModifiers::NONE =>
@@ -596,7 +532,6 @@ pub fn handle_normal_input(
             return Ok(());
         }
 
-        // Export picker — multiselect annotation kinds to clipboard
         KeyCode::Char('E')
             if !matches!(mode, DiffMode::History | DiffMode::Tour)
                 && key.modifiers.contains(KeyModifiers::SHIFT) =>
@@ -608,20 +543,15 @@ pub fn handle_normal_input(
         _ => {}
     }
 
-    // ── History mode: route to dedicated handler (pure navigation only) ──
     if mode == DiffMode::History {
         return handle_history_input(app, key);
     }
 
-    // ── Tour mode: route to dedicated handler ──
     if mode == DiffMode::Tour {
         return handle_tour_input(app, key);
     }
 
-    // ── Non-History navigation keys ──
-
     match key.code {
-        // File navigation
         KeyCode::Char('j') => {
             app.tab_mut().prev_file();
             let threshold = app.config.display.auto_context_threshold;
@@ -633,8 +563,6 @@ pub fn handle_normal_input(
             app.tab_mut().maybe_auto_expand_context(threshold);
         }
 
-        // Line/comment navigation (arrow keys: comments when focused, else lines)
-        // Shift+arrow extends selection, plain arrow clears it
         KeyCode::Down if key.modifiers.contains(KeyModifiers::SHIFT) => {
             let tab = app.tab_mut();
             if tab.selection_anchor.is_none() {
@@ -677,11 +605,9 @@ pub fn handle_normal_input(
             app.tab_mut().prev_line();
         }
 
-        // Hunk navigation
         KeyCode::Char('n') => app.tab_mut().next_hunk(),
         KeyCode::Char('N') => app.tab_mut().prev_hunk(),
 
-        // Horizontal scroll (for long lines)
         KeyCode::Char('l') | KeyCode::Right => {
             if app.split_diff_active(&app.config.clone()) {
                 app.tab_mut().scroll_right_split();
@@ -707,7 +633,6 @@ pub fn handle_normal_input(
             app.tab_mut().h_scroll = 0;
         }
 
-        // Scroll — routes to panel when panel is focused
         KeyCode::Char('d')
             if key.modifiers == KeyModifiers::NONE
                 || key.modifiers.contains(KeyModifiers::CONTROL) =>
@@ -752,7 +677,6 @@ pub fn handle_normal_input(
 
 pub fn handle_ai_review_input(app: &mut App, key: KeyEvent) -> Result<()> {
     match key.code {
-        // Navigation within focused column
         KeyCode::Char('k') | KeyCode::Down => {
             app.tab_mut().review_next();
         }
@@ -760,7 +684,6 @@ pub fn handle_ai_review_input(app: &mut App, key: KeyEvent) -> Result<()> {
             app.tab_mut().review_prev();
         }
 
-        // Switch focus between left/right columns
         KeyCode::Tab
         | KeyCode::Char('l' | 'h')
         | KeyCode::Right
@@ -774,17 +697,14 @@ pub fn handle_ai_review_input(app: &mut App, key: KeyEvent) -> Result<()> {
             };
         }
 
-        // Toggle checklist item
         KeyCode::Char(' ') => {
             app.review_toggle_checklist()?;
         }
 
-        // Jump to file
         KeyCode::Enter => {
             app.review_jump_to_file();
         }
 
-        // Scroll — routes to focused column's scroll offset
         KeyCode::Char('d')
             if key.modifiers == KeyModifiers::NONE
                 || key.modifiers.contains(KeyModifiers::CONTROL) =>
@@ -800,7 +720,6 @@ pub fn handle_ai_review_input(app: &mut App, key: KeyEvent) -> Result<()> {
         KeyCode::PageDown => ai_review_scroll(app, 20, true),
         KeyCode::PageUp => ai_review_scroll(app, 20, false),
 
-        // Esc closes panel focus
         KeyCode::Esc => {
             app.tab_mut().panel_focus = false;
         }
@@ -812,9 +731,7 @@ pub fn handle_ai_review_input(app: &mut App, key: KeyEvent) -> Result<()> {
 
 pub fn handle_history_input(app: &mut App, key: KeyEvent) -> Result<()> {
     match key.code {
-        // Commit navigation (left panel)
         KeyCode::Char('k') => {
-            // Check if at the end and need to load more
             let at_end = app
                 .tab()
                 .history
@@ -830,15 +747,12 @@ pub fn handle_history_input(app: &mut App, key: KeyEvent) -> Result<()> {
             app.tab_mut().history_prev_commit();
         }
 
-        // File navigation within commit diff (n/N)
         KeyCode::Char('n') => app.tab_mut().history_next_file(),
         KeyCode::Char('N') => app.tab_mut().history_prev_file(),
 
-        // Line navigation (arrows)
         KeyCode::Down => app.tab_mut().history_next_line(),
         KeyCode::Up => app.tab_mut().history_prev_line(),
 
-        // Horizontal scroll
         KeyCode::Char('l') | KeyCode::Right => app.tab_mut().history_scroll_right(8),
         KeyCode::Char('h') | KeyCode::Left => app.tab_mut().history_scroll_left(8),
         KeyCode::Home => {
@@ -847,7 +761,6 @@ pub fn handle_history_input(app: &mut App, key: KeyEvent) -> Result<()> {
             }
         }
 
-        // Scroll
         KeyCode::Char('d')
             if key.modifiers == KeyModifiers::NONE
                 || key.modifiers.contains(KeyModifiers::CONTROL) =>
@@ -870,19 +783,15 @@ pub fn handle_history_input(app: &mut App, key: KeyEvent) -> Result<()> {
 
 pub fn handle_tour_input(app: &mut App, key: KeyEvent) -> Result<()> {
     match key.code {
-        // Pillar navigation (left panel) — k next, j prev (matches History).
         KeyCode::Char('k') => app.tab_mut().tour_next_pillar(),
         KeyCode::Char('j') => app.tab_mut().tour_prev_pillar(),
 
-        // File navigation within the tour (n/N)
         KeyCode::Char('n') => app.tab_mut().tour_next_file(),
         KeyCode::Char('N') => app.tab_mut().tour_prev_file(),
 
-        // Line navigation (arrows)
         KeyCode::Down => app.tab_mut().tour_next_line(),
         KeyCode::Up => app.tab_mut().tour_prev_line(),
 
-        // Horizontal scroll
         KeyCode::Char('l') | KeyCode::Right => app.tab_mut().tour_scroll_right(8),
         KeyCode::Char('h') | KeyCode::Left => app.tab_mut().tour_scroll_left(8),
         KeyCode::Home => {
@@ -891,7 +800,6 @@ pub fn handle_tour_input(app: &mut App, key: KeyEvent) -> Result<()> {
             }
         }
 
-        // Vertical scroll (u/d page through all files; pillars switch as you go)
         KeyCode::Char('d')
             if key.modifiers == KeyModifiers::NONE
                 || key.modifiers.contains(KeyModifiers::CONTROL) =>
@@ -907,10 +815,8 @@ pub fn handle_tour_input(app: &mut App, key: KeyEvent) -> Result<()> {
         KeyCode::PageDown => app.tab_mut().tour_scroll_down(20),
         KeyCode::PageUp => app.tab_mut().tour_scroll_up(20),
 
-        // Toggle reviewed for the current file
         KeyCode::Char(' ') => app.tab_mut().tour_toggle_reviewed(),
 
-        // Bulk-review the whole pillar
         KeyCode::Char('b') => {
             app.tab_mut().tour_bulk_review_pillar();
             app.notify("Reviewed all files in pillar");
@@ -924,8 +830,6 @@ pub fn handle_tour_input(app: &mut App, key: KeyEvent) -> Result<()> {
 pub(super) fn ai_review_scroll(app: &mut App, amount: u16, down: bool) {
     let tab = app.tab_mut();
     if down {
-        // Cap at 4096 — panel content is never this long and ratatui does not
-        // clamp scroll internally (it renders blank lines past the content end).
         tab.panel_scroll = tab.panel_scroll.saturating_add(amount).min(4096);
     } else {
         tab.panel_scroll = tab.panel_scroll.saturating_sub(amount);
