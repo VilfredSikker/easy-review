@@ -6,13 +6,9 @@
   interface Props {
     label?: string;
     description?: string;
-    /** `col` stacks the control under the label; `tight` is the inbox matrix density. */
     layout?: "row" | "col" | "tight";
     monoLabel?: boolean;
-    /** Controls the row carries that a reader might search for, such as a
-     *  button's label. */
     keywords?: string[];
-    /** Ignore the search: rows that are part of another row's control (an add form). */
     always?: boolean;
     labelSlot?: Snippet;
     children?: Snippet;
