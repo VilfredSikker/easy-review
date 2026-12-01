@@ -26,11 +26,8 @@
   const arenaRun = $derived(latestArenaRun(snap));
   const exportCount = $derived(exportOptions.itemCount);
 
-  // The branch bar's copy buttons, which the top bar left without a home.
-  // ⌘-click goes one step further than copying: reveal the worktree, open the PR.
   const branch = $derived(resolveContextIdentity(snap).branch);
   const activeTab = $derived(snap?.tabs.find((t) => t.is_active) ?? snap?.tabs[snap?.active_tab ?? 0]);
-  // A remote PR tab has no checkout, so there is no path to offer.
   const worktree = $derived(resolveTabRoot(snap, activeTab) || null);
   const prUrl = $derived(resolveActivePrUrl(snap));
   const prNumber = $derived(resolveActivePrNumber(snap));

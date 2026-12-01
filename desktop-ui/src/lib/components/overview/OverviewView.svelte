@@ -34,8 +34,6 @@
   const header = $derived(overviewHeader(snap));
   const github = $derived(snap ? githubStatusForActiveTab(snap) : null);
   const ai = $derived(snap?.ai ?? null);
-  // OverviewLinks draws nothing without links; asking first keeps its block's
-  // spacing from leaving a gap.
   const hasLinks = $derived(
     !!github &&
       extractPrLinks({
@@ -46,12 +44,7 @@
         number: github.number,
       }).length > 0,
   );
-  // Triage, risks, findings and tour belong to the view that made them
-  // (ADR 0004); with this view's bucket empty and the other's not, one card
-  // says where they are instead of four empty sections.
   const bucketEmpty = $derived(emptyBucketCopy(snap) !== null);
-  // AgentOutputCard reads the live snapshot and draws nothing while idle; the
-  // same test here keeps its wrapper's margin from leaving a gap.
   const hasAgentActivity = $derived(
     (app.snapshot?.agent_commands?.length ?? 0) > 0 || (app.snapshot?.agent_log?.length ?? 0) > 0,
   );
@@ -121,7 +114,6 @@
       {:else}
         <div id={overviewSectionId("triage")} class="mt-8 grid scroll-mt-4 gap-3">
           {#if ai?.triage}
-            <!-- Folds from its own header, so it takes no second chevron. -->
             <TriageCard triage={ai.triage} />
           {:else}
             <OverviewSection name="triage" title="Triage">
@@ -131,8 +123,6 @@
               </p>
             </OverviewSection>
           {/if}
-          <!-- The TUI shows the checklist whenever the AI panel is up, with a
-               fallback when the bucket has none; same gate here. -->
           {#if ai && (ai.checklist || ai.has_review_json)}
             <OverviewSection name="checklist" title="Checklist" card>
               <ChecklistCard checklist={ai.checklist} />
@@ -168,10 +158,6 @@
         </OverviewSection>
       {/if}
 
-      <!-- The active tab's agent commands and log, which the old Triage tab
-           carried. Outside the bucket gate: a run in flight belongs to the
-           tab, not to one view's artifacts. Last and folded by default: it is
-           for when something went wrong, not part of reading the change. -->
       {#if hasAgentActivity}
         <OverviewSection name="agent-output" title="Agent output" defaultOpen={false} class="mt-8">
           <AgentOutputCard />

@@ -25,8 +25,6 @@ function holdings(other: OtherBucketSnapshot): string[] {
         : "a review with no findings",
     );
   }
-  // A shared tour is this view's tour too (ADR 0025); listing it as "over
-  // there" would say it is missing here.
   if (other.pillar_count > 0 && !other.tour_shared) parts.push(`a ${other.pillar_count}-pillar tour`);
   return parts;
 }

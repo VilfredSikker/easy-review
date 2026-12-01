@@ -6,8 +6,6 @@ import { filesByPillar } from "$lib/pillarFiles";
 import { baseName } from "$lib/shortFileName";
 import { reviewFlowControls } from "$lib/reviewFlow";
 
-// ── Header ──────────────────────────────────────────────────────────────────
-
 export interface OverviewHeader {
   title: string;
   prNumber: number | null;
@@ -42,8 +40,6 @@ export function overviewHeader(snap: AppSnapshot | null): OverviewHeader {
   };
 }
 
-// ── Status ──────────────────────────────────────────────────────────────────
-
 export interface PrStatus {
   label: string;
   tone: MergeBoxTone;
@@ -67,8 +63,6 @@ export function prStatus(github: GithubStatusSnapshot): PrStatus {
   return { label: `Open${verdict}`, tone: model.tone };
 }
 
-// ── Checks ──────────────────────────────────────────────────────────────────
-
 export type CheckState = "ok" | "pend" | "fail" | "neutral";
 
 export interface CheckRow {
@@ -91,7 +85,6 @@ export function formatDuration(secs: number): string {
   return `${h}h ${Math.floor((s % 3600) / 60)}m`;
 }
 
-// `gh pr checks` spells conclusions either way, as countChecks notes.
 function checkState(c: CheckSummary): CheckState {
   if (c.status === "PENDING") return "pend";
   if (c.conclusion === "SUCCESS" || c.conclusion === "pass") return "ok";
@@ -99,7 +92,6 @@ function checkState(c: CheckSummary): CheckState {
   return "neutral";
 }
 
-// A deploy preview has no duration, only status text such as "Ready".
 function checkDetail(c: CheckSummary, state: CheckState): string {
   if (state === "pend") return "pending";
   if (c.duration_secs != null) return formatDuration(c.duration_secs);
@@ -117,8 +109,6 @@ export function checkRows(checks: readonly CheckSummary[]): CheckRow[] {
     .sort((a, b) => ORDER[a.state] - ORDER[b.state]);
 }
 
-// ── Quick actions ───────────────────────────────────────────────────────────
-
 export type Generator = "triage" | "review" | "tour";
 
 export interface GeneratorState {
@@ -135,14 +125,11 @@ type GeneratorSnapshot = Pick<
   "ai" | "tour" | "background_tasks" | "tabs" | "local_branch" | "branch" | "review_flow"
 >;
 
-// A review fans out into expert finders, each its own task.
 function taskMatches(kind: string, id: Generator): boolean {
   if (id === "review") return kind === "review" || kind.startsWith("expert:");
   return kind === id;
 }
 
-// The review flow is the review ⌘K → a → r runs; a Deep estimate waiting on
-// confirmation is not busy, it is the button's next click.
 function reviewGenerator(snap: GeneratorSnapshot | null, taskBusy: boolean): GeneratorState {
   const flow = reviewFlowControls(snap?.review_flow);
   return {
@@ -201,8 +188,6 @@ export function latestArenaRun(
   const at = runs.map((r) => r.created_at).sort().at(-1) ?? "";
   return { count: runs.length, at };
 }
-
-// ── Files by pillar ─────────────────────────────────────────────────────────
 
 export interface AsideFile {
   path: string;

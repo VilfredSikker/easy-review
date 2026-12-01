@@ -53,8 +53,6 @@
   let root = $state<HTMLDivElement | null>(null);
   let zoom = $state<{ src: string; alt: string } | null>(null);
 
-  // Attachments load as they scroll near, so a long body with ten screenshots
-  // does not fetch all ten through the backend on open.
   $effect(() => {
     void html;
     const el = root;
@@ -103,8 +101,6 @@
     };
   });
 
-  // Fences highlight off the main thread with the diff's theme; until the
-  // worker answers they read as plain code.
   $effect(() => {
     void html;
     const el = root;
@@ -149,8 +145,6 @@
     onExternalLinkClick(e);
   }
 
-  // Ref links carry no href (see renderPrDescription), so the app's external
-  // link guard lets them through and the middle button needs its own handler.
   function openRefClick(e: MouseEvent): boolean {
     const hit = refClickTarget(e);
     if (!hit) return false;
@@ -170,12 +164,8 @@
   }
 </script>
 
-<!-- Clicks are delegated: links open outside, refs open a tab, images zoom.
-     Every one of those targets is itself a link or an image. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="gh-md" class:compact bind:this={root} onclick={onClick} onauxclick={openRefClick} onkeydown={onKeydown}>
-  <!-- Keyed: the effects below swap nodes inside the rendered HTML (a failed
-       image, highlighted code), so a new body replaces the block whole. -->
   {#key html}
     <div>
       <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderPrDescription runs DOMPurify with a formatting allowlist and re-checks every link and image. -->
@@ -269,7 +259,6 @@
   }
   .gh-md :global(hr) { border: 0; border-top: 1px solid var(--color-hairline); margin: 16px 0; }
 
-  /* GitHub callouts: one semantic token per kind (ADR 0030). */
   .gh-md :global(.md-alert) {
     --alert: var(--color-action);
     margin: 0 0 12px;
@@ -334,11 +323,9 @@
     cursor: zoom-in;
     vertical-align: middle;
   }
-  /* Holds the attachment's place while the backend fetches it. */
   .gh-md :global(img.md-img-pending) { width: min(100%, 640px); min-height: 120px; cursor: progress; }
   .gh-md :global(.md-img-failed) { font-size: 12px; color: var(--color-fg-3); }
 
-  /* A card in the conversation: the card sets the width, the type steps down. */
   .gh-md.compact { max-width: none; font-size: 13px; line-height: 1.55; }
   .gh-md.compact :global(p) { margin: 0 0 6px; }
   .gh-md.compact :global(> div > :last-child) { margin-bottom: 0; }

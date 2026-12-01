@@ -53,7 +53,6 @@
     neutral: "bg-fg-3",
   };
 
-  // ── Branch & PR (the right panel's old Branch tab) ────────────────────────
   const identity = $derived(resolveContextIdentity(snap));
   const tabOwnsPr = $derived(snap?.tabs.find((t) => t.is_active)?.pr_number != null);
   const isMerged = $derived(
@@ -72,8 +71,6 @@
     return `color: ${color}; background: color-mix(in srgb, ${color} 18%, transparent)`;
   };
 
-  // The popover's own default opens the Comments tab; this also narrows it to
-  // the reviewer, which is what the button promises.
   function showInPanel(reviewer: GhReviewerSummary) {
     commentsAuthorFilter.set(reviewer.reviewer, reviewPageTabKey(snap ?? null));
     rightPanelFilters.setKind("comment");
@@ -133,9 +130,6 @@
     </div>
   </OverviewSection>
 
-  <!-- Branch tools the right panel's Branch tab held: stack, save, watch and
-       the GitHub summary, then pushing and submitting comments. Open by
-       default and right under who is reviewing: it is where the PR is acted on. -->
   {#if snap}
     <OverviewSection id={overviewSectionId("branch")} name="aside-branch" title="Branch & PR" class="scroll-mt-4">
       <h3 class={h3}>Branch &amp; PR</h3>
@@ -165,7 +159,6 @@
   {#if checks.length > 0}
     <OverviewSection name="aside-checks" title="Checks">
       <h3 class={h3}>Checks <span class="normal-case tracking-normal text-fg-3">{checks.length}</span></h3>
-      <!-- Capped so a monorepo's forty checks do not push Files changed off screen. -->
       <div class="-mr-1.5 grid max-h-[220px] gap-1.5 overflow-y-auto pr-1.5">
         {#each checks as check, i (`${check.name}:${i}`)}
           <div class="flex min-w-0 items-center gap-2 text-[12px]">
