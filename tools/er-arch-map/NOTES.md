@@ -213,6 +213,14 @@ From example repos for frameworks none of the checked repos use, where every con
   moved every missed Nuxt, Remix and Astro file, and Django commands and migrations, out of "Delete". It cannot catch a
   missed convention file that sits beside a used one (Next's not-found.tsx next to page.tsx).
 
+## Added in 2026.12.01.7
+
+More files that configs or conventions run, from example repos:
+- Python: console scripts a pyproject or setup.py declares (`mytool = "pkg.cli:main"`), Celery's `tasks.py` when celery is a
+  dependency, and Alembic's `env.py` and migration versions under `script_location`.
+- Serverless and edge: `serverless.yml` handlers, AWS SAM `CodeUri` + `Handler`, `wrangler.toml` `main`, Vercel's `api/`
+  (with a vercel.json), Netlify's functions folder; Deno tasks and `main`; Expo Router's `app/`.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
