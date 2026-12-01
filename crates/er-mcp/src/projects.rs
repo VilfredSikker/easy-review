@@ -1,5 +1,3 @@
-//! Read Easy Review desktop project config (`~/.config/er/projects.json`).
-
 use anyhow::{Context, Result};
 use er_engine::pr_resolve::{self, ProjectHint, ResolvePrRefInput, ResolvedPrRef};
 use serde::{Deserialize, Serialize};
@@ -48,7 +46,6 @@ pub fn project_hints(file: &ProjectsFile) -> Vec<ProjectHint> {
         .collect()
 }
 
-/// Normalize `owner/repo` or a GitHub URL into `(owner, repo)`.
 pub fn parse_repo_slug(remote: &str) -> Result<(String, String)> {
     er_engine::github::parse_remote_url(remote)
         .or_else(|| {
@@ -66,7 +63,6 @@ pub fn parse_repo_slug(remote: &str) -> Result<(String, String)> {
         .with_context(|| format!("invalid repo slug: {remote}"))
 }
 
-/// Resolved PR target for MCP tools.
 pub type ResolvedPr = ResolvedPrRef;
 
 #[derive(Debug, Clone, Default)]
@@ -92,7 +88,6 @@ pub fn resolve_pr_target(input: &PrTargetInput<'_>) -> Result<ResolvedPr> {
     })
 }
 
-/// Resolve `(owner, repo)` from explicit slug, project id, or active project.
 pub fn resolve_repo(
     repo: Option<&str>,
     project_id: Option<&str>,
