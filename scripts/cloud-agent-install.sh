@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Cloud-agent VM bootstrap for easy-review.
-# Only runs `rustup update` when stable is older than MIN_RUST_VERSION.
-# Unconditional updates fail on overlayfs when RUSTUP_HOME=/usr/local/rustup (EXDEV on rename).
 set -euo pipefail
 
 MIN_RUST_VERSION="${MIN_RUST_VERSION:-1.88.0}"
