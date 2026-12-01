@@ -3,14 +3,6 @@ import type { CrossFileModel } from "$lib/diffRenderModel";
 import { nextPillarId, pillarOrder } from "$lib/tourModel";
 import type { FileSnapshot } from "$lib/types";
 
-/**
- * Adapter the DiffView component registers with this store so external callers
- * (dom.ts helpers, keyboard shortcuts, FileTree) can drive scrolling without
- * importing component internals or reaching into the DOM directly.
- *
- * In legacy (non-flat) mode `getModel()` returns `null` and the store falls
- * back to `document.getElementById(...)`, keeping both modes working.
- */
 export interface DiffNavigator {
   ensureRaw?(path: string): boolean | Promise<void>;
   getFindingPath?(findingId: string): string | undefined;
@@ -20,9 +12,7 @@ export interface DiffNavigator {
   requestFileContent(sourceIndex: number): Promise<void>;
   getModel(): CrossFileModel | null;
   getFiles(): FileSnapshot[];
-  /** The file under the reading line, which `r` marks; null over a pillar header. */
   getVisibleFilePath?(): string | null;
-  /** The Tour pillar being read; null outside the Tour. */
   getActivePillarId?(): string | null;
 }
 
@@ -38,7 +28,6 @@ function domFlash(id: string): void {
 
 class DiffNavStore {
   private nav: DiffNavigator | null = null;
-  /** Set by scrollToFile/scrollToHunk to override the next snapshot-key restore. */
   pendingScrollPx: number | null = null;
 
   register(n: DiffNavigator): void {
@@ -49,7 +38,6 @@ class DiffNavStore {
     this.nav = null;
   }
 
-  /** After collapsing a file, scroll to the next file's header (or own header if last). */
   async scrollAfterCollapse(collapsedPath: string): Promise<void> {
     await this.nav?.scrollAfterCollapse(collapsedPath);
   }
@@ -75,7 +63,6 @@ class DiffNavStore {
     }
   }
 
-  /** Scrolls a Tour pillar's header to the top. False when it is not drawn. */
   scrollToPillar(pillarId: string): boolean {
     const model = this.nav?.getModel();
     const row = model?.pillarStartRow.get(pillarId);
@@ -85,7 +72,6 @@ class DiffNavStore {
     return true;
   }
 
-  /** `]` in the Tour: the pillar after the one being read. */
   scrollToNextPillar(): boolean {
     const model = this.nav?.getModel();
     if (!this.nav || !model) return false;
@@ -94,7 +80,6 @@ class DiffNavStore {
     return next !== null && this.scrollToPillar(next);
   }
 
-  /** Paths in the order the column draws them (pillar order in the Tour). */
   drawnFilePaths(): string[] {
     return this.nav?.getFiles().map((f) => f.path) ?? [];
   }
@@ -136,11 +121,6 @@ class DiffNavStore {
     this.nav?.scrollToEdge(to);
   }
 
-  /**
-   * Scroll to the previous or next hunk within a file relative to the current
-   * scroll position. `scrollTopPx` should be the raw scrollTop of the diff
-   * container (before subtracting the sticky header offset).
-   */
   async scrollToAdjacentHunk(path: string, direction: "prev" | "next", scrollTopPx: number): Promise<void> {
     if (!this.nav) return;
     await this.nav.ensureRaw?.(path);

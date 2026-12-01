@@ -6,7 +6,6 @@ export { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath };
 export type BrowserLayout = "hidden" | "split" | "fullscreen";
 
 class BrowserStore {
-  /** Whether the browser pane is visible (split or fullscreen). */
   get open(): boolean {
     return this.layout !== "hidden";
   }
@@ -33,13 +32,10 @@ class BrowserStore {
     return app.snapshot?.browser?.show_tooltips ?? false;
   }
 
-  /** Annotation id to scroll into view in the right-panel card. */
   scrollToId = $state<string | null>(null);
 
-  /** Pin id to flash/highlight in the iframe overlay. */
   highlightPinId = $state<string | null>(null);
 
-  /** Click intercepted by the page content-script, awaiting composer. */
   pendingIframeClick = $state<{
     x: number;
     y: number;
@@ -62,7 +58,6 @@ class BrowserStore {
     void (this.layout === "hidden" ? this.setLayout("split") : this.setLayout("hidden"));
   }
 
-  /** Persist tab URL. Pass `navigate: true` to also load it in the review webview. */
   async setUrl(next: string, opts?: { navigate?: boolean }) {
     await app.cmd("update_tab_browser", {
       url: next,

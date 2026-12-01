@@ -13,12 +13,10 @@ type ModeSnapshot = Pick<
   "mode" | "tour" | "features" | "detected_pr_number" | "github" | "pr"
 >;
 
-/** The main views that show a review page; every other main view replaces it. */
 export function isReviewMainView(view: MainViewMode): boolean {
   return view === "overview" || view === "diff";
 }
 
-/** The page on screen, or null while a non-review main view (Settings, Export…) is up. */
 export function currentReviewPage(
   view: MainViewMode,
   mode: AppSnapshot["mode"] | undefined,
@@ -28,12 +26,6 @@ export function currentReviewPage(
   return mode === "tour" ? "tour" : "diff";
 }
 
-/**
- * Tour is off when the view is disabled in settings; `set_mode tour` would only
- * error. Overview is off until a component that renders it has registered: the
- * shell sends any main view it does not know to the Export page, so switching
- * to an unrendered Overview would open the wrong page and drop the right rail.
- */
 export function reviewPageAvailable(
   page: ReviewPage,
   snap: ModeSnapshot | null,
@@ -44,12 +36,6 @@ export function reviewPageAvailable(
   return snap?.features?.viewTour ?? true;
 }
 
-/**
- * The `set_mode` that reaches `page`, or null when the engine's mode already
- * fits it. Leaving Tour returns to the diff the tour was generated from
- * (`tour_is_pr`, ADR 0025), not to whatever mode preceded it, so a PR tour
- * never drops the reader into the local branch diff.
- */
 export function setModeArgsFor(page: ReviewPage, snap: ModeSnapshot): SetModeArgs | null {
   if (page === "tour") return snap.mode === "tour" ? null : { mode: "tour" };
   if (page === "overview" || snap.mode !== "tour") return null;
@@ -61,11 +47,6 @@ export function setModeArgsFor(page: ReviewPage, snap: ModeSnapshot): SetModeArg
   return { mode: "branch" };
 }
 
-/**
- * Identifies a tab across reorders and closes of its neighbours, which shift
- * `idx`. Two tabs on the same target share a key; they would also share a
- * review, so sharing the remembered page is harmless.
- */
 export function reviewPageTabKey(snap: Pick<AppSnapshot, "tabs" | "active_tab"> | null): string | null {
   if (!snap) return null;
   const tab: TabSummary | undefined =
@@ -74,26 +55,11 @@ export function reviewPageTabKey(snap: Pick<AppSnapshot, "tabs" | "active_tab"> 
   return `${tab.repo_root}|${tab.kind}|${tab.pr_number ?? tab.branch ?? ""}`;
 }
 
-/**
- * Remembers, per tab, the page the reader left it on. Tour versus Diff needs no
- * memory here: the engine keeps each tab's mode, so a tab left on its Tour comes
- * back in `DiffMode::Tour` by itself. What is remembered is Overview or not, and
- * whether the tab has been visited at all: a tab seen for the first time opens
- * on the Overview, since a fresh review starts from the summary, not the diff.
- */
 export class ReviewPageMemory {
   private onOverview = new Set<string>();
   private visited = new Set<string>();
   private activeKey: string | null = null;
 
-  /**
-   * Note that `key` is now the active tab. Returns the main view to switch to,
-   * or null to leave the current one. A non-review main view (Settings,
-   * Export…) is left alone: the reader opened it on purpose, and switching
-   * tabs under it should not close it. `overviewAvailable` is false until the
-   * Overview can be drawn; a tab first seen then stays unvisited, so it still
-   * gets the Overview default once it can.
-   */
   follow(key: string | null, view: MainViewMode, overviewAvailable = true): MainViewMode | null {
     if (key === this.activeKey) return null;
     const leaving = this.activeKey;
@@ -114,7 +80,6 @@ export class ReviewPageMemory {
   }
 }
 
-/** How a review page's component sits in the shell: on screen, kept but hidden, or unmounted. */
 export type ReviewLayer = "shown" | "hidden" | "absent";
 
 export interface ReviewLayers {
@@ -122,13 +87,6 @@ export interface ReviewLayers {
   overview: ReviewLayer;
 }
 
-/**
- * Which review pages stay mounted under `view`. Unmounting the diff for the
- * Overview threw away its row model, measured heights and scroll, so coming
- * back rebuilt all three from a snapshot it already had; hiding it keeps them.
- * The Overview mounts on its first visit and then stays, for its own scroll.
- * Every other main view still replaces both.
- */
 export function reviewLayers(view: MainViewMode, overviewVisited: boolean): ReviewLayers {
   if (view === "diff") {
     return { diff: "shown", overview: overviewVisited ? "hidden" : "absent" };
