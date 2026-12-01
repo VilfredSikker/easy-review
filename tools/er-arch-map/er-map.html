@@ -468,6 +468,8 @@ function classify(anc, ca, cb, ed) {
   const dir = lb > la ? (lb - la > 1 ? 'skip' : 'down') : lb === la ? 'side' : 'up';
   const pr = ed.sanc ? null : prjMatch(ed);
   if (ed.sanc || pr) return { dir, verdict: 'sanc', short: pr ? 'Allowed by a project rule' : 'Allowed on purpose', reason: pr ? pr.why : ed.sanc, rule: pr ? 'Project rule' : 'A recorded exception', prj: pr ? pr.id : undefined };
+  // a request across the process boundary (a page calling its own API, a UI invoking its backend) imports nothing, so it cannot point up
+  if (dir === 'up' && ed.kind === 'ipc') return { dir, verdict: 'ok', short: 'A request, not an import', reason: `${A.name} sends requests to ${B.name}; it does not import its code.`, rule: 'Requests cross the process boundary' };
   if (dir === 'up') return { dir, verdict: 'break', short: 'Points up a layer', reason: `${A.name} sits in ${Lv.layers[la]}, below ${B.name} in ${Lv.layers[lb]}.`, rule: declared ? 'Dependencies point down only (plan §3.1)' : 'Inferred layering' };
   for (const r of (Lv.rules || [])) { const v = r(A, B, la, lb, dir, ed); if (v) { if (v.verdict === 'bend' && !v.short) v.short = v.reason.startsWith('Goes around') ? 'Goes around er-service' : v.reason.startsWith('Reaches') ? 'No port in between' : 'Adapter depends on adapter'; return Object.assign({ dir }, v); } }
   return { dir, verdict: 'ok', short: { down: 'Points down one layer', skip: 'Points down past a layer', side: 'Sideways, same layer' }[dir], reason: { down: 'Points down one layer.', skip: 'Points down past a layer.', side: 'Sideways, within one layer.' }[dir], rule: declared ? 'Declared layering (plan §3.1)' : 'Inferred layering' };
@@ -589,7 +591,10 @@ function patterns(vw) {
       const fronts = kids.filter(k => k.layer === 0 && k.kind !== 'tool').map(k => k.id), fe = inner.filter(i => fronts.includes(i.from) && byId[i.to].kind !== 'external' && i.to !== 'protocol'),
         // references a declared allowed list permits (wire types, say) do not reach past the service
         allowedW = i => i.to === mid[0].id || !V.allows ? 0 : i.leaves.filter(l => V.allows(l.a, l.b)).reduce((s, l) => s + l.w, 0);
-      const through = sumW(fe.filter(i => i.to === mid[0].id)), all = fe.reduce((s, i) => s + i.w - allowedW(i), 0), share = all ? through / all : 1;
+      // with declared layers, only references that bend or break a declared rule reach past the service; using shared UI or
+      // foundation code the layers allow is not going around it
+      const past = i => i.to === mid[0].id ? 0 : !isEx(i.cat) ? 0 : i.w - allowedW(i);
+      const through = sumW(fe.filter(i => i.to === mid[0].id)), all = through + fe.reduce((s, i) => s + past(i), 0), share = all ? through / all : 1;
       out.push({ id: 'service', glyph: 'funnel', name: 'Service layer', st: share >= .9 ? 'holds' : 'partly', ev: `${Math.round(share * 100)}% of what the front ends ask for goes through ${mid[0].name}. ${all - through ? `The other ${(all - through).toLocaleString()} reference${all - through === 1 ? '' : 's'} reach${all - through === 1 ? 'es' : ''} past it.` : 'None reach past it.'}`, nodes: [mid[0].id, ...fronts], keys: fe.map(i => i.key) });
       roles.set(mid[0].id, 'service');
     }
@@ -657,7 +662,8 @@ function patterns(vw) {
   }
   // bridges: is traffic that leaves this level funnelled through one part?
   if (V.id !== '' && n >= 3) for (const [kd, word, verb] of [['ipc', 'backend calls', 'call the backend'], ['spawn', 'process spawns', 'spawn processes'], ['net', 'network calls', 'call the network'], ['fs', 'file reads and writes', 'touch the disk']]) {
-    const xs = its.filter(i => i.kinds[kd] && i.boundary && i.to.startsWith('g:')), tot = xs.reduce((s, i) => s + i.kinds[kd], 0); if (tot < 10) continue;
+    // an SDK call to a named service (Supabase, Stripe) is that service's door, counted under ports, not raw network access
+    const xs = its.filter(i => i.kinds[kd] && i.boundary && i.to.startsWith('g:') && !(kd === 'net' && real(i.to).startsWith('x-svc-'))), tot = xs.reduce((s, i) => s + i.kinds[kd], 0); if (tot < 10) continue;
     const by = new Map(); xs.forEach(i => by.set(i.from, (by.get(i.from) || 0) + i.kinds[kd]));
     const top = [...by.entries()].sort((a, b) => b[1] - a[1])[0], share = top[1] / tot, ok = share >= .8;
     out.push({ id: 'bridge:' + kd, marks: [...by.entries()].map(x => [x[0], Math.round(x[1] / tot * 100) + '%']), glyph: 'port', name: ok ? `One bridge for ${word}` : `No single bridge for ${word}`, st: ok ? 'holds' : by.size > 2 ? 'against' : 'partly', ev: ok ? `${nameOf(top[0])} carries ${Math.round(share * 100)}% of ${tot.toLocaleString()} ${word}.` : `${by.size} parts ${verb} directly. The busiest, ${nameOf(top[0])}, carries ${Math.round(share * 100)}% of ${tot.toLocaleString()}.`, nodes: [...by.keys(), ...xs.map(i => i.to)], keys: xs.map(i => i.key) });

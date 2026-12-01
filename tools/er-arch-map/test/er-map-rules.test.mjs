@@ -29,8 +29,8 @@ async function inMap(json, probe) {
 }
 
 // fe (front end) uses svc and the wire types in core; lint is a tool part; store is the disk port.
-function arch({ other = false, many = false, mixed = false } = {}) {
-  const files = ['fe/src/main.rs', 'fe/src/update.rs', 'fe/src/other.rs', 'svc/src/lib.rs', 'core/src/lib.rs', 'lint/src/main.rs', 'store/src/lib.rs'];
+function arch({ other = false, many = false, mixed = false, fan = false, noAllowed = false, request = false } = {}) {
+  const files = (fan ? ['svc2/src/lib.rs', 'cache/src/lib.rs', 'queue/src/lib.rs'] : []).concat(['fe/src/main.rs', 'fe/src/update.rs', 'fe/src/other.rs', 'svc/src/lib.rs', 'core/src/lib.rs', 'lint/src/main.rs', 'store/src/lib.rs']);
   const part = (f) => f.split('/')[0], F = (f) => files.indexOf(f);
   const edges = [
     [F('fe/src/main.rs'), F('svc/src/lib.rs'), 'import', 0, 20, [['svc::run', 20]], [1], 0],
@@ -42,14 +42,17 @@ function arch({ other = false, many = false, mixed = false } = {}) {
     [F('lint/src/main.rs'), 'x-disk', 'fs', 0, 4, [['file write', 4]], [7], 0],
   ];
   if (other) edges.push([F('fe/src/other.rs'), 'x-disk', 'fs', 0, 1, [['file write', 1]], [8], 0]);
+  // svc reaches five parts (a hub, as er-service is), and both services use store and cache
+  if (fan) for (const [s, t] of [['svc', 'store'], ['svc', 'cache'], ['svc', 'queue'], ['svc', 'svc2'], ['svc2', 'store'], ['svc2', 'cache']]) edges.push([F(s + '/src/lib.rs'), F(t + '/src/lib.rs'), 'import', 0, 2, [['x', 2]], [12], 0]);
+  if (request) edges.push([F('core/src/lib.rs'), F('store/src/lib.rs'), 'ipc', 0, 3, [['fetch /store', 3]], [13], 0]);
   if (mixed) { edges.push([F('fe/src/main.rs'), 'x-proc-other', 'spawn', 0, 1, [['Command::new("tar")', 1]], [10], 0]); edges.push([F('svc/src/lib.rs'), 'x-proc-other', 'spawn', 0, 1, [['Command::new(…)', 1]], [11], 0]); }
   if (many) for (let k = 0; k < 10; k++) { files.push('fe/src/w' + k + '.rs'); edges.push([files.length - 1, 'x-disk', 'fs', 0, 1, [['file write', 1]], [9], 0]); }
   return {
     format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
     repo: { name: 'rules', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
     model: { source: 'declared', file: 'architecture.json', layers: ['Front ends', 'Service', 'Adapters', 'Core'], decisions: [], flows: [], groups: [],
-      rules: { allowed: { fe: ['svc', 'core'] }, ports: { disk: 'store' }, exceptions: [{ from: 'fe', to: 'disk', kind: 'fs', path: 'fe/src/update.rs', why: 'ADR 0073: the self-update replaces its own binary.' }] } },
-    parts: [['fe', 'Front ends'], ['lint', 'Front ends', 'tool'], ['svc', 'Service'], ['store', 'Adapters'], ['core', 'Core']].map(([id, layer, kind]) => ({ id, name: id, layer, group: '', inferredLayer: 0, description: '', kind: kind || '', paths: [id + '/**'] })),
+      rules: { allowed: noAllowed ? {} : { fe: ['svc', 'core'] }, ports: { disk: 'store' }, exceptions: [{ from: 'fe', to: 'disk', kind: 'fs', path: 'fe/src/update.rs', why: 'ADR 0073: the self-update replaces its own binary.' }] } },
+    parts: [['fe', 'Front ends'], ['lint', 'Front ends', 'tool'], ['svc', 'Service'], ['store', 'Adapters'], ['core', 'Core']].concat(fan ? [['svc2', 'Service'], ['cache', 'Adapters'], ['queue', 'Adapters']] : []).map(([id, layer, kind]) => ({ id, name: id, layer, group: '', inferredLayer: 0, description: '', kind: kind || '', paths: [id + '/**'] })),
     inferredLayers: ['All parts'], files: files.map((f) => [f, part(f), 10, 0, '', 'rust']),
     externals: [{ id: 'x-disk', name: 'files on disk', ext: 'on disk' }].concat(mixed ? [{ id: 'x-proc-other', name: 'other processes', ext: 'subprocess', note: 'Folded: tar, sleep' }] : []), edges, writers: [], tables: [], entries: [], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
   };
@@ -102,4 +105,61 @@ test('a bucket of unrelated programs is not one outside system with doors', asyn
   const r = await inMap(arch({ mixed: true }), () => ({ ports: patterns(view('', null)).list.find((x) => x.id === 'ports').ev, doors: bCheck(bFromMap('')).doors.map((d) => d.id) }));
   assert.doesNotMatch(r.ports, /other processes/);
   assert.ok(!r.doors.includes('p:x-proc-other'));
+});
+
+test('callers that use lower parts the way the declared layers allow are not offered a front door', async () => {
+  const fits = await inMap(arch({ fan: true }), () => bFits(dsApply(bFromMap(''), dsDoc().levels[''])).map((f) => f.id));
+  assert.deepEqual(fits.filter((id) => id.startsWith('fa:')), []);
+});
+
+test('with declared layers and no allowed list, a front end using foundation code does not go around the service', async () => {
+  const ev = await inMap(arch({ noAllowed: true }), () => patterns(view('', null)).list.find((x) => x.id === 'service'));
+  assert.equal(ev.st, 'holds');
+  assert.match(ev.ev, /^100% of what the front ends ask for goes through svc/);
+});
+
+// a subsystem (group) of three parts that each call a hosted service through its SDK
+function sdkArch() {
+  const files = ['app/src/main.ts', 'srv/a/index.ts', 'srv/b/index.ts', 'srv/c/index.ts'], F = (f) => files.indexOf(f);
+  const edges = [[F('app/src/main.ts'), F('srv/a/index.ts'), 'import', 0, 5, [['a', 5]], [1], 0]];
+  for (const f of files.slice(1)) edges.push([F(f), 'x-svc-db', 'net', 0, 5, [['db.from', 5]], [2], 0]);
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'sdk', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: { source: 'declared', file: 'architecture.json', layers: ['App', 'Server'], decisions: [], flows: [], rules: {},
+      groups: [{ id: 'srv', name: 'srv', layer: 'Server', group: '', layers: ['Top', 'Bottom'], description: '' }] },
+    parts: [['app', 'App', ''], ['a', 'Top', 'srv'], ['b', 'Top', 'srv'], ['c', 'Bottom', 'srv']].map(([id, layer, group]) => ({ id, name: id, layer, group, inferredLayer: 0, description: '', kind: '', paths: [] })),
+    inferredLayers: ['All parts'], files: files.map((f) => [f, f.startsWith('app') ? 'app' : f.split('/')[1], 10, 0, '', 'js']),
+    externals: [{ id: 'x-svc-db', name: 'db', ext: 'service' }], edges, writers: [], tables: [], entries: [], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+test('calls to a hosted service through its SDK are not raw network access', async () => {
+  const ids = await inMap(sdkArch(), () => patterns(view('srv', null)).list.map((x) => x.id));
+  assert.ok(!ids.includes('bridge:net'), ids.join(', '));
+});
+
+test('a request to a server in a higher layer is not a reference pointing up', async () => {
+  const it = await inMap(arch({ request: true }), () => { const i = view('', null).items.get('core>store'); return { cat: i.cat, short: i.cls.short, up: bCheck(bFromMap('')).up.map((e) => e.id), fits: bFits(dsApply(bFromMap(''), dsDoc().levels[''])).map((f) => f.id) }; });
+  assert.deepEqual([it.cat, it.short], ['follow', 'A request, not an import']);
+  assert.deepEqual(it.up, []);
+  assert.deepEqual(it.fits.filter((id) => id.includes('p:core>')), []);
+});
+
+// an inferred model: two callers each use three foundation modules, and the first caller reaches five parts (a hub)
+function baseArch() {
+  const ps = ['app', 'jobs', 'utils', 'types', 'consts', 'mail'], files = ps.map((p) => p + '/index.ts'), F = (p) => ps.indexOf(p);
+  const edges = [];
+  for (const [a, b] of [['app', 'utils'], ['app', 'types'], ['app', 'consts'], ['app', 'jobs'], ['app', 'mail'], ['jobs', 'utils'], ['jobs', 'types'], ['jobs', 'consts'], ['mail', 'utils']]) edges.push([F(a), F(b), 'import', 0, 3, [['x', 3]], [1], 0]);
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'base', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: { source: 'inferred', layers: null, rules: {}, decisions: [], flows: [], groups: [] },
+    parts: ps.map((p) => ({ id: p, name: p, layer: null, group: '', inferredLayer: { app: 0, jobs: 1, mail: 1, utils: 2, types: 2, consts: 2 }[p], description: '', kind: '', paths: [] })),
+    inferredLayers: ['Entry points', 'Layer 2', 'Foundation'], files: files.map((f, k) => [f, ps[k], 10, 0, '', 'js']),
+    externals: [], edges, writers: [], tables: [], entries: [], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+test('parts most of the system uses (the shared base) are not offered a front door', async () => {
+  const fits = await inMap(baseArch(), () => bFits(dsApply(bFromMap(''), dsDoc().levels[''])).map((f) => f.id));
+  assert.deepEqual(fits.filter((id) => id.startsWith('fa:')), []);
 });

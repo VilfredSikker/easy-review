@@ -34,7 +34,7 @@ function bFromMap(level) {
     if (it.w <= 0 || it.boundary || it.from.startsWith('g:') || it.to.startsWith('g:')) continue;
     if ((byId[it.from] || {}).kind === 'tool' && (byId[it.to] || {}).kind === 'external') continue; // a build or lint step is not a door the product uses
     const top = Object.entries(it.kinds || {}).sort((a, b) => b[1] - a[1])[0], k = top ? (K[top[0]] || 'c') : 'c';
-    edges.push(Object.assign({ id: 'b:' + it.from + '>' + it.to, a: 'p:' + it.from, b: 'p:' + it.to, kind: k, w: it.w, by: 'map' }, it.cat === 'sanc' ? { sanc: true } : {}));
+    edges.push(Object.assign({ id: 'b:' + it.from + '>' + it.to, a: 'p:' + it.from, b: 'p:' + it.to, kind: k, w: it.w, by: 'map' }, it.cat === 'sanc' ? { sanc: true } : {}, V.source && V.source.kind === 'declared' && !isEx(it.cat) ? { declaredOk: true } : {}));
   }
   bLayout(nodes, edges);
   return { layers, nodes, edges, inst: [] };
@@ -121,7 +121,8 @@ function bRedo() { if (!B.fut.length) return; B.hist.push(JSON.stringify(Object.
 /* ───────── checks ───────── */
 function bCheck(m) {
   const N = new Map(m.nodes.map(n => [n.id, n])), parts = m.nodes.filter(n => n.kind !== 'ext'), dep = m.edges.filter(e => DEP(e) && N.has(e.a) && N.has(e.b));
-  const up = dep.filter(e => N.get(e.b).layer < N.get(e.a).layer && N.get(e.b).kind !== 'ext');
+  // a request (kind m) crosses a process boundary and imports nothing, so like an event it cannot point up
+  const up = dep.filter(e => e.kind !== 'm' && N.get(e.b).layer < N.get(e.a).layer && N.get(e.b).kind !== 'ext');
   const loops = sccOf(m.nodes.map(n => n.id), dep), inLoop = new Set(loops.flat()), loopEdges = dep.filter(e => loops.some(l => l.includes(e.a) && l.includes(e.b)));
   // an edge the model allows on purpose (an exception, a project rule) is not an extra door
   const doors = m.nodes.filter(n => n.kind === 'ext' && !n.mixed).map(x => ({ id: x.id, from: [...new Set(m.edges.filter(e => e.b === x.id && N.has(e.a) && !e.sanc).map(e => e.a))] })).filter(d => d.from.length > 1);
@@ -237,10 +238,15 @@ function bFits(m) {
   ck.up.slice(0, 6).forEach(e => { const f = mkSi(e); if (f) out.push(f); });
   ck.loops.slice(0, 4).forEach(l => { const es = ck.loopEdges.filter(e => l.includes(e.a) && l.includes(e.b) && !ck.up.includes(e)).slice(0, 14); let best = null, bestV = -1; for (const e of es) { const f = mkSi(e); if (!f) continue; const L = fitPreview(m, f), v = L.removed * 100 - (e.w || 1); if (L.removed > 0 && v > bestV) { best = f; bestV = v; } } if (best) out.push(best); });
   // Facade: several callers reaching into the same lower parts
-  const byLayer = {}; dep.forEach(e => { const a = N.get(e.a), b = N.get(e.b); if (b.kind === 'ext' || b.layer <= a.layer) return; const k = b.layer; ((byLayer[k] = byLayer[k] || {})[e.a] = byLayer[k][e.a] || new Set()).add(e.b); });
+  // a reference that follows the declared layers and rules (a service using its adapters) needs no front door
+  const byLayer = {}; dep.forEach(e => { const a = N.get(e.a), b = N.get(e.b); if (b.kind === 'ext' || b.layer <= a.layer || e.declaredOk) return; const k = b.layer; ((byLayer[k] = byLayer[k] || {})[e.a] = byLayer[k][e.a] || new Set()).add(e.b); });
+  // parts each used by at least 40% of the others are the shared base (utils, types, constants): every part may use them
+  // directly, so a front door in front of them adds nothing
+  const callersOf = id => new Set(dep.filter(e => e.b === id && N.get(e.a).kind !== 'ext').map(e => e.a)).size, others = m.nodes.filter(n => n.kind !== 'ext').length - 1;
   for (const [L, callers] of Object.entries(byLayer)) {
     const many = Object.entries(callers).filter(([, t]) => t.size >= 2); if (many.length < 2) continue;
     const count = {}; many.forEach(([, t]) => t.forEach(x => { count[x] = (count[x] || 0) + 1; })); const sub = Object.keys(count).filter(x => count[x] >= 2); if (sub.length < 2) continue;
+    if (others > 0 && sub.every(x => callersOf(x) >= Math.max(2, others * .4))) continue;
     const cs = many.map(([c]) => c); if (placed('facade', 'subsystem', sub[0])) continue;
     const why = `${cs.length} callers each reach two or more of them directly.`;
     out.push({ id: 'fa:' + L + ':' + sub.join(','), pat: 'facade', title: `Give ${names(m, sub)} one front door`, why, focus: [...cs, ...sub],
