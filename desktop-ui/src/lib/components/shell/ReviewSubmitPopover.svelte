@@ -60,8 +60,6 @@
       .join("");
   }
 
-  // A pulled pending comment is drawn as `gh-<id>`; before the pull lands
-  // there is no thread yet, so the jump still opens the file.
   function jump(c: PendingReviewComment) {
     pendingReview.open = false;
     const id = c.database_id != null ? `gh-${c.database_id}` : c.id;

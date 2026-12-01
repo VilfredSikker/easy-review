@@ -15,8 +15,6 @@
     return () => clearInterval(handle);
   });
 
-  // Agent commands carry no timestamps; remember when each was first seen
-  // finished so it stays in the done window instead of vanishing at once.
   const commandDoneAt = new SvelteMap<string, number>();
   $effect(() => {
     const commands = snapshot?.agent_commands ?? [];
@@ -53,8 +51,6 @@
       return;
     }
     const r = pillEl?.getBoundingClientRect();
-    // A pill near the bottom (the floating fallback) opens the popover from
-    // the top instead of running it off-screen.
     anchor = r && r.top < window.innerHeight / 2 ? { top: r.bottom + 6, right: r.right } : { top: 48, right: r?.right ?? window.innerWidth - 8 };
     open = true;
   }
@@ -80,7 +76,6 @@
     onclick={toggle}
   >
     {#if view.tone === "running"}
-      <!-- Indeterminate: the backend reports no per-job percentage. -->
       <svg width="14" height="14" viewBox="0 0 16 16" class="motion-safe:animate-spin" aria-hidden="true">
         <circle cx="8" cy="8" r="6" fill="none" stroke="var(--color-ink-600)" stroke-width="2" />
         <circle cx="8" cy="8" r="6" fill="none" stroke="var(--color-accent)" stroke-width="2" stroke-linecap="round" stroke-dasharray="10 40" />
