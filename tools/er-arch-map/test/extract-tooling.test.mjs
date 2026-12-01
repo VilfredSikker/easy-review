@@ -33,7 +33,7 @@ before(() => {
   put('ui/src/client.ts', [
     'export interface Client {', '  fetch(keys: string[]): Promise<number[]>;', '}',
     'export class Live {', '  private async fetch(key: string): Promise<number> { return 1; }', '}',
-    'export const load = () => fetch("/api").then((r) => r.json());', '',
+    'export const load = () => fetch("https://api.example.com/x").then((r) => r.json());', '',
   ].join('\n'));
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'fixture');
   const out = path.join(dir, 'out.er-arch.json');

@@ -18,7 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.11.30.4';
+const VERSION = '2026.11.30.5';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
 const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity'];
 
@@ -465,6 +465,22 @@ const sdkOf = (spec) => { for (const [re, id, name] of SDK) if (re.test(spec)) r
 // [from, via, defined in, references]: names used through another crate's re-export
 const reexports = new Map();
 const addRs = (i, r, line) => { add(i, r.i, 'import', r.sym, line); if (r.def != null) { const k = i + '|' + r.i + '|' + r.def; reexports.set(k, (reexports.get(k) || 0) + 1); } };
+// A literal same-origin URL (`fetch("/api/x")`, `fetch(\`/api/files/${id}\`)`, `fetch("?/save")`) reaches the app's own
+// server, not an outside system. In a SvelteKit app it resolves to the route's +server file, or to the page's own
+// +page.server form actions; a request to its own backend is recorded as an ipc call to that file.
+const svRoutes = svelteDirs.map((d) => { const base = (d ? d + '/' : '') + 'src/routes/'; return { base, list: rels.filter((p) => p.startsWith(base) && /(^|\/)\+server\.(ts|js)$/.test(p)).map((p) => ({ file: p, segs: p.slice(base.length).split('/').slice(0, -1).filter((s) => !/^\(.*\)$/.test(s)) })) }; });
+const routeMatch = (rs, us) => { let k = 0; for (; k < rs.length; k++) { const r = rs[k]; if (/^\[\.\.\./.test(r)) return 1; if (/^\[\[/.test(r)) { if (k >= us.length) continue; } else if (k >= us.length) return 0; if (/^\[/.test(r)) continue; if (us[k] !== r) return 0; } return k === us.length ? 2 : 0; };
+const sameOrigin = (rel, ln, text) => {
+  // the URL is a literal, or a name assigned a literal in the same file (`const ENDPOINT = "/api/errors"`)
+  const m = /\b\$?fetch\s*\(\s*(?:(['"`])([^'"`]*)|([A-Za-z_$][\w$]*)\s*[,)])/.exec(ln); if (!m) return null;
+  let url = m[2]; if (m[3]) { const d = new RegExp('\\b(?:const|let|var)\\s+' + m[3].replace(/\$/g, '\\$') + '\\s*(?::[^=]+)?=\\s*([\'"`])([^\'"`]*)').exec(text || ''); if (!d) return null; url = d[2]; }
+  if (url.startsWith('?/') || url.startsWith('?')) { const d = dirOf(rel); for (const ext of ['ts', 'js']) { const t = fileSet.get(d + '/+page.server.' + ext); if (t != null) return { to: t, sym: 'action ' + url }; } return { to: null }; }
+  if (!url.startsWith('/') || url.startsWith('//')) return url.startsWith('./') || url.startsWith('../') ? { to: null } : null;
+  const us = url.split(/[?#]/)[0].split('/').filter(Boolean).map((s) => (s.includes('${') ? '*' : s));
+  const R = svRoutes.find((r) => rel.startsWith(r.base.slice(0, -'src/routes/'.length)));
+  if (R) { let best = null, score = 0; for (const r of R.list) { const s = routeMatch(r.segs, us); if (s > score || (s === score && s && best && r.segs.filter((x) => !x.startsWith('[')).length > best.segs.filter((x) => !x.startsWith('[')).length)) { best = r; score = s; } } if (best) return { to: fileSet.get(best.file), sym: 'fetch ' + url.split(/[?#]/)[0] }; }
+  return { to: null };
+};
 // a line that defines or declares a method named like a network call (`private async fetch(key) {`, an interface's
 // `fetch(keys: Key[]): Promise<R>;`) is not a call: modifiers, or a `:` or `{` right after the parameter list
 const NET_NAMES = new Set(['fetch', 'axios', 'got', 'ky', 'ofetch']);
@@ -508,7 +524,7 @@ function scanFile(f, i) {
     const usesCp = /['"](node:)?child_process['"]|['"]execa['"]|@tauri-apps\/(plugin-shell|api\/shell)/.test(T), usesFs = /['"](node:)?fs(\/promises)?['"]|['"]fs-extra['"]/.test(T), tauri = /@tauri-apps\/api/.test(T), electron = /ipcRenderer/.test(T);
     eachLine((ln, L) => {
       if (usesCp) { const c = ln.match(/\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|execa|execaSync|execaCommand)\(\s*['"`]([^'"`\s)]+)/) || ln.match(/Command\.(?:create|sidecar)\(\s*['"]([^'"]+)/); if (c) add(i, procId(path.posix.basename(c[1])), 'spawn', c[0].slice(0, 40), L); else if (/\b(spawn|exec|execFile|fork|execa)\(/.test(ln)) add(i, procId(''), 'spawn', 'spawn(…)', L); }
-      if (/(?:^|[^\w.])(fetch|axios|got|ky|ofetch|\$fetch)\s*[.(]|new (WebSocket|EventSource)\(|\bhttps?\.(request|get)\(/.test(ln) && !/function fetch|fetch:\s/.test(ln) && !methodDef(ln)) net(i, L, (ln.match(/(fetch|axios|got|ky|WebSocket|EventSource|http)/) || ['', 'network'])[1]);
+      if (/(?:^|[^\w.])(fetch|axios|got|ky|ofetch|\$fetch)\s*[.(]|new (WebSocket|EventSource)\(|\bhttps?\.(request|get)\(/.test(ln) && !/function fetch|fetch:\s/.test(ln) && !methodDef(ln)) { const so = sameOrigin(f.rel, ln + ' ' + (OL[L] || ''), T); /* the URL is often on the line after fetch( */ if (!so) net(i, L, (ln.match(/(fetch|axios|got|ky|WebSocket|EventSource|http)/) || ['', 'network'])[1]); else if (so.to != null) add(i, so.to, 'ipc', so.sym, L); }
       if (usesFs && /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|unlink|unlinkSync|rm|rmSync|outputFile|writeJson)\(/.test(ln)) write(i, L);
       if (tauri) { const c = ln.match(/\binvoke(?:<[^>]*>)?\(\s*['"]([\w:./-]+)/); if (c && !/^[a-z_][a-z0-9_]*$/.test(c[1])) add(i, tauriEntry ?? ext('x-ipc', 'native backend', 'ipc'), 'ipc', `invoke("${c[1]}")`, L); }
       if (electron) { const c = ln.match(/ipcRenderer\.(invoke|send|sendSync)\(\s*['"]([\w:./-]+)/); if (c) add(i, electronMain >= 0 ? electronMain : ext('x-ipc', 'main process', 'ipc'), 'ipc', `${c[1]}("${c[2]}")`, L); }
