@@ -68,18 +68,19 @@ instead: a name, a type, a test.
 
 ### What stays
 
-Three kinds of comment stay, because a tool reads them or a lint requires them:
+Three kinds stay, because a tool reads them or a lint requires them:
 
-- **Lint and tool directives, with their reason.** `#[expect(lint, reason =
-  …)]`, `// eslint-disable-next-line rule -- why`, `@ts-expect-error`,
-  `svelte-ignore`. The lint gate needs a disable scoped to one site with its
+- **Lint and tool directives, with their reason.** In TypeScript and Svelte the
+  directive is a comment: `// eslint-disable-next-line rule -- why`,
+  `@ts-expect-error`, `svelte-ignore`. In Rust it is an attribute,
+  `#[expect(lint, reason = …)]`, and the reason is its argument. The lint gate needs a disable scoped to one site with its
   reason (ADR 0038), and that reason is the one why that stays beside the code.
 - **`// SAFETY:` notes** on `unsafe` blocks. Clippy's `undocumented_unsafe_blocks`
   is at deny, so an `unsafe` block without one fails the build.
 - **The filler in an empty block** that ESLint's `no-empty` rejects otherwise.
   Say in a few words why the block is empty.
 
-### What a remaining comment must not cite
+### What a remaining comment must leave out
 
 A directive's reason or a `SAFETY` note is still read later by someone holding
 only the code. Write nothing in it that reader cannot resolve. Each of these is
