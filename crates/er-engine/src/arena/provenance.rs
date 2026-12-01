@@ -1,10 +1,7 @@
-//! Resolve arena reviewer identities to the lens and provider that raised a finding.
-
 use super::model::{ArenaFinding, Reviewer};
 use crate::ai::{expert_by_id, lens_for_producer_id, GENERAL_LENS};
 use std::collections::BTreeSet;
 
-/// Lens names accepted from a reviewer task kind.
 fn lens_for_kind(kind: &str) -> Option<&'static str> {
     match kind {
         "general" => Some(GENERAL_LENS),
@@ -16,12 +13,6 @@ fn lens_for_kind(kind: &str) -> Option<&'static str> {
     }
 }
 
-/// Normalize the stored raisers without losing reviewer metadata.
-///
-/// Deep findings store reviewer IDs, while seeded findings store lens IDs.
-/// The optional run-wide kind supports older imported rows whose reviewer
-/// records were not persisted. Unknown raisers are ignored when reviewer
-/// metadata exists so they cannot be attributed to a guessed lens.
 pub fn normalized_raisers_for(
     finding: &ArenaFinding,
     reviewers: &[Reviewer],
@@ -61,11 +52,6 @@ fn known_lens(value: &str) -> Option<&'static str> {
     lens_for_kind(value).or_else(|| expert_by_id(value).map(|expert| expert.id))
 }
 
-/// Return distinct provider IDs for the reviewers that raised this finding.
-///
-/// Exact reviewer IDs are used for Deep runs. Seeded runs store bare lens IDs,
-/// which are matched against normalized reviewer task kinds. Arbiter
-/// endorsement is not another independent raiser.
 pub fn providers_for(finding: &ArenaFinding, reviewers: &[Reviewer]) -> Vec<String> {
     let mut providers = BTreeSet::new();
     for raiser in &finding.raised_by {

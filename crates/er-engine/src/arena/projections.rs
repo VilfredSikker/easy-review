@@ -65,7 +65,6 @@ fn arbiter_ballot(f: &ArenaFinding) -> (Option<super::model::Vote>, String) {
     (None, String::new())
 }
 
-/// Collapse round logs → latest vote per reviewer (matrix layout).
 pub fn build_matrix(findings: &[ArenaFinding]) -> Vec<MatrixRow> {
     findings
         .iter()

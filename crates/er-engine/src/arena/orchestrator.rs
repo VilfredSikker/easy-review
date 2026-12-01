@@ -28,12 +28,10 @@ use std::thread;
 pub const DEFAULT_COST_LIMIT_USD: f32 = 25.0;
 pub const MIN_QUORUM: usize = 2;
 
-/// Minimum successful reviewers required after round 1 (1 for solo runs, 2 for arena).
 pub fn min_survivors_required(reviewer_count: usize) -> usize {
     reviewer_count.clamp(1, MIN_QUORUM)
 }
 
-/// Effective round count for v1 (1–3).
 pub fn effective_arena_rounds(requested: Option<u8>) -> u8 {
     requested
         .unwrap_or(ARENA_ROUNDS_V1)
@@ -47,14 +45,10 @@ pub struct ArenaStartParams {
     pub reviewers: Vec<ReviewerRef>,
     pub scope: ArenaScope,
     pub files: Option<Vec<String>>,
-    /// Requested reviewer round count (1–3); defaults to [`ARENA_ROUNDS_V1`].
     pub rounds: Option<u8>,
-    /// Final arbiter model; defaults to most expensive model in ai_hub.
     pub arbiter: Option<ReviewerRef>,
     pub confirm: bool,
-    /// When set, all reviewers use this agent lens (`general`, `professor`, `expert:security`, …).
     pub agent_kind: Option<String>,
-    /// Per-run effort override (resolved with global default at start).
     pub effort: Option<String>,
 }
 
@@ -97,12 +91,6 @@ pub fn default_arbiter_from_hub(hub: &crate::config::AiHubConfig) -> Option<Revi
     best.map(|(_, r)| r)
 }
 
-/// Pick a review-flow arbiter only from the providers captured as eligible.
-///
-/// The provider that raised the most finder assignments is excluded when an
-/// alternative eligible provider has a configured model. Ties in finder count
-/// prefer the configured default, then provider ID order. Model-price ties use
-/// provider ID and model ID order.
 pub fn cross_provider_arbiter(
     hub: &crate::config::AiHubConfig,
     eligible_ids: &[String],
@@ -183,9 +171,6 @@ pub fn cross_provider_arbiter(
     })
 }
 
-/// Choose a review-flow arbiter from the captured Advanced model group only.
-/// Prefer a provider other than the most common finder provider when possible,
-/// then use the arena's existing cost and deterministic tie ordering.
 pub fn cross_model_arbiter(
     hub: &crate::config::AiHubConfig,
     advanced_models: &[FlowProvider],
@@ -324,17 +309,12 @@ pub fn estimate_cost_usd(
     cost
 }
 
-/// Diff size + cost/latency preview for launcher UI (same diff path as [`start_arena_run`]).
 #[derive(Debug, Clone, Serialize)]
 pub struct ArenaDiffPreview {
     pub diff_bytes: usize,
     pub cost_usd: f32,
     pub latency_sec: u32,
     pub cost_limit_usd: f32,
-    /// Highest round count the engine will actually run. The launcher offers
-    /// this as its maximum, so the number shown is the number that runs —
-    /// `effective_arena_rounds` silently clamps anything higher, and a picker
-    /// that offers more than this reports rounds nobody will execute.
     pub max_rounds: u8,
 }
 
@@ -359,7 +339,6 @@ pub fn estimate_latency_sec(
     sec.max(5)
 }
 
-/// Cost/latency preview from an already-resolved raw diff (see [`TabState::raw_diff_for_arena`]).
 pub fn build_arena_diff_preview(
     config: &ErConfig,
     raw_diff: &str,
@@ -389,8 +368,6 @@ pub fn reconcile_stale_runs(er_dir: &Path) -> Result<()> {
     reconcile_stale_runs_excluding(er_dir, |_| false)
 }
 
-/// Recover only this entered bucket. Registry membership owns the writer even
-/// after its status turns terminal, until the supervisor releases its entry.
 pub(crate) fn reconcile_stale_runs_excluding(
     er_dir: &Path,
     is_registered: impl Fn(&str) -> bool,
@@ -411,7 +388,6 @@ pub(crate) fn reconcile_stale_runs_excluding(
     Ok(())
 }
 
-/// The checkout and diff a run reviews, shared by every run in a batch.
 #[derive(Debug, Clone)]
 pub struct ArenaRunInputs {
     pub repo_root: String,
@@ -419,8 +395,6 @@ pub struct ArenaRunInputs {
     pub branch_ref: String,
     pub base_branch: String,
     pub raw_diff: String,
-    /// Note appended to every round prompt when `repo_root` is a checkout of
-    /// another branch (`prompts::reviewed_ref_section`). Kept off the saved run.
     pub reviewed_ref_note: Option<String>,
 }
 
@@ -438,7 +412,6 @@ pub fn start_arena_run(
     start_arena_run_with_kind(registry, config, inputs, params, run_kind)
 }
 
-/// Flow ownership is written with the first run record, before the supervisor starts.
 pub(crate) fn start_review_flow_run(
     registry: Arc<ArenaRegistry>,
     config: ErConfig,
@@ -448,8 +421,6 @@ pub(crate) fn start_review_flow_run(
     start_arena_run_with_kind(registry, config, inputs, params, ArenaRunKind::ReviewFlow)
 }
 
-/// Put the base branch's `REVIEW.md` text in the run directory for the prompts
-/// to inline. A failure only means the run goes without it.
 fn store_review_md(paths: &ArenaPaths, repo_root: &str, base_branch: &str, raw_diff: &str) {
     let source = crate::ai::review_md::ReviewMdSource::Git {
         repo_root: repo_root.to_string(),
@@ -626,42 +597,21 @@ fn start_arena_run_with_kind(
     Ok(run_id)
 }
 
-/// Where a seeded run reads from and what it covers.
 pub struct SeededStartParams {
-    /// The active view bucket's sidecar directory — expert files in, run out.
     pub er_dir: String,
     pub branch_ref: String,
     pub base_branch: String,
     pub scope: ArenaScope,
     pub diff_hash: String,
-    /// The loaded review's hash, so an expert set from the same generation as a
-    /// stale review still counts. Empty when no review is loaded.
     pub review_hash: String,
-    /// The branch diff, saved so the arbiter can read the hunks its findings
-    /// point at. Empty means it grades on the findings alone.
     pub raw_diff: String,
-    /// Overrides the hub default arbiter when the caller picked one.
     pub arbiter: Option<ReviewerRef>,
-    /// Include the general review's producer findings.
     pub include_general: bool,
-    /// Restrict default-flow runs to successful current-run lenses. `None`
-    /// keeps the Advanced action's historical all-experts behavior.
     pub source_lenses: Option<Vec<String>>,
-    /// Captured provider/model selection for each lens selected by the flow.
     pub lens_providers: std::collections::BTreeMap<String, ReviewerRef>,
-    /// See [`ArenaRunInputs::reviewed_ref_note`].
     pub reviewed_ref_note: Option<String>,
 }
 
-/// Rule on the deduped expert findings, without running a debate.
-///
-/// The cheap path: triage picks the lenses, the experts run, and this grades
-/// what they produced. Spawned like `start_arena_run` so the run shows up in the
-/// arena list, honours cancellation, and reports through the same progress
-/// events — but the only model call is the arbiter's, however many experts ran.
-///
-/// Returns `None` when there are no expert findings to validate, so a caller
-/// offers the action only when it would do something.
 #[expect(
     clippy::expect_used,
     reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
@@ -803,11 +753,6 @@ pub fn start_seeded_run(
     Ok(Some(run_id))
 }
 
-/// The review-facing view of a finished run's verdicts.
-///
-/// Only findings the arbiter actually ruled on become verdicts: a `Pending`
-/// finding was never judged, and writing it as one would claim a grade that
-/// does not exist.
 fn arbiter_review_from_run(
     run: &ArenaRun,
     run_id: &str,
@@ -878,7 +823,6 @@ fn append_seeded_alias_verdicts(
     }
 }
 
-/// Start one arena/single run per agent group (parallel supervisors).
 pub fn start_arena_batch(
     registry: Arc<ArenaRegistry>,
     config: ErConfig,
@@ -1556,14 +1500,10 @@ fn run_supervisor(
     Ok(())
 }
 
-/// The supervisor's ambient scope, bundled so the supervisor, its reviewer
-/// rounds, and the arbiter call (shared by the normal path and the seeded one)
-/// take it whole instead of as a ten-argument signature.
 struct SupervisorCtx<'a> {
     registry: &'a ArenaRegistry,
     config: &'a ErConfig,
     repo_root: &'a str,
-    /// See [`ArenaRunInputs::reviewed_ref_note`].
     reviewed_ref_note: Option<&'a str>,
     paths: &'a ArenaPaths,
     cancel: &'a Arc<AtomicBool>,
@@ -1571,20 +1511,11 @@ struct SupervisorCtx<'a> {
     status: &'a Mutex<RunStatus>,
 }
 
-/// Whether the arbiter pass ruled, or the run was cancelled under it.
-///
-/// Cancellation is an outcome rather than an error: the call site marks the run
-/// cancelled and returns `Ok(())`, and both paths need that.
 enum ArbiterOutcome {
     Judged,
     Cancelled,
 }
 
-/// One arbiter call over `run.findings`, applying its verdicts in place.
-///
-/// Shared by the normal path (after every cross-check round) and the seeded path
-/// (straight from the expert dedupe). The caller owns what follows — marking the
-/// run complete, or returning early on cancellation.
 #[expect(
     clippy::expect_used,
     reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
@@ -1742,8 +1673,6 @@ fn run_arbiter(
     Ok(ArbiterOutcome::Judged)
 }
 
-/// Mark the run cancelled and announce it, preserving what `bail_cancelled!`
-/// did at the call site before this was extracted.
 #[expect(
     clippy::expect_used,
     reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
@@ -1771,7 +1700,6 @@ fn mark_reviewer_failed(run: &mut ArenaRun, id: &str, reason: &str) {
     }
 }
 
-/// Single-round runs skip arbiter; mark proposed findings as kept so Review import works.
 fn finalize_single_round_verdicts(findings: &mut [ArenaFinding]) {
     for f in findings {
         if matches!(f.verdict, Verdict::Pending) {
@@ -1802,10 +1730,6 @@ fn active_reviewers<'a>(run: &'a ArenaRun, all: &'a [Reviewer]) -> Vec<&'a Revie
         .collect()
 }
 
-/// Build the `Reviewer` records for a set of refs, each marked `Ok`.
-///
-/// Shared with the seeded path, which has no round 1 to run: without these the
-/// survivor count and the process matrix would both read empty.
 pub(super) fn resolve_reviewers(config: &ErConfig, refs: &[ReviewerRef]) -> Result<Vec<Reviewer>> {
     let mut out = Vec::new();
     for (i, rf) in refs.iter().enumerate() {

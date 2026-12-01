@@ -1,12 +1,3 @@
-//! Collapse expert findings that describe the same issue, and assemble the run
-//! that validates them.
-//!
-//! The only step of the arbiter path that needs no model call: the expert
-//! sidecars are already on disk, and the arena's existing duplicate proposer
-//! does the grouping. The arbiter then rules on the result — a regraded
-//! confidence and a verdict per finding — which is one call however many experts
-//! contributed.
-
 use super::merge::{propose_merge_candidates, raise_severity, severity_rank};
 use super::model::{
     ArenaConfig, ArenaFinding, ArenaRun, ArenaRunKind, ArenaScope, Ballot, CostEstimate,
@@ -19,20 +10,6 @@ use crate::config::ErConfig;
 use anyhow::Result;
 use std::collections::{BTreeMap, HashMap};
 
-/// Collapse the expert findings under `er_dir` into one finding per issue.
-///
-/// Findings sharing a content-addressed id are the same claim and merge
-/// outright. Findings that merely look alike — same file, lines within 5, title
-/// Jaccard at or above 0.78 — are grouped by `propose_merge_candidates` and
-/// collapse to one survivor carrying every raiser.
-///
-/// `review_hash` is the loaded review's `diff_hash`, if there is one: an expert
-/// sidecar from the same generation as a stale review is still accepted on that
-/// hash, matching `merge_experts_into_review`. Pass `""` when no review is
-/// loaded, and only sidecars matching `current_diff_hash` are read.
-///
-/// Writes nothing and calls no model. Findings from an unregistered expert are
-/// skipped, so every raiser recorded here is a real lens id.
 pub fn dedupe_expert_findings(
     er_dir: &str,
     current_diff_hash: &str,
@@ -41,9 +18,6 @@ pub fn dedupe_expert_findings(
     dedupe_flow_findings_filtered(er_dir, current_diff_hash, review_hash, false, None)
 }
 
-/// Collapse general and expert claims for the review flow. The public helper
-/// considers every current-generation producer; the flow uses an explicit lens
-/// set so an unrelated sidecar from the same diff cannot enter this run.
 pub fn dedupe_flow_findings(
     er_dir: &str,
     current_diff_hash: &str,
@@ -143,10 +117,6 @@ fn read_general_findings(
     findings
 }
 
-/// Every lens that raised something in `findings`, deduplicated and sorted.
-///
-/// This is the run's reviewer list: an expert that contributed a finding is a
-/// reviewer on the seeded run, and an expert that contributed nothing is not.
 pub fn contributing_lenses(findings: &[ArenaFinding]) -> Vec<String> {
     let mut lenses: Vec<&str> = findings
         .iter()
@@ -157,25 +127,17 @@ pub fn contributing_lenses(findings: &[ArenaFinding]) -> Vec<String> {
     lenses.into_iter().map(str::to_string).collect()
 }
 
-/// What a seeded run needs that cannot be read off the findings.
 pub struct SeededRunParams {
     pub id: String,
     pub diff_hash: String,
     pub base_branch: String,
     pub branch_ref: String,
     pub scope: ArenaScope,
-    /// The model that will do the ruling.
     pub arbiter: ReviewerRef,
-    /// Captured provider/model assignment for each contributing lens.
     pub lens_providers: BTreeMap<String, ReviewerRef>,
-    /// Require a captured assignment for every contributing lens.
     pub strict_provenance: bool,
 }
 
-/// Assemble the run record for a seeded pass over already-deduped findings.
-///
-/// `status` is `Queued`: nothing has run yet. The caller saves this and hands it
-/// to the executor, which is what actually reaches the arbiter.
 pub fn build_seeded_run(
     config: &ErConfig,
     params: SeededRunParams,
@@ -283,7 +245,6 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
     }
 }
 
-/// One survivor per group, in the order the groups' first members appeared.
 fn collapse_groups(findings: Vec<ArenaFinding>) -> Vec<ArenaFinding> {
     let index: HashMap<&str, usize> = findings
         .iter()
@@ -330,7 +291,6 @@ fn collapse_groups(findings: Vec<ArenaFinding>) -> Vec<ArenaFinding> {
     out
 }
 
-/// Union-find root with path halving.
 fn root(parent: &mut [usize], mut x: usize) -> usize {
     while parent[x] != x {
         parent[x] = parent[parent[x]];
@@ -339,11 +299,6 @@ fn root(parent: &mut [usize], mut x: usize) -> usize {
     x
 }
 
-/// Collapse a group to one finding.
-///
-/// The survivor is the most severe, then the most detailed; ties break on id,
-/// so the choice is stable across runs and re-running the dedupe cannot
-/// reshuffle which claim survives.
 fn collapse_one(mut group: Vec<ArenaFinding>) -> ArenaFinding {
     group.sort_by(|a, b| {
         let (sa, sb) = (worst_severity(a), worst_severity(b));
@@ -392,7 +347,6 @@ mod tests {
 
     const HASH: &str = "diff-hash";
 
-    /// One expert sidecar, one finding per `(path, title, line)`.
     fn write_expert(er_dir: &Path, expert_id: &str, entries: &[(&str, &str, usize)]) {
         let mut by_file: BTreeMap<&str, Vec<serde_json::Value>> = BTreeMap::new();
         for (path, title, line) in entries {
@@ -609,9 +563,6 @@ mod tests {
         );
     }
 
-    /// An identical claim from three lenses is one row, and the row names all
-    /// three. This is the case the dedupe exists for: five experts noticing the
-    /// same missing check would otherwise produce five rows.
     #[test]
     fn the_same_claim_from_three_experts_collapses_to_one_row() {
         let dir = tempdir().unwrap();
@@ -644,9 +595,6 @@ mod tests {
         );
     }
 
-    /// Near-duplicates (different wording, nearby lines) go through the arena's
-    /// merge proposer instead, and collapse to one survivor that keeps the
-    /// others as children.
     #[test]
     fn near_duplicates_collapse_with_children_recorded() {
         let dir = tempdir().unwrap();
@@ -693,7 +641,6 @@ mod tests {
         assert!(titles.contains(&"missing timeout on retry"));
     }
 
-    /// The arena's proposer guards this; the adapter must not lose the guard.
     #[test]
     fn the_same_title_in_different_files_never_merges() {
         let dir = tempdir().unwrap();
@@ -714,8 +661,6 @@ mod tests {
         assert!(out.iter().all(|f| f.raised_by.len() == 1));
     }
 
-    /// The survivor is the worst claim in the group, so collapsing cannot
-    /// quietly downgrade a high-severity finding.
     #[test]
     fn the_survivor_carries_the_worst_severity() {
         let dir = tempdir().unwrap();
@@ -758,8 +703,6 @@ mod tests {
         assert!(out.is_empty());
     }
 
-    /// An expert file whose id is not in the registry would put a non-lens
-    /// string in `raised_by`, so it is skipped rather than attributed.
     #[test]
     fn an_unregistered_expert_contributes_nothing() {
         let dir = tempdir().unwrap();
@@ -774,10 +717,6 @@ mod tests {
         assert!(out.is_empty());
     }
 
-    /// The id keys on file + title, so two genuinely different issues sharing a
-    /// title in one file collide. They collapse — the id has to stay unique per
-    /// row — but the second claim's text survives as a child instead of being
-    /// dropped on the floor.
     #[test]
     fn a_title_collision_keeps_the_second_claims_text() {
         let dir = tempdir().unwrap();
@@ -804,7 +743,6 @@ mod tests {
         }
     }
 
-    /// The same claim at the same anchor from two experts is still one row.
     #[test]
     fn the_same_claim_at_the_same_anchor_still_merges() {
         let dir = tempdir().unwrap();
@@ -825,9 +763,6 @@ mod tests {
         assert_eq!(out[0].raised_by, vec!["reliability", "security"]);
     }
 
-    /// The run's reviewers are the experts that actually raised something —
-    /// `min_survivors_required` and the process matrix both read that list, and
-    /// the seeded path has no round 1 to fill it in.
     #[test]
     fn contributing_lenses_names_every_raiser_once() {
         let dir = tempdir().unwrap();
@@ -858,8 +793,6 @@ mod tests {
         assert!(contributing_lenses(&[]).is_empty());
     }
 
-    /// The seeded path exists to reach the arbiter, so the run must never be
-    /// shaped like the single-round case that finalises verdicts without it.
     #[test]
     fn a_seeded_run_is_not_shaped_like_the_single_round_short_circuit() {
         let config = ErConfig::default();
@@ -892,8 +825,6 @@ mod tests {
         assert_eq!(run.status, RunStatus::Queued);
     }
 
-    /// Reviewers are labelled with the expert that raised the finding, and the
-    /// hub default is what an ordinary agent spawn uses.
     #[test]
     fn a_seeded_run_lists_its_contributing_experts_as_reviewers() {
         let dir = tempdir().unwrap();

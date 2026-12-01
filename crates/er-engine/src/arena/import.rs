@@ -1,5 +1,3 @@
-//! Import shipped arena findings into `.er/review.json` for the Review tab.
-
 use super::model::{ArenaFinding, ArenaRun, Verdict};
 use crate::ai::{Confidence, ErFileReview, ErReview, Finding, RiskLevel, GENERAL_LENS};
 use anyhow::{Context, Result};
@@ -86,7 +84,6 @@ const fn is_importable(f: &ArenaFinding, run: &ArenaRun) -> bool {
     }
 }
 
-/// Merge shipped arena findings into `review.json`. Returns count imported.
 pub fn import_arena_findings_to_review(
     er_dir: &str,
     run: &mut ArenaRun,
@@ -159,10 +156,6 @@ pub fn import_arena_findings_to_review(
 mod tests {
     use super::*;
 
-    /// `config.agent_kind` is a *task kind* (`expert:security`, `professor`),
-    /// not a lens. Copying it through verbatim put a value outside the flat
-    /// vocabulary into `Finding.lens`, where `expert_label_for_id` could not
-    /// resolve it and the reviewer pill fell back to "General".
     #[test]
     fn arena_finding_lens_is_normalized_from_the_task_kind() {
         let run = |agent_kind: Option<&str>| -> ArenaRun {

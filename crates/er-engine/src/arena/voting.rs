@@ -2,7 +2,6 @@ use super::model::{ArenaFinding, Ballot, Verdict, Vote};
 use crate::ai::RiskLevel;
 use std::collections::BTreeMap;
 
-/// Majority severity from cross-check votes in round `round`; ties break toward higher severity.
 pub fn severity_from_cross_check(
     findings: &mut [ArenaFinding],
     ballots: &[(String, super::schema::Round2Output)],
@@ -104,7 +103,6 @@ const fn severity_rank(s: RiskLevel) -> u8 {
     severity_key(s)
 }
 
-/// Apply round-3 arbiter verdicts and compute confidence.
 pub fn apply_round3_verdicts(
     findings: &mut [ArenaFinding],
     output: &super::schema::Round3Output,
@@ -143,7 +141,6 @@ pub fn apply_round3_verdicts(
     }
 }
 
-/// Record arbiter ballots on each finding for the consensus matrix.
 pub fn record_arbiter_ballots(
     findings: &mut [ArenaFinding],
     output: &super::schema::Round3Output,
@@ -197,9 +194,6 @@ fn parse_verdict(s: &str, merged_into: Option<&str>) -> Verdict {
 mod tests {
     use super::*;
 
-    /// A merge folds one claim into another, and CONTEXT.md says the result
-    /// carries every producer. The merged finding is the one that disappears, so
-    /// without this the survivor under-reports exactly the case merging is for.
     #[test]
     fn a_merged_verdict_moves_its_raisers_onto_the_survivor() {
         use super::super::model::ArenaFinding;
