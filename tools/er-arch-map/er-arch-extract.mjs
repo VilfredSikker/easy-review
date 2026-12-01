@@ -18,9 +18,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.12.01.5';
+const VERSION = '2026.12.01.6';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position', 'ipc-wrappers', 'rust-net-calls', 'framework-entries', 'python-reachability', 'recipe-runs', 'generated-dirs'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position', 'ipc-wrappers', 'rust-net-calls', 'framework-entries', 'python-reachability', 'recipe-runs', 'generated-dirs', 'framework-conventions'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -46,7 +46,7 @@ const t0 = Date.now();
 
 mark("files");
 // ── files ───────────────────────────────────────────────────────────────────
-const CODE = /\.(rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue|py|go)$/;
+const CODE = /\.(rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue|astro|py|go)$/;
 const SKIP = /(^|\/)(node_modules|vendor|dist|build|out|target|\.next|\.nuxt|\.svelte-kit|\.output|coverage|__pycache__|\.venv|venv|env|site-packages|\.git)(\/|$)|\.min\.(js|mjs)$|\.bundle\.js$/;
 const listed = git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean);
 const all = listed.filter((p) => fs.existsSync(path.join(ROOT, p)));
@@ -400,7 +400,7 @@ const resolveGlob = (rel, pats) => {
   const hits = pos.length ? rels.filter((r) => pos.some((x) => x.test(r)) && !neg.some((x) => x.test(r))).map((r) => fileSet.get(r)) : [];
   globHits.set(key, hits); return hits;
 };
-const JS_EXT = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.svelte', '.vue', '.svelte.ts', '.svelte.js'];
+const JS_EXT = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.svelte', '.vue', '.astro', '.svelte.ts', '.svelte.js'];
 const findFile = (base) => { base = path.posix.normalize(base).replace(/^\.\//, ''); const cands = []; for (const e of JS_EXT) cands.push(base + e); for (const e of JS_EXT.slice(1)) cands.push(base + '/index' + e); if (/\.(js|jsx|mjs|cjs)$/.test(base)) { const s = base.replace(/\.(js|jsx|mjs|cjs)$/, ''); for (const e of ['.ts', '.tsx', '.mts', '.cts']) cands.push(s + e); } for (const c of cands) if (fileSet.has(c)) return fileSet.get(c); return null; };
 const near = (list, rel) => list.filter((d) => d === '' || rel.startsWith(d + '/')).sort((a, b) => b.length - a.length)[0];
 const resolveJs = (rel, spec) => {
@@ -784,6 +784,37 @@ const pathRefs = []; // [from, to, line]
     }
   });
 }
+// Files a framework loads by where they sit, not by an import, per package that depends on it:
+// Next.js app/ and pages/ routes, middleware and instrumentation; Nuxt pages, layouts, middleware, plugins, server and the
+// root app.vue; Astro src/pages, middleware and content config; Remix root, entry files and app/routes.
+{
+  for (const m of manifests.filter((x) => /package\.json$/.test(x) && !SKIP.test(x))) {
+    const j = readJson(path.join(ROOT, m)) || {}, deps = Object.assign({}, j.dependencies, j.devDependencies, j.peerDependencies), base = dirOf(m) ? dirOf(m) + '/' : '';
+    const under = (re) => F.forEach((f, i) => { if (f.lang === 'js' && f.rel.startsWith(base) && re.test(f.rel.slice(base.length)) && !RX.test.test(f.rel)) entries.add(i); });
+    if (deps.next) under(/^(src\/)?(app\/(.*\/)?(page|layout|route|loading|error|global-error|not-found|template|default|opengraph-image|twitter-image|icon|apple-icon|sitemap|robots|manifest)\.(tsx?|jsx?|mdx?)|pages\/.+\.(tsx?|jsx?|mdx?)|(middleware|instrumentation(-client)?)\.(ts|js))$/);
+    if (deps.nuxt) under(/^(app\.vue|error\.vue|app\.config\.(ts|js)|(pages|layouts|middleware|plugins|server)\/.+)$/);
+    if (deps.astro) under(/^src\/(pages\/.+|middleware\.(ts|js)|content\/config\.(ts|js)|content\.config\.(ts|js))$/);
+    if (deps['@remix-run/react'] || deps['@remix-run/node'] || deps['@react-router/dev']) under(/^app\/((root|entry\.(server|client))\.(tsx?|jsx?)|routes\/.+\.(tsx?|jsx?|mdx?))$/);
+    // Nuxt auto-imports: a component by its tag (<MyButton>, <my-button>), a composable or util by an exported name
+    if (deps.nuxt) {
+      const files = F.map((f, i) => [f, i]).filter(([f]) => f.lang === 'js' && f.rel.startsWith(base) && !RX.test.test(f.rel));
+      const names = [];
+      for (const [f, i] of files) {
+        const r = f.rel.slice(base.length);
+        const c = /^components\/(.+)\.vue$/.exec(r); if (c) { const pascal = c[1].split('/').map((s) => s.replace(/(^|[-_])(\w)/g, (_, __, ch) => ch.toUpperCase())).join(''); const own = pascal.replace(/^.*?([A-Z][a-z0-9]*[^A-Z]*)$/, '$1'); for (const n of new Set([pascal, path.posix.basename(c[1]).replace(/(^|[-_])(\w)/g, (_, __, ch) => ch.toUpperCase())])) names.push([i, n, new RegExp('<(?:' + n + '|' + n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase() + ')[\\s/>]')]); void own; }
+        if (/^(composables|utils)\/[^/]+\.(ts|js)$/.test(r)) for (const m2 of f.code.matchAll(/\bexport\s+(?:const|function|async\s+function|let)\s+([A-Za-z_$][\w$]*)/g)) names.push([i, m2[1], new RegExp('\\b' + m2[1].replace(/\$/g, '\\$') + '\\s*[(<]')]);
+      }
+      for (const [f, i] of files) for (const [to, n, re] of names) { if (to === i) continue; const mm = re.exec(f.text); if (mm) add(i, to, 'import', n + ' (auto-import)', lineAt(lineIndex(f.text), mm.index)); }
+    }
+  }
+  // Django loads each installed app's models, admin and apps modules, its management commands, migrations and template
+  // tags by where they sit
+  if (all.some((p) => /(^|\/)manage\.py$/.test(p)) || all.some((p) => /(^|\/)(pyproject\.toml|requirements[\w.-]*\.txt)$/.test(p) && /\bdjango\b/i.test(read(p) || ''))) {
+    const appDirs = new Set(all.filter((p) => /(^|\/)apps\.py$/.test(p)).map(dirOf));
+    F.forEach((f, i) => { if (f.lang !== 'python' || RX.test.test(f.rel)) return; const d = dirOf(f.rel), b = path.posix.basename(f.rel);
+      if ((appDirs.has(d) && ['models.py', 'admin.py', 'apps.py'].includes(b)) || /(^|\/)(management\/commands|migrations|templatetags)\/[^/]+\.py$/.test(f.rel)) entries.add(i); });
+  }
+}
 // Python reachability the import graph does not show:
 // - a string naming a module by its dotted path (logging dictConfig's "pkg.log_filters.Filter", a settings entry) loads it
 // - a package a pyproject builds as a library (poetry `packages = [{ include = "x" }]`, hatch wheel `packages = ["src/x"]`)
@@ -809,7 +840,9 @@ const pathRefs = []; // [from, to, line]
     for (const m of t.matchAll(/^\s*packages\s*=\s*\[([\s\S]*?)\]/gm)) { for (const x of m[1].matchAll(/include\s*=\s*"([^"]+)"/g)) pk.push(x[1]); if (!/include\s*=/.test(m[1])) for (const x of m[1].matchAll(/"([^"]+)"/g)) pk.push(x[1]); }
     for (const q of pk) { const base = path.posix.join(d, q).replace(/\/$/, '') + '/'; F.forEach((f, i) => { if (f.lang === 'python' && f.rel.startsWith(base) && !RX.test.test(f.rel)) entries.add(i); }); }
   }
-  const runs = new Set(entries); for (const e of E.values()) if (typeof e.to === 'number' && F[e.to].lang === 'python') runs.add(e.to);
+  const runs = new Set(entries); for (const e of E.values()) if (typeof e.to === 'number' && (F[e.to].lang === 'python' || F[e.to].lang === 'go')) runs.add(e.to);
+  // Go compiles every file of a package together: one used file keeps its package's other files alive
+  const goDirs = new Set([...runs].filter((i) => F[i].lang === 'go').map((i) => dirOf(F[i].rel))); F.forEach((f, i) => { if (f.lang === 'go' && goDirs.has(dirOf(f.rel)) && !/_test\.go$/.test(f.rel)) entries.add(i); });
   for (const i of runs) { if (F[i].lang !== 'python') continue; let d = dirOf(F[i].rel); while (d) { const k = fileSet.get(d + '/__init__.py'); if (k == null) break; entries.add(k); d = dirOf(d); } }
 }
 const orphans = []; F.forEach((f, i) => { if (f.lang === 'rust' && f.crate && f.mod && f.mod.length && !entries.has(i) && !declaredFiles.has(i) && !declared.has(f.crate + '::' + f.mod.join('::'))) orphans.push(i); });
