@@ -41,23 +41,19 @@
   const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
 
   let urlInput = $state(browser.url);
-  /** True while the URL bar has focus — blocks poll-driven overwrites while typing. */
   let urlBarFocused = $state(false);
   let lastUrlSyncTab = $state(-1);
   let lastSnapUrl = $state(browser.url);
-  /** Native child webview pane (transparent hole in the main UI). */
   let browserPaneEl = $state<HTMLDivElement | null>(null);
   let paneWidth = $state(0);
   let paneHeight = $state(0);
 
-  /** Fallback iframe through `erp://` when native webview is unavailable. */
   let useProxyFallback = $state(false);
   let iframeEl = $state<HTMLIFrameElement | null>(null);
   let iframeSrc = $state(toProxyUrl(browser.url));
 
   let paneLoading = $state(false);
   let prefillDone = $state(false);
-  /** While set, ignore stale `__er_location` from the page we are leaving. */
   let pendingNavigationUrl = $state<string | null>(null);
 
   async function syncPaneBounds() {
@@ -171,13 +167,11 @@
     waiting: "text-warning bg-warning/15",
   };
 
-  /** Native child webview sits above the Svelte overlay — page script handles pointer. */
   const pageHandlesAnnotate = $derived(!useProxyFallback);
 
   let composerOpenInPage = $state(false);
 
   let readinessTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Avoid re-arming the readiness timer on every snapshot poll. */
   let readinessContextKey = $state<string | null>(null);
 
   function annotationReadinessKey(): string {
@@ -267,7 +261,6 @@
   const SYNC_PINS_DEBOUNCE_MS = 120;
   let syncPinsTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Debounced pin sync for poll/resize-driven updates; imperative syncPinsToPage() stays immediate. */
   function scheduleSyncPins() {
     if (syncPinsTimer !== null) clearTimeout(syncPinsTimer);
     syncPinsTimer = setTimeout(() => {
@@ -483,7 +476,6 @@
     void sendToPage({ __er_query_rect: true, id: "__pin__", selector });
   }
 
-  /** Any of these means the page script is alive and answering. */
   const READY_MARKERS = [
     "__er_hover_result",
     "__er_annotate",
@@ -505,7 +497,6 @@
     return true;
   }
 
-  /** Keyboard shortcuts the page forwards while it has focus. */
   function onPageShortcut(data: Record<string, unknown>): boolean {
     switch (stringField(data, "__er_shortcut")) {
       case "browser-cycle":
@@ -547,7 +538,6 @@
     return true;
   }
 
-  /** Checked in order; the first that returns true has handled the payload. */
   const PAYLOAD_HANDLERS: ((data: Record<string, unknown>) => boolean)[] = [
     onComposerSubmit,
     onPageShortcut,

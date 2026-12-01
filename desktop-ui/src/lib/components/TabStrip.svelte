@@ -15,13 +15,9 @@
     onSelect?: (idx: number) => void;
     onClose?: (idx: number) => void;
     onNew?: () => void;
-    /** When false, render tabs only (Storybook). Default true in the desktop shell. */
     showToolbar?: boolean;
-    /** Callback to toggle right panel collapsed/expanded (44px rail vs full). */
     onToggleRightCollapse?: () => void;
-    /** Whether the right panel is currently collapsed to 44px rail. */
     rightCollapsed?: boolean;
-    /** Tab idxs with AI work in flight; derived from the live snapshot when omitted (Storybook). */
     runningTabs?: ReadonlySet<number>;
   }
 
@@ -67,7 +63,6 @@
     else app.cmd("close_tab", { idx });
   }
 
-  /** Middle-click on a tab closes it (browser-tab convention). */
   function handleAuxClick(e: MouseEvent, idx: number) {
     if (e.button !== 1) return;
     e.preventDefault();

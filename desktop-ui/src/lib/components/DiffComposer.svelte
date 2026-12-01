@@ -7,15 +7,6 @@
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { composerReviewLabel, reviewGate, singleCommentBlockedReason, type ReviewLineTarget } from "$lib/reviewSubmit";
 
-  /**
-   * How the card sits in the diff:
-   * - `flow` — occupies real layout space in the row list, directly below the
-   *   selected lines (the normal case).
-   * - `absolute` — floating at a content offset, used when the anchor row is
-   *   outside the rendered window so the draft stays alive while scrolled away.
-   * - `sticky` — docked to the bottom of the diff viewport, used when the
-   *   selection has no rendered row to attach to (compacted file, lazy stub).
-   */
   type ComposerPlacement =
     | { kind: "flow" }
     | { kind: "absolute"; topPx: number }
@@ -23,7 +14,6 @@
 
   interface Props {
     placement: ComposerPlacement;
-    /** Split-view pane. Uses the same `.split-diff-grid` as posted annotation cards. */
     splitPane?: "old" | "new" | null;
   }
   const { placement, splitPane = null }: Props = $props();
@@ -42,10 +32,6 @@
     queueMicrotask(() => composerEl?.focus({ preventScroll: true }));
   });
 
-  /**
-   * Find which hunk the selected line range belongs to. Old-side selections
-   * need old ranges; new-side selections use new ranges.
-   */
   function findHunkIdx(): number {
     const snap = app.snapshot;
     if (!snap || diffSel.file === null || diffSel.start === null) return 0;
@@ -66,7 +52,6 @@
     note: "add_note",
     question: "add_question",
   };
-  /** Ctrl+T cycles comment → question → note → comment. */
   const NEXT_KIND: Record<SelectionKind, SelectionKind> = {
     comment: "question",
     question: "note",
@@ -149,7 +134,6 @@
     }
   }
 
-  /** Accent bar and focus ring colour per kind, matching the posted annotation card. */
   const KIND_VAR: Record<SelectionKind, string> = {
     comment: "var(--color-comment)",
     question: "var(--color-question)",

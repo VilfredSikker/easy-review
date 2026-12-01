@@ -1,14 +1,5 @@
 <script lang="ts">
-  /**
-   * The Easy Review "Review List" app mark — severity badges leading tinted
-   * finding rows.
-   *
-   * The tile is a fixed dark mark and intentionally does NOT recolour with the
-   * theme (an app icon is a constant); it sits cleanly on dark and light
-   * surfaces alike. Geometry mirrors `brand/app-icon/review-list-dark.svg`.
-   */
   interface Props {
-    /** Rendered size in px (square). */
     size?: number;
     class?: string;
   }

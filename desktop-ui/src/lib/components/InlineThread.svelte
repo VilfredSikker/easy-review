@@ -29,10 +29,6 @@
     thread: ThreadSnapshot;
     hunk_idx: number;
     variant?: "inline" | "panel";
-    /**
-     * Anchored on a document line outside the diff (ADR 0041), which hides
-     * Promote. Worked out from the snapshot when left unset.
-     */
     documentAnchored?: boolean;
   }
 

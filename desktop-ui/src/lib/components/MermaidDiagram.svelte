@@ -4,11 +4,8 @@
   import { renderMermaid } from "$lib/mermaidClient";
 
   interface Props {
-    /** Bare mermaid source. */
     source: string;
-    /** Extra classes on the wrapper (e.g. max-height for inline previews). */
     class?: string;
-    /** Enable zoom/pan controls and interactions. */
     interactive?: boolean;
   }
 

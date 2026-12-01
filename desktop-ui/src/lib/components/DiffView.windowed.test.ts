@@ -1,18 +1,3 @@
-/**
- * Per-file height estimation for DiffView virtualization.
- *
- * The full virtualization (IntersectionObserver-driven mount/unmount) is
- * DOM-dependent and not exercised here. We only verify the pure height-
- * estimation formula, which is what keeps the stub placeholder close enough
- * to the real body height that scroll position stays put when a file
- * un-mounts.
- *
- * Formula (must match DiffView.svelte::estimateHeight):
- *   sum(22 + lines.length * 21 for hunk in hunks) || 60
- *   - 21px per line (mono leading-[1.55] @ 13px)
- *   - 22px per hunk header row
- *   - 60px floor for empty/no-change files
- */
 import { describe, expect, it } from "bun:test";
 import type { FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/types";
 

@@ -3,7 +3,6 @@
   import DocumentMarkdown from "./DocumentMarkdown.svelte";
 
   interface Props {
-    /** Blocks in or near the viewport, with their top in scroll content px. */
     blocks: readonly { span: SideBlockSpan; topPx: number }[];
     onheight: (key: string, px: number) => void;
   }

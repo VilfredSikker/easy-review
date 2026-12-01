@@ -32,9 +32,7 @@
   }
 
   interface Props {
-    /** When true, render the narrow icon-only rail (mock lines 239–266). */
     collapsed?: boolean;
-    /** Override pinned items (currently no snapshot field — story-time injection). */
     pinnedOverride?: PinnedItem[];
   }
   const { collapsed = false, pinnedOverride }: Props = $props();
@@ -170,7 +168,6 @@
   const PROJECT_MENU_EST_HEIGHT = 200;
   const _BRANCH_PICKER_EST_HEIGHT = 256;
   const ROW_MENU_EST_HEIGHT = 176;
-  /** Settings footer + gap — keep menus above it when flipping. */
   const SIDEBAR_FOOTER_RESERVE_PX = 52;
   let syncingProject = $state<string | null>(null);
   let pendingDeleteProjectId = $state<string | null>(null);
@@ -747,12 +744,8 @@
     }
   }
 
-  /** The sidebar PR open waiting on the tab-open modal's answer. */
   let pendingPrOpen = $state<{ project: ProjectSnapshot; prNumber: number; hint?: PrInfo } | null>(null);
 
-  /** A PR click asks "new tab or here?" (P1C's modal) unless the click already
-   *  said (⌘/middle-click), the reader opted out, the PR is open in a tab, or
-   *  there is no tab to replace. */
   async function openPr(project: ProjectSnapshot, prNumber: number, _headRef: string, e: MouseEvent, hint?: PrInfo) {
     cancelPrPrefetch(project.id, prNumber);
     const tabs = snapshot?.tabs ?? [];

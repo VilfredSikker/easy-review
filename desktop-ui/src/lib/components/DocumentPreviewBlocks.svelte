@@ -14,7 +14,6 @@
   }
   const { source, blocks, file }: Props = $props();
 
-  /** An open composer: the highlight, its source lines, and the block it sits under. */
   let draft = $state<{ quote: string; lines: LineRange; afterBlock: number } | null>(null);
   let root: HTMLElement | null = $state(null);
 

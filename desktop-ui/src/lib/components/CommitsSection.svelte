@@ -8,13 +8,9 @@
   interface Props {
     commits: CommitSummary[];
     selectedSha: string | null;
-    /** False on remote PR tabs: no object DB to diff a single commit in. */
     selectable: boolean;
-    /** "All changes" in the PR diff view, "Branch" in the local branch view. */
     allLabel: string;
     allActive: boolean;
-    /** Totals for the "All changes" row; null when the files on screen are
-     *  not that view's (a commit, or a working-tree scope). */
     allStat: { additions: number; deletions: number } | null;
     scopeLabel: string;
     scopeTitle?: string;
@@ -22,8 +18,6 @@
     totalCount: number;
     onSelectCommit: (sha: string) => void;
     onAllChanges: () => void;
-    /** Mark lines state and setter; default to the saved view preference, so
-     *  the host only passes them to override it (stories). */
     markLines?: boolean;
     onMarkLines?: (on: boolean) => void;
   }

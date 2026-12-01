@@ -20,7 +20,6 @@
 
   interface Props {
     ai: AiSnapshot;
-    /** When false, skip auto-pull (e.g. Branch tab not active). */
     active?: boolean;
   }
 

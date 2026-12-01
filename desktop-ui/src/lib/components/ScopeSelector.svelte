@@ -11,8 +11,6 @@
     total_count: number;
     reviewed_count: number;
     commits?: CommitSummary[];
-    /** False once the rail mounts ScopeSegment at its top, as the design
-     *  places it; until then it sits above the commits. */
     showScopeSegment?: boolean;
   }
 

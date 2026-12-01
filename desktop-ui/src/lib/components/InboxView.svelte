@@ -105,7 +105,6 @@
     app.setMainView(reviewPage.available("overview") ? "overview" : "diff");
   }
 
-  /** The open failed (no project for the target) when the active tab is not the target. */
   function landedOn(thread: InboxThread): boolean {
     const snap = app.snapshot;
     const active = snap?.tabs.find((t) => t.idx === snap.active_tab);

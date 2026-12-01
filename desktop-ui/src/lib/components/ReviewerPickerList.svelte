@@ -7,7 +7,6 @@
   interface Props {
     selected: Set<string>;
     onSelectedChange: (selected: Set<string>) => void;
-    /** Highlight row index for keyboard nav */
     highlightIdx?: number;
   }
 

@@ -11,9 +11,7 @@
   const RESUME_MS = 1_800;
   const EXIT_MS = 160;
 
-  /** True while the pointer is over the card; pauses the countdown bar. */
   let hovered = $state(false);
-  /** Bumped on mouseleave so the bar restarts from full, matching resumeToast's fresh timer. */
   let barRun = $state(0);
   const barMs = $derived(barRun === 0 ? toast.durationMs : RESUME_MS);
 
@@ -33,10 +31,8 @@
   const isPersist = $derived(toast.persist ?? toast.kind === "error");
   const showBar = $derived(!isPersist && barMs !== undefined);
   const isMultiline = $derived(toast.kind === "error" || toast.kind === "warn");
-  /** Success/info wrap inside the card instead of nowrap (avoids horizontal scrollbar). */
   const wrapsText = $derived(toast.kind === "success" || toast.kind === "info");
 
-  /** Line-clamp styles: multiline toasts clamp to 3 lines until expanded. */
   const clamp = $derived.by(() => {
     if (!isMultiline) {
       return { overflowY: "hidden", maxHeight: undefined, lineClamp: undefined };
@@ -47,7 +43,6 @@
 
   interface KindStyle {
     chipClass: string;
-    /** Empty for kinds drawn without a path (progress shows a spinner). */
     iconPath: string;
     iconClass: string;
   }
@@ -99,7 +94,6 @@
     barRun += 1;
   }
 
-  /** Fade and slide right on dismiss; instant when the user asks for reduced motion. */
   function toastOut(_node: Element) {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     return {

@@ -7,8 +7,6 @@
   interface Props {
     path: string;
     state: DocumentPreviewState;
-    /** The reviewed file. With it, highlighting a passage opens a composer
-     *  and saved questions, notes and comments show under their blocks. */
     file?: FileSnapshot;
     onretry?: () => void;
   }

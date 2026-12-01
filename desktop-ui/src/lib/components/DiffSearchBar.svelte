@@ -1,23 +1,10 @@
 <script lang="ts">
-  /**
-   * Cmd+F lexical search bar for the diff view. A dense single-row
-   * overlay in the top-right of the diff viewport, positioned just below the
-   * 40px sticky file-path header (`top-12`) so the two don't overlap. Typing drives the shared
-   * reference-highlight store in "query" mode (substring + smart-case), so
-   * matches render with the same inline highlight, ruler marks, and
-   * jump-to-flash as identifier clicks. Enter/Shift+Enter and the arrow keys
-   * navigate matches with wrap-around; Esc closes the bar and clears the
-   * highlight.
-   */
   import { onMount } from "svelte";
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
 
   interface Props {
-    /** Total individual match ranges (possibly capped). */
     total: number;
-    /** True when the match list was truncated at the cap. */
     capped: boolean;
-    /** Current match index (−1 = none yet). */
     activeIdx: number;
     onNavigate: (dir: 1 | -1) => void;
   }

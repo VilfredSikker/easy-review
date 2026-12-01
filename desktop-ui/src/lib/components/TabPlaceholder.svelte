@@ -2,15 +2,8 @@
   import type { TabSummary } from "$lib/types";
   import { tabPlaceholderRepo } from "$lib/tabPlaceholder";
 
-  /**
-   * Stands in for a tab whose review is still loading: the engine is building
-   * its diff and no cached snapshot can paint it yet. It names the tab being
-   * opened, so the reader is not left looking at the previous tab's review
-   * under a spinner and wondering which one they are on.
-   */
   interface Props {
     tab: TabSummary;
-    /** What the slow command is doing ("Switching tab..."). */
     status?: string | null;
   }
 

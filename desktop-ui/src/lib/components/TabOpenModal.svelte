@@ -6,9 +6,7 @@
   interface Props {
     request: TabOpenRequest | null;
     tabCount: number;
-    /** Label of the tab "Open here" would replace; null when nothing is open. */
     currentTabLabel: string | null;
-    /** `alwaysOpenHere` is only ever true alongside `newTab: false`. */
     onChoose: (newTab: boolean, alwaysOpenHere: boolean) => void;
     onClose: () => void;
   }

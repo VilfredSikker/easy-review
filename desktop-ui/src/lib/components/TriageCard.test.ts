@@ -8,7 +8,6 @@ const src = readFileSync(
   "utf8",
 );
 
-/** The source of one Disclosure row, from its label to its closing tag. */
 function row(label: string): string {
   const start = src.indexOf(`label="${label}"`);
   expect(start).toBeGreaterThan(-1);
