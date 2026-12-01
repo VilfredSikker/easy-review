@@ -1,22 +1,4 @@
-//! Load-time findings projection: one pure function folds the general review,
-//! the expert sidecars, the professor file and the arbiter overlay into the
-//! review every consumer reads.
-//!
-//! The stages run in the order the loader applied them in place before this
-//! module existed:
-//!
-//! 1. Backfill lenses on the general review.
-//! 2. Append the accepted-findings artifact, in acceptance order.
-//! 3. Append accepted expert rows, in ascending `expert_id` order.
-//! 4. Merge professor rows.
-//! 5. Clear agent-written providers and restore the accepted artifact's.
-//! 6. Overlay arbiter verdicts last, so they grade every row above.
-//!
-//! Scoped re-review overlays replace their paths in [`ProjectionInputs`]
-//! before stage 1, and validation runs between provenance and the arbiter.
-//! A row added after provenance would keep agent-written providers and miss
-//! the artifact restore. Only validation sits between provenance and the
-//! arbiter; the arbiter stays last so it grades the final rows.
+//! ADR 0058
 
 use super::accepted_findings::AcceptedFinding;
 use super::arbiter::{merge_arbiter_into_review, ArbiterEffect, ArbiterReview, ArbiterRuling};
@@ -28,19 +10,11 @@ use super::validation::{apply_validation, ValidationEffect, ValidationReview};
 use std::collections::{HashMap, HashSet};
 
 pub struct ProjectionInputs<'a> {
-    /// The parsed `review.json`, not yet backfilled.
     pub general: Option<ErReview>,
-    /// The bucket's accepted findings, in acceptance order. Appended after the
-    /// general review and before the expert rows, which is where the import
-    /// left them.
     pub accepted: &'a [AcceptedFinding],
     pub experts: &'a [ExpertReview],
     pub professor: Option<&'a ProfessorReview>,
-    /// The arbitrated overlay captured from `arbiter.json`, never a second
-    /// disk read.
     pub arbiter: Option<&'a ArbiterReview>,
-    /// The validate pass's outcomes; applied between provenance and the
-    /// arbiter.
     pub validation: Option<&'a ValidationReview>,
     pub current_diff_hash: &'a str,
 }
@@ -74,9 +48,6 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
         backfill_finding_lenses(general);
     }
 
-    // Accepted rows sit where the import used to leave them: after the general
-    // review's own rows and before the expert rows. Provenance clears their
-    // providers and restores them from the artifact row.
     if let Some(general) = review.as_mut() {
         append_accepted_findings(general, accepted_rows);
     } else if let Some(first) = accepted_rows.first() {
@@ -87,12 +58,6 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
         }
     }
 
-    // The hash rules differ, and stay as they were before this module:
-    // experts ride along with a general review's own generation (a
-    // selected-files run hashes the filtered diff, which the tab's full diff
-    // never matches); without a general review only the current hash counts,
-    // because the synthesized review is new output; the professor and the
-    // arbiter require the current hash.
     let mut accepted: Vec<&ExpertReview> = experts
         .iter()
         .filter(|expert| expert_hash_accepted(expert, &general_hash, current_diff_hash))
@@ -197,8 +162,6 @@ fn append_accepted_findings(review: &mut ErReview, accepted: &[AcceptedFinding])
                 summary: String::new(),
                 findings: Vec::new(),
             });
-        // A bucket that somehow holds both an imported copy and an artifact
-        // row shows the finding once.
         match entry
             .findings
             .iter_mut()
@@ -228,8 +191,6 @@ fn append_expert_findings(review: &mut ErReview, accepted: &[&ExpertReview]) {
             for mut finding in expert_file.findings.clone() {
                 finding.id = prefix_finding_id(def.id_prefix, &finding.id);
                 finding.lens = def.id.to_string();
-                // A sidecar's own findings come from this one expert, so it is
-                // the whole raiser set until something merges several.
                 if finding.raised_by.is_empty() {
                     finding.raised_by = vec![def.id.to_string()];
                 }
@@ -246,8 +207,6 @@ fn apply_accepted_provenance(review: &mut ErReview, accepted: &[AcceptedFinding]
         .collect();
     for file_review in review.files.values_mut() {
         for finding in &mut file_review.findings {
-            // Provider attribution from review/expert producer JSON is never
-            // authoritative. Only the accepted artifact or the arbiter restores it.
             finding.providers.clear();
             if let Some(providers) = restored.get(finding.id.as_str()) {
                 finding.providers = providers.to_vec();
@@ -301,8 +260,6 @@ mod tests {
         }
     }
 
-    /// A bucket that holds both an imported copy and an artifact row shows the
-    /// finding once, with the artifact's fields.
     #[test]
     fn an_artifact_row_with_the_same_id_as_a_review_row_is_not_duplicated() {
         let review: ErReview = serde_json::from_value(serde_json::json!({
@@ -396,9 +353,6 @@ mod tests {
         assert_eq!(f.findings[0].lens, "security");
     }
 
-    /// The projection must not overwrite an expert's own `category`: an expert
-    /// that classifies its finding as a correctness issue keeps that
-    /// classification, and the producer name goes to `lens` instead.
     #[test]
     fn merge_keeps_the_experts_defect_category() {
         let hash = "abc123";
@@ -477,10 +431,6 @@ mod tests {
 
     #[test]
     fn merge_keeps_experts_sharing_the_review_hash_after_tab_diff_moved_on() {
-        // Selected-files run: general + expert sidecars hash the filtered diff
-        // ("scoped") while the tab hashes the full diff ("full"). The review
-        // loads as stale; its experts must ride along instead of vanishing.
-        // An expert from an older generation still stays out.
         let review = ErReview {
             version: 1,
             diff_hash: "scoped".to_string(),
@@ -576,8 +526,6 @@ mod tests {
         })
     }
 
-    /// Validation runs before the arbiter, so a shifted row is re-keyed and an
-    /// arbiter verdict keyed to the old anchor no longer matches it.
     #[test]
     fn a_shifted_finding_loses_an_arbiter_verdict_keyed_to_its_old_anchor() {
         use crate::validation::{

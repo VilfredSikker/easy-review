@@ -1,18 +1,12 @@
-//! Turn a `gh` process result into a typed [`GhError`].
-//!
-//! This is the only module that reads `gh` stderr. With `--include`, `gh api`
-//! prints the HTTP status line, the response headers and the body, so a status
-//! is known directly; without it, the stderr table is the only signal.
+//! ADR 0055
 
 use crate::error::GhError;
 use std::collections::BTreeMap;
 use std::process::{ExitStatus, Output};
 
-/// One HTTP response block from `gh api --include`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GhHeaders {
     status: u16,
-    /// Header names lowercased.
     headers: BTreeMap<String, String>,
 }
 
@@ -31,9 +25,7 @@ impl GhHeaders {
 #[derive(Debug)]
 pub struct GhOutput {
     pub status: ExitStatus,
-    /// stdout with every header block removed.
     pub body: Vec<u8>,
-    /// The first non-2xx block, else the first block.
     pub http: Option<GhHeaders>,
 }
 
@@ -95,13 +87,6 @@ pub fn classify(
     Err(stderr_error(&stderr, exit.unwrap_or(-1)))
 }
 
-/// Strip `gh api --include` headers. Without `--paginate`, exactly one leading
-/// block is removed and the rest is kept byte for byte. With `--paginate`, a
-/// status line starts at offset 0, after `\n`, or immediately after `]` or `}`
-/// at bracket depth 0. String and bracket state is tracked only in page bodies;
-/// header blocks are skipped, so a quote in a header value cannot hide a later
-/// page. `--paginate` with `--jq` is not supported: gh filters each page, so the
-/// boundary is lost.
 pub fn split_pages(stdout: &[u8], paginated: bool) -> (Vec<GhHeaders>, Vec<u8>) {
     if !paginated {
         return match parse_header_block(stdout, 0) {
@@ -287,7 +272,6 @@ fn reset_epoch_secs(block: &GhHeaders) -> Option<u64> {
     None
 }
 
-/// GitHub's reason, gh's own line, and the status code when neither carries it.
 fn http_message(body: &[u8], stderr: &str, code: u16) -> String {
     let body_message = match (json_message(body), json_error_detail(body)) {
         (Some(message), Some(detail)) => format!("{message}: {detail}"),
@@ -305,9 +289,6 @@ fn http_message(body: &[u8], stderr: &str, code: u16) -> String {
     message
 }
 
-/// A review 422 carries its reason in `errors` as plain strings, so keep every
-/// entry: GitHub's top-level message, then each reason, joined with `; `. When
-/// the body has neither, gh's stderr line is the only reason left.
 fn unprocessable_message(body: &[u8], stderr: &str, code: u16) -> String {
     let mut parts = Vec::new();
     if let Some(message) = json_message(body) {
@@ -445,7 +426,6 @@ fn stderr_error(stderr: &str, exit_code: i32) -> GhError {
     }
 }
 
-/// The first `HTTP NNN` in stderr, with word boundaries on both sides.
 fn stderr_http_code(stderr: &str) -> Option<u16> {
     let bytes = stderr.as_bytes();
     for (i, _) in stderr.char_indices() {
@@ -474,15 +454,10 @@ fn stderr_http_code(stderr: &str) -> Option<u16> {
     None
 }
 
-/// A `gh` that does not know `pr update-branch`; the caller turns its own
-/// sentence around it.
 pub fn is_unknown_command(err: &GhError) -> bool {
     matches!(err, GhError::Tool { stderr, .. } if stderr.contains("unknown command"))
 }
 
-/// gh's explicit answer that the checked-out branch has no pull request. Only
-/// that answer counts; an offline, unauthenticated or timed-out gh is a probe
-/// failure, not a missing PR.
 pub fn is_no_pull_request_answer(err: &GhError) -> bool {
     err.to_string()
         .to_lowercase()

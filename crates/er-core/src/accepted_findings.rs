@@ -1,5 +1,3 @@
-//! One finding the user accepted from an arena run.
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

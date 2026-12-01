@@ -6,36 +6,4 @@ import type { ReviewModelGroups } from "./ReviewModelGroups";
 import type { SettingsRows } from "./SettingsRows";
 import type { UninstallPreview } from "./UninstallPreview";
 
-/**
- * What the Settings page shows: the form rows, the provider editor's lists
- * and the AI defaults, as the settings actor last published them.
- */
-export type Settings = { settings: SettingsRows, 
-/**
- * Every provider, the saved default selection marked.
- */
-providers: Array<AiProvider>, reviewModels: ReviewModelGroups, 
-/**
- * The saved default effort; none is Auto.
- */
-activeEffort: string | null, 
-/**
- * Known `family =` ids for the provider editor.
- */
-familyOptions: Array<string>, 
-/**
- * What an uninstall would remove, once a preview was asked for.
- */
-uninstallPreview: UninstallPreview | null, 
-/**
- * `display.theme`, which every view paints with.
- */
-theme: string, 
-/**
- * Which diff views the page offers.
- */
-features: FeatureFlags, display: DisplayConfig, 
-/**
- * The arena has no switch, so this is always on.
- */
-arenaEnabled: boolean, };
+export type Settings = { settings: SettingsRows, providers: Array<AiProvider>, reviewModels: ReviewModelGroups, activeEffort: string | null, familyOptions: Array<string>, uninstallPreview: UninstallPreview | null, theme: string, features: FeatureFlags, display: DisplayConfig, arenaEnabled: boolean, };

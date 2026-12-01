@@ -1,11 +1,4 @@
-//! Branch actions on a pull request: merge, update branch, close/reopen,
-//! ready/draft, and deleting or restoring the head branch.
-//!
-//! Every call names the repository (`--repo` or a REST path) and none runs
-//! against a working tree. `gh pr merge --delete-branch` from inside a checkout
-//! deletes the local branch and switches to the base, which ADR 0020 forbids,
-//! so the head branch is removed with a separate `git/refs` call instead
-//! (ADR 0040).
+//! ADR 0040
 
 use crate::classify::is_unknown_command;
 use crate::cli::CliGitHub;
@@ -14,8 +7,6 @@ use crate::error::GhError;
 use anyhow::Context;
 use std::time::Duration;
 
-/// Deserializes from `"merge"` / `"squash"` / `"rebase"`, so an unknown method
-/// is refused where a request enters, before anything runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MergeMethod {
@@ -36,13 +27,9 @@ impl MergeMethod {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrAction {
-    /// `head_oid` pins the merge to the commit the reviewer saw; GitHub refuses
-    /// if the branch moved since.
     Merge {
         method: MergeMethod,
         auto: bool,
-        /// Merge now despite unmet requirements (`--admin`), for a viewer
-        /// GitHub lets bypass the base branch's rules.
         admin: bool,
         head_oid: String,
     },
@@ -56,7 +43,6 @@ pub enum PrAction {
     ConvertToDraft,
 }
 
-/// `gh` arguments for `action` on PR `number` of `repo_slug` (`owner/repo`).
 pub fn pr_action_args(
     repo_slug: &str,
     number: u64,
@@ -121,11 +107,6 @@ fn action_error(action: &PrAction, error: GhError) -> GhError {
     error
 }
 
-// ── Head branch ─────────────────────────────────────────────────────────────
-
-/// Only GitHub's 422 for a missing ref counts. A 404 is also what a viewer
-/// without access to the repo gets, and reading that as "deleted" would
-/// report a failed delete as done and offer Restore for a branch still there.
 fn already_gone(error: &GhError) -> bool {
     matches!(
         error,
@@ -153,15 +134,11 @@ fn check_tip_matches(branch: &str, tip: &str, expected_tip: &str) -> Result<(), 
     Ok(())
 }
 
-// ── Merge queue ─────────────────────────────────────────────────────────────
-
 const MERGE_QUEUE_QUERY: &str = "query($owner: String!, $name: String!, $branch: String!) { \
     repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { id } } }";
 
 const IN_MERGE_QUEUE_QUERY: &str = "query($owner: String!, $name: String!, $number: Int!) { \
     repository(owner: $owner, name: $name) { pullRequest(number: $number) { isInMergeQueue } } }";
-
-// ── Rule bypass ─────────────────────────────────────────────────────────────
 
 const ADMIN_MERGE_QUERY: &str = "query($owner: String!, $name: String!, $number: Int!) { \
     repository(owner: $owner, name: $name) { pullRequest(number: $number) { viewerCanMergeAsAdmin } } }";
@@ -188,7 +165,6 @@ fn parse_in_merge_queue(json: &str) -> Result<bool, GhError> {
         })
 }
 
-/// Distinct rulesets behind the rules `rules/branches/{base}` lists.
 fn parse_branch_ruleset_ids(json: &str) -> Result<Vec<u64>, GhError> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|_| GhError::Local {
         message: "invalid branch rules JSON".to_string(),
@@ -205,7 +181,6 @@ fn parse_branch_ruleset_ids(json: &str) -> Result<Vec<u64>, GhError> {
     Ok(ids)
 }
 
-/// `pull_requests_only` is enough: the bypass happens through a merge.
 fn parse_ruleset_bypassable(json: &str) -> Result<bool, GhError> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|_| GhError::Local {
         message: "invalid ruleset JSON".to_string(),
@@ -219,27 +194,19 @@ fn parse_ruleset_bypassable(json: &str) -> Result<bool, GhError> {
     }
 }
 
-// ── Repository merge settings ───────────────────────────────────────────────
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoMergeSettings {
     pub merge_commit_allowed: bool,
     pub squash_merge_allowed: bool,
     pub rebase_merge_allowed: bool,
     pub delete_branch_on_merge: bool,
-    /// Auto-merge is off by default on GitHub; offering it on a repo that has
-    /// not enabled it gives the user a button GitHub refuses.
     pub auto_merge_allowed: bool,
-    /// `ADMIN`, `MAINTAIN`, `WRITE`, `TRIAGE`, `READ`.
     pub viewer_permission: Option<String>,
 }
 
-/// `gh repo view --json` has no `autoMergeAllowed`, so the settings come from
-/// one GraphQL query instead.
 const REPO_SETTINGS_QUERY: &str = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge autoMergeAllowed viewerPermission } }";
 
-/// Parse the GraphQL response for [`REPO_SETTINGS_QUERY`].
 pub fn parse_repo_merge_settings(json: &str) -> anyhow::Result<RepoMergeSettings> {
     let root: serde_json::Value =
         serde_json::from_str(json).context("invalid repo settings JSON")?;
@@ -247,8 +214,6 @@ pub fn parse_repo_merge_settings(json: &str) -> anyhow::Result<RepoMergeSettings
     if !v.is_object() {
         anyhow::bail!("repo settings response has no repository");
     }
-    // A missing merge-method flag reads as allowed, so the merge box never
-    // hides a method GitHub would accept; GitHub still rejects a disallowed one.
     let allowed = |key: &str| v[key].as_bool().unwrap_or(true);
     Ok(RepoMergeSettings {
         merge_commit_allowed: allowed("mergeCommitAllowed"),
@@ -263,12 +228,10 @@ pub fn parse_repo_merge_settings(json: &str) -> anyhow::Result<RepoMergeSettings
     })
 }
 
-/// Owner and repo are case-insensitive on GitHub.
 fn repo_key(owner: &str, repo: &str) -> String {
     format!("{owner}/{repo}").to_ascii_lowercase()
 }
 
-/// Branch names, unlike owner and repo, are case-sensitive.
 fn branch_key(owner: &str, repo: &str, branch: &str) -> String {
     format!("{}/{branch}", repo_key(owner, repo))
 }
@@ -284,8 +247,6 @@ fn branch_exists_ttl(exists: bool, deleting_itself: bool) -> Duration {
     }
 }
 
-/// Percent-encode a branch name for a REST path, keeping `/` so
-/// `feat/x` stays `heads/feat/x`.
 fn encode_ref(branch: &str) -> String {
     let mut out = String::with_capacity(branch.len());
     for b in branch.bytes() {
@@ -300,15 +261,12 @@ fn encode_ref(branch: &str) -> String {
 }
 
 impl CliGitHub {
-    /// Commit `branch` points at, or `None` when GitHub answers 404.
     fn remote_branch_tip(
         &self,
         owner: &str,
         repo: &str,
         branch: &str,
     ) -> Result<Option<String>, GhError> {
-        // Singular `git/ref` matches exactly; plural `git/refs` would also match
-        // every branch that has this one as a prefix.
         let path = format!("repos/{owner}/{repo}/git/ref/heads/{}", encode_ref(branch));
         let args = vec![
             "api".to_string(),
@@ -344,15 +302,6 @@ impl CliGitHub {
             .map_err(|error| action_error(action, error))
     }
 
-    /// Delete `branch` on `owner/repo`. A branch that is already gone counts as
-    /// deleted: a repo that deletes merged branches itself gets there first, and
-    /// reporting that as a failure would read as a failed merge.
-    ///
-    /// `expected_tip` is the PR's head commit. A long-lived branch (`dev`,
-    /// `staging`) can gain commits after its PR closed; deleting it then would
-    /// drop work no PR holds, and Restore would bring back only the old head. So
-    /// the branch is deleted only while it still points at the PR head, as
-    /// GitHub's own "can be safely deleted" requires.
     pub(crate) fn delete_remote_branch(
         &self,
         owner: &str,
@@ -360,8 +309,6 @@ impl CliGitHub {
         branch: &str,
         expected_tip: &str,
     ) -> Result<(), GhError> {
-        // A missing tip is left to the DELETE below: a 404 here can also mean no
-        // access, which must surface as a failure.
         if let Some(tip) = self.remote_branch_tip(owner, repo, branch)? {
             check_tip_matches(branch, &tip, expected_tip)?;
         }
@@ -383,7 +330,6 @@ impl CliGitHub {
         Ok(())
     }
 
-    /// State of PR `number` (`OPEN`, `MERGED`, `CLOSED`), read live.
     pub(crate) fn pr_state(&self, owner: &str, repo: &str, number: u64) -> Result<String, GhError> {
         let slug = format!("{owner}/{repo}");
         let args = vec![
@@ -401,8 +347,6 @@ impl CliGitHub {
         Ok(out.trim().to_string())
     }
 
-    /// Whether `base` has a merge queue. On such a branch `gh pr merge` only
-    /// enqueues the PR, so the PR stays open until the queue merges it.
     pub(crate) fn base_has_merge_queue(
         &self,
         owner: &str,
@@ -420,8 +364,6 @@ impl CliGitHub {
         Ok(v["data"]["repository"]["mergeQueue"].is_object())
     }
 
-    /// Cached [`CliGitHub::base_has_merge_queue`]; queue setup changes about as
-    /// often as repo settings do.
     pub(crate) fn cached_base_has_merge_queue(
         &self,
         owner: &str,
@@ -436,7 +378,6 @@ impl CliGitHub {
             .ok()
     }
 
-    /// Whether PR `number` sits in its base branch's merge queue.
     pub(crate) fn pr_in_merge_queue(
         &self,
         owner: &str,
@@ -452,10 +393,6 @@ impl CliGitHub {
         parse_in_merge_queue(&out)
     }
 
-    /// Whether the viewer may merge a PR into `base` without its requirements
-    /// met (`gh pr merge --admin`). `viewerCanMergeAsAdmin` covers classic branch
-    /// protection only and reads false for a ruleset bypass actor, so the
-    /// rulesets on `base` are asked too.
     pub(crate) fn viewer_can_bypass(
         &self,
         owner: &str,
@@ -489,7 +426,6 @@ impl CliGitHub {
         Ok(true)
     }
 
-    /// Recreate `branch` at `sha` — GitHub's "Restore branch" after a merge.
     pub(crate) fn restore_remote_branch(
         &self,
         owner: &str,
@@ -522,8 +458,6 @@ impl CliGitHub {
         Ok(())
     }
 
-    /// Whether `branch` still exists on `owner/repo`. `Err` when GitHub could not
-    /// answer, so a network failure is never read as "deleted".
     pub(crate) fn remote_branch_exists(
         &self,
         owner: &str,
@@ -548,7 +482,6 @@ impl CliGitHub {
         })
     }
 
-    /// Cached [`CliGitHub::repo_merge_settings`].
     pub(crate) fn cached_repo_merge_settings(
         &self,
         owner: &str,
@@ -562,13 +495,6 @@ impl CliGitHub {
             .ok()
     }
 
-    /// Cached [`CliGitHub::remote_branch_exists`]; `None` when GitHub could not
-    /// answer.
-    ///
-    /// `deleting_itself`: the repo deletes merged branches, a moment after the
-    /// merge. A "present" seen then is likely to turn false soon, so it is kept
-    /// only briefly; GitHub skips that delete for a protected branch or the base
-    /// of another PR, so it is still kept, rather than asked for every poll.
     pub(crate) fn cached_remote_branch_exists(
         &self,
         owner: &str,
@@ -587,10 +513,6 @@ impl CliGitHub {
             .ok()
     }
 
-    /// Cached [`CliGitHub::viewer_can_bypass`]. Bypass rights depend on the
-    /// viewer's role and the base branch's rules, so the answer is cached per
-    /// base. `None` when GitHub could not answer, and the box then offers no
-    /// bypass.
     pub(crate) fn cached_viewer_can_bypass(
         &self,
         owner: &str,
@@ -606,8 +528,6 @@ impl CliGitHub {
             .ok()
     }
 }
-
-// ── Compatibility wrappers (kept for the front ends and lane F) ─────────────
 
 pub fn gh_pr_in_merge_queue(owner: &str, repo: &str, number: u64) -> anyhow::Result<bool> {
     default_handle()
@@ -669,8 +589,6 @@ mod tests {
 
     #[test]
     fn merge_never_deletes_the_branch_through_gh() {
-        // `--delete-branch` without a working-tree-free guarantee can switch the
-        // user's checkout; deletion is a separate API call.
         for method in [MergeMethod::Merge, MergeMethod::Squash, MergeMethod::Rebase] {
             for auto in [false, true] {
                 let a = args(PrAction::Merge {
@@ -759,7 +677,6 @@ mod tests {
         assert!(parse_ruleset_bypassable(&mode("always")).unwrap());
         assert!(parse_ruleset_bypassable(&mode("pull_requests_only")).unwrap());
         assert!(!parse_ruleset_bypassable(&mode("never")).unwrap());
-        // Unknown means no answer, so the box offers no bypass.
         assert!(parse_ruleset_bypassable(r#"{"id":1}"#).is_err());
     }
 
@@ -873,7 +790,6 @@ mod tests {
         let s = parse_repo_merge_settings(r#"{"data": {"repository": {}}}"#).unwrap();
         assert!(s.merge_commit_allowed && s.squash_merge_allowed && s.rebase_merge_allowed);
         assert!(!s.delete_branch_on_merge);
-        // GitHub's default is off; guessing on would offer a refused button.
         assert!(!s.auto_merge_allowed);
         assert!(s.viewer_permission.is_none());
     }
@@ -906,15 +822,11 @@ mod tests {
     fn in_merge_queue_parses_and_rejects_a_missing_answer() {
         let json = r#"{"data":{"repository":{"pullRequest":{"isInMergeQueue":true}}}}"#;
         assert!(parse_in_merge_queue(json).unwrap());
-        // A null PR (no access) must not read as "not queued".
         assert!(parse_in_merge_queue(r#"{"data":{"repository":{"pullRequest":null}}}"#).is_err());
     }
 
     #[test]
     fn present_branch_on_an_auto_deleting_repo_is_kept_only_briefly() {
-        // Right after a merge on a delete-on-merge repo, "present" is about to
-        // turn false; kept for the full TTL it would show Delete for minutes,
-        // and not kept at all it would cost a `gh` call every poll.
         assert_eq!(branch_exists_ttl(true, true), PENDING_DELETE_TTL);
         assert_eq!(branch_exists_ttl(true, false), BRANCH_EXISTS_TTL);
         assert_eq!(branch_exists_ttl(false, true), BRANCH_EXISTS_TTL);
@@ -922,8 +834,6 @@ mod tests {
 
     #[test]
     fn a_branch_that_moved_past_the_pr_is_kept() {
-        // A long-lived branch with commits after the PR closed holds work no
-        // PR has; deleting it would lose that work.
         let err = check_tip_matches("dev", "newcommit123", "prhead").unwrap_err();
         assert!(err.to_string().contains("It was kept"), "{err}");
         assert!(err.to_string().contains("newcomm"), "{err}");
@@ -936,7 +846,6 @@ mod tests {
         assert!(already_gone(&GhError::Unprocessable {
             message: "Reference does not exist (HTTP 422)".into()
         }));
-        // A 404 can mean "no access"; a failed delete must not read as done.
         assert!(!already_gone(&GhError::NotFound {
             message: "Not Found (HTTP 404)".into()
         }));

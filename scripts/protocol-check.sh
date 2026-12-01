@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Fail when the committed TypeScript for the wire types, or the barrel that
-# re-exports them, differs from a fresh export. The export goes into a
-# temporary directory, so the check never writes the tree, and `diff -r` also
-# reports a file present on one side only.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

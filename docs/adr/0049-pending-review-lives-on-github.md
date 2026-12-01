@@ -13,3 +13,12 @@ GitHub allows one pending review per reviewer per PR, and github.com shows it as
 - Every change to the draft is a network round trip that can be refused, so the composer keeps its text until GitHub accepts the comment, rather than painting it optimistically.
 - No sidecar holds a pending comment, so the diff draws one only when a comment pull returns it from GitHub, and tags it "pending review" by matching its `gh-<id>` thread id against the draft. The popover lists the draft either way.
 - There is no local draft: comments post when created (ADR 0053) and the pending review lives on GitHub.
+
+## Choices that would surprise a reader
+
+- The review that starts the draft is posted without an `event`, which GitHub stores as PENDING; a payload with an event would submit the review on its first comment.
+- A pending comment is removed through the GraphQL mutation by its GraphQL id, since that mutation accepts a comment that is still pending.
+- A Comment or Request changes submission must carry a summary or at least one line comment, because GitHub rejects an empty one; Approve may be empty.
+- The draft is picked by `viewerDidAuthor` even though pending reviews are only ever the viewer's, so a future API change cannot hand someone else's draft to this reviewer.
+- A pending comment's diff side is read from its review thread: GitHub keeps the side on the thread, and asking a comment for `diffSide` fails the whole query.
+- A pending comment's `line` is null once the head moves past it, so the reader falls back to `originalLine`; the original anchor is where GitHub will post it.

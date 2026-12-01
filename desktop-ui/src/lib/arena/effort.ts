@@ -1,9 +1,7 @@
-/** Canonical labels used by catalog metadata and arena controls. */
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
-/** Effort levels are supplied by the shared Rust catalog metadata. */
 export function effortLevelsForModel(
   model: { effort_levels: string[] } | null | undefined,
 ): readonly string[] {
@@ -27,7 +25,6 @@ export type EffortChoice = {
   selected: boolean;
 };
 
-/** Effort rows shown after picking a model that advertises thinking levels. */
 export function effortChoicesForModel(
   model: { effort_levels: string[]; is_selected?: boolean } | null | undefined,
   currentEffort: string | null | undefined,

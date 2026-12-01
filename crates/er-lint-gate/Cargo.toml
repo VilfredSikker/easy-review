@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 description = "Clippy as a ratcheted gate: every diagnostic fails except budgeted lints, which may only shrink"
 publish = false
+default-run = "er-lint-gate"
 
 [dependencies]
 anyhow.workspace = true

@@ -56,13 +56,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** An open PR: description, links, triage, findings and the aside's status, reviewers and checks. */
 export const PullRequest: Story = { args: { snapshot: onPr } };
 
-/** A local branch: no PR header or aside status; the meta line keeps branch and commits. */
 export const LocalBranch: Story = { args: { snapshot: { ...richSnapshot, pr: null, github: null } } };
 
-/** This view's bucket is empty while the other view's is not: one card replaces the AI sections. */
 export const EmptyBucket: Story = { args: { snapshot: localBranchEmptyBucketSnapshot } };
 
 const withBots: PageView = {
@@ -74,10 +71,8 @@ const withBots: PageView = {
   },
 };
 
-/** Vercel and Linear bot comments in the Activity: the page must not scroll sideways. */
 export const BotComments: Story = { args: { snapshot: withBots } };
 
-/** Below 880px the aside drops under the main column. */
 export const Narrow: Story = {
   args: { snapshot: onPr },
   parameters: { viewport: { defaultViewport: "mobile2" } },

@@ -1,8 +1,5 @@
-/** AI Review Arena snapshot contract (mirrors `er_engine::arena`). */
-
 export type ArenaScope = "branch" | "unstaged" | "staged";
 
-/** Launcher UI scope — `selected` maps to git scope + `files` at start time. */
 export type ArenaLauncherScope = ArenaScope | "selected";
 
 export interface ArenaEstimate {
@@ -10,14 +7,12 @@ export interface ArenaEstimate {
   cost_usd: number;
   latency_sec: number;
   cost_limit_usd: number;
-  /** Highest round count the engine will run — clamp the picker to this. */
   max_rounds: number;
 }
 
 export interface ArenaProgressState {
   round: number;
   total_rounds: number;
-  /** `"arbiter"` during final arbiter phase; empty during reviewer rounds. */
   phase?: string;
   thinking: string[];
   done: string[];
@@ -197,15 +192,10 @@ export interface FunnelStages {
   exited_at: Record<string, FunnelStage>;
 }
 
-/** D17's free round-two measurement, when the bucket holds the run's panel record. */
 export interface PanelSummary {
-  /** Rounds the panel actually ran. */
   rounds: number;
-  /** Claims two or more reviewers backed after round 1. */
   round1_confirmed: number;
-  /** The same count after the first cross round; absent for one round. */
   round2_confirmed?: number;
-  /** Whether round two changed the quorum outcome. */
   quorum_changed: boolean;
 }
 
@@ -214,20 +204,12 @@ export interface ArenaRunView {
   matrix: MatrixRow[];
   funnel: FunnelStages;
   arbiter?: ArbiterView;
-  /** Absent for a single-round run or one from before the panel. */
   panel?: PanelSummary;
 }
 
-/**
- * What one finished run amounts to, derived in the UI from its snapshot. The
- * engine summary carries only counts of reviewers and findings, so rounds and
- * survivors are read from the run itself rather than added to the wire.
- */
 export interface ArenaRunDigest {
-  /** Reviewer rounds that ran, arbiter excluded. */
   rounds: number;
   reviewers: number;
-  /** Kept plus escalated: what an import would bring into the review. */
   survived: number;
   total: number;
 }

@@ -4,15 +4,4 @@ import type { OtherBucket } from "./OtherBucket";
 import type { PaintedView } from "./PaintedView";
 import type { Tour } from "./Tour";
 
-/**
- * One tab's annotations, built on the server from its AI section: the AI
- * review card, the threads, the tour and what the other view's bucket holds.
- * Field names follow the snapshot's `ai`, `tour` and `other_bucket`, so
- * both reads have one shape. The in-flight ask-AI replies are in `jobs`.
- */
-export type Annotations = { ai: AiAnnotations, tour: Tour, other_bucket: OtherBucket | null, 
-/**
- * The view these annotations were read in. A write the page paints from
- * them sends it back, and is refused once the tab shows another view.
- */
-view: PaintedView, };
+export type Annotations = { ai: AiAnnotations, tour: Tour, other_bucket: OtherBucket | null, view: PaintedView, };

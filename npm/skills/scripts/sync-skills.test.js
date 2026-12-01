@@ -6,7 +6,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { syncSkills, SKILL_DIRS, OUT_ROOT } = require("../scripts/sync-skills.js");
 
-// Repo checkout only — `crates/` is not part of the published package.
 const EXPORT_RS = path.join(__dirname, "..", "..", "..", "crates", "er-engine", "src", "review_export.rs");
 
 describe("sync-skills", () => {
@@ -29,8 +28,6 @@ describe("sync-skills", () => {
     }
   });
 
-  // The handling rules live in the skill and in the markdown export preamble.
-  // An agent may read either one, so the two must not drift.
   it("keeps er-respond handling rules identical to the export preamble", (t) => {
     if (!fs.existsSync(EXPORT_RS)) {
       t.skip("crates/ not present (published package)");
@@ -47,11 +44,6 @@ describe("sync-skills", () => {
   });
 });
 
-// The skills ship with the v1 storage path. 1.0.0 writes nothing under the
-// 0.6 data folders or the pre-1.0 config folder that held projects.json (it
-// imports that list once), so a skill naming one sends an agent to files the
-// app no longer writes. The first test in this file has synced the built
-// copies.
 const PKG_ROOT = path.join(__dirname, "..");
 const OLD_PATHS = [
   /(Application Support|\.local\/share)\/easy-review\/(?!v1\/)/,

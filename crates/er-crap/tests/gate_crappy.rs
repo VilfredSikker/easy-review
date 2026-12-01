@@ -1,9 +1,3 @@
-//! Negative gate tests: complex, barely-tested fixtures must FAIL the gate.
-//!
-//! "Bad input must fail the gate" is the canonical negative test for the CRAP
-//! tooling: the assertion is that exit code 1 is returned and the JSON report
-//! proves *why* (score above threshold, coverage as declared).
-
 use er_crap::report::OutputFormat;
 use er_crap::{run, Opts};
 
@@ -46,13 +40,11 @@ fn crappy_fixtures_report_scores_above_threshold() {
             .clone()
     };
 
-    // classify: CC 9, 20% coverage (one hit out of five DA lines) → > 30.
     let classify = by_name("classify");
     assert_eq!(classify["cyclomatic"], 9);
     assert_eq!(classify["coverage"], 20.0);
     assert!(classify["crap"].as_f64().unwrap() > 30.0);
 
-    // evaluate: CC 11, no coverage data → pessimistic 0% → > 30.
     let evaluate = by_name("evaluate");
     assert_eq!(evaluate["cyclomatic"], 11);
     assert_eq!(evaluate["coverage"], 0.0);

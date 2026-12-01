@@ -1,5 +1,3 @@
-//! The GitHub port's error type.
-
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,9 +82,6 @@ impl fmt::Display for GhError {
 
 impl std::error::Error for GhError {}
 
-/// Bridge for the legacy `gh` bodies, which express their own failures as
-/// `anyhow` messages. A wrapped `GhError` keeps its variant; anything else
-/// becomes `Local` with the rendered text.
 impl From<anyhow::Error> for GhError {
     fn from(error: anyhow::Error) -> Self {
         match error.downcast::<GhError>() {

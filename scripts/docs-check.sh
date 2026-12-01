@@ -1,25 +1,9 @@
 #!/usr/bin/env bash
-# Verify the agent-facing docs still point at things that exist.
-#
-# The failure this exists for is not a typo — it is a citation that was correct
-# when written and silently stopped being true: a config.rs that became a
-# directory, an er_storage.rs that was deleted, a symbol that was never written
-# at all. Nothing regenerates those sentences, so they decay into confident
-# fiction. An audit found several; this catches the next one.
-#
-# Checks, over the docs an agent actually loads:
-#   1. Path-like code citations (`crates/…/foo.rs`, `diff.rs`) resolve against
-#      the repo root, the citing file's directory, or the crate src root.
-#   2. Relative markdown links resolve.
-#   3. ADR references name an ADR that exists.
-#   7. Each "Superseded by" mark matches the superseding ADR's list.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# Docs an agent loads to work on the code. User-facing guide pages are excluded:
-# they are how-to by design (see docs/agents/writing-docs.md).
 DOCS="
 CLAUDE.md
 AGENTS.md
@@ -44,11 +28,8 @@ desktop-ui/agent.md
 desktop-ui/src/lib/stores/agent.md
 desktop-ui/src/lib/components/agent.md
 "
-# Extra paths to check, space-separated. Used by the script's own test.
 DOCS="$DOCS ${DOCS_EXTRA:-}"
 
-# Citations a doc names deliberately as EXAMPLES of a citation that went wrong.
-# They are supposed to not resolve.
 ILLUSTRATIVE="config.rs er-api compute_poll_revision ExportModal.svelte er_storage.rs"
 
 fail=0
@@ -61,13 +42,6 @@ is_illustrative() {
 echo "docs-check: scanning agent-facing docs"
 echo
 
-# ── 1: code citations ─────────────────────────────────────────────────────────
-# Two kinds, checked differently:
-#   - path-like (`crates/…/foo.rs`) must resolve exactly, from one of a few bases
-#   - basename-only (`storage.rs`) is accepted if a file of that name exists
-#     anywhere, which is a weaker check but catches a file being deleted
-# Runtime artifacts are skipped: review.json and config.toml live in managed
-# storage and are created by the app, so they are correctly absent from the tree.
 RUNTIME_ARTIFACTS="config.toml review.json questions.json notes.json order.json checklist.json github-comments.json session.json tour.json triage.json professor.json summary.md reviewed.json"
 is_runtime() {
   for x in $RUNTIME_ARTIFACTS; do [ "$1" = "$x" ] && return 0; done
@@ -110,7 +84,6 @@ done
 echo "  $cited citations checked"
 echo
 
-# ── 2: relative markdown links ────────────────────────────────────────────────
 echo "Links:"
 links=0
 for doc in $DOCS; do
@@ -130,7 +103,6 @@ done
 echo "  $links links checked"
 echo
 
-# ── 3: ADR references ─────────────────────────────────────────────────────────
 echo "ADR references:"
 refs=0
 for doc in $DOCS docs/adr/*.md; do
@@ -144,11 +116,6 @@ done
 echo "  $refs ADR references checked"
 echo
 
-# ── 4: user-facing pages ──────────────────────────────────────────────────────
-# docs/guide/ and the landing page are how-to by design, so the citation rules
-# above do not apply. What does apply is that a link has to go somewhere: a
-# reader clicking a dead cross-reference is the user-facing version of the same
-# rot. Only local targets are checked; anchors and external URLs are skipped.
 echo "User-facing links:"
 ulinks=0
 for page in docs/index.html docs/guide/*.html README.md ${HTML_EXTRA:-}; do
@@ -168,10 +135,6 @@ done
 echo "  $ulinks user-facing links checked"
 echo
 
-# ── 5: the guide's navigation model ───────────────────────────────────────────
-# The sidebar is injected by assets/docs.js, so it is invisible to the href scan
-# above: a NAV entry pointing at a deleted page would 404 silently, and nothing
-# else in the tree would notice.
 echo "Guide navigation:"
 nave=0
 if [ -f docs/guide/assets/docs.js ]; then
@@ -184,17 +147,6 @@ fi
 echo "  $nave navigation entries checked"
 echo
 
-# ── 6: the shape that rots ────────────────────────────────────────────────────
-# The clean removed file tables, module inventories and type listings from the
-# agent docs, because they restate the code and then drift from it. Nothing
-# regenerates them, so a new one is a new source of rot — and this shape, not a
-# broken citation, is what produced the 39% error rate the clean was about.
-#
-# Scoped to the docs an agent reads as INSTRUCTIONS — CLAUDE.md, agent.md,
-# CONTEXT.md — because those are the ones that must stay why-shaped. A reference
-# doc (config-reference, DEVELOPMENT, quality-checks) legitimately holds tables:
-# a reader looks things up there, and looking it up is the point. An ADR table is
-# a decision, not an inventory. Neither is checked.
 echo "Doc shape:"
 shapes=0
 for doc in $DOCS; do
@@ -217,14 +169,6 @@ done
 [ "$shapes" -eq 0 ] && echo "  no inventory shapes (the rot pattern) found"
 echo
 
-# ── 7: supersession ───────────────────────────────────────────────────────────
-# A superseded ADR says so in its own header (`_Superseded by ADR NNNN…_`), and
-# the ADR that replaces it lists it (`_Supersedes ADRs NNNN, … and NNNN…_`).
-# A reader lands on one end or the other, so the two must agree: a mark the
-# list lacks, or a listed ADR with no mark, sends that reader to a rule that no
-# longer holds, or away from one that still does.
-#
-# Prints one line per disagreement in the ADR directory given.
 supersession_problems() {
   local dir="$1" f n
   local marks lists
@@ -249,8 +193,6 @@ supersession_problems() {
   rm -f "$marks" "$lists"
 }
 
-# The check guards a pair of lines nobody re-reads together, so every run
-# proves it still catches a disagreement in each direction.
 supersession_self_test() {
   local t rc=0
   t="$(mktemp -d)"

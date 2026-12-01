@@ -1,9 +1,3 @@
-//! MCP runs on er-service. It reaches `gh` and git through the `Ports` its
-//! server holds, so a test can script them; its manifest names no workspace
-//! crate but er-service and er-protocol; it starts no workspace actor; and it
-//! leaves the projects record to the owner in er-service. These scans read
-//! code with comments and test items left out.
-
 #[path = "../../er-service/tests/support/source_scan.rs"]
 mod source_scan;
 
@@ -15,8 +9,6 @@ fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// Every free function in er-github, or in er-engine's `github` module,
-/// that builds the default handle inside: calling one bypasses the ports.
 fn wrappers() -> Vec<String> {
     let mut files = rust_files(&crates().join("er-github/src"));
     files.push(crates().join("er-engine/src/github.rs"));
@@ -68,7 +60,6 @@ fn mcp_reaches_gh_and_git_only_through_its_ports() {
     }
 }
 
-/// er-mcp's code outside tests, one file per entry.
 fn mcp_sources() -> Vec<(PathBuf, String)> {
     rust_files(&crates().join("er-mcp/src"))
         .into_iter()
@@ -79,9 +70,6 @@ fn mcp_sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// Each table cargo builds er-mcp's code with: `[dependencies]`,
-/// `[build-dependencies]` and their `[target.<cfg>.…]` forms. The
-/// dev-dependency tables are left out.
 fn non_dev_dependency_tables(manifest: &toml::Table) -> Vec<&toml::Table> {
     let mut tables = dependency_tables_in(manifest);
     if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
@@ -99,7 +87,6 @@ fn dependency_tables_in(table: &toml::Table) -> Vec<&toml::Table> {
         .collect()
 }
 
-/// The package name of every workspace member.
 #[expect(
     clippy::expect_used,
     reason = "a test helper: a manifest it cannot read fails the test"
@@ -130,9 +117,6 @@ fn workspace_packages() -> Vec<String> {
         .collect()
 }
 
-/// er-mcp's code reaches no workspace crate but er-service and er-protocol.
-/// Every non-dev table counts, under the package's real name, so a
-/// `package = "…"` rename does not hide one.
 #[test]
 fn er_mcp_depends_on_er_service_alone() {
     let manifest: toml::Table = read(&crates().join("er-mcp/Cargo.toml"))
@@ -163,7 +147,6 @@ fn er_mcp_depends_on_er_service_alone() {
     assert!(named.iter().any(|name| name == "er-service"), "{named:?}");
 }
 
-/// MCP calls er-service's functions and starts no actor (ADR 0075).
 #[test]
 fn mcp_starts_no_actor() {
     for (file, code) in mcp_sources() {
@@ -189,8 +172,6 @@ fn mcp_starts_no_actor() {
     }
 }
 
-/// The projects record has one writer, the owner in er-service: MCP reads
-/// and pins through it and writes no record itself.
 #[test]
 fn mcp_writes_no_projects_record_itself() {
     for (file, code) in mcp_sources() {

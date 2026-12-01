@@ -1,9 +1,3 @@
-//! Typed artifact storage shared by the engine, TUI and desktop.
-//!
-//! The store owns the bucket layout, the envelope, the version rules and the
-//! read/write path. A caller addresses an artifact through an [`ArtifactKey`]
-//! and never builds a store path by hand.
-
 pub mod artifact;
 pub mod atomic;
 pub mod envelope;
@@ -33,11 +27,6 @@ pub use registry::{Pattern, Registry};
 pub use store::{ArtifactStore, MAX_ARTIFACT_BYTES};
 pub use time::format_rfc3339_utc;
 
-/// The names a managed scope directory legitimately carries without a
-/// registered kind: temporary, backup and host-tool files.
-///
-/// The registry audit and the store's own tests share this list so a new
-/// host-tool file is accounted for in exactly one place.
 pub fn ignore_patterns() -> Vec<crate::registry::Pattern> {
     [
         "*.tmp",

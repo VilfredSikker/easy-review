@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::artifact::Artifact;
 
-// ── .er-questions.json — personal review notes ──
-
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErQuestions {
     pub version: u32,
@@ -11,14 +9,6 @@ pub struct ErQuestions {
     #[serde(default)]
     pub questions: Vec<PrivateAnnotation>,
 }
-
-// ── notes.json — local actionable notes ──
-//
-// Notes are private (never pushed to GitHub) like questions, but framed as
-// instructions to hand off to a coding agent. They reuse the `PrivateAnnotation`
-// shape so all comment machinery (anchoring, replies, staleness) works
-// unchanged; the separate file + `n-` id prefix keep them distinct from
-// questions.
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErNotes {
@@ -65,8 +55,6 @@ pub struct PrivateAnnotation {
     pub hunk_header: String,
     /// "original" | "relocated" | "lost"
     #[serde(default = "default_anchor_status")]
-    // Matched elsewhere against the string values "original"/"relocated"/"lost";
-    // any other value falls through unmatched.
     pub anchor_status: String,
     /// Diff hash when this comment was last relocated
     #[serde(default)]
@@ -95,26 +83,18 @@ pub struct PrivateAnnotation {
     pub ai_action: Option<String>,
 }
 
-/// An AI reply that answers the question or note it hangs off.
 pub const AI_ACTION_ASK: &str = "ask";
-/// An AI reply that rewrites its question or note into a self-contained one.
 pub const AI_ACTION_ELABORATE: &str = "elaborate";
 
 impl PrivateAnnotation {
-    /// Anchored to a line of the document rather than a hunk: written from the
-    /// desktop preview on a line the diff does not show. Relocation searches
-    /// hunks, so it would mark these lost on every pass; it leaves them alone.
     pub fn is_document_anchor(&self) -> bool {
         self.hunk_index.is_none() && self.line_start.is_some()
     }
 
-    /// No anchor at all: neither a hunk nor a line.
     pub fn is_file_level(&self) -> bool {
         self.hunk_index.is_none() && self.line_start.is_none() && self.hunk_header.is_empty()
     }
 }
-
-// ── .er-github-comments.json — GitHub PR comments ──
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 pub struct GitHubSyncState {
@@ -212,14 +192,6 @@ fn default_anchor_status() -> String {
 fn default_author() -> String {
     "You".to_string()
 }
-
-// ── Artifact kinds ──
-//
-// Agents still author these three files, but they cannot write them into the
-// store directly: a payload without an envelope reads as unreadable. The agent
-// writes its output into the job's staging directory, and the host commits that
-// output through the store, which adds the envelope, so the store only ever
-// sees its own shape.
 
 impl Artifact for ErQuestions {
     const KIND: &'static str = "questions";

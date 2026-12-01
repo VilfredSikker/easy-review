@@ -1,26 +1,11 @@
-//! One final-text decoder for every provider shape.
-//!
-//! The card, arena and diagram paths all read a provider's final text out of
-//! either plain stdout or Claude/Cursor `stream-json` NDJSON. They carried
-//! three copies of this rule; the copies drifted at the edges (which event
-//! wins, how assistant blocks join), so the rule lives here once.
-
 use serde_json::Value;
 
-/// The shape a provider's stdout is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputProtocol {
-    /// The process's stdout is the final text.
     Plain,
-    /// One JSON event per line; the final text is the `result` event's
-    /// `result` string, else the concatenated assistant text blocks.
     ClaudeStreamJson,
 }
 
-/// The final text from `stdout` under `protocol`.
-///
-/// The fallback is the raw stdout, so a provider that printed nothing usable
-/// still yields what it printed.
 pub fn decode_final_text(stdout: &str, protocol: OutputProtocol) -> String {
     if protocol == OutputProtocol::Plain {
         return stdout.to_string();
@@ -54,8 +39,6 @@ pub fn decode_final_text(stdout: &str, protocol: OutputProtocol) -> String {
         .unwrap_or_else(|| stdout.to_string())
 }
 
-/// Whether `line` is a `stream-json` result event that carries a usable
-/// answer. An error result is not a reply: that run settles on its exit.
 pub fn is_final_result_line(line: &str) -> bool {
     let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
         return false;
@@ -68,27 +51,18 @@ pub fn is_final_result_line(line: &str) -> bool {
             .is_some_and(|result| !result.trim().is_empty())
 }
 
-/// One line of a provider's `stream-json` log, reduced to what a log shows.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LogEvent {
-    /// An assistant event's content, in order.
     Assistant(Vec<LogPart>),
-    /// A system event worth showing (cost, usage, result), with its text.
     SystemNote(String),
 }
 
-/// One piece of an assistant event's content.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LogPart {
     Text(String),
     ToolUse { name: String, input: Option<Value> },
 }
 
-/// What one log line carries, or `None` when it shows nothing: a non-JSON
-/// line, a tool result, the final result event, a hook or an unknown event.
-///
-/// The display form belongs to the front end; this only decides what each
-/// event says.
 pub fn decode_log_line(line: &str) -> Option<LogEvent> {
     let value = serde_json::from_str::<Value>(line).ok()?;
     let object = value.as_object()?;
@@ -148,8 +122,6 @@ pub fn decode_log_line(line: &str) -> Option<LogEvent> {
     }
 }
 
-/// The trimmed, non-empty text blocks of one `stream-json` assistant event, in
-/// order.
 fn assistant_text_blocks(event: &Value) -> impl Iterator<Item = String> + '_ {
     event
         .get("message")
@@ -168,9 +140,6 @@ fn assistant_text_blocks(event: &Value) -> impl Iterator<Item = String> + '_ {
 mod tests {
     use super::*;
 
-    /// The same raw shapes the card, arena and diagram paths see. The diagram
-    /// case is compared byte-for-byte: the sentinel and its payload must reach
-    /// the diagram parser unchanged.
     #[test]
     fn the_live_shapes_decode_the_same_way() {
         let assistant =
@@ -273,8 +242,6 @@ mod tests {
         assert!(!is_final_result_line("not json"));
     }
 
-    /// One assistant event holds text and tool calls interleaved; the order is
-    /// the order they arrived in, since the log reprints it verbatim.
     #[test]
     fn a_log_line_decodes_assistant_parts_in_order() {
         let line = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"  Reading file  "},{"type":"tool_use","name":"Read","input":{"file_path":"/src/lib.rs"}},{"type":"text","text":"done"}]}}"#;

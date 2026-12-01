@@ -164,6 +164,7 @@ jobs:
       # The ratchet gate (ADR 0038). The budget is counted on macOS, where
       # platform-gated code differs, so the stale check stays local.
       - run: cargo run -q -p er-lint-gate -- --no-stale
+      - run: cargo run -q -p er-lint-gate --bin er-comment-gate
 
   fmt:
     name: Format

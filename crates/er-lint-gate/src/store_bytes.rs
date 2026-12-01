@@ -1,18 +1,4 @@
-//! `er::store_bytes` — a public byte-writing API on the artifact store.
-//!
-//! The store writes a kind through its typed value, so the version, envelope
-//! and shape rules apply. Recovery needs to put back bytes it read, but a
-//! public function taking both a byte buffer and a store selector
-//! (`ArtifactKey`, `Scope`, `RelPath`, a snapshot) would let any caller put
-//! arbitrary bytes at a registered kind's path. Recovery exposes snapshots and
-//! backups instead, so this rule rejects the old shape if it grows back.
-//!
-//! A byte parameter named `expected` does not count: it is the comparison
-//! value of a compare-and-swap, never the written value. Plain paths
-//! (`&Path`) do not count either: `er_store::atomic::write_atomic` is the
-//! store's low-level writer, and the engine's sidecar-fs deny list is what
-//! keeps callers from aiming it at an artifact. Test code (`#[cfg(test)]` and
-//! `#[test]`) is exempt.
+//! ADR 0062
 
 use std::collections::BTreeMap;
 
@@ -22,10 +8,8 @@ use syn::{Item, Pat, Signature};
 use crate::attrs::{impl_item_attrs, is_test_item, item_attrs};
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::store_bytes";
 
-/// Only files below this path are scanned.
 pub const HOME: &str = "crates/er-store/src/";
 
 const SELECTORS: [&str; 6] = [
@@ -84,8 +68,6 @@ impl<'ast> Visit<'ast> for ByteFinder {
     }
 }
 
-/// A signature that pairs a written byte buffer with a way to name a store
-/// path. `expected` is the compare-and-swap comparison value, not a write.
 fn risky(sig: &Signature) -> bool {
     let mut bytes = false;
     let mut selector = false;
@@ -126,7 +108,6 @@ fn mentions(ty: &syn::Type, name: &str) -> bool {
     names.names.iter().any(|found| found == name)
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -138,8 +119,6 @@ pub fn findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Turn findings into gate diagnostics. The caller passes only `er-store`
-/// files, so every finding is an error.
 pub fn evaluate(findings_by_file: &BTreeMap<String, Vec<Finding>>, code: &str) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (file, findings) in findings_by_file {

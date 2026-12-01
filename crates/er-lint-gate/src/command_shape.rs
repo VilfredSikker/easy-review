@@ -1,14 +1,3 @@
-//! `er::command_shape` — the return type of a desktop command.
-//!
-//! A `#[tauri::command]` function in er-desktop returns `Result<T, ErError>`
-//! or a type that is not a `Result`, and no path segment of its return type
-//! ends in `Snapshot`. There is no allow-list: the commands that predated the
-//! rule are gone.
-//!
-//! The source is read with syn, so a body under either arm of a `cfg` is
-//! checked. A `type` alias declared in the same file is expanded first, so
-//! `type R = Result<u8, String>` cannot hide the shape.
-
 use std::collections::{BTreeMap, HashMap};
 
 use syn::visit::{self, Visit};
@@ -16,20 +5,16 @@ use syn::{GenericArgument, PathArguments, ReturnType, Type};
 
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::command_shape";
 
-/// The crate whose commands the rule reads, workspace-relative.
 pub const SOURCE: &str = "crates/er-desktop/src";
 
-/// Alias expansions followed before giving up, so a cycle cannot hang the gate.
 const MAX_ALIAS_DEPTH: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub name: String,
     pub line: usize,
-    /// Why the return type fails the rule, or `None` when it passes.
     pub problem: Option<String>,
 }
 
@@ -83,7 +68,6 @@ impl<'ast> Visit<'ast> for CommandFinder<'_> {
     }
 }
 
-/// `#[tauri::command]`, with or without arguments.
 fn is_tauri_command(attr: &syn::Attribute) -> bool {
     let segments: Vec<String> = attr
         .path()
@@ -94,8 +78,6 @@ fn is_tauri_command(attr: &syn::Attribute) -> bool {
     segments == ["tauri", "command"]
 }
 
-/// Rebuild `ty`, replacing each path type `f` answers for. Children are
-/// rebuilt only where `f` declines, since its answer is already final.
 fn map_type(ty: &Type, f: &dyn Fn(&syn::Path) -> Option<Type>) -> Type {
     match ty {
         Type::Path(path) if path.qself.is_none() => {
@@ -142,7 +124,6 @@ fn map_type(ty: &Type, f: &dyn Fn(&syn::Path) -> Option<Type>) -> Type {
     }
 }
 
-/// The type arguments of a path segment, lifetimes and bindings left out.
 fn type_args(segment: &syn::PathSegment) -> Vec<&Type> {
     match &segment.arguments {
         PathArguments::AngleBracketed(args) => args
@@ -157,8 +138,6 @@ fn type_args(segment: &syn::PathSegment) -> Vec<&Type> {
     }
 }
 
-/// `ty` with every same-file alias expanded, at any depth, its generic
-/// parameters replaced by the arguments at the use site.
 fn resolve(ty: &Type, aliases: &HashMap<String, Alias>, depth: usize) -> Type {
     map_type(ty, &|path| {
         if depth >= MAX_ALIAS_DEPTH || path.segments.len() != 1 {
@@ -200,7 +179,6 @@ fn is_er_error(ty: &Type) -> bool {
         if path.path.segments.last().is_some_and(|segment| segment.ident == "ErError"))
 }
 
-/// Why a command's return type fails the rule, or `None` when it passes.
 fn shape_problem(output: &ReturnType, aliases: &HashMap<String, Alias>) -> Option<String> {
     let ReturnType::Type(_, ty) = output else {
         return None;
@@ -224,8 +202,6 @@ fn shape_problem(output: &ReturnType, aliases: &HashMap<String, Alias>) -> Optio
     }
 }
 
-/// Every `#[tauri::command]` function in one source file, with its shape.
-/// A file that does not parse yields none.
 pub fn commands(source: &str) -> Vec<Command> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -240,7 +216,6 @@ pub fn commands(source: &str) -> Vec<Command> {
     finder.commands
 }
 
-/// Turn the commands into gate diagnostics, one per failing command.
 pub fn evaluate(commands_by_file: &BTreeMap<String, Vec<Command>>, code: &str) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (file, commands) in commands_by_file {

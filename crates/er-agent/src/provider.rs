@@ -1,13 +1,3 @@
-//! What to run: the provider program and its fixed inputs.
-//!
-//! The engine resolves a provider, model and effort into these fields; the
-//! runtime only spawns what it is given. Keeping the type here is what lets
-//! `er-agent` stay free of the engine's config, AI and app modules.
-//!
-//! [`spawn`] and [`run`] take no slot: the caller decides whether a run is
-//! charged to the process-wide pool. [`crate::job::JobRunner`] is the
-//! slot-holding caller; model discovery deliberately is not.
-
 use std::fmt;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -49,11 +39,6 @@ impl fmt::Display for ProviderError {
 
 impl std::error::Error for ProviderError {}
 
-/// Spawn the provider and arm its timeout. No slot.
-///
-/// `stdin` is null: every provider this runtime starts is given its prompt in
-/// argv, so nothing reads stdin, and a CLI that decided to ask a question
-/// fails instead of blocking past the deadline.
 pub fn spawn(
     spec: &ProviderSpec,
     work_dir: &str,
@@ -63,9 +48,6 @@ pub fn spawn(
     Ok((run, child))
 }
 
-/// Spawn the provider on a handle the caller already holds, so a host can keep
-/// a stop control on the same run. Null stdin, env, process group and timeout
-/// arming are the same as [`spawn`].
 pub fn spawn_with(
     run: Arc<AgentRunHandle>,
     spec: &ProviderSpec,
@@ -85,7 +67,6 @@ pub fn spawn_with(
     Ok(child)
 }
 
-/// Run to completion, draining both pipes concurrently. No slot.
 pub fn run(spec: &ProviderSpec, work_dir: &str) -> Result<ProviderOutput, ProviderError> {
     let (run, child) = spawn(spec, work_dir)?;
     let output = run

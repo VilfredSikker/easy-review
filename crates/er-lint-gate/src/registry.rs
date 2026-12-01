@@ -1,16 +1,3 @@
-//! `er::registry` — a stored kind that no front end registers, or a
-//! registered kind nothing reads.
-//!
-//! The rule scans every crate source (test items are exempt). It collects
-//! three facts: `impl Artifact for T` with its `KIND`/`FILE` literals, the
-//! typed registrations (`register::<T>()`, `register_text(kind, file)`), and
-//! the typed store calls (`ArtifactKey::<T>`, `key::<T>`, `read_found::<T>`,
-//! …). A type counts as read when it appears in a function that also makes a
-//! store read call, because most keys are bound to a local before use.
-//!
-//! There is no allow list: a kind the rule cannot see is fixed in the
-//! composition, not exempted here.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use syn::spanned::Spanned;
@@ -22,7 +9,6 @@ use crate::diagnostics::Diagnostic;
 
 pub const CODE: &str = "er::registry";
 
-/// The call names whose turbofish names a stored kind.
 const TYPED_CALLS: &[&str] = &[
     "ArtifactKey",
     "app_key",
@@ -38,7 +24,6 @@ const TYPED_CALLS: &[&str] = &[
     "write_durable",
 ];
 
-/// Method names that make their enclosing function a reader.
 const READ_CALLS: &[&str] = &[
     "read",
     "read_found",
@@ -83,7 +68,6 @@ pub struct FileFacts {
     pub text_uses: Vec<TextUse>,
 }
 
-/// Scan one source file.
 pub fn findings(source: &str) -> FileFacts {
     let Ok(file) = syn::parse_file(source) else {
         return FileFacts::default();
@@ -189,9 +173,6 @@ impl<'ast> Visit<'ast> for Scanner {
 }
 
 impl Scanner {
-    /// Mark the types a store-reading function returns: a loader's return
-    /// type is the kind it loaded. A type that only appears as a parameter is
-    /// not a read, so a signature mention cannot satisfy the reader check.
     fn record_return_types(&mut self, output: &syn::ReturnType) {
         let syn::ReturnType::Type(_, ty) = output else {
             return;
@@ -227,7 +208,6 @@ impl Scanner {
     }
 }
 
-/// `impl Artifact for T { const KIND = "…"; const FILE = "…"; }`.
 fn artifact_definition(item: &syn::ItemImpl) -> Option<KindDef> {
     let (trait_path, _) = item.trait_.as_ref()?;
     if trait_path.segments.last()?.ident != "Artifact" {
@@ -264,8 +244,6 @@ fn artifact_definition(item: &syn::ItemImpl) -> Option<KindDef> {
     })
 }
 
-/// The single type in `::<T>` / `<T>`, if there is exactly one and it is a
-/// plain path type.
 fn turbofish_type(arguments: Option<&syn::AngleBracketedGenericArguments>) -> Option<String> {
     let arguments = arguments?;
     let mut types = arguments.args.iter().filter_map(|argument| match argument {
@@ -286,9 +264,6 @@ fn segment_type(arguments: &PathArguments) -> Option<String> {
     }
 }
 
-/// Text artifacts count as used only when a `RelPath` literal reaches a
-/// `read_text`/`write_text` call, directly or through a local binding. A
-/// `delete_text` over a host file is cleanup, not a use.
 fn text_uses_in_block(block: &syn::Block) -> Vec<TextUse> {
     struct Collector {
         bindings: HashMap<String, (String, usize)>,
@@ -396,8 +371,6 @@ fn str_literal(expression: Option<&Expr>) -> Option<String> {
     }
 }
 
-/// Whether the body contains a store read call. Keys are usually bound to a
-/// local first, so the read marks the whole function.
 fn body_has_read_call(block: &syn::Block) -> bool {
     struct ReadFinder {
         found: bool,
@@ -423,8 +396,6 @@ fn body_has_read_call(block: &syn::Block) -> bool {
     finder.found
 }
 
-/// The workspace-level conditions. `by_file` maps workspace-relative paths to
-/// their facts.
 pub fn evaluate(by_file: &BTreeMap<String, FileFacts>) -> Vec<Diagnostic> {
     let mut definitions: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
     for facts in by_file.values() {
@@ -597,8 +568,6 @@ fn read_summary(store: &er_store::ArtifactStore) {
         assert!(evaluate(&scope(&[("crates/er-engine/src/a.rs", source)])).is_empty());
     }
 
-    /// A registered kind named only as a parameter type, in a function that
-    /// reads a text artifact, is still unread.
     #[test]
     fn a_parameter_type_is_not_a_reader() {
         let source = format!(

@@ -1,8 +1,3 @@
-//! Shared helpers for the integration tests — one setup/opts source instead
-//! of near-identical copies in every gate/error test file.
-//!
-//! Every integration-test binary compiles this module independently and only
-//! uses a subset of the helpers, hence the dead-code allow.
 #![allow(
     dead_code,
     reason = "each test binary uses a different subset of these helpers"
@@ -18,7 +13,6 @@ use std::path::Path;
 use er_crap::report::OutputFormat;
 use er_crap::Opts;
 
-/// Write the `<name>.rs` + `<name>.lcov` fixture pair into `dir`.
 pub fn write_fixture(dir: &Path, name: &str) {
     let (rs, lcov) = match name {
         "clean" => (
@@ -39,7 +33,6 @@ pub fn write_fixture(dir: &Path, name: &str) {
     fs::write(dir.join(format!("{name}.lcov")), lcov).unwrap();
 }
 
-/// Standard JSON, gate-on JSON options over `dir` with the given LCOV file.
 pub fn opts(dir: &Path, lcov: &str, fail_above: bool) -> Opts {
     Opts {
         lcov_path: Some(dir.join(lcov)),

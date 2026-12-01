@@ -9,3 +9,7 @@ Data written before 1.0.0 sits directly under `<base>`. It is left where it is a
 ## Consequences
 
 A new sidecar must resolve its directory through `crates/er-engine/src/storage.rs`; a hand-built path is how the two front ends drift apart.
+
+## Choices that would surprise a reader
+
+- **`install.sh --uninstall` mirrors `er uninstall` when `er` is not on the PATH.** It collects the same categories as `crates/er-engine/src/uninstall.rs` and resolves XDG roots the way the `dirs` crate does, taking one only when it is absolute: a relative root would put the removal paths under whatever directory the script runs from. Like the engine, it always removes the legacy `~/.cache/er` and the npm launcher's cache root (`easy-review/er-mcp/<tag>`), even with `--keep-data`.

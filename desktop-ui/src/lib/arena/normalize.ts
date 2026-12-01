@@ -6,7 +6,6 @@ function normSeverity(raw: string): ArenaSeverity {
   return "info";
 }
 
-/** Map backend RiskLevel JSON (`medium`) to UI contract (`med`). */
 export function normalizeArenaSnapshot(snap: ArenaRunView): ArenaRunView {
   const findings = snap.run.findings.map((f) => ({
     ...f,

@@ -1,4 +1,3 @@
-/** Run against Storybook with DOCUMENT_STORYBOOK_URL=http://127.0.0.1:6017 bun scripts/check-document-previews.ts. */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 const base = process.env.DOCUMENT_STORYBOOK_URL ?? "http://127.0.0.1:6006";
@@ -41,7 +40,6 @@ try {
     await preview.locator("h1").waitFor();
     await page.getByRole("button", { name: "Jump to document hunk" }).click();
     await page.waitForFunction(() => !document.querySelector('[data-document-preview="docs/README.MD"]'));
-    // Existing thread replies, finding replies and AI context survive card unmounts.
     const thread = page.locator("#document-thread");
     await thread.getByRole("button", { name: "Reply", exact: true }).click();
     const reply = thread.getByPlaceholder("Reply… (⌘+Enter to send)");

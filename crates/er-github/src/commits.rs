@@ -1,14 +1,8 @@
-//! PR commit listings, local and remote.
-
 use anyhow::{Context, Result};
 use er_core::commit::CommitInfo;
 
 use crate::{default_handle, with_gh_sentence, CliGitHub, GhError};
 
-/// Parse `gh pr view --json commits` output into commit metadata.
-///
-/// GitHub returns PR commits in chronological order. The desktop scroller
-/// matches GitHub's PR Commits tab by showing newest first.
 pub fn parse_pr_commits_view_json(bytes: &[u8], limit: usize) -> Result<Vec<CommitInfo>> {
     let value: serde_json::Value =
         serde_json::from_slice(bytes).context("Failed to parse PR commits JSON")?;
@@ -47,8 +41,6 @@ pub fn parse_pr_commits_view_value(value: &serde_json::Value, limit: usize) -> V
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string();
-            // `gh pr view --json commits` has no diffstat; only the GraphQL
-            // listing (`gh_pr_commits_remote`) carries these fields.
             let count = |key: &str| {
                 commit
                     .get(key)
@@ -77,10 +69,6 @@ pub fn parse_pr_commits_view_value(value: &serde_json::Value, limit: usize) -> V
         .collect()
 }
 
-/// GraphQL query behind [`gh_pr_commits_remote`]. `gh pr view --json commits`
-/// cannot return a commit's diffstat, and a remote tab has no object DB to
-/// read one from, so the remote listing asks GraphQL directly — still one `gh`
-/// process per fetch, paginated by `gh api --paginate`.
 const PR_COMMITS_GRAPHQL: &str =
     "query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -103,9 +91,6 @@ const PR_COMMITS_GRAPHQL: &str =
   }
 }";
 
-/// Parse `gh api graphql --paginate` output for [`PR_COMMITS_GRAPHQL`] — one
-/// JSON document per page, concatenated — into the newest-first list
-/// [`parse_pr_commits_view_value`] produces, each commit with its diffstat.
 pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<CommitInfo>> {
     let mut commits = Vec::new();
     for page in serde_json::Deserializer::from_slice(bytes).into_iter::<serde_json::Value>() {
@@ -142,7 +127,6 @@ pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<Commit
 }
 
 impl CliGitHub {
-    /// Fetch the commits on a local-clone PR using the GitHub API via `gh`.
     pub(crate) fn pr_commits(
         &self,
         repo_root: &str,
@@ -156,13 +140,6 @@ impl CliGitHub {
         parse_pr_commits_view_json(&out.body, limit).map_err(GhError::from)
     }
 
-    /// A PR's base branch and commit list, from one `gh pr view`.
-    ///
-    /// [`Self::pr_base_branch`] and [`Self::pr_commits`] are two `gh pr view
-    /// --json` invocations against the same PR, so asking for both costs two
-    /// network round trips (~0.6s each) to read two fields of one object.
-    /// Callers that need both — the desktop Sync path — should use this
-    /// instead.
     pub(crate) fn pr_base_branch_and_commits(
         &self,
         repo_root: &str,
@@ -199,7 +176,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrappers for front ends and engine callers.
 pub fn gh_pr_commits(repo_root: &str, number: u64, limit: usize) -> Result<Vec<CommitInfo>> {
     default_handle()
         .pr_commits(repo_root, number, limit)
@@ -217,12 +193,6 @@ pub fn gh_pr_base_branch_and_commits(
 }
 
 impl CliGitHub {
-    /// Fetch the list of commits on a remote PR (no local clone required),
-    /// through the paginated GraphQL query.
-    ///
-    /// Returns commits in reverse-chronological order (newest first), capped at
-    /// `limit`, each with its diffstat — see [`PR_COMMITS_GRAPHQL`] for why this
-    /// one listing is GraphQL rather than `gh pr view --json commits`.
     pub(crate) fn commits_remote(
         &self,
         owner: &str,
@@ -252,10 +222,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
-///
-/// On any failure (gh unavailable, no auth, etc.) returns an empty list so the
-/// caller degrades gracefully.
 pub fn gh_pr_commits_remote(owner: &str, repo: &str, number: u64, limit: usize) -> Vec<CommitInfo> {
     default_handle()
         .commits_remote(owner, repo, number, limit)

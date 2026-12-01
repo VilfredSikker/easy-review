@@ -52,3 +52,7 @@ arena adapter and its retry loop remain for those paths, so a Deep panel
 reviewer has no retry while a launcher reviewer does. `panel-run.json` is
 written at bucket scope, so it describes the bucket's latest panel, as
 `workflow.json` does for the latest workflow.
+
+## Choices that would surprise a reader
+
+- A run view's panel summary is optional: a single-round run has no panel measurement, and a run saved before the panel record existed has none either, so the desktop must render without it.

@@ -26,3 +26,7 @@ Without `--paginate`, exactly one leading header block is stripped and every byt
 ## Fixtures
 
 Every classification rule is pinned by a capture under `crates/er-github/tests/fixtures/gh/<case>/` (`args`, `exit`, `stdout`, `stderr`, `expect`, optional `message`). The directory name has no suffix for a real capture and ends in `.synthetic` for a constructed one, so a real capture replaces a fabricated case by dropping the suffix.
+
+## Choices that would surprise a reader
+
+- Every `gh` call goes through one runner in `CliGitHub`, which adds `--include` to `gh api` calls; a call that bypassed it would reach the classifier without the status line and fall through to the stderr table.

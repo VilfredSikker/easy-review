@@ -11,7 +11,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const noop = () => {
-  /* storybook stub */
 };
 
 export const QuestionVariant: Story = {

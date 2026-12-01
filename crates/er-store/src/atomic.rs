@@ -1,16 +1,7 @@
-//! One atomic file write: a unique temporary, then a rename.
-//!
-//! Two writers of the same path are normal — a cancel and a run's supervisor,
-//! two settings commands — so the temporary name carries the pid and a
-//! process-wide counter. A shared fixed name would let one rename consume the
-//! file the other still means to rename. A failed rename removes the
-//! temporary it named.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Write `bytes` to `path` by renaming a fully written temporary file.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -24,8 +15,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Write `bytes` through [`write_atomic`], then fsync the file and its
-/// directory so the content survives a crash.
 pub fn write_atomic_durable(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -50,10 +39,6 @@ pub fn write_atomic_durable(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     result
 }
 
-/// The temporary path a write uses: `<file>.tmp.<pid>.<counter>`.
-///
-/// Shared with the store's durable writer so the whole workspace builds the
-/// same shape.
 pub(crate) fn unique_tmp_path(path: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let nth = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -68,8 +53,6 @@ pub(crate) fn unique_tmp_path(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-    /// Two writers of one file must both succeed: concurrent saves of the
-    /// same artifact are normal.
     #[test]
     fn concurrent_writes_to_one_path_both_succeed() {
         let dir = tempfile::tempdir().unwrap();

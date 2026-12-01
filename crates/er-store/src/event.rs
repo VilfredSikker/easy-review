@@ -1,21 +1,15 @@
-//! Which registered artifact changed, for a watcher over the store root.
-
 use std::path::{Path, PathBuf};
 
 use crate::key::{BranchView, Scope, Slug};
 use crate::registry::{Pattern, Registry};
 
-/// One registered store file that changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreEvent {
-    /// Branch, Pr or App. The path parser never returns `Scope::Dir`.
     pub scope: Scope,
     pub kind: &'static str,
-    /// Absolute path of the changed file.
     pub path: PathBuf,
 }
 
-/// Map a path under the store root to the artifact kind that claims it.
 pub fn event_for_path(
     root: &Path,
     path: &Path,

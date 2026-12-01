@@ -73,3 +73,16 @@ line component makes the key sensitive to any edit above the finding.
 **Rejected: rewriting `experts/<id>.json` in place with verdicts.** It destroys the
 original expert claim, which is exactly what you need to keep for the case where the
 arbiter and the expert disagree.
+
+## Choices that would surprise a reader
+
+- `InlineLayers.min_trust` is resolved from whether an arbiter has graded the current diff, not stored as a remembered preference. A persisted gate would keep showing the old threshold after the grading state changed.
+- `Confidence::trust_rank` orders lower as more trustworthy, and is named `trust_rank` rather than `rank` so the direction cannot be misread. Every gate and sort compares it with `<=` or ascending order; a reader assuming higher-is-better would invert all of them.
+- `Finding::passes` checks `is_active()` before comparing confidence with `min_trust`, so a `min_trust` of `Dropped` cannot bring a removed finding back.
+- `ArbiterEffect.kept` counts findings the arbiter let stand although nothing about them changed. It is the only evidence a pass ran when the arbiter agreed with every producer, and the gate tightens on whether the diff was graded, not on how many findings moved.
+- `ArbiterEffect.unmatched` counts verdicts that matched no finding, over the verdicts as written in the file rather than distinct ids. Non-zero means the file and the review disagree (stale hash or moved keys) and the pass did nothing; without the count that no-op reads as a clean result, and a duplicated id must not flatter it.
+- A verdict whose key matches several rows applies to all of them but counts once in `ArbiterEffect`. The expert merge does not dedupe, so a claim two experts raised is two rows: the display must agree, but it is one ruling.
+- Verdicts apply only when `arbiter.json`'s `diff_hash` equals the review's. Grading a diff that has since moved is as meaningless as gating on an unverified self-report.
+- `Dropped` and `Merged` rulings both set `Confidence::Dropped` and skip the regrade note. `is_active()` reads `Confidence::Dropped`, so either hiding ruling has to land there, and a "regraded" note on a hidden finding would describe a grade nothing reads.
+- The `arbiter-` id prefix that `regrade_response` assigns is a cross-crate contract: the desktop reads it to recognise the arbiter's own reply in a finding's response trail, and `is_arbiter_ruling` tests the prefix rather than the reply text so no reader depends on what the arbiter happened to write. A test pins the format.
+- `finding_key` lives in `crates/er-core/src/identity.rs`, outside the arena module, and is separate from `arena::finding_id` (which keys the arena's own debate findings on a nearest function, not a line). It keys a `Finding`, and any reader of `arbiter.json` must compute keys without running an arena.

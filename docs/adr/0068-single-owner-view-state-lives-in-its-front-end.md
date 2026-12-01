@@ -63,3 +63,7 @@ Split ratio, annotate mode, tooltips and panels stay in memory, as before.
   The TUI saves it from the `TuiView` and restores it on the same branch diff
   hash, with the draft's client id, so a session the old TUI saved restores.
   The service never reads it.
+
+## Choices that would surprise a reader
+
+- **The `panels` resource is only the backend's mirror of the page's toggles.** The page paints its panels from its own state; the backend copy must not drive them.

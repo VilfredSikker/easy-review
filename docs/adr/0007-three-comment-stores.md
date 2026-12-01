@@ -11,3 +11,8 @@ A review produces three kinds of annotation that look alike but have different a
 The split is at the file level only: notes reuse the `PrivateAnnotation` struct with an `n-` id prefix, and both private stores share the desktop Notes panel. One struct behind two stores is deliberate — do not collapse the stores on the assumption that the shared struct and shared panel already make them one thing.
 
 `ai/annotation_store.rs` is the only writer of the three files. `ai/promote.rs` is the only conversion from a private annotation to a GitHub write; there is no `From`/`Into` between `PrivateAnnotation` and the write types, and `er::comment_boundary` guards hand-built GitHub intents.
+
+## Choices that would surprise a reader
+
+- Notes reuse the `PrivateAnnotation` shape of questions, kept apart only by their own file and the `n-` id prefix, so anchoring, replies and staleness work on them unchanged.
+- **`er::comment_boundary` counts only expressions, and its allow list only shrinks.** A struct definition, a destructuring `let NewLineComment { .. } = comment` and a `use` import name the type without building one, so they do not count; test code is exempt. The comment write types may be built only in the allow-listed boundary files, and an allow entry with no findings fails as stale.

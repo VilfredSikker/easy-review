@@ -1,12 +1,3 @@
-//! `validation.json`: the validate pass's outcomes, applied to the projection
-//! between provenance and the arbiter.
-//!
-//! The agent writes this file into the job's staging directory; the host
-//! commits it through the store, which adds the envelope. A direct write into
-//! the bucket would leave the payload unenveloped and unreadable. Its freshness
-//! lives in the projection, not in the store: a file is applied only when it
-//! names the same diff hash and the same review generation it read.
-
 use super::identity::finding_key;
 use super::review::{Confidence, ErReview, EvidenceItem};
 use crate::artifact::Artifact;
@@ -69,7 +60,6 @@ pub struct ValidationPatch {
     pub line_end: Option<usize>,
 }
 
-/// What the validate pass applied on this load (diagnostics only in 1.0).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ValidationEffect {
     pub applied: usize,
@@ -88,8 +78,6 @@ impl Artifact for ValidationReview {
     }
 }
 
-/// Drop individual outcomes that fail to parse rather than the whole file,
-/// mirroring `lenient_findings` for agent-written JSON.
 fn lenient_outcomes<'de, D>(deserializer: D) -> Result<Vec<ValidationOutcome>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -101,7 +89,6 @@ where
         .collect())
 }
 
-/// Apply the validate pass to the merged review, before the arbiter overlay.
 pub fn apply_validation(review: &mut ErReview, validation: &ValidationReview) -> ValidationEffect {
     let mut effect = ValidationEffect::default();
     if validation.review_created_at != review.created_at || validation.diff_hash != review.diff_hash
@@ -329,9 +316,6 @@ mod tests {
         assert!(review.files["src/a.rs"].findings[0].is_active());
     }
 
-    /// Keys are the pre-validation identity: the row map is built once from the
-    /// loaded rows, so an outcome keyed to the original anchor still matches
-    /// after an earlier outcome in the same file moved it.
     #[test]
     fn second_validation_resolves_a_row_the_first_moved() {
         let mut review = sample_review(vec![("src/a.rs", vec![finding("a1", "Bug", 3)])]);

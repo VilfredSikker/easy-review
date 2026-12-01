@@ -5,51 +5,58 @@ use er_core::artifact::MigrateError;
 use crate::lock::HolderInfo;
 use crate::store::MAX_ARTIFACT_BYTES;
 
-/// Every failure the store reports to a caller.
 #[derive(Debug)]
 pub enum StoreError {
-    /// An I/O error other than a missing file.
     Io(std::io::Error),
-    /// A value could not be serialized.
     Serialize(serde_json::Error),
-    /// A slug, bucket directory, slot string or relative path is unsafe.
-    InvalidComponent { what: &'static str, value: String },
-    /// An artifact file template or a resolved relative path is unusable.
-    InvalidPath { value: String },
-    /// The registry already holds this kind or pattern.
-    DuplicateRegistration { kind: &'static str },
-    /// The artifact's schema version has no migration.
-    UnsupportedVersion { found: u32 },
-    /// A migration ran and could not produce a payload this build reads.
-    MigrationFailed { reason: String },
-    /// The file on disk is newer than this build; writes leave it alone.
+    InvalidComponent {
+        what: &'static str,
+        value: String,
+    },
+    InvalidPath {
+        value: String,
+    },
+    DuplicateRegistration {
+        kind: &'static str,
+    },
+    UnsupportedVersion {
+        found: u32,
+    },
+    MigrationFailed {
+        reason: String,
+    },
     NewerVersion {
         path: PathBuf,
         found: u32,
         expected: u32,
     },
-    /// A payload or text file is over the store's size limit.
-    TooLarge { bytes: u64 },
-    /// A recovery path expected one regular file and found something else.
-    NotARegularFile { path: PathBuf },
-    /// A recovery path runs through a symlink; the store never follows one.
-    SymlinkedPath { path: PathBuf },
-    /// A recovery operation would overwrite bytes it did not create.
-    BackupExists { path: PathBuf },
-    /// Another process or thread holds the bucket's write lock.
+    TooLarge {
+        bytes: u64,
+    },
+    NotARegularFile {
+        path: PathBuf,
+    },
+    SymlinkedPath {
+        path: PathBuf,
+    },
+    BackupExists {
+        path: PathBuf,
+    },
     Locked {
         path: PathBuf,
         holder: Option<HolderInfo>,
     },
-    /// Another process or thread holds the bucket's lease.
     LeaseHeld {
         path: PathBuf,
         holder: Option<HolderInfo>,
     },
-    /// A lock guard does not cover the key's scope.
-    WrongScope { guard: PathBuf, key: PathBuf },
-    /// The current thread already holds this bucket's lock.
-    AlreadyLocked { path: PathBuf },
+    WrongScope {
+        guard: PathBuf,
+        key: PathBuf,
+    },
+    AlreadyLocked {
+        path: PathBuf,
+    },
 }
 
 impl std::fmt::Display for StoreError {
@@ -147,7 +154,6 @@ impl From<MigrateError> for StoreError {
     }
 }
 
-/// A read-modify-write failure: the store, or the caller's closure.
 #[derive(Debug)]
 pub enum UpdateError<E> {
     Store(StoreError),

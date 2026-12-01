@@ -1,5 +1,3 @@
-//! The CLI adapter: one seam to the runner and one set of caches.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,14 +16,8 @@ use crate::{
 };
 use std::collections::HashMap;
 
-/// The caches `CliGitHub` owns. Each has its own generation counter.
 pub struct Caches {
-    /// Origin `owner/repo` per repo root. `git remote get-url` runs on every
-    /// agent spawn of a remote PR via `local_checkout_for_repo`; the remote is
-    /// effectively static, so a short TTL keeps the subprocess off the hot
-    /// path.
     pub repo_info: TtlCache<String, Arc<(String, String)>>,
-    /// PR comment sync bundle, warmed by the sidebar hover prefetch.
     pub pr_comments: TtlCache<(String, String, u64), Arc<crate::comments::PrCommentBundle>>,
     pub merge_queue: TtlCache<String, bool>,
     pub bypass: TtlCache<String, bool>,
@@ -35,16 +27,11 @@ pub struct Caches {
 
 impl Caches {
     pub fn new() -> Self {
-        // Repo settings rarely change, and the status loop runs every 30s; one
-        // query per repo per TTL keeps it off the rate limit (ADR 0026).
         Self {
             repo_info: TtlCache::new(Duration::from_secs(60), Some(64)),
             pr_comments: TtlCache::new(Duration::from_secs(60), Some(32)),
             merge_queue: TtlCache::new(Duration::from_mins(15), None),
             bypass: TtlCache::new(Duration::from_mins(15), None),
-            // A merged PR's branch rarely changes, but the status loop asks
-            // every 30s. Delete and restore update the entry, so the box
-            // reflects its own actions at once (ADR 0026).
             branch_exists: TtlCache::new(Duration::from_mins(5), None),
             repo_settings: TtlCache::new(Duration::from_mins(15), None),
         }
@@ -74,8 +61,6 @@ impl CliGitHub {
         &self.caches
     }
 
-    /// The only path to the runner. `gh api` calls get `--include`, so the
-    /// status line and headers are available to the classifier.
     pub(crate) fn run_gh(
         &self,
         args: &[String],
@@ -85,8 +70,6 @@ impl CliGitHub {
         self.run_gh_with_env(args, dir, max_stdout, &[])
     }
 
-    /// [`Self::run_gh`] with extra environment for the few commands that can
-    /// prompt (`gh stack` opens a TUI under a TTY).
     pub(crate) fn run_gh_with_env(
         &self,
         args: &[String],
@@ -97,8 +80,6 @@ impl CliGitHub {
         self.run_gh_call(args, dir, max_stdout, env, er_git::proc::GH_TIMEOUT)
     }
 
-    /// [`Self::run_gh`] with its own timeout, for the one listing that used to
-    /// run unbounded (the desktop PR cache).
     pub(crate) fn run_gh_timed(
         &self,
         args: &[String],
@@ -141,7 +122,6 @@ impl CliGitHub {
         Ok(output)
     }
 
-    /// Start `gh` and return without waiting (opening a browser).
     pub(crate) fn run_detached(&self, args: &[String], dir: Option<&str>) -> std::io::Result<()> {
         self.runner.spawn_detached(args, dir)
     }
@@ -151,7 +131,6 @@ impl CliGitHub {
         Ok(String::from_utf8_lossy(&output.body).into_owned())
     }
 
-    /// The moved bodies spell their arguments as literals.
     pub(crate) fn run_gh_args(
         &self,
         args: &[&str],
@@ -795,8 +774,6 @@ impl GitHub for CliGitHub {
     }
 }
 
-/// `gh api graphql` with string variables (`-f`, so a numeric repo name stays
-/// a string) and typed ones (`-F`, for `Int!`).
 pub(crate) fn graphql_args(
     query: &str,
     strings: &[(&str, &str)],

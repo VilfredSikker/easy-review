@@ -5,7 +5,6 @@ use crate::error::StoreError;
 
 pub use er_core::slot::{DiagramId, ExpertId, SlotName};
 
-/// A validated path component: a repo, branch or view-bucket name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Slug(String);
 
@@ -37,7 +36,6 @@ fn validate_component(what: &'static str, value: &str) -> Result<(), StoreError>
     Ok(())
 }
 
-/// A relative artifact path under a scope directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelPath(PathBuf);
 
@@ -66,8 +64,6 @@ impl RelPath {
     }
 }
 
-/// A bucket directory a caller already holds. It may be relative or absolute;
-/// the store root is ignored for a key in this scope.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BucketDir(PathBuf);
 
@@ -92,7 +88,6 @@ impl BucketDir {
     }
 }
 
-/// The four view buckets under a branch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BranchView {
     Branch,
@@ -122,22 +117,21 @@ impl BranchView {
     }
 }
 
-/// Where an artifact lives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// `repos/<repo>/branches/<branch>/view-buckets/<view>`.
     Branch {
         repo: Slug,
         branch: Slug,
         view: BranchView,
     },
-    /// `repos/<repo>/prs/pr-<number>`.
-    Pr { repo: Slug, number: u64 },
-    /// `repos/<repo>`: artifacts that belong to one repo rather than a view.
-    Repo { repo: Slug },
-    /// `app`.
+    Pr {
+        repo: Slug,
+        number: u64,
+    },
+    Repo {
+        repo: Slug,
+    },
     App,
-    /// A bucket directory the caller already holds.
     Dir(BucketDir),
 }
 
@@ -147,10 +141,6 @@ impl Scope {
     }
 }
 
-/// Validate a kind's `FILE` against its slot type and return the path with
-/// `{slot}` replaced. A singleton kind must not carry `{slot}`; a multi-file
-/// kind must carry it exactly once. The result must be a relative path with no
-/// `..` component.
 pub(crate) fn validated_template<T: Artifact>(replacement: &str) -> Result<RelPath, StoreError> {
     let template = T::FILE;
     let placeholders = template.matches("{slot}").count();
@@ -171,7 +161,6 @@ pub(crate) fn validated_template<T: Artifact>(replacement: &str) -> Result<RelPa
     }
 }
 
-/// A scope, a slot and the resolved file path.
 pub struct ArtifactKey<T: Artifact> {
     scope: Scope,
     slot: T::Slot,

@@ -1,70 +1,41 @@
-//! Per-line commit attribution for one file of a commit range.
-//!
-//! Added lines come from `git blame <start>..<end>`; lines whose blame stops at
-//! the range boundary existed before the range and are not attributed.
-//! Deleted lines come from `git blame --reverse`, which names the last commit a
-//! line still existed in; the commit that removed it is that commit's successor
-//! on the first-parent chain. That successor is exact on linear history and a
-//! best guess across merges, which is why deleted-line attribution is
-//! best-effort and its failure never fails the added side.
-
 use crate::error::{failed, invalid, spawn_error, GitError};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
-/// The zero oid git blame reports for lines not committed yet (`--contents`).
 const UNCOMMITTED: &str = "0000000000000000000000000000000000000000";
 
-/// A run of consecutive lines on one side of a diff, all from one commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BlameSpan {
-    /// 1-based line number on that side of the diff.
     pub start: u32,
     pub len: u32,
-    /// Index into [`LineAttribution::commits`].
     pub commit: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct LineAttribution {
-    /// Full shas of the range commits that touched this file, oldest first
-    /// along the first-parent chain; commits reached only through a merge
-    /// follow in first-seen order.
     pub commits: Vec<String>,
-    /// New-side lines, by the commit that introduced them.
     pub added: Vec<BlameSpan>,
-    /// Old-side lines, by the commit that removed them.
     pub deleted: Vec<BlameSpan>,
-    /// False when the old side could not be blamed at all (a new file, or a
-    /// path absent at the range start), as opposed to having no deletions.
     pub deleted_attributed: bool,
 }
 
-/// What the new side of the diff is read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlameEnd<'a> {
-    /// A committed revision (oid or ref).
     Rev(&'a str),
-    /// The checkout's working tree on top of `HEAD`. Uncommitted lines have no
-    /// commit and stay unattributed.
     WorkingTree,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct BlameRequest<'a> {
     pub repo_root: &'a str,
-    /// Exclusive start of the range; `None` for a root commit, where every
-    /// line of the end revision belongs to the range.
     pub start: Option<&'a str>,
     pub end: BlameEnd<'a>,
     pub path: &'a str,
-    /// The path at `start` when the file was renamed in the range.
     pub old_path: Option<&'a str>,
 }
 
-/// `git rev-parse --verify <rev>^{commit}` as a full oid.
 pub(crate) fn git_rev_parse_commit(repo_root: &str, rev: &str) -> Result<String, GitError> {
     if rev.starts_with('-') {
         return Err(invalid(format!("Invalid revision: {rev}")));
@@ -82,7 +53,6 @@ pub(crate) fn git_rev_parse_commit(repo_root: &str, rev: &str) -> Result<String,
     Ok(oid)
 }
 
-/// `git merge-base <a> <b>`.
 pub(crate) fn git_merge_base(repo_root: &str, a: &str, b: &str) -> Result<String, GitError> {
     if a.starts_with('-') || b.starts_with('-') {
         return Err(invalid("Invalid revision"));
@@ -99,7 +69,6 @@ pub(crate) fn git_merge_base(repo_root: &str, a: &str, b: &str) -> Result<String
     Ok(oid)
 }
 
-/// Attribute one file's changed lines to the range's commits.
 pub(crate) fn blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution, GitError> {
     let end_rev = match request.end {
         BlameEnd::Rev(rev) => rev,
@@ -119,7 +88,6 @@ pub(crate) fn blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution,
         let lines = run_blame(request, &end_oid, true, old_path).ok()?;
         Some((start_oid, lines))
     });
-    // A file deleted in the range has no new side; its old side still counts.
     let new_side = match (new_side, &old_side) {
         (Ok(lines), _) => lines,
         (Err(_), Some(_)) => Vec::new(),
@@ -136,7 +104,6 @@ pub(crate) fn blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution,
     let deleted_attributed = old_side.is_some();
     let deleted = old_side.map_or_else(Vec::new, |(start_oid, lines)| {
         spans(lines.iter().filter_map(|line| {
-            // The line survived to the end of the range: it is not a deletion.
             if line.sha == end_oid {
                 return None;
             }
@@ -163,7 +130,6 @@ pub(crate) fn blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution,
     Ok(attribution)
 }
 
-/// Range commits on the first-parent chain, oldest first.
 fn first_parent_chain(
     repo_root: &str,
     start: Option<&str>,
@@ -190,7 +156,6 @@ fn first_parent_chain(
         .collect())
 }
 
-/// `end` empty means the working tree, read through `--contents`.
 fn run_blame(
     request: &BlameRequest<'_>,
     end: &str,
@@ -214,7 +179,6 @@ fn run_blame(
                 .arg(contents);
         }
         (None, false) => {
-            // Without `--root` git reports a root commit as a boundary.
             cmd.arg("--root").arg(end);
         }
         (None, true) => {}
@@ -237,9 +201,6 @@ struct BlameLine {
     boundary: bool,
 }
 
-/// Porcelain output repeats `<sha> <orig> <final>[ <count>]` before every
-/// line, but names `boundary` only the first time a commit appears, so the
-/// flag is applied after the whole output is read.
 fn parse_porcelain(output: &str) -> Vec<BlameLine> {
     let mut lines = Vec::new();
     let mut boundary = HashSet::new();
@@ -282,8 +243,6 @@ fn is_oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Commit order for [`LineAttribution::commits`]: the chain order for commits
-/// on it, first-seen order after it for the rest.
 struct CommitIndex<'a> {
     chain: &'a [String],
     used: HashMap<String, usize>,
@@ -297,7 +256,6 @@ impl<'a> CommitIndex<'a> {
         }
     }
 
-    /// Provisional key: chain position, or past the chain in first-seen order.
     fn index(&mut self, sha: &str) -> usize {
         if let Some(&i) = self.used.get(sha) {
             return i;
@@ -311,7 +269,6 @@ impl<'a> CommitIndex<'a> {
         key
     }
 
-    /// `(provisional key, sha)` in final order.
     fn into_order(self) -> Vec<(usize, String)> {
         let mut used: Vec<(usize, String)> =
             self.used.into_iter().map(|(sha, key)| (key, sha)).collect();
@@ -320,8 +277,6 @@ impl<'a> CommitIndex<'a> {
     }
 }
 
-/// Collapse `(line, provisional key)` pairs into spans. Keys become dense
-/// commit indices in [`densify`], once every commit has been seen.
 fn spans(lines: impl Iterator<Item = (u32, usize)>) -> Vec<BlameSpan> {
     let mut out: Vec<BlameSpan> = Vec::new();
     for (line, key) in lines {
@@ -340,7 +295,6 @@ fn spans(lines: impl Iterator<Item = (u32, usize)>) -> Vec<BlameSpan> {
     out
 }
 
-/// Rewrite provisional keys in `added`/`deleted` to indices into `commits`.
 fn densify(attribution: &mut LineAttribution, keys: &[usize]) {
     let dense: HashMap<usize, usize> = keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
     for span in attribution
@@ -378,7 +332,6 @@ mod tests {
         git(root, &["rev-parse", "HEAD"])
     }
 
-    /// main: a b c. feat: c1 rewrites b and adds d, c2 rewrites d and adds e.
     fn repo() -> (tempfile::TempDir, String, String, String) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -425,9 +378,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(got.commits, [c1, c2]);
-        // B from c1; D and e from c2. Lines a and c predate the range.
         assert_eq!(got.added, [span(2, 1, 0), span(4, 2, 1)]);
-        // Old line 2 (b) was removed by c1.
         assert!(got.deleted_attributed);
         assert_eq!(got.deleted, [span(2, 1, 0)]);
     }
@@ -483,7 +434,6 @@ mod tests {
         })
         .unwrap();
         assert!(got.added.is_empty());
-        // b went in c1; a and c survived until the file was dropped.
         assert_eq!(got.commits.len(), 2);
         assert_eq!(got.commits[0], c1);
         assert_eq!(got.commits[1], dropped);

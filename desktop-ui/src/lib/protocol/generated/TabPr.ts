@@ -2,19 +2,4 @@
 import type { PrCard } from "./PrCard";
 import type { Stack } from "./Stack";
 
-/**
- * One open tab's pull request: the card and the stack.
- *
- * A key the registry lists but no workspace has loaded answers this empty at
- * version 0, as `diff(tab)` does.
- */
-export type TabPr = { 
-/**
- * None for a tab with no PR, or one GitHub could not describe.
- */
-pr: PrCard | null, 
-/**
- * None when the tab has nowhere to read a stack from: a local PR or
- * branch view whose head is not checked out and that has no PR chain.
- */
-stack: Stack | null, };
+export type TabPr = { pr: PrCard | null, stack: Stack | null, };

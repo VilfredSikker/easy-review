@@ -1,12 +1,5 @@
-//! Attribute predicates shared by the gate's source checks.
-
 use syn::punctuated::Punctuated;
 
-/// Whether an item carries `#[cfg(...)]` that can only hold in a test build.
-///
-/// Only a predicate satisfied solely under tests keeps the item out of every
-/// rule: `test`, `all(test, ..)`, or an `any` whose every arm is test-only.
-/// `not(test)` and an `any` with a non-test arm are production code.
 pub(crate) fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
         attr.path().is_ident("cfg")
@@ -19,10 +12,6 @@ pub(crate) fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// Whether the item exists only under `test` or the `test-support` feature.
-///
-/// The reviewed test-support module compiles when either is on; the spawn rules
-/// exempt its file on that premise.
 pub(crate) fn is_test_support_gate(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
         attr.path().is_ident("cfg")
@@ -35,12 +24,6 @@ pub(crate) fn is_test_support_gate(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// Whether an item only exists in a test build: `#[cfg(test)]`, or a test
-/// harness attribute such as `#[test]` / `#[tokio::test]`.
-///
-/// A file that is itself a test-only module (`#[cfg(test)] mod tests;`) has no
-/// cfg attribute inside it, so its `#[test]` functions are the only signal a
-/// per-file scan can see.
 pub(crate) fn is_test_item(attrs: &[syn::Attribute]) -> bool {
     is_cfg_test(attrs)
         || attrs.iter().any(|attr| {
@@ -51,11 +34,6 @@ pub(crate) fn is_test_item(attrs: &[syn::Attribute]) -> bool {
         })
 }
 
-/// The attributes an impl item can carry.
-///
-/// `item_attrs` sees the impl's own attributes, not its methods'; a rule that
-/// skips test code must also check the `ImplItem`s, or `#[cfg(test)]` methods
-/// inside an impl are treated as production.
 pub(crate) fn impl_item_attrs(item: &syn::ImplItem) -> &[syn::Attribute] {
     match item {
         syn::ImplItem::Const(item) => &item.attrs,
@@ -66,8 +44,6 @@ pub(crate) fn impl_item_attrs(item: &syn::ImplItem) -> &[syn::Attribute] {
     }
 }
 
-/// The attributes an item can carry. `None` for items that cannot be
-/// conditionally compiled, which no rule needs to inspect.
 pub(crate) fn item_attrs(item: &syn::Item) -> Option<&[syn::Attribute]> {
     match item {
         syn::Item::Const(item) => Some(&item.attrs),
@@ -89,8 +65,6 @@ pub(crate) fn item_attrs(item: &syn::Item) -> Option<&[syn::Attribute]> {
     }
 }
 
-/// Whether the predicate can hold only under `test` or the `test-support`
-/// feature. Every arm of an `any` must qualify; one arm of an `all` is enough.
 fn predicate_is_test_or_support(meta: &syn::Meta) -> bool {
     match meta {
         syn::Meta::Path(path) => path.is_ident("test"),
@@ -124,11 +98,6 @@ fn predicate_is_test_or_support(meta: &syn::Meta) -> bool {
     }
 }
 
-/// True when the predicate cannot hold outside a test build.
-///
-/// `all` holds only when every arm holds, so one test-only arm keeps the whole
-/// predicate in test builds. `any` can hold outside tests unless every arm is
-/// test-only. `not(..)` and value predicates can hold in production.
 fn predicate_is_test_only(meta: &syn::Meta) -> bool {
     match meta {
         syn::Meta::Path(path) => path.is_ident("test"),

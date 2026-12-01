@@ -11,7 +11,6 @@
 
   interface Props {
     snapshot: PageView;
-    /** Seeds the pending review GitHub would return, since stories have no backend. */
     pending?: PendingReview;
     reviewOpen?: boolean;
   }
@@ -21,8 +20,6 @@
     pageView.current = snapshot;
     if (!pending) return;
     untrack(() => {
-      // Claiming the key first makes the bar's `follow` a no-op, so it does
-      // not try to read the review from a backend that is not there.
       pendingReview.key = pendingReviewKey(resolveActivePrNumber(snapshot), snapshot.github);
       pendingReview.review = pending;
       pendingReview.decision = "approve";

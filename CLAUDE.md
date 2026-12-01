@@ -21,9 +21,10 @@ Binary name is `er`. Run it from any git repo.
   of the above. Read it before editing a doc.
 - **`AGENTS.md`** — routing for tools other than Claude Code.
 
-The code carries what and how; these files carry why. A comment that restates
-what the code does is noise — the code already says it, and the restatement is
-what rots.
+The code carries what and how; these files carry why. Code carries no
+comments (ADR 0076): a reason the code cannot show goes in an ADR, cited from
+the site as a bare `// ADR NNNN` if it needs one. `just comment-gate` ratchets
+the remaining comments down; `/delete-comments` is the cleanup.
 
 This is measured, not stylistic. An audit of these docs found **39% of their
 checkable claims wrong**, and the failures sat in file tables, module inventories

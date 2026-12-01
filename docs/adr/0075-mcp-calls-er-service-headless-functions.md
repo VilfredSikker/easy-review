@@ -65,3 +65,11 @@ before the two writers merged; `roots_only` keeps MCP from resolving a reply.
   the tools return across the move.
 - A later headless caller (the post-1.0.0 CLI) reuses these functions; it
   adds only what it calls.
+
+## Choices that would surprise a reader
+
+- er-mcp denies `clippy::print_stdout` and logs to stderr: stdout is the stdio JSON-RPC channel, and one stray print corrupts it for every client.
+- er-mcp writes `list_tools` by hand instead of letting rmcp's macro generate it, because the generated list omits `ttlMs` and `cacheScope`, which MCP 2026-07-28 requires; Claude Code rejects such a `tools/list` and shows the server with no tools. Drop the hand-written list once rmcp fills both fields.
+- The contract goldens enforce the README's stability policy: a golden may change only by a reply gaining keys or a tool gaining optional arguments. Re-recording them (`ER_UPDATE_GOLDENS=1`) is a reviewed change named in its PR.
+- Each contract scenario runs with a fake `gh` first on `PATH` that serves the listed fixtures and logs any other call, and a logged call fails the scenario even when the tool swallowed the error.
+- Goldens are compared with object keys sorted, because serde_json keeps insertion order when another crate in the build enables `preserve_order`, and the two builds must agree on one order.

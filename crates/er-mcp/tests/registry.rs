@@ -1,6 +1,3 @@
-//! MCP builds the engine with no default features, so these assertions prove
-//! the session kinds need neither `watch` nor `highlight`.
-
 use std::path::Path;
 
 #[test]

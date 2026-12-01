@@ -1,8 +1,3 @@
-//! Tests moved from `legacy.rs` when it was split into concern modules.
-//!
-//! They live in one module because they span every concern and share a few
-//! fixtures. Private helpers they exercise are `pub(crate)` in their module.
-
 use crate::checkout::{fetch_pr_base_ref_with, pin_pr_base_commit};
 use crate::classify::is_no_pull_request_answer;
 use crate::comments::{parse_paginated, parse_review_threads_response, run_parallel};
@@ -49,8 +44,6 @@ fn run_parallel_overlaps_independent_work() {
         start.elapsed()
     );
 }
-
-// ── local checkout matching (remote PR reviews) ──
 
 #[test]
 fn slug_match_is_case_insensitive() {
@@ -253,8 +246,6 @@ fn parse_review_threads_response_extracts_resolved_and_outdated_state() {
     assert!(!state.contains_key(&0));
 }
 
-// ── remote_matches_repo ──
-
 #[test]
 fn remote_matches_https_url() {
     assert!(remote_matches_repo(
@@ -275,7 +266,6 @@ fn remote_matches_ssh_url() {
 
 #[test]
 fn remote_no_false_positive_substring_owner() {
-    // "other-owner/repo" must not match "owner/repo"
     assert!(!remote_matches_repo(
         "https://github.com/other-owner/repo.git",
         "owner",
@@ -300,8 +290,6 @@ fn remote_matches_https_without_git_suffix() {
         "repo"
     ));
 }
-
-// ── PrOverviewData struct ──
 
 #[test]
 fn pr_overview_data_fields_accessible() {
@@ -377,7 +365,6 @@ fn parse_pr_commits_graphql_reads_every_page_with_diffstat() {
                                      {{"name":"Ghost","user":null}}]}}}}}}]}}}}}}}}}}"#
         )
     };
-    // `gh api --paginate` concatenates one document per page.
     let raw = format!(
         "{}\n{}",
         page("1111111111111111111111111111111111111111", "old", 5, true),
@@ -494,11 +481,8 @@ fn reviewer_status_fields_accessible() {
     assert_eq!(reviewer.state, "APPROVED");
 }
 
-// ── gh pr view JSON parsing (unit tests using serde_json directly) ──
-
 #[test]
 fn pr_overview_parsed_from_gh_json() {
-    // Simulate the JSON output of `gh pr view --json number,title,body,state,author,...`
     let json = r#"{
         "number": 123,
         "title": "Add feature X",
@@ -513,7 +497,6 @@ fn pr_overview_parsed_from_gh_json() {
         ]
     }"#;
 
-    // Exercise the REAL parser — a parser regression must fail this test.
     let pr = parse_pr_overview(json).unwrap();
     assert_eq!(pr.number, 123);
     assert_eq!(pr.title, "Add feature X");
@@ -525,16 +508,13 @@ fn pr_overview_parsed_from_gh_json() {
 
 #[test]
 fn pr_overview_handles_missing_optional_fields() {
-    // Minimal JSON with only required fields — defaults must kick in.
     let json = r#"{"number": 1, "title": "T", "state": "OPEN"}"#;
     let pr = parse_pr_overview(json).unwrap();
     assert_eq!(pr.number, 1);
-    assert_eq!(pr.author, ""); // missing → empty string default
-    assert!(pr.labels.is_empty()); // missing → empty vec
-    assert!(!pr.is_draft); // missing → false default
+    assert_eq!(pr.author, "");
+    assert!(pr.labels.is_empty());
+    assert!(!pr.is_draft);
 }
-
-// ── parse_pr_overview ──
 
 #[test]
 fn parse_pr_overview_full_json() {
@@ -623,8 +603,6 @@ fn parse_pr_overview_skips_review_requests_without_a_name() {
     assert_eq!(names, vec!["copilot-pull-request-reviewer", "Docs"]);
     assert!(pr.review_requests[1].is_team);
 }
-
-// ── pr_reviewers ──
 
 fn review(author: &str, state: &str, at: &str) -> PrReview {
     PrReview {
@@ -739,8 +717,6 @@ fn parse_pr_overview_invalid_json_errors() {
     assert!(parse_pr_overview("not json").is_err());
 }
 
-// ── parse_pr_comments ──
-
 #[test]
 fn parse_pr_comments_extracts_list() {
     let json = r#"{"comments": [
@@ -761,8 +737,6 @@ fn parse_pr_comments_empty_array() {
     assert!(comments.is_empty());
 }
 
-// ── parse_pr_reviews ──
-
 #[test]
 fn parse_pr_reviews_extracts_states() {
     let json = r#"{"reviews": [
@@ -775,8 +749,6 @@ fn parse_pr_reviews_extracts_states() {
     assert_eq!(reviews[1].state, "CHANGES_REQUESTED");
     assert_eq!(reviews[1].body, "fix");
 }
-
-// ── parse_pr_checks ──
 
 #[test]
 fn parse_pr_checks_maps_state_and_bucket() {
@@ -863,8 +835,6 @@ fn git(root: &std::path::Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-/// A clone whose origin had a `stack-base` branch that was then deleted —
-/// a stacked PR's base after it merged. Returns (tempdir, clone, base sha).
 fn clone_with_deleted_base() -> (tempfile::TempDir, std::path::PathBuf, String) {
     let dir = tempfile::tempdir().unwrap();
     let origin = dir.path().join("origin.git");
@@ -903,7 +873,6 @@ fn deleted_base_branch_is_a_missing_remote_ref() {
 fn pr_base_falls_back_to_the_pr_base_commit_when_the_branch_is_deleted() {
     let (_dir, clone, sha) = clone_with_deleted_base();
     let root = clone.to_str().unwrap();
-    // Before: the plain base fetch is the error the user saw in set_mode.
     assert!(fetch_base_branch_ref(&er_git::CliGit, root, "stack-base").is_err());
 
     let base =
@@ -975,7 +944,6 @@ fn deleted_base_pins_to_its_local_commit() {
 fn deleted_base_commit_missing_locally_is_fetched_by_sha() {
     let (dir, _clone, sha) = clone_with_deleted_base();
     let origin = dir.path().join("origin.git");
-    // GitHub serves any commit by SHA; a bare repo only does with this set.
     git(
         &origin,
         &["config", "uploadpack.allowAnySHA1InWant", "true"],
@@ -1006,13 +974,11 @@ fn deleted_base_commit_missing_locally_is_fetched_by_sha() {
 
 #[test]
 fn ci_checks_parsed_from_gh_json() {
-    // Simulate `gh pr checks --json name,state,bucket` output
     let json = r#"[
         {"name": "test", "state": "SUCCESS", "bucket": "pass"},
         {"name": "lint", "state": "FAILURE", "bucket": "fail"},
         {"name": "build", "state": "PENDING"}
     ]"#;
-    // Exercise the REAL parser — a regression in state/bucket mapping must fail this.
     let checks = parse_pr_checks(json).unwrap();
     assert_eq!(checks.len(), 3);
     assert_eq!(checks[0].name, "test");
@@ -1120,8 +1086,6 @@ fn thread_addressing_summary_from_graphql() {
     assert_eq!(s.thread_count, 2);
 }
 
-// ── caches ──
-
 fn cli_github() -> CliGitHub {
     CliGitHub::new(Arc::new(crate::testing::ScriptedRunner::new()))
 }
@@ -1137,7 +1101,6 @@ fn repo_info_is_served_from_cache_within_60_seconds() {
         .get_repo_info(&er_git::CliGit, root)
         .expect("parses origin remote");
     assert_eq!((owner.as_str(), repo.as_str()), ("Acme", "discovery"));
-    // A fresh lookup would now fail; a hit proves the cache served it.
     std::process::Command::new("git")
         .args(["remote", "remove", "origin"])
         .current_dir(root)
@@ -1689,7 +1652,6 @@ fn scripted_timeout() -> Arc<CliGitHub> {
     Arc::new(CliGitHub::new(Arc::new(runner)))
 }
 
-/// A gh that answers every call with a plain failure status.
 fn scripted_failure() -> Arc<CliGitHub> {
     let runner = ScriptedRunner::new();
     runner.script(&[], Ok(ScriptedRunner::output(1, "", "boom")));

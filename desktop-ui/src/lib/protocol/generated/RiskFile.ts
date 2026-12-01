@@ -2,11 +2,4 @@
 import type { MatchedRiskRule } from "./MatchedRiskRule";
 import type { RiskTier } from "./RiskTier";
 
-/**
- * One changed path, the tier it reads as, and the rule that said so.
- */
-export type RiskFile = { path: string, tier: RiskTier, 
-/**
- * None when a default, or nothing, answered.
- */
-rule: MatchedRiskRule | null, };
+export type RiskFile = { path: string, tier: RiskTier, rule: MatchedRiskRule | null, };

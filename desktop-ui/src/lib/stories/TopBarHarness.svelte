@@ -5,7 +5,6 @@
 
   interface Props {
     snapshot: PageView;
-    /** Frame width, to show the narrow-width hiding. */
     width?: number;
   }
   const { snapshot, width }: Props = $props();

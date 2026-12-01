@@ -1,15 +1,4 @@
-//! `er::clock_copy` — a second wall-clock helper.
-//!
-//! `er_core::clock` holds the one `now_epoch_ms` and the one `now_epoch_secs`.
-//! A crate that wants the time calls them, so the pre-epoch fallback and the
-//! integer width are decided once. This rule fails a function with one of the
-//! helper names and no parameters beyond `self` anywhere else, tests included: a
-//! test that needs the time calls `er_core::clock` too. A converter that takes a
-//! `SystemTime` is not a clock read and is not flagged.
-//!
-//! It reads names, not bodies. A formatter that renders the time, an id built
-//! from the milliseconds and a monotonic `Instant` counter are not helpers
-//! and keep their own names.
+//! ADR 0084
 
 use std::collections::BTreeMap;
 
@@ -17,13 +6,10 @@ use syn::visit::{self, Visit};
 
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::clock_copy";
 
-/// The one file that may define the helpers, workspace-relative.
 pub const HOME: &str = "crates/er-core/src/clock.rs";
 
-/// The names the helpers have had in this workspace.
 const NAMES: &[&str] = &[
     "now_epoch_ms",
     "now_epoch_secs",
@@ -79,7 +65,6 @@ impl<'ast> Visit<'ast> for CopyFinder {
     }
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn findings(source: &str) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -91,7 +76,6 @@ pub fn findings(source: &str) -> Vec<Finding> {
     finder.findings
 }
 
-/// Turn findings into gate diagnostics; every finding is an error.
 pub fn evaluate(findings_by_file: &BTreeMap<String, Vec<Finding>>) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (file, findings) in findings_by_file {

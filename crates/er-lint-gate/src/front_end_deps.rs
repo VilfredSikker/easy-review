@@ -1,41 +1,22 @@
-//! `er::front_end_deps` — a front end names the service and the wire types only.
-//!
-//! er-tui, er-desktop and er-mcp reach the engine, the store, git and GitHub
-//! through er-service, so a new effectful call has to pass a reviewed service
-//! function (ADR 0073). This rule fails a front end whose normal or build
-//! dependencies, in any target table, name a workspace crate other than
-//! er-service and er-protocol. A renamed key names the package it renames, not
-//! its own key. Dev-dependencies are exempt: a test builds fixtures with the
-//! engine's `test-support` half.
-//!
-//! It reads `cargo metadata --no-deps`, which already folds `[target.*]`
-//! tables, renames and `workspace = true` entries into one list. The rule has
-//! no allow list and no budget; clippy's baseline cannot reach it.
-
 use std::collections::BTreeSet;
 
 use serde_json::Value;
 
 use crate::diagnostics::Diagnostic;
 
-/// The code the gate reports these findings under.
 pub const CODE: &str = "er::front_end_deps";
 
-/// The crates that are front ends.
 pub const FRONT_ENDS: &[&str] = &["er-tui", "er-desktop", "er-mcp"];
 
-/// The workspace crates a front end may depend on outside tests.
 pub const ALLOWED: &[&str] = &["er-service", "er-protocol"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
-    /// Workspace-relative manifest of the front end.
     pub manifest: String,
     pub line: usize,
     pub message: String,
 }
 
-/// The line of a dependency's key in the manifest text, or 1.
 fn line_of(manifest: &str, key: &str) -> usize {
     let table = format!(".{key}]");
     manifest
@@ -50,8 +31,6 @@ fn line_of(manifest: &str, key: &str) -> usize {
         .map_or(1, |at| at + 1)
 }
 
-/// Findings for one `cargo metadata --no-deps` document. `read` returns a
-/// manifest's text by its workspace-relative path, for the line numbers.
 pub fn findings(
     metadata: &Value,
     root: &str,
@@ -113,7 +92,6 @@ pub fn findings(
     out
 }
 
-/// Turn findings into gate diagnostics; every finding is an error.
 pub fn evaluate(findings: &[Finding]) -> Vec<Diagnostic> {
     findings
         .iter()

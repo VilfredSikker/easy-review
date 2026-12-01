@@ -2,7 +2,6 @@ import { agentCatalogEntry } from "$lib/arena/agents";
 import type { ArenaRunView } from "$lib/types/arena";
 import type { ArenaStartConfig } from "$lib/stores/arena.svelte";
 
-/** 2+ models on the same flow → AI Arena. */
 export function isArenaRunFromConfig(config: ArenaStartConfig | null): boolean {
   if (!config) return false;
   if (config.mode === "agents" && config.agent_groups?.length) {
@@ -15,7 +14,6 @@ export function isArenaRunFromSnapshot(snap: ArenaRunView): boolean {
   return snap.run.config.run_kind === "review_flow" || isSeededRunFromSnapshot(snap) || snap.run.reviewers.length >= 2;
 }
 
-/** Seeded arbiter verification is read-only, whatever its run status. */
 export function isSeededRunFromSnapshot(snap: ArenaRunView): boolean {
   return snap.run.config.run_kind === "seeded";
 }
@@ -29,7 +27,6 @@ export function seededVerificationNotice(snap: ArenaRunView): string {
   return "Verification is running. Results appear in Review when it completes.";
 }
 
-/** One model, one flow → single review (Review tab, not Arena overlay). */
 export function isSingleReviewRun(
   config: ArenaStartConfig | null,
   snap: ArenaRunView | null,
@@ -45,7 +42,6 @@ export function isSingleReviewRun(
   return (config.reviewers?.length ?? 0) === 1;
 }
 
-/** Review-tab dropdown label for `run.config.agent_kind` (matches Rust `agent_label_for_id`). */
 export function agentLabelFromSnapshot(snap: ArenaRunView): string {
   const kind = snap.run.config.agent_kind;
   if (kind) {

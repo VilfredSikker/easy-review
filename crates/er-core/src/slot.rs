@@ -1,14 +1,8 @@
-//! The key part that selects one file when a kind has several.
-
-/// The key part that selects one file when a kind has several.
 pub trait SlotName: Clone + std::fmt::Debug + PartialEq + Eq + PartialOrd + Ord {
-    /// Substituted for `{slot}` in [`crate::artifact::Artifact::FILE`].
     fn as_str(&self) -> &str;
 
-    /// Parse the stem back from a file name. `None` for a foreign name.
     fn parse(stem: &str) -> Option<Self>;
 
-    /// `Some(())` only for single-file kinds.
     fn singleton() -> Option<Self> {
         None
     }
@@ -36,7 +30,6 @@ fn is_safe_id(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Why a string cannot name a slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdError {
     what: &'static str,
@@ -51,7 +44,6 @@ impl std::fmt::Display for IdError {
 
 impl std::error::Error for IdError {}
 
-/// An expert id. Expert files are stored as `experts/<id>.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ExpertId(String);
 
@@ -82,7 +74,6 @@ impl SlotName for ExpertId {
     }
 }
 
-/// A diagram id. Diagram files are stored as `diagrams/<id>.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DiagramId(String);
 

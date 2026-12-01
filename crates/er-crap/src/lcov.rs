@@ -1,36 +1,19 @@
-//! Minimal LCOV parser: per-file line hit counts.
-//!
-//! Only the records we need are read: `SF:` (file section start) and `DA:`
-//! (line hit counts). Function records (`FN`/`FNDA`/`FNL`), branch records
-//! (`BRDA`) and summary counters (`LF`/`LH`) are ignored — per-function
-//! coverage is computed by intersecting the analyzer's own function line
-//! ranges with the file's `DA` records, which sidesteps Rust symbol
-//! mangling in `FN` names entirely.
-
 use std::collections::HashMap;
 
 use anyhow::Context;
 
-/// Parsed coverage: source-file path → (line number → hit count).
-/// File paths are keyed exactly as they appear in `SF:` records.
 #[derive(Debug, Default)]
 pub struct LcovCoverage {
     files: HashMap<String, HashMap<usize, u64>>,
 }
 
 impl LcovCoverage {
-    /// Look up the coverage in `[start, end]` (inclusive) for the source
-    /// file that best matches `file_path`. Returns `(covered_lines,
-    /// total_lines)`; `None` when no matching file section exists.
     pub fn coverage_for(
         &self,
         file_path: &str,
         start: usize,
         end: usize,
     ) -> Option<(usize, usize)> {
-        // Multiple SF sections can suffix-match (e.g. two crates with a
-        // lib.rs); pick the longest (most specific) match so the attribution
-        // is deterministic regardless of HashMap iteration order.
         let entry = self
             .files
             .iter()
@@ -47,8 +30,6 @@ impl LcovCoverage {
     }
 }
 
-/// Parse LCOV text into [`LcovCoverage`]. Malformed `DA` records (the only
-/// ones we consume) are errors; everything else is ignored.
 pub fn parse_lcov(contents: &str) -> anyhow::Result<LcovCoverage> {
     let mut cov = LcovCoverage::default();
     let mut current: Option<String> = None;
@@ -84,14 +65,10 @@ pub fn parse_lcov(contents: &str) -> anyhow::Result<LcovCoverage> {
                 .with_context(|| format!("internal error: missing SF map for {file}"))?;
             map.insert(line_no, hits);
         }
-        // FN:, FNDA:, FNL:, BRDA:, BRF:, BRH:, LF:, LH:, end_of_record — ignored.
     }
     Ok(cov)
 }
 
-/// Match an analyzed file path against an LCOV `SF:` path. LCOV paths are
-/// relative to where `cargo llvm-cov` ran, so either side may be the longer
-/// one; a suffix match on either direction is accepted.
 fn paths_match(a: &str, b: &str) -> bool {
     let norm = |p: &str| p.trim_start_matches("./").replace('\\', "/");
     let (a, b) = (norm(a), norm(b));
@@ -133,13 +110,12 @@ mod tests {
     fn coverage_for_intersects_function_range() {
         let c = cov("SF:lib.rs\nDA:1,1\nDA:2,0\nDA:3,1\nDA:9,1\nend_of_record\n");
         let (covered, total) = c.coverage_for("lib.rs", 1, 3).expect("matched");
-        assert_eq!((covered, total), (2, 3)); // line 2 has 0 hits
+        assert_eq!((covered, total), (2, 3));
     }
 
     #[test]
     fn coverage_for_matches_paths_by_suffix() {
         let c = cov("SF:crates/er-engine/src/lib.rs\nDA:7,1\nend_of_record\n");
-        // Analyzed path may be relative to a different root.
         let (covered, total) = c
             .coverage_for("er-engine/src/lib.rs", 7, 8)
             .expect("matched");
@@ -159,8 +135,6 @@ mod tests {
         let c = cov("SF:lib.rs\nDA:1,1\nend_of_record\n");
         assert_eq!(c.coverage_for("lib.rs", 5, 3).unwrap(), (0, 0));
     }
-
-    // ── Negative tests: malformed input must fail loudly ──────────────────
 
     #[test]
     fn da_before_any_sf_record_is_an_error() {

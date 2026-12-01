@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Shared preflight for the desktop dev/build scripts.
-# Verifies the toolchain a fresh clone needs (tauri-cli + bun) and installs the
-# frontend deps on first run, so a missing prerequisite prints an actionable fix
-# up front instead of failing cryptically inside `cargo tauri` / Vite later.
-# Sourced by tauri-dev.sh, tauri-build.sh, and tauri-sign-release.sh; returns
-# non-zero on the first
-# missing prerequisite (callers run under `set -e`, so that aborts the script).
 
 preflight_desktop() {
   local root="$1"
@@ -50,9 +43,6 @@ EOF
     return 1
   fi
 
-  # Frontend deps aren't vendored, and Tauri's beforeDev/beforeBuild command runs
-  # `bun run dev` / `bun run build`, which needs node_modules present. Install on
-  # first run so a fresh clone doesn't hit an opaque Vite "cannot find module".
   if [[ ! -d "$root/desktop-ui/node_modules" ]]; then
     echo "preflight: installing desktop-ui dependencies (bun install)…" >&2
     (cd "$root/desktop-ui" && bun install)

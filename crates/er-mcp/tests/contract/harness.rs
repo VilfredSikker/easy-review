@@ -1,18 +1,3 @@
-//! The MCP contract as a skill sees it: the `er-mcp` binary is started for
-//! each scenario with its own storage root and home under a temp dir, driven
-//! over stdio, and its JSON-RPC replies are compared with the goldens in
-//! `tests/contract/goldens/`.
-//!
-//! The policy these goldens hold (README, "Stability policy") lets a reply
-//! gain keys and a tool gain optional arguments. A golden that changes for
-//! any other reason is a break of the contract. `ER_UPDATE_GOLDENS=1`
-//! records them; a re-record is a reviewed change, named up front in its PR.
-//!
-//! Every child runs with a fake `gh` first on its `PATH`. It serves the
-//! fixtures listed in `tests/contract/gh/index.tsv` and logs any other call,
-//! and a scenario that made a logged call fails even when the tool swallowed
-//! the error.
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -28,7 +13,6 @@ fn contract_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/contract")
 }
 
-/// One running `er-mcp`, with the temp root it owns.
 pub struct Mcp {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -38,13 +22,10 @@ pub struct Mcp {
 }
 
 impl Mcp {
-    /// Start the binary with an empty storage root, home and legacy config
-    /// dir, and the fake `gh` first on `PATH`.
     pub fn start() -> Self {
         Self::start_with_fixtures(&contract_dir().join("gh"))
     }
 
-    /// [`Mcp::start`] with the fake `gh` serving `fixtures`.
     pub fn start_with_fixtures(fixtures: &Path) -> Self {
         let root = tempfile::tempdir().expect("temp root");
         let dirs = ["storage", "home", "legacy-config", "work"];
@@ -91,13 +72,10 @@ impl Mcp {
         }
     }
 
-    /// The temp dir this child's storage, home and working dir live under.
     pub fn root(&self) -> &Path {
         self.root.path()
     }
 
-    /// Send one request and wait for its reply: the `result`, or the
-    /// `error` under an `error` key.
     pub fn request(&mut self, method: &str, params: Value) -> Value {
         let id = self.next_id;
         self.next_id += 1;
@@ -137,7 +115,6 @@ impl Mcp {
         }
     }
 
-    /// Call one tool with `arguments` as a skill would send them.
     pub fn call(&mut self, tool: &str, arguments: Value) -> Value {
         self.request(
             "tools/call",
@@ -149,8 +126,6 @@ impl Mcp {
         std::fs::read_to_string(self.root().join("stderr.log")).unwrap_or_default()
     }
 
-    /// Close stdin, wait for the child, and fail on any `gh` call the fake
-    /// had no fixture for.
     pub fn finish(mut self) {
         drop(self.stdin.take());
         let status = self.child.wait().expect("wait for er-mcp");
@@ -174,8 +149,6 @@ impl Drop for Mcp {
     }
 }
 
-/// `text` with this child's temp root, as given and as resolved, written as
-/// `<root>`, so a golden reads the same from any temp dir.
 pub fn mask_root(text: &str, root: &Path) -> String {
     let mut roots: Vec<String> = [Some(root.to_path_buf()), std::fs::canonicalize(root).ok()]
         .into_iter()
@@ -188,12 +161,8 @@ pub fn mask_root(text: &str, root: &Path) -> String {
     })
 }
 
-/// The time every fixture carries (the kit's examples and the seeded
-/// threads); any other time in a `timestamp` or `created_at` was written by
-/// the run and reads `<clock>` in a golden.
 pub const SEEDED_AT: &str = "2026-01-01T00:00:00Z";
 
-/// One scenario's calls and replies, recorded for one golden.
 pub struct Scenario {
     mcp: Mcp,
     steps: Vec<Value>,
@@ -201,7 +170,6 @@ pub struct Scenario {
 }
 
 impl Scenario {
-    /// A scenario whose fake `gh` serves `fixtures`.
     pub fn start_with_fixtures(fixtures: &Path) -> Self {
         Self {
             mcp: Mcp::start_with_fixtures(fixtures),
@@ -214,8 +182,6 @@ impl Scenario {
         self.mcp.root()
     }
 
-    /// Call `tool`, record the step, and return what the reply's text says,
-    /// parsed, or the JSON-RPC error under `error`.
     pub fn call(&mut self, tool: &str, arguments: Value) -> Value {
         let reply = self.mcp.call(tool, arguments.clone());
         let reply = readable(reply);
@@ -230,14 +196,11 @@ impl Scenario {
         payload
     }
 
-    /// `value` differs on every run (an id the server made from the clock):
-    /// the golden shows `placeholder` in its place.
     pub fn generated(&mut self, value: &str, placeholder: &str) {
         self.generated
             .push((value.to_string(), placeholder.to_string()));
     }
 
-    /// Stop the child and return the steps, masked.
     pub fn finish(self) -> Value {
         let Self {
             mcp,
@@ -256,12 +219,10 @@ impl Scenario {
     }
 }
 
-/// Run `scenario` on two fresh temp roots; both must record the same steps.
 pub fn run_twice(scenario: fn(&mut Scenario)) -> Value {
     run_twice_with("gh", scenario)
 }
 
-/// [`run_twice`] with the fake `gh` serving `tests/contract/<fixtures>/`.
 pub fn run_twice_with(fixtures: &str, scenario: fn(&mut Scenario)) -> Value {
     let fixtures = contract_dir().join(fixtures);
     let mut runs = [
@@ -280,8 +241,6 @@ pub fn run_twice_with(fixtures: &str, scenario: fn(&mut Scenario)) -> Value {
     second
 }
 
-/// The reply with each text block that holds JSON shown as that JSON, under
-/// `json`, so a golden reads as the payload a skill parses.
 fn readable(mut reply: Value) -> Value {
     if let Some(blocks) = reply.get_mut("content").and_then(Value::as_array_mut) {
         for block in blocks {
@@ -298,7 +257,6 @@ fn readable(mut reply: Value) -> Value {
     reply
 }
 
-/// `text` reads as an RFC 3339 time: `YYYY-MM-DDTHH:MM:SS`, then a zone.
 fn is_rfc3339(text: &str) -> bool {
     const SHAPE: &str = "dddd-dd-ddTdd:dd:dd";
     text.len() > SHAPE.len()
@@ -311,9 +269,6 @@ fn is_rfc3339(text: &str) -> bool {
         })
 }
 
-/// A clock the run wrote: an RFC 3339 time other than [`SEEDED_AT`], an
-/// epoch count written as digits, or an epoch number in a plausible range.
-/// An empty string or a zero is no clock and reaches the golden as it is.
 fn is_written_clock(key: &str, value: &Value) -> bool {
     let in_range = |range: std::ops::Range<u64>| value.as_u64().is_some_and(|n| range.contains(&n));
     match key {
@@ -328,7 +283,6 @@ fn is_written_clock(key: &str, value: &Value) -> bool {
     }
 }
 
-/// Every clock the run wrote reads `<clock>`.
 fn mask_clocks(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -345,9 +299,6 @@ fn mask_clocks(value: &mut Value) {
     }
 }
 
-/// `value` with every object's keys in sorted order. serde_json keeps
-/// insertion order when another crate in the build turns on
-/// `preserve_order`, so the goldens fix one order for both builds.
 pub fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(map) => {
@@ -364,8 +315,6 @@ pub fn sorted(value: &Value) -> Value {
     }
 }
 
-/// `value`, keys sorted and pretty-printed, equals `goldens/<name>.json`.
-/// `ER_UPDATE_GOLDENS=1` writes the file instead.
 pub fn assert_golden(name: &str, value: &Value) {
     let mut text = serde_json::to_string_pretty(&sorted(value)).expect("golden JSON");
     text.push('\n');

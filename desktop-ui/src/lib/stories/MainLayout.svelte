@@ -30,16 +30,10 @@
     snapshot: PageView;
     pinned?: PinnedItem[];
     projects?: ProjectGroup[];
-    /** The label shown after "Review" in the titlebar chip — mock uses the project name, not the branch. */
     titlebarSubtitle?: string;
   }
   const { snapshot, pinned, projects: _projects, titlebarSubtitle }: Props = $props();
 
-  /**
-   * Seed the global app store with the story's fixture so child components
-   * (which all read from `pageView.current`) render correctly. This is how we
-   * recreate the full Tauri app without the Tauri shell.
-   */
   $effect(() => {
     pageView.current = snapshot;
   });

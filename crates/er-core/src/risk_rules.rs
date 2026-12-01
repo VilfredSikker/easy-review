@@ -1,30 +1,19 @@
-//! The declared risk tables and the resolution order over them.
-
 use super::path_rules;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
-/// How closely a path needs reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskTier {
     High,
     Med,
     Low,
-    /// No fixed tier: the review rates the file from what the code does. Also
-    /// the answer for a path nothing claims, because a declared tier the user
-    /// never wrote would read as a judgement nobody made.
     #[default]
     Ai,
 }
 
 impl RiskTier {
-    /// Read a tier out of a config value.
-    ///
-    /// An unrecognized spelling resolves to nothing rather than failing the
-    /// load: one typo in a rule table must not cost the user every other
-    /// section of their config.
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "high" => Some(Self::High),
@@ -35,7 +24,6 @@ impl RiskTier {
         }
     }
 
-    /// The canonical spelling, which `parse` reads back.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::High => "high",
@@ -73,12 +61,6 @@ impl From<&str> for RiskRule {
     }
 }
 
-/// Every shape a rule value can take on disk, including the wrong ones.
-///
-/// An unreadable shape (a typo'd `teir` key, a number, a non-text label) still
-/// deserializes: it becomes a rule with no readable tier, which is listed as
-/// unreadable and claims nothing. Failing here would fail the whole config
-/// parse, and a save after that writes the defaults back over the user's file.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum RiskRuleWire {
@@ -154,22 +136,15 @@ impl RiskRuleTable {
         self.default.is_none() && self.rules.is_empty()
     }
 
-    /// The rule that claims `path`: its key as written, the rule, and its tier.
-    /// Precedence is [`path_rules::matching_rule`]'s.
     pub fn matching_rule(&self, path: &str) -> Option<(&str, &RiskRule, RiskTier)> {
         path_rules::matching_entry(&self.rules, path, RiskRule::tier)
     }
 
-    /// The default as it resolves; `None` when unset or unreadable.
     pub fn default_tier(&self) -> Option<RiskTier> {
         self.default.as_deref().and_then(RiskTier::parse)
     }
 }
 
-/// `[risk.<repo>]`: each repo's project rules, keyed by `storage::rules_key`.
-///
-/// Keyed by repo rather than carried in a repo file: per-repo config was removed
-/// for cause (`docs/adr/0005-global-only-config.md`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct RiskConfig {
@@ -177,13 +152,10 @@ pub struct RiskConfig {
     pub items: BTreeMap<String, RiskRuleTable>,
 }
 
-/// Which table a rule came from. Ordered the way resolution consults them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskRuleSource {
-    /// `[risk.<repo>]`: rules for this repo.
     Project,
-    /// `[user_risk]`: the user's rules, applied in every repo.
     User,
 }
 
@@ -196,18 +168,14 @@ impl RiskRuleSource {
     }
 }
 
-/// The rule that decided a path's tier, for "why is this one high?".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchedRiskRule {
-    /// The rule key as written.
     pub key: String,
     pub label: Option<String>,
     pub source: RiskRuleSource,
 }
 
-/// A path's tier and the rule behind it; `rule` is `None` when a default (or
-/// nothing at all) answered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedRisk {
@@ -215,8 +183,6 @@ pub struct ResolvedRisk {
     pub rule: Option<MatchedRiskRule>,
 }
 
-/// Everything one repo's paths resolve against: its project rules, then the
-/// user's. What a tab carries.
 #[derive(Debug, Clone, Default)]
 pub struct RiskRules {
     pub project: RiskRuleTable,
@@ -224,19 +190,10 @@ pub struct RiskRules {
 }
 
 impl RiskRules {
-    /// Whether anything was declared at all. A repo with nothing declared reads
-    /// every path as `ai`, and a surface must not present that as a judgement.
     pub fn is_declared(&self) -> bool {
         !self.project.is_empty() || !self.user.is_empty()
     }
 
-    /// The rule that claims `path`, and the table it came from.
-    ///
-    /// Project rules are searched to the end of their precedence before the
-    /// user's are consulted, so a broad project glob beats a narrow user rule:
-    /// the project table is the one written about this repo. Within a table the
-    /// order is [`path_rules::matching_rule`]'s, and this is the only place the
-    /// two tables are combined, so no caller can order them differently.
     pub fn matching_rule(&self, path: &str) -> Option<(RiskRuleSource, &str, &RiskRule, RiskTier)> {
         [
             (RiskRuleSource::Project, &self.project),
@@ -250,8 +207,6 @@ impl RiskRules {
         })
     }
 
-    /// What a path no rule claims resolves to. A default is weaker than any
-    /// rule, so the project's default never hides a user rule.
     pub fn default_tier(&self) -> RiskTier {
         self.project
             .default_tier()
@@ -259,14 +214,11 @@ impl RiskRules {
             .unwrap_or_default()
     }
 
-    /// The tier alone, without allocating: for filters run per file per
-    /// keystroke.
     pub fn tier_of(&self, path: &str) -> RiskTier {
         self.matching_rule(path)
             .map_or_else(|| self.default_tier(), |(_, _, _, tier)| tier)
     }
 
-    /// The tier and the rule that produced it.
     pub fn resolve(&self, path: &str) -> ResolvedRisk {
         match self.matching_rule(path) {
             Some((source, key, rule, tier)) => ResolvedRisk {
@@ -284,8 +236,6 @@ impl RiskRules {
         }
     }
 
-    /// How many of `paths` each rule claims, keyed by (source, rule key).
-    /// A rule that claims nothing is absent, which is how an idle rule reads.
     pub fn claim_counts<'p>(
         &self,
         paths: impl IntoIterator<Item = &'p str>,

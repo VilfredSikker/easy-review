@@ -1,6 +1,3 @@
-//! Review and issue comments: reading them, posting, replying, editing,
-//! deleting, review-thread state, and the cached comment bundle.
-
 use crate::with_prefix;
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -9,7 +6,6 @@ use std::sync::Arc;
 
 use crate::{default_handle, CliGitHub, GhError};
 
-/// GitHub review comment from the API
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitHubComment {
     pub id: u64,
@@ -27,7 +23,6 @@ pub struct GitHubComment {
     pub created_at: String,
     pub updated_at: String,
     pub diff_hunk: Option<String>,
-    /// GitHub marks a comment outdated when the lines it was left on have since changed.
     #[serde(default)]
     pub outdated: bool,
 }
@@ -37,7 +32,6 @@ pub struct GitHubUser {
     pub login: String,
 }
 
-/// Response from creating a comment.
 #[derive(Debug, Deserialize)]
 struct CreateCommentResponse {
     id: u64,
@@ -57,7 +51,6 @@ impl CreateCommentResponse {
     }
 }
 
-/// The parts of a created comment the caller records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedComment {
     pub id: u64,
@@ -65,7 +58,6 @@ pub struct CreatedComment {
     pub author: String,
 }
 
-/// An issue comment (a PR-wide comment from the issues API).
 #[derive(Debug, Clone, Deserialize)]
 pub struct IssueComment {
     pub id: u64,
@@ -74,10 +66,6 @@ pub struct IssueComment {
     pub created_at: String,
 }
 
-/// Parse `gh api --paginate` output: one array, or several concatenated arrays.
-///
-/// Any parse error propagates: a chunk that fails must not be skipped, or a
-/// partial list would look complete to a caller reconciling a retry.
 pub(crate) fn parse_paginated<T: serde::de::DeserializeOwned>(stdout: &str) -> Result<Vec<T>> {
     let mut out = Vec::new();
     for batch in serde_json::Deserializer::from_str(stdout).into_iter::<Vec<T>>() {
@@ -87,7 +75,6 @@ pub(crate) fn parse_paginated<T: serde::de::DeserializeOwned>(stdout: &str) -> R
 }
 
 impl CliGitHub {
-    /// Fetch all review comments for a PR.
     pub(crate) fn pr_comments(
         &self,
         owner: &str,
@@ -102,7 +89,6 @@ impl CliGitHub {
     }
 }
 
-/// Build `gh api -f/-F` args for a line or multi-line review comment.
 fn review_comment_field_args(
     path: &str,
     line_start: usize,
@@ -128,8 +114,6 @@ fn review_comment_field_args(
     args
 }
 
-/// A new line-anchored review comment to push. `line_end` is inclusive; omit it
-/// or set it equal to `line_start` for a single-line comment.
 #[derive(Debug, Clone, Copy)]
 pub struct NewLineComment<'a> {
     pub path: &'a str,
@@ -140,8 +124,6 @@ pub struct NewLineComment<'a> {
 }
 
 impl CliGitHub {
-    /// Head oid of a PR: from a local checkout when one is given, remote
-    /// otherwise. Review comments need the latest commit SHA.
     pub(crate) fn pr_head_oid(
         &self,
         owner: &str,
@@ -173,7 +155,6 @@ impl CliGitHub {
         Ok(commit_id)
     }
 
-    /// Post a line-anchored review comment at the given head commit.
     pub(crate) fn post_line_comment(
         &self,
         owner: &str,
@@ -218,7 +199,6 @@ impl CliGitHub {
 }
 
 impl CliGitHub {
-    /// Post a reply to an existing review comment.
     pub(crate) fn post_reply(
         &self,
         owner: &str,
@@ -244,7 +224,6 @@ impl CliGitHub {
         Ok(resp.into_created())
     }
 
-    /// Post a PR-wide comment (the issues API).
     pub(crate) fn post_general(
         &self,
         owner: &str,
@@ -264,7 +243,6 @@ impl CliGitHub {
         Ok(resp.into_created())
     }
 
-    /// Fetch a PR's issue comments (PR-wide comments, not review comments).
     pub(crate) fn issue_comments(
         &self,
         owner: &str,
@@ -279,7 +257,6 @@ impl CliGitHub {
 }
 
 impl CliGitHub {
-    /// Push a new review comment to a PR.
     pub(crate) fn push_comment(
         &self,
         owner: &str,
@@ -294,7 +271,6 @@ impl CliGitHub {
             .id)
     }
 
-    /// Push a reply to an existing review comment.
     pub(crate) fn reply_comment(
         &self,
         owner: &str,
@@ -309,7 +285,6 @@ impl CliGitHub {
             .id)
     }
 
-    /// Update a review comment body on a PR.
     pub(crate) fn update_review_comment(
         &self,
         owner: &str,
@@ -324,7 +299,6 @@ impl CliGitHub {
             .map(|_| ())
     }
 
-    /// Delete a review comment from a PR. A 404 means it is already gone.
     pub(crate) fn delete_comment(
         &self,
         owner: &str,
@@ -342,7 +316,6 @@ impl CliGitHub {
 }
 
 impl CliGitHub {
-    /// Fetch PR comments for a remote repo (no local clone needed).
     pub(crate) fn pr_comments_remote(
         &self,
         owner: &str,
@@ -355,9 +328,6 @@ impl CliGitHub {
     }
 }
 
-// ── GraphQL review thread resolution ──
-
-/// Response from GraphQL review threads query
 #[derive(Debug, Deserialize)]
 struct ReviewThreadsResponse {
     data: ReviewThreadsData,
@@ -416,7 +386,6 @@ struct ReviewThreadComment {
     database_id: Option<u64>,
 }
 
-/// GitHub review thread state keyed by REST review comment ID.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReviewThreadState {
     pub resolved: bool,
@@ -424,8 +393,6 @@ pub struct ReviewThreadState {
 }
 
 impl CliGitHub {
-    /// Fetch review thread state for a PR (local repo). A GraphQL failure is
-    /// non-fatal: the caller falls back to all-unresolved.
     pub(crate) fn review_threads(
         &self,
         owner: &str,
@@ -442,8 +409,6 @@ impl CliGitHub {
                 let stdout = String::from_utf8_lossy(&output.body);
                 parse_review_threads_response(&stdout).map_err(GhError::from)
             }
-            // A spawn or timeout failure is not "no threads"; only a gh answer
-            // that is a non-zero exit falls back to all-unresolved.
             Err(error) => match error {
                 GhError::NotInstalled | GhError::Timeout | GhError::Tool { status: -1, .. } => {
                     Err(error)
@@ -453,7 +418,6 @@ impl CliGitHub {
         }
     }
 
-    /// Fetch review thread state for a remote PR (no local clone needed).
     pub(crate) fn review_threads_remote(
         &self,
         owner: &str,
@@ -466,8 +430,6 @@ impl CliGitHub {
                 let stdout = String::from_utf8_lossy(&output.body);
                 parse_review_threads_response(&stdout).map_err(GhError::from)
             }
-            // A spawn or timeout failure is not "no threads"; only a gh answer
-            // that is a non-zero exit falls back to all-unresolved.
             Err(error) => match error {
                 GhError::NotInstalled | GhError::Timeout | GhError::Tool { status: -1, .. } => {
                     Err(error)
@@ -484,10 +446,6 @@ fn review_threads_query(owner: &str, repo: &str, pr: u64) -> String {
     )
 }
 
-/// Run two independent closures concurrently and return both results.
-///
-/// Used so REST comments and GraphQL review-threads (and similar gh pairs)
-/// overlap instead of stacking ~2.5–3 s of sequential CLI time.
 pub(crate) fn run_parallel<A, B>(
     left: impl FnOnce() -> A + Send,
     right: impl FnOnce() -> B + Send,
@@ -510,13 +468,6 @@ where
     })
 }
 
-/// Cached PR comment sync bundle (hover-prefetch warming).
-///
-/// Keyed by (owner, repo, pr); 60s TTL; failures never cached. The two gh calls
-/// (REST comments + GraphQL review threads) cost ~2.5–3 s sequentially — they
-/// run in parallel here, and the sidebar hover prefetch warms this cache so the
-/// post-open `pull_github_comments` is served from memory instead of the
-/// network.
 #[derive(Debug, Clone)]
 pub struct PrCommentBundle {
     pub comments: Vec<GitHubComment>,
@@ -524,8 +475,6 @@ pub struct PrCommentBundle {
 }
 
 impl CliGitHub {
-    /// Fetch REST comments + GraphQL review-thread state in parallel; bypasses
-    /// the cache. `repo_root = None` uses the remote variants.
     pub(crate) fn fetch_pr_comment_bundle(
         &self,
         owner: &str,
@@ -549,8 +498,6 @@ impl CliGitHub {
         })
     }
 
-    /// Fetch (and cache) the PR comment sync bundle. A warm cache makes
-    /// `sync_github_comments` network-free.
     pub(crate) fn pr_comment_bundle_cached(
         &self,
         owner: &str,
@@ -565,16 +512,11 @@ impl CliGitHub {
         })
     }
 
-    /// Drop all cached PR comment bundles. Called on push: a comment pushed
-    /// while the 60 s TTL is warm would otherwise be absent from the stale
-    /// bundle and dropped from `github-comments.json` on the next pull.
     pub(crate) fn invalidate_comments(&self) {
         self.cache().pr_comments.clear();
     }
 }
 
-/// Compatibility wrappers for front ends; removed when they take the handle.
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn fetch_pr_comment_bundle(
     owner: &str,
     repo: &str,
@@ -586,7 +528,6 @@ pub fn fetch_pr_comment_bundle(
         .map_err(anyhow::Error::from)
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_comment_bundle_cached(
     owner: &str,
     repo: &str,
@@ -598,7 +539,6 @@ pub fn gh_pr_comment_bundle_cached(
         .map_err(anyhow::Error::from)
 }
 
-/// Parse the GraphQL response into a comment_id -> review thread state map.
 pub(crate) fn parse_review_threads_response(json: &str) -> Result<HashMap<u64, ReviewThreadState>> {
     let mut state_map = HashMap::new();
     let response: ReviewThreadsResponse = match serde_json::from_str(json) {
@@ -624,7 +564,6 @@ pub(crate) fn parse_review_threads_response(json: &str) -> Result<HashMap<u64, R
 }
 
 impl CliGitHub {
-    /// Push a new review comment to a remote PR (no local clone needed).
     pub(crate) fn push_comment_remote(
         &self,
         owner: &str,
@@ -638,8 +577,6 @@ impl CliGitHub {
             .id)
     }
 
-    /// Post a general comment on a PR (not attached to any file/line). Uses the
-    /// Issues API — PRs are issues in GitHub.
     pub(crate) fn general_comment(
         &self,
         owner: &str,
@@ -653,7 +590,6 @@ impl CliGitHub {
             .id)
     }
 
-    /// Post a general comment on a remote PR (no local repo required).
     pub(crate) fn general_comment_remote(
         &self,
         owner: &str,
@@ -665,8 +601,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrappers for front ends and engine callers.
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_push_comment_remote(
     owner: &str,
     repo: &str,
@@ -678,7 +612,6 @@ pub fn gh_pr_push_comment_remote(
         .map_err(|error| with_prefix("Failed to push comment", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_general_comment(
     owner: &str,
     repo: &str,
@@ -691,15 +624,12 @@ pub fn gh_pr_general_comment(
         .map_err(|error| with_prefix("Failed to post general comment", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_general_comment_remote(owner: &str, repo: &str, pr: u64, body: &str) -> Result<u64> {
     default_handle()
         .general_comment_remote(owner, repo, pr, body)
         .map_err(|error| with_prefix("Failed to post general comment", error))
 }
 
-/// Push a reply to an existing review comment on a remote PR.
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_reply_comment_remote(
     owner: &str,
     repo: &str,
@@ -727,8 +657,6 @@ impl CliGitHub {
     }
 }
 
-// Compatibility wrappers, kept until the callers take the handle.
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_comments(
     owner: &str,
     repo: &str,
@@ -740,14 +668,12 @@ pub fn gh_pr_comments(
         .map_err(|error| with_prefix("Failed to fetch PR comments", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_comments_remote(owner: &str, repo: &str, pr: u64) -> Result<Vec<GitHubComment>> {
     default_handle()
         .pr_comments_remote(owner, repo, pr)
         .map_err(|error| with_prefix("Failed to fetch PR comments", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_review_threads(
     owner: &str,
     repo: &str,
@@ -759,7 +685,6 @@ pub fn gh_pr_review_threads(
         .map_err(anyhow::Error::from)
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_review_threads_remote(
     owner: &str,
     repo: &str,
@@ -770,14 +695,12 @@ pub fn gh_pr_review_threads_remote(
         .map_err(anyhow::Error::from)
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_head_oid(owner: &str, repo: &str, pr: u64, repo_root: Option<&str>) -> Result<String> {
     default_handle()
         .pr_head_oid(owner, repo, pr, repo_root)
         .map_err(|error| with_prefix("Failed to get HEAD SHA from gh pr view", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_post_line_comment(
     owner: &str,
     repo: &str,
@@ -791,7 +714,6 @@ pub fn gh_pr_post_line_comment(
         .map_err(|error| with_prefix("Failed to push comment", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_post_reply(
     owner: &str,
     repo: &str,
@@ -805,7 +727,6 @@ pub fn gh_pr_post_reply(
         .map_err(|error| with_prefix("Failed to push reply", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_post_general(
     owner: &str,
     repo: &str,
@@ -818,7 +739,6 @@ pub fn gh_pr_post_general(
         .map_err(|error| with_prefix("Failed to post general comment", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_issue_comments(
     owner: &str,
     repo: &str,
@@ -830,7 +750,6 @@ pub fn gh_pr_issue_comments(
         .map_err(|error| with_prefix("Failed to fetch PR issue comments", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_push_comment(
     owner: &str,
     repo: &str,
@@ -843,7 +762,6 @@ pub fn gh_pr_push_comment(
         .map_err(|error| with_prefix("Failed to push comment", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_reply_comment(
     owner: &str,
     repo: &str,
@@ -857,7 +775,6 @@ pub fn gh_pr_reply_comment(
         .map_err(|error| with_prefix("Failed to push reply", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_update_review_comment(
     owner: &str,
     repo: &str,
@@ -870,7 +787,6 @@ pub fn gh_pr_update_review_comment(
         .map_err(|error| with_prefix("Failed to update comment", error))
 }
 
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn gh_pr_delete_comment(
     owner: &str,
     repo: &str,
@@ -882,7 +798,6 @@ pub fn gh_pr_delete_comment(
         .map_err(|error| with_prefix("Failed to delete comment", error))
 }
 
-/// Thread-level addressing summary (resolved / outdated / open).
 pub fn summarize_thread_addressing_from_graphql(
     json: &str,
 ) -> crate::types::ThreadAddressingSummary {
@@ -902,11 +817,6 @@ pub fn summarize_thread_addressing_from_graphql(
 }
 
 impl CliGitHub {
-    /// Fetch review threads and summarize whether feedback is already addressed.
-    ///
-    /// Paginates GraphQL `reviewThreads` (100/page, up to 10 pages). If more
-    /// threads remain after the cap, `truncated` is set and `all_addressed` is
-    /// forced false.
     pub(crate) fn pr_thread_addressing_remote(
         &self,
         owner: &str,
@@ -933,8 +843,6 @@ impl CliGitHub {
                 .run_gh_args(&["api", "graphql", "-f", &format!("query={query}")], None)
             {
                 Ok(out) => out,
-                // A gh that could not run at all is an error; a gh answer we
-                // cannot use degrades to the default summary.
                 Err(error)
                     if matches!(
                         error,
@@ -982,7 +890,6 @@ impl CliGitHub {
     }
 }
 
-/// Compatibility wrapper for front ends and engine callers.
 pub fn gh_pr_thread_addressing_remote(
     owner: &str,
     repo: &str,

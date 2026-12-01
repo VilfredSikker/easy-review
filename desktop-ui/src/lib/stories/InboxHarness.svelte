@@ -9,13 +9,11 @@
   interface Props {
     inboxItems?: InboxItemView[];
     projects?: ProjectView[];
-    /** Render the full Inbox page beside the rail rather than the rail alone. */
     page?: boolean;
   }
 
   const { inboxItems = [], projects = [], page = false }: Props = $props();
 
-  // Seed pageView.current so both the rail and the page derive from the store.
   $effect(() => {
     pageView.current = {
       ...richSnapshot,
@@ -29,7 +27,6 @@
 </script>
 
 <div class="bg-bg text-fg h-screen flex">
-  <!-- Fixed-width rail container: mirrors the real left sidebar slot. -->
   <div class="bg-ink-900 h-full shrink-0" style="width: 240px">
     <LeftSidebar collapsed={false} />
   </div>

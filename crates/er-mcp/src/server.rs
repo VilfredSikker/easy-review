@@ -1,6 +1,3 @@
-//! MCP tool surface for Easy Review — thin REST API over er-service's
-//! `headless` functions.
-
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -282,7 +279,6 @@ fn resolve_feedback_target(
     }
 }
 
-/// Repo slug for queue/list tools: explicit `repo`, or `ref` when it names a repo (`owner/repo`).
 fn query_repo_args(target: &PrRefFields) -> (Option<&str>, Option<&str>) {
     if target.repo.as_deref().is_some_and(|s| !s.trim().is_empty()) {
         return (target.repo.as_deref(), target.project_id.as_deref());
@@ -678,7 +674,6 @@ impl ErMcp {
         Self::with_ports(Ports::cli())
     }
 
-    /// A server over `ports`; tests pass scripted fakes.
     pub fn with_ports(ports: Ports) -> Self {
         Self {
             tool_router: Self::tool_router(),
@@ -1195,7 +1190,6 @@ impl ErMcp {
                 tokio::task::spawn_blocking(move || resolve_question_in_dir(&er_dir, &id))
             }
             "note" => tokio::task::spawn_blocking(move || resolve_note_in_dir(&er_dir, &id)),
-            // ADR 0009: findings are AI-owned and the reviewer removes them.
             "finding" => {
                 return Err(tool_err(
                     "findings cannot be resolved over MCP; reply with pr_feedback_reply and \
@@ -1404,9 +1398,7 @@ impl ErMcp {
 }
 
 impl ErMcp {
-    /// The macro-generated `list_tools` leaves `ttlMs` and `cacheScope` out,
-    /// though 2026-07-28 requires both. Defining `list_tools` stops the macro
-    /// generating one. Remove this once rmcp fills the fields itself.
+    // ADR 0075
     fn tool_list(&self) -> ListToolsResult {
         ListToolsResult::with_all_items(self.tool_router.list_all())
             .with_ttl_ms(0)
@@ -1463,8 +1455,6 @@ mod tests {
 
     #[test]
     fn tools_list_carries_the_2026_cache_fields() {
-        // Claude Code rejects a 2026-07-28 tools/list without both fields and
-        // then shows the server with no tools at all.
         let value = serde_json::to_value(ErMcp::new().tool_list()).unwrap();
         assert_eq!(value["ttlMs"], json!(0));
         assert_eq!(value["cacheScope"], json!("private"));
@@ -1529,8 +1519,6 @@ mod tests {
         .unwrap()
     }
 
-    /// The queue comes from the server's GitHub port and from nowhere else:
-    /// a `gh` call that bypasses it reaches no script and fails the query.
     #[test]
     fn prs_query_lists_the_queue_through_the_github_port() {
         let github = std::sync::Arc::new(

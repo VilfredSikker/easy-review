@@ -3,24 +3,4 @@ import type { RiskFile } from "./RiskFile";
 import type { RiskRule } from "./RiskRule";
 import type { RiskTier } from "./RiskTier";
 
-/**
- * One repo's risk rules and the caller's changed paths resolved against
- * them, as Settings and the Risks tab show them.
- */
-export type Risk = { 
-/**
- * The rules key a project rule edit names.
- */
-repo: string, 
-/**
- * The repo's project rules, then the user's, each with the paths it claims counted.
- */
-rules: Array<RiskRule>, 
-/**
- * What a path no rule claims resolves to.
- */
-default: RiskTier, 
-/**
- * Each path's resolution; empty when nothing is declared.
- */
-files: Array<RiskFile>, };
+export type Risk = { repo: string, rules: Array<RiskRule>, default: RiskTier, files: Array<RiskFile>, };

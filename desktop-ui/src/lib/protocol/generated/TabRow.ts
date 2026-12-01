@@ -2,32 +2,4 @@
 import type { TabKey } from "./TabKey";
 import type { TabKind } from "./TabKind";
 
-/**
- * One open tab as the strip shows it.
- */
-export type TabRow = { key: TabKey, kind: TabKind, 
-/**
- * The tab's name. A loaded tab's comes from its content, so a
- * Working tab names its checkout's branch; a tab not loaded yet takes it
- * from its saved descriptor, which names a Working tab's repo folder.
- */
-label: string, repo_root: string, 
-/**
- * The branch a branch or local PR view shows; none on the other kinds.
- */
-branch: string | null, pr_number: number | null, 
-/**
- * `owner/repo` of a PR: a remote PR's from its descriptor, a local PR's
- * from its clone's `origin`.
- */
-remote: string | null, 
-/**
- * The branch a loaded tab's background tasks file under: its viewed
- * branch, else its checkout's branch. None until the tab loads.
- */
-live_branch: string | null, 
-/**
- * The loaded diff's branch diff hash, which the strip compares with the
- * one last seen to mark new changes; empty until the tab loads.
- */
-change_token: string, };
+export type TabRow = { key: TabKey, kind: TabKind, label: string, repo_root: string, branch: string | null, pr_number: number | null, remote: string | null, live_branch: string | null, change_token: string, };

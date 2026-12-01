@@ -39,3 +39,9 @@ restore; the arbiter stays last so it grades the final rows.
   test pins the per-file order and ids against the pre-refactor behaviour.
 - The projection is composed on every load. It was composed then too; the
   difference is that the composition is now in one place and testable.
+
+## Choices that would surprise a reader
+
+- The projection takes the arbiter overlay already captured from `arbiter.json` rather than reading the file again; a second read could see a different file from the one the rest of the load used.
+- Diff-hash acceptance differs per source. An expert sidecar is accepted when it matches the current diff or the general review it merges into, because a selected-files run hashes the filtered diff, which the tab's full diff never matches; the card is already flagged stale, and dropping the experts as well silently hid their findings. Without a general review only the current hash counts, since the synthesized review is new output. The professor and the arbiter require the current hash.
+- `backfill_finding_lenses` runs once, right after `review.json` is parsed and before the sidecar merges, recognising expert and professor rows by their id prefix. The merges set `lens` themselves and skip anything already attributed, so running it later would misattribute rows or be skipped.

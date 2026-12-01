@@ -1,4 +1,3 @@
-//! The MCP contract tests; see `contract/harness.rs`.
 #![expect(
     clippy::expect_used,
     reason = "contract-test scaffolding: a failed setup step should abort the test"
@@ -14,12 +13,10 @@ use er_engine::test_support::write_sidecar_json;
 use harness::{assert_golden, mask_root, run_twice, run_twice_with, Mcp, Scenario, SEEDED_AT};
 use serde_json::{json, Value};
 
-/// The PR the `gh` fixtures were captured from.
 const PR: &str = "VilfredSikker/easy-review#575";
 const REPO: &str = "VilfredSikker/easy-review";
 const FILE: &str = ".github/workflows/ci.yml";
 
-/// `tools/list` on one fresh child, tools in name order, the temp root masked.
 fn tools_list() -> Value {
     let mut mcp = Mcp::start();
     let mut list = mcp.request("tools/list", json!({}));
@@ -41,8 +38,6 @@ fn tools_list_matches_its_golden_on_two_roots() {
 
 #[test]
 fn a_gh_call_with_no_fixture_fails_the_scenario() {
-    // With no title, a pin asks gh for one and ignores the failure, so only
-    // the fake's log can catch it.
     let mut mcp = Mcp::start();
     let reply = mcp.call(
         "pr_saved",
@@ -61,8 +56,6 @@ fn a_gh_call_with_no_fixture_fails_the_scenario() {
     assert!(message.contains("called gh with no fixture"), "{message}");
 }
 
-/// A project for the fixture repo, rooted at the child's working dir (a
-/// checkout of the fixture PR's head branch), made the active project.
 fn seed_project(s: &Scenario) {
     let work = s.root().join("work");
     git(&work, &["init", "-q", "-b", "ci/staging-prs"]);
@@ -93,7 +86,6 @@ fn seed_project(s: &Scenario) {
     .expect("seed the project");
 }
 
-/// The review queue, ranked three ways and across projects.
 fn queue_and_stats(s: &mut Scenario) {
     seed_project(s);
     s.call("prs_query", json!({ "repo": REPO, "limit": 2 }));
@@ -110,7 +102,6 @@ fn queue_and_stats(s: &mut Scenario) {
     s.call("pr_stats", json!({ "repo": REPO, "numbers": [575, 600] }));
 }
 
-/// The `pr_resolve` forms that ask `gh`, and the bare number.
 fn resolve_forms(s: &mut Scenario) {
     seed_project(s);
     let work = s.root().join("work").to_string_lossy().into_owned();
@@ -132,7 +123,6 @@ fn the_gh_resolve_forms_match_their_golden() {
     assert_golden("resolve_forms", &run_twice(resolve_forms));
 }
 
-/// The tour example the kit offers, as `pr_guide` prepare returns it.
 fn tour_example() -> Value {
     json!({
         "version": 1,
@@ -153,7 +143,6 @@ fn tour_example() -> Value {
     })
 }
 
-/// The REVIEW.md body the fixture's response carries, after its headers.
 fn review_md_body() -> String {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/contract/gh-review-md/review-md-main.txt");
@@ -162,7 +151,6 @@ fn review_md_body() -> String {
     body.to_string()
 }
 
-/// The file the kit names at `review_md_path`, as an agent reads it.
 fn read_review_md(kit: &Value) -> String {
     let path = kit["kit"]["review_md_path"]
         .as_str()
@@ -170,9 +158,6 @@ fn read_review_md(kit: &Value) -> String {
     std::fs::read_to_string(path).expect("review-md.md")
 }
 
-/// A review-kind kit with a REVIEW.md, every sidecar uploaded, then the
-/// pinned row and the summary that read them. Its fake `gh` serves PR #575
-/// with a REVIEW.md on its base (`tests/contract/gh-review-md/`).
 fn review_kinds(s: &mut Scenario) {
     let pr = PR;
     let kit = s.call(
@@ -238,12 +223,10 @@ fn the_review_kinds_match_their_golden() {
     );
 }
 
-/// `text` with the kit's `<DIFF_HASH>` placeholder filled in.
 fn with_hash(example: &Value, hash: &str) -> String {
     example.to_string().replace("<DIFF_HASH>", hash)
 }
 
-/// Prepare, upload triage (accepted, then rejected twice), guide, summarize.
 fn review_flow(s: &mut Scenario) {
     let kit = s.call("pr_prepare", json!({ "ref": PR }));
     let hash = kit["kit"]["diff_hash"]
@@ -276,7 +259,6 @@ fn review_flow(s: &mut Scenario) {
     s.call("pr_summarize", json!({ "ref": PR }));
 }
 
-/// List, prepare, upload (accepted and rejected), list again.
 fn diagrams(s: &mut Scenario) {
     s.call("pr_diagram", json!({ "ref": PR }));
     let kit = s.call(
@@ -301,7 +283,6 @@ fn diagrams(s: &mut Scenario) {
     s.call("pr_diagram", json!({ "ref": PR, "action": "list" }));
 }
 
-/// Pin (which adds the project), list, the projects record, unpin, list.
 fn saved(s: &mut Scenario) {
     s.call(
         "pr_saved",
@@ -326,8 +307,6 @@ fn thread(id: &str, text: &str) -> Value {
     })
 }
 
-/// A reply id with its clock digits as `<millis>`: `q-1795…-0` reads
-/// `q-<millis>-0`, so the prefix and the sequence stay in the golden.
 fn clock_digits_masked(id: &str) -> String {
     let start = id.find(|c: char| c.is_ascii_digit()).unwrap_or(id.len());
     let end = id
@@ -341,8 +320,6 @@ fn clock_digits_masked(id: &str) -> String {
     )
 }
 
-/// A question, a note and a finding in `bucket`, and PR #575's diff as its
-/// `diff-tmp`, so the replies and reads carry the real diff hash.
 fn seed_feedback(bucket: &Path) {
     let diff = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/contract/gh/pr-575.diff");
     std::fs::create_dir_all(bucket).expect("bucket dir");
@@ -379,7 +356,6 @@ fn seed_feedback(bucket: &Path) {
     );
 }
 
-/// Reply to each kind (the first with no author), resolve each, read back.
 fn feedback_steps(s: &mut Scenario, target: &Value) {
     let with = |extra: Value| {
         let mut args = target.clone();
@@ -438,7 +414,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-/// The child's working dir is a checkout of the fixture PR's head branch.
 fn feedback_local_bucket(s: &mut Scenario) {
     let work = s.root().join("work");
     git(&work, &["init", "-q", "-b", "ci/staging-prs"]);
@@ -485,8 +460,6 @@ fn local_bucket_feedback_matches_its_golden() {
     assert_golden("feedback_local_bucket", &run_twice(feedback_local_bucket));
 }
 
-/// A pin with no title asks gh for one: `gh pr view 7 --repo acme/widgets
-/// --json title`. The fixtures dir lists that call against `fixture`.
 fn pin_with_fixture(fixture: &str, body: Option<&str>) -> (Mcp, Value, tempfile::TempDir) {
     let fixtures = tempfile::tempdir().expect("fixtures dir");
     let call = [
@@ -540,8 +513,6 @@ fn a_listed_call_whose_fixture_is_missing_fails_the_scenario() {
     );
 }
 
-/// MCP's reply copies its parent's row and fetches no diff: with no fixture
-/// listed, any `gh` call it made would fail the scenario.
 #[test]
 fn a_feedback_reply_calls_no_gh() {
     let fixtures = tempfile::tempdir().expect("fixtures dir");

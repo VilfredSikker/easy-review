@@ -1,10 +1,4 @@
-//! No wire type exports itself.
-//!
-//! A `ts` attribute with `export` makes ts-rs add a test that writes the
-//! type's TypeScript whenever `cargo test` runs: into `bindings/` under the
-//! crate, or into `TS_RS_EXPORT_DIR`. Either way the committed files would
-//! depend on which test ran, so export goes only through `protocol-gen`.
-//! This file sits outside `src/`, so the scan never reads its own needle.
+//! ADR 0072
 
 use std::path::{Path, PathBuf};
 
@@ -45,7 +39,6 @@ fn the_scan_passes_other_ts_attributes() {
     assert!(!exports_itself("let ts = 1;"));
 }
 
-/// Whether `source` holds a `ts(...)` attribute with an `export` key.
 fn exports_itself(source: &str) -> bool {
     let mut rest = source;
     while let Some(at) = rest.find("ts(") {

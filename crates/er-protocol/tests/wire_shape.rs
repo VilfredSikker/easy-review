@@ -1,9 +1,3 @@
-//! The JSON each wire type puts on the wire, pinned both ways.
-//!
-//! A serialize-then-deserialize of one type passes whatever its field names
-//! are, so each case compares against a literal: a rename on the Rust side
-//! fails here before the frontend sees a missing field.
-
 use er_protocol::{
     Ack, AvailableBranches, AvailablePrs, Branch, Branches, BrowserLayout, BrowserView, Command,
     ConfigFieldValue, ErError, ErErrorKind, Inbox, InboxItem, InboxTarget, ModelUpsert, Notice,
@@ -106,8 +100,6 @@ fn the_tabs_resource_is_tagged_by_its_key() -> serde_json::Result<()> {
     )
 }
 
-/// A tab's view is keyed by the tab, and the tab commands name tabs by key
-/// with the fields the strip already sends.
 #[test]
 fn the_tab_commands_and_the_view_key_are_tagged() -> serde_json::Result<()> {
     assert_wire(
@@ -144,8 +136,6 @@ fn the_tab_commands_and_the_view_key_are_tagged() -> serde_json::Result<()> {
     )
 }
 
-/// The settings commands carry the field names the Settings page already
-/// sends to the old commands, so its calls move over unchanged.
 #[test]
 fn a_settings_command_is_tagged_and_camel_cased() -> serde_json::Result<()> {
     assert_wire(&ResourceKey::Settings, r#"{"kind":"settings"}"#)?;
@@ -195,8 +185,6 @@ fn a_settings_command_is_tagged_and_camel_cased() -> serde_json::Result<()> {
     )
 }
 
-/// A risk key names the repo by its rules key, and a load carries the
-/// target and the paths the page shows.
 #[test]
 fn a_risk_key_and_load_carry_the_repo() -> serde_json::Result<()> {
     assert_wire(
@@ -237,7 +225,6 @@ fn a_notice_carries_its_sequence_level_and_text() -> serde_json::Result<()> {
     )
 }
 
-/// The AI picker's writes carry no persist flag: every pick saves.
 #[test]
 fn the_session_commands_are_tagged_and_carry_no_persist_flag() -> serde_json::Result<()> {
     assert_wire(&ResourceKey::Session, r#"{"kind":"session"}"#)?;
@@ -271,8 +258,6 @@ fn the_session_commands_are_tagged_and_carry_no_persist_flag() -> serde_json::Re
     )
 }
 
-/// JSON over IPC delivers numbers, so a 64-bit key or version must not be
-/// typed `bigint` in TypeScript, which ts-rs does for `u64` by default.
 #[test]
 fn wire_integers_are_typescript_numbers() {
     let cfg = Config::new();
@@ -607,14 +592,12 @@ fn the_project_commands_are_tagged_by_kind() -> serde_json::Result<()> {
         },
         r#"{"kind":"patch_project_review_settings","project":"a","patch":{"autoTriageMaxDiffKb":256,"reviewIgnoreGlobAdd":null,"reviewIgnoreGlobRemove":1}}"#,
     )?;
-    // A patch names only what it changes.
     let partial: ProjectReviewSettingsPatch =
         serde_json::from_str(r#"{"reviewIgnoreGlobAdd":"*.snap"}"#)?;
     assert_eq!(partial.review_ignore_glob_add.as_deref(), Some("*.snap"));
     Ok(())
 }
 
-/// A tab's diff is keyed by the tab, and its counts reach TypeScript as numbers.
 #[test]
 fn the_diff_resource_is_keyed_by_its_tab() -> serde_json::Result<()> {
     assert_wire(

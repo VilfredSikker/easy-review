@@ -2,12 +2,4 @@
 import type { PendingReviewComment } from "./PendingReviewComment";
 import type { ReviewRequest } from "./ReviewRequest";
 
-/**
- * The viewer's pending review on a tab's PR, read from GitHub on each fetch
- * and never pushed. Field names follow the Review popover's.
- */
-export type PendingReview = { pr_number: number, 
-/**
- * None until a first comment starts one.
- */
-review_id: number | null, comments: Array<PendingReviewComment>, viewer: string | null, review_request: ReviewRequest | null, };
+export type PendingReview = { pr_number: number, review_id: number | null, comments: Array<PendingReviewComment>, viewer: string | null, review_request: ReviewRequest | null, };

@@ -1,16 +1,3 @@
-//! `er-lint-gate` — run clippy over the workspace and apply the gate.
-//!
-//! ```text
-//! er-lint-gate                    check (the CI gate)
-//! er-lint-gate --prune            shrink the budget to the current counts
-//! er-lint-gate --accept-warnings  rewrite the budget to the current counts,
-//!                                 growth included (the diff is reviewed)
-//! er-lint-gate --no-stale         skip the stale check (CI: counts differ by platform)
-//! er-lint-gate --cohesion         print only the impl-cohesion findings (for calibrating)
-//! ```
-//!
-//! Exit codes: 0 clean, 1 gate failure, 2 the gate itself could not run.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -78,7 +65,6 @@ struct GateConfig {
     agent_spawn_os_launch: Vec<String>,
 }
 
-/// `[workspace.metadata.lint-gate]` in the root manifest.
 fn gate_config(root: &Path) -> anyhow::Result<GateConfig> {
     let manifest: toml::Table = std::fs::read_to_string(root.join("Cargo.toml"))?.parse()?;
     let table = manifest
@@ -157,7 +143,6 @@ fn spawn_config(table: &toml::Value, program: &str) -> anyhow::Result<SpawnConfi
     Ok(SpawnConfig { home, allow })
 }
 
-/// Every `.rs` file under each crate's `src/`, workspace-relative.
 fn crate_sources(root: &Path) -> anyhow::Result<Vec<PathBuf>> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> anyhow::Result<()> {
         for entry in std::fs::read_dir(dir)? {
@@ -258,7 +243,6 @@ fn agent_spawn_diagnostics(root: &Path, os_launch: &[String]) -> anyhow::Result<
         os_launch,
         agent_spawn::CODE,
     ));
-    // The test-support file exemption is by path; keep its premise checked.
     let engine_lib = root.join("crates/er-engine/src/lib.rs");
     if let Ok(source) = std::fs::read_to_string(engine_lib) {
         out.extend(agent_spawn::validate_test_support_gate(
@@ -301,7 +285,6 @@ fn clock_copy_diagnostics(root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
     Ok(clock_copy::evaluate(&by_file))
 }
 
-/// The front ends' dependency tables, read from `cargo metadata --no-deps`.
 fn front_end_deps_diagnostics(cargo: &str, root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
     let output = Command::new(cargo)
         .current_dir(root)
@@ -319,7 +302,6 @@ fn front_end_deps_diagnostics(cargo: &str, root: &Path) -> anyhow::Result<Vec<Di
     Ok(front_end_deps::evaluate(&findings))
 }
 
-/// Whether a front end's effect crate is reachable from er-service's normal graph.
 fn headless_graph_diagnostics(cargo: &str, root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
     let mut outcomes = Vec::new();
     for (package, feature) in headless_graph::LEAKS {
@@ -413,7 +395,6 @@ fn command_shape_diagnostics(root: &Path) -> anyhow::Result<Vec<Diagnostic>> {
     Ok(command_shape::evaluate(&by_file, command_shape::CODE))
 }
 
-/// Run one clippy pass and return its JSON stream and success.
 fn clippy_json(cargo: &str, root: &Path, args: &[&str]) -> anyhow::Result<(String, bool)> {
     let output = Command::new(cargo)
         .current_dir(root)
@@ -530,8 +511,6 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
         );
     }
 
-    // Every message of an over-budget (file, lint) pair, since a count can't
-    // say which one is new.
     let over = if flags.accept_warnings && e.complete {
         Vec::new()
     } else {
@@ -628,7 +607,6 @@ allow = ["crates/x/src/a.rs"]
         );
     }
 
-    /// The real er-desktop sources: a command in the old shape fails here.
     #[test]
     fn every_desktop_command_passes_command_shape() {
         let root = workspace_root().expect("the workspace root");
@@ -637,7 +615,6 @@ allow = ["crates/x/src/a.rs"]
         assert!(diags.is_empty(), "{rendered}");
     }
 
-    /// The real workspace sources: a second clock helper fails here.
     #[test]
     fn the_workspace_has_one_clock_helper() {
         let root = workspace_root().expect("the workspace root");
@@ -646,8 +623,6 @@ allow = ["crates/x/src/a.rs"]
         assert!(diags.is_empty(), "{rendered}");
     }
 
-    /// The real front-end manifests: a dependency on a workspace crate other
-    /// than er-service and er-protocol fails here.
     #[test]
     fn the_front_ends_depend_on_the_service_alone() {
         let root = workspace_root().expect("the workspace root");
@@ -657,8 +632,6 @@ allow = ["crates/x/src/a.rs"]
         assert!(diags.is_empty(), "{rendered}");
     }
 
-    /// The real er-service graph: a normal dependency that turns on the
-    /// watcher or the highlighter fails here.
     #[test]
     fn the_service_graph_has_no_front_end_effect() {
         let root = workspace_root().expect("the workspace root");
@@ -668,10 +641,6 @@ allow = ["crates/x/src/a.rs"]
         assert!(diags.is_empty(), "{rendered}");
     }
 
-    /// The allow lists are gone: every agent spawn is inside `er-agent` or an
-    /// OS-launch module, and every desktop command takes the new shape. A key
-    /// returning would make the gate quietly permissive again, so its absence
-    /// is a test.
     #[test]
     fn the_agent_spawn_and_command_shape_allow_keys_are_gone() {
         let root = workspace_root().expect("the workspace root");
