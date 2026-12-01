@@ -61,7 +61,6 @@
     }
   });
 
-  /** True when a loaded snapshot confirms there is no repo/diff and no saved projects. */
   const naturalEmpty = $derived(
     app.snapshot !== null &&
       app.snapshot.branch === "" &&
@@ -80,7 +79,6 @@
   );
   const snapshotPending = $derived(app.snapshot === null && (!app.initialLoadDone || app.loading));
   const snapshotUnavailable = $derived(app.snapshot === null && app.initialLoadDone && !app.loading);
-  /** "New review" while tabs are open — overlay on top of the review shell. */
   const showWelcomeOverlay = $derived(app.showEmptyState && hasOpenTabs && !naturalEmpty);
 
   let drawerHeight = $state(280);
@@ -186,7 +184,6 @@
   let resizingBrowserSplit = $state(false);
   let splitDebounce: ReturnType<typeof setTimeout> | null = null;
 
-  /** Diff column only shares width with the browser in split mode. */
   const browserSplitWithDiff = $derived(showBrowser && browserLayout === "split");
   const diffColumnFlex = $derived(
     browserSplitWithDiff ? `${browserSplitRatio} 1 0%` : "1 1 0%",
@@ -232,14 +229,11 @@
   $effect(() => {
     if (reviewLayers.diff !== "shown") refHighlight.closePopover();
   });
-  /** The tab an uncached switch is loading; the review area names it until it lands. */
   const placeholderTab = $derived(
     isReviewView ? tabPlaceholderTarget(app.snapshot?.tabs, app.switchingTabIdx) : null,
   );
   const inTour = $derived(app.snapshot?.mode === "tour");
-  /** Tour mode with no tour for this view draws an empty state, not a pillar-less diff. */
   const tourMissing = $derived(inTour && !(app.snapshot?.tour?.available ?? false));
-  /** The findings panel sits beside the Tour and the Diff, never over other pages. */
   const showRightPanel = $derived(showDiff && app.mainView === "diff" && !placeholderTab);
 
   const activeTabIdx = $derived(app.snapshot?.active_tab ?? 0);

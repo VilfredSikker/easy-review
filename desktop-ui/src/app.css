@@ -1,7 +1,5 @@
 @import "tailwindcss";
 
-/* Explicit scan paths — without these, Tailwind v4 misses arbitrary-value
- * classes (`bg-[#141414]`, `border-[#1f1f1f]`) inside Svelte templates. */
 @source "./**/*.{svelte,ts,js,html}";
 @source "../index.html";
 
@@ -9,12 +7,9 @@
   --font-sans: "DM Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", monospace;
 
-  /* Canvas beneath the app frame, and the hairline divider fainter than
-   * --color-border (both derived per theme by themes.ts). */
   --color-ground: #050505;
   --color-line: #1a1a1a;
 
-  /* Categorical commit series (accent ladder, set per theme by themes.ts). */
   --color-commit-1: #ff6a3d;
   --color-commit-2: #60a5fa;
   --color-commit-3: #a78bf6;
@@ -23,15 +18,15 @@
   --color-commit-6: #fbbf24;
 
   --color-ink-900: #0a0a0a;
-  --color-ink-880: #0c0c0c;  /* side rails */
-  --color-ink-870: #0d0d0d;  /* titlebar, sticky headers */
+  --color-ink-880: #0c0c0c;
+  --color-ink-870: #0d0d0d;
   --color-ink-850: #0f0f0f;
-  --color-ink-800: #141414;  /* card surface */
+  --color-ink-800: #141414;
   --color-ink-750: #181818;
-  --color-ink-700: #1a1a1a;  /* hover surface */
-  --color-ink-650: #1f1f1f;  /* hairline border, kbd bg */
+  --color-ink-700: #1a1a1a;
+  --color-ink-650: #1f1f1f;
   --color-ink-600: #222222;
-  --color-ink-500: #2a2a2a;  /* card border / kbd border */
+  --color-ink-500: #2a2a2a;
   --color-ink-400: #3a3a3a;
   --color-ink-300: #5e5e5e;
   --color-ink-200: #999999;
@@ -42,19 +37,14 @@
   --color-accent-soft:   rgba(255,106,61,0.12);
   --color-accent-border: rgba(255,106,61,0.30);
   --color-accent-hover:  #ff7d54;
-  /* Text/icons rendered on top of accent/periwinkle/add/del-filled surfaces
-   * (near-black keeps ≥4.5:1 contrast on every theme's accent hues). */
   --color-on-accent:     #0a0a0a;
 
-  /* Accent ladder (mirrors the TUI semantic accents; overridden per theme
-   * by themes.ts). Use these instead of stock Tailwind palette classes —
-   * `text-amber-400` etc. resolve to Tailwind defaults and ignore the theme. */
-  --color-action:   #60a5fa;  /* blue — primary actions, links */
-  --color-info:     #22d3ee;  /* cyan — informational accents */
-  --color-success:  #4ade80;  /* green — success states */
-  --color-warning:  #fbbf24;  /* yellow — warnings, pending states */
-  --color-error:    #ef4444;  /* red — errors, destructive */
-  --color-emphasis: #fb923c;  /* orange — emphasis, highlights */
+  --color-action:   #60a5fa;
+  --color-info:     #22d3ee;
+  --color-success:  #4ade80;
+  --color-warning:  #fbbf24;
+  --color-error:    #ef4444;
+  --color-emphasis: #fb923c;
 
   --color-periwinkle:      #7f87ff;
   --color-periwinkle-soft: rgba(127,135,255,0.14);
@@ -78,15 +68,12 @@
   --color-tree-selected: rgba(88, 166, 255, 0.14);
   --color-finding: #22d3ee;
 
-  /* Diff row drag-selection (overridden per theme by themes.ts). */
   --color-row-select: rgba(59, 130, 246, 0.18);
   --color-row-select-weak: rgba(59, 130, 246, 0.1);
   --color-row-select-strong: rgba(59, 130, 246, 0.22);
   --color-row-select-edge: rgba(59, 130, 246, 0.55);
   --color-row-select-accent: #3b82f6;
 
-  /* Semantic surface aliases (consume the ink-* scale). Use these in
-   * components instead of raw ink shades or inline hex. */
   --color-bg:        var(--color-ink-900);
   --color-surface:   var(--color-ink-880);
   --color-card:      var(--color-ink-800);
@@ -94,10 +81,10 @@
   --color-hairline:  var(--color-ink-650);
   --color-border:    var(--color-ink-500);
 
-  --color-fg:     var(--color-ink-50);   /* primary text */
-  --color-fg-2:   var(--color-ink-100);  /* secondary body text */
-  --color-fg-3:   var(--color-ink-200);  /* tertiary / icon text */
-  --color-muted:  var(--color-ink-300);  /* metadata, section labels */
+  --color-fg:     var(--color-ink-50);
+  --color-fg-2:   var(--color-ink-100);
+  --color-fg-3:   var(--color-ink-200);
+  --color-muted:  var(--color-ink-300);
 
   --font-weight-regular:  400;
   --font-weight-medium:   500;
@@ -114,12 +101,6 @@
 }
 
 :root {
-  /* Arena tokens alias the shared themed palette (the --color-ink-* surface
-   * ladder + semantic accents) so the arena card and overlay follow
-   * display.theme. applyTheme()/cssVarsFor() in themes.ts override those base
-   * tokens per theme, and the arena inherits the change for free — no per-theme
-   * arena values to maintain. (Categorical reviewer/agent identity colors are
-   * intentionally NOT themed; they stay distinct — see lib/arena/agents.ts.) */
   --arena-bg-app: var(--color-ink-900);
   --arena-bg-0: var(--color-ink-880);
   --arena-bg-1: var(--color-ink-850);
@@ -227,12 +208,10 @@ body {
   line-height: 1.4;
 }
 
-/* Mock uses `class="mono"` (defined inline in 01-main.html) — keep the verbatim ports working without rewrites. */
 .mono {
   font-family: var(--font-mono);
 }
 
-/* Ellipsis on the left — keeps the end of a string visible (e.g. file paths). */
 .truncate-start {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -245,7 +224,6 @@ body {
   unicode-bidi: embed;
 }
 
-/* Rows inside wide .band: clamp to .hscroll viewport width (container query). */
 .hscroll {
   container-type: inline-size;
   container-name: diff-hscroll;
@@ -257,9 +235,6 @@ body {
   min-width: 0;
   box-sizing: border-box;
 }
-/* Split 50/50 tracks. Used by SplitContentRow, posted annotation cards, and
- * the comment composer. FlatDiffView widens --er-split-gutter to fit the
- * largest line number (gutterWidthPx); 40px is the three-digit default. */
 :root {
   --er-split-gutter: 40px;
 }
@@ -267,8 +242,6 @@ body {
   display: grid;
   grid-template-columns: var(--er-split-gutter) minmax(0, 1fr) var(--er-split-gutter) minmax(0, 1fr);
 }
-/* Pin comment/question/note/finding cards and the composer to one code cell
- * (col 2 old, col 4 new). Empty columns must not steal clicks from the other pane. */
 .annotation-inline-row.annotation-split-row {
   pointer-events: none;
 }
@@ -280,11 +253,10 @@ body {
   grid-column: 4 / 5;
   pointer-events: auto;
 }
-/* In-flow file headers: viewport-wide + pinned left when scrolling long lines horizontally. */
 .file-header-viewport-row {
   position: sticky;
   left: 0;
-  top: auto; /* horizontal pin only — no vertical stick (global overlay handles that) */
+  top: auto;
   z-index: 20;
 }
 .annotation-body-scroll {
@@ -296,17 +268,9 @@ body {
   word-break: break-word;
 }
 
-/* In-panel horizontal scrolling (word wrap off): panels stay a fixed 50/50
- * split and the code text slides inside each cell instead of widening the row.
- * FlatDiffView sets --dx-l / --dx-r (px) on the .band; left/unified cells pan
- * with --dx-l, split-right cells with --dx-r. Cells already clip overflow via
- * `.diff-row > div:not(.gutter)`. */
 .pan-l { transform: translateX(calc(-1 * var(--dx-l, 0px))); }
 .pan-r { transform: translateX(calc(-1 * var(--dx-r, 0px))); }
 
-/* Slim per-panel horizontal scrollbars pinned to the bottom of the diff
- * viewport. Native scroll containers — dragging the thumb scrolls, and wheel
- * panning is forwarded to them so scrollLeft stays the single source of truth. */
 .diff-hbar {
   position: absolute;
   bottom: 0;
@@ -317,9 +281,7 @@ body {
 }
 .diff-hbar > div { height: 1px; }
 
-/* Diff row hover + selection styles — required by drag-select (mock lines 33–43). */
 .diff-row { cursor: default; }
-/* Keep wrapped line paint inside the model row height so drag hit-testing stays aligned. */
 .diff-row > div:not(.gutter) { overflow: hidden; }
 .diff-row:hover > div:not(.gutter):not(.diff-add):not(.diff-del) {
   background: var(--color-ink-870);
@@ -347,20 +309,12 @@ body {
 .diff-row.is-selected.is-anchor-range > div {
   background-color: var(--color-row-select-strong) !important;
 }
-/* Reference highlight — every occurrence of the clicked identifier.
- * Derives from the periwinkle selection accent so it reads as "selection",
- * distinct from word-diff add/del backgrounds and comment-anchor blue. */
 .ref-highlight {
   background-color: var(--color-periwinkle-soft);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-periwinkle) 45%, transparent);
   border-radius: 2px;
 }
 
-/* Reference-match overview ruler — thin overlay strip on the
- * right edge of the diff scroll viewport (VSCode/Zed-style scrollbar
- * markers). Same periwinkle accent as .ref-highlight. The container ignores
- * pointer events so it never blocks the native scrollbar; only the marks
- * themselves are clickable. Sits above the sticky file header (z-30). */
 .ref-ruler {
   position: absolute;
   top: 0;
@@ -392,16 +346,13 @@ body {
 .gutter { color: var(--color-muted); user-select: none; position: relative; }
 .diff-add { background-color: var(--color-add-bg); }
 .diff-del { background-color: var(--color-del-bg); }
-/* Intra-line "changed word" highlight boxes (theme-derived, see themes.ts). */
 .wd-change-add { background-color: var(--color-wd-add-bg); }
 .wd-change-del { background-color: var(--color-wd-del-bg); }
-/* First gutter per panel gets the left accent border — unified nth-child(1), split left nth-child(1), split right nth-child(3) */
 .diff-row > .gutter:nth-child(1).diff-add,
 .diff-row > .gutter:nth-child(3).diff-add { box-shadow: inset 3px 0 0 0 var(--color-add-fg); }
 .diff-row > .gutter:nth-child(1).diff-del,
 .diff-row > .gutter:nth-child(3).diff-del { box-shadow: inset 3px 0 0 0 var(--color-del-fg); }
 
-/* Add-comment "+" button — shown in gutter on row hover. */
 .add-comment-btn {
   opacity: 0;
   position: absolute;
@@ -426,19 +377,12 @@ body {
 }
 .diff-row:hover .add-comment-btn { opacity: 1; }
 
-/* Tauri window drag regions (TitleBarStyle::Overlay). Apply .titlebar-drag to
- * safe empty regions and .titlebar-no-drag to every interactive child so that
- * button clicks are not swallowed by the drag detector. */
 .titlebar-drag { -webkit-app-region: drag; -webkit-user-select: none; user-select: none; cursor: default; }
 .titlebar-no-drag,
 .titlebar-no-drag * { -webkit-app-region: no-drag; }
 
-/* HTML5 drag sources that are form controls. WebKit won't start a drag on a
- * <button> from the draggable attribute alone — the UA stylesheet makes it
- * unselectable, and WebKit needs -webkit-user-drag to treat it as a source. */
 .dnd-source { -webkit-user-drag: element; }
 
-/* Jump-to pulse animation. */
 .flash { animation: flash-pulse 1200ms ease-out; }
 @keyframes flash-pulse {
   0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent), 0 0 0 0 color-mix(in srgb, var(--color-accent) 35%, transparent); }
@@ -446,7 +390,6 @@ body {
   100% { box-shadow: 0 0 0 0 transparent, 0 0 0 0 transparent; }
 }
 
-/* Toast slide-in animation — kept global so Tailwind's animate-[toast-in_...] references work. */
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(6px) scale(0.97); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
