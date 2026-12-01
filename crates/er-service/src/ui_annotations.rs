@@ -178,12 +178,14 @@ fn write_ui_annotation(dir: &str, new: NewUiAnnotation) -> Result<String, String
 
     // If a screenshot data URL was provided, decode and persist it under
     // `<dir>/screenshots/<id>.png`. Failure to decode is non-fatal:
-    // the annotation is still saved without a screenshot path.
-    let screenshot_path = match screenshot_data_url.as_deref() {
-        Some(data_url) => decode_data_url_png(data_url)
-            .and_then(|bytes| save_screenshot_bytes(dir, &id, &bytes).ok()),
-        None => None,
-    };
+    // the annotation is still saved without a screenshot path. A screenshot
+    // over the limit fails the add, so the user sees it never saved.
+    let screenshot = screenshot_data_url.as_deref().and_then(decode_data_url_png);
+    if let Some(why) = screenshot.as_deref().and_then(too_large) {
+        return Err(why);
+    }
+    let screenshot_path =
+        screenshot.and_then(|bytes| save_screenshot_bytes(dir, &id, &bytes).ok());
 
     let ts = chrono_like_timestamp();
     anns.push(UiAnnotation {
@@ -249,7 +251,8 @@ fn remove_screenshots(dir: &str, paths: &[&str]) {
         return;
     };
     for path in paths.iter().map(std::path::Path::new) {
-        // A saved path is canonical, and `dir` may not be.
+        // Older saves stored a canonical path; newer ones start with `dir`
+        // as given.
         let below = path
             .strip_prefix(guard.scope_dir())
             .or_else(|_| path.strip_prefix(dir));
@@ -321,11 +324,26 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
+/// The largest screenshot a save writes and a read takes back, one limit on
+/// both sides so a saved screenshot always reads.
+pub const MAX_SCREENSHOT_BYTES: u64 = 32_000_000;
+
+/// Why `bytes` is too large to save as a screenshot, if it is.
+fn too_large(bytes: &[u8]) -> Option<String> {
+    let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    (length > MAX_SCREENSHOT_BYTES).then(|| {
+        format!("The screenshot is {length} bytes, over the {MAX_SCREENSHOT_BYTES} byte limit")
+    })
+}
+
 /// Atomically save PNG bytes to `<comments_dir>/screenshots/<id>.png` with
 /// the store's writer. Returns the absolute path written.
 fn save_screenshot_bytes(comments_dir: &str, id: &str, bytes: &[u8]) -> std::io::Result<String> {
     if !valid_id(id) {
         return Err(std::io::Error::other("invalid annotation id"));
+    }
+    if let Some(why) = too_large(bytes) {
+        return Err(std::io::Error::other(why));
     }
     let path = std::path::absolute(format!("{comments_dir}/screenshots/{id}.png"))?;
     er_store::atomic::write_atomic(&path, bytes)?;
@@ -338,7 +356,11 @@ fn save_screenshot_bytes(comments_dir: &str, id: &str, bytes: &[u8]) -> std::io:
 /// bucket.
 pub fn read_annotation_screenshot(er_dir: &str, path: &str) -> Result<String, String> {
     let read = er_store::Scope::dir(er_dir).and_then(|scope| {
-        er_engine::store_registry::store().read_file_below(&scope, std::path::Path::new(path))
+        er_engine::store_registry::store().read_file_below(
+            &scope,
+            std::path::Path::new(path),
+            MAX_SCREENSHOT_BYTES,
+        )
     });
     match read {
         Ok(er_store::Loaded::Found(stored)) => Ok(format!(
