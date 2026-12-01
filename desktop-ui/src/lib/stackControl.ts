@@ -40,16 +40,11 @@ export function stackRows(stack: StackSnapshot | null | undefined): StackRow[] {
     pr_ref: layer.pr_number === null ? "" : `#${layer.pr_number}`,
     state: layer.state,
     is_current: layer.is_current,
-    // Switchable only when there is a PR to open (`open_pr_branch` needs a PR
-    // number) and it isn't the layer already on screen.
     selectable: layer.enabled && layer.pr_number !== null && !layer.is_current,
     pr_number: layer.pr_number,
     needs_rebase: layer.needs_rebase,
   }));
 
-  // The trunk is usually not one of the wire layers; append it only when it
-  // isn't already listed (some `gh stack` versions include it), so the `{#each}`
-  // keyed by branch can't collide.
   if (stack.trunk && !rows.some((row) => row.branch === stack.trunk)) {
     rows.push({
       branch: stack.trunk,
@@ -111,9 +106,6 @@ export function stackUnknown(stack: StackSnapshot | null | undefined): boolean {
  */
 export function shouldShowStackControl(stack: StackSnapshot | null | undefined): boolean {
   if (!stack) return false;
-  // A definitive "not in a stack" (or missing extension) has nothing to show —
-  // hiding the control keeps the branch header quiet. A *failed* lookup keeps it
-  // so the reason and the refresh button stay reachable.
   if (stack.unavailable) return stack.retryable;
   if (stack.layers.length > 0) return true;
   return stack.loading || stack.likely_stacked === true;

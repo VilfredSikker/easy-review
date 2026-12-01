@@ -21,8 +21,6 @@ import type {
   ReviewFlowSnapshot,
 } from "$lib/types";
 
-// ─── helpers ────────────────────────────────────────────────────────────────
-
 const span = (text: string, color = ""): SpanSnapshot => ({ text, color });
 
 const ctx = (old_num: number, new_num: number, text: string, color = ""): LineSnapshot => ({
@@ -39,8 +37,6 @@ const add = (new_num: number, text: string, color = ""): LineSnapshot => ({
   text,
   spans: [span(text, color)],
 });
-
-// ─── threads ────────────────────────────────────────────────────────────────
 
 export const commentThread: ThreadSnapshot = {
   id: "thread-comment-1",
@@ -110,8 +106,6 @@ export const questionThread: ThreadSnapshot = {
   promoted_to: null,
 };
 
-// ─── hunks ──────────────────────────────────────────────────────────────────
-
 const mediaComboboxHunk1: HunkSnapshot = {
   header: "@@ -36,7 +36,11 @@ export type Props = {",
   old_start: 36,
@@ -156,8 +150,6 @@ const mediaComboboxHunk2: HunkSnapshot = {
   ],
   threads: [],
 };
-
-// ─── files ──────────────────────────────────────────────────────────────────
 
 const fileBase: Omit<FileSnapshot, "path" | "additions" | "deletions"> = {
   status: "modified",
@@ -237,8 +229,6 @@ export const fileRenamedPure: FileSnapshot = {
   deletions: 0,
 };
 
-// ─── AI snapshots ───────────────────────────────────────────────────────────
-
 /** Mirrors `diagram_presets()` in er-engine for Storybook (no live snapshot).
  *  Production UI reads `ai.diagram_presets` from the snapshot wire contract;
  *  fixtures can't import the Rust catalog, so keep this list aligned manually. */
@@ -307,8 +297,6 @@ export const checklistFixture: ChecklistSnapshot = {
     },
   ],
 };
-
-// ─── triage ─────────────────────────────────────────────────────────────────
 
 /** A feature built as new code behind a flag, wired in through one shared loader. */
 export const triageBroadGuarded: TriageSnapshot = {
@@ -528,7 +516,6 @@ export const aiWithFindings: AiSnapshot = {
       thread_id: null,
       expert_label: null,
       agent_label: "Security",
-      // Two lenses independently raised this, so the row says so.
       raised_by: ["reliability", "security"],
       providers: ["openai", "anthropic"],
       security_stage: true,
@@ -728,7 +715,6 @@ export const aiProfessorOnly: AiSnapshot = {
   has_review_json: true,
   eligible_comment_count: 0,
   triage: null,
-  // A professor pass writes no checklist — only the general review does.
   checklist: null,
   diagrams: [],
   diagram_presets: diagramPresetsFixture,
@@ -771,8 +757,6 @@ export const aiMultiAgent: AiSnapshot = {
   low: 2,
 };
 
-// ─── PR snapshots ───────────────────────────────────────────────────────────
-
 export const prDraft: PrSnapshot = {
   number: 1090,
   title: "DEV-5008 Show experiment params in selection dropdowns",
@@ -782,8 +766,6 @@ export const prDraft: PrSnapshot = {
   url: "https://github.com/reshape/easy-review/pull/1090",
   author: "vilfred",
 };
-
-// ─── worktrees + commits ────────────────────────────────────────────────────
 
 export const worktreesMulti: WorktreeSnapshot[] = [
   { path: "/Users/vilfred/Projects/discovery-platform", branch: "show-experiment-params", is_current: true, is_pr: false, pr_number: null, is_merged: false, remote: "Vilfred/discovery-platform" },
@@ -797,7 +779,6 @@ export const commitsRich: CommitSummary[] = [
   { sha: "2afab9e0", title: "Fix lint errors in variant warning copy typings", author: "Vilfred", committed_at: isoAgo(45 * 60_000), additions: 6, deletions: 4, unpushed: true },
   { sha: "d1a60769", title: "Add experiment-option resolver to combobox", author: "Claude", committed_at: isoAgo(24 * 60 * 60_000), additions: 41, deletions: 2, unpushed: false },
   { sha: "54a9a3d2", title: "Wire warning metadata through dropdowns", author: "Vilfred", committed_at: isoAgo(2 * 60 * 60_000), additions: 12, deletions: 6, unpushed: false },
-  // Merges carry no diffstat of their own.
   { sha: "2356d55a", title: "Merge branch 'main' into show-experiment-params", author: "Vilfred", committed_at: isoAgo(60 * 60_000), additions: 0, deletions: 0, unpushed: false },
 ];
 
@@ -817,8 +798,6 @@ export const tabsWorkingActive: TabSummary[] = [
   },
 ];
 
-// ─── multi-folder files (for tree visualization) ────────────────────────────
-
 export const multiFolderFiles: FileSnapshot[] = [
   fileMediaCombobox,
   fileVariantWarningCopy,
@@ -832,8 +811,6 @@ export const multiFolderFiles: FileSnapshot[] = [
   { ...fileBase, path: "infra/terraform/variables.tf", additions: 6, deletions: 0 },
   { ...fileBase, path: "README.md", additions: 1, deletions: 1 },
 ];
-
-// ─── snapshot builders ──────────────────────────────────────────────────────
 
 export function reviewFlowFixture(
   state: ReviewFlowSnapshot["state"],

@@ -60,7 +60,6 @@ export function runningPillView(
     if (flow.state === "done") {
       return { tone: "need", text: `Review · ${flow.awaiting_accept} to accept`, extra: active };
     }
-    // Busy outside the three working states means the flow is draining.
     return { tone: "running", text: `Review · ${FLOW_STATE_LABEL[flow.state] ?? "stopping"}`, extra: active };
   }
   if (active > 0) return { tone: "running", text: `${active} running`, extra: 0 };

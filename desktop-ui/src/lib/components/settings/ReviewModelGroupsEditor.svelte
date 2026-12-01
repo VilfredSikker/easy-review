@@ -66,7 +66,6 @@
       .filter((entry) => entry.models.length > 0);
   }
 
-  // Refreshing config while a draft is open must not erase the user's edits.
   $effect(() => {
     const incoming = reviewModels;
     if (incoming === previousReviewModels) return;

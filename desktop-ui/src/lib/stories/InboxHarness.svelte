@@ -14,7 +14,6 @@
 
   const { inboxItems = [], projects = [], page = false }: Props = $props();
 
-  // Seed app.snapshot so both the rail and the page derive from the store.
   $effect(() => {
     app.snapshot = {
       ...richSnapshot,
@@ -28,7 +27,6 @@
 </script>
 
 <div class="bg-bg text-fg h-screen flex">
-  <!-- Fixed-width rail container: mirrors the real left sidebar slot. -->
   <div class="bg-ink-900 h-full shrink-0" style="width: 240px">
     <LeftSidebar collapsed={false} />
   </div>

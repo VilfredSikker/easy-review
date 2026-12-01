@@ -37,7 +37,6 @@
     runningTabs: runningProp,
   }: Props = $props();
 
-  // Default to the live snapshot; props win when supplied (Storybook).
   const tabs = $derived(tabsProp ?? app.snapshot?.tabs ?? []);
   const _active = $derived(activeProp ?? app.snapshot?.active_tab ?? 0);
   const canClose = $derived(tabs.length > 1);
@@ -54,9 +53,6 @@
     return new Set(tabs.filter((t) => activeJobCount(jobsForTab(jobs, t.idx)) > 0).map((t) => t.idx));
   });
 
-  // Drag state. `dragFrom` is the source tab idx; `dropAt` is the insertion
-  // marker position (0..tabs.length, where `tabs.length` means after the last
-  // tab). Both are reset on dragend/drop.
   let dragFrom = $state<number | null>(null);
   let dropAt = $state<number | null>(null);
 
@@ -86,7 +82,6 @@
     dragFrom = idx;
     if (e.dataTransfer) {
       e.dataTransfer.effectAllowed = "move";
-      // Some browsers refuse to start a drag without data.
       e.dataTransfer.setData("text/plain", String(idx));
     }
   }
@@ -121,7 +116,6 @@
     dropAt = null;
   }
 
-  // Mark the active tab as seen whenever it or its change_token changes.
   $effect(() => {
     const activeTab = tabs.find((t) => t.is_active);
     if (activeTab) {
@@ -143,10 +137,6 @@
 
 </script>
 
-<!-- Outer wrapper is the window-drag region. Must not be overflow-scrollable
-     because WebKit ignores -webkit-app-region: drag inside overflow containers.
-     The right padding (pr-3) is always-empty outer space that stays draggable
-     even when the tab list is full. The left padding offsets the macOS traffic lights. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="flex items-end h-11 border-b border-line bg-ground shrink-0 tabstrip-drag pr-3 gap-1"
@@ -167,8 +157,6 @@
     </div>
   {/if}
 
-<!-- Tabs scroll container: overflow here, but explicitly no-drag so tabs stay interactive.
-     Use shrink (not flex-1) so leftover space goes to the drag spacer that follows. -->
 <div
   class="flex items-end pr-1 min-w-0 overflow-x-auto tabstrip-no-drag {showToolbar ? 'shrink max-w-full' : 'max-w-full'}"
 >
@@ -244,7 +232,6 @@
     <div class="w-0.5 h-6 mb-1 bg-accent rounded-full shrink-0" aria-hidden="true"></div>
   {/if}
 
-  <!-- New tab dropdown -->
   <div class="relative shrink-0">
     <button type="button"
       class="wtab-new flex items-center justify-center"
@@ -273,7 +260,6 @@
       </div>
     {/if}
   </div>
-<!-- Close the inner tabs scroll container -->
 </div>
   <div class="flex-1 min-w-4 self-stretch" data-tauri-drag-region aria-hidden="true"></div>
   {#if showToolbar && onToggleRightCollapse}
@@ -284,7 +270,6 @@
         title={rightCollapsed ? "Expand right panel" : "Collapse right panel to rail"}
         aria-pressed={!rightCollapsed}
       >
-        <!-- Mirrored sidebar icon to indicate collapse direction -->
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transform: scaleX(-1)"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 8l4 4-4 4"/></svg>
       </button>
     </div>
@@ -292,19 +277,14 @@
 </div>
 
 <style>
-  /* Outer container is the window-drag handle. WebKit requires the drag element
-     to not be inside an overflow-scrollable container, so the outer wrapper
-     has no overflow and the inner scroll div is explicitly no-drag. */
   .tabstrip-drag {
     -webkit-app-region: drag;
   }
-  /* Inner scroll container and all descendants are interactive. */
   .tabstrip-no-drag,
   .tabstrip-no-drag :global(*) {
     -webkit-app-region: no-drag;
   }
 
-  /* Browser-style tab: the active one merges into the page below it. */
   .wtab {
     display: flex;
     align-items: center;

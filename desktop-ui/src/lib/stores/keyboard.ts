@@ -93,8 +93,6 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
     return true;
   }
   if (e.key === "]" || e.code === "BracketRight") {
-    // The Tour gives bare `]` to the next pillar, as its rail footer says;
-    // Cmd+] still reaches the right panel there.
     if (!e.metaKey && !e.ctrlKey && reviewPage.current === "tour") diffNav.scrollToNextPillar();
     else rightRail.toggle();
     e.preventDefault();
@@ -175,11 +173,8 @@ function handled(e: KeyboardEvent): true {
 
 function handleEscape(e: KeyboardEvent): boolean {
   if (e.key !== "Escape") return false;
-  // Palette owns Escape (blur search, submenu back, or close).
   if (commandPalette.open) return true;
   if (overlay.dismissTopModal()) return handled(e);
-  // Esc precedence: usages popover → Cmd+F search bar → diff selection →
-  // identifier highlight.
   if (refHighlight.popoverOpen) {
     refHighlight.closePopover();
     return handled(e);
@@ -223,12 +218,7 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
     getCurrentWindow().close();
     return true;
   },
-  // Cmd/Ctrl+K belongs to the command palette.
   (e) => withMod(e) && e.key === "k",
-  // Cmd/Ctrl+F opens the diff search bar. preventDefault suppresses the
-  // webview's native find UI; works even when focus is in an input (the bar
-  // refocuses its own field on open). An active text selection in the diff
-  // prefills the query (priority over the identifier-highlight fallback).
   (e) => {
     if (!withMod(e) || e.shiftKey || !isLetter(e, "f")) return false;
     e.preventDefault();
@@ -319,7 +309,6 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
 
 /** Single-key shortcuts, only outside fields and modals and without modifiers. */
 function handleBareKey(e: KeyboardEvent) {
-  // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;
   const page = REVIEW_PAGE_KEYS[e.key];
   if (page && reviewPage.available(page)) {
@@ -327,7 +316,6 @@ function handleBareKey(e: KeyboardEvent) {
     reviewPage.show(page);
     return;
   }
-  // The Inbox page binds its own j/k/u/Enter; diff keys would act on a hidden diff.
   if (app.mainView === "inbox") return;
   switch (e.key) {
     case "j":
@@ -345,7 +333,6 @@ function handleBareKey(e: KeyboardEvent) {
       app.toggleDiffViewMode();
       break;
     case "r":
-      // Tour and Diff only: the Overview lists files but reads none.
       if (reviewPage.current === "tour" || reviewPage.current === "diff") {
         e.preventDefault();
         toggleReviewedHere();

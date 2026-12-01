@@ -14,9 +14,6 @@
 
   const { ai, onExpand }: Props = $props();
 
-  // The same counts the expanded panel's tabs show, so expanding never
-  // changes a number under the reader's eye.
-  // Scoped to the reviewer filter, as the Findings tab and the diff are.
   useReviewerFilterSync(() => ai);
   const scopedFindings = $derived(scopeToReviewer(ai, aiReviewFilter.filter).open);
   const totalFindings = $derived(scopedFindings.length);
@@ -92,7 +89,6 @@
 
   <div class="w-5 h-px bg-hairline my-1"></div>
 
-  <!-- Branch & PR: CI state wins the badge; a draft shows when CI has none. -->
   <button type="button" title="Branch & PR — on the Overview" aria-label="Branch and PR" onclick={() => onExpand("branch")} class={atom}>
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class={ci.icon}>
       <line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>

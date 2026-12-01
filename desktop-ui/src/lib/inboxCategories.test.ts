@@ -133,9 +133,6 @@ describe("inboxItemProjectId", () => {
   });
 
   it("ignores a stored id whose project is gone and matches the remote instead", () => {
-    // Items written against a phantom project rooted at a crate subdirectory:
-    // the id names nothing, the subdirectory matches no row, and the remote
-    // comes back from GitHub in a different case than the project stores.
     expect(
       inboxItemProjectId(
         item({

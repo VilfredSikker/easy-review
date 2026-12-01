@@ -135,9 +135,6 @@ export function buildExportOpts(prefs: ExportPrefs, items: ExportItems, excluded
   };
 }
 
-// Item headings and UI annotation pins as `render_markdown` writes them in
-// `crates/er-engine/src/export.rs`. Item bodies are blockquoted and titles are
-// bold, so neither can start a line that matches.
 const ITEM_HEADING = /^### .* — (Question|Note|Comment|AI finding) \(/;
 const ANNOTATION_PIN = /^- \*\*Pin #\d+\*\*/;
 

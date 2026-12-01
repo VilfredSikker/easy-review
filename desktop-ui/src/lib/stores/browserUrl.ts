@@ -1,6 +1,3 @@
-// Pure helpers used by the browser-view store. Kept out of the `.svelte.ts`
-// runtime so they are importable from Bun-driven unit tests.
-
 import { invoke } from "@tauri-apps/api/core";
 
 export const DEFAULT_DEV_URL = "http://localhost:5173";
@@ -44,8 +41,6 @@ export function canonicalizeBrowserUrl(url: string): string {
   try {
     const u = new URL(/^[a-z]+:\/\//i.test(real) ? real : `http://${real}`);
     const pathname = u.pathname === "" ? "/" : u.pathname;
-    // Hash-only navigation should update the URL bar, but it should not force
-    // the iframe to reload and re-trigger the content-script location report.
     return `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${pathname}${u.search}`;
   } catch {
     return real.toLowerCase();
@@ -115,11 +110,8 @@ export async function defaultDevUrl(repoRoot?: string): Promise<string> {
   if (!repoRoot) return DEFAULT_DEV_URL;
   try {
     const detected: unknown = await invoke("detect_dev_url", { repoRoot });
-    // Anything but a non-empty string (null, or a test's module-wide `invoke`
-    // mock leaking in from another file) falls back.
     return typeof detected === "string" && detected !== "" ? detected : DEFAULT_DEV_URL;
   } catch {
-    // Backend not reachable (test/storybook environment) — fall back.
     return DEFAULT_DEV_URL;
   }
 }

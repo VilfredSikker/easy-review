@@ -32,8 +32,6 @@
     onCollapseToggle,
   }: Props = $props();
 
-  // Branch & PR and Triage live on the Overview now; a tab name left
-  // in storage from before shows Findings rather than an empty panel.
   const activeTab = $derived<PrimaryRightPanelTab>(
     isSecondaryTab(rightPanelTab.active) ? "findings" : rightPanelTab.active,
   );
@@ -43,9 +41,6 @@
 
   const currentFile = $derived(app.snapshot?.files[app.snapshot.selected_file]?.path ?? null);
 
-  // Tab counts are of what each tab lists: open findings (under the reviewer
-  // filter the diff applies), changed files, and
-  // the threads the Comments tab shows (GitHub ones under the diff's filters).
   const files = $derived(app.snapshot?.files);
   const findingCount = $derived(scopeToReviewer(ai, aiReviewFilter.filter).open.length);
   const fileCount = $derived(files?.length ?? 0);
@@ -86,8 +81,6 @@
     ></div>
   {/if}
 
-  <!-- Four tabs outgrow the panel's narrowest width; the row scrolls rather
-       than wrapping, so the panel body keeps its top edge. -->
   <div class="flex items-center gap-0.5 pt-2 pr-2 pl-2 border-b border-hairline shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]" role="tablist">
     {#each PRIMARY_TABS as tab (tab)}
       {@const selected = activeTab === tab}

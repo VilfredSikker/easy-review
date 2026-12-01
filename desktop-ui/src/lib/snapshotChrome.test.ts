@@ -467,7 +467,6 @@ describe("mergeChromeSnapshot", () => {
         },
       ],
     });
-    // A chrome-only stub carries no files or commits.
     const next = snap({ active_tab: 0, tabs, files: [], commits: [] });
     const merged = mergeChromeSnapshot(prev, next, "prev");
     expect(merged.files[0]).toMatchObject({ old_path: "src/old.ts", similarity: 92, kind: "test" });
@@ -500,7 +499,6 @@ describe("mergeChromeSnapshot", () => {
       tabs,
       local_branch_divergence: { pr_head_oid: "abc", ahead: 1, unstaged_files: 2 },
     });
-    // The push moved the PR head; the chrome-only poll does not re-read the worktree.
     const next = snap({
       active_tab: 0,
       tabs,
@@ -551,7 +549,6 @@ describe("mergeChromeSnapshot", () => {
     const prev = snap({ active_tab: 0, tabs, other_bucket });
     const next = snap({ active_tab: 0, tabs, other_bucket: null });
     expect(mergeChromeSnapshot(prev, next, "prev").other_bucket).toEqual(other_bucket);
-    // Across a view change the old view's summary would describe the wrong tab.
     expect(mergeChromeSnapshot(prev, next, "next").other_bucket).toBeNull();
   });
 

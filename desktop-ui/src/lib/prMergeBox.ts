@@ -76,7 +76,6 @@ export function methodLabel(method: MergeMethod): string {
 }
 
 export function mergeButtonLabel(method: MergeMethod, auto: boolean, queue = false): string {
-  // On a merge-queue base the queue, not this PR, merges and picks the method.
   if (queue) return "Add to merge queue";
   if (auto) return `Enable auto-merge (${method})`;
   if (method === "merge") return "Merge pull request";
@@ -85,7 +84,6 @@ export function mergeButtonLabel(method: MergeMethod, auto: boolean, queue = fal
 
 export function allowedMethods(github: GithubStatusSnapshot): MergeMethod[] {
   const s = github.repo_merge;
-  // Settings unknown: offer every method and let GitHub refuse.
   if (!s) return [...METHOD_ORDER];
   const allowed = METHOD_ORDER.filter(
     (m) =>
@@ -104,7 +102,6 @@ export function pickMethod(allowed: MergeMethod[], remembered: string | null): M
 
 export function canWrite(github: GithubStatusSnapshot): boolean {
   const p = github.repo_merge?.viewer_permission;
-  // Unknown permission: show the actions and let GitHub decide.
   if (!p) return true;
   return p === "ADMIN" || p === "MAINTAIN" || p === "WRITE";
 }
@@ -119,7 +116,6 @@ function blockedReason(github: GithubStatusSnapshot): string {
   if (github.review_decision === "CHANGES_REQUESTED") return "Changes requested";
   if (github.review_decision === "REVIEW_REQUIRED") return "Review required";
   const { fail: failing, pending } = countChecks(github.checks);
-  // The checks list does not say which are required, so neither does this.
   if (failing > 0) return `${failing} check${failing === 1 ? "" : "s"} failing`;
   if (pending > 0) return "Checks have not finished";
   return "Branch protection rules are not met";
@@ -150,7 +146,6 @@ function finishedModel(github: GithubStatusSnapshot, base: MergeBoxModel): Merge
   const merged = github.state === "MERGED";
   const branch = branchItem(github);
   const primaryActions: MenuItem[] = [];
-  // GitHub refuses to reopen a PR whose head branch is gone.
   if (!merged && github.head_branch_exists !== false) {
     primaryActions.push({ action: { kind: "reopen" }, label: "Reopen", destructive: false });
   }
@@ -209,8 +204,6 @@ export function mergeBoxModel(github: GithubStatusSnapshot): MergeBoxModel {
   const open: MergeBoxModel = {
     ...base,
     menu: write ? menu : [],
-    // A queued merge lands later, so a delete now would drop the PR from the
-    // queue; the backend skips it, and offering it would promise a no-op.
     offerDeleteOnMerge:
       write &&
       !github.is_cross_repository &&
@@ -225,14 +218,11 @@ export function mergeBoxModel(github: GithubStatusSnapshot): MergeBoxModel {
       tone: "ok",
       headline: "Auto-merge enabled",
       detail: `Merges with ${methodLabel(autoMerge).toLowerCase()} once requirements are met`,
-      // Disable auto-merge is the box's own button, so not repeated here.
       autoMerge,
     };
   }
 
   if (github.in_merge_queue) {
-    // On a merge-queue branch `gh pr merge` only enqueues; the PR stays open
-    // until the queue lands it, so offering Merge again would be wrong.
     return {
       ...open,
       tone: "ok",
@@ -293,13 +283,9 @@ function mergeStateModel(github: GithubStatusSnapshot, open: MergeBoxModel): Mer
         tone: "warn",
         headline: "Merging is blocked",
         detail: blockedReason(github),
-        // Auto-merge lands once the block clears, but only on repos that
-        // enabled it; elsewhere GitHub would refuse the button.
         merge: github.repo_merge?.auto_merge_allowed
           ? { enabled: true, auto: true, reason: null }
           : { enabled: false, auto: false, reason: "Auto-merge is not enabled for this repository" },
-        // The backend asks GitHub only for a blocked PR on a base without a
-        // merge queue, where `--admin` would also skip the queue.
         offerBypass: write && github.can_bypass_rules === true && !open.mergeQueue,
       };
     default:
@@ -331,7 +317,6 @@ export function mergeRequest(
   method: MergeMethod,
   { auto, deleteBranch, prDiffHeadOid, bypass = false }: MergeRequestOptions,
 ): PrActionRequest {
-  // A bypass merge lands now, so it never waits as an auto-merge.
   const isAuto = auto && !bypass;
   return {
     kind: "merge",
@@ -381,8 +366,6 @@ export function mergeHeadNote(
   }
   if (prDiffHeadOid !== head) {
     return {
-      // Either side can be the newer one (a Sync updates the diff before the
-      // status refresh lands), so the text does not say which moved.
       text: `The PR head on GitHub (${short}) is not the diff on screen (${prDiffHeadOid.slice(0, 7)}). Sync the diff, or wait for the status to refresh.`,
       warn: true,
       blocksMerge: true,

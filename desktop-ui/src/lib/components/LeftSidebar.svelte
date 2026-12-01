@@ -45,14 +45,11 @@
   const projects = $derived<ProjectSnapshot[]>(snapshot?.projects ?? []);
   const loadingPrList = $derived(snapshot?.bg_loading?.pr_list ?? false);
   const activeTab = $derived(snapshot?.tabs?.find((t) => t.is_active) ?? null);
-  // Counted per PR like the Inbox rows (and InboxPanel's badge), so the
-  // collapsed rail's badge matches what a click lands on.
   const unreadPrs = $derived(
     collapsed
       ? groupInboxThreads(snapshot?.inbox_items ?? [], projects).filter(isThreadUnread).length
       : 0,
   );
-  // The collapsed-rail Inbox button closes the Inbox when it is open.
   const inboxOpen = $derived(app.mainView === "inbox");
   const inboxUnread = $derived(unreadPrs > 0 ? `${unreadPrs} unread` : "");
   const inboxTitle = $derived(inboxOpen ? "Close Inbox (Esc)" : ["Inbox", inboxUnread].filter(Boolean).join(" · "));
@@ -159,7 +156,6 @@
   let prRecentRevealCountByProject = $state<Record<string, number>>({});
   let prMergedRevealCountByProject = $state<Record<string, number>>({});
   let sidebarSearch = $state("");
-  // Per-project 3-dot menu open state
   let projectMenuOpen = $state<string | null>(null);
   interface MenuAnchor {
     right: number;
@@ -176,21 +172,14 @@
   const ROW_MENU_EST_HEIGHT = 176;
   /** Settings footer + gap — keep menus above it when flipping. */
   const SIDEBAR_FOOTER_RESERVE_PX = 52;
-  // Per-project sync loading state
   let syncingProject = $state<string | null>(null);
-  // Per-project pending delete state
   let pendingDeleteProjectId = $state<string | null>(null);
   let pendingDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Project-row drag reorder. `dragFrom` is the source index in the displayed
-  // list (search disables drag). `dropAt` is the insertion gap (0..=len).
-  // `pendingOrder` is an optimistic id list until `reorder_projects` returns.
   let dragFrom = $state<number | null>(null);
   let dropAt = $state<number | null>(null);
   let pendingOrder = $state<string[] | null>(null);
 
-  // Section drag reorder. `sectionDragFrom` is the source index in
-  // `sectionOrder.order`. `sectionDropAt` is the insertion gap (0..=len).
   let sectionDragFrom = $state<number | null>(null);
   let sectionDropAt = $state<number | null>(null);
 
@@ -216,7 +205,6 @@
     !pendingOrder || searchActive ? filteredProjects : orderedByIds(filteredProjects, pendingOrder),
   );
 
-  // Branch-picker state for the project 3-dot menu "New" item.
   let addingTo = $state<string | null>(null);
   let availableBranches = $state<string[]>([]);
   let pickerLoading = $state(false);
@@ -312,7 +300,6 @@
     if (pr.review_decision === "CHANGES_REQUESTED") return "text-del-fg";
     if (pr.review_decision === "APPROVED") return "text-add-fg";
     if (pr.is_draft) return "text-muted";
-    // Ready for review (open, not draft, no decision yet)
     return "text-fg-3";
   }
 
@@ -353,7 +340,6 @@
       : project.my_prs;
   }
 
-  // item 6: exclude CLOSED PRs from To Review
   function visibleToReviewPrs(project: ProjectSnapshot) {
     const base = project.prs_to_review.filter((pr) => pr.state === "OPEN");
     return searchActive
@@ -465,7 +451,6 @@
     dropAt = null;
   }
 
-  // ── Section drag reorder ──
   function handleSectionDragStart(e: DragEvent, idx: number) {
     if (sectionOrder.order.length < 2) {
       e.preventDefault();
@@ -580,7 +565,6 @@
     }
   }
 
-  // Row action menu — one "..." trigger per PR/branch row, hoisted dropdown.
   type RowActionMenu =
     | {
         kind: "pr";
@@ -645,8 +629,6 @@
       closeRowActionMenu();
       return;
     }
-    // Sync is always available for a branch row; Triage needs a remote; Remove
-    // only shows for non-current, non-active branches.
     const itemCount =
       1 + (project.remote ? 1 : 0) + (!isCurrent && !isActiveView ? 1 : 0);
     if (itemCount === 0) return;
@@ -772,7 +754,6 @@
    *  said (⌘/middle-click), the reader opted out, the PR is open in a tab, or
    *  there is no tab to replace. */
   async function openPr(project: ProjectSnapshot, prNumber: number, _headRef: string, e: MouseEvent, hint?: PrInfo) {
-    // Clear any pending hover-prefetch timer for this PR — the click supersedes it.
     cancelPrPrefetch(project.id, prNumber);
     const tabs = snapshot?.tabs ?? [];
     const existing = findPrTab(project, prNumber, tabs);
@@ -842,7 +823,6 @@
 </script>
 
 {#if collapsed}
-  <!-- Collapsed rail -->
   <aside class="w-11 bg-surface border-r border-hairline shrink-0 flex flex-col items-center py-3 gap-2 transition-[width] duration-200">
     <button type="button"
       onclick={() => app.togglePanel("left")}
@@ -897,9 +877,7 @@
 {:else}
 
 <aside class="w-[284px] bg-surface border-r border-hairline shrink-0 flex flex-col h-full overflow-hidden transition-[width] duration-200">
-  <!-- Scrollable content; Settings footer is fixed at bottom outside this wrapper. -->
   <div class="flex-1 overflow-y-auto min-h-0">
-  <!-- Top actions -->
   <div class="px-2 pt-2 pb-2 space-y-0.5">
     <button type="button"
       onclick={() => (app.showEmptyState = true)}
@@ -944,9 +922,7 @@
 
   <InboxPanel />
 
-  <!-- Projects -->
   <div class="px-2 pt-3 pb-2">
-    <!-- Section eyebrow — 10px uppercase 0.06em font-semibold text-muted -->
     <div class="flex items-center px-2 mb-1.5 gap-1">
       <span class="text-[10px] font-semibold uppercase tracking-[0.06em] text-muted">Projects</span>
       <div class="ml-auto flex items-center gap-1">
@@ -1002,7 +978,6 @@
         {#each displayProjects as project, i (project.id)}
           {@const badge = projectBadge(project)}
           {@const open = isProjectOpen(project)}
-          <!-- Project header row: chevron + folder + name + badge + 3-dot menu -->
           <div class="group relative {dragFrom === i ? 'opacity-50' : ''}">
             {#if dragFrom !== null && dropAt === i}
               <div class="absolute -top-px left-2 right-2 h-0.5 bg-accent rounded-full z-10" aria-hidden="true"></div>
@@ -1022,11 +997,9 @@
                 title={canReorder ? "Drag to reorder" : undefined}
                 class="flex-1 flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-hover text-[12px] text-left {project.is_active ? 'text-fg-2' : 'text-fg-3'} min-w-0 {canReorder ? 'dnd-source cursor-grab active:cursor-grabbing' : ''}"
               >
-                <!-- Chevron caret: down when expanded, right when collapsed — 10px fg-muted -->
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0 text-muted transition-transform {open ? '' : '-rotate-90'}">
                   <path d="M6 9l6 6 6-6"/>
                 </svg>
-                <!-- Monogram tile: colour is a hash of the name so it survives reorder and search. -->
                 <span
                   class="w-4 h-4 rounded-[4px] grid place-items-center text-[9.5px] font-bold shrink-0"
                   style="background:{projectColorVar(project.name)};color:{projectTileInk(theme, project.name)}"
@@ -1037,7 +1010,6 @@
                   <span class="font-mono text-[10px] text-muted ml-auto shrink-0">{badge}</span>
                 {/if}
               </button>
-              <!-- 3-dot more menu button — revealed on row hover -->
               <button
                 type="button"
                 onclick={(e) => openProjectMenu(project.id, e)}
@@ -1045,7 +1017,6 @@
                 aria-label="More options for {project.name}"
                 class="w-6 h-6 rounded flex items-center justify-center text-muted hover:text-fg hover:bg-hover opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mr-1"
               >
-                <!-- 3-dot icon -->
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="shrink-0">
                   <circle cx="12" cy="5" r="1.5"/>
                   <circle cx="12" cy="12" r="1.5"/>
@@ -1054,7 +1025,6 @@
               </button>
             </div>
 
-            <!-- 3-dot dropdown menu — matches new-tab menu pattern -->
             {#if projectMenuOpen === project.id && projectMenuAnchor}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1103,7 +1073,6 @@
               </div>
             {/if}
 
-            <!-- Branch picker (opened from 3-dot menu → New) -->
             {#if addingTo === project.id && branchPickerAnchor}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1304,7 +1273,6 @@
                         onauxclick={(e) => { if (e.button === 1) openBranch(project.id, br.name, e); }}
                         class="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-left pr-7 {(isActiveView || branchPending) ? 'bg-hover text-fg font-medium' : 'text-fg-3 hover:bg-hover'}"
                       >
-                        <!-- Tracker square: purple glow marks the branch open in the active tab. -->
                         <span
                           class="w-[7px] h-[7px] rounded-[2px] shrink-0 mt-px {trackerClass(br.is_merged, isActiveView)}"
                         ></span>
@@ -1425,7 +1393,6 @@
       {:else if projects.length > 0 && sidebarSearchNeedle}
         <div class="px-2 py-2 text-[12px] text-muted">No matching projects, branches, or PRs.</div>
       {:else}
-        <!-- Fallback: legacy single project derived from worktrees -->
         <div class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-hover text-[12px] text-fg-2">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           <span class="truncate">{fallbackProjectName}</span>
@@ -1618,7 +1585,6 @@
     </div>
   {/if}
 
-  <!-- Version footer: update dot beside the version, pill only while an update is offered. -->
   <div class="border-t border-hairline px-2 py-2 shrink-0 flex items-center gap-2 min-w-0 text-[12px] text-fg-2">
     {#if updateAvailable}
       <span class="w-[7px] h-[7px] rounded-full bg-accent shrink-0" class:animate-pulse={updateBusy} title="Update available" aria-hidden="true"></span>

@@ -36,7 +36,6 @@
     const prev = zoom;
     const next = clampZoom(prev + delta);
     if (next === prev) return;
-    // Zoom centered on cursor position when container ref is available.
     if (centerX !== undefined && centerY !== undefined && containerEl) {
       const rect = containerEl.getBoundingClientRect();
       const cx = centerX - rect.left - rect.width / 2;
@@ -83,9 +82,6 @@
     (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
   }
 
-  // Re-render when the source or the active theme changes. Rendering is async
-  // and cached by `theme::source` in the client, so remounts and theme
-  // switches back to a previously-seen combination are free.
   $effect(() => {
     const theme = themeByName(app.snapshot?.theme);
     const src = source;
@@ -104,14 +100,11 @@
     };
   });
 
-  // Reset zoom/pan when source changes.
   $effect(() => {
     source;
     resetView();
   });
 
-  // Svelte wheel handlers are passive — register manually so preventDefault works
-  // for Ctrl/Cmd+scroll zoom. Only attached when interactive.
   $effect(() => {
     if (!interactive || !containerEl) return;
     const el = containerEl;
@@ -143,12 +136,10 @@
         class:cursor-grabbing={dragging}
         style="transform: scale({zoom}) translate({panX / zoom}px, {panY / zoom}px); transform-origin: center center; will-change: transform;"
       >
-        <!-- SVG is produced by mermaid with securityLevel "strict" (no scripts/links). -->
         <!-- eslint-disable-next-line svelte/no-at-html-tags -->
         {@html svg}
       </div>
     {:else}
-      <!-- SVG is produced by mermaid with securityLevel "strict" (no scripts/links). -->
       <!-- eslint-disable-next-line svelte/no-at-html-tags -->
       {@html svg}
     {/if}

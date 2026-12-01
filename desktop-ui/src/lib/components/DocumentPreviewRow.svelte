@@ -6,7 +6,6 @@
   import DocumentPreview from "./DocumentPreview.svelte";
 
   const { snapshot, file }: { snapshot: AppSnapshot; file: FileSnapshot } = $props();
-  // A mounted row owns its result. Evicting the shared cache must not erase it.
   let previewState = $state<PreviewState>({ status: "loading" });
   let retry = $state(0);
   let lastRetry = 0;

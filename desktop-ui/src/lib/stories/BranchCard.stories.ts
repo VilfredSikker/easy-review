@@ -126,8 +126,6 @@ export const WithGitHub_ChecksFailing: Story = {
   },
 };
 
-// ── Merge box states ─────────────────────────────────────────────────────────
-
 const mergeBoxArgs = {
   branch: "feat/sources-live",
   base: "main",

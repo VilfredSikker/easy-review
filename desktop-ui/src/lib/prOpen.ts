@@ -154,10 +154,6 @@ export function buildPrHint(pr: PrInfo): PrOpenHint | undefined {
   };
 }
 
-// ── PR hover-prefetch ──
-// After a short debounce on hover, kick a background `prefetch_pr_open` to
-// warm the diff cache so the click feels instant. If the cursor leaves
-// before the debounce fires, the timer is cleared and no fetch starts.
 const PR_HOVER_PREFETCH_DELAY_MS = 150;
 
 type InvokeFn = (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -168,16 +164,11 @@ export function createPrPrefetch(invokeFn: InvokeFn = invoke, delayMs = PR_HOVER
   const prPrefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   function schedulePrPrefetch(projectId: string, pr: PrInfo) {
-    // No useful hint to send → skip; the open path falls back to the slow
-    // synchronous gh-pr-view round-trip anyway.
     if (!pr.head_oid || !pr.base_ref) return;
     const key = `${projectId}:${pr.number}`;
     if (prPrefetchTimers.has(key)) return;
     const timer = setTimeout(() => {
       prPrefetchTimers.delete(key);
-      // Bypass app.cmd() — that assigns the return value to app.snapshot, and
-      // prefetch_pr_open returns () which would null out the snapshot and
-      // render the empty page. Fire-and-forget invoke is correct here.
       invokeFn("prefetch_pr_open", {
         projectId,
         prNumber: pr.number,

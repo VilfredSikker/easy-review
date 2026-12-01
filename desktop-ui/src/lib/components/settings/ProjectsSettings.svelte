@@ -11,8 +11,6 @@
   const { projects, onpatch }: Props = $props();
 
   let picked = $state<string | null>(null);
-  // One project at a time, opening on the active one; a pick that disappears
-  // (project removed) falls back rather than showing nothing.
   const current = $derived(
     projects.find((p) => p.id === picked) ?? projects.find((p) => p.is_active) ?? projects[0] ?? null,
   );

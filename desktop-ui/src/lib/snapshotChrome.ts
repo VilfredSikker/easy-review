@@ -18,10 +18,6 @@ export function snapshotViewParts(snap: AppSnapshot): SnapshotViewParts {
   const tab =
     snap.tabs?.find((t) => t.is_active) ??
     (typeof snap.active_tab === "number" ? snap.tabs?.[snap.active_tab] : undefined);
-  // Tab fields only. `github.number` / `detected_pr_number` arriving later
-  // must not look like a view change (that deferred chrome and stuck status).
-  // Same for `snapshot.branch`/`base` filling in on a remote stub after gh
-  // status lands — that is chrome, not a different review view.
   return {
     active_tab: snap.active_tab,
     repo_root: tab?.repo_root ?? "",
@@ -69,11 +65,8 @@ export function mergeChromeSnapshot(
     filter_suggestions: prev.filter_suggestions,
     commits: prev.commits,
     selected_commit_sha: prev.selected_commit_sha,
-    // Chrome-only builds skip the shortstat calls and send zeros; the kept
-    // `files` are what these counts describe.
     unstaged_stat: prev.unstaged_stat,
     staged_stat: prev.staged_stat,
-    // Read from sidecars on a full build only; a chrome stub sends none.
     other_bucket: aiSource === "next" ? next.other_bucket : prev.other_bucket,
     local_branch_divergence:
       aiSource === "next"

@@ -1,7 +1,3 @@
-// Branch, worktree and PR-link actions that used to live as icon buttons in
-// the branch context bar. The redesigned top bar has no slot for them, so the
-// palette carries them and keeps them reachable by key.
-
 import { invoke } from "@tauri-apps/api/core";
 import { copyToClipboard } from "$lib/clipboard";
 import { openExternalUrl } from "$lib/openExternalUrl";

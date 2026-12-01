@@ -15,14 +15,6 @@ function isCollapsed(filePath: string): boolean {
   return collapsed.has(filePath);
 }
 
-// Every mutator below reads `collapsed` (as a no-op guard, or to clone it)
-// before writing it. Called from inside a $derived/$effect without untrack,
-// that read-then-write makes the caller depend on the very state it's
-// mutating, which can reschedule the caller and wedge Svelte's reactive
-// flush (chevrons/checkboxes/sticky headers stop updating until a remount).
-// Guarding here — once — makes every mutator safe regardless of caller
-// context, instead of requiring each call site to remember to untrack it.
-
 function toggle(filePath: string) {
   untrack(() => commit(toggled(collapsed, filePath)));
 }

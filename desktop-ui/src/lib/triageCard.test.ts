@@ -78,13 +78,11 @@ describe("summaryPills", () => {
       "neutral",
       "neutral",
     ]);
-    // The guard's evidence is one hover away, since the pill is one word.
     expect(pills[2]?.title).toBe("feature_flag reportsPage · src/+layout.svelte:182");
   });
 
   it("leaves out what the triage did not record", () => {
     expect(summaryPills(makeTriage())).toEqual([]);
-    // Triage from before reach existed carries no reach block.
     expect(summaryPills(makeTriage({ reach: "unknown", files_changed: 2 }))).toEqual([
       { label: "2 files", tone: "neutral" },
     ]);

@@ -34,7 +34,6 @@
   });
 
   $effect(() => {
-    // Same shape the diff view leaves behind when a drag-select finishes.
     untrack(() => {
       diffSel.start = range[0];
       diffSel.end = range[1];
@@ -48,8 +47,6 @@
   });
 </script>
 
-<!-- Mirrors the diff view's scroll container: `sticky` docks to this box, and
-     `absolute` resolves against it. Filler stands in for the code rows. -->
 <div
   class="relative h-[420px] overflow-y-auto bg-bg text-fg-2 mono text-[13px]"
   style="border:1px solid var(--color-hairline)"
@@ -62,7 +59,6 @@
   <div class="h-64"></div>
 
   {#if placement.kind === "flow"}
-    <!-- In flow, below the anchor row. flow-root keeps the card's margins in. -->
     <div class="composer-flow-row" style="display:flow-root">
       <DiffComposer {placement} {splitPane} />
     </div>

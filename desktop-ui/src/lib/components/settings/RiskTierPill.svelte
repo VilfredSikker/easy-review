@@ -8,8 +8,6 @@
 
   const { tier, readable = true }: Props = $props();
 
-  // One hue per tier, from the theme's risk tokens; `ai` takes the purple the
-  // rest of the app uses for AI-judged state.
   const TIER_CLASS: Record<string, { text: string; mark: string }> = {
     high: { text: "text-risk-high", mark: "bg-risk-high" },
     med: { text: "text-risk-med", mark: "bg-risk-med" },

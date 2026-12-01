@@ -7,11 +7,9 @@ export interface LineRange {
   end: number;
 }
 
-// Rendered text drops markdown syntax, so compare with it stripped from the source.
 const MARKUP = /[*_~`#>|[\]()!\\]/g;
 
 function normalize(text: string): string {
-  // A link renders as its label, so drop the target.
   return text.replace(/\]\([^)]*\)/g, " ").replace(MARKUP, " ").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
@@ -29,7 +27,6 @@ export function quoteSourceLines(source: string, range: LineRange, quote: string
   const quoteWords = words(quote);
   if (quoteWords.length === 0) return range;
   const lines = source.split("\n");
-  // One normalized string over the range, with the line each character came from.
   let haystack = "";
   const lineAt: number[] = [];
   for (let line = range.start; line <= Math.min(range.end, lines.length); line++) {
@@ -40,7 +37,6 @@ export function quoteSourceLines(source: string, range: LineRange, quote: string
       lineAt.push(line);
     }
     haystack += text;
-    // One entry per UTF-16 unit, the unit `indexOf` counts in.
     lineAt.push(...new Array<number>(text.length).fill(line));
   }
   const span = Math.min(3, quoteWords.length);

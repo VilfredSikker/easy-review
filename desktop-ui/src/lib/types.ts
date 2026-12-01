@@ -1,6 +1,6 @@
 export interface SpanSnapshot {
   text: string;
-  color: string; // "#RRGGBB" or ""
+  color: string;
 }
 
 export interface LineSnapshot {

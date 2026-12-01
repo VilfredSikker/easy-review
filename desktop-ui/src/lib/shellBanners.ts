@@ -27,8 +27,6 @@ export function staleBannerCopy(stale: DiffStaleSnapshot, baseName: string | nul
   const builtShort = shortOid(stale.built_from_oid);
   const base = baseName ? `The base ${baseName}` : "The base";
   const what = stale.kind === "pr_head" ? "The PR head" : base;
-  // `commits_behind` is absent when the new commits are not fetched yet, and
-  // counting them would mean a fetch on every snapshot build.
   const count =
     stale.commits_behind != null && stale.commits_behind > 0
       ? ` (${plural(stale.commits_behind, "new commit", "new commits")})`
@@ -81,8 +79,6 @@ export function localBranchBannerCopy(div: LocalBranchDivergenceSnapshot): strin
   const carry =
     "Findings, notes and Reviewed marks stay with the view they were made in; the tour is shared while both diffs match.";
   if (parts.length > 0) return `Your worktree ${parts.join(" and ")}. ${carry}`;
-  // Without the PR head locally the ahead count is unknown, so the worktree
-  // may still differ from the PR.
   if (ahead == null) return `The PR head ${shortOid(div.pr_head_oid)} is not fetched, so this worktree may differ from it. ${carry}`;
   return null;
 }

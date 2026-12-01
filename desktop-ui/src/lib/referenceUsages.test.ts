@@ -31,7 +31,6 @@ describe("collectUsageLines", () => {
     const out = collectUsageLines(sources, "foo");
     expect(out.map((u) => u.rowIdx)).toEqual([0, 1, 3]);
     expect(out[0].ranges).toEqual([[6, 9]]);
-    // `foobar` must not match; the trailing `foo` does.
     expect(out[1].ranges).toEqual([[15, 18]]);
     expect(out[2].ranges).toEqual([
       [0, 3],
@@ -50,9 +49,9 @@ describe("collectMatches", () => {
 
   it("counts individual ranges across lines", () => {
     const sources = [
-      src(0, "a.ts", 1, "foo(foo)"), // 2 ranges
+      src(0, "a.ts", 1, "foo(foo)"),
       src(1, "a.ts", 2, "no match"),
-      src(2, "b.ts", 3, "foobar"), // 1 range (substring mode)
+      src(2, "b.ts", 3, "foobar"),
     ];
     const out = collectMatches(sources, "foo", substring);
     expect(out.lines.map((l) => l.rowIdx)).toEqual([0, 2]);
@@ -76,13 +75,11 @@ describe("collectMatches", () => {
 
   it("stops at the cap, reports capped, and total equals the cap", () => {
     const sources = Array.from({ length: 10 }, (_, i) => src(i, "a.ts", i + 1, "x x x"));
-    // 10 lines × 3 ranges = 30 potential matches; cap at 7 (mid-line).
     const out = collectMatches(sources, "x", substring, 7);
     expect(out.capped).toBe(true);
     expect(out.total).toBe(7);
     const ranges = out.lines.reduce((n, l) => n + l.ranges.length, 0);
     expect(ranges).toBe(7);
-    // Collection stopped: only 3 lines were materialized (2 full + 1 trimmed).
     expect(out.lines.length).toBe(3);
     expect(out.lines[2].ranges.length).toBe(1);
   });
@@ -135,7 +132,6 @@ describe("groupUsagesByFile", () => {
     const grouped = groupUsagesByFile(usages, 3);
     expect(grouped.shown).toBe(3);
     expect(grouped.total).toBe(4);
-    // c.ts falls entirely past the cap and is omitted.
     expect(grouped.groups.map((g) => g.filePath)).toEqual(["a.ts", "b.ts"]);
   });
 
@@ -171,15 +167,12 @@ describe("usagePreview", () => {
   });
 
   it("keeps long suffixes under the default budget (popover scrolls horizontally)", () => {
-    // 150 chars past the match — wider than the popover, but well within the
-    // 240-char default budget, so nothing is cut (it scrolls into view).
     const text = "foo" + "y".repeat(150);
     expect(usagePreview(text, [0, 3])).toEqual({
       prefix: "",
       match: "foo",
       suffix: "y".repeat(150),
     });
-    // The default budget still cuts truly pathological lines.
     const huge = usagePreview("foo" + "y".repeat(1000), [0, 3]);
     expect(huge.suffix.length).toBe(237);
     expect(huge.suffix.endsWith("…")).toBe(true);
@@ -199,7 +192,6 @@ describe("usageContext", () => {
     hunkIdx: number,
   ): UsageSource => ({ rowIdx, filePath, lineNum, text, hunkIdx });
 
-  // a.ts: hunk 0 (lines 1–5), hunk 1 (lines 20–21); b.ts: hunk 0 (line 1).
   const sources: UsageSource[] = [
     hsrc(0, "a.ts", 1, "line one", 0),
     hsrc(1, "a.ts", 2, "line two", 0),
@@ -220,7 +212,6 @@ describe("usageContext", () => {
 
   it("does not cross hunk boundaries", () => {
     const out = usageContext(sources, sources[5]);
-    // Hunk 1 has only two lines; nothing from hunk 0 leaks in above.
     expect(out.map((l) => l.lineNum)).toEqual([20, 21]);
     expect(out.map((l) => l.isMatch)).toEqual([true, false]);
   });
@@ -239,7 +230,7 @@ describe("usageContext", () => {
   });
 
   it("truncates context at the last line of the list", () => {
-    const trimmed = sources.slice(0, 7); // ends at a.ts line 21
+    const trimmed = sources.slice(0, 7);
     const out = usageContext(trimmed, trimmed[6]);
     expect(out.map((l) => l.lineNum)).toEqual([20, 21]);
     expect(out[1].isMatch).toBe(true);
@@ -261,8 +252,6 @@ describe("usageContext", () => {
   });
 
   it("disambiguates collapsed-file usages (shared rowIdx -1) by filePath", () => {
-    // Two collapsed files: every line has rowIdx -1 (no rendered row) and they
-    // happen to share a line number. filePath must pick the right anchor.
     const collapsed: UsageSource[] = [
       { rowIdx: -1, filePath: "a.ts", lineNum: 1, text: "before a", hunkIdx: 0, lineIdx: 0 },
       { rowIdx: -1, filePath: "a.ts", lineNum: 2, text: "foo in a", hunkIdx: 0, lineIdx: 1 },
@@ -275,9 +264,6 @@ describe("usageContext", () => {
   });
 
   it("uses the (hunkIdx, lineIdx) anchor to pick the right hunk in a collapsed file", () => {
-    // Same collapsed file, two hunks, a line with identical text + lineNum in
-    // each (rowIdx -1 everywhere). The anchor must select the hunk-1 line, not
-    // the first text/lineNum match in hunk 0.
     const dup: UsageSource[] = [
       { rowIdx: -1, filePath: "a.ts", lineNum: 3, text: "ctx", hunkIdx: 0, lineIdx: 0 },
       { rowIdx: -1, filePath: "a.ts", lineNum: 4, text: "foo()", hunkIdx: 0, lineIdx: 1 },
@@ -285,7 +271,6 @@ describe("usageContext", () => {
       { rowIdx: -1, filePath: "a.ts", lineNum: 5, text: "after", hunkIdx: 1, lineIdx: 1 },
     ];
     const out = usageContext(dup, dup[2], 1);
-    // Context must come from hunk 1 (the "after" line), never hunk 0's "ctx".
     expect(out.map((l) => l.text)).toEqual(["foo()", "after"]);
     expect(out.map((l) => l.isMatch)).toEqual([true, false]);
   });
@@ -332,7 +317,7 @@ describe("buildRulerMarks", () => {
     const marks = buildRulerMarks(
       [
         { rowIdx: 0, offsetPx: 0 },
-        { rowIdx: 1, offsetPx: 24 }, // ~1px on the ruler — collides with rowIdx 0
+        { rowIdx: 1, offsetPx: 24 },
         { rowIdx: 2, offsetPx: 5000 },
       ],
       10000,
@@ -356,7 +341,6 @@ describe("buildRulerMarks", () => {
 });
 
 describe("clampPopoverPosition", () => {
-  // The usages popover's base size: w-[600px], 320px capped list (+ header).
   const POPOVER_W = 600;
   const POPOVER_H = 320;
 
@@ -375,8 +359,6 @@ describe("clampPopoverPosition", () => {
   });
 
   it("clamps the 600px-wide popover on a mid-size viewport", () => {
-    // Anchor near the right edge of a 1024px window: the box shifts left to
-    // keep all 600px visible.
     expect(clampPopoverPosition({ x: 900, y: 100 }, { w: POPOVER_W, h: POPOVER_H }, { w: 1024, h: 768 })).toEqual({
       left: 1024 - POPOVER_W - 8,
       top: 100,
@@ -391,8 +373,6 @@ describe("clampPopoverPosition", () => {
   });
 
   it("pins to the left edge when the viewport is narrower than the popover", () => {
-    // 500px viewport < 600px box: left edge wins so the (viewport-capped via
-    // max-w) content stays reachable.
     expect(clampPopoverPosition({ x: 200, y: 100 }, { w: POPOVER_W, h: POPOVER_H }, { w: 500, h: 800 })).toEqual({
       left: 8,
       top: 100,

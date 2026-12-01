@@ -18,8 +18,6 @@
   let remember = $state(false);
   let highlighted = $state<"new" | "here">("new");
 
-  // A string, so a snapshot that rebuilds the request object for the same open
-  // does not untick the checkbox the reader just ticked.
   const openKey = $derived(request?.key ?? null);
 
   $effect(() => {
@@ -28,13 +26,10 @@
     highlighted = "new";
   });
 
-  // "Always open here" picked together with "Open in new tab" contradicts
-  // itself; the button wins and nothing is remembered.
   function choose(newTab: boolean) {
     onChoose(newTab, remember && !newTab);
   }
 
-  // preventDefault stops the focused button from also firing its own click.
   function handleKeydown(e: KeyboardEvent) {
     const choice = tabOpenKeyChoice(e, e.target instanceof HTMLElement ? e.target : null);
     if (!choice) return;

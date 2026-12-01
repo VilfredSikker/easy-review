@@ -84,7 +84,6 @@ function githubEvents(gh: GithubStatusSnapshot): ActivityEvent[] {
   }
   gh.recent_reviews.forEach((r, i) => {
     const state = REVIEW_STATES[r.state];
-    // A PENDING review is the viewer's own unsubmitted draft: not activity yet.
     if (!state || !r.submitted_at) return;
     events.push({ kind: "review", key: `rev:${i}:${r.author}`, at: r.submitted_at, actor: r.author, state, body: r.body.trim() });
   });

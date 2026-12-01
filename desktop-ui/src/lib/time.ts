@@ -7,8 +7,6 @@ export function timeAgo(iso: string): string {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return iso;
 
-  // Clamp future timestamps to now — a negative duration would otherwise leak
-  // through the `< 60` branch as "just now" by accident; make it explicit.
   const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
   if (sec < 60) return "just now";
 

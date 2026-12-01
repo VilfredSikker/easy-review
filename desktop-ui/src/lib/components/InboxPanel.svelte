@@ -2,8 +2,6 @@
   import { app } from "$lib/stores/app.svelte";
   import { groupInboxThreads, isThreadUnread } from "$lib/inboxThreads";
 
-  // Counted per PR, like the Inbox page's rows, so the badge matches what the
-  // reader finds when they click through.
   const unreadPrs = $derived(
     groupInboxThreads(app.snapshot?.inbox_items ?? [], app.snapshot?.projects ?? []).filter(isThreadUnread)
       .length,

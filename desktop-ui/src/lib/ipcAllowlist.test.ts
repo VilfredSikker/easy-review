@@ -3,8 +3,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Registering a command in main.rs is not enough: Tauri's ACL rejects any
-// invoke missing from this allowlist with "<name> not allowed. Command not found".
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = join(here, "..");
 const desktopCrate = join(here, "../../../crates/er-desktop");
@@ -16,9 +14,6 @@ function allowedCommands(): Set<string> {
   return new Set([...block[1].matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]));
 }
 
-// The UI reaches commands through invoke, app.cmd and injected invoke
-// functions, so scanning call sites misses some. Every registered handler is
-// reachable from the webview, so the registered list is what must be allowed.
 function registeredCommands(): string[] {
   const main = readFileSync(join(desktopCrate, "src/main.rs"), "utf8");
   const block = main.match(/generate_handler!\[([\s\S]*?)\]/);

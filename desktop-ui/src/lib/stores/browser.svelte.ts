@@ -1,6 +1,3 @@
-// Browser pane state — backed by the active tab in `app.snapshot.browser`.
-// Annotations live in `app.snapshot.ui_annotations` (persisted via Tauri commands).
-
 import { app } from "./app.svelte";
 import { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath } from "./browserUrl";
 import type { UiDomContext } from "$lib/types";

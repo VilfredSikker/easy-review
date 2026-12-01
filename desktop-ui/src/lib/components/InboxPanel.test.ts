@@ -21,7 +21,6 @@ describe("InboxPanel nav row", () => {
 
 describe("InboxView", () => {
   it("keeps the open, read and clear commands reachable", () => {
-    // Tauri maps camelCase args to the command's snake_case `new_tab`.
     expect(view).toContain('app.cmd("open_inbox_item", { id: thread.latest.id, newTab })');
     expect(view).toContain('app.cmd("refresh_notifications")');
     expect(view).toContain('app.cmd("mark_inbox_items_read", { ids: thread.unreadIds })');

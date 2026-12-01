@@ -29,7 +29,6 @@
   const branch = $derived(app.snapshot?.branch ?? "");
 
   const xtermTheme = $derived(xtermThemeFor(themeByName(app.snapshot?.theme)));
-  // Re-theme a live terminal when the app theme changes.
   $effect(() => {
     if (term) term.options.theme = xtermTheme;
   });

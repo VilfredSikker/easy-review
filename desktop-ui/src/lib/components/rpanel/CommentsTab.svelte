@@ -38,8 +38,6 @@
 
   const { ai, currentFile }: Props = $props();
 
-  // The kind colours are theme tokens (ADR 0030): comment blue, question
-  // purple, note amber. One map so the chip and the row's edge always agree.
   const KIND_TEXT: Record<ThreadKind, string> = {
     comment: "text-comment bg-comment/14",
     question: "text-question bg-question/14",
@@ -54,11 +52,8 @@
   const files = $derived(app.snapshot?.files);
   const fileOrder = $derived((files ?? []).map((f) => f.path));
 
-  // Set from the Overview's reviewer popover. It narrows the counts too, so the
-  // chips describe the list on screen.
   const author = $derived(commentsAuthorFilter.authorFor(reviewPageTabKey(app.snapshot)));
   const threads = $derived(threadsByAuthor(panelThreads(ai?.threads, app.commentVisibility, files), author));
-  // Under an author filter the gap is that filter's doing, not resolved threads.
   const hiddenGithub = $derived(
     author
       ? 0
@@ -84,8 +79,6 @@
     }
   }
 
-  // Quick copy follows the kind filter, so what lands on the clipboard is the
-  // list on screen. Annotations ride along only under All, where they show.
   function quickCopy() {
     const kind = rightPanelFilters.kind;
     const opts: ExportOpts = {

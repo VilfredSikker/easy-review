@@ -63,8 +63,6 @@
     hovered = null;
   }
 
-  // Clear a stale preview if the marks list changes underneath it
-  // (diff refresh, query edit).
   $effect(() => {
     void marks;
     clearHoverTimer();

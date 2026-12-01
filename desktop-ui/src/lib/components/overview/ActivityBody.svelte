@@ -16,9 +16,6 @@
   let overflows = $state(false);
   let expanded = $state(false);
 
-  // Measured rather than guessed from the text: a deploy bot's one-line table
-  // and a reviewer's ten paragraphs are the same length in characters. The
-  // observer also catches images that load after the first paint.
   $effect(() => {
     const el = clip;
     if (!el || expanded) return;
@@ -46,8 +43,6 @@
 
 <style>
   .activity-body { min-width: 0; }
-  /* About twelve lines of comment text: enough to read a human reply whole,
-     short enough that a bot's deploy table does not push the composer away. */
   .activity-body.clipped { max-height: 240px; overflow: hidden; }
   .activity-body.faded { mask-image: linear-gradient(to bottom, black 70%, transparent); }
 </style>

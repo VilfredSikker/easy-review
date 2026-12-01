@@ -1,5 +1,3 @@
-/// What a keydown in the command palette asks for. Every intent but `none`
-/// means the palette consumed the key, so the caller prevents the default.
 export type PaletteKeyIntent =
   | "none"
   | "swallow"
@@ -51,8 +49,6 @@ function escapeIntent(ctx: PaletteKeyContext): PaletteKeyIntent {
   return "leave";
 }
 
-/// Arrow keys that walk the submenu tree; they belong to the search field
-/// while it has focus.
 function treeIntent(e: PaletteKey, ctx: PaletteKeyContext): PaletteKeyIntent | null {
   if (ctx.searchFocused) return null;
   if (e.key === "ArrowLeft" && ctx.inSubmenu) return "back";
@@ -65,7 +61,6 @@ function quickIntent(e: PaletteKey, ctx: PaletteKeyContext): PaletteKeyIntent {
   if (action === "search") return "focus-search";
   if (action === "letter") return "letter";
   const unchorded = !e.metaKey && !e.ctrlKey && !e.altKey;
-  // Outside the search field, stray typing must not reach the page behind.
   if (!ctx.searchFocused && unchorded && (e.key.length === 1 || e.key === "Backspace")) {
     return "swallow";
   }
@@ -81,8 +76,6 @@ export function paletteKeyIntent(e: PaletteKey, ctx: PaletteKeyContext): Palette
   return quickIntent(e, ctx);
 }
 
-/// Single-letter keybinds for the items in view, lower-cased; a later item
-/// with the same letter wins.
 export function keybindIndex<T extends { kbd?: string }>(items: readonly T[]): Map<string, T> {
   const m = new Map<string, T>();
   for (const item of items) {
@@ -91,8 +84,6 @@ export function keybindIndex<T extends { kbd?: string }>(items: readonly T[]): M
   return m;
 }
 
-/// Description for the "Validate / re-anchor" entry: what it would re-anchor,
-/// or why it cannot run.
 export function validateDescription(opts: {
   inScope: boolean;
   scopeDescription: string;

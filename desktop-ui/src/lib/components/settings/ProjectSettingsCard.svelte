@@ -15,7 +15,6 @@
 
   const { project, onpatch }: Props = $props();
 
-  // The engine's AUTO_TRIAGE_WHEN_OPTIONS; the labels say what each one waits for.
   const TRIAGE_WHEN: Record<string, string> = {
     "new-and-push": "New PRs and pushes",
     "new-only": "New PRs only",
@@ -28,7 +27,6 @@
   const ignoreGlobs = $derived(project.review_ignore_globs ?? []);
   const autoTriage = $derived(project.auto_triage ?? false);
 
-  // Editable draft; resets whenever the saved value changes.
   let maxDiffInput = $derived(maxDiffKb === 0 ? "" : String(maxDiffKb));
 
   function commitMaxDiff() {

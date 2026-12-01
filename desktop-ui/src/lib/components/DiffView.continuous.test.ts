@@ -62,7 +62,7 @@ describe("continuous-scroll snapshot contract", () => {
       files: [
         makeFile("a.ts", [hunk(1), hunk(20)]),
         makeFile("b.ts", [hunk(5)]),
-        makeFile("vendored.lock", [], true), // compacted, no hunks is allowed
+        makeFile("vendored.lock", [], true),
         { ...makeFile("huge.ts", [], false), is_lazy_stub: true },
       ],
       selected_file: 0,
@@ -79,9 +79,6 @@ describe("continuous-scroll snapshot contract", () => {
 
   // eslint-disable-next-line no-template-curly-in-string -- the test name quotes the id format
   it("uses an anchor id of `file-${path}` for FileTree → DiffView scroll-to", () => {
-    // FileTree.svelte calls getElementById(`file-${file.path}`). The contract
-    // is: every rendered <section> in DiffView must use this exact id format.
-    // Encoded here so a rename of either side fails the test.
     const f = makeFile("src/foo.ts", [hunk(1)]);
     expect(`file-${f.path}`).toBe("file-src/foo.ts");
   });
@@ -118,9 +115,6 @@ describe("fixture sanity (compile-time check that the snapshot type still matche
   it("can construct a 3-file continuous snapshot", () => {
     const files = [fileMediaCombobox, fileVariantWarningCopy, fileExperimentTemplate];
     expect(files.length).toBe(3);
-    // The fixture's variant/template files don't ship hunks by default — the
-    // story uses synthetic hunks; this test just confirms paths are unique
-    // (the {#each ... (file.path)} key requires that).
     const paths = new Set(files.map((f) => f.path));
     expect(paths.size).toBe(3);
   });

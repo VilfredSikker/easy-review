@@ -73,8 +73,6 @@ export class ImagePreviewCache {
     if (pending) return pending;
     const key = JSON.stringify([file.path, previewKey]);
     const cached = this.results.get(key);
-    // An error can come from the context moving under the request, so it is
-    // only reused for the context it was raised in.
     if (cached && !retry && (cached.state.status === 'ready' || cached.context === context)) {
       return Promise.resolve(cached.state);
     }
@@ -97,7 +95,6 @@ export class ImagePreviewCache {
     } catch (error) {
       if (generation !== this.generation) return null;
       const state: ImagePreviewState = { status: 'error', message: String(error) };
-      // A request that lost a race with a newer context must not hide its result.
       return this.results.get(key)?.state.status === 'ready' ? state : this.store(key, context, state);
     }
   }
@@ -107,7 +104,6 @@ export class ImagePreviewCache {
     const bytes = state.status === 'ready' ? (state.before?.length ?? 0) + (state.after?.length ?? 0) : 0;
     this.results.set(key, { context, state, bytes });
     this.bytes += bytes;
-    // The newest entry always stays, even alone over budget: its row is waiting for it.
     while (this.results.size > 1 && (this.results.size > CACHE_LIMIT || this.bytes > this.byteBudget)) {
       const oldest = this.results.keys().next().value;
       if (oldest === undefined) break;
@@ -133,8 +129,6 @@ export function imagePanes(
   if (before) return [{ label: 'Deleted', src: before, note: '' }];
   if (!after) return [];
   if (status === 'added') return [{ label: 'Added', src: after, note: '' }];
-  // A remote review or unfetched base cannot read the old blob. Saying so
-  // keeps a changed image from reading as a new one.
   const changed = status === 'modified' || status === 'renamed';
   return [{ label: 'After', src: after, note: changed ? 'Before unavailable' : '' }];
 }

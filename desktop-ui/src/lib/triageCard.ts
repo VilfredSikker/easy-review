@@ -162,8 +162,6 @@ export function followUpFor(triage: TriageSnapshot, scope: string): FollowUp | n
     case "general":
       return { kind: "command", command: "run_ai_review", args: { scope } };
     case "expert": {
-      // An expert verdict with no named expert still needs a reviewer; security
-      // is the lens the triage prompt weights most.
       const kinds =
         triage.experts.length > 0
           ? triage.experts.map((id) => `expert:${id}`)
@@ -225,7 +223,6 @@ export function previewLine(text: string): string {
 const HOLD = String.fromCharCode(0xe000);
 
 function stripInline(raw: string): string {
-  // Code spans keep their text verbatim: `src/**/*.ts` must not lose its stars.
   const code: string[] = [];
   const held = raw.replace(/`([^`]*)`/g, (_, span: string) => `${HOLD}${code.push(span) - 1}${HOLD}`);
   const stripped = held
@@ -233,7 +230,6 @@ function stripInline(raw: string): string {
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/[`*]/g, "");
-  // Every held span is HOLD index HOLD, so the odd parts of a split are indices.
   return stripped
     .split(HOLD)
     .map((part, i) => (i % 2 === 1 ? (code[Number(part)] ?? "") : part))

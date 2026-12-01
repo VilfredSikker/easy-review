@@ -34,8 +34,6 @@
 
   let railEl: HTMLElement | null = $state(null);
 
-  // Scroll-spy moves the active pillar as the column scrolls; keep it in view
-  // when the accordion is taller than the rail.
   $effect(() => {
     const id = activePillarId;
     if (!railEl || id === null) return;
@@ -81,15 +79,10 @@
     <span><kbd>r</kbd> mark reviewed</span>
   </div>
 </aside>
-<!-- A sibling, not a child: the rail scrolls and clips, and the ruler's
-     popover must open over the column. It takes its own strip between rail
-     and column, so its ticks never sit on the column's code. -->
 {#if rulerPillars && rulerFiles}
   <TourRuler pillars={rulerPillars} files={rulerFiles} {currentPath} onGoto={onjump} />
 {/if}
 
-<!-- Two sibling buttons, as in the file rail: the checkbox toggles reviewed,
-     the rest of the row jumps, and neither wraps the other. -->
 {#snippet fileRow(row: RailFile)}
   {@const f = row.file}
   {@const short = shortFileName(baseName(f.path))}

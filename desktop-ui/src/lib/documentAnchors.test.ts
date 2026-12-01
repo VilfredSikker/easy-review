@@ -4,13 +4,13 @@ import { documentTextBlocks, type DocumentBlock } from "./documentPreview";
 import type { FileSnapshot, LineSnapshot, ThreadSnapshot } from "./types";
 
 const SOURCE = [
-  "# Design", //                                   1
-  "", //                                           2
-  "The cache keeps **every** entry until the", //  3
-  "process exits, which is fine for a CLI.", //    4
-  "", //                                           5
-  "- first item", //                               6
-  "- second [link](https://x.dev) item", //        7
+  "# Design",
+  "",
+  "The cache keeps **every** entry until the",
+  "process exits, which is fine for a CLI.",
+  "",
+  "- first item",
+  "- second [link](https://x.dev) item",
 ].join("\n");
 
 describe("quoteSourceLines", () => {

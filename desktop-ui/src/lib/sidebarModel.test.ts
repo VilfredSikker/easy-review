@@ -17,7 +17,6 @@ describe("projectColorVar", () => {
 
 describe("projectTileInk", () => {
   test("monogram clears 4.5:1 on every series swatch in every theme", () => {
-    // One name per series slot, so every swatch is exercised.
     const names = new Map<number, string>();
     for (let i = 0; names.size < 6; i++) names.set(projectColorIndex(`p${i}`), `p${i}`);
     for (const theme of APP_THEMES) {

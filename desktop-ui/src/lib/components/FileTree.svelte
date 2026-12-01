@@ -40,8 +40,6 @@
     onPickerEnter,
   }: Props = $props();
 
-  // The design puts the local scope at the top of the rail, above the filter.
-  // Same test as ScopeSegment's own, so its padding goes with it.
   const rail = railView();
   const showScope = $derived(!pickerMode && rail.scopes.length > 1 && !rail.isPr);
 
@@ -49,11 +47,6 @@
 
   /** Accurate tooltip for the annotation badge — breaks out comments / questions
    *  / findings so a question never reads as a "comment". */
-  /// Findings the confidence gate is holding back, per file.
-  ///
-  /// The backend's `finding_count` is every active finding; the gate is the
-  /// reader's, so only the client can say how many it is hiding. A count that
-  /// silently shrinks is how a filter stops being trusted.
   const hiddenFindings = $derived(
     hiddenFindingCounts(app.snapshot?.ai, (fallback) => findingsVisibility.minTrust(fallback)),
   );
@@ -74,7 +67,6 @@
     return parts.join(" · ");
   }
 
-  // ── Filter input state ────────────────────────────────────────────────────
   let filterDraft = $state("");
   let inputFocused = $state(false);
 
@@ -151,9 +143,6 @@
     }, DEBOUNCE_MS);
   }
 
-  // Blur hides the list after a delay so a suggestion's mousedown lands first.
-  // Refocusing inside that window must cancel it, or the list vanishes while
-  // the input still has focus and the arrows move a highlight nobody can see.
   let blurTimer: ReturnType<typeof setTimeout> | null = null;
 
   function onFilterFocus() {
@@ -183,7 +172,6 @@
       else applyFilter(filterDraft);
       inputEl?.blur();
     } else if (e.key === "Escape" && highlight >= 0) {
-      // First Escape leaves the list; the next one clears the filter.
       e.preventDefault();
       highlight = -1;
     } else if (e.key === "Escape") {
@@ -207,7 +195,6 @@
     if (blurTimer !== null) clearTimeout(blurTimer);
   });
 
-  // ── Virtualization ────────────────────────────────────────────────────────
   const VIRTUALIZE_THRESHOLD = 1000;
   const ROW_HEIGHT = 28;
   let listEl: HTMLDivElement | null = $state(null);
@@ -397,10 +384,6 @@
         />
         <span class="kbd">/</span>
       </div>
-      <!-- Quick filters render in normal flow ABOVE the results: all of them
-           while the query is empty, only matching kinds while typing `kind:`,
-           none otherwise — so the live matching files below stay visible rather
-           than sitting under a dropdown. -->
       {#if !pickerMode && inputFocused && suggestions.length > 0}
         <div
           class="mt-1.5 grid p-1 rounded-lg border border-hairline bg-card shadow-lg max-h-48 overflow-y-auto"
@@ -444,7 +427,6 @@
   {/if}
 
   {#if !pickerMode && snapshot && snapshot.total_count > 0}
-    <!-- Review progress meter: single fill (O(1) DOM regardless of file count) -->
     <div class="px-3 pb-1.5 shrink-0">
       <div class="h-[3px] rounded-[2px] overflow-hidden" style="background: color-mix(in srgb, var(--color-fg) 6%, transparent)">
         <div

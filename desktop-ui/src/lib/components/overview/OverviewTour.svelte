@@ -44,8 +44,6 @@
     if (app.snapshot?.mode !== "tour") await app.cmd("set_mode", { mode: "tour" });
     const first = p.files[0]?.path;
     if (!first || app.snapshot?.mode !== "tour") return;
-    // One flush mounts the diff and runs its mode-change scroll restore; the
-    // second lets that restore's deferred write land before ours.
     await tick();
     await tick();
     await diffNav.scrollToFile(first);

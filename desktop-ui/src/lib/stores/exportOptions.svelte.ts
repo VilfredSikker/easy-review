@@ -1,11 +1,3 @@
-// What an export carries. One store, so the Export page, quick copy and every
-// other "Copy export" entry point produce the same markdown.
-//
-// Category toggles and Only unresolved are a per-viewer preference in
-// localStorage — never repo-local config (ADR 0005). Per-item exclusions stay
-// in memory: item ids belong to one review, so a remembered exclusion would
-// silently drop an item from a review nobody has looked at yet.
-
 import { invoke } from "@tauri-apps/api/core";
 import { copyToClipboard } from "$lib/clipboard";
 import {
@@ -48,8 +40,6 @@ class ExportOptionsStore {
   readonly items = $derived(collectExportItems(app.snapshot?.ai));
   readonly excluded = $derived(this.excludedByTab[exportTabKey(app.snapshot)] ?? NO_EXCLUSIONS);
   readonly current: ExportOpts = $derived(buildExportOpts(this.prefs, this.items, this.excluded));
-  // The last markdown rendered for these options on this tab. The count is
-  // read from it because the snapshot does not list every exported item.
   private rendered = $state<{ key: string; body: string } | null>(null);
   private readonly renderKey = $derived(JSON.stringify([exportTabKey(app.snapshot), this.current]));
   /** Null until the current options have been rendered once. */
@@ -83,7 +73,6 @@ class ExportOptionsStore {
     const key = exportTabKey(app.snapshot);
     const ids = [...this.excluded];
     const next = this.excluded.has(id) ? ids.filter((x) => x !== id) : [...ids, id];
-    // Replaced, never mutated: the record swap is what the deriveds track.
     this.excludedByTab = { ...this.excludedByTab, [key]: new Set(next) };
   }
 

@@ -13,8 +13,6 @@
 
   const { taskId, task = null }: Props = $props();
 
-  // The snapshot tail is ~40 lines and only refreshes with the snapshot, so it
-  // seeds the view and the poll below keeps it live.
   let logLines = $derived<AgentLogEntry[]>(task?.recent_log ?? []);
   let logContainer = $state<HTMLDivElement | null>(null);
   let stickToBottom = $state(true);

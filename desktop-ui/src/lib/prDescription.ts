@@ -62,7 +62,6 @@ export function imageRoute(src: string): "github" | "direct" | "blocked" {
   return "direct";
 }
 
-// The workers' Shiki bundle; a fence tagged with anything else stays plain.
 const SHIKI_LANGS = new Set([
   "typescript", "tsx", "javascript", "jsx", "rust", "python", "svelte", "html", "css", "json",
   "toml", "yaml", "markdown", "bash", "sql", "go", "mdx", "scss", "jsonc",
@@ -94,7 +93,6 @@ const parser = new Marked({
   async: false,
   extensions: [
     {
-      // GitHub's `> [!WARNING]` callouts; a plain blockquote otherwise.
       name: "alert",
       level: "block",
       start: (src) => /^ {0,3}> ?\[!/m.exec(src)?.index,
@@ -117,7 +115,6 @@ const parser = new Marked({
         return m ? m.index + m[1].length : undefined;
       },
       tokenizer(src) {
-        // A link inside link text would nest anchors.
         if (this.lexer.state.inLink) return undefined;
         const m = MENTION_RE.exec(src);
         if (!m) return undefined;
@@ -132,7 +129,6 @@ const parser = new Marked({
       },
     },
     {
-      // `#12` and `owner/repo#12`, linked the way GitHub links them.
       name: "ghref",
       level: "inline",
       start(src) {
@@ -154,8 +150,6 @@ const parser = new Marked({
     },
   ],
   renderer: {
-    // Bots hide bookkeeping in comments (`<!-- linear-linkback -->`). DOMPurify
-    // drops them too; doing it here keeps the unsanitized HTML honest for tests.
     html({ text }) {
       return text.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
     },
@@ -176,7 +170,6 @@ const parser = new Marked({
     table(token) {
       const header = `<tr>${token.header.map((cell) => this.tablecell(cell)).join("")}</tr>`;
       const rows = token.rows.map((row) => `<tr>${row.map((cell) => this.tablecell(cell)).join("")}</tr>`).join("");
-      // The wrapper scrolls; a wide table never widens the page.
       return `<div class="md-table-wrap"><table><thead>${header}</thead>${rows ? `<tbody>${rows}</tbody>` : ""}</table></div>\n`;
     },
     image({ href, text, title }) {
@@ -278,9 +271,6 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
     anchor.setAttribute("target", "_blank");
     const ref = tabRef(anchor, href);
     if (!ref) continue;
-    // The app's external-link guard (a document capture listener) sends every
-    // `a[href]` to the system browser before this component sees the click, so
-    // a link that should open a tab carries its URL in data attributes instead.
     anchor.removeAttribute("href");
     anchor.removeAttribute("target");
     anchor.dataset.erRef = `${ref.owner}/${ref.repo}#${ref.number}`;
@@ -290,9 +280,6 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
     anchor.setAttribute("tabindex", "0");
   }
 
-  // A table written as raw HTML (bots post these) never went through the
-  // `table` renderer; it gets the same scrolling wrapper so it cannot widen
-  // the column it sits in.
   for (const table of fragment.querySelectorAll("table")) {
     if (table.parentElement?.classList.contains("md-table-wrap")) continue;
     const wrap = document.createElement("div");
@@ -301,7 +288,6 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
     wrap.append(table);
   }
 
-  // <picture> sources would let the browser pick an unchecked URL.
   for (const source of fragment.querySelectorAll("source")) source.remove();
 
   for (const image of fragment.querySelectorAll("img")) {

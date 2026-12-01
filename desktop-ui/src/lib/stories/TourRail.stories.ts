@@ -23,7 +23,6 @@ const files = [
   fileMediaCombobox,
 ];
 
-// The first pillar also owns the migration, so the rail shows a timestamped name.
 const pillars: PillarSnapshot[] = tourPillarsFixture.map((p, i) =>
   i === 0 ? { ...p, files: [{ path: migrationFile.path, reason: "", findingIds: [] }, ...p.files], totalCount: 3 } : p,
 );

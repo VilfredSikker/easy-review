@@ -12,7 +12,6 @@
     staged: "Staged",
   };
 
-  // One option is no choice, and the PR diff view has no working tree to scope.
   const visible = $derived(view.scopes.length > 1 && !view.isPr);
 
   const pressed = $derived(pressedScope(view.mode));

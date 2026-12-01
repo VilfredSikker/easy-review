@@ -15,9 +15,6 @@ export type MergedReply = {
   deletable?: boolean;
 };
 
-/// A finding's replies live in two places: responses stored on the finding
-/// and replies on a legacy thread. The same reply can appear in both, so the
-/// first copy wins, and the result is ordered by timestamp.
 export function mergeFindingReplies(
   finding: FlatFinding,
   thread: ThreadSnapshot | null,

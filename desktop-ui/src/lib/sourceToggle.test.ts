@@ -39,15 +39,11 @@ describe("sourceToggleState", () => {
     expect(s.localReason).toBe("Remote PR: no local checkout");
   });
 
-  // A branch view with no PR diffs the branch ref against its base, which
-  // needs no worktree.
   test("keeps Local Branch on a branch tab without a PR or a checkout", () => {
     const s = sourceToggleState({ prNumber: null, tabKind: "local_branch", localBranchCheckedOut: false });
     expect(s.localAvailable).toBe(true);
   });
 
-  // With a PR and no checkout, Branch mode loads `gh pr diff` — the same diff
-  // as PR Diff — so Local has nothing of its own to show.
   test("disables Local Branch on a PR branch tab that is not checked out", () => {
     const s = sourceToggleState({ prNumber: 7, tabKind: "local_branch", localBranchCheckedOut: false });
     expect(s.localAvailable).toBe(false);

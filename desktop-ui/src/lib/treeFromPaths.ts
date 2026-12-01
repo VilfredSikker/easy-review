@@ -46,7 +46,6 @@ export function formatFolderLabel(parts: string[]): string {
  * set so the caller can apply `pl-{depth*4}` (or similar) indentation.
  */
 function _buildTree(files: FileSnapshot[]): TreeNode[] {
-  // 1. Build a nested map of folders + files.
   const root: MutableFolder = { name: "", fullPath: "", children: new Map() };
 
   for (const file of files) {
@@ -71,11 +70,9 @@ function _buildTree(files: FileSnapshot[]): TreeNode[] {
     });
   }
 
-  // 2. Walk the tree in pre-order, collapsing single-child folder chains.
   const out: TreeNode[] = [];
 
   const walk = (folder: MutableFolder, depth: number) => {
-    // Sort: folders before files, then alphabetically.
     const entries = [...folder.children.values()].sort((a, b) => {
       const aFolder = isFolder(a);
       const bFolder = isFolder(b);
@@ -85,7 +82,6 @@ function _buildTree(files: FileSnapshot[]): TreeNode[] {
 
     for (const entry of entries) {
       if (isFolder(entry)) {
-        // Collapse single-child folder chains.
         const parts: string[] = [entry.name];
         let cur: MutableFolder = entry;
         while (cur.children.size === 1) {

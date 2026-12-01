@@ -1,8 +1,6 @@
 import { app } from "$lib/stores/app.svelte";
 import { commentAutoPullKey } from "$lib/prUrl";
 
-// Keys already pulled this session. Module-level so remounting the panel (it
-// is keyed on the view identity) does not pull the same PR's comments again.
 // eslint-disable-next-line svelte/prefer-svelte-reactivity -- once-per-PR cache, never read reactively
 const pulledKeys = new Set<string>();
 const MAX_KEYS = 128;
@@ -30,8 +28,6 @@ export function useCommentAutoPull(): void {
     inFlight = key;
     void (async () => {
       await app.cmd("pull_github_comments");
-      // A tab switch mid-pull means the result belongs to another view; leave
-      // the key unremembered so this PR pulls again when it comes back.
       if (!app.pendingTabSwitch && commentAutoPullKey(app.snapshot) === key) remember(key);
       if (inFlight === key) inFlight = null;
     })();

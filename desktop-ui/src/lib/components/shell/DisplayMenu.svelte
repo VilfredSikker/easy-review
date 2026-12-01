@@ -25,7 +25,6 @@
   const vis = $derived(app.commentVisibility);
   const commentFilters = $derived(commentFilterCounts(app.snapshot?.ai.threads, app.snapshot?.files));
 
-  // `d` toggles unified/split globally; the hint teaches it where it applies.
   const LAYOUT_ROWS = [
     { mode: "unified", label: "Unified", hint: "" },
     { mode: "split", label: "Split", hint: "d" },
@@ -74,7 +73,6 @@
     e.preventDefault();
     const list = items();
     if (list.length === 0) return;
-    // Nothing focused yet reads as "before the first row", so ↑ wraps to the last.
     const focused = list.indexOf(document.activeElement as HTMLElement);
     const at = focused < 0 && e.key === "ArrowUp" ? 0 : focused;
     const step: Record<string, number> = {
@@ -86,8 +84,6 @@
     list[(at + step[e.key] + list.length) % list.length]?.focus();
   }
 
-  // Capture phase, so Escape closes this menu and no global Escape binding
-  // acts on the same keypress.
   function onWindowKey(e: KeyboardEvent) {
     if (!open || e.key !== "Escape") return;
     e.preventDefault();

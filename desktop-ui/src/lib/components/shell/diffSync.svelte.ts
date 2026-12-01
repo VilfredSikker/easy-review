@@ -1,7 +1,5 @@
 import { app } from "$lib/stores/app.svelte";
 
-// One flag for the Stale pill and the stale banner, so a Sync started from
-// either spins both and neither can start a second fetch.
 let syncing = $state(false);
 
 export const diffSync = {

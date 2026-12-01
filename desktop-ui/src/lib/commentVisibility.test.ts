@@ -89,8 +89,6 @@ describe("visibleCommentThreads", () => {
   });
 
   it("prefers diff hunk threads over ai.threads so the panel matches inline", () => {
-    // Symptom: comments visible while scrolling the diff, empty Comments panel.
-    // Inline rows read hunk.threads; the panel must read the same copy.
     const aiStale = [
       thread({ id: "gh-1", kind: "comment", stale: true, resolved: false }),
       thread({ id: "gh-2", kind: "comment", stale: true, resolved: false }),
@@ -114,8 +112,6 @@ describe("visibleCommentThreads", () => {
 
 describe("unpushedLocalCommentThreads", () => {
   it("counts own unpushed comments, not GitHub threads already on the PR", () => {
-    // Symptom: Push as review showed "7 comments" when the user had 3 local
-    // drafts and 4 existing GitHub comments.
     const mixed = [
       thread({ id: "l1", kind: "comment", source: "local", synced: false }),
       thread({ id: "l2", kind: "comment", source: "local", synced: false }),
@@ -186,8 +182,6 @@ describe("hiddenCommentsHint", () => {
   });
 });
 
-// A `hideAll` stored by the old Comments panel, which the redesigned UI had no
-// control for: every annotation stayed hidden from the diff with no way back.
 const STUCK_HIDE_ALL = {
   ...DEFAULT_COMMENT_VISIBILITY,
   hideAll: true,
@@ -211,7 +205,6 @@ describe("toggleKindShown", () => {
     const next = { ...STUCK_HIDE_ALL, ...toggleKindShown(STUCK_HIDE_ALL, "hideComments") };
     expect(next.hideAll).toBe(false);
     expect(kindShown(next, "hideComments")).toBe(true);
-    // The other kinds were on underneath hideAll, so they come back too.
     expect(kindShown(next, "hideQuestions")).toBe(true);
   });
 

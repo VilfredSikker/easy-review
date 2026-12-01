@@ -6,8 +6,6 @@ let seen = $state<Record<number, string>>({});
  * Call when a tab becomes active.
  */
 function markSeen(idx: number, token: string) {
-  // No-op when unchanged so callers inside an $effect settle after one pass
-  // instead of re-triggering on every run (new object ref → infinite loop).
   if (seen[idx] === token) return;
   seen = { ...seen, [idx]: token };
 }

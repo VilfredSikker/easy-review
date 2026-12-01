@@ -65,9 +65,7 @@ export function threadActions(t: ThreadActionInput): ThreadActions {
 function primaryActions(t: ThreadActionInput): PrimaryAction[] {
   if (t.resolved) return ["reply"];
   if (t.kind === "comment") return ["reply", "resolve"];
-  // Promote-to-comment needs a diff line for GitHub to accept (ADR 0041).
   const promote: PrimaryAction[] = t.promoted || t.documentAnchored ? [] : ["promote"];
-  // A note is an instruction for a coding agent, so it can be handed to one.
   const agent: PrimaryAction[] = t.kind === "note" ? ["sendToAgent"] : [];
   return ["askAi", "elaborate", "reply", ...agent, ...promote, "delete"];
 }

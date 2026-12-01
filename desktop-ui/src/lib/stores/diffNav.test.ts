@@ -166,7 +166,6 @@ describe("diffNav store", () => {
     });
     await diffNav.scrollToThread("missing");
     expect(scrollToRow).not.toHaveBeenCalled();
-    // getElementById called for scroll + flash (same id).
     expect(doc.getElementById).toHaveBeenCalled();
     expect(doc.getElementById.mock.calls[0][0]).toBe("missing");
   });

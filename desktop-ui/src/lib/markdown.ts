@@ -72,8 +72,6 @@ function parseFence(lines: string[], start: number): BlockParse {
   return { node: { t: "code", lang, v: code.join("\n") }, next: i };
 }
 
-// GFM table: a row containing a pipe followed by a delimiter row whose
-// column count matches the header (else it's prose above a `---` rule).
 function parseTable(lines: string[], start: number): BlockParse {
   const line = lines[start];
   if (!line.includes("|") || start + 1 >= lines.length) return null;
@@ -163,14 +161,9 @@ function linkifyUrls(html: string): string {
   return html.replace(/(^|[^"=>\w])(https?:\/\/[^\s<]+)/g, (_full, pre: string, rawUrl: string) => {
     let url = rawUrl;
     let trail = "";
-    // Peel trailing characters that are unlikely to belong to the URL:
-    // sentence punctuation always, and a closing paren only when unbalanced
-    // (so URLs that legitimately contain `(...)` survive).
     for (;;) {
       const punct = url.match(/[.,;:!?]$/);
       if (punct) {
-        // Never strip the `;` that terminates an HTML entity (e.g. `&amp;`,
-        // `&gt;`, `&#39;`) produced by escaping — doing so corrupts the URL.
         if (punct[0] === ";" && /&(?:#x?)?\w+;$/.test(url)) break;
         trail = url.slice(-1) + trail;
         url = url.slice(0, -1);

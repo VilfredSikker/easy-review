@@ -103,15 +103,12 @@ function mkFile(path: string, hunks: HunkSnapshot[]): FileSnapshot {
   };
 }
 
-// ---- Fixtures ----
-
 const FILE = "src/foo.ts";
 
-// Hunk: new lines 10..14 (5 lines). Includes a del/add pair at new_num=11.
 const hunkLines: LineSnapshot[] = [
   mkLine({ kind: "context", old_num: 9, new_num: 10, text: "ctx" }),
-  mkLine({ kind: "del", old_num: 10, new_num: null, text: "old" }),       // del at old=10 (renders as 10)
-  mkLine({ kind: "add", old_num: null, new_num: 11, text: "new" }),       // add at new=11 (lineNum=11)
+  mkLine({ kind: "del", old_num: 10, new_num: null, text: "old" }),
+  mkLine({ kind: "add", old_num: null, new_num: 11, text: "new" }),
   mkLine({ kind: "context", old_num: 11, new_num: 12, text: "ctx2" }),
   mkLine({ kind: "add", old_num: null, new_num: 13, text: "added" }),
 ];
@@ -135,7 +132,7 @@ function buildFixture(): { ai: { threads: ThreadSnapshot[]; findings: FlatFindin
   const findings: FlatFinding[] = [
     mkFinding({ id: "f-line-12", file: FILE, line: 12, hunk_index: 0 }),
     mkFinding({ id: "f-line-13", file: FILE, line: 13, hunk_index: 0 }),
-    mkFinding({ id: "f-del-only", file: FILE, line: 10, hunk_index: 0 }), // del-only, no new_num match in hunk
+    mkFinding({ id: "f-del-only", file: FILE, line: 10, hunk_index: 0 }),
     mkFinding({ id: "f-hunk", file: FILE, line: null, hunk_index: 0 }),
     mkFinding({ id: "f-owned", file: FILE, line: 13, hunk_index: 0, thread_id: "tOwned" }),
     mkFinding({ id: "f-outside", file: FILE, line: 999, hunk_index: 0 }),
@@ -146,8 +143,6 @@ function buildFixture(): { ai: { threads: ThreadSnapshot[]; findings: FlatFindin
     files: [mkFile(FILE, [h])],
   };
 }
-
-// ---- Tests ----
 
 describe("findingsForDiff", () => {
   const active = mkFinding({ id: "active", file: FILE, line: 1 });
@@ -187,7 +182,6 @@ describe("findingsForDiff", () => {
 
     expect(findingsForDiff(graded, gated).map((f) => f.id)).toEqual(["tent"]);
 
-    // The open gate hides nothing.
     expect(findingsForDiff(graded, open).map((f) => f.id)).toEqual(["tent", "info"]);
   });
 
@@ -204,9 +198,9 @@ describe("buildAnnotationIndex", () => {
     const { ai, files } = buildFixture();
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
 
-    expect(idx.findingsByFileLine.get(`${FILE}:13`)?.length).toBe(2); // f-line-13, f-owned
+    expect(idx.findingsByFileLine.get(`${FILE}:13`)?.length).toBe(2);
     expect(idx.findingsByFileLine.get(`${FILE}:12`)?.length).toBe(1);
-    expect(idx.findingsByFile.get(FILE)?.length).toBe(1); // f-hunk
+    expect(idx.findingsByFile.get(FILE)?.length).toBe(1);
 
     expect(idx.threadMap.get("t1")?.line).toBe(13);
     expect(idx.threadMap.get("tOwned")?.id).toBe("tOwned");
@@ -301,8 +295,6 @@ describe("findingsForLine", () => {
   });
 
   it("skipDelDuplicate drops del-row findings when a matching new_num exists", () => {
-    // line 13 is added (kind=add). With skipDelDuplicate=true and hunk having a
-    // new_num=13 line, the candidates should be filtered out.
     const { ai, files } = buildFixture();
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
     const out = findingsForLine(hunkQuery(idx), 13, true);
@@ -324,8 +316,6 @@ describe("findingRendersInline", () => {
   });
 
   it("del-only finding (line not in new_num set) still renders inline at the del row", () => {
-    // Line 10 appears as del (old_num=10, kind=del). Since no add line has new_num=10,
-    // the suppression branch doesn't fire, so it renders.
     const { ai } = buildFixture();
     const f = ai.findings.find((x) => x.id === "f-del-only")!;
     expect(findingRendersInline(f, FILE, 0, hunkLines, "branch")).toBe(true);
@@ -358,8 +348,6 @@ describe("hunkLevelFindings", () => {
 
 describe("fallbackFindings", () => {
   it("returns line-anchored findings whose line is NOT rendered (e.g. outside hunk range)", () => {
-    // We need a finding inside the new_start..new_start+new_count range but not rendered.
-    // Build a small hunk that omits new_num=12 in lines.
     const sparseLines: LineSnapshot[] = [
       mkLine({ kind: "context", old_num: 9, new_num: 10, text: "" }),
       mkLine({ kind: "context", old_num: 12, new_num: 13, text: "" }),
@@ -381,7 +369,7 @@ describe("findingsForSplitRow", () => {
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
     const out = findingsForSplitRow(hunkQuery(idx), 13, 13);
     const ids = out.map((f) => f.id);
-    expect(ids).toEqual(["f-line-13", "f-owned"]); // each appears once
+    expect(ids).toEqual(["f-line-13", "f-owned"]);
   });
 });
 
@@ -391,7 +379,6 @@ describe("threadsForLine", () => {
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
 
     const all = threadsForLine(hunkQuery(idx), 13);
-    // baseThread (t1), resolvedThread (t2), staleThread (t3); tOwned excluded.
     expect(all.map((t) => t.id).sort()).toEqual(["t1", "t2", "t3"]);
 
     const hideResolved = threadsForLine(hunkQuery(idx, { ...VIS_OFF, hideResolved: true }), 13);
@@ -503,7 +490,7 @@ describe("fallbackThreadsForHunk", () => {
   it("returns visible threads not anchored to any rendered line", () => {
     const { ai, files } = buildFixture();
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
-    const rendered = new Set<number>([13]); // t1/t2/t3 match line 13
+    const rendered = new Set<number>([13]);
     const out = fallbackThreadsForHunk(hunkQuery(idx), rendered);
     expect(out.map((t) => t.id)).toEqual(["t4"]);
   });

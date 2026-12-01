@@ -41,7 +41,6 @@
 
   const isQuestion = $derived(thread.kind === "question");
   const isNote = $derived(thread.kind === "note");
-  // Questions and notes are private, local-only, yellow-accented.
   const isLocal = $derived(isQuestion || isNote);
   const isPromoted = $derived(thread.promoted_to != null);
 
@@ -78,9 +77,6 @@
     return "bg-add-fg text-on-accent";
   }
 
-  // Native confirm() is a no-op in the Tauri webview (returns false, shows no
-  // dialog), which silently aborted deletes of threads with replies. Use an
-  // inline two-step confirm instead; the backend cascade-deletes root + replies.
   let confirmingDelete = $state(false);
   const deleteTitle = $derived.by(() => {
     if (confirmingDelete) return "Click again to confirm — deletes root + all replies";
@@ -89,8 +85,6 @@
   let confirmDeleteTimer: ReturnType<typeof setTimeout> | undefined;
 
   function deleteThread() {
-    // Guard before touching the confirm state: a blocked paint must not eat
-    // the user's confirm click.
     if (!app.canPaintOptimistic()) return app.explainPaintBlocked("delete_thread");
     if (thread.replies.length > 0 && !confirmingDelete) {
       confirmingDelete = true;
@@ -116,10 +110,6 @@
     draft.showReply = false;
   }
 
-  // Post-then-ask is one gesture: the AI answers the thread as it stands after
-  // the reply lands, so the two commands must run in order. reply_to_thread is
-  // optimistic and rolls back on failure without throwing, so whether the
-  // reply landed is read off the snapshot once the write settles.
   async function replyAndAskAi() {
     const text = draft.replyText.trim();
     if (!text) return;
@@ -130,7 +120,6 @@
     draft.showReply = false;
     await posted;
     if (ownReplyCount(app.snapshot, thread.id, text) <= before) {
-      // Give the text back for a retry unless the reviewer has started anew.
       if (!draft.replyText) {
         draft.replyText = text;
         draft.showReply = true;
@@ -162,8 +151,6 @@
     void app.cmd("promote_to_note", { id: thread.id, body: buildPromoteBody() });
   }
 
-  // One click: an empty prompt makes the backend answer with the kind's own
-  // prompt. Typed context goes through the reply box's Ask AI instead.
   async function askAi() {
     await app.cmd("ask_ai", { threadId: thread.id, prompt: "" });
   }
@@ -280,7 +267,6 @@
   style="--kc: {kindChip.color}; box-shadow: inset 3px 0 0 var(--kc);"
   class="{variant === 'panel' ? '' : 'my-3'} grid gap-1.5 rounded-[9px] px-3 py-2.5 font-sans border border-border bg-card scroll-mt-16 min-w-0 max-w-full {thread.stale || thread.resolved ? 'opacity-60' : ''}"
 >
-  <!-- Header -->
   <div class="flex items-center gap-2 flex-wrap text-xs">
     <span
       class="text-[10.5px] font-semibold px-1.5 leading-[17px] rounded"
@@ -319,12 +305,10 @@
     </span>
   </div>
 
-  <!-- Root message -->
   <div class="annotation-body-scroll">
     <MarkdownText text={thread.root.body_markdown} className="text-sm text-fg-2 leading-[1.55]" />
   </div>
 
-  <!-- Replies -->
   {#each thread.replies as reply, i (i)}
     <div
       class="group/row grid grid-cols-[18px_minmax(0,1fr)] gap-2 pt-2 border-t border-hairline {reply.kind === 'ai' ? '-mx-3 px-3 pb-0.5' : ''}"
@@ -359,7 +343,6 @@
     </div>
   {/each}
 
-  <!-- Reply box: roots only (ADR 0008). -->
   {#if draft.showReply}
     <form
       class="flex gap-1.5"
@@ -390,7 +373,6 @@
     </form>
   {/if}
 
-  <!-- Actions -->
   <div class="flex items-center gap-0.5 flex-wrap -mx-1.5 text-xs">
     {#if thread.resolved}
       <span class="px-1.5 text-fg-3">Resolved</span>

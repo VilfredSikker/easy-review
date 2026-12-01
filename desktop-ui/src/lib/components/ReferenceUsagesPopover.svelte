@@ -62,8 +62,6 @@
   /** Flat indices with their context lines expanded inline. */
   let expanded = $state(new Set<number>());
 
-  // Reset keyboard selection and expansion whenever the identifier (and thus
-  // the list) changes.
   $effect(() => {
     void identifier;
     selectedIdx = 0;
@@ -97,10 +95,6 @@
   function jump(i: number): void {
     const u = flat[i];
     if (!u) return;
-    // Close FIRST so the popover unmount flushes with the jump's scroll in
-    // one render pass, exactly like a ruler-mark click (which has no popover
-    // to remove). The jump itself is the same shared call both entry points
-    // bind — identical scroll centering and `.flash` ring.
     refHighlight.closePopover();
     onJump(u);
   }
@@ -109,9 +103,6 @@
     if (flat.length === 0) return;
     selectedIdx = Math.max(0, Math.min(flat.length - 1, selectedIdx + delta));
     await tick();
-    // `inline: "nearest"` keeps the user's horizontal scroll position: rows
-    // span the full content width, so an already-visible row never yanks
-    // scrollLeft back while arrowing through the list.
     el?.querySelector(`[data-usage-idx="${selectedIdx}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
@@ -131,11 +122,6 @@
     return out;
   }
 
-  // Keyboard navigation while open. The global capture handler in keyboard.ts
-  // owns Esc (popover-close precedence); arrows/Enter are unclaimed there.
-  // Keys typed into an input (e.g. the Cmd+F search bar, which can be open at
-  // the same time as the popover) belong to that field, not to popover nav;
-  // keys pressed while the diff is hidden belong to the page on screen.
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
@@ -155,8 +141,6 @@
     return () => window.removeEventListener("keydown", onKeydown);
   });
 
-  // Click-outside closes. The opening click's mousedown happened before this
-  // effect mounts, so the popover never closes itself on open.
   $effect(() => {
     function onDocMouseDown(e: MouseEvent) {
       if (el && e.target instanceof Node && el.contains(e.target)) return;
@@ -184,10 +168,6 @@
     </span>
   </div>
 
-  <!-- Both-axes scroll container: vertical for the capped list, horizontal for
-       unwrappable single-line content (file paths, code previews). The inner
-       `min-w-full w-max` wrapper sizes to the widest line so hover/selection
-       backgrounds span the full scrollable width instead of clipping. -->
   <div class="overflow-auto max-h-[320px] py-1">
     <div class="min-w-full w-max">
     {#if flat.length === 0}

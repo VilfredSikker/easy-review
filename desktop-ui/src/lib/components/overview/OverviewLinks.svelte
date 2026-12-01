@@ -64,8 +64,6 @@
     }
   }
 
-  // Glyph and colour say what kind of place the link goes; the colour is a
-  // theme token (ADR 0030), tinted for the tile behind it.
   const KIND_ICON: Record<PrLinkKind, { glyph: string; tone: string }> = {
     preview: { glyph: "▲", tone: "var(--color-fg)" },
     linear: { glyph: "◐", tone: "var(--color-periwinkle)" },

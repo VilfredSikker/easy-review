@@ -1,6 +1,3 @@
-// Persisted order for sidebar sections within a project. Global — one order
-// applies to all projects. Stored in localStorage like other UI prefs.
-
 const STORAGE_KEY = "sidebarSectionOrder";
 
 export type SidebarSection =
@@ -30,7 +27,6 @@ function loadInitial(): SidebarSection[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [...DEFAULT_ORDER];
     const filtered = parsed.filter((s: string) => VALID.has(s));
-    // Add any missing sections (forward-compat if new sections are added)
     for (const s of DEFAULT_ORDER) {
       if (!filtered.includes(s)) filtered.push(s);
     }

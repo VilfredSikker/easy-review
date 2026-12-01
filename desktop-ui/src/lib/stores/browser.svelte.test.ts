@@ -15,7 +15,6 @@ import {
 describe("defaultDevUrl", () => {
   it("falls back to the vite dev port when nothing is known", async () => {
     expect(await defaultDevUrl()).toBe(DEFAULT_DEV_URL);
-    // No Tauri runtime in unit tests — `invoke` rejects, so we fall back.
     expect(await defaultDevUrl("/tmp/some-repo")).toBe(DEFAULT_DEV_URL);
   });
 

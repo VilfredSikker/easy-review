@@ -47,7 +47,6 @@ export function sideBlockSpans(
     const raw = newSideLine(rows[i], file);
     if (raw === null) continue;
     const line = raw.new_num ?? 0;
-    // New-side line numbers only grow down the file, so one forward walk does.
     while (blockIdx < blocks.length && blocks[blockIdx].endLine < line) blockIdx++;
     const block = blocks[blockIdx];
     if (!block || block.startLine > line) continue;

@@ -27,8 +27,6 @@ export interface UnifiedPair {
   partner: LineSnapshot | null;
 }
 
-// ---------------- Legacy per-file model ----------------
-
 export type FlatRow =
   | { type: "hunk-header"; hunkIdx: number; height: number }
   | { type: "content"; hunkIdx: number; rowIdx: number; height: number };
@@ -157,8 +155,6 @@ export function getFileRenderModel(file: FileSnapshot): FileRenderModel {
   _legacyCache.set(key, model);
   return model;
 }
-
-// ---------------- Flat cross-file row block ----------------
 
 export type CrossFileFlatRow =
   | {
@@ -393,19 +389,17 @@ const ANNOTATION_BODY_MAX_PX = 192;
 
 export function estimateThreadHeight(thread: ThreadSnapshot, bodyCols = 80): number {
   const cols = bodyCols > 0 ? bodyCols : 80;
-  let h = 48; // header
+  let h = 48;
   const messages: Array<{ body_markdown: string }> = [thread.root, ...thread.replies];
   for (const m of messages) {
     const body = m.body_markdown ?? "";
     const bodyH = Math.min(ANNOTATION_BODY_MAX_PX, Math.ceil(body.length / cols) * 20);
     h += 24 + bodyH + 12;
   }
-  // composer_open not present on ThreadSnapshot — composer state lives outside the model.
-  // promoted_to !== null means promoted to a GitHub comment → "Promoted" badge in place of reply footer.
   if (thread.promoted_to !== null && thread.promoted_to !== undefined) {
     h += 20;
   } else {
-    h += 32; // reply footer
+    h += 32;
   }
   return h;
 }
@@ -475,12 +469,6 @@ export function filesRenderFingerprint(files: FileSnapshot[]): string {
     .join("|");
 }
 
-// Per-file block cache keyed by path (NOT by FileSnapshot object identity —
-// every poll deserializes fresh objects, so a WeakMap key would miss on every
-// snapshot and rebuild all blocks whenever any one file changed). The inner
-// modelKey carries the content hash + render inputs, so a stale entry can
-// never be returned; pruned against the current file list in
-// getCrossFileModel.
 const _blockCache = new Map<string, Map<string, FileBlock>>();
 const BLOCK_CACHE_PER_PATH = 3;
 
@@ -723,7 +711,6 @@ function pushSplitRow(b: HunkBuild, r: SplitRow, splitRowIdx: number): void {
     filePath: b.filePath,
     hunkIdx: b.hunkIdx,
     splitRowIdx,
-    // Sides wrap independently; the row is as tall as the taller side.
     height: Math.max(sideHeight(r.left, b.wrapCols), sideHeight(r.right, b.wrapCols)),
     identity: `cs:${b.filePath}:${b.hunkIdx}:${splitRowIdx}`,
   });
@@ -938,8 +925,6 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
     splitRowsByHunk,
     maxCols: preview ? { all: 0, left: 0, right: 0 } : computeMaxCols(file),
   };
-  // Insertion-order eviction: oldest render variant goes first (typically a
-  // stale annotation version or the other view mode).
   while (perFile.size >= BLOCK_CACHE_PER_PATH) {
     const oldest = perFile.keys().next().value;
     if (oldest === undefined) break;
@@ -948,8 +933,6 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
   perFile.set(modelKey, block);
   return block;
 }
-
-// ---------------- Cross-file model ----------------
 
 export interface CrossFileModel {
   identity: string;
@@ -1027,7 +1010,6 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
 
   const cached = _crossFileLru.get(identity);
   if (cached) {
-    // Mark recently used by moving to end.
     _crossFileLru.delete(identity);
     _crossFileLru.set(identity, cached);
     return cached;
@@ -1179,11 +1161,6 @@ function insertLru(identity: string, model: CrossFileModel): void {
   }
 }
 
-// ── applyCollapsedFiles memo ──────────────────────────────────────────────
-// Cache up to 2 results (current collapse state + last expand/collapse op).
-// Key: `${model.identity}::${sorted collapsed paths joined by \0}`.
-// Returns the identical object reference on a hit → downstream $derived
-// consumers see no change and skip re-render.
 interface CollapsedCacheEntry {
   key: string;
   result: CrossFileModel;
@@ -1193,7 +1170,6 @@ const COLLAPSED_CACHE_SIZE = 2;
 
 function collapsedCacheKey(modelIdentity: string, collapsedPaths: ReadonlySet<string>): string {
   if (collapsedPaths.size === 0) return `${modelIdentity}::`;
-  // Sort for deterministic key regardless of insertion order.
   return `${modelIdentity}::${[...collapsedPaths].sort().join("\x00")}`;
 }
 
@@ -1215,7 +1191,6 @@ export function applyCollapsedFiles(
   for (let i = 0; i < model.rows.length; i++) {
     const row = model.rows[i];
     if (row.type === "pillar-header") {
-      // Opens the next pillar even when the file above it is collapsed.
       skipBody = false;
       filteredRows.push(row);
       filteredRowFile.push(model.rowFile[i]);
@@ -1241,8 +1216,6 @@ export function applyCollapsedFiles(
   const findingIdx = new Map<string, number>();
   const rowFile = new Uint32Array(rowCount);
 
-  // Every file's rows open with its file-header, so its hunk-headers land in
-  // the array that header created.
   let hunkStarts: number[] = [];
   for (let i = 0; i < rowCount; i++) {
     const row = filteredRows[i];
@@ -1264,8 +1237,6 @@ export function applyCollapsedFiles(
   }
 
   const result: CrossFileModel = {
-    // Use the full sorted-paths signature so two different sets of the same
-    // size (e.g. collapse A then swap to collapse B) don't share an identity.
     identity: memoKey,
     rows: filteredRows,
     cumulativeOffsets,
@@ -1287,7 +1258,6 @@ export function applyCollapsedFiles(
     maxColsByFile: model.maxColsByFile,
   };
 
-  // Store in bounded LRU cache (newest at end, evict oldest when full).
   _collapsedCache.push({ key: memoKey, result });
   if (_collapsedCache.length > COLLAPSED_CACHE_SIZE) _collapsedCache.shift();
 

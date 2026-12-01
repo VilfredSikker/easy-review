@@ -39,7 +39,6 @@ describe("gutterWidthPx", () => {
     const five = gutterWidthPx(10626, CHAR);
     expect(four).toBeGreaterThan(SPLIT_GUTTER_PX);
     expect(five).toBeGreaterThan(four);
-    // Digits plus the right pad never reach the 3px accent bar on the left.
     expect(five - 8 - 5 * CHAR).toBeGreaterThanOrEqual(6);
   });
 

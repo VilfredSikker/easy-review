@@ -13,7 +13,6 @@
 
   const { snapshot, tab = "findings", collapsed = false }: Props = $props();
 
-  // The panel reads the global store, as it does in the app.
   $effect(() => {
     app.snapshot = snapshot;
   });

@@ -1,11 +1,6 @@
 import type { GithubStatusSnapshot } from "$lib/types";
 import { githubStatusOpen } from "./fixtures";
 
-// Comment bodies as deploy and tracker bots post them on GitHub, kept close to
-// the real thing: a link-reference line carrying a long base64 payload, raw
-// HTML (anchors, <picture>, <details>, tables) and bookkeeping comments. They
-// are what pushed the Overview sideways when shown as plain markdown text.
-
 const VERCEL_STATE =
   "eyJpc01vbm9yZXBvIjp0cnVlLCJ0eXBlIjoiZ2l0aHViIiwicHJvamVjdHMiOlt7Im5hbWUiOiJ3ZWIiLCJyb290RGlyZWN0b3J5IjoiYXBwcy93ZWIiLCJpbnNwZWN0b3JVcmwiOiJodHRwczovL3ZlcmNlbC5jb20vYWNtZS93ZWIvM0ZxY1h5UjdKZ2hWbTR0Wk5rWGRQcVc4c0x5RSIsInByZXZpZXdVcmwiOiJ3ZWItZ2l0LWZpeC1taWdyYXRpb24tb3JkZXItYWNtZS52ZXJjZWwuYXBwIiwibmV4dENvbW1pdFN0YXR1cyI6IkRFUExPWUVEIiwibGl2ZUZlZWRiYWNrIjp7InJlc29sdmVkIjowLCJ1bnJlc29sdmVkIjowLCJ0b3RhbCI6MCwibGluayI6IndlYi1naXQtZml4LW1pZ3JhdGlvbi1vcmRlci1hY21lLnZlcmNlbC5hcHAifX1dfQ==";
 

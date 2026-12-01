@@ -1,8 +1,8 @@
 export interface VirtualWindow {
-  start: number; // first visible index (inclusive)
-  end: number; // last visible index (exclusive)
-  paddingTop: number; // px to apply as top spacer
-  paddingBottom: number; // px to apply as bottom spacer
+  start: number;
+  end: number;
+  paddingTop: number;
+  paddingBottom: number;
 }
 
 const DEFAULT_OVERSCAN = 5;
@@ -21,8 +21,6 @@ export function windowFromScroll(
     return { start: 0, end: 0, paddingTop: 0, paddingBottom: 0 };
   }
 
-  // Hunk may be below the visible area (scrollTop not yet reached) — clamp so
-  // negative scrollTop doesn't produce negative firstVisible/lastVisible indices.
   const clampedScroll = Math.max(0, scrollTop);
 
   const firstVisible = Math.floor(clampedScroll / itemHeight);
@@ -40,11 +38,6 @@ export function windowFromScroll(
 export interface WindowOverscan {
   /** Rows rendered beyond the viewport in each direction. */
   overscan?: number;
-  // Pixel band rendered beyond the viewport in each direction. A fixed row
-  // `overscan` can't cover a fast momentum flick (it moves many rows per frame);
-  // a viewport-proportional pixel band keeps the rendered window ahead of the
-  // native scroll so the spacer never shows as a black gap. Default 0 preserves
-  // the original row-only behavior.
   overscanPx?: number;
 }
 
@@ -74,8 +67,6 @@ export function windowFromScrollVariable(
 
   const clampedScroll = Math.max(0, scrollTop);
 
-  // First row whose top edge is >= the (pixel-overscanned) top. Step back one so
-  // the row that straddles the edge is included.
   const topEdge = Math.max(0, clampedScroll - overscanPx);
   const firstAtOrAfter = binarySearchLeft(cumulativeOffsets, topEdge);
   const firstVisible =
@@ -83,8 +74,6 @@ export function windowFromScrollVariable(
       ? firstAtOrAfter
       : Math.max(0, firstAtOrAfter - 1);
 
-  // First row whose top edge is >= the (pixel-overscanned) bottom — the first
-  // row NOT rendered — use directly as exclusive `end`.
   const visibleBottom = clampedScroll + viewportHeight + overscanPx;
   const lastVisibleExclusive = binarySearchLeft(cumulativeOffsets, visibleBottom);
 

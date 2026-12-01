@@ -20,9 +20,6 @@
   const toggle = () => overviewCollapse.toggle(name, defaultOpen);
 </script>
 
-<!-- The section's own heading stays where it was; folding swaps the body for
-     a one-line stand-in with the same label, and the chevron sits in the
-     gutter so no component needs a second header. -->
 <section {id} class="relative {extra}" data-testid="overview-section-{name}" data-open={open}>
   <button
     type="button"

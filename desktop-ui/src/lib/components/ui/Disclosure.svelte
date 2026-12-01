@@ -49,8 +49,6 @@
       <span class="shrink-0 text-[10px] tabular-nums text-fg-3">{badge}</span>
     {/if}
     {#if !open && preview}
-      <!-- A glance aid for sighted readers; in the button's name it would
-           read the whole first line after the label. -->
       <span
         class="min-w-0 flex-1 truncate text-[11px] normal-case tracking-normal text-fg-3"
         aria-hidden="true"

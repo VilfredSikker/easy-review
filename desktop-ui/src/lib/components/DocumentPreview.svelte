@@ -14,8 +14,6 @@
   }
   const { path, state, file, onretry }: Props = $props();
   const kind = $derived(documentPreviewKind(path));
-  // Read as a boolean: every snapshot brings a new `file` object, and depending
-  // on it directly would re-parse the whole document each time.
   const annotatable = $derived(file !== undefined);
   const blocks = $derived.by(() => {
     if (state.status !== "ready" || !annotatable) return [];

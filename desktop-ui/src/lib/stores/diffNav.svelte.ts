@@ -31,7 +31,6 @@ function domFlash(id: string): void {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.remove("flash");
-  // Force a reflow so the animation restarts when jumping to the same element twice.
   void el.offsetWidth;
   el.classList.add("flash");
   setTimeout(() => el.classList.remove("flash"), 1300);
@@ -69,7 +68,6 @@ class DiffNavStore {
         return;
       }
     }
-    // Legacy DOM fallback — also the path when no flat model exists yet.
     if (typeof document !== "undefined") {
       document
         .getElementById(`file-${path}`)
@@ -152,10 +150,8 @@ class DiffNavStore {
     const hunkRows = model.hunkStartRow.get(path);
     if (!hunkRows || hunkRows.length === 0) return;
     const STICKY_HEADER_PX = 40;
-    // Offset into the row coordinate space (same adjustment FlatDiffView uses).
     const rowTop = Math.max(0, scrollTopPx - STICKY_HEADER_PX);
     if (direction === "next") {
-      // Find first hunk whose top is strictly below the current view top.
       for (const rowIdx of hunkRows) {
         const top = model.cumulativeOffsets[rowIdx] ?? 0;
         if (top > rowTop + 4) {
@@ -164,9 +160,7 @@ class DiffNavStore {
           return;
         }
       }
-      // Already past last hunk — stay (or wrap to first).
     } else {
-      // Find last hunk whose top is strictly above the current view top.
       let targetRowIdx: number | null = null;
       for (const rowIdx of hunkRows) {
         const top = model.cumulativeOffsets[rowIdx] ?? 0;

@@ -14,8 +14,6 @@ describe("showFullWelcome", () => {
   });
 
   it("gives way to settings opened from the welcome", () => {
-    // "App settings" and "Uninstall" switch to the settings view; with no repo
-    // the welcome used to stay on top, so both buttons did nothing.
     expect(showFullWelcome({ ...noRepo, mainView: "settings" })).toBe(false);
   });
 

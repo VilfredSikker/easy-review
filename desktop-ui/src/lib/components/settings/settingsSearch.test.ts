@@ -75,7 +75,6 @@ const counts = (query: string, inputs: Partial<SearchInputs> = {}) =>
 describe("settings search index", () => {
   it("counts matches per tab so the nav can point at another tab", () => {
     expect(counts("wrap").terminal).toBe(2);
-    // The desktop's own Wrap long lines row (Diff display) is on General.
     expect(counts("wrap").general).toBe(2);
     expect(counts("parallel").ai).toBe(1);
     expect(counts("brand new").general).toBe(1);
@@ -128,8 +127,6 @@ describe("settings rows render the indexed copy", () => {
     .map((f) => readFileSync(join(dir, f), "utf8"))
     .join("\n");
 
-  // The index is only as true as the rows that spread this copy; a row that
-  // words itself inline would drift from what the nav counts.
   const tables = { GENERAL_ROWS, AI_ROWS, PROJECT_ROWS };
   for (const [table, rows] of Object.entries(tables)) {
     for (const key of Object.keys(rows)) {

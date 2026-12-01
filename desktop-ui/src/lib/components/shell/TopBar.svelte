@@ -16,7 +16,6 @@
   const crumb = $derived(resolveContextTitle(snapshot));
   const identity = $derived(resolveContextIdentity(snapshot));
 
-  // Whole-diff counts from the engine, so a file filter never shrinks them.
   const totalStat = $derived(snapshot?.diff_stats?.total ?? { additions: 0, deletions: 0 });
   const codeStat = $derived(snapshot?.diff_stats?.code ?? totalStat);
   /** Only worth a second pair when tests/generated/docs actually moved the number. */

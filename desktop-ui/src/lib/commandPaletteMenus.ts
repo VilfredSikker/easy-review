@@ -1,7 +1,3 @@
-// The palette's non-AI menus: Actions, Navigate, View & Layout, PR and Files.
-// The AI menu stays in CommandPalette.svelte because it drives the palette's
-// own provider picker and reviewer view.
-
 import { invoke } from "@tauri-apps/api/core";
 import { app } from "$lib/stores/app.svelte";
 import { arena } from "$lib/stores/arena.svelte";
@@ -91,7 +87,6 @@ function exportItems(r: PaletteRunners): CommandItem[] {
 /** Copy branch / worktree path / reveal: the branch context bar's quick actions. */
 function checkoutItems(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
   const branch = resolveContextIdentity(snapshot).branch;
-  // Remote PR tabs have no local checkout, so there is no path to offer.
   const worktree = resolveTabRoot(snapshot, activeTabOf(snapshot)) || null;
   const items: CommandItem[] = [];
   if (branch) {
@@ -197,7 +192,6 @@ function pageItems(r: PaletteRunners): CommandItem[] {
 export function navigateMenu(snapshot: AppSnapshot | null, r: PaletteRunners): CommandItem[] {
   return [
     ...pageItems(r),
-    // Outside the Tour `]` toggles the right panel, so the row would lie there.
     ...(reviewPage.current === "tour"
       ? [
           {
@@ -391,7 +385,6 @@ export function filesMenu(snapshot: AppSnapshot | null, r: PaletteRunners): Comm
     group: "Files in this diff" as const,
     file: { path: file.path, additions: file.additions, deletions: file.deletions },
     run: () => r.dismissAndRun(() => {
-      // Mirror FileTree.jumpToFile: select + scroll the flat diff to the file.
       void diffNav.scrollToFile(file.path);
       return app.cmd("select_file", { idx: file.source_index });
     }),

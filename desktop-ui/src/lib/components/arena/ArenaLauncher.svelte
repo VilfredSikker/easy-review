@@ -220,7 +220,6 @@
 
   function selectScope(next: ArenaLauncherScope) {
     if (arenaDiffReadOnly && (next === "unstaged" || next === "staged")) return;
-    // The picker sets the scope itself once files are confirmed.
     if (next === "selected" && (scope === "selected" || selectedPaths.length === 0)) {
       openFilePicker();
       return;

@@ -134,10 +134,6 @@ class ArenaStore {
   }
 
   get hasLiveRun(): boolean {
-    // A background run on any tab keeps the indicator alive after switching
-    // branches — but only while it is genuinely active. Gating on status
-    // (rather than list length) avoids a stale indicator in the brief window
-    // where a run is Complete on disk but not yet pruned from active_run_ids().
     if (this.backgroundRuns.some((s) => isArenaRunActive(s.status))) return true;
     const id = app.snapshot?.active_arena_run ?? this.liveRunId;
     if (!id) return false;
@@ -306,8 +302,6 @@ class ArenaStore {
       }
       return n;
     } catch (e) {
-      // app.cmd already reported the mutation failure. Show errors from route
-      // validation or the follow-up receipt read here.
       if (route?.kind !== "flow" || !flowCommandAttempted || flowCommandCompleted) {
         app.showToast("error", e instanceof Error ? e.message : String(e));
       }
@@ -577,8 +571,6 @@ class ArenaStore {
       app.showToast("error", "Cancel the run before deleting it");
       return;
     }
-    // Confirmation is handled inline by the caller (two-step button); native
-    // confirm() is a no-op in the Tauri webview.
     try {
       await invoke("arena_delete", { runId });
       if (this.overlayRunId === runId) {
@@ -661,7 +653,6 @@ class ArenaStore {
    * The finding still needs the explicit import afterwards (ADR 0024).
    */
   async keepAnyway(runId: string, findingId: string) {
-    // `arena_override` resolves runs by id, not through the flow's captured bucket.
     if (this.flowAcceptanceOrigin?.runId === runId) {
       arenaWarn("store: keepAnyway refused — run is flow-managed", { runId });
       return;
@@ -789,10 +780,6 @@ class ArenaStore {
   }
 
   syncFromSnapshot() {
-    // Prefer the run we're already tracking; only adopt a background run on
-    // another tab when nothing is tracked yet (keeps a live run visible across
-    // a branch switch without hijacking it to the newest run when several run
-    // concurrently).
     const active =
       app.snapshot?.active_arena_run ??
       this.liveRunId ??

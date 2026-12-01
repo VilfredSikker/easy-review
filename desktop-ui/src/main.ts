@@ -3,7 +3,6 @@ import App from "./App.svelte";
 import { app } from "$lib/stores/app.svelte";
 import { attachConsole, error as logError, warn as logWarn } from "@tauri-apps/plugin-log";
 
-// Route Rust log output to the browser devtools console.
 attachConsole().catch(() => {});
 
 function fmt(args: unknown[]): string {
@@ -41,8 +40,6 @@ window.addEventListener("unhandledrejection", (e) => {
   logError(`[promise] ${msg}`).catch(() => {});
 });
 
-// Bundle fonts so they work without a network round-trip to Google Fonts.
-// Tauri WKWebView sometimes fails the fetch silently; local imports are reliable.
 import "@fontsource/dm-sans/400.css";
 import "@fontsource/dm-sans/500.css";
 import "@fontsource/dm-sans/600.css";

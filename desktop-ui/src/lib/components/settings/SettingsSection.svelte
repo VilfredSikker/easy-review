@@ -37,8 +37,6 @@
   const visible = $derived(!searching || showAll || matchedRows.size > 0);
 </script>
 
-<!-- Hidden rather than unmounted: the rows have to stay mounted to report a
-     match that would bring the section back. -->
 <section class="mb-[26px] scroll-mt-4" {id} aria-label={title} hidden={!visible}>
   <div class="flex items-baseline justify-between gap-2.5 mb-2">
     <h3 class="m-0 text-[13px] font-semibold {danger ? 'text-risk-high' : 'text-fg'}">{title}</h3>

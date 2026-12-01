@@ -137,7 +137,6 @@ function loadCompactLines(): boolean {
 
 function loadWrapLines(): boolean {
   if (typeof localStorage === "undefined") return true;
-  // Default on — long lines wrap inside the fixed 50/50 panels.
   return localStorage.getItem(WRAP_LINES_KEY) !== "0";
 }
 
@@ -278,10 +277,6 @@ class AppStore {
   private toastId = 0;
   /** The last backend notification shown, so a repeat still shows. */
   private lastSnapshotNotification: NotificationSnapshot | null = null;
-  // Safety-net interval — the backend pushes a `er://revision` event on every
-  // state change, so this is just a fallback in case an event is dropped or
-  // the listener hasn't attached yet. Used to be 2s when polling was the
-  // primary mechanism.
   private pollIntervalMs = 30_000;
   private lastPollRevision: number | null = null;
   private lastPollContentRevision: number | null = null;
@@ -378,7 +373,6 @@ class AppStore {
     opts?: { persist?: boolean; action?: ToastMessage["action"] },
   ) {
     const id = ++this.toastId;
-    // Errors always persist; warn persists if not explicitly overridden.
     const persist = opts?.persist ?? (kind === "error");
     this.toasts = [...this.toasts, {
       id,
@@ -409,7 +403,7 @@ class AppStore {
 
   /** Restart the auto-dismiss timer for a toast (called on mouseleave). */
   resumeToast(id: number, durationMs: number) {
-    if (this.toastTimers.has(id)) return; // already running
+    if (this.toastTimers.has(id)) return;
     const toast = this.toasts.find((t) => t.id === id);
     if (!toast || toast.persist) return;
     const timer = setTimeout(() => {
@@ -451,8 +445,6 @@ class AppStore {
       lower.includes("no ")
         ? "error"
         : "success";
-    // `long` is the engine's "worth leaving up longer" flag; the desktop owns
-    // how long that is, same as the TUI does with its own dwell constants.
     const durationMs =
       notification.long && kind !== "error" ? TOAST_LONG_MS : undefined;
     this.showToast(kind, message, durationMs);
@@ -497,9 +489,6 @@ class AppStore {
       this.snapshot !== null &&
       !snapshotsShareTabCacheKey(this.snapshot, snapshot)
     ) {
-      // Cache-hit paint of tab B can race a poll still built from tab A.
-      // Drop it. select_tab ingest applies B. Do not pollPending here
-      // (backend still on A would spin).
       profileLog("snapshot_poll_wrong_tab", {
         invoke_ms: invokeMs,
         revision: next.revision,
@@ -628,9 +617,6 @@ class AppStore {
       }
     };
 
-    // Event-driven: react to backend revision bumps. listen() is async but
-    // we don't await — events that fire before the listener attaches are
-    // safely covered by the safety-net interval and the initial load().
     listen<number>("er://revision", (event) => {
       profileLog("revision_event", { coalesced_rev: event.payload });
       void doPoll("revision_event");
@@ -638,7 +624,6 @@ class AppStore {
       this.revisionUnlisten = unlisten;
     });
 
-    // Safety-net poll — long interval; only fires if events were missed.
     const safetyTick = async () => {
       if (this.pollTimer === null) return;
       await doPoll("safety_timer");
@@ -955,8 +940,6 @@ class AppStore {
       return;
     }
     this.snapshot = mergeChromeSnapshot(current, returned, "prev");
-    // A poll that started before the click must not land on this merge with
-    // pre-write chrome; a new generation discards it.
     this.snapshotGeneration += 1;
     this.rememberSnapshot(this.snapshot);
     this.lastConfirmedSnapshot = this.snapshot;
@@ -979,33 +962,21 @@ class AppStore {
 
     const wasReviewed = file.reviewed;
     const newReviewed = command === "mark_reviewed";
-    if (file.reviewed === newReviewed) return; // no-op
+    if (file.reviewed === newReviewed) return;
 
-    // Optimistic update: mutate in place so $derived model rebuilds only the
-    // touched file's header block (cache_key unchanged → other blocks/spans stable).
     file.reviewed = newReviewed;
     snap.reviewed_count += newReviewed ? 1 : -1;
-    // Keep the Guide rail's per-pillar "NN/NN reviewed" badge in sync with the
-    // optimistic flip; mergeChromeSnapshot pulls the authoritative tour from the
-    // backend response, so this only spans the in-flight window.
     bumpPillarReviewedCounts(snap, path, newReviewed ? 1 : -1);
 
     try {
       const returned = await invoke<AppSnapshot>(command, { path });
-      // Refresh chrome/sidebar fields from the backend response without replacing
-      // hunks/spans. reviewed_count + files are intentionally preserved from the
-      // optimistic state by mergeChromeSnapshot (the count must stay consistent
-      // with the kept files' reviewed flags).
       if (this.snapshot && snapshotsShareTabCacheKey(this.snapshot, returned)) {
         this.snapshot = mergeChromeSnapshot(this.snapshot, returned);
         this.rememberSnapshot(this.snapshot);
         this.lastConfirmedSnapshot = this.snapshot;
-        // The merge takes inbox/projects from the backend response; reapply
-        // any in-flight global op (inbox read, pin) painted on the old object.
         this.keepOptimisticOps();
       }
     } catch (e) {
-      // Roll back optimistic mutation only on the tab we mutated.
       if (this.snapshot && tabSnapshotCacheKey(this.snapshot) === originKey) {
         const f = this.snapshot.files.find((ff) => ff.path === path);
         if (f) f.reviewed = wasReviewed;
@@ -1027,7 +998,6 @@ class AppStore {
     args?: Record<string, unknown>,
     options: { throwOnError?: boolean } = {},
   ): Promise<void> {
-    // Reviewed toggling uses an optimistic path that preserves hunks + spans.
     if (command === "mark_reviewed" || command === "unmark_reviewed") {
       const path = (args as { path?: string } | undefined)?.path;
       if (path) return this.cmdReviewed(command, path);
@@ -1043,8 +1013,6 @@ class AppStore {
       return;
     }
     const tSwitchingSet = performance.now();
-    // Stays synchronous unless busy chrome must paint: an extra await here
-    // would let a later cmd bump the tab-change generation first.
     if (this.showCmdBusyChrome(command, run)) {
       await tick();
       await nextAnimationFrame();
@@ -1169,8 +1137,6 @@ class AppStore {
     if (!applied) return false;
     const hadBackendToast = snapshot.notification != null;
     if (!hadBackendToast) {
-      // A Sync says where it landed and which Reviewed marks it cost in one
-      // toast; a second one for the marks would stack on top of it.
       const message =
         command === "force_refresh_diff"
           ? syncToastMessage(before, snapshot as SyncReply)
@@ -1191,7 +1157,6 @@ class AppStore {
     this.followReviewPage(painted);
     this.keepOptimisticOps();
     this.initialLoadDone = true;
-    // Drop in-flight poll revisions from the previous tab.
     this.lastPollRevision = null;
     this.lastPollContentRevision = null;
     this.lastPollChromeRevision = null;
@@ -1240,7 +1205,7 @@ function successToastForCommand(command: string): string | null {
     case "run_ai_review":
       return "AI review started";
     case "run_ai_review_files":
-      return null; // backend notify includes file count + review-files.txt hint
+      return null;
     case "run_ai_expert_review":
       return "Specialized review started";
     case "run_ai_triage_review":
