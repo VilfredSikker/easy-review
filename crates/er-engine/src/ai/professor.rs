@@ -175,8 +175,6 @@ mod tests {
         merge_professor_into_review(&mut review, &prof, hash);
         assert_eq!(review.files["src/lib.rs"].findings[0].id, "prof-1");
         assert_eq!(review.files["src/lib.rs"].findings[0].lens, "professor");
-        // Teaching insights carry no defect kind, and `category` must never
-        // double as the producer name.
         assert_eq!(review.files["src/lib.rs"].findings[0].category, "");
 
         let stale = ProfessorReview {

@@ -23,11 +23,6 @@ pub fn save_json_atomic(path: &Path, payload: &impl serde::Serialize) -> io::Res
     }
     let tmp = path.with_extension("json.tmp");
 
-    // Stream straight into the tmp file rather than building the whole document
-    // as a String first. These payloads are large — the open-diff cache holds
-    // every raw diff it has, megabytes' worth — and materializing one costs the
-    // allocation plus its doubling reallocations before a byte is written.
-    // Same ordering (serialize, then rename) and the same cleanup on failure.
     let write = || -> io::Result<()> {
         let mut writer = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
         serde_json::to_writer_pretty(&mut writer, payload).map_err(|e| {
@@ -95,7 +90,6 @@ mod tests {
     #[test]
     fn failed_rename_returns_error_and_cleans_tmp() {
         let dir = tempfile::tempdir().unwrap();
-        // A directory at `path` makes the final rename fail (file over dir).
         let path = dir.path().join("cache.json");
         std::fs::create_dir(&path).unwrap();
         let err = save_json_atomic(
@@ -106,7 +100,6 @@ mod tests {
             },
         );
         assert!(err.is_err());
-        // The tmp file is cleaned up and the directory is untouched.
         assert!(!path.with_extension("json.tmp").exists());
         assert!(path.is_dir());
     }
@@ -122,8 +115,6 @@ mod tests {
 
     #[test]
     fn serialize_failure_cleans_up_the_tmp_file() {
-        // The tmp file is created before serializing, so a serializer that fails
-        // mid-write must not leave it behind.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cache.json");
         assert!(save_json_atomic(&path, &FailsToSerialize).is_err());
@@ -134,7 +125,6 @@ mod tests {
     #[test]
     fn failed_parent_creation_returns_error() {
         let dir = tempfile::tempdir().unwrap();
-        // `blocker` is a file, so `blocker/cache.json`'s parent cannot exist.
         let blocker = dir.path().join("blocker");
         std::fs::write(&blocker, "file").unwrap();
         let path = blocker.join("cache.json");

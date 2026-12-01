@@ -72,9 +72,6 @@ fn eligible_review_models_with(
     tier: ReviewModelTier,
     mut is_installed: impl FnMut(&str) -> bool,
 ) -> anyhow::Result<Vec<FlowProvider>> {
-    // Provider removal can leave selections in saved or default groups. Keep
-    // validating exact models for providers that remain, without requiring an
-    // unavailable provider to run or substituting an unselected model.
     let mut available_groups = hub.review_models.clone();
     for models in [
         &mut available_groups.fast,
@@ -421,7 +418,7 @@ mod tests {
             &provider_ids(&["gamma"]),
             &config,
         )
-        .is_ok()); // Assignment trusts the captured eligible set; no PATH lookup.
+        .is_ok());
         let mut missing_model = config.clone();
         missing_model
             .providers

@@ -82,8 +82,6 @@ impl App {
             )
         };
         let preflight = (|| -> Result<()> {
-            // `arena_start_for` rechecks this lease immediately before the run is
-            // admitted, after the captured input has been assembled.
             let current_model_pools = resolve_review_models(&self.config.ai_hub)
                 .context("could not recheck review model groups")?;
             if current_model_pools != model_pools {
@@ -127,7 +125,6 @@ impl App {
             rounds: None,
             arbiter: Some(arbiter),
             confirm: true,
-            // Every reviewer already carries its own lens in ReviewerRef.
             agent_kind: None,
             effort: config.ai_hub.default_effort.clone(),
         };
@@ -317,8 +314,6 @@ mod tests {
                 .unwrap_or_else(|e| e.into_inner());
             let fixture = tempfile::tempdir().unwrap();
             for name in ["round1.json", "round2.json", "round3.json"] {
-                // Concurrent reviewers advance the fake call counter in any
-                // order, so every response must satisfy every round schema.
                 std::fs::write(
                     fixture.path().join(name),
                     br#"{"findings":[],"ballots":[],"verdicts":[]}"#,
@@ -532,8 +527,6 @@ mod tests {
             .push(crate::app::TabState::new_for_test(Vec::new()));
         app.active_tab = 1;
 
-        // Unknown prompts exit in the fake shell command, so loss of the
-        // arena hook cannot invoke an actual configured provider.
         let fake_arena = FakeArenaEnv::install(&app);
         app.confirm_review_flow(&bucket).unwrap();
 

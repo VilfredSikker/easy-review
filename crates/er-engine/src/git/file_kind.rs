@@ -65,7 +65,6 @@ pub fn classify_path(path: &str) -> FileKind {
 }
 
 fn is_generated(path: &str, filename: &str) -> bool {
-    // Lockfiles / package manager noise
     matches!(
         filename,
         "package-lock.json"
@@ -80,11 +79,9 @@ fn is_generated(path: &str, filename: &str) -> bool {
             | "go.sum"
             | "flake.lock"
     ) || filename.ends_with(".lock")
-        // Minified / bundled
         || filename.ends_with(".min.js")
         || filename.ends_with(".min.css")
         || filename.ends_with(".min.mjs")
-        // Codegen / snapshots
         || filename.contains(".generated.")
         || filename.ends_with(".pb.go")
         || filename.ends_with(".g.dart")
@@ -112,7 +109,6 @@ fn is_storybook(path: &str, filename: &str) -> bool {
 }
 
 fn is_test(path: &str, filename: &str) -> bool {
-    // Directories
     path.contains("/__tests__/")
         || path.contains("/__mocks__/")
         || path.contains("/tests/")
@@ -124,7 +120,6 @@ fn is_test(path: &str, filename: &str) -> bool {
         || path.starts_with("tests/")
         || path.starts_with("test/")
         || path.starts_with("spec/")
-        // Filenames
         || filename.ends_with("_test.rs")
         || filename.ends_with("_test.go")
         || filename.ends_with("_test.py")
@@ -140,7 +135,6 @@ fn is_test(path: &str, filename: &str) -> bool {
         || filename.ends_with(".spec.tsx")
         || filename.ends_with(".spec.js")
         || filename.ends_with(".spec.jsx")
-        // Python pytest convention only — avoid `test_helpers.rs` etc.
         || (filename.starts_with("test_") && filename.ends_with(".py"))
         || filename == "conftest.py"
 }
@@ -221,7 +215,6 @@ mod tests {
 
     #[test]
     fn generated_beats_test_when_both_match() {
-        // Snapshot under a test dir is still generated noise for prod accounting.
         assert_eq!(
             classify_path("src/__tests__/__snapshots__/a.snap"),
             FileKind::Generated

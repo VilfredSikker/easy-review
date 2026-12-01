@@ -112,8 +112,6 @@ pub fn config_dirs() -> Vec<PathBuf> {
     if let Some(dir) = crate::config::global_config_dir() {
         out.push(dir);
     }
-    // Also cover the platform config dir when it differs from XDG/HOME resolution
-    // (e.g. macOS `~/Library/Application Support/er`).
     if let Some(platform) = dirs::config_dir().map(|d| d.join("er")) {
         if !out.iter().any(|d| paths_same(d, &platform)) {
             out.push(platform);
@@ -149,8 +147,6 @@ pub fn launcher_cache_dirs() -> Vec<PathBuf> {
 /// `dirs::cache_dir()` does not on macOS, so both roots may exist.
 fn launcher_cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    // Only absolute roots: joining a relative `XDG_CACHE_HOME` would put an
-    // uninstall target inside whatever directory the command ran from.
     if let Some(xdg) = xdg.filter(|dir| dir.is_absolute()) {
         out.push(xdg.join("easy-review"));
     }
@@ -237,7 +233,6 @@ fn push_unique(targets: &mut Vec<UninstallTarget>, kind: UninstallKind, path: Pa
 }
 
 fn path_exists(path: &Path) -> bool {
-    // Use symlink_metadata so a dangling symlink still counts as present.
     std::fs::symlink_metadata(path).is_ok()
 }
 
@@ -266,7 +261,6 @@ pub fn discover_binaries() -> Vec<PathBuf> {
 
     for path in candidates {
         if path_exists(&path) && !found.iter().any(|p: &PathBuf| paths_same(p, &path)) {
-            // Prefer the path as given for removal; canonicalize only for dedupe key.
             found.push(path);
         }
     }
@@ -279,7 +273,6 @@ fn looks_like_product_binary(path: &Path) -> bool {
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    // Installed product binary is always `er` (see er-tui [[bin]] name).
     name == "er" || name == "er.exe"
 }
 
@@ -331,7 +324,6 @@ pub fn discover_desktop_apps() -> Vec<PathBuf> {
         }
     }
 
-    // If we're running inside a .app bundle outside cargo target/, include it.
     if let Ok(exe) = std::env::current_exe() {
         if let Some(app) = enclosing_app_bundle(&exe) {
             let app_s = app.to_string_lossy();
@@ -433,7 +425,6 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
     } else if meta.is_dir() {
         std::fs::remove_dir_all(path)
     } else {
-        // Fallback for unusual file types (fifo/socket): try unlink.
         std::fs::remove_file(path)
     }
 }
@@ -460,9 +451,6 @@ pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
             .map(|p| shell_single_quote(&p.to_string_lossy()))
             .collect();
         let joined = quoted.join(" ");
-        // Exit the wait loop when: PID gone, start-time mismatch (reuse), or
-        // timeout. Only delete when PID is gone or start-time mismatched —
-        // never after a blind timeout while the original-looking PID still runs.
         let script = format!(
             "pid={pid}; start={start_q}; i=0; do_rm=0; \
              while kill -0 \"$pid\" 2>/dev/null; do \
@@ -602,7 +590,6 @@ mod tests {
         assert!(!looks_like_product_binary(Path::new(
             "/usr/local/bin/er-tui"
         )));
-        // Name check alone accepts cargo outputs; install_location gates those out.
         assert!(looks_like_product_binary(Path::new("/tmp/target/debug/er")));
         assert!(!is_install_location(Path::new("/tmp/target/debug/er")));
     }
@@ -653,7 +640,6 @@ mod tests {
         assert!(dirs.contains(&PathBuf::from("/xdg-cache/easy-review")));
         assert!(dirs.contains(&cache.join("easy-review")));
 
-        // A relative value must not become a target beside the working directory.
         let relative = launcher_cache_dirs_from(Some(Path::new("cache")));
         assert!(!relative.contains(&PathBuf::from("cache/easy-review")));
     }
@@ -663,8 +649,6 @@ mod tests {
         let roots = launcher_cache_dirs();
         assert!(!roots.is_empty(), "no launcher cache root to check");
 
-        // Caches go even when review data is kept, so the launcher's cache
-        // roots must be gated on remove_cache rather than remove_data.
         let opts = UninstallOptions {
             remove_data: false,
             ..UninstallOptions::default()
@@ -679,7 +663,6 @@ mod tests {
             );
         }
 
-        // Gated on the cache flag: keeping caches must keep these too.
         let kept = plan(&UninstallOptions {
             remove_cache: false,
             ..UninstallOptions::default()

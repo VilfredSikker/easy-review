@@ -193,7 +193,6 @@ mod tests {
         }
         let guard = c.lock().unwrap();
         assert_eq!(guard.len(), REMOTE_PR_OPEN_CACHE_LIMIT);
-        // 0 and 1 were evicted (never touched after insert, lowest ticks).
         assert!(!guard.contains_key(&("o".into(), "r".into(), 0)));
         assert!(!guard.contains_key(&("o".into(), "r".into(), 1)));
         assert!(guard.contains_key(&(

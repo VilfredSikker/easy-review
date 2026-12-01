@@ -47,11 +47,9 @@
 //! write a reply and report cancelled" provable rather than a race: whoever
 //! reads the flag last still sees a single consistent verdict.
 
-use std::process::{Child, Command};
-// Only the signalling paths and the unix tests reach for `Stdio`; importing it
-// unconditionally breaks `clippy -D warnings` on a target that has neither.
 #[cfg(any(unix, windows))]
 use std::process::Stdio;
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -196,8 +194,6 @@ impl AgentRunHandle {
             if handle.is_finished() {
                 return;
             }
-            // Set before signalling: the worker's verdict reads this after
-            // `wait` returns, and the signal is what makes it return.
             handle.timed_out.store(true, Ordering::SeqCst);
             handle.kill();
         });
@@ -246,10 +242,8 @@ impl AgentRunHandle {
     #[cfg(unix)]
     pub fn spawn(&self, cmd: &mut Command) -> anyhow::Result<Child> {
         use std::os::unix::process::CommandExt;
-        // New process group; the child's pid becomes the group's id.
         cmd.process_group(0);
         let child = cmd.spawn()?;
-        // This pid is also a group id: the child now leads that group.
         *self.pgid.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id() as i32);
         self.record_pid(&child);
         Ok(child)
@@ -338,22 +332,12 @@ impl AgentRunHandle {
     pub fn kill(&self) {
         self.cancel.store(true, Ordering::SeqCst);
 
-        // Reaping frees the pid for reuse, so once the worker has finished,
-        // signalling is unsafe as well as pointless.
         if self.is_finished() {
             return;
         }
 
         let pid = *self.pid.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pid) = pid {
-            // SIGTERM so a well-behaved CLI can clean up, then SIGKILL
-            // immediately: these agents are read-only, so there is no state
-            // worth waiting for, and a grace period would need a timer thread
-            // plus a pid-reuse guard for no benefit.
-            //
-            // Signal the group only when this handle created one. A child that
-            // arrived via `register` leads no group, so `-pid` names someone
-            // else's, and the pid is signalled directly instead.
             let pgid = *self.pgid.lock().unwrap_or_else(|e| e.into_inner());
             match pgid {
                 Some(pgid) => {
@@ -367,11 +351,6 @@ impl AgentRunHandle {
             }
         }
 
-        // Reaches children the worker has not taken out yet — between
-        // `register` and `take_child`, and on a non-unix target, where the
-        // signal above is a no-op and this loop is the only kill that lands.
-        // Once the worker holds the child for `wait`, the pid signal above is
-        // what reaches it.
         let mut kids = self.children.lock().unwrap_or_else(|e| e.into_inner());
         for child in kids.iter_mut() {
             let _ = child.kill();
@@ -400,10 +379,6 @@ impl Drop for AgentRunHandle {
         if !self.is_finished() {
             self.kill();
         }
-        // Reap whatever we still own. `kill` leaves children as zombies and no
-        // worker is left to collect them once the handle is gone. Draining
-        // *after* the waits keeps this clear of the arena's mistake — that one
-        // cleared unreaped children, which is a zombie leak.
         let mut kids = self.children.lock().unwrap_or_else(|e| e.into_inner());
         for child in kids.iter_mut() {
             let _ = child.wait();
@@ -444,8 +419,6 @@ fn signal(target: &str, sig: &str) {
             .stderr(Stdio::null())
             .status()
             .is_ok();
-        // Either it ran (whatever it reported about the pid), or the binary
-        // is missing and the next candidate is worth trying.
         if ran {
             return;
         }
@@ -462,7 +435,6 @@ fn signal_group(_pid: i32, _sig: &str) {}
 
 #[cfg(windows)]
 fn signal_pid(pid: i32, _sig: &str) {
-    // `/F` is already force, so the signal name is not used.
     let _ = Command::new("taskkill")
         .args(["/T", "/F", "/PID", &pid.to_string()])
         .stdout(Stdio::null())
@@ -501,7 +473,7 @@ mod tests {
         handle.register(child);
 
         handle.kill();
-        handle.kill(); // must not panic on an already-killed child
+        handle.kill();
 
         assert!(handle.is_cancelled());
         let child = handle.take_child(id).expect("registered");
@@ -543,8 +515,6 @@ mod tests {
 
     #[test]
     fn the_timeout_message_reads_in_the_unit_it_was_given() {
-        // A 900 the reader has to divide by 60 is a worse error message than
-        // one that already says 15.
         assert_eq!(
             timed_out(Duration::from_secs(900)).to_string(),
             "agent run exceeded its 15 minute limit"
@@ -597,7 +567,6 @@ mod tests {
         handle.register(child);
         handle.arm_timeout(Duration::from_millis(150));
 
-        // This is the blocking read that a polled deadline never gets past.
         let mut buf = String::new();
         use std::io::Read;
         let read = stdout.read_to_string(&mut buf);
@@ -628,7 +597,6 @@ mod tests {
         let child = handle.take_child(id).expect("registered");
         assert!(handle.wait_for(child).expect("wait").success());
 
-        // Long enough that a watchdog which ignored `is_finished` would fire.
         std::thread::sleep(Duration::from_millis(250));
         assert!(
             !handle.is_timed_out(),
@@ -679,8 +647,6 @@ mod tests {
         assert!(handle.is_cancelled(), "the flag must still be set");
 
         let mut child = handle.take_child(id).expect("still registered");
-        // Long enough for a signal to be delivered and the child to exit, so
-        // `try_wait` returning `None` means nothing was sent.
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert!(
             child.try_wait().expect("try_wait").is_none(),
@@ -717,8 +683,6 @@ mod tests {
         let handle = AgentRunHandle::new();
         let mut cmd = Command::new("sh");
         cmd.arg("-c")
-            // Background a grandchild, record its pid, then stay alive so the
-            // leader is there for us to kill.
             .arg(format!("sleep 30 & echo $! > {}; wait", pid_file.display()))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -733,14 +697,10 @@ mod tests {
         handle.kill();
         let status = handle.wait_for(child).expect("wait");
 
-        // The claim under test, asserted first so a failure names the real
-        // defect rather than a knock-on symptom.
         assert!(
             wait_until_gone(grandchild),
             "grandchild {grandchild} survived the group kill"
         );
-        // Signalled, not exited — the leader had no reason to return on its
-        // own within the test's lifetime.
         assert!(
             !status.success(),
             "leader exited cleanly instead of being killed"
@@ -849,7 +809,6 @@ mod tests {
         handle.register(leader);
         assert_eq!(*handle.pgid.lock().unwrap(), Some(leader_id as i32));
 
-        // Spawned plainly, so it is in our group, not its own.
         let mut second = Command::new("sleep");
         second.arg("30").stdout(Stdio::null()).stderr(Stdio::null());
         let other = second.spawn().expect("spawn");
@@ -863,7 +822,6 @@ mod tests {
         assert_eq!(*handle.pid.lock().unwrap(), Some(other_id as i32));
 
         handle.kill();
-        // Dropping reaps whatever is still registered.
         drop(handle);
     }
 
@@ -892,7 +850,6 @@ mod tests {
                 .stderr(Stdio::null());
             let child = handle.spawn(&mut cmd).expect("spawn");
             handle.register(child);
-            // The handle is the only clone, so it drops here.
         }
 
         assert!(

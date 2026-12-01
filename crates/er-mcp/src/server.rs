@@ -1178,7 +1178,6 @@ impl ErMcp {
                 tokio::task::spawn_blocking(move || resolve_question_in_dir(&er_dir, &id))
             }
             "note" => tokio::task::spawn_blocking(move || resolve_note_in_dir(&er_dir, &id)),
-            // ADR 0009: findings are AI-owned and the reviewer removes them.
             "finding" => {
                 return Err(tool_err(
                     "findings cannot be resolved over MCP; reply with pr_feedback_reply and \
@@ -1441,8 +1440,6 @@ mod tests {
 
     #[test]
     fn tools_list_carries_the_2026_cache_fields() {
-        // Claude Code rejects a 2026-07-28 tools/list without both fields and
-        // then shows the server with no tools at all.
         let value = serde_json::to_value(ErMcp::new().tool_list()).unwrap();
         assert_eq!(value["ttlMs"], json!(0));
         assert_eq!(value["cacheScope"], json!("private"));

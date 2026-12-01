@@ -4,7 +4,6 @@
 //! older initialize-based revisions via `rmcp` 3.x. Logging goes to stderr so it
 //! does not corrupt the protocol.
 
-// stdout is the JSON-RPC channel: one stray print breaks every client.
 #![deny(clippy::print_stdout)]
 
 mod projects;
@@ -67,8 +66,6 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    // Interactive terminal (stdin+stdout TTYs) — explain instead of hanging.
-    // MCP clients attach pipes, so this stays false for Claude/Cursor/Codex/OpenCode.
     if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         print_tty_usage();
         return Ok(());

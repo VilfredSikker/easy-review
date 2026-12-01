@@ -60,9 +60,6 @@ impl StackEntry {
         }
 
         let mut parts: Vec<String> = Vec::new();
-        // The flags win over the reported state: `gh` reports MERGED/QUEUED on
-        // the PR itself, but the per-branch booleans are what `gh stack`
-        // itself displays icons for.
         if self.is_merged || self.pr_state.as_deref() == Some("MERGED") {
             parts.push("merged".into());
         } else if self.is_queued || self.pr_state.as_deref() == Some("QUEUED") {
@@ -140,8 +137,6 @@ impl Stack {
             })
             .collect();
 
-        // The trunk is usually not part of `branches[]`, but don't duplicate it
-        // if the extension ever lists it as a layer.
         if !self.trunk.is_empty() && !self.entries.iter().any(|e| e.branch == self.trunk) {
             rows.push(StackRow {
                 label: self.trunk.clone(),
@@ -255,7 +250,6 @@ pub fn stack_from_pr_chain(prs: &[ChainPr], head: &str) -> Option<Stack> {
     let current = by_head(head)?;
 
     let mut seen = vec![current.number];
-    // Trunk-first while walking down, then reversed.
     let mut below: Vec<&ChainPr> = Vec::new();
     let mut cursor = current;
     while let Some(parent) = by_head(&cursor.base).filter(|p| !seen.contains(&p.number)) {
@@ -291,7 +285,6 @@ pub fn stack_from_pr_chain(prs: &[ChainPr], head: &str) -> Option<Stack> {
         is_queued: false,
         needs_rebase: false,
     };
-    // Top of the stack first, matching `parse_view_json`.
     let entries = above
         .iter()
         .rev()
@@ -320,8 +313,6 @@ pub fn load(repo_root: &str) -> StackInfo {
             Ok(stack) => StackInfo::Stack(stack),
             Err(e) => StackInfo::Failed(compact_reason(&format!("unexpected stack output: {e}"))),
         },
-        // `gh` writes "not part of a stack" / "install the extension" to stderr,
-        // and `gh_stack_view_json` surfaces that as the error message.
         Err(e) => {
             let raw = e.to_string();
             if is_expected_unavailable(&raw) {
@@ -342,8 +333,6 @@ fn is_expected_unavailable(raw: &str) -> bool {
 
 /// Collapse a multi-line `gh` diagnostic into one short hub description.
 fn compact_reason(raw: &str) -> String {
-    // The extension prints a multi-line "run `gh extension install …`" hint; the
-    // install command is the useful part and is far too long for a hub row.
     if raw.contains("gh extension install") {
         return "gh stack extension not installed".into();
     }
@@ -406,7 +395,6 @@ pub fn parse_view_json(json: &str) -> Result<Stack> {
         })
         .collect();
 
-    // Wire order is trunk-first; a stack viewer reads top-down.
     entries.reverse();
 
     Ok(Stack {
@@ -415,8 +403,6 @@ pub fn parse_view_json(json: &str) -> Result<Stack> {
         entries,
     })
 }
-
-// ── Wire types ──
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -509,7 +495,6 @@ mod tests {
     fn orders_top_of_stack_first() {
         let stack = parse_view_json(&fixture()).unwrap();
         let branches: Vec<&str> = stack.entries.iter().map(|e| e.branch.as_str()).collect();
-        // Wire order is trunk-first (auth → api → ui); the stack reads ui-first.
         assert_eq!(branches, vec!["feat/ui", "feat/api", "feat/auth"]);
     }
 
@@ -664,7 +649,6 @@ mod tests {
         assert!(is_expected_unavailable(
             "To install it, run:\n  gh extension install github/gh-stack"
         ));
-        // A missing `gh`, an auth failure, or a network blip is not.
         assert!(!is_expected_unavailable("Failed to run `gh stack view`"));
         assert!(!is_expected_unavailable(
             "gh: Not logged in to any GitHub hosts"
@@ -745,7 +729,6 @@ mod tests {
 
     #[test]
     fn pr_chain_for_a_lone_pr_is_not_a_stack() {
-        // Based on main, where a release PR *from* main must not count as its parent.
         assert!(stack_from_pr_chain(&discovery_prs(), "data-export").is_none());
         assert!(stack_from_pr_chain(&discovery_prs(), "no-such-branch").is_none());
     }

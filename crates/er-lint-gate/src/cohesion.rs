@@ -205,8 +205,6 @@ fn check_impl(imp: &ItemImpl, opts: Options) -> Option<Finding> {
         return None;
     }
 
-    // Nodes are method names plus every name reached through `self`, so two
-    // methods that touch the same field end up joined through it.
     let mut index: HashMap<&str, usize> = HashMap::new();
     for m in &methods {
         let next = index.len();
@@ -247,7 +245,6 @@ fn check_impl(imp: &ItemImpl, opts: Options) -> Option<Finding> {
             .members
             .sort_by(|a, b| b.lines.cmp(&a.lines).then(a.name.cmp(&b.name)));
     }
-    // Largest group first; ties by name, so the message is stable run to run.
     substantial.sort_by(|a, b| {
         b.lines
             .cmp(&a.lines)

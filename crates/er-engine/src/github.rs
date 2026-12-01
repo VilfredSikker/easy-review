@@ -97,8 +97,6 @@ pub fn parse_pr_commits_view_value(
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string();
-            // `gh pr view --json commits` has no diffstat; only the GraphQL
-            // listing (`gh_pr_commits_remote`) carries these fields.
             let count = |key: &str| {
                 commit
                     .get(key)
@@ -260,7 +258,6 @@ fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatu
         if let Some(login) = r["author"]["login"].as_str() {
             let state = r["state"].as_str().unwrap_or("PENDING").to_string();
             if let Some(existing) = reviewer_map.get(login) {
-                // Don't let COMMENTED overwrite a decisive review state
                 if (existing == "APPROVED" || existing == "CHANGES_REQUESTED")
                     && state == "COMMENTED"
                 {
@@ -314,16 +311,13 @@ struct CreateCommentResponse {
 /// Also handles: trailing /files, /commits, /checks, etc.
 /// Also handles: github.com/owner/repo/pull/42 (no scheme)
 pub fn parse_github_pr_url(url: &str) -> Option<PrRef> {
-    // Strip scheme
     let stripped = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
         .unwrap_or(url);
 
-    // Must start with github.com
     let rest = stripped.strip_prefix("github.com/")?;
 
-    // Split: owner/repo/pull/number[/...]
     let parts: Vec<&str> = rest.split('/').collect();
     if parts.len() < 4 {
         return None;
@@ -369,7 +363,6 @@ pub fn ensure_gh_installed() -> Result<()> {
         anyhow::bail!("GitHub CLI (gh) is not working properly");
     }
 
-    // Check auth
     let auth = Command::new("gh")
         .args(["auth", "status"])
         .output_timed(crate::proc::GH_TIMEOUT)
@@ -666,7 +659,6 @@ fn gh_pr_base_oid(pr_number: u64, repo_root: &str) -> Result<String> {
         );
     }
     let sha = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    // Hex-only, so the value can never parse as a git option below.
     if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
         anyhow::bail!("PR #{pr_number} has no usable base commit: '{sha}'");
     }
@@ -733,7 +725,6 @@ pub fn verify_remote_matches(repo_root: &str, pr_ref: &PrRef) -> Result<()> {
         .context("Failed to get git remote URL")?;
 
     if !output.status.success() {
-        // No remote — can't verify, let gh handle it
         return Ok(());
     }
 
@@ -771,21 +762,15 @@ pub fn ensure_base_ref_available(repo_root: &str, base_branch: &str) -> Result<S
         Ok(out.status.success())
     };
 
-    // Local branch exists — use it directly
     if rev_parse_ok(&base_branch)? {
         return Ok(base_branch);
     }
 
-    // Remote-tracking ref exists — use it (no fetch needed)
     let remote_ref = format!("origin/{}", base_branch);
     if rev_parse_ok(&remote_ref)? {
         return Ok(remote_ref);
     }
 
-    // Fetch from origin. Guard against option injection: a dash-prefixed
-    // ref (e.g. `--upload-pack=…`) parses as a git option, not a refspec —
-    // qualify bare names as `refs/heads/<name>` so the value never starts
-    // with `-` (the fetch then simply fails to resolve, no injection).
     let fetch = if base_branch.starts_with("refs/") {
         Command::new("git")
             .args(["fetch", "origin", &base_branch])
@@ -810,12 +795,10 @@ pub fn ensure_base_ref_available(repo_root: &str, base_branch: &str) -> Result<S
         );
     }
 
-    // After fetch, origin/<base> should exist
     if rev_parse_ok(&remote_ref)? {
         return Ok(remote_ref);
     }
 
-    // Fallback: the fetch may have created a local ref via FETCH_HEAD
     if rev_parse_ok(&base_branch)? {
         return Ok(base_branch);
     }
@@ -829,7 +812,6 @@ pub fn ensure_base_ref_available(repo_root: &str, base_branch: &str) -> Result<S
 /// Check if the current branch has an open PR. Returns (number, base_branch) or None.
 /// Silently returns None if gh is unavailable, not authenticated, or no PR exists.
 pub fn gh_pr_for_current_branch(repo_root: &str) -> Option<(u64, String)> {
-    // Use --jq to extract "number<tab>baseRefName" — robust against JSON formatting
     let output = Command::new("gh")
         .args([
             "pr",
@@ -924,7 +906,6 @@ pub fn is_github_pr_url(s: &str) -> bool {
 
 /// Get PR info (owner, repo, number) for the current branch
 pub fn get_pr_info(repo_root: &str) -> Result<(String, String, u64)> {
-    // Try `gh pr view --json number,headRepository,baseRefName`
     let output = Command::new("gh")
         .args(["pr", "view", "--json", "number,headRepository"])
         .current_dir(repo_root)
@@ -941,12 +922,9 @@ pub fn get_pr_info(repo_root: &str) -> Result<(String, String, u64)> {
 
     let number = v["number"].as_u64().context("Missing PR number")?;
 
-    // headRepository can be absent (e.g. a deleted fork); the empty values are
-    // detected below and fall back to the git remote.
     let owner = v["headRepository"]["owner"]["login"].as_str().unwrap_or("");
     let repo_name = v["headRepository"]["name"].as_str().unwrap_or("");
 
-    // If headRepository is missing, try to get owner/repo from remote
     if owner.is_empty() || repo_name.is_empty() {
         let remote_output = Command::new("git")
             .args(["remote", "get-url", "origin"])
@@ -955,7 +933,6 @@ pub fn get_pr_info(repo_root: &str) -> Result<(String, String, u64)> {
         let remote = String::from_utf8_lossy(&remote_output.stdout)
             .trim()
             .to_string();
-        // Parse owner/repo from remote URL
         let (o, r) = parse_owner_repo_from_remote(&remote)?;
         return Ok((o, r, number));
     }
@@ -965,8 +942,6 @@ pub fn get_pr_info(repo_root: &str) -> Result<(String, String, u64)> {
 
 /// Parse owner/repo from a git remote URL
 fn parse_owner_repo_from_remote(remote: &str) -> Result<(String, String)> {
-    // SSH: git@github.com:owner/repo.git
-    // HTTPS: https://github.com/owner/repo.git
     let stripped = remote
         .strip_prefix("https://github.com/")
         .or_else(|| remote.strip_prefix("http://github.com/"))
@@ -998,13 +973,9 @@ struct RepoInfoCache {
 
 impl RepoInfoCache {
     fn get(&self, repo_root: &str) -> Option<Arc<(String, String)>> {
-        // Drop the guard before the (lock-free) expiry check to avoid holding
-        // the cache mutex longer than needed on the hot lookup path.
         let (v, at) = {
             let g = self.inner.lock().ok()?;
             let (v, at) = g.get(repo_root)?;
-            // Clone into owned values so the guard can be dropped before the
-            // lock-free expiry check below.
             let v = Arc::clone(v);
             let at = *at;
             drop(g);
@@ -1023,7 +994,6 @@ impl RepoInfoCache {
         };
         let now = Instant::now();
         if g.len() >= self.cap && !g.contains_key(repo_root) {
-            // Drop one expired entry, else the oldest by insertion time.
             if let Some(k) = g
                 .iter()
                 .find(|(_, (_, at))| at.elapsed() > self.ttl)
@@ -1120,15 +1090,10 @@ pub fn gh_pr_comments(
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    // gh api --paginate concatenates JSON arrays: [...][...]
-    // Parse each chunk separately and merge
     let all_comments: Vec<GitHubComment> = if stdout.contains("][") {
-        // Split paginated response into individual arrays
         let mut results = Vec::new();
         let mut depth = 0i32;
         let mut start = 0;
-        // Assumes the paginated output is a flat concatenation of valid JSON arrays;
-        // chunks that fail to parse are skipped.
         for (i, ch) in stdout.char_indices() {
             match ch {
                 '[' => depth += 1,
@@ -1207,7 +1172,6 @@ pub fn gh_pr_push_comment(
         body,
         side,
     } = comment;
-    // Get the latest commit SHA for the PR (required for review comments)
     let sha_output = Command::new("gh")
         .args([
             "pr",
@@ -1352,7 +1316,6 @@ pub fn gh_pr_delete_comment(
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        // 404 is OK — comment may already be deleted
         if !stderr.contains("404") {
             anyhow::bail!("Failed to delete comment: {}", stderr.trim());
         }
@@ -1422,7 +1385,6 @@ fn gh_pr_overview_impl(
     pr_number: Option<u64>,
     include_checks: bool,
 ) -> Option<PrOverviewData> {
-    // Fetch core PR fields
     let mut args = vec!["pr", "view"];
     let pr_num_str;
     if let Some(n) = pr_number {
@@ -1461,9 +1423,6 @@ fn gh_pr_overview_impl(
         Vec::new()
     };
 
-    // Fetch CI checks (separate call — may fail if no checks configured).
-    // Skipped when the caller already has a fresher checks source — see
-    // `gh_pr_overview_no_checks`.
     let checks = if include_checks {
         gh_pr_checks_data(repo_root).unwrap_or_default()
     } else {
@@ -1503,8 +1462,6 @@ fn gh_pr_checks_data(repo_root: &str) -> Result<Vec<CiCheck>> {
         .iter()
         .filter_map(|c| {
             let name = c["name"].as_str()?;
-            // gh pr checks uses "state" (e.g. SUCCESS, FAILURE, PENDING)
-            // and "bucket" (pass, fail, pending) for grouping
             let state = c["state"].as_str().unwrap_or("unknown");
             let bucket = c["bucket"].as_str().map(|s| s.to_string());
             Some(CiCheck {
@@ -1681,8 +1638,6 @@ fn gh_pr_diff_via_local_git(pr_number: u64, repo_root: &str) -> Result<String> {
         .filter(|(base, head)| !base.is_empty() && !head.is_empty())
         .ok_or_else(|| anyhow::anyhow!("Unexpected gh pr view output: {text}"))?;
 
-    // By SHA rather than by branch name: it works for forks and for a head
-    // branch that has since been deleted. No refs are created.
     let fetch = Command::new("git")
         .args(["fetch", "--no-tags", "origin", base_sha, head_sha])
         .current_dir(repo_root)
@@ -1756,11 +1711,6 @@ pub fn gh_pr_commit_shas_remote(owner: &str, repo: &str, number: u64) -> Result<
 fn gh_pr_diff_via_clone(owner: &str, repo: &str, number: u64) -> Result<String> {
     let (base_sha, head_sha) = gh_pr_commit_shas_remote(owner, repo, number)?;
     let repo_url = format!("https://github.com/{}/{}.git", owner, repo);
-    // tempfile::Builder::tempdir: random name + 0700, so an attacker cannot
-    // pre-create the clone dir (the old fixed `er-remote-{owner}-{repo}-{n}`
-    // name with remove_dir_all + clone let an attacker win the dir, then swap
-    // .git/config — core.sshCommand + ssh origin → code execution on the
-    // fetch below; or poison the diff). 0700 also blocks reading the clone.
     let tmp_dir = tempfile::Builder::new()
         .prefix("er-remote-")
         .tempdir()
@@ -1771,7 +1721,6 @@ fn gh_pr_diff_via_clone(owner: &str, repo: &str, number: u64) -> Result<String> 
         .context("Temp dir path is not valid UTF-8")?
         .to_string();
 
-    // Shallow clone with only the two refs we need
     let clone = Command::new("git")
         .args([
             "clone",
@@ -1789,7 +1738,6 @@ fn gh_pr_diff_via_clone(owner: &str, repo: &str, number: u64) -> Result<String> 
         anyhow::bail!("Shallow clone failed: {}", stderr.trim());
     }
 
-    // Fetch exact base/head commits (branch names fail for merged/deleted heads and some forks).
     let fetch = Command::new("git")
         .args([
             "-C",
@@ -1808,7 +1756,6 @@ fn gh_pr_diff_via_clone(owner: &str, repo: &str, number: u64) -> Result<String> 
         anyhow::bail!("Failed to fetch PR commits: {}", stderr.trim());
     }
 
-    // Generate the diff
     let unified_arg = format!("--unified={}", crate::git::DEFAULT_CONTEXT_LINES);
     let diff = Command::new("git")
         .args([
@@ -1824,7 +1771,6 @@ fn gh_pr_diff_via_clone(owner: &str, repo: &str, number: u64) -> Result<String> 
         .output()
         .context("Failed to generate diff from cloned repo")?;
 
-    // Clean up (TempDir removes the clone on drop — including on error).
     drop(tmp_dir);
 
     if !diff.status.success() {
@@ -1916,9 +1862,6 @@ pub fn gh_stack_view_json(repo_root: &str) -> Result<String> {
     let output = Command::new("gh")
         .args(["stack", "view", "--json"])
         .current_dir(repo_root)
-        // `gh stack view` opens an interactive TUI under a TTY; the JSON flag
-        // avoids it, and these env vars keep any prompt from blocking the
-        // worker thread that runs this.
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .output_timed(crate::proc::GH_TIMEOUT)
@@ -2006,7 +1949,6 @@ pub fn gh_pr_overview_remote(owner: &str, repo: &str, number: u64) -> Option<PrO
         Vec::new()
     };
 
-    // Skip CI checks for remote (would need --repo flag on gh pr checks too)
     let checks = Vec::new();
 
     Some(PrOverviewData {
@@ -2069,8 +2011,6 @@ pub fn gh_pr_comments_remote(owner: &str, repo: &str, pr: u64) -> Result<Vec<Git
 
     Ok(all_comments)
 }
-
-// ── GraphQL review thread resolution ──
 
 /// Response from GraphQL review threads query
 #[derive(Debug, Deserialize)]
@@ -2158,7 +2098,6 @@ pub fn gh_pr_review_threads(
         .context("Failed to fetch review threads")?;
 
     if !output.status.success() {
-        // Non-fatal: fall back to all-unresolved if GraphQL fails
         return Ok(HashMap::new());
     }
 
@@ -2215,14 +2154,10 @@ struct PrCommentsCache {
 
 impl PrCommentsCache {
     fn get(&self, owner: &str, repo: &str, pr: u64) -> Option<Arc<PrCommentBundle>> {
-        // Drop the guard before the (lock-free) expiry check to avoid holding
-        // the cache mutex longer than needed on the hot lookup path.
         let (bundle, at) = {
             let g = self.inner.lock().ok()?;
             let key = (owner.to_string(), repo.to_string(), pr);
             let (bundle, at) = g.get(&key)?;
-            // Clone into owned values so the guard can be dropped before the
-            // lock-free expiry check below.
             let bundle = Arc::clone(bundle);
             let at = *at;
             drop(g);
@@ -2411,7 +2346,6 @@ pub fn gh_pr_push_comment_remote(
         body,
         side,
     } = comment;
-    // Get the latest commit SHA for the PR
     let repo_slug = format!("{}/{}", owner, repo);
     let sha_output = Command::new("gh")
         .args([
@@ -2496,7 +2430,6 @@ pub fn gh_pr_submit_review(
     event: &str,
     body: &str,
 ) -> Result<()> {
-    // Fetch the head commit SHA
     let sha_output = Command::new("gh")
         .args([
             "pr",
@@ -2593,10 +2526,6 @@ fn post_pr_review(
 ) -> Result<()> {
     let payload =
         pr_review_payload_json(review.commit_id, review.event, review.body, review.comments);
-    // NamedTempFile: O_EXCL + 0600, so no symlink/race exposure in world-
-    // writable /tmp and no world-readable payload (security review MEDIUM:
-    // the previous fixed-name /tmp/er_review_payload_{pid}.json allowed
-    // symlink overwrite, race-swap, and payload disclosure). Deleted on drop.
     let mut tmp = tempfile::NamedTempFile::new().context("Failed to create review payload file")?;
     serde_json::to_writer(&mut tmp, &payload).context("Failed to write review payload")?;
     let tmp_path = tmp.path().to_string_lossy().into_owned();
@@ -2744,13 +2673,6 @@ pub fn gh_pr_general_comment_remote(owner: &str, repo: &str, pr: u64, body: &str
     Ok(resp.id)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Rich GitHub status for the SourcesCard. These mirror existing `gh_pr_*`
-// helpers but return richer data (review decision, mergeable, labels, checks,
-// recent comments/reviews). Parsing is extracted into pure functions so it can
-// be unit-tested against fixed JSON blobs.
-// ─────────────────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone)]
 pub struct PrOverviewFull {
     pub number: u64,
@@ -2880,7 +2802,6 @@ pub fn parse_pr_overview(json: &str) -> Result<PrOverviewFull> {
         merge_state_status: non_empty_str(&v["mergeStateStatus"]),
         head_ref_oid: v["headRefOid"].as_str().unwrap_or("").to_string(),
         is_cross_repository: v["isCrossRepository"].as_bool().unwrap_or(false),
-        // `autoMergeRequest` is null when auto-merge is off.
         auto_merge_method: non_empty_str(&v["autoMergeRequest"]["mergeMethod"]),
         created_at: non_empty_str(&v["createdAt"]),
         review_requests: v["reviewRequests"]
@@ -2928,8 +2849,6 @@ pub fn pr_reviewers(
         .filter(|r| !r.author.is_empty() && !r.author.eq_ignore_ascii_case(author))
         .filter(|r| r.state != "PENDING")
         .collect();
-    // `gh` returns reviews oldest first; sort anyway so the latest-wins rule
-    // does not lean on that. ISO-8601 in UTC sorts as text.
     ordered.sort_by(|a, b| a.submitted_at.cmp(&b.submitted_at));
     for review in ordered {
         let idx = match out
@@ -2999,9 +2918,6 @@ pub fn parse_pr_checks(json: &str) -> Result<Vec<CheckRun>> {
         .map(|c| {
             let state = c["state"].as_str().unwrap_or("").to_string();
             let bucket = c["bucket"].as_str().unwrap_or("").to_string();
-            // Map `gh pr checks` semantics into status/conclusion:
-            //   state ~ PENDING|IN_PROGRESS|QUEUED|SUCCESS|FAILURE|...
-            //   bucket ~ pass|fail|pending|cancel|skipping
             let state_l = state.to_ascii_lowercase();
             let (status, conclusion) = if state_l == "pending"
                 || state_l == "in_progress"
@@ -3109,11 +3025,7 @@ pub fn gh_pr_status_remote(owner: &str, repo: &str, number: u64) -> Result<PrSta
         anyhow::bail!("gh pr view (status bundle) failed: {}", stderr.trim());
     }
     let json = String::from_utf8_lossy(&output.stdout);
-    // overview parse failure is fatal (matches old gh_pr_overview_remote_full
-    // behavior — caller treats a failed overview as "no status available").
     let overview = parse_pr_overview(&json)?;
-    // comments/reviews failures are non-fatal (matches old call sites, which
-    // wrapped these in `.unwrap_or_default()` at the spawn closure).
     let comments = parse_pr_comments(&json).unwrap_or_default();
     let reviews = parse_pr_reviews(&json).unwrap_or_default();
     Ok(PrStatusBundle {
@@ -3139,13 +3051,10 @@ pub fn gh_pr_checks_remote(owner: &str, repo: &str, number: u64) -> Result<Vec<C
         .output_timed(crate::proc::GH_TIMEOUT)
         .context("Failed to run gh pr checks")?;
     if !output.status.success() {
-        // No checks configured is not an error — return empty.
         return Ok(Vec::new());
     }
     parse_pr_checks(&String::from_utf8_lossy(&output.stdout))
 }
-
-// ── Canonical repo identity ──
 
 /// Parse a git remote URL into `(owner, repo)` without making any network call.
 ///
@@ -3158,15 +3067,12 @@ pub fn gh_pr_checks_remote(owner: &str, repo: &str, number: u64) -> Result<Vec<C
 pub fn parse_remote_url(url: &str) -> Option<(String, String)> {
     let url = url.trim();
 
-    // SCP-style SSH: git@host:owner/repo[.git]
-    // Detected by: a colon present, no "://" scheme marker.
     if !url.contains("://") {
         if let Some((_, after_colon)) = url.split_once(':') {
             return parse_path_components(after_colon);
         }
     }
 
-    // Strip scheme: https://, http://, ssh://, git://
     let rest = if let Some(r) = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
@@ -3178,7 +3084,6 @@ pub fn parse_remote_url(url: &str) -> Option<(String, String)> {
         url
     };
 
-    // Drop the host portion (everything up to and including the first `/`).
     let path = rest.split_once('/')?.1;
     parse_path_components(path)
 }
@@ -3186,7 +3091,6 @@ pub fn parse_remote_url(url: &str) -> Option<(String, String)> {
 /// Split `owner/repo[.git]` path into `(owner, repo)`.
 fn parse_path_components(path: &str) -> Option<(String, String)> {
     let path = path.strip_suffix(".git").unwrap_or(path);
-    // Accept paths with leading slashes (e.g. ssh:// URLs may have /owner/repo)
     let path = path.trim_start_matches('/');
     let mut parts = path.splitn(3, '/');
     let owner = parts.next().filter(|s| !s.is_empty())?.to_string();
@@ -3221,8 +3125,6 @@ pub fn parse_origin_remote(repo_root: &str) -> Option<(String, String)> {
 /// Returns `None` when the origin remote is absent or unparseable.
 pub fn canonical_owner_repo_slug(repo_root: &str) -> Option<String> {
     let (owner, repo) = parse_origin_remote(repo_root)?;
-    // Lowercase before slugging so that "Acme/My-Repo" and "acme/my-repo" resolve
-    // to the same directory.  GitHub owner/repo names are case-insensitive.
     Some(crate::storage::slug_branch(
         &format!("{}/{}", owner, repo).to_lowercase(),
     ))
@@ -3261,11 +3163,6 @@ pub fn gh_pr_reply_comment_remote(
 
     Ok(resp.id)
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Review-queue listing (MCP / headless). Includes size + merge-state fields that
-// the desktop PR list intentionally omits for latency.
-// ─────────────────────────────────────────────────────────────────────────────
 
 /// Login of the authenticated `gh` user, if available.
 pub fn gh_current_login() -> Option<String> {
@@ -3619,8 +3516,6 @@ mod tests {
         );
     }
 
-    // ── local checkout matching (remote PR reviews) ──
-
     #[test]
     fn ssh_and_https_origins_resolve_to_the_same_slug() {
         for remote in [
@@ -3817,8 +3712,6 @@ mod tests {
         assert!(!state.contains_key(&0));
     }
 
-    // ── remote_matches_repo ──
-
     #[test]
     fn remote_matches_https_url() {
         assert!(remote_matches_repo(
@@ -3839,7 +3732,6 @@ mod tests {
 
     #[test]
     fn remote_no_false_positive_substring_owner() {
-        // "other-owner/repo" must not match "owner/repo"
         assert!(!remote_matches_repo(
             "https://github.com/other-owner/repo.git",
             "owner",
@@ -3864,8 +3756,6 @@ mod tests {
             "repo"
         ));
     }
-
-    // ── PrOverviewData struct ──
 
     #[test]
     fn pr_overview_data_fields_accessible() {
@@ -3941,7 +3831,6 @@ mod tests {
                                          {{"name":"Ghost","user":null}}]}}}}}}]}}}}}}}}}}"#
             )
         };
-        // `gh api --paginate` concatenates one document per page.
         let raw = format!(
             "{}\n{}",
             page("1111111111111111111111111111111111111111", "old", 5, true),
@@ -4058,11 +3947,8 @@ mod tests {
         assert_eq!(reviewer.state, "APPROVED");
     }
 
-    // ── gh pr view JSON parsing (unit tests using serde_json directly) ──
-
     #[test]
     fn pr_overview_parsed_from_gh_json() {
-        // Simulate the JSON output of `gh pr view --json number,title,body,state,author,...`
         let json = r#"{
             "number": 123,
             "title": "Add feature X",
@@ -4077,7 +3963,6 @@ mod tests {
             ]
         }"#;
 
-        // Exercise the REAL parser — a parser regression must fail this test.
         let pr = parse_pr_overview(json).unwrap();
         assert_eq!(pr.number, 123);
         assert_eq!(pr.title, "Add feature X");
@@ -4089,16 +3974,13 @@ mod tests {
 
     #[test]
     fn pr_overview_handles_missing_optional_fields() {
-        // Minimal JSON with only required fields — defaults must kick in.
         let json = r#"{"number": 1, "title": "T", "state": "OPEN"}"#;
         let pr = parse_pr_overview(json).unwrap();
         assert_eq!(pr.number, 1);
-        assert_eq!(pr.author, ""); // missing → empty string default
-        assert!(pr.labels.is_empty()); // missing → empty vec
-        assert!(!pr.is_draft); // missing → false default
+        assert_eq!(pr.author, "");
+        assert!(pr.labels.is_empty());
+        assert!(!pr.is_draft);
     }
-
-    // ── parse_pr_overview ──
 
     #[test]
     fn parse_pr_overview_full_json() {
@@ -4187,8 +4069,6 @@ mod tests {
         assert_eq!(names, vec!["copilot-pull-request-reviewer", "Docs"]);
         assert!(pr.review_requests[1].is_team);
     }
-
-    // ── pr_reviewers ──
 
     fn review(author: &str, state: &str, at: &str) -> PrReview {
         PrReview {
@@ -4303,8 +4183,6 @@ mod tests {
         assert!(parse_pr_overview("not json").is_err());
     }
 
-    // ── parse_pr_comments ──
-
     #[test]
     fn parse_pr_comments_extracts_list() {
         let json = r#"{"comments": [
@@ -4325,8 +4203,6 @@ mod tests {
         assert!(comments.is_empty());
     }
 
-    // ── parse_pr_reviews ──
-
     #[test]
     fn parse_pr_reviews_extracts_states() {
         let json = r#"{"reviews": [
@@ -4339,8 +4215,6 @@ mod tests {
         assert_eq!(reviews[1].state, "CHANGES_REQUESTED");
         assert_eq!(reviews[1].body, "fix");
     }
-
-    // ── parse_pr_checks ──
 
     #[test]
     fn parse_pr_checks_maps_state_and_bucket() {
@@ -4404,8 +4278,6 @@ mod tests {
         assert!(parse_pr_checks("[]").unwrap().is_empty());
     }
 
-    // ── parse_remote_url ──
-
     #[test]
     fn parse_remote_url_ssh_scp_style() {
         let (owner, repo) = parse_remote_url("git@github.com:Acme/My-Repo.git").unwrap();
@@ -4436,7 +4308,6 @@ mod tests {
 
     #[test]
     fn parse_remote_url_same_owner_repo_for_ssh_and_https() {
-        // Both forms of the same origin must resolve identically.
         let ssh = parse_remote_url("git@github.com:Acme/My-Repo.git").unwrap();
         let https = parse_remote_url("https://github.com/Acme/My-Repo.git").unwrap();
         assert_eq!(ssh, https);
@@ -4460,12 +4331,8 @@ mod tests {
         assert!(parse_remote_url("").is_none());
     }
 
-    // ── canonical_owner_repo_slug (pure slug logic, no git subprocess) ──
-
     #[test]
     fn canonical_slug_matches_for_ssh_and_https_urls() {
-        // Test the slug produced by the same logic canonical_owner_repo_slug uses,
-        // without needing a real git repo: parse URL → slug_branch(lower("owner/repo")).
         let (ssh_owner, ssh_repo) = parse_remote_url("git@github.com:Acme/My-Repo.git").unwrap();
         let (https_owner, https_repo) =
             parse_remote_url("https://github.com/Acme/My-Repo.git").unwrap();
@@ -4475,15 +4342,12 @@ mod tests {
         let slug_https =
             crate::storage::slug_branch(&format!("{}/{}", https_owner, https_repo).to_lowercase());
 
-        // Both forms must produce the same slug.
         assert_eq!(slug_ssh, slug_https);
-        // After lowercasing, slug_branch replaces '/' with '-'.
         assert_eq!(slug_ssh, "acme-my-repo");
     }
 
     #[test]
     fn canonical_slug_is_case_insensitive() {
-        // "Acme/My-Repo" and "acme/my-repo" must resolve to the same directory.
         let slug_upper = crate::storage::slug_branch(&"Acme/My-Repo".to_lowercase());
         let slug_lower = crate::storage::slug_branch(&"acme/my-repo".to_lowercase());
         assert_eq!(slug_upper, slug_lower);
@@ -4494,14 +4358,11 @@ mod tests {
     fn canonical_slug_lowercased() {
         let (owner, repo) = parse_remote_url("https://github.com/UPPER/lower.git").unwrap();
         let slug = crate::storage::slug_branch(&format!("{}/{}", owner, repo).to_lowercase());
-        // After lowercasing, all characters are lowercase.
         assert_eq!(slug, "upper-lower");
     }
 
     #[test]
     fn canonical_owner_repo_slug_reads_origin_remote() {
-        // Exercises the REAL canonical_owner_repo_slug (origin remote -> slug),
-        // not a re-implementation of its composition.
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::process::Command::new("git")
@@ -4579,7 +4440,6 @@ mod tests {
     fn pr_base_falls_back_to_the_pr_base_commit_when_the_branch_is_deleted() {
         let (_dir, clone, sha) = clone_with_deleted_base();
         let root = clone.to_str().unwrap();
-        // Before: the plain base fetch is the error the user saw in set_mode.
         assert!(fetch_base_branch_ref(root, "stack-base").is_err());
 
         let base = fetch_pr_base_ref_with(root, 7, "stack-base", || Ok(sha.clone())).unwrap();
@@ -4610,7 +4470,6 @@ mod tests {
     fn deleted_base_commit_missing_locally_is_fetched_by_sha() {
         let (dir, _clone, sha) = clone_with_deleted_base();
         let origin = dir.path().join("origin.git");
-        // GitHub serves any commit by SHA; a bare repo only does with this set.
         git(
             &origin,
             &["config", "uploadpack.allowAnySHA1InWant", "true"],
@@ -4634,13 +4493,11 @@ mod tests {
 
     #[test]
     fn ci_checks_parsed_from_gh_json() {
-        // Simulate `gh pr checks --json name,state,bucket` output
         let json = r#"[
             {"name": "test", "state": "SUCCESS", "bucket": "pass"},
             {"name": "lint", "state": "FAILURE", "bucket": "fail"},
             {"name": "build", "state": "PENDING"}
         ]"#;
-        // Exercise the REAL parser — a regression in state/bucket mapping must fail this.
         let checks = parse_pr_checks(json).unwrap();
         assert_eq!(checks.len(), 3);
         assert_eq!(checks[0].name, "test");
@@ -4748,8 +4605,6 @@ mod tests {
         assert_eq!(s.thread_count, 2);
     }
 
-    // ── get_repo_info cache ──
-
     #[test]
     fn repo_info_cache_serves_within_ttl_and_expires() {
         let cache = RepoInfoCache {
@@ -4786,12 +4641,9 @@ mod tests {
         git_init_with_remote(root, "https://github.com/Acme/discovery.git");
         let (owner, repo) = get_repo_info(root).expect("parses origin remote");
         assert_eq!((owner.as_str(), repo.as_str()), ("Acme", "discovery"));
-        // Second call is served from the process-wide cache (same value).
         let (owner2, repo2) = get_repo_info(root).expect("cache serves");
         assert_eq!((owner2.as_str(), repo2.as_str()), ("Acme", "discovery"));
     }
-
-    // ── PR comment bundle cache ──
 
     #[test]
     fn pr_comments_cache_serves_within_ttl_and_expires() {

@@ -147,8 +147,6 @@ fn on_review_page_loaded(
     }
     let active = browser_state.tab_annotate_mode(tab_idx);
     let _ = sync_annotate_mode_to_page(wv, active);
-    // Frame script reports __er_ready via IPC; emit from host too so the UI
-    // becomes ready even when invoke is slow or the page is still settling.
     let _ = app.emit(
         BROWSER_MESSAGE_EVENT,
         serde_json::json!({ "__er_ready": true, "__er_host_inject": true }),

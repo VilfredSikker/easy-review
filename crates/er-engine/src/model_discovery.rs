@@ -244,8 +244,6 @@ mod tests {
 
     #[test]
     fn parse_codex_catalog_fixture() {
-        // Trimmed `codex debug models`: one line of JSON, so the line parser
-        // skips it whole for containing whitespace.
         let stdout = r#"{"models":[{"slug":"gpt-6-sol","display_name":"GPT-6-Sol","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"xhigh"},{"effort":"ultra"}]},{"slug":"codex-auto-review","display_name":"Codex Auto Review","visibility":"hide","supported_reasoning_levels":[{"effort":"low"}]},{"slug":"gpt-5.5","display_name":"GPT-5.5","visibility":"list","supported_reasoning_levels":[]}]}"#;
         let models = parse_models_output(stdout);
         assert_eq!(
@@ -342,10 +340,6 @@ mod tests {
 
     #[test]
     fn returns_output_larger_than_the_pipe_buffer() {
-        // A model list that big is unusual, but a CLI that prints a long
-        // banner on stderr is not, and either one overruns the pipe buffer.
-        // This path drains both pipes only after the child exits, so it used
-        // to report a 10s timeout for a command that had already succeeded.
         let cmd = vec![
             "sh".to_string(),
             "-c".to_string(),
@@ -378,12 +372,10 @@ mod tests {
         };
         save_cache("cursor", &cache).unwrap();
 
-        // Command still matches → stale-while-revalidate serves the entry.
         let loaded = load_valid_cache("cursor", &cmd).expect("stale cache still loadable");
         assert!(!cache_is_fresh(&loaded));
         assert_eq!(loaded.models[0].id, "stale-m");
 
-        // Zero unix timestamp is never fresh.
         let no_unix = ModelCache {
             fetched_at_unix: 0,
             ..cache

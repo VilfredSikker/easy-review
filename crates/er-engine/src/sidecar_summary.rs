@@ -480,7 +480,6 @@ mod tests {
         )
         .unwrap();
 
-        // Questions-only bucket should not appear.
         let questions_only = prs.join("pr-30");
         std::fs::create_dir_all(&questions_only).unwrap();
         std::fs::write(questions_only.join("questions.json"), "[]").unwrap();

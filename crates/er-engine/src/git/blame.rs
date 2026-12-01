@@ -119,7 +119,6 @@ pub fn blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution> {
         let lines = run_blame(request, &end_oid, true, old_path).ok()?;
         Some((start_oid, lines))
     });
-    // A file deleted in the range has no new side; its old side still counts.
     let new_side = match (new_side, &old_side) {
         (Ok(lines), _) => lines,
         (Err(_), Some(_)) => Vec::new(),
@@ -136,7 +135,6 @@ pub fn blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution> {
     let deleted_attributed = old_side.is_some();
     let deleted = old_side.map_or_else(Vec::new, |(start_oid, lines)| {
         spans(lines.iter().filter_map(|line| {
-            // The line survived to the end of the range: it is not a deletion.
             if line.sha == end_oid {
                 return None;
             }
@@ -210,7 +208,6 @@ fn run_blame(
                 .arg(contents);
         }
         (None, false) => {
-            // Without `--root` git reports a root commit as a boundary.
             cmd.arg("--root").arg(end);
         }
         (None, true) => {}
@@ -419,9 +416,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(got.commits, [c1, c2]);
-        // B from c1; D and e from c2. Lines a and c predate the range.
         assert_eq!(got.added, [span(2, 1, 0), span(4, 2, 1)]);
-        // Old line 2 (b) was removed by c1.
         assert!(got.deleted_attributed);
         assert_eq!(got.deleted, [span(2, 1, 0)]);
     }
@@ -477,7 +472,6 @@ mod tests {
         })
         .unwrap();
         assert!(got.added.is_empty());
-        // b went in c1; a and c survived until the file was dropped.
         assert_eq!(got.commits.len(), 2);
         assert_eq!(got.commits[0], c1);
         assert_eq!(got.commits[1], dropped);

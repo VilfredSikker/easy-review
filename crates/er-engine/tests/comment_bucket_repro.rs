@@ -51,7 +51,6 @@ fn local_comments_survive_late_pr_number_assignment() {
     std::env::set_var("ER_STORAGE_ROOT", &storage);
     std::env::remove_var("ER_REPO_LOCAL");
 
-    // Build a repo with a `main` base and a `feature` branch carrying one change.
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["config", "user.email", "t@example.com"]);
     git(&repo, &["config", "user.name", "Test"]);
@@ -75,12 +74,9 @@ fn local_comments_survive_late_pr_number_assignment() {
     let repo_str = repo.to_string_lossy().to_string();
     let mut app = App::new_with_args(&[repo_str]).expect("app");
 
-    // Sanity: Branch mode, no PR yet.
     assert_eq!(app.tab().pr_number, None);
     let file = app.tab().files[0].path.clone();
 
-    // Add two comments BEFORE the PR number is known (as happens when a user
-    // comments on a freshly opened local branch before toggling PR Diff).
     app.submit_comment_text(
         CommentTarget {
             file: file.clone(),
@@ -117,8 +113,6 @@ fn local_comments_survive_late_pr_number_assignment() {
         .unwrap_or(0);
     assert_eq!(count_before, 2, "two local comments should be visible");
 
-    // Now the PR number becomes known (desktop set_mode / PR detection), and the
-    // AI state reloads.
     app.tab_mut().pr_number = Some(7);
     app.tab_mut().reload_ai_state();
 
@@ -137,7 +131,6 @@ fn local_comments_survive_late_pr_number_assignment() {
     assert!(after.iter().any(|c| c == "comment one"));
     assert!(after.iter().any(|c| c == "comment two"));
 
-    // A comment added after the flip accumulates with the migrated ones.
     app.submit_comment_text(
         CommentTarget {
             file,
@@ -213,8 +206,6 @@ fn fresh_comment_is_anchored_to_diff_hash_and_survives_relocate() {
     let mut app = App::new_with_args(&[repo_str]).expect("app");
     let file = app.tab().files[0].path.clone();
 
-    // Simulate a PR-diff-style view where the active diff hash differs from the
-    // branch diff hash (the file/anchor still belongs to the active diff).
     app.tab_mut().branch_diff_hash = "branch-hash-distinct".to_string();
     let active_diff_hash = app.tab().diff_hash.clone();
     assert_ne!(active_diff_hash, app.tab().branch_diff_hash);
@@ -233,7 +224,6 @@ fn fresh_comment_is_anchored_to_diff_hash_and_survives_relocate() {
     )
     .unwrap();
 
-    // The comment must be stamped with the active diff hash so relocate skips it.
     {
         let gc = app.tab().ai.github_comments.as_ref().expect("comments");
         assert_eq!(gc.comments.len(), 1);
@@ -244,8 +234,6 @@ fn fresh_comment_is_anchored_to_diff_hash_and_survives_relocate() {
         assert!(!gc.comments[0].stale, "fresh comment must not be stale");
     }
 
-    // A relocate pass (runs on every refresh) must leave the fresh comment
-    // untouched — not re-anchor it and risk a stale verdict.
     app.tab_mut().relocate_all_comments();
     let stale_after = app
         .tab()
@@ -302,7 +290,6 @@ fn adding_local_github_comment_does_not_reload_all_ai_sidecars() {
     let mut app = App::new_with_args(&[repo.to_string_lossy().to_string()]).expect("app");
     let file = app.tab().files[0].path.clone();
 
-    // Plant a review that exists only in memory (no review.json on disk).
     app.tab_mut().ai.review = Some(ErReview {
         version: 1,
         diff_hash: "memory-only".to_string(),

@@ -85,8 +85,6 @@ pub fn ensure_review_inputs(
     rules: crate::ai::change_facts::RepoRules<'_>,
     review_md: Option<&str>,
 ) -> Result<String, String> {
-    // One lock for both, so a concurrent command on the same bucket cannot
-    // leave one diff's facts beside the other's `diff-tmp`.
     let _guard = ARTIFACT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let hash = ensure_diff_artifacts_locked(er_dir, raw)?;
     crate::ai::change_facts::write_change_facts(er_dir, raw, rules)?;
@@ -146,8 +144,6 @@ pub fn diff_tmp_hash(er_dir: &str) -> Option<String> {
 }
 
 fn content_changed(dir: &Path, marker: &str, hash: &str, content_file: &str) -> bool {
-    // Same rule as `artifacts_current`: a marker alone must not suppress a
-    // rewrite for a missing content file (e.g. external cleanup).
     if !dir.join(content_file).exists() {
         return true;
     }
@@ -173,7 +169,6 @@ pub fn annotate_diff_raw(raw: &str) -> String {
         if line.starts_with("diff --git") {
             h = -1;
         } else if line.starts_with("+++") || line.starts_with("---") {
-            // header lines pass through unchanged
         } else if let Some(rest) = line.strip_prefix("@@ ") {
             h += 1;
             n = parse_hunk_new_start(rest).map(|v| v - 1).unwrap_or(0);
@@ -223,7 +218,6 @@ pub fn hunks_for_findings(raw_diff: &str, targets: &[(String, Option<usize>)]) -
         let Some((index, hunk)) = found else {
             continue;
         };
-        // Two findings in one hunk share it rather than repeating it.
         if seen.contains(&(path.clone(), index)) {
             continue;
         }
@@ -339,12 +333,9 @@ mod tests {
         let out = hunks_for_findings(
             diff,
             &[
-                // Two findings in the same hunk, one of them on the added line.
                 ("src/a.rs".to_string(), Some(2)),
                 ("src/a.rs".to_string(), None),
-                // A file the diff no longer contains.
                 ("src/gone.rs".to_string(), Some(1)),
-                // A line the hunk does not cover.
                 ("src/a.rs".to_string(), Some(900)),
             ],
         );
@@ -410,7 +401,6 @@ mod tests {
 
     #[test]
     fn annotate_matches_the_awk_contract() {
-        // Byte-identical to `awk` from prompts.rs `annotate_diff_command`.
         let expected = concat!(
             "diff --git a/src/foo.rs b/src/foo.rs\n",
             "index 0000000..1111111 100644\n",
@@ -497,7 +487,6 @@ mod tests {
             "a different raw is not current"
         );
 
-        // A marker that outlives its content file must not suppress the rewrite.
         std::fs::remove_file(path.join("diff-annotated")).unwrap();
         assert!(
             !artifacts_current(path, &hash),
@@ -509,8 +498,6 @@ mod tests {
             "the missing file is rebuilt"
         );
 
-        // Markers written by an older build recorded the annotated hash, not
-        // the raw one. Those must read as stale exactly once, not be trusted.
         std::fs::write(path.join(".diff-annotated.sha256"), "legacy-annotated-hash").unwrap();
         assert!(
             !artifacts_current(path, &hash),

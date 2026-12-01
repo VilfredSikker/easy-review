@@ -56,13 +56,6 @@ pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result
 
     let mut child = cmd.spawn()?;
 
-    // Drain both pipes on their own threads, starting now.
-    //
-    // Draining after the child exits does not work: a command whose output
-    // exceeds the pipe buffer blocks in `write` with no reader to take it, so
-    // it never exits and `try_wait` never reports one. That turns a healthy
-    // command into a timeout — and the larger the output, the surer the
-    // failure, so `gh pr diff` on a big PR always lost this race.
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
     let stdout_reader = std::thread::spawn(move || drain(stdout_pipe));
@@ -76,10 +69,6 @@ pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    // Deliberately not joined: a grandchild that outlived the
-                    // kill can still hold the write end open, and blocking here
-                    // would give back the unbounded wait this function exists
-                    // to remove. The readers end with the pipe, on their own.
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::TimedOut,
                         format!("command timed out after {}s", timeout.as_secs()),
@@ -263,15 +252,12 @@ mod tests {
 
     #[test]
     fn kills_a_command_that_outlives_its_timeout() {
-        // The bug this exists for: a hung call must become an error, not an
-        // unbounded wait. `sleep` stands in for a stalled network round trip.
         let start = Instant::now();
         let mut cmd = Command::new("sleep");
         cmd.arg("30");
         let err = run_with_timeout(&mut cmd, Duration::from_millis(150))
             .expect_err("a 30s sleep must not outlive a 150ms budget");
         assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
-        // Bounded by the timeout, not by the command's own runtime.
         assert!(
             start.elapsed() < Duration::from_secs(5),
             "the call must return promptly, took {:?}",
@@ -281,8 +267,6 @@ mod tests {
 
     #[test]
     fn reports_a_nonzero_exit_rather_than_erroring() {
-        // A failing command is a result, not a transport error — callers read
-        // `status` to decide whether to fall back.
         let mut cmd = Command::new("false");
         let out = run_with_timeout(&mut cmd, GH_TIMEOUT).expect("ran");
         assert!(!out.status.success());
@@ -290,8 +274,6 @@ mod tests {
 
     #[test]
     fn the_extension_trait_bounds_a_builder_chain() {
-        // The shape every migrated call site uses: a chain that evaluates to
-        // `&mut Command`, then `.output_timed(..)` in place of `.output()`.
         let start = Instant::now();
         let err = Command::new("sleep")
             .arg("30")
@@ -303,10 +285,6 @@ mod tests {
 
     #[test]
     fn returns_output_larger_than_the_pipe_buffer() {
-        // A child that writes past the OS pipe buffer (~64 KB on macOS) blocks
-        // in `write` until someone drains the read end. Nothing here reads
-        // until `try_wait` reports an exit, so the child never exits and a
-        // perfectly healthy command is reported as a timeout.
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "head -c 200000 /dev/zero"]);
         let out = run_with_timeout(&mut cmd, GH_TIMEOUT)

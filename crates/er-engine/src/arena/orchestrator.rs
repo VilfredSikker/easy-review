@@ -135,9 +135,6 @@ pub fn cross_provider_arbiter(
         .filter(|id| counts.get(*id).copied().unwrap_or_default() == max_count)
         .map(String::as_str)
         .collect();
-    // `eligible` was checked above and every provider has a finder count, so
-    // the tied set cannot be empty. Keep a deterministic fallback if that
-    // invariant changes instead of panicking here.
     let first_eligible = eligible
         .iter()
         .next()
@@ -766,10 +763,6 @@ pub fn start_seeded_run(
         match outcome {
             Ok(ArbiterOutcome::Cancelled) => {}
             Ok(ArbiterOutcome::Judged) => {
-                // The review's copy of the verdicts: the overlay the review
-                // loads, so `review.json` keeps its three writers (ADR 0035).
-                // Written before the run reads Complete, so anything that sees
-                // Complete can also load the verdicts.
                 let arbiter = arbiter_review_from_run(&run, &run_id_thread, &diff_hash);
                 if let Err(e) = crate::ai::write_arbiter_review(&er_dir, &arbiter) {
                     crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
@@ -850,8 +843,6 @@ fn arbiter_review_from_run(
         })() else {
             continue;
         };
-        // Seeded fuzzy grouping stores the other producer keys as children.
-        // Their source rows still exist in sidecars, so each needs a ruling.
         if run.config.run_kind == ArenaRunKind::Seeded {
             append_seeded_alias_verdicts(&f.merged_children, &canonical, &mut verdicts);
         }
@@ -1060,10 +1051,6 @@ fn run_round1_parallel(
     let paths = paths.clone();
     let storage_dir = paths.root.to_string_lossy().into_owned();
     let mut handles = Vec::new();
-    // One thread per reviewer parked the surplus inside `acquire`, so thread
-    // count tracked the reviewer count rather than the cap. A bounded pool of
-    // workers consuming a queue keeps the thread count at the cap and lets the
-    // surplus wait as data rather than as parked stacks.
     let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
     let worker_count = reviewers.len().min(arena_cap.max(1));
     let queue = Arc::new(Mutex::new(
@@ -1087,43 +1074,75 @@ fn run_round1_parallel(
         let ok = Arc::clone(&ok);
         let failed = Arc::clone(&failed);
         let cancelled = Arc::clone(&cancelled);
-        // `emit` needs the registry, which cannot move into a 'static thread;
-        // its notify half can, and the file half comes from `paths`.
         let notify_progress = Arc::clone(&registry.notify);
-        handles.push(thread::spawn(move || {
-            loop {
-                if cancel.load(Ordering::SeqCst) {
-                    cancelled.store(true, Ordering::SeqCst);
-                    return;
+        handles.push(thread::spawn(move || loop {
+            if cancel.load(Ordering::SeqCst) {
+                cancelled.store(true, Ordering::SeqCst);
+                return;
+            }
+            let Some(reviewer) = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front() else {
+                return;
+            };
+            let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
+            let ceiling = config.ai_hub.effective_max_concurrent_agents();
+            let Some(_slot) =
+                crate::agent_slots::acquire(Workload::Arena, arena_cap, ceiling, &cancel)
+            else {
+                cancelled.store(true, Ordering::SeqCst);
+                return;
+            };
+            let cmd = match resolve_provider_command(
+                &config.ai_hub,
+                &reviewer.provider_id,
+                &reviewer.model_id,
+                effort.as_deref(),
+                Some(storage_dir.as_str()),
+            ) {
+                Ok(c) => c,
+                Err(e) => {
+                    record_reviewer_failure(
+                        &paths,
+                        &failed,
+                        notify_progress.as_ref(),
+                        &reviewer.id,
+                        1,
+                        e.to_string(),
+                    );
+                    continue;
                 }
-                // Taken one at a time: a worker holds a slot for the reviewer it
-                // is running and picks up the next when that finishes. Running out
-                // of queue is how a worker retires.
-                let Some(reviewer) = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
-                else {
-                    return;
-                };
-                // Wait for an arena slot so several runs (or runs with many
-                // reviewers) can't spawn unbounded agent processes at once. The
-                // arena's own cap, charged against the shared ceiling, so a
-                // background review and an arena round do not take each
-                // other's slot.
-                let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
-                let ceiling = config.ai_hub.effective_max_concurrent_agents();
-                let Some(_slot) =
-                    crate::agent_slots::acquire(Workload::Arena, arena_cap, ceiling, &cancel)
-                else {
-                    cancelled.store(true, Ordering::SeqCst);
-                    return;
-                };
-                let cmd = match resolve_provider_command(
-                    &config.ai_hub,
-                    &reviewer.provider_id,
-                    &reviewer.model_id,
-                    effort.as_deref(),
-                    Some(storage_dir.as_str()),
-                ) {
-                    Ok(c) => c,
+            };
+            let prompt = build_arena_round1_prompt_agent(
+                &patch_path,
+                &reviewer.name,
+                reviewer.agent_kind.as_deref(),
+                review_md.as_deref(),
+            );
+            let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
+            let _ = append_progress_event(
+                &paths,
+                &ProgressEvent::ReviewerThinking {
+                    reviewer_id: reviewer.id.clone(),
+                    round: 1,
+                },
+            );
+            notify_progress();
+            match run_provider_json(&cmd, &prompt, &repo_root, &cancel, &children) {
+                Ok(v) => match super::schema::validate_round1_output(&v) {
+                    Ok(out) => {
+                        let _ = save_round_output(&paths, 1, &reviewer.id, &v);
+                        let _ = append_progress_event(
+                            &paths,
+                            &ProgressEvent::ReviewerDone {
+                                reviewer_id: reviewer.id.clone(),
+                                round: 1,
+                                findings_count: out.findings.len(),
+                            },
+                        );
+                        notify_progress();
+                        ok.lock()
+                            .expect("arena lock poisoned")
+                            .push((reviewer.id.clone(), out));
+                    }
                     Err(e) => {
                         record_reviewer_failure(
                             &paths,
@@ -1133,72 +1152,20 @@ fn run_round1_parallel(
                             1,
                             e.to_string(),
                         );
-                        // `continue`, not `return`: this worker still has the rest
-                        // of the queue to get through. Returning here would retire
-                        // the worker and silently drop every reviewer behind it.
-                        continue;
                     }
-                };
-                let prompt = build_arena_round1_prompt_agent(
-                    &patch_path,
-                    &reviewer.name,
-                    reviewer.agent_kind.as_deref(),
-                    review_md.as_deref(),
-                );
-                let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
-                let _ = append_progress_event(
-                    &paths,
-                    &ProgressEvent::ReviewerThinking {
-                        reviewer_id: reviewer.id.clone(),
-                        round: 1,
-                    },
-                );
-                notify_progress();
-                match run_provider_json(&cmd, &prompt, &repo_root, &cancel, &children) {
-                    Ok(v) => match super::schema::validate_round1_output(&v) {
-                        Ok(out) => {
-                            let _ = save_round_output(&paths, 1, &reviewer.id, &v);
-                            // Announced here rather than after the join, so the UI
-                            // tracks the slowest reviewer instead of the batch —
-                            // emitting after the join would land every reviewer's
-                            // "done" in one burst once the last one finished.
-                            let _ = append_progress_event(
-                                &paths,
-                                &ProgressEvent::ReviewerDone {
-                                    reviewer_id: reviewer.id.clone(),
-                                    round: 1,
-                                    findings_count: out.findings.len(),
-                                },
-                            );
-                            notify_progress();
-                            ok.lock()
-                                .expect("arena lock poisoned")
-                                .push((reviewer.id.clone(), out));
-                        }
-                        Err(e) => {
-                            record_reviewer_failure(
-                                &paths,
-                                &failed,
-                                notify_progress.as_ref(),
-                                &reviewer.id,
-                                1,
-                                e.to_string(),
-                            );
-                        }
-                    },
-                    Err(e) => {
-                        if is_cancelled_error(&e) {
-                            cancelled.store(true, Ordering::SeqCst);
-                        } else {
-                            record_reviewer_failure(
-                                &paths,
-                                &failed,
-                                notify_progress.as_ref(),
-                                &reviewer.id,
-                                1,
-                                e.to_string(),
-                            );
-                        }
+                },
+                Err(e) => {
+                    if is_cancelled_error(&e) {
+                        cancelled.store(true, Ordering::SeqCst);
+                    } else {
+                        record_reviewer_failure(
+                            &paths,
+                            &failed,
+                            notify_progress.as_ref(),
+                            &reviewer.id,
+                            1,
+                            e.to_string(),
+                        );
                     }
                 }
             }
@@ -1257,8 +1224,6 @@ fn run_round2_parallel(
     let repo_root = repo_root.to_string();
     let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
     let patch_path = patch_path.to_string();
-    // One copy of the round findings payload, shared across all reviewer
-    // threads.
     let findings_json = Arc::new(findings_json.to_string());
     let cancel = Arc::clone(cancel);
     let children = Arc::clone(children);
@@ -1270,7 +1235,6 @@ fn run_round2_parallel(
     let paths = paths.clone();
     let storage_dir = paths.root.to_string_lossy().into_owned();
     let mut handles = Vec::new();
-    // Same bounded pool as round 1: threads at the cap, surplus as data.
     let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
     let worker_count = reviewers.len().min(arena_cap.max(1));
     let queue = Arc::new(Mutex::new(
@@ -1295,32 +1259,70 @@ fn run_round2_parallel(
         let ok = Arc::clone(&ok);
         let failed = Arc::clone(&failed);
         let cancelled = Arc::clone(&cancelled);
-        handles.push(thread::spawn(move || {
-            loop {
-                if cancel.load(Ordering::SeqCst) {
-                    cancelled.store(true, Ordering::SeqCst);
-                    return;
+        handles.push(thread::spawn(move || loop {
+            if cancel.load(Ordering::SeqCst) {
+                cancelled.store(true, Ordering::SeqCst);
+                return;
+            }
+            let Some(reviewer) = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front() else {
+                return;
+            };
+            let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
+            let ceiling = config.ai_hub.effective_max_concurrent_agents();
+            let Some(_slot) =
+                crate::agent_slots::acquire(Workload::Arena, arena_cap, ceiling, &cancel)
+            else {
+                cancelled.store(true, Ordering::SeqCst);
+                return;
+            };
+            let cmd = match resolve_provider_command(
+                &config.ai_hub,
+                &reviewer.provider_id,
+                &reviewer.model_id,
+                effort.as_deref(),
+                Some(storage_dir.as_str()),
+            ) {
+                Ok(c) => c,
+                Err(e) => {
+                    record_reviewer_failure(
+                        &paths,
+                        &failed,
+                        notify_progress.as_ref(),
+                        &reviewer.id,
+                        round,
+                        e.to_string(),
+                    );
+                    continue;
                 }
-                let Some(reviewer) = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
-                else {
-                    return;
-                };
-                let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
-                let ceiling = config.ai_hub.effective_max_concurrent_agents();
-                let Some(_slot) =
-                    crate::agent_slots::acquire(Workload::Arena, arena_cap, ceiling, &cancel)
-                else {
-                    cancelled.store(true, Ordering::SeqCst);
-                    return;
-                };
-                let cmd = match resolve_provider_command(
-                    &config.ai_hub,
-                    &reviewer.provider_id,
-                    &reviewer.model_id,
-                    effort.as_deref(),
-                    Some(storage_dir.as_str()),
-                ) {
-                    Ok(c) => c,
+            };
+            let prompt =
+                build_arena_round2_prompt(&patch_path, &reviewer.id, round, findings_json.as_str());
+            let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
+            let _ = append_progress_event(
+                &paths,
+                &ProgressEvent::ReviewerThinking {
+                    reviewer_id: reviewer.id.clone(),
+                    round,
+                },
+            );
+            notify_progress();
+            match run_provider_json(&cmd, &prompt, &repo_root, &cancel, &children) {
+                Ok(v) => match super::schema::validate_round2_output(&v) {
+                    Ok(out) => {
+                        let _ = save_round_output(&paths, round, &reviewer.id, &v);
+                        let _ = append_progress_event(
+                            &paths,
+                            &ProgressEvent::ReviewerDone {
+                                reviewer_id: reviewer.id.clone(),
+                                round,
+                                findings_count: out.ballots.len(),
+                            },
+                        );
+                        notify_progress();
+                        ok.lock()
+                            .expect("arena lock poisoned")
+                            .push((reviewer.id.clone(), out));
+                    }
                     Err(e) => {
                         record_reviewer_failure(
                             &paths,
@@ -1330,68 +1332,20 @@ fn run_round2_parallel(
                             round,
                             e.to_string(),
                         );
-                        // `continue`, not `return` — see round 1: returning here
-                        // would retire the worker and drop the rest of the queue.
-                        continue;
                     }
-                };
-                let prompt = build_arena_round2_prompt(
-                    &patch_path,
-                    &reviewer.id,
-                    round,
-                    findings_json.as_str(),
-                );
-                let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
-                let _ = append_progress_event(
-                    &paths,
-                    &ProgressEvent::ReviewerThinking {
-                        reviewer_id: reviewer.id.clone(),
-                        round,
-                    },
-                );
-                notify_progress();
-                match run_provider_json(&cmd, &prompt, &repo_root, &cancel, &children) {
-                    Ok(v) => match super::schema::validate_round2_output(&v) {
-                        Ok(out) => {
-                            let _ = save_round_output(&paths, round, &reviewer.id, &v);
-                            // Announced as it completes — see round 1.
-                            let _ = append_progress_event(
-                                &paths,
-                                &ProgressEvent::ReviewerDone {
-                                    reviewer_id: reviewer.id.clone(),
-                                    round,
-                                    findings_count: out.ballots.len(),
-                                },
-                            );
-                            notify_progress();
-                            ok.lock()
-                                .expect("arena lock poisoned")
-                                .push((reviewer.id.clone(), out));
-                        }
-                        Err(e) => {
-                            record_reviewer_failure(
-                                &paths,
-                                &failed,
-                                notify_progress.as_ref(),
-                                &reviewer.id,
-                                round,
-                                e.to_string(),
-                            );
-                        }
-                    },
-                    Err(e) => {
-                        if is_cancelled_error(&e) {
-                            cancelled.store(true, Ordering::SeqCst);
-                        } else {
-                            record_reviewer_failure(
-                                &paths,
-                                &failed,
-                                notify_progress.as_ref(),
-                                &reviewer.id,
-                                round,
-                                e.to_string(),
-                            );
-                        }
+                },
+                Err(e) => {
+                    if is_cancelled_error(&e) {
+                        cancelled.store(true, Ordering::SeqCst);
+                    } else {
+                        record_reviewer_failure(
+                            &paths,
+                            &failed,
+                            notify_progress.as_ref(),
+                            &reviewer.id,
+                            round,
+                            e.to_string(),
+                        );
                     }
                 }
             }
@@ -1463,7 +1417,6 @@ fn run_supervisor(
         };
     }
 
-    // Round 1
     cancelled!();
     *status.lock().expect("arena lock poisoned") = RunStatus::Running { round: 1 };
     run.status = RunStatus::Running { round: 1 };
@@ -1497,8 +1450,6 @@ fn run_supervisor(
     for (id, reason) in round1.failed {
         mark_reviewer_failed(&mut run, &id, &reason);
     }
-    // `ReviewerDone` is emitted by each worker as it finishes, so nothing is
-    // announced here — doing it again would double the events.
     let round1_ok = round1.ok;
     save_run(paths, &run)?;
 
@@ -1585,13 +1536,11 @@ fn run_supervisor(
         for (id, reason) in cross_out.failed {
             mark_reviewer_failed(&mut run, &id, &reason);
         }
-        // `ReviewerDone` is emitted by each worker as it finishes — see round 1.
         let cross_ok = cross_out.ok;
         severity_from_cross_check(&mut run.findings, &cross_ok, round);
         save_run(paths, &run)?;
     }
 
-    // Arbiter phase (after all reviewer cross-check rounds)
     if matches!(
         run_arbiter(ctx, &mut run, run_effort.as_deref())?,
         ArbiterOutcome::Cancelled
@@ -1674,10 +1623,6 @@ fn run_arbiter(
     save_run(paths, run)?;
 
     let summary = json!({ "findings": run.findings });
-    // The hunks the findings point at, so a drop is a judgement about code
-    // rather than about a claim. Missing patch file degrades to no excerpt
-    // rather than failing the run — the arbiter grades on the findings alone,
-    // as it did before this existed.
     let anchored = std::fs::read_to_string(paths.diff_patch())
         .map(|raw| {
             let targets: Vec<(String, Option<usize>)> = run
@@ -1714,14 +1659,6 @@ fn run_arbiter(
             return Err(e);
         }
     };
-    // The arbiter is an agent process like any reviewer, so it waits for a
-    // global slot too. Without this an arena could fork one more provider CLI
-    // than the cap allows — worst at the moment the cap is saturated — and N
-    // seeded runs would start N arbiters at once, since the seeded path has no
-    // reviewer loop to hold a slot on its behalf.
-    //
-    // Reviewers have released theirs by now (their round joined), so this
-    // normally does not wait. It can, if another arena run holds the slots.
     let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
     let ceiling = config.ai_hub.effective_max_concurrent_agents();
     let Some(_arbiter_slot) =
@@ -1754,8 +1691,6 @@ fn run_arbiter(
             return Err(e);
         }
     };
-    // The arbiter cannot be overlapped: its wall time adds straight onto the
-    // run and no cap change shortens it.
     crate::agent_timing::emit(
         "arena_round",
         &[
@@ -2228,8 +2163,6 @@ mod tests {
     fn cross_provider_arbiter_breaks_finder_and_price_ties_deterministically() {
         let hub = flow_arbiter_hub();
         let eligible = ["alpha", "beta", "gamma"].map(str::to_string);
-        // beta and alpha tie for finder count. Configured default beta wins,
-        // so alpha is the only remaining candidate.
         let finders = ["beta", "alpha"].map(str::to_string);
         let arbiter = cross_provider_arbiter(&hub, &eligible, &finders).unwrap();
         assert_eq!(arbiter.provider_id, "alpha");
@@ -2250,8 +2183,6 @@ mod tests {
         };
         let eligible = ["alpha", "beta", "gamma"].map(str::to_string);
         let arbiter = cross_provider_arbiter(&hub, &eligible, &[]).unwrap();
-        // With all finder counts tied at zero, alpha is excluded by sorted ID.
-        // beta and gamma tie in rate, so provider ID then model ID wins.
         assert_eq!(arbiter.provider_id, "beta");
         assert_eq!(arbiter.model_id, "a");
     }

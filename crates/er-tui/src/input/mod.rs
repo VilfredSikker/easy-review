@@ -69,7 +69,6 @@ pub fn handle_overlay_input(app: &mut App, key: KeyEvent) -> Result<()> {
         return Ok(());
     }
 
-    // Export picker — multiselect + Enter copies markdown to clipboard
     if matches!(app.overlay, Some(app::OverlayData::ExportPicker { .. })) {
         match key.code {
             KeyCode::Char('j') | KeyCode::Down => app.overlay_next(),
@@ -82,7 +81,6 @@ pub fn handle_overlay_input(app: &mut App, key: KeyEvent) -> Result<()> {
         return Ok(());
     }
 
-    // Config hub overlay — handles inline string editing
     if matches!(app.overlay, Some(app::OverlayData::ConfigHub { .. })) {
         let is_editing = matches!(
             &app.overlay,
@@ -169,8 +167,6 @@ pub fn handle_overlay_input(app: &mut App, key: KeyEvent) -> Result<()> {
         KeyCode::Char('j') | KeyCode::Down => app.overlay_next(),
         KeyCode::Char('k') | KeyCode::Up => app.overlay_prev(),
         KeyCode::Char('b') => {
-            // Secondary action for the selected row. Only stacked-PR rows define
-            // one (open on GitHub); everywhere else this is a no-op.
             if let Some(action) = app.overlay_secondary_hub_action() {
                 app.overlay = None;
                 dispatch_hub_action(app, action)?;
@@ -178,7 +174,6 @@ pub fn handle_overlay_input(app: &mut App, key: KeyEvent) -> Result<()> {
         }
         KeyCode::Enter => {
             app.overlay_select()?;
-            // Dispatch pending hub action if overlay_select set one
             if let Some(action) = app.pending_hub_action.take() {
                 app.overlay = None;
                 dispatch_hub_action(app, action)?;
@@ -594,14 +589,10 @@ pub fn dispatch_hub_action(app: &mut App, action: HubAction) -> Result<()> {
         HubAction::PromptReview => {
             let has_review = app.tab().ai.review.is_some();
             if has_review {
-                // Ask to clear previous review first
                 app.input_mode = InputMode::Confirm(ConfirmAction::RunAgentReview {
                     clear_previous: true,
                 });
             } else {
-                // No previous review — prepare the in-memory diff (including
-                // remote `--remote` tabs) so the sandboxed agent reads
-                // diff-tmp instead of calling `gh`.
                 start_agent_review(app)?;
             }
         }
@@ -648,15 +639,11 @@ pub fn dispatch_hub_action(app: &mut App, action: HubAction) -> Result<()> {
                     .any(|q| q.in_reply_to.is_some() && q.author == "Claude")
             });
             if has_answers {
-                // Ask to clear previous answers first
                 app.input_mode = InputMode::Confirm(ConfirmAction::RunAgentQuestions {
                     clear_previous: true,
                 });
-            } else {
-                // No previous answers, run directly
-                if let Some(prompt) = build_agent_questions_prompt(app) {
-                    app.spawn_agent_prompt("questions", &prompt)?;
-                }
+            } else if let Some(prompt) = build_agent_questions_prompt(app) {
+                app.spawn_agent_prompt("questions", &prompt)?;
             }
         }
         HubAction::PromptNotes => {
@@ -708,10 +695,6 @@ pub fn dispatch_hub_action(app: &mut App, action: HubAction) -> Result<()> {
             pr_url,
             branch,
         } => {
-            // Reuse the remote-PR review path: it focuses an already-open tab for
-            // this PR or opens a new one backed by `gh pr view`. A stacked layer
-            // is reviewed as its own PR, so the diff is that layer's, not the
-            // whole stack's.
             if let Err(e) = app.open_remote_url(&pr_url) {
                 app.notify(&format!("Failed to open {branch} (#{pr_number}): {e}"));
             }
@@ -722,8 +705,6 @@ pub fn dispatch_hub_action(app: &mut App, action: HubAction) -> Result<()> {
             branch,
         } => {
             let repo_root = app.tab().repo_root.clone();
-            // A layer can live in another repo than the tab (when the tab is a
-            // remote PR), so prefer the URL's slug over the tab's remote.
             let slug =
                 github::parse_github_pr_url(&pr_url).map(|r| format!("{}/{}", r.owner, r.repo));
             if spawn_gh_pr_view_web(&repo_root, pr_number, slug.as_deref()) {
@@ -810,7 +791,6 @@ pub fn handle_search_input(app: &mut App, key: KeyEvent) {
                 tab.search_query.clear();
                 tab.search_query_lower.clear();
             } else {
-                // Search confirmed — snap selection to a visible file
                 app.tab_mut().snap_to_visible();
             }
         }
@@ -918,7 +898,6 @@ pub fn handle_base_branch_input(app: &mut App, key: KeyEvent) -> Result<()> {
 pub fn handle_comment_input(app: &mut App, key: KeyEvent) -> Result<()> {
     match key.code {
         KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => {
-            // Shift+Enter inserts a newline
             app.tab_mut().comment_textarea.insert_newline();
         }
         KeyCode::Enter => {
@@ -942,8 +921,6 @@ pub fn handle_comment_input(app: &mut App, key: KeyEvent) -> Result<()> {
         KeyCode::PageDown => app.tab_mut().scroll_down(20),
         KeyCode::PageUp => app.tab_mut().scroll_up(20),
         _ => {
-            // Delegate to textarea (arrows, chars, backspace, etc.)
-            // But intercept Enter so it doesn't insert newlines via the default handler
             if key.code != KeyCode::Enter {
                 app.tab_mut().comment_textarea.input(key);
             }
@@ -984,7 +961,6 @@ pub fn handle_confirm_input(app: &mut App, key: KeyEvent) -> Result<()> {
                 match std::fs::remove_file(&full_path) {
                     Ok(()) => {
                         app.tab_mut().refresh_watched_files();
-                        // Clamp selection after removal
                         let count = app.tab().watched_files.len();
                         if count == 0 {
                             app.tab_mut().selected_watched = None;
@@ -1010,7 +986,6 @@ pub fn handle_confirm_input(app: &mut App, key: KeyEvent) -> Result<()> {
                 app.tab_mut().reload_ai_state();
                 app.notify("Review cleared");
             } else if let InputMode::Confirm(ConfirmAction::RunAgentReview { .. }) = action {
-                // Prepare before clearing so an ignored-only diff leaves the old review intact.
                 app.input_mode = InputMode::Normal;
                 if let Some((er_dir, diff_hash)) = ensure_prepared_diff_for_action(app) {
                     cleanup_reviews(&er_dir);
@@ -1019,7 +994,6 @@ pub fn handle_confirm_input(app: &mut App, key: KeyEvent) -> Result<()> {
                 }
                 app.clear_ai_selection_override();
             } else if let InputMode::Confirm(ConfirmAction::RunAgentQuestions { .. }) = action {
-                // User said "yes" to clearing previous answers — clear answers, then run
                 app.input_mode = InputMode::Normal;
                 let er_dir = app.tab().er_dir();
                 cleanup_question_answers(&er_dir);
@@ -1070,7 +1044,6 @@ pub fn handle_confirm_input(app: &mut App, key: KeyEvent) -> Result<()> {
             app.cancel_confirm();
         }
         KeyCode::Char('k') => {
-            // For agent prompts, 'k' = keep previous data but still run
             if let InputMode::Confirm(ConfirmAction::RunAgentReview { .. }) = &app.input_mode {
                 app.input_mode = InputMode::Normal;
                 start_agent_review(app)?;
@@ -1095,7 +1068,7 @@ pub fn handle_confirm_input(app: &mut App, key: KeyEvent) -> Result<()> {
         KeyCode::Esc => {
             app.cancel_confirm();
         }
-        _ => {} // Ignore all other keys in confirm mode
+        _ => {}
     }
     Ok(())
 }
@@ -1275,10 +1248,6 @@ pub fn build_agent_review_prompt(app: &mut App, er_dir: &str, diff_hash: &str) -
     let tab = app.tab();
     let mode = tab.mode;
     let base = tab.base_branch.clone();
-    // Desktop convention (commands.rs:3194): the PR head is the local branch
-    // view, not the checked-out branch — a wrong head_branch makes the
-    // loader's artifacts_branch_mismatch silently discard the fresh review.
-    // Remote tabs have no local_branch_view; `current_branch` is the PR head.
     let head = tab
         .local_branch_view
         .clone()
@@ -1464,7 +1433,7 @@ pub fn build_agent_summary_prompt(app: &mut App) -> Option<String> {
 fn extract_anchor_from_diff_hunk(diff_hunk: &str) -> (String, Vec<String>) {
     let new_side: Vec<&str> = diff_hunk
         .lines()
-        .skip(1) // skip @@ header
+        .skip(1)
         .filter(|l| !l.starts_with('-'))
         .map(|l| l.strip_prefix(['+', ' ']).unwrap_or(l))
         .collect();
@@ -1519,9 +1488,6 @@ fn github_anchor(line: usize, file: &git::DiffFile, diff_hunk: Option<&str>) -> 
                 .collect(),
         )
     } else if let Some(dh) = diff_hunk {
-        // The line number doesn't map to a local DiffLine — PR base has drifted.
-        // Priority: 1) extract from diff_hunk content, 2) snap to the nearest
-        // line in the hunk by new_num so the anchor is never blank.
         let (fallback_lc, fallback_ctx) = extract_anchor_from_diff_hunk(dh);
         (fallback_lc, None, fallback_ctx, Vec::new())
     } else {
@@ -1553,21 +1519,17 @@ fn github_anchor(line: usize, file: &git::DiffFile, diff_hunk: Option<&str>) -> 
 ///
 /// Returns `(hunk_index, local_line_start)` if a match is found.
 fn find_local_line_for_diff_hunk(diff_hunk: &str, file: &git::DiffFile) -> Option<(usize, usize)> {
-    // Parse diff_hunk lines: first line is the @@ header, rest are +/-/space content lines.
     let hunk_lines: Vec<&str> = diff_hunk.lines().collect();
     let content_lines: Vec<&str> = hunk_lines.iter().skip(1).copied().collect();
     if content_lines.is_empty() {
         return None;
     }
 
-    // Strip the +/-/space prefix to get raw content (matching DiffLine.content which is pre-stripped).
     let stripped: Vec<&str> = content_lines
         .iter()
         .map(|l| l.strip_prefix(['+', '-', ' ']).unwrap_or(l))
         .collect();
 
-    // Use the last N lines as a sliding-window fingerprint.
-    // Skip deleted lines in the window — they won't appear on the new side of the diff.
     let new_side_stripped: Vec<&str> = content_lines
         .iter()
         .zip(stripped.iter())
@@ -1579,13 +1541,9 @@ fn find_local_line_for_diff_hunk(diff_hunk: &str, file: &git::DiffFile) -> Optio
         return None;
     }
 
-    // Use a window of up to 4 lines ending at the target line (last line in the hunk).
     let window_size = new_side_stripped.len().min(4);
     let window: Vec<&str> = new_side_stripped[new_side_stripped.len() - window_size..].to_vec();
 
-    // Slide the window across each hunk in our local diff to find a content match.
-    // Require a unique match — if the window appears more than once, fall back to gh.line
-    // to avoid silently anchoring to the wrong location in repetitive code.
     let mut unique_match: Option<(usize, usize)> = None;
     for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
         let new_side_lines: Vec<(&str, Option<usize>)> = hunk
@@ -1608,7 +1566,6 @@ fn find_local_line_for_diff_hunk(diff_hunk: &str, file: &git::DiffFile) -> Optio
                 let (_, local_new_num) = new_side_lines[i + window_size - 1];
                 if let Some(line_num) = local_new_num {
                     if unique_match.is_some() {
-                        // Ambiguous — two locations match the window; refuse to guess.
                         return None;
                     }
                     unique_match = Some((hunk_idx, line_num));
@@ -1653,7 +1610,6 @@ pub fn sync_github_comments(app: &mut App) -> Result<()> {
                 return Ok(());
             }
         };
-        // If we're in no-checkout PR review mode, override the PR number
         if let Some(n) = explicit_pr_number {
             (pr_info.0, pr_info.1, n)
         } else {
@@ -1679,14 +1635,12 @@ pub fn sync_github_comments(app: &mut App) -> Result<()> {
         }
     };
 
-    // Fetch review-thread state that the REST comments endpoint does not expose reliably.
     let thread_state = if is_remote {
         github::gh_pr_review_threads_remote(&owner, &repo_name, pr_number).unwrap_or_default()
     } else {
         github::gh_pr_review_threads(&owner, &repo_name, pr_number, &repo_root).unwrap_or_default()
     };
 
-    // Load existing github-comments.json (PR-scoped: shared PR bucket for PR tabs)
     let comments_dir = app.tab().github_comments_dir();
     let _ = std::fs::create_dir_all(&comments_dir);
     let comments_path = app.tab().github_comments_path();
@@ -1715,14 +1669,12 @@ pub fn sync_github_comments(app: &mut App) -> Result<()> {
         last_synced: chrono_now(),
     });
 
-    // Keep only truly local unpushed comments
     let local_unpushed: Vec<_> = gc
         .comments
         .into_iter()
         .filter(|c| c.source == "local" && !c.synced)
         .collect();
 
-    // Build fresh GitHub entries from API response
     let tab_files = &app.tab().files;
     let diff_hash_for_anchor = app.tab().diff_hash.clone();
     let mut github_entries = Vec::new();
@@ -1730,15 +1682,6 @@ pub fn sync_github_comments(app: &mut App) -> Result<()> {
     for gh in &gh_comments {
         let file_path = gh.path.clone().unwrap_or_default();
 
-        // Prefer content-based matching via diff_hunk — robust against line-number drift when
-        // main has advanced since the PR was filed.
-        //
-        // Fallback priority:
-        //   1. Content match (diff_hunk sliding window)
-        //   2. original_line — stable line from when the comment was first created; always
-        //      consistent with diff_hunk, never null even after the PR head is force-pushed
-        //   3. line — GitHub's current value, which GitHub nulls out when it considers the
-        //      comment outdated after a rebase
         let stable_line = gh.original_line.or(gh.line);
         let resolved_line: Option<usize> = if let (Some(diff_hunk), Some(f)) = (
             &gh.diff_hunk,
@@ -1813,7 +1756,6 @@ pub fn sync_github_comments(app: &mut App) -> Result<()> {
         app.tab_mut().reload_ai_state();
     }
 
-    // Refresh PR overview data (CI checks + reviewer status)
     let pr_number_for_overview = app.tab().pr_number;
     if is_remote {
         if let Some(pr_data) = github::gh_pr_overview_remote(
@@ -1863,7 +1805,6 @@ fn push_all_comments_to_github(app: &mut App) -> Result<()> {
                 return Ok(());
             }
         };
-        // If we're in no-checkout PR review mode, override the PR number
         if let Some(n) = explicit_pr_number {
             (pr_info.0, pr_info.1, n)
         } else {
@@ -1883,7 +1824,6 @@ fn push_all_comments_to_github(app: &mut App) -> Result<()> {
     let mut pushed = 0u32;
     let mut failed = 0u32;
 
-    // Push parents first
     let comment_ids: Vec<String> = gc
         .comments
         .iter()
@@ -1894,7 +1834,6 @@ fn push_all_comments_to_github(app: &mut App) -> Result<()> {
     for cid in &comment_ids {
         let comment = gc.comments.iter().find(|c| c.id == *cid).cloned();
         if let Some(comment) = comment {
-            // General comments (empty file) route to the issues API
             if comment.file.is_empty() {
                 match if is_remote {
                     github::gh_pr_general_comment_remote(
@@ -1926,10 +1865,7 @@ fn push_all_comments_to_github(app: &mut App) -> Result<()> {
                 continue;
             }
 
-            // Hunk-level comments have no line_start; the line-level push API requires a
-            // line, so they get anchored to line 1 on GitHub.
             let line = comment.line_start.unwrap_or(1);
-            // Push failures are only counted — individual error messages are not surfaced.
             let start = comment.line_start.unwrap_or(line);
             let end = comment.line_end.unwrap_or(start);
             let new_comment = github::NewLineComment {
@@ -1958,7 +1894,6 @@ fn push_all_comments_to_github(app: &mut App) -> Result<()> {
         }
     }
 
-    // Then push replies
     let reply_ids: Vec<String> = gc
         .comments
         .iter()
@@ -2076,7 +2011,6 @@ fn push_comments_as_review(app: &mut App) -> Result<()> {
     let mut pushed = 0u32;
     let mut failed = 0u32;
 
-    // Collect unsynced parent line comments (non-empty file) for the review batch
     let line_comment_ids: Vec<String> = gc
         .comments
         .iter()
@@ -2086,7 +2020,6 @@ fn push_comments_as_review(app: &mut App) -> Result<()> {
         .map(|c| c.id.clone())
         .collect();
 
-    // Collect unsynced general comments (empty file) for individual posting
     let general_comment_ids: Vec<String> = gc
         .comments
         .iter()
@@ -2096,7 +2029,6 @@ fn push_comments_as_review(app: &mut App) -> Result<()> {
         .map(|c| c.id.clone())
         .collect();
 
-    // Submit line comments as a single review batch
     if !line_comment_ids.is_empty() {
         let batch: Vec<github::ReviewBatchEntry> = line_comment_ids
             .iter()
@@ -2127,7 +2059,6 @@ fn push_comments_as_review(app: &mut App) -> Result<()> {
                 for cid in &line_comment_ids {
                     if let Some(c) = gc.comments.iter_mut().find(|c| c.id == *cid) {
                         c.synced = true;
-                        // Review API doesn't return individual comment IDs
                     }
                 }
                 pushed += line_comment_ids.len() as u32;
@@ -2139,7 +2070,6 @@ fn push_comments_as_review(app: &mut App) -> Result<()> {
         }
     }
 
-    // Post general comments individually (review API doesn't support them)
     for cid in &general_comment_ids {
         let comment = gc.comments.iter().find(|c| c.id == *cid).cloned();
         if let Some(comment) = comment {
@@ -2173,7 +2103,6 @@ fn push_comments_as_review(app: &mut App) -> Result<()> {
         }
     }
 
-    // Push replies individually (review API doesn't support threading)
     let reply_ids: Vec<String> = gc
         .comments
         .iter()
@@ -2430,7 +2359,6 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let projects_path = tmp.path().join("projects.json");
         let _projects_guard = ProjectsPathGuard::set(&projects_path);
-        // The matcher supports filename extension globs, not a bare `**` glob.
         install_review_ignore_store(&projects_path, &["*.rs"]);
 
         let output_dir = tmp.path().join("bucket");
@@ -2532,9 +2460,6 @@ mod tests {
             ..Default::default()
         };
 
-        // This public entry point acquires the real bucket lease and starts
-        // the fake triage provider. The failed command remains registered
-        // until App drains its completion event.
         app.start_review_flow("branch").unwrap();
         let er_dir = app.tab().er_dir();
         assert!(app.check_review_bucket_admission(&er_dir).is_err());
@@ -2557,8 +2482,6 @@ mod tests {
             .collect();
         assert_eq!(task_ids_before.len(), 1, "only triage should be queued");
 
-        // A different in-memory diff makes any missed admission check rewrite
-        // the pinned artifacts before cleanup runs.
         app.tab_mut()
             .set_raw_diff_for_test(&review_ignore_diff().replace("keep", "changed"));
         dispatch_hub_action(&mut app, HubAction::PromptReview).unwrap();
@@ -2598,12 +2521,9 @@ mod tests {
 
     #[test]
     fn validate_action_ensures_artifacts_for_review_only_tabs() {
-        // With a review but zero GitHub comments, PromptValidate must still
-        // prepare the diff artifacts: gating the ensure call on comments makes
-        // validate silently no-op.
         let output_dir = "/tmp/er-tui-validate-f1";
         let _ = std::fs::remove_dir_all(output_dir);
-        std::fs::create_dir_all(output_dir).unwrap(); // storage creates it in the real flow
+        std::fs::create_dir_all(output_dir).unwrap();
         let mut app = app_with_managed_dir(output_dir);
         let raw = "diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n";
         app.tab_mut().set_raw_diff_for_test(raw);
@@ -2616,8 +2536,6 @@ mod tests {
             files: std::collections::HashMap::new(),
             file_hashes: std::collections::HashMap::new(),
         });
-        // The handler fires a real agent subprocess on success — keep the
-        // child inert so the test has no external side effect (ratchet-6).
         app.config.agent.command = "/bin/true".to_string();
 
         dispatch_hub_action(&mut app, HubAction::PromptValidate).expect("validate dispatch");
@@ -2667,9 +2585,6 @@ mod tests {
 
     #[test]
     fn remote_review_uses_prepared_diff_not_gh_pr_diff() {
-        // The sandboxed agent cannot reach GitHub, so a remote review must not
-        // be told to `gh pr diff` from the artifact directory — it uses the
-        // prepared-diff prompt, as desktop does.
         let output_dir = "/tmp/er-tui-remote-review";
         let _ = std::fs::remove_dir_all(output_dir);
         std::fs::create_dir_all(output_dir).unwrap();
@@ -2927,7 +2842,6 @@ mod tests {
     #[test]
     fn char_boundaries_step_over_multibyte_chars() {
         let s = "aé€b";
-        // a=0, é=1..3, €=3..6, b=6..7
         assert_eq!(prev_char_boundary(s, 0), 0);
         assert_eq!(prev_char_boundary(s, 1), 0);
         assert_eq!(prev_char_boundary(s, 3), 1);

@@ -136,8 +136,6 @@ impl AcceptedOverlay {
         if !changed {
             return Ok(None);
         }
-        // This sidecar now contains rulings from several runs. Neither run ID
-        // nor creation time describes the complete set anymore.
         overlay.run_id.clear();
         overlay.created_at.clear();
         Ok(Some(Self {
@@ -354,9 +352,6 @@ impl App {
         let sequence = ACCEPT_ARCHIVE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let archive_key = format!("accept-{}-{sequence}", std::process::id());
         let archive_dir = Path::new(er_dir).join("flow-backups").join(&archive_key);
-        // Archive every prior state. Same-generation reviews are copied back so
-        // the importer can merge them; another generation stays out of the new
-        // review until the selected flow findings are written.
         let archive = archive_flow_output(Path::new(er_dir), &archive_key, &FlowProducer::General)?;
         let original = archive
             .archive_path()
@@ -679,7 +674,6 @@ mod tests {
             .tabs
             .push(crate::app::TabState::new_for_test(Vec::new()));
         fixture.app.reconcile_arena_runs();
-        // Startup visited the other bucket. Enter the captured target later.
         fixture.app.tabs.push(captured);
         fixture.app.select_tab(1);
         assert!(matches!(
@@ -742,7 +736,6 @@ mod tests {
                 .app
                 .arena_registry
                 .insert_active_for_test("owned", status);
-            // No active_arena_runs index entry. The registry is authoritative.
             fixture.app.reconcile_arena_runs();
             fixture.app.arena_list_summaries(None).unwrap();
             assert_eq!(std::fs::read(paths.run_json()).unwrap(), before);

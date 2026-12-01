@@ -12,7 +12,6 @@ use super::utils::{horizontal_rule, word_wrap};
 use er_engine::ai::{CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel};
 use er_engine::app::App;
 
-// PR check conclusion display helpers
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
     match bucket {
         Some("pass" | "success") => ("✓", styles::GREEN()),
@@ -47,7 +46,6 @@ fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
     let tab = app.tab();
     let mut lines: Vec<Line> = Vec::new();
 
-    // Title bar: [File] [AI] [PR] — AI and PR only shown when available
     let has_ai = tab.ai.has_data();
     let has_pr = tab.pr_data.is_some();
 
@@ -121,7 +119,6 @@ fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
         Style::default().fg(styles::BORDER()),
     )]));
 
-    // Content area
     match content {
         PanelContent::FileDetail => render_file_detail(&mut lines, area, tab),
         PanelContent::AiSummary => render_ai_summary(&mut lines, area, tab),
@@ -142,10 +139,6 @@ fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
         .style(Style::default().bg(styles::SURFACE()))
         .padding(Padding::new(0, 1, 0, 0));
 
-    // `drain_agent_log` tracks auto-scroll in *entries*, but each entry word-wraps into one
-    // or more lines — so the stored offset under-shoots the bottom. Recompute here, where
-    // the wrapped line count is known. Only borders LEFT + horizontal padding, so the inner
-    // height is the full area height.
     let scroll = if content == PanelContent::AgentLog && tab.agent_log_auto_scroll {
         lines
             .len()
@@ -159,8 +152,6 @@ fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
 
     f.render_widget(paragraph, area);
 }
-
-// ── FileDetail ──
 
 fn render_file_detail<'a>(
     lines: &mut Vec<Line<'a>>,
@@ -182,7 +173,6 @@ fn render_file_detail<'a>(
         return;
     };
 
-    // File path header
     let max_w = area.width.saturating_sub(3) as usize;
     let path_style = Style::default()
         .fg(styles::TEXT())
@@ -195,7 +185,6 @@ fn render_file_detail<'a>(
     }
     lines.push(Line::from(""));
 
-    // AI file risk (assessment metadata — distinct from line-anchored findings below)
     if tab.layers.show_ai_findings {
         if let Some(fr) = tab.ai.file_review(path) {
             let risk_label = match fr.risk {
@@ -247,9 +236,6 @@ fn render_file_detail<'a>(
 
     render_file_findings(lines, area, tab, path);
 
-    // Comments section — collect all top-level comments for this file across all hunks
-    // hunk_count comes from the current diff model, not the AI sidecar; a stale
-    // sidecar may reference hunks beyond it, which the comment lookups tolerate.
     let selected_file = tab.files.get(tab.selected_file);
     let hunk_count = selected_file.map(|f| f.hunks.len()).unwrap_or(0);
 
@@ -316,7 +302,6 @@ fn render_file_detail<'a>(
         } else {
             styles::CYAN()
         };
-        // Notes get a distinct bullet so they read apart from questions/comments.
         let bullet = if is_note { "▪" } else { "◆" };
 
         let target = comment
@@ -359,7 +344,6 @@ fn render_file_detail<'a>(
             ));
         }
 
-        // Reply indicator
         let replies = tab.ai.replies_to(comment.id());
         if !replies.is_empty() {
             header_spans.push(Span::styled(
@@ -382,7 +366,6 @@ fn render_file_detail<'a>(
             )]));
         }
 
-        // Render replies
         for reply in &replies {
             let reply_author = reply.author();
             lines.push(Line::from(vec![
@@ -433,9 +416,6 @@ fn render_file_findings(
             RiskLevel::Low => 2,
             RiskLevel::Info => 3,
         };
-        // Resolved findings sink to the bottom; active ones sort by
-        // how much the grade can be trusted, then severity. The
-        // direction lives on the type (`trust_rank`), not here.
         a.resolved
             .cmp(&b.resolved)
             .then_with(|| a.confidence.trust_rank().cmp(&b.confidence.trust_rank()))
@@ -444,9 +424,6 @@ fn render_file_findings(
             .then_with(|| sev_ord(&a.severity).cmp(&sev_ord(&b.severity)))
     });
 
-    // The count describes what the list is about to draw, and names
-    // what it is not drawing. A number that counts hidden rows is
-    // how a filter stops being trusted.
     let filtered: Vec<&er_engine::ai::Finding> = sorted_findings
         .iter()
         .copied()
@@ -550,9 +527,6 @@ fn push_arbiter_effect(
     tab: &er_engine::app::TabState,
     findings: &[er_engine::ai::Finding],
 ) {
-    // A filter that hides things without saying so is how people
-    // stop trusting it, so the arbiter's rulings are counted here
-    // rather than the list just being shorter.
     let effect = tab.ai.arbiter_effect;
     let mut parts = Vec::new();
     if effect.dropped > 0 {
@@ -569,10 +543,6 @@ fn push_arbiter_effect(
             format!(" {} by arbiter", parts.join(", ")),
             Style::default().fg(styles::DIM()),
         )]));
-        // The claims the arbiter removed, on request. The count is
-        // the signal; the rows are what you read when it surprises
-        // you, and without them a drop is indistinguishable from a
-        // finding that was never raised.
         if tab.layers.show_dropped {
             for finding in findings
                 .iter()
@@ -588,9 +558,6 @@ fn push_arbiter_effect(
             }
         }
     }
-    // Verdicts that matched nothing mean the arbiter's grades exist
-    // but no longer describe this review — worth saying, because the
-    // pass did nothing and that reads as a clean result otherwise.
     if effect.unmatched > 0 {
         lines.push(Line::from(vec![Span::styled(
             format!(
@@ -623,7 +590,6 @@ fn push_finding(
     let prefix = if is_focused { "▸" } else { " " };
 
     let sev_style = if finding.resolved {
-        // Resolved findings render dimmed + strikethrough regardless of severity.
         Style::default()
             .fg(styles::MUTED())
             .add_modifier(Modifier::CROSSED_OUT)
@@ -639,8 +605,6 @@ fn push_finding(
         }
     };
 
-    // Confidence badge: a one-glyph tag rendered before the title.
-    // Resolved findings always show green ✓, overriding the confidence badge.
     let (conf_glyph, conf_style) = if finding.resolved {
         ("✓ ", Style::default().fg(styles::GREEN()).bg(bg))
     } else {
@@ -657,8 +621,6 @@ fn push_finding(
             ),
         }
     };
-    // Word-wrap the title line: first line gets icon + confidence prefix,
-    // continuation lines get indent to align under text
     let tag = finding_display_tag(finding);
     let title_text = if tag.is_empty() {
         finding.title.clone()
@@ -684,9 +646,7 @@ fn push_finding(
         }
     }
 
-    // Location line for inline findings (hunk/line-anchored)
     if finding.hunk_index.is_some() || finding.line_start.is_some() {
-        // Validate that the referenced hunk/line actually exists in the parsed diff.
         let diff_hunks = tab.files.get(tab.selected_file).map(|f| &f.hunks);
         let hunk_exists = finding
             .hunk_index
@@ -738,13 +698,10 @@ fn push_finding(
     lines.push(Line::from(""));
 }
 
-// ── AiSummary ──
-
 fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engine::app::TabState) {
     let ai_stale = tab.ai.is_stale;
     let stale_tag = if ai_stale { " [stale]" } else { "" };
 
-    // Overall summary
     lines.push(Line::from(vec![Span::styled(
         format!(" AI Review Summary{}", stale_tag),
         Style::default()
@@ -826,7 +783,6 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
 
     lines.push(Line::from(""));
 
-    // File risk overview
     let is_files_focused = tab.review_focus == ReviewFocus::Files;
     let files_header_style = if is_files_focused {
         Style::default()
@@ -927,7 +883,6 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
 
     lines.push(Line::from(""));
 
-    // Checklist
     let is_checklist_focused = tab.review_focus == ReviewFocus::Checklist;
     let checklist_header_style = if is_checklist_focused {
         Style::default()
@@ -1007,8 +962,6 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
     }
 }
 
-// ── PrOverview ──
-
 fn render_pr_overview<'a>(
     lines: &mut Vec<Line<'a>>,
     area: Rect,
@@ -1035,7 +988,6 @@ fn render_pr_overview<'a>(
         return;
     };
 
-    // PR number + state
     let state_color = match pr.state.as_str() {
         "OPEN" => styles::GREEN(),
         "CLOSED" => styles::RED_TEXT(),
@@ -1062,7 +1014,6 @@ fn render_pr_overview<'a>(
     ]));
     let max_w = area.width.saturating_sub(3) as usize;
     if !pr.url.is_empty() {
-        // Short display that fits narrow panels: "owner/repo#N"
         let display = pr
             .url
             .strip_prefix("https://github.com/")
@@ -1088,7 +1039,6 @@ fn render_pr_overview<'a>(
     }
     lines.push(Line::from(""));
 
-    // Title (word-wrapped)
     for wrapped in word_wrap(&pr.title, max_w) {
         lines.push(Line::from(vec![Span::styled(
             format!(" {}", wrapped),
@@ -1099,11 +1049,9 @@ fn render_pr_overview<'a>(
     }
     lines.push(Line::from(""));
 
-    // Branch info — wrap long branch names
     let branch_text = format!("{} → {}", pr.head_branch, pr.base_branch);
     let wrapped_branch = word_wrap(&branch_text, max_w);
     for wrapped in &wrapped_branch {
-        // Re-split on " → " to preserve per-segment styling on the first line
         if let Some((head, base)) = wrapped.split_once(" → ") {
             lines.push(Line::from(vec![
                 Span::styled(" ", Style::default()),
@@ -1120,7 +1068,6 @@ fn render_pr_overview<'a>(
     }
     lines.push(Line::from(""));
 
-    // Body (full, scrollable via panel_scroll)
     if !pr.body.is_empty() {
         lines.push(Line::from(vec![Span::styled(
             " ─── Description ───",
@@ -1142,7 +1089,6 @@ fn render_pr_overview<'a>(
         lines.push(Line::from(""));
     }
 
-    // CI checks
     if !pr.checks.is_empty() {
         lines.push(Line::from(vec![Span::styled(
             " ─── CI Checks ───",
@@ -1180,14 +1126,12 @@ fn render_pr_overview<'a>(
         lines.push(Line::from(""));
     }
 
-    // Reviewers
     if !pr.reviewers.is_empty() {
         lines.push(Line::from(vec![Span::styled(
             " ─── Reviewers ───",
             Style::default().fg(styles::BORDER()),
         )]));
         lines.push(Line::from(""));
-        // Deduplicate: keep latest review state per reviewer
         let mut seen: std::collections::HashMap<&str, &er_engine::github::ReviewerStatus> =
             std::collections::HashMap::new();
         for r in &pr.reviewers {
@@ -1211,7 +1155,6 @@ fn render_pr_overview<'a>(
         lines.push(Line::from(""));
     }
 
-    // General PR comments (those with empty file field)
     let general_comments: Vec<_> = tab
         .ai
         .github_comments
@@ -1256,8 +1199,6 @@ fn render_pr_overview<'a>(
     }
 }
 
-// ── SymbolRefs ──
-
 fn render_symbol_refs<'a>(
     lines: &mut Vec<Line<'a>>,
     area: Rect,
@@ -1274,7 +1215,6 @@ fn render_symbol_refs<'a>(
         }
     };
 
-    // Header: symbol name
     lines.push(Line::from(vec![
         Span::styled(" Symbol: ", Style::default().fg(styles::DIM())),
         Span::styled(
@@ -1289,7 +1229,6 @@ fn render_symbol_refs<'a>(
     let max_w = area.width.saturating_sub(4) as usize;
     let mut entry_idx: usize = 0;
 
-    // In-diff section
     if !state.in_diff.is_empty() {
         lines.push(Line::from(vec![Span::styled(
             format!(" In this diff ({})", state.in_diff.len()),
@@ -1339,7 +1278,6 @@ fn render_symbol_refs<'a>(
         lines.push(Line::from(""));
     }
 
-    // External section
     if !state.external.is_empty() {
         lines.push(Line::from(vec![Span::styled(
             format!(" Other files ({})", state.external.len()),
@@ -1396,14 +1334,11 @@ fn render_symbol_refs<'a>(
     }
 }
 
-// ── AgentLog ──
-
 fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engine::app::TabState) {
     use er_engine::app::{AgentLogSource, CommandStatus};
 
-    let max_w = area.width.saturating_sub(4) as usize; // panel padding + border
+    let max_w = area.width.saturating_sub(4) as usize;
 
-    // Header
     let running_count = tab
         .command_status
         .values()
@@ -1444,7 +1379,6 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engin
         return;
     }
 
-    // Calculate relative timestamps from first entry
     let first_ts = tab.agent_log.front().map(|e| e.timestamp);
 
     for entry in tab.agent_log.iter() {
@@ -1470,20 +1404,17 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engin
             AgentLogSource::Status => Style::default().fg(styles::CYAN()),
         };
 
-        // Prefix: "[  +0s] [review] " — calculate its width for wrapping
         let prefix = format!("[{:>6}] [{}] ", time_str, entry.command_name);
         let prefix_len = prefix.len();
         let text_width = max_w.saturating_sub(prefix_len);
 
         if text_width == 0 || entry.text.len() <= text_width {
-            // Fits on one line
             lines.push(Line::from(vec![
                 Span::styled(format!("[{:>6}] ", time_str), time_style),
                 Span::styled(format!("[{}] ", entry.command_name), name_style),
                 Span::styled(entry.text.clone(), text_style),
             ]));
         } else {
-            // Wrap long text — first line has prefix, continuation lines are indented
             let wrapped = word_wrap(&entry.text, text_width);
             for (i, segment) in wrapped.iter().enumerate() {
                 if i == 0 {
@@ -1493,7 +1424,6 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engin
                         Span::styled(segment.clone(), text_style),
                     ]));
                 } else {
-                    // Indent continuation to align with text start
                     lines.push(Line::from(vec![
                         Span::styled(" ".repeat(prefix_len), Style::default()),
                         Span::styled(segment.clone(), text_style),

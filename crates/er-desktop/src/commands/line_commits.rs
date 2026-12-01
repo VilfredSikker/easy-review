@@ -152,8 +152,6 @@ fn branch_source(tab: &TabState) -> Result<Source, String> {
         });
     };
     let is_pr = tab.pr_number.is_some();
-    // A PR tab compares refs (PR parity) in PR Diff and Tour, and whenever its
-    // head is not checked out; a checked-out branch view diffs its working tree.
     let parity = is_pr && matches!(tab.mode, DiffMode::PrDiff | DiffMode::Tour);
     if let (false, Some(root)) = (parity, tab.local_branch_checkout_root.as_ref()) {
         return Ok(Source::WorkingTree {
@@ -196,7 +194,6 @@ fn attribute(
         }
         Source::Commit { root, sha } => {
             let end = git_rev_parse_commit(root, sha).map_err(err)?;
-            // A root commit has no parent: every line of it is its own.
             let start = git_rev_parse_commit(root, &format!("{end}^")).ok();
             (root, start, end, false)
         }

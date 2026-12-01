@@ -39,10 +39,6 @@ fn latest_severity(f: &ArenaFinding) -> RiskLevel {
 }
 
 fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
-    // Which producer raised it. The arena reports no defect kind, so `category`
-    // stays empty. `agent_kind` is a task kind (`expert:security`, `professor`,
-    // …), not a lens, so it is normalized rather than copied into the flat
-    // vocabulary.
     let raised_by = super::provenance::normalized_raisers_for(
         f,
         &run.reviewers,
@@ -85,7 +81,6 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
 const fn is_importable(f: &ArenaFinding, run: &ArenaRun) -> bool {
     match &f.verdict {
         Verdict::Kept | Verdict::Escalated | Verdict::Merged { .. } => true,
-        // Single-round runs complete without arbiter (legacy runs stayed pending).
         Verdict::Pending => run.config.rounds <= 1,
         Verdict::Dropped => false,
     }

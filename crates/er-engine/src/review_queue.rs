@@ -221,7 +221,6 @@ pub fn score_pr(pr: &QueuePr) -> RankedPr {
         reasons.push("has pending reviewers".into());
     }
 
-    // Smaller production surface → higher priority (low-hanging fruit).
     let size_bonus = match size_bucket {
         SizeBucket::Xsmall => 45,
         SizeBucket::Small => 30,
@@ -341,12 +340,10 @@ pub fn filter_review_debt(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
 
 /// Parse a GitHub `updatedAt` ISO-8601 timestamp into epoch seconds.
 pub fn parse_github_updated_at(updated_at: &str) -> Option<i64> {
-    // Accept `2026-07-01T00:00:00Z` and `2026-07-01T00:00:00+00:00`.
     let s = updated_at.trim();
     if s.is_empty() {
         return None;
     }
-    // Prefer chrono-free parsing: take YYYY-MM-DDTHH:MM:SS prefix.
     let (date, rest) = s.split_once('T')?;
     let mut dp = date.split('-');
     let year: i64 = dp.next()?.parse().ok()?;
@@ -362,7 +359,6 @@ pub fn parse_github_updated_at(updated_at: &str) -> Option<i64> {
         .and_then(|x| x.split('.').next())
         .and_then(|x| x.parse().ok())
         .unwrap_or(0);
-    // Days from civil date → Unix (algorithm from Howard Hinnant).
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -401,7 +397,6 @@ pub fn filter_stale(
         .map(score_pr)
         .collect();
     ranked.sort_by(|a, b| {
-        // Oldest first.
         let age_a = age_days(&a.pr, now_epoch_secs).unwrap_or(0);
         let age_b = age_days(&b.pr, now_epoch_secs).unwrap_or(0);
         age_b
@@ -496,7 +491,6 @@ impl ThreadAddressingSummary {
     }
 
     pub fn from_thread_flags_truncated(threads: &[(bool, bool)], truncated: bool) -> Self {
-        // (resolved, outdated)
         let thread_count = threads.len();
         let mut resolved = 0;
         let mut outdated = 0;
@@ -636,7 +630,6 @@ mod tests {
     #[test]
     fn stale_uses_updated_at_age() {
         let p = pr(1, 10, 0);
-        // 2026-07-01T00:00:00Z → epoch
         let updated = parse_github_updated_at("2026-07-01T00:00:00Z").unwrap();
         let now = updated + 10 * 86_400;
         assert!(is_stale(&p, 7, now));

@@ -141,7 +141,6 @@ pub fn apply_descriptor_browser(tab: &mut er_engine::app::TabState, d: &TabDescr
 /// Convert a live `TabState` into a persistable descriptor.
 pub fn descriptor_from_tab(tab: &er_engine::app::TabState) -> TabDescriptor {
     let (browser_url, browser_layout) = browser_descriptor_fields(tab);
-    // Remote-only PR (GitHub slug, no local-branch view / clone).
     if tab.is_remote() {
         let slug = tab.remote_repo.as_deref().unwrap_or("");
         let mut parts = slug.splitn(2, '/');
@@ -170,7 +169,6 @@ pub fn descriptor_from_tab(tab: &er_engine::app::TabState) -> TabDescriptor {
             browser_layout,
         };
     }
-    // Local PR review (fetched head ref, no checkout)
     if let Some(num) = tab.pr_number.filter(|_| !tab.is_remote()) {
         let base_ref = if tab.base_branch.is_empty() {
             None
@@ -190,7 +188,6 @@ pub fn descriptor_from_tab(tab: &er_engine::app::TabState) -> TabDescriptor {
             browser_layout,
         };
     }
-    // Plain local branch view
     if let Some(branch) = tab.local_branch_view.clone() {
         let base_ref = if tab.base_branch.is_empty() {
             None
@@ -234,7 +231,6 @@ fn rebuild_local_branch(d: &TabDescriptor, lazy: bool) -> Result<er_engine::app:
         .branch
         .clone()
         .context("local_branch descriptor missing branch")?;
-    // Prefer the persisted (user-chosen) base; fall back to auto-detection.
     let base = match d.base_ref.as_deref() {
         Some(base) if !base.is_empty() => base.to_string(),
         _ => er_engine::git::detect_base_branch_in(&d.repo_root)?,
@@ -242,8 +238,6 @@ fn rebuild_local_branch(d: &TabDescriptor, lazy: bool) -> Result<er_engine::app:
     let mut tab = er_engine::app::TabState::new_with_base_unloaded(d.repo_root.clone(), base)?;
     tab.local_branch_view = Some(branch);
     tab.mode = er_engine::app::DiffMode::Branch;
-    // Reloads AI sidecars so Review/Notes/Context have this tab's data on
-    // first select, without waiting for the deferred git diff.
     tab.sync_managed_storage();
     if lazy {
         tab.needs_initial_refresh = true;
@@ -268,11 +262,7 @@ fn rebuild_local_pr(d: &TabDescriptor, lazy: bool) -> Result<er_engine::app::Tab
     tab.local_branch_view = d.branch.clone().or_else(|| Some(format!("pr/{}", number)));
     tab.pr_number = Some(number);
     tab.pr_head_ref = d.pr_head_ref.clone();
-    // Match `new_stub_pr_tab`. Restored PR tabs open on PR Diff; Branch is a
-    // click away once the head checkout is attached.
     tab.mode = er_engine::app::DiffMode::PrDiff;
-    // Reloads AI sidecars so Review/Notes/Context have this tab's data on
-    // first select, without waiting for the deferred git diff.
     tab.sync_managed_storage();
     tab.needs_initial_refresh = true;
     Ok(tab)
@@ -447,11 +437,6 @@ mod tests {
             .current_dir(path)
             .status()
             .expect("git config name");
-        // Isolate from the developer's global config. With `commit.gpgsign`
-        // set globally this commit goes through a signing agent, and the
-        // `status()` below is ignored and stderr nulled -- so a signing
-        // failure leaves HEAD unborn and the test fails with "Failed to
-        // determine current branch", which says nothing about the cause.
         std::process::Command::new("git")
             .args(["config", "commit.gpgsign", "false"])
             .current_dir(path)
@@ -609,7 +594,6 @@ mod tests {
 
     #[test]
     fn placeholder_tab_is_not_persisted() {
-        // Saving it would make the next launch try to restore a tab with no repo.
         let app = er_engine::app::App::new_empty();
         let (descriptors, active) = persisted_tabs(&app);
         assert!(descriptors.is_empty());

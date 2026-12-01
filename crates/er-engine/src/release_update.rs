@@ -64,8 +64,6 @@ pub fn parse_latest_release(json: &str) -> Result<LatestRelease> {
 }
 
 fn parse_version_parts(raw: &str) -> Option<Vec<u64>> {
-    // Pre-release / build metadata does not order ("0.4.7-rc.1" → 0.4.7). Cut it
-    // before splitting, or its own dots read as extra version components.
     let s = raw.trim().trim_start_matches('v');
     let core = s.split(['-', '+']).next().unwrap_or_default();
     if core.is_empty() {
@@ -158,7 +156,6 @@ pub fn replace_executable(target: &Path, new_bin: &Path) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(staged.path(), std::fs::Permissions::from_mode(0o755))?;
     }
-    // Flushed before the rename, or a crash right after it can leave an empty `er`.
     staged.as_file().sync_all()?;
     staged
         .persist(target)
@@ -279,7 +276,6 @@ mod tests {
 
     #[test]
     fn sha256_verify_accepts_match_and_rejects_tampering() {
-        // sha256("hello")
         let hex = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
         verify_sha256(b"hello", hex).unwrap();
         verify_sha256(b"hello", &hex.to_ascii_uppercase()).unwrap();
@@ -372,8 +368,6 @@ mod tests {
     fn concurrent_cache_saves_never_leave_a_torn_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("update-check.json");
-        // A long tag makes each write big enough for a plain overwrite to be
-        // observed half-written.
         let rel = LatestRelease {
             tag: format!("v0.5.9-{}", "x".repeat(256 * 1024)),
             html_url: "https://x".into(),

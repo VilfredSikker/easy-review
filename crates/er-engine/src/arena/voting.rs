@@ -110,9 +110,6 @@ pub fn apply_round3_verdicts(
     output: &super::schema::Round3Output,
     auto_accept: f32,
 ) {
-    // Raisers a merged-away finding contributes to its survivor. Collected
-    // first: the survivor is found by id, and every finding already raised
-    // before the merge keeps its own attribution.
     let mut inherited: Vec<(String, Vec<String>)> = Vec::new();
 
     for v in &output.verdicts {
@@ -120,11 +117,6 @@ pub fn apply_round3_verdicts(
             continue;
         };
         let verdict = parse_verdict(&v.verdict, v.merged_into.as_deref());
-        // A merge folds one claim into another, so the survivor answers for
-        // every producer that raised either — CONTEXT.md's "a finding merged
-        // from several producers carries all of them". Without this the
-        // survivor under-reports, and the merged finding is the one that
-        // disappears.
         if let Verdict::Merged { into } = &verdict {
             if !f.raised_by.is_empty() {
                 inherited.push((into.clone(), f.raised_by.clone()));
@@ -308,9 +300,4 @@ mod tests {
         assert_eq!(findings[0].rounds[0].n, crate::arena::ARENA_ARBITER_ROUND);
         assert_eq!(findings[0].rounds[0].log[0].reviewer, "arbiter-1");
     }
-
-    // NOTE: a previous `confidence_monotonic_with_agreement` test exercised a
-    // private re-implementation of a formula that does not exist in production
-    // (apply_round3_verdicts copies the arbiter's confidence verbatim), so it
-    // could never fail on a real regression. Removed rather than kept as dead weight.
 }

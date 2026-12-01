@@ -191,10 +191,6 @@ pub fn ensure_remote_project(remote: &str) -> anyhow::Result<String> {
     let mut file = load();
     let before = file.projects.len();
     let project_id = ensure_remote_project_in_file(&mut file, remote)?;
-    // Persist only when a new record was actually appended. The lookup path
-    // (a project for this remote already exists) is a pure no-op, and an
-    // unconditional save() here invalidates the mtime load cache on every PR
-    // open — forcing the next snapshot poll to re-parse projects.json.
     if file.projects.len() != before {
         save(&file)?;
     }
@@ -256,9 +252,6 @@ fn reorder_projects_in_file(file: &mut ProjectsFile, ordered_ids: &[String]) -> 
     changed
 }
 
-// Pin/ignore mutations run on the blocking pool (their Tauri commands are
-// async) while other projects.json writers stay on the main thread, so they
-// take the `update_file` lock instead of an unguarded load-mutate-save.
 pub fn save_pr(project_id: &str, pr_number: u64, title: &str) -> anyhow::Result<()> {
     update_file(|file| {
         let proj = file
@@ -322,9 +315,6 @@ pub fn content_generation() -> u64 {
 
 pub fn load() -> ProjectsFile {
     let path = config_path();
-    // Skip JSON parse when mtime hasn't advanced since the last load. The file
-    // is hit on every snapshot build; with multiple polls per second under
-    // user input, parsing it repeatedly is wasted work.
     let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
     if let (Some(mtime), Ok(guard)) = (mtime, PROJECTS_LOAD_CACHE.lock()) {
         if let Some((cached_mtime, cached_file)) = guard.as_ref() {
@@ -416,9 +406,6 @@ fn current_branch(root_path: &str) -> Option<String> {
 /// of a ~50ms process spawn, so callers on the snapshot path must not reach
 /// this in the common case.
 fn query_remote(root_path: &str) -> Option<String> {
-    // Bounded, because `build_worktrees` reaches this with the App lock held:
-    // an unresponsive GitHub must return `None` rather than stall every command
-    // in the app.
     let mut cmd = std::process::Command::new("gh");
     cmd.args([
         "repo",
@@ -458,8 +445,6 @@ pub fn slug_from_remote_url(url: &str) -> Option<String> {
         return None;
     }
 
-    // Split into (host, path), for both `scheme://[user@]host[:port]/path` and
-    // the scp-like `[user@]host:path` form git uses for ssh remotes.
     let (host, path) = match url.split_once("://") {
         Some((_, rest)) => {
             let (authority, path) = rest.split_once('/')?;
@@ -473,7 +458,6 @@ pub fn slug_from_remote_url(url: &str) -> Option<String> {
         None => {
             let after_user = url.split_once('@').map(|(_, r)| r).unwrap_or(url);
             let (host, path) = after_user.split_once(':')?;
-            // A '/' before the ':' means a path, not a `host:path` pair.
             if host.contains('/') {
                 return None;
             }
@@ -481,11 +465,6 @@ pub fn slug_from_remote_url(url: &str) -> Option<String> {
         }
     };
 
-    // github.com only. `gh repo view` exits non-zero on every other host, so a
-    // GitLab remote, a local-path origin, and a GitHub Enterprise host must all
-    // return `None` rather than a slug: `prUrl.ts` accepts any slug holding a
-    // slash, so a junk one renders a broken PR link instead of no link.
-    // Enterprise hosts fall back to `gh`, which knows how to reach them.
     if !host.eq_ignore_ascii_case("github.com") {
         return None;
     }
@@ -507,8 +486,6 @@ pub fn slug_from_remote_url(url: &str) -> Option<String> {
 /// preferred over `upstream` without a second subprocess. Preference order
 /// mirrors what `gh` resolves by default.
 fn local_remote_url(root_path: &str) -> Option<String> {
-    // `--local` so this reads the repository's own remotes rather than whatever
-    // the user's global config happens to hold.
     let out = std::process::Command::new("git")
         .args(["config", "--local", "--get-regexp", r"^remote\..*\.url$"])
         .current_dir(root_path)
@@ -521,7 +498,6 @@ fn local_remote_url(root_path: &str) -> Option<String> {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let mut urls: Vec<(String, String)> = Vec::new();
     for line in stdout.lines() {
-        // `remote.<name>.url <value>` — the value may itself contain spaces.
         let Some((key, value)) = line.split_once(' ') else {
             continue;
         };
@@ -701,8 +677,6 @@ pub fn auto_register(root_path: &str) -> Option<ProjectRecord> {
     let root_path = root_path.as_str();
     let mut file = load();
 
-    // Fast path: already registered with a known remote. Skip both the
-    // `gh repo view` subprocess and the disk write — pure waste on re-open.
     if !needs_remote_query(&file, root_path) {
         if let Some(existing) = file.projects.iter().find(|p| p.root_path == root_path) {
             return Some(existing.clone());
@@ -717,8 +691,6 @@ pub fn auto_register(root_path: &str) -> Option<ProjectRecord> {
     let id = sanitize_id(&folder);
     let remote = query_remote(root_path);
 
-    // Upsert by root_path — an existing row here has `remote == None` (the fast
-    // path returned otherwise), so save only when the remote is actually filled.
     if let Some(existing) = file.projects.iter_mut().find(|p| p.root_path == root_path) {
         let changed = if existing.remote.is_none() && remote.is_some() {
             existing.remote = remote;
@@ -733,7 +705,6 @@ pub fn auto_register(root_path: &str) -> Option<ProjectRecord> {
         return Some(record);
     }
 
-    // Ensure id uniqueness
     let mut unique_id = id.clone();
     let mut n = 2;
     while file.projects.iter().any(|p| p.id == unique_id) {
@@ -809,7 +780,6 @@ pub fn track_pr(project_id: &str, pr_number: u64) -> anyhow::Result<()> {
     } else {
         false
     };
-    // Explicit tracking overrides a prior dismiss.
     let before = proj.dismissed_prs.len();
     proj.dismissed_prs.retain(|n| n != &pr_number);
     if proj.dismissed_prs.len() != before {
@@ -1068,8 +1038,6 @@ mod tests {
 
     #[test]
     fn needs_remote_query_skips_when_remote_known() {
-        // The hot path: re-opening a PR/branch for an already-registered project
-        // whose remote is resolved must NOT trigger a `gh repo view` subprocess.
         let file = ProjectsFile {
             projects: vec![local_project("local", Some("owner/repo"))],
             active_id: None,
@@ -1082,8 +1050,6 @@ mod tests {
 
     #[test]
     fn needs_remote_query_runs_for_new_or_unresolved() {
-        // Unknown root → must query (new project). Registered but remote-less →
-        // must query so a missing remote gets backfilled.
         let mut file = ProjectsFile {
             projects: vec![local_project("local", None)],
             active_id: None,
@@ -1096,7 +1062,6 @@ mod tests {
             needs_remote_query(&file, "/tmp/local"),
             "registered root with no remote must query gh to backfill"
         );
-        // Once the remote is filled in, subsequent registrations skip the query.
         file.projects[0].remote = Some("owner/repo".to_string());
         assert!(!needs_remote_query(&file, "/tmp/local"));
     }
@@ -1210,7 +1175,6 @@ mod tests {
         assert!(roots.contains(&"/tmp/discovery"));
         assert!(roots.contains(&"/tmp/inkbooking"));
 
-        // Idempotent — duplicate refs do not add rows.
         assert!(!sync_project_refs_in_file(&mut file, &refs));
         assert_eq!(file.projects.len(), 3);
     }
@@ -1280,8 +1244,6 @@ mod tests {
             ],
             active_id: None,
         };
-        // A live stored id wins over both fallbacks, even when the remote
-        // matches another row first.
         assert_eq!(
             resolve_inbox_project_in_file(
                 &file,
@@ -1295,10 +1257,6 @@ mod tests {
 
     #[test]
     fn inbox_resolve_falls_back_when_the_stored_project_is_gone() {
-        // The shipped failure: items created against a phantom project rooted at
-        // a crate subdirectory. The id resolves to nothing and the subdirectory
-        // matches no row, so the remote has to carry the open — case and all,
-        // since GitHub hands back either spelling.
         let file = ProjectsFile {
             projects: vec![local_project(
                 "easy-review",
@@ -1347,8 +1305,6 @@ mod tests {
             .expect("git init");
         assert!(status.success(), "git init failed");
 
-        // Compare against git's own answer for the top level: on macOS the
-        // temp path is a /var symlink and git reports the resolved /private/var.
         let top = project_root_for(repo.to_str().unwrap()).expect("repo root resolves");
         let from_subdir = project_root_for(repo.join("crates/er-desktop").to_str().unwrap());
         assert_eq!(
@@ -1368,9 +1324,6 @@ mod tests {
 
     #[test]
     fn slug_from_remote_url_covers_every_form_git_writes() {
-        // The shapes `git config --get-regexp` can hand back. Each must reduce
-        // to the same slug `gh repo view --json nameWithOwner` reports, because
-        // that slug is compared against stored remotes and PR cache keys.
         for (url, expected) in [
             (
                 "git@github.com:VilfredSikker/easy-review.git",
@@ -1400,12 +1353,10 @@ mod tests {
                 "git://github.com/VilfredSikker/easy-review.git",
                 "VilfredSikker/easy-review",
             ),
-            // Trailing slash survives a hand-edited config.
             (
                 "https://github.com/VilfredSikker/easy-review/",
                 "VilfredSikker/easy-review",
             ),
-            // Scheme-less with a port and an explicit user.
             (
                 "ssh://git@github.com:22/VilfredSikker/easy-review.git",
                 "VilfredSikker/easy-review",
@@ -1421,9 +1372,6 @@ mod tests {
 
     #[test]
     fn slug_from_remote_url_rejects_anything_that_is_not_owner_and_repo() {
-        // Every one of these must fall through to the `gh` fallback. A wrong
-        // slug is worse than no slug: it keys PR lookups and the project row on
-        // a repository that does not exist, with no error anywhere.
         for url in [
             "",
             "   ",
@@ -1432,10 +1380,6 @@ mod tests {
             "https://github.com/a/b/c.git",
             "https://github.com/VilfredSikker/easy-review/issues",
             "/local/path/to/repo",
-            // Non-GitHub hosts must fall through to `gh`. Handing a slug to the
-            // callers instead would be a behaviour change: they see `None`
-            // today, and `prUrl.ts` accepts any slug with a slash, so this one
-            // would render a wrong PR link rather than no link.
             "git@ghe.corp.example.com:team/service.git",
             "https://gitlab.com/team/app.git",
             "https://bitbucket.org/team/app.git",
@@ -1470,8 +1414,6 @@ mod tests {
 
     #[test]
     fn local_remote_url_prefers_origin_over_other_remotes() {
-        // `upstream` is added first, so this fails on insertion order rather
-        // than on the preference — the order `gh` and `git remote` both use.
         let tmp = repo_with_remotes(&[
             ("upstream", "git@github.com:other/upstream-repo.git"),
             ("origin", "git@github.com:VilfredSikker/easy-review.git"),
@@ -1488,8 +1430,6 @@ mod tests {
 
     #[test]
     fn local_remote_url_is_none_when_the_repo_has_no_remote() {
-        // No remotes means no local answer, so the caller falls back to `gh` —
-        // the behaviour for a repo that has never been pushed anywhere.
         let tmp = repo_with_remotes(&[]);
         let root = tmp.path().join("repo");
         assert_eq!(local_remote_url(root.to_str().unwrap()), None);
@@ -1497,10 +1437,6 @@ mod tests {
 
     #[test]
     fn resolve_repo_remote_answers_from_local_git_config() {
-        // A github.com remote naming an organisation that does not exist, so
-        // `gh repo view` answers 404. The gh-only implementation returned
-        // `None` here; this asserts the local git read answers instead, and in
-        // the passing case it makes no network call at all.
         let tmp = repo_with_remotes(&[(
             "origin",
             "git@github.com:er-test-no-such-org-zz9/no-such-repo.git",

@@ -182,8 +182,6 @@ pub fn accepted_provenance_for_rows(
 pub fn invalidate_accepted_provenance(er_dir: &Path) {
     if let Some(cache) = CACHE.get() {
         if let Ok(mut cache) = cache.lock() {
-            // Cache keys use canonical run.json paths. Resolve the same way,
-            // including when the arena directory itself was just removed.
             let bucket = fs::canonicalize(er_dir.join("arena"))
                 .or_else(|_| fs::canonicalize(er_dir).map(|path| path.join("arena")));
             let Ok(bucket) = bucket else { return };
@@ -256,9 +254,6 @@ fn provenance_for(
         .agent_kind
         .as_deref()
         .and_then(normalize_agent_kind);
-    // Older persisted runs did not retain reviewer records. Their one
-    // run-wide kind is the only producer metadata available, even when the
-    // finding predates raised_by.
     if reviewers.is_empty() {
         if let Some(lens) = run_lens {
             raisers.insert(lens);

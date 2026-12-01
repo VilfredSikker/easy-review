@@ -5,8 +5,6 @@ use std::collections::{HashMap, HashSet};
 use super::relocate::{relocate_comment, CommentAnchor, RelocationResult};
 use crate::git::{DiffFile, DiffHunk};
 
-// ── Inline layer visibility ──
-
 /// Inline annotation layer visibility (replaces ViewMode)
 #[derive(Debug, Clone)]
 pub struct InlineLayers {
@@ -63,8 +61,6 @@ pub enum PanelContent {
     SymbolRefs,
     AgentLog,
 }
-
-// ── .er-review.json ──
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErReview {
@@ -446,9 +442,6 @@ impl Finding {
     /// finding genuinely categorised `professor`, and dropping a real defect kind
     /// costs more than showing one twice.
     pub fn lens_category_tag(&self) -> String {
-        // Every raiser, not just the one it is filed under: a claim three experts
-        // independently found reads as such on the row, which is the whole point
-        // of merging them.
         let producers = self.named_raisers().join(", ");
         let collapsed = if self.lens == self.category {
             ""
@@ -522,8 +515,6 @@ pub struct AiResponse {
     pub new_findings: Vec<String>,
 }
 
-// ── .er-order.json ──
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErOrder {
     pub version: u32,
@@ -550,14 +541,6 @@ pub struct OrderGroup {
     #[serde(default)]
     pub color: String,
 }
-
-// ── .er/tour.json ──
-//
-// A guided walkthrough of a diff. The AI analyzes the change and groups files
-// into ordered "pillars" (foundation first, then importance), each with a
-// description and its relevant files. This is a self-contained sidecar — it
-// keeps its own ordering and grouping and never overwrites `order.json` or
-// `review.json` (it may reference review findings by id).
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErTour {
@@ -739,8 +722,6 @@ impl ErTour {
     }
 }
 
-// ── .er-checklist.json ──
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErChecklist {
     pub version: u32,
@@ -763,10 +744,7 @@ pub struct ChecklistItem {
     pub related_files: Vec<String>,
 }
 
-// Comment types, question/GitHub comment data, and legacy feedback are in comments.rs.
 use super::comments::{CommentRef, ErFeedback, ErGitHubComments, ErNotes, ErQuestions, HintType};
-
-// ── AiReview navigation ──
 
 /// Which column has focus in AiReview mode
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -776,8 +754,6 @@ pub enum ReviewFocus {
     /// Right column: checklist items
     Checklist,
 }
-
-// ── Comment index for O(1) lookups ──
 
 /// Identifies which source collection a comment came from
 #[derive(Clone, Debug)]
@@ -817,8 +793,6 @@ struct CommentIndexData {
     /// Only top-level GitHub comments counted; all questions and notes counted
     file_comment_counts: HashMap<String, (usize, usize, usize)>,
 }
-
-// ── Aggregate AI state for a tab ──
 
 /// All loaded AI data for a single repo tab
 pub struct AiState {
@@ -936,12 +910,10 @@ impl AiState {
 
         if let Some(qs) = &self.questions {
             for (i, q) in qs.questions.iter().enumerate() {
-                // Hunk index: all questions (including replies, matching comments_for_hunk behavior)
                 hunk_index
                     .entry((q.file.clone(), q.hunk_index))
                     .or_default()
                     .push((CommentSource::Question, i));
-                // Line index: top-level only (matching comments_for_line behavior)
                 if let Some(ls) = q.line_start {
                     if q.in_reply_to.is_none() {
                         line_index
@@ -950,8 +922,6 @@ impl AiState {
                             .push((CommentSource::Question, i));
                     }
                 }
-                // File count: top-level, active (non-resolved, non-stale) questions
-                // only — drives the file-tree annotation badge.
                 if q.in_reply_to.is_none() && !q.resolved && !q.stale {
                     let counts = file_comment_counts
                         .entry(q.file.clone())
@@ -963,7 +933,6 @@ impl AiState {
 
         if let Some(ns) = &self.notes {
             for (i, n) in ns.notes.iter().enumerate() {
-                // Notes are indexed exactly like questions.
                 hunk_index
                     .entry((n.file.clone(), n.hunk_index))
                     .or_default()
@@ -976,7 +945,6 @@ impl AiState {
                             .push((CommentSource::Note, i));
                     }
                 }
-                // Active, top-level notes only — same badge semantics as questions.
                 if n.in_reply_to.is_none() && !n.resolved && !n.stale {
                     let counts = file_comment_counts
                         .entry(n.file.clone())
@@ -988,12 +956,10 @@ impl AiState {
 
         if let Some(gc) = &self.github_comments {
             for (i, c) in gc.comments.iter().enumerate() {
-                // Hunk index: all comments (including replies, matching comments_for_hunk behavior)
                 hunk_index
                     .entry((c.file.clone(), c.hunk_index))
                     .or_default()
                     .push((CommentSource::GitHubComment, i));
-                // Line index: top-level only (matching comments_for_line behavior)
                 if let Some(ls) = c.line_start {
                     if c.in_reply_to.is_none() && c.finding_ref.is_none() {
                         line_index
@@ -1002,8 +968,6 @@ impl AiState {
                             .push((CommentSource::GitHubComment, i));
                     }
                 }
-                // File count: top-level, active (non-resolved, non-stale, non-outdated)
-                // comments only, excluding finding replies — drives the file-tree badge.
                 if c.in_reply_to.is_none()
                     && c.finding_ref.is_none()
                     && !c.resolved
@@ -1126,7 +1090,6 @@ impl AiState {
                     if let Some(hi) = f.hunk_index {
                         return hi == hunk_index;
                     }
-                    // No hunk_index and no line_start → file-level, show in panel only
                     false
                 })
                 .collect(),
@@ -1194,15 +1157,12 @@ impl AiState {
                     if !f.passes(layers) {
                         return false;
                     }
-                    // Skip line-anchored findings — they render inline
                     if f.line_start.is_some() {
                         return false;
                     }
-                    // Match by hunk_index if available
                     if let Some(hi) = f.hunk_index {
                         return hi == hunk_index;
                     }
-                    // No hunk_index and no line_start → file-level, show in panel only
                     false
                 })
                 .collect(),
@@ -1210,11 +1170,8 @@ impl AiState {
         }
     }
 
-    // ── Unified comment queries (questions + github comments) ──
-
     /// Get all comments (questions + GitHub) for a specific file and hunk (including replies)
     pub fn comments_for_hunk(&self, path: &str, hunk_index: usize) -> Vec<CommentRef<'_>> {
-        // Use index only when questions, notes, or github_comments are present (not legacy fallback)
         if self.questions.is_some() || self.notes.is_some() || self.github_comments.is_some() {
             let index = self.comment_index();
             let key = (path.to_string(), Some(hunk_index));
@@ -1228,7 +1185,6 @@ impl AiState {
             }
             return result;
         }
-        // Legacy fallback
         let mut result = Vec::new();
         if let Some(fb) = &self.feedback {
             for c in &fb.comments {
@@ -1272,10 +1228,6 @@ impl AiState {
             if c.side().is_some_and(|s| s.eq_ignore_ascii_case("LEFT")) {
                 return ols.or(ls).is_some_and(in_old_range);
             }
-            // RIGHT `line_start` is a new-side number. Do not match it against
-            // old ranges, even on delete-only hunks (`new_count == 0`): those
-            // old numbers can overlap an earlier hunk's new-side lines (the
-            // original EOF duplicate). Deleted-line comments store LEFT.
             ls.is_some_and(in_new_range)
         };
 
@@ -1320,7 +1272,6 @@ impl AiState {
             }
         }
 
-        // For each top-level comment found, also include its replies
         let top_level_ids: Vec<String> = result.iter().map(|c| c.id().to_string()).collect();
         if let Some(qs) = &self.questions {
             for q in &qs.questions {
@@ -1401,13 +1352,11 @@ impl AiState {
                     entries
                         .iter()
                         .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
-                        // Filter by hunk_idx too (line_index is keyed by file+line only)
                         .filter(|c| indexed_hunk_index(c) == Some(hunk_idx)),
                 );
             }
             return result;
         }
-        // Legacy fallback
         let mut result = Vec::new();
         if let Some(fb) = &self.feedback {
             for c in &fb.comments {
@@ -1427,7 +1376,6 @@ impl AiState {
     pub fn comments_for_hunk_only(&self, path: &str, hunk_idx: usize) -> Vec<CommentRef<'_>> {
         if self.questions.is_some() || self.notes.is_some() || self.github_comments.is_some() {
             let index = self.comment_index();
-            // Look up all comments for this (file, hunk_index) pair
             let key = (path.to_string(), Some(hunk_idx));
             let mut result = Vec::new();
             if let Some(entries) = index.hunk_index.get(&key) {
@@ -1435,13 +1383,11 @@ impl AiState {
                     entries
                         .iter()
                         .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
-                        // Hunk-only: no line_start, top-level only
                         .filter(|c| indexed_line_start(c).is_none() && c.in_reply_to().is_none()),
                 );
             }
             return result;
         }
-        // Legacy fallback
         let mut result = Vec::new();
         if let Some(fb) = &self.feedback {
             for c in &fb.comments {
@@ -1482,7 +1428,6 @@ impl AiState {
                 }
             }
         }
-        // Legacy fallback
         if result.is_empty() {
             if let Some(fb) = &self.feedback {
                 for c in &fb.comments {
@@ -1498,7 +1443,6 @@ impl AiState {
     /// Replies to a specific comment (questions or GitHub comments)
     pub fn replies_to(&self, comment_id: &str) -> Vec<CommentRef<'_>> {
         let mut result = Vec::new();
-        // Question replies
         if let Some(qs) = &self.questions {
             for q in &qs.questions {
                 if q.in_reply_to.as_deref() == Some(comment_id) {
@@ -1506,7 +1450,6 @@ impl AiState {
                 }
             }
         }
-        // Note replies
         if let Some(ns) = &self.notes {
             for n in &ns.notes {
                 if n.in_reply_to.as_deref() == Some(comment_id) {
@@ -1514,7 +1457,6 @@ impl AiState {
                 }
             }
         }
-        // GitHub comment replies
         if let Some(gc) = &self.github_comments {
             for c in &gc.comments {
                 if c.in_reply_to.as_deref() == Some(comment_id) {
@@ -1522,7 +1464,6 @@ impl AiState {
                 }
             }
         }
-        // Legacy fallback
         if result.is_empty() {
             if let Some(fb) = &self.feedback {
                 for c in &fb.comments {
@@ -1634,7 +1575,6 @@ impl AiState {
         if let Some(review) = &self.review {
             for (file_path, file_review) in &review.files {
                 for finding in &file_review.findings {
-                    // Skip file-level findings — they show in the panel only
                     if finding.hunk_index.is_none() && finding.line_start.is_none() {
                         continue;
                     }
@@ -1654,9 +1594,6 @@ impl AiState {
     /// All navigable hints (comments + questions + findings) merged and sorted by file + line.
     /// Replies are included and sorted immediately after their parent.
     pub fn all_hints_ordered(&self) -> Vec<OrderedHint> {
-        // Extended tuple: (file, hunk_index, line_start, is_reply, position, id, hint_type)
-        // is_reply=0 for parents, 1 for replies — ensures parents sort before their replies
-        // position preserves insertion order within each (is_reply) group for stable output
         type ExtendedHint = (
             String,
             Option<usize>,
@@ -1667,7 +1604,6 @@ impl AiState {
             HintType,
         );
         let mut extended: Vec<ExtendedHint> = Vec::new();
-        // Questions (both top-level and replies)
         if let Some(qs) = &self.questions {
             for (i, q) in qs.questions.iter().enumerate() {
                 let is_reply = if q.in_reply_to.is_none() { 0 } else { 1 };
@@ -1682,7 +1618,6 @@ impl AiState {
                 ));
             }
         }
-        // Notes (both top-level and replies)
         if let Some(ns) = &self.notes {
             for (i, n) in ns.notes.iter().enumerate() {
                 let is_reply = if n.in_reply_to.is_none() { 0 } else { 1 };
@@ -1697,7 +1632,6 @@ impl AiState {
                 ));
             }
         }
-        // GitHub comments (both top-level and replies)
         if let Some(gc) = &self.github_comments {
             for (i, c) in gc.comments.iter().enumerate() {
                 let is_reply = if c.in_reply_to.is_none() { 0 } else { 1 };
@@ -1712,7 +1646,6 @@ impl AiState {
                 ));
             }
         }
-        // Findings (never have replies)
         if let Some(review) = &self.review {
             for (file_path, file_review) in &review.files {
                 for (i, finding) in file_review.findings.iter().enumerate() {
@@ -1787,8 +1720,6 @@ impl AiState {
         }
     }
 
-    // ── AiReview navigation ──
-
     /// Number of items in the left column (file risk list, sorted high→low)
     pub fn review_file_count(&self) -> usize {
         self.review.as_ref().map(|r| r.files.len()).unwrap_or(0)
@@ -1844,8 +1775,6 @@ mod tests {
     use super::*;
     use crate::git::LineType;
     use std::collections::HashMap;
-
-    // ── Helpers ──
 
     /// `score` and `from_score` have to be inverses: a grade written by one and
     /// read back by the other must not change a finding's confidence.
@@ -1933,11 +1862,9 @@ mod tests {
         let mut deleted = make_finding_with_lines("b", Some(0), Some(2), None, RiskLevel::Low);
         deleted.line_content = "    let gone = 2;".to_string();
 
-        // Content intact but shifted down a line by the insert above it.
         let mut shifted = make_finding_with_lines("c", Some(0), Some(1), None, RiskLevel::Low);
         shifted.line_content = "fn foo() {".to_string();
 
-        // Hunk-level: no anchored line, so it cannot go stale on its own.
         let mut hunk_level = make_finding("d", Some(0), RiskLevel::Low);
 
         for f in [&mut intact, &mut deleted, &mut shifted, &mut hunk_level] {
@@ -1960,7 +1887,6 @@ mod tests {
         let mut anchored = make_finding_with_lines("a", Some(0), Some(3), None, RiskLevel::Low);
         anchored.line_content = "    let kept = 1;".to_string();
 
-        // No anchored line, so a missing file says nothing about it.
         let mut hunk_level = make_finding("b", Some(0), RiskLevel::Low);
 
         anchored.refresh_stale(None);
@@ -1985,7 +1911,6 @@ mod tests {
         assert_eq!(tagged(GENERAL_LENS, "correctness"), "correctness");
         assert_eq!(tagged("security", "correctness"), "security · correctness");
         assert_eq!(tagged("professor", ""), "professor");
-        // A sidecar old enough to carry no lens still renders its defect kind.
         assert_eq!(tagged("", "correctness"), "correctness");
         assert_eq!(tagged("", ""), "");
     }
@@ -2091,8 +2016,6 @@ mod tests {
                 merged: 1,
                 ..Default::default()
             },
-            // A pass that affirmed everything still graded the diff, so the
-            // gate tightens on it too.
             ArbiterEffect {
                 kept: 1,
                 ..Default::default()
@@ -2101,8 +2024,6 @@ mod tests {
             assert_eq!(min_trust_for(&graded), Confidence::Tentative);
         }
 
-        // Verdicts that matched no finding are not grades, so they must not
-        // tighten anything.
         assert_eq!(
             min_trust_for(&ArbiterEffect {
                 unmatched: 3,
@@ -2123,12 +2044,10 @@ mod tests {
             })
         };
 
-        // The open default: every active grade shows.
         assert!(passes(Confidence::Confirmed, Confidence::Informational));
         assert!(passes(Confidence::Tentative, Confidence::Informational));
         assert!(passes(Confidence::Informational, Confidence::Informational));
 
-        // What an arbiter-graded diff defaults to: Informational is hidden.
         assert!(passes(Confidence::Confirmed, Confidence::Tentative));
         assert!(passes(Confidence::Tentative, Confidence::Tentative));
         assert!(!passes(Confidence::Informational, Confidence::Tentative));
@@ -2139,7 +2058,6 @@ mod tests {
 
     #[test]
     fn passes_never_admits_a_dropped_or_resolved_finding() {
-        // Even a gate that would admit everything must not resurrect these.
         let open = InlineLayers {
             min_trust: Confidence::Dropped,
             ..Default::default()
@@ -2428,8 +2346,6 @@ mod tests {
         }
     }
 
-    // ── RiskLevel ──
-
     #[test]
     fn risk_level_symbol_returns_correct_symbol() {
         assert_eq!(RiskLevel::High.symbol(), "●");
@@ -2437,8 +2353,6 @@ mod tests {
         assert_eq!(RiskLevel::Low.symbol(), "●");
         assert_eq!(RiskLevel::Info.symbol(), "○");
     }
-
-    // ── AiState::has_data ──
 
     #[test]
     fn has_data_default_is_false() {
@@ -2470,8 +2384,6 @@ mod tests {
         });
         assert!(state.has_data());
     }
-
-    // ── AiState::total_findings ──
 
     #[test]
     fn total_findings_no_review_is_zero() {
@@ -2510,8 +2422,6 @@ mod tests {
         assert_eq!(state.total_findings(), 0);
     }
 
-    // ── AiState::file_active_findings ──
-
     #[test]
     fn file_active_findings_excludes_resolved_and_dropped() {
         let active = make_finding("a", Some(0), RiskLevel::High);
@@ -2537,8 +2447,6 @@ mod tests {
             .file_active_findings("missing.rs", &layers())
             .is_empty());
     }
-
-    // ── AiState::findings_for_hunk ──
 
     #[test]
     fn findings_for_hunk_no_review_returns_empty() {
@@ -2596,12 +2504,9 @@ mod tests {
             RiskLevel::High,
             vec![make_finding("1", None, RiskLevel::High)],
         )]));
-        // File-level findings (hunk_index: None, line_start: None) must not render inline
         assert!(state.findings_for_hunk("a.rs", 0, 3, &layers()).is_empty());
         assert!(state.findings_for_hunk("a.rs", 2, 3, &layers()).is_empty());
     }
-
-    // ── AiState::findings_for_file_level ──
 
     #[test]
     fn findings_for_file_level_returns_unanchored() {
@@ -2610,11 +2515,8 @@ mod tests {
             "a.rs",
             RiskLevel::High,
             vec![
-                // file-level: no hunk_index, no line_start
                 make_finding("file_level", None, RiskLevel::High),
-                // hunk-anchored: excluded
                 make_finding("hunk_anchored", Some(0), RiskLevel::Medium),
-                // line-anchored: excluded
                 make_finding_with_lines(
                     "line_anchored",
                     Some(0),
@@ -2646,8 +2548,6 @@ mod tests {
         assert!(state.findings_for_file_level("unknown.rs").is_empty());
     }
 
-    // ── AiState::findings_for_hunk_by_line_range ──
-
     #[test]
     fn hunk_by_line_range_returns_hunk_level_findings() {
         let mut state = AiState::default();
@@ -2659,7 +2559,6 @@ mod tests {
                 make_finding("2", Some(1), RiskLevel::Medium),
             ],
         )]));
-        // Hunk-level finding with hunk_index=0 matches
         let results = state.findings_for_hunk_by_line_range("a.rs", 10, 10, 0, 2, &layers());
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].id, "1");
@@ -2679,7 +2578,6 @@ mod tests {
                 RiskLevel::High,
             )],
         )]));
-        // Line-anchored findings are rendered inline, not at hunk level
         let results = state.findings_for_hunk_by_line_range("a.rs", 10, 10, 0, 1, &layers());
         assert!(results.is_empty());
     }
@@ -2711,7 +2609,6 @@ mod tests {
             RiskLevel::High,
             vec![make_finding("1", None, RiskLevel::High)],
         )]));
-        // File-level findings (hunk_index: None, line_start: None) must not render inline
         assert!(state
             .findings_for_hunk_by_line_range("a.rs", 10, 5, 0, 2, &layers())
             .is_empty());
@@ -2719,8 +2616,6 @@ mod tests {
             .findings_for_hunk_by_line_range("a.rs", 10, 5, 1, 2, &layers())
             .is_empty());
     }
-
-    // ── AiState::findings_for_line ──
 
     #[test]
     fn findings_for_line_matches_by_hunk_and_line() {
@@ -2768,12 +2663,9 @@ mod tests {
                 make_finding_with_lines("2", None, Some(10), None, RiskLevel::Medium),
             ],
         )]));
-        // Both findings match line 10 regardless of hunk_index
         let results = state.findings_for_line_by_range("a.rs", 10, &layers());
         assert_eq!(results.len(), 2);
     }
-
-    // ── AiState::comments_for_hunk ──
 
     #[test]
     fn comments_for_hunk_no_feedback_returns_empty() {
@@ -2813,8 +2705,6 @@ mod tests {
         assert!(results.is_empty());
     }
 
-    // ── AiState::comments_for_line ──
-
     #[test]
     fn comments_for_line_returns_matching_line_comments() {
         let mut state = AiState::default();
@@ -2825,7 +2715,7 @@ mod tests {
             comments: vec![
                 make_feedback_comment_with_line("a.rs", Some(0), Some(10)),
                 make_feedback_comment_with_line("a.rs", Some(0), Some(20)),
-                make_feedback_comment("a.rs", Some(0)), // hunk-level, no line
+                make_feedback_comment("a.rs", Some(0)),
             ],
         });
         let results = state.comments_for_line("a.rs", 0, 10);
@@ -2905,7 +2795,6 @@ mod tests {
             questions: vec![q],
         });
 
-        // Full-file delete: @@ -1,28 +0,0 @@ — new side empty, old side 1..28
         let results = state.comments_for_hunk_or_line_range(".airlock/config.sh", 0, 0, 0, 1, 28);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].line_start(), Some(1));
@@ -2913,9 +2802,6 @@ mod tests {
 
     #[test]
     fn comments_for_hunk_or_line_range_does_not_reattach_new_line_to_later_hunk_old_range() {
-        // After a large insertion, a later hunk's old-side numbers can overlap a
-        // earlier hunk's new-side numbers. line_start is new-side; matching it
-        // against the later old range duplicated the comment at end of file.
         let mut state = AiState::default();
         let mut c = make_github_comment("c1", "pipeline.py", Some(0), None);
         c.line_start = Some(222);
@@ -2926,7 +2812,6 @@ mod tests {
             comments: vec![c],
         });
 
-        // Hunk 0: @@ -140,20 +218,20 @@ — new 218..238 includes 222
         let hunk0 = state.comments_for_hunk_or_line_range("pipeline.py", 0, 218, 20, 140, 20);
         assert_eq!(
             hunk0.len(),
@@ -2935,7 +2820,6 @@ mod tests {
         );
         assert_eq!(hunk0[0].id(), "c1");
 
-        // Hunk 1 (last): @@ -200,50 +250,26 @@ — old 200..250 includes 222, new does not
         let hunk1 = state.comments_for_hunk_or_line_range("pipeline.py", 1, 250, 26, 200, 50);
         assert!(
             hunk1.is_empty(),
@@ -2959,7 +2843,6 @@ mod tests {
         let hunk0 = state.comments_for_hunk_or_line_range("pipeline.py", 0, 218, 20, 140, 20);
         assert_eq!(hunk0.len(), 1);
 
-        // Pure-delete hunk: old 200..250 includes 222, new_count is 0.
         let hunk1 = state.comments_for_hunk_or_line_range("pipeline.py", 1, 250, 0, 200, 50);
         assert!(
             hunk1.is_empty(),
@@ -2991,9 +2874,6 @@ mod tests {
 
     #[test]
     fn comments_for_hunk_or_line_range_left_comment_matches_old_range_not_earlier_new_line() {
-        // LEFT comments store the old-side number in line_start. After a large
-        // insertion that number can also appear as a new-side line in an earlier
-        // hunk. The comment belongs on the hunk that contains the deleted line.
         let mut state = AiState::default();
         let mut c = make_github_comment("c1", "pipeline.py", Some(1), None);
         c.line_start = Some(222);
@@ -3051,7 +2931,6 @@ mod tests {
             comments: vec![c],
         });
 
-        // Mixed hunk: deletes and adds. new_count > 0, old range still owns the LEFT line.
         let results = state.comments_for_hunk_or_line_range("a.rs", 0, 20, 8, 8, 12);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].id(), "c1");
@@ -3059,9 +2938,6 @@ mod tests {
 
     #[test]
     fn comments_for_diff_hunk_uses_header_span_not_visible_line_count() {
-        // Tiny-file j/k auto-expand refetches unified=99999; parse_diff then
-        // folds the long context run. Visible Context+Add is 8, header new_count
-        // is 310. The comment sits at new_num 288, after the fold.
         let mut c = make_github_comment("gh-1", "page.svelte", Some(0), None);
         c.line_start = Some(288);
         c.side = "RIGHT".to_string();
@@ -3125,8 +3001,6 @@ mod tests {
         );
     }
 
-    // ── AiState::comments_for_hunk_only ──
-
     #[test]
     fn comments_for_hunk_only_returns_hunk_level_comments() {
         let mut state = AiState::default();
@@ -3135,8 +3009,8 @@ mod tests {
             diff_hash: "test".to_string(),
             github: None,
             comments: vec![
-                make_feedback_comment("a.rs", Some(0)), // hunk-level
-                make_feedback_comment_with_line("a.rs", Some(0), Some(10)), // line-level
+                make_feedback_comment("a.rs", Some(0)),
+                make_feedback_comment_with_line("a.rs", Some(0), Some(10)),
             ],
         });
         let results = state.comments_for_hunk_only("a.rs", 0);
@@ -3158,8 +3032,6 @@ mod tests {
         let results = state.comments_for_hunk_only("a.rs", 0);
         assert_eq!(results.len(), 1);
     }
-
-    // ── AiState::replies_to ──
 
     #[test]
     fn replies_to_returns_replies() {
@@ -3191,8 +3063,6 @@ mod tests {
         assert!(results.is_empty());
     }
 
-    // ── AiState::review_file_at ──
-
     #[test]
     fn review_file_at_returns_files_sorted_by_risk_high_first() {
         let mut state = AiState::default();
@@ -3222,8 +3092,6 @@ mod tests {
         let state = AiState::default();
         assert_eq!(state.review_file_at(0), None);
     }
-
-    // ── AiState::toggle_checklist_item ──
 
     #[test]
     fn toggle_checklist_item_toggles_checked_on() {
@@ -3274,8 +3142,6 @@ mod tests {
         state.toggle_checklist_item(99);
     }
 
-    // ── AiState::checklist_file_at ──
-
     #[test]
     fn checklist_file_at_returns_first_related_file() {
         let mut state = AiState::default();
@@ -3318,8 +3184,6 @@ mod tests {
         assert_eq!(state.checklist_file_at(0), None);
     }
 
-    // ── InlineLayers ──
-
     #[test]
     fn inline_layers_default_questions_true() {
         let layers = InlineLayers::default();
@@ -3338,8 +3202,6 @@ mod tests {
         assert!(layers.show_ai_findings);
     }
 
-    // ── PanelContent ──
-
     #[test]
     fn panel_content_variants_are_comparable() {
         assert_eq!(PanelContent::FileDetail, PanelContent::FileDetail);
@@ -3349,8 +3211,6 @@ mod tests {
         assert_ne!(PanelContent::FileDetail, PanelContent::AiSummary);
         assert_ne!(PanelContent::AiSummary, PanelContent::PrOverview);
     }
-
-    // ── Helpers for question / github comment tests ──
 
     fn make_question(id: &str, file: &str, hunk_index: Option<usize>) -> ReviewQuestion {
         ReviewQuestion {
@@ -3412,8 +3272,6 @@ mod tests {
             side: "RIGHT".to_string(),
         }
     }
-
-    // ── AiState::all_comments_ordered ──
 
     #[test]
     fn all_comments_ordered_empty_returns_empty() {
@@ -3480,8 +3338,6 @@ mod tests {
         assert!(ids.contains(&"c1"));
     }
 
-    // ── AiState::all_questions_ordered ──
-
     #[test]
     fn all_questions_ordered_empty_returns_empty() {
         let state = AiState::default();
@@ -3502,9 +3358,9 @@ mod tests {
         });
         let ordered = state.all_questions_ordered();
         assert_eq!(ordered.len(), 3);
-        assert_eq!(ordered[0].2, "q3"); // a.rs hunk 0
-        assert_eq!(ordered[1].2, "q2"); // a.rs hunk 2
-        assert_eq!(ordered[2].2, "q1"); // z.rs hunk 0
+        assert_eq!(ordered[0].2, "q3");
+        assert_eq!(ordered[1].2, "q2");
+        assert_eq!(ordered[2].2, "q1");
     }
 
     #[test]
@@ -3520,12 +3376,9 @@ mod tests {
         });
         let ordered = state.all_questions_ordered();
         assert_eq!(ordered.len(), 2);
-        // None < Some(0) in Rust Ord for Option<usize>
-        assert_eq!(ordered[0].2, "q2"); // None hunk
-        assert_eq!(ordered[1].2, "q1"); // Some(0) hunk
+        assert_eq!(ordered[0].2, "q2");
+        assert_eq!(ordered[1].2, "q1");
     }
-
-    // ── AiState::file_question_count ──
 
     #[test]
     fn file_question_count_no_questions_returns_zero() {
@@ -3558,14 +3411,12 @@ mod tests {
             diff_hash: "test".to_string(),
             questions: vec![
                 make_question("q1", "a.rs", Some(0)),
-                make_question("q2", "a.rs", Some(0)), // same hunk, different question
+                make_question("q2", "a.rs", Some(0)),
                 make_question("q3", "a.rs", None),
             ],
         });
         assert_eq!(state.file_question_count("a.rs"), 3);
     }
-
-    // ── AiState::file_github_comment_count ──
 
     #[test]
     fn file_github_comment_count_no_comments_returns_zero() {
@@ -3584,7 +3435,6 @@ mod tests {
             github: None,
             comments: vec![parent, reply],
         });
-        // Reply should not be counted
         assert_eq!(state.file_github_comment_count("a.rs"), 1);
     }
 
@@ -3599,7 +3449,7 @@ mod tests {
                 make_github_comment("c1", "a.rs", Some(0), None),
                 make_github_comment("c2", "a.rs", Some(1), None),
                 make_github_comment("c3", "b.rs", Some(0), None),
-                make_github_comment("c4", "a.rs", Some(0), Some("c1")), // reply, not counted
+                make_github_comment("c4", "a.rs", Some(0), Some("c1")),
             ],
         });
         assert_eq!(state.file_github_comment_count("a.rs"), 2);
@@ -3622,7 +3472,6 @@ mod tests {
             diff_hash: "test".to_string(),
             questions: vec![resolved, stale, reply, active],
         });
-        // Only the single active, top-level question drives the badge.
         assert_eq!(state.file_question_count("a.rs"), 1);
     }
 
@@ -3642,12 +3491,8 @@ mod tests {
             github: None,
             comments: vec![resolved, stale, outdated, active],
         });
-        // Resolved / stale / outdated comments are hidden everywhere, so they
-        // must not light the file badge either — only the active one counts.
         assert_eq!(state.file_github_comment_count("a.rs"), 1);
     }
-
-    // ── AiState::all_hints_ordered ──
 
     #[test]
     fn all_hints_ordered_includes_replies() {
@@ -3672,7 +3517,6 @@ mod tests {
         let parent = make_question("q-parent", "a.rs", Some(0));
         let mut reply = make_question("q-reply", "a.rs", Some(0));
         reply.in_reply_to = Some("q-parent".to_string());
-        // Insert reply first to verify sorting, not insertion order
         state.questions = Some(ErQuestions {
             version: 1,
             diff_hash: "test".to_string(),
@@ -3699,9 +3543,7 @@ mod tests {
         });
         let hints = state.all_hints_ordered();
         assert_eq!(hints.len(), 3);
-        // Parent must be first
         assert_eq!(hints[0].3, "q-parent");
-        // Both replies must follow
         let reply_ids: Vec<&str> = hints[1..]
             .iter()
             .map(|(_, _, _, id, _)| id.as_str())
@@ -3726,20 +3568,14 @@ mod tests {
         let hints = state.all_hints_ordered();
         assert_eq!(hints.len(), 4);
         let ids: Vec<&str> = hints.iter().map(|(_, _, _, id, _)| id.as_str()).collect();
-        // parent0 and reply0 both at hunk 0, parent1 and reply1 at hunk 1
-        // Expected order: parent0, reply0, parent1, reply1
         assert_eq!(ids[0], "c-parent0");
         assert_eq!(ids[1], "c-reply0");
         assert_eq!(ids[2], "c-parent1");
         assert_eq!(ids[3], "c-reply1");
     }
 
-    // ── Confidence + Finding backwards compatibility ──
-
     #[test]
     fn finding_deserialises_without_new_fields_to_tentative() {
-        // An older review.json predating confidence/evidence should still load,
-        // and missing `confidence` should default to Tentative.
         let json = r#"{
             "id": "f-old",
             "severity": "medium",
@@ -3766,8 +3602,6 @@ mod tests {
         let json = serde_json::to_string(&Confidence::Dropped).unwrap();
         assert_eq!(json, "\"dropped\"");
     }
-
-    // ── AiState::all_findings_ordered ──
 
     #[test]
     fn all_findings_ordered_empty_state_returns_empty() {
@@ -3824,7 +3658,6 @@ mod tests {
         ]));
         let ordered = state.all_findings_ordered();
         assert_eq!(ordered.len(), 3);
-        // sorted by file path first: a.rs < z.rs
         assert_eq!(ordered[0].0, "a.rs");
         assert_eq!(ordered[0].3, "fa0");
         assert_eq!(ordered[1].0, "a.rs");
@@ -3845,13 +3678,10 @@ mod tests {
             ],
         )]));
         let ordered = state.all_findings_ordered();
-        // file-level finding (hunk_index: None, line_start: None) is excluded from navigation
         assert_eq!(ordered.len(), 1);
         assert_eq!(ordered[0].1, Some(0));
         assert_eq!(ordered[0].3, "f_some");
     }
-
-    // ── Tour related (co-located) files ──
 
     fn tour_file_with_related(path: &str, related: Vec<(&str, &str)>) -> TourFile {
         TourFile {
@@ -3945,7 +3775,6 @@ mod tests {
                 vec![tour_file_with_related("a.ts", vec![("a.test.ts", "test")])],
             )],
         };
-        // Both the primary and its related file resolve to the same pillar.
         assert_eq!(tour.file_pillar("a.ts").map(|p| p.id.as_str()), Some("p-1"));
         assert_eq!(
             tour.file_pillar("a.test.ts").map(|p| p.id.as_str()),
@@ -3956,7 +3785,6 @@ mod tests {
 
     #[test]
     fn tour_file_related_defaults_to_empty_when_absent() {
-        // Old tour.json without a `related` field still parses.
         let json = r#"{"path": "a.ts", "reason": "r", "finding_ids": []}"#;
         let tf: TourFile = serde_json::from_str(json).unwrap();
         assert!(tf.related.is_empty());
@@ -4002,8 +3830,6 @@ mod tests {
 
     #[test]
     fn pillar_ownership_first_pillar_wins_for_shared_related() {
-        // The same related file listed under two pillars must be owned by the
-        // first pillar only — so bulk-review attribution can't double-count it.
         let tour = ErTour {
             version: 1,
             diff_hash: String::new(),
@@ -4054,10 +3880,8 @@ mod tests {
                 vec![tour_file_with_related("a.ts", vec![("a.test.ts", "test")])],
             )],
         };
-        // Only the related file is in the diff; its primary is absent.
         let in_diff = |p: &str| p == "a.test.ts";
         let ownership = tour.pillar_ownership(in_diff);
-        // p-1 owns nothing → a.test.ts is unowned ("Other changes").
         assert_eq!(ownership, vec![("p-1".to_string(), Vec::<String>::new())]);
     }
 }

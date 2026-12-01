@@ -279,15 +279,12 @@ mod tests {
 
     #[test]
     fn module_level_conditionals_are_not_scored_as_functions() {
-        // A const-evaluated block at module level has no function to own it.
         let fns = analyze_file("const _: () = { if true {} };");
         assert!(fns.is_empty());
     }
 
     #[test]
     fn outer_decisions_after_a_nested_fn_belong_to_outer() {
-        // The nested fn pushes its own frame; once it closes, outer's own
-        // decisions must keep counting toward outer (not the closed inner).
         let fns = analyze_file("fn outer() { fn inner(x: bool) { if x {} } if true {} }");
         assert_eq!(fns.len(), 2);
         assert_eq!(fns[0].name, "outer");

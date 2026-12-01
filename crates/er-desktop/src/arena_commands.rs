@@ -200,9 +200,6 @@ pub async fn arena_start(
     state: State<'_, AppState>,
 ) -> Result<String, String> {
     let state = state.inner().clone();
-    // Off the main thread: starting a run does git and file IO under the App
-    // lock, and a sync command doing that blocks the one thread that also
-    // pumps the window.
     crate::commands::run_blocking(move || {
         crate::dev_log::arena_line(format!(
             "arena_start: reviewers={} scope={} rounds={:?} confirm={}",
@@ -360,8 +357,6 @@ pub async fn flow_get_run(
     let state = state.inner().clone();
     crate::commands::run_blocking(move || {
         let app = state.app.lock().map_err(|e| e.to_string())?;
-        // Validate both the flow's captured bucket and run id before reading
-        // from the explicit path below.
         app.review_flow_results(&er_dir, &run_id)
             .map_err(|e| e.to_string())?;
         let paths = er_engine::arena::ArenaPaths::for_run(std::path::Path::new(&er_dir), &run_id);
@@ -406,7 +401,6 @@ pub async fn arena_start_batch(
     state: State<'_, AppState>,
 ) -> Result<Vec<String>, String> {
     let state = state.inner().clone();
-    // Off the main thread, for the same reason as `arena_start`.
     crate::commands::run_blocking(move || {
         let batch = ArenaBatchStartParams {
             scope: parse_scope(&req.scope),

@@ -88,13 +88,11 @@ pub fn ensure_window_visible(window: &WebviewWindow) -> tauri::Result<()> {
         return Ok(());
     }
 
-    // If hopelessly off-screen, recenter on primary monitor.
     if visible_fraction(window_rect, &monitors) < RECENTER_FRACTION {
         window.center()?;
         return Ok(());
     }
 
-    // Pick the monitor with most overlap, clamp the window into its bounds.
     let best_monitor = monitors
         .iter()
         .max_by_key(|m| intersect_area(window_rect, monitor_rect(m)));
@@ -160,10 +158,6 @@ mod tests {
         reason = "no overlap must give exactly zero, not a small fraction"
     )]
     fn offscreen_window_on_disconnected_monitor_triggers_recenter() {
-        // Regression: saved geometry pointed at a since-disconnected left-hand
-        // external monitor (x = -2992). The only connected monitor is at the
-        // origin, so the window has zero overlap and must be recentered, not
-        // clamped to an edge.
         let connected = RectI32 {
             x: 0,
             y: 0,
@@ -183,8 +177,6 @@ mod tests {
 
     #[test]
     fn partially_visible_window_above_threshold_is_clamped_not_recentered() {
-        // A window mostly on-screen (right edge spilling off) stays put for the
-        // clamp path rather than recentering.
         let connected = RectI32 {
             x: 0,
             y: 0,

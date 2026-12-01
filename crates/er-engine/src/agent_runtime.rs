@@ -256,8 +256,6 @@ pub fn resolve_invocation(
         inject_allowed_tools(&mut args, request.access.claude_tools());
     }
     crate::config::inject_claude_startup_trim(family, &mut args);
-    // Only grant managed-storage --add-dir when the task needs artifact I/O.
-    // ReadOnly must not receive a Codex-writable extra root.
     crate::config::inject_agent_storage_access(family, &mut args, request.access.output_dir());
     if family == CliFamily::Codex {
         if let Some(output_dir) = request.access.output_dir() {
@@ -301,7 +299,6 @@ pub fn resolve_invocation(
     } else if let Some(pair) =
         crate::config::apply_opencode_spawn(family, &mut args, request.access.output_dir())
     {
-        // apply_opencode_spawn still runs ensure_opencode_auto when storage_dir is None.
         env.push(pair);
     }
 
@@ -814,9 +811,6 @@ mod tests {
         let mut config = ErConfig::default();
         crate::config::supplement_ai_hub(&mut config.ai_hub);
 
-        // Every catalog provider with every model it ships, not a hand-picked
-        // pair: a divergence that only shows on one family is exactly the kind
-        // that would survive a spot check and bite after a deletion.
         let combos: Vec<(String, String)> = config
             .ai_hub
             .providers
@@ -844,9 +838,6 @@ mod tests {
             }
         }
 
-        // A failure here is the Phase 4 finding, not a broken test: it means
-        // the two have drifted and deleting this module would delete behaviour
-        // the live path does not reproduce.
         assert!(
             divergent.is_empty(),
             "the runtime and card AI disagree on {} of {} provider/model pairs:\n{}",
@@ -925,7 +916,6 @@ mod tests {
     #[test]
     fn codex_invocation_skips_effort_for_unsupported_model() {
         let mut config = codex_config();
-        // Catalog models may advertise effort; force an empty list for this case.
         if let Some(provider) = config.ai_hub.providers.get_mut("codex") {
             if let Some(model) = provider.models.iter_mut().find(|m| m.id == "gpt-5.6-terra") {
                 model.effort_levels.clear();
@@ -1127,7 +1117,6 @@ mod tests {
         crate::config::supplement_ai_hub(&mut config.ai_hub);
         assert_eq!(flag_counts(&config, "claude", "sonnet-5.5"), (1, 1));
 
-        // A flag the user already set is kept, not repeated.
         config
             .ai_hub
             .providers

@@ -240,8 +240,6 @@ fn append_question_reply(
 ) -> Result<String> {
     let mut questions = load_questions(er_dir)?;
     let diff_hash = pr_diff_hash(er_dir);
-    // Record the new diff hash whenever we have one or none is stored yet
-    // (assigning an equal value is a no-op, so the inequality guard adds nothing).
     if questions.diff_hash.is_empty() || !diff_hash.is_empty() {
         questions.diff_hash = diff_hash;
     }
@@ -285,8 +283,6 @@ fn append_note_reply(
 ) -> Result<String> {
     let mut notes = load_notes(er_dir)?;
     let diff_hash = pr_diff_hash(er_dir);
-    // Record the new diff hash whenever we have one or none is stored yet
-    // (assigning an equal value is a no-op, so the inequality guard adds nothing).
     if notes.diff_hash.is_empty() || !diff_hash.is_empty() {
         notes.diff_hash = diff_hash;
     }
@@ -551,11 +547,9 @@ mod tests {
         assert_eq!(finding_source("security"), "expert:security");
         assert_eq!(finding_source("simplifying"), "expert:simplifying");
         assert_eq!(finding_source("professor"), "professor");
-        // Task-kind form, as arena-imported findings carry it.
         assert_eq!(finding_source("expert:api"), "expert:api");
         assert_eq!(finding_source("general"), "review");
         assert_eq!(finding_source(""), "review");
-        // A defect kind is not a producer.
         assert_eq!(finding_source("correctness"), "review");
     }
 

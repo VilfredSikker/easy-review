@@ -75,7 +75,6 @@ fn threshold_zero_flags_every_function() {
 
 #[test]
 fn files_without_coverage_data_score_zero_coverage() {
-    // No --lcov at all: every function is pessimistically 0% covered.
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("a.rs"), "fn f() {}\n").unwrap();
     let opts = er_crap::Opts {
@@ -86,7 +85,7 @@ fn files_without_coverage_data_score_zero_coverage() {
     let json: serde_json::Value = serde_json::from_str(&outcome.report).unwrap();
     let entry = &json["entries"][0];
     assert_eq!(entry["coverage"], 0.0);
-    assert_eq!(entry["crap"], 2.0); // CC 1 at 0% → 1 + 1
+    assert_eq!(entry["crap"], 2.0);
 }
 
 #[test]
@@ -107,7 +106,6 @@ fn unparseable_rust_files_are_skipped_not_fatal() {
 fn non_rust_files_are_not_analyzed() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("real.rs"), "fn real() {}\n").unwrap();
-    // A non-.rs file that would parse as Rust if it were analyzed.
     fs::write(dir.path().join("notes.txt"), "fn not_counted() {}\n").unwrap();
     let outcome = run(&er_crap::Opts {
         lcov_path: None,

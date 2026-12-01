@@ -57,7 +57,6 @@ mod tests {
 
     #[test]
     fn parse_hex_color_survives_multibyte_input() {
-        // 7 bytes, but byte 3 falls inside 'é': slicing [1..3] used to panic.
         assert_eq!(parse_hex_color("#aé123"), Color::Rgb(204, 204, 0x23));
     }
 }

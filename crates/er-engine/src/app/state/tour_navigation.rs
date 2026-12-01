@@ -1,13 +1,6 @@
 use super::*;
 
 impl TabState {
-    // ── Tour mode navigation ──
-    //
-    // The diff pane concatenates `TourState.files` exactly like History
-    // concatenates a commit's files, so the scroll-offset math mirrors History.
-    // `j`/`k` move between pillars, `n`/`N` between files, arrows between lines,
-    // `u`/`d` scroll. Pillar membership is kept in sync via `pillar_of_file`.
-
     /// Move to the next pillar (jumps to its first file).
     pub fn tour_next_pillar(&mut self) {
         let tour = match self.tour.as_mut() {
@@ -197,9 +190,9 @@ impl TabState {
                 tour.diff_scroll = line_offset.min(u16::MAX as usize) as u16;
                 return;
             }
-            line_offset += 2; // header + blank
+            line_offset += 2;
             for hunk in &file.hunks {
-                line_offset += 1 + hunk.lines.len() + 1; // header + lines + blank
+                line_offset += 1 + hunk.lines.len() + 1;
             }
         }
     }
@@ -208,7 +201,7 @@ impl TabState {
     fn tour_scroll_to_current(tour: &mut TourState) {
         let mut line_offset: usize = 0;
         for (file_idx, file) in tour.files.iter().enumerate() {
-            line_offset += 2; // file header + blank
+            line_offset += 2;
             for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
                 if file_idx == tour.selected_file && hunk_idx == tour.current_hunk {
                     line_offset += tour.current_line.unwrap_or(0);
@@ -224,7 +217,6 @@ impl TabState {
     pub fn tour_scroll_down(&mut self, amount: u16) {
         if let Some(ref mut t) = self.tour {
             t.diff_scroll = t.diff_scroll.saturating_add(amount);
-            // Keep the selected pillar in sync with what's now at the top.
             if let Some(p) = t.pillar_at_scroll() {
                 t.selected_pillar = p;
             }

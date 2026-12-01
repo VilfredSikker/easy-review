@@ -19,8 +19,6 @@ use crate::github;
 use crate::github::PrOverviewData;
 use crate::github::ReviewThreadState;
 
-// ── Timestamp helper ──────────────────────────────────────────────────────────
-
 /// Simple ISO 8601 UTC timestamp (no external crate needed).
 /// Kept in ISO format so .er-feedback.json timestamps are human-readable.
 pub fn chrono_now() -> String {
@@ -43,7 +41,6 @@ fn format_iso8601(secs: u64) -> String {
     let minutes = (remaining % 3600) / 60;
     let seconds = remaining % 60;
 
-    // Walk years from epoch, subtracting days per year (handles leap years via Gregorian rule)
     let mut y = 1970i64;
     let mut d = i64::try_from(days).unwrap_or(i64::MAX);
     loop {
@@ -59,7 +56,6 @@ fn format_iso8601(secs: u64) -> String {
         y += 1;
     }
 
-    // Walk months within the year (m is 0-indexed, d ends as 0-indexed day-of-month)
     let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
     let month_days: [i64; 12] = [
         31,
@@ -83,7 +79,6 @@ fn format_iso8601(secs: u64) -> String {
         d -= *md;
         m += 1;
     }
-    // Guard against overflow past December (shouldn't happen, but be safe)
     if m >= 12 {
         m = 11;
         d = 0;
@@ -99,8 +94,6 @@ fn format_iso8601(secs: u64) -> String {
         seconds
     )
 }
-
-// ── Two-phase background comment sync ─────────────────────────────────────────
 
 /// Data snapshotted from App state before releasing the lock.
 /// Contains everything needed to perform a comment sync without holding App.
@@ -168,8 +161,6 @@ fn fetch_comment_sync_data_with(
     };
     let overview_pr = ctx.pr_number_for_overview.unwrap_or(ctx.pr_number);
 
-    // Comments+threads and PR overview are independent gh calls — overlap them
-    // so a cold pull is ~max(bundle, overview) instead of the sum.
     let (bundle, pr_data) = std::thread::scope(|s| {
         let bundle_h = s.spawn(|| {
             if use_cache {
@@ -190,9 +181,6 @@ fn fetch_comment_sync_data_with(
                 .map(|b| (b.comments, b.threads))
             }
         });
-        // Overview is independent of comments. Remote skips CI checks (no
-        // local clone). Local uses the checks-free variant: the desktop's
-        // gh-status loop already polls `gh pr checks` for this PR.
         let overview_h = s.spawn(|| {
             if ctx.is_remote {
                 github::gh_pr_overview_remote(&ctx.owner, &ctx.repo_name, overview_pr)
@@ -305,7 +293,6 @@ fn fetch_comment_sync_data_with(
     gc.comments = local_unpushed;
     gc.comments.extend(github_entries);
 
-    // Write to disk (atomic rename, outside app lock)
     if let Some(dir) = std::path::Path::new(&ctx.comments_path).parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -410,7 +397,7 @@ pub fn resolve_anchor(
 fn extract_anchor_from_diff_hunk(diff_hunk: &str) -> (String, Vec<String>) {
     let new_side: Vec<&str> = diff_hunk
         .lines()
-        .skip(1) // skip @@ header
+        .skip(1)
         .filter(|l| !l.starts_with('-'))
         .map(|l| l.strip_prefix(['+', ' ']).unwrap_or(l))
         .collect();
@@ -438,21 +425,17 @@ pub fn find_local_line_for_diff_hunk(
     diff_hunk: &str,
     file: &git::DiffFile,
 ) -> Option<(usize, usize)> {
-    // Parse diff_hunk lines: first line is the @@ header, rest are +/-/space content lines.
     let hunk_lines: Vec<&str> = diff_hunk.lines().collect();
     let content_lines: Vec<&str> = hunk_lines.iter().skip(1).copied().collect();
     if content_lines.is_empty() {
         return None;
     }
 
-    // Strip the +/-/space prefix to get raw content (matching DiffLine.content which is pre-stripped).
     let stripped: Vec<&str> = content_lines
         .iter()
         .map(|l| l.strip_prefix(['+', '-', ' ']).unwrap_or(l))
         .collect();
 
-    // Use the last N lines as a sliding-window fingerprint.
-    // Skip deleted lines in the window — they won't appear on the new side of the diff.
     let new_side_stripped: Vec<&str> = content_lines
         .iter()
         .zip(stripped.iter())
@@ -464,13 +447,9 @@ pub fn find_local_line_for_diff_hunk(
         return None;
     }
 
-    // Use a window of up to 4 lines ending at the target line (last line in the hunk).
     let window_size = new_side_stripped.len().min(4);
     let window: Vec<&str> = new_side_stripped[new_side_stripped.len() - window_size..].to_vec();
 
-    // Slide the window across each hunk in our local diff to find a content match.
-    // Require a unique match — if the window appears more than once, fall back to gh.line
-    // to avoid silently anchoring to the wrong location in repetitive code.
     let mut unique_match: Option<(usize, usize)> = None;
     for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
         let new_side_lines: Vec<(&str, Option<usize>)> = hunk
@@ -493,7 +472,6 @@ pub fn find_local_line_for_diff_hunk(
                 let (_, local_new_num) = new_side_lines[i + window_size - 1];
                 if let Some(line_num) = local_new_num {
                     if unique_match.is_some() {
-                        // Ambiguous — two locations match the window; refuse to guess.
                         return None;
                     }
                     unique_match = Some((hunk_idx, line_num));
@@ -555,8 +533,6 @@ mod tests {
         assert!(!merged_outdated_state(state, false));
     }
 
-    // ── format_iso8601 ────────────────────────────────────────────────────────
-
     #[test]
     fn format_iso8601_epoch() {
         assert_eq!(format_iso8601(0), "1970-01-01T00:00:00Z");
@@ -574,13 +550,11 @@ mod tests {
 
     #[test]
     fn format_iso8601_year_boundary_non_leap() {
-        // 1970 has 365 days (not a leap year), so 365 days lands on 1971-01-01.
         assert_eq!(format_iso8601(31_536_000), "1971-01-01T00:00:00Z");
     }
 
     #[test]
     fn format_iso8601_leap_day_1972() {
-        // 1972 is a leap year — exercises the Feb 29 branch.
         assert_eq!(format_iso8601(68_169_600), "1972-02-29T00:00:00Z");
         assert_eq!(format_iso8601(68_256_000), "1972-03-01T00:00:00Z");
     }
@@ -592,7 +566,6 @@ mod tests {
 
     #[test]
     fn format_iso8601_leap_day_2024() {
-        // 2024 is divisible by 4 and not by 100 — a leap year.
         assert_eq!(format_iso8601(1_709_251_199), "2024-02-29T23:59:59Z");
         assert_eq!(format_iso8601(1_709_251_200), "2024-03-01T00:00:00Z");
     }
@@ -600,7 +573,6 @@ mod tests {
     #[test]
     fn chrono_now_is_well_formed() {
         let now = chrono_now();
-        // YYYY-MM-DDTHH:MM:SSZ
         assert_eq!(now.len(), 20, "got {now}");
         assert!(now.ends_with('Z'));
         let bytes = now.as_bytes();
@@ -609,12 +581,9 @@ mod tests {
         assert_eq!(bytes[10], b'T');
         assert_eq!(bytes[13], b':');
         assert_eq!(bytes[16], b':');
-        // Year is at least the project's lifetime — sanity that the math isn't wildly off.
         let year: i64 = now.get(..4).unwrap().parse().unwrap();
         assert!(year >= 2024, "got year {year}");
     }
-
-    // ── extract_anchor_from_diff_hunk ─────────────────────────────────────────
 
     #[test]
     fn extract_anchor_single_line_has_no_context() {
@@ -628,7 +597,6 @@ mod tests {
     fn extract_anchor_filters_deleted_lines() {
         let hunk = "@@ -1,4 +1,3 @@\n keep1\n-removed\n keep2\n+added3";
         let (content, before) = extract_anchor_from_diff_hunk(hunk);
-        // Last new-side line is the target; deleted lines never appear on the new side.
         assert_eq!(content, "added3");
         assert_eq!(before, vec!["keep1".to_string(), "keep2".to_string()]);
     }
@@ -638,14 +606,11 @@ mod tests {
         let hunk = "@@ -1,5 +1,5 @@\n a\n b\n c\n d\n e";
         let (content, before) = extract_anchor_from_diff_hunk(hunk);
         assert_eq!(content, "e");
-        // Only the three lines immediately before the target are kept.
         assert_eq!(
             before,
             vec!["b".to_string(), "c".to_string(), "d".to_string()]
         );
     }
-
-    // ── find_local_line_for_diff_hunk ─────────────────────────────────────────
 
     fn parse_one(raw: &str) -> git::DiffFile {
         let mut files = git::parse_diff(raw);
@@ -667,7 +632,6 @@ mod tests {
              \x20epsilon\n",
         );
         let diff_hunk = "@@ -1,2 +1,3 @@\n alpha\n beta\n+gamma";
-        // gamma is the new-side line 3 in our local diff.
         assert_eq!(
             find_local_line_for_diff_hunk(diff_hunk, &file),
             Some((0, 3))
@@ -688,7 +652,6 @@ mod tests {
     fn find_local_line_all_deleted_window_is_none() {
         let file =
             parse_one("diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,1 @@\n+x\n");
-        // diff_hunk has only deleted lines → empty new side → cannot anchor.
         let diff_hunk = "@@ -1,2 +0,0 @@\n-gone1\n-gone2";
         assert_eq!(find_local_line_for_diff_hunk(diff_hunk, &file), None);
     }
@@ -704,7 +667,6 @@ mod tests {
              \x20middle\n\
              \x20repeat\n",
         );
-        // Single-line window "repeat" appears twice → refuse to guess.
         let diff_hunk = "@@ -1,1 +1,1 @@\n repeat";
         assert_eq!(find_local_line_for_diff_hunk(diff_hunk, &file), None);
     }
@@ -721,7 +683,6 @@ mod tests {
              +newline\n\
              \x20keep2\n",
         );
-        // The window [keep1, newline, keep2] matches the new side, ignoring deletions.
         let diff_hunk = "@@ -1,4 +1,3 @@\n keep1\n-removed\n+newline\n keep2";
         assert_eq!(
             find_local_line_for_diff_hunk(diff_hunk, &file),
@@ -744,14 +705,11 @@ mod tests {
              \x20b3\n",
         );
         let diff_hunk = "@@ -10,1 +10,2 @@\n b1\n+b2";
-        // Match is in the second hunk (index 1), new line 11.
         assert_eq!(
             find_local_line_for_diff_hunk(diff_hunk, &file),
             Some((1, 11))
         );
     }
-
-    // ── resolve_anchor ────────────────────────────────────────────────────────
 
     fn empty_anchor() -> (
         Option<usize>,
@@ -815,7 +773,6 @@ mod tests {
              \x20ctxE\n",
         );
         let files = vec![file];
-        // ctxC is new line 4; old line 3.
         let (hunk_idx, lc, before, after, old_ln, header) =
             resolve_anchor(Some(4), "a.rs", &files, None);
         assert_eq!(hunk_idx, Some(0));
@@ -840,7 +797,6 @@ mod tests {
             raw.push_str(&format!(" line{n}\n"));
         }
         let files = git::parse_diff(&raw);
-        // Sanity: the 25-line context run should have folded (no new line 14).
         let has_line_14 = files[0]
             .hunks
             .iter()
@@ -853,7 +809,6 @@ mod tests {
     #[test]
     fn resolve_anchor_falls_back_to_nearest_line_without_diff_hunk() {
         let files = folded_file();
-        // Line 13 is inside the folded region; nearest present new line is 11 ("line11").
         let (hunk_idx, lc, before, after, old_ln, header) =
             resolve_anchor(Some(13), "f.txt", &files, None);
         assert_eq!(hunk_idx, Some(0));
@@ -871,12 +826,10 @@ mod tests {
         let (hunk_idx, lc, before, after, old_ln, header) =
             resolve_anchor(Some(13), "f.txt", &files, Some(diff_hunk));
         assert_eq!(hunk_idx, Some(0));
-        // Content + context come from the supplied diff_hunk, not the local lines.
         assert_eq!(lc, "baz");
         assert_eq!(before, vec!["foo".to_string(), "bar".to_string()]);
         assert!(after.is_empty());
         assert_eq!(old_ln, None);
-        // Header is still the local hunk's header.
         assert_eq!(header, "@@ -1,25 +1,26 @@");
     }
 }

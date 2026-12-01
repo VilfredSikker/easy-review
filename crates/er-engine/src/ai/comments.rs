@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-// ── Comment type discriminator ──
-
 /// Distinguishes between personal review questions, local notes, and GitHub PR comments
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommentType {
@@ -98,7 +96,6 @@ impl CommentRef<'_> {
 
     pub const fn is_synced(&self) -> bool {
         match self {
-            // Questions and notes are local-only and never synced to GitHub.
             CommentRef::Question(_) | CommentRef::Note(_) => false,
             CommentRef::GitHubComment(c) => c.synced,
             CommentRef::Legacy(c) => c.synced,
@@ -199,15 +196,11 @@ impl CommentRef<'_> {
     pub fn can_delete(&self) -> bool {
         match self {
             CommentRef::Question(_) | CommentRef::Note(_) => true,
-            // Local comments are stored with author "You" — ownership is inferred from
-            // that display name, not from the GitHub identity.
             CommentRef::GitHubComment(c) => c.source != "github" || c.author == "You",
             CommentRef::Legacy(c) => c.source != "github" || c.author == "You",
         }
     }
 }
-
-// ── .er-questions.json — personal review notes ──
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErQuestions {
@@ -216,14 +209,6 @@ pub struct ErQuestions {
     #[serde(default)]
     pub questions: Vec<ReviewQuestion>,
 }
-
-// ── notes.json — local actionable notes ──
-//
-// Notes are private (never pushed to GitHub) like questions, but framed as
-// instructions to hand off to a coding agent. They reuse the `ReviewQuestion`
-// shape so all comment machinery (anchoring, replies, staleness) works
-// unchanged; the separate file + `n-` id prefix keep them distinct from
-// questions.
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErNotes {
@@ -270,8 +255,6 @@ pub struct ReviewQuestion {
     pub hunk_header: String,
     /// "original" | "relocated" | "lost"
     #[serde(default = "default_anchor_status")]
-    // Matched elsewhere against the string values "original"/"relocated"/"lost";
-    // any other value falls through unmatched.
     pub anchor_status: String,
     /// Diff hash when this comment was last relocated
     #[serde(default)]
@@ -318,8 +301,6 @@ impl ReviewQuestion {
         self.hunk_index.is_none() && self.line_start.is_none() && self.hunk_header.is_empty()
     }
 }
-
-// ── .er-github-comments.json — GitHub PR comments ──
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct GitHubSyncState {
@@ -421,8 +402,6 @@ fn default_author() -> String {
     "You".to_string()
 }
 
-// ── .er/ui-annotations.json — browser-view annotations ──
-
 /// A point/region annotation captured from the embedded browser view.
 /// Stored at `<comments_dir>/ui-annotations.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -497,8 +476,6 @@ pub fn save_ui_annotations(
     std::fs::write(&tmp, json)?;
     std::fs::rename(&tmp, &path)
 }
-
-// ── Legacy .er-feedback.json (for migration) ──
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErFeedback {
@@ -814,7 +791,6 @@ mod tests {
         assert_eq!(cref.comment_type(), CommentType::Note);
         assert_eq!(cref.id(), "n-1");
         assert_eq!(cref.text(), "Refactor before merge");
-        // Notes are local-only, like questions.
         assert!(!cref.is_synced());
         assert!(cref.can_delete());
     }

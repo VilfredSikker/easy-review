@@ -154,8 +154,6 @@ impl ArbiterEffect {
 pub fn merge_arbiter_into_review(review: &mut ErReview, arbiter: &ArbiterReview) -> ArbiterEffect {
     let mut effect = ArbiterEffect::default();
     if arbiter.diff_hash != review.diff_hash {
-        // Not silently: every verdict is reported as unapplied, because the
-        // grades exist but describe a diff this review is not.
         effect.unmatched = arbiter.verdicts.len();
         return effect;
     }
@@ -173,18 +171,10 @@ pub fn merge_arbiter_into_review(review: &mut ErReview, arbiter: &ArbiterReview)
             let Some(verdict) = by_id.get(id.as_str()) else {
                 continue;
             };
-            // Two rows can share a key — the expert merge does not dedupe, so a
-            // claim two experts raised is two review rows. The verdict applies to
-            // both so the display stays consistent, but it is *one* ruling, and
-            // the counters say so rather than reporting it twice.
             let first_application = matched.insert(verdict.id.as_str());
             apply_verdict(finding, verdict, &mut effect, first_application);
         }
     }
-    // A verdict that matched nothing is the tell that the two sides disagree
-    // about the diff or the keys — the pass did nothing, and silence would let
-    // that read as "everything was fine". Counted over the verdicts as written,
-    // so a duplicated id in the file cannot flatter the total.
     effect.unmatched = arbiter
         .verdicts
         .iter()
@@ -199,8 +189,6 @@ fn apply_verdict(
     effect: &mut ArbiterEffect,
     first_application: bool,
 ) {
-    // The raiser set is the arbiter's, because it is the thing that saw every
-    // producer's version of the claim and merged them.
     if !verdict.raised_by.is_empty() {
         finding.raised_by = verdict.raised_by.clone();
         if let Some(primary) = verdict.raised_by.first() {
@@ -213,11 +201,6 @@ fn apply_verdict(
         finding.providers = verdict.providers.clone();
     }
 
-    // A ruling that hides the finding settles its confidence outright, so the
-    // regrade is skipped: recording "regraded from tentative to confirmed" on a
-    // finding the arbiter then dropped would describe a grade nothing reads.
-    // `Confidence::Dropped` is also what `is_active()` reads, so a ruling the
-    // reviewer should stop acting on has to land there whichever it was.
     match verdict.verdict {
         ArbiterRuling::Dropped => {
             finding.confidence = Confidence::Dropped;
@@ -240,8 +223,6 @@ fn apply_verdict(
         }
     }
 
-    // The producer's original grade goes into the response trail rather than
-    // being overwritten, so the disagreement between the two stays readable.
     if let Some(confidence) = verdict.confidence {
         if confidence != finding.confidence {
             finding
@@ -355,9 +336,6 @@ mod tests {
 
     #[test]
     fn a_regrade_is_tagged_as_the_arbiters_own() {
-        // The desktop tags a finding's response trail off this prefix
-        // (`crates/er-desktop/src/snapshot.rs`), so the format is a contract
-        // between the crates rather than a private detail of the regrade.
         let response = regrade_response(
             &finding(Confidence::Tentative),
             Confidence::Confirmed,
@@ -369,7 +347,6 @@ mod tests {
             "the predicate and the assignment must agree on the format"
         );
 
-        // Any other reply — a validation pass, a producer — carries no tag.
         let plain = crate::ai::AiResponse {
             id: "r-1".to_string(),
             ..response
@@ -434,8 +411,6 @@ mod tests {
 
         let f = &review.files["src/a.rs"].findings[0];
         assert!(f.responses.is_empty(), "no regrade, no trail");
-        // Nothing about the finding moved, but the pass did run and that is
-        // what the confidence gate reads.
         assert_eq!(
             effect,
             ArbiterEffect {

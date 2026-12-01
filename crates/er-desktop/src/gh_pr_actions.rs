@@ -93,8 +93,6 @@ fn run_github_pr_action_blocking(
         .and_then(|g| g.get(&(owner.clone(), repo.clone(), number)).cloned());
 
     let result = perform(&action, &owner, &repo, number, cached.as_ref());
-    // Refresh even on failure: a merge that succeeded before its branch
-    // delete failed has still changed the PR.
     refresh_status_now(state, &owner, &repo, number);
     result?;
 
@@ -119,10 +117,7 @@ fn perform(
             expected_head,
             delete_branch,
         } => {
-            // An auto-merge has not happened yet, so there is nothing to
-            // delete now; the box offers Delete once it has merged.
             let delete = *delete_branch && !*auto;
-            // Check before merging, so a refusal never follows a merge.
             let status = if delete {
                 Some(same_repo_status(cached)?)
             } else {
@@ -137,8 +132,6 @@ fn perform(
             if let Some(status) = status {
                 let merged = merged_now(actions::gh_pr_state(owner, repo, number))?;
                 if merged {
-                    // The merge was pinned to `expected_head`, so that is the
-                    // tip the branch must still have to be safe to delete.
                     actions::gh_delete_remote_branch(owner, repo, &status.head_ref, expected_head)
                         .map_err(|e| format!("Merged, but deleting the branch failed: {e}"))?;
                 }
@@ -153,8 +146,6 @@ fn perform(
         PrActionRequest::ConvertToDraft => run(PrAction::ConvertToDraft),
         PrActionRequest::DeleteBranch => {
             let status = same_repo_status(cached)?;
-            // The cached state can be 30s old; a PR reopened on GitHub since
-            // would be closed again by deleting its branch, so ask live too.
             not_open(&status.state)?;
             not_open(&actions::gh_pr_state(owner, repo, number).map_err(|e| {
                 format!("Could not confirm the PR is closed, so the branch was kept: {e}")
@@ -285,7 +276,6 @@ mod tests {
         let target: PrTarget =
             serde_json::from_str(r#"{"owner":"Org","repo":"Repo","number":7}"#).unwrap();
         assert!(target.matches("org", "repo", 7));
-        // Same number, another repo: the confirm was built for a different PR.
         assert!(!target.matches("org", "other", 7));
         assert!(!target.matches("org", "repo", 8));
     }
@@ -293,7 +283,6 @@ mod tests {
     #[test]
     fn branch_is_deleted_only_once_the_merge_has_landed() {
         assert_eq!(merged_now(Ok("MERGED".into())), Ok(true));
-        // Merge queue: gh enqueued the PR; deleting now would drop it.
         assert_eq!(merged_now(Ok("OPEN".into())), Ok(false));
         let err = merged_now(Err(anyhow::anyhow!("timeout"))).unwrap_err();
         assert!(err.contains("branch was kept"), "{err}");
@@ -330,8 +319,6 @@ mod tests {
 
     #[test]
     fn branch_actions_on_a_fork_pr_are_refused_before_any_gh_call() {
-        // The base repo may hold an unrelated branch with the fork's branch
-        // name; deleting it there would destroy someone else's work.
         let merged = fork_status("MERGED");
         for action in [
             PrActionRequest::DeleteBranch,
@@ -353,7 +340,6 @@ mod tests {
             delete_branch: true,
         };
         let err = perform(&merge, "o", "r", 1, Some(&open)).unwrap_err();
-        // Not "Merged, but …": the refusal came before the merge ran.
         assert!(err.contains("fork") && !err.contains("Merged"), "{err}");
     }
 

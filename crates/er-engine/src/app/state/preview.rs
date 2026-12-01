@@ -310,13 +310,11 @@ impl TabState {
             let blob = index_oids(section)
                 .map(|(old, new)| if deleted { old } else { new })
                 .filter(|oid| valid_oid(oid));
-            // A binary image section carries no lines to rebuild the file from.
             if matches!(status, FileStatus::Added | FileStatus::Deleted)
                 && (image_mime(path).is_none() || !is_binary(section))
             {
                 Source::Diff(section.to_string(), deleted)
             } else if let (true, false, Some(oid)) = (deleted, self.is_remote(), blob) {
-                // The PR head's parent need not hold a file the PR deleted.
                 Source::Blob(self.repo_root.clone(), oid.to_string())
             } else if let Some(repo) = self.remote_repo.as_ref().filter(|_| {
                 self.is_remote()
@@ -507,8 +505,6 @@ fn reconstruct(section: &str, deleted: bool, limit: usize) -> Result<Vec<u8>> {
 fn verify_blob(bytes: &[u8], expected: &str) -> Result<()> {
     use sha1::{Digest, Sha1};
     let header = format!("blob {}\0", bytes.len());
-    // Raw diff index IDs are abbreviated even in SHA-256 repositories.
-    // Short prefixes do not identify the hash algorithm, so check both.
     let sha1_matches = if expected.len() <= 40 {
         let mut hasher = Sha1::new();
         hasher.update(&header);
@@ -970,7 +966,6 @@ mod tests {
             image_sides(&t, "logo.png"),
             (Some(old.clone()), Some(new.clone()))
         );
-        // The text reader still refuses image bytes.
         let request = t.capture_image_preview("logo.png").unwrap();
         assert!(request.after.unwrap().read().is_err());
     }
@@ -986,7 +981,6 @@ mod tests {
             dir.path(),
             DiffMode::Staged,
         );
-        // The checkout copy differs, so a match proves the read came from the staged blob.
         std::fs::write(dir.path().join("added.gif"), b"GIF89a\0changed").unwrap();
         assert_eq!(image_sides(&t, "added.gif"), (None, Some(bytes.clone())));
 
@@ -1197,8 +1191,6 @@ mod tests {
             assert_eq!(fresh_raw, "fresh fetched diff");
             assert_eq!(head.as_deref(), Some("fresh-head"));
             assert_eq!(t.preloaded_branch_raw.is_some(), !allow_preload);
-            // A failed head lookup is represented by None, clearing the old
-            // source when the caller installs the newly-fetched diff.
             let (_, head) = t
                 .load_diff_with_preview_head_using("branch", false, |_, _| {
                     Ok(("new diff without confirmed head".into(), None))

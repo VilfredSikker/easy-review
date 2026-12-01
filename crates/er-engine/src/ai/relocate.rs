@@ -25,22 +25,18 @@ pub enum RelocationResult {
 
 /// Try to relocate a comment to its new position in the updated diff.
 pub fn relocate_comment(anchor: &CommentAnchor, diff_file: &DiffFile) -> RelocationResult {
-    // Hunk-level comments: match by hunk header
     if anchor.line_start.is_none() {
         return relocate_hunk_level(anchor, diff_file);
     }
 
-    // Pass 1: exact content + same line number
     if let Some(result) = pass1_exact(anchor, diff_file) {
         return result;
     }
 
-    // Pass 2: content + context scoring
     if let Some(result) = pass2_scored(anchor, diff_file) {
         return result;
     }
 
-    // Pass 3: fuzzy context match (line was edited)
     if let Some(result) = pass3_fuzzy(anchor, diff_file) {
         return result;
     }
@@ -51,8 +47,7 @@ pub fn relocate_comment(anchor: &CommentAnchor, diff_file: &DiffFile) -> Relocat
 fn pass1_exact(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<RelocationResult> {
     let target_line = anchor.line_start?;
 
-    // Collect ALL matching lines — only act if there's exactly one (or we find the exact position)
-    let mut matches: Vec<(usize, usize)> = Vec::new(); // (hunk_idx, new_num)
+    let mut matches: Vec<(usize, usize)> = Vec::new();
 
     for (hunk_idx, hunk) in diff_file.hunks.iter().enumerate() {
         for dl in &hunk.lines {
@@ -64,7 +59,6 @@ fn pass1_exact(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocatio
             }
             if let Some(new_num) = dl.new_num {
                 if new_num == target_line {
-                    // Exact position match — always Unchanged regardless of duplicates
                     return Some(RelocationResult::Unchanged);
                 }
                 matches.push((hunk_idx, new_num));
@@ -72,21 +66,19 @@ fn pass1_exact(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocatio
         }
     }
 
-    // Only return Relocated from pass1 if the content is unique
     if matches.len() == 1 {
         Some(RelocationResult::Relocated {
             new_hunk_index: matches[0].0,
             new_line_start: matches[0].1,
         })
     } else {
-        // Multiple or zero matches — let pass2 score them with context
         None
     }
 }
 
 fn pass2_scored(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<RelocationResult> {
     let target_line = anchor.line_start?;
-    let mut best_score = 2i32; // minimum score to consider
+    let mut best_score = 2i32;
     let mut best: Option<(usize, usize)> = None;
 
     for (hunk_idx, hunk) in diff_file.hunks.iter().enumerate() {
@@ -104,14 +96,12 @@ fn pass2_scored(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocati
 
             let mut score: i32 = 0;
 
-            // Context before: up to 3 lines
             for (offset, ctx) in anchor.context_before.iter().rev().enumerate() {
                 if line_idx > offset && hunk.lines[line_idx - offset - 1].content == *ctx {
                     score += 1;
                 }
             }
 
-            // Context after: up to 3 lines
             for (offset, ctx) in anchor.context_after.iter().enumerate() {
                 let after_idx = line_idx + offset + 1;
                 if after_idx < hunk.lines.len() && hunk.lines[after_idx].content == *ctx {
@@ -119,19 +109,16 @@ fn pass2_scored(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocati
                 }
             }
 
-            // old_line_start match
             if let (Some(anchor_old), Some(dl_old)) = (anchor.old_line_start, dl.old_num) {
                 if anchor_old == dl_old {
                     score += 2;
                 }
             }
 
-            // Hunk header match
             if !anchor.hunk_header.is_empty() && hunk.header == anchor.hunk_header {
                 score += 1;
             }
 
-            // Proximity to original line_start
             let dist = (new_num as i64 - target_line as i64).unsigned_abs() as usize;
             if dist <= 10 {
                 score += 1;
@@ -151,18 +138,13 @@ fn pass2_scored(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocati
 }
 
 fn pass3_fuzzy(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<RelocationResult> {
-    // Only useful when we have context
     let total_context = anchor.context_before.len() + anchor.context_after.len();
     if total_context == 0 {
         return None;
     }
 
-    // Require at least 2/3 of available context lines to match
-    // For 2 context lines: need > 1 (i.e. both)
-    // For 3 context lines: need > 1 (i.e. >= 2)
-    // For 6 context lines: need > 3 (i.e. >= 4)
     let min_required = (total_context * 2).div_ceil(3).max(1);
-    let mut best_score = min_required.saturating_sub(1); // > this to qualify
+    let mut best_score = min_required.saturating_sub(1);
     let mut best: Option<(usize, usize)> = None;
 
     for (hunk_idx, hunk) in diff_file.hunks.iter().enumerate() {
@@ -198,10 +180,6 @@ fn pass3_fuzzy(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocatio
     }
 
     if let Some((best_hunk_idx, best_line)) = best {
-        // Proximity guard: a match that only barely meets the threshold is likely a false
-        // positive in files with repetitive structure (JSON, YAML, protobuf). If the best
-        // candidate is more than 50 lines away and only matched the minimum required context
-        // lines, treat it as Lost rather than silently attaching to the wrong location.
         if let Some(original_line) = anchor.line_start {
             let distance = (best_line as isize - original_line as isize).unsigned_abs();
             if distance > 50 && best_score <= min_required {
@@ -220,12 +198,10 @@ fn pass3_fuzzy(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<Relocatio
 
 fn relocate_hunk_level(anchor: &CommentAnchor, diff_file: &DiffFile) -> RelocationResult {
     if anchor.hunk_header.is_empty() {
-        // No header to verify identity — can't confirm the hunk at the same index is the same one
         let _ = diff_file;
         return RelocationResult::Lost;
     }
 
-    // Try to find a hunk with matching header
     for (hunk_idx, hunk) in diff_file.hunks.iter().enumerate() {
         if hunk.header == anchor.hunk_header {
             let original_idx = anchor.hunk_index.unwrap_or(usize::MAX);
@@ -239,9 +215,7 @@ fn relocate_hunk_level(anchor: &CommentAnchor, diff_file: &DiffFile) -> Relocati
         }
     }
 
-    // Try prefix match (hunk headers can differ in line counts after edits)
     for (hunk_idx, hunk) in diff_file.hunks.iter().enumerate() {
-        // Extract the @@ prefix and context part for fuzzy comparison
         let anchor_ctx = extract_hunk_context(&anchor.hunk_header);
         let hunk_ctx = extract_hunk_context(&hunk.header);
         if !anchor_ctx.is_empty() && anchor_ctx == hunk_ctx {
@@ -341,7 +315,6 @@ mod tests {
 
     #[test]
     fn exact_match_shifted() {
-        // Target line shifted down by 2
         let file = make_file(vec![make_hunk(
             "@@ -1,5 +1,5 @@",
             vec![
@@ -364,21 +337,19 @@ mod tests {
 
     #[test]
     fn content_match_with_context_disambiguation() {
-        // Two lines with same content "}" — context should disambiguate
         let file = make_file(vec![make_hunk(
             "@@ -1,8 +1,8 @@",
             vec![
                 ctx_line("fn bar() {", 1, 1),
                 ctx_line("    x()", 2, 2),
-                ctx_line("}", 3, 3), // wrong one
+                ctx_line("}", 3, 3),
                 ctx_line("fn foo() {", 4, 4),
                 ctx_line("    let x = 1;", 5, 5),
-                ctx_line("}", 6, 6), // right one (context_before = "    let x = 1;")
+                ctx_line("}", 6, 6),
                 ctx_line("fn baz() {", 7, 7),
                 ctx_line("}", 8, 8),
             ],
         )]);
-        // Comment was on '}' at line 6, with context "    let x = 1;" before and "fn baz() {" after
         let a = anchor(Some(6), "}", vec!["    let x = 1;"], vec!["fn baz() {"]);
         let result = relocate_comment(&a, &file);
         match result {
@@ -392,7 +363,6 @@ mod tests {
 
     #[test]
     fn line_deleted() {
-        // Target line removed entirely
         let file = make_file(vec![make_hunk(
             "@@ -1,2 +1,2 @@",
             vec![ctx_line("fn foo() {", 1, 1), ctx_line("}", 2, 2)],
@@ -404,19 +374,16 @@ mod tests {
 
     #[test]
     fn fuzzy_context_match() {
-        // Target line was edited ("let x = 1;" → "let x = 2;") but context still matches
         let file = make_file(vec![make_hunk(
             "@@ -1,3 +1,3 @@",
             vec![
                 ctx_line("fn foo() {", 1, 1),
-                ctx_line("    let x = 2;", 2, 2), // edited line
+                ctx_line("    let x = 2;", 2, 2),
                 ctx_line("}", 3, 3),
             ],
         )]);
-        // Anchor had the old content
         let a = anchor(Some(2), "    let x = 1;", vec!["fn foo() {"], vec!["}"]);
         let result = relocate_comment(&a, &file);
-        // Should relocate via fuzzy context (both context lines match)
         match result {
             RelocationResult::Relocated { new_line_start, .. } => {
                 assert_eq!(new_line_start, 2);
@@ -459,7 +426,6 @@ mod tests {
 
     #[test]
     fn no_context_fallback() {
-        // Old comments without context should still work via content match
         let file = make_file(vec![make_hunk(
             "@@ -1,3 +3,3 @@",
             vec![
@@ -468,17 +434,13 @@ mod tests {
                 ctx_line("}", 5, 5),
             ],
         )]);
-        // No context provided (empty vecs)
         let a = anchor(Some(4), "    let x = 1;", vec![], vec![]);
         let result = relocate_comment(&a, &file);
-        // Content found at the same line — deterministically Unchanged.
         assert!(matches!(result, RelocationResult::Unchanged));
     }
 
     #[test]
     fn already_relocated_skipped() {
-        // Test the anchor itself correctly identifies a match
-        // (The hash check skip logic lives in state.rs, not here)
         let file = make_file(vec![make_hunk(
             "@@ -1,3 +1,3 @@",
             vec![
@@ -488,23 +450,14 @@ mod tests {
             ],
         )]);
         let a = anchor(Some(2), "    let x = 1;", vec!["fn foo() {"], vec!["}"]);
-        // Run relocate twice — both should give consistent results
         let r1 = relocate_comment(&a, &file);
         let r2 = relocate_comment(&a, &file);
-        // Both should be Unchanged
         assert!(matches!(r1, RelocationResult::Unchanged));
         assert!(matches!(r2, RelocationResult::Unchanged));
     }
 
     #[test]
     fn pass3_fuzzy_rejects_distant_weak_match() {
-        // A comment anchored near line 5 whose single context line ("  item: value") also
-        // appears at lines 11, 21, 31 … (every 10th line) in a repetitive YAML-like file.
-        // The deleted target content is gone so pass1/pass2 won't fire.
-        // The closest context match is at line 1 or 11 — both within 50 lines of line 5, so
-        // the proximity guard should NOT fire and the comment should be Relocated.
-        // This test validates that nearby weak matches still relocate, while the guard itself
-        // is exercised by the far-anchor variant below.
         let mut lines = Vec::new();
         for i in 0..100usize {
             let content = if i % 10 == 0 {
@@ -516,8 +469,6 @@ mod tests {
         }
         let file = make_file(vec![make_hunk("@@ -1,100 +1,100 @@", lines)]);
 
-        // Anchor at line 5; content was deleted; single context line matches at line 1, 11, …
-        // Nearest match is line 1 (distance 4) or line 11 (distance 6) — both within 50.
         let near_anchor = CommentAnchor {
             hunk_index: Some(0),
             line_start: Some(5),
@@ -528,14 +479,11 @@ mod tests {
             hunk_header: "@@ -1,100 +1,100 @@".to_string(),
         };
         let near_result = relocate_comment(&near_anchor, &file);
-        // Nearest context match is within 50 lines — should relocate, not be lost
         assert!(
             matches!(near_result, RelocationResult::Relocated { .. }),
             "expected Relocated for near match but got Lost"
         );
 
-        // Anchor at line 5 but context only matches at line 91 (distance 86 > 50).
-        // "  field90: 90" appears exactly once in the file, at index 90 (new_num = 91).
         let far_anchor = CommentAnchor {
             hunk_index: Some(0),
             line_start: Some(5),
@@ -546,7 +494,6 @@ mod tests {
             hunk_header: "@@ -1,100 +1,100 @@".to_string(),
         };
         let far_result = relocate_comment(&far_anchor, &file);
-        // Single context match more than 50 lines away — proximity guard should mark as Lost
         assert!(
             matches!(far_result, RelocationResult::Lost),
             "expected Lost for distant weak match but got Relocated"

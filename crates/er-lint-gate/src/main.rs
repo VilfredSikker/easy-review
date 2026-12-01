@@ -226,8 +226,6 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
         );
     }
 
-    // Every message of an over-budget (file, lint) pair, since a count can't
-    // say which one is new.
     let over = if flags.accept_warnings && e.complete {
         Vec::new()
     } else {

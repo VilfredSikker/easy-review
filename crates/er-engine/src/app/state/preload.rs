@@ -80,9 +80,6 @@ pub fn fetch_branch_scope_raw(
     inputs: &BranchScopeFetchInputs,
 ) -> anyhow::Result<String> {
     if let Some(ref branch) = inputs.local_branch_view {
-        // A checked-out head branch (worktree or main tree) takes precedence
-        // over the fetched PR head ref: Branch/Unstaged/Staged review the live
-        // working tree, not `gh pr diff`.
         return if let Some(checkout_root) = inputs.checkout_root.as_deref() {
             match scope {
                 "unstaged" | "staged" => {
@@ -101,11 +98,6 @@ pub fn fetch_branch_scope_raw(
                 )
             }
         } else if let Some(pr_number) = inputs.pr_number {
-            // Local PR tab whose refs haven't landed yet: fetch the PR-parity
-            // diff directly instead of the local clone's branch diff — this is
-            // what the consume-time fetch produces once the refs land, so the
-            // preload stays valid across the ref-fetch drift (and doesn't
-            // silently fail when the branch isn't checked out locally).
             crate::github::gh_pr_diff(pr_number, &inputs.repo_root)
         } else {
             crate::git::git_diff_against_branch(&inputs.repo_root, &inputs.base_branch, branch)
@@ -140,15 +132,7 @@ impl TabState {
     )]
     pub fn take_preloaded_branch_raw(&mut self) -> Option<String> {
         let pre = self.preloaded_branch_raw.take()?;
-        // `base_branch` may drift from its bare local name (e.g. "main") to
-        // "origin/main" when the background ref fetch lands after open — for
-        // local PR tabs the branch scope is `gh pr diff`, which does not
-        // depend on the base name, so compare normalized (both sides).
         let base_matches = normalize_base(&pre.base_branch) == normalize_base(&self.base_branch);
-        // `pr_head_ref` drifts from None to Some when the background ref
-        // fetch lands after open. Parity content (`gh pr diff`) depends only
-        // on the PR number, so ref drift must not drop it — the collapsed
-        // Branch view has no synchronous fetch to fall back on.
         let ref_matches = pre.pr_head_ref == self.pr_head_ref || pre.parity;
         let valid = base_matches
             && ref_matches
@@ -261,15 +245,10 @@ mod tests {
 
     #[test]
     fn take_survives_origin_prefix_drift_on_base_branch() {
-        // `kick_pr_ref_fetch` rewrites `tab.base_branch` from "main" to
-        // "origin/main" ~1.8 s after open. The branch scope for local PR tabs
-        // is `gh pr diff`, which does not depend on the base name — the
-        // one-shot preload must survive the drift.
         let mut tab = tab_with(|t| t.preloaded_branch_raw = Some(make_preloaded("raw")));
         assert_eq!(tab.base_branch, "main");
         tab.base_branch = "origin/main".to_string();
         assert_eq!(tab.take_preloaded_branch_raw().as_deref(), Some("raw"));
-        // And the reverse drift (origin-prefixed capture, bare tab) too.
         let mut tab = tab_with(|t| {
             let mut pre = make_preloaded("raw2");
             pre.base_branch = "origin/main".to_string();
@@ -281,13 +260,9 @@ mod tests {
 
     #[test]
     fn take_survives_pr_head_ref_drift_when_parity() {
-        // The background ref fetch lands after open (pr_head_ref None → Some).
-        // Parity content (`gh pr diff`) is ref-independent — the preload must
-        // survive so the first Branch click doesn't run a synchronous fetch
-        // (the collapsed-Branch-view report).
         let mut tab = tab_with(|t| {
             let mut pre = make_preloaded("raw");
-            pre.pr_head_ref = None; // captured before the ref fetch landed
+            pre.pr_head_ref = None;
             t.preloaded_branch_raw = Some(pre);
         });
         assert_eq!(
@@ -307,7 +282,7 @@ mod tests {
     fn take_drops_when_ref_drift_and_non_parity() {
         let mut tab = tab_with(|t| {
             let mut pre = make_preloaded("raw");
-            pre.parity = false; // e.g. a checked-out worktree diff
+            pre.parity = false;
             t.preloaded_branch_raw = Some(pre);
         });
         tab.pr_head_ref = Some("refs/er/pr/99/head".to_string());
@@ -333,30 +308,24 @@ mod tests {
             arbiter_overlay: None,
             ai: super::super::AiState::default(),
         });
-        // Matching bucket + hash → adopted (slot consumed).
         let adopted = tab
             .take_preloaded_branch_ai(&bucket, "hash-1", None)
             .expect("adopted");
         assert!(adopted.questions.is_none(), "preload state returned as-is");
         assert!(tab.preloaded_branch_ai.is_none(), "consumed on match");
 
-        // Mismatched hash → None returned, slot KEPT (an unrelated view's
-        // reload — e.g. the PR bucket at open — must not destroy the branch
-        // preload before the first Branch click).
         tab.preloaded_branch_ai = Some(BranchAiPreload {
             bucket_dir: bucket.clone(),
             diff_hash: "hash-1".to_string(),
             arbiter_overlay: None,
             ai: super::super::AiState::default(),
         });
-        // A different bucket (the PR bucket at open) must not consume it.
         assert!(
             tab.take_preloaded_branch_ai("pr-bucket-dir", "hash-1", None)
                 .is_none(),
             "other-bucket reload leaves the slot alone"
         );
         assert!(tab.preloaded_branch_ai.is_some(), "cross-bucket keep");
-        // And a later matching consume still adopts it.
         assert!(
             tab.take_preloaded_branch_ai(&bucket, "hash-1", None)
                 .is_some(),
@@ -408,7 +377,7 @@ mod tests {
     fn take_drops_slot_when_head_ref_moves() {
         let mut tab = tab_with(|t| {
             let mut pre = make_preloaded("raw");
-            pre.parity = false; // non-parity content is ref-sensitive
+            pre.parity = false;
             t.preloaded_branch_raw = Some(pre);
         });
         tab.pr_head_ref = Some("refs/er/pr/99/head".to_string());
@@ -439,9 +408,6 @@ mod tests {
     fn branch_mode_refresh_consumes_preloaded_raw() {
         const CONSTRUCTOR_DIFF: &str = "diff --git a/a.rs b/a.rs\nindex 0000000..1111111 100644\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1,2 @@\n fn a() {}\n+fn a2() {}\n";
         const PRELOADED_DIFF: &str = "diff --git a/b.rs b/b.rs\nindex 0000000..2222222 100644\n--- a/b.rs\n+++ b/b.rs\n@@ -1 +1,2 @@\n fn b() {}\n+fn b2() {}\n";
-        // A local PR tab (mode=Branch, no checkout root). The branch-scope
-        // fetch would be `gh pr diff` (network) — with the preload present it
-        // must be skipped entirely and the files parsed from the preloaded raw.
         let mut tab = TabState::new_for_test(crate::git::parse_diff(CONSTRUCTOR_DIFF));
         tab.base_branch = "main".to_string();
         tab.pr_number = Some(42);
@@ -468,9 +434,6 @@ mod tests {
     fn pr_diff_mode_refresh_does_not_consume_branch_preload() {
         const PR_DIFF: &str = "diff --git a/a.rs b/a.rs\nindex 0000000..1111111 100644\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1,2 @@\n fn a() {}\n+fn a2() {}\n";
         const PRELOADED_DIFF: &str = "diff --git a/b.rs b/b.rs\nindex 0000000..2222222 100644\n--- a/b.rs\n+++ b/b.rs\n@@ -1 +1,2 @@\n fn b() {}\n+fn b2() {}\n";
-        // A local PR tab sitting in PrDiff mode with a pending branch preload.
-        // A refresh in PrDiff mode must NOT consume it — the branch raw is
-        // wrong-scope for the PrDiff view (which shows the parity diff).
         let mut tab = TabState::new_for_test(crate::git::parse_diff(PR_DIFF));
         tab.base_branch = "main".to_string();
         tab.pr_number = Some(42);
@@ -488,10 +451,6 @@ mod tests {
             preview_head_oid: None,
             parity: true,
         });
-        // The refresh will try `gh pr diff` (unavailable in tests) and fail —
-        // that is fine; the point is the preload must survive untouched.
-        // (`refresh_diff_mode_switch` — not `refresh_diff`, which clears the
-        // preload by design — exercises the mode guard.)
         let _ = tab.refresh_diff_mode_switch();
         assert!(
             tab.preloaded_branch_raw.is_some(),
@@ -501,10 +460,6 @@ mod tests {
 
     #[test]
     fn explicit_refresh_drops_remote_preload() {
-        // A remote PR tab with a seeded branch preload: an explicit
-        // `refresh_diff` (the desktop Refresh command) must NOT consume the
-        // open-time preload — it clears it so the fetch hits the network
-        // (which fails in tests; the drop is the asserted behavior).
         let mut tab = TabState::new_for_test(vec![]);
         tab.remote_repo = Some("owner/repo".to_string());
         tab.pr_number = Some(7);

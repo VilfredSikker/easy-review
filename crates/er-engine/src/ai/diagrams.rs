@@ -214,8 +214,6 @@ fn validate_and_normalize_diagram(
     if !is_valid_diagram_kind(expected_kind) {
         bail!("invalid expected diagram kind: {expected_kind}");
     }
-    // Never trust the agent for kind / hash / custom prompt — pin from the
-    // harness so a prompt-injected payload cannot retarget the sidecar.
     diagram.kind = expected_kind.to_string();
     if diagram.diff_hash.trim().is_empty() || diagram.diff_hash != expected_diff_hash {
         diagram.diff_hash = expected_diff_hash.to_string();
@@ -242,7 +240,6 @@ fn validate_and_normalize_diagram(
     if diagram.title.trim().is_empty() {
         diagram.title = diagram_kind_label(expected_kind).to_string();
     }
-    // id is assigned by the loader from the filename; clear any agent value.
     diagram.id.clear();
     Ok(())
 }
