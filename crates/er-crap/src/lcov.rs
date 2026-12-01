@@ -1,27 +1,13 @@
-//! Minimal LCOV parser: per-file line hit counts.
-//!
-//! Only the records we need are read: `SF:` (file section start) and `DA:`
-//! (line hit counts). Function records (`FN`/`FNDA`/`FNL`), branch records
-//! (`BRDA`) and summary counters (`LF`/`LH`) are ignored — per-function
-//! coverage is computed by intersecting the analyzer's own function line
-//! ranges with the file's `DA` records, which sidesteps Rust symbol
-//! mangling in `FN` names entirely.
-
 use std::collections::HashMap;
 
 use anyhow::Context;
 
-/// Parsed coverage: source-file path → (line number → hit count).
-/// File paths are keyed exactly as they appear in `SF:` records.
 #[derive(Debug, Default)]
 pub struct LcovCoverage {
     files: HashMap<String, HashMap<usize, u64>>,
 }
 
 impl LcovCoverage {
-    /// Look up the coverage in `[start, end]` (inclusive) for the source
-    /// file that best matches `file_path`. Returns `(covered_lines,
-    /// total_lines)`; `None` when no matching file section exists.
     pub fn coverage_for(
         &self,
         file_path: &str,
@@ -44,8 +30,6 @@ impl LcovCoverage {
     }
 }
 
-/// Parse LCOV text into [`LcovCoverage`]. Malformed `DA` records (the only
-/// ones we consume) are errors; everything else is ignored.
 pub fn parse_lcov(contents: &str) -> anyhow::Result<LcovCoverage> {
     let mut cov = LcovCoverage::default();
     let mut current: Option<String> = None;
@@ -85,9 +69,6 @@ pub fn parse_lcov(contents: &str) -> anyhow::Result<LcovCoverage> {
     Ok(cov)
 }
 
-/// Match an analyzed file path against an LCOV `SF:` path. LCOV paths are
-/// relative to where `cargo llvm-cov` ran, so either side may be the longer
-/// one; a suffix match on either direction is accepted.
 fn paths_match(a: &str, b: &str) -> bool {
     let norm = |p: &str| p.trim_start_matches("./").replace('\\', "/");
     let (a, b) = (norm(a), norm(b));

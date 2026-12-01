@@ -1,12 +1,5 @@
-//! Keep the main window fully usable when restoring saved geometry.
-//!
-//! `tauri-plugin-window-state` restores position if any window corner lies on a
-//! monitor, which can still leave most of the window off-screen (e.g. after
-//! display layout changes). We clamp the position to fit on the best monitor.
-
 use tauri::{Monitor, PhysicalPosition, WebviewWindow};
 
-/// Below this visible fraction, the window is recentered instead of clamped.
 const RECENTER_FRACTION: f64 = 0.30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,8 +52,6 @@ fn visible_fraction(window: RectI32, monitors: &[Monitor]) -> f64 {
     visible_fraction_rects(window, &rects)
 }
 
-/// Clamp `window` so all four sides fit inside `monitor`. If the window is
-/// larger than the monitor in some dimension, prefer the top-left edge.
 fn clamp_to_monitor(window: RectI32, monitor: RectI32) -> RectI32 {
     let max_x = (monitor.x + monitor.w - window.w).max(monitor.x);
     let max_y = (monitor.y + monitor.h - window.h).max(monitor.y);
@@ -72,7 +63,6 @@ fn clamp_to_monitor(window: RectI32, monitor: RectI32) -> RectI32 {
     }
 }
 
-/// Clamp the window to fit fully on the best monitor; recenter if hopelessly off-screen.
 pub fn ensure_window_visible(window: &WebviewWindow) -> tauri::Result<()> {
     let pos = window.outer_position()?;
     let size = window.outer_size()?;

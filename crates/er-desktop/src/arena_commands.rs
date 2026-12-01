@@ -1,5 +1,3 @@
-//! Tauri commands for AI Review Arena.
-
 use crate::commands::AppState;
 use crate::snapshot::{ArenaRunSnapshotWire, ArenaRunSummaryWire};
 use er_engine::app::App;
@@ -325,9 +323,6 @@ pub async fn cancel_review_flow(
     .await
 }
 
-/// Accept selected findings from the arena run captured by a review flow.
-/// This intentionally targets the captured bucket rather than the active tab,
-/// since the user may have switched tabs before accepting the result.
 #[tauri::command]
 pub async fn flow_accept_findings(
     er_dir: String,
@@ -346,8 +341,6 @@ pub async fn flow_accept_findings(
     .await
 }
 
-/// Fetch a review-flow arena run from its captured bucket. Unlike `arena_get`,
-/// this never resolves the run id through the active tab's arena index.
 #[tauri::command]
 pub async fn flow_get_run(
     er_dir: String,
@@ -372,13 +365,6 @@ pub async fn flow_get_run(
     .await
 }
 
-/// Validate the current tab's expert findings: dedupe them and rule on the
-/// result with one arbiter call.
-///
-/// Returns the run id, or `None` when there are no expert findings to validate
-/// — the UI offers the action only when it would do something. Wrapped in
-/// `run_blocking` because it takes the `App` lock and shells out to git on the
-/// main thread otherwise.
 #[tauri::command]
 pub async fn arena_validate_findings(state: State<'_, AppState>) -> Result<Option<String>, String> {
     let app = state.app.clone();
@@ -515,7 +501,6 @@ pub fn dev_log_filter() -> Option<Vec<String>> {
     crate::dev_log::filter_groups()
 }
 
-/// Re-wire arena registry notify to desktop revision (call once at startup).
 pub fn attach_arena_notify(app: &mut App, desktop_revision: Arc<std::sync::atomic::AtomicU64>) {
     let arena_revision = Arc::clone(&desktop_revision);
     app.arena_registry = App::init_arena_registry(Arc::new(move || {

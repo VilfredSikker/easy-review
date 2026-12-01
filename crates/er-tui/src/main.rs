@@ -23,73 +23,60 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use watch::{FileWatcher, WatchEvent};
 
-/// Event-loop poll timeout — how long a frame waits for input before the loop
-/// runs its timers. Tick-based timers in the loop are stated as multiples of
-/// this, so changing it changes their real period.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-/// How long the TUI leaves a notification up, by `Notification::long`.
-///
-/// The engine stamps each message and leaves it set; this is the TUI's own
-/// dwell time on it, measured on the wall clock rather than in ticks — a busy
-/// iteration (a refresh in flight) stretches a tick count past its nominal
-/// period, so the old 40-tick timer ran long exactly when the loop was busiest.
 const NOTIFICATION_DWELL: Duration = Duration::from_secs(2);
 const NOTIFICATION_DWELL_LONG: Duration = Duration::from_secs(5);
 
-/// Terminal UI for reviewing git diffs
 #[derive(Parser)]
 #[command(name = "er", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
-    /// Repository paths to open (defaults to current directory)
+    #[arg(help = "Repository paths to open (defaults to current directory)")]
     paths: Vec<String>,
 
-    /// Open a specific PR by number (from the current repo)
-    #[arg(long)]
+    #[arg(long, help = "Open a specific PR by number (from the current repo)")]
     pr: Option<u64>,
 
-    /// Pre-apply a file filter expression (e.g. '+*.rs,-*.lock')
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Pre-apply a file filter expression (e.g. '+*.rs,-*.lock')"
+    )]
     filter: Option<String>,
 
-    /// Review a PR from any directory without a local clone
-    #[arg(long)]
+    #[arg(long, help = "Review a PR from any directory without a local clone")]
     remote: bool,
 
-    /// Override the base branch to diff against (useful for stacked branches)
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Override the base branch to diff against (useful for stacked branches)"
+    )]
     target: Option<String>,
 }
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Remove Easy Review config, review data, and installed apps from this machine
+    #[command(
+        about = "Remove Easy Review config, review data, and installed apps from this machine"
+    )]
     Uninstall {
-        /// Skip the confirmation prompt
-        #[arg(short = 'y', long)]
+        #[arg(short = 'y', long, help = "Skip the confirmation prompt")]
         yes: bool,
-        /// Print what would be removed without deleting anything
-        #[arg(long)]
+        #[arg(long, help = "Print what would be removed without deleting anything")]
         dry_run: bool,
-        /// Keep managed review storage (`…/easy-review`)
-        #[arg(long)]
+        #[arg(long, help = "Keep managed review storage (`…/easy-review`)")]
         keep_data: bool,
-        /// Keep `~/.config/er`
-        #[arg(long)]
+        #[arg(long, help = "Keep `~/.config/er`")]
         keep_config: bool,
-        /// Keep the `er` binary and desktop app bundle
-        #[arg(long)]
+        #[arg(long, help = "Keep the `er` binary and desktop app bundle")]
         keep_apps: bool,
     },
-    /// Download and install the latest release in place of this binary
+    #[command(about = "Download and install the latest release in place of this binary")]
     Update,
 }
 
-/// Restore the terminal before the default panic handler runs, so a panic
-/// inside the event loop doesn't leave the shell in raw mode with no cursor.
 fn install_panic_hook() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -354,7 +341,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Print a dim `er <args>` hint so the user can quickly reopen the same session.
 fn print_resume_hint(app: &App) {
     let has_remote = app.tabs.iter().any(|t| t.remote_repo.is_some());
     if app.tabs.len() > 1 || has_remote {

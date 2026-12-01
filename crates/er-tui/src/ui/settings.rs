@@ -9,7 +9,6 @@ use super::styles;
 use er_engine::app::{App, ConfigEditState};
 use er_engine::config::{ConfigItem, SettingsScope};
 
-/// Render the config hub overlay
 pub fn render_config_hub(
     f: &mut Frame,
     area: Rect,

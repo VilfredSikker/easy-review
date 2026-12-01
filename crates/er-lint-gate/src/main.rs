@@ -1,16 +1,3 @@
-//! `er-lint-gate` — run clippy over the workspace and apply the gate.
-//!
-//! ```text
-//! er-lint-gate                    check (the CI gate)
-//! er-lint-gate --prune            shrink the budget to the current counts
-//! er-lint-gate --accept-warnings  rewrite the budget to the current counts,
-//!                                 growth included (the diff is reviewed)
-//! er-lint-gate --no-stale         skip the stale check (CI: counts differ by platform)
-//! er-lint-gate --cohesion         print only the impl-cohesion findings (for calibrating)
-//! ```
-//!
-//! Exit codes: 0 clean, 1 gate failure, 2 the gate itself could not run.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -65,7 +52,6 @@ struct GateConfig {
     impl_cohesion: cohesion::Options,
 }
 
-/// `[workspace.metadata.lint-gate]` in the root manifest.
 fn gate_config(root: &Path) -> anyhow::Result<GateConfig> {
     let manifest: toml::Table = std::fs::read_to_string(root.join("Cargo.toml"))?.parse()?;
     let table = manifest
@@ -98,7 +84,6 @@ fn gate_config(root: &Path) -> anyhow::Result<GateConfig> {
     })
 }
 
-/// Every `.rs` file under each crate's `src/`, workspace-relative.
 fn crate_sources(root: &Path) -> anyhow::Result<Vec<PathBuf>> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> anyhow::Result<()> {
         for entry in std::fs::read_dir(dir)? {

@@ -13,8 +13,6 @@ use er_engine::app::{App, DiffMode, SplitSide, TabState};
 use er_engine::config::ErConfig;
 use er_engine::git::{DiffHunk, DiffLine, LineType};
 
-/// Expand tab characters to spaces based on configured tab width.
-/// Uses column-aware expansion (tabs align to tab stops, not fixed width).
 fn expand_tabs(line: &str, tab_width: u8) -> String {
     if !line.contains('\t') {
         return line.to_string();
@@ -37,20 +35,14 @@ fn expand_tabs(line: &str, tab_width: u8) -> String {
     result
 }
 
-/// Threshold (total diff lines) above which viewport-based rendering is used
 const VIRTUALIZE_THRESHOLD: usize = 200;
 
-/// Threshold above which a "large file" warning is shown in the title
 const LARGE_FILE_WARNING_LINES: usize = 2000;
 
-/// Blank unified gutter matching `format!("{} {} \u{2502}", "    ", "    ")`
 const BLANK_UNIFIED_GUTTER: &str = "          \u{2502}";
 
-/// Blank split gutter matching `format!("{} \u{2502}", "    ")`
 const BLANK_SPLIT_GUTTER: &str = "     \u{2502}";
 
-/// A paired row in split diff view. Both panes advance `logical_line` by the same
-/// `row_height` so they stay vertically aligned regardless of wrap asymmetry.
 struct TuiSplitRow<'a> {
     left: Option<SplitCell<'a>>,
     right: Option<SplitCell<'a>>,
@@ -61,8 +53,6 @@ struct SplitCell<'a> {
     line: &'a er_engine::git::DiffLine,
 }
 
-/// Build aligned split rows from a hunk, pairing consecutive del/add runs by index.
-/// Mirrors `splitRows()` in `desktop-ui/src/lib/splitRows.ts`.
 fn build_split_rows(hunk: &er_engine::git::DiffHunk) -> Vec<TuiSplitRow<'_>> {
     let mut rows = Vec::new();
     let mut i = 0;
@@ -112,7 +102,6 @@ fn build_split_rows(hunk: &er_engine::git::DiffHunk) -> Vec<TuiSplitRow<'_>> {
     rows
 }
 
-/// Whether a comment should render given layer visibility toggles.
 const fn comment_layer_visible(tab: &TabState, comment: &CommentRef<'_>) -> bool {
     let visible = match comment {
         CommentRef::Question(_) | CommentRef::Note(_) => tab.layers.show_questions,
@@ -121,14 +110,6 @@ const fn comment_layer_visible(tab: &TabState, comment: &CommentRef<'_>) -> bool
     visible && !(tab.layers.hide_resolved && comment.is_resolved())
 }
 
-/// Resolve comments for a hunk using line-range fallback (matches desktop).
-///
-/// Uses the @@ header span (`hunk.new_count` / `hunk.old_count`), not the
-/// visible Context+Add count. j/k auto-expand refetches tiny files with
-/// full-file context; `fold_context_lines` then hides the long runs, so the
-/// visible count is much smaller than the header span. A GitHub comment on an
-/// add after the fold (still at its real `new_num`) would miss the hunk until
-/// the next refresh if we matched on visible lines.
 fn comments_for_hunk_resolved<'a>(
     tab: &'a TabState,
     path: &str,
@@ -152,9 +133,6 @@ fn line_comments_at<'a>(anchors: &'a [CommentRef<'a>], line_num: usize) -> Vec<&
         .collect()
 }
 
-/// Matches desktop `findingRendersInline` / `skipDelDuplicate`: when a line was
-/// modified (delete + add at the same new-side number), render the comment once
-/// on the add/context row, not again on the delete row.
 fn should_render_inline_line_comment(
     diff_line: &DiffLine,
     hunk: &DiffHunk,
@@ -172,15 +150,6 @@ fn should_render_inline_line_comment(
     diff_line.old_num == Some(line_num)
 }
 
-/// Line-anchored findings to render inline for a given diff mode.
-///
-/// `Branch` matches by `hunk_index` (the review was generated against this exact
-/// branch diff, so hunk indices align). Every other diff that a review can be
-/// viewed against — a working-tree diff (`Unstaged`/`Staged`) or a PR head-vs-base
-/// diff (`PrDiff`, incl. remote `gh pr diff`) — may not share the review's hunk
-/// indexing, so those match by line only. This mirrors the desktop's
-/// `findingMatchesHunk` rule (`mode !== "branch"` → line-only). Routing all four
-/// render sites through this one dispatch keeps them from drifting apart.
 fn line_findings_for_mode<'a>(
     ai: &'a er_engine::ai::AiState,
     mode: DiffMode,
@@ -198,9 +167,6 @@ fn line_findings_for_mode<'a>(
     }
 }
 
-/// Hunk-level findings (no line anchor) to render after a hunk, for a given diff
-/// mode. Same `Branch`-exact vs everything-else-by-range dispatch as
-/// [`line_findings_for_mode`].
 fn hunk_findings_for_mode<'a>(
     ai: &'a er_engine::ai::AiState,
     mode: DiffMode,
@@ -225,8 +191,6 @@ fn hunk_findings_for_mode<'a>(
     }
 }
 
-/// Number of terminal rows this cell will occupy given wrapping settings.
-/// Uses the same pipeline as rendering: `expand_tabs` then `word_wrap`.
 fn cell_wrap_height(
     cell: Option<&SplitCell<'_>>,
     wrap: bool,
@@ -249,9 +213,6 @@ fn cell_wrap_height(
     }
 }
 
-/// Pad `lines` with empty BG-styled rows so the Paragraph fills the entire visible area.
-/// Without this, Ratatui's double-buffer reuses the previous frame's cell content for rows
-/// below the Paragraph's last text line, causing stale content to bleed through.
 fn pad_lines_to_fill(lines: &mut Vec<Line<'_>>, scroll_y: u16, visible_height: u16) {
     let needed = scroll_y as usize + visible_height as usize;
     while lines.len() < needed {
@@ -259,8 +220,6 @@ fn pad_lines_to_fill(lines: &mut Vec<Line<'_>>, scroll_y: u16, visible_height: u
     }
 }
 
-/// Logical rows a pane builds: the whole file when it is small, otherwise a
-/// buffer around the viewport (`VIRTUALIZE_THRESHOLD`).
 #[derive(Clone, Copy)]
 struct RenderWindow {
     start: usize,
@@ -273,8 +232,6 @@ impl RenderWindow {
     }
 }
 
-/// Emits the multi-row comment and finding blocks one pane interleaves with
-/// diff lines. `side` is `None` for the unified view.
 struct BlockEmitter<'t> {
     tab: &'t TabState,
     window: RenderWindow,
@@ -283,10 +240,6 @@ struct BlockEmitter<'t> {
 }
 
 impl BlockEmitter<'_> {
-    /// Render one block and advance `logical_line` by its height. The rows are kept
-    /// only when the block's first row is inside the window. The split Old pane
-    /// emits blank rows of the same height instead, so both panes stay aligned.
-    /// `render` is told whether focus highlighting applies (never on Old).
     fn push<'a>(
         &self,
         lines: &mut Vec<Line<'a>>,
@@ -320,7 +273,6 @@ impl BlockEmitter<'_> {
         self.tab.focused_comment_id.as_deref() == Some(id)
     }
 
-    /// A comment followed by its replies.
     fn comment_thread(
         &self,
         lines: &mut Vec<Line<'_>>,
@@ -353,7 +305,6 @@ impl BlockEmitter<'_> {
         });
     }
 
-    /// The comments posted in response to a finding, under its banner.
     fn finding_responses(
         &self,
         lines: &mut Vec<Line<'_>>,
@@ -373,7 +324,6 @@ impl BlockEmitter<'_> {
     }
 }
 
-/// Render the diff view panel (right side)
 pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     let tab = app.tab();
 
@@ -924,9 +874,6 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     }
 }
 
-/// Render the diff view in split (side-by-side) mode.
-/// Falls back to `render()` when the area is too narrow or when conditions
-/// (compacted file, watched file, empty, etc.) make split inapplicable.
 pub fn render_split(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter, config: &ErConfig) {
     let tab = app.tab();
 
@@ -959,7 +906,6 @@ pub fn render_split(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter, 
     render_split_side(f, halves[1], app, hl, SplitSide::New);
 }
 
-/// Render one pane of the split diff view.
 fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter, side: SplitSide) {
     let tab = app.tab();
 
@@ -1363,7 +1309,6 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
     }
 }
 
-/// What every cell of one split pane renders with.
 struct SplitPane<'p> {
     path: &'p str,
     side: SplitSide,
@@ -1373,7 +1318,6 @@ struct SplitPane<'p> {
     tab_width: u8,
 }
 
-/// Render this pane's cell of a split row, one line per wrapped segment.
 fn push_split_cell(
     lines: &mut Vec<Line<'_>>,
     hl: &mut Highlighter,
@@ -1469,7 +1413,6 @@ fn push_split_cell(
     }
 }
 
-/// Render multi-file commit diff (History mode)
 fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     let tab = app.tab();
     let history = match tab.history.as_ref() {
@@ -1814,9 +1757,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
     }
 }
 
-/// Render the Tour walkthrough diff: the branch diff reordered/grouped by
-/// pillar. Files are concatenated like History mode; the current pillar's title
-/// and description are pinned at the top of the viewport as a sticky header.
 fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     let tab = app.tab();
     let tour = match tab.tour.as_ref() {
@@ -2149,7 +2089,6 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
     );
 }
 
-/// Render empty state for history mode
 fn render_history_empty(f: &mut Frame, area: Rect, message: &str) {
     let block = Block::default()
         .borders(Borders::NONE)
@@ -2175,7 +2114,6 @@ fn render_history_empty(f: &mut Frame, area: Rect, message: &str) {
     f.render_widget(text, area);
 }
 
-/// Render a compacted file summary
 fn render_compacted(f: &mut Frame, area: Rect, file: &er_engine::git::DiffFile) {
     let block = Block::default()
         .title(Span::styled(
@@ -2230,7 +2168,6 @@ fn render_compacted(f: &mut Frame, area: Rect, file: &er_engine::git::DiffFile) 
     f.render_widget(text, area);
 }
 
-/// Render a single comment (line-level or hunk-level) into the lines buffer
 fn render_comment_lines(
     lines: &mut Vec<Line<'_>>,
     comment: &CommentRef,
@@ -2511,7 +2448,6 @@ fn render_comment_lines(
     }
 }
 
-/// Render a reply comment (indented with ↳ prefix)
 fn render_reply_lines(
     lines: &mut Vec<Line<'_>>,
     reply: &CommentRef,
@@ -2600,7 +2536,6 @@ fn render_reply_lines(
     }
 }
 
-/// Render an AI finding banner (title + description + suggestion)
 fn render_finding_banner(
     lines: &mut Vec<Line<'_>>,
     finding: &Finding,
@@ -2699,7 +2634,6 @@ fn render_finding_banner(
     }
 }
 
-/// Render an empty state when no file is selected
 fn render_empty(f: &mut Frame, area: Rect) {
     let block = Block::default()
         .borders(Borders::NONE)
@@ -2725,7 +2659,6 @@ fn render_empty(f: &mut Frame, area: Rect) {
     f.render_widget(text, area);
 }
 
-/// Render a watched file's content in the diff view area
 fn render_watched(f: &mut Frame, area: Rect, app: &App, path: &str, size: u64) {
     let tab = app.tab();
     let repo_root = &tab.repo_root;
@@ -2833,7 +2766,6 @@ fn render_watched(f: &mut Frame, area: Rect, app: &App, path: &str, size: u64) {
     f.render_widget(paragraph, area);
 }
 
-/// The snapshot diff of a watched file: each hunk header and its lines, unvirtualized.
 fn push_snapshot_diff(
     lines: &mut Vec<Line<'_>>,
     diff_file: &er_engine::git::DiffFile,
@@ -2898,7 +2830,6 @@ fn push_snapshot_diff(
     }
 }
 
-/// Render watched file content lines (content mode)
 fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &str, size: u64) {
     if size > 10 * 1024 * 1024 {
         lines.push(Line::from(Span::styled(
@@ -2958,7 +2889,6 @@ fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &s
     }
 }
 
-/// Format a file size in human-readable form (B, KB, MB)
 fn format_size(size: u64) -> String {
     if size < 1024 {
         format!("{} B", size)
@@ -2974,7 +2904,6 @@ mod finding_dispatch_tests {
     use super::*;
     use er_engine::ai::AiState;
 
-    /// The open gate: these tests are about mode dispatch, not grading.
     fn layers() -> er_engine::ai::InlineLayers {
         er_engine::ai::InlineLayers::default()
     }
@@ -3070,10 +2999,6 @@ mod finding_dispatch_tests {
     }
 }
 
-/// j/k auto-expands tiny files to full-file context, then `fold_context_lines`
-/// hides the long context runs. Line-range matching must use the @@ header
-/// span (`hunk.new_count`), not the visible Context+Add count, or a GitHub
-/// comment on an add after the fold disappears until the next refresh.
 #[cfg(test)]
 mod github_comment_fold_tests {
     use super::*;

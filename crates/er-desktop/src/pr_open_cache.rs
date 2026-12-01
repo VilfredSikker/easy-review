@@ -7,9 +7,6 @@ use anyhow::Result;
 
 const PR_OPEN_CACHE_SCHEMA_VERSION: u32 = 1;
 
-/// Per-entry cap on the `raw_diff` we persist to disk. Entries above this stay
-/// in the in-memory cache but are skipped when writing the on-disk file — a big
-/// PR re-fetches on open rather than bloating the cache and slowing startup load.
 const PR_OPEN_CACHE_MAX_PERSISTED_DIFF_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -18,9 +15,6 @@ struct PersistedPrOpenFile {
     entries: Vec<PersistedPrOpenEntry>,
 }
 
-/// A HashMap with a struct key can't serialize to JSON (object keys must be
-/// strings), so each entry is persisted as a flat `{ key, entry }` record and
-/// the map is rebuilt on load.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct PersistedPrOpenEntry {
     key: PrOpenCacheKey,
@@ -32,8 +26,6 @@ fn pr_open_cache_path() -> Option<PathBuf> {
     Some(dir.join("pr-open-cache.json"))
 }
 
-/// Build the persisted records from the live cache, applying the per-entry size
-/// guard. Pure (no I/O, no locks) so the size-guard behavior is testable.
 fn build_persisted_entries(
     cache: &HashMap<PrOpenCacheKey, PrOpenCacheEntry>,
 ) -> Vec<PersistedPrOpenEntry> {
@@ -47,8 +39,6 @@ fn build_persisted_entries(
         .collect()
 }
 
-/// Parse persisted JSON into the live cache map. Pure (no I/O) so the version
-/// gate is testable. A wrong/missing version yields None (treated as no cache).
 fn parse_persisted(content: &str) -> Option<HashMap<PrOpenCacheKey, PrOpenCacheEntry>> {
     let parsed: PersistedPrOpenFile = serde_json::from_str(content).ok()?;
     if parsed.version != PR_OPEN_CACHE_SCHEMA_VERSION {
@@ -63,13 +53,6 @@ fn parse_persisted(content: &str) -> Option<HashMap<PrOpenCacheKey, PrOpenCacheE
     )
 }
 
-/// Retain only entries whose `(project_id, pr_number)` is in `keep`. Pure
-///
-/// (operates on the borrowed map) so the policy is unit-testable without a lock,
-/// mirroring `evict_lru` in commands.rs. Startup prune keeps the on-disk cache
-/// small: callers build `keep` from each project's saved ∪ top-10-recent PRs.
-/// `repo_root` is intentionally not consulted — `project_id` already scopes the
-/// project, so the key's repo_root component never affects retention.
 pub fn prune_pr_open_cache(
     map: &mut HashMap<PrOpenCacheKey, PrOpenCacheEntry>,
     keep: &HashSet<(String, u64)>,
@@ -77,8 +60,6 @@ pub fn prune_pr_open_cache(
     map.retain(|k, _| keep.contains(&(k.project_id.clone(), k.pr_number)));
 }
 
-/// Load the persisted open-diff cache. Missing file, version mismatch, or a
-/// corrupt/old file all yield Ok(None) so a bad file never crashes startup.
 pub fn load_persisted_pr_open_cache() -> Result<Option<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>> {
     let Some(path) = pr_open_cache_path() else {
         return Ok(None);
@@ -90,8 +71,6 @@ pub fn load_persisted_pr_open_cache() -> Result<Option<HashMap<PrOpenCacheKey, P
     Ok(parse_persisted(&content))
 }
 
-/// Persist the open-diff cache, skipping oversized entries (size guard). Writes
-/// atomically via a tmp file + rename. Best-effort: failures are silent.
 pub fn save_persisted_pr_open_cache(cache: &Arc<Mutex<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>>) {
     let Some(path) = pr_open_cache_path() else {
         return;

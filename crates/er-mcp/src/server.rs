@@ -1,5 +1,3 @@
-//! MCP tool surface for Easy Review — thin REST API over er-engine.
-
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -44,7 +42,9 @@ pub struct ErMcp {
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct PrRefFields {
-    /// Universal ref: PR URL, worktree path, `owner/repo`, `owner/repo#N`, branch name, or bare PR number.
+    #[schemars(
+        description = "Universal ref: PR URL, worktree path, `owner/repo`, `owner/repo#N`, branch name, or bare PR number."
+    )]
     #[serde(default)]
     pub r#ref: Option<String>,
     #[serde(default)]
@@ -69,11 +69,12 @@ pub struct PrsQueryArgs {
     pub target: PrRefFields,
     #[serde(default)]
     pub cross_repo: Option<bool>,
-    /// `priority` | `smallest` | `updated` (default `priority`).
+    #[schemars(description = "`priority` | `smallest` | `updated` (default `priority`).")]
     #[serde(default)]
     pub sort: Option<String>,
-    /// `review_debt` | `stale` | `blocked` | `failing_ci` | `ready` | `outdated` |
-    /// `waiting_on_author` | `addressed` | `draft` | `approved` | `merge_ready`.
+    #[schemars(
+        description = "`review_debt` | `stale` | `blocked` | `failing_ci` | `ready` | `outdated` |\n`waiting_on_author` | `addressed` | `draft` | `approved` | `merge_ready`."
+    )]
     #[serde(default)]
     pub filter: Option<String>,
     #[serde(default)]
@@ -92,7 +93,9 @@ pub struct PrsQueryArgs {
 pub struct PrStatsArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// Compare multiple PR numbers in one repo (max 12). When set, `target.number` is ignored.
+    #[schemars(
+        description = "Compare multiple PR numbers in one repo (max 12). When set, `target.number` is ignored."
+    )]
     #[serde(default)]
     pub numbers: Option<Vec<u64>>,
     #[serde(default)]
@@ -125,10 +128,12 @@ pub struct PrUploadArgs {
 pub struct PrGuideArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `prepare` (default) fetches diff + tour spec; `upload` writes tour.json.
+    #[schemars(
+        description = "`prepare` (default) fetches diff + tour spec; `upload` writes tour.json."
+    )]
     #[serde(default)]
     pub action: Option<String>,
-    /// Required for `upload`: `{ "tour.json": "..." }`.
+    #[schemars(description = "Required for `upload`: `{ \"tour.json\": \"...\" }`.")]
     #[serde(default)]
     pub files: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -145,19 +150,24 @@ pub struct PrSummarizeArgs {
 pub struct PrDiagramArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `list` (default) fetches existing diagrams; `prepare` fetches diff + prompt for
-    /// one kind; `upload` writes the diagram JSON.
+    #[schemars(
+        description = "`list` (default) fetches existing diagrams; `prepare` fetches diff + prompt for\none kind; `upload` writes the diagram JSON."
+    )]
     #[serde(default)]
     pub action: Option<String>,
-    /// Required for `prepare`/`upload`: `mental-model` | `subsystems` | `flows` | `custom`.
+    #[schemars(
+        description = "Required for `prepare`/`upload`: `mental-model` | `subsystems` | `flows` | `custom`."
+    )]
     #[serde(default)]
     pub kind: Option<String>,
-    /// For `kind=custom`: the diagram instructions (required on `prepare`; pinned onto
-    /// the sidecar on `upload`, overriding whatever `prompt` the uploaded JSON carries).
+    #[schemars(
+        description = "For `kind=custom`: the diagram instructions (required on `prepare`; pinned onto\nthe sidecar on `upload`, overriding whatever `prompt` the uploaded JSON carries)."
+    )]
     #[serde(default)]
     pub prompt: Option<String>,
-    /// Required for `upload`: exactly one entry, `{ "<output_file>": "<diagram JSON>" }`
-    /// using the filename from `action=prepare`'s `kit.output_file`.
+    #[schemars(
+        description = "Required for `upload`: exactly one entry, `{ \"<output_file>\": \"<diagram JSON>\" }`\nusing the filename from `action=prepare`'s `kit.output_file`."
+    )]
     #[serde(default)]
     pub files: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -168,7 +178,9 @@ pub struct PrDiagramArgs {
 pub struct PrFeedbackGetArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
     #[serde(default)]
@@ -179,10 +191,12 @@ pub struct PrFeedbackGetArgs {
 pub struct PrFeedbackReplyArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
-    /// `question` | `note` | `finding`.
+    #[schemars(description = "`question` | `note` | `finding`.")]
     pub r#type: String,
     pub id: String,
     pub text: String,
@@ -194,12 +208,14 @@ pub struct PrFeedbackReplyArgs {
 pub struct PrFeedbackResolveArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
-    /// `question` | `note`. Findings are not resolvable here.
+    #[schemars(description = "`question` | `note`. Findings are not resolvable here.")]
     pub r#type: String,
-    /// Top-level thread id from `pr_feedback_get`, not a reply id.
+    #[schemars(description = "Top-level thread id from `pr_feedback_get`, not a reply id.")]
     pub id: String,
 }
 
@@ -207,9 +223,9 @@ pub struct PrFeedbackResolveArgs {
 pub struct PrSavedArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pin` | `unpin` | `list`.
+    #[schemars(description = "`pin` | `unpin` | `list`.")]
     pub action: String,
-    /// For `list`: `pinned` | `artifacts` | `all` (default `all`).
+    #[schemars(description = "For `list`: `pinned` | `artifacts` | `all` (default `all`).")]
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
@@ -315,7 +331,6 @@ fn resolve_feedback_target(target: &PrRefFields, bucket: &str) -> Result<Resolve
     }
 }
 
-/// Repo slug for queue/list tools: explicit `repo`, or `ref` when it names a repo (`owner/repo`).
 fn query_repo_args(target: &PrRefFields) -> (Option<&str>, Option<&str>) {
     if target.repo.as_deref().is_some_and(|s| !s.trim().is_empty()) {
         return (target.repo.as_deref(), target.project_id.as_deref());
@@ -1381,9 +1396,6 @@ impl ErMcp {
 }
 
 impl ErMcp {
-    /// The macro-generated `list_tools` leaves `ttlMs` and `cacheScope` out,
-    /// though 2026-07-28 requires both. Defining `list_tools` stops the macro
-    /// generating one. Remove this once rmcp fills the fields itself.
     fn tool_list(&self) -> ListToolsResult {
         ListToolsResult::with_all_items(self.tool_router.list_all())
             .with_ttl_ms(0)

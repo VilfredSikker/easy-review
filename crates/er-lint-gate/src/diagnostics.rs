@@ -1,17 +1,11 @@
-//! Read `cargo clippy --message-format=json` into one diagnostic per site.
-
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
-    /// `warning` or `error`.
     pub level: String,
-    /// Lint or error code, e.g. `clippy::unwrap_used` or `E0308`.
     pub code: Option<String>,
-    /// Workspace-relative file. `None` when no span in the expansion chain
-    /// lands in the workspace, which the gate treats as a failure.
     pub file: Option<String>,
     pub line: usize,
     pub column: usize,
@@ -51,15 +45,10 @@ struct Expansion {
     span: Span,
 }
 
-/// Cargo reports workspace files relative to the workspace root, and
-/// dependency or standard-library files as absolute paths or `<…>` pseudo-files.
 fn in_workspace(file_name: &str) -> bool {
     !(file_name.starts_with('/') || file_name.starts_with('<') || file_name.contains(":\\"))
 }
 
-/// Follow a span out of macro expansions until it reaches workspace code.
-/// `assert_eq!(a, 0.0)` reports its primary span inside the standard library;
-/// the call site is what the gate must count, or the diagnostic vanishes.
 fn resolve(span: &Span) -> Option<&Span> {
     let mut at = span;
     loop {
@@ -70,9 +59,6 @@ fn resolve(span: &Span) -> Option<&Span> {
     }
 }
 
-/// Parse a cargo JSON stream. Build-progress lines, and the codeless summary
-/// messages cargo prints after each crate ("N warnings emitted"), are skipped.
-/// Lib and lib-test targets lint the same file, so sites are deduplicated.
 pub fn parse(stream: &str) -> Vec<Diagnostic> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();

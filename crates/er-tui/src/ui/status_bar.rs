@@ -9,13 +9,10 @@ use super::styles;
 use er_engine::ai::PanelContent;
 use er_engine::app::{App, ConfirmAction, DiffMode, InputMode};
 
-/// Compute the display width of a list of spans
 fn spans_width(spans: &[Span]) -> usize {
     spans.iter().map(|s| s.content.chars().count()).sum()
 }
 
-/// `+N -M` for the whole diff, then `· code +a -b` when tests, Storybook,
-/// generated files or docs moved the number. Empty for an empty diff.
 fn line_stat_spans(stats: &er_engine::git::ProdDiffStats) -> Vec<Span<'static>> {
     let (total, code) = (&stats.total, &stats.production);
     if total.additions == 0 && total.deletions == 0 {
@@ -38,7 +35,6 @@ fn line_stat_spans(stats: &er_engine::git::ProdDiffStats) -> Vec<Span<'static>> 
     spans
 }
 
-/// Calculate how many rows the top bar needs
 pub const fn top_bar_height(app: &App, _width: u16) -> u16 {
     if app.tabs.len() > 1 {
         3
@@ -47,16 +43,6 @@ pub const fn top_bar_height(app: &App, _width: u16) -> u16 {
     }
 }
 
-/// Render the top status bar
-///
-/// Multi-tab layout (3 rows):
-///   Row 1: Tab 1 │ Tab 2 │ Tab 3
-///   Row 2: repo · branch (vs base)
-///   Row 3: 1 BRANCH  2 UNSTAGED  3 STAGED          x/y reviewed
-///
-/// Single-tab layout (2 rows):
-///   Row 1: repo · branch (vs base)
-///   Row 2: 1 BRANCH  2 UNSTAGED  3 STAGED          x/y reviewed
 pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
     let tab = app.tab();
     let bar_width = area.width as usize;
@@ -412,7 +398,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(modes_bar, rows[row_idx]);
 }
 
-/// A key-label hint pair, e.g. ("s", " stage ")
 struct Hint {
     key: String,
     label: String,
@@ -430,7 +415,6 @@ impl Hint {
     }
 }
 
-/// Build the hint list for when the AI Summary panel is focused
 fn build_ai_panel_hints(app: &App) -> Vec<Hint> {
     let tab = app.tab();
     let mut hints = vec![
@@ -452,7 +436,6 @@ fn build_ai_panel_hints(app: &App) -> Vec<Hint> {
     hints
 }
 
-/// Build hints for History mode
 fn build_tour_hints(app: &App) -> Vec<Hint> {
     let h = &app.config.hints;
     let mut hints = Vec::new();
@@ -539,7 +522,6 @@ fn build_history_hints(app: &App) -> Vec<Hint> {
     hints
 }
 
-/// Build the normal-mode hint list
 fn build_hints(app: &App) -> Vec<Hint> {
     let tab = app.tab();
     let h = &app.config.hints;
@@ -704,7 +686,6 @@ fn build_hints(app: &App) -> Vec<Hint> {
     hints
 }
 
-/// Pack hints into rows that fit within `width`, returns vec of Lines
 fn pack_hint_lines(hints: &[Hint], width: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     let mut current_spans: Vec<Span<'static>> = Vec::new();
@@ -748,7 +729,6 @@ fn pack_hint_lines(hints: &[Hint], width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// Calculate how many rows the bottom bar needs
 pub fn bottom_bar_height(app: &App, width: u16) -> u16 {
     match &app.input_mode {
         InputMode::Comment => 5,
@@ -766,7 +746,6 @@ pub fn bottom_bar_height(app: &App, width: u16) -> u16 {
     }
 }
 
-/// Render the bottom keybinding hints bar
 pub fn render_bottom_bar(f: &mut Frame, area: Rect, app: &App) {
     let tab = app.tab();
     let panel_bg = ratatui::style::Style::default().bg(styles::PANEL());
@@ -1058,7 +1037,6 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-/// Render watch notification overlay
 pub fn render_watch_notification(f: &mut Frame, area: Rect, message: &str) {
     let char_count = message.chars().count().min(u16::MAX as usize - 4);
     let notif_width = char_count as u16 + 4;
@@ -1086,8 +1064,6 @@ pub fn render_watch_notification(f: &mut Frame, area: Rect, message: &str) {
     f.render_widget(notif, notif_area);
 }
 
-/// Persistent banner for a config file that failed to load. Unlike the watch
-/// toast, it stays on screen until a reload clears the error.
 pub fn render_config_error_banner(f: &mut Frame, area: Rect, message: &str) {
     let char_count = message.chars().count().min(u16::MAX as usize - 4);
     let width = (char_count as u16 + 4).min(area.width);
@@ -1128,8 +1104,6 @@ mod tests {
         assert_eq!(spans_width(&spans), 0);
     }
 
-    /// The counts render last on the branch row, so a narrow terminal cuts
-    /// them before the merge warning.
     #[test]
     fn top_bar_puts_line_counts_after_the_merge_warning() {
         use er_engine::git::{DiffFile, FileStatus};

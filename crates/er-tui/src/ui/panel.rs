@@ -31,7 +31,6 @@ fn review_state_style(state: &str) -> (&'static str, ratatui::style::Color) {
     }
 }
 
-/// Render the context panel (right side, when tab.panel is Some)
 pub fn render(f: &mut Frame, area: Rect, app: &App) {
     let tab = app.tab();
     let panel_content = match &tab.panel {
@@ -389,7 +388,6 @@ fn render_file_detail<'a>(
     }
 }
 
-/// All findings for this file — sorted by severity, then location.
 fn render_file_findings(
     lines: &mut Vec<Line<'_>>,
     area: Rect,
@@ -1434,9 +1432,6 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engin
     }
 }
 
-/// ` Reach: broad · guarded: feature_flag plates.move (src/x.ts:8)`, or
-/// nothing for triage from before reach existed. An unevidenced guard claim
-/// is left off, same as on the desktop.
 fn reach_line(reach: &er_engine::ai::TriageReach) -> Option<Line<'static>> {
     use er_engine::ai::ReachLevel;
     let color = match reach.level {

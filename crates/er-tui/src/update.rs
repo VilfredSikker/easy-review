@@ -1,6 +1,3 @@
-//! Release check for the status-bar hint, and the `er update` self-install.
-//! The decisions live in `er_engine::release_update`; this module only fetches.
-
 use anyhow::{anyhow, bail, Context, Result};
 use er_engine::release_update::{self, LatestRelease};
 use std::io::Read;
@@ -33,8 +30,6 @@ fn download(url: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Check off the render thread. The receiver yields a version only when one is
-/// newer; offline or rate-limited stays silent.
 pub fn spawn_background_check() -> std::sync::mpsc::Receiver<String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let updatable = std::env::current_exe()
@@ -65,8 +60,6 @@ pub fn spawn_background_check() -> std::sync::mpsc::Receiver<String> {
     rx
 }
 
-/// `er update`: download the latest release for this platform, verify it
-/// against the release's SHA256SUMS, and swap it in for the running binary.
 pub fn run() -> Result<()> {
     let current = env!("CARGO_PKG_VERSION");
     let exe = std::env::current_exe()?.canonicalize()?;

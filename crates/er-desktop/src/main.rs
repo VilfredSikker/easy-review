@@ -18,7 +18,6 @@ use er_desktop::{browser_webview::BrowserWebviewState, commands::AppState};
 use er_engine::app::App;
 use er_engine::proc::CommandTimeoutExt;
 
-/// Inject the annotation content script before `</head>` (or `</body>` as fallback).
 fn inject_script(mut html: Vec<u8>) -> Vec<u8> {
     let tag = format!("<script type=\"text/javascript\">{}</script>", FRAME_SCRIPT);
     if let Some(pos) = find_ascii_case_insensitive(&html, b"</head>") {
@@ -218,12 +217,6 @@ fn oversized_response(
         .expect("static 413 response is always valid")
 }
 
-/// Read at most `limit` bytes from `reader`. Returns `Ok(bytes)` on success,
-/// `Err(bytes_read)` if the limit was exceeded.
-/// Read at most `limit` bytes from `reader`.
-/// Returns `Ok(bytes)` on clean EOF within the cap.
-/// Returns `Err(bytes_so_far)` if the limit is exceeded.
-/// Propagates I/O errors (e.g. connection reset) as `Err(bytes_so_far)`.
 fn read_bounded(mut reader: impl std::io::Read, limit: usize) -> Result<Vec<u8>, usize> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -242,10 +235,6 @@ fn read_bounded(mut reader: impl std::io::Read, limit: usize) -> Result<Vec<u8>,
     Ok(buf)
 }
 
-/// Request headers to forward from the WebView to the upstream dev server.
-/// Cookie is required so Clerk/session SSR matches the logged-in client;
-/// without it SvelteKit renders unauthenticated (e.g. experiments 404) while
-/// the client still hydrates with a session → blank page.
 fn should_forward_request_header(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     if name.starts_with("sec-") {
@@ -416,14 +405,6 @@ fn proxied_response(
     })
 }
 
-/// Panic-isolated wrapper around [`proxied_response`].
-///
-/// The `erp(s)://` handlers run synchronously inside the native webview's
-/// URI-scheme callback. A panic there unwinds into non-Rust (objc/glib) frames,
-/// which is undefined behaviour and aborts the entire app — so a single bad
-/// upstream response (e.g. a header value the `http` crate rejects) would crash
-/// Easy Review rather than failing just the page load. Catch any panic and turn
-/// it into a 500 so the embedded browser can never take the app down with it.
 #[expect(
     clippy::expect_used,
     reason = "the fallback is a bare 500 with no headers, which the builder cannot reject"
@@ -455,9 +436,6 @@ fn safe_proxied_response(
     }
 }
 
-/// Install a custom application menu. Mirrors Tauri's default menu but defines
-/// Select All as a custom item with a native ⌘A accelerator — desktop-ui does
-/// not claim ⌘A, so the app supplies macOS's default Select All itself.
 fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let pkg = app.package_info();
     let app_name = pkg.name.clone();
@@ -566,10 +544,6 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Geometry the `window-state` plugin *saves*. MAXIMIZED is kept so the plugin
-/// detects the maximized state and preserves the last *windowed* size+position
-/// (it skips overwriting them while maximized) instead of persisting the zoomed
-/// dimensions as if they were the windowed size.
 fn window_state_save_flags() -> tauri_plugin_window_state::StateFlags {
     use tauri_plugin_window_state::StateFlags;
     StateFlags::SIZE
@@ -579,19 +553,11 @@ fn window_state_save_flags() -> tauri_plugin_window_state::StateFlags {
         | StateFlags::DECORATIONS
 }
 
-/// Geometry we *restore* on launch. MAXIMIZED is dropped so the window always
-/// reopens as a normal resizable window at its last windowed size+position,
-/// never auto-zoomed to fill the screen.
 fn window_state_restore_flags() -> tauri_plugin_window_state::StateFlags {
     use tauri_plugin_window_state::StateFlags;
     StateFlags::SIZE | StateFlags::POSITION | StateFlags::FULLSCREEN | StateFlags::DECORATIONS
 }
 
-/// Look up the cached head commit OID for `(owner, repo, number)` in the
-/// shared PR cache. Returns `""` when the remote/PR isn't cached yet —
-/// callers must treat that as "unknown" (fail open, never skip on it), since
-/// an empty OID is also `PrInfo::head_oid`'s `#[serde(default)]` value, not a
-/// real "no head" signal.
 fn cached_head_oid(
     pr_cache: &pr_cache::PrCacheMap,
     owner: &str,
@@ -610,16 +576,6 @@ fn cached_head_oid(
         .unwrap_or_default()
 }
 
-/// Whether the background comment-sync loop should SKIP this tick: this PR's
-/// head OID is unchanged since the last successful sync AND that sync was less
-/// than `ttl` ago. This is a poll THROTTLE, not change-detection — PR comments
-/// and reviews are posted independently of any push, so an unchanged head OID
-/// does NOT mean "nothing new". `ttl` therefore bounds how stale the comment
-/// panel can get on a push-idle PR; the OID check only ACCELERATES resync after
-/// a push (a new head OID drops through the throttle so freshly-pushed review
-/// threads appear promptly). An empty/unknown `head_oid` never skips (fail open —
-/// keep syncing every tick until the probe loop populates a real OID). Pure so
-/// the skip decision is unit-testable without the surrounding thread/loop.
 fn comment_sync_recently_synced(
     last_entry: Option<&(String, std::time::Instant)>,
     head_oid: &str,
@@ -632,9 +588,6 @@ fn comment_sync_recently_synced(
         })
 }
 
-/// Whether the pr-head-probe loop should SKIP the `gh` subprocess this tick: it
-/// already probed this PR less than `ttl` ago (the throttle), regardless of
-/// whether the OID changed. Pure so the throttle is unit-testable.
 fn probe_recently_done(
     last_probe: Option<&std::time::Instant>,
     now: std::time::Instant,
@@ -643,9 +596,6 @@ fn probe_recently_done(
     last_probe.is_some_and(|last_at| now.saturating_duration_since(*last_at) < ttl)
 }
 
-/// The active tab's PR as `(owner/repo, pr_number)` for the pr-head probe.
-/// `None` when the app is busy, the tab is not a PR tab, or its origin cannot
-/// be resolved — every case skips this tick.
 fn pr_head_probe_target(app: &Mutex<App>) -> Option<(String, u64)> {
     let guard = app.try_lock().ok()?;
     let tab = guard.tab();
@@ -660,9 +610,6 @@ fn pr_head_probe_target(app: &Mutex<App>) -> Option<(String, u64)> {
     Some((format!("{owner}/{repo}"), pr_number))
 }
 
-/// The active tab's PR as `(owner, repo, number)`. A remote PR tab names it
-/// directly; a working-tree or local-branch tab is looked up in the PR cache by
-/// head ref, preferring an open PR.
 fn active_pr_identity(
     tab: &er_engine::app::TabState,
     pr_cache: &pr_cache::PrCacheMap,
@@ -688,9 +635,6 @@ fn active_pr_identity(
     })
 }
 
-/// The desktop active-branch watcher thread. Follows the currently active tab's
-/// local-branch checkout (project root or linked worktree) and refreshes the
-/// diff when tracked files in that checkout change.
 fn run_active_branch_watcher(
     watcher_app: Arc<Mutex<App>>,
     watcher_status: WatchStatusState,
@@ -792,7 +736,6 @@ fn run_active_branch_watcher(
     }
 }
 
-/// Emit `er://revision` whenever `desktop_revision` advances; see the call site.
 fn run_revision_watcher(watch_handle: &tauri::AppHandle, watch_rev: &std::sync::atomic::AtomicU64) {
     use tauri::Emitter;
     let mut last_emitted = u64::MAX;
@@ -1900,9 +1843,6 @@ fn main() {
     });
 }
 
-/// Branch the active-branch watcher should follow. Remote-only tabs have no
-/// local checkout. Local PR tabs store a GitHub slug for status keys; they
-/// still watch when the head branch is checked out.
 fn watch_branch_for_tab(tab: &er_engine::app::TabState) -> Option<String> {
     if tab.is_remote() {
         return None;
@@ -1918,11 +1858,6 @@ fn watch_branch_for_tab(tab: &er_engine::app::TabState) -> Option<String> {
     }
 }
 
-/// Checkout root + branch for the active tab when that branch is checked out
-/// (project root HEAD or a linked worktree). Returns None for remote-only tabs
-/// or tabs whose branch isn't checked out anywhere. Local PR tabs are allowed:
-/// if their head branch is checked out, the watcher attaches a checkout root
-/// so Unstaged/Staged/working-tree Branch views become available.
 fn desired_local_branch_watch(app: &App) -> Option<(String, String)> {
     let tab = app.tab();
     let branch = watch_branch_for_tab(tab)?;
@@ -1930,15 +1865,10 @@ fn desired_local_branch_watch(app: &App) -> Option<(String, String)> {
     Some((branch, root))
 }
 
-/// Branch name the active tab is reviewing (for watch refresh guard).
 fn active_tab_watched_branch(app: &App) -> Option<String> {
     watch_branch_for_tab(app.tab())
 }
 
-/// Mirror the watcher target onto the tab. Local PR tabs with a GitHub slug
-/// must not treat `desired = None` as "clear checkout": `remote_repo` makes
-/// both sides `None`, which hides Local Branch and makes Branch/PR Diff load
-/// the same `gh pr diff`.
 fn apply_watch_checkout_root(
     tab: &mut er_engine::app::TabState,
     desired: Option<(String, String)>,
@@ -1949,7 +1879,6 @@ fn apply_watch_checkout_root(
     }
 }
 
-/// Read the persisted active project's root path, if any.
 fn active_root_from_projects() -> Option<String> {
     let file = projects::load();
     let active_id = file.active_id.as_ref()?;
@@ -1960,11 +1889,6 @@ fn active_root_from_projects() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Root to open when the CWD is not a repo, which is every Finder launch.
-///
-/// The active project comes first, but only while its folder still exists:
-/// a repo that was moved or deleted would otherwise abort startup before any
-/// window appears. Falls back to the first saved project that is still on disk.
 fn startup_root_from_projects(file: &projects::ProjectsFile) -> Option<String> {
     let on_disk = |p: &&projects::ProjectRecord| {
         !p.root_path.is_empty() && std::path::Path::new(&p.root_path).is_dir()
@@ -1979,30 +1903,15 @@ fn startup_root_from_projects(file: &projects::ProjectsFile) -> Option<String> {
         .map(|p| p.root_path.clone())
 }
 
-/// Start with no repo open instead of exiting. A Finder launch with nothing to
-/// open lands here, and the front end shows its welcome so a repo can be picked.
 fn empty_app(msg: &str) -> App {
     eprintln!("{msg}; opening with no repo");
     App::new_empty()
 }
 
-/// Base cadence for the branch-base staleness probe: one `git ls-remote` a
-/// minute while origin's tip is moving.
 const PROBE_INTERVAL_SECS: u64 = 60;
 
-/// Ceiling the probe backs off to while that tip stays put.
 const PROBE_MAX_INTERVAL_SECS: u64 = 300;
 
-/// Next probe interval in seconds.
-///
-/// The probe is a network call on a loop that runs for the whole session, and a
-/// review can sit on one branch for hours. Backing off while the tip is
-/// unchanged bounds that steady-state traffic to a probe every five minutes.
-///
-/// The cost of that: once backed off, a change is only *noticed* at the next
-/// probe, so a branch that starts moving after a long idle wait is up to
-/// `PROBE_MAX_INTERVAL_SECS` away from being seen. The snap back to the base
-/// cadence happens on detection, not on the change itself.
 fn next_probe_interval_secs(current: u64, changed: bool) -> u64 {
     if changed {
         PROBE_INTERVAL_SECS

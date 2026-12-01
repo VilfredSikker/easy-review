@@ -1,8 +1,3 @@
-//! Per-file, per-lint counts compared against a baseline that may only shrink.
-//!
-//! The file format matches the desktop UI's `eslint-warning-budget.json`, so
-//! both halves of the repo read the same way: `{ file: { lint: { count } } }`.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -24,17 +19,12 @@ pub struct Entry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RatchetResult {
-    /// (file, lint) pairs above their baseline.
     pub over: Vec<Entry>,
-    /// Baseline entries whose current count is lower: the baseline must be pruned.
     pub stale: Vec<Entry>,
-    /// The baseline shrunk to the current counts, never grown.
     pub pruned: Baseline,
-    /// The current counts, growth included.
     pub current: Baseline,
 }
 
-/// Count occurrences per (file, lint).
 pub fn count_by_file_lint<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Baseline {
     let mut out = Baseline::new();
     for (file, lint) in pairs {
@@ -47,8 +37,6 @@ pub fn count_by_file_lint<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)
     out
 }
 
-/// Compare current counts with a baseline. A file cannot spend slack from
-/// another file, and a lint cannot spend slack from another lint.
 pub fn ratchet(current: &Baseline, baseline: &Baseline) -> RatchetResult {
     let mut over = Vec::new();
     let mut stale = Vec::new();

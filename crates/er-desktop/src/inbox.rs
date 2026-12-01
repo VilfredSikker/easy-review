@@ -121,15 +121,10 @@ pub struct ObservedPrState {
     pub is_my_pr: bool,
     pub check_state: Option<String>,
     pub failing_checks: Vec<String>,
-    /// Last seen head commit SHA (for push detection).
     #[serde(default)]
     pub head_oid: String,
-    /// Head SHA we already queued auto-triage for (opt-in projects only).
     #[serde(default)]
     pub triaged_head_oid: Option<String>,
-    /// Latest review state per reviewer login.
-    /// `None` means this field was missing on disk (pre-upgrade). Do not treat
-    /// that as "no reviews".
     #[serde(default)]
     pub latest_reviewer_states: Option<Vec<(String, String)>>,
 }
@@ -221,7 +216,6 @@ impl InboxState {
         self.items.retain(|i| i.read_at_ms.is_none());
     }
 
-    /// Drop named items that are already read. Unread items stay even if listed.
     pub fn clear_read_items(&mut self, ids: &[String]) {
         if ids.is_empty() {
             return;
@@ -259,7 +253,6 @@ impl InboxState {
     }
 }
 
-/// PR fields the inbox edge detector needs. Decoupled from the snapshot `PrInfo`.
 #[derive(Debug, Clone)]
 pub struct PrInboxView {
     pub number: u64,
@@ -280,7 +273,6 @@ pub struct PrTransitionCtx<'a> {
     pub repo_root: Option<String>,
 }
 
-/// GitHub notification fields the inbox mapper needs.
 #[derive(Debug, Clone)]
 pub struct InboxNotification {
     pub id: String,
@@ -430,8 +422,6 @@ fn reviewer_state_items(
     items
 }
 
-/// Disk-backed `PrInfo` skips `latest_reviewer_states`, so an empty current
-/// list is not "no reviews". Keep the last known map until a non-empty fetch.
 pub fn merge_reviewer_states(
     prev: Option<&ObservedPrState>,
     current: Vec<(String, String)>,

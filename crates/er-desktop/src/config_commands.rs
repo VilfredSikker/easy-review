@@ -1,5 +1,3 @@
-//! Desktop settings page — load/apply/save `ErConfig` (excludes diff-view fields).
-
 use er_engine::app::DiffMode;
 use er_engine::config::{
     apply_config_field, desktop_settings_snapshot, save_config, ConfigFieldValue,
@@ -23,10 +21,8 @@ pub struct GetConfigHubResponse {
     pub providers: Vec<AiProviderInfo>,
     pub review_models: er_engine::config::ReviewModelGroups,
     pub active_effort: Option<String>,
-    /// Soft validation messages from the last upsert (e.g. missing `{prompt}`).
     #[serde(default)]
     pub warnings: Vec<String>,
-    /// Known `family =` ids for the provider editor (plus empty = detect).
     pub family_options: Vec<String>,
 }
 
@@ -34,7 +30,6 @@ pub struct GetConfigHubResponse {
 #[serde(rename_all = "camelCase")]
 pub struct RefreshAiModelsResponse {
     pub providers: Vec<AiProviderInfo>,
-    /// One line per provider whose listing failed; the prior cache still applies.
     pub errors: Vec<String>,
 }
 
@@ -200,7 +195,6 @@ pub struct UninstallResult {
     pub deferred: Vec<String>,
     pub missing: Vec<String>,
     pub failed: Vec<String>,
-    /// Frontend should quit the app after a successful uninstall.
     pub should_quit: bool,
 }
 
@@ -343,11 +337,6 @@ fn hub_response(app: &er_engine::app::App) -> GetConfigHubResponse {
     hub_response_with_warnings(app, Vec::new())
 }
 
-/// The active tab's changed paths, for the importance list's per-file answers.
-///
-/// Read off the tab rather than off the working tree: the files that raise the
-/// question "why does this one have that tier" are the ones in front of the
-/// reviewer, and the tab is what holds them.
 fn changed_paths(app: &er_engine::app::App) -> Vec<String> {
     app.tab().files.iter().map(|f| f.path.clone()).collect()
 }

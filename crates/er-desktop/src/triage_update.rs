@@ -1,29 +1,14 @@
-//! What a finished review says about triage's routing call.
-//!
-//! Triage is a fast first read made before anything was reviewed, so its risk
-//! and priority files are guesses. Once a review has graded the same diff, its
-//! findings and file risks are the better answer. `triage.json` stays as the
-//! agent wrote it — the overlay is derived here, so re-running either side
-//! never leaves a stale copy of the other behind.
-
 use crate::snapshot::{FileRiskSnapshot, FlatFinding, TriagePriorityFileSnapshot};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TriageReviewUpdateSnapshot {
-    /// `high` | `med` | `low`: the highest open finding, else the highest file
-    /// risk the review assigned.
     pub approx_risk: String,
-    /// `fix` with open high findings, `check` with medium ones, else `done`.
     pub next: String,
     pub high: usize,
     pub med: usize,
     pub low: usize,
-    /// Lenses whose findings are in the review (general and experts alike),
-    /// in first-seen order.
     pub reviewed_by: Vec<String>,
-    /// Triage's priority files with the review's grade, then files the review
-    /// found something in that triage did not list, highest risk first.
     pub priority_files: Vec<TriagePriorityFileSnapshot>,
     pub created_at: String,
 }
@@ -44,8 +29,6 @@ fn higher<'a>(a: &'a str, b: &'a str) -> &'a str {
     }
 }
 
-/// `None` unless a review graded the diff triage is shown with: an overlay
-/// from an older diff would be a less precise verdict, not a more precise one.
 pub fn triage_review_update(
     review_fresh: bool,
     review_created_at: &str,

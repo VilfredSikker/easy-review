@@ -1,26 +1,3 @@
-//! Cyclomatic complexity analysis for Rust source files.
-//!
-//! The analyzer is a [`syn`] AST walker that scores every function in a
-//! file — inherent/trait methods, trait default methods, and nested `fn`
-//! items (each nested item gets its own entry and is excluded from the
-//! enclosing function's count, see below).
-//! The definition is deliberately McCabe-classic and documented so the
-//! numbers are reproducible:
-//!
-//! - base score 1 for every function;
-//! - `+1` per `if` / `else if` / `if let` (each condition, including
-//!   `else if` chains);
-//! - `+1` per `for`, `while` / `while let`, and `loop`;
-//! - `+1` per `match` arm (including the `_` arm);
-//! - `+1` per short-circuit boolean `&&` / `||`;
-//! - `?`, `async`, and `unsafe` blocks add nothing;
-//! - decisions inside closures count toward the enclosing function;
-//! - a nested `fn` item inside a function body gets its own entry and its
-//!   decisions do not count toward the outer function.
-//!
-//! Files that fail to parse are skipped (they cannot be scored); callers
-//! can detect this by comparing the returned count with expectation.
-
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
@@ -28,22 +5,14 @@ use syn::{
     ItemImpl, TraitItemFn,
 };
 
-/// Complexity of one function, with its source location for coverage lookup.
 #[derive(Debug, Clone)]
 pub struct FnComplexity {
-    /// Readable name: method names are prefixed with their impl type
-    /// (e.g. `TabState::refresh_diff`); trait defaults use the bare name.
     pub name: String,
-    /// 1-based line of the `fn` item start (used to match LCOV coverage).
     pub start_line: usize,
-    /// 1-based line of the item end (the closing brace, usually).
     pub end_line: usize,
-    /// Cyclomatic complexity per the definition above.
     pub complexity: usize,
 }
 
-/// Analyze a Rust source file and return one entry per scored function.
-/// Unparseable files yield an empty vector.
 pub fn analyze_file(source: &str) -> Vec<FnComplexity> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -56,10 +25,7 @@ pub fn analyze_file(source: &str) -> Vec<FnComplexity> {
 #[derive(Default)]
 struct Visitor {
     frames: Vec<FnComplexity>,
-    /// Indices into `frames` for function bodies currently being walked;
-    /// decision nodes bump the innermost (last) open frame.
     open: Vec<usize>,
-    /// Current impl self type name (for method display names).
     current_impl: Option<String>,
 }
 
@@ -148,8 +114,6 @@ impl<'ast> Visit<'ast> for Visitor {
     }
 }
 
-/// Best-effort human name for an impl self type (e.g. `TabState` for
-/// `impl TabState`). Falls back to `impl` for exotic self types.
 fn self_type_name(ty: &syn::Type) -> String {
     if let syn::Type::Path(p) = ty {
         if let Some(seg) = p.path.segments.last() {
@@ -162,7 +126,6 @@ fn self_type_name(ty: &syn::Type) -> String {
 mod tests {
     use super::*;
 
-    /// Score the single function in `src`; panics if there isn't exactly one.
     fn cc(src: &str) -> usize {
         let fns = analyze_file(src);
         assert_eq!(fns.len(), 1, "expected exactly one function in: {src}");

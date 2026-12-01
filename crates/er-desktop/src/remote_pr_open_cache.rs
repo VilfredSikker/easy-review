@@ -1,31 +1,9 @@
-//! Remote-only PR open cache.
-//!
-//! Remote-only projects (no local git clone) have no `pr_open_cache` (that
-//! one is keyed by a local repo root and filled by the sidebar hover
-//! prefetch). Opening a remote PR runs three `gh` network calls
-//! (`gh pr view`-metadata, `gh pr diff --repo`, commits) synchronously —
-//! the slowest open path in the app.
-//!
-//! This module adds a small in-memory cache for those inputs plus the
-//! in-flight claim set, so:
-//! - the sidebar hover prefetch (`prefetch_remote_pr_open`) warms entries
-//!   before the click, and
-//! - a cache hit opens the PR with zero `gh` calls (the tab is built via
-//!   `TabState::new_remote_with_data`, no network).
-//!
-//! Transient by design: re-fetched on every app start (remote opens are
-//! infrequent and freshness matters more than persistence here).
-//! Worst-case resident memory: LIMIT × MAX_REMOTE_DIFF_BYTES ≈ 240 MB
-//! (realistic PR diffs are <2 MB; the 20 MB guard only bounds a single
-//! pathological diff).
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use er_engine::git::CommitInfo;
 use er_engine::github::PrOverviewData;
 
-/// Everything needed to build a remote PR tab without network I/O.
 #[derive(Debug, Clone)]
 pub struct RemotePrOpenEntry {
     pub base_branch: String,
@@ -33,11 +11,7 @@ pub struct RemotePrOpenEntry {
     pub raw_diff: String,
     pub pr_data: Option<PrOverviewData>,
     pub pr_commits: Vec<CommitInfo>,
-    /// Head oid the cached diff was fetched at — the staleness baseline.
-    /// Without it an advanced head would never light the stale pill, because
-    /// the baseline is seeded from the *current* head.
     pub head_oid: Option<String>,
-    /// Monotonic LRU recency tick (see [`RemotePrOpenCache`]).
     pub last_touched: u64,
 }
 
@@ -47,7 +21,6 @@ pub type RemotePrOpenInFlight = Arc<Mutex<std::collections::HashSet<(String, Str
 const REMOTE_PR_OPEN_CACHE_LIMIT: usize = 12;
 const MAX_REMOTE_DIFF_BYTES: usize = 20_000_000;
 
-/// Look up a cached remote-PR open entry, bumping its recency on a hit.
 pub fn get_remote_pr_open_entry(
     cache: &RemotePrOpenCache,
     owner: &str,
@@ -63,8 +36,6 @@ pub fn get_remote_pr_open_entry(
     Some(entry)
 }
 
-/// Insert a fetched entry, evicting the least-recently-used entry when over
-/// the cap. Skips oversized diffs (guards the tab parse budget).
 pub fn insert_remote_pr_open_entry(
     cache: &RemotePrOpenCache,
     owner: &str,
@@ -95,8 +66,6 @@ pub fn insert_remote_pr_open_entry(
     }
 }
 
-/// Claim an in-flight prefetch slot. Returns `false` when one is already
-/// running for this PR (caller skips).
 pub fn claim_remote_pr_open(
     in_flight: &RemotePrOpenInFlight,
     owner: &str,
@@ -109,12 +78,6 @@ pub fn claim_remote_pr_open(
     guard.insert((owner.to_string(), repo.to_string(), number))
 }
 
-/// Block until an in-flight prefetch for this PR releases its claim, up to
-/// `budget`. Returns whether one was running. An open that lands mid-prefetch
-/// (an inbox dialog opens it within a second or two) would otherwise repeat
-/// the same `gh` calls in parallel. Polling rather than a condvar keeps the
-/// claim set a plain `HashSet`; the prefetch takes seconds, so 50 ms steps
-/// cost nothing noticeable.
 pub fn wait_for_remote_pr_open(
     in_flight: &RemotePrOpenInFlight,
     owner: &str,
@@ -136,7 +99,6 @@ pub fn wait_for_remote_pr_open(
     true
 }
 
-/// Release an in-flight prefetch slot (call in a `finally`-style path).
 pub fn release_remote_pr_open(
     in_flight: &RemotePrOpenInFlight,
     owner: &str,
@@ -148,8 +110,6 @@ pub fn release_remote_pr_open(
     }
 }
 
-/// Monotonic LRU tick — strictly increasing, so same-ms inserts still order
-/// correctly (wall-clock ms timestamps would tie and make eviction arbitrary).
 fn now_tick() -> u64 {
     static TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

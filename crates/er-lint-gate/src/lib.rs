@@ -1,14 +1,3 @@
-//! Clippy as a ratcheted gate (docs/adr/0038-lint-is-a-ratcheted-gate.md).
-//!
-//! Every diagnostic fails, exactly as `-D warnings` did, except the lints the
-//! workspace lists as budgeted. Those are counted per file against
-//! `clippy-warning-budget.json`: a count may not rise, and a count that falls
-//! fails until the budget is pruned, so a fix cannot leave slack behind.
-//!
-//! Clippy has no bulk suppression for errors, so the error tier has no
-//! baseline: it lands at zero, and a real problem with many existing sites is
-//! budgeted here instead.
-
 pub mod cohesion;
 pub mod diagnostics;
 pub mod ratchet;
@@ -18,17 +7,11 @@ use std::collections::HashSet;
 use diagnostics::Diagnostic;
 use ratchet::{Baseline, RatchetResult};
 
-/// What a finished clippy run means for the gate. Pure: the binary does the IO.
 #[derive(Debug)]
 pub struct Evaluation {
-    /// Diagnostics outside the budget. Any one fails the gate.
     pub failures: Vec<Diagnostic>,
-    /// Budgeted diagnostics, in stream order.
     pub budgeted: Vec<Diagnostic>,
     pub ratchet: RatchetResult,
-    /// Whether every crate was linted. An error in one crate stops its
-    /// dependents from being checked, so their budgeted counts read zero;
-    /// stale reports and baseline writes are refused until the run is whole.
     pub complete: bool,
 }
 

@@ -1,6 +1,3 @@
-//! Error-path (negative) tests for the CRAP tooling itself: invalid inputs
-//! must fail loudly, empty inputs must degrade gracefully.
-
 use std::fs;
 
 use er_crap::run;

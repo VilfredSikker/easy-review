@@ -8,23 +8,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::snapshot::GithubStatusSnapshot;
 
-/// Live GitHub status cache: keyed by `(owner, repo, pr number)`.
 type GithubStatusCache = HashMap<(String, String, u64), GithubStatusSnapshot>;
 
-/// Ticket for a status fetch, taken when the fetch starts. Tickets only grow;
-/// they number fetches within this process, so they are never persisted.
 static NEXT_FETCH_TICKET: AtomicU64 = AtomicU64::new(1);
 
-/// Take a ticket before fetching, so [`store_fetched`] can tell which of two
-/// overlapping fetches started later.
 pub fn begin_fetch() -> u64 {
     NEXT_FETCH_TICKET.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Store a fetched status unless the entry already holds one from a fetch
-/// that started later. Without this, a background fetch that began before a
-/// PR action and finished after it would put the pre-action state back on
-/// the card. Returns whether the entry was stored.
 pub fn store_fetched(
     cache: &Mutex<GithubStatusCache>,
     key: (String, String, u64),
@@ -42,10 +33,6 @@ pub fn store_fetched(
     true
 }
 
-/// Version 2: entries carry PR metadata (opened time, review requests, commit
-/// count, check timings). A version-1 entry would load with those empty and
-/// show "0 commits" and no durations until the first refetch, so it is
-/// dropped instead.
 const GH_STATUS_CACHE_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,9 +41,6 @@ struct PersistedGhStatusFile {
     entries: Vec<PersistedGhStatusEntry>,
 }
 
-/// A `HashMap` with a tuple key can't serialize to a JSON object (keys must be
-/// strings), so each entry is persisted as a flat `{ key, entry }` record where
-/// `key` serializes as a JSON array. The map is rebuilt from these records on load.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedGhStatusEntry {
     key: (String, String, u64),
@@ -68,9 +52,6 @@ fn gh_status_cache_path() -> Option<PathBuf> {
     Some(dir.join("gh-status-cache.json"))
 }
 
-/// Build the persisted records from the live cache. Pure (no I/O, no locks) so
-/// the serialisation logic is testable. Status snapshots are small, so no size
-/// guard is applied — every entry is persisted.
 fn build_persisted_entries(cache: &GithubStatusCache) -> Vec<PersistedGhStatusEntry> {
     cache
         .iter()
@@ -81,8 +62,6 @@ fn build_persisted_entries(cache: &GithubStatusCache) -> Vec<PersistedGhStatusEn
         .collect()
 }
 
-/// Parse persisted JSON into the live cache map. Pure (no I/O) so the version
-/// gate is testable. A wrong/missing version yields `None` (treated as no cache).
 fn parse_persisted(content: &str) -> Option<GithubStatusCache> {
     let parsed: PersistedGhStatusFile = serde_json::from_str(content).ok()?;
     if parsed.version != GH_STATUS_CACHE_SCHEMA_VERSION {
@@ -97,8 +76,6 @@ fn parse_persisted(content: &str) -> Option<GithubStatusCache> {
     )
 }
 
-/// Load the persisted GitHub-status cache. Missing file, version mismatch, or a
-/// corrupt file all yield `Ok(None)` so a bad file never crashes startup.
 pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
     let Some(path) = gh_status_cache_path() else {
         return Ok(None);
@@ -110,8 +87,6 @@ pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
     Ok(parse_persisted(&content))
 }
 
-/// Persist the GitHub-status cache. Writes atomically via a tmp file + rename.
-/// Best-effort: failures are silent.
 pub fn save_persisted_gh_status_cache(cache: &Arc<Mutex<GithubStatusCache>>) {
     let Some(path) = gh_status_cache_path() else {
         return;
@@ -129,19 +104,6 @@ pub fn save_persisted_gh_status_cache(cache: &Arc<Mutex<GithubStatusCache>>) {
     }
 }
 
-/// Drop every entry whose key is not in `keep`. The (owner, repo) comparison is
-///
-/// case-insensitive: cache keys preserve the casing of the URL a PR was opened
-/// with (`tab.remote_repo` is built from the raw `PrRef`), whereas `keep` is
-/// derived from `project.remote`, which is always lowercased at registration
-/// (`normalize_remote_slug`). GitHub treats owner/repo case-insensitively, so
-/// the lowercased pair is the canonical PR identity — without this folding, a PR
-/// opened via a mixed-case URL would be evicted on every restart. `keep` MUST
-/// therefore contain lowercased (owner, repo) tuples (the PR number is exact).
-///
-/// Intended for startup pruning: callers build `keep` from each project's saved
-/// PRs plus its top-10 recently opened PRs, so entries for deleted or long-idle
-/// PRs age out automatically.
 pub fn prune_gh_status_cache(map: &mut GithubStatusCache, keep: &HashSet<(String, String, u64)>) {
     map.retain(|(owner, repo, number), _| {
         keep.contains(&(
@@ -152,16 +114,6 @@ pub fn prune_gh_status_cache(map: &mut GithubStatusCache, keep: &HashSet<(String
     });
 }
 
-/// True only when `last_updated` parses as a u64 epoch-seconds string AND is
-///
-/// less than `ttl_secs` old relative to `now_secs`. Fails open — `None`,
-/// non-numeric, or any other unparseable value returns `false` (= "stale, go
-/// fetch"), never panics, never silently treats unknown freshness as fresh.
-///
-/// `now_secs.saturating_sub(parsed)` means a `last_updated` that is in the
-/// future (clock skew) reads as age 0, i.e. "fresh" — both sides come from
-/// `SystemTime::now()` on the same machine, so this is intentionally
-/// permissive rather than a correctness gap worth guarding against here.
 pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64) -> bool {
     let Some(raw) = last_updated else {
         return false;
@@ -172,13 +124,6 @@ pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64)
     now_secs.saturating_sub(parsed) < ttl_secs
 }
 
-/// Current time as epoch seconds, in the same format `fetch_github_status`
-///
-/// writes to `GithubStatusSnapshot.last_updated` (`commands.rs:642-645`).
-/// `now_secs` is a parameter on `status_is_fresh` (not called internally) so
-/// callers can pass a fixed value in tests; this just centralizes the
-/// `SystemTime` boilerplate for the two real call sites (`kick_active_gh_status`
-/// and the 30s background `gh_status` loop).
 pub fn now_epoch_secs() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()

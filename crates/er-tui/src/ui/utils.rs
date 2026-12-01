@@ -1,13 +1,7 @@
-/// Returns a horizontal rule string of `width` dashes, capped at 300 to prevent
-/// pathological allocations on very wide terminals.
 pub fn horizontal_rule(width: usize) -> String {
     "\u{2500}".repeat(width.min(300))
 }
 
-/// Simple word-wrap helper.
-/// Uses `chars().count()` for the width check so multi-byte UTF-8 strings
-/// are measured in characters, not bytes.
-/// Preserves leading whitespace on the first segment of each line.
 pub fn word_wrap(text: &str, max_width: usize) -> Vec<String> {
     if max_width == 0 {
         return vec![text.to_string()];
@@ -63,8 +57,6 @@ pub fn word_wrap(text: &str, max_width: usize) -> Vec<String> {
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
-/// Calculate a centered rectangle within an area.
-/// Shared utility used by overlay and settings popups.
 pub fn centered_rect(width: u16, height: u16, r: Rect) -> Rect {
     let vertical = Layout::default()
         .direction(Direction::Vertical)

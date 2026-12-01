@@ -1,12 +1,3 @@
-//! Per-line commit attribution ("Mark lines") for the active view's diff.
-//!
-//! This is a lazy command rather than snapshot data: blame is a git shell-out
-//! per file, so it runs only for files the user asks about, off the App lock
-//! (ADR 0015/0032), and is kept out of the snapshot payload and its content
-//! revision. Results are cached per file `cache_key` (ADR 0013) plus the
-//! resolved range oids, so a rebase that keeps a file's hunks byte-identical
-//! still re-attributes it.
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
@@ -19,7 +10,6 @@ use tauri::State;
 
 use super::AppState;
 
-/// Bounds memory across long sessions; one entry is one file of one range.
 const CACHE_CAP: usize = 256;
 
 pub type LineCommitsCache = Arc<Mutex<LineCommitsLru>>;
@@ -32,7 +22,6 @@ struct CacheKey {
     working_tree: bool,
     path: String,
     old_path: Option<String>,
-    /// The file's `FileSnapshot.cache_key`.
     hunks_key: String,
 }
 
@@ -62,28 +51,27 @@ impl LineCommitsLru {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct LineCommits {
     pub path: String,
-    /// Echoed so the frontend can drop a reply for hunks it no longer shows.
     pub cache_key: String,
-    /// Why this view cannot be attributed; `None` when it was.
     pub unavailable: Option<String>,
     #[serde(flatten)]
     pub attribution: LineAttribution,
 }
 
-/// Where the diff's lines come from, resolved from the tab under the lock so
-/// the git work after it never needs the lock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Source {
-    /// `git diff <base>...<head>`.
     Range {
         root: String,
         base: String,
         head: String,
     },
-    /// A checked-out branch diffed with its working tree against the base.
-    WorkingTree { root: String, base: String },
-    /// One commit (History).
-    Commit { root: String, sha: String },
+    WorkingTree {
+        root: String,
+        base: String,
+    },
+    Commit {
+        root: String,
+        sha: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,9 +84,6 @@ const REMOTE_REASON: &str = "Remote PR tabs have no local commits to attribute l
 const UNCOMMITTED_REASON: &str =
     "Unstaged and staged changes are not committed yet. Switch to the branch view.";
 
-/// Mirror of how each view fetches its diff (`TabState::fetch_tab_raw_diff`
-/// and the branch-scope preload), so blame reads the same two trees the diff
-/// compared. `Err` is a reason to show the user, not a failure.
 fn resolve(tab: &TabState, path: &str) -> Result<Target, String> {
     if tab.is_remote() {
         return Err(REMOTE_REASON.into());
@@ -173,7 +158,6 @@ fn branch_source(tab: &TabState) -> Result<Source, String> {
     })
 }
 
-/// The git half: resolve oids, then hit the cache or blame.
 fn attribute(
     cache: &LineCommitsCache,
     target: &Target,
@@ -251,8 +235,6 @@ fn line_commits_for(
     })
 }
 
-/// Which commit introduced (or removed) each changed line of `path` in the
-/// active view. `cache_key` is the file's `FileSnapshot.cache_key`.
 #[tauri::command]
 pub async fn line_commits(
     path: String,

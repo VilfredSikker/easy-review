@@ -12,13 +12,11 @@ pub struct Theme {
     )]
     pub name: String,
 
-    /// Canvas beneath the app frame — one step deeper than `bg`.
     pub ground: Color,
     pub bg: Color,
     pub surface: Color,
     pub panel: Color,
     pub border: Color,
-    /// Hairline divider, fainter than `border`.
     pub line: Color,
 
     pub text: Color,
@@ -67,13 +65,9 @@ pub struct Theme {
     )]
     pub syntect_theme: String,
 
-    /// Categorical series for per-commit marks; the accent ladder, so it
-    /// follows every theme without new hex.
     pub commit_series: [Color; 6],
 }
 
-/// Raw role tokens for one theme. Hex strings mirror `theme-tokens.js`.
-/// `line2` may carry an 8-digit alpha suffix (e.g. `ffffff26`).
 struct Tokens {
     name: &'static str,
     bg: &'static str,
@@ -106,7 +100,6 @@ fn hex(s: &str) -> Rgb {
     (r, g, b)
 }
 
-/// Parse a hex color with optional 8-digit alpha; returns (rgb, alpha 0..1).
 fn hexa(s: &str) -> (Rgb, f32) {
     let trimmed = s.trim_start_matches('#');
     let a = if trimmed.len() >= 8 {
@@ -125,13 +118,11 @@ const fn col(rgb: Rgb) -> Color {
     Color::Rgb(rgb.0, rgb.1, rgb.2)
 }
 
-/// Composite `fg` at opacity `a` over opaque `bg`.
 fn over(fg: Rgb, a: f32, bg: Rgb) -> Rgb {
     let f = |x: u8, y: u8| f32::from(y).mul_add(1.0 - a, f32::from(x) * a).round() as u8;
     (f(fg.0, bg.0), f(fg.1, bg.1), f(fg.2, bg.2))
 }
 
-/// Linear blend; t=0 → a, t=1 → b.
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let f = |x: u8, y: u8| {
         (f32::from(y) - f32::from(x))
@@ -141,14 +132,10 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     (f(a.0, b.0), f(a.1, b.1), f(a.2, b.2))
 }
 
-/// Ground recedes from the canvas toward black (barely on light palettes) and
-/// the hairline is the border pulled back toward the canvas — derived, not
-/// authored per theme (ADR 0030). Keep in step with `themes.ts`.
 const GROUND_DEPTH_DARK: f32 = 0.5;
 const GROUND_DEPTH_LIGHT: f32 = 0.065;
 const HAIRLINE_STRENGTH: f32 = 0.55;
 
-/// Tokens carry no light flag, so lightness is read off the canvas itself.
 fn is_light(bg: Rgb) -> bool {
     u16::from(bg.0) + u16::from(bg.1) + u16::from(bg.2) > 384
 }
@@ -310,7 +297,6 @@ pub fn available_themes() -> Vec<&'static str> {
     ]
 }
 
-/// Graphite — neutral near-black. The signature default.
 pub fn graphite() -> Theme {
     build(&Tokens {
         name: "graphite",
@@ -335,7 +321,6 @@ pub fn graphite() -> Theme {
     })
 }
 
-/// Slate — cool blue-grey. Calm, high legibility.
 pub fn slate() -> Theme {
     build(&Tokens {
         name: "slate",
@@ -360,7 +345,6 @@ pub fn slate() -> Theme {
     })
 }
 
-/// Midnight — deep indigo. Keeps the loved Tokyo palette for semantics.
 pub fn midnight() -> Theme {
     build(&Tokens {
         name: "midnight",
@@ -385,7 +369,6 @@ pub fn midnight() -> Theme {
     })
 }
 
-/// Ember — warm charcoal. Easy on the eyes at night.
 pub fn ember() -> Theme {
     build(&Tokens {
         name: "ember",
@@ -410,7 +393,6 @@ pub fn ember() -> Theme {
     })
 }
 
-/// Paper — a genuinely warm white, no blue cast.
 pub fn paper() -> Theme {
     build(&Tokens {
         name: "paper",
@@ -435,7 +417,6 @@ pub fn paper() -> Theme {
     })
 }
 
-/// Daylight — crisp cool light, kept high-contrast.
 pub fn daylight() -> Theme {
     build(&Tokens {
         name: "daylight",
@@ -460,7 +441,6 @@ pub fn daylight() -> Theme {
     })
 }
 
-/// Contrast Dark — pure black, AAA text, vivid semantics.
 pub fn contrast_dark() -> Theme {
     build(&Tokens {
         name: "contrast-dark",
@@ -485,7 +465,6 @@ pub fn contrast_dark() -> Theme {
     })
 }
 
-/// Contrast Light — pure white, near-black ink, AAA.
 pub fn contrast_light() -> Theme {
     build(&Tokens {
         name: "contrast-light",

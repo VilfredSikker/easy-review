@@ -1,17 +1,9 @@
-//! Native OS notifications for inbox events.
-//!
-//! macOS posts through `UNUserNotificationCenter` so banners still appear while
-//! Easy Review is focused. Other platforms use `tauri-plugin-notification`
-//! from `commands.rs`.
-
 use tauri::AppHandle;
 
 pub fn initialize(app: &AppHandle) {
     imp::initialize(app);
 }
 
-/// Queue a banner. Returns `false` when this process cannot deliver (no app
-/// bundle, or the platform backend refused the request).
 #[cfg(target_os = "macos")]
 pub fn show(title: &str, body: &str) -> bool {
     imp::show(title, body)
@@ -40,8 +32,6 @@ mod imp {
     static DELEGATE: OnceLock<Retained<ErInboxNotificationDelegate>> = OnceLock::new();
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-    /// `UNUserNotificationCenter` aborts if `NSBundle` has no identifier, which
-    /// is the case for `tauri-dev` and `cargo test` binaries.
     fn is_bundled() -> bool {
         NSBundle::mainBundle().bundleIdentifier().is_some()
     }

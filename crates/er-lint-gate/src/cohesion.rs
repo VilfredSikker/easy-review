@@ -1,19 +1,3 @@
-//! `er::impl_cohesion` — an inherent `impl` block that is several types in one.
-//!
-//! The Rust counterpart of desktop-ui's `class-cohesion` rule (LCOM4). Methods
-//! that take `self` are nodes; two are joined when one reaches the other, or
-//! a field the other touches, through `self` (`self.x`, `self.m()`,
-//! `Self::m(..)`). Each connected group never touches another group's state
-//! or methods, so it could be its own type.
-//!
-//! Associated functions (no receiver) are left out: constructors initialise
-//! every field, which would join every group. Trait impls are skipped, since
-//! their methods answer to the trait, and so is `#[cfg(test)]` code.
-//!
-//! `syn` does not parse macro bodies, so `self.x` inside `format!` or
-//! `matches!` is read from the macro's tokens; missing it would split groups
-//! that do share state.
-
 use std::collections::{HashMap, HashSet};
 
 use proc_macro2::{TokenStream, TokenTree};
@@ -21,7 +5,6 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{ExprField, ExprMethodCall, ExprPath, ImplItem, Item, ItemImpl, Macro, Member};
 
-/// The code the gate reports and budgets these findings under.
 pub const CODE: &str = "er::impl_cohesion";
 
 #[derive(Debug, Clone, Copy)]
@@ -36,7 +19,6 @@ pub struct Finding {
     pub message: String,
 }
 
-/// Findings for one source file. A file that does not parse yields none.
 pub fn impl_cohesion(source: &str, opts: Options) -> Vec<Finding> {
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
@@ -55,9 +37,6 @@ fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// An impl under an attribute macro (`#[tool_router]`) is shaped by that
-/// macro's contract, the way a trait impl is: each method is an independent
-/// handler by design.
 fn has_attribute_macro(attrs: &[syn::Attribute]) -> bool {
     const BUILTIN: &[&str] = &["cfg", "cfg_attr", "allow", "expect", "warn", "deny", "doc"];
     attrs
@@ -87,7 +66,6 @@ fn check_items(items: &[Item], opts: Options, out: &mut Vec<Finding>) {
     }
 }
 
-/// Names reached through `self` / `Self` in one method body.
 #[derive(Default)]
 struct SelfUses(HashSet<String>);
 
@@ -125,7 +103,6 @@ impl<'ast> Visit<'ast> for SelfUses {
     }
 }
 
-/// `self . name` and `Self :: name` sequences in a macro's tokens.
 fn scan_tokens(tokens: TokenStream, out: &mut HashSet<String>) {
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tree) in trees.iter().enumerate() {

@@ -224,7 +224,6 @@ pub fn status_resolved() -> Style {
     Style::default().fg(GREEN()).add_modifier(Modifier::BOLD)
 }
 
-/// Risk dot styles
 pub fn risk_high() -> Style {
     Style::default().fg(RED()).add_modifier(Modifier::BOLD)
 }
@@ -237,7 +236,6 @@ pub fn risk_low() -> Style {
     Style::default().fg(YELLOW())
 }
 
-/// Line cursor styles — brighter bg to show selected line
 pub fn line_cursor() -> Style {
     Style::default().fg(TEXT()).bg(LINE_CURSOR_BG())
 }
@@ -250,27 +248,22 @@ pub fn line_cursor_del() -> Style {
     Style::default().fg(DEL_TEXT()).bg(LINE_CURSOR_BG())
 }
 
-/// Stale warning style
 pub fn stale_style() -> Style {
     Style::default().fg(STALE())
 }
 
-/// Watched file content line style
 pub fn watched_line_style() -> Style {
     Style::default().fg(TEXT()).bg(WATCHED_BG())
 }
 
-/// Watched file gutter style
 pub fn watched_gutter_style() -> Style {
     Style::default().fg(DIM()).bg(WATCHED_BG())
 }
 
-/// Focused pane border in split diff view
 pub fn split_border_focused() -> Style {
     Style::default().fg(BLUE())
 }
 
-/// Inactive pane border in split diff view
 pub fn split_border_inactive() -> Style {
     Style::default().fg(BORDER())
 }
