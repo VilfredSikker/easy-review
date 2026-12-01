@@ -17,8 +17,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Build a small hunk for the otherwise hunk-less fixture files so the
-// continuous-scroll story has real content for all three files.
 function makeHunk(label: string, startLine: number): HunkSnapshot {
   const lines: LineSnapshot[] = [
     { old_num: startLine, new_num: startLine, kind: "context", text: `// ${label} — context`, spans: [{ text: `// ${label} — context`, color: "" }] },

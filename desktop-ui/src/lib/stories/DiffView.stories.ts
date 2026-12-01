@@ -190,8 +190,6 @@ export const LongLinesHorizontalScroll: Story = {
 export const SplitWithThreads: Story = {
   args: (() => {
     const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
-    // Attach an extra thread targeted at an `add` line in the first hunk so it
-    // visibly renders between two split rows.
     const firstFile = snap.files[0];
     if (firstFile && firstFile.hunks[0]) {
       firstFile.hunks[0].threads = [

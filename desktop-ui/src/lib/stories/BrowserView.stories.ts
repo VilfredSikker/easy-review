@@ -4,8 +4,6 @@ import { app } from "$lib/stores/app.svelte";
 import type { UiAnnotation } from "$lib/types";
 import { diagramPresetsFixture } from "./fixtures";
 
-// Minimal HTML loaded into the iframe so the stories render something visible
-// without depending on a running dev server.
 const SAMPLE_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`
 <!doctype html>
 <html><head><title>Sample</title>
@@ -35,7 +33,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
-  // Force a snapshot shaped just enough for the overlay/right-panel to render.
   app.snapshot = {
     mode: "branch",
     branch: "demo",

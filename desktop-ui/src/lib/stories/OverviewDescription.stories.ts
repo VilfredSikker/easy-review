@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import OverviewDescription from "$lib/components/overview/OverviewDescription.svelte";
 
-// Stands in for the backend's authenticated attachment fetch.
 const screenshot =
   "data:image/svg+xml;utf8," +
   encodeURIComponent(

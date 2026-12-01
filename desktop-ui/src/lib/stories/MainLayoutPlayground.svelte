@@ -56,7 +56,6 @@
     mockTerminal = true,
   }: Props = $props();
 
-  // ── inbox fixture items ───────────────────────────────────────────────────
   const inboxFixture: InboxItemSnapshot[] = [
     {
       id: "inbox-1",
@@ -111,7 +110,6 @@
   };
   const tourEmpty = $derived(shellState === "tour-empty");
 
-  // ── seed global store ────────────────────────────────────────────────────
   $effect(() => {
     const activeInbox = inboxOpen ? inboxFixture : [];
     app.snapshot = {
@@ -127,12 +125,10 @@
     };
   });
 
-  // ── sync terminal store to prop ──────────────────────────────────────────
   $effect(() => {
     terminal.open = terminalOpen;
   });
 
-  // ── right panel resize plumbing (mirrors App.svelte) ────────────────────
   const RIGHT_PANEL_DEFAULT = 340;
   const rightPanelWidth = $state(RIGHT_PANEL_DEFAULT);
   let rightPanelCollapsed = $derived(rightRail === "collapsed");
@@ -145,7 +141,6 @@
     // no-op in playground — use Storybook Controls to change rightRail
   }
 
-  // ── toast control bar ────────────────────────────────────────────────────
   function fireSuccessToast() {
     app.showToast("success", "Changes committed to show-experiment-params.");
   }
@@ -173,21 +168,17 @@
 </script>
 
 <div class="h-screen flex flex-col bg-ink-900 text-ink-50 overflow-hidden">
-  <!-- Tab strip -->
   <TabStrip
     showToolbar={true}
     onToggleRightCollapse={onCollapseToggle}
     rightCollapsed={rightPanelCollapsed}
   />
 
-  <!-- Body row -->
   <div class="flex-1 flex min-h-0 relative">
-    <!-- Left sidebar -->
     {#if leftRail !== "hidden"}
       <LeftSidebar collapsed={leftRail === "collapsed"} />
     {/if}
 
-    <!-- Review window: top bar, view bar and banners over the page (mirrors App.svelte) -->
     <div class="flex-1 flex flex-col min-w-0 min-h-0">
       <TopBar />
       <ViewBar />
@@ -204,7 +195,6 @@
           {/if}
         </main>
 
-        <!-- Right panel / collapsed rail -->
         {#if rightRail === "expanded"}
           <RightPanel
             ai={app.snapshot?.ai ?? null}
@@ -223,11 +213,9 @@
     </div>
   </div>
 
-  <!-- Terminal drawer -->
   {#if terminalOpen}
     <div class="relative border-t border-hairline bg-ink-900 shrink-0" style="height: 240px">
       {#if mockTerminal}
-        <!-- Visual stand-in: avoids Tauri invoke/listen calls that throw in Storybook -->
         <div class="w-full h-full flex flex-col bg-ink-870 overflow-hidden">
           <div class="h-6 shrink-0 border-b border-hairline bg-ink-800 flex items-center gap-2 px-2 text-[11px] font-mono text-fg-3">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0">
@@ -266,10 +254,8 @@
     </div>
   {/if}
 
-  <!-- Toast stack -->
   <Toast toasts={app.toasts} />
 
-  <!-- Floating toast control bar (bottom-left, fixed) -->
   <div class="fixed bottom-4 left-4 z-50 flex items-center gap-1.5 bg-ink-800/90 backdrop-blur-sm border border-hairline rounded-lg px-2 py-1.5 shadow-lg">
     <span class="text-[10px] text-muted font-mono mr-1">Toasts:</span>
     <button
