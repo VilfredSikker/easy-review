@@ -127,6 +127,28 @@ fn the_browser_annotation_writes_land_in_the_view_bucket_never_the_pr_bucket() {
     });
 }
 
+/// A row's screenshot reads back through the tab, from the view bucket the
+/// row is in, on a tab whose PR bucket is another directory.
+#[test]
+fn a_rows_screenshot_reads_back_from_the_tabs_view_bucket() {
+    with_storage(|dir| {
+        let (state, (key, _)) = branch_view_of_a_pr(dir);
+        let painted = view(&state, key);
+        let added = send(&state, "add_ui_annotation", add(key, painted, "ui-1", "/a"));
+        assert!(added.is_ok(), "{added:?}");
+        let (_, rows) = fetched(&state, key);
+        let path = row(&rows, "ui-1").screenshot_path.clone().expect("a path");
+
+        let tab = er_service::wire_tab_key(key);
+        let read = crate::resources::fetch(&state, ResourceKey::AnnotationScreenshot { tab, path })
+            .unwrap_or_else(|e| panic!("the screenshot did not read: {e:?}"));
+        match read.value {
+            Resource::AnnotationScreenshot(shot) => assert_eq!(shot.data_url, SHOT),
+            other => panic!("not a screenshot: {other:?}"),
+        }
+    });
+}
+
 /// Each write answers, moves `ui_annotations(tab)` to
 /// the version its `Ack` names, and leaves the rows and files it should, as
 /// the `ui_annotations(tab)` fetch and the view bucket show them.

@@ -7,7 +7,6 @@
 //! (ADR 0067). Every module here takes `DesktopState`.
 
 pub mod ai_asks;
-mod annotation_review;
 pub mod annotation_writes;
 pub mod annotations;
 pub mod arena;

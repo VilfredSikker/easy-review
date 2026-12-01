@@ -58,7 +58,8 @@ actor and one app registry, each started on first use.
   discovering settings itself, and from starting a thread. Three threads are
   allowed, each a reader: the watched-file reader (`service/watched.rs`), which
   the scan holds to the service's watched-file reads
-  (`crates/er-service/src/front_end/watched.rs`); the PR probe
+  (`crates/er-service/src/front_end/watched.rs`) and which reads the selected
+  file's text with its snapshot diff, so a draw reads no file; the PR probe
   (`service/pr_probe.rs`), whose calls `github_tests` checks; and the
   background update check `main.rs` starts from `update.rs`, whose result the
   loop reads without waiting. A test holds a load on a gated git port and
@@ -76,6 +77,22 @@ actor and one app registry, each started on first use.
   push. A `use` that renames a name the guard holds is refused, so an alias
   cannot hide a write. The same walk fails on any path that says an area is
   not on this build, so no key, hub row or panel falls back to one.
+- The TUI takes a few effects that are neither a sidecar, git nor GitHub
+  write, nor a watched read, and the guards above allow each:
+  - `os_launch::copy_to_clipboard` and `open_editor`: an OS hand-off at the
+    key press that touches no sidecar, git or GitHub state.
+  - `os_launch::open_pr`: `gh pr view --web` through the GitHub port, on a
+    thread er-service starts, so the key never waits on starting `gh`. The
+    key notifies at once, and a failed start shows no error.
+  - `dir_browse::read_directory`: a bounded local listing for the open
+    picker.
+  - `copy_text::review_json` and `questions_json`: copy the stored bytes and
+    write nothing.
+  - `init_cli_path`, `store_audit` and the start-up port reads
+    (`startup::plan`'s git and `gh` reads): process start-up, before
+    the loop runs. After that the TUI holds the git and GitHub ports alone,
+    for the watched reader, the PR probe and the browser open, and calls no
+    `ServiceHost::ports()`.
 - The TUI and the desktop each run a settings actor over one `config.toml`,
   as the two processes did before; ADR 0005's rule against a reload that
   overwrites live config still holds.

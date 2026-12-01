@@ -17,8 +17,8 @@ use er_service::headless::sidecar_summary::{
     list_repo_pr_artifacts, present_kinds, summarize_pr_sidecars,
 };
 use er_service::headless::{
-    artifact_specs_for_dir, gh_pr_prod_diff_stats, prepare_review_kit, upload_pr_artifacts,
-    with_gh_sentence, Ports, ProdDiffStats, SidecarKind, UploadArtifactsRequest,
+    self, artifact_specs_for_dir, gh_pr_prod_diff_stats, prepare_review_kit, upload_pr_artifacts,
+    Ports, ProdDiffStats, SidecarKind, UploadArtifactsRequest,
 };
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -303,10 +303,6 @@ fn query_repo_args(target: &PrRefFields) -> (Option<&str>, Option<&str>) {
     (None, target.project_id.as_deref())
 }
 
-fn fetch_pr_title(ports: &Ports, owner: &str, repo: &str, number: u64) -> Option<String> {
-    ports.github.pr_title(owner, repo, number).ok().flatten()
-}
-
 fn pinned_sidecar_json(
     entry: &SavedPrEntry,
     summary: &er_service::headless::sidecar_summary::PrSidecarSummary,
@@ -335,12 +331,7 @@ async fn load_queue(
         let owner = owner.clone();
         let name = name.clone();
         let ports = ports.clone();
-        move || {
-            ports
-                .github
-                .pr_list_queue(&owner, &name, "open", 100)
-                .map_err(|error| with_gh_sentence("gh pr list failed", error))
-        }
+        move || headless::open_queue(&ports, &owner, &name, 100)
     })
     .await
     .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -396,10 +387,7 @@ async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], 
             (
                 number,
                 tokio::task::spawn_blocking(move || {
-                    ports
-                        .github
-                        .pr_checks_state_remote(&owner, &repo, number)
-                        .unwrap_or("unknown")
+                    headless::checks_state(&ports, &owner, &repo, number)
                 }),
             )
         })
@@ -602,10 +590,7 @@ async fn filter_addressed(
         let number = pr.number;
         let ports = ports.clone();
         let summary = tokio::task::spawn_blocking(move || {
-            ports
-                .github
-                .pr_thread_addressing_remote(&owner_c, &name_c, number)
-                .unwrap_or_default()
+            headless::thread_addressing(&ports, &owner_c, &name_c, number)
         })
         .await
         .unwrap_or_default();
@@ -644,9 +629,7 @@ async fn query_cross_repo(
         let project_name = project.name.clone();
         list_jobs.push((project_name, owner.clone(), name.clone(), {
             let ports = ports.clone();
-            tokio::task::spawn_blocking(move || {
-                ports.github.pr_list_queue(&owner, &name, "open", 50)
-            })
+            tokio::task::spawn_blocking(move || headless::open_queue(&ports, &owner, &name, 50))
         }));
     }
     for (project_name, owner, name, handle) in list_jobs {
@@ -1260,7 +1243,7 @@ impl ErMcp {
         let result = tokio::task::spawn_blocking(move || {
             let title = title_arg
                 .filter(|t| !t.trim().is_empty())
-                .or_else(|| fetch_pr_title(&ports, &owner, &name, number))
+                .or_else(|| headless::pr_title(&ports, &owner, &name, number))
                 .unwrap_or_default();
             let (project_id, project_name, pinned) = projects_owner::pin_pr_for_mcp(
                 project_id_arg.as_deref(),

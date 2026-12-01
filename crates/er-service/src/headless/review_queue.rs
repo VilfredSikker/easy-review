@@ -5,7 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use er_github::{parse_github_updated_at, QueuePr, ThreadAddressingSummary};
+use er_github::parse_github_updated_at;
+pub use er_github::QueuePr;
 
 /// Why a PR sits where it does in the queue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,7 +70,7 @@ impl ReviewStatus {
 }
 
 /// Classify a PR's review/workflow status from GitHub fields.
-pub fn classify_status(pr: &QueuePr) -> ReviewStatus {
+fn classify_status(pr: &QueuePr) -> ReviewStatus {
     let state = pr.state.to_ascii_uppercase();
     if state == "MERGED" || state == "CLOSED" {
         return ReviewStatus::Inactive;
@@ -118,7 +119,7 @@ fn size_lines(pr: &QueuePr) -> u64 {
         .unwrap_or_else(|| pr.additions.saturating_add(pr.deletions))
 }
 
-pub const fn size_bucket(lines: u64) -> SizeBucket {
+const fn size_bucket(lines: u64) -> SizeBucket {
     match lines {
         0..=20 => SizeBucket::Xsmall,
         21..=80 => SizeBucket::Small,
@@ -263,7 +264,7 @@ fn is_open_non_draft(pr: &QueuePr) -> bool {
 }
 
 /// True when the authenticated user still owes a review on this PR.
-pub fn is_review_debt(pr: &QueuePr) -> bool {
+fn is_review_debt(pr: &QueuePr) -> bool {
     if !is_open_non_draft(pr) {
         return false;
     }
@@ -295,7 +296,7 @@ pub fn filter_review_debt(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
 }
 
 /// Age of a PR's `updated_at` in whole days, relative to `now_epoch_secs`.
-pub fn age_days(pr: &QueuePr, now_epoch_secs: i64) -> Option<u64> {
+fn age_days(pr: &QueuePr, now_epoch_secs: i64) -> Option<u64> {
     let updated = parse_github_updated_at(&pr.updated_at)?;
     let age = now_epoch_secs.saturating_sub(updated);
     if age < 0 {
@@ -306,7 +307,7 @@ pub fn age_days(pr: &QueuePr, now_epoch_secs: i64) -> Option<u64> {
 }
 
 /// True when the PR has had no GitHub activity for at least `days`.
-pub fn is_stale(pr: &QueuePr, days: u64, now_epoch_secs: i64) -> bool {
+fn is_stale(pr: &QueuePr, days: u64, now_epoch_secs: i64) -> bool {
     is_open_non_draft(pr) && age_days(pr, now_epoch_secs).is_some_and(|age| age >= days)
 }
 
@@ -334,7 +335,7 @@ pub fn filter_stale(
 }
 
 /// Merge conflicts or dirty merge state.
-pub fn has_merge_conflicts(pr: &QueuePr) -> bool {
+fn has_merge_conflicts(pr: &QueuePr) -> bool {
     let mergeable = pr.mergeable.as_deref().unwrap_or("").to_ascii_uppercase();
     let mss = pr
         .merge_state_status
@@ -345,7 +346,7 @@ pub fn has_merge_conflicts(pr: &QueuePr) -> bool {
 }
 
 /// GitHub reports merge state blocked (often CI / review gates).
-pub fn is_merge_state_blocked(pr: &QueuePr) -> bool {
+fn is_merge_state_blocked(pr: &QueuePr) -> bool {
     pr.merge_state_status
         .as_deref()
         .unwrap_or("")
@@ -353,7 +354,7 @@ pub fn is_merge_state_blocked(pr: &QueuePr) -> bool {
 }
 
 /// Conflicts, failing CI (when known), or mergeStateStatus=BLOCKED.
-pub fn is_blocked(pr: &QueuePr) -> bool {
+fn is_blocked(pr: &QueuePr) -> bool {
     if !is_open_non_draft(pr) {
         return false;
     }

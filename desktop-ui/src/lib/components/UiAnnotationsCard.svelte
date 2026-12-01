@@ -46,7 +46,9 @@
           thumbs[path] = dataUrl;
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        requestedScreenshots.delete(path);
+      });
   }
 
   $effect(() => {

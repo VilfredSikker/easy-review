@@ -63,8 +63,8 @@ pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
     if root.is_empty() {
         return None;
     }
-    let (owner, repo) =
-        er_service::front_end::github::get_repo_info(&*state.ports.git, &root).ok()?;
+    let ports = &state.ports;
+    let (owner, repo) = ports.github.get_repo_info(&*ports.git, &root).ok()?;
     Some((format!("{owner}/{repo}"), number))
 }
 

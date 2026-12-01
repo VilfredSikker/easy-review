@@ -11,7 +11,7 @@ use er_service::front_end::github::PrOverviewData;
 use er_service::front_end::tab_identity::DiffMode;
 use std::collections::HashMap;
 use tui_textarea::TextArea;
-use watched::SnapshotDiff;
+use watched::{SnapshotDiff, WatchedContent};
 
 pub struct Screen<'a> {
     pub chrome: Chrome<'a>,
@@ -97,13 +97,14 @@ pub struct TabView<'a> {
     pub panel_scroll: u16,
     pub review_cursor: usize,
     pub branch_diff_hash: &'a str,
-    pub repo_root: &'a str,
     pub visible_watched: Vec<(usize, &'a WatchedFile)>,
     pub selected_watched: Option<&'a WatchedFile>,
     pub selected_watched_index: Option<usize>,
     pub watched_not_ignored: &'a [String],
     /// The selected watched file's snapshot diff; `None` in content mode.
     pub watched_snapshot: Option<&'a SnapshotDiff>,
+    /// The selected watched file's text, once the reader has read it.
+    pub watched_content: Option<&'a WatchedContent>,
 }
 
 /// History mode's commit list and the selected commit's diff.

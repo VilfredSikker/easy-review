@@ -7,6 +7,7 @@ use crate::envelope::{self, Envelope, Loaded, Stored, Unreadable};
 use crate::error::{StoreError, UpdateError};
 use crate::key::{ArtifactKey, RelPath, Scope, SlotName};
 use crate::lock::{ScopeGuard, DEFAULT_LOCK_TIMEOUT};
+use crate::recovery::checked_below;
 use crate::time::format_rfc3339_utc;
 
 pub const MAX_ARTIFACT_BYTES: u64 = 10_000_000;
@@ -19,6 +20,10 @@ pub(crate) enum FileState {
 }
 
 pub(crate) fn file_state(path: &Path) -> Result<FileState, StoreError> {
+    file_state_capped(path, MAX_ARTIFACT_BYTES)
+}
+
+fn file_state_capped(path: &Path, max_bytes: u64) -> Result<FileState, StoreError> {
     let metadata = match std::fs::metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -29,7 +34,7 @@ pub(crate) fn file_state(path: &Path) -> Result<FileState, StoreError> {
     if !metadata.is_file() {
         return Ok(FileState::NotFile);
     }
-    if metadata.len() > MAX_ARTIFACT_BYTES {
+    if metadata.len() > max_bytes {
         return Ok(FileState::TooLarge(metadata.len()));
     }
     Ok(FileState::Readable)
@@ -403,6 +408,44 @@ impl ArtifactStore {
 
     pub fn text_path(&self, scope: &Scope, file: &RelPath) -> PathBuf {
         self.scope_dir(scope).join(file.as_path())
+    }
+
+    /// The bytes of a file no kind names, such as a screenshot beside a
+    /// bucket's rows, by its full path. The path may start with the scope's
+    /// directory as given or as resolved; one outside the scope, or one that
+    /// passes through a link, is refused, and so is a file over `max_bytes`,
+    /// the cap its writer keeps. The read takes no lock, as the writer
+    /// renames each file into place.
+    pub fn read_file_below(
+        &self,
+        scope: &Scope,
+        path: &Path,
+        max_bytes: u64,
+    ) -> Result<Loaded<Vec<u8>>, StoreError> {
+        let raw = self.scope_dir(scope);
+        let root = match std::fs::canonicalize(&raw) {
+            Ok(root) => root,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => raw.clone(),
+            Err(error) => return Err(error.into()),
+        };
+        let below = path
+            .strip_prefix(&root)
+            .or_else(|_| path.strip_prefix(&raw))
+            .map_err(|_| StoreError::InvalidPath {
+                value: path.display().to_string(),
+            })?;
+        let file = checked_below(&root, RelPath::new(below)?.as_path())?;
+        match file_state_capped(&file, max_bytes)? {
+            FileState::Missing => Ok(Loaded::Absent),
+            FileState::NotFile => Ok(Loaded::Unreadable(Unreadable::Malformed(
+                "not a regular file".to_string(),
+            ))),
+            FileState::TooLarge(bytes) => Ok(Loaded::Unreadable(Unreadable::TooLarge { bytes })),
+            FileState::Readable => Ok(Loaded::Found(Stored {
+                value: std::fs::read(&file)?,
+                meta: None,
+            })),
+        }
     }
 }
 
@@ -1102,5 +1145,68 @@ mod tests {
             .unaccounted(&store.scope_dir(&scope), &[])
             .unwrap()
             .is_empty());
+    }
+
+    /// A bucket reached through a link, `<tmp>/linked/bucket` for
+    /// `<tmp>/real/bucket`, with `shots/a.png` in it, a sibling
+    /// `<tmp>/real/bucket2` and a link `out` in the bucket to that sibling.
+    #[cfg(unix)]
+    fn linked_bucket() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let tmp = TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir_all(real.join("bucket/shots")).unwrap();
+        std::fs::create_dir_all(real.join("bucket2")).unwrap();
+        std::fs::write(real.join("bucket/shots/a.png"), b"png").unwrap();
+        std::fs::write(real.join("bucket2/x.png"), b"png").unwrap();
+        std::os::unix::fs::symlink(&real, tmp.path().join("linked")).unwrap();
+        std::os::unix::fs::symlink(real.join("bucket2"), real.join("bucket/out")).unwrap();
+        let given = tmp.path().join("linked/bucket");
+        let canonical = std::fs::canonicalize(real.join("bucket")).unwrap();
+        (tmp, given, canonical)
+    }
+
+    fn found(read: Result<Loaded<Vec<u8>>, StoreError>) -> bool {
+        matches!(read, Ok(Loaded::Found(Stored { ref value, .. })) if value == b"png")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_below_reads_by_the_bucket_as_given_or_as_resolved() {
+        let (tmp, given, canonical) = linked_bucket();
+        let store = ArtifactStore::new(tmp.path());
+        let scope = Scope::dir(&given).unwrap();
+        for path in [given.join("shots/a.png"), canonical.join("shots/a.png")] {
+            let read = store.read_file_below(&scope, &path, 10);
+            assert!(found(read), "{} did not read", path.display());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_below_is_refused_through_a_link_or_in_a_sibling() {
+        let (tmp, given, canonical) = linked_bucket();
+        let store = ArtifactStore::new(tmp.path());
+        let scope = Scope::dir(&given).unwrap();
+        let sibling = canonical.with_file_name("bucket2").join("x.png");
+        for path in [given.join("out/x.png"), sibling] {
+            let read = store.read_file_below(&scope, &path, 10);
+            assert!(read.is_err(), "{} read as {read:?}", path.display());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_below_over_the_callers_cap_is_refused() {
+        let (tmp, given, _) = linked_bucket();
+        let store = ArtifactStore::new(tmp.path());
+        let scope = Scope::dir(&given).unwrap();
+        let read = store.read_file_below(&scope, &given.join("shots/a.png"), 2);
+        assert!(
+            matches!(
+                read,
+                Ok(Loaded::Unreadable(Unreadable::TooLarge { bytes: 3 }))
+            ),
+            "{read:?}"
+        );
     }
 }

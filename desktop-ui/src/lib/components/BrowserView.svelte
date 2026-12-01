@@ -603,7 +603,7 @@
     handleBrowserPayload(data);
   }
 
-  function submitAnnotation({
+  async function submitAnnotation({
     bbox,
     selector,
     text,
@@ -611,16 +611,25 @@
     elementContext,
     domContext,
   }: AnnotationSubmission) {
-    void app.cmd("add_ui_annotation", {
-      url: pageKey(browser.url),
-      selector,
-      bbox,
-      viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
-      text,
-      screenshotDataUrl,
-      elementContext,
-      domContext,
-    });
+    try {
+      await app.cmd(
+        "add_ui_annotation",
+        {
+          url: pageKey(browser.url),
+          selector,
+          bbox,
+          viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
+          text,
+          screenshotDataUrl,
+          elementContext,
+          domContext,
+        },
+        { throwOnError: true },
+      );
+    } catch {
+      // `app.cmd` already reported the failure; nothing saved to show.
+      return;
+    }
     showSavedPopover(bbox, text, elementContext, selector);
     syncPinsToPage();
   }

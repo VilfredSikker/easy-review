@@ -145,12 +145,13 @@ fn block_end(text: &str, open: usize) -> usize {
 }
 
 /// No module names `er_engine::app` or `App`, fetches a PR's refs itself,
-/// writes or discovers settings itself, writes the working tree itself, starts a
-/// thread, or waits on an actor: the service owns the domain, and a key never
-/// blocks the loop. Two modules may start a thread, and both only read: the
+/// writes or discovers settings itself, writes the working tree itself,
+/// starts a thread, opens a PR in the browser on the loop, or waits on an
+/// actor: the service owns the domain, and a key never blocks the loop.
+/// Three modules may start a thread, each a reader (ADR 0073): the
 /// watched-file reader makes none of the calls a write takes, and takes only
-/// the service's watched-file reads, calling no method on the git port; the PR probe's calls are checked in
-/// `github_tests`. Outside `service/`, only `update.rs` starts one: the
+/// the service's watched-file reads, calling no method on the git port; the
+/// PR probe's calls are checked in `github_tests`; and `update.rs` runs the
 /// background update check, whose result the loop reads without waiting.
 #[test]
 fn modules_name_no_app_and_never_wait() {
@@ -170,6 +171,7 @@ fn modules_name_no_app_and_never_wait() {
         "stage_all(",
         "git.commit(",
         "git.push(",
+        "open_pr_in_browser",
     ];
     for (name, text) in &sources() {
         // Joined into one line, so a grouped import or a split call is seen.
@@ -286,7 +288,13 @@ fn use_statements(text: &str) -> Vec<Vec<String>> {
 
 /// The names the watched-file reader may take from the service's watched
 /// module, each of them a read.
-const WATCHED_READS: [&str; 4] = ["scan", "snapshot_diff", "SnapshotDiff", "WatchedFile"];
+const WATCHED_READS: [&str; 5] = [
+    "content",
+    "scan",
+    "snapshot_diff",
+    "SnapshotDiff",
+    "WatchedFile",
+];
 
 /// The names a flattened source takes from the service's watched module:
 /// each `watched::` path or group, and each method called on a `git` handle.
@@ -401,9 +409,10 @@ pub(super) fn test_ports() -> Ports {
 
 pub(super) fn shell_on(ports: Ports, start: &Start, config_dir: &Path) -> Shell {
     let (tx, events) = mpsc::channel();
-    let git = Arc::clone(&ports.git);
+    let (git, github) = (Arc::clone(&ports.git), Arc::clone(&ports.github));
     let host = ServiceHost::new(ports, config_dir.join("config.toml")).with_events(tx);
-    let mut shell = Shell::start(host, events, start, git).unwrap_or_else(|e| panic!("{e:#}"));
+    let shell = Shell::start(host, events, start, git, github);
+    let mut shell = shell.unwrap_or_else(|e| panic!("{e:#}"));
     // The goldens were drawn with no watcher and no automatic context pick.
     shell.watch_mut().on = false;
     shell.auto_context = Some(0);

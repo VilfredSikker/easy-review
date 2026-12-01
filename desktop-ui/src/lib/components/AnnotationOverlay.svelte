@@ -184,7 +184,9 @@
       .then((d) => {
         if (d) pinThumbs[path] = d;
       })
-      .catch(() => {});
+      .catch(() => {
+        pinRequested.delete(path);
+      });
   }
 
   $effect(() => {

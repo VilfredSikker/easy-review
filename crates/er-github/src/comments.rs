@@ -539,10 +539,6 @@ pub fn gh_pr_comment_bundle_cached(
         .map_err(anyhow::Error::from)
 }
 
-pub fn invalidate_pr_comments_cache() {
-    default_handle().invalidate_comments();
-}
-
 pub(crate) fn parse_review_threads_response(json: &str) -> Result<HashMap<u64, ReviewThreadState>> {
     let mut state_map = HashMap::new();
     let response: ReviewThreadsResponse = match serde_json::from_str(json) {

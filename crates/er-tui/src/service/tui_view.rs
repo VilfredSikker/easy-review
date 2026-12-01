@@ -975,7 +975,6 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             panel_scroll: state.panel_scroll,
             review_cursor: state.review_cursor,
             branch_diff_hash: &content.diff.meta.branch_diff_hash,
-            repo_root: &tab.repo_root,
             visible_watched: watched.visible(watched_shown, &state.search_query),
             selected_watched,
             selected_watched_index: watched.selected,
@@ -983,6 +982,7 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             watched_snapshot: watched
                 .snapshot()
                 .filter(|_| frame.config.watched.diff_mode == "snapshot"),
+            watched_content: watched.content(),
         },
         data: SectionData {
             files,

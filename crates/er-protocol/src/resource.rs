@@ -88,6 +88,7 @@ pub enum ResourceKey {
         tab: TabKey,
     },
     AnnotationScreenshot {
+        tab: TabKey,
         path: String,
     },
     ArenaEstimate {

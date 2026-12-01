@@ -21,6 +21,21 @@ path reaches. The server builds one `Ports` and passes it to every call, so
 each `gh` and git call goes through it; `crates/er-mcp/tests/ports.rs` fails
 on a handle built anywhere else.
 
+The surface has three kinds of effect, and er-mcp's own code has none.
+It writes a PR's review sidecars in the store, and only as replies and
+resolves (question and note threads through the one writer pair below,
+finding replies as finding responses), so an agent's answer lands where a
+person's would. It writes the `diff-tmp` inputs and the sidecars of a
+review kit or a diagram (`prepare_review_kit`, `upload_pr_artifacts`,
+`prepare_diagram_kit`, `upload_diagram`), because MCP is how an outside
+agent fetches a PR's diff and hands its review back. And it reads GitHub
+and git through `Ports` and writes to neither, since no MCP tool posts,
+approves or pushes; one that does is a new decision here. A new effect
+belongs in a `headless` function and in this list. Outside the
+surface, MCP's one write is a pin, which goes to the projects record's
+owner. `crates/er-mcp/tests/ports.rs` fails on a port method, a store
+writer or a file write that er-mcp's code calls or renames on import.
+
 Question and note replies and resolves have one writer there,
 `write_thread_reply` and `resolve_thread_row`, which MCP and the workspace
 effects both call. The reply's place is a parameter: the effect passes the
