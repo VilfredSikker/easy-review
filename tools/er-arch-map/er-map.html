@@ -1345,14 +1345,14 @@ function importArch(j) {
     const list = byPart.get(p.id) || []; if (!list.length) continue;
     const g = p.group && gnodes.get(p.group), lnames = g ? g.layers : declared ? M.layers : null;
     let layer = lnames ? lnames.indexOf(p.layer) : p.inferredLayer; if (layer == null || layer < 0) layer = 0;
-    const node = { id: full.get(p.id), name: p.name || p.id, layer, kind: p.kind === 'tool' ? 'tool' : 'module', part: true, desc: p.description || '' };
-    if (list.length === 1) { const f = files[list[0]]; Object.assign(node, { loc: f[2], locNf: f[3], path: f[0], lang: f[5] }); nodeOf[list[0]] = node.id; (g ? g.children : parts).push(node); continue; }
+    const node = Object.assign({ id: full.get(p.id), name: p.name || p.id, layer, kind: p.kind === 'tool' ? 'tool' : 'module', part: true, desc: p.description || '' }, p.unit ? { unit: true } : {});
+    if (list.length === 1) { const f = files[list[0]]; Object.assign(node, { loc: f[2], locNf: f[3], path: f[0], lang: f[5], cat: f[4] || '' }); nodeOf[list[0]] = node.id; (g ? g.children : parts).push(node); continue; }
     const fun = list.filter(i => files[i][3] < files[i][2]), base = fun.length ? fun : list;
     let pre = files[base[0]][0].split('/').slice(0, -1); for (const i of base) { const s = files[i][0].split('/').slice(0, -1); let k = 0; while (k < pre.length && k < s.length && pre[k] === s[k]) k++; pre = pre.slice(0, k); }
     const rootDir = { dirs: {}, files: [] }; const inPre = p => pre.every((s, k) => p[k] === s); for (const i of list) { const sp = files[i][0].split('/'), segs = inPre(sp) ? sp.slice(pre.length) : ['(other files)'].concat(sp.slice(pre.filter((s, k) => sp[k] === s).length)); let d = rootDir; for (const s of segs.slice(0, -1)) d = d.dirs[s] = d.dirs[s] || { dirs: {}, files: [] }; d.files.push([segs[segs.length - 1], i]); }
-    const mk = (d, id) => { const kids = []; for (const [nm, i] of d.files) { const nid = id + '/' + nm; nodeOf[i] = nid; kids.push({ id: nid, name: nm, loc: files[i][2], locNf: files[i][3], kind: 'file', file: true, path: files[i][0], lang: files[i][5] }); }
+    const mk = (d, id) => { const kids = []; for (const [nm, i] of d.files) { const nid = id + '/' + nm; nodeOf[i] = nid; kids.push({ id: nid, name: nm, loc: files[i][2], locNf: files[i][3], kind: 'file', file: true, path: files[i][0], lang: files[i][5], cat: files[i][4] || '' }); }
       for (const [nm, sub] of Object.entries(d.dirs)) { let label = nm, cur = sub; while (!cur.files.length && Object.keys(cur.dirs).length === 1) { const k = Object.keys(cur.dirs)[0]; label += '/' + k; cur = cur.dirs[k]; }
-        if (cur.files.length === 1 && !Object.keys(cur.dirs).length) { const i = cur.files[0][1], nid = id + '/' + label.replace(/\//g, '·') + '·' + cur.files[0][0]; nodeOf[i] = nid; kids.push({ id: nid, name: label + '/' + cur.files[0][0], loc: files[i][2], locNf: files[i][3], kind: 'file', file: true, path: files[i][0], lang: files[i][5] }); }
+        if (cur.files.length === 1 && !Object.keys(cur.dirs).length) { const i = cur.files[0][1], nid = id + '/' + label.replace(/\//g, '·') + '·' + cur.files[0][0]; nodeOf[i] = nid; kids.push({ id: nid, name: label + '/' + cur.files[0][0], loc: files[i][2], locNf: files[i][3], kind: 'file', file: true, path: files[i][0], lang: files[i][5], cat: files[i][4] || '' }); }
         else { const nid = id + '/' + label.replace(/\//g, '·'); kids.push({ id: nid, name: label + '/', kind: 'dir', dir: true, children: mk(cur, nid) }); } }
       return kids; };
     node.children = mk(rootDir, node.id); (g ? g.children : parts).push(node);
@@ -1419,7 +1419,7 @@ function importArch(j) {
       why: `${C.files.length} code file${C.files.length > 1 ? 's' : ''} changed (+${fa} −${fd})${nw ? `, ${nw} new` : ''}${del ? `, ${del} deleted` : ''}. Changed files were parsed again at the base to find which dependencies the change adds or removes.` });
   }
   const outdated = !j.extractor;
-  return { prs, outdated, extractor: j.extractor || null, modelWarnings: j.warnings || [], reach, rot, label: j.repo.name, ver: j.repo.commit.slice(0, 7) + (j.repo.dirty ? '*' : ''), imported: true, repo: j.repo, modelFile: M.file, modelDesc: M.description, root, edges, nfCats: cats, ev: { ev: pack(ev), evx: pack(evx), writers, writersX }, fedges, procs: { common: exts.map(x => [x.id, x.name, [x.id]]), lib: parts.map(p => p.id), libName: j.repo.name }, front: parts.filter(p => p.layer === 0 && p.kind !== 'tool').map(p => p.id), portOf, warnings: j.warnings || [],
+  return { prs, outdated, extractor: j.extractor || null, modelWarnings: j.warnings || [], reach, rot, label: j.repo.name, ver: j.repo.commit.slice(0, 7) + (j.repo.dirty ? '*' : ''), imported: true, repo: j.repo, modelFile: M.file, modelDesc: M.description, root, edges, nfCats: cats, ev: { ev: pack(ev), evx: pack(evx), writers, writersX }, fedges, fileCat: new Map(files.map((f, i) => [nodeOf[i], f[4] || '']).filter(x => x[0])), procs: { common: exts.map(x => [x.id, x.name, [x.id]]), lib: parts.map(p => p.id), libName: j.repo.name }, front: parts.filter(p => p.layer === 0 && p.kind !== 'tool').map(p => p.id), portOf, warnings: j.warnings || [],
     arch: { auto: true, actor: '', cqrs: '', files: '', state: [], decisions, flows } };
 }
 let delPending = null;
@@ -1499,10 +1499,11 @@ const MODEL_EXAMPLE = `{
 /* ───────── recommend: structures to introduce, and structure that does not pay its way ───────── */
 function recCounts(v) { const c = countsOf(v); return c[0] + c[1] + c[2]; }
 function fileReach() {
-  // incoming references per file node, split into functional and test/story code
-  const fin = new Map(), tin = new Map();
-  for (const e of (S.fedges || [])) { if (e.a === e.b) continue; const f = e.w - (e.nf || 0); if (f > 0) fin.set(e.b, (fin.get(e.b) || 0) + f); if (e.nf) tin.set(e.b, (tin.get(e.b) || 0) + e.nf); }
-  return { fin, tin };
+  // incoming references per file node, split into functional, test/story, and tool code (a seed or codegen script that
+  // imports a file keeps it alive, so the file is neither unused nor test-only)
+  const fin = new Map(), tin = new Map(), toolIn = new Map();
+  for (const e of (S.fedges || [])) { if (e.a === e.b) continue; const f = e.w - (e.nf || 0); if (f > 0) fin.set(e.b, (fin.get(e.b) || 0) + f); if (e.nf) { const c = S.fileCat ? S.fileCat.get(e.a) : (byId[e.a] || {}).cat; /* byId leaves out files that are wholly test or tool code */ const m = c === 'tooling' || c === 'generated' ? toolIn : tin; /* tests and stories (dev) are test reach */ m.set(e.b, (m.get(e.b) || 0) + e.nf); } }
+  return { fin, tin, toolIn };
 }
 function buildRecs() {
   const key = [state.snap, state.func, JSON.stringify(S.applied.map(s => s.id)), Object.keys(S.moves).join()].join('|');
@@ -1528,7 +1529,7 @@ function buildRecs() {
     // remove: a part only one other part uses, and small next to it
     const its = [...VW.items.values()].filter(i => i.w > 0);
     for (const k of VW.V.children) {
-      if (!k.part || k.kind === 'external' || k.kind === 'tool' || k.layer === 0 || k.virtual) continue;
+      if (!k.part || k.kind === 'external' || k.kind === 'tool' || k.layer === 0 || k.virtual || k.unit) continue; // a part that ships on its own is not folded into its caller
       const callers = new Set(its.filter(i => i.to === k.id && !i.from.startsWith('g:')).map(i => i.from)), outside = its.some(i => i.to === k.id && i.from.startsWith('g:'));
       if (callers.size !== 1 || outside) continue;
       const host = byId[[...callers][0]]; if (!host || host.kind === 'external' || !host.loc || !k.loc) continue;
@@ -1542,8 +1543,10 @@ function buildRecs() {
       if (a.from.startsWith('g:') || a.to.startsWith('g:') || a.from > a.to) continue;
       const b = VW.items.get(a.to + '>' + a.from); if (!b || b.w <= 0) continue;
       // parts the model declares apart are split on purpose (the tangle advice covers what both reach for), and a leftover
-      // "(other)" or "(files)" bucket is not a component to merge with
-      if (VW.V.source.kind === 'declared' || [a.from, a.to].some(id => / \((other|files)\)$/.test(byId[id].name || ''))) continue;
+      // "(other)", "(files)", "(small folders)" or "(root files)" bucket is not a component to merge with
+      if (VW.V.source.kind === 'declared' || [a.from, a.to].some(id => /\((other|files|small folders|root files)\)$/.test(byId[id].name || ''))) continue;
+      // inside a tangle of three or more parts, merging two of them leaves the loop; the shared-kernel advice addresses it
+      if ((VW.tangles || []).some(t => t.nodes.length > 2 && t.nodes.includes(a.from) && t.nodes.includes(a.to))) continue;
       const lo = Math.min(a.w, b.w), hi = Math.max(a.w, b.w); if (lo < 5 || lo / hi < 0.3) continue;
       const A = byId[a.from], B = byId[a.to], big = (A.loc || 0) >= (B.loc || 0) ? A : B, small = big === A ? B : A;
       const sp = { level: l, type: 'merge', from: small.id, into: big.id, id: `${l}|merge|${small.id}>${big.id}` };
@@ -1554,8 +1557,8 @@ function buildRecs() {
   VW = save[0]; PT = save[1]; state.path = save[2]; S.applied = ap; rebuildSim();
   // remove: code nothing uses (needs an imported snapshot: entry points and test markers come from the extractor)
   if (S.reach) {
-    const { fin, tin } = fileReach(), nodes = Object.values(byId).filter(n => (n.file || (n.part && n.path)) && n.lang && n.lang !== 'rust' && (n.loc || 0) > (n.locNf || 0) && !S.reach.entries.has(n.id));
-    const unused = nodes.filter(n => !fin.get(n.id) && !tin.get(n.id)), testOnly = nodes.filter(n => !fin.get(n.id) && tin.get(n.id));
+    const { fin, tin, toolIn } = fileReach(), nodes = Object.values(byId).filter(n => (n.file || (n.part && n.path)) && n.lang && n.lang !== 'rust' && (n.loc || 0) > (n.locNf || 0) && !S.reach.entries.has(n.id));
+    const unused = nodes.filter(n => !fin.get(n.id) && !tin.get(n.id) && !toolIn.get(n.id)), testOnly = nodes.filter(n => !fin.get(n.id) && tin.get(n.id) && !toolIn.get(n.id));
     const lines = a => a.reduce((s, n) => s + (n.loc - (n.locNf || 0)), 0), row = n => ({ id: n.id, path: n.path, lines: n.loc - (n.locNf || 0), note: S.reach.mentions.get(n.id) });
     if (unused.length) remove.unshift({ kind: 'remove', sim: false, files: unused.map(row), title: `Delete ${unused.length} file${unused.length > 1 ? 's' : ''} nothing uses`, pattern: 'Dead code', why: `The map counts functional code only; tests, stories, generated and tooling files are left out of sizes. `+`No file imports ${unused.length > 1 ? 'them' : 'it'}, ${unused.length > 1 ? 'they are' : 'it is'} not an entry point, and no test or story uses ${unused.length > 1 ? 'them' : 'it'} either.`, how: 'Delete them. Check the note on any file whose name still appears elsewhere: that is usually a comment or a similar name, sometimes a dynamic import.', gain: 0, cost: 0, value: `${fmt(lines(unused))} lines to delete` });
     if (testOnly.length) remove.splice(unused.length ? 1 : 0, 0, { kind: 'remove', sim: false, files: testOnly.map(row), title: `${testOnly.length} file${testOnly.length > 1 ? 's' : ''} only tests and stories keep alive`, pattern: 'Test-only code', why: `The map counts functional code only, so references from tests and stories do not count as use. `+`Production code never imports ${testOnly.length > 1 ? 'them' : 'it'}. Only tests or stories do, so the tests are checking code the product does not run.`, how: 'Delete each one with its tests, or move it into test support if it is a fixture.', gain: 0, cost: 0, value: `${fmt(lines(testOnly))} lines, plus their tests` });

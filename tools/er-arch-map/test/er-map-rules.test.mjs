@@ -226,3 +226,65 @@ test('a leftover (other) bucket is not offered a merge; two entangled folders st
   assert.ok(!titles.some((t) => /^Merge .*\(other\)|^Merge srv\/services/.test(t)), titles.join(' | '));
   assert.ok(titles.some((t) => /^Merge (a into b|b into a)$/.test(t)), titles.join(' | '));
 });
+
+// Inferred layers: a and b reference each other heavily, but they sit in a loop with c; d and the "(small folders)"
+// bucket form a heavy two-way pair of their own.
+function loop3() {
+  const ids = ['fe', 'a', 'b', 'c', 'd', 'small·folders'], names = { 'small·folders': '(small folders)' };
+  const files = ids.map((id) => id.replace(/·/g, '-') + '/index.ts'), F = (id) => ids.indexOf(id);
+  const pairs = [['fe', 'a', 10], ['a', 'b', 20], ['b', 'a', 8], ['b', 'c', 5], ['c', 'a', 5], ['fe', 'd', 5], ['d', 'small·folders', 20], ['small·folders', 'd', 8]];
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'loop3', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: { source: 'inferred', file: null, layers: null, rules: {}, decisions: [], flows: [], groups: [] },
+    parts: ids.map((id, k) => ({ id, name: names[id] || id, layer: null, group: '', inferredLayer: k === 0 ? 0 : 1, description: '', kind: '', paths: [id + '/**'] })),
+    inferredLayers: ['Entry points', 'Layer 2'], files: files.map((f, k) => [f, ids[k], 400, 0, '', 'js']),
+    externals: [], edges: pairs.map(([s, t, w], k) => [F(s), F(t), 'import', 0, w, [['x', w]], [k + 1], 0]), writers: [], tables: [], entries: [], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+
+test('two parts inside a larger loop, or a pair with a "(small folders)" bucket, are not offered a merge', async () => {
+  const titles = await inMap(loop3(), recTitles);
+  assert.ok(!titles.some((t) => t.startsWith('Merge ')), titles.join(' | '));
+});
+
+// A seed script (tooling) imports scenarios.ts; a test imports helpers.ts; nothing imports orphan.ts.
+function seeded() {
+  const files = [['app/widget.ts', 'app', 12, 0, '', 'js'], ['app/widget.stories.ts', 'app', 8, 8, 'dev', 'js'], ['app/main.ts', 'app', 10, 0, '', 'js'], ['seed/index.ts', 'seed', 10, 10, 'tooling', 'js'], ['seed/scenarios.ts', 'seed', 50, 0, '', 'js'], ['app/helpers.ts', 'app', 20, 0, '', 'js'], ['app/helpers.test.ts', 'app', 15, 15, 'test', 'js'], ['app/orphan.ts', 'app', 5, 0, '', 'js']];
+  const F = (rel) => files.findIndex((f) => f[0] === rel);
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'seeded', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: { source: 'inferred', file: null, layers: null, rules: {}, decisions: [], flows: [], groups: [] },
+    parts: [['app', 0], ['seed', 0]].map(([id, l]) => ({ id, name: id, layer: null, group: '', inferredLayer: l, description: '', kind: '', paths: [id + '/**'] })),
+    inferredLayers: ['All parts'], files,
+    externals: [], edges: [[F('seed/index.ts'), F('seed/scenarios.ts'), 'import', 1, 1, [['run', 1]], [1], 0], [F('app/helpers.test.ts'), F('app/helpers.ts'), 'import', 1, 1, [['h', 1]], [1], 0], [F('app/widget.stories.ts'), F('app/widget.ts'), 'import', 1, 1, [['w', 1]], [1], 0]],
+    writers: [], tables: [], entries: [F('app/main.ts'), F('seed/index.ts')], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+
+test('a file only a seed or codegen script imports is neither unused nor test-only; one only a story imports is test-only', async () => {
+  const r = await inMap(seeded(), () => Object.fromEntries(buildRecs().remove.filter((x) => x.files).map((x) => [x.pattern, x.files.map((f) => f.path)])));
+  assert.deepEqual(r['Test-only code'].sort(), ['app/helpers.ts', 'app/widget.ts']); // a story keeps a file alive as a test does
+  assert.deepEqual(r['Dead code'], ['app/orphan.ts']);
+});
+
+// worker calls two small parts nothing else uses; lambda ships on its own (unit), helpers does not.
+function lazy() {
+  const ids = ['worker', 'lambda', 'helpers'], files = [['worker/main.py', 'worker', 2000, 0, '', 'python'], ['lambda/main.py', 'lambda', 100, 0, '', 'python'], ['helpers/util.py', 'helpers', 100, 0, '', 'python']];
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'lazy', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: { source: 'inferred', file: null, layers: null, rules: {}, decisions: [], flows: [], groups: [] },
+    parts: ids.map((id, k) => Object.assign({ id, name: id, layer: null, group: '', inferredLayer: k ? 1 : 0, description: '', kind: '', paths: [id + '/**'] }, id === 'lambda' ? { unit: true } : {})),
+    inferredLayers: ['Entry points', 'Layer 2'], files,
+    externals: [], edges: [[0, 1, 'import', 0, 3, [['handle', 3]], [1], 0], [0, 2, 'import', 0, 3, [['util', 3]], [2], 0]],
+    writers: [], tables: [], entries: [0], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+
+test('a part that ships on its own is not offered a fold into its only caller; a plain folder still is', async () => {
+  const titles = await inMap(lazy(), recTitles);
+  assert.ok(!titles.includes('Fold lambda into worker'), titles.join(' | '));
+  assert.ok(titles.includes('Fold helpers into worker'), titles.join(' | '));
+});
