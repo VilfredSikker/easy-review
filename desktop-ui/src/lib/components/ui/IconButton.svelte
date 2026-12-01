@@ -6,7 +6,6 @@
     onclick?: () => void;
     title?: string;
     active?: boolean;
-    /** Reduce opacity for placeholder/disabled-looking states. */
     dim?: boolean;
   }
 
