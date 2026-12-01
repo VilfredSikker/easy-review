@@ -16,7 +16,6 @@
   interface Props {
     snapshot: ArenaRunSnapshot;
     findingId: string | null;
-    /** Flow and verification results are read only: no override, no exclusion. */
     readOnly?: boolean;
     excluded?: boolean;
     onToggleExcluded?: (id: string) => void;
@@ -49,7 +48,6 @@
   const accepted = $derived(finding ? isAccepted(snapshot.run, finding) : false);
   const location = $derived(finding ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "");
 
-  /** The last thing a reviewer said about this finding, quoted under their votes. */
   function lastNote(reviewerId: string): string {
     if (!finding) return "";
     const trail = ballotTrail(finding, reviewerId, rounds);

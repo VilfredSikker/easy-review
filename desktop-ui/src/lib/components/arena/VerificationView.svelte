@@ -30,7 +30,6 @@
 
   interface Props {
     snapshot: ArenaRunSnapshot;
-    /** Opened from the review flow's own origin, which is what lets Deep results be accepted. */
     flowAcceptance?: boolean;
     onClose: () => void;
   }

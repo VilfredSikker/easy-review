@@ -31,10 +31,6 @@
     layoutMode?: ArenaLayoutMode;
     onClose: () => void;
     onLayoutMode?: (mode: ArenaLayoutMode) => void;
-    /**
-     * Not called: "+ New arena" opens the launcher over this page, which stays
-     * open beneath it. Kept so the host's existing binding still type-checks.
-     */
     onNewRun?: () => void;
     flowAcceptance?: boolean;
   }
@@ -70,7 +66,6 @@
     run.findings.some((f) => f.id === pickedId) ? pickedId : run.findings[0]?.id ?? null,
   );
 
-  /** Arena runs on this branch as tabs; single reviews live in the Review tab, not here. */
   const runTabs = $derived.by((): ArenaRunSummary[] => {
     const list = arena.branchSummaries.filter((s) => s.reviewer_count >= 2 || s.id === run.id);
     if (!list.some((s) => s.id === run.id)) {

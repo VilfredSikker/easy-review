@@ -118,7 +118,6 @@
     failed: "Failed",
   };
 
-  /** The arbiter rules in one call, so its bar only has three positions. */
   const ARBITER_PCT: Record<ReviewerRunState, number> = { queued: 0, running: 50, done: 100, failed: 0 };
 
   const arbiterState = $derived.by((): ReviewerRunState => {

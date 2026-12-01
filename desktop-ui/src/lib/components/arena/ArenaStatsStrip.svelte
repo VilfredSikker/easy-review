@@ -4,7 +4,6 @@
 
   interface Props {
     snapshot: ArenaRunSnapshot;
-    /** Effort the run used, already labelled; null hides it. */
     effort: string | null;
   }
 
