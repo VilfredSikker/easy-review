@@ -1210,7 +1210,10 @@ mod tests {
         let scope = Scope::dir(&given).unwrap();
         let read = store.read_file_below(&scope, &given.join("shots/a.png"), 2);
         assert!(
-            matches!(read, Ok(Loaded::Unreadable(Unreadable::TooLarge { bytes: 3 }))),
+            matches!(
+                read,
+                Ok(Loaded::Unreadable(Unreadable::TooLarge { bytes: 3 }))
+            ),
             "{read:?}"
         );
     }

@@ -184,8 +184,7 @@ fn write_ui_annotation(dir: &str, new: NewUiAnnotation) -> Result<String, String
     if let Some(why) = screenshot.as_deref().and_then(too_large) {
         return Err(why);
     }
-    let screenshot_path =
-        screenshot.and_then(|bytes| save_screenshot_bytes(dir, &id, &bytes).ok());
+    let screenshot_path = screenshot.and_then(|bytes| save_screenshot_bytes(dir, &id, &bytes).ok());
 
     let ts = chrono_like_timestamp();
     anns.push(UiAnnotation {
