@@ -63,11 +63,9 @@
     }),
   );
   const readOnlyFlow = $derived(access.readOnlyFlow);
-  // A seeded run and a review flow's Deep pass are both an arbiter ruling on findings already made.
   const isVerificationPage = $derived(isReadOnlyVerification || run.config.run_kind === "review_flow");
   const readOnly = $derived(access.readOnly);
 
-  // The page always shows a detail; a stale pick from another run falls back to the first finding.
   const selectedId = $derived(
     run.findings.some((f) => f.id === pickedId) ? pickedId : run.findings[0]?.id ?? null,
   );
@@ -144,7 +142,6 @@
   $effect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      // The launcher and the running card sit over the page; Escape belongs to them.
       const covered = arena.launcherOpen || (arena.runningOpen && !arena.runningMinimized);
       if (e.key === "Escape" && !covered) onClose();
     };
@@ -183,7 +180,6 @@
     {#if isVerificationPage && !ended}
     <VerificationView {snapshot} {flowAcceptance} {onClose} />
     {:else}
-    <!-- Tauri window-drag region (platform chrome, mouse-only by design); the dialog is aria-labelled -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <header
       class="ar-head titlebar-drag"

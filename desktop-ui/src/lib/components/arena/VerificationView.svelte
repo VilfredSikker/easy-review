@@ -60,7 +60,6 @@
   );
   const groups = $derived(verificationGroups(run.findings, filter));
   const order = $derived(visibleOrder(run.findings, filter));
-  // A pick hidden by the filter falls back to the first visible finding, so the detail never goes blank.
   const selectedId = $derived(pickedId && order.includes(pickedId) ? pickedId : order[0] ?? null);
   const selected = $derived(run.findings.find((f) => f.id === selectedId) ?? null);
 
@@ -96,7 +95,6 @@
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "j" && e.key !== "k") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // The launcher opens over this page; its fields own the keyboard.
       if (arena.launcherOpen) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, select, [contenteditable='true']")) return;
@@ -129,7 +127,6 @@
   }
 </script>
 
-<!-- Tauri window-drag region (platform chrome, mouse-only by design); the dialog is aria-labelled -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
   class="vf-head titlebar-drag"

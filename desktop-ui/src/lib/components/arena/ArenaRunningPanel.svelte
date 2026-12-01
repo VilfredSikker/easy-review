@@ -80,7 +80,6 @@
     return `${runName} · round ${Math.min(round, totalRounds)} of ${totalRounds}`;
   });
 
-  // Shown only when the engine has priced the run; it is an estimate, never the spend.
   const estCost = $derived(snapshot?.run.cost_estimate?.usd ?? 0);
 
   const reviewers = $derived.by((): Reviewer[] => {
