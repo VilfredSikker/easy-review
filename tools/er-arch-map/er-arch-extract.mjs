@@ -18,9 +18,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.12.01.2';
+const VERSION = '2026.12.01.4';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position', 'ipc-wrappers', 'rust-net-calls'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -504,12 +504,16 @@ function scanFile(f, i) {
     const local = (p) => (localMods.has(p.split('::')[0]) ? 'self::' + p : p);
     for (const m of C.matchAll(/\buse\s+([^;]+);/g)) { const ln = at(m.index); { const head = m[1].trim().split('::')[0]; if (!rsMod[head] && !['crate', 'self', 'super', 'std', 'core', 'alloc'].includes(head)) { const svc = sdkOf(head); if (svc) add(i, svc, 'net', head, ln); } } for (const p of expandUse(m[1])) { const r = resolveRs(f, p.startsWith('::') ? p.slice(2) : local(p), 0, tst(ln)); if (r) addRs(i, r, ln); } }
     const masked = C.replace(/\buse\s+[^;]+;/g, (s) => s.replace(/[^\n]/g, ' '));
+    let netCalled = false, netType = null;
     masked.split('\n').forEach((ln, li) => { const L = li + 1, orig = OL[li] || '';
       for (const m of ln.matchAll(/\b(crate|super|self|[a-z_][a-z0-9_]*)::((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)/g)) { if (m[1] !== 'crate' && m[1] !== 'super' && m[1] !== 'self' && !rsMod[m[1]] && !localMods.has(m[1])) continue; if (m.index > 0 && ln[m.index - 1] === ':') continue; const r = resolveRs(f, local(m[1] + '::' + m[2]), 0, tst(L)); if (r) addRs(i, r, L); }
       const c = /Command::new\(/.test(ln) && orig.match(/Command::new\(\s*"([^"]+)"/); if (c) add(i, procId(path.posix.basename(c[1])), 'spawn', `Command::new("${c[1]}")`, L); else if (/Command::new\(/.test(ln)) add(i, procId(''), 'spawn', 'Command::new(…)', L);
-      if (/\b(reqwest|ureq|hyper|surf|isahc|tungstenite|tonic)::/.test(ln)) net(i, L, (ln.match(/\b(reqwest|ureq|hyper|surf|isahc|tungstenite|tonic)::/) || [])[1]);
+      // a call, constructor or macro (`ureq::get(`, `reqwest::Client::new()`) reaches the network; a type (`&ureq::Agent`,
+      // `Result<ureq::Response, _>`) only names it, and counts once below if the file has no call
+      for (const nm of ln.matchAll(/\b(reqwest|ureq|hyper|surf|isahc|tungstenite|tonic)::(?:[A-Za-z_]\w*::)*[A-Za-z_]\w*(?:\s*::\s*<[^>]*>)?(\s*[({!])?/g)) { if (nm[2]) { net(i, L, nm[1]); netCalled = true; } else if (!netType) netType = [L, nm[1]]; }
       if (/\b(fs::(write|rename|remove_file|remove_dir_all|create_dir_all|copy)|File::create|OpenOptions::new|tokio::fs::write)\b/.test(ln)) write(i, L);
     });
+    if (!netCalled && netType) net(i, netType[0], netType[1]); // works with a client it was handed
   } else if (f.lang === 'js') {
     for (const m of C.matchAll(/(?:^|[^\w$.])(?:import|export)\s+(type\s+)?(?:([\w$*{}\s,]+?)\s+from\s+)?['"]([^'"\n]+)['"]|(?:import|require)\(\s*['"]([^'"\n]+)['"]\s*\)|new\s+URL\(\s*['"](\.[^'"\n]+)['"]\s*,\s*import\.meta\.url/g)) {
       // the match may start on the character before `import` (the previous line's newline), so the line is taken after it
@@ -608,12 +612,41 @@ mark("IPC");
 {
   const cmds = new Map();
   F.forEach((f, i) => { if (f.lang !== 'rust') return; for (const m of f.code.matchAll(/#\[(?:tauri::)?command[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_][a-z0-9_]*)/g)) if (!cmds.has(m[1])) cmds.set(m[1], i); });
+  // Who makes the call: a name passed to invoke() is called by that file; a name passed to a wrapper (`app.cmd("x")`,
+  // a local `controlReviewFlow("x")`) is called by the file whose function calls invoke() with its parameter; a name
+  // passed to anything else (a logger, a label) calls nothing, nor does a member of an array, Set or object literal. A
+  // name assigned outside any call (`const command = c ? "a" : "b"`) is called by its own file when that file calls
+  // invoke() with a variable.
+  const wrapCache = new Map();
+  const wrappers = (k) => {
+    if (wrapCache.has(k)) return wrapCache.get(k); const C = F[k].code || '', names = new Map();
+    for (const m of C.matchAll(/(?:function\s+([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*(?:=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]{0,80})?=>|\((?=[^)]*\)\s*(?::[^{]{0,80})?\{)))/g)) {
+      const name = m[1] || m[2]; if (!name || ['if', 'for', 'while', 'switch', 'catch', 'return', 'function'].includes(name)) continue;
+      let k2 = C.indexOf('{', m.index + m[0].length - 1), d = 0, e = k2; if (k2 < 0 || k2 - m.index > 300) continue;
+      for (; e < C.length; e++) { if (C[e] === '{') d++; else if (C[e] === '}' && --d === 0) break; }
+      const body = C.slice(k2, e), call = /\binvoke\s*(?:<[^>]*>)?\s*\(\s*[A-Za-z_$]/.exec(body);
+      if (call && !names.has(name)) names.set(name, lineAt(lineIndex(F[k].text), k2 + call.index));
+    }
+    wrapCache.set(k, names); return names;
+  };
+  const enclosingCall = (C, at) => { let d = 0; for (let k = at - 1; k >= 0 && at - k < 400; k--) { const c = C[k]; if (c === ')' || c === ']' || c === '}') d++; else if (c === '[' || c === '{') { if (d === 0) return c === '{' && /(?:=>|\)|\belse|\btry|\bdo)\s*$/.test(C.slice(Math.max(0, k - 8), k)) ? null : '[]'; d--; } else if (c === '(') { if (d === 0) { const h = /([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*(?:<[^>]*>)?\s*$/.exec(C.slice(Math.max(0, k - 80), k)); return h ? h[1].replace(/\s+/g, '') : ''; } d--; } else if (c === ';' && d === 0) return null; } return null; };
   if (cmds.size) F.forEach((f, i) => {
-    if (f.lang !== 'js' || !/@tauri-apps\/api/.test(f.text) && !/\binvoke\b/.test(f.code)) return;
-    const LI = lineIndex(f.text);
+    if (f.lang !== 'js') return; // a file that never mentions invoke can still pass a command name to a wrapper
+    const LI = lineIndex(f.text), selfInvokes = /\binvoke\s*(?:<[^>]*>)?\s*\(\s*[A-Za-z_$]/.test(f.code);
+    const imported = new Map(); for (const m of f.code.matchAll(/\bimport\s+(?:type\s+)?(?:([A-Za-z_$][\w$]*)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]/g)) { const to = resolveJs(f.rel, m[3]); if (to == null) continue; if (m[1]) imported.set(m[1], to); for (const n of (m[2] || '').split(',')) { const p = n.trim().replace(/^type\s+/, '').split(/\s+as\s+/); if (p[0]) imported.set((p[1] || p[0]).trim(), to); } }
     // a command name compared (`command === "mark_reviewed"`) or listed in a type union (`"a" | "b"`) calls nothing
     const notCall = (at, len) => /(?:[=!]==?|(?<!\|)\|)\s*$/.test(f.code.slice(Math.max(0, at - 6), at)) || /^\s*(?:[=!]==?|\|(?!\|))/.test(f.code.slice(at + len, at + len + 6));
-    for (const m of f.code.matchAll(/['"`]([a-z_][a-z0-9_]*)['"`]/g)) { const to = cmds.get(m[1]); if (to != null && !notCall(m.index, m[0].length)) add(i, to, 'ipc', `command "${m[1]}"`, lineAt(LI, m.index)); }
+    for (const m of f.code.matchAll(/['"`]([a-z_][a-z0-9_]*)['"`]/g)) {
+      const to = cmds.get(m[1]); if (to == null || notCall(m.index, m[0].length)) continue;
+      const L = lineAt(LI, m.index), sym = `command "${m[1]}"`, callee = enclosingCall(f.code, m.index);
+      if (callee === '[]') continue; // a member of an array, Set or object literal names a command, it does not send it
+      if (callee === null) { if (selfInvokes) add(i, to, 'ipc', sym, L); continue; }
+      const parts = callee.split('.'), last = parts[parts.length - 1];
+      if (last === 'invoke') { add(i, to, 'ipc', sym, L); continue; }
+      if (parts.length === 1 && wrappers(i).has(last)) { add(i, to, 'ipc', sym, L); continue; }
+      const src = imported.get(parts[0]); if (src == null || F[src].lang !== 'js') continue;
+      const wl = wrappers(src).get(last); if (wl != null) add(src, to, 'ipc', sym, wl);
+    }
   });
 }
 

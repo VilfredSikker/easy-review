@@ -25,7 +25,26 @@ before(() => {
     '  await invoke(command, { path, on });',
     '}',
     'export const refresh = () => invoke("refresh_diff");',
+    'export const SLOW = new Set(["refresh_diff", "mark_reviewed"]);',
     'export const toggle = (r: boolean) => cmd(r ? "unmark_reviewed" : "mark_reviewed", "a");',
+    'export const pick = (r: boolean) => { const c = r ? "refresh_diff" : "mark_reviewed"; return invoke(c); };',
+    '',
+  ].join('\n'));
+  put('ui/app.ts', [
+    'import { invoke } from "@tauri-apps/api/core";',
+    'class App {',
+    '  async cmd(name: string, args?: Record<string, unknown>) {',
+    '    return invoke(name, args);',
+    '  }',
+    '  pushLog(level: string, what: string) { console.log(level, what); }',
+    '}',
+    'export const app = new App();',
+    '',
+  ].join('\n'));
+  put('ui/view.ts', [
+    'import { app } from "./app";',
+    'export const go = () => app.cmd("refresh_diff");',
+    'export const log = () => app.pushLog("error", "mark_reviewed");',
     '',
   ].join('\n'));
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'fixture');
@@ -35,8 +54,16 @@ before(() => {
 });
 after(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 
-test('a command name in a comparison or a type union is not a backend call; one passed to a call is', () => {
+test('a command name compared, in a type union or in a Set is not a backend call; one passed or assigned for a call is', () => {
   const s = j.files.findIndex((f) => f[0] === 'ui/store.ts');
-  const lines = j.edges.filter((e) => e[0] === s && e[2] === 'ipc').flatMap((e) => e[6]).sort((a, b) => a - b);
-  assert.deepEqual(lines, [6, 7, 7]); // both branches of the ternary on line 7 are passed to the call
+  // lines 6 (invoke), 8 and 9 (both branches of each ternary reach invoke); an edge lists at most 3 lines
+  const ipc = j.edges.filter((e) => e[0] === s && e[2] === 'ipc');
+  assert.equal(ipc.reduce((n, e) => n + e[4], 0), 5);
+  assert.deepEqual(ipc.flatMap((e) => e[6]).sort((a, b) => a - b), [6, 8, 8]);
+});
+
+test('a name passed to a wrapper is called by the file whose function invokes; a name passed to a logger calls nothing', () => {
+  const ipcOf = (rel) => { const k = j.files.findIndex((f) => f[0] === rel); return j.edges.filter((e) => e[0] === k && e[2] === 'ipc').map((e) => [e[5].map((s) => s[0]).join(), e[6]]); };
+  assert.deepEqual(ipcOf('ui/view.ts'), []);
+  assert.deepEqual(ipcOf('ui/app.ts'), [['command "refresh_diff"', [4]]]);
 });
