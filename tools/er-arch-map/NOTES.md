@@ -164,8 +164,18 @@ From checking an older easy-review commit with its declared model (`er-a`):
 - Tauri: a command name that is compared (`command === "mark_reviewed"`) or listed in a type union is not a backend
   call. Both branches of `cmd(x ? "a" : "b")` still are. A name passed to a wrapper (`app.cmd("x")`) still counts
   against the file that names it.
-- Checked and left alone: the Rust network rule counts any `ureq::`/`reqwest::` path, types included, so evidence lines
-  can land on a type. Every part it named on er-a does send requests (`agent.get(…).call()`).
+- Tauri: a command name passed to a wrapper (`app.cmd("x")`) is called by the file whose function calls `invoke` with
+  its parameter, found through the caller's import; a name passed to anything else (a logger), or listed in an array,
+  Set or object literal, calls nothing. On er-a the busiest caller moved from views (passing names to `app.cmd`) to the
+  stores that invoke.
+- Rust: a `ureq::`/`reqwest::` call, constructor or macro reaches the network; a type (`&ureq::Agent`) does not. A file
+  that only names the client's types counts once, since it sends through a client it was handed. On er-a the network
+  total in er-desktop fell from 12 mentions to 5 calls, under the bridge check's 10-reference floor, so it no longer
+  judges there.
+
+## Added in 2026.12.01.4
+
+The two items above are in 2026.12.01.3 (wrappers) and 2026.12.01.4 (Rust network calls).
 
 ## Checking er Map
 
