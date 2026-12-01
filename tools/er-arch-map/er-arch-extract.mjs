@@ -18,9 +18,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.12.01.7';
+const VERSION = '2026.12.01.8';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position', 'ipc-wrappers', 'rust-net-calls', 'framework-entries', 'python-reachability', 'recipe-runs', 'generated-dirs', 'framework-conventions', 'deploy-configs'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position', 'ipc-wrappers', 'rust-net-calls', 'framework-entries', 'python-reachability', 'recipe-runs', 'generated-dirs', 'framework-conventions', 'deploy-configs', 'same-origin-helpers', 'specific-part-paths', 'type-position-import'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -207,7 +207,11 @@ let partOf, partsMeta = [], partSource;
 if (MODEL && Array.isArray(MODEL.parts) && MODEL.parts.length) {
   partSource = 'declared';
   const ms = MODEL.parts.map((p) => ({ id: slug(p.id || p.name), name: p.name || p.id, layer: p.layer, group: p.group ? slug(p.group) : '', desc: p.description || '', kind: p.kind || '', m: anyGlob(p.paths || p.globs || []), paths: p.paths || [] }));
-  partOf = (rel) => { const hit = ms.find((p) => p.m(rel)); return hit ? hit.id : 'unassigned'; };
+  // the most specific matching pattern wins (an exact path over a glob, a longer fixed prefix over a shorter one), so a
+  // part listed after a broader one still gets its files; model order breaks ties
+  const spec = (g) => (/[*?{[]/.test(g) ? g.replace(/[*?{[].*$/, '').length : 1000 + g.length);
+  ms.forEach((p) => { p.each = (p.paths || []).map((g) => [anyGlob([g]), spec(g)]); });
+  partOf = (rel) => { let best = null, score = -1; for (const p of ms) for (const [m, s] of p.each) if (s > score && m(rel)) { best = p; score = s; } return best ? best.id : 'unassigned'; };
   partsMeta = ms.map(({ id, name, layer, group, desc, kind, paths }) => ({ id, name, layer, group, desc, kind, paths }));
   ms.forEach((p) => { if (!rels.some((r) => p.m(r))) warnings.push(`Part "${p.name}" matches no files: ${JSON.stringify(p.paths)}`); });
 } else {
@@ -505,10 +509,65 @@ const addRs = (i, r, line) => { add(i, r.i, 'import', r.sym, line); if (r.def !=
 // +page.server form actions; a request to its own backend is recorded as an ipc call to that file.
 const svRoutes = svelteDirs.map((d) => { const base = (d ? d + '/' : '') + 'src/routes/'; return { base, list: rels.filter((p) => p.startsWith(base) && /(^|\/)\+server\.(ts|js)$/.test(p)).map((p) => ({ file: p, segs: p.slice(base.length).split('/').slice(0, -1).filter((s) => !/^\(.*\)$/.test(s)) })) }; });
 const routeMatch = (rs, us) => { let k = 0; for (; k < rs.length; k++) { const r = rs[k]; if (/^\[\.\.\./.test(r)) return 1; if (/^\[\[/.test(r)) { if (k >= us.length) continue; } else if (k >= us.length) return 0; if (/^\[/.test(r)) continue; if (us[k] !== r) return 0; } return k === us.length ? 2 : 0; };
+// A URL built by a helper (`fetch(lectureVoiceSampleHref(v))`, `const href = attachmentFileHref(id)`) is same-origin when
+// the helper, in this file or the module it is imported from, returns a literal path (one wrapper call allowed:
+// `appPath(\`/api/x\`)`). A helper that only prefixes its argument with a base that is '' (`apiUrl(path)` returning
+// `\`${getApiBase()}${path}\`` with `getApiBase() { return ''; }`) passes a literal path argument through.
+const SAME_ORIGIN = Symbol('same origin, route unknown');
+const findDef = (rel, text, name) => {
+  const esc = name.replace(/\$/g, '\\$'), re = new RegExp('(?:function\\s+' + esc + '\\b|(?:const|let)\\s+' + esc + '\\s*[:=])');
+  const at = re.exec(text || ''); if (at) return { rel, text, body: text.slice(at.index, at.index + 900) };
+  const im = new RegExp('import\\s*\\{[^}]*\\b' + esc + '\\b[^}]*\\}\\s*from\\s*[\'"]([^\'"]+)[\'"]').exec(text || ''); if (!im) return null;
+  const to = resolveJs(rel, im[1]); if (to == null) return null; const t2 = F[to].text || '', at2 = re.exec(t2); return at2 ? { rel: F[to].rel, text: t2, body: t2.slice(at2.index, at2.index + 900) } : null;
+};
+const literalOf = (rel, text, name, depth = 0) => {
+  const d = findDef(rel, text, name); if (!d || depth > 2) return null;
+  // a constant counts only when its own value is a literal; only a function definition is searched for its return
+  const lit = /^[^=]*=\s*(['"`])([^'"`]*)\1/.exec(d.body); if (lit) return lit[2];
+  if (!/^function\b|^(?:const|let)\s+[\w$]+\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[\w$]+\s*=>)/.test(d.body)) return null;
+  const r = /(?:\breturn\s*|=>\s*)(?:[A-Za-z_$][\w$]*\s*\(\s*)?(['"`])([^'"`]*)/.exec(d.body); return r ? r[2] : null;
+};
+const fnReturnsPath = (rel, text, name, arg) => {
+  const d = findDef(rel, text, name); if (!d) return null;
+  const p = (/\(\s*([A-Za-z_$][\w$]*)/.exec(d.body) || [])[1];
+  const pass = p && new RegExp('(?:\\breturn\\s*|=>\\s*)`\\$\\{\\s*([A-Za-z_$][\\w$]*)(\\(\\))?\\s*\\}\\$\\{\\s*' + p.replace(/\$/g, '\\$') + '\\s*\\}`').exec(d.body);
+  if (pass) { const base = literalOf(d.rel, d.text, pass[1], 1); return base === '' ? (arg != null ? arg : SAME_ORIGIN) : null; }
+  if (!/^function\b|^(?:const|let)\s+[\w$]+\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[\w$]+\s*=>)/.test(d.body)) return null;
+  const r = /(?:\breturn\s*|=>\s*)(?:[A-Za-z_$][\w$]*\s*\(\s*)?(['"`])([^'"`]*)/.exec(d.body); return r ? r[2] : null;
+};
+// A fetched name that is an alias, a parameter of a function in the same file, or a Svelte component prop: follow it to the
+// values passed in (`poll(href)` ← `const href = statusHref` ← `<LectureAudioStatus statusHref={lectureAudioStatusHref(id)}>`)
+const traceName = (rel, text, name, depth = 0) => {
+  if (depth > 3 || !text) return null; const esc = name.replace(/\$/g, '\\$');
+  const lit = new RegExp('\\b(?:const|let|var)\\s+' + esc + '\\s*(?::[^=]+)?=\\s*([\'"`])([^\'"`]*)\\1').exec(text); if (lit) return lit[2];
+  const call = new RegExp('\\b(?:const|let|var)\\s+' + esc + '\\s*(?::[^=]+)?=\\s*([A-Za-z_$][\\w$]*)\\s*\\(\\s*(?:([\'"`])([^\'"`]*)\\2)?').exec(text); if (call) return fnReturnsPath(rel, text, call[1], call[3] ?? null);
+  const alias = new RegExp('\\b(?:const|let|var)\\s+' + esc + '\\s*(?::[^=]+)?=\\s*([A-Za-z_$][\\w$]*)\\s*;').exec(text); if (alias && alias[1] !== name) return traceName(rel, text, alias[1], depth + 1);
+  const fn = new RegExp('function\\s+([A-Za-z_$][\\w$]*)\\s*\\(\\s*' + esc + '\\b').exec(text);
+  if (fn) { const vals = [...text.matchAll(new RegExp('\\b' + fn[1].replace(/\$/g, '\\$') + '\\(\\s*([A-Za-z_$][\\w$]*)\\s*\\)', 'g'))].filter((m) => m.index !== fn.index + fn[0].indexOf(fn[1])).map((m) => (m[1] === name ? null : traceName(rel, text, m[1], depth + 1))); return vals.length && vals.every((v) => typeof v === 'string' && v.startsWith('/')) ? vals[0] : null; }
+  if (/\.svelte$/.test(rel) && new RegExp('\\$props\\(\\)').test(text) && new RegExp('[{,\\s]' + esc + '\\s*[=,}:]').test(text.slice(0, text.indexOf('$props()')))) {
+    const comp = path.posix.basename(rel, '.svelte'), vals = [];
+    for (const g of F) {
+      if (g.lang !== 'js' || !g.text || g.rel === rel || !g.text.includes('<' + comp)) continue;
+      for (const m of g.text.matchAll(new RegExp('\\b' + esc + '=\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\(\\s*(?:([\'"`])([^\'"`]*)\\2)?', 'g'))) vals.push(fnReturnsPath(g.rel, g.text, m[1], m[3] ?? null));
+      // passed through: `<Comp {statusHref}>` or `statusHref={href}` hands on a value the caller got as its own prop or name
+      for (const m of g.text.matchAll(new RegExp('<' + comp + '\\b[^>]*?(?:\\{\\s*' + esc + '\\s*\\}|\\b' + esc + '=\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\})', 'g'))) vals.push(traceName(g.rel, g.text, m[1] || name, depth + 1));
+    }
+    return vals.length && vals.every((v) => typeof v === 'string' && v.startsWith('/')) ? vals[0] : null;
+  }
+  return null;
+};
 const sameOrigin = (rel, ln, text) => {
-  // the URL is a literal, or a name assigned a literal in the same file (`const ENDPOINT = "/api/errors"`)
-  const m = /\b\$?fetch\s*\(\s*(?:(['"`])([^'"`]*)|([A-Za-z_$][\w$]*)\s*[,)])/.exec(ln); if (!m) return null;
-  let url = m[2]; if (m[3]) { const d = new RegExp('\\b(?:const|let|var)\\s+' + m[3].replace(/\$/g, '\\$') + '\\s*(?::[^=]+)?=\\s*([\'"`])([^\'"`]*)').exec(text || ''); if (!d) return null; url = d[2]; }
+  // the URL is a literal, a name assigned a literal or a helper's result in the same file, or a helper call
+  const m = /\b\$?fetch\s*\(\s*(?:(['"`])([^'"`]*)|([A-Za-z_$][\w$]*)\s*([,)(]))/.exec(ln); if (!m) return null;
+  let url = m[2];
+  if (m[3]) {
+    if (m[4] === '(') { const a = /^\s*(['"`])([^'"`]*)\1/.exec(ln.slice(m.index + m[0].length)); url = fnReturnsPath(rel, text, m[3], a ? a[2] : null); }
+    else { const nm = m[3].replace(/\$/g, '\\$'), d = new RegExp('\\b(?:const|let|var)\\s+' + nm + '\\s*(?::[^=]+)?=\\s*([\'"`])([^\'"`]*)').exec(text || ''); if (d) url = d[2]; else { const c = new RegExp('\\b(?:const|let|var)\\s+' + nm + '\\s*(?::[^=]+)?=\\s*([A-Za-z_$][\\w$]*)\\s*\\(').exec(text || ''); url = c ? fnReturnsPath(rel, text, c[1]) : (literalOf(rel, text, m[3]) ?? traceName(rel, text, m[3])); } }
+    if (url == null) return null;
+  }
+  if (url === SAME_ORIGIN) return { to: null };
+  // `${base()}?/${action}`: the page's own form action, whatever path base() gives
+  if (/^\$\{[^}]*\}\?\//.test(url)) url = url.replace(/^\$\{[^}]*\}/, '');
   if (url.startsWith('?/') || url.startsWith('?')) { const d = dirOf(rel); for (const ext of ['ts', 'js']) { const t = fileSet.get(d + '/+page.server.' + ext); if (t != null) return { to: t, sym: 'action ' + url }; } return { to: null }; }
   if (!url.startsWith('/') || url.startsWith('//')) return url.startsWith('./') || url.startsWith('../') ? { to: null } : null;
   const us = url.split(/[?#]/)[0].split('/').filter(Boolean).map((s) => (s.includes('${') ? '*' : s));
@@ -530,6 +589,8 @@ function scanFile(f, i) {
   const C = f.code, CL = C.split('\n'), OL = T.split('\n');
   // detection runs on the original line (string literals intact) but only where the comment-free text still has code
   const eachLine = (fn) => OL.forEach((ln, li) => { if (!(CL[li] || '').trim()) return; fn(ln, li + 1, CL[li]); });
+  // the same text with string contents blanked, built only when a network call might be on the page
+  let SBL; const netView = (L) => { if (SBL === undefined) SBL = /\b(fetch|axios|got|ky|ofetch|WebSocket|EventSource|https?\.)/.test(T) ? codeOnly(T, f.lang, true).split('\n') : null; return SBL ? SBL[L - 1] : null; };
   if (f.lang === 'rust') {
     const tst = (L) => (f.modsAt && f.modsAt[L - 1]) || [];
     // a module this file declares (`pub mod config;`) is in scope here by its bare name: `use config::X` and `config::f()` mean self::config
@@ -550,7 +611,10 @@ function scanFile(f, i) {
   } else if (f.lang === 'js') {
     for (const m of C.matchAll(/(?:^|[^\w$.])(?:import|export)\s+(type\s+)?(?:([\w$*{}\s,]+?)\s+from\s+)?['"]([^'"\n]+)['"]|(?:import|require)\(\s*['"]([^'"\n]+)['"]\s*\)|new\s+URL\(\s*['"](\.[^'"\n]+)['"]\s*,\s*import\.meta\.url/g)) {
       // the match may start on the character before `import` (the previous line's newline), so the line is taken after it
-      const spec = m[3] || m[4] || m[5], L = at(m.index + (/^[\w$]/.test(m[0]) ? 0 : 1)); const to = resolveJs(f.rel, spec); if (to == null) { const svc = !spec.startsWith('.') && sdkOf(spec); if (svc && !typeOnlyImport(m[1], m[2])) add(i, svc, 'net', spec, L); continue; } const allType = m[1] ? 1 : 0;
+      const spec = m[3] || m[4] || m[5], L = at(m.index + (/^[\w$]/.test(m[0]) ? 0 : 1)); const to = resolveJs(f.rel, spec); if (to == null) { const svc = !spec.startsWith('.') && sdkOf(spec); if (svc && !typeOnlyImport(m[1], m[2])) add(i, svc, 'net', spec, L); continue; }
+      // `code?: import('./fill-blank').FillBlankSpec` names a type: an import() in a type position followed by `.Name`, not `.then(`
+      const typeExpr = m[4] != null && /(?:[:<|&,]|\btypeof)\s*$/.test(C.slice(Math.max(0, m.index - 12), m.index + (/^[\w$]/.test(m[0]) ? 0 : 1))) && /^\s*\.\s*[A-Za-z_$][\w$]*(?!\s*\()/.test(C.slice(m.index + m[0].length));
+      const allType = m[1] || typeExpr ? 1 : 0;
       // [name, type-only]: `import type …` makes every name type-only, `{ type X }` only X
       const names = (m[2] || '').replace(/[{}]/g, ',').split(',').map((s) => s.trim().split(/\s+as\s+/)[0]).filter((s) => s && s !== '*' && s !== 'type').map((s) => /^type\s+/.test(s) ? [s.replace(/^type\s+/, ''), 1] : [s, allType]);
       (names.length ? names.slice(0, 6) : [[path.posix.basename(spec), allType]]).forEach(([nm, t]) => add(i, to, 'import', nm, L, t));
@@ -567,7 +631,7 @@ function scanFile(f, i) {
     const usesCp = /['"](node:)?child_process['"]|['"]execa['"]|@tauri-apps\/(plugin-shell|api\/shell)/.test(T), usesFs = /['"](node:)?fs(\/promises)?['"]|['"]fs-extra['"]/.test(T), tauri = /@tauri-apps\/api/.test(T), electron = /ipcRenderer/.test(T);
     eachLine((ln, L) => {
       if (usesCp) { const c = ln.match(/\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|execa|execaSync|execaCommand)\(\s*['"`]([^'"`\s)]+)/) || ln.match(/Command\.(?:create|sidecar)\(\s*['"]([^'"]+)/); if (c) add(i, procId(path.posix.basename(c[1])), 'spawn', c[0].slice(0, 40), L); else if (/\b(spawn|exec|execFile|fork|execa)\(/.test(ln)) add(i, procId(''), 'spawn', 'spawn(…)', L); }
-      if (/(?:^|[^\w.])(fetch|axios|got|ky|ofetch|\$fetch)\s*[.(]|new (WebSocket|EventSource)\(|\bhttps?\.(request|get)\(/.test(ln) && !/function fetch|fetch:\s/.test(ln) && !methodDef(ln)) { const so = sameOrigin(f.rel, ln + ' ' + (OL[L] || ''), T); /* the URL is often on the line after fetch( */ if (!so) net(i, L, (ln.match(/(fetch|axios|got|ky|WebSocket|EventSource|http)/) || ['', 'network'])[1]); else if (so.to != null) add(i, so.to, 'ipc', so.sym, L); }
+      if (/(?:^|[^\w.])(fetch|axios|got|ky|ofetch|\$fetch)\s*[.(]|new (WebSocket|EventSource)\(|\bhttps?\.(request|get)\(/.test(netView(L) ?? ln) && !/function fetch|fetch:\s/.test(ln) && !methodDef(ln)) { /* the call itself must be code: `A["fetch() retries"]` in a prompt string is not a request */ const so = sameOrigin(f.rel, ln + ' ' + (OL[L] || ''), T); /* the URL is often on the line after fetch( */ if (!so) net(i, L, (ln.match(/(fetch|axios|got|ky|WebSocket|EventSource|http)/) || ['', 'network'])[1]); else if (so.to != null) add(i, so.to, 'ipc', so.sym, L); }
       if (usesFs && /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|unlink|unlinkSync|rm|rmSync|outputFile|writeJson)\(/.test(ln)) write(i, L);
       if (tauri) { const c = ln.match(/\binvoke(?:<[^>]*>)?\(\s*['"]([\w:./-]+)/); if (c && !/^[a-z_][a-z0-9_]*$/.test(c[1])) add(i, tauriEntry ?? ext('x-ipc', 'native backend', 'ipc'), 'ipc', `invoke("${c[1]}")`, L); }
       if (electron) { const c = ln.match(/ipcRenderer\.(invoke|send|sendSync)\(\s*['"]([\w:./-]+)/); if (c) add(i, electronMain >= 0 ? electronMain : ext('x-ipc', 'main process', 'ipc'), 'ipc', `${c[1]}("${c[2]}")`, L); }

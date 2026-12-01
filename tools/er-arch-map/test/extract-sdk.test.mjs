@@ -20,6 +20,7 @@ before(() => {
   put('src/lib/utils/errors.ts', 'import { type PostgrestError, type User } from "@supabase/supabase-js";\nexport const msg = (e: PostgrestError, u: User) => e.message + u.id;\n');
   put('src/lib/server/db.ts', 'import { createClient } from "@supabase/supabase-js";\nexport const db = createClient("u", "k");\n');
   put('src/lib/server/health.ts', 'import { json } from "@sveltejs/kit";\nimport { createClient } from "@supabase/supabase-js";\n\nimport type { PostgrestError } from "@supabase/supabase-js";\nimport { db } from "./db";\nexport const h = () => json([createClient, db]);\nexport type E = PostgrestError;\n');
+  put('src/lib/schema.ts', 'export type S = { spec?: import("./server/db").Db };\nexport const load = () => import("./server/pay").then((m) => m);\n');
   put('src/lib/server/pay.ts', 'import Stripe, { type Stripe as S } from "stripe";\nexport const s: S = new Stripe("k");\n');
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'fixture');
   const out = path.join(dir, 'out.er-arch.json');
@@ -43,4 +44,11 @@ test('an import below the first line is reported on the line it is on', () => {
   const lines = (to) => j.edges.filter((e) => e[0] === h && e[1] === to).flatMap((e) => e[6]);
   assert.deepEqual(lines('x-svc-supabase'), [2]);
   assert.deepEqual(lines(F('src/lib/server/db.ts')), [5]);
+});
+
+test('import() in a type position is a type-only reference; a dynamic import() is not', () => {
+  const F = (rel) => j.files.findIndex((f) => f[0] === rel), s = F('src/lib/schema.ts');
+  const typeRefs = (to) => j.edges.filter((e) => e[0] === s && e[1] === F(to)).map((e) => [e[4], e[7]]);
+  assert.deepEqual(typeRefs('src/lib/server/db.ts'), [[1, 1]]);
+  assert.deepEqual(typeRefs('src/lib/server/pay.ts'), [[1, 0]]);
 });
