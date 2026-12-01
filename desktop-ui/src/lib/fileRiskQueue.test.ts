@@ -12,7 +12,6 @@ function file(
   deletions: number,
   extra: Partial<FileSnapshot> = {},
 ) {
-  // Only the fields the queue reads; the rest of FileSnapshot is irrelevant here.
   return { path, additions, deletions, reviewed: false, risk_tier: "ai", ...extra } as FileSnapshot;
 }
 
@@ -49,8 +48,6 @@ describe("riskQueueRows", () => {
   });
 
   it("orders structural changes first when asked", () => {
-    // added, then deleted, then modified — a file that appeared or went away is
-    // where a reader's assumptions are stalest.
     expect(riskQueueRows(risks, files, "status").map((r) => r.path)).toEqual([
       "a.rs",
       "c.rs",
@@ -64,7 +61,6 @@ describe("riskQueueRows", () => {
       "c.rs",
       "b.rs",
     ]);
-    // c.rs has two questions and no comments; b.rs has five comments.
     expect(riskQueueRows(risks, files, "comments").map((r) => r.path)).toEqual([
       "b.rs",
       "c.rs",

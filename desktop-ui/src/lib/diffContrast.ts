@@ -38,7 +38,7 @@ function parseHex(hex: string): Rgb | null {
   if (!hex || hex[0] !== "#") return null;
   let h = hex.slice(1);
   if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-  if (h.length === 8) h = h.slice(0, 6); // ignore token alpha
+  if (h.length === 8) h = h.slice(0, 6);
   if (h.length !== 6) return null;
   const n = parseInt(h, 16);
   if (Number.isNaN(n)) return null;
@@ -87,8 +87,6 @@ export function contrastRatio(a: string, b: string): number {
 function nudgeToContrast(fg: Rgb, bg: Rgb, target: number): Rgb {
   if (contrast(fg, bg) >= target) return fg;
   const darken = relLuminance(bg) >= DARKEN_ABOVE;
-  // Round inside the search so contrast is measured on the integer color that
-  // is actually emitted — otherwise rounding can drop the result below target.
   const blend = (t: number): Rgb =>
     darken
       ? [Math.round(fg[0] * (1 - t)), Math.round(fg[1] * (1 - t)), Math.round(fg[2] * (1 - t))]
@@ -100,7 +98,6 @@ function nudgeToContrast(fg: Rgb, bg: Rgb, target: number): Rgb {
 
   let lo = 0;
   let hi = 1;
-  // The extreme (black/white) clears AA on every diff background we ship.
   let best = darken ? ([0, 0, 0] as Rgb) : ([255, 255, 255] as Rgb);
   for (let i = 0; i < 22; i++) {
     const t = (lo + hi) / 2;

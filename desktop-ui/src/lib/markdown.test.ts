@@ -109,7 +109,6 @@ describe("renderInline bare URLs", () => {
   });
 
   it("keeps the ';' that terminates an escaped entity at the end of a URL", () => {
-    // A URL ending in '&' escapes to '...&amp;'; peeling the ';' would corrupt it.
     expect(renderInline("https://e.com/x?ref=&")).toBe(
       '<a href="https://e.com/x?ref=&amp;" rel="noreferrer">https://e.com/x?ref=&amp;</a>',
     );

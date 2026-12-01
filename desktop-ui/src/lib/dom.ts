@@ -22,7 +22,6 @@ export function jumpTo(id: string): void {
   if (!el) return;
   el.scrollIntoView({ behavior: "auto", block: "center" });
   el.classList.remove("flash");
-  // Force a reflow so the animation restarts when jumping to the same element twice.
   void el.offsetWidth;
   el.classList.add("flash");
   setTimeout(() => el.classList.remove("flash"), 1300);

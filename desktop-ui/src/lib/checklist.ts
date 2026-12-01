@@ -50,7 +50,6 @@ export function groupChecklistItems(items: ChecklistItemSnapshot[]): ChecklistGr
     const known = CHECKLIST_CATEGORY_ORDER.indexOf(category);
     return known === -1 ? CHECKLIST_CATEGORY_ORDER.length : known;
   };
-  // Stable sort: unknown categories keep the order the generator wrote them in.
   return [...byCategory.values()].sort((a, b) => rank(a.category) - rank(b.category));
 }
 

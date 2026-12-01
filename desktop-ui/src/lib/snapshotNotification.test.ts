@@ -16,16 +16,11 @@ describe("shouldShowNotification", () => {
   });
 
   it("ignores a redelivery of the same seq", () => {
-    // The backend re-sends the same notification on every snapshot until the
-    // next one replaces it, so the same seq must not raise a second toast.
     const shown = note("review started...", 4);
     expect(shouldShowNotification(note("review started...", 4), shown)).toBe(false);
   });
 
   it("shows the same text again when the seq advanced", () => {
-    // The regression: the backend never clears the message, so running the
-    // same command twice delivers two snapshots whose text is identical. The
-    // seq is the only thing that distinguishes them.
     const shown = note("review started...", 1);
     expect(shouldShowNotification(note("review started...", 2), shown)).toBe(true);
   });

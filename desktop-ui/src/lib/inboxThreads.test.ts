@@ -220,7 +220,6 @@ describe("selection under the Unread filter", () => {
     [1, 2, 3].map((n) => item(`i${n}`, { target: { project_id: "p1", pr_number: n }, created_at_ms: NOW - n * HOUR })),
     [project()],
   );
-  // PR 2 was just selected, so marking it read dropped it from the Unread list.
   const markedRead = all.map((t) => (t.prNumber === 2 ? { ...t, unreadIds: [] } : t));
   const unread = filterInboxThreads(markedRead, { read: "unread", projectId: "all", category: "all" });
 

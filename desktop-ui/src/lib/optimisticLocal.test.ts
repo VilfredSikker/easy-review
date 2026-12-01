@@ -338,7 +338,6 @@ describe("dismiss / promote / bulk / annotation", () => {
     const op = buildOptimisticOp("resolve_finding", { findingId: "f-1" }, view, { id: "opt-r" });
     expect(op?.type).toBe("resolve-finding");
     applyOptimisticOp(view, op!);
-    // Reapplying onto a snapshot that already shows the move is a no-op.
     applyOptimisticOp(view, op!);
     expect(view.ai.findings).toEqual([]);
     expect(view.ai.resolved_findings.map((f) => [f.id, f.resolved])).toEqual([["f-1", true]]);
@@ -679,8 +678,6 @@ describe("checklist toggle", () => {
   });
 
   it("stays painted through a snapshot built before the write landed", () => {
-    // The poll that crosses the click carries the old value; the pending op
-    // re-paints onto it so the row does not flicker back.
     const op = buildOptimisticOp(
       "toggle_checklist_item",
       { index: 0 },
@@ -693,8 +690,6 @@ describe("checklist toggle", () => {
   });
 
   it("keeps the second toggle painted when the first one confirms", () => {
-    // Two clicks in flight: the returned snapshot carries the first flip and
-    // not the second, which is still pending and must survive the ingest.
     const view = withChecklist(twoItems());
     const first = buildOptimisticOp("toggle_checklist_item", { index: 0 }, view, { id: "opt-a" })!;
     const second = buildOptimisticOp("toggle_checklist_item", { index: 1 }, view, { id: "opt-b" })!;
@@ -710,8 +705,6 @@ describe("checklist toggle", () => {
   });
 
   it("leaves a regenerated checklist alone", () => {
-    // The id is what makes the paint safe: after a regeneration the index
-    // points at a different outcome, and flipping it would lie about the row.
     const op = buildOptimisticOp(
       "toggle_checklist_item",
       { index: 0 },
@@ -833,18 +826,14 @@ describe("global chrome ops: inbox", () => {
       id: "opt-i",
     });
     if (op?.type !== "inbox-read") throw new Error("expected inbox-read");
-    // Already-read `c` is not captured.
     expect(op.ids).toEqual(["a"]);
     applyOptimisticOp(view, op);
     expect(view.inbox_items![0].read_at_ms).toBe(Date.parse(now));
     expect(view.inbox_items![1].read_at_ms).toBeNull();
     expect(view.inbox_unread_count).toBe(1);
-    // Idempotent on the same object.
     applyOptimisticOp(view, op);
     expect(view.inbox_unread_count).toBe(1);
 
-    // A fresh snapshot from another view still gets the op (global), and an
-    // item that arrived after the click is left alone.
     const fresh = otherView({
       inbox_items: [inboxItem("a"), inboxItem("b"), inboxItem("d")],
       inbox_unread_count: 3,
@@ -863,7 +852,6 @@ describe("global chrome ops: inbox", () => {
     const view = snap({ inbox_items: [inboxItem("c", { read_at_ms: 5 })], inbox_unread_count: 0 });
     expect(buildOptimisticOp("mark_inbox_item_read", { id: "c" }, view)).toBeNull();
     expect(buildOptimisticOp("mark_inbox_items_read", { ids: ["zzz"] }, view)).toBeNull();
-    // Hidden-kind items are not in the snapshot; the backend still marks them.
     expect(buildOptimisticOp("mark_all_inbox_read", {}, view)?.type).toBe("inbox-read");
   });
 
@@ -878,7 +866,6 @@ describe("global chrome ops: inbox", () => {
     });
     const op = buildOptimisticOp("clear_inbox_items", { ids: ["a", "b"] }, view, { id: "opt-c" });
     if (op?.type !== "inbox-clear") throw new Error("expected inbox-clear");
-    // Unread `a` stays even though it was listed (backend contract).
     expect(op.removed.map((i) => i.id)).toEqual(["b"]);
     applyOptimisticOp(view, op);
     expect(view.inbox_items!.map((i) => i.id)).toEqual(["a", "c"]);
@@ -910,7 +897,6 @@ describe("global chrome ops: saved and ignored PRs", () => {
     applyOptimisticOp(view, op);
     expect(view.projects[0].saved_prs.map((p) => p.number)).toEqual([7, 1, 2]);
 
-    // The backend already inserted its own row: a reapply keeps that object.
     const confirmedRow = pr(7, { author: "backend" });
     const fresh = otherView({
       projects: [project({ saved_prs: [confirmedRow, pr(1), pr(2)] })],
@@ -929,7 +915,6 @@ describe("global chrome ops: saved and ignored PRs", () => {
     expect(unpin.prevIndex).toBe(1);
     applyOptimisticOp(view, unpin);
     expect(view.projects[0].saved_prs.map((p) => p.number)).toEqual([1]);
-    // A later pin of the same number must not be duplicated by the rollback.
     view.projects[0].saved_prs = [pr(2), pr(1)];
     rollbackOptimisticOp(view, unpin);
     expect(view.projects[0].saved_prs.map((p) => p.number)).toEqual([1, 2]);
@@ -1103,7 +1088,6 @@ describe("finding-thread ops", () => {
         findings: [finding({ responses: [response("fr-1"), response("fr-2", "second"), pending] })],
       }),
     });
-    // The pending "…thinking" row has no id and cannot be deleted.
     expect(
       buildOptimisticOp("delete_finding_response", { findingId: "f-1", responseId: "" }, view),
     ).toBeNull();
@@ -1148,7 +1132,6 @@ describe("finding-thread ops", () => {
     expect(reply.target.kind).toBe("existing");
     applyOptimisticOp(withT, reply);
     expect(withT.ai.threads[0].replies.map((r) => r.body_markdown)).toEqual(["agree"]);
-    // The backend reuses the painted id so the confirm lands on the same row.
     expect(optimisticInvokeArgs("reply_to_finding", { findingId: "f-1" }, reply).id).toBe("opt-fr");
     rollbackOptimisticOp(withT, reply);
     expect(withT.ai.threads[0].replies).toEqual([]);
@@ -1169,7 +1152,6 @@ describe("finding-thread ops", () => {
     expect(bare.ai.findings[0].thread_id).toBeNull();
     expect(bare.ai.threads).toEqual([]);
 
-    // AI-assisted: nothing to paint, but the op exists so the IPC still runs.
     const ai = buildOptimisticOp(
       "reply_to_finding",
       { findingId: "f-1", body: "", aiAssist: true },

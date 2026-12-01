@@ -15,9 +15,6 @@ export function sourceToggleState(input: {
 }): SourceToggleState {
   const prAvailable = input.prNumber != null;
   const remote = input.tabKind === "remote_pr";
-  // A branch tab with a PR but no checkout loads `gh pr diff` in Branch mode
-  // too, so Local would only repeat PR Diff. Without a PR it diffs the branch
-  // ref against its base, which needs no checkout.
   const prOnlyBranch =
     input.tabKind === "local_branch" && prAvailable && input.localBranchCheckedOut !== true;
   let localReason: string | null = null;

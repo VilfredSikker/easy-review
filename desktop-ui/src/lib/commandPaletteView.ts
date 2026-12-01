@@ -1,7 +1,3 @@
-// Presentation rules for the command palette that do not need the DOM: which
-// glyph a row gets, how search results are grouped, which keys run an item,
-// and the cross-repo PR list the PR menu offers.
-
 import { baseName } from "./shortFileName";
 import type { PrInfo, ProjectSnapshot } from "./types";
 

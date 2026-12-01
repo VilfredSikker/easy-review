@@ -157,7 +157,6 @@ export function usagePreview(
   maxTotal = 240,
 ): UsagePreview {
   const [start, end] = range;
-  // Drop leading whitespace (indentation carries no information in a list).
   let lead = 0;
   while (lead < start && (text[lead] === " " || text[lead] === "\t")) lead++;
   let prefix = text.slice(lead, start);

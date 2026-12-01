@@ -18,7 +18,6 @@ const key = (k: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altK
 
 type PaletteKeyContext = Omit<FullContext, "quickAction">;
 
-/// Feeds the real quick-action classifier, as the palette does.
 const intent = (e: ReturnType<typeof key>, ctx: PaletteKeyContext) =>
   paletteKeyIntent(e, { ...ctx, quickAction: paletteQuickActionKey(e, ctx.searchFocused) });
 

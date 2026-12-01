@@ -37,16 +37,12 @@ export const OPTIMISTIC_COMMANDS = [
   "unbulk_review_pillar",
   "add_ui_annotation",
   "delete_ui_annotation",
-  // Review checklist: one sidecar write per bucket, so a view-scoped op.
   "toggle_checklist_item",
-  // Finding-thread actions: view-scoped, same contract as dismiss_finding.
   "remove_finding_thread",
   "promote_finding_to_comment",
   "delete_finding_response",
   "update_finding_response",
   "reply_to_finding",
-  // App-wide chrome (global ops, see `isGlobalOp`): they survive tab switches
-  // and are confirmed by a chrome-only snapshot merged onto the current view.
   "mark_inbox_item_read",
   "mark_inbox_items_read",
   "mark_all_inbox_read",
@@ -313,7 +309,6 @@ export function minimalPrInfo(number: number, title: string): PrInfo {
     number,
     title: title.trim() || `PR #${number}`,
     head_ref: "",
-    // The wire format really is "" for a stub; the union type is what real rows carry.
     state: "" as PrInfo["state"],
     is_draft: false,
     author: "",
@@ -690,8 +685,6 @@ function buildRemoveFindingThread({ args, snap, viewIdentity, id }: BuildCtx): O
   const findingId = asString(pick(args, "findingId", "finding_id"));
   const finding = findingId ? findFinding(snap, findingId) : undefined;
   if (!findingId || !finding) return null;
-  // Built even when no thread is located: the paint is then a no-op but the
-  // backend still drops note threads the snapshot never surfaces.
   return {
     type: "remove-finding-thread",
     id,
@@ -734,7 +727,6 @@ function buildPromoteFinding({ args, snap, viewIdentity, nowIso, optsId }: Build
 function buildDeleteFindingResponse({ args, snap, viewIdentity, id }: BuildCtx): OptimisticOp | null {
   const findingId = asString(pick(args, "findingId", "finding_id"));
   const responseId = asString(pick(args, "responseId", "response_id"));
-  // "" is the pending "…thinking" row — nothing to delete.
   if (!findingId || !responseId) return null;
   const finding = findFinding(snap, findingId);
   const responses = finding?.responses ?? [];
@@ -827,11 +819,8 @@ function buildInboxRead(ctx: BuildCtx, command: OptimisticCommand): OptimisticOp
         : (asStringArray(args.ids) ?? []),
     );
     ids = unread.filter((i) => wanted.has(i));
-    // Nothing visible changes: skip the IPC too, the backend would be a no-op.
     if (ids.length === 0) return null;
   }
-  // mark_all always runs: hidden-kind items are not in `inbox_items` but the
-  // backend still marks them.
   return {
     type: "inbox-read",
     id,
@@ -843,7 +832,6 @@ function buildInboxRead(ctx: BuildCtx, command: OptimisticCommand): OptimisticOp
 
 function buildInboxClear(ctx: BuildCtx, command: OptimisticCommand): OptimisticOp | null {
   const { args, snap, viewIdentity, id } = ctx;
-  // Mirrors `InboxState::clear_read_items`: unread items stay even when listed.
   const read = (snap.inbox_items ?? []).filter((i) => i.read_at_ms != null);
   let removed = read;
   if (command === "clear_inbox_items") {
@@ -959,8 +947,6 @@ type OpHandlers = {
 };
 
 function runOpHandler(handlers: OpHandlers, snap: AppSnapshot, op: OptimisticOp): void {
-  // The mapped type pairs each handler with its variant; TS cannot follow that
-  // correlation through an indexed lookup, so widen the handler once here.
   const handler = handlers[op.type] as (snap: AppSnapshot, op: OptimisticOp) => void;
   handler(snap, op);
 }
@@ -1085,8 +1071,6 @@ function applySavedPr(snap: AppSnapshot, op: Extract<OptimisticOp, { type: "save
   }
   const at = list.findIndex((p) => p.number === op.prNumber);
   if (at === 0) return;
-  // Prefer the snapshot's own row: once the backend has confirmed, it is
-  // the hydrated one, and the stub must not replace it on a reapply.
   const keep = at >= 0 ? list[at] : op.pr;
   project.saved_prs = [keep, ...list.filter((p) => p.number !== op.prNumber)].slice(
     0,
@@ -1107,7 +1091,6 @@ function applyDismissedPr(
       project[list] = (project[list] ?? []).filter((p) => p.number !== op.prNumber);
     }
   } else {
-    // The row itself is not in the snapshot; it returns with the poll.
     dismissed.delete(op.prNumber);
   }
   project.dismissed_prs = [...dismissed];
@@ -1137,9 +1120,6 @@ const APPLY_HANDLERS: OpHandlers = {
   "bulk-reviewed": (snap, op) => setFileReviewedFlags(snap, op, () => op.target),
   "add-annotation": (snap, op) => addAnnotation(snap, op.annotation),
   "delete-annotation": (snap, op) => dropAnnotation(snap, op.annotation.id),
-  // Checked by id as well as index: a checklist regenerated between the
-  // paint and the snapshot puts a different item at the same position, and
-  // flipping that one would be a lie about a row nobody clicked.
   "checklist-toggle": (snap, op) => setChecklistItem(snap, op, op.target),
   "remove-finding-thread": (snap, op) => {
     for (const thread of op.threads) removeOptimisticThread(snap, thread);
@@ -1255,7 +1235,6 @@ const ROLLBACK_HANDLERS: OpHandlers = {
   "bulk-reviewed": (snap, op) => setFileReviewedFlags(snap, op, (row) => row.was),
   "add-annotation": (snap, op) => dropAnnotation(snap, op.annotation.id),
   "delete-annotation": (snap, op) => addAnnotation(snap, op.annotation),
-  // A toggle has one previous state, so rolling back is the same flip.
   "checklist-toggle": (snap, op) => setChecklistItem(snap, op, !op.target),
   "remove-finding-thread": (snap, op) => {
     for (const thread of op.threads) applyOptimisticThread(snap, thread);
@@ -1325,12 +1304,9 @@ export function optimisticInvokeArgs(
   op: OptimisticOp,
   view?: SnapshotViewParts,
 ): Record<string, unknown> {
-  // Global handlers take no `view`: the write is not scoped to a review view.
   const withView = view && !isGlobalOp(op) ? { ...args, view } : { ...args };
   if (op.type === "add-thread") return { ...withView, id: op.pending.id };
   if (op.type === "add-annotation") return { ...withView, id: op.annotation.id };
-  // The backend reuses the painted id (comment_id_override) so the confirm
-  // lands on the same thread/reply instead of swapping ids under the cursor.
   if (op.type === "reply-finding" && op.target.kind !== "ai") return { ...withView, id: op.id };
   return withView;
 }

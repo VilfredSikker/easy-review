@@ -186,7 +186,6 @@ export function inboxItemProjectId(
     const match = projects.find((p) => p.root_path && p.root_path === root);
     if (match) return match.id;
   }
-  // GitHub hands back either spelling of an owner, so compare case-insensitively.
   const remote = item.target.remote?.toLowerCase();
   if (remote) {
     const match = projects.find((p) => p.remote?.toLowerCase() === remote);

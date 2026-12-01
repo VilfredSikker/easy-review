@@ -67,8 +67,6 @@ describe("windowFromScroll", () => {
 });
 
 describe("windowFromScrollVariable (terminal-entry convention)", () => {
-  // 5 rows of heights [30, 50, 20, 40, 60] → cumulativeOffsets length = 6,
-  // terminal entry = totalHeight = 200.
   const cumulative = [0, 30, 80, 100, 140, 200];
   const totalHeight = 200;
 
@@ -83,20 +81,17 @@ describe("windowFromScrollVariable (terminal-entry convention)", () => {
   });
 
   it("includes the row that straddles scrollTop", () => {
-    // scrollTop=35; row 1 spans 30..80 → must be in window
     const w = windowFromScrollVariable(cumulative, totalHeight, 35, 60, { overscan: 0 });
     expect(w.start).toBe(1);
-    // visibleBottom=95; first row with top>=95 is row 3 (top=100) → end exclusive=3
     expect(w.end).toBe(3);
-    expect(w.paddingTop).toBe(cumulative[1]); // 30
-    expect(w.paddingBottom).toBe(totalHeight - cumulative[3]); // 100
+    expect(w.paddingTop).toBe(cumulative[1]);
+    expect(w.paddingBottom).toBe(totalHeight - cumulative[3]);
   });
 
   it("scrollTop=0 with overscan returns start=0", () => {
     const w = windowFromScrollVariable(cumulative, totalHeight, 0, 60, { overscan: 5 });
     expect(w.start).toBe(0);
     expect(w.paddingTop).toBe(0);
-    // visibleBottom=60; first row top>=60 is row 2 (top=80) → end=2+5=7, clamp to rowCount=5
     expect(w.end).toBe(5);
     expect(w.paddingBottom).toBe(0);
   });
@@ -108,10 +103,8 @@ describe("windowFromScrollVariable (terminal-entry convention)", () => {
   });
 
   it("exact row-top boundary picks that row, not the predecessor", () => {
-    // scrollTop=80 is exactly the top of row 2 → row 2 included
     const w = windowFromScrollVariable(cumulative, totalHeight, 80, 20, { overscan: 0 });
     expect(w.start).toBe(2);
-    // visibleBottom=100 is top of row 3 → first not-visible=3 → end=3
     expect(w.end).toBe(3);
   });
 
@@ -129,19 +122,15 @@ describe("windowFromScrollVariable (terminal-entry convention)", () => {
   });
 
   it("pixel overscan expands the window beyond the visible rows (fast-scroll buffer)", () => {
-    // scrollTop=100 (top of row 3), viewport=20, no row overscan, no px band:
-    // only the straddling row → start=3, end=4.
     const base = windowFromScrollVariable(cumulative, totalHeight, 100, 20, { overscan: 0, overscanPx: 0 });
     expect(base.start).toBe(3);
     expect(base.end).toBe(4);
 
-    // A 30px band each direction reaches row 1 above (top=30) and row 5 below,
-    // pre-rendering ahead of the scroll so a fast flick lands on rendered rows.
     const padded = windowFromScrollVariable(cumulative, totalHeight, 100, 20, { overscan: 0, overscanPx: 30 });
     expect(padded.start).toBe(1);
     expect(padded.end).toBe(5);
-    expect(padded.paddingTop).toBe(cumulative[1]); // 30
-    expect(padded.paddingBottom).toBe(0); // end=rowCount → no bottom spacer
+    expect(padded.paddingTop).toBe(cumulative[1]);
+    expect(padded.paddingBottom).toBe(0);
   });
 });
 
@@ -315,17 +304,14 @@ describe("fileHeaderInView (skip post-collapse scroll when next header is on scr
   const VIEWPORT = 600;
 
   it("is in view (NO scroll) when the next header sits below the sticky band, above the fold", () => {
-    // scrollTop=200 → visible band is [240, 800); a header at 300 is on screen.
     expect(fileHeaderInView(300, 200, VIEWPORT, STICKY_HEADER_PX)).toBe(true);
   });
 
   it("needs a scroll when the next header is hidden under the sticky overlay", () => {
-    // header at 230 is inside the [200,240) sticky band → not freely visible.
     expect(fileHeaderInView(230, 200, VIEWPORT, STICKY_HEADER_PX)).toBe(false);
   });
 
   it("needs a scroll when the next header is below the fold", () => {
-    // header at 800 is at the bottom edge of [240,800) → off screen.
     expect(fileHeaderInView(800, 200, VIEWPORT, STICKY_HEADER_PX)).toBe(false);
   });
 

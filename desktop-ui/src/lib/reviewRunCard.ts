@@ -112,8 +112,6 @@ function steps(flow: ReviewFlowSnapshot): RunStep[] {
     const own = tasks.filter((t) => t.stage === stage);
     const finished = own.filter((t) => FINISHED.has(t.status)).length;
     let state: StepState = rail?.find((r) => r.stage === stage)?.state ?? "waiting";
-    // The rail only knows stages that have rows; the flow state fills the gaps
-    // (findings run inside an arena run on Deep and may have no rows yet).
     if (state === "waiting" && at > i) state = "done";
     if (state === "waiting" && at === i) state = "active";
     if (flow.state === "skipped" && i > 0 && own.length === 0) state = "skipped";

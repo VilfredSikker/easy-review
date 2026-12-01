@@ -71,7 +71,6 @@ export class DocumentPreviewCache {
     const cached = this.documents.get(key);
     if (!retry && cached) return Promise.resolve(cached);
     const token = {};
-    // Start the read after registering its token, including for synchronous loaders.
     const result = Promise.resolve().then(() => this.read(snap, file, token, key, context));
     this.pending.set(key, { token, result });
     this.documents.set(key, { status: 'loading' });

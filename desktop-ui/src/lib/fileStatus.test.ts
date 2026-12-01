@@ -38,8 +38,6 @@ describe("fileStatusDisplay", () => {
 
 describe("riskDotClass", () => {
   it("draws every verdict in its own colour", () => {
-    // The tree and the risk queue both call this, so a level that fell through
-    // to another level's colour would show the same file two ways at once.
     expect(riskDotClass("high")).toBe("bg-risk-high");
     expect(riskDotClass("med")).toBe("bg-risk-med");
     expect(riskDotClass("low")).toBe("bg-risk-low");

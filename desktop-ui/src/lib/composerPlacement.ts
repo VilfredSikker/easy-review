@@ -59,8 +59,6 @@ export function foldRowExtras(
   baseOffsets: readonly number[],
   extraAt: (rowIdx: number) => number,
 ): number[] {
-  // The row count comes from the offsets themselves, so every `baseOffsets[i+1]`
-  // read below is in range — a mismatch cannot silently collapse rows to zero.
   const rowCount = Math.max(0, baseOffsets.length - 1);
   const offsets = new Array<number>(rowCount + 1);
   offsets[0] = 0;

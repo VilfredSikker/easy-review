@@ -42,7 +42,6 @@ const parser = new Marked({
       if (!externalUrl(href, true)) return `${escapeHtml(text || "Image")} (${escapeHtml(href)})`;
       return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${title ? ` title="${escapeHtml(title)}"` : ""}>`;
     },
-    // Task lists retain their status without introducing interactive form controls.
     checkbox({ checked }) {
       return checked ? "☑ " : "☐ ";
     },
@@ -67,7 +66,6 @@ export function documentMarkdownSegments(text: string): DocumentSegment[] {
   let pending: Token[] = [];
   const flush = () => {
     if (pending.length === 0) return;
-    // Inline tokens, reference links included, are resolved during lexing.
     const html = sanitizeDocumentHtml(parser.parser(pending));
     if (html.trim()) segments.push({ kind: "html", html });
     pending = [];
@@ -110,7 +108,6 @@ export function documentBlocks(text: string): DocumentBlock[] {
   for (const token of tokens) {
     const startLine = line;
     line += countNewlines(token.raw);
-    // Blank lines and link definitions render nothing.
     if (token.type === "space" || token.type === "def") continue;
     const endLine = startLine + countNewlines(token.raw.trimEnd());
     if (isMermaidFence(token)) {

@@ -9,8 +9,6 @@ export interface SettingsTarget {
   section: SettingsSectionId | null;
 }
 
-// The section decides the tab, so a caller names only what it means ("Risk
-// rules") and cannot pair it with the wrong tab.
 const SECTION_TAB: Record<SettingsSectionId, SettingsTab> = {
   "risk-rules": "review",
   concurrency: "ai",

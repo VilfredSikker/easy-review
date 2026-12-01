@@ -1,7 +1,3 @@
-// Copy-on-write Set helpers for `$state` that is replaced, never mutated in
-// place. Assigning a fresh Set is what triggers the update, so these stay
-// plain Sets rather than SvelteSets.
-
 /** Copy of `set` with `value` added when absent, removed when present. */
 export function toggled<T>(set: ReadonlySet<T>, value: T): Set<T> {
   const next = new Set(set);

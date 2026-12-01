@@ -28,10 +28,8 @@ describe("wordDiff", () => {
 
   it("word swap → only the swapped word marked changed on each side", () => {
     const r = wordDiff("const foo = 1;", "const bar = 1;");
-    // Round-trip: every span's text concatenates back to the original.
     expect(joinAll(r.old)).toBe("const foo = 1;");
     expect(joinAll(r.new)).toBe("const bar = 1;");
-    // Only the differing token is flagged.
     expect(joinChanged(r.old)).toBe("foo");
     expect(joinChanged(r.new)).toBe("bar");
   });
@@ -54,7 +52,6 @@ describe("wordDiff", () => {
     const r = wordDiff("a  b", "a b");
     expect(joinAll(r.old)).toBe("a  b");
     expect(joinAll(r.new)).toBe("a b");
-    // Only the whitespace token differs; the words on both sides are unchanged.
     expect(r.old.map((s) => ({ text: s.text, changed: s.changed }))).toEqual([
       { text: "a", changed: false },
       { text: "  ", changed: true },

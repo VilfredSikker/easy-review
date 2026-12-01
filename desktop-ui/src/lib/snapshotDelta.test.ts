@@ -48,7 +48,6 @@ describe("resolveOmittedHunks", () => {
     expect(next.files[0].hunks.length).toBe(1);
     expect(next.files[0].hunks_omitted).toBe(false);
     expect(next.files[0].is_lazy_stub).toBeFalsy();
-    // Reuses the same array reference — keeps downstream block caches warm.
     expect(next.files[0].hunks).toBe(prev.files[0].hunks);
   });
 

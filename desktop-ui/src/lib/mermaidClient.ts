@@ -79,8 +79,6 @@ async function ensureInitialized(theme: AppTheme): Promise<Mermaid> {
     startOnLoad: false,
     securityLevel: "strict",
     theme: "base",
-    // Mermaid injects an error graphic into the DOM on parse failure by
-    // default; the component renders its own error state instead.
     suppressErrorRendering: true,
     fontFamily: "inherit",
     flowchart: { htmlLabels: false, curve: "basis" },
@@ -101,8 +99,6 @@ export async function renderMermaid(source: string, theme: AppTheme): Promise<st
   if (cached) return cached;
 
   const mermaid = await ensureInitialized(theme);
-  // mermaid.render needs a unique id per call; it appends temp nodes to the
-  // document and removes them itself.
   const { svg } = await mermaid.render(`er-mmd-${renderSeq++}`, source);
   cacheSet(cacheKey, svg);
   return svg;

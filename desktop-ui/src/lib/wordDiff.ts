@@ -50,7 +50,6 @@ function coalesce(spans: Span[]): Span[] {
 function lcsTable(a: string[], b: string[]): Uint16Array {
   const n = a.length;
   const m = b.length;
-  // (n+1) * (m+1) table, row-major.
   const dp = new Uint16Array((n + 1) * (m + 1));
   const w = m + 1;
   for (let i = n - 1; i >= 0; i--) {
@@ -120,7 +119,6 @@ export function wordDiff(oldText: string, newText: string): WordDiffResult {
     const a = tokenize(oldText);
     const b = tokenize(newText);
     if (a.length > MAX_TOKENS || b.length > MAX_TOKENS) {
-      // Bail out for pathological lines — render as a single unchanged span.
       result = {
         old: [{ text: oldText, changed: false }],
         new: [{ text: newText, changed: false }],
@@ -132,7 +130,6 @@ export function wordDiff(oldText: string, newText: string): WordDiffResult {
   }
 
   if (cache.size >= CACHE_LIMIT) {
-    // Naive eviction: drop the oldest insertion (Map preserves insertion order).
     const firstKey = cache.keys().next().value;
     if (firstKey !== undefined) cache.delete(firstKey);
   }

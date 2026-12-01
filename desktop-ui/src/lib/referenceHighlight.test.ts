@@ -24,8 +24,6 @@ describe("searchPrefillFromSelection", () => {
   it("rejects empty and whitespace-only selections", () => {
     expect(searchPrefillFromSelection("")).toBeNull();
     expect(searchPrefillFromSelection("   \t ")).toBeNull();
-    // Multi-line selection whose first line is blank is rejected too —
-    // the selection visibly starts on the blank line.
     expect(searchPrefillFromSelection("\nconst b = 2;")).toBeNull();
   });
 
@@ -51,8 +49,6 @@ describe("identifierClickAction", () => {
   });
 
   it("REGRESSION: Cmd+click on an identifier opens the popover even while the search bar is open", () => {
-    // The popover is the point of the gesture — it must never be rerouted to
-    // a plain query update just because the Cmd+F bar is open.
     expect(identifierClickAction("foo", { cmd: true, searchOpen: true })).toEqual({
       kind: "open-popover",
       ident: "foo",
@@ -103,9 +99,7 @@ describe("identifierAt", () => {
   });
 
   it("falls back to the character before a trailing caret", () => {
-    // caret right after "foo" (offset 7 = on the space)
     expect(identifierAt("let foo = bar;", 7)).toBe("foo");
-    // caret at end of text
     expect(identifierAt("foo", 3)).toBe("foo");
   });
 
@@ -133,7 +127,6 @@ describe("identifierAt", () => {
 
 describe("findIdentifierRanges", () => {
   it("finds whole-word occurrences only", () => {
-    // clicking `foo` must not highlight `foobar`
     expect(findIdentifierRanges("foo foobar foo_ foo", "foo")).toEqual([
       [0, 3],
       [16, 19],
@@ -191,7 +184,6 @@ describe("findMatchRanges (substring mode)", () => {
     expect(findMatchRanges(line, query, substring)).toEqual([
       [start, start + query.length],
     ]);
-    // A route-template query with braces is plain text too.
     const tmpl = 'path: "/experiments/{experiment_id}/quality-control/wells"';
     const q2 = "/experiments/{experiment_id}/quality-control/wells";
     const s2 = tmpl.indexOf(q2);
@@ -256,7 +248,6 @@ describe("splitSegmentsByIdentifier", () => {
   });
 
   it("highlights a match that spans segment boundaries", () => {
-    // syntax/word-diff segmentation can split mid-identifier
     const segs = [seg("fo", "#aaa"), seg("o + 1", "#bbb")];
     const out = splitSegmentsByIdentifier(segs, "foo") as RefSegment[];
     expect(out).toEqual([

@@ -43,7 +43,6 @@ export function orderPrsByStack(prs: PrInfo[]): StackedPrRow[] {
   for (const pr of prs) {
     if (!parentOf(pr)) visit(pr, 0);
   }
-  // A base/head cycle has no root; list its members flat rather than drop them.
   for (const pr of prs) visit(pr, 0);
   return rows;
 }

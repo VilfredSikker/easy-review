@@ -111,8 +111,6 @@ export function isBotAuthor(author: string): boolean {
   return login.endsWith("[bot]") || /^(vercel|netlify|linear|sentry-io|codecov|github-actions)$/.test(login);
 }
 
-// Text a link inside never navigates anywhere on GitHub: code, and the HTML
-// comments PR templates leave behind.
 function stripNonProse(md: string): string {
   return md
     .replace(/<!--[\s\S]*?-->/g, " ")
@@ -133,7 +131,6 @@ const URL_RE = /https?:\/\/[^\s<>"'`|\]]+/g;
 const MD_LINK_RE = /(!?)\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g;
 
 function trimUrl(url: string): string {
-  // Sentence punctuation and an unbalanced closing paren are not part of the URL.
   let out = url.replace(/[.,;:!?*_]+$/, "");
   while (out.endsWith(")") && (out.match(/\(/g)?.length ?? 0) < (out.match(/\)/g)?.length ?? 0)) {
     out = out.slice(0, -1);
@@ -193,7 +190,6 @@ function slugTitle(slug: string | undefined): string {
   return words ? words[0].toUpperCase() + words.slice(1) : "";
 }
 
-// Hosts a link points at only to draw something: badges, avatars, the image CDN.
 const NOISE_HOSTS = /(^|\.)(shields\.io|githubusercontent\.com|camo\.githubusercontent\.com|vercel\.live|vercel\.com|netlify\.com|app\.netlify\.com|codecov\.io)$/;
 
 function isNoise(url: URL): boolean {
@@ -223,7 +219,6 @@ const previewLink: Classifier = (url, base, opts) => {
   const vercel = host.endsWith(".vercel.app");
   if (!vercel && !host.endsWith(".netlify.app")) return undefined;
   const sub = host.split(".")[0];
-  // Vercel names the project in bold in its table; the subdomain is the fallback.
   const project = vercel
     ? (/\*\*([^*]+)\*\*/.exec(opts.line ?? "")?.[1] ?? sub.split("-git-")[0])
     : (sub.split("--")[1] ?? sub);
@@ -307,7 +302,6 @@ const sentryLink: Classifier = (url, base, opts) => {
   };
 };
 
-// Bots only add links of a known kind: their footers are full of docs and settings links.
 const genericLink: Classifier = (url, base, opts) => {
   if (opts.source === "bot") return null;
   return {
@@ -340,7 +334,6 @@ export function classifyLink(raw: string, opts: ClassifyOpts): PrLink | null {
   return null;
 }
 
-// Linear's magic words: a bare key only links an issue after one of these.
 const LINEAR_KEY_RE = /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?|part of|related to|contributes to)\s*:?\s+([A-Z][A-Z0-9]{1,9}-\d+)\b/gi;
 
 /** Bare `DEV-298` keys after a magic word, upper-cased and de-duplicated. */

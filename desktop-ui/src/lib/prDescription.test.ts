@@ -124,8 +124,6 @@ describe("renderPrDescription", () => {
 });
 
 describe("ref links under the app's external-link guard", () => {
-  // Stand-ins for the anchors renderPrDescription emits: a ref link keeps its
-  // URL in data attributes, an ordinary link keeps its href.
   class FakeAnchor {
     dataset: Record<string, string>;
     private href: string | null;

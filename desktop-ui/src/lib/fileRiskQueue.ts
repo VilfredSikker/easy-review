@@ -33,8 +33,6 @@ export type RiskQueueRow = {
 
 const TIER_ORDER: Record<RiskTier, number> = { high: 0, med: 1, low: 2, ai: 3 };
 
-/// Structural changes first: a file that appeared, moved or went away is where
-/// a reviewer's assumptions are most likely to be stale.
 const STATUS_ORDER: Record<FileSnapshot["status"], number> = {
   added: 0,
   deleted: 1,
@@ -60,7 +58,6 @@ export function riskQueueRows(
 ): RiskQueueRow[] {
   const byPath = new Map(files.map((file) => [file.path, file]));
   const rows: RiskQueueRow[] = riskRows(files, risks).map((r) => {
-    // riskRows yields exactly one row per input file.
     const file = byPath.get(r.path) as FileSnapshot;
     return {
       path: file.path,
@@ -90,15 +87,12 @@ export function riskQueueRows(
       deletions: 0,
       churn: 0,
       reviewed: false,
-      // Reads as `modified` with nothing behind it rather than being dropped.
       status: "modified",
       findingCount: 0,
       commentCount: 0,
     });
   }
 
-  // Every order falls back to the path, so the list never reshuffles between
-  // renders when two rows tie.
   return rows.sort((a, b) => {
     const tieBreak = () => a.path.localeCompare(b.path);
     if (sort === "churn") return b.churn - a.churn || tieBreak();

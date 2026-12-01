@@ -28,7 +28,6 @@ export function splitRows(lines: LineSnapshot[]): SplitRow[] {
       continue;
     }
 
-    // Collect a run of consecutive del lines, then a run of consecutive add lines.
     const dels: LineSnapshot[] = [];
     while (i < lines.length && lines[i].kind === "del") {
       dels.push(lines[i]);

@@ -36,8 +36,6 @@ export async function installAppUpdate(
   deps: UpdaterDeps = tauriDeps,
 ): Promise<boolean> {
   try {
-    // Reported before the network round trip, so the caller can lock the
-    // button and a second click cannot start a parallel install.
     onPhase({ kind: "checking" });
     const update = await deps.check();
     if (!update) {

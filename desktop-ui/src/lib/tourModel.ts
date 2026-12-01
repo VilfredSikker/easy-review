@@ -1,6 +1,3 @@
-// Pure Tour geometry and lookups, kept out of FlatDiffView so the component
-// only wires them to stores (ADR 0038 cohesion).
-
 import { parseMarkdown, renderInline } from "./markdown";
 import { filesByPillar } from "./pillarFiles";
 import type { FileSnapshot, PillarSnapshot } from "./types";
@@ -187,8 +184,6 @@ const encodeAttr = (s: string) =>
  * only links http URLs) and a code span naming one (`` `schema.sql` ``).
  */
 export function linkFileRefs(html: string, paths: readonly string[]): string {
-  // One alternation, so a code span inside a link label is consumed with the
-  // link and never wrapped in a second anchor.
   return html.replace(
     /\[([^\]]+)\]\(([^)\s]+)\)|<code>([^<]+)<\/code>/g,
     (full, label: string | undefined, target: string | undefined, code: string | undefined) => {

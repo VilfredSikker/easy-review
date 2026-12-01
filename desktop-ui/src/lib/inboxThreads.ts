@@ -235,8 +235,6 @@ export function findOpenTab(
   const project = projectFor(thread, projects);
   const remote = (thread.latest.target.remote ?? project?.remote ?? "").toLowerCase();
   const root = thread.latest.target.repo_root ?? project?.root_path ?? "";
-  // A remote PR tab views a repo other than the clone it sits in, so the
-  // remote decides whenever both sides know one.
   const sameRepo = (t: TabSummary) =>
     remote !== "" && t.remote
       ? t.remote.toLowerCase() === remote

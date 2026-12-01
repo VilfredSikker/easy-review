@@ -150,9 +150,6 @@ export function findMatchRanges(
   let needle = query;
   if (!opts.caseSensitive) {
     const lower = text.toLowerCase();
-    // Rare Unicode case mappings change string length; offsets into the
-    // lowercased haystack would then be invalid in `text` coordinates — fall
-    // back to a case-sensitive scan so ranges stay correct.
     if (lower.length === text.length) {
       haystack = lower;
       needle = query.toLowerCase();

@@ -91,8 +91,6 @@ describe("buildExportOpts", () => {
   const items = collectExportItems(ai());
 
   it("sends exclusions, never allow-lists, so items the snapshot hides still export", () => {
-    // The snapshot never lists resolved questions; an allow-list of q2 alone
-    // would silently drop them.
     const opts = buildExportOpts(prefs(), items, new Set(["q1"]));
     expect(opts.excludeQuestionIds).toEqual(["q1"]);
     expect(opts.includeQuestionIds).toBeUndefined();

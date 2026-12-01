@@ -116,8 +116,6 @@ export class TabSnapshotCache {
   }
 
   put(snap: AppSnapshot): void {
-    // First-select stubs have empty files. Caching them makes revisit skip the
-    // overlay and paint a blank diff.
     if (isTabDiffStub(snap)) return;
     const key = tabSnapshotCacheKey(snap);
     const tab = activeTab(snap);

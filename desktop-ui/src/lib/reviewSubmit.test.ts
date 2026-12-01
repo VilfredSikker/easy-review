@@ -41,7 +41,6 @@ describe("reviewGate", () => {
   it("disables a merged or closed PR, enables an open one", () => {
     expect(reviewGate(7, gh({ state: "MERGED" })).reason).toBe("This PR is merged");
     expect(reviewGate(7, gh()).enabled).toBe(true);
-    // A status for another PR says nothing about this one.
     expect(reviewGate(8, gh({ state: "CLOSED" })).enabled).toBe(true);
   });
 });
