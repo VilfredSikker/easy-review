@@ -288,3 +288,21 @@ test('a part that ships on its own is not offered a fold into its only caller; a
   assert.ok(!titles.includes('Fold lambda into worker'), titles.join(' | '));
   assert.ok(titles.includes('Fold helpers into worker'), titles.join(' | '));
 });
+
+// a/main.ts is an entry and a/dead.ts sits beside it; nothing imports anything in plugins/.
+function folders() {
+  const files = [['a/main.ts', 'a', 10, 0, '', 'js'], ['a/dead.ts', 'a', 5, 0, '', 'js'], ['plugins/x.ts', 'plugins', 5, 0, '', 'js'], ['plugins/y.ts', 'plugins', 5, 0, '', 'js']];
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'folders', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: { source: 'inferred', file: null, layers: null, rules: {}, decisions: [], flows: [], groups: [] },
+    parts: ['a', 'plugins'].map((id) => ({ id, name: id, layer: null, group: '', inferredLayer: 0, description: '', kind: '', paths: [id + '/**'] })),
+    inferredLayers: ['All parts'], files, externals: [], edges: [], writers: [], tables: [], entries: [0], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+
+test('an unused file beside live ones is dead; files in a folder where nothing is used are listed apart, to check', async () => {
+  const r = await inMap(folders(), () => Object.fromEntries(buildRecs().remove.filter((x) => x.files).map((x) => [x.pattern, x.files.map((f) => f.path)])));
+  assert.deepEqual(r['Dead code'], ['a/dead.ts']);
+  assert.deepEqual(r['Unreferenced folder'].sort(), ['plugins/x.ts', 'plugins/y.ts']);
+});
