@@ -207,6 +207,11 @@ From example repos for frameworks none of the checked repos use, where every con
   files are read. Remix: root, entry files and app/routes/**. Each only in a package that depends on the framework.
 - Django: an app's models, admin and apps modules, management commands, migrations and template tags.
 - Go: every file of a used package is live, since a package compiles as one.
+- er Map: an unused file counts as dead only when something else in its folder is used. Files in a folder where nothing
+  is used are listed apart as "in folders nothing imports: check before deleting", since a framework convention the
+  extractor does not know usually loads such a folder. Run against the extractor from before the framework rules, this
+  moved every missed Nuxt, Remix and Astro file, and Django commands and migrations, out of "Delete". It cannot catch a
+  missed convention file that sits beside a used one (Next's not-found.tsx next to page.tsx).
 
 ## Checking er Map
 
