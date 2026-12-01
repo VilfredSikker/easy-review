@@ -137,6 +137,20 @@ From checking a run on easy-review release/v1.0.0 finding by finding against the
   or foundation code the layers allow does not.
 - er Map: parts each used by at least 40% of the others (the shared base) are not offered a front door.
 
+## Added in 2026.12.01.1
+
+From checking the ink-booking run against `ib-model/REVIEW.md`:
+
+- An SDK import that names only types (`import type { SupabaseClient }`, `import { type PostgrestError }`) is not a door
+  to the service. ink-booking's utils showed as reaching Supabase through two such lines.
+- A JS import is reported on the line it is on. The match took the newline before `import` and gave the line above, so
+  loop evidence such as `feature-gates.ts:22` pointed one line early.
+- er Map: with declared layers, outside code that enters a subsystem's parts the way the layers allow is not "No front
+  door". A single entry is a design the model did not choose.
+- er Map: no "Merge" suggestion for two parts the model declares apart, or for a leftover `(other)` or `(files)` bucket.
+  The tangle's shared-kernel suggestion still covers the loop.
+- er Map: without `data.js` the page opens with the import dialog instead of failing on startup.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
