@@ -7,12 +7,6 @@
   const { row }: Props = $props();
 </script>
 
-<!--
-  Fills the file's full reserved height with a dim line-rhythm skeleton instead
-  of a single label over an empty (black) area. The faint bars cadence on the
-  24px diff line grid so a not-yet-loaded file reads as "content loading" rather
-  than a black gap while `request_file_content` round-trips.
--->
 <div class="lazy-skeleton" style="height:{row.height}px" data-row-identity={row.identity}>
   <span class="lazy-skeleton-label">Loading content…</span>
 </div>
@@ -23,8 +17,6 @@
     overflow: hidden;
     background-color: var(--color-ink-850);
   }
-  /* Line-rhythm bars: a faint bar inset from a left gutter, repeated every 24px
-     (matches LINE_HEIGHT in diffRenderModel.ts). */
   .lazy-skeleton::before {
     content: "";
     position: absolute;
