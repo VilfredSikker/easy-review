@@ -177,3 +177,47 @@ test('the page opens with no built-in snapshots and offers an import', async () 
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+// A server group (services over server modules and billing) that the front end enters in three places, as the declared
+// layers allow, and whose parts reference each other both ways. With inferred layers the same shape has a leftover
+// "srv (other)" bucket, plus two ordinary folders a and b that are entangled.
+function split(declared) {
+  const ids = declared ? ['fe', 'svc', 'mods', 'bill', 'base'] : ['fe', 'srv·svc', 'srv·other', 'a', 'b', 'base'];
+  const files = ids.map((id) => id.replace(/·/g, '/') + '/index.ts'), F = (id) => ids.indexOf(id);
+  const pairs = declared
+    ? [['fe', 'svc', 20], ['fe', 'mods', 10], ['fe', 'bill', 6], ['svc', 'mods', 20], ['mods', 'svc', 8], ['svc', 'bill', 5], ['bill', 'mods', 6], ['mods', 'bill', 5], ['svc', 'base', 3], ['mods', 'base', 3], ['fe', 'base', 3]]
+    : [['fe', 'srv·svc', 20], ['srv·svc', 'srv·other', 20], ['srv·other', 'srv·svc', 8], ['fe', 'a', 10], ['a', 'b', 20], ['b', 'a', 8], ['a', 'base', 3], ['srv·svc', 'base', 3]];
+  const edges = pairs.map(([s, t, w], k) => [F(s), F(t), 'import', 0, w, [['x', w]], [k + 1], 0]);
+  const layerOf = { fe: 'Front ends', svc: 'Services', mods: 'Server modules', bill: 'Server modules', base: 'Foundation' };
+  const names = { 'srv·svc': 'srv/services', 'srv·other': 'srv (other)' };
+  const inf = { fe: 0, 'srv·svc': 1, a: 1, 'srv·other': 2, b: 2, base: 3 };
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'split', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: declared
+      ? { source: 'declared', file: 'architecture.json', layers: ['Front ends', 'Server', 'Foundation'], decisions: [], flows: [], rules: {},
+        groups: [{ id: 'server', name: 'server', layer: 'Server', layers: ['Services', 'Server modules'] }] }
+      : { source: 'inferred', file: null, layers: null, rules: {}, decisions: [], flows: [], groups: [] },
+    parts: ids.map((id) => ({ id, name: names[id] || id, layer: declared ? layerOf[id] : null, group: declared && ['svc', 'mods', 'bill'].includes(id) ? 'server' : '', inferredLayer: inf[id] ?? 0, description: '', kind: '', paths: [id.replace(/·/g, '/') + '/**'] })),
+    inferredLayers: ['Entry points', 'Layer 2', 'Layer 3', 'Foundation'], files: files.map((f, k) => [f, ids[k], 400, 0, '', 'js']),
+    externals: [], edges, writers: [], tables: [], entries: [], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+const recTitles = () => buildRecs().remove.concat(buildRecs().intro).map((r) => r.title);
+
+test('outside code entering a declared group the way its layers allow is not a missing front door', async () => {
+  const r = await inMap(split(true), () => { const v = view('server', null); return { door: patterns(v).list.filter((p) => p.id === 'door').map((p) => p.name + ' ' + p.st), recs: buildRecs().intro.map((x) => x.title) }; });
+  assert.deepEqual(r.door, []);
+  assert.ok(!r.recs.some((t) => /front door/.test(t)), r.recs.join(' | '));
+});
+
+test('parts the model declares apart are not offered a merge', async () => {
+  const titles = await inMap(split(true), recTitles);
+  assert.ok(!titles.some((t) => t.startsWith('Merge ')), titles.join(' | '));
+});
+
+test('a leftover (other) bucket is not offered a merge; two entangled folders still are', async () => {
+  const titles = await inMap(split(false), recTitles);
+  assert.ok(!titles.some((t) => /^Merge .*\(other\)|^Merge srv\/services/.test(t)), titles.join(' | '));
+  assert.ok(titles.some((t) => /^Merge (a into b|b into a)$/.test(t)), titles.join(' | '));
+});

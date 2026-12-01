@@ -656,7 +656,10 @@ function patterns(vw) {
     const byT = new Map(); entering.forEach(i => byT.set(i.to, (byT.get(i.to) || 0) + i.w));
     const all = sumW(entering), top = [...byT.entries()].sort((a, b) => b[1] - a[1])[0], share = top[1] / all, k = byT.size;
     const holds = k <= 2 || share >= .8;
-    out.push({ id: 'door', top: nameOf(top[0]), marks: [...byT.entries()].map(x => [x[0], Math.round(x[1] / all * 100) + '%']), glyph: 'door', name: holds ? 'Front door (facade)' : 'No front door', st: holds ? 'holds' : k > n / 2 ? 'against' : 'partly',
+    // with declared layers, outside code entering several parts the way the layers allow (a route using a service and a
+    // server module) breaks no rule: a single front door is a design the model did not choose
+    const allowedSpread = !holds && V.source.kind === 'declared' && !entering.some(i => isEx(i.cat));
+    if (!allowedSpread) out.push({ id: 'door', top: nameOf(top[0]), marks: [...byT.entries()].map(x => [x[0], Math.round(x[1] / all * 100) + '%']), glyph: 'door', name: holds ? 'Front door (facade)' : 'No front door', st: holds ? 'holds' : k > n / 2 ? 'against' : 'partly',
       ev: holds ? `Outside code enters through ${nameOf(top[0])}, which takes ${Math.round(share * 100)}% of incoming references.` : `Outside code reaches ${k} of ${n} parts directly. The busiest, ${nameOf(top[0])}, takes ${share < .5 ? "only " : ""}${Math.round(share * 100)}%, so there is no single surface to keep stable.`,
       nodes: [...byT.keys(), ...new Set(entering.map(i => i.from))], keys: entering.map(i => i.key) });
     if (holds) roles.set(top[0], 'front door');
@@ -1536,6 +1539,9 @@ function buildRecs() {
     for (const a of its) {
       if (a.from.startsWith('g:') || a.to.startsWith('g:') || a.from > a.to) continue;
       const b = VW.items.get(a.to + '>' + a.from); if (!b || b.w <= 0) continue;
+      // parts the model declares apart are split on purpose (the tangle advice covers what both reach for), and a leftover
+      // "(other)" or "(files)" bucket is not a component to merge with
+      if (VW.V.source.kind === 'declared' || [a.from, a.to].some(id => / \((other|files)\)$/.test(byId[id].name || ''))) continue;
       const lo = Math.min(a.w, b.w), hi = Math.max(a.w, b.w); if (lo < 5 || lo / hi < 0.3) continue;
       const A = byId[a.from], B = byId[a.to], big = (A.loc || 0) >= (B.loc || 0) ? A : B, small = big === A ? B : A;
       const sp = { level: l, type: 'merge', from: small.id, into: big.id, id: `${l}|merge|${small.id}>${big.id}` };
