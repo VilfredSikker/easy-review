@@ -18,9 +18,7 @@
     rowIdx: number;
     annotationIndex: AnnotationIndex;
     commentVisibility: CommentVisibility;
-    /** Cell column capacity when word wrap is on; null = no wrap (in-panel pan). */
     wrapCols?: number | null;
-    /** Mark lines colour of the commit behind each side's line; null leaves the add/del bar. */
     commitColorLeft?: string | null;
     commitColorRight?: string | null;
   }
@@ -76,14 +74,6 @@
     return lineHasAnchorRangeHighlight(annotationIndex, filePath, ln, "new", commentVisibility);
   }
 
-  /**
-   * Reference highlight: click an identifier to highlight all
-   * occurrences across the rendered diff; click it again (or a non-identifier
-   * spot, or press Escape) to clear. Skipped when the user is selecting text.
-   * Cmd+click (Ctrl+click on non-mac) also opens the usages popover at the
-   * click point. Each code cell renders a 1-char marker (+/-/nbsp) before the
-   * line text, so the caret offset is shifted by 1.
-   */
   function onCodeClick(e: MouseEvent, lineText: string) {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
