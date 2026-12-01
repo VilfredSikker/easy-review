@@ -1,8 +1,3 @@
-//! Shared text and image references for explicit browser annotation handoffs.
-//!
-//! This renderer does no asset I/O. Callers decide which images they can deliver
-//! before rendering, and must deliver every image they mark as included.
-
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -13,8 +8,6 @@ use super::browser_annotations::{
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BrowserPrompt {
     pub text: String,
-    /// References to all captured images, in annotation order, regardless of delivery.
-    /// A reference alone does not mean an image is included in the handoff.
     pub images: Vec<PromptImage>,
 }
 
@@ -27,21 +20,15 @@ pub struct PromptImage {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BrowserPromptOpts {
-    /// Per-asset delivery decisions for this handoff. Unlisted assets are omitted.
     pub image_delivery: BTreeMap<String, ImageDelivery>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImageDelivery {
-    /// The caller will send the actual image, preceded by its caption.
     Included,
     AvailableThroughMcp,
-    Unavailable {
-        reason: String,
-    },
-    Omitted {
-        reason: String,
-    },
+    Unavailable { reason: String },
+    Omitted { reason: String },
 }
 
 #[must_use]

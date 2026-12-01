@@ -1,7 +1,3 @@
-//! Synchronous v2 persistence for a caller-supplied managed view bucket (ADR 0004).
-//! Callers must perform this disk I/O outside the desktop App mutex (ADR 0015).
-//! No runtime caller, URL matching policy, or v1 migration is installed here.
-
 mod assets;
 mod types;
 mod validation;
@@ -180,9 +176,6 @@ pub fn load_browser_annotations(dir: &Path) -> Result<Vec<BrowserAnnotation>> {
     in_bucket(dir, |dir| Ok(load_file(dir)?.annotations))
 }
 
-/// Atomically writes a new asset before metadata. A retry of a committed key
-/// returns its original record, regardless of the retry's payload or image bytes.
-/// Serialization is process-wide per canonical bucket, including path aliases.
 pub fn save_browser_annotation(
     dir: &Path,
     new: NewBrowserAnnotation,
@@ -255,8 +248,6 @@ pub fn save_browser_annotation(
     })
 }
 
-/// Commits the removal before cleaning its asset. Missing assets do not prevent
-/// deleting metadata; unsafe asset paths are rejected before any metadata changes.
 pub fn delete_browser_annotation(dir: &Path, id: &str) -> Result<bool> {
     in_bucket(dir, |dir| {
         let mut file = load_file(dir)?;
@@ -312,8 +303,6 @@ pub fn update_resolution(
     })
 }
 
-/// Reads validated PNG bytes by a relative asset ID. A delete racing a separate
-/// metadata read can produce NotFound; consumers must omit that incomplete record.
 pub fn read_browser_asset(dir: &Path, asset_id: &str) -> Result<Vec<u8>> {
     in_bucket(dir, |dir| assets::read_asset(dir, asset_id))
 }

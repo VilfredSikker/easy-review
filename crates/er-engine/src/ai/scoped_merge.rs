@@ -1,11 +1,3 @@
-//! Merge selected-file (scoped) review sidecars into a previous full review.
-//!
-//! A scoped run writes a filtered `diff-tmp` and agents typically overwrite
-//! `review.json` with findings for only those paths. Callers snapshot the
-//! previous sidecar to `*.prev.json` before the agent starts, then invoke
-//! [`apply_scoped_sidecar_merge`] after a successful exit so non-scoped
-//! findings are preserved.
-
 use super::experts::ExpertReview;
 use super::professor::ProfessorReview;
 use super::review::ErReview;
@@ -16,7 +8,6 @@ use std::path::{Path, PathBuf};
 const REVIEW_PREV: &str = "review.prev.json";
 const REVIEW_FILES: &str = "review-files.txt";
 
-/// Read paths from `review-files.txt` (one path per line).
 pub fn read_review_file_manifest(er_dir: &Path) -> Result<Vec<String>> {
     let path = er_dir.join(REVIEW_FILES);
     let content =
@@ -29,11 +20,6 @@ pub fn read_review_file_manifest(er_dir: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Snapshot existing general/expert/professor sidecars before a scoped run.
-///
-/// `reviewer_kinds` uses the same labels as `run_ai_scoped_review` (`general`,
-/// `professor`, `security`, …). Full (non-scoped) runs should call
-/// [`clear_scoped_review_snapshots`] instead.
 pub fn snapshot_before_scoped_review(er_dir: &Path, reviewer_kinds: &[String]) -> Result<()> {
     for kind in reviewer_kinds {
         match kind.as_str() {
@@ -57,7 +43,6 @@ pub fn snapshot_before_scoped_review(er_dir: &Path, reviewer_kinds: &[String]) -
     Ok(())
 }
 
-/// Remove scoped-run helpers (manifest + prev snapshots) after a full review.
 pub fn clear_scoped_review_snapshots(er_dir: &Path) {
     let _ = std::fs::remove_file(er_dir.join(REVIEW_FILES));
     let _ = std::fs::remove_file(er_dir.join(REVIEW_PREV));
@@ -85,8 +70,6 @@ fn snapshot_if_exists(er_dir: &Path, relative: &str, prev_relative: &str) -> Res
     Ok(())
 }
 
-/// After a scoped agent exits successfully, merge its sidecar into the
-/// pre-scoped snapshot when `review-files.txt` is present.
 pub fn apply_scoped_sidecar_merge(er_dir: &Path, command_name: &str) -> Result<()> {
     let manifest_path = er_dir.join(REVIEW_FILES);
     if !manifest_path.is_file() {
@@ -111,10 +94,6 @@ pub fn apply_scoped_sidecar_merge(er_dir: &Path, command_name: &str) -> Result<(
     Ok(())
 }
 
-/// Replace file entries for `scoped_paths` with those from `scoped`, keep the
-///
-/// rest from `previous`. Preserves `previous.diff_hash` so a partial re-review
-/// does not look stale against the full-tab diff the prior review targeted.
 pub fn merge_scoped_review(
     previous: ErReview,
     scoped: ErReview,
@@ -343,8 +322,6 @@ mod tests {
         }
     }
 
-    /// Reproduces the user bug: a selected-file re-review must not drop
-    /// findings for files outside the selection.
     #[test]
     fn scoped_merge_keeps_non_scoped_findings() {
         let previous = review_with(

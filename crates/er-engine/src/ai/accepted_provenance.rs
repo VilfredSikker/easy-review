@@ -1,8 +1,3 @@
-//! Restores host-owned provenance for findings imported from accepted Arena runs.
-//!
-//! This module deliberately projects only the persisted fields it needs. It is
-//! usable by headless builds and does not depend on Arena or application types.
-
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -30,9 +25,7 @@ pub struct ReviewRowIdentity {
 
 #[derive(Debug, Clone, Default)]
 pub struct ProvenanceRead {
-    /// Indexed by the exact imported review row ID.
     pub rows: BTreeMap<String, AcceptedProvenance>,
-    /// Conflicting host records are omitted and named here for diagnostics.
     pub diagnostics: Vec<String>,
 }
 
@@ -86,9 +79,6 @@ struct CachedRun {
 
 static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedRun>>> = OnceLock::new();
 
-/// Restore provider and normalized lens metadata for accepted imported rows.
-/// Unreadable or invalid run files are intentionally ignored: review loading
-/// must continue when historical provenance has been removed or damaged.
 pub fn accepted_provenance_for_rows(
     er_dir: &Path,
     review_hash: &str,
@@ -178,7 +168,6 @@ pub fn accepted_provenance_for_rows(
     result
 }
 
-/// Call after acceptance or deletion to discard the bucket's parsed run cache.
 pub fn invalidate_accepted_provenance(er_dir: &Path) {
     if let Some(cache) = CACHE.get() {
         if let Ok(mut cache) = cache.lock() {

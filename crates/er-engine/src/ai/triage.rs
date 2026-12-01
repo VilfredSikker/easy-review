@@ -1,5 +1,3 @@
-//! Triage reviewer — fast branch scan in `.er/triage.json` (routing verdict, not findings).
-
 use super::review::RiskLevel;
 use std::path::Path;
 
@@ -7,7 +5,6 @@ pub const TRIAGE_ID: &str = "triage";
 pub const TRIAGE_LABEL: &str = "Triage";
 pub const TRIAGE_SKILL: &str = "er-triage";
 
-/// Recommended next review step from triage.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TriageVerdictPrimary {
@@ -19,7 +16,6 @@ pub enum TriageVerdictPrimary {
     Skip,
 }
 
-/// `.er/triage.json` — first impression + routing verdict + priority files.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TriageReview {
     pub version: u32,
@@ -36,11 +32,8 @@ pub struct TriageReview {
     pub verdict: TriageVerdict,
     #[serde(default)]
     pub priority_files: Vec<TriagePriorityFile>,
-    /// How much existing code the change touches, and what keeps new code off.
-    /// Absent in triage written before reach existed; see `TriageReach`.
     #[serde(default, deserialize_with = "lenient_reach")]
     pub reach: TriageReach,
-    /// Evidence-backed sensitivity signals used for security routing.
     #[serde(default, deserialize_with = "lenient_sensitive")]
     pub sensitive: TriageSensitive,
 }
@@ -100,17 +93,12 @@ pub struct TriagePriorityFile {
     pub risk: RiskLevel,
 }
 
-/// How far a change reaches into code that existed before it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReachLevel {
-    /// New code that nothing existing calls into, apart from wiring.
     Isolated,
-    /// Edits existing code, but code few other places depend on.
     Contained,
-    /// Edits code much of the repo depends on: shared modules, schemas, routing.
     Broad,
-    /// Not judged — triage from before reach existed, or a word that did not read.
     #[default]
     Unknown,
 }
@@ -126,37 +114,29 @@ impl ReachLevel {
     }
 }
 
-/// Triage's reach call. Engine facts (`change-facts.md`) feed it; the agent
-/// judges it. `docs/adr/0039-reach-is-judged-from-engine-facts.md`.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct TriageReach {
     #[serde(default, deserialize_with = "lenient_reach_level")]
     pub level: ReachLevel,
     #[serde(default)]
     pub reason: String,
-    /// Edits to existing code the new code is wired in through, as
-    /// `path:line — what it does` (a route table, a DI registration).
     #[serde(default)]
     pub touch_points: Vec<String>,
     #[serde(default)]
     pub guard: Option<TriageGuard>,
 }
 
-/// A switch that keeps the new code off until someone turns it on.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct TriageGuard {
-    /// `feature_flag`, `permission`, `config`, `unrouted`, or another word.
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
     pub name: String,
-    /// `path:line` where the guard is checked.
     #[serde(default)]
     pub evidence: String,
 }
 
 impl TriageGuard {
-    /// A guard claim only counts with a place in the code to check it.
     pub fn is_evidenced(&self) -> bool {
         !self.evidence.trim().is_empty()
     }
@@ -173,9 +153,6 @@ where
         .unwrap_or_default())
 }
 
-/// A malformed `reach` block degrades to unknown rather than failing the parse:
-/// `load_triage_review` drops the whole file on any error, and losing the
-/// verdict over one optional block is the worse trade.
 fn lenient_reach<'de, D>(deserializer: D) -> Result<TriageReach, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -217,7 +194,6 @@ pub fn triage_is_fresh(triage: &TriageReview, current_diff_hash: &str) -> bool {
     triage.diff_hash == current_diff_hash
 }
 
-/// Background task kind for triage runs.
 pub fn triage_task_kind() -> String {
     TRIAGE_ID.to_string()
 }
@@ -262,8 +238,6 @@ mod tests {
         assert!(triage.reach.guard.as_ref().unwrap().is_evidenced());
     }
 
-    /// `load_triage_review` drops the whole file on a parse error, so a model
-    /// writing an odd reach must cost the reach block and nothing else.
     #[test]
     fn malformed_reach_keeps_the_rest_of_the_triage() {
         for reach in [
@@ -330,8 +304,6 @@ mod tests {
         assert!(!triage_is_fresh(&triage, "other"));
     }
 
-    /// Both risk fields are typed now, so a model writing a word outside the
-    /// four levels degrades that one value instead of discarding the verdict.
     #[test]
     fn unrecognised_risk_degrades_to_info() {
         let json = r#"{
@@ -345,8 +317,6 @@ mod tests {
         assert_eq!(triage.priority_files[0].risk, RiskLevel::Info);
     }
 
-    /// Absent risk fields keep working — sidecars written before the fields were
-    /// typed, and prompts that omit them, must not fail the whole file.
     #[test]
     fn missing_risk_fields_still_load() {
         let json = r#"{

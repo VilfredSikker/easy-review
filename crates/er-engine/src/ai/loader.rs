@@ -16,7 +16,6 @@ use std::path::Path;
 
 const MAX_SIDECAR_BYTES: u64 = 10_000_000;
 
-/// Read a sidecar file with a size limit to prevent memory spikes from large/adversarial files.
 pub(crate) fn read_sidecar(path: &Path) -> std::io::Result<String> {
     let metadata = std::fs::metadata(path)?;
     if metadata.len() > MAX_SIDECAR_BYTES {
@@ -32,39 +31,22 @@ pub(crate) fn read_sidecar(path: &Path) -> std::io::Result<String> {
     std::fs::read_to_string(path)
 }
 
-/// Compute SHA-256 hash of raw diff output (for staleness detection).
-/// Used for .er-review.json compatibility where the hash is persisted.
 pub fn compute_diff_hash(raw_diff: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(raw_diff.as_bytes());
     format!("{:x}", hasher.finalize())
 }
 
-/// Compute a fast (non-cryptographic) hash for internal change detection.
-///
-/// Much faster than SHA-256 — used for detecting if the diff has changed
-/// between ticks without the overhead of a full cryptographic hash.
 pub fn compute_diff_hash_fast(raw_diff: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     raw_diff.hash(&mut hasher);
     hasher.finish()
 }
 
-/// Split a combined diff into per-file sections and hash each one.
-/// Returns a map of file path → SHA-256 hash of that file's diff section.
 pub fn compute_per_file_hashes(raw_diff: &str) -> HashMap<String, String> {
     section_hashes(raw_diff, None)
 }
 
-/// Per-file hashes for the named paths only.
-///
-/// Same sectioning and path extraction as [`compute_per_file_hashes`], but a
-/// section whose file is not wanted is skipped without being accumulated or
-/// hashed. That is the point: a watch-event refresh only needs hashes for the
-/// files whose review state something consults without a user action, and
-/// hashing the rest is the cost this removes.
-///
-/// Hashes for a wanted path are identical to [`compute_per_file_hashes`].
 pub fn compute_per_file_hashes_for(
     raw_diff: &str,
     wanted: &HashSet<String>,
@@ -72,17 +54,12 @@ pub fn compute_per_file_hashes_for(
     section_hashes(raw_diff, Some(wanted))
 }
 
-/// Hash of a single file's diff section, or `None` when the diff has no such
-/// file. Used to resolve a file's hash at the moment it is marked reviewed,
-/// after the watch path has stopped caching hashes for every file.
 pub fn compute_per_file_hash(raw_diff: &str, path: &str) -> Option<String> {
     let mut wanted = HashSet::new();
     wanted.insert(path.to_string());
     section_hashes(raw_diff, Some(&wanted)).remove(path)
 }
 
-/// One pass over the diff. `None` hashes every section; `Some(set)` hashes only
-/// those paths, leaving the others unaccumulated as well as unhashed.
 fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<String, String> {
     let mut hashes = HashMap::new();
     if matches!(wanted, Some(w) if w.is_empty()) {
@@ -126,7 +103,6 @@ fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<S
     hashes
 }
 
-/// True when `stored` names the same branch as `expected` (exact or slug match).
 pub fn storage_branches_match(expected: &str, stored: &str) -> bool {
     if expected == stored {
         return true;
@@ -134,7 +110,6 @@ pub fn storage_branches_match(expected: &str, stored: &str) -> bool {
     crate::storage::slug_branch(expected) == crate::storage::slug_branch(stored)
 }
 
-/// Branch name from AI-generated `summary.md` titles (`# Branch Review: …`).
 pub fn summary_declares_branch(summary: &str) -> Option<String> {
     for line in summary.lines() {
         let trimmed = line.trim();
@@ -151,13 +126,6 @@ pub fn summary_declares_branch(summary: &str) -> Option<String> {
     None
 }
 
-/// True when a branch declaration carries real information. Review agents
-/// that can't determine the branch (prepared-diff reviews of remote PRs)
-/// write "unknown" or leave the prompt template's `<head branch if known>`
-/// placeholder, and a PR tab whose head is still unknown labels itself
-/// `pr/<N>` — none of these identifies another branch, so none may
-/// disqualify a sidecar, whether it appears as the stored `head_branch` or
-/// as the tab's scope.
 fn branch_declaration_is_real(branch: &str) -> bool {
     !branch.is_empty()
         && !branch.eq_ignore_ascii_case("unknown")
@@ -165,7 +133,6 @@ fn branch_declaration_is_real(branch: &str) -> bool {
         && !crate::storage::is_pr_placeholder_branch(branch)
 }
 
-/// True when sidecars in `er_dir` clearly belong to another branch than `scope`.
 pub fn artifacts_branch_mismatch(er_dir: &Path, scope: &str) -> bool {
     if !branch_declaration_is_real(scope) {
         return false;
@@ -191,18 +158,11 @@ pub fn artifacts_branch_mismatch(er_dir: &Path, scope: &str) -> bool {
     false
 }
 
-/// Load all .er-* files from the er_dir and check staleness against current diff hash.
-///
-/// When `branch_scope` is set (viewed branch or checkout), `review.json` with a
-/// non-empty `head_branch` that does not match is ignored — including `summary.md`
-/// and other review artifacts from the same directory. This avoids showing a prior
-/// branch's review after mistaken migration into the wrong managed folder.
 pub fn load_ai_state(er_dir: &str, current_diff_hash: &str, branch_scope: Option<&str>) -> AiState {
     let overlay = super::arbiter::arbiter_overlay_stamp(er_dir);
     load_ai_state_with_arbiter(er_dir, current_diff_hash, branch_scope, overlay.as_deref())
 }
 
-/// Load the AI state with a captured overlay, tying the loaded value to its stamp.
 pub fn load_ai_state_with_arbiter(
     er_dir: &str,
     current_diff_hash: &str,
@@ -430,21 +390,12 @@ fn restore_accepted_provenance(review: &mut ErReview, er_dir: &str) {
     }
 }
 
-/// Read and parse a guided-tour sidecar (`tour.json` / `tour.pr.json`) from a
-/// directory, honoring the shared sidecar size guard. Returns `None` if absent
-/// or malformed.
 pub fn load_tour_sidecar(dir: &str, name: &str) -> Option<ErTour> {
     let path = Path::new(dir).join(name);
     let content = read_sidecar(&path).ok()?;
     serde_json::from_str::<ErTour>(&content).ok()
 }
 
-/// Load all mermaid diagrams from `{er_dir}/diagrams/*.json`. Each diagram is a
-///
-/// standalone file (written one-per-run by the diagram agent), so unreadable or
-/// malformed files are skipped rather than failing the whole set. The `id` is
-/// the file stem and `stale` is computed against the current diff hash.
-/// Ordering: presets in their fixed display order, then customs newest-first.
 pub fn load_diagrams(er_dir: &str, current_diff_hash: &str) -> Vec<ErDiagram> {
     let dir = Path::new(er_dir).join("diagrams");
     let mut out: Vec<ErDiagram> = Vec::new();
@@ -486,7 +437,6 @@ pub fn load_diagrams(er_dir: &str, current_diff_hash: &str) -> Vec<ErDiagram> {
     out
 }
 
-/// Get the mtime of the most recently modified .er-* file
 pub fn latest_er_mtime(er_dir: &str) -> Option<std::time::SystemTime> {
     latest_er_mtime_skipping(er_dir, None)
 }
@@ -1129,9 +1079,6 @@ mod tests {
         assert!(state.summary.is_none());
     }
 
-    /// The spec's "loads with `lens == \"security\"`" bullet, through the read
-    /// path rather than a direct call: a sidecar written before `lens` existed
-    /// is attributed from the finding id prefix on load.
     #[test]
     fn load_ai_state_backfills_lens_from_the_id_prefix() {
         let dir = tempfile::tempdir().unwrap();

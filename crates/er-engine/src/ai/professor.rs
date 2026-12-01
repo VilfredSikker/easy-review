@@ -1,5 +1,3 @@
-//! Professor learning agent — `.er/professor.json` sidecar and merge into review.
-
 use super::review::{ErFileReview, ErReview, Finding, RiskLevel};
 use std::collections::HashMap;
 use std::path::Path;
@@ -8,7 +6,6 @@ pub const PROFESSOR_ID: &str = "professor";
 pub const PROFESSOR_LABEL: &str = "Professor";
 pub const PROFESSOR_ID_PREFIX: &str = "prof";
 
-/// `.er/professor.json` — teaching insights anchored to hunks.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProfessorReview {
     pub version: u32,
@@ -19,7 +16,6 @@ pub struct ProfessorReview {
     pub created_at: String,
     #[serde(default)]
     pub focus_prompt: String,
-    /// 2–3 short markdown paragraphs on what the diff implements (teaching tone).
     #[serde(default)]
     pub summary: String,
     #[serde(default)]
@@ -55,7 +51,6 @@ fn prefix_finding_id(id: &str) -> String {
     }
 }
 
-/// Merge professor insights into `review` (skip stale).
 pub fn merge_professor_into_review(
     review: &mut ErReview,
     professor: &ProfessorReview,
@@ -85,12 +80,10 @@ pub fn merge_professor_into_review(
     }
 }
 
-/// Background task kind for professor runs.
 pub fn professor_task_kind() -> String {
     PROFESSOR_ID.to_string()
 }
 
-/// What the `summary` field in professor.json should cover (prompt + skills).
 pub const PROFESSOR_SUMMARY_FOCUS: &str = "what this diff implements for a skilled developer: purpose, architecture, data flow, and 1–2 non-obvious mechanisms (teaching tone, not a bug list)";
 
 #[cfg(test)]
@@ -127,8 +120,6 @@ mod tests {
         }
     }
 
-    /// The professor prompt does not ask for `category`, so a sidecar omits it.
-    /// That must still load.
     #[test]
     fn sidecar_without_a_category_deserializes() {
         let json = r#"{

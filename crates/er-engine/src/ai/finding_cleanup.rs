@@ -1,5 +1,3 @@
-//! Persisted removal and resolution of findings, and removal of linked validation threads.
-
 use super::comments::{ErGitHubComments, ErNotes, ErQuestions};
 use super::experts::{expert_by_id, load_expert_reviews, ExpertReview};
 use super::professor::{load_professor_review, PROFESSOR_ID_PREFIX};
@@ -7,7 +5,6 @@ use super::review::AiState;
 use super::review::{ErReview, Finding};
 use std::path::Path;
 
-/// Root thread id (question or github comment) linked to a finding via `finding_ref`.
 pub fn find_finding_thread_root(ai: &AiState, finding_id: &str) -> Option<String> {
     if let Some(qs) = ai.questions.as_ref() {
         if let Some(q) = qs
@@ -39,10 +36,6 @@ pub fn find_finding_thread_root(ai: &AiState, finding_id: &str) -> Option<String
     None
 }
 
-/// True when `stored_id` (as written in a sidecar) refers to the same finding
-/// as `target_id` (the merged/prefixed id the UI works with). Findings merged
-/// from experts/professor get an `id_prefix` (`sec-`, `prof-`, …) added at load
-/// time; this replays that mapping so a write can find the original record.
 pub(crate) fn matches_finding_id(
     stored_id: &str,
     target_id: &str,
@@ -72,10 +65,6 @@ fn write_json_atomic<T: serde::Serialize>(path: &Path, value: &T) -> std::io::Re
     std::fs::rename(&tmp, path)
 }
 
-/// Apply `edit` to the findings of every sidecar that can own a finding —
-/// `review.json`, `professor.json` and `experts/*.json` — writing back each file
-/// the edit reports as changed. `edit` gets the id prefix the loader adds to that
-/// sidecar's ids, so it can match the merged id the UI holds.
 fn edit_finding_sidecars<F>(er_dir: &str, mut edit: F) -> std::io::Result<bool>
 where
     F: FnMut(&mut Vec<Finding>, Option<&str>) -> bool,
@@ -138,19 +127,12 @@ where
     Ok(changed)
 }
 
-/// Remove a finding from `review.json`, `professor.json`, and `experts/*.json`. Returns true if any file changed.
 pub fn remove_finding_from_sidecars(er_dir: &str, finding_id: &str) -> std::io::Result<bool> {
     edit_finding_sidecars(er_dir, |findings, prefix| {
         retain_findings(findings, finding_id, prefix)
     })
 }
 
-/// Set or clear a person's resolution of a finding in whichever sidecar owns
-/// it. Only the status fields move; the claim is left as the AI wrote it
-/// (ADR 0047). Clearing also drops any `resolved_note` a legacy or
-/// hand-written sidecar carries, because a reopened finding has no resolution
-/// left to explain.
-/// Returns false when no sidecar holds the finding.
 pub fn set_finding_resolved(
     er_dir: &str,
     finding_id: &str,
@@ -184,7 +166,6 @@ pub fn set_finding_resolved(
     Ok(found)
 }
 
-/// Delete question/github threads created for finding validation (`finding_ref`).
 pub fn delete_threads_linked_to_finding(er_dir: &str, finding_id: &str) -> std::io::Result<bool> {
     let er = Path::new(er_dir);
     let mut changed = false;

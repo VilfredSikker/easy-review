@@ -1,15 +1,6 @@
-//! Provider admission for review flows.
-//!
-//! Catalog entries describe possible providers. A flow may use only providers
-//! that are configured, installed on PATH, and allowed by the user's list.
-
 use super::review_flow::FlowDepth;
 use crate::config::{AiHubConfig, ReviewModelTier};
 
-/// Installed configured providers allowed to receive review-flow input.
-///
-/// The default provider is first when eligible. Remaining IDs follow the
-/// stable `BTreeMap` order used by `AiHubConfig::providers`.
 pub fn installed_providers(hub: &AiHubConfig) -> Vec<String> {
     installed_providers_with(hub, crate::env_path::command_on_path)
 }
@@ -35,21 +26,18 @@ fn installed_providers_with(
     ids
 }
 
-/// An admitted provider and the model the existing config resolver selects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowProvider {
     pub provider_id: String,
     pub model_id: String,
 }
 
-/// Exact provider/model choices assigned to one finder lens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowLensAssignment {
     pub lens: String,
     pub providers: Vec<FlowProvider>,
 }
 
-/// Resolved exact provider/model pools captured for one flow.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedReviewModels {
     pub fast: Vec<FlowProvider>,
@@ -57,9 +45,6 @@ pub struct ResolvedReviewModels {
     pub advanced: Vec<FlowProvider>,
 }
 
-/// Resolve one configured model group against installed, allowed providers.
-/// Missing providers are filtered; a missing exact model never falls back to
-/// another model from that provider.
 pub fn eligible_review_models(
     hub: &AiHubConfig,
     tier: ReviewModelTier,
@@ -109,8 +94,6 @@ fn eligible_review_models_with(
     Ok(default)
 }
 
-/// Resolve all configured pools before starting triage. A flow is admitted
-/// only when every depth has at least one installed exact model selection.
 pub fn resolve_review_models(hub: &AiHubConfig) -> anyhow::Result<ResolvedReviewModels> {
     resolve_review_models_with(hub, crate::env_path::command_on_path)
 }
@@ -126,8 +109,6 @@ fn resolve_review_models_with(
     })
 }
 
-/// Assign exact model pairs in configured order. Deep uses two adjacent
-/// distinct pairs when the pool has more than one unique selection.
 pub fn assign_lenses_to_models(
     depth: FlowDepth,
     lenses: &[String],
@@ -169,10 +150,6 @@ pub fn assign_lenses_to_models(
         .collect())
 }
 
-/// Assign each lens to exact providers from the captured eligible set.
-///
-/// Quick and Standard rotate one provider across lenses. Deep uses adjacent
-/// providers for each lens when at least two are eligible.
 pub fn assign_lenses(
     depth: FlowDepth,
     lenses: &[String],
@@ -220,10 +197,6 @@ pub fn assign_lenses(
         .collect())
 }
 
-/// Resolve and validate models for every installed, allowed provider.
-///
-/// An empty result is an admission error. In particular, this never falls
-/// back to `resolve_provider_id`, which could choose a disallowed provider.
 pub fn eligible_flow_providers(hub: &AiHubConfig) -> anyhow::Result<Vec<FlowProvider>> {
     eligible_flow_providers_with(hub, crate::env_path::command_on_path)
 }

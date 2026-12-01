@@ -1,18 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-/// Distinguishes between personal review questions, local notes, and GitHub PR comments
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommentType {
-    /// Personal internal question (stored in questions.json)
     Question,
-    /// Local actionable note (stored in notes.json) — private, like a question,
-    /// but framed as an instruction to hand off to an agent.
     Note,
-    /// GitHub PR comment (stored in github-comments.json)
     GitHubComment,
 }
 
-/// Type of navigable hint for unified J/K navigation
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HintType {
     Question,
@@ -21,12 +15,6 @@ pub enum HintType {
     Finding,
 }
 
-/// Unified reference to either a question, note, GitHub comment, or legacy comment.
-/// Used by query methods and UI rendering to handle both types uniformly.
-///
-/// Notes reuse the [`ReviewQuestion`] struct (their fields are identical); the
-/// `Note` variant exists so callers can distinguish a note from a question for
-/// icons, colors, and snapshot `kind` tagging.
 #[derive(Debug, Clone)]
 pub enum CommentRef<'a> {
     Question(&'a ReviewQuestion),
@@ -166,7 +154,6 @@ impl CommentRef<'_> {
         }
     }
 
-    /// GitHub review side. `LEFT` means `line_start` is an old-side number.
     pub const fn side(&self) -> Option<&str> {
         match self {
             CommentRef::GitHubComment(c) => Some(c.side.as_str()),
@@ -183,7 +170,6 @@ impl CommentRef<'_> {
         }
     }
 
-    /// Whether this comment can be replied to (top-level comments/questions, not replies themselves)
     pub const fn can_reply(&self) -> bool {
         match self {
             CommentRef::Question(q) | CommentRef::Note(q) => q.in_reply_to.is_none(),
@@ -192,7 +178,6 @@ impl CommentRef<'_> {
         }
     }
 
-    /// Whether this comment can be deleted by the user
     pub fn can_delete(&self) -> bool {
         match self {
             CommentRef::Question(_) | CommentRef::Note(_) => true,
@@ -226,7 +211,6 @@ pub struct ReviewQuestion {
     pub file: String,
     pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
-    /// Inclusive end line when the question spans multiple diff lines (same side as `line_start`).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub line_end: Option<usize>,
@@ -235,68 +219,46 @@ pub struct ReviewQuestion {
     pub text: String,
     #[serde(default)]
     pub resolved: bool,
-    /// Runtime-only staleness flag (not persisted)
     #[serde(skip)]
     pub stale: bool,
-    /// Up to 3 content lines before the target line in the same hunk
     #[serde(default)]
     pub context_before: Vec<String>,
-    /// Up to 3 content lines after the target line in the same hunk
     #[serde(default)]
     pub context_after: Vec<String>,
-    /// Old-side line number from diff at creation time
     #[serde(default)]
     pub old_line_start: Option<usize>,
-    /// "LEFT" for old-side (deleted lines) or "RIGHT" for new-side/unified (default)
     #[serde(default = "default_review_side")]
     pub side: String,
-    /// Hunk header string at creation time
     #[serde(default)]
     pub hunk_header: String,
-    /// "original" | "relocated" | "lost"
     #[serde(default = "default_anchor_status")]
     pub anchor_status: String,
-    /// Diff hash when this comment was last relocated
     #[serde(default)]
     pub relocated_at_hash: String,
-    /// ID of the question this is a reply to (None = top-level question)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub in_reply_to: Option<String>,
-    /// Author display name (defaults to "You")
     #[serde(default = "default_author")]
     pub author: String,
-    /// ID of the GitHub comment this question was promoted to (if any).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub promoted_to: Option<String>,
-    /// When set, this question thread is tied to an AI finding (`prof-*`, etc.).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub finding_ref: Option<String>,
-    /// Which AI action wrote this reply (`AI_ACTION_ASK`, `AI_ACTION_ELABORATE`);
-    /// `None` for a person's text. A string rather than an enum so a sidecar
-    /// written by a newer build with an action this one does not know still
-    /// loads instead of failing the whole file.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub ai_action: Option<String>,
 }
 
-/// An AI reply that answers the question or note it hangs off.
 pub const AI_ACTION_ASK: &str = "ask";
-/// An AI reply that rewrites its question or note into a self-contained one.
 pub const AI_ACTION_ELABORATE: &str = "elaborate";
 
 impl ReviewQuestion {
-    /// Anchored to a line of the document rather than a hunk: written from the
-    /// desktop preview on a line the diff does not show. Relocation searches
-    /// hunks, so it would mark these lost on every pass; it leaves them alone.
     pub fn is_document_anchor(&self) -> bool {
         self.hunk_index.is_none() && self.line_start.is_some()
     }
 
-    /// No anchor at all: neither a hunk nor a line.
     pub fn is_file_level(&self) -> bool {
         self.hunk_index.is_none() && self.line_start.is_none() && self.hunk_header.is_empty()
     }
@@ -340,48 +302,34 @@ pub struct GitHubReviewComment {
     pub in_reply_to: Option<String>,
     #[serde(default)]
     pub resolved: bool,
-    /// "local" | "github"
     #[serde(default = "default_source")]
     pub source: String,
-    /// GitHub comment ID (for sync/dedup)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub github_id: Option<u64>,
-    /// Author display name ("You" for local, GitHub login for remote)
     #[serde(default = "default_author")]
     pub author: String,
-    /// Whether this comment was pushed to GitHub
     #[serde(default)]
     pub synced: bool,
-    /// Persisted GitHub review-thread outdated state.
     #[serde(default)]
     pub outdated: bool,
-    /// Runtime-only staleness flag (not persisted)
     #[serde(skip)]
     pub stale: bool,
-    /// Up to 3 content lines before the target line in the same hunk
     #[serde(default)]
     pub context_before: Vec<String>,
-    /// Up to 3 content lines after the target line in the same hunk
     #[serde(default)]
     pub context_after: Vec<String>,
-    /// Old-side line number from diff at creation time
     #[serde(default)]
     pub old_line_start: Option<usize>,
-    /// Hunk header string at creation time
     #[serde(default)]
     pub hunk_header: String,
-    /// "original" | "relocated" | "lost"
     #[serde(default = "default_anchor_status")]
     pub anchor_status: String,
-    /// Diff hash when this comment was last relocated
     #[serde(default)]
     pub relocated_at_hash: String,
-    /// Optional reference to an AI finding this comment responds to
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub finding_ref: Option<String>,
-    /// "LEFT" for old-side (deleted lines) or "RIGHT" for new-side/unified (default)
     #[serde(default = "default_review_side")]
     pub side: String,
 }
@@ -402,14 +350,10 @@ fn default_author() -> String {
     "You".to_string()
 }
 
-/// A point/region annotation captured from the embedded browser view.
-/// Stored at `<comments_dir>/ui-annotations.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UiAnnotation {
     pub id: String,
-    /// Path portion of the page URL (no query/hash), e.g. `/dashboard`.
     pub url: String,
-    /// CSS selector (best-effort tag + nth-child path). `None` for cross-origin.
     #[serde(default)]
     pub selector: Option<String>,
     pub box_x: f64,
@@ -425,14 +369,10 @@ pub struct UiAnnotation {
     pub author: String,
     #[serde(default)]
     pub screenshot_path: Option<String>,
-    /// Persisted: set when re-anchoring fails or the new box deviates too much.
     #[serde(default)]
     pub stale: bool,
-    /// Short description of the annotated element (tag + label/text), e.g. "button: Submit".
     #[serde(default)]
     pub element_context: Option<String>,
-    /// Structured DOM context captured from the resolved element at annotation time.
-    /// This is intended for agent communication, not as a stable re-anchor.
     #[serde(default)]
     pub dom_context: Option<serde_json::Value>,
 }
@@ -449,7 +389,6 @@ const fn default_ui_version() -> u32 {
     1
 }
 
-/// Load annotations from `<comments_dir>/ui-annotations.json`. Missing file → empty.
 pub fn load_ui_annotations(comments_dir: &str) -> Vec<UiAnnotation> {
     let path = format!("{comments_dir}/ui-annotations.json");
     let Ok(content) = std::fs::read_to_string(&path) else {
@@ -460,7 +399,6 @@ pub fn load_ui_annotations(comments_dir: &str) -> Vec<UiAnnotation> {
         .unwrap_or_default()
 }
 
-/// Atomically write annotations to `<comments_dir>/ui-annotations.json`.
 pub fn save_ui_annotations(
     comments_dir: &str,
     annotations: &[UiAnnotation],
@@ -503,27 +441,21 @@ pub struct FeedbackComment {
     pub in_reply_to: Option<String>,
     #[serde(default)]
     pub resolved: bool,
-    /// "local" | "github"
     #[serde(default = "default_source")]
     pub source: String,
-    /// GitHub comment ID (for sync/dedup)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub github_id: Option<u64>,
-    /// Author display name ("You" for local, GitHub login for remote)
     #[serde(default = "default_author")]
     pub author: String,
-    /// Whether this comment was pushed to GitHub
     #[serde(default)]
     pub synced: bool,
 }
 
-/// Top-level GitHub comment eligible for batch validate / re-anchor.
 pub const fn github_comment_eligible_for_batch_validate(c: &GitHubReviewComment) -> bool {
     !c.resolved && !c.outdated && c.in_reply_to.is_none() && c.line_start.is_some()
 }
 
-/// Count GitHub comments eligible for batch validate.
 pub fn count_eligible_github_comments(gc: &ErGitHubComments) -> usize {
     gc.comments
         .iter()

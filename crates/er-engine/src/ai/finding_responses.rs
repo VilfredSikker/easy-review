@@ -1,5 +1,3 @@
-//! Read/write `Finding.responses` in `review.json` (AI validation replies on findings).
-
 use super::experts::{expert_by_id, load_expert_reviews, ExpertReview};
 use super::finding_cleanup::matches_finding_id;
 use super::professor::{load_professor_review, PROFESSOR_ID_PREFIX};
@@ -63,8 +61,6 @@ fn iso_now() -> String {
     format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}Z")
 }
 
-/// Find the first finding matching `finding_id` (replaying the `id_prefix`
-/// applied at merge time) and apply `f` to it. Returns whether it was found.
 fn apply_to_findings<F>(
     files: &mut [&mut Vec<Finding>],
     finding_id: &str,
@@ -89,13 +85,6 @@ where
     Ok(false)
 }
 
-/// Locate the finding across all sidecars (`review.json`, `professor.json`,
-/// `experts/*.json`) and apply `f` to it in whichever file it lives in.
-///
-/// Expert and professor findings are merged into the in-memory review with a
-/// prefixed id and their producer recorded in `lens`, but they are persisted in
-/// their own sidecars — so a validation reply for `sec-1` must be written back
-/// to `experts/security.json`, not `review.json` (which may not even exist).
 fn with_finding_mut<F>(er_dir: &str, finding_id: &str, f: F) -> anyhow::Result<()>
 where
     F: FnOnce(&mut Finding) -> anyhow::Result<()>,
@@ -154,7 +143,6 @@ where
     anyhow::bail!("Finding not found: {finding_id}");
 }
 
-/// Append an AI validation reply to a finding. Returns the new response id.
 pub fn append_finding_response(
     er_dir: &str,
     finding_id: &str,
@@ -220,7 +208,6 @@ struct PromoteReply {
     dedupe_key: String,
 }
 
-/// Collect validation replies for promote body: finding responses + linked thread replies.
 pub fn collect_finding_promote_replies(ai: &AiState, finding_id: &str) -> Vec<(String, String)> {
     let mut entries: Vec<PromoteReply> = Vec::new();
 

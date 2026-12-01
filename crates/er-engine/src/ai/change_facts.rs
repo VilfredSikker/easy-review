@@ -1,14 +1,3 @@
-//! `change-facts.md` — what a diff adds versus what it edits, computed by the
-//! engine and handed to triage and review agents beside `diff-tmp`.
-//!
-//! Reach (how much existing code a change touches) is judged by the agent, but
-//! the inputs to that judgement are facts the engine already has: which files
-//! are new, which existing files are edited or deleted, what kind each file is,
-//! and the repo's declared risk tiers. Computing them here means every agent
-//! starts from the same numbers rather than estimating them from a skim of the
-//! diff. Why the agent and not the engine makes the call:
-//! `docs/adr/0039-reach-is-judged-from-engine-facts.md`.
-
 use crate::config::{FileKindRepoConfig, RiskRules, RiskTier};
 use crate::git::{DiffFileHeader, FileKind, FileStatus};
 use std::collections::BTreeMap;
@@ -16,23 +5,16 @@ use std::fmt::Write as _;
 
 pub const CHANGE_FACTS_FILE: &str = "change-facts.md";
 
-/// Rows listed per section before the rest collapse into a count. Enough to
-/// show the touch surface of a large feature; past it the agent has the diff.
 const MAX_EXISTING_ROWS: usize = 40;
 const MAX_NEW_DIRS: usize = 20;
 
-/// The per-repo tables the facts resolve against.
 #[derive(Clone, Copy)]
 pub struct RepoRules<'a> {
     pub file_kinds: &'a FileKindRepoConfig,
-    /// `None` when nothing declares a risk rule for the repo — distinct from
-    /// rules that happen not to claim a path.
     pub risk: Option<&'a RiskRules>,
 }
 
 impl<'a> RepoRules<'a> {
-    /// Empty rules are no declaration at all: a repo with none gets empty
-    /// ones, and the facts must say "undeclared", not "ai".
     pub fn new(file_kinds: &'a FileKindRepoConfig, risk: &'a RiskRules) -> Self {
         Self {
             file_kinds,
@@ -41,8 +23,6 @@ impl<'a> RepoRules<'a> {
     }
 }
 
-/// A repo's tables held by value, for callers that cannot keep a borrow of a
-/// tab or config across the diff preparation.
 #[derive(Debug, Clone, Default)]
 pub struct OwnedRepoRules {
     pub file_kinds: FileKindRepoConfig,
@@ -50,7 +30,6 @@ pub struct OwnedRepoRules {
 }
 
 impl OwnedRepoRules {
-    /// The tables `config` declares under `key` (see `storage::rules_key`).
     pub fn from_config(config: &crate::config::ErConfig, key: &str) -> Self {
         Self {
             file_kinds: config.file_kinds.repo(key).cloned().unwrap_or_default(),
@@ -63,11 +42,6 @@ impl OwnedRepoRules {
     }
 }
 
-/// Write `change-facts.md` under `er_dir` for `raw`.
-///
-/// Written on every call, unlike `diff-tmp`: the facts depend on the repo's
-/// rule tables as well as the diff, so an unchanged diff after a
-/// `[file_kinds]` or `[risk]` edit still needs a fresh file.
 pub fn write_change_facts(er_dir: &str, raw: &str, rules: RepoRules<'_>) -> Result<(), String> {
     let facts = render_change_facts(&crate::git::parse_diff_headers(raw), rules);
     super::prepared_diff::atomic_write(std::path::Path::new(er_dir), CHANGE_FACTS_FILE, &facts)
@@ -209,7 +183,6 @@ pub fn render_change_facts(headers: &[DiffFileHeader], rules: RepoRules<'_>) -> 
     out
 }
 
-/// A copy is a new file too: nothing depended on the copy before this diff.
 const fn is_new(status: &FileStatus) -> bool {
     matches!(status, FileStatus::Added | FileStatus::Copied(_))
 }
@@ -223,9 +196,6 @@ const fn status_word(status: &FileStatus) -> &'static str {
     }
 }
 
-/// Label and sort rank: high first, then the tiers a reader should open next,
-/// undeclared last. `ai` sorts above `low` — an unrated file may turn out to
-/// matter, a declared-low one was judged not to.
 fn risk_of(rules: Option<&RiskRules>, path: &str) -> (String, u8) {
     let Some(rules) = rules else {
         return ("undeclared".to_string(), 4);
@@ -325,8 +295,6 @@ mod tests {
         );
     }
 
-    /// No table means undeclared; a table whose rules miss a path means its
-    /// default tier. The agent needs to tell the two apart.
     #[test]
     fn undeclared_differs_from_default_tier() {
         let headers = [
@@ -376,8 +344,6 @@ mod tests {
         );
     }
 
-    /// The tab path and the config path must agree on what "declared" means:
-    /// an empty `[risk.<repo>]` table declares nothing, but a user rule does.
     #[test]
     fn empty_risk_rules_are_undeclared_on_every_path() {
         let kinds = no_rules();

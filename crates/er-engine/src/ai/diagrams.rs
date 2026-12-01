@@ -1,17 +1,3 @@
-//! Mermaid diagram sidecars (`diagrams/*.json`) — AI-generated visual overviews
-//! of a diff (mental model, subsystems, flows, or a custom prompt).
-//!
-//! Each diagram lives in its own file under `{er_dir}/diagrams/<id>.json`, so
-//! regenerating one preset only overwrites that preset's file and custom
-//! diagrams accumulate. Diagrams are per-view-bucket like triage/review: the
-//! active view's `TabState::er_dir()` is both the write target
-//! (`generate_diagram`) and the read source (`load_ai_state`).
-//!
-//! **Write confinement:** the agent runs with read-only tools and emits the
-//! diagram JSON on stdout. Easy Review validates and atomically writes only
-//! `diagrams/<id>.json` — so attacker-controlled diff content cannot steer
-//! Write/Edit into the repo or other sidecars via prompt injection.
-
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,39 +8,28 @@ pub const DIAGRAM_KIND_SUBSYSTEMS: &str = "subsystems";
 pub const DIAGRAM_KIND_FLOWS: &str = "flows";
 pub const DIAGRAM_KIND_CUSTOM: &str = "custom";
 
-/// Delimiters the agent must wrap its JSON payload with (host-owned write).
 pub const DIAGRAM_JSON_BEGIN: &str = "---DIAGRAM_JSON---";
 pub const DIAGRAM_JSON_END: &str = "---END_DIAGRAM_JSON---";
 
-/// One AI-generated mermaid diagram of a diff.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErDiagram {
     pub version: u32,
     pub diff_hash: String,
     #[serde(default)]
     pub created_at: String,
-    /// `mental-model` | `subsystems` | `flows` | `custom`.
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
     pub title: String,
-    /// User-supplied prompt for `custom` diagrams (empty for presets). Kept so
-    /// a custom diagram can be regenerated with the same intent.
     #[serde(default)]
     pub prompt: String,
-    /// Mermaid diagram source (bare source — no ``` fences).
     pub mermaid: String,
-    /// File-stem id (`diagrams/<id>.json`); assigned by the loader from the
-    /// filename, not trusted from the file body.
     #[serde(default)]
     pub id: String,
-    /// Runtime-only staleness flag, set by the loader when the diagram's
-    /// `diff_hash` no longer matches the current diff.
     #[serde(skip)]
     pub stale: bool,
 }
 
-/// A selectable diagram preset in the UI.
 #[derive(Debug, Clone, Serialize)]
 pub struct DiagramPresetInfo {
     pub kind: String,
@@ -62,8 +37,6 @@ pub struct DiagramPresetInfo {
     pub description: String,
 }
 
-/// Built-in diagram presets, in display order. `custom` is not listed — it is
-/// the free-form prompt entry in the UI.
 pub fn diagram_presets() -> Vec<DiagramPresetInfo> {
     vec![
         DiagramPresetInfo {
@@ -105,15 +78,10 @@ pub fn is_valid_diagram_kind(kind: &str) -> bool {
     )
 }
 
-/// Background task kind for a diagram run — `diagram:<diagram-kind>`, so two
-/// different presets against the same view bucket don't dedupe against each
-/// other (and are distinguishable in the UI).
 pub fn diagram_task_kind(kind: &str) -> String {
     format!("diagram:{kind}")
 }
 
-/// Diagram id sanity check — ids become file names (`diagrams/<id>.json`), so
-/// reject anything that could escape the directory.
 pub fn is_safe_diagram_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 120
@@ -122,8 +90,6 @@ pub fn is_safe_diagram_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Absolute path for a diagram sidecar under `er_dir`, or `None` if `file_name`
-/// is not a safe `<id>.json`.
 pub fn diagram_sidecar_path(er_dir: &str, file_name: &str) -> Option<PathBuf> {
     let id = file_name.strip_suffix(".json")?;
     if !is_safe_diagram_id(id) {
@@ -132,10 +98,6 @@ pub fn diagram_sidecar_path(er_dir: &str, file_name: &str) -> Option<PathBuf> {
     Some(Path::new(er_dir).join("diagrams").join(file_name))
 }
 
-/// Output filename for a new diagram of `kind` — presets overwrite in place
-///
-/// (`<kind>.json`, one file per preset); `custom` gets a fresh timestamped id
-/// so custom diagrams accumulate instead of overwriting each other.
 pub fn diagram_output_file(kind: &str) -> String {
     if kind == DIAGRAM_KIND_CUSTOM {
         let ms = std::time::SystemTime::now()
@@ -148,10 +110,6 @@ pub fn diagram_output_file(kind: &str) -> String {
     }
 }
 
-/// Parse agent stdout into a validated [`ErDiagram`] and atomically write it
-/// to `output_path` (must already be a safe `…/diagrams/<id>.json`).
-///
-/// The agent must not have Write/Edit tools; this is the only write path.
 pub fn persist_diagram_from_agent_stdout(
     stdout: &str,
     stream_json: bool,
@@ -170,13 +128,6 @@ pub fn persist_diagram_from_agent_stdout(
     write_diagram_atomic(output_path, &diagram)
 }
 
-/// Validate + atomically write a diagram JSON body an MCP client already
-///
-/// authored (plain JSON, not wrapped agent stdout — see
-/// [`persist_diagram_from_agent_stdout`] for the desktop host-owned-write
-/// variant). The MCP caller is the reviewing agent itself, so there is no
-/// stdout-extraction step, but `kind`/`diff_hash`/`prompt` are still pinned
-/// from the harness rather than trusted from the body.
 pub fn persist_diagram_json(
     json_text: &str,
     expected_kind: &str,
@@ -307,8 +258,6 @@ fn extract_fenced_json(s: &str) -> Option<String> {
     Some(body.trim().to_string())
 }
 
-/// Pull the model's final text from Claude/Cursor `stream-json` NDJSON logs
-/// (same shape as arena / card-AI extractors).
 fn extract_agent_stdout_text(stdout: &str) -> String {
     let mut last_result: Option<String> = None;
     let mut assistant_text: Vec<String> = Vec::new();

@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Additional optional v2 fields survive read/modify/write, including nested fields.
 pub type Extensions = BTreeMap<String, Value>;
 
 macro_rules! record {
@@ -94,7 +93,6 @@ record!(CapturedGeometry {
 });
 record!(Resolution {
     status: ResolutionStatus,
-    /// Current geometry is independent of immutable captured evidence.
     current_rect: Option<Rect>,
 });
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,8 +128,6 @@ pub enum ImageEvidence {
     },
 }
 
-/// The host creates IDs and assigns a number only when metadata commits.
-/// Capture geometry does not reserve a marker number or select a compositing strategy.
 #[derive(Clone, Debug)]
 pub struct NewBrowserAnnotation {
     pub idempotency_key: String,
