@@ -1,12 +1,3 @@
-//! Images embedded in a PR description, fetched as the signed-in `gh` user.
-//!
-//! Attachments dragged into a GitHub PR live behind the viewer's GitHub
-//! session when the repo is private, so the webview cannot load them with a
-//! plain `<img>`. The token never reaches the webview: this module fetches the
-//! bytes and hands back a `data:` URL. The token is sent only to hosts GitHub
-//! serves attachments from, and ureq drops it on the redirect to the signed
-//! CDN URL.
-
 use std::io::Read as _;
 use std::time::Duration;
 
@@ -14,21 +5,14 @@ use er_engine::proc::CommandTimeoutExt as _;
 
 use crate::commands::run_blocking;
 
-/// Larger attachments are screenshots of a whole screen at most; a cap keeps a
-/// hostile body from streaming an unbounded response into memory.
 const MAX_IMAGE_BYTES: u64 = 15 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Auth {
-    /// github.com attachment paths and raw files of private repos need the token.
     Token,
-    /// Already signed or public CDN URLs.
     Anonymous,
 }
 
-/// Which GitHub image URLs this command will fetch, and whether the token goes
-/// with the request. Anything else is refused: the command must not become a
-/// general authenticated fetch the webview can point anywhere.
 fn route(url: &str) -> Option<Auth> {
     let rest = url.strip_prefix("https://")?;
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
@@ -63,8 +47,6 @@ fn gh_token() -> Option<String> {
     (!token.is_empty()).then_some(token)
 }
 
-/// `image/png` from `image/png; charset=binary`; `None` for anything that is
-/// not an image, so an HTML login page never renders as a broken picture.
 fn image_mime(content_type: &str) -> Option<String> {
     let mime = content_type.split(';').next()?.trim().to_ascii_lowercase();
     mime.starts_with("image/").then_some(mime)

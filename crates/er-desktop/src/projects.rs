@@ -20,38 +20,24 @@ pub struct ProjectRecord {
     pub remote: Option<String>,
     #[serde(default)]
     pub dismissed_prs: Vec<u64>,
-    /// PR numbers the user has explicitly chosen to surface in the sidebar
-    /// even if they don't naturally pass the author/assignee/reviewer filter.
     #[serde(default)]
     pub tracked_prs: Vec<u64>,
-    /// Names of branches the user has chosen to surface in the sidebar.
-    /// Empty means "current only" — `snapshot::build_tracked_branches` always
-    /// also includes the currently-checked-out branch on top of this list.
     #[serde(default)]
     pub tracked_branches: Vec<String>,
-    /// Branches hidden from the sidebar via "Remove from view" (worktree-backed
-    /// branches stay dismissed until re-tracked or the user views that branch).
     #[serde(default)]
     pub dismissed_branches: Vec<String>,
-    /// PRs the user has opened for review, most recent first (max 50 persisted).
     #[serde(default)]
     pub recent_prs: Vec<RecentPrEntry>,
-    /// PRs the user has manually bookmarked (max 50 persisted).
     #[serde(default)]
     pub saved_prs: Vec<SavedPrEntry>,
-    /// When true, Desktop auto-runs triage on new/updated open PRs while the app is open.
     #[serde(default)]
     pub auto_triage: bool,
-    /// When true (and `auto_triage`), also triage open PRs you authored.
     #[serde(default)]
     pub auto_triage_own_prs: bool,
-    /// When to auto-triage: `new-and-push`, `new-only`, or `review-requested`.
     #[serde(default = "default_auto_triage_when")]
     pub auto_triage_when: String,
-    /// Skip auto-triage when filtered diff exceeds this size (KB). `0` = no limit.
     #[serde(default)]
     pub auto_triage_max_diff_kb: u32,
-    /// Glob patterns excluded from AI review diffs (triage + full review).
     #[serde(default)]
     pub review_ignore_globs: Vec<String>,
 }
@@ -113,14 +99,10 @@ fn record_recent_pr_on_project(proj: &mut ProjectRecord, pr_number: u64, title: 
     proj.recent_prs.truncate(MAX_PR_HISTORY);
 }
 
-/// Normalize a GitHub remote reference (URL or `owner/repo`) to a lowercase
-/// `owner/repo` slug. Does not validate the shape — see [`valid_remote_slug`].
 pub fn normalize_remote_slug(remote: &str) -> String {
     remote_slug_as_written(remote).to_ascii_lowercase()
 }
 
-/// [`normalize_remote_slug`] without the lowercasing. Caches keyed by the
-/// spelling the sidebar passes need this form to hit.
 pub fn remote_slug_as_written(remote: &str) -> &str {
     let trimmed = remote.trim();
     trimmed
@@ -131,8 +113,6 @@ pub fn remote_slug_as_written(remote: &str) -> &str {
         .trim_matches('/')
 }
 
-/// Like [`normalize_remote_slug`], but returns `None` unless the result is a
-/// well-formed `owner/repo` slug.
 fn valid_remote_slug(remote: &str) -> Option<String> {
     let slug = normalize_remote_slug(remote);
     if !slug.is_empty() && slug.split('/').count() == 2 {
@@ -215,11 +195,6 @@ pub fn delete_project(project_id: &str) -> anyhow::Result<()> {
     save(&file)
 }
 
-/// Rewrite persisted project order to match `ordered_ids`. Unknown ids in the
-///
-/// payload are ignored; records missing from the payload keep their relative
-/// order at the end. Empty payloads are a no-op so a bad client cannot wipe
-/// the list.
 pub fn reorder_projects(ordered_ids: &[String]) -> anyhow::Result<()> {
     update_file(|file| Ok(reorder_projects_in_file(file, ordered_ids)))
 }
@@ -298,17 +273,12 @@ static PROJECTS_LOAD_CACHE: Mutex<Option<(std::time::SystemTime, ProjectsFile)>>
 static PROJECTS_CONTENT_GEN: AtomicU64 = AtomicU64::new(0);
 static PROJECTS_IO: Mutex<()> = Mutex::new(());
 
-/// Drop the in-process parse cache so the next [`load`] re-reads from disk.
 pub fn invalidate_load_cache() {
     if let Ok(mut guard) = PROJECTS_LOAD_CACHE.lock() {
         *guard = None;
     }
 }
 
-/// Monotonic generation bumped on every successful [`save`]. Snapshot caching
-///
-/// keys off this so in-process reorders are visible even when filesystem mtime
-/// resolution would otherwise keep the old cache entry.
 pub fn content_generation() -> u64 {
     PROJECTS_CONTENT_GEN.load(Ordering::Relaxed)
 }
@@ -351,9 +321,6 @@ fn save_unlocked(file: &ProjectsFile) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Load-mutate-save under a process lock so this writer cannot interleave with
-/// another `update_file` call. Other `load`+`save` helpers still exist; new
-/// mutations should go through here.
 fn update_file(op: impl FnOnce(&mut ProjectsFile) -> anyhow::Result<bool>) -> anyhow::Result<()> {
     let _guard = PROJECTS_IO.lock().unwrap_or_else(|e| e.into_inner());
     let mut file = load();
@@ -399,12 +366,6 @@ fn current_branch(root_path: &str) -> Option<String> {
     }
 }
 
-/// Fallback remote lookup through `gh`.
-///
-/// Only reached when [`local_remote_url`] yields nothing or its URL does not
-/// reduce to a GitHub slug. One `gh repo view` costs ~590ms of network on top
-/// of a ~50ms process spawn, so callers on the snapshot path must not reach
-/// this in the common case.
 fn query_remote(root_path: &str) -> Option<String> {
     let mut cmd = std::process::Command::new("gh");
     cmd.args([
@@ -428,17 +389,6 @@ fn query_remote(root_path: &str) -> Option<String> {
     }
 }
 
-/// Reduce a git remote URL to an `owner/repo` slug.
-///
-/// Covers the forms git actually writes to `remote.<name>.url`:
-/// `git@github.com:owner/repo.git`, `ssh://git@github.com/owner/repo.git`,
-/// `https://github.com/owner/repo.git`, and `git://github.com/owner/repo`.
-///
-/// Anything that is not a `github.com` remote, or that does not reduce to
-/// exactly two path segments, returns `None` — which sends the caller to the
-/// `gh` fallback rather than guessing at a slug. The host check carries real
-/// weight: `gh` fails on a non-GitHub remote, so callers expect `None` there,
-/// and a local-path origin would otherwise reduce to something like `Users/me`.
 pub fn slug_from_remote_url(url: &str) -> Option<String> {
     let url = url.trim();
     if url.is_empty() {
@@ -480,11 +430,6 @@ pub fn slug_from_remote_url(url: &str) -> Option<String> {
     Some(format!("{}/{}", parts[0], parts[1]))
 }
 
-/// The repository's own remote URL, read from git config with no network call.
-///
-/// One `git config --get-regexp` returns every remote, so `origin` can be
-/// preferred over `upstream` without a second subprocess. Preference order
-/// mirrors what `gh` resolves by default.
 fn local_remote_url(root_path: &str) -> Option<String> {
     let out = std::process::Command::new("git")
         .args(["config", "--local", "--get-regexp", r"^remote\..*\.url$"])
@@ -521,12 +466,6 @@ fn local_remote_url(root_path: &str) -> Option<String> {
     urls.into_iter().next().map(|(_, url)| url)
 }
 
-/// Resolve the `owner/repo` slug for a repo root from its own git remote.
-///
-/// Local first. The slug is derived from git's remote config, which is the
-/// same remote `gh` reads and costs ~24ms instead of a ~640ms network round
-/// trip. `gh` runs only when there is no remote or the URL does not reduce to
-/// a slug, so offline use and unparseable remotes keep the previous behaviour.
 pub fn resolve_repo_remote(root_path: &str) -> Option<String> {
     if let Some(slug) = local_remote_url(root_path).and_then(|u| slug_from_remote_url(&u)) {
         return Some(slug);
@@ -534,7 +473,6 @@ pub fn resolve_repo_remote(root_path: &str) -> Option<String> {
     query_remote(root_path).filter(|s| !s.is_empty())
 }
 
-/// Lightweight tab identity for project registration (testable without git/gh).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabProjectRef {
     pub repo_root: String,
@@ -550,10 +488,6 @@ impl TabProjectRef {
     }
 }
 
-/// Register a local repo root in `file` when missing. Returns true if a row was added.
-/// In-memory mirror of the row-appending half of [`auto_register`], for tests.
-/// It takes `root_path` as given — normalizing to the repository root needs
-/// git, and what these tests cover is id uniqueness and dedupe by root.
 #[cfg(test)]
 fn register_local_root_in_file(file: &mut ProjectsFile, root_path: &str) -> bool {
     if root_path.is_empty() {
@@ -597,7 +531,6 @@ fn register_local_root_in_file(file: &mut ProjectsFile, root_path: &str) -> bool
     true
 }
 
-/// Upsert project rows for tab refs into an in-memory file. Returns true if changed.
 #[cfg(test)]
 fn sync_project_refs_in_file(file: &mut ProjectsFile, refs: &[TabProjectRef]) -> bool {
     use std::collections::HashSet;
@@ -622,7 +555,6 @@ fn sync_project_refs_in_file(file: &mut ProjectsFile, refs: &[TabProjectRef]) ->
     changed
 }
 
-/// Register every unique local repo and remote slug referenced by open tabs.
 pub fn sync_projects_from_tabs(tabs: &[er_engine::app::TabState]) {
     if tabs.is_empty() {
         return;
@@ -645,11 +577,6 @@ pub fn sync_projects_from_tabs(tabs: &[er_engine::app::TabState]) {
     }
 }
 
-/// Does registering `root_path` require a `gh repo view` lookup? Only when the
-/// project is unknown or its remote hasn't been resolved yet. A re-open of an
-/// already-registered project (the hot path, fired on every PR/branch open via
-/// `place_tab`) skips that subprocess entirely — `auto_register` only ever
-/// *backfills* a `None` remote, never refreshes one that is already set.
 fn needs_remote_query(file: &ProjectsFile, root_path: &str) -> bool {
     match file.projects.iter().find(|p| p.root_path == root_path) {
         Some(existing) => existing.remote.is_none(),
@@ -657,21 +584,11 @@ fn needs_remote_query(file: &ProjectsFile, root_path: &str) -> bool {
     }
 }
 
-/// The repository root a project row must point at, or `None` when the path
-/// isn't inside a repository at all.
-///
-/// A project is a repository, so its row is keyed by the repository root — and
-/// callers hand over arbitrary paths. The folder picker registers whatever was
-/// picked, and `git remote` resolves from anywhere inside a repo, so a row
-/// named after a crate directory would take the real repo's remote and collect
-/// its PRs and inbox items under an id no other code could resolve.
 fn project_root_for(path: &str) -> Option<String> {
     let root = er_engine::git::get_repo_root_at(path).ok()?;
     Some(root).filter(|r| !r.is_empty())
 }
 
-/// Register the repository containing `root_path`, or `None` when the path
-/// isn't in a repository. Returns the existing row when one already covers it.
 pub fn auto_register(root_path: &str) -> Option<ProjectRecord> {
     let root_path = project_root_for(root_path)?;
     let root_path = root_path.as_str();
@@ -966,15 +883,6 @@ pub fn patch_project_review_settings(
     Ok(())
 }
 
-/// Resolve a configured project id from inbox target hints (explicit id preferred by caller).
-/// Which project an inbox item should open in.
-///
-/// `stored_id` is the id recorded on the item when it was created, and it is
-/// honoured only while that project still exists. Items outlive projects: one
-/// can be deleted, and older items point at phantom projects registered from a
-/// subdirectory before roots were normalized to the repository root. Falling
-/// back to the repo root and then the remote slug reunites those items with the
-/// real project instead of failing the open.
 pub fn resolve_project_id_for_inbox(
     stored_id: Option<&str>,
     repo_root: Option<&str>,
@@ -1392,7 +1300,6 @@ mod tests {
         }
     }
 
-    /// Build a throwaway repo with the given remotes, in order.
     fn repo_with_remotes(remotes: &[(&str, &str)]) -> tempfile::TempDir {
         let tmp = tempfile::tempdir().expect("tempdir");
         let repo = tmp.path().join("repo");

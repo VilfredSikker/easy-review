@@ -1,11 +1,3 @@
-//! PTY session management for the in-app terminal drawer.
-//!
-//! Wraps `portable-pty` so the frontend (xterm.js) can drive a real shell.
-//! Each ER tab gets its own `PtySession`, keyed by a frontend-supplied
-//! `session_id` (typically `tab-<idx>`). When the session is dropped (either
-//! because the user closed the terminal or because the app exited), the child
-//! process is killed via the `Drop` impl below.
-
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
 
@@ -16,9 +8,6 @@ pub struct PtySession {
 }
 
 impl PtySession {
-    /// Spawn the user's `$SHELL` (falling back to `/bin/zsh`) in `cwd`.
-    /// Returns the session plus a reader the caller drains on a background
-    /// thread.
     pub fn spawn(cwd: &str) -> anyhow::Result<(Self, Box<dyn Read + Send>)> {
         let pty_system = native_pty_system();
         let pair = pty_system.openpty(PtySize {

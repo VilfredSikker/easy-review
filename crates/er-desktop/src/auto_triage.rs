@@ -1,9 +1,3 @@
-//! Manual and (legacy) per-project auto-triage for open PRs.
-//!
-//! Auto-dispatch on PR cache refresh is disabled — triage is started from the
-//! sidebar (`run_pr_triage` / `run_branch_triage`). The `auto_triage` project flag
-//! is kept for settings compatibility and queues nothing on refresh.
-
 use std::collections::HashSet;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
@@ -214,7 +208,6 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
     Ok(())
 }
 
-/// Triage a local branch diff when no open PR matches `branch` (uses branch view-bucket).
 pub fn dispatch_branch_triage(
     ctx: &AutoTriageContext,
     _project_id: &str,

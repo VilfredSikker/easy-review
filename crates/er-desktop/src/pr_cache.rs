@@ -10,8 +10,6 @@ pub type PrCacheMap = Arc<Mutex<HashMap<String, Vec<PrInfo>>>>;
 pub type PrCacheFetchedAtMap = Arc<Mutex<HashMap<String, u64>>>;
 
 const PR_CACHE_SCHEMA_VERSION: u32 = 1;
-/// If every configured remote was fetched within this window, skip the startup
-/// full multi-remote sweep (the active project's remote is still refreshed first).
 const PR_CACHE_STARTUP_MAX_AGE_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -40,7 +38,6 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// PRs per repo, and when each repo's list was last fetched.
 pub type PersistedPrCache = (HashMap<String, Vec<PrInfo>>, HashMap<String, u64>);
 
 pub fn load_persisted_pr_cache() -> Result<Option<PersistedPrCache>> {
@@ -94,10 +91,6 @@ pub fn save_persisted_pr_cache(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAt
     }
 }
 
-/// Merge fresh fetch results into the existing cache.
-///
-/// Successful remotes replace their old entries; failed remotes keep stale data.
-/// This is a pure function — no I/O, no locks — making it straightforward to test.
 pub fn merge_pr_results(
     existing: &mut HashMap<String, Vec<PrInfo>>,
     results: Vec<(String, Option<Vec<PrInfo>>)>,
@@ -109,14 +102,6 @@ pub fn merge_pr_results(
     }
 }
 
-/// Patch a single PR's `head_oid` in place. Used by the 30s per-PR head probe
-///
-/// (`main.rs`) so the stale pill can light without waiting for the 10-min
-/// `pr_cache` sweep. Returns `true` iff the oid actually changed (caller bumps
-/// the desktop revision only then, to avoid churning polls on every tick).
-///
-/// Does NOT persist to disk — the next full `refresh_pr_cache` sweep persists.
-/// Keeps the probe off the disk-write path so a 30s cadence is cheap.
 pub fn patch_pr_head_oid(cache: &PrCacheMap, remote: &str, pr_number: u64, head_oid: &str) -> bool {
     let Some(mut guard) = cache.lock().ok() else {
         return false;
@@ -134,8 +119,6 @@ pub fn patch_pr_head_oid(cache: &PrCacheMap, remote: &str, pr_number: u64, head_
     true
 }
 
-/// Whether the startup full PR sweep should run (any configured remote missing
-/// or older than [`PR_CACHE_STARTUP_MAX_AGE_MS`]).
 pub fn startup_full_refresh_due(fetched_at: &PrCacheFetchedAtMap) -> bool {
     let file = projects::load();
     let remotes = refreshable_remotes(&file);
@@ -152,7 +135,6 @@ pub fn startup_full_refresh_due(fetched_at: &PrCacheFetchedAtMap) -> bool {
         })
 }
 
-/// Return the remote slug for the currently-active project, if any.
 pub fn active_project_remote() -> Option<String> {
     let file = projects::load();
     let active_id = file.active_id.as_ref()?;
@@ -163,8 +145,6 @@ pub fn active_project_remote() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Refresh a single remote and merge into the cache. Used at startup so the
-/// active project's PR list is hot before the full multi-remote sweep runs.
 pub async fn refresh_pr_cache_for_remote(
     remote: &str,
     cache: &PrCacheMap,
@@ -206,8 +186,6 @@ fn refreshable_remotes(file: &projects::ProjectsFile) -> Vec<String> {
         .collect()
 }
 
-/// Refresh PRs for every project with a remote. Fetches all remotes in parallel.
-/// Preserves stale cache entries for remotes that fail.
 pub async fn refresh_pr_cache(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAtMap) -> Vec<String> {
     let file = projects::load();
     let remotes = refreshable_remotes(&file);
@@ -274,26 +252,13 @@ pub async fn refresh_pr_cache(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAtM
     failed_remotes
 }
 
-/// Every open PR is fetched, however old. A stack's lower layers are often
-/// the oldest open PRs, and a single `--state all` window of the newest PRs
-/// dropped them from My PRs.
 const OPEN_PR_LIMIT: usize = 200;
-/// Closed/merged PRs only feed Recently merged and the inbox transitions, so
-/// the newest few are enough.
 const CLOSED_PR_LIMIT: usize = 50;
-/// Upper bound on how stale the closed list may get when no open PR has left
-/// the open list (a PR closed elsewhere that was never cached as open).
 const CLOSED_PR_MAX_AGE_MS: u64 = 15 * 60 * 1000;
 
-/// When each remote's closed list was last fetched. In memory only: after a
-/// restart the first refresh fetches it again.
 static CLOSED_FETCHED_AT: std::sync::LazyLock<Mutex<HashMap<String, u64>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Refresh one remote's PR list. The open list is fetched every time; the
-/// closed list only when it can have changed, so a routine refresh costs one
-/// `gh` call. When the closed call is skipped or fails, the cached closed
-/// entries are kept, so only a failed open call fails the refresh.
 pub async fn fetch_prs_for_remote(remote: &str, cache: &PrCacheMap) -> Option<Vec<PrInfo>> {
     let previous: Vec<PrInfo> = cache
         .lock()
@@ -324,10 +289,6 @@ pub async fn fetch_prs_for_remote(remote: &str, cache: &PrCacheMap) -> Option<Ve
     Some(merge_open_and_closed(open, closed))
 }
 
-/// Whether the closed list must be re-fetched: never fetched, older than
-/// [`CLOSED_PR_MAX_AGE_MS`], or a PR cached as open has left the open list —
-/// it was merged or closed, and Recently merged and the inbox transition need
-/// its new state now rather than at the next timed fetch.
 fn closed_fetch_needed(
     previous: &[PrInfo],
     open: &[PrInfo],
@@ -346,7 +307,6 @@ fn closed_fetch_needed(
         .any(|p| !open.iter().any(|o| o.number == p.number))
 }
 
-/// The closed entries from the previous cache, minus any PR that is open again.
 fn cached_closed(previous: Vec<PrInfo>, open: &[PrInfo]) -> Vec<PrInfo> {
     previous
         .into_iter()
@@ -354,9 +314,6 @@ fn cached_closed(previous: Vec<PrInfo>, open: &[PrInfo]) -> Vec<PrInfo> {
         .collect()
 }
 
-/// Union of the open and closed lists, one entry per PR number. A PR that
-/// changed state between the two calls shows up in both; keep the entry
-/// GitHub touched last.
 fn merge_open_and_closed(open: Vec<PrInfo>, closed: Vec<PrInfo>) -> Vec<PrInfo> {
     let mut out: Vec<PrInfo> = Vec::with_capacity(open.len() + closed.len());
     for pr in open.into_iter().chain(closed) {

@@ -1,5 +1,3 @@
-//! Navigation policy for the main app webview — block external URLs in-app.
-
 use tauri::webview::NewWindowResponse;
 use tauri::Url;
 
@@ -19,7 +17,6 @@ fn log_policy_event(event: &str, url: &Url) {
     );
 }
 
-/// Returns true when the main webview may navigate to `url` in-process.
 pub fn is_allowed_main_webview_url(url: &Url) -> bool {
     match url.scheme() {
         "tauri" => true,
@@ -28,7 +25,6 @@ pub fn is_allowed_main_webview_url(url: &Url) -> bool {
     }
 }
 
-/// `on_navigation` handler: allow in-app URLs; open others in the system browser.
 pub fn handle_main_webview_navigation(url: &Url) -> bool {
     if is_allowed_main_webview_url(url) {
         log_policy_event("main_webview_navigation_allow", url);
@@ -43,7 +39,6 @@ pub fn handle_main_webview_navigation(url: &Url) -> bool {
     false
 }
 
-/// `on_new_window` handler: never spawn a second app window for external links.
 pub fn handle_main_webview_new_window<R: tauri::Runtime>(url: &Url) -> NewWindowResponse<R> {
     if url.scheme() == "http" || url.scheme() == "https" {
         log_policy_event("main_webview_new_window_external", url);

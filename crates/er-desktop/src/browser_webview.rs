@@ -1,9 +1,3 @@
-//! Per-tab native child webviews for the review browser (`review-browser-{n}` labels).
-//!
-//! Loads real `http://localhost` URLs so WKWebView handles auth redirects and cookies.
-//! The main window webview stays on top with a transparent browser pane; annotation
-//! UI receives messages via `browser://message` events.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -21,10 +15,8 @@ pub fn webview_label(tab_idx: usize) -> String {
 
 #[derive(Default)]
 pub struct BrowserWebviewState {
-    /// tab_idx → child webview has been created
     created: Mutex<HashMap<usize, bool>>,
     active_tab: Mutex<usize>,
-    /// Per-tab annotate flag (mirrors TabState; used on page load before engine lock).
     annotate_by_tab: Mutex<HashMap<usize, bool>>,
 }
 
@@ -66,7 +58,6 @@ fn parse_nav_url(url: &str) -> Result<Url, String> {
     Url::parse(&with_scheme).map_err(|e| e.to_string())
 }
 
-/// Strip `erp://` / `erps://` proxy schemes (matches desktop `fromProxyUrl`).
 fn from_proxy_url(url: &str) -> String {
     if let Some(rest) = url.strip_prefix("erps://") {
         return format!("https://{rest}");
@@ -77,7 +68,6 @@ fn from_proxy_url(url: &str) -> String {
     url.to_string()
 }
 
-/// Same page identity as desktop `canonicalizeBrowserUrl` (hash excluded).
 pub fn browser_urls_equivalent(a: &str, b: &str) -> bool {
     fn canon(raw: &str) -> Option<String> {
         let real = from_proxy_url(raw.trim());
@@ -114,7 +104,6 @@ fn webview_current_url(wv: &tauri::Webview) -> Option<String> {
     wv.url().ok().map(|u| u.to_string())
 }
 
-/// Push a host payload into a review page (direct API with MessageEvent fallback).
 pub fn post_message_to_webview(
     wv: &tauri::Webview,
     payload: &serde_json::Value,
@@ -130,8 +119,6 @@ fn sync_annotate_mode_to_page(wv: &tauri::Webview, active: bool) -> Result<(), S
     post_message_to_webview(wv, &serde_json::json!({ "__er_set_annotate_mode": active }))
 }
 
-/// (Re)inject the annotation frame script. `initialization_script` only runs when the
-/// child webview is first created — not on later `navigate()` — so we eval on each load.
 fn inject_frame_script(wv: &tauri::Webview) -> Result<(), String> {
     wv.eval(FRAME_SCRIPT).map_err(|e| e.to_string())
 }
@@ -220,7 +207,6 @@ fn finish_browser_navigate(
     Ok(())
 }
 
-/// Annotate / tooltips / split-ratio updates — never reload the page.
 pub fn sync_tab_browser_chrome(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
@@ -250,8 +236,6 @@ pub fn sync_tab_browser_chrome(
     Ok(())
 }
 
-/// Move a child webview off-screen and shrink it so a stale `hide()` cannot keep
-/// intercepting clicks or keyboard focus over the main UI.
 fn park_tab_webview(wv: &tauri::Webview) {
     let _ = wv.set_position(LogicalPosition::new(-10_000.0, -10_000.0));
     let _ = wv.set_size(LogicalSize::new(1.0, 1.0));
@@ -278,7 +262,6 @@ pub fn hide_all_webviews(
     Ok(())
 }
 
-/// Close every per-tab review webview (e.g. after tab close/reorder).
 pub fn reset_all_tab_webviews(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
@@ -321,7 +304,6 @@ pub fn destroy_tab_webview(app: &AppHandle, tab_idx: usize) -> Result<(), String
     Ok(())
 }
 
-/// After tab switch or layout change: hide others, show active tab's webview when visible.
 pub fn on_tab_selected(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
@@ -346,7 +328,6 @@ pub fn on_tab_selected(
     finish_browser_navigate(app, browser_state, tab_idx, &wv, url, newly_created)
 }
 
-/// Create or show a tab's review browser child webview and navigate to `url`.
 #[tauri::command]
 #[expect(
     non_snake_case,
@@ -363,8 +344,6 @@ pub fn browser_ensure(
     finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created)
 }
 
-/// Tear down all review child webviews before showing a Svelte modal. `hide()` alone
-/// is not always enough on macOS — destroyed webviews cannot intercept clicks.
 #[tauri::command]
 pub fn browser_suspend_for_overlay(
     app: AppHandle,
@@ -375,7 +354,6 @@ pub fn browser_suspend_for_overlay(
     Ok(())
 }
 
-/// Hide one tab's webview, or all when `tabIdx` is None.
 #[tauri::command]
 #[expect(
     non_snake_case,
@@ -397,7 +375,6 @@ pub fn browser_hide(
     Ok(())
 }
 
-/// Position and size a tab's review browser (logical pixels, relative to the main window).
 #[tauri::command]
 #[expect(
     non_snake_case,
@@ -423,7 +400,6 @@ pub fn browser_set_bounds(
     Ok(())
 }
 
-/// Navigate a tab's review browser to a real HTTP(S) URL.
 #[tauri::command]
 #[expect(
     non_snake_case,
@@ -440,7 +416,6 @@ pub fn browser_navigate(
     finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created)
 }
 
-/// Enable or disable in-page annotation listeners for a tab's webview.
 #[tauri::command]
 #[expect(
     non_snake_case,
@@ -460,14 +435,12 @@ pub fn browser_set_annotate_mode(
     sync_annotate_mode_to_page(&wv, active)
 }
 
-/// Called from the injected content script on a review browser page.
 #[tauri::command]
 pub fn browser_host_message(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
     app.emit(BROWSER_MESSAGE_EVENT, payload)
         .map_err(|e| e.to_string())
 }
 
-/// Reload the current page in a tab's review browser.
 #[tauri::command]
 #[expect(
     non_snake_case,
@@ -485,7 +458,6 @@ pub fn browser_reload(
     wv.reload().map_err(|e| e.to_string())
 }
 
-/// Deliver a host message to a tab's review browser page.
 #[tauri::command]
 #[expect(
     non_snake_case,

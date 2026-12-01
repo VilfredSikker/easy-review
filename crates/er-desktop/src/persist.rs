@@ -1,22 +1,7 @@
-//! Shared atomic JSON persistence for desktop-owned state files.
-//!
-//! Every desktop cache (tabs, projects, PR cache, GitHub-status cache,
-//! open-diff cache, inbox) persists as pretty JSON via a tmp file + rename so
-//! a crash mid-save can never truncate the real file. This helper is the
-//! single implementation of that pattern, so a failure surfaces as a returned
-//! error rather than being swallowed: callers log with context (see the project
-//! rule: user-visible failures produce durable `log::error!` entries).
-
 use std::io;
 use std::io::Write;
 use std::path::Path;
 
-/// Atomically write `payload` as pretty JSON to `path` (tmp file + rename).
-///
-/// - Creates the parent directory if needed.
-/// - On write or rename failure the tmp file is removed and the error is
-///   returned, so callers can log with context. The previous contents at
-///   `path` survive until the rename — a failed save never corrupts the cache.
 pub fn save_json_atomic(path: &Path, payload: &impl serde::Serialize) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -104,7 +89,6 @@ mod tests {
         assert!(path.is_dir());
     }
 
-    /// Serializes to an error, so the writer fails part-way through.
     struct FailsToSerialize;
 
     impl Serialize for FailsToSerialize {

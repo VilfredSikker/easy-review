@@ -1,11 +1,3 @@
-//! Tab persistence — serializes the open tab list to `~/.config/er/tabs.json`
-//! so the multi-tab layout survives app restart.
-//!
-//! A tab is reconstructed from a [`TabDescriptor`]: enough to recreate the
-//! `TabState` via one of the engine's constructors (`new`, `new_local_branch`,
-//! `new_remote`). Heavy state (diff content, AI sidecar files) is not persisted
-//! — it's rederived on launch.
-
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -17,7 +9,6 @@ pub enum TabKind {
     Working,
     LocalBranch,
     RemotePr,
-    /// Local clone + fetched PR ref; never runs `gh pr checkout`.
     LocalPr,
 }
 
@@ -33,16 +24,12 @@ pub struct TabDescriptor {
     pub pr_repo: Option<String>,
     #[serde(default)]
     pub pr_number: Option<u64>,
-    /// For `LocalPr` tabs: the fetched local ref (`refs/er/pr/<n>/head`).
     #[serde(default)]
     pub pr_head_ref: Option<String>,
-    /// For `LocalPr` tabs: the resolved base ref used for the diff.
     #[serde(default)]
     pub base_ref: Option<String>,
-    /// Last browser URL for this tab (desktop).
     #[serde(default)]
     pub browser_url: Option<String>,
-    /// Last browser layout: hidden | split | fullscreen (desktop).
     #[serde(default)]
     pub browser_layout: Option<String>,
 }
@@ -54,15 +41,11 @@ pub struct TabsFile {
     pub active_idx: usize,
 }
 
-/// Location of the persisted tab file. `~/.config/er/tabs.json` on Linux/mac,
-/// platform equivalent elsewhere via the `dirs` crate.
 fn tabs_path() -> Option<PathBuf> {
     let dir = dirs::config_dir()?.join("er");
     Some(dir.join("tabs.json"))
 }
 
-/// Persist tab descriptors to `~/.config/er/tabs.json`. Writes atomically via
-/// tmp file + rename so a crash mid-save never produces a truncated file.
 pub fn save_tabs(tabs: &[TabDescriptor], active_idx: usize) -> Result<()> {
     let path = tabs_path().context("no config dir")?;
     let file = TabsFile {
@@ -73,14 +56,11 @@ pub fn save_tabs(tabs: &[TabDescriptor], active_idx: usize) -> Result<()> {
         .with_context(|| format!("persist {}", path.display()))
 }
 
-/// Serialize the live tab list and active index to disk.
 pub fn save_app_tabs(app: &er_engine::app::App) -> Result<()> {
     let (descriptors, active) = persisted_tabs(app);
     save_tabs(&descriptors, active)
 }
 
-/// The tabs worth restoring, and the active one's index among them. The
-/// placeholder has no repo to reopen, so it is left out.
 fn persisted_tabs(app: &er_engine::app::App) -> (Vec<TabDescriptor>, usize) {
     let kept: Vec<(usize, &er_engine::app::TabState)> = app
         .tabs
@@ -99,15 +79,12 @@ fn persisted_tabs(app: &er_engine::app::App) -> (Vec<TabDescriptor>, usize) {
     (descriptors, active)
 }
 
-/// Best-effort [`save_app_tabs`]; logs a warning on failure.
 pub fn persist_app_tabs(app: &er_engine::app::App) {
     if let Err(e) = save_app_tabs(app) {
         log::warn!("er-desktop: failed to persist tabs: {e}");
     }
 }
 
-/// Load persisted tabs. Returns `None` if the file is missing or unreadable —
-/// callers fall back to the default single-tab launch.
 pub fn load_tabs() -> Option<TabsFile> {
     let path = tabs_path()?;
     let content = std::fs::read_to_string(&path).ok()?;
@@ -128,7 +105,6 @@ fn browser_descriptor_fields(tab: &er_engine::app::TabState) -> (Option<String>,
     (url, layout)
 }
 
-/// Apply persisted browser fields from a descriptor onto a live tab.
 pub fn apply_descriptor_browser(tab: &mut er_engine::app::TabState, d: &TabDescriptor) {
     if let Some(url) = d.browser_url.clone() {
         tab.browser_url = url;
@@ -138,7 +114,6 @@ pub fn apply_descriptor_browser(tab: &mut er_engine::app::TabState, d: &TabDescr
     }
 }
 
-/// Convert a live `TabState` into a persistable descriptor.
 pub fn descriptor_from_tab(tab: &er_engine::app::TabState) -> TabDescriptor {
     let (browser_url, browser_layout) = browser_descriptor_fields(tab);
     if tab.is_remote() {
@@ -291,12 +266,6 @@ fn rebuild_remote_pr(d: &TabDescriptor, lazy: bool) -> Result<er_engine::app::Ta
     }
 }
 
-/// Rebuild a `TabState` from a descriptor. Skips work that needs the network
-/// (e.g. PR overview fetch) — that's done lazily when the tab is focused.
-///
-/// When `lazy` is true, tabs are built without their initial diff load and get
-/// `needs_initial_refresh = true`. The first diff runs when the tab gains focus
-/// (or when the background warmer reaches a same-project stub).
 pub fn rebuild_tab_with(d: &TabDescriptor, lazy: bool) -> Result<er_engine::app::TabState> {
     let mut tab = match d.kind {
         TabKind::Working => {
@@ -321,14 +290,10 @@ pub fn rebuild_tab_with(d: &TabDescriptor, lazy: bool) -> Result<er_engine::app:
     Ok(tab)
 }
 
-/// Backwards-compatible eager rebuild (legacy callers).
 pub fn rebuild_tab(d: &TabDescriptor) -> Result<er_engine::app::TabState> {
     rebuild_tab_with(d, false)
 }
 
-/// Lazy rebuild: returns a stub without running the initial `refresh_diff()`.
-/// The tab's `needs_initial_refresh` flag is set so a focus handler (or
-/// background warmer) can run the diff later.
 pub fn rebuild_tab_stub(d: &TabDescriptor) -> Result<er_engine::app::TabState> {
     rebuild_tab_with(d, true)
 }
@@ -337,11 +302,6 @@ pub fn rebuild_tab_stub(d: &TabDescriptor) -> Result<er_engine::app::TabState> {
 mod tests {
     use super::*;
 
-    /// Round-trip a few descriptors through `save_tabs` / `load_tabs`.
-    ///
-    /// We can't easily redirect `tabs_path()` for tests without adding a
-    /// `dirs` shim, so we exercise the serde plumbing directly via a temp
-    /// file — proves the wire format is stable.
     #[test]
     fn round_trip_serializes_and_deserializes() {
         let tabs = vec![

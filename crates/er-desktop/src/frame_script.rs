@@ -1,8 +1,3 @@
-//! Annotation content script injected into the review browser (native child webview
-//! and/or proxied iframe subframes).
-
-/// Injected at document start. Communicates with the host via Tauri IPC when available,
-/// otherwise `window.parent.postMessage` (iframe + `erp://` proxy fallback).
 pub const FRAME_SCRIPT: &str = r#"(function(){
   if(window.__er_injected)return;
   window.__er_injected=true;

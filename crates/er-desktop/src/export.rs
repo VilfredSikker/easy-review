@@ -1,20 +1,8 @@
-//! Desktop face of `er_engine::export`. The renderer lives in the engine; this
-//! module only adds per-item exclusion.
-//!
-//! The Export view can leave out single items, but it only knows the items the
-//! snapshot lists, and the snapshot omits some the engine still exports
-//! (resolved questions and notes, arbiter-graded duplicate findings). An
-//! allow-list built from what the UI sees would silently drop those, so the UI
-//! sends exclusions instead and they are turned into the engine's allow-lists
-//! here, against the full `TabState`.
-
 use serde::Deserialize;
 
 use er_engine::app::TabState;
 use er_engine::export::ExportOpts as EngineExportOpts;
 
-/// The engine's options plus per-category exclusion lists. Any `include*Ids`
-/// allow-list a caller sends still applies; an excluded id is dropped from it.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportOpts {
@@ -134,8 +122,6 @@ mod tests {
         tab
     }
 
-    /// The snapshot never lists resolved questions, so the UI cannot name
-    /// them; excluding a different question must not drop them.
     #[test]
     fn excluding_one_question_keeps_resolved_ones() {
         let opts: ExportOpts =
@@ -180,9 +166,6 @@ mod tests {
         assert!(!out.contains("Leave me out"), "{out}");
     }
 
-    /// The Export view counts items from the rendered markdown
-    /// (`countExportedItems` in `desktop-ui/src/lib/exportOptions.ts`): one
-    /// `### … — <Kind> (` heading per exported item. Pin the shape it reads.
     #[test]
     fn every_exported_item_gets_one_counted_heading() {
         let out = render_markdown(&tab(), &ExportOpts::default());

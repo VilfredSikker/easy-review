@@ -1,30 +1,3 @@
-//! Embedded dev-browser reverse proxy (`erp://` / `erps://`).
-//!
-//! # Why a custom scheme?
-//!
-//! The review browser iframe could load `http://localhost:5173` directly, but then we
-//! could not reliably inject the annotation script or strip embed-blocking headers
-//! (`X-Frame-Options`, `Content-Security-Policy`). The proxy fetches the real URL,
-//! rewrites the response for embedding, and exposes it as `erp://host/path`.
-//!
-//! # Provider-agnostic navigation policy
-//!
-//! WKWebView does not consistently auto-follow HTTP redirects on custom URI schemes.
-//! OAuth/OIDC/session flows also require redirects to run in the browser cookie jar,
-//! not in a server-side HTTP client. The rules below apply to any dev app (SvelteKit,
-//! Next, Rails, etc.) and any identity provider.
-//!
-//! | Case | Behaviour |
-//! |------|-----------|
-//! | Subresources (JS, CSS, …) | Single upstream hop; no redirect following |
-//! | `GET`/`HEAD` document, same-origin redirect | Single hop; return HTTP `Location` as `erp(s)://…` |
-//! | `GET`/`HEAD` document, cross-origin redirect | HTML `location.replace` to `erp(s)://…` (iframes ignore custom-scheme `Location` headers) |
-//! | OAuth loops | Never follow redirects server-side; never strip handshake query before the app has handled it |
-//! | Still cycling after many WebView navigations | HTML error page (rare once redirects are pass-through) |
-//!
-//! Redirect `Location` values are rewritten to `erp://` or `erps://` so the WebView issues
-//! the next hop on the custom scheme with its cookie jar (auth hosts, CDNs, etc.).
-
 use tauri::http;
 
 #[derive(Clone, Debug)]
@@ -114,15 +87,6 @@ fn json_string_literal(s: &str) -> String {
     out
 }
 
-/// Pass an upstream redirect to the embedded WebView (rewrites `Location` to `erp(s)://`).
-///
-/// The `Location` value is upstream-controlled. A malformed redirect target
-/// containing a control character (a raw newline/CR — classic header injection —
-/// a NUL, etc.) is not a valid HTTP header value, so building the header fails.
-/// This handler runs synchronously inside the native URI-scheme callback, where
-/// a panic unwinds into non-Rust frames and aborts the whole app. So validate
-/// the value first and fall back to the HTML navigation handoff (which carries
-/// the URL in a JS-escaped body, not a header) when it is not header-safe.
 pub fn browser_redirect_response(status: u16, http_location: &str) -> http::Response<Vec<u8>> {
     let proxy_location = to_proxy_scheme_url(http_location);
     match http::HeaderValue::from_str(&proxy_location) {
@@ -145,8 +109,6 @@ pub fn browser_redirect_response(status: u16, http_location: &str) -> http::Resp
     }
 }
 
-/// Cross-origin redirect via HTML `location.replace` — **deprecated for documents** (causes
-/// OAuth loops). Kept for tests; document navigations use [`browser_redirect_response`].
 #[expect(
     clippy::expect_used,
     reason = "a fixed status and static header values cannot make the builder fail"
@@ -179,12 +141,7 @@ pub struct UpstreamFetch {
 
 pub enum UpstreamFetchError {
     Transport(Box<ureq::Error>),
-    /// Same-origin redirect — pass through as HTTP `Location` on `erp(s)://`.
-    BrowserRedirect {
-        status: u16,
-        location: String,
-    },
-    /// Cross-origin redirect — iframe cannot follow `Location: erps://`; use HTML handoff.
+    BrowserRedirect { status: u16, location: String },
     CrossOriginHandoff(String),
 }
 
@@ -200,7 +157,6 @@ pub fn collect_ureq_headers(resp: &ureq::Response) -> Vec<ProxyHeader> {
         .collect()
 }
 
-/// Single-hop document `GET` — redirects are returned to the WebView, not followed server-side.
 pub fn fetch_upstream_get(
     agent: &ureq::Agent,
     forward_headers: &[(String, String)],

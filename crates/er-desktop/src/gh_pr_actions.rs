@@ -1,9 +1,3 @@
-//! Tauri command behind the GitHub card's branch actions (merge, update
-//! branch, close/reopen, ready/draft, delete/restore branch). The `gh` calls
-//! live in `er_engine::gh_pr_actions`; this module resolves the active tab's
-//! PR, runs the action, and refreshes the cached status before returning so
-//! the card shows the result rather than the state before the click.
-
 use crate::commands::{
     active_github_key, fetch_and_store_github_status, run_blocking, snap_from, AppState,
 };
@@ -19,12 +13,8 @@ pub enum PrActionRequest {
         method: MergeMethod,
         #[serde(default)]
         auto: bool,
-        /// Merge now past unmet requirements; offered only to a viewer GitHub
-        /// lets bypass the base branch's rules.
         #[serde(default)]
         admin: bool,
-        /// The head commit the card showed; GitHub refuses the merge if the
-        /// branch moved since.
         expected_head: String,
         #[serde(default)]
         delete_branch: bool,
@@ -42,9 +32,6 @@ pub enum PrActionRequest {
     RestoreBranch,
 }
 
-/// The PR the card showed when the user clicked. The action runs only if it is
-/// still the active tab's PR, so a confirm left open across a tab switch never
-/// lands on another PR.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct PrTarget {
     pub owner: String,
@@ -161,7 +148,6 @@ fn perform(
     }
 }
 
-/// Deleting an open PR's head branch closes the PR on GitHub.
 fn not_open(state: &str) -> Result<(), String> {
     if state == "OPEN" {
         Err("Close or merge the PR before deleting its branch.".to_string())
@@ -170,10 +156,6 @@ fn not_open(state: &str) -> Result<(), String> {
     }
 }
 
-/// Whether a merge that `gh` accepted has actually landed. On a repo with a
-/// merge queue, `gh pr merge` only enqueues the PR, and deleting its branch
-/// then would drop it from the queue. A queued PR keeps its branch; the box
-/// offers Delete once GitHub reports it merged.
 fn merged_now(state: anyhow::Result<String>) -> Result<bool, String> {
     match state {
         Ok(s) => Ok(s == "MERGED"),
@@ -183,9 +165,6 @@ fn merged_now(state: anyhow::Result<String>) -> Result<bool, String> {
     }
 }
 
-/// The cached status, for an action on the head branch. Refuses fork PRs: the
-/// branch lives in the fork, and the base repo may hold an unrelated branch of
-/// the same name, which a delete there would destroy (ADR 0040).
 fn same_repo_status(
     cached: Option<&GithubStatusSnapshot>,
 ) -> Result<&GithubStatusSnapshot, String> {
@@ -198,10 +177,6 @@ fn same_repo_status(
     Ok(status)
 }
 
-/// Synchronous status fetch. `kick_github_status_refresh` skips when a fetch
-/// is already in flight, which would leave the card showing the state from
-/// before the action until the next 30s poll. The ticket keeps that in-flight
-/// fetch from overwriting this one when it finishes later.
 fn refresh_status_now(state: &AppState, owner: &str, repo: &str, number: u64) {
     if fetch_and_store_github_status(
         &state.gh_status_cache,
