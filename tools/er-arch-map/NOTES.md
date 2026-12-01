@@ -115,6 +115,28 @@ From checking a run on easy-review release/v1.0.0 finding by finding against the
   pair sits under several leaves (it was counted once per leaf).
 - The extractor accepts an exception whose `to` names an outside system, and warns about a `path` that matches no file.
 
+## Added in 2026.11.30.4
+
+- A crate a justfile or Makefile runs from a build, lint or quality step (`clippy: cargo run -p er-lint-gate`) is tooling,
+  unless another crate depends on it at run time. With `--bin`, only that binary.
+- Code under `docs/` is tooling: it is run by hand or by an agent (a workflow script, a site asset), never shipped.
+- A method named like a network call (`private async fetch(key)`, an interface's `fetch(keys): Promise<R>`) is not a call.
+- er Map: callers that use lower parts the way the declared layers and rules allow (a service using its adapters) are not
+  offered a front door.
+
+## Added in 2026.11.30.5
+
+- A literal same-origin URL (`fetch("/api/x")`, `fetch("?/save")`, or a name assigned one in the same file) reaches the
+  app's own server, not an outside system. In a SvelteKit app it becomes an `ipc` call to the route's `+server` file or the
+  page's own form actions. A URL on the line after `fetch(` counts.
+- er Map: a request across the process boundary (kind `ipc`) imports nothing, so it never points up a layer, in the map
+  or in the Diagram's checks.
+- er Map: SDK calls to a named service (Supabase, Stripe) are that service's door under ports, not raw network access in
+  the bridge check.
+- er Map: with declared layers, only references that bend or break a declared rule go around the service; using shared UI
+  or foundation code the layers allow does not.
+- er Map: parts each used by at least 40% of the others (the shared base) are not offered a front door.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
