@@ -96,7 +96,9 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
         ResourceKey::ReviewRevisions { tab } => {
             super::annotations::review_revisions(desktop, *tab)?
         }
-        ResourceKey::AnnotationScreenshot { path } => super::annotations::screenshot(path)?,
+        ResourceKey::AnnotationScreenshot { tab, path } => {
+            super::annotations::screenshot(desktop, *tab, path)?
+        }
         ResourceKey::ArenaEstimate { tab, plan } => super::arena::estimate(desktop, *tab, plan)?,
         ResourceKey::ArenaRuns { tab } => super::arena::runs(desktop, *tab)?,
         ResourceKey::ArenaRun { tab, run_id } => super::arena::run(desktop, *tab, run_id)?,

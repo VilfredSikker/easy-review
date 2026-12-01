@@ -276,8 +276,33 @@ fn a_saved_screenshot_reads_back_byte_for_byte() {
     let row = load_ui_annotations(&bucket);
     assert_eq!(row[0].screenshot_path.as_deref(), Some(path.as_str()));
 
-    let read = read_annotation_screenshot(path).unwrap();
-    assert_eq!(decode_data_url_png(&read), Some(bytes));
+    let read = er_engine::storage::with_test_storage_root(tmp.path(), || {
+        read_annotation_screenshot(&bucket, &path)
+    });
+    assert_eq!(decode_data_url_png(&read.unwrap()), Some(bytes));
+}
+
+#[test]
+fn a_screenshot_path_outside_the_bucket_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bucket = tmp.path().join("bucket");
+    let bucket = bucket.to_string_lossy().into_owned();
+    let path = save_screenshot_bytes(&bucket, "ui-shot", b"png").unwrap();
+    let beside = tmp.path().join("beside.png");
+    std::fs::write(&beside, b"png").unwrap();
+    let beside = beside.to_string_lossy().into_owned();
+
+    let read = |path: &str| {
+        er_engine::storage::with_test_storage_root(tmp.path(), || {
+            read_annotation_screenshot(&bucket, path)
+        })
+    };
+    assert!(read(&path).is_ok());
+    let escaped = format!("{bucket}/screenshots/../../beside.png");
+    for outside in [beside, escaped] {
+        let answer = read(&outside);
+        assert!(answer.is_err(), "{outside} read as {answer:?}");
+    }
 }
 
 /// Clearing a page's annotations removes their screenshots, while a clear of
@@ -307,4 +332,44 @@ fn a_clear_removes_the_cleared_rows_screenshots() {
         write(&deps, &bucket, clear("/a")).unwrap();
         assert!(!path.exists(), "the cleared row's screenshot stayed");
     });
+}
+
+/// A screenshot id that climbs out of `screenshots/` is refused, and nothing
+/// lands beside the bucket.
+#[test]
+fn a_screenshot_id_with_dots_is_refused_and_writes_nothing_outside() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bucket = tmp.path().join("bucket").to_string_lossy().into_owned();
+    let shot = UiAnnotationWrite::Screenshot {
+        id: "ui-../../../../x".into(),
+        data_url: format!("data:image/png;base64,{}", base64_encode(b"png")),
+    };
+
+    assert!(write(&deps(), &bucket, shot).is_err());
+    assert!(!tmp.path().join("x.png").exists(), "a file landed outside");
+}
+
+/// A screenshot over the limit fails the write that carries it, as a command
+/// or inside an add, so it never saves and then fails to read.
+#[test]
+fn a_screenshot_over_the_limit_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bucket = tmp.path().to_string_lossy().into_owned();
+    let deps = deps();
+    let over = usize::try_from(MAX_SCREENSHOT_BYTES).unwrap() + 1;
+    let data_url = format!("data:image/png;base64,{}", base64_encode(&vec![0; over]));
+    let UiAnnotationWrite::Add(mut new) = added("ui-big") else {
+        unreachable!("added builds an add")
+    };
+    new.screenshot_data_url = Some(data_url.clone());
+
+    assert!(write(&deps, &bucket, UiAnnotationWrite::Add(new)).is_err());
+    write(&deps, &bucket, added("ui-shot")).unwrap();
+    let shot = UiAnnotationWrite::Screenshot {
+        id: "ui-shot".into(),
+        data_url,
+    };
+    assert!(write(&deps, &bucket, shot).is_err());
+    let saved = tmp.path().join("screenshots");
+    assert!(!saved.join("ui-big.png").exists() && !saved.join("ui-shot.png").exists());
 }

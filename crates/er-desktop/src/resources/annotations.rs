@@ -97,10 +97,20 @@ pub fn review_revisions(
     Ok((0, Resource::ReviewRevisions(ReviewRevisions { revisions })))
 }
 
-/// A saved screenshot by its path, which reads no bucket.
-pub fn screenshot(path: &str) -> Result<(u64, Resource), ErError> {
-    let data_url = er_service::ui_annotations::read_annotation_screenshot(path.to_string())
-        .map_err(|message| not_found(&message))?;
+/// A saved screenshot by its path, read through the store below the bucket
+/// of the tab's content. A listed tab nothing loaded posts `LoadTab` and has
+/// no screenshot yet.
+pub fn screenshot(
+    desktop: &DesktopState,
+    wire: er_protocol::TabKey,
+    path: &str,
+) -> Result<(u64, Resource), ErError> {
+    let Some(content) = loaded(desktop, wire)? else {
+        return Err(not_found(&format!("read {path}: the tab has not loaded")));
+    };
+    let data_url =
+        er_service::ui_annotations::read_annotation_screenshot(&content.context.er_dir, path)
+            .map_err(|message| not_found(&message))?;
     Ok((
         0,
         Resource::AnnotationScreenshot(AnnotationScreenshot { data_url }),

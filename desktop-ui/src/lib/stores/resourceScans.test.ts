@@ -222,7 +222,7 @@ describe("resource source scans", () => {
       expect(reads).toContain(`kind: "${kind}"`);
     }
     // The tab comes from the adapter, which reads no view, so no stale mode reaches it.
-    expect(reads.match(/annotationsResource\.fetchedTab\(\)/g)).toHaveLength(2);
+    expect(reads.match(/annotationsResource\.fetchedTab\(\)/g)).toHaveLength(3);
     expect(reads).not.toMatch(/\bapp\b|\.mode\b/);
   });
 
