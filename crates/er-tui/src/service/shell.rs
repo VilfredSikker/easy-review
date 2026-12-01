@@ -2163,6 +2163,11 @@ impl Shell {
                 .and_then(|follow| modes::refreshed(state, follow, &content)),
         };
         let sent = state.base_sent.take();
+        // A refresh may follow an edit to the selected watched file, which
+        // the reader reads again.
+        if matches!(after, After::Refreshed(_)) {
+            state.watched.reread();
+        }
         // A switch to Hidden lists the watched files at once.
         if content.tab.mode == DiffMode::Hidden && matches!(after, After::ModeSwitched { .. }) {
             self.watched.rescan = true;

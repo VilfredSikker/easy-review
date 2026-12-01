@@ -145,12 +145,13 @@ fn block_end(text: &str, open: usize) -> usize {
 }
 
 /// No module names `er_engine::app` or `App`, fetches a PR's refs itself,
-/// writes or discovers settings itself, writes the working tree itself, starts a
-/// thread, opens a PR in the browser on the loop, or waits on an actor: the service owns the domain, and a key never
-/// blocks the loop. Two modules may start a thread, and both only read: the
+/// writes or discovers settings itself, writes the working tree itself,
+/// starts a thread, opens a PR in the browser on the loop, or waits on an
+/// actor: the service owns the domain, and a key never blocks the loop.
+/// Three modules may start a thread, each a reader (ADR 0073): the
 /// watched-file reader makes none of the calls a write takes, and takes only
-/// the service's watched-file reads, calling no method on the git port; the PR probe's calls are checked in
-/// `github_tests`. Outside `service/`, only `update.rs` starts one: the
+/// the service's watched-file reads, calling no method on the git port; the
+/// PR probe's calls are checked in `github_tests`; and `update.rs` runs the
 /// background update check, whose result the loop reads without waiting.
 #[test]
 fn modules_name_no_app_and_never_wait() {
