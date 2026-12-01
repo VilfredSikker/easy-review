@@ -467,7 +467,6 @@ mod tests {
             assert_eq!(list.len(), 1);
             assert_eq!(list[0].number, 42);
 
-            // Upsert moves to front and updates title.
             pin_pr_at(path, &id, 7, "Other").unwrap();
             pin_pr_at(path, &id, 42, "Fix thing v2").unwrap();
             let list = list_pinned_at(path, &id).unwrap();

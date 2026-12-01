@@ -52,7 +52,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
     let er_dir = tmp.path().join("er");
     std::fs::create_dir_all(&er_dir).unwrap();
 
-    // Two experts raising the same issue: one row after the dedupe.
     write_expert(&er_dir, "security", "src/a.rs", "unchecked user input", 10);
     write_expert(
         &er_dir,
@@ -62,8 +61,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         10,
     );
 
-    // A review this pass must not rewrite. ADR 0001: verdicts go to their own
-    // sidecar and merge at load, so `review.json` keeps its three writers.
     let review_path = er_dir.join("review.json");
     let review = json!({
         "version": 1,
@@ -86,11 +83,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
     let before = serde_json::to_string_pretty(&review).unwrap();
     std::fs::write(&review_path, &before).unwrap();
 
-    // The arbiter's answer, keyed by the id the dedupe will compute. The fake
-    // harness reads `round<N>.json` off a process-wide counter, so every round
-    // gets the same content rather than guessing where the counter lands.
-    // The key carries the anchor line, so it has to match where the experts
-    // anchored the finding.
     let id = finding_key("src/a.rs", Some(10), "unchecked user input");
     let fake = tmp.path().join("fake");
     std::fs::create_dir_all(&fake).unwrap();
@@ -161,8 +153,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
 
     let paths = ArenaPaths::for_run(&er_dir, &run_id);
 
-    // Wait for the worker rather than racing it. The handle's join is internal,
-    // and the run record is what the assertions care about anyway.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let run = loop {
         let run = load_run(&paths).expect("the seeded run was saved");
@@ -185,8 +175,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         "the two experts raised one issue, so one finding"
     );
     assert_eq!(run.findings[0].raised_by, vec!["reliability", "security"]);
-    // The path's whole economic argument: one arbiter call however many experts
-    // contributed. Two experts ran here, and the count must not follow them.
     assert_eq!(
         er_engine::arena::fake_arena_call_count() - calls_before,
         1,
@@ -208,8 +196,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         "review.json is byte-identical: the seeded pass writes its own sidecar only"
     );
 
-    // The verdicts landed in their own sidecar, and the review picks them up on
-    // the next load — the overlay is what makes the grade visible.
     let arbiter_path = er_dir.join("arbiter.json");
     assert!(arbiter_path.is_file(), "arbiter.json was written");
 
@@ -228,9 +214,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         graded.responses.is_empty(),
         "an agreeing verdict leaves no trail"
     );
-    // CONTEXT.md: a claim several producers raised carries all of them. Two
-    // experts raised this one, and that survives into the review rather than
-    // being flattened to whichever the merge happened to file it under.
     assert_eq!(graded.raised_by, vec!["reliability", "security"]);
     assert_eq!(
         graded.raisers(),

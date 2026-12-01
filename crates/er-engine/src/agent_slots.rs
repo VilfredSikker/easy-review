@@ -168,13 +168,9 @@ impl SlotPool {
         let cap = cap.max(1);
         let ceiling = ceiling.max(1);
         let mut state = self.lock_state();
-        // Started after the lock, so the measured span is slot contention.
-        // Time spent acquiring the mutex is not that, and counting it would
-        // make a busy mutex look like a saturated pool.
         let started = Instant::now();
         loop {
             if cancel.load(Ordering::SeqCst) {
-                // Deliberately does not record — see `record_grant`.
                 return None;
             }
             if state.held(workload) < cap && state.total < ceiling {
@@ -281,9 +277,6 @@ mod tests {
 
     #[test]
     fn a_full_background_pool_does_not_starve_an_arena_round() {
-        // The starvation this split exists to remove: with one shared pool, a
-        // long background review holding every slot stopped arena rounds
-        // entirely, and vice versa.
         let pool = SlotPool::new();
         let cancel = AtomicBool::new(false);
         let _background: Vec<_> = (0..2)
@@ -301,8 +294,6 @@ mod tests {
 
     #[test]
     fn the_shared_ceiling_bounds_both_workloads_together() {
-        // Per-workload caps say how big each may get; the ceiling says how big
-        // they may get together, so raising one cannot quietly double the load.
         let pool = Arc::new(SlotPool::new());
         let held: Vec<_> = (0..2)
             .map(|_| pool.acquire_blocking(Workload::Background, 3, 3))
@@ -331,8 +322,6 @@ mod tests {
 
         drop(held);
         assert!(waiter.join().unwrap(), "and release it once a slot frees");
-        // The waiter's own guard went out of scope with its expression, so the
-        // pool is empty again rather than sitting at one.
         assert_eq!(pool.active_count(), 0);
     }
 
@@ -340,7 +329,6 @@ mod tests {
     fn cancel_aborts_waiting() {
         let pool = Arc::new(SlotPool::new());
         let cancel = Arc::new(AtomicBool::new(false));
-        // Hold both slots of a cap-2 pool.
         let a = pool.acquire(Workload::Background, 2, 2, &cancel).unwrap();
         let b = pool.acquire(Workload::Background, 2, 2, &cancel).unwrap();
         let pool2 = Arc::clone(&pool);
@@ -360,10 +348,6 @@ mod tests {
 
     #[test]
     fn a_cancelled_waiter_is_not_counted_as_an_acquisition() {
-        // `SlotWaitStats::acquires` is documented as slot acquisitions and the
-        // plan reads `blocked` off it as proof the cap binds. A cancelled
-        // waiter waits just as long as a granted one but holds nothing, so it
-        // must not land in either number.
         let pool = Arc::new(SlotPool::new());
         let cancel = Arc::new(AtomicBool::new(false));
         let a = pool.acquire(Workload::Background, 1, 1, &cancel).unwrap();
@@ -390,8 +374,6 @@ mod tests {
 
         drop(a);
 
-        // The same pool still tallies a real grant, so the assertion above is
-        // about the cancel path and not about the counter being dead.
         let cancel3 = AtomicBool::new(false);
         let _b = pool.acquire(Workload::Background, 1, 1, &cancel3).unwrap();
         assert_eq!(grants(), before + 1, "a granted acquire is counted");
@@ -399,10 +381,6 @@ mod tests {
 
     #[test]
     fn contended_acquire_parks_the_second_spawner() {
-        // Phase 0 shape: once the cap is reached a second spawner blocks here
-        // for as long as the holder runs. This is exactly the time the
-        // App-level queue cannot see, which is why a task parked at this line
-        // is still reported to the user as "running".
         let pool = Arc::new(SlotPool::new());
         let holder = {
             let pool = Arc::clone(&pool);
@@ -411,7 +389,6 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(120));
             })
         };
-        // Let the holder take the only slot before the waiter asks for it.
         std::thread::sleep(Duration::from_millis(20));
         let started = Instant::now();
         let slot = pool.acquire_blocking(Workload::Background, 1, 1);

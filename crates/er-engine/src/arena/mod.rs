@@ -46,9 +46,6 @@ pub use schema::{
     Round2Output, Round3Output,
 };
 pub(crate) use storage::load_historical_run;
-// `seeded` is reached by `orchestrator` through `super::seeded::`, and nothing
-// outside the arena uses it, so it stays unexported rather than widening the
-// public surface with no caller.
 pub use storage::{
     append_progress_event, delete_run_dir, latest_arena_mtime, list_run_ids, load_run,
     parse_progress_state, save_run, ArenaPaths, ArenaProgressState, ProgressEvent,

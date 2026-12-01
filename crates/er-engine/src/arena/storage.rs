@@ -259,8 +259,6 @@ pub fn append_progress_event(paths: &ArenaPaths, event: &ProgressEvent) -> Resul
         .create(true)
         .append(true)
         .open(paths.progress_jsonl())?;
-    // Formatting the record and newline separately lets concurrent appenders
-    // place another record between them.
     file.write_all(&record)?;
     Ok(())
 }

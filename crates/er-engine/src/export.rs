@@ -47,9 +47,6 @@ impl Default for ExportOpts {
             include_findings: true,
             only_unresolved: false,
             include_annotations: true,
-            // Off unless a caller asks: the checklist section was added for the
-            // desktop's Review tab, and every other export path — the TUI
-            // picker, MCP — has no control for it yet.
             include_checklist: false,
             include_comment_ids: None,
             include_question_ids: None,
@@ -92,9 +89,6 @@ pub fn render_markdown(tab: &TabState, opts: &ExportOpts) -> String {
         tab.current_branch.as_str()
     };
 
-    // Group items by file path while preserving insertion order across kinds.
-    // Within a file we emit: questions → comments → findings, matching the
-    // sidebar ordering and what an agent will most naturally act on.
     let mut groups: Vec<(String, Vec<ItemBlock>)> = Vec::new();
 
     fn push<'a>(groups: &mut Vec<(String, Vec<ItemBlock<'a>>)>, file: &str, block: ItemBlock<'a>) {
@@ -107,7 +101,6 @@ pub fn render_markdown(tab: &TabState, opts: &ExportOpts) -> String {
 
     if opts.include_questions {
         if let Some(qs) = tab.ai.questions.as_ref() {
-            // Top-level only — replies are rendered nested under their parent.
             let top_level: Vec<&ReviewQuestion> = qs
                 .questions
                 .iter()
@@ -132,7 +125,6 @@ pub fn render_markdown(tab: &TabState, opts: &ExportOpts) -> String {
 
     if opts.include_notes {
         if let Some(ns) = tab.ai.notes.as_ref() {
-            // Top-level only — replies are rendered nested under their parent.
             let top_level: Vec<&ReviewQuestion> = ns
                 .notes
                 .iter()
@@ -181,8 +173,6 @@ pub fn render_markdown(tab: &TabState, opts: &ExportOpts) -> String {
 
     if opts.include_findings {
         if let Some(review) = tab.ai.review.as_ref() {
-            // Stable order: sort file paths alphabetically. The HashMap iteration
-            // order is otherwise undefined, which makes diffs of exports churn.
             let mut paths: Vec<&String> = review.files.keys().collect();
             paths.sort();
             for path in paths {
@@ -202,8 +192,6 @@ pub fn render_markdown(tab: &TabState, opts: &ExportOpts) -> String {
         }
     }
 
-    // UI annotations are loaded from disk (read path matching the snapshot
-    // pipeline). Filtered by `only_unresolved` (treating stale as resolved).
     let ui_annotations: Vec<UiAnnotation> = if opts.include_annotations {
         crate::ai::load_ui_annotations(&tab.comments_dir())
             .into_iter()
@@ -213,9 +201,6 @@ pub fn render_markdown(tab: &TabState, opts: &ExportOpts) -> String {
         Vec::new()
     };
 
-    // The checklist is a summary of the review rather than an annotation on a
-    // file, so it goes above the file groups: it is what you paste into a pull
-    // request description.
     let checklist = if opts.include_checklist {
         tab.ai.checklist.as_ref()
     } else {
@@ -263,8 +248,6 @@ fn render_checklist(out: &mut String, checklist: &crate::ai::ErChecklist) {
 
     out.push_str("## Review checklist\n\n");
 
-    // Categories in the order the checklist raises them, so a generated list
-    // reads the way its prompt asked for it.
     let mut categories: Vec<&str> = Vec::new();
     for item in &checklist.items {
         let category = item.category.trim();
@@ -296,7 +279,6 @@ fn render_checklist(out: &mut String, checklist: &crate::ai::ErChecklist) {
 /// sequentially within each URL group, restarting at 1 per URL — matches the
 /// numbered overlay in the embedded browser.
 fn render_ui_annotations(out: &mut String, annotations: &[UiAnnotation]) {
-    // Preserve first-occurrence URL order so output is stable.
     let mut url_order: Vec<String> = Vec::new();
     for a in annotations {
         if !url_order.iter().any(|u| u == &a.url) {
@@ -468,7 +450,6 @@ fn render_item(out: &mut String, item: &ItemBlock<'_>) {
             } else {
                 ""
             };
-            // File-level finding (no line) goes into a clearly-named sub-bucket.
             let header_path = if f.line_start.is_some() {
                 format!("`{file}:{line_label}`", file = first_file_of_finding(f))
             } else {
@@ -511,8 +492,6 @@ fn push_blockquote(out: &mut String, body: &str, depth: usize) {
         }
         out.push('\n');
     }
-    // Trailing blank line after blockquote — markdown renderers need this to
-    // close the quote block cleanly.
     out.push('\n');
 }
 
@@ -522,8 +501,6 @@ const fn ago_label(ts: &str) -> String {
     if ts.is_empty() {
         return String::new();
     }
-    // Crude parse: extract Y-M-D H:M from "YYYY-MM-DDTHH:MM:SSZ".
-    // We don't need precision — just a hint for the agent.
     let _ = ts;
     String::new()
 }
@@ -576,7 +553,6 @@ mod tests {
             ],
         });
 
-        // Opt-in: the section exists for callers that ask for it.
         let opts = ExportOpts {
             include_checklist: true,
             ..Default::default()
@@ -584,7 +560,6 @@ mod tests {
         let out = render_markdown(&tab_with_ai(ai), &opts);
 
         assert!(out.contains("## Review checklist"), "{out}");
-        // Categories in the order the checklist raises them.
         let schema_at = out.find("### schema").expect("schema group");
         let tests_at = out.find("### tests").expect("tests group");
         assert!(schema_at < tests_at, "first-raised category comes first");
@@ -781,9 +756,6 @@ mod tests {
             ),
             "missing the discussion-only rule:\n{out}"
         );
-        // `ExportOpts::default()` keeps `only_unresolved: false`, so a default
-        // export still renders `[resolved]` items — the rules have to say to
-        // leave them alone, and that a stale item needs confirmation first.
         assert!(
             out.contains("- Resolved: Take no action."),
             "missing the resolved rule:\n{out}"
@@ -794,8 +766,6 @@ mod tests {
             ),
             "missing the stale rule:\n{out}"
         );
-        // The preamble must precede the first file group so an agent reads the
-        // rules before the items they govern.
         let rules_at = out.find("## Handling rules").unwrap();
         let first_group_at = out.find("## packages/foo.ts").unwrap();
         assert!(
@@ -803,7 +773,6 @@ mod tests {
             "preamble must sit above the file groups:\n{out}"
         );
 
-        // Nothing to hand off → no rules, just the placeholder.
         let empty = render_markdown(&tab_with_ai(AiState::default()), &ExportOpts::default());
         assert!(
             !empty.contains("## Handling rules"),
@@ -815,8 +784,6 @@ mod tests {
     fn includes_ui_annotations() {
         use crate::ai::{save_ui_annotations, UiAnnotation};
 
-        // Empty case: no annotations file → no "## UI annotations" section,
-        // but other content still renders.
         let empty_dir =
             std::env::temp_dir().join(format!("er-export-anns-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&empty_dir);
@@ -840,8 +807,6 @@ mod tests {
             "other content should still render:\n{out}"
         );
 
-        // Populated case: two annotations on the same URL plus one on another,
-        // mixing selector + cross-origin (no selector).
         let pop_dir =
             std::env::temp_dir().join(format!("er-export-anns-pop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&pop_dir);
@@ -948,7 +913,6 @@ mod tests {
             "settings pin should restart numbering at 1:\n{out}"
         );
 
-        // include_annotations: false skips the section even when data exists.
         let opts = ExportOpts {
             include_annotations: false,
             ..ExportOpts::default()
@@ -1017,8 +981,6 @@ mod tests {
         assert!(out.contains("Use Map"));
     }
 
-    // ── Per-item allow-lists ──
-
     #[test]
     fn question_allow_list_filters_to_named_questions() {
         let mut ai = AiState::default();
@@ -1064,7 +1026,6 @@ mod tests {
         let opts = ExportOpts {
             include_questions: true,
             include_notes: true,
-            // Only note n-2 selected — question q-1 and note n-1 drop.
             include_note_ids: Some(vec!["n-2".to_string()]),
             ..ExportOpts::default()
         };
@@ -1121,8 +1082,6 @@ mod tests {
             comments: vec![parent.clone(), reply.clone()],
         });
         let tab = tab_with_ai(ai);
-        // Only the reply is in the allow-list, not its parent — replies are
-        // nested under their parent, so the orphan reply must not render.
         let opts = ExportOpts {
             include_comments: true,
             include_comment_ids: Some(vec!["c-2".to_string()]),
@@ -1231,7 +1190,6 @@ mod tests {
             ],
         });
         let tab = tab_with_ai(ai);
-        // Default opts: all category toggles on, all lists None.
         let out = render_markdown(&tab, &ExportOpts::default());
         assert!(out.contains("First") && out.contains("Second"));
     }

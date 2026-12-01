@@ -99,8 +99,6 @@ fn command_candidates(command: &str, path_env: &std::ffi::OsStr, windows: bool) 
         || (windows && (command.contains('\\') || command.as_bytes().get(1) == Some(&b':')));
     let command_path = PathBuf::from(command);
     if explicit_path {
-        // Rust tries the appended .exe first for explicit Windows paths,
-        // then falls back to the exact path, including explicit .cmd/.bat.
         if windows && !command.to_ascii_lowercase().ends_with(".exe") {
             let mut exe = command_path.as_os_str().to_os_string();
             exe.push(".exe");
@@ -109,8 +107,6 @@ fn command_candidates(command: &str, path_env: &std::ffi::OsStr, windows: bool) 
         return vec![command_path];
     }
 
-    // Command adds only .exe during Windows PATH lookup. It does not expand
-    // PATHEXT to discover .cmd/.bat shims for extensionless commands.
     let name = if windows && !command.contains('.') {
         PathBuf::from(format!("{command}.exe"))
     } else {
@@ -240,7 +236,6 @@ mod tests {
         assert!(!lookup("batch"));
         assert!(!lookup("extensionless"));
         assert!(lookup(dir.path().join("extensionless").to_str().unwrap()));
-        // Explicit batch extensions are supported by Rust's Windows launcher.
         assert!(lookup("shim.cmd"));
         assert!(lookup("batch.bat"));
 

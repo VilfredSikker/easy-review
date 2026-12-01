@@ -131,8 +131,6 @@ fn run_once(
     cancel: &AtomicBool,
     children: &Arc<Mutex<Vec<Child>>>,
 ) -> Result<Value> {
-    // Marks: the caller has already taken a slot (or, for the arbiter, has
-    // none), so this timer measures the child's own life plus spawn cost.
     let mut timer = crate::agent_timing::AgentRunTimer::start();
     timer.mark_slot_acquired();
 
@@ -169,9 +167,6 @@ fn run_once(
         let mut kids = children
             .lock()
             .map_err(|_| anyhow::anyhow!("children lock poisoned"))?;
-        // Take ownership of the child so the guard drops before the blocking
-        // wait() — holding the mutex across a long-running agent would block
-        // unrelated spawns that push to the same map.
         let idx = kids
             .iter()
             .position(|c| c.id() == child_id)
@@ -313,7 +308,6 @@ fn truncate(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
     }
-    // Back off to a char boundary so a multi-byte char is never split.
     let end = (0..=max)
         .rev()
         .find(|&i| s.is_char_boundary(i))
@@ -423,7 +417,6 @@ mod tests {
             "claude".to_string(),
             provider("claude", &["--print", "-p", "{prompt}"]),
         );
-        // The user already set one flag; it must not be repeated.
         hub.providers.insert(
             "claude-strict".to_string(),
             provider(
@@ -575,8 +568,6 @@ mod tests {
         let v = run_provider_json(
             &ProviderCommand {
                 command: script.display().to_string(),
-                // The prompt placeholder is substituted before spawning, so a
-                // command that ignores it still proves the substitution runs.
                 args: vec!["--prompt".into(), "{prompt}".into()],
                 stream_json: false,
                 env: vec![("ER_TEST_MARKER".into(), "1".into())],
@@ -649,11 +640,6 @@ mod tests {
 
     #[test]
     fn harness_measures_a_real_spawn() {
-        // Phase 0 harness. Drives a real child through the same spawn+wait path
-        // the arena uses, and checks the timer attributes the child's lifetime
-        // to `run_ms` rather than to queue or spawn. Goes through `run_once`
-        // rather than `run_provider_json` so it does not depend on the
-        // `ER_FAKE_ARENA_DIR` hook that another test sets process-wide.
         crate::agent_timing::set_enabled(true);
 
         let cmd = ProviderCommand {
@@ -690,7 +676,6 @@ mod tests {
 
     #[test]
     fn truncate_stops_at_a_char_boundary() {
-        // "é" is two bytes, so byte 2 falls inside the first one.
         assert_eq!(truncate("aéé", 2), "a…");
         assert_eq!(truncate("aéé", 3), "aé…");
         assert_eq!(truncate("aéé", 5), "aéé");

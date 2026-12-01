@@ -49,8 +49,6 @@ pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
 }
 
-// --------------------------------------------------------------- slot waits
-
 static SLOT_ACQUIRES: AtomicU64 = AtomicU64::new(0);
 static SLOT_BLOCKED: AtomicU64 = AtomicU64::new(0);
 static SLOT_WAIT_TOTAL_MS: AtomicU64 = AtomicU64::new(0);
@@ -92,11 +90,6 @@ pub fn slot_wait_stats() -> SlotWaitStats {
     }
 }
 
-// ------------------------------------------------------- prepared-diff passes
-
-// Annotation passes performed on this thread. Test-only, and thread-local so a
-// test can assert its own delta while other tests in the binary run
-// concurrently against their own counters.
 #[cfg(test)]
 thread_local! {
     static ANNOTATE_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -117,8 +110,6 @@ pub fn record_annotate_pass() {
 pub fn annotate_passes() -> u64 {
     ANNOTATE_PASSES.with(|c| c.get())
 }
-
-// ------------------------------------------------------------------ emitting
 
 /// Write one measurement line to stderr. No-op when timing is off.
 pub fn emit(kind: &str, fields: &[(&str, String)]) {
@@ -151,8 +142,6 @@ pub fn emit_slot_summary(context: &str) {
     );
 }
 
-// -------------------------------------------------------------- phase timings
-
 /// Wall-clock split of one agent run, in milliseconds.
 ///
 /// `queue` is acceptance to slot granted, so it covers both genuine slot wait
@@ -176,8 +165,6 @@ impl RunPhases {
         spawned: Option<Instant>,
         finished: Option<Instant>,
     ) -> Self {
-        // `from` is always known; `to` is the mark that may be missing. Reading
-        // them the other way round makes every span saturate to zero.
         let since = |from: Instant, to: Option<Instant>| -> u64 {
             to.map_or(0, |to| {
                 to.saturating_duration_since(from).as_millis() as u64
@@ -253,8 +240,6 @@ impl AgentRunTimer {
         }
         let p = self.phases();
         let mut fields: Vec<(&str, String)> = vec![
-            // `site`, not `kind` — `emit` already writes `kind=run` in front,
-            // and a second `kind=` key would be ambiguous.
             ("site", label.to_string()),
             ("queue_ms", p.queue_ms.to_string()),
             ("spawn_ms", p.spawn_ms.to_string()),
@@ -284,9 +269,6 @@ mod tests {
 
     #[test]
     fn run_fields_names_the_same_two_fields_every_spawn_reports() {
-        // Sharing the names is the point: a new spawn path inherits them
-        // rather than reinventing them. Nothing reads this output at runtime,
-        // so without this test the names could drift unnoticed.
         let fields = run_fields("review", true);
         assert_eq!(fields[0], ("command", "review".to_string()));
         assert_eq!(fields[1], ("ok", "true".to_string()));
@@ -310,9 +292,6 @@ mod tests {
 
     #[test]
     fn missing_marks_collapse_instead_of_lying() {
-        // A path that only marks start and finish: queue and spawn are unknown
-        // and must read 0, with the whole span attributed to `run`, so a
-        // partly-instrumented path cannot report a slot wait it never measured.
         let t0 = Instant::now();
         let done = t0 + Duration::from_millis(250);
         let p = RunPhases::from_marks(t0, None, None, Some(done));
@@ -340,8 +319,6 @@ mod tests {
 
     #[test]
     fn a_real_run_attributes_time_to_the_child() {
-        // End-to-end shape: a run that spends ~60ms in a child process must
-        // report that time as `run_ms`, not as queue or spawn.
         let mut t = AgentRunTimer::start();
         t.mark_slot_acquired();
         t.mark_spawned();
@@ -353,8 +330,6 @@ mod tests {
             "child time lands in run_ms, got {}",
             p.run_ms
         );
-        // The phases tile the run. Each is truncated to whole milliseconds
-        // independently, so the parts can sum to up to 2ms below the total.
         let parts = p.queue_ms + p.spawn_ms + p.run_ms;
         assert!(
             parts <= p.total_ms + 2 && parts + 2 >= p.total_ms,

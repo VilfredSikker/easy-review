@@ -95,7 +95,6 @@ fn resolve_ref_string(raw: &str, input: &ResolvePrRefInput<'_>) -> Result<Resolv
             let project_name = Some(project.name.clone());
             return resolve_from_worktree(&repo_root, project_name, "ref_project_slug");
         }
-        // `feature/auth` is a branch, not owner/repo — try branch lookup before failing.
         if let Ok((gh_owner, gh_repo, project_name, _repo_root)) = resolve_repo_with_root(
             input.repo,
             input.project_id,
@@ -130,7 +129,6 @@ fn resolve_ref_string(raw: &str, input: &ResolvePrRefInput<'_>) -> Result<Resolv
         return finish(&owner, &repo, number, project_name, None, "ref_number");
     }
 
-    // Branch name — repo from explicit repo, active project, or cwd.
     let (owner, repo, project_name, repo_root) = resolve_repo_with_root(
         input.repo,
         input.project_id,
@@ -296,7 +294,6 @@ fn parse_repo_slug_pair(s: &str) -> Option<(String, String)> {
     if owner.is_empty() || repo.is_empty() || owner.contains('\\') {
         return None;
     }
-    // Avoid treating filesystem paths as slugs.
     if trimmed.starts_with('/') || trimmed.starts_with('~') || trimmed.starts_with('.') {
         return None;
     }
@@ -329,7 +326,6 @@ fn expand_path(raw: &str) -> Option<PathBuf> {
     if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
         return Some(PathBuf::from(trimmed));
     }
-    // Heuristic: absolute-looking macOS/Linux project paths without leading ./
     if trimmed.contains('/') && !trimmed.contains('#') {
         let path = PathBuf::from(trimmed);
         if path.is_absolute() {

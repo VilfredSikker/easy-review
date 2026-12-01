@@ -66,10 +66,6 @@ pub(super) fn dedupe_flow_findings_filtered(
     include_general: bool,
     source_lenses: Option<&[String]>,
 ) -> Vec<ArenaFinding> {
-    // `load_expert_reviews` reads the directory in filesystem order, which is
-    // not stable across machines or runs. Left alone it would decide which
-    // claim survives a collision, which raiser is listed first, and which row
-    // comes out on top — all of it content the UI shows.
     let mut experts = load_expert_reviews(er_dir);
     experts.sort_by(|a, b| a.expert_id.cmp(&b.expert_id));
 
@@ -96,10 +92,6 @@ pub(super) fn dedupe_flow_findings_filtered(
             for finding in &file_review.findings {
                 let id = finding_key(path, finding.line_start, &finding.title);
                 match out.iter_mut().find(|f| f.id == id) {
-                    // The same claim from a second expert: keep one row, record
-                    // both raisers, take the worse severity. Same key means same
-                    // file, same anchor and same claim — two issues sharing a
-                    // title are different keys now.
                     Some(existing) => {
                         if !existing.raised_by.iter().any(|r| r == def.id) {
                             existing.raised_by.push(def.id.to_string());
@@ -189,10 +181,6 @@ pub fn build_seeded_run(
     params: SeededRunParams,
     findings: Vec<ArenaFinding>,
 ) -> Result<ArenaRun> {
-    // The experts are ordinary agent spawns, so they carry the hub's default
-    // selection rather than the arbiter's — these records only label the run,
-    // but a reviewer list naming the arbiter's model would be a lie the process
-    // matrix repeats.
     let provider_id = config
         .ai_hub
         .default_provider
@@ -244,9 +232,6 @@ pub fn build_seeded_run(
         status: RunStatus::Queued,
         config: ArenaConfig {
             reviewers: refs,
-            // Two rounds so the run never satisfies `total_rounds < 2`, the
-            // short circuit that finalises single-round runs and skips the
-            // arbiter entirely. Nothing debates; the round count is a guard.
             rounds: 2,
             arbiter: params.arbiter,
             auto_accept_threshold: 0.75,
@@ -259,8 +244,6 @@ pub fn build_seeded_run(
         reviewers,
         findings,
         accepted_finding_ids: Vec::new(),
-        // No reviewer calls happen, so the only spend is the arbiter's one pass,
-        // which the executor records once it knows the real usage.
         cost_estimate: CostEstimate {
             tokens_in: 0,
             tokens_out: 0,
@@ -280,7 +263,6 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
         body: finding.description.clone(),
         severity_by_round,
         raised_by: vec![lens.to_string()],
-        // Nothing has judged these yet — that is the arbiter's job.
         verdict: Verdict::Pending,
         confidence: finding.confidence.score(),
         rationale: finding.suggestion.clone(),
@@ -309,8 +291,6 @@ fn collapse_groups(findings: Vec<ArenaFinding>) -> Vec<ArenaFinding> {
         .map(|(i, f)| (f.id.as_str(), i))
         .collect();
 
-    // Edges first: `index` borrows `findings`, so it has to be gone before the
-    // findings are moved out below.
     let mut edges: Vec<(usize, usize)> = Vec::new();
     for (i, finding) in findings.iter().enumerate() {
         for candidate in &finding.merge_candidates {
@@ -386,8 +366,6 @@ fn collapse_one(mut group: Vec<ArenaFinding>) -> ArenaFinding {
         survivor.merged_children.push(child);
     }
 
-    // The group is resolved, so the proposals that built it would only point at
-    // ids no longer present at the top level.
     survivor.merge_candidates.clear();
     for child in &mut survivor.merged_children {
         child.merge_candidates.clear();
@@ -751,7 +729,6 @@ mod tests {
             "reliability",
             &[("src/a.rs", "unvalidated input in cache key.", 12)],
         );
-        // Raise the second one to high without changing its identity.
         let path = dir.path().join("experts/reliability.json");
         let bumped = std::fs::read_to_string(&path)
             .unwrap()
@@ -817,9 +794,6 @@ mod tests {
 
         let out = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
 
-        // The key carries the anchor line, so these are different claims and
-        // stay two rows. Title alone could not tell them apart, and merging them
-        // would have quietly dropped one.
         assert_eq!(out.len(), 2, "different anchors, different findings");
         let mut anchors: Vec<Option<usize>> = out.iter().map(|f| f.line).collect();
         anchors.sort();
@@ -935,9 +909,6 @@ mod tests {
         );
         let findings = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
 
-        // `resolve_reviewers` looks providers up in the hub, and a bare
-        // `ErConfig::default()` has an empty one — the catalog is what a real
-        // load seeds it with.
         let mut config = ErConfig::default();
         crate::config::supplement_ai_hub(&mut config.ai_hub);
         let provider_id = config

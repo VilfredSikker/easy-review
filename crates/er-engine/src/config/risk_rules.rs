@@ -557,7 +557,6 @@ mod tests {
 
     #[test]
     fn resolution_takes_the_most_specific_rule_within_a_table() {
-        // Every level answers differently, and each row is claimed by one.
         let rules = project(&[
             ("crates/er-engine/src/app/filter.rs", "med"),
             ("crates/er-engine/src/**", "high"),
@@ -651,8 +650,6 @@ mod tests {
             project: table(&[("src/**", "high"), ("src/a/**", "critical")], None),
             user: table(&[("*.rs", "low")], None),
         };
-        // The glob level's winner does not read, so the file-type level and
-        // then the user table answer.
         let resolved = rules.resolve("src/a/x.rs");
         assert_eq!(resolved.tier, RiskTier::Low);
         assert_eq!(resolved.rule.unwrap().source, RiskRuleSource::User);
@@ -680,7 +677,6 @@ mod tests {
         assert_eq!(rules.tier_of("src/lib.rs"), RiskTier::Low);
         assert_eq!(rules.tier_of("Cargo.lock"), RiskTier::Low);
 
-        // Another repo gets only the user's rules.
         let other = config.risk_rules("other");
         assert!(other.project.is_empty());
         assert_eq!(other.tier_of("Cargo.lock"), RiskTier::Low);
@@ -815,8 +811,6 @@ mod tests {
         );
     }
 
-    // ── proposals ──
-
     fn marked(json: &str) -> String {
         format!(
             "Here is the table.\n{}\n{json}\n{}\n",
@@ -934,8 +928,6 @@ mod tests {
         std::env::remove_var("ER_STORAGE_ROOT");
         std::env::remove_var("ER_CONFIG_PATH");
     }
-
-    // ── edits ──
 
     fn edit(source: RiskRuleSource, pattern: &str, tier: Option<&str>) -> RiskRuleEdit {
         RiskRuleEdit {

@@ -182,8 +182,6 @@ pub fn desktop_settings_snapshot(
     let rules = config.risk_rules(repo_key);
     let risk_rules = risk_rule_rows(&rules, changed_paths);
     let risk_files = risk_file_rows(&rules, changed_paths);
-    // The default as it resolves, not as it was written: the view has to say
-    // what the resolver will do rather than repeat a typo back.
     let risk_default = rules.default_tier();
 
     DesktopSettingsSnapshot {
@@ -193,9 +191,6 @@ pub fn desktop_settings_snapshot(
         agent_effort: agent_effort_label(&config.agent.effort),
         repo_root: repo_root.to_string(),
         risk_repo: repo_key.to_string(),
-        // The pre-merge card keys its list by pattern and only knows this
-        // repo's table, so it gets the project rows alone: a user rule with the
-        // same pattern would duplicate a key and show a shadowed rule as live.
         importance_rules: risk_rules
             .iter()
             .filter(|r| r.source == RiskRuleSource::Project)
@@ -231,8 +226,6 @@ pub fn validate_config_text_field(key: &str, value: &str) -> Option<String> {
 
 pub fn apply_config_field(config: &mut ErConfig, key: &str, value: ConfigFieldValue) -> bool {
     if key == RISK_RULE_PATCH_KEY {
-        // An edit that does not parse or validate changes nothing, like any
-        // other out-of-range patch value: Settings validates before it sends.
         if let ConfigFieldValue::String(json) = value {
             if let Ok(edit) = serde_json::from_str::<RiskRuleEdit>(&json) {
                 let _ = apply_risk_rule_edit(config, edit);
@@ -465,9 +458,6 @@ mod tests {
 
     #[test]
     fn the_cap_picker_offers_exactly_what_the_setter_accepts() {
-        // These disagreed: the picker offered 1-6 while the write path
-        // accepted 1-16, so a value in 7-16 was kept but unselectable, and the
-        // picker could not reach its own maximum. Both now read one constant.
         use crate::config::settings::{settings_fields_grouped, SettingsScope};
 
         let grouped = settings_fields_grouped(&ErConfig::default());
@@ -488,7 +478,6 @@ mod tests {
             .collect();
         assert_eq!(offered, MAX_CONCURRENT_REVIEWS_RANGE.collect::<Vec<_>>());
 
-        // And the setter agrees with the picker at both ends.
         let mut config = ErConfig::default();
         for n in [
             *MAX_CONCURRENT_REVIEWS_RANGE.start(),
@@ -535,7 +524,6 @@ mod tests {
         assert!(!general.iter().any(|k| k == "features.arena"));
         assert!(app.is_empty());
 
-        // Theme is shared — the desktop app follows it too.
         assert!(general.iter().any(|k| k == "display.theme"));
         assert!(!terminal.iter().any(|k| k == "display.theme"));
 
@@ -643,16 +631,12 @@ mod tests {
         assert_eq!(rows[0].resolved.tier, RiskTier::Med);
         assert_eq!(key(1), Some("crates/er-engine/src/**"));
         assert_eq!(rows[1].resolved.tier, RiskTier::High);
-        // Nothing claimed this one, so no key is named and the default answers.
         assert_eq!(key(2), None);
         assert_eq!(rows[2].resolved.tier, RiskTier::Ai);
     }
 
     #[test]
     fn a_repo_without_rules_resolves_no_files() {
-        // The card reads "no rules declared for this repo" in this case, so an
-        // empty list is the honest payload — a row per file would say the
-        // resolution meant something when nothing was ever declared.
         let rows = risk_file_rows(&RiskRules::default(), &["src/main.rs".to_string()]);
         assert!(rows.is_empty());
     }

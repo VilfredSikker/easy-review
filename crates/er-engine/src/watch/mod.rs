@@ -27,23 +27,15 @@ impl FileWatcher {
                 Vec<notify_debouncer_mini::DebouncedEvent>,
                 notify::Error,
             >| {
-                // Watcher errors are discarded — if the OS watch limit is hit
-                // (e.g. inotify ENOSPC), live updates silently stop.
                 if let Ok(events) = result {
                     let paths: Vec<String> = events
                         .iter()
                         .filter(|e| e.kind == DebouncedEventKind::Any)
                         .filter_map(|e| {
                             let p = e.path.to_string_lossy().to_string();
-                            // Skip .er/ directory — written by er itself (session saves,
-                            // reviewed markers, comments, snapshots). Watching these causes
-                            // spurious "N files changed" refresh loops. AI sidecar files
-                            // are polled separately via mtime checks.
                             if p.contains("/.er/") {
                                 return None;
                             }
-                            // Allow .git/index (staging) and .git/refs/ (commits) through
-                            // but skip other .git/ noise (objects, logs, etc.)
                             let git_noise = p.contains("/.git/")
                                 && !(p.ends_with("/.git/index") || p.contains("/.git/refs/"));
                             (!git_noise).then_some(p)
@@ -51,8 +43,6 @@ impl FileWatcher {
                         .collect();
 
                     if !paths.is_empty() {
-                        // Fire-and-forget: a send error means the receiver was dropped
-                        // (main loop exited), so the event is intentionally discarded.
                         let _ = tx.send(WatchEvent::FilesChanged(paths));
                     }
                 }

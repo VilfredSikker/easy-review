@@ -155,8 +155,6 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
     )
     .expect("arena starts");
 
-    // The supervisor owns its own thread; wait for it to record a terminal
-    // status rather than guessing a sleep duration.
     let paths = ArenaPaths::for_run(Path::new(&er_dir_str), &run_id);
     let deadline = started + Duration::from_secs(180);
     loop {
@@ -184,14 +182,11 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
 /// still serialise its three reviewers.
 #[test]
 fn arena_wall_clock_tracks_round_count_not_the_cap() {
-    // Must be set before anything calls into agent_timing.
     std::env::set_var("ER_AGENT_TIMING", "1");
     let tmp = tempfile::tempdir().expect("tempdir");
 
     let one_round = run_arena("one-round", REVIEWERS, Some(1), tmp.path());
     let two_rounds = run_arena("two-rounds", REVIEWERS, Some(2), tmp.path());
-    // More reviewers than the default cap: the surplus has to queue for a
-    // slot, so this round costs two reviewer latencies instead of one.
     let above_cap = run_arena("above-cap", REVIEWERS + 2, Some(1), tmp.path());
 
     er_engine::agent_timing::emit_slot_summary("arena_harness");
@@ -203,23 +198,15 @@ fn arena_wall_clock_tracks_round_count_not_the_cap() {
         REVIEWER_SECS, ARBITER_SECS
     );
 
-    // Round 1 fans out across reviewers, so a single round costs about one
-    // reviewer's latency. Serialised, three reviewers plus spawn overhead
-    // would land near 3x that.
     assert!(
         one_round < per_round * 3,
         "one round with {REVIEWERS} reviewers took {one_round:?}; \
          reviewers in a round should run concurrently, not serialised"
     );
-    // A second round adds roughly one more reviewer latency (plus the
-    // arbiter, which a single-round run skips).
     assert!(
         two_rounds > one_round,
         "adding a round should cost wall-clock: one={one_round:?} two={two_rounds:?}"
     );
-    // Above the cap the surplus queues for a slot, so the same single round
-    // now costs about two reviewer latencies. This is the only case where the
-    // cap, rather than the round count, sets the round's duration.
     assert!(
         above_cap > one_round + per_round / 2,
         "with {} reviewers over a cap of 3 the round should need a second wave: \
