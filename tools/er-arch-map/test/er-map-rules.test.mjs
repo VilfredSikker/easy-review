@@ -306,3 +306,42 @@ test('an unused file beside live ones is dead; files in a folder where nothing i
   assert.deepEqual(r['Dead code'], ['a/dead.ts']);
   assert.deepEqual(r['Unreferenced folder'].sort(), ['plugins/x.ts', 'plugins/y.ts']);
 });
+
+// pages import ui; ui fetches the app's own /api route, which sits in pages
+function fetchBack() {
+  const files = [['pages/+page.svelte', 'pages', 20, 0, '', 'js'], ['pages/api/x/+server.ts', 'pages', 10, 0, '', 'js'], ['ui/Widget.svelte', 'ui', 30, 0, '', 'js']];
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'fetchback', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: { source: 'declared', file: 'architecture.json', layers: ['Front ends', 'UI'], decisions: [], flows: [], groups: [], rules: {} },
+    parts: [['pages', 'Front ends'], ['ui', 'UI']].map(([id, layer]) => ({ id, name: id, layer, group: '', inferredLayer: 0, description: '', kind: '', paths: [id + '/**'] })),
+    inferredLayers: ['All parts'], files, externals: [],
+    edges: [[0, 2, 'import', 0, 5, [['Widget', 5]], [1], 0], [2, 1, 'ipc', 0, 2, [['fetch /api/x', 2]], [9], 0]],
+    writers: [], tables: [], entries: [0, 1], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+
+test('a component fetching its own app\'s API route does not close a loop with the page that imports it', async () => {
+  const r = await inMap(fetchBack(), () => { const v = view('', null); return { tangles: v.tangles.length, pats: patterns(v).list.filter((p) => /loop|Tangle/i.test(p.name)).map((p) => p.name + ' ' + p.st) }; });
+  assert.equal(r.tangles, 0);
+  assert.ok(!r.pats.some((p) => /against/.test(p)), r.pats.join(' | '));
+});
+
+// lib-api calls the app's own routes-api (requests); routes-api imports lib-api's helpers
+function reqPair() {
+  const files = [['lib-api/client.ts', 'lib-api', 300, 0, '', 'js'], ['routes-api/x/+server.ts', 'routes-api', 300, 0, '', 'js'], ['app/main.ts', 'app', 50, 0, '', 'js']];
+  return {
+    format: 'er-arch/1', extractor: { name: 'er-arch-extract', version: 'test', sha: 'test', features: [] },
+    repo: { name: 'reqpair', commit: '0000000000000000000000000000000000000000', branch: 'main', dirty: false },
+    model: { source: 'inferred', file: null, layers: null, rules: {}, decisions: [], flows: [], groups: [] },
+    parts: ['app', 'lib-api', 'routes-api'].map((id, k) => ({ id, name: id, layer: null, group: '', inferredLayer: k ? 1 : 0, description: '', kind: '', paths: [id + '/**'] })),
+    inferredLayers: ['Entry points', 'Layer 2'], files, externals: [],
+    edges: [[2, 0, 'import', 0, 5, [['c', 5]], [1], 0], [0, 1, 'ipc', 0, 10, [['fetch /x', 10]], [2], 0], [1, 0, 'import', 0, 10, [['helper', 10]], [1], 0]],
+    writers: [], tables: [], entries: [2, 1], pathRefs: [], adrs: [], reexports: [], orphans: [], mentions: [], change: null, warnings: [],
+  };
+}
+
+test('a client and the API routes it calls are not offered a merge when only requests go one way', async () => {
+  const titles = await inMap(reqPair(), recTitles);
+  assert.ok(!titles.some((t) => t.startsWith('Merge ')), titles.join(' | '));
+});

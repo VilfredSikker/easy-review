@@ -75,7 +75,8 @@ test('the same emit() with no ADR is logged as an intentional loop and left out 
 });
 
 test('a real import loop is flagged even when an ADR names the same names, and its evidence names the file and lines', async () => {
-  const r = await inMap(variant((j) => { j.edges.filter((e) => e[2] === 'event').forEach((e) => { e[2] = 'import'; }); }), root, UP);
+  // both directions are imports: the events become imports, and so do the commands, since a request alone imports no code
+  const r = await inMap(variant((j) => { j.edges.filter((e) => e[2] === 'event' || e[2] === 'ipc').forEach((e) => { e[2] = 'import'; }); }), root, UP);
   assert.equal(r.tangles, 1);
   assert.equal(r.cat, 'break');
   assert.equal(r.loops.length, 1);

@@ -531,7 +531,9 @@ function build(viewId, edges) {
     else if (b.leaves.every(l => l.kind === 'event')) b.cls = Object.assign({}, b.cls, { verdict: 'sanc', short: 'Intentional, not on record', reason: `${nameOf(b.from)} answers the commands ${nameOf(b.to)} sends down with events. No ADR names these events and no exception or project rule allows them yet, so this is listed as intentional and left out of the loop counts.`, rule: 'Commands down, events up', evup: true, unrecorded: true });
   }
   // tangles: strongly connected sets among this level's own parts; mark the references that close them
-  const internal = [...aggs.values()].filter(g => !g.boundary && g.cls.verdict !== 'sanc');
+  // a connection made only of requests (a page fetching its own API, a UI invoking its backend) imports no code, so it
+  // cannot close a loop
+  const internal = [...aggs.values()].filter(g => !g.boundary && g.cls.verdict !== 'sanc' && !(g.leaves && g.leaves.length && g.leaves.every(l => l.kind === 'ipc')));
   const tangles = sccs(internal).map((c, ti) => {
     const set = new Set(c), inner = internal.filter(x => set.has(x.from) && set.has(x.to)), bal = new Map(c.map(n => [n, 0]));
     inner.forEach(x => { bal.set(x.from, bal.get(x.from) + x.w); bal.set(x.to, bal.get(x.to) - x.w); });
@@ -1547,7 +1549,9 @@ function buildRecs() {
       if (VW.V.source.kind === 'declared' || [a.from, a.to].some(id => /\((other|files|small folders|root files)\)$/.test(byId[id].name || ''))) continue;
       // inside a tangle of three or more parts, merging two of them leaves the loop; the shared-kernel advice addresses it
       if ((VW.tangles || []).some(t => t.nodes.length > 2 && t.nodes.includes(a.from) && t.nodes.includes(a.to))) continue;
-      const lo = Math.min(a.w, b.w), hi = Math.max(a.w, b.w); if (lo < 5 || lo / hi < 0.3) continue;
+      // requests between the two (a client fetching its own API route) tie no code together, so they do not count here
+      const codeW = i => i.leaves && i.leaves.length ? i.leaves.filter(l => l.kind !== 'ipc').reduce((s, l) => s + l.w, 0) : i.w;
+      const lo = Math.min(codeW(a), codeW(b)), hi = Math.max(codeW(a), codeW(b)); if (lo < 5 || lo / hi < 0.3) continue;
       const A = byId[a.from], B = byId[a.to], big = (A.loc || 0) >= (B.loc || 0) ? A : B, small = big === A ? B : A;
       const sp = { level: l, type: 'merge', from: small.id, into: big.id, id: `${l}|merge|${small.id}>${big.id}` };
       const d = previewSpec(sp), gain = before - (d.now[0] + d.now[1] + d.now[2]);
