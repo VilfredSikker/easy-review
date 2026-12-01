@@ -50,11 +50,7 @@
   const SEV_TEXT = { high: "text-risk-high", med: "text-risk-med", low: "text-risk-low" } as const;
   const SEV_DOT = { high: "bg-risk-high", med: "bg-risk-med", low: "bg-risk-low" } as const;
 
-  // The gate in force: the reader's override, else the engine's default for
-  // this review — tighter once an arbiter has graded it.
   const minTrust = $derived(ai ? findingsVisibility.minTrust(ai.min_trust_default) : "informational");
-  // The reviewer filter is the diff's own (aiReviewFilter), so the list and the
-  // diff hide the same rows; a single-review import sets it.
   const reviewer = $derived(aiReviewFilter.filter);
   const scope = $derived(scopeToReviewer(ai, reviewer));
   const showPicker = $derived(showReviewerPicker(scope.labels, reviewer));
@@ -78,8 +74,6 @@
         ai.resolved_findings.length > 0),
   );
 
-  // The review's own words: the summary markdown, or the selected reviewer's.
-  // A review that found nothing is only this, so it opens by itself then.
   const summary = $derived(
     ai
       ? resolveAgentSummary(ai, reviewer, countBySeverity(scope.open), {
@@ -160,8 +154,6 @@
 
   function setGate(level: Confidence) {
     if (!ai) return;
-    // Picking the review's own default clears the override, so the gate goes
-    // back to following the review when an arbiter later regrades it.
     findingsVisibility.setMinTrust(level === ai.min_trust_default ? null : level);
   }
 </script>
@@ -263,8 +255,6 @@
     {/each}
   </div>
 
-  <!-- The Gate (CONTEXT.md). Its default follows the review, so the row shows
-       which level is in force rather than reading as a filter nobody set. -->
   <div class="flex items-center gap-1 flex-wrap text-[11.5px]">
     <span class="text-fg-3 mr-0.5" title="How much a finding's grade can be trusted">confidence</span>
     {#each GATE_OPTIONS as option (option.level)}
@@ -302,8 +292,6 @@
         <span>{view.gatedCount} below the confidence gate</span>
       {/if}
       {#if ai && ai.arbiter_unmatched > 0}
-        <!-- Grades that no longer describe this review were not applied;
-             saying so beats a list that looks unchanged. -->
         <span class="text-risk-med">
           {ai.arbiter_unmatched} arbiter verdict{ai.arbiter_unmatched === 1 ? "" : "s"} no longer apply — re-run validation
         </span>

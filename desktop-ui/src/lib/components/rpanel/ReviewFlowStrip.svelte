@@ -6,10 +6,6 @@
   import ReviewFlowProgress from "$lib/components/ReviewFlowProgress.svelte";
   import Button from "$lib/components/ui/Button.svelte";
 
-  // The one-click review (ADR 0044) as the Findings tab shows it: the start
-  // button when nothing has run, the Deep confirmation, then progress. The
-  // Triage card carries the same controls once a triage exists.
-
   const reviewScope = $derived(reviewScopeFromMode(app.snapshot?.mode));
   const flow = $derived(app.snapshot?.review_flow ?? null);
   const controls = $derived(reviewFlowControls(flow));

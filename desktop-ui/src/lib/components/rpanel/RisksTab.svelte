@@ -37,8 +37,6 @@
     ai: "bg-periwinkle",
   };
 
-  // Per-file tier and matching rule ride on the snapshot's files (ADR 0048);
-  // the settings snapshot is read only for the rule table and its file counts.
   let settings = $state<RiskSettingsWire | null>(null);
   let loadError = $state<string | null>(null);
 

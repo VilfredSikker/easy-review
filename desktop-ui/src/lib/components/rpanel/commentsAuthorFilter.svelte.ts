@@ -1,6 +1,3 @@
-// Session-only, unlike the kind filter, and tied to the tab it was set on: it
-// comes from one PR's reviewer list, and carrying a login to another PR would
-// empty the panel there for no visible reason.
 class CommentsAuthorFilter {
   private value = $state<{ author: string; tab: string | null } | null>(null);
 
