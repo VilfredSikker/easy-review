@@ -13,11 +13,6 @@ function remember(key: string) {
   }
 }
 
-/**
- * Pull a PR's GitHub comments once, the first time the right panel shows it.
- * The panel owns this rather than one tab, so the Comments count in the tab
- * strip is right before the reader opens that tab. Call during component init.
- */
 export function useCommentAutoPull(): void {
   let inFlight = $state<string | null>(null);
 
