@@ -205,7 +205,6 @@ impl ReviewFlow {
                     && self.depth == Some(FlowDepth::Deep) =>
             {
                 self.depth = Some(FlowDepth::Standard);
-                // The estimate priced the Deep arena, not these finders.
                 self.estimated_cost = None;
                 self.estimated_latency_seconds = None;
                 self.pending_finders.clone_from(&self.lenses);

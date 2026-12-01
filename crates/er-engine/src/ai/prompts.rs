@@ -58,8 +58,6 @@ pub fn sanitize_for_shell(s: &str) -> String {
 fn annotate_diff_command(input: &str, output: &str) -> String {
     let safe_input = sanitize_for_shell(input);
     let safe_output = sanitize_for_shell(output);
-    // Single-quoted awk script. Inside single quotes, no shell escaping is needed.
-    // Braces are escaped {{ }} for format!.
     format!(
         "awk 'BEGIN{{h=-1}} \
 /^diff --git/{{h=-1;print;next}} \
@@ -1696,7 +1694,6 @@ pub fn build_questions_prompt_remote(
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
         .replace('}', "}}");
-    // pr_number is u64 — inherently numeric, no sanitization needed
     let annotate = annotate_diff_command(
         &format!("{output_dir}/diff-tmp"),
         &format!("{output_dir}/diff-annotated"),
@@ -1877,8 +1874,6 @@ Target: complete in under 90 seconds. Read the diff once, address all notes in-c
     )
 }
 
-// ── AI Review Arena (JSON-only stdout) ──
-
 pub fn build_arena_round1_prompt(diff_patch_path: &str, reviewer_label: &str) -> String {
     build_arena_round1_prompt_agent(diff_patch_path, reviewer_label, None, None)
 }
@@ -2046,8 +2041,6 @@ mod tests {
     /// `ai::prepared_diff::ensure_diff_artifacts` at call time).
     const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
 
-    // ── sanitize_for_shell ──
-
     #[test]
     fn sanitize_empty_string() {
         assert_eq!(sanitize_for_shell(""), "''");
@@ -2085,8 +2078,6 @@ mod tests {
         assert_eq!(result, "'`whoami` $HOME'");
     }
 
-    // ── is_safe_shell_value ──
-
     #[test]
     fn safe_shell_value_alphanumeric() {
         assert!(is_safe_shell_value("main"));
@@ -2114,8 +2105,6 @@ mod tests {
     fn safe_shell_value_empty_is_safe() {
         assert!(is_safe_shell_value(""));
     }
-
-    // ── build_review_prompt_local_managed ──
 
     #[test]
     fn review_prompt_branch_scope_includes_base_branch() {
@@ -2149,8 +2138,6 @@ mod tests {
         assert!(!prompt.contains("main; rm -rf / --unified"));
     }
 
-    // ── build_questions_prompt_local_managed ──
-
     #[test]
     fn questions_prompt_branch_scope_includes_base() {
         let prompt = build_questions_prompt_local_managed("develop", "branch", "/tmp/er-test");
@@ -2162,8 +2149,6 @@ mod tests {
         let prompt = build_questions_prompt_local_managed("main", "staged", "/tmp/er-test");
         assert!(prompt.contains("--staged"));
     }
-
-    // ── build_review_prompt_remote ──
 
     #[test]
     fn remote_review_prompt_uses_gh_pr_diff() {
@@ -2180,16 +2165,12 @@ mod tests {
         assert!(prompt.contains("'re;po'"));
     }
 
-    // ── build_questions_prompt_remote ──
-
     #[test]
     fn remote_questions_prompt_uses_gh_pr_diff() {
         let prompt = build_questions_prompt_remote("owner", "repo", 10, "/tmp/cache");
         assert!(prompt.contains("gh pr diff 10"));
         assert!(prompt.contains("'owner'/'repo'"));
     }
-
-    // ── annotate_diff_command ──
 
     #[test]
     fn annotate_diff_command_quotes_paths_and_redirects() {
@@ -2235,8 +2216,6 @@ mod tests {
         assert!(prompt.contains("'/tmp/cache/diff-annotated'"));
     }
 
-    // ── build_notes_prompt_local_managed ──
-
     #[test]
     fn notes_prompt_branch_scope_includes_base() {
         let prompt = build_notes_prompt_local_managed("develop", "branch", "/tmp/er-test");
@@ -2264,8 +2243,6 @@ mod tests {
         assert!(prompt.contains("[h<hunk> L<file_line>]"));
     }
 
-    // ── agentic review + confidence ──
-
     #[test]
     fn review_prompt_uses_unified_20() {
         let prompt = build_review_prompt_local_managed("main", "branch", "/tmp/er-test");
@@ -2276,9 +2253,7 @@ mod tests {
     #[test]
     fn review_prompt_allows_reading_source_files() {
         let prompt = build_review_prompt_local_managed("main", "branch", "/tmp/er-test");
-        // No "Do NOT read individual source files" — that rule is removed for review.
         assert!(!prompt.contains("Do NOT read individual source files"));
-        // Must explicitly invite agentic verification.
         assert!(prompt.contains("Verify findings agentically"));
     }
 
@@ -2314,8 +2289,6 @@ mod tests {
         assert!(prompt.contains("\"evidence\""));
         assert!(prompt.contains("\"verification_plan\""));
     }
-
-    // ── build_validate_prompt_local_managed ──
 
     #[test]
     fn validate_github_comments_prompt_reads_github_comments_json() {
@@ -2357,8 +2330,6 @@ mod tests {
         let prompt = build_validate_prompt_local_managed("main", "staged", "/tmp/er-test");
         assert!(prompt.contains("--staged --unified=20"));
     }
-
-    // ── prepared diff prompts (desktop) ──
 
     #[test]
     fn prepared_review_prompt_uses_harness_hash_and_pre_annotated_diff() {
@@ -2461,8 +2432,6 @@ mod tests {
         assert!(!expert.contains("`.er/experts/`"));
     }
 
-    // ── review_rules_preamble + experts ──
-
     #[test]
     fn review_rules_preamble_gate_text_unchanged() {
         let preamble = review_rules_preamble("/tmp/managed", false, FindingCaps::general(), None);
@@ -2540,8 +2509,6 @@ mod tests {
         assert!(preamble.contains("`git clone`"));
         assert!(preamble.contains("git fetch origin pull/<N>/head:refs/er/pr-<N>"));
         assert!(preamble.contains("git show refs/er/pr-<N>:<path>"));
-        // `git worktree add` would materialize a second checkout at an agent-chosen path —
-        // the very behaviour the Scope section exists to prevent.
         assert!(!preamble.contains("git worktree"));
     }
 
@@ -2666,8 +2633,6 @@ mod tests {
             build_professor_review_prompt_prepared_diff("branch", "/tmp/out", None, false, HASH);
         assert!(prompt.contains("Professor lens"));
         assert!(prompt.contains("professor.json"));
-        // The loader sets `lens`; a professor prompt claims no defect kind, so
-        // it must not emit `category`.
         assert!(!prompt.contains("\"category\""));
         assert!(prompt.contains("\"summary\""));
         assert!(prompt.contains("teaching tone"));

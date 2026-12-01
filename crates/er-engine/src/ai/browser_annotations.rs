@@ -136,7 +136,6 @@ fn load_file(dir: &Path) -> Result<BrowserAnnotationsFile> {
     if version != &serde_json::json!(BROWSER_ANNOTATIONS_VERSION) {
         return Err(BrowserAnnotationsError::UnsupportedVersion(version.clone()));
     }
-    // Parse the original bytes so duplicate known fields cannot be hidden by Value.
     let file: BrowserAnnotationsFile = serde_json::from_slice(&bytes).map_err(malformed)?;
     validation::document(&file)?;
     Ok(file)
@@ -153,7 +152,6 @@ fn write_file(dir: &Path, file: &BrowserAnnotationsFile) -> Result<()> {
             "metadata exceeds size limit".into(),
         ));
     }
-    // Reject extension fields colliding with authoritative fields before touching disk.
     let _: BrowserAnnotationsFile = serde_json::from_slice(&bytes).map_err(malformed)?;
     assets::reject_symlink(&dir.join(BROWSER_ANNOTATIONS_FILE))?;
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;

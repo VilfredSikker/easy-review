@@ -43,10 +43,7 @@ pub fn snapshot_before_scoped_review(er_dir: &Path, reviewer_kinds: &[String]) -
             "professor" => {
                 snapshot_if_exists(er_dir, "professor.json", "professor.prev.json")?;
             }
-            "triage" => {
-                // Triage is a full-branch scan artifact; scoped triage is rare
-                // and overwriting is acceptable.
-            }
+            "triage" => {}
             expert_id => {
                 let rel = format!("experts/{expert_id}.json");
                 let prev = format!("experts/{expert_id}.prev.json");
@@ -125,7 +122,6 @@ pub fn merge_scoped_review(
 ) -> ErReview {
     let scoped_set: HashSet<&str> = scoped_paths.iter().map(String::as_str).collect();
     let mut merged = previous;
-    // Fresh metadata from the latest pass, but keep the prior full-diff hash.
     let preserved_hash = merged.diff_hash.clone();
     merged.version = scoped.version;
     merged.created_at = scoped.created_at;
@@ -138,8 +134,6 @@ pub fn merge_scoped_review(
     merged.diff_hash = preserved_hash;
 
     for path in &scoped_set {
-        // Drop prior entry for this path when the scoped pass omitted it
-        // (agent found nothing worth recording).
         merged.files.remove(*path);
         merged.file_hashes.remove(*path);
     }

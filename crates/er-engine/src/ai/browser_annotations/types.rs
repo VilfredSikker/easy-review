@@ -38,8 +38,6 @@ record!(BrowserAnnotation {
     image: ImageEvidence,
 });
 
-// Evidence supplied by the host. No URL normalization, redaction, or matching
-// policy is applied; production callers must resolve that policy.
 record!(PageIdentity {
     origin: String,
     path: String,

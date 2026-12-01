@@ -103,10 +103,6 @@ where
     let er = Path::new(er_dir);
     let mut f = Some(f);
 
-    // General findings keep their original id in `review.json` (no prefix). A
-    // corrupt/unreadable review.json falls through to the other sidecars rather
-    // than aborting — the finding may live in an expert/professor file (mirrors
-    // `remove_finding_from_sidecars`).
     let review_path = er.join("review.json");
     if let Some(mut review) = std::fs::read_to_string(&review_path)
         .ok()
@@ -123,7 +119,6 @@ where
         }
     }
 
-    // Professor insights merge with a `prof-` id prefix.
     let prof_path = er.join("professor.json");
     if let Some(mut prof) = load_professor_review(er_dir) {
         let mut files: Vec<&mut Vec<Finding>> = prof
@@ -137,11 +132,6 @@ where
         }
     }
 
-    // Each expert merges findings with its own id prefix (`sec-`, `api-`, …).
-    // Skip unknown experts: the loader (`merge_experts_into_review`) never merges
-    // their findings into the in-memory review, so they can't be a validation
-    // target — and matching with a `None` prefix would collapse to bare-id
-    // equality and risk writing to the wrong sidecar.
     for expert in load_expert_reviews(er_dir) {
         let Some(def) = expert_by_id(&expert.expert_id) else {
             continue;
@@ -445,9 +435,6 @@ mod tests {
         }
     }
 
-    // An expert finding lives in `experts/{id}.json`, not `review.json`. The UI
-    // works with the merged, prefixed id (`api-1`); the reply must be routed
-    // back to the expert sidecar — even when `review.json` does not exist.
     #[test]
     fn append_response_routes_to_expert_sidecar() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -473,7 +460,6 @@ mod tests {
         };
         write_json_atomic(&er.join("experts/api.json"), &expert).unwrap();
 
-        // No review.json at all — must not error with "No such file or directory".
         append_finding_response(er.to_str().unwrap(), "api-1", "validated").unwrap();
 
         let content = std::fs::read_to_string(er.join("experts/api.json")).unwrap();
@@ -484,8 +470,6 @@ mod tests {
         );
     }
 
-    // With both sidecars present, a general finding still lands in review.json
-    // and an expert finding still lands in the expert sidecar.
     #[test]
     fn routes_general_and_expert_findings_independently() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -552,8 +536,6 @@ mod tests {
         );
     }
 
-    // A corrupt review.json must not block validation of a finding that lives in
-    // an expert sidecar — routing falls through to experts/*.json.
     #[test]
     fn corrupt_review_json_still_routes_to_expert() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -592,8 +574,6 @@ mod tests {
         );
     }
 
-    // Professor insights merge with a `prof-` id prefix and persist in
-    // professor.json — replies must route there.
     #[test]
     fn append_response_routes_to_professor_sidecar() {
         use crate::ai::professor::{ProfessorFileReview, ProfessorReview};
@@ -629,9 +609,6 @@ mod tests {
         );
     }
 
-    // An unknown expert (not in the registry) is never merged into the in-memory
-    // review, so it must be skipped on write too — a bare-id collision with a
-    // general finding must not corrupt the unknown sidecar.
     #[test]
     fn unknown_expert_sidecar_is_skipped() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -660,7 +637,6 @@ mod tests {
         };
         write_json_atomic(&er.join("review.json"), &review).unwrap();
 
-        // Unknown expert id with a colliding bare finding id "1".
         let unknown = ExpertReview {
             version: 1,
             expert_id: "made-up".to_string(),
@@ -680,7 +656,6 @@ mod tests {
 
         append_finding_response(er.to_str().unwrap(), "1", "general-reply").unwrap();
 
-        // The reply lands in review.json…
         let r: ErReview =
             serde_json::from_str(&std::fs::read_to_string(er.join("review.json")).unwrap())
                 .unwrap();
@@ -689,7 +664,6 @@ mod tests {
             "general-reply"
         );
 
-        // …and the unknown sidecar is left untouched (no responses written).
         let u: ExpertReview = serde_json::from_str(
             &std::fs::read_to_string(er.join("experts/made-up.json")).unwrap(),
         )

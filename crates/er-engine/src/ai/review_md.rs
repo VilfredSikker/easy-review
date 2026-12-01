@@ -265,7 +265,6 @@ mod tests {
     #[test]
     fn collect_stops_at_the_total_cap() {
         let dir = repo();
-        // Under the per-file cap, over the total cap together.
         let big = "x".repeat(15 * 1024);
         for rel in [
             "REVIEW.md",

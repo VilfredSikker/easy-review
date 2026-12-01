@@ -121,9 +121,6 @@ pub fn render_change_facts(headers: &[DiffFileHeader], rules: RepoRules<'_>) -> 
         .count();
 
     let _ = writeln!(out, "## Code (production files only)\n");
-    // Whether anything reaches the new files is the agent's call: file-based
-    // routing, autoload and plugin directories make a new file live with no
-    // edit to existing code, which the diff alone cannot show.
     let _ = writeln!(out, "- New files: {new_n} (+{new_a}).");
     let _ = writeln!(
         out,
@@ -286,7 +283,6 @@ mod tests {
             },
         );
         assert!(facts.contains("- New files: 2 (+380)."), "{facts}");
-        // Reach is the agent's call; the facts must not assert it.
         assert!(!facts.contains("Nothing existing calls into"), "{facts}");
         assert!(
             facts.contains("None — every code change is in a new file."),
@@ -354,7 +350,6 @@ mod tests {
             facts.contains("| `src/util.ts` | edited | +9 −0 | ai (default) |"),
             "{facts}"
         );
-        // High sorts first even with less churn.
         let router = facts.find("src/router.ts").unwrap();
         let util = facts.find("src/util.ts").unwrap();
         assert!(router < util);

@@ -388,8 +388,6 @@ pub fn merge_experts_into_review(
             for mut finding in efr.findings.clone() {
                 finding.id = prefix_finding_id(def.id_prefix, &finding.id);
                 finding.lens = def.id.to_string();
-                // A sidecar's own findings come from this one expert, so it is
-                // the whole raiser set until something merges several.
                 if finding.raised_by.is_empty() {
                     finding.raised_by = vec![def.id.to_string()];
                 }
@@ -580,8 +578,6 @@ mod tests {
             )]),
             file_hashes: HashMap::new(),
         };
-        // A finding already attributed by a merge path keeps that attribution
-        // even when its id prefix says otherwise.
         review.files.get_mut("src/a.rs").unwrap().findings[0].lens = "api".to_string();
 
         backfill_finding_lenses(&mut review);
@@ -612,7 +608,6 @@ mod tests {
         assert_eq!(lens_for_producer_id("general"), GENERAL_LENS);
         assert_eq!(lens_for_producer_id("triage"), GENERAL_LENS);
         assert_eq!(lens_for_producer_id(""), GENERAL_LENS);
-        // An expert task kind with an id no longer in the registry.
         assert_eq!(lens_for_producer_id("expert:retired"), GENERAL_LENS);
     }
 
@@ -691,10 +686,6 @@ mod tests {
 
     #[test]
     fn merge_keeps_experts_sharing_the_review_hash_after_tab_diff_moved_on() {
-        // Selected-files run: general + expert sidecars hash the filtered diff
-        // ("scoped") while the tab hashes the full diff ("full"). The review
-        // loads as stale; its experts must ride along instead of vanishing.
-        // An expert from an older generation still stays out.
         let mut review = ErReview {
             version: 1,
             diff_hash: "scoped".to_string(),

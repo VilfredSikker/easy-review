@@ -44,8 +44,6 @@ pub fn compute_diff_hash(raw_diff: &str) -> String {
 ///
 /// Much faster than SHA-256 — used for detecting if the diff has changed
 /// between ticks without the overhead of a full cryptographic hash.
-// `DefaultHasher` has no stability guarantee across Rust releases or program runs,
-// so this hash is for in-process change detection only — never persist or compare it across processes.
 pub fn compute_diff_hash_fast(raw_diff: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     raw_diff.hash(&mut hasher);
@@ -96,16 +94,11 @@ fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<S
 
     for line in raw_diff.lines() {
         if line.starts_with("diff --git a/") {
-            // Flush previous section
             if let Some(file) = current_file.take() {
                 if current_wanted {
                     hashes.insert(file, compute_diff_hash(&current_section));
                 }
             }
-            // Parse file path from "diff --git a/path b/path".
-            // For renames ("diff --git a/old.rs b/new.rs") this extracts the old
-            // path, so per-file staleness lookups keyed by the new path miss
-            // renamed files.
             let path = line
                 .strip_prefix("diff --git a/")
                 .and_then(|rest| rest.split(" b/").next())
@@ -124,7 +117,6 @@ fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<S
         }
     }
 
-    // Flush last section
     if let Some(file) = current_file {
         if current_wanted {
             hashes.insert(file, compute_diff_hash(&current_section));
@@ -226,24 +218,18 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load .er/review.json
     let review_path = er_path.join("review.json");
     if let Ok(content) = read_sidecar(&review_path) {
-        // A sidecar that fails to deserialize is treated the same as an absent file.
         if let Ok(mut review) = serde_json::from_str::<ErReview>(&content) {
-            // Attribute findings from sidecars written before `Finding.lens`,
-            // before the expert/professor merges below add their own.
             backfill_finding_lenses(&mut review);
             state.is_stale = review.diff_hash != current_diff_hash;
             state.review = Some(review);
         }
     }
 
-    // Load .er/order.json
     let order_path = Path::new(er_dir).join("order.json");
     if let Ok(content) = read_sidecar(&order_path) {
         if let Ok(order) = serde_json::from_str::<ErOrder>(&content) {
-            // Check staleness against review hash or independently
             if !state.is_stale && order.diff_hash != current_diff_hash {
                 state.is_stale = true;
             }
@@ -251,11 +237,6 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // The guided tour (`tour.json`, one per view bucket) is context-scoped (branch
-    // vs PR) and is loaded by `TabState::reload_ai_state` → `resolve_view_tour`,
-    // which knows the active view's bucket. It is intentionally not loaded here.
-
-    // Load .er/summary.md
     let summary_path = Path::new(er_dir).join("summary.md");
     if let Ok(content) = read_sidecar(&summary_path) {
         if !content.trim().is_empty() {
@@ -263,7 +244,6 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load .er/checklist.json
     let checklist_path = Path::new(er_dir).join("checklist.json");
     if let Ok(content) = read_sidecar(&checklist_path) {
         if let Ok(checklist) = serde_json::from_str::<ErChecklist>(&content) {
@@ -274,7 +254,6 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load .er/questions.json (personal review questions)
     let questions_path = Path::new(er_dir).join("questions.json");
     if let Ok(content) = read_sidecar(&questions_path) {
         if let Ok(questions) = serde_json::from_str::<ErQuestions>(&content) {
@@ -282,7 +261,6 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load .er/notes.json (local actionable notes)
     let notes_path = Path::new(er_dir).join("notes.json");
     if let Ok(content) = read_sidecar(&notes_path) {
         if let Ok(notes) = serde_json::from_str::<ErNotes>(&content) {
@@ -290,7 +268,6 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load .er/github-comments.json (GitHub PR comments)
     let gh_comments_path = Path::new(er_dir).join("github-comments.json");
     if let Ok(content) = read_sidecar(&gh_comments_path) {
         if let Ok(gh_comments) = serde_json::from_str::<ErGitHubComments>(&content) {
@@ -298,9 +275,6 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Merge specialized expert sidecars into review (load-time only). Experts
-    // from the same generation as a (possibly stale) general review ride along
-    // with it — see `expert_hash_accepted`.
     let experts = load_expert_reviews(er_dir);
     let review_hash = state
         .review
@@ -365,8 +339,6 @@ pub fn load_ai_state_with_arbiter(
         restore_accepted_provenance(review, er_dir);
     }
 
-    // Overlay arbiter verdicts last, so they grade every finding the merges
-    // above put into the review rather than only the review's own.
     if let Some(arbiter) = overlay
         .and_then(|bytes| serde_json::from_slice::<super::arbiter::ArbiterReview>(bytes).ok())
     {
@@ -403,10 +375,8 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load .er/diagrams/*.json (mermaid diagrams — one file per generated diagram)
     state.diagrams = load_diagrams(er_dir, current_diff_hash);
 
-    // Load legacy .er-feedback.json (only if new files don't exist — migration support)
     if state.questions.is_none() && state.github_comments.is_none() {
         let feedback_path = Path::new(er_dir).join("feedback.json");
         if let Ok(content) = read_sidecar(&feedback_path) {
@@ -435,8 +405,6 @@ fn restore_accepted_provenance(review: &mut ErReview, er_dir: &str) {
         .collect();
     for file_review in review.files.values_mut() {
         for finding in &mut file_review.findings {
-            // Provider attribution from review/expert producer JSON is never
-            // authoritative. Only accepted host runs or the arbiter restore it.
             finding.providers.clear();
         }
     }
@@ -513,7 +481,6 @@ pub fn load_diagrams(er_dir: &str, current_diff_hash: &str) -> Vec<ErDiagram> {
         };
         rank(a)
             .cmp(&rank(b))
-            // Newest first within a rank (created_at is ISO 8601).
             .then_with(|| b.created_at.cmp(&a.created_at))
     });
     out
@@ -598,8 +565,6 @@ mod tests {
 
     #[test]
     fn latest_er_mtime_sees_notes_json() {
-        // An agent that edits notes.json outside er (resolving a note it acted
-        // on) must trigger the reload poll, or the desktop keeps showing it.
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.json"), r#"{"version":1,"notes":[]}"#).unwrap();
         assert!(latest_er_mtime(dir.path().to_str().unwrap()).is_some());
@@ -861,9 +826,6 @@ mod tests {
 
     #[test]
     fn load_ai_state_keeps_review_with_unknown_head_branch() {
-        // Regression: a prepared-diff review agent that can't determine the
-        // branch writes head_branch "unknown"; the branch-mismatch guard must
-        // not discard the review over it.
         let dir = tempfile::tempdir().unwrap();
         let er_dir = dir.path().to_str().unwrap();
         let review = serde_json::json!({
@@ -900,10 +862,6 @@ mod tests {
 
     #[test]
     fn load_ai_state_keeps_review_with_negative_line_anchor() {
-        // Real-world failure: the annotated diff tags deleted lines as
-        // `[h<N> L-<old>]` and a model copied the negative number into
-        // `line_start`. That must not fail deserialization of the whole review,
-        // which showed "No findings written" despite a completed run.
         let dir = tempfile::tempdir().unwrap();
         let er_dir = dir.path().to_str().unwrap();
         let review = serde_json::json!({
@@ -935,7 +893,6 @@ mod tests {
             .review
             .expect("review must survive a negative line anchor");
         let finding = &review.files["a.rs"].findings[0];
-        // Anchor degrades to hunk level instead of poisoning the parse.
         assert_eq!(finding.line_start, None);
         assert_eq!(finding.hunk_index, Some(3));
         assert!(!state.is_stale);
@@ -987,8 +944,6 @@ mod tests {
 
     #[test]
     fn load_ai_state_keeps_review_with_placeholder_head_branch() {
-        // An agent that copies the prompt template literally leaves
-        // "<head branch if known>" — also not a real declaration.
         let dir = tempfile::tempdir().unwrap();
         let er_dir = dir.path().to_str().unwrap();
         let review = serde_json::json!({
@@ -1039,10 +994,6 @@ mod tests {
 
     #[test]
     fn load_ai_state_keeps_review_when_scope_is_pr_placeholder() {
-        // pr-1560: the tab was re-opened from the inbox without a head-branch
-        // hint, so its scope was the `pr/1560` label while review.json named
-        // the real head. The label is not a branch — it must not disqualify
-        // the review (nor the summary, which the early return also dropped).
         let dir = tempfile::tempdir().unwrap();
         write_review_for_head(dir.path(), "fix/superviewer-manager");
 
@@ -1057,9 +1008,6 @@ mod tests {
 
     #[test]
     fn load_ai_state_keeps_review_whose_stored_head_is_pr_placeholder() {
-        // Mirror case: a review spawned from a placeholder-labelled tab baked
-        // `pr/1560` into head_branch; a tab that later knows the real head
-        // must still load it.
         let dir = tempfile::tempdir().unwrap();
         write_review_for_head(dir.path(), "pr/1560");
 
@@ -1077,10 +1025,6 @@ mod tests {
 
     #[test]
     fn load_ai_state_merges_experts_sharing_the_stale_review_hash() {
-        // Selected-files run (pr-582): review.json + experts/*.json hash the
-        // filtered diff, the tab hashes the full diff. The review loads as
-        // stale — its experts' findings and summaries must load with it,
-        // while an expert from an older generation stays out.
         let dir = tempfile::tempdir().unwrap();
         let review = serde_json::json!({
             "version": 1,
@@ -1243,8 +1187,6 @@ mod tests {
         )
         .unwrap();
 
-        // The tour is context-scoped and loaded by TabState (via the size-guarded
-        // `load_tour_sidecar`), not by `load_ai_state`.
         let loaded = load_tour_sidecar(er_dir, "tour.json").unwrap();
         assert_eq!(loaded.pillars.len(), 1);
         assert_eq!(loaded.file_pillar("src/a.rs").unwrap().id, "p-1");
@@ -1252,7 +1194,6 @@ mod tests {
 
         assert!(load_tour_sidecar(er_dir, "tour.pr.json").is_none());
 
-        // load_ai_state does not load the tour and leaves staleness defaulted.
         let state = load_ai_state(er_dir, "abc", None);
         assert!(!state.has_tour());
         assert!(!state.is_stale);
@@ -1276,7 +1217,6 @@ mod tests {
             .iter()
             .map(|p| p.id.as_str())
             .collect();
-        // order 0 foundation first, then order 0 non-foundation, then order 1.
         assert_eq!(ordered, vec!["a", "b", "c"]);
     }
 
@@ -1321,16 +1261,14 @@ mod tests {
             "2026-08-11T12:00:00Z",
             "sequenceDiagram\nA->>B: hi",
         );
-        // Empty mermaid source and malformed JSON are skipped, not fatal.
         write("empty.json", "custom", "abc", "2026-08-11T13:00:00Z", "  ");
         std::fs::write(diagrams_dir.join("broken.json"), "{not json").unwrap();
 
         let diagrams = load_diagrams(er_dir, "abc");
         let ids: Vec<&str> = diagrams.iter().map(|d| d.id.as_str()).collect();
-        // Presets in fixed display order, then customs; broken/empty skipped.
         assert_eq!(ids, vec!["mental-model", "flows", "custom-1"]);
-        assert!(!diagrams[1].stale); // flows matches the current diff hash
-        assert!(diagrams[0].stale); // mental-model was generated for another diff
+        assert!(!diagrams[1].stale);
+        assert!(diagrams[0].stale);
         assert_eq!(load_ai_state(er_dir, "abc", None).diagrams.len(), 3);
     }
 
@@ -1361,14 +1299,11 @@ mod tests {
     #[test]
     fn compute_diff_hash_non_empty_produces_64_char_hex() {
         let hash = compute_diff_hash("some diff content");
-        // Exact value pins the algorithm; a wrong but 64-char hex hash fails.
         assert_eq!(
             hash,
             "b5949b4e084b58626df729a9e6df634b3dbe207d8234f62cec3f368b3b6b99f6"
         );
     }
-
-    // ── compute_per_file_hashes ──
 
     #[test]
     fn per_file_hashes_empty_diff_returns_empty() {
@@ -1381,7 +1316,6 @@ mod tests {
         let diff = "diff --git a/src/main.rs b/src/main.rs\nindex abc..def 100644\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,3 +1,4 @@\n+use std::io;\n fn main() {\n }\n";
         let hashes = compute_per_file_hashes(diff);
         assert_eq!(hashes.len(), 1);
-        // Exact hash of the single-file diff section; pins the hashing algorithm.
         assert_eq!(
             hashes["src/main.rs"],
             "9792f1716d22c5c9c79af1d08e346e85ebd1970883114f21021ce834019ddf79"
@@ -1415,8 +1349,6 @@ mod tests {
         assert_ne!(h1["x.rs"], h2["x.rs"]);
     }
 
-    // ── compute_per_file_hashes_for ──
-
     const MULTI_DIFF: &str = concat!(
         "diff --git a/foo.rs b/foo.rs\n",
         "index abc..def 100644\n",
@@ -1434,10 +1366,6 @@ mod tests {
 
     #[test]
     fn targeted_hashes_match_the_full_pass_exactly() {
-        // The targeted pass must not drift from the full one — same hash for
-        // the same file, with the same section boundaries. Every subset is
-        // checked because a wanted file's section must include its own header
-        // lines whether or not the files before it were skipped.
         let full = compute_per_file_hashes(MULTI_DIFF);
 
         for wanted in [
