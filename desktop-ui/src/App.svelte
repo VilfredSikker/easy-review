@@ -53,8 +53,6 @@
   import { applyTheme } from "$lib/themes";
   import { snapshotViewIdentity } from "$lib/snapshotChrome";
 
-  // Follow the configured theme (`display.theme`, same as the TUI): override
-  // the CSS vars on the root element and switch the Shiki syntax theme.
   $effect(() => {
     if (!app.snapshot) return;
     const theme = applyTheme(app.snapshot.theme);
@@ -87,7 +85,6 @@
 
   let drawerHeight = $state(280);
 
-  // --- Right panel resize -------------------------------------------------
   const RIGHT_PANEL_MIN = 280;
   const RIGHT_PANEL_MAX_FRAC = 0.6;
   const RIGHT_PANEL_DEFAULT = 340;
@@ -96,8 +93,6 @@
   let rightPanelWidth = $state(RIGHT_PANEL_DEFAULT);
   let resizingRightPanel = $state(false);
 
-  // Branch & PR, Triage and Diagrams moved from the panel to the Overview; the
-  // collapsed rail's shortcuts for them go there.
   const OVERVIEW_HOME: Record<SecondaryRightPanelTab, OverviewSection> = {
     branch: "branch",
     triage: "triage",
@@ -124,7 +119,6 @@
     const startW = rightPanelWidth;
 
     const onMove = (ev: MouseEvent) => {
-      // Dragging left (toward the diff) grows the panel.
       rightPanelWidth = clampRightPanelWidth(startW + (startX - ev.clientX));
     };
     const onUp = () => {
@@ -141,10 +135,6 @@
     window.addEventListener("mouseup", onUp);
   }
 
-  // --- Terminal drawer resize ---------------------------------------------
-  // Drag the 4px handle along the drawer's top edge to resize. Height is
-  // clamped to a sane range and persisted to localStorage on drag-end so it
-  // survives app restarts.
   const DRAWER_MIN = 100;
   const DRAWER_STORAGE_KEY = "terminalDrawerHeight";
 
@@ -163,7 +153,6 @@
     const startH = drawerHeight;
 
     const onMove = (ev: MouseEvent) => {
-      // Dragging up grows the drawer; dragging down shrinks it.
       drawerHeight = clampDrawerHeight(startH + (startY - ev.clientY));
     };
     const onUp = () => {
@@ -188,9 +177,6 @@
     !isSettingsView && (browserLayout === "split" || browserLayout === "fullscreen"),
   );
 
-  // Belt-and-suspenders: when the browser pane is closed in the UI, park every
-  // native child webview. BrowserView's onDestroy also hides, but unmount can
-  // race behind the layout command — a stale webview otherwise blocks modals/keys.
   $effect(() => {
     if (!showBrowser) {
       void browserHide();
@@ -243,8 +229,6 @@
   $effect(() => {
     if (app.mainView === "overview") reviewPage.noteOverviewShown();
   });
-  // The usages popover is anchored in the diff and listens on `window`; left
-  // open under a hidden diff it would keep claiming the arrows and Enter.
   $effect(() => {
     if (reviewLayers.diff !== "shown") refHighlight.closePopover();
   });
@@ -268,10 +252,7 @@
   });
 
   onMount(() => {
-    // This shell draws the `overview` main view, so the Overview page and its
-    // `1` key are live from here on.
     reviewPage.registerOverview();
-    // Restore persisted drawer height before the drawer can render.
     try {
       const raw = localStorage.getItem(DRAWER_STORAGE_KEY);
       const parsed = raw ? Number(raw) : NaN;
@@ -343,7 +324,6 @@
 
   <div class="flex-1 flex min-h-0 relative">
     {#if app.switching && !placeholderTab}
-      <!-- Immediate loading feedback while a slow command (branch open, tab switch) is in flight. -->
       <div class="absolute inset-0 z-50 flex items-center justify-center bg-ink-900/60 backdrop-blur-sm pointer-events-none">
         <div class="flex items-center gap-2 px-4 py-2 rounded-md bg-ink-800 border border-ink-600 text-fg-2 text-sm">
           <svg class="animate-spin w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -354,7 +334,6 @@
       </div>
     {/if}
     {#if app.refreshing}
-      <!-- Loading feedback while force_refresh_diff fetches from the remote. -->
       <div class="absolute inset-0 z-50 flex items-center justify-center bg-ink-900/60 backdrop-blur-sm pointer-events-none">
         <div class="flex items-center gap-2 px-4 py-2 rounded-md bg-ink-800 border border-ink-600 text-fg-2 text-sm">
           <svg class="animate-spin w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -369,8 +348,6 @@
       <LeftSidebar collapsed={!layoutPanels.left} />
     {/if}
 
-    <!-- The review window: top bar, view bar and banners over the page and its
-         findings panel, as the design stacks them beside the side menu. -->
     <div class="flex-1 flex flex-col min-w-0 min-h-0">
       <TopBar />
       <ViewBar />
@@ -394,8 +371,6 @@
                 {#if placeholderTab}
                   <TabPlaceholder tab={placeholderTab} status={app.switchingLabel} />
                 {:else if isReviewView}
-                  <!-- Both review pages share one grid cell; the one not on
-                       screen stays mounted so switching back is instant. -->
                   <div class="grid flex-1 min-w-0 min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
                     {#if reviewLayers.diff !== "absent"}
                       {@const hidden = reviewLayers.diff === "hidden"}
@@ -487,12 +462,6 @@
       class="relative border-t border-hairline bg-ink-900 shrink-0 overflow-hidden"
       style="height: {terminal.open ? drawerHeight : 0}px"
     >
-      <!--
-        4px drag handle along the top edge. Sits above the border, captures
-        mousedown to start resizing. While dragging we set `cursor: ns-resize`
-        on body via the `dragging` class so the cursor doesn't flicker when
-        the pointer briefly leaves the handle.
-      -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions (mouse-only drag handle; keyboard resizing is not implemented) -->
       <div
         class="absolute -top-[2px] left-0 right-0 h-1 cursor-row-resize z-10 hover:bg-accent/40 {dragging ? 'bg-accent/60' : ''}"
