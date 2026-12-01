@@ -2520,9 +2520,7 @@ impl TabState {
             }
             return Some(view);
         }
-        if self.remote_repo.is_some() {
-            None
-        } else if self.current_branch.is_empty() {
+        if self.remote_repo.is_some() || self.current_branch.is_empty() {
             None
         } else {
             Some(&self.current_branch)

@@ -2651,17 +2651,15 @@ impl App {
             ("pbcopy", vec![])
         } else if cfg!(target_os = "windows") {
             ("clip", vec![])
+        } else if std::process::Command::new("which")
+            .arg("xclip")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
+            ("xclip", vec!["-selection", "clipboard"])
         } else {
-            if std::process::Command::new("which")
-                .arg("xclip")
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false)
-            {
-                ("xclip", vec!["-selection", "clipboard"])
-            } else {
-                ("xsel", vec!["--clipboard", "--input"])
-            }
+            ("xsel", vec!["--clipboard", "--input"])
         };
 
         let mut child = std::process::Command::new(cmd)

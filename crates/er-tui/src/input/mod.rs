@@ -642,10 +642,8 @@ pub fn dispatch_hub_action(app: &mut App, action: HubAction) -> Result<()> {
                 app.input_mode = InputMode::Confirm(ConfirmAction::RunAgentQuestions {
                     clear_previous: true,
                 });
-            } else {
-                if let Some(prompt) = build_agent_questions_prompt(app) {
-                    app.spawn_agent_prompt("questions", &prompt)?;
-                }
+            } else if let Some(prompt) = build_agent_questions_prompt(app) {
+                app.spawn_agent_prompt("questions", &prompt)?;
             }
         }
         HubAction::PromptNotes => {

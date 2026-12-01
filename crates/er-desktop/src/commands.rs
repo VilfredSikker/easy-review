@@ -7279,10 +7279,8 @@ fn join_in_flight_pr_prefetch(
         }
     }
     drop(done);
-    if timed_out {
-        if !*claim.done.lock().ok()? {
-            return None;
-        }
+    if timed_out && !*claim.done.lock().ok()? {
+        return None;
     }
     cached_pr_open_entry(&state.pr_open_cache, key, freshness)
 }

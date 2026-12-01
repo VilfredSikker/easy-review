@@ -1206,16 +1206,14 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                     is_selected_line,
                     logical_line,
                 );
-            } else {
-                if logical_line >= render_start && logical_line < render_end {
-                    lines.push(
-                        Line::from(Span::styled(
-                            "",
-                            ratatui::style::Style::default().bg(blank_bg),
-                        ))
-                        .style(ratatui::style::Style::default().bg(blank_bg)),
-                    );
-                }
+            } else if logical_line >= render_start && logical_line < render_end {
+                lines.push(
+                    Line::from(Span::styled(
+                        "",
+                        ratatui::style::Style::default().bg(blank_bg),
+                    ))
+                    .style(ratatui::style::Style::default().bg(blank_bg)),
+                );
             }
 
             for extra in this_h..row_height {
