@@ -14,6 +14,7 @@
 
 <script lang="ts">
   import { registerBrowserAnnotationComposerDismiss } from "$lib/stores/keyboard";
+  import { screenshotTooLarge } from "$lib/screenshotLimit";
 
   export type AnnotationComposerState = {
     x: number;
@@ -97,6 +98,12 @@
       composer = null;
       return;
     }
+    // The workspace refuses it too; stopping here keeps the note.
+    const tooLarge = screenshotTooLarge(composer.screenshotDataUrl);
+    if (tooLarge !== null) {
+      captureError = tooLarge;
+      return;
+    }
     onSave({
       bbox: [composer.x, composer.y, composer.w, composer.h],
       selector: composer.selector,
@@ -167,6 +174,7 @@
 
   function clearScreenshot() {
     if (composer) composer.screenshotDataUrl = null;
+    captureError = null;
   }
 </script>
 
