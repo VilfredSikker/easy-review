@@ -1,16 +1,3 @@
-//! Pure sync core — GitHub comment merge/anchoring without any
-//! `App`/`TabState` dependency.
-//!
-//! The TUI and desktop call these through thin `App` wrappers in
-//! `app/state/github_sync.rs` (three-phase pattern: snapshot under the App
-//! lock → fetch/process here without the lock → apply under the lock).
-//! A headless consumer calls these directly with its own session state. The
-//! `er-api` server named in older notes is a deferred extraction, not a crate
-//! that exists — nothing implements it yet.
-//!
-//! This module is always compiled — it must not depend on any feature-gated
-//! module (`app`, `arena`, `watch`, `highlight`).
-
 use anyhow::Result;
 
 use crate::ai;
@@ -19,8 +6,6 @@ use crate::github;
 use crate::github::PrOverviewData;
 use crate::github::ReviewThreadState;
 
-/// Simple ISO 8601 UTC timestamp (no external crate needed).
-/// Kept in ISO format so .er-feedback.json timestamps are human-readable.
 pub fn chrono_now() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
@@ -30,10 +15,6 @@ pub fn chrono_now() -> String {
     format_iso8601(secs)
 }
 
-/// Format a Unix timestamp (seconds since the epoch) as an ISO 8601 UTC string.
-///
-/// Pure calendar math — no external crate and no system clock — so the leap-year
-/// and month-walking logic is unit-testable with known inputs.
 fn format_iso8601(secs: u64) -> String {
     let days = secs / 86400;
     let remaining = secs % 86400;
@@ -95,8 +76,6 @@ fn format_iso8601(secs: u64) -> String {
     )
 }
 
-/// Data snapshotted from App state before releasing the lock.
-/// Contains everything needed to perform a comment sync without holding App.
 pub struct CommentSyncContext {
     pub owner: String,
     pub repo_name: String,
@@ -104,17 +83,12 @@ pub struct CommentSyncContext {
     pub is_remote: bool,
     pub repo_root: String,
     pub comments_path: String,
-    /// SHA-256 of the branch diff (stored in comments JSON)
     pub diff_hash: String,
-    /// Current diff hash (for anchor status on new comments)
     pub anchor_hash: String,
-    /// File list snapshot for content-based hunk matching
     pub files: Vec<git::DiffFile>,
-    /// pr_number from the tab field (may differ from pr_number in local mode)
     pub pr_number_for_overview: Option<u64>,
 }
 
-/// Pre-processed results ready to apply to App state.
 pub struct CommentSyncResult {
     pub gc: ai::ErGitHubComments,
     pub pr_data: Option<PrOverviewData>,
@@ -122,8 +96,6 @@ pub struct CommentSyncResult {
     pub local_count: usize,
     pub is_remote: bool,
     pub comments_path: String,
-    /// Tab identity for safe application without race conditions.
-    /// (repo_root, pr_number, is_remote)
     pub tab_key: (String, Option<u64>, bool),
 }
 
@@ -134,18 +106,10 @@ pub(crate) const fn merged_outdated_state(
     thread_state.outdated || rest_outdated
 }
 
-/// Perform the network I/O and data processing for a comment sync.
-/// Does NOT hold the App mutex — all data comes from `CommentSyncContext`.
-/// Writes the comments JSON file to disk before returning.
-///
-/// Always hits GitHub (no 60s bundle cache). The background 45s tick uses this
-/// so a later manual pull cannot regress to a stale hover-prefetch bundle.
 pub fn fetch_comment_sync_data(ctx: &CommentSyncContext) -> Result<CommentSyncResult> {
     fetch_comment_sync_data_with(ctx, false)
 }
 
-/// Like [`fetch_comment_sync_data`], but serves comments/threads from the
-/// hover-prefetch cache when it is warm.
 pub fn fetch_comment_sync_data_cached(ctx: &CommentSyncContext) -> Result<CommentSyncResult> {
     fetch_comment_sync_data_with(ctx, true)
 }
@@ -316,7 +280,6 @@ fn fetch_comment_sync_data_with(
     })
 }
 
-/// Resolve anchor location for a GitHub comment against our local diff files.
 pub fn resolve_anchor(
     resolved_line: Option<usize>,
     file_path: &str,
@@ -389,11 +352,6 @@ pub fn resolve_anchor(
     )
 }
 
-/// GitHub's diff_hunk ends at the commented line. The last non-deleted line is the target;
-/// the preceding non-deleted lines are context. Used as a fallback when the local DiffLine
-/// lookup fails (e.g. because the PR base has drifted from our local base).
-///
-/// Returns `(line_content, context_before)`.
 fn extract_anchor_from_diff_hunk(diff_hunk: &str) -> (String, Vec<String>) {
     let new_side: Vec<&str> = diff_hunk
         .lines()
@@ -414,13 +372,6 @@ fn extract_anchor_from_diff_hunk(diff_hunk: &str) -> (String, Vec<String>) {
     (line_content, context_before)
 }
 
-/// Given a GitHub `diff_hunk` string, find the matching local line number in a file's diff.
-///
-/// GitHub's `line` field uses line numbers from the PR diff (against the PR base commit),
-/// which may differ from our local diff when `main` has advanced since the PR was filed.
-/// `diff_hunk` contains the actual diff text, so we can use content-based matching instead.
-///
-/// Returns `(hunk_index, local_line_start)` if a match is found.
 pub fn find_local_line_for_diff_hunk(
     diff_hunk: &str,
     file: &git::DiffFile,
@@ -486,8 +437,6 @@ pub fn find_local_line_for_diff_hunk(
     None
 }
 
-/// Resolve (owner, repo, pr_number) for a local-mode tab, preferring an
-/// explicit PR number over branch detection.
 pub fn local_pr_target(
     repo_root: &str,
     explicit_pr_number: Option<u64>,
@@ -786,9 +735,6 @@ mod tests {
         assert_eq!(header, "@@ -1,5 +1,6 @@");
     }
 
-    /// Build a single-hunk file whose middle context lines are folded away
-    /// (new line numbers 12–16 have no `DiffLine`), so a comment anchored there
-    /// cannot find an exact line and must fall back.
     fn folded_file() -> Vec<git::DiffFile> {
         let mut raw = String::from(
             "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,25 +1,26 @@\n+line1\n",

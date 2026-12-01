@@ -1,9 +1,3 @@
-//! Prepare PR review kits and upload sidecar JSON for MCP / non-UI callers.
-//!
-//! Flow: [`prepare_review_kit`] writes shared `diff-tmp` + prompts; the client
-//! agent produces artifacts; [`upload_pr_artifacts`] validates and stores them.
-//! No agent CLI spawn — avoids competing for [`crate::agent_slots`].
-
 use crate::ai::compute_diff_hash;
 use crate::github::{gh_pr_diff_remote, gh_pr_metadata_remote, owner_repo_storage_slug};
 use crate::storage::resolve_managed_root_for_pr_bucket;
@@ -12,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Which Easy Review sidecar set to prepare or upload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SidecarKind {
@@ -31,21 +24,15 @@ impl SidecarKind {
     }
 }
 
-/// One artifact kind ready for a client agent to produce.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedArtifactSpec {
     pub kind: SidecarKind,
-    /// Absolute paths the client must produce (then pass to upload).
     pub required_files: Vec<String>,
-    /// Relative names inside the PR bucket.
     pub required_relative: Vec<String>,
-    /// Full Easy Review prompt for this kind (same as Desktop prepared-diff).
-    /// Cleared in `prepare_review` MCP responses when `artifact_specs` carries prompts.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub prompt: String,
 }
 
-/// Bucket + diff + prompts for client-side review (no agent spawn).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedReviewKit {
     pub owner: String,
@@ -55,18 +42,14 @@ pub struct PreparedReviewKit {
     pub head_ref: String,
     pub er_dir: String,
     pub diff_tmp_path: String,
-    /// SHA-256 hex of `diff-tmp` — embed this as `diff_hash` in every JSON sidecar.
     pub diff_hash: String,
     pub diff_bytes: u64,
     pub artifacts: Vec<PreparedArtifactSpec>,
     pub instructions: String,
-    /// Absolute path of `review-md.md` in `er_dir`; set when the base branch
-    /// has a `REVIEW.md`.
     #[serde(default)]
     pub review_md_path: Option<String>,
 }
 
-/// Files to write for one kind (`relative_name` → content).
 #[derive(Debug, Clone)]
 pub struct UploadArtifactsRequest {
     pub owner: String,
@@ -74,7 +57,6 @@ pub struct UploadArtifactsRequest {
     pub pr: u64,
     pub kind: SidecarKind,
     pub files: BTreeMap<String, String>,
-    /// When true, re-fetch the PR diff before validating (default: reuse existing `diff-tmp`).
     pub refresh_diff: bool,
 }
 
@@ -156,14 +138,12 @@ fn check_diff_hash(label: &str, actual: &str, expected: &str) -> Result<()> {
     Ok(())
 }
 
-/// A file the upload's required-file check already confirmed is present.
 fn required_file<'a>(files: &'a BTreeMap<String, String>, name: &str) -> Result<&'a String> {
     files
         .get(name)
         .with_context(|| format!("missing required file '{name}'"))
 }
 
-/// Parse + hash-check in memory so failed uploads never touch the destination files.
 fn validate_contents_before_write(
     kind: SidecarKind,
     files: &BTreeMap<String, String>,
@@ -207,7 +187,6 @@ fn resolve_er_dir(owner: &str, repo: &str, pr: u64) -> String {
     resolve_managed_root_for_pr_bucket(&slug, pr).er_dir()
 }
 
-/// Resolve managed PR bucket and write `diff-tmp` for a remote PR.
 pub fn prepare_pr_diff_tmp(
     owner: &str,
     repo: &str,
@@ -236,7 +215,6 @@ pub fn prepare_pr_diff_tmp(
     Ok((er_dir, diff_path))
 }
 
-/// Fetch PR diff into managed storage and return prompts for the client agent.
 pub fn prepare_review_kit(
     owner: &str,
     repo: &str,
@@ -320,7 +298,6 @@ fn kit_instructions(diff_hash: &str, review_md_path: Option<&str>) -> String {
     text
 }
 
-/// Validate and atomically write sidecars into an existing PR bucket.
 pub fn upload_artifacts_to_dir(
     er_dir: &str,
     kind: SidecarKind,
@@ -379,7 +356,6 @@ pub fn upload_artifacts_to_dir(
     })
 }
 
-/// Resolve the PR bucket (optionally refresh `diff-tmp`) and upload artifacts.
 pub fn upload_pr_artifacts(req: UploadArtifactsRequest) -> Result<UploadArtifactsResult> {
     let er_dir = if req.refresh_diff {
         prepare_pr_diff_tmp(&req.owner, &req.repo, req.pr, &[], None)?.0
@@ -412,8 +388,6 @@ mod tests {
         assert!(!kit_instructions("abc", None).contains("REVIEW.md"));
     }
 
-    /// A remote PR must find the same `[importance]` / `[file_kinds]` table a
-    /// clone of that repo would, or the facts silently say "undeclared".
     #[test]
     fn rules_key_for_a_remote_matches_a_clones_slug_repo() {
         let dir = tempfile::tempdir().unwrap();

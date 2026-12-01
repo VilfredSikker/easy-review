@@ -1,8 +1,3 @@
-//! JSON schemas + prepared-diff prompts for MCP client agents.
-//!
-//! Use [`artifact_specs`] before authoring sidecars so the LLM follows the
-//! exact shapes `upload_artifacts` / Desktop expect.
-
 use crate::ai::prompts::{
     build_review_prompt_prepared_diff, build_tour_prompt_prepared_diff,
     build_triage_review_prompt_prepared_diff,
@@ -11,29 +6,20 @@ use crate::sidecar_upload::SidecarKind;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-/// Placeholder substituted for the managed PR bucket in standalone specs.
 pub const OUTPUT_DIR_PLACEHOLDER: &str = "<OUTPUT_DIR>";
 
-/// One sidecar kind's prompt, required files, JSON Schema, and examples.
 #[derive(Debug, Clone, Serialize)]
 pub struct ArtifactSpec {
     pub kind: SidecarKind,
-    /// Relative filenames that `upload_artifacts` requires for this kind.
     pub required_files: Vec<&'static str>,
-    /// JSON Schema (draft-07 style) keyed by relative filename.
-    /// `summary.md` is plain markdown — schema is a short description object.
     pub schemas: Value,
-    /// Minimal valid examples keyed by relative filename.
     pub examples: Value,
-    /// Same prepared-diff prompt Desktop uses (`diff-tmp` already written).
     pub prompt: String,
     pub notes: Vec<&'static str>,
 }
 
-/// Bundle returned to MCP clients.
 #[derive(Debug, Clone, Serialize)]
 pub struct ArtifactSpecsResponse {
-    /// Embed this exact SHA-256 hex of `diff-tmp` as every JSON `diff_hash`.
     pub diff_hash_rule: &'static str,
     pub output_dir_placeholder: &'static str,
     pub specs: Vec<ArtifactSpec>,
@@ -532,7 +518,6 @@ fn spec_for(kind: SidecarKind, output_dir: &str, base: &str, head: &str) -> Arti
     }
 }
 
-/// Specs for the given kinds (templates use [`OUTPUT_DIR_PLACEHOLDER`]).
 pub fn artifact_specs(kinds: &[SidecarKind]) -> ArtifactSpecsResponse {
     artifact_specs_for_dir(
         kinds,
@@ -542,7 +527,6 @@ pub fn artifact_specs(kinds: &[SidecarKind]) -> ArtifactSpecsResponse {
     )
 }
 
-/// Specs with prompts pointing at a real managed bucket (for `prepare_review`).
 pub fn artifact_specs_for_dir(
     kinds: &[SidecarKind],
     output_dir: &str,

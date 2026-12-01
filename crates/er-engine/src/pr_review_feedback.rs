@@ -1,8 +1,3 @@
-//! Headless read/write of PR review feedback: questions, notes, and AI findings.
-//!
-//! Used by `er-mcp` so client agents can inspect and respond to review artifacts
-//! stored in the managed PR bucket (`prs/pr-<N>/`).
-
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -16,7 +11,6 @@ use crate::github::owner_repo_storage_slug;
 use crate::storage::resolve_managed_root_for_pr_bucket;
 use crate::sync::chrono_now;
 
-/// Slim finding row for MCP / API consumers (merged review + experts + professor).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrFindingItem {
     pub id: String,
@@ -33,7 +27,6 @@ pub struct PrFindingItem {
     pub resolved: bool,
     pub outside_diff: bool,
     pub responses: Vec<crate::ai::AiResponse>,
-    /// `review`, `professor`, or `expert:<id>`.
     pub source: String,
 }
 
@@ -60,7 +53,6 @@ pub struct PrFeedbackReply {
 pub struct PrFeedbackResolve {
     pub id: String,
     pub kind: String,
-    /// True when the thread was already resolved and nothing was written.
     pub already_resolved: bool,
 }
 
@@ -118,11 +110,6 @@ const fn severity_label(level: RiskLevel) -> &'static str {
     }
 }
 
-/// Which producer raised a finding, as a stable label for the exported item:
-/// `professor`, `expert:<id>`, or `review` for the general pass.
-///
-/// Reads the finding's `lens`. `category` holds a defect kind, not the
-/// producer, so it is the wrong field for this.
 fn finding_source(lens: &str) -> String {
     if lens == crate::ai::PROFESSOR_ID {
         "professor".to_string()
@@ -318,8 +305,6 @@ fn append_note_reply(
     Ok(id)
 }
 
-/// Resolve sets `resolved` on the root only, so a reply under a resolved root
-/// is dropped by its parent rather than by its own flag.
 fn open_threads(items: Vec<ReviewQuestion>, include_resolved: bool) -> Vec<ReviewQuestion> {
     if include_resolved {
         return items;
@@ -341,7 +326,6 @@ fn open_threads(items: Vec<ReviewQuestion>, include_resolved: bool) -> Vec<Revie
         .collect()
 }
 
-/// Read questions, notes, and merged AI findings from a review bucket.
 pub fn get_review_feedback_in_dir(
     owner: &str,
     repo: &str,
@@ -383,7 +367,6 @@ pub fn get_review_feedback_in_dir(
     })
 }
 
-/// Read questions, notes, and merged AI findings from the managed PR bucket.
 pub fn get_pr_review_feedback(
     owner: &str,
     repo: &str,
@@ -394,7 +377,6 @@ pub fn get_pr_review_feedback(
     get_review_feedback_in_dir(owner, repo, number, &er_dir, None, include_resolved)
 }
 
-/// Reply to a top-level question thread in a review bucket.
 pub fn reply_to_question_in_dir(
     er_dir: &str,
     question_id: &str,
@@ -415,7 +397,6 @@ pub fn reply_to_question_in_dir(
     })
 }
 
-/// Reply to a top-level question thread in the managed PR bucket.
 pub fn reply_to_pr_question(
     owner: &str,
     repo: &str,
@@ -428,7 +409,6 @@ pub fn reply_to_pr_question(
     reply_to_question_in_dir(&er_dir, question_id, text, author)
 }
 
-/// Reply to a top-level note thread in a review bucket.
 pub fn reply_to_note_in_dir(
     er_dir: &str,
     note_id: &str,
@@ -449,7 +429,6 @@ pub fn reply_to_note_in_dir(
     })
 }
 
-/// Reply to a top-level note thread in the managed PR bucket.
 pub fn reply_to_pr_note(
     owner: &str,
     repo: &str,
@@ -462,7 +441,6 @@ pub fn reply_to_pr_note(
     reply_to_note_in_dir(&er_dir, note_id, text, author)
 }
 
-/// Append a validation / follow-up reply on an AI finding in a review bucket.
 pub fn reply_to_finding_in_dir(
     er_dir: &str,
     finding_id: &str,
@@ -479,7 +457,6 @@ pub fn reply_to_finding_in_dir(
     })
 }
 
-/// Append a validation / follow-up reply on an AI finding in the managed PR bucket.
 pub fn reply_to_pr_finding(
     owner: &str,
     repo: &str,
@@ -491,7 +468,6 @@ pub fn reply_to_pr_finding(
     reply_to_finding_in_dir(&er_dir, finding_id, text)
 }
 
-/// Mark the top-level thread `id` resolved. Returns whether it already was.
 fn mark_thread_resolved(items: &mut [ReviewQuestion], id: &str, kind: &str) -> Result<bool> {
     let root = items
         .iter_mut()
@@ -505,8 +481,6 @@ fn mark_thread_resolved(items: &mut [ReviewQuestion], id: &str, kind: &str) -> R
     Ok(already_resolved)
 }
 
-/// Resolve a top-level question thread in a review bucket. Same write as the
-/// Resolve action in Desktop and the TUI: the root's `resolved` flag, nothing deleted.
 pub fn resolve_question_in_dir(er_dir: &str, question_id: &str) -> Result<PrFeedbackResolve> {
     let mut questions = load_questions(er_dir)?;
     let already_resolved = mark_thread_resolved(&mut questions.questions, question_id, "question")?;
@@ -520,7 +494,6 @@ pub fn resolve_question_in_dir(er_dir: &str, question_id: &str) -> Result<PrFeed
     })
 }
 
-/// Resolve a top-level note thread in a review bucket.
 pub fn resolve_note_in_dir(er_dir: &str, note_id: &str) -> Result<PrFeedbackResolve> {
     let mut notes = load_notes(er_dir)?;
     let already_resolved = mark_thread_resolved(&mut notes.notes, note_id, "note")?;
@@ -540,8 +513,6 @@ mod tests {
     use crate::ai::{Confidence, ErFileReview, ErReview, Finding};
     use std::collections::HashMap;
 
-    /// The source label comes from `lens`, which holds the flat producer
-    /// vocabulary — not `category`, which holds a defect kind.
     #[test]
     fn finding_source_reads_the_lens() {
         assert_eq!(finding_source("security"), "expert:security");

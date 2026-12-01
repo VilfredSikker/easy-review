@@ -1,51 +1,11 @@
-//! Bounded subprocess execution.
-//!
-//! `Command::output()` has no upper bound. A black-holed TCP connect, an
-//! unresponsive GitHub, or an ssh passphrase prompt read from `/dev/tty` leaves
-//! the caller blocked until the OS or a human gives up — and several of these
-//! callers run with the desktop App lock held, where one stuck call freezes
-//! every command in the app rather than degrading a single row.
-//!
-//! [`run_with_timeout`] puts a ceiling on that. It follows the shape already
-//! used by [`crate::model_discovery::run_models_command`], and adds the
-//! environment guards that stop a tool from asking a question in the first
-//! place.
-
 use std::io::Read;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-/// One `gh` round trip.
-///
-/// A warm `gh repo view` measures 0.46–0.67s on a normal connection, so ten
-/// seconds is far past any healthy response while still short enough that a
-/// stalled call surfaces as an error instead of a frozen window.
 pub const GH_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// A `git fetch`.
-///
-/// Larger than the `gh` budget because a large ref legitimately takes longer to
-/// transfer, and it matches the 30s read timeout the desktop already sets on its
-/// own HTTP client.
 pub const GIT_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Run a command to completion, killing it once `timeout` elapses.
-///
-/// On timeout this returns [`std::io::ErrorKind::TimedOut`], so callers can tell
-/// a slow call apart from a failed one — and the absorbing branches above them
-/// (an `Option` return, a best-effort match arm) become reachable, which they
-/// are not while every call blocks forever.
-///
-/// `stdin` is null and the prompt guards below are set, because a prompt is the
-/// one failure this cannot bound: a tool that reads `/dev/tty` directly is not
-/// stopped by closing stdin. The three variables are the documented switches for
-/// their respective tools and are ignored by the other one, so a single helper
-/// can set all of them.
-///
-/// `GIT_SSH_COMMAND` is deliberately *not* set. Forcing `BatchMode` there would
-/// override a user's own `core.sshCommand` or `GIT_SSH`, which can break a
-/// working ssh setup for people who need a specific identity or proxy. The kill
-/// timeout still unblocks the caller; a prompt in an ssh child may linger.
 pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result<Output> {
     cmd.env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
@@ -86,9 +46,6 @@ pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result
     })
 }
 
-/// Capture stdout with both a byte ceiling and a deadline. Stderr is discarded.
-/// The reader reads at most `max_bytes + 1`, including the overflow sentinel.
-/// A descendant holding the pipe open cannot extend the caller's deadline.
 pub fn run_with_bounded_stdout(
     cmd: &mut Command,
     timeout: Duration,
@@ -172,12 +129,6 @@ fn drain<R: Read>(pipe: Option<R>) -> Vec<u8> {
     buf
 }
 
-/// `.output()`, but bounded.
-///
-/// Exists so a call site can gain a ceiling by changing one token instead of
-/// restructuring its builder chain: `Command::new("gh").args(..).current_dir(..)`
-/// evaluates to `&mut Command`, so `.output_timed(GH_TIMEOUT)` resolves here the
-/// same way `.output()` resolves to std.
 pub trait CommandTimeoutExt {
     fn output_timed(&mut self, timeout: Duration) -> std::io::Result<Output>;
 }

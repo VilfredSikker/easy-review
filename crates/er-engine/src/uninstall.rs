@@ -1,14 +1,8 @@
-//! Uninstall Easy Review user data and (optionally) installed apps.
-//!
-//! Shared by the TUI (`er uninstall`) and Desktop settings. Removes config,
-//! managed review storage, legacy cache, and discovered binaries / app bundles.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::storage;
 
-/// What kind of artifact an uninstall target represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UninstallKind {
     Config,
@@ -30,7 +24,6 @@ impl UninstallKind {
     }
 }
 
-/// One path that uninstall may remove.
 #[derive(Debug, Clone)]
 pub struct UninstallTarget {
     pub kind: UninstallKind,
@@ -44,7 +37,6 @@ impl UninstallTarget {
     }
 }
 
-/// Options controlling which uninstall categories are included.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UninstallOptions {
@@ -62,7 +54,6 @@ impl Default for UninstallOptions {
 }
 
 impl UninstallOptions {
-    /// Remove config, review data, cache, binaries, and desktop app when found.
     pub const fn full() -> Self {
         Self {
             remove_config: true,
@@ -74,7 +65,6 @@ impl UninstallOptions {
     }
 }
 
-/// Result of executing an uninstall plan.
 #[derive(Debug, Clone, Default)]
 pub struct UninstallReport {
     pub removed: Vec<PathBuf>,
@@ -106,7 +96,6 @@ impl UninstallReport {
     }
 }
 
-/// All known config directory locations (shared resolver + platform config dir).
 pub fn config_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(dir) = crate::config::global_config_dir() {
@@ -120,7 +109,6 @@ pub fn config_dirs() -> Vec<PathBuf> {
     out
 }
 
-/// Extra app-data dirs Tauri may create under the bundle identifier.
 pub fn bundle_data_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(data) = dirs::data_dir() {
@@ -135,7 +123,6 @@ pub fn bundle_data_dirs() -> Vec<PathBuf> {
     out
 }
 
-/// Cache roots the npm launcher wrote its binary under (`easy-review/er-mcp/`).
 pub fn launcher_cache_dirs() -> Vec<PathBuf> {
     let xdg = std::env::var("XDG_CACHE_HOME")
         .ok()
@@ -143,8 +130,6 @@ pub fn launcher_cache_dirs() -> Vec<PathBuf> {
     launcher_cache_dirs_from(xdg.as_deref().map(Path::new))
 }
 
-/// The launcher read `XDG_CACHE_HOME` on every platform, which
-/// `dirs::cache_dir()` does not on macOS, so both roots may exist.
 fn launcher_cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(xdg) = xdg.filter(|dir| dir.is_absolute()) {
@@ -159,14 +144,11 @@ fn launcher_cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
     out
 }
 
-/// Legacy cache directory (`~/.cache/er`).
 pub fn cache_dir() -> Option<PathBuf> {
     let xdg = std::env::var("XDG_CACHE_HOME").ok();
     legacy_cache_dir_from(xdg.as_deref().map(Path::new), dirs::home_dir().as_deref())
 }
 
-/// A relative `XDG_CACHE_HOME` falls back to `~/.cache`, as `dirs` does: joined
-/// as-is it would put an uninstall target inside the working directory.
 fn legacy_cache_dir_from(xdg: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
     match xdg.filter(|dir| dir.is_absolute()) {
         Some(xdg) => Some(xdg.join("er")),
@@ -174,8 +156,6 @@ fn legacy_cache_dir_from(xdg: Option<&Path>, home: Option<&Path>) -> Option<Path
     }
 }
 
-/// Build the uninstall plan for the given options (lists expected roots even when
-/// missing so dry-run / UI can show the full picture).
 pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     let mut targets = Vec::new();
 
@@ -212,7 +192,6 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     targets
 }
 
-/// Targets that currently exist on disk.
 pub fn existing_targets(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     plan(opts)
         .into_iter()
@@ -236,7 +215,6 @@ fn path_exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-/// Discover installed `er` binaries in common locations (+ current exe when installed).
 pub fn discover_binaries() -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut candidates = Vec::new();
@@ -276,7 +254,6 @@ fn looks_like_product_binary(path: &Path) -> bool {
     name == "er" || name == "er.exe"
 }
 
-/// True for typical install dirs — not cargo `target/` build outputs.
 fn is_install_location(path: &Path) -> bool {
     let s = path.to_string_lossy();
     if s.contains("/target/") || s.contains("\\target\\") {
@@ -294,7 +271,6 @@ fn is_install_location(path: &Path) -> bool {
         || parent.ends_with("\\.cargo\\bin")
 }
 
-/// Discover desktop app bundles / install directories.
 pub fn discover_desktop_apps() -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut candidates = Vec::new();
@@ -370,10 +346,6 @@ fn paths_same(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Remove the given targets. Paths that are the currently running executable or its
-///
-/// enclosing `.app` are returned in [`UninstallReport::deferred`] — callers must
-/// [`schedule_deferred_removal`] then exit so the waiter can finish.
 pub fn execute(targets: &[UninstallTarget]) -> UninstallReport {
     let mut report = UninstallReport::default();
 
@@ -412,7 +384,6 @@ pub fn execute(targets: &[UninstallTarget]) -> UninstallReport {
     report
 }
 
-/// Remove a file, symlink, or directory without following directory symlinks.
 fn remove_path(path: &Path) -> std::io::Result<()> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(m) => m,
@@ -429,12 +400,6 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Schedule path removals after this process exits.
-///
-/// Waits until our PID is gone **or** the process start-time no longer matches
-/// the token captured at schedule time (PID reuse), then `rm -rf`. A timeout
-/// without either condition skips deletion so an unrelated process that reused
-/// the PID is never waited out into a blind delete.
 pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
     if paths.is_empty() {
         return Ok(());

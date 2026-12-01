@@ -1,10 +1,3 @@
-//! Value-preserving pin/unpin of PRs into Desktop's `saved_prs`
-//! (`~/.config/er/projects.json`).
-//!
-//! Mutations go through `serde_json::Value` so unknown project fields
-//! (tracked_prs, auto_triage, …) are never dropped — critical for MCP, which
-//! must not round-trip a partial `ProjectRecord`.
-
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -13,7 +6,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_PR_HISTORY: usize = 50;
 
-/// One entry in a project's `saved_prs` array (Desktop Saved sidebar).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PinnedPr {
     pub number: u64,
@@ -22,7 +14,6 @@ pub struct PinnedPr {
     pub title: String,
 }
 
-/// Path to `projects.json`. Overridable via `ER_PROJECTS_JSON` for tests.
 pub fn projects_path() -> PathBuf {
     if let Ok(override_path) = std::env::var("ER_PROJECTS_JSON") {
         if !override_path.is_empty() {
@@ -42,7 +33,6 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Normalize a GitHub remote reference to a lowercase `owner/repo` slug.
 pub fn normalize_remote_slug(remote: &str) -> String {
     let trimmed = remote.trim();
     let without_scheme = trimmed
@@ -95,10 +85,6 @@ fn load_value(path: &Path) -> Result<Value> {
     serde_json::from_slice(&bytes).with_context(|| format!("parse {}", path.display()))
 }
 
-/// Review-ignore globs configured for a repository in the global projects store.
-///
-/// Repository roots use exact string matching to preserve the desktop's existing
-/// semantics. Remote matching is the fallback for projects without a matching root.
 pub fn review_ignore_globs_for_repo(repo_root: &str, remote: Option<&str>) -> Vec<String> {
     review_ignore_globs_for_repo_at(&projects_path(), repo_root, remote)
 }
@@ -203,7 +189,6 @@ fn write_saved_prs(project: &mut Value, entries: &[PinnedPr]) -> Result<()> {
     Ok(())
 }
 
-/// Find an existing project for `owner/repo` without creating one.
 pub fn find_project_for_remote(owner: &str, repo: &str) -> Result<Option<(String, String)>> {
     find_project_for_remote_at(&projects_path(), owner, repo)
 }
@@ -244,7 +229,6 @@ fn find_project_for_remote_at(
     Ok(None)
 }
 
-/// Find or create a Desktop project for `owner/repo`. Returns `(project_id, project_name)`.
 pub fn ensure_project_for_remote(owner: &str, repo: &str) -> Result<(String, String)> {
     ensure_project_for_remote_at(&projects_path(), owner, repo)
 }
@@ -295,7 +279,6 @@ fn ensure_project_for_remote_at(path: &Path, owner: &str, repo: &str) -> Result<
     Ok((id, name))
 }
 
-/// Resolve a project id for pinning: explicit id, else match by remote, else create.
 pub fn resolve_project_for_pin(
     project_id: Option<&str>,
     owner: &str,
@@ -304,7 +287,6 @@ pub fn resolve_project_for_pin(
     resolve_project_for_pin_at(&projects_path(), project_id, owner, repo, true)
 }
 
-/// Resolve a project for list tools: explicit id or remote match — never creates.
 pub fn resolve_project_for_list(
     project_id: Option<&str>,
     owner: &str,
@@ -363,7 +345,6 @@ fn resolve_project_for_pin_at(
     }
 }
 
-/// Pin a PR into the project's `saved_prs` (Desktop Saved). Upserts, newest first, max 50.
 pub fn pin_pr(project_id: &str, number: u64, title: &str) -> Result<PinnedPr> {
     pin_pr_at(&projects_path(), project_id, number, title)
 }
@@ -386,7 +367,6 @@ fn pin_pr_at(path: &Path, project_id: &str, number: u64, title: &str) -> Result<
     Ok(entry)
 }
 
-/// Remove a PR from the project's `saved_prs`. Returns whether an entry was removed.
 pub fn unpin_pr(project_id: &str, number: u64) -> Result<bool> {
     unpin_pr_at(&projects_path(), project_id, number)
 }
@@ -406,7 +386,6 @@ fn unpin_pr_at(path: &Path, project_id: &str, number: u64) -> Result<bool> {
     Ok(true)
 }
 
-/// List pinned PRs for a project (most recently pinned first).
 pub fn list_pinned(project_id: &str) -> Result<Vec<PinnedPr>> {
     list_pinned_at(&projects_path(), project_id)
 }
@@ -424,7 +403,6 @@ fn list_pinned_at(path: &Path, project_id: &str) -> Result<Vec<PinnedPr>> {
     Ok(parse_saved_prs(project))
 }
 
-/// Set of pinned PR numbers for a project (empty if project missing).
 pub fn pinned_numbers(project_id: &str) -> std::collections::HashSet<u64> {
     list_pinned(project_id)
         .map(|v| v.into_iter().map(|e| e.number).collect())
@@ -436,7 +414,6 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Serialize env-var tests so parallel cargo test doesn't race on ER_PROJECTS_JSON.
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn with_temp_projects<F, R>(f: F) -> R

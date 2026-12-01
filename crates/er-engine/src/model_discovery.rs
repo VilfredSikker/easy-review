@@ -1,7 +1,3 @@
-//! Discover AI Hub models from provider CLIs (`models_command`).
-//!
-//! Always-on module: std + serde + storage only — no ui/watch/highlight deps.
-
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -9,7 +5,6 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// How long a model-cache entry stays "fresh" before background refresh.
 pub const MODEL_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 const CACHE_VERSION: u32 = 1;
@@ -19,7 +14,6 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct DiscoveredModel {
     pub id: String,
     pub label: String,
-    /// Effort levels the CLI advertises; empty when its listing carries none.
     #[serde(default)]
     pub effort_levels: Vec<String>,
 }
@@ -28,9 +22,7 @@ pub struct DiscoveredModel {
 pub struct ModelCache {
     pub version: u32,
     pub command: Vec<String>,
-    /// RFC3339 UTC timestamp (same format as `sync::chrono_now`).
     pub fetched_at: String,
-    /// Unix seconds — authoritative for TTL checks (avoids a chrono dependency).
     #[serde(default)]
     pub fetched_at_unix: u64,
     pub models: Vec<DiscoveredModel>,
@@ -57,10 +49,6 @@ struct CodexReasoningLevel {
     effort: String,
 }
 
-/// Codex's `debug models` JSON. Hidden rows are internal (auto-review, reserve)
-/// and never offered in Codex's own picker, so they stay out of ours too.
-/// Efforts outside the shared set (Codex's `ultra` delegates to subtasks) are
-/// dropped so a picked level means the same thing on every provider.
 fn parse_codex_catalog(stdout: &str) -> Option<Vec<DiscoveredModel>> {
     let catalog: CodexCatalog = serde_json::from_str(stdout).ok()?;
     Some(
@@ -83,8 +71,6 @@ fn parse_codex_catalog(stdout: &str) -> Option<Vec<DiscoveredModel>> {
     )
 }
 
-/// Tolerant parser: Codex's JSON catalog, else lines of Cursor (`id - Label`)
-/// or OpenCode (bare ids).
 pub fn parse_models_output(stdout: &str) -> Vec<DiscoveredModel> {
     if stdout.trim_start().starts_with('{') {
         if let Some(models) = parse_codex_catalog(stdout) {
@@ -123,7 +109,6 @@ pub fn parse_models_output(stdout: &str) -> Vec<DiscoveredModel> {
     out
 }
 
-/// Run `cmd` (first element = program) with a 10s kill timeout. Returns stdout.
 pub fn run_models_command(cmd: &[String]) -> Result<String> {
     if cmd.is_empty() || cmd[0].trim().is_empty() {
         bail!("models_command is empty");
@@ -176,7 +161,6 @@ pub fn load_cache(provider_id: &str) -> Option<ModelCache> {
     serde_json::from_str(&content).ok()
 }
 
-/// Cache is invalid when the stored command differs from the provider's current command.
 pub fn cache_command_matches(cache: &ModelCache, command: &[String]) -> bool {
     cache.command == command
 }
@@ -211,7 +195,6 @@ pub fn save_cache(provider_id: &str, cache: &ModelCache) -> Result<()> {
     Ok(())
 }
 
-/// Fetch models for a provider command, update the cache, and return them.
 pub fn discover_and_cache(provider_id: &str, command: &[String]) -> Result<Vec<DiscoveredModel>> {
     let stdout = run_models_command(command)?;
     let models = parse_models_output(&stdout);
@@ -227,7 +210,6 @@ pub fn discover_and_cache(provider_id: &str, command: &[String]) -> Result<Vec<D
     Ok(models)
 }
 
-/// Load cached models when the command still matches (stale-while-revalidate OK).
 pub fn load_valid_cache(provider_id: &str, command: &[String]) -> Option<ModelCache> {
     let cache = load_cache(provider_id)?;
     if !cache_command_matches(&cache, command) {

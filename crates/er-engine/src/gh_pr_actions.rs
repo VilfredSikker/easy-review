@@ -1,12 +1,3 @@
-//! Branch actions on a pull request: merge, update branch, close/reopen,
-//! ready/draft, and deleting or restoring the head branch.
-//!
-//! Every call names the repository (`--repo` or a REST path) and none runs
-//! against a working tree. `gh pr merge --delete-branch` from inside a checkout
-//! deletes the local branch and switches to the base, which ADR 0020 forbids,
-//! so the head branch is removed with a separate `git/refs` call instead
-//! (ADR 0040).
-
 use crate::proc::CommandTimeoutExt;
 use anyhow::{Context, Result};
 use std::collections::HashMap;
@@ -14,8 +5,6 @@ use std::process::{Command, Output};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// Deserializes from `"merge"` / `"squash"` / `"rebase"`, so an unknown method
-/// is refused where a request enters, before anything runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MergeMethod {
@@ -36,13 +25,9 @@ impl MergeMethod {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrAction {
-    /// `head_oid` pins the merge to the commit the reviewer saw; GitHub refuses
-    /// if the branch moved since.
     Merge {
         method: MergeMethod,
         auto: bool,
-        /// Merge now despite unmet requirements (`--admin`), for a viewer
-        /// GitHub lets bypass the base branch's rules.
         admin: bool,
         head_oid: String,
     },
@@ -56,7 +41,6 @@ pub enum PrAction {
     ConvertToDraft,
 }
 
-/// `gh` arguments for `action` on PR `number` of `repo_slug` (`owner/repo`).
 pub fn pr_action_args(repo_slug: &str, number: u64, action: &PrAction) -> Result<Vec<String>> {
     let n = number.to_string();
     let mut args: Vec<&str> = match action {
@@ -129,15 +113,6 @@ fn action_error(action: &PrAction, stderr: &str) -> String {
     }
 }
 
-/// Delete `branch` on `owner/repo`. A branch that is already gone counts as
-/// deleted: a repo that deletes merged branches itself gets there first, and
-/// reporting that as a failure would read as a failed merge.
-///
-/// `expected_tip` is the PR's head commit. A long-lived branch (`dev`,
-/// `staging`) can gain commits after its PR closed; deleting it then would
-/// drop work no PR holds, and Restore would bring back only the old head. So
-/// the branch is deleted only while it still points at the PR head, as
-/// GitHub's own "can be safely deleted" requires.
 pub fn gh_delete_remote_branch(
     owner: &str,
     repo: &str,
@@ -174,14 +149,10 @@ fn check_tip_matches(branch: &str, tip: &str, expected_tip: &str) -> Result<()> 
     Ok(())
 }
 
-/// Only GitHub's 422 for a missing ref counts. A 404 is also what a viewer
-/// without access to the repo gets, and reading that as "deleted" would
-/// report a failed delete as done and offer Restore for a branch still there.
 fn is_already_gone(stderr: &str) -> bool {
     stderr.contains("Reference does not exist")
 }
 
-/// State of PR `number` (`OPEN`, `MERGED`, `CLOSED`), read live.
 pub fn gh_pr_state(owner: &str, repo: &str, number: u64) -> Result<String> {
     let slug = format!("{owner}/{repo}");
     let n = number.to_string();
@@ -200,8 +171,6 @@ const MERGE_QUEUE_QUERY: &str = "query($owner: String!, $name: String!, $branch:
 const IN_MERGE_QUEUE_QUERY: &str = "query($owner: String!, $name: String!, $number: Int!) { \
     repository(owner: $owner, name: $name) { pullRequest(number: $number) { isInMergeQueue } } }";
 
-/// Whether `base` has a merge queue. On such a branch `gh pr merge` only
-/// enqueues the PR, so the PR stays open until the queue merges it.
 pub fn gh_base_has_merge_queue(owner: &str, repo: &str, base: &str) -> Result<bool> {
     let out = graphql(
         MERGE_QUEUE_QUERY,
@@ -213,8 +182,6 @@ pub fn gh_base_has_merge_queue(owner: &str, repo: &str, base: &str) -> Result<bo
     Ok(v["data"]["repository"]["mergeQueue"].is_object())
 }
 
-/// Cached [`gh_base_has_merge_queue`]; queue setup changes about as often as
-/// repo settings do.
 pub fn cached_base_has_merge_queue(owner: &str, repo: &str, base: &str) -> Option<bool> {
     MERGE_QUEUE_CACHE.get_or_fetch(format!("{}:{base}", repo_key(owner, repo)), || {
         gh_base_has_merge_queue(owner, repo, base).ok()
@@ -223,7 +190,6 @@ pub fn cached_base_has_merge_queue(owner: &str, repo: &str, base: &str) -> Optio
 
 static MERGE_QUEUE_CACHE: TtlCache<bool> = TtlCache::new(REPO_SETTINGS_TTL);
 
-/// Whether PR `number` sits in its base branch's merge queue.
 pub fn gh_pr_in_merge_queue(owner: &str, repo: &str, number: u64) -> Result<bool> {
     let n = number.to_string();
     let out = graphql(
@@ -245,10 +211,6 @@ fn parse_in_merge_queue(json: &str) -> Result<bool> {
 const ADMIN_MERGE_QUERY: &str = "query($owner: String!, $name: String!, $number: Int!) { \
     repository(owner: $owner, name: $name) { pullRequest(number: $number) { viewerCanMergeAsAdmin } } }";
 
-/// Whether the viewer may merge a PR into `base` without its requirements
-/// met (`gh pr merge --admin`). `viewerCanMergeAsAdmin` covers classic branch
-/// protection only and reads false for a ruleset bypass actor, so the
-/// rulesets on `base` are asked too.
 pub fn gh_viewer_can_bypass(owner: &str, repo: &str, base: &str, number: u64) -> Result<bool> {
     let n = number.to_string();
     let out = graphql(
@@ -284,7 +246,6 @@ fn parse_can_merge_as_admin(json: &str) -> Result<bool> {
         .context("viewerCanMergeAsAdmin missing")
 }
 
-/// Distinct rulesets behind the rules `rules/branches/{base}` lists.
 fn parse_branch_ruleset_ids(json: &str) -> Result<Vec<u64>> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid branch rules JSON")?;
     let rules = v
@@ -299,7 +260,6 @@ fn parse_branch_ruleset_ids(json: &str) -> Result<Vec<u64>> {
     Ok(ids)
 }
 
-/// `pull_requests_only` is enough: the bypass happens through a merge.
 fn parse_ruleset_bypassable(json: &str) -> Result<bool> {
     let v: serde_json::Value = serde_json::from_str(json).context("invalid ruleset JSON")?;
     match v["current_user_can_bypass"].as_str() {
@@ -309,9 +269,6 @@ fn parse_ruleset_bypassable(json: &str) -> Result<bool> {
     }
 }
 
-/// Cached [`gh_viewer_can_bypass`]. Bypass rights depend on the viewer's role
-/// and the base branch's rules, so the answer is cached per base. `None` when
-/// GitHub could not answer, and the box then offers no bypass.
 pub fn cached_viewer_can_bypass(owner: &str, repo: &str, base: &str, number: u64) -> Option<bool> {
     BYPASS_CACHE.get_or_fetch(branch_key(owner, repo, base), || {
         gh_viewer_can_bypass(owner, repo, base, number).ok()
@@ -320,7 +277,6 @@ pub fn cached_viewer_can_bypass(owner: &str, repo: &str, base: &str, number: u64
 
 static BYPASS_CACHE: TtlCache<bool> = TtlCache::new(REPO_SETTINGS_TTL);
 
-/// Recreate `branch` at `sha` — GitHub's "Restore branch" after a merge.
 pub fn gh_restore_remote_branch(owner: &str, repo: &str, branch: &str, sha: &str) -> Result<()> {
     if sha.trim().is_empty() {
         anyhow::bail!("Cannot restore {branch}: the PR head commit is unknown.");
@@ -338,13 +294,10 @@ pub fn gh_restore_remote_branch(owner: &str, repo: &str, branch: &str, sha: &str
     Ok(())
 }
 
-/// Whether `branch` still exists on `owner/repo`. `Err` when GitHub could not
-/// answer, so a network failure is never read as "deleted".
 pub fn gh_remote_branch_exists(owner: &str, repo: &str, branch: &str) -> Result<bool> {
     Ok(gh_remote_branch_tip(owner, repo, branch)?.is_some())
 }
 
-/// Commit `branch` points at, or `None` when GitHub answers 404.
 fn gh_remote_branch_tip(owner: &str, repo: &str, branch: &str) -> Result<Option<String>> {
     let path = format!("repos/{owner}/{repo}/git/ref/heads/{}", encode_ref(branch));
     let output = gh(&["api", &path, "--jq", ".object.sha"])?;
@@ -359,28 +312,17 @@ fn gh_remote_branch_tip(owner: &str, repo: &str, branch: &str) -> Result<Option<
     anyhow::bail!("Failed to look up branch {branch}: {}", stderr.trim())
 }
 
-/// A merged PR's branch rarely changes, but the status loop asks every 30s.
-/// Delete and restore through this module update the entry, so the box
-/// reflects its own actions at once (ADR 0026).
 const BRANCH_EXISTS_TTL: Duration = Duration::from_secs(5 * 60);
 static BRANCH_EXISTS_CACHE: TtlCache<bool> = TtlCache::new(BRANCH_EXISTS_TTL);
 
-/// Owner and repo are case-insensitive on GitHub.
 fn repo_key(owner: &str, repo: &str) -> String {
     format!("{owner}/{repo}").to_ascii_lowercase()
 }
 
-/// Branch names, unlike owner and repo, are case-sensitive.
 fn branch_key(owner: &str, repo: &str, branch: &str) -> String {
     format!("{}/{branch}", repo_key(owner, repo))
 }
 
-/// Cached [`gh_remote_branch_exists`]; `None` when GitHub could not answer.
-///
-/// `deleting_itself`: the repo deletes merged branches, a moment after the
-/// merge. A "present" seen then is likely to turn false soon, so it is kept
-/// only briefly; GitHub skips that delete for a protected branch or the base
-/// of another PR, so it is still kept, rather than asked for every poll.
 pub fn cached_remote_branch_exists(
     owner: &str,
     repo: &str,
@@ -410,8 +352,6 @@ fn is_not_found(stderr: &str) -> bool {
     stderr.contains("HTTP 404") || stderr.contains("Not Found")
 }
 
-/// Percent-encode a branch name for a REST path, keeping `/` so
-/// `feat/x` stays `heads/feat/x`.
 fn encode_ref(branch: &str) -> String {
     let mut out = String::with_capacity(branch.len());
     for b in branch.bytes() {
@@ -431,19 +371,13 @@ pub struct RepoMergeSettings {
     pub squash_merge_allowed: bool,
     pub rebase_merge_allowed: bool,
     pub delete_branch_on_merge: bool,
-    /// Auto-merge is off by default on GitHub; offering it on a repo that has
-    /// not enabled it gives the user a button GitHub refuses.
     pub auto_merge_allowed: bool,
-    /// `ADMIN`, `MAINTAIN`, `WRITE`, `TRIAGE`, `READ`.
     pub viewer_permission: Option<String>,
 }
 
-/// `gh repo view --json` has no `autoMergeAllowed`, so the settings come from
-/// one GraphQL query instead.
 const REPO_SETTINGS_QUERY: &str = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge autoMergeAllowed viewerPermission } }";
 
-/// Parse the GraphQL response for [`REPO_SETTINGS_QUERY`].
 pub fn parse_repo_merge_settings(json: &str) -> Result<RepoMergeSettings> {
     let root: serde_json::Value =
         serde_json::from_str(json).context("invalid repo settings JSON")?;
@@ -475,23 +409,17 @@ pub fn gh_repo_merge_settings(owner: &str, repo: &str) -> Result<RepoMergeSettin
     parse_repo_merge_settings(&out)
 }
 
-/// Repo settings rarely change, and the status loop runs every 30s; one
-/// query per repo per TTL keeps it off the rate limit (ADR 0026).
 const REPO_SETTINGS_TTL: Duration = Duration::from_secs(15 * 60);
 static REPO_SETTINGS_CACHE: TtlCache<RepoMergeSettings> = TtlCache::new(REPO_SETTINGS_TTL);
 
-/// Cached [`gh_repo_merge_settings`].
 pub fn cached_repo_merge_settings(owner: &str, repo: &str) -> Option<RepoMergeSettings> {
     REPO_SETTINGS_CACHE.get_or_fetch(repo_key(owner, repo), || {
         gh_repo_merge_settings(owner, repo).ok()
     })
 }
 
-/// Per-key cache of `gh` answers. A failed lookup (`None`) is not stored, so
-/// the next status refresh asks again.
 struct TtlCache<V> {
     ttl: Duration,
-    /// Each entry carries its own expiry, so one entry can live shorter.
     entries: OnceLock<Mutex<HashMap<String, (Instant, V)>>>,
 }
 
@@ -540,7 +468,6 @@ fn gh<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Result<Output> {
         .map_err(crate::github::gh_spawn_context)
 }
 
-/// Run `gh`, returning stdout, or failing with `what` and gh's stderr.
 fn gh_ok<S: AsRef<std::ffi::OsStr>>(args: &[S], what: &str) -> Result<String> {
     let output = gh(args)?;
     if !output.status.success() {
@@ -550,8 +477,6 @@ fn gh_ok<S: AsRef<std::ffi::OsStr>>(args: &[S], what: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// `gh api graphql` with string variables (`-f`, so a numeric repo name stays
-/// a string) and typed ones (`-F`, for `Int!`).
 fn graphql(
     query: &str,
     strings: &[(&str, &str)],

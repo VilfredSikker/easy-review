@@ -1,5 +1,3 @@
-//! Shared provider/model invocation and artifact contracts for app-launched AI.
-
 use crate::ai::{
     ErChecklist, ErGitHubComments, ErOrder, ErQuestions, ErReview, ErTour, ExpertReview,
     ProfessorReview, TriageReview,
@@ -155,7 +153,6 @@ pub struct AgentInvocation {
     pub work_dir: String,
     pub family: CliFamily,
     pub output_protocol: OutputProtocol,
-    /// Extra process environment (e.g. OpenCode managed-storage permissions).
     pub env: Vec<(String, String)>,
 }
 
@@ -398,7 +395,6 @@ pub fn build_argv(invocation: &AgentInvocation, prompt: AgentPrompt<'_>) -> Vec<
     args
 }
 
-/// The trimmed, non-empty text blocks of one `stream-json` assistant event, in order.
 pub(crate) fn assistant_text_blocks(
     event: &serde_json::Value,
 ) -> impl Iterator<Item = String> + '_ {
@@ -728,20 +724,6 @@ mod tests {
         std::fs::write(dir.join("summary.md"), "Review summary").unwrap();
     }
 
-    /// Is this module actually equivalent to the live paths that duplicate it?
-    ///
-    /// Phase 4 of `docs/plans/plan-agent-runner-and-cpu-audit.md` asks whether
-    /// to wire this module into the spawn paths or delete it, and says 1339
-    /// lines of dead code are the cost of not deciding. The decision needs one
-    /// fact nobody has: whether it resolves the *same* invocation the live path
-    /// does. This is that check, against card AI — the closest analogue, since
-    /// both end up at a read-only provider CLI.
-    ///
-    /// A failing assertion here is a finding, not a broken test: it means the
-    /// two have drifted, and deleting this module would delete behaviour.
-    /// Both paths with no hub provider configured — the legacy `[agent]`
-    /// fallback. The happy path agreeing says nothing about this one, and this
-    /// is the branch where a delegation would silently change behaviour.
     #[test]
     fn what_the_runtime_resolves_versus_card_ai_with_no_hub_provider() {
         let mut config = ErConfig::default();
