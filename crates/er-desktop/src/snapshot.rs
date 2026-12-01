@@ -37,23 +37,12 @@ fn load_ui_annotations_cached(comments_dir: &str) -> Vec<er_engine::ai::UiAnnota
         }
     }
     let anns = er_engine::ai::load_ui_annotations(comments_dir);
-    // Bounded: one entry per comments_dir; drop everything if it somehow grows.
     if cache.len() > 64 {
         cache.clear();
     }
     cache.insert(comments_dir.to_string(), (key, anns.clone()));
     anns
 }
-
-// ── Differential snapshots ──────────────────────────────────────────────────
-//
-// Hunk lines dominate snapshot payloads. The backend remembers, per visible
-// file path, the `delta_key` of the hunk content most recently delivered to
-// the frontend; when a later snapshot would resend identical content the
-// hunks are omitted (`FileSnapshot.hunks_omitted = true`) and the frontend
-// splices in the hunks it already holds (keyed by the same `delta_key`). If
-// the frontend can't match the key it downgrades the file to a lazy stub and
-// re-fetches via `request_file_content` — the protocol self-heals.
 
 /// Cap of remembered views. Matches the frontend tab snapshot cache.
 const SENT_FILES_VIEW_CAP: usize = 8;
@@ -172,10 +161,6 @@ pub struct OptimisticView {
 
 pub fn optimistic_view_matches(app: &App, expected: &OptimisticView) -> bool {
     let tab = app.tab();
-    // The frontend reads `branch` from the active `TabSummary`, which carries
-    // `local_branch_view` only (empty on a working tab). Falling back to
-    // `current_branch` here made every working-tab write look like a switched
-    // view: the write was skipped and the painted comment vanished.
     let branch = tab.local_branch_view.as_deref().unwrap_or("");
     app.active_tab == expected.active_tab
         && tab.repo_root == expected.repo_root
@@ -212,12 +197,6 @@ fn snapshot_view_token(app: &App, tab: &TabState, mode: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     app.active_tab.hash(&mut h);
     tab.repo_root.hash(&mut h);
-    // Tour mode displays the source view's diff — the same files, hunks, and
-    // per-file delta_keys (the pillar arrangement is carried by the `tour`
-    // snapshot field, not by the hunks). Share the source view's token so
-    // Guide↔Diff toggles reuse the differential map instead of clearing it
-    // and resending every hunk (a full ~200–400 ms snapshot + large IPC
-    // payload on big PRs).
     let mode = match mode {
         "tour" => {
             if tab.tour_context_is_pr() {
@@ -237,8 +216,6 @@ fn snapshot_view_token(app: &App, tab: &TabState, mode: &str) -> u64 {
     tab.show_unreviewed_only.hash(&mut h);
     h.finish()
 }
-
-// ── Wire types ──────────────────────────────────────────────────────────────
 
 /// Full arena run + projections (`arena_get` / `arena_override`).
 pub type ArenaRunSnapshotWire = ArenaRunSnapshot;
@@ -906,7 +883,6 @@ fn local_branch_divergence_for(
             er_engine::git::diff_shortstat(root, false).0
         }
     });
-    // Resolved so the cache key moves with a new commit or a checkout.
     let ahead = er_engine::github::rev_parse_oid(root, "HEAD")
         .and_then(|head| commits_behind_cached(root, pr_head, &head));
     Some(LocalBranchDivergenceSnapshot {
@@ -1051,7 +1027,7 @@ pub struct UiAnnotationSnapshot {
 pub struct TabSummary {
     pub idx: usize,
     pub label: String,
-    pub kind: String, // "working" | "local_branch" | "remote_pr"
+    pub kind: String,
     pub branch: Option<String>,
     pub pr_number: Option<u64>,
     /// The repo (owner/repo slug) this tab actually views — may differ from
@@ -1222,8 +1198,6 @@ pub fn resolve_context_identity(
         github.map(|g| g.head_ref.as_str()).unwrap_or(""),
         cached_pr.map(|p| p.head_ref.as_str()).unwrap_or(""),
     ]);
-    // A base pinned under `refs/er/` (a deleted branch's commit) is not a name
-    // to show; the PR still carries the branch name.
     let tab_base = if er_engine::github::is_pinned_pr_base(&tab.base_branch) {
         ""
     } else {
@@ -1271,7 +1245,6 @@ pub fn resolve_github_status_key(
     tab: &TabState,
     pr_cache: &HashMap<String, Vec<PrInfo>>,
 ) -> Option<(String, String, u64)> {
-    // 1. Remote PR: slug + number directly.
     if let (Some(slug), Some(number)) = (tab.remote_repo.as_ref(), tab.pr_number) {
         return slug
             .split_once('/')
@@ -1283,11 +1256,6 @@ pub fn resolve_github_status_key(
         .as_deref()
         .unwrap_or(&tab.current_branch);
 
-    // 2. Local PR tab: trust the tab's own pr_number; only resolve the slug.
-    //    When the tab knows its own remote (local PR tabs resolve it from the
-    //    repo's git remote), restrict the slug search to that repo — otherwise
-    //    a PR number that exists in several repos (e.g. #73 in both easy-review
-    //    and design-system) matches an arbitrary repo's PR.
     if let Some(number) = tab.pr_number {
         let matches = |slug: &str, prs: &[PrInfo]| {
             let in_repo = tab
@@ -1317,11 +1285,6 @@ pub fn resolve_github_status_key(
             });
     }
 
-    // 3. Plain branch / working tab: match by head_ref, preferring an OPEN PR.
-    //    When the tab knows its own remote (branch tabs resolve it from the
-    //    repo's git remote), restrict the match to that repo — otherwise a
-    //    branch name that exists in several repos matches an arbitrary PR in
-    //    the wrong one.
     pr_cache
         .iter()
         .filter(|(slug, _)| {
@@ -1446,7 +1409,7 @@ pub struct LineSnapshot {
 #[derive(Debug, Clone, Serialize)]
 pub struct ThreadSnapshot {
     pub id: String,
-    pub kind: String, // "comment" | "question" | "note"
+    pub kind: String,
     pub file: String,
     pub line: usize,
     /// Inclusive end line when the thread spans multiple diff lines (`None` = single line).
@@ -1455,7 +1418,7 @@ pub struct ThreadSnapshot {
     /// Review side for range matching: "LEFT" | "RIGHT".
     #[serde(default = "default_thread_side")]
     pub side: String,
-    pub source: String, // "local" | "github"
+    pub source: String,
     pub synced: bool,
     pub stale: bool,
     pub resolved: bool,
@@ -1469,7 +1432,7 @@ pub struct ThreadSnapshot {
 pub struct ThreadMessage {
     pub id: String,
     pub author: String,
-    pub kind: String, // "you" | "human" | "ai"
+    pub kind: String,
     pub timestamp: String,
     pub body_markdown: String,
     #[serde(default)]
@@ -1518,7 +1481,7 @@ pub struct FlatFinding {
     pub file: String,
     pub line: Option<usize>,
     pub hunk_index: Option<usize>,
-    pub severity: String, // "high" | "med" | "low"
+    pub severity: String,
     /// The producer's own grade, which an arbiter pass may have replaced.
     #[serde(default)]
     pub confidence: String,
@@ -2049,8 +2012,6 @@ fn snapshot_stack_state(eligible: bool, state: &StackState) -> Option<StackSnaps
     };
 
     match info {
-        // A definitive "no stack here" hides the control; a *failed* lookup
-        // keeps it so the user can retry (the command also logs it).
         er_engine::gh_stack::StackInfo::Unavailable(reason) => Some(StackSnapshot {
             trunk: String::new(),
             layers: Vec::new(),
@@ -2086,7 +2047,6 @@ fn snapshot_stack_state(eligible: bool, state: &StackState) -> Option<StackSnaps
                     needs_rebase: entry.needs_rebase,
                 })
                 .collect(),
-            // 1-based counted from the top of the stack: the badge reads `2 / 4`.
             position: stack
                 .entries
                 .iter()
@@ -2127,8 +2087,6 @@ pub struct WorktreeSnapshot {
     #[serde(default)]
     pub remote: Option<String>,
 }
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
 
 fn default_thread_side() -> String {
     "RIGHT".to_string()
@@ -2326,9 +2284,6 @@ fn build_replies(
 
     replies.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
 
-    // Append synthetic "…thinking" reply when an ask_ai subprocess is in
-    // flight for this thread. Injected after the sort so it always renders at
-    // the bottom regardless of timestamps.
     let in_flight = pending.and_then(|pmap| pmap.lock().ok()?.get(root.id()).copied());
     if let Some(reply) = in_flight {
         replies.push(ThreadMessage {
@@ -2348,8 +2303,6 @@ fn build_replies(
 
     replies
 }
-
-// ── Builder ──────────────────────────────────────────────────────────────────
 
 pub type PrCache = Arc<Mutex<HashMap<String, Vec<PrInfo>>>>;
 pub type GhUser = Arc<Mutex<Option<String>>>;
@@ -2461,15 +2414,13 @@ fn refresh_meta_cache_filtered(
             )
         })
         .collect();
-    let _ = active_root; // active_root is unused now that ProjectMeta drops worktrees.
+    let _ = active_root;
     if let Ok(mut g) = cache.lock() {
         if only_project_id.is_some() {
-            // Partial update — merge into the existing cache.
             for (id, meta) in updates {
                 g.insert(id, meta);
             }
         } else {
-            // Full sweep — replace, so deleted projects drop out.
             let mut next: HashMap<String, ProjectMeta> = HashMap::new();
             for (id, meta) in updates {
                 next.insert(id, meta);
@@ -2523,10 +2474,6 @@ pub fn pr_cache_fingerprint(
 
     let mut h = DefaultHasher::new();
     if let Some(cache) = pr_cache.and_then(|m| m.lock().ok()) {
-        // Fold each PR's head_oid into the fingerprint so a head change alone
-        // forces a snapshot recompute (the stale pill compares against head_oid).
-        // Without it, a push that keeps the PR count constant is masked until an
-        // unrelated desktop_revision bump — a fragile coupling.
         let mut entries: Vec<PrFingerprintEntry<'_>> = cache
             .iter()
             .map(|(k, v)| {
@@ -2667,10 +2614,6 @@ fn build_file_snapshot_with_keys(
         finding_count,
         comment_count,
         question_count,
-        // `adds + dels > 0` excludes the terminal-empty case: a pure rename /
-        // mode-only / binary change has no +/- lines, so it can never yield
-        // hunks. Without the guard such files report as stubs forever and the
-        // desktop spins on "Loading content…" with nothing left to fetch.
         is_lazy_stub: (tab.lazy_mode && f.hunks.is_empty() && !f.compacted && f.adds + f.dels > 0)
             || budget_omitted,
         hunks,
@@ -2694,9 +2637,6 @@ fn build_file_snapshot_with_keys(
 /// there (the pillar nav renders in Tour mode only).
 fn build_tour_snapshot(tab: &TabState) -> TourSnapshot {
     let scope = tour_scope(tab);
-    // A view with no tour still has a source: the Tour page's empty state and
-    // every "leave Tour" path return to the diff `scope` names, so an empty
-    // scope would send a PR view back to the local branch.
     let Some(tour) = tab.ai.tour.as_ref().filter(|t| !t.pillars.is_empty()) else {
         return TourSnapshot {
             scope,
@@ -2723,8 +2663,6 @@ fn build_tour_snapshot(tab: &TabState) -> TourSnapshot {
             })
             .collect(),
     };
-    // A pillar's review progress counts each primary file plus its co-located
-    // related files (they are real diff files the reviewer steps through).
     let count_reviewed = |files: &[TourFileRef]| {
         files
             .iter()
@@ -2738,10 +2676,6 @@ fn build_tour_snapshot(tab: &TabState) -> TourSnapshot {
     let mut pillars: Vec<PillarSnapshot> = Vec::new();
 
     if branch_scope {
-        // Filter to files actually in the diff; dedup so a file shows once.
-        // This per-pillar primary+related assignment with a global `seen` is the
-        // same ownership rule as `ErTour::pillar_ownership` (which bulk-review
-        // uses via `pillar_file_paths`) — keep the two in sync.
         let diff_paths: std::collections::HashSet<&str> =
             tab.files.iter().map(|f| f.path.as_str()).collect();
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2751,9 +2685,6 @@ fn build_tour_snapshot(tab: &TabState) -> TourSnapshot {
                 if !diff_paths.contains(f.path.as_str()) || !seen.insert(f.path.clone()) {
                     continue;
                 }
-                // Keep only related files present in the diff and not already
-                // shown elsewhere; mark them seen so they don't also land in a
-                // later pillar or the "Other changes" bucket.
                 let related: Vec<RelatedFileRef> = f
                     .related
                     .iter()
@@ -2764,8 +2695,6 @@ fn build_tour_snapshot(tab: &TabState) -> TourSnapshot {
                         reason: r.reason.clone(),
                     })
                     .collect();
-                // Reuse `make_file` for the field copy, then swap in the
-                // diff-filtered/deduped related set (single construction site).
                 files.push(TourFileRef {
                     related,
                     ..make_file(f)
@@ -2788,7 +2717,6 @@ fn build_tour_snapshot(tab: &TabState) -> TourSnapshot {
                 total_count,
             });
         }
-        // Trailing "Other changes" pillar for diff files no pillar referenced.
         let other: Vec<TourFileRef> = tab
             .files
             .iter()
@@ -2816,10 +2744,6 @@ fn build_tour_snapshot(tab: &TabState) -> TourSnapshot {
             });
         }
     } else {
-        // Unstaged/Staged/History show a different diff than the branch tour, so
-        // the tour's related metadata can't be validated against it. Drop related
-        // here (only `available`/pillar-count is consumed in these modes) so
-        // `count_total` isn't inflated by files absent from the visible diff.
         for p in tour.ordered_pillars() {
             let files: Vec<TourFileRef> = p
                 .files
@@ -2847,9 +2771,6 @@ fn build_tour_snapshot(tab: &TabState) -> TourSnapshot {
 
     TourSnapshot {
         available: true,
-        // Staleness is computed per-context in `reload_ai_state` (`tour_stale_for`);
-        // `scope` tells the frontend which guide (branch vs PR) is showing so the Guide
-        // tab is context-aware and the Diff toggle returns to the right diff.
         fresh: !tab.ai.tour_stale,
         scope,
         title: tour.title.clone(),
@@ -2888,11 +2809,8 @@ pub(crate) fn other_bucket_dir(tab: &TabState) -> Option<(&'static str, String)>
     let (view, dir) = if on_pr {
         ("branch", tab.branch_bucket_er_dir()?)
     } else {
-        // A PR tab's GitHub comments live in its PR bucket, so this is that
-        // bucket's directory; the engine keeps the bare PR-bucket path private.
         ("pr", tab.github_comments_dir())
     };
-    // Repo-local storage (`ER_REPO_LOCAL`) has one bucket for every view.
     (dir != tab.er_dir()).then_some((view, dir))
 }
 
@@ -2918,9 +2836,6 @@ impl OtherBucketFacts {
     }
 
     fn read_with_arbiter(dir: &str, overlay: Option<&[u8]>) -> Self {
-        // Loaded as of the bucket's own generation, so the loader merges the
-        // expert and professor sidecars its own view would. Freshness against
-        // the active view is judged in `summarize_other_bucket`.
         let ai = er_engine::ai::load_ai_state_with_arbiter(
             dir,
             &bucket_generation_hash(dir),
@@ -2976,8 +2891,6 @@ fn summarize_other_bucket(
     active_hashes: &[&str],
 ) -> OtherBucketSnapshot {
     let matches = |hash: &str| !hash.is_empty() && active_hashes.contains(&hash);
-    // The tour on screen came from there when it is that same file: the hash
-    // alone could match a tour generated separately in each bucket.
     let tour_shared = match (&other.tour, shown_tour) {
         (Some((hash, created, _)), Some(shown)) => {
             *hash == shown.diff_hash && *created == shown.created_at
@@ -3136,9 +3049,6 @@ fn build_snapshot_inner(
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(SNAPSHOT_DIFF_LINE_BUDGET);
-    // Differential snapshots: lock the sent-files map for the duration of the
-    // file loop. History mode rebuilds files per commit selection — skip
-    // omission there (per-commit diffs are small anyway).
     let mut sent_guard = if chrome_only || matches!(tab.mode, DiffMode::History) {
         None
     } else {
@@ -3156,9 +3066,6 @@ fn build_snapshot_inner(
             .map(|(source_index, f)| {
                 let source_index = *source_index;
 
-                // Omit hunks when the frontend already holds this exact
-                // content. Omitted files don't consume the line budget, so
-                // the budget only throttles *changed* files.
                 if let Some(guard) = sent_guard.as_mut() {
                     if !f.compacted && !f.hunks.is_empty() {
                         let lines_key = file_lines_key(f);
@@ -3193,7 +3100,6 @@ fn build_snapshot_inner(
                 if let Some(guard) = sent_guard.as_mut() {
                     let token = snapshot_view_token(app, tab, mode);
                     let keys = guard.activate(token);
-                    // Track only paths the frontend now holds full hunks for.
                     if include_hunks && !snap.hunks.is_empty() {
                         if let Ok(key) = u64::from_str_radix(&snap.delta_key, 16) {
                             keys.insert(snap.path.clone(), key);
@@ -3207,8 +3113,6 @@ fn build_snapshot_inner(
             .collect()
     };
 
-    // Translate backend selection (index into active diff files) into a
-    // visible-list index. If the selected file is filtered out, fall back to 0.
     let selected_file = visible
         .iter()
         .position(|(idx, _)| *idx == active_selected)
@@ -3216,8 +3120,6 @@ fn build_snapshot_inner(
 
     let filter_suggestions: Vec<FilterSuggestionSnapshot> = {
         use er_engine::app::filter::FILTER_PRESETS;
-        // One `kind:` entry per kind the diff has, counted with the repo's
-        // overrides so the number matches what the filter will show.
         let mut out: Vec<FilterSuggestionSnapshot> = tab
             .kind_file_counts()
             .into_iter()
@@ -3299,7 +3201,6 @@ fn build_snapshot_inner(
                 repo_root: t.repo_root.clone(),
                 is_active: i == active_tab,
                 change_token: t.branch_diff_hash.clone(),
-                // The active tab's flag is overwritten from `diff_stale` below.
                 stale: i != active_tab && pr_tab_is_stale(t, pr_cache_guard.as_deref()),
             }
         })
@@ -3312,9 +3213,6 @@ fn build_snapshot_inner(
         Some(tab.filter_expr.clone())
     };
 
-    // Browser-view UI annotations — read from the active tab's comments_dir
-    // (mtime-cached: build_snapshot runs on every poll, and the annotations
-    // file rarely changes; saves a disk read + JSON parse per poll).
     let ui_annotations: Vec<UiAnnotationSnapshot> = if chrome_only {
         Vec::new()
     } else {
@@ -3341,12 +3239,6 @@ fn build_snapshot_inner(
             .collect()
     };
 
-    // Resolve the active tab's GitHub status from the cache. The key prefers the
-    // tab's own PR number for PR tabs (remote or local) and only falls back to a
-    // head_ref match for plain branch/working tabs — see `resolve_github_status_key`.
-    // Matching purely by head_ref would let a branch with two open PRs show
-    // an arbitrary one, so a freshly opened PR's Branch card could display a
-    // different PR entirely.
     let github = pr_cache
         .and_then(|pc| pc.lock().ok())
         .and_then(|cache| resolve_github_status_key(tab, &cache))
@@ -3368,10 +3260,6 @@ fn build_snapshot_inner(
         resolve_context_identity(tab, github.as_ref(), cached)
     };
 
-    // Detected PR number for the active branch — taken straight from the PR-list
-    // cache (the same branch→PR match the sidebar badge uses). Unlike `github`,
-    // this does NOT require a gh-status fetch to have run, so the Local|PR Diff
-    // toggle is reliable instead of timing-dependent.
     let detected_pr_number: Option<u64> = if let Some(n) = tab.pr_number {
         Some(n)
     } else if tab.is_remote() {
@@ -3391,28 +3279,14 @@ fn build_snapshot_inner(
         })
     };
 
-    // Freshness check for the active diff. Cheap: PR case reads the already-fresh
-    // PR-list cache (gh pr list, 10-min cadence); branch case reads a background
-    // ls-remote cache + a local `git rev-parse`. Never fetches here. Any unknown
-    // oid yields None (we don't guess), so the pill never wedges "stale".
     let cached_pr_head = {
         let guard = pr_cache.and_then(|pc| pc.lock().ok());
         tab_pr_head_oid(tab, detected_pr_number, guard.as_deref())
     };
     let diff_stale: Option<DiffStaleSnapshot> = {
-        // Fire whenever the tab represents a PR — including a local PR tab
-        // switched to Branch view (via set_mode), which matches neither
-        // `DiffMode::PrDiff` nor the `shows_branch_base_diff` fallback below
-        // (that one requires `pr_number.is_none()`), so its pill would otherwise
-        // be silently gated out.
         let pr_showing =
             tab.pr_number.is_some() || tab.is_remote() || matches!(tab.mode, DiffMode::PrDiff);
         if pr_showing {
-            // PR case (FREE): compare the head_oid the open diff was computed
-            // against to the latest head_oid carried by the PR-list cache.
-            // `tab_pr_head_oid` prefers the tab's own PR number —
-            // `detected_pr_number` is None for remote PR tabs, so keying off it
-            // alone would never light their pill.
             compute_oid_staleness(
                 cached_pr_head.as_deref(),
                 tab.last_diff_head_oid.as_deref(),
@@ -3420,12 +3294,6 @@ fn build_snapshot_inner(
                 "PR head updated on origin — Sync to refresh",
             )
         } else if tab.shows_branch_base_diff() {
-            // Branch case (main checkout or read-only branch view): compare the
-            // background-probed remote tip of the base branch to the oid the diff's
-            // actual base ref currently points at. We resolve `tab.base_branch`
-            // directly (not a hardcoded `origin/<base>`) because the main checkout
-            // may diff against a local `main` — comparing that local ref to origin's
-            // tip is exactly the "behind main" signal.
             let base_short = tab.base_branch.trim_start_matches("origin/");
             let key = format!("{}\u{0}{}", tab.repo_root, base_short);
             let latest = branch_base_remote_oid
@@ -3442,7 +3310,6 @@ fn build_snapshot_inner(
             None
         }
     };
-    // A remote PR tab has no clone to count in.
     let diff_stale = diff_stale.map(|mut stale| {
         if !tab.is_remote() {
             stale.commits_behind =
@@ -3454,9 +3321,6 @@ fn build_snapshot_inner(
         summary.stale = diff_stale.is_some();
     }
 
-    // Per-scope +/- counters for the scope selector. Only meaningful for a live
-    // local checkout (working tree or checked-out branch view); skipped on remote
-    // PR tabs, read-only branch views, and chrome-only rebuilds.
     let (unstaged_stat, staged_stat) = if !chrome_only
         && !tab.is_remote()
         && (tab.local_branch_view.is_none() || tab.local_branch_checkout_root.is_some())
@@ -3707,9 +3571,6 @@ fn build_commits_snapshot(tab: &TabState) -> Vec<CommitSummary> {
 
     let log_root = tab.commit_log_root();
 
-    // The same rule `TabState::set_mode` uses to seed History from
-    // `pr_commits`: on a PR review tab the list is GitHub's in either mode, and
-    // a commit GitHub lists is pushed by definition.
     let listed_by_github =
         tab.pr_number.is_some() && (tab.history.is_none() || tab.local_branch_view.is_some());
 
@@ -3718,16 +3579,10 @@ fn build_commits_snapshot(tab: &TabState) -> Vec<CommitSummary> {
     } else if tab.pr_number.is_some() {
         tab.pr_commits.iter().take(LIMIT).cloned().collect()
     } else {
-        // Log the VIEWED branch's commits (base..branch), not base..HEAD — when
-        // the branch isn't the checked-out HEAD of log_root, base..HEAD logs the
-        // wrong branch (e.g. main). The branch ref resolves in the main clone too.
-        // Matches the source History mode uses so clicking a commit resolves it.
         let head_ref = tab.commit_head_ref();
         let ranged = er_engine::git::git_log_range(&tab.base_branch, head_ref, log_root, LIMIT, 0)
             .unwrap_or_default();
         if ranged.is_empty() {
-            // On the base branch itself `base..HEAD` is empty — fall back to
-            // recent HEAD history so the commit scroller still shows something.
             er_engine::git::git_log_head(log_root, LIMIT).unwrap_or_default()
         } else {
             ranged
@@ -3745,8 +3600,6 @@ fn build_commits_snapshot(tab: &TabState) -> Vec<CommitSummary> {
             shas: raw.iter().map(|c| c.hash.clone()).collect(),
         };
         commit_meta_cached(key, || {
-            // A local PR tab's GitHub listing has no diffstat; read it from the
-            // object DB when the head was fetched, and leave it unknown otherwise.
             let missing: Vec<&str> = raw
                 .iter()
                 .filter(|c| !c.diffstat_known)
@@ -3756,8 +3609,6 @@ fn build_commits_snapshot(tab: &TabState) -> Vec<CommitSummary> {
             let unpushed = if listed_by_github {
                 std::collections::HashSet::new()
             } else {
-                // A local PR tab's fetched head counts as pushed even when it
-                // lives outside refs/remotes (a fork's PR).
                 let pushed_refs: Vec<&str> = tab.pr_head_ref.as_deref().into_iter().collect();
                 er_engine::git::git_unpushed_shas(
                     log_root,
@@ -3866,11 +3717,7 @@ fn build_agent_commands(app: &App, tab: &TabState) -> Vec<AgentCommandSnapshot> 
         })
         .collect();
 
-    // Merge in app-level background tasks targeting this tab so existing
-    // per-tab UI (status badges, agent-output card) keeps working.
     for task in app.background_tasks_for_tab(tab) {
-        // Skip if a tab-local entry with the same name already exists
-        // (avoids duplicate "review" badges if the user runs both layers).
         if out.iter().any(|c| c.name == task.kind) {
             continue;
         }
@@ -3957,8 +3804,6 @@ fn worktrees_meta_cached(
         if let Some(idx) = guard.iter().position(|(cached_key, computed_at, _)| {
             *cached_key == key && computed_at.elapsed() < WORKTREES_META_TTL
         }) {
-            // Move to the back so the cap drops the least recently used entry,
-            // not merely the oldest.
             let entry = guard.remove(idx);
             let value = entry.2.clone();
             guard.push(entry);
@@ -3989,16 +3834,6 @@ fn worktrees_list_and_key(
         for wt in &wts {
             wt.path.hash(&mut h);
             wt.branch.hash(&mut h);
-            // The tip, not only the branch name. `is_merged` compares tips, so
-            // without this a commit or a rebase moves the answer while path and
-            // branch stay put, and nothing in the key changes.
-            //
-            // Free: the oid arrives in the same `git worktree list --porcelain`
-            // output this function already runs. The base branch's own tip is
-            // deliberately NOT probed here — that would need a `rev-parse` on
-            // every build (this block runs before the cache check, so per build
-            // and not per miss) to save a miss that costs less than the probe.
-            // Base drift stays on the TTL floor.
             wt.head.hash(&mut h);
         }
         h.finish()
@@ -4058,8 +3893,6 @@ pub fn kick_worktrees_warm(repo_root: &str, base_branch: &str) {
     if repo_root.is_empty() {
         return;
     }
-    // Comfortably inside the TTL, so the active pair's entry never expires —
-    // the timer is then only reachable by a pair nobody is looking at.
     const WARM_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
     let age = WORKTREES_META_CACHE.lock().ok().and_then(|g| {
         g.iter()
@@ -4076,7 +3909,7 @@ pub fn kick_worktrees_warm(repo_root: &str, base_branch: &str) {
             return;
         };
         if g.as_ref() == Some(&pair) {
-            return; // a warm for this pair is already running
+            return;
         }
         *g = Some(pair.clone());
     }
@@ -4136,8 +3969,6 @@ fn merged_into_base(repo_root: &str, base_branch: &str) -> std::collections::Has
             "branch",
             "--merged",
             base_branch,
-            // `--format` drops the `* `/`+ ` prefixes `git branch` adds for the
-            // current and worktree branches, so the output is bare names.
             "--format=%(refname:short)",
         ])
         .current_dir(repo_root)
@@ -4204,7 +4035,6 @@ fn build_tracked_branches(
 
     let merged = merged_branches(repo_root, base_branch, worktrees.len());
 
-    // Build the full list first, then filter to the curated set (tracked ∪ {current}).
     let all: Vec<BranchInfo> = text
         .lines()
         .filter_map(|line| {
@@ -4241,8 +4071,6 @@ fn build_tracked_branches(
     let dismissed_set: std::collections::HashSet<&str> =
         dismissed.iter().map(|s| s.as_str()).collect();
 
-    // Visibility set: {current} ∪ tracked ∪ {branches with an active worktree},
-    // minus dismissed (current branch is always shown).
     let mut visible: Vec<BranchInfo> = Vec::new();
     let mut seen = std::collections::HashSet::<String>::new();
 
@@ -4424,10 +4252,6 @@ fn build_projects(
     meta_cache: Option<&MetaCache>,
     gh_user: Option<&GhUser>,
 ) -> Vec<ProjectSnapshot> {
-    // Cache layer: the per-project iteration in build_projects_from_file
-    // dominates the snapshot cost on machines with several projects (full
-    // clones of pr_cache + meta_cache). We avoid paying it twice when the
-    // inputs are unchanged between consecutive snapshots.
     let key = build_projects_cache_key(tab, pr_cache, pr_cache_fetched_at, meta_cache, gh_user);
     if let Some(cached) = projects_cache_lookup(&key) {
         return cached;
@@ -4474,9 +4298,6 @@ fn build_projects_cache_key(
         .map(|d| d.as_nanos())
         .unwrap_or(0);
 
-    // pr_cache fingerprint: combine remote names, len per remote, and last
-    // fetched timestamps. Any fetch bumps the timestamp, so this catches all
-    // mutations without needing a separate revision counter.
     let mut h = DefaultHasher::new();
     if let Some(cache) = pr_cache.and_then(|m| m.lock().ok()) {
         let mut entries: Vec<(&String, usize)> = cache.iter().map(|(k, v)| (k, v.len())).collect();
@@ -4496,8 +4317,6 @@ fn build_projects_cache_key(
     }
     let pr_cache_fingerprint = h.finish();
 
-    // meta_cache fingerprint: project id + branch counts. Branch list changes
-    // bump the count or the current_branch string; both included.
     let mut h = DefaultHasher::new();
     if let Some(meta) = meta_cache.and_then(|m| m.lock().ok()) {
         let mut entries: Vec<(&String, &ProjectMeta)> = meta.iter().collect();
@@ -4565,16 +4384,12 @@ fn build_projects_from_file(
         .and_then(|m| m.lock().ok().map(|g| g.clone()))
         .unwrap_or_default();
 
-    // Snapshot the meta cache once, then drop the lock immediately.
     let meta_map: HashMap<String, ProjectMeta> = meta_cache
         .and_then(|m| m.lock().ok().map(|g| g.clone()))
         .unwrap_or_default();
 
     let me: Option<String> = gh_user.and_then(|g| g.lock().ok().and_then(|v| v.clone()));
 
-    // The branch the user is currently viewing — for read-only tabs this is the
-    // local_branch_view; otherwise the working tree's HEAD. Drives the "active"
-    // dot in the sidebar so it tracks the tab, not the working tree.
     let viewed_branch: String = tab
         .local_branch_view
         .clone()
@@ -4597,8 +4412,6 @@ fn build_projects_from_file(
                 meta_map.get(&p.id).cloned().unwrap_or_default()
             };
 
-            // For the active project, recompute is_current per branch using the
-            // viewed branch instead of the worktree's HEAD.
             if is_active {
                 for b in meta.local_branches.iter_mut() {
                     b.is_current = b.name == viewed_branch;
@@ -4628,7 +4441,6 @@ fn build_projects_from_file(
                         .into_iter()
                         .filter(|pr| !p.dismissed_prs.contains(&pr.number))
                         .map(|mut pr| {
-                            // Compute approved_by_me from transient latest_reviewer_states.
                             if let Some(ref login) = me {
                                 pr.approved_by_me = pr
                                     .latest_reviewer_states
@@ -4648,12 +4460,6 @@ fn build_projects_from_file(
                         .cloned()
                         .collect();
 
-                    // "To review" = open PRs not authored by me that I haven't
-                    // already reviewed. Drafts are excluded — they aren't ready
-                    // for review yet. Excluding PRs I've already approved or
-                    // requested changes on keeps the list to what still needs my
-                    // attention (GitHub clears the review request once I review,
-                    // but the PR stays open).
                     let to_review: Vec<PrInfo> = all
                         .iter()
                         .filter(|pr| {
@@ -4686,7 +4492,6 @@ fn build_projects_from_file(
                     (Vec::new(), Vec::new(), Vec::new(), false, None)
                 };
 
-            // Populate pr_number on branches by matching against open PRs.
             let all_open_prs: Vec<&PrInfo> = my_prs
                 .iter()
                 .chain(prs_to_review.iter())
@@ -4748,7 +4553,6 @@ fn detect_current_branch(repo_root: &str) -> String {
 }
 
 fn detect_base_branch(repo_root: &str) -> String {
-    // Cheap fallback: try common defaults
     for candidate in ["main", "master", "develop", "dev"] {
         let out = std::process::Command::new("git")
             .args([
@@ -4794,8 +4598,6 @@ fn build_hunk_threads(
         .iter()
         .enumerate()
         .map(|(hunk_idx, hunk)| {
-            // Header span, not visible line count — folds hide context but the
-            // comment's line_start still sits in the @@ range.
             tab.ai
                 .comments_for_diff_hunk(&file.path, hunk_idx, hunk)
                 .iter()
@@ -4976,7 +4778,6 @@ fn build_ai_snapshot(tab: &TabState, pending: Option<&PendingAiReplies>) -> AiSn
         })
         .unwrap_or(0);
 
-    // Flat thread list for the Branch comments card and the Notes panel
     let threads: Vec<ThreadSnapshot> = {
         let mut result = Vec::new();
         if let Some(qs) = &ai.questions {
@@ -5089,8 +4890,6 @@ fn build_ai_snapshot(tab: &TabState, pending: Option<&PendingAiReplies>) -> AiSn
         result
     };
 
-    // Flat findings list for AiReviewCard. Merge promoted_to from the sibling
-    // `.er/finding-promotions.json` so the UI can show "Promoted to #N".
     let promotions = crate::commands::load_finding_promotions(&tab.er_dir());
     let mut findings: Vec<FlatFinding> = Vec::new();
     let mut resolved_findings: Vec<FlatFinding> = Vec::new();
@@ -5129,8 +4928,6 @@ fn build_ai_snapshot(tab: &TabState, pending: Option<&PendingAiReplies>) -> AiSn
                     kind: "ai".to_string(),
                     timestamp: r.timestamp.clone(),
                     body_markdown: r.text.clone(),
-                    // Tagged where the trail is read, so no reader has to
-                    // recognise a ruling by the sentence the arbiter wrote.
                     origin: if er_engine::ai::is_arbiter_ruling(r) {
                         "arbiter".to_string()
                     } else {
@@ -5200,9 +4997,6 @@ fn build_ai_snapshot(tab: &TabState, pending: Option<&PendingAiReplies>) -> AiSn
         };
         for (path, f) in &projected_findings {
             let built = to_flat(path, f);
-            // Three lists, one mapping: what to draw, what the reader
-            // resolved, and what the arbiter ruled out. The last two stay
-            // out of the first so nothing reading it changes meaning.
             findings.push(built);
         }
         for (path, f) in &projected_resolved_findings {
@@ -5287,8 +5081,6 @@ fn build_ai_snapshot(tab: &TabState, pending: Option<&PendingAiReplies>) -> AiSn
         t
     });
 
-    // Same freshness rule the checklist feeds into `stale_reason` above, sent
-    // per artifact so the card can mark it without parsing the prose.
     let checklist = ai.checklist.as_ref().map(|c| ChecklistSnapshot {
         fresh: c.diff_hash == tab.branch_diff_hash,
         items: c
@@ -5305,9 +5097,6 @@ fn build_ai_snapshot(tab: &TabState, pending: Option<&PendingAiReplies>) -> AiSn
             .collect(),
     });
 
-    // A diagram is fresh when it was generated against the diff it is viewed
-    // with: branch bucket diagrams hash the branch diff, PR bucket diagrams
-    // hash the PR diff (`tab.diff_hash` after a full refresh) — accept either.
     let diagrams = ai
         .diagrams
         .iter()
@@ -5416,8 +5205,6 @@ fn detect_pr_meta(
         .and_then(|rest| rest.strip_suffix("/head"))
         .and_then(|n| n.parse::<u64>().ok());
 
-    // `merged` is already empty when the check is skipped or the base is
-    // unknown — see `merged_branches` — so only the self-compare needs a guard.
     let is_merged = !base.is_empty() && branch != base && merged.contains(branch);
 
     (pr_number.is_some(), pr_number, is_merged)
@@ -5538,15 +5325,11 @@ mod tests {
 
     #[test]
     fn compute_oid_staleness_rules() {
-        // Equal oids → up to date.
         assert!(compute_oid_staleness(Some("abc"), Some("abc"), "base", "m").is_none());
-        // Either side unknown → don't guess.
         assert!(compute_oid_staleness(None, Some("abc"), "base", "m").is_none());
         assert!(compute_oid_staleness(Some("abc"), None, "base", "m").is_none());
-        // Empty strings are treated as unknown.
         assert!(compute_oid_staleness(Some(""), Some("abc"), "base", "m").is_none());
         assert!(compute_oid_staleness(Some("abc"), Some(""), "base", "m").is_none());
-        // Differing non-empty oids → stale, carrying kind + message.
         let stale = compute_oid_staleness(
             Some("newsha"),
             Some("oldsha"),
@@ -5560,11 +5343,9 @@ mod tests {
             "main has new commits on origin — Sync to refresh"
         );
 
-        // PR-head kind threads through unchanged.
         let pr_stale = compute_oid_staleness(Some("head2"), Some("head1"), "pr_head", "msg")
             .expect("differing oids must be stale");
         assert_eq!(pr_stale.kind, "pr_head");
-        // The banner names both commits; latest is the first argument.
         assert_eq!(pr_stale.built_from_oid, "head1");
         assert_eq!(pr_stale.latest_oid, "head2");
         assert_eq!(pr_stale.commits_behind, None);
@@ -5588,8 +5369,6 @@ mod tests {
 
         assert_eq!(commits_behind_cached(&root, &main, &feature), Some(1));
         assert_eq!(commits_behind_cached(&root, &feature, &main), Some(0));
-        // A head pushed since the last fetch is not in the object store: no
-        // count rather than a wrong one.
         let missing = "0123456789abcdef0123456789abcdef01234567";
         assert_eq!(commits_behind_cached(&root, &main, missing), None);
     }
@@ -5615,13 +5394,11 @@ mod tests {
         assert_eq!(div.ahead, Some(1));
         assert_eq!(div.unstaged_files, Some(1));
 
-        // The PR diff view and the tour are not the local branch view.
         tab.mode = DiffMode::PrDiff;
         assert!(local_branch_divergence_for(&tab, &pr_head, Some(&unstaged)).is_none());
         tab.mode = DiffMode::Tour;
         assert!(local_branch_divergence_for(&tab, &pr_head, Some(&unstaged)).is_none());
 
-        // A read-only branch view has no worktree to be ahead or dirty.
         tab.mode = DiffMode::Branch;
         tab.local_branch_view = Some("feature".to_string());
         assert!(local_branch_divergence_for(&tab, &pr_head, Some(&unstaged)).is_none());
@@ -5639,8 +5416,6 @@ mod tests {
         tab.local_branch_view = Some("feature".to_string());
         tab.local_branch_checkout_root = Some(tmp.path().to_string_lossy().to_string());
 
-        // The project root's counters describe another checkout, so they are
-        // not reused.
         let div = local_branch_divergence_for(&tab, &pr_head, Some(&ScopeStat::default()))
             .expect("checked-out branch view");
         assert_eq!(div.ahead, Some(1));
@@ -5651,14 +5426,10 @@ mod tests {
     fn pr_diff_head_oid_is_reported_only_while_the_pr_head_is_on_screen() {
         let mut tab = TabState::new_for_test(vec![]);
         tab.preview_head_oid = Some("abc".into());
-        // A Sync realigns the stale pill's baseline to the PR-list cache; the
-        // merge must still pin the head the diff was actually built from.
         tab.last_diff_head_oid = Some("pr-cache-head".into());
         tab.mode = DiffMode::PrDiff;
         assert_eq!(pr_diff_head_oid(&tab).as_deref(), Some("abc"));
 
-        // Switched to the local branch: the oid is left over from PR Diff and
-        // says nothing about the working tree now on screen.
         tab.mode = DiffMode::Branch;
         assert_eq!(pr_diff_head_oid(&tab), None);
 
@@ -5791,7 +5562,6 @@ mod tests {
         let app = er_engine::app::App::new_for_test(vec![]);
         let mut tab = TabState::new_for_test(vec![]);
 
-        // Guide opened from PR Diff → tour token == pr token.
         tab.mode = DiffMode::PrDiff;
         tab.tour_is_pr = false;
         let pr_token = snapshot_view_token(&app, &tab, "pr");
@@ -5803,8 +5573,6 @@ mod tests {
             "tour from PR Diff must share the pr token"
         );
 
-        // Guide opened from Branch → tour token == branch token, and the
-        // pr/branch tokens differ from each other.
         tab.mode = DiffMode::Branch;
         let branch_token = snapshot_view_token(&app, &tab, "branch");
         tab.mode = DiffMode::Tour;
@@ -5823,7 +5591,6 @@ mod tests {
     #[test]
     fn github_key_prefers_local_pr_number_over_head_ref_collision() {
         let branch = "feature/shell-stores";
-        // One head branch, two OPEN PRs (e.g. targeting different bases).
         let mut cache: HashMap<String, Vec<PrInfo>> = HashMap::new();
         cache.insert(
             "octo/cat".to_string(),
@@ -5849,7 +5616,6 @@ mod tests {
     fn github_key_local_pr_tab_restricts_slug_to_own_remote() {
         let branch = "feat/floating-toolbar-design-system";
         let mut cache: HashMap<String, Vec<PrInfo>> = HashMap::new();
-        // Same PR number in two repos: the tab's own repo and another.
         cache.insert(
             "reshapebiotech/design-system".to_string(),
             vec![pr_with(73, branch, "OPEN")],
@@ -5935,7 +5701,6 @@ mod tests {
         let branch = "feature/x";
         let mut cache: HashMap<String, Vec<PrInfo>> = HashMap::new();
         cache.insert("octo/cat".to_string(), vec![pr_with(11, branch, "OPEN")]);
-        // Same branch name exists in a different repo.
         cache.insert("other/repo".to_string(), vec![pr_with(99, branch, "OPEN")]);
 
         let mut tab = TabState::new_for_test(vec![]);
@@ -6147,18 +5912,13 @@ mod tests {
         let tab = TabState::new_for_test(files);
         let f = &tab.files[0];
 
-        // include_hunks = true: the lazy-load command path delivers the file's
-        // content, so it is no longer a stub.
         let with = build_file_snapshot(0, f, &tab, None, true);
-        // Pin the actual payload: 1 hunk, context + add + context.
         assert_eq!(with.hunks.len(), 1, "fixture has exactly one hunk");
         assert_eq!(with.hunks[0].lines.len(), 3, "context + add + context");
         assert_eq!(with.hunks[0].lines[2].text, "fn baz() {}");
         assert!(!with.is_lazy_stub);
         assert_eq!(with.source_index, 0);
 
-        // include_hunks = false (budget-omitted): hunks must NOT be serialized and
-        // the file must read as a stub so the UI shows a loading state.
         let without = build_file_snapshot(0, f, &tab, None, false);
         assert!(
             without.hunks.is_empty(),
@@ -6204,10 +5964,6 @@ mod tests {
 
     #[test]
     fn lazy_pure_rename_is_not_a_stub_but_unparsed_content_is() {
-        // A `DiffFile` with no hunks and zero +/- lines: a pure rename (or
-        // mode-only / binary change). In lazy mode this must not report as a
-        // stub — parsing it can never yield hunks, so the desktop UI would
-        // spin on "Loading content…" with nothing to fetch.
         let rename = DiffFile {
             path: "lib/components/qc/ReplicateDeviationSection.svelte".to_string(),
             status: FileStatus::Renamed(
@@ -6220,9 +5976,6 @@ mod tests {
             raw_hunk_count: 0,
             similarity: Some(100),
         };
-        // A genuinely-unparsed content file: empty hunks but real +/- counts
-        // from the header scan. This one *must* still read as a stub so the
-        // viewport loader fetches its hunks.
         let unparsed = DiffFile {
             path: "src/big.rs".to_string(),
             status: FileStatus::Modified,
@@ -6317,8 +6070,6 @@ mod tests {
         assert!(commits.is_empty());
     }
 
-    // ── stale-pill gate for PR tabs ──
-
     /// Build an App whose single tab is a local PR (not remote) on the given
     /// mode, with `last_diff_head_oid` set, plus a pr_cache entry for that PR.
     fn pr_tab_app_with_cache(
@@ -6372,7 +6123,6 @@ mod tests {
         assert_eq!(stale.message, "PR head updated on origin — Sync to refresh");
         assert_eq!(stale.built_from_oid, "head1");
         assert_eq!(stale.latest_oid, "head2");
-        // "/tmp/test" is no repository, so there is nothing to count in.
         assert_eq!(stale.commits_behind, None);
     }
 
@@ -6414,7 +6164,6 @@ mod tests {
         );
         assert!(snap.tabs[1].stale, "the PR tab's head moved on origin");
 
-        // The refresh that brings the PR head back in line clears it.
         if let Ok(mut cache) = pr_cache.lock() {
             if let Some(prs) = cache.get_mut("owner/repo") {
                 prs[0].head_oid = "head1".to_string();
@@ -6538,7 +6287,6 @@ mod tests {
     #[test]
     fn pr_tab_no_pill_when_cache_missing_pr() {
         let (app, _) = pr_tab_app_with_cache(42, DiffMode::Branch, Some("head1"), "head2");
-        // pr_cache that only knows a *different* PR number.
         let mut other = minimal_pr_info(99, "other");
         other.head_oid = "headX".to_string();
         let pr_cache: PrCache = Arc::new(Mutex::new(HashMap::from([(
@@ -6548,8 +6296,6 @@ mod tests {
 
         assert!(diff_stale_for(&app, &pr_cache).is_none());
     }
-
-    // ── pr_cache_fingerprint folds in head_oid ──
 
     /// A head_oid change alone (same PR count, same fetch timestamps) must move
     /// the fingerprint so a snapshot recompute fires; hashing only count +
@@ -6577,7 +6323,6 @@ mod tests {
             fp_v1, fp_v2,
             "a head_oid change with constant PR count must change the fingerprint"
         );
-        // Identical caches still fingerprint equal (no spurious churn).
         assert_eq!(fp_v1, pr_cache_fingerprint(Some(&cache_v1), None));
     }
 
@@ -6596,7 +6341,6 @@ mod tests {
         assert_eq!(commits[0].title, "feature commit");
         assert_eq!(commits[0].additions, Some(1));
         assert_eq!(commits[0].deletions, Some(0));
-        // The test repo has no remote, so the branch's own commit is unpushed.
         assert!(commits[0].unpushed);
     }
 
@@ -6629,7 +6373,6 @@ mod tests {
         tab.local_branch_view = Some("feature".to_string());
         tab.pr_commits = vec![
             commit_info(&feature_sha, "feature commit"),
-            // Listed by GitHub but never fetched: stats unknown, not zero.
             commit_info("cccccccccccccccccccccccccccccccccccccccc", "not fetched"),
         ];
 
@@ -6645,8 +6388,6 @@ mod tests {
 
     #[test]
     fn pr_commit_snapshot_in_history_mode_keeps_unknown_stats_unknown() {
-        // History on a PR review tab is seeded from `pr_commits`, whose zeros
-        // mean "not reported" — they must not surface as a real +0 −0.
         let tmp = init_repo_with_feature_commit();
         let feature_sha = run_git(tmp.path(), &["rev-parse", "feature"]);
         let mut tab = TabState::new_with_base_unloaded(
@@ -6675,7 +6416,6 @@ mod tests {
 
     #[test]
     fn pr_commit_snapshot_uses_a_reported_diffstat_without_the_object_db() {
-        // A remote PR tab has no object DB; its GraphQL listing carries the stats.
         let mut tab = TabState::new_for_test(vec![]);
         tab.pr_number = Some(42);
         tab.remote_repo = Some("owner/repo".to_string());
@@ -6712,7 +6452,6 @@ mod tests {
         commit_meta_cached(key(&["a"]), compute);
         commit_meta_cached(key(&["a"]), compute);
         assert_eq!(calls.get(), 1);
-        // A new commit changes the list and misses at once.
         commit_meta_cached(key(&["b", "a"]), compute);
         assert_eq!(calls.get(), 2);
     }
@@ -6873,9 +6612,6 @@ mod tests {
 
     #[test]
     fn precomputed_keys_produce_identical_snapshot() {
-        // The differential omitted-file path passes the keys it hashed for the
-        // delta comparison into the snapshot builder; the result must be byte
-        // identical to a fresh build (same cache_key, delta_key, hunks).
         let files = er_engine::git::parse_diff(DELTA_FIXTURE_DIFF);
         let app = er_engine::app::App::new_for_test(files);
         let tab = app.tab();
@@ -6911,13 +6647,11 @@ mod tests {
         let app = er_engine::app::App::new_for_test(files);
         let sent: SentFilesHandle = Arc::new(Mutex::new(Default::default()));
 
-        // First snapshot sends full hunks.
         let s1 = delta_snap(&app, &sent);
         let f1 = &s1.files[0];
         assert!(!f1.hunks_omitted, "first send must carry hunks");
         assert!(!f1.hunks.is_empty());
 
-        // Unchanged content → hunks omitted, metadata + delta_key still present.
         let s2 = delta_snap(&app, &sent);
         let f2 = &s2.files[0];
         assert!(f2.hunks_omitted, "second send should omit unchanged hunks");
@@ -6937,8 +6671,6 @@ mod tests {
         let s1 = delta_snap(&app, &sent);
         assert!(delta_snap(&app, &sent).files[0].hunks_omitted);
 
-        // Diff content changed → full resend with a new delta_key, and the
-        // per-file cache_key advances (highlights re-run for this file only).
         app.tab_mut().files = er_engine::git::parse_diff(DELTA_FIXTURE_DIFF_V2);
         let s3 = delta_snap(&app, &sent);
         let f3 = &s3.files[0];
@@ -6947,7 +6679,6 @@ mod tests {
         assert_ne!(f3.delta_key, s1.files[0].delta_key);
         assert_ne!(f3.cache_key, s1.files[0].cache_key);
 
-        // And the new content is omitted again on the next poll.
         assert!(delta_snap(&app, &sent).files[0].hunks_omitted);
     }
 
@@ -6960,8 +6691,6 @@ mod tests {
         let s1 = delta_snap(&app, &sent);
         assert!(delta_snap(&app, &sent).files[0].hunks_omitted);
 
-        // A new comment thread inside the hunk changes the wire payload even
-        // though diff lines are identical — must be resent, not omitted.
         let mut comment = github_comment(false, false);
         comment.file = "src/foo.rs".to_string();
         comment.hunk_index = Some(0);
@@ -6981,7 +6710,6 @@ mod tests {
             "resent hunks should carry the new thread"
         );
         assert_ne!(f3.delta_key, s1.files[0].delta_key);
-        // Lines are unchanged, so the highlight cache key must NOT move.
         assert_eq!(f3.cache_key, s1.files[0].cache_key);
     }
 
@@ -6994,7 +6722,6 @@ mod tests {
         let _ = delta_snap(&app, &sent);
         assert!(delta_snap(&app, &sent).files[0].hunks_omitted);
 
-        // View switch (mode change) — first visit of the new token resends.
         app.tab_mut().mode = DiffMode::Unstaged;
         let s3 = delta_snap(&app, &sent);
         assert!(
@@ -7003,14 +6730,12 @@ mod tests {
         );
         assert!(delta_snap(&app, &sent).files[0].hunks_omitted);
 
-        // Switch back to the original view — keys for that token are kept.
         app.tab_mut().mode = DiffMode::Branch;
         assert!(
             delta_snap(&app, &sent).files[0].hunks_omitted,
             "revisit of a remembered view must omit unchanged hunks"
         );
 
-        // Reset (frontend re-fetches from scratch) — full resend.
         sent.lock().unwrap().reset();
         assert!(!delta_snap(&app, &sent).files[0].hunks_omitted);
     }
@@ -7029,17 +6754,13 @@ mod tests {
         let key = || WorktreesMetaKey {
             repo_root: "/repo".to_string(),
             base_branch: "main".to_string(),
-            // Unique fingerprint so this test never collides with cached state
-            // left by other suites touching the shared static.
             fingerprint: 0xDEAD_BEEF,
         };
 
-        // First call: cache miss → compute runs once, value flows through.
         let v1 = worktrees_meta_cached(key(), compute);
         assert_eq!(calls.get(), 1);
         assert_eq!(v1.get("/wt").cloned(), Some((true, Some(7), false, None)));
 
-        // Same key within TTL: cache hit → no recompute, same value.
         let v2 = worktrees_meta_cached(key(), compute);
         assert_eq!(
             calls.get(),
@@ -7048,7 +6769,6 @@ mod tests {
         );
         assert_eq!(v2.get("/wt").cloned(), Some((true, Some(7), false, None)));
 
-        // Changed fingerprint (worktree added/removed/switched): miss → recompute.
         let changed = WorktreesMetaKey {
             repo_root: "/repo".to_string(),
             base_branch: "main".to_string(),
@@ -7066,16 +6786,10 @@ mod tests {
     fn worktrees_meta_cache_holds_entries_for_different_base_branches() {
         use std::cell::Cell;
 
-        // The workflow this cap exists for: a few PRs open at once, alternating
-        // between tabs whose base branch differs. `base_branch` is part of the
-        // key, so a single-slot cache evicted the other tab on every switch and
-        // rebuilt it on the way back.
         let calls = Cell::new(0u32);
         let key_for = |base: &str| WorktreesMetaKey {
             repo_root: "/two-base-repo".to_string(),
             base_branch: base.to_string(),
-            // Distinct fingerprints so this test never collides with cached
-            // state other suites left in the shared static.
             fingerprint: 0x0BAD_F00D,
         };
 
@@ -7089,7 +6803,6 @@ mod tests {
         });
         assert_eq!(calls.get(), 2);
 
-        // Both keys must still hit: neither evicted the other.
         let _ = worktrees_meta_cached(key_for("main"), || {
             calls.set(calls.get() + 1);
             HashMap::new()
@@ -7118,7 +6831,6 @@ mod tests {
         run_git(root, &["add", "f.txt"]);
         run_git(root, &["commit", "-qm", "base"]);
 
-        // Merged back into main.
         run_git(root, &["checkout", "-q", "-b", "merged-branch"]);
         run_git(
             root,
@@ -7130,7 +6842,6 @@ mod tests {
             &["merge", "-q", "--no-ff", "-m", "merge", "merged-branch"],
         );
 
-        // Branched from main and left alone.
         run_git(root, &["checkout", "-q", "-b", "open-branch"]);
         run_git(root, &["commit", "-q", "--allow-empty", "-m", "open work"]);
         run_git(root, &["checkout", "-q", "main"]);
@@ -7150,17 +6861,12 @@ mod tests {
             "an unmerged branch must not be listed: {merged:?}"
         );
 
-        // An unresolvable base yields nothing rather than a wrong answer —
-        // the same outcome the per-branch form's `.unwrap_or(false)` gave.
         assert!(merged_into_base(&root, "no-such-base").is_empty());
         assert!(merged_into_base(&root, "").is_empty());
     }
 
     #[test]
     fn merged_branches_skips_the_check_above_the_worktree_threshold() {
-        // Above the threshold every branch renders uncoloured, which is the
-        // same outcome as "nothing is merged" — the guard belongs where it is
-        // now, not duplicated at both call sites.
         let dir = init_repo_with_a_merged_and_an_open_branch();
         let root = dir.path().to_string_lossy().to_string();
 
@@ -7211,7 +6917,6 @@ mod tests {
 
     #[test]
     fn a_pr_with_no_stack_is_not_likely_stacked() {
-        // The reported bug: every PR showed the Stack placeholder.
         let cache = pr_list(vec![
             open_pr(1, "feat/a", "main"),
             open_pr(2, "feat/b", "main"),
@@ -7238,7 +6943,6 @@ mod tests {
         let cache = pr_list(vec![open_pr(1, "feat/a", "main"), merged_child]);
         assert!(!branch_in_pr_stack("feat/a", Some("o/r"), &cache));
 
-        // A release PR from main is not a stack root for main-based PRs.
         let release = pr_list(vec![
             open_pr(1, "main", "production"),
             open_pr(2, "feat/a", "main"),
@@ -7313,7 +7017,6 @@ mod tests {
             is_queued: false,
             needs_rebase: false,
         };
-        // `entries` is already top-of-stack first.
         let stack = Stack {
             trunk: "main".into(),
             current_branch: Some("feat/api".into()),
@@ -7402,8 +7105,6 @@ mod tests {
         let ids = |list: &[FlatFinding]| list.iter().map(|f| f.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&snapshot.findings), vec!["act"]);
         assert_eq!(ids(&snapshot.resolved_findings), vec!["res"]);
-        // The arbiter's removals are listed rather than only counted, so the
-        // claim it rejected stays readable.
         assert_eq!(ids(&snapshot.dropped_findings), vec!["drp"]);
     }
 
@@ -7492,7 +7193,6 @@ mod tests {
                 .finding_count,
             0
         );
-        // The file now holds B. A snapshot stamped A must still load A.
         assert_eq!(
             other_bucket_facts_cached(dir, Some(&original)).finding_count,
             1
@@ -7670,8 +7370,6 @@ mod tests {
 
         let finding = &snapshot.findings[0];
         assert_eq!(finding.confidence, "informational");
-        // producer · category, with the general fallback dropped: this finding
-        // is filed under the security lens and categorised `correctness`.
         assert_eq!(finding.lens_category, "security · correctness");
         assert!(!finding.resolved);
     }
@@ -7737,7 +7435,6 @@ mod tests {
         assert_eq!(replies.len(), 1);
         assert_eq!(replies[0].kind, "ai");
         assert_eq!(replies[0].ai_action.as_deref(), Some("elaborate"));
-        // A reply a person wrote carries none, and the field stays off the wire.
         let json = serde_json::to_value(&build_ai_snapshot(&tab, None).threads[0].root).unwrap();
         assert!(json.get("ai_action").is_none(), "{json}");
     }
@@ -7787,8 +7484,6 @@ mod tests {
         assert_eq!(rule.label.as_deref(), Some("Migrations"));
         assert_eq!(rule.source.as_str(), "project");
 
-        // Nothing claims it: `ai` leaves the file to the review, and no rule
-        // is named for a judgement nobody declared.
         let unclaimed = build_file_snapshot(1, &tab.files[1], &tab, None, false);
         assert_eq!(unclaimed.risk_tier, "ai");
         assert!(unclaimed.risk_rule.is_none());
@@ -7869,8 +7564,6 @@ mod tests {
         assert_eq!(tour.created_at, "2026-10-30T10:00:00Z");
         assert_eq!(tour.diff_hash, "hash-1");
 
-        // A tour from before pillar summaries sends an empty one, so readers
-        // can tell it apart and fall back to the description.
         tab.ai.tour = Some(tour_json("hash-1", "", None));
         assert_eq!(build_tour_snapshot(&tab).pillars[0].summary_markdown, "");
     }
@@ -7884,7 +7577,6 @@ mod tests {
             tour: Some(("pr-hash".into(), "t1".into(), 4)),
         };
 
-        // Diverged diffs: the PR view has everything, nothing describes this one.
         let diverged = summarize_other_bucket("pr", &facts, None, &["local-hash", ""]);
         assert_eq!(
             diverged,
@@ -7899,19 +7591,14 @@ mod tests {
             }
         );
 
-        // Same diff, and the tour on screen is the PR bucket's file (ADR 0025):
-        // the empty state must not claim this view has no tour.
         let shown = tour_json("pr-hash", "t1", None);
         let reused = summarize_other_bucket("pr", &facts, Some(&shown), &["pr-hash"]);
         assert!(reused.tour_shared);
         assert!(reused.same_diff);
 
-        // A tour generated separately in each bucket for the same diff is not
-        // the other bucket's tour.
         let own = tour_json("pr-hash", "t2", None);
         assert!(!summarize_other_bucket("pr", &facts, Some(&own), &["pr-hash"]).tour_shared);
 
-        // An empty hash never counts as a match.
         let empty = OtherBucketFacts {
             review_hash: Some(String::new()),
             ..OtherBucketFacts::default()

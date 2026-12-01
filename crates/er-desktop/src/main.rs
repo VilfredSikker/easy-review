@@ -99,7 +99,7 @@ fn upstream_url_for_proxy(uri: &tauri::http::Uri, upstream_scheme: &str) -> Stri
     }
 }
 
-const PROXY_HTML_SIZE_LIMIT: usize = 10 * 1024 * 1024; // 10 MB
+const PROXY_HTML_SIZE_LIMIT: usize = 10 * 1024 * 1024;
 
 #[cfg_attr(
     not(target_os = "macos"),
@@ -113,7 +113,6 @@ fn reveal_main_window(
     app: &tauri::AppHandle,
     reason: &str,
 ) -> tauri::Result<()> {
-    // Pre-show clamp: best-effort, avoids a visible flash at a stale position.
     if let Err(e) = window_placement::ensure_window_visible(window) {
         log::warn!("window placement failed during {reason}, recentering: {e}");
         if let Err(center_err) = window.center() {
@@ -130,10 +129,6 @@ fn reveal_main_window(
 
     window.show()?;
 
-    // Post-show clamp: a hidden macOS NSWindow can report a stale position, so
-    // the pre-show pass may no-op and `show()` then reveals the window at the
-    // restored (possibly off-screen) coordinates. Re-running after show reads
-    // the real position and reliably pulls it back onto a monitor.
     if let Err(e) = window_placement::ensure_window_visible(window) {
         log::warn!("post-show window placement failed during {reason}, recentering: {e}");
         if let Err(center_err) = window.center() {
@@ -164,7 +159,6 @@ fn reveal_main_window(
     Ok(())
 }
 
-// Only reachable from the macOS `Reopen` run event.
 #[cfg(target_os = "macos")]
 fn reveal_main_window_from_handle(app: &tauri::AppHandle, reason: &str) {
     match app.get_webview_window("main") {
@@ -176,10 +170,7 @@ fn reveal_main_window_from_handle(app: &tauri::AppHandle, reason: &str) {
         None => log::warn!("main window missing during {reason}"),
     }
 }
-// Vite/SvelteKit dev-server JS dependency chunks can be large, especially when
-// source maps or prebundled dependencies are served through the dev server.
-// Non-HTML assets are still bounded to avoid unbounded memory use during proxying.
-const PROXY_ASSET_SIZE_LIMIT: usize = 128 * 1024 * 1024; // 128 MB
+const PROXY_ASSET_SIZE_LIMIT: usize = 128 * 1024 * 1024;
 
 fn proxy_size_limit(is_html: bool) -> usize {
     if is_html {
@@ -342,7 +333,6 @@ fn proxied_response(
     let uri = request.uri();
     let target = upstream_url_for_proxy(uri, upstream_scheme);
     eprintln!("[erp] request: {} {} -> {}", request.method(), uri, target);
-    // Document navigations: see `browser_proxy` module for redirect policy.
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(std::time::Duration::from_secs(10))
@@ -472,7 +462,6 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let pkg = app.package_info();
     let app_name = pkg.name.clone();
 
-    // Select All with the native accelerator. Wired in `on_menu_event` below.
     let select_all = MenuItemBuilder::with_id("er.select_all", "Select All")
         .accelerator("CmdOrCtrl+A")
         .build(app)?;
@@ -661,7 +650,6 @@ fn pr_head_probe_target(app: &Mutex<App>) -> Option<(String, u64)> {
     let guard = app.try_lock().ok()?;
     let tab = guard.tab();
     let pr_number = tab.pr_number?;
-    // Remote tabs carry `remote_repo`; local-PR tabs resolve owner/repo from origin.
     if let Some(slug) = tab.remote_repo.as_ref() {
         return slug.split_once('/').map(|_| (slug.clone(), pr_number));
     }
@@ -713,7 +701,6 @@ fn run_active_branch_watcher(
     use std::sync::mpsc;
 
     let (tx, rx) = mpsc::channel::<WatchEvent>();
-    // Held only for its Drop side effect: dropping stops the watcher.
     let mut _watcher: Option<FileWatcher> = None;
     let mut current_key: Option<(String, String)> = None;
     let poll_interval = std::time::Duration::from_millis(400);
@@ -725,7 +712,7 @@ fn run_active_branch_watcher(
         };
 
         if desired != current_key {
-            _watcher = None; // drop old watcher
+            _watcher = None;
             if let Some((ref branch, ref root_path)) = desired {
                 match FileWatcher::new(Path::new(root_path), 250, tx.clone()) {
                     Ok(w) => {
@@ -751,8 +738,6 @@ fn run_active_branch_watcher(
                 *s = WatchStatusSnapshot::default();
             }
 
-            // Mirror checkout root onto the active tab so refresh_diff
-            // uses the working-tree helper.
             if let Ok(mut g) = watcher_app.lock() {
                 apply_watch_checkout_root(g.tab_mut(), desired.clone());
             }
@@ -760,8 +745,6 @@ fn run_active_branch_watcher(
             profile_log::bump_desktop_revision(&watcher_desktop_rev, "watcher_status");
         }
 
-        // Drain any pending watch events. Coalesce — we only need to
-        // know "something changed" to trigger one refresh.
         let mut got_event = false;
         match rx.recv_timeout(poll_interval) {
             Ok(WatchEvent::FilesChanged(_)) => {
@@ -816,8 +799,6 @@ fn run_revision_watcher(watch_handle: &tauri::AppHandle, watch_rev: &std::sync::
     loop {
         let current = watch_rev.load(std::sync::atomic::Ordering::Relaxed);
         if current != last_emitted {
-            // Brief debounce to coalesce bursts (e.g. several
-            // background threads bumping the revision at once).
             std::thread::sleep(std::time::Duration::from_millis(40));
             let coalesced = watch_rev.load(std::sync::atomic::Ordering::Relaxed);
             let delta_rev = coalesced.wrapping_sub(last_emitted);
@@ -842,10 +823,6 @@ fn main() {
     er_engine::env_path::init_cli_path();
     dev_log::init();
 
-    // When a persisted tabs.json exists we're going to replace `app.tabs`
-    // entirely below, so the engine init only needs a placeholder tab —
-    // running the initial `refresh_diff()` here would be wasted work
-    // (~900ms on a large repo). Use the unloaded constructor in that case.
     let has_persisted_tabs = tabs::load_tabs()
         .map(|f| !f.tabs.is_empty())
         .unwrap_or(false);
@@ -855,8 +832,6 @@ fn main() {
         (true, Some(root)) => App::new_unloaded(root)
             .unwrap_or_else(|e| empty_app(&format!("er-desktop: failed to init engine: {e}"))),
         (true, None) => {
-            // No CWD repo but we have tabs to restore: open against a saved
-            // project so the engine has a valid root.
             let fallback = startup_root_from_projects(&projects::load());
             match fallback
                 .as_deref()
@@ -893,14 +868,6 @@ fn main() {
         },
     };
 
-    // Restore persisted tab list, if present. Failures are non-fatal: we
-    // simply keep the default single-tab launch.
-    //
-    // Two-phase startup: refresh the diff eagerly only for the single restored
-    // active tab. Every other tab is rebuilt as a stub (`needs_initial_refresh`
-    // set) so a fresh launch with many tabs across many repos doesn't pay N
-    // cold `git diff` calls before the window appears. Each stub is upgraded
-    // when its tab gains focus (see `commands::kick_deferred_tab_refresh`).
     let mut deferred_tab_indices: Vec<usize> = Vec::new();
     if let Some(file) = tabs::load_tabs() {
         let active_idx = file.active_idx.min(file.tabs.len().saturating_sub(1));
@@ -929,12 +896,10 @@ fn main() {
         if !rebuilt.is_empty() {
             app.tabs = rebuilt;
             app.active_tab = active_idx.min(app.tabs.len() - 1);
-            // Restored tabs bypass `push_tab`, so hand them their rule tables.
             app.sync_repo_rules_to_tabs();
         }
     }
 
-    // Register every unique repo root / remote referenced by open tabs.
     projects::sync_projects_from_tabs(&app.tabs);
     if projects::load().projects.is_empty() {
         let root = app.tab().repo_root.clone();
@@ -943,8 +908,6 @@ fn main() {
         }
     }
 
-    // Scope background tab warmup to the active project (or the restored active
-    // tab's repo). Never warm cross-project stubs when active_id is missing.
     let warmer_scope_root: Option<String> = active_root_from_projects()
         .or_else(|| {
             app.tabs
@@ -977,8 +940,6 @@ fn main() {
     let inbox = Arc::new(Mutex::new(inbox::load_inbox_state()));
     let tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
 
-    // Resolve the gh user login once at launch in a background thread.
-    // Don't block startup; if it fails, leave as None.
     {
         let gh_user_bg = Arc::clone(&gh_user);
         std::thread::spawn(move || {
@@ -1001,7 +962,6 @@ fn main() {
         });
     }
 
-    // Capture the launch-time active root for the first meta-refresh iteration.
     let launch_root: String = {
         let initial = app.tab().repo_root.clone();
         initial
@@ -1072,13 +1032,6 @@ fn main() {
         }
     }
 
-    // Prune both persisted caches to each project's `saved ∪ top-10 recent` PRs
-    // so the on-disk files stay small across launches. Skip entirely when no
-    // projects are known: an empty keep-set would wipe otherwise-valid caches
-    // (e.g. a missing/corrupt projects.json), and the in-memory caps
-    // (MAX_PR_OPEN_CACHE_ENTRIES; gh_status is memory-only at runtime) already
-    // bound in-session growth. The two caches live in different key spaces, so
-    // each is pruned against its own derived keep-set.
     {
         let projects_file = projects::load();
         if !projects_file.projects.is_empty() {
@@ -1087,10 +1040,6 @@ fn main() {
             let mut pr_open_keep: HashSet<(String, u64)> = HashSet::new();
             let mut gh_status_keep: HashSet<(String, String, u64)> = HashSet::new();
             for proj in &projects_file.projects {
-                // gh_status keep-set holds lowercased (owner, repo). Cache keys
-                // preserve the opening URL's casing (`tab.remote_repo`), so
-                // `prune_gh_status_cache` folds case before comparing — the
-                // keep-set must be lowercase, which `normalize_remote_slug` gives.
                 let owner_repo = proj
                     .remote
                     .as_deref()
@@ -1122,26 +1071,6 @@ fn main() {
         }
     }
 
-    // The 30s `gh_status` loop below now sleeps before its first iteration (to
-    // avoid a startup gh burst), so a cold-restored active PR tab shows its
-    // disk-cached status until that first tick (~30s) — an intentional tradeoff
-    // to keep launch gh-free. We deliberately don't kick a refresh here; an
-    // explicit tab open/switch/close still refreshes via `kick_active_gh_status`
-    // (itself 10s-gated, sharing dedup state through `gh_status_in_flight`).
-
-    // Diff refresh is manual for both remote-PR and local-PR tabs. Nothing
-    // auto-swaps the live diff; the 30s PR-head probe (above, "pr_head_probe")
-    // is what lights the stale pill telling the user to Sync.
-
-    // Background base-branch staleness probe on a 60s cadence. The ONLY new
-    // network cost for branch ("Local Diff") freshness. Mirrors the remote-PR
-    // loop's three-phase shape so we never hold the App mutex across `git`:
-    //   Phase 1 (brief lock) — read the active tab's identity; bail unless it's
-    //                          a branch view (not remote, no PR, has a view).
-    //   Phase 2 (no lock)    — `git ls-remote origin <base>` to learn origin's
-    //                          tip. ANY failure (error/non-zero/empty) no-ops.
-    //   Phase 3 (brief lock) — cache the oid; bump the revision ONLY when it
-    //                          actually changed, so we don't churn polls.
     {
         let probe_app = Arc::clone(&app_arc);
         let probe_cache = Arc::clone(&branch_base_remote_oid);
@@ -1150,7 +1079,6 @@ fn main() {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(probe_interval_secs));
 
-            // Phase 1: brief lock — capture the active branch tab's identity.
             let identity = {
                 let guard = match probe_app.try_lock() {
                     Ok(g) => g,
@@ -1165,8 +1093,6 @@ fn main() {
                 }
             };
             let Some((repo_root, base_short)) = identity else {
-                // Not probing at all, so re-arm: a branch view appearing later
-                // should get its first probe at the fast cadence.
                 probe_interval_secs = PROBE_INTERVAL_SECS;
                 continue;
             };
@@ -1175,7 +1101,6 @@ fn main() {
                 continue;
             }
 
-            // Phase 2: no lock — ask origin for the base branch tip.
             let out = std::process::Command::new("git")
                 .args(["ls-remote", "origin", &base_short])
                 .current_dir(&repo_root)
@@ -1193,13 +1118,10 @@ fn main() {
                 _ => None,
             };
             let Some(oid) = oid else {
-                // Probe failed. Treat as unchanged and back off, so a flaky
-                // network is not hammered at the fast cadence.
                 probe_interval_secs = next_probe_interval_secs(probe_interval_secs, false);
                 continue;
             };
 
-            // Phase 3: brief lock — store + bump only on a real change.
             let key = format!("{repo_root}\u{0}{base_short}");
             let changed = match probe_cache.lock() {
                 Ok(mut cache) => {
@@ -1219,43 +1141,19 @@ fn main() {
         });
     }
 
-    // Background PR-head staleness probe on a 30s cadence. Detection only —
-    // lights the "PR head updated on origin" pill fast (vs the 10-min pr_cache
-    // sweep) for BOTH remote and local-PR tabs. The actual diff swap stays
-    // manual (Sync button). Mirrors the branch-base probe's three-phase shape
-    // so the App mutex is never held across `gh`:
-    //   Phase 1 (brief lock) — read the active tab's identity; bail unless it's
-    //                          a PR tab (remote_repo set OR pr_number set).
-    //   Phase 2 (no lock)    — `gh pr view <n> --repo <owner/repo> --json
-    //                          headRefOid --jq .headRefOid`. ANY failure no-ops
-    //                          (preserves the "don't guess" stale-pill rule).
-    //   Phase 3 (brief lock) — `patch_pr_head_oid` updates the single cache
-    //                          entry in place; bump the revision ONLY when it
-    //                          actually changed. Does NOT persist to disk (the
-    //                          next 10-min sweep persists) so 30s is cheap.
     {
         let probe_app = Arc::clone(&app_arc);
         let probe_pr_cache = Arc::clone(&pr_cache);
         let probe_rev = Arc::clone(&desktop_revision);
         std::thread::spawn(move || {
-            // (slug, pr_number) -> when we last actually probed. Throttles the
-            // gh subprocess to once per 60s per PR even though the loop ticks
-            // every 30s. Refreshed on EVERY successful probe, not only when the
-            // OID changed — recording it conditionally would make the throttle a
-            // no-op after the first window, since `elapsed()` would keep growing
-            // against a frozen Instant and never re-arm.
             let mut probe_throttle: HashMap<(String, u64), std::time::Instant> = HashMap::new();
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(30));
 
-                // Phase 1: brief lock — capture the active PR tab's identity.
                 let Some((slug, pr_number)) = pr_head_probe_target(&probe_app) else {
                     continue;
                 };
 
-                // Throttle: skip the gh subprocess if this PR was probed
-                // within the last 60s, regardless of whether the OID changed
-                // last time.
                 if probe_recently_done(
                     probe_throttle.get(&(slug.clone(), pr_number)),
                     std::time::Instant::now(),
@@ -1264,7 +1162,6 @@ fn main() {
                     continue;
                 }
 
-                // Phase 2: no lock — ask gh for the PR's latest head oid.
                 let out = std::process::Command::new("gh")
                     .args([
                         "pr",
@@ -1289,15 +1186,10 @@ fn main() {
                     }
                     _ => None,
                 };
-                // A failed/empty probe is NOT recorded into probe_throttle —
-                // a persistently-failing PR keeps retrying every 30s rather
-                // than being throttled to 60s on top of already being broken.
                 let Some(oid) = oid else { continue };
 
-                // Phase 3: brief lock — patch the cache entry; bump only on change.
                 let changed = pr_cache::patch_pr_head_oid(&probe_pr_cache, &slug, pr_number, &oid);
 
-                // Re-arm the 60s throttle window on every successful probe.
                 probe_throttle.insert((slug.clone(), pr_number), std::time::Instant::now());
 
                 if changed {
@@ -1307,11 +1199,6 @@ fn main() {
         });
     }
 
-    // Spawn background GitHub-status refresh: every 30s, identify the active
-    // tab's PR identity (briefly locking app), then shell out to gh and update
-    // the cache. NEVER holds the app mutex while running gh.
-    // Shares gh_status_in_flight with kick_github_status_refresh to avoid
-    // duplicate concurrent fetches when a branch switch fires during this loop.
     {
         let gh_status_bg = Arc::clone(&gh_status_cache);
         let app_bg = Arc::clone(&app_arc);
@@ -1320,18 +1207,12 @@ fn main() {
         let gh_status_in_flight_bg = Arc::clone(&gh_status_in_flight);
         let gh_status_desktop_rev = Arc::clone(&desktop_revision);
         std::thread::spawn(move || loop {
-            // Sleep FIRST: kills the startup burst — a sleep at the bottom
-            // lets the loop fire immediately on launch.
             std::thread::sleep(std::time::Duration::from_secs(30));
 
-            // Snapshot identity in a short critical section.
             let key: Option<(String, String, u64)> = app_bg
                 .lock()
                 .ok()
                 .and_then(|g| active_pr_identity(g.tab(), &pr_cache_bg));
-            // Lock released. Skip the fetch entirely when the cached snapshot
-            // for this key is still fresh (<90s old) — most ticks on an idle
-            // PR now do nothing at all.
             let key = key.filter(|(owner, repo, number)| {
                 let last_updated = gh_status_bg.lock().ok().and_then(|cache| {
                     cache
@@ -1344,7 +1225,6 @@ fn main() {
                     90,
                 )
             });
-            // Register in-flight and shell out — skip if already fetching.
             let Some((owner, repo, number)) = key else {
                 continue;
             };
@@ -1374,34 +1254,17 @@ fn main() {
         });
     }
 
-    // Spawn background GitHub comment sync. Three-phase design so network I/O
-    // never holds the app mutex:
-    //   Phase 1 (brief lock) — snapshot identity + files from active tab.
-    //   Phase 2 (no lock)   — fetch comments, review threads, PR overview.
-    //   Phase 3 (brief lock) — apply results to the correct tab.
     {
         let comments_app = Arc::clone(&app_arc);
         let comments_pr_cache = Arc::clone(&pr_cache);
         let comments_loading = Arc::clone(&loading);
         let comments_desktop_rev = Arc::clone(&desktop_revision);
         std::thread::spawn(move || {
-            // (owner, repo, number) -> (head OID synced against, when).
-            // Throttles the comment/review pull: within `ttl` of a sync against
-            // the same head OID the 45s tick skips the network I/O. Comments and
-            // reviews are independent of pushes, so `ttl` is the worst-case
-            // comment-panel latency on a push-idle PR — NOT a "nothing changed"
-            // guarantee. A push changes head_oid (via the pr-head-probe loop,
-            // itself throttled to ~60s), so a fresh push resyncs within ~1-2 min
-            // instead of waiting out `ttl`. Manual sync (`G` key / Comments
-            // re-fetch) uses the same three-phase fetch as this loop
-            // (`pull_github_comments` → `fetch_comment_sync_data_cached`) and
-            // never consults this map.
             let mut last_synced: HashMap<(String, String, u64), (String, std::time::Instant)> =
                 HashMap::new();
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(45));
 
-                // Phase 1: brief lock — snapshot identity + files, then release.
                 let resolved = {
                     let guard = match comments_app.try_lock() {
                         Ok(g) => g,
@@ -1413,12 +1276,6 @@ fn main() {
                         continue;
                     };
 
-                    // Throttle gate: same head OID already synced within the
-                    // window → skip this tick (bounds comment-panel latency to
-                    // ~90s on a push-idle PR; does not guarantee nothing
-                    // changed). An empty/unknown OID never skips (fail open —
-                    // keep syncing every tick until the probe loop populates
-                    // pr_cache).
                     let head_oid = cached_head_oid(&comments_pr_cache, &owner, &repo, number);
                     if comment_sync_recently_synced(
                         last_synced.get(&(owner.clone(), repo.clone(), number)),
@@ -1428,29 +1285,19 @@ fn main() {
                     ) {
                         continue;
                     }
-                    // Snapshot all data needed for the fetch — releases
-                    // the lock after this block. Carry the gate-time
-                    // head_oid forward (instead of re-reading it after
-                    // the fetch) so a push landing mid-fetch isn't
-                    // mistaken for "already synced" on the next tick.
                     (
                         guard.snapshot_for_comment_sync(owner, repo, number),
                         head_oid,
                     )
                 };
 
-                // Phase 2: network I/O — no lock held.
                 let (ctx, head_oid) = resolved;
                 if let Ok(mut f) = comments_loading.lock() {
                     f.gh_comments = true;
                 }
                 let applied = match er_engine::app::fetch_comment_sync_data(&ctx) {
                     Ok(result) => {
-                        // The fetched data supersedes any cached bundle —
-                        // a manual pull within the bundle TTL must not
-                        // regress this fresher file.
                         er_engine::github::invalidate_pr_comments_cache();
-                        // Phase 3: brief lock — apply pre-fetched results to the correct tab.
                         match comments_app.lock() {
                             Ok(mut g) => {
                                 g.apply_comment_sync_result(result);
@@ -1484,9 +1331,6 @@ fn main() {
         });
     }
 
-    // Spawn the desktop active-branch watcher. Follows the currently active
-    // tab's local-branch checkout (project root or linked worktree) and
-    // refreshes the diff when tracked files in that checkout change.
     std::thread::spawn({
         let watcher_app = Arc::clone(&app_arc);
         let watcher_status = Arc::clone(&watch_status);
@@ -1494,8 +1338,6 @@ fn main() {
         move || run_active_branch_watcher(watcher_app, watcher_status, watcher_desktop_rev)
     });
 
-    // Global notifications refresh across ALL configured project remotes.
-    // Startup fetch + conservative 10-minute cadence (not high-frequency polling).
     let bg_cache = Arc::clone(&pr_cache);
     let bg_fetched_at = Arc::clone(&pr_cache_fetched_at);
     let bg_loading = Arc::clone(&loading);
@@ -1505,8 +1347,6 @@ fn main() {
     let bg_handle = Arc::clone(&tauri_app_handle);
     let bg_app = Arc::clone(&app_arc);
     std::thread::spawn(move || {
-        // Inbox native notifications need `tauri_app_handle`; setup stores it after
-        // this thread starts (release builds are especially tight on timing).
         for _ in 0..200 {
             if bg_handle.lock().ok().and_then(|g| g.clone()).is_some() {
                 break;
@@ -1546,8 +1386,6 @@ fn main() {
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_refresh");
         };
 
-        // Startup: fetch the active project's remote first so its sidebar PR
-        // list lights up quickly. The full multi-remote sweep follows.
         if let Some(active_remote) = pr_cache::active_project_remote() {
             if let Ok(mut f) = bg_loading.lock() {
                 f.pr_list = true;
@@ -1576,23 +1414,18 @@ fn main() {
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_active_remote");
         }
 
-        // Full sweep across all remotes — skip when persisted cache is still fresh.
         if pr_cache::startup_full_refresh_due(&bg_fetched_at) {
             run_refresh();
         } else {
             log::info!("pr_list: skipping startup full sweep (cache still fresh)");
         }
 
-        // Conservative cadence: every 10 minutes.
         loop {
             std::thread::sleep(std::time::Duration::from_secs(600));
             run_refresh();
         }
     });
 
-    // Spawn background meta-cache refresh: keeps per-project git metadata
-    // (branches, worktrees, current/base branch) fresh without ever taking
-    // the AppState.app mutex.
     let bg_meta = Arc::clone(&meta_cache);
     let meta_desktop_rev = Arc::clone(&desktop_revision);
     let meta_app = Arc::clone(&app_arc);
@@ -1606,16 +1439,12 @@ fn main() {
             .build()
             .expect("failed to build tokio runtime");
         rt.block_on(async move {
-            // Startup: refresh only the active project so its sidebar is ready
-            // ASAP. Then a short delay before the full sweep covers everyone else.
             let active_id = projects::load().active_id.clone();
             if let Some(id) = active_id.as_deref() {
                 if snapshot::refresh_meta_cache_for_project(id, &bg_meta) {
                     profile_log::bump_desktop_revision(&meta_desktop_rev, "meta_startup_project");
                 }
             }
-            // First full pass — slight delay so we don't compete with the
-            // active tab's diff refresh for git CPU during the first frame.
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             if snapshot::refresh_meta_cache(&launch_root, &bg_meta) {
                 profile_log::bump_desktop_revision(&meta_desktop_rev, "meta_startup_full");
@@ -1638,16 +1467,10 @@ fn main() {
         });
     });
 
-    // Background warmer: refresh persisted tab stubs that belong to the
-    // **active project**. Tabs from other projects stay stubs until the user
-    // focuses them (`commands::kick_deferred_tab_refresh` loads the diff then).
-    // Avoids paying `git diff` cost on launch for repos the user didn't open.
     if !deferred_tab_indices.is_empty() {
         let warmer_app = Arc::clone(&app_arc);
         let warmer_rev = Arc::clone(&desktop_revision);
         std::thread::spawn(move || {
-            // Brief grace period so the active tab's diff + the first frame land
-            // before we start consuming CPU on background tabs.
             std::thread::sleep(std::time::Duration::from_secs(2));
             loop {
                 let next_idx: Option<usize> = match warmer_app.try_lock() {
@@ -1665,10 +1488,6 @@ fn main() {
                     break;
                 };
 
-                // Phase 1 — brief lock: claim the tab and capture what the fetch
-                // needs, then release. The network legs must not run with the
-                // guard held: a `gh` round trip here blocks every command the
-                // user can issue, and this loop runs while they are working.
                 let inputs = {
                     let Ok(mut g) = warmer_app.lock() else { break };
                     if idx >= g.tabs.len() || !g.tabs[idx].needs_initial_refresh {
@@ -1678,10 +1497,6 @@ fn main() {
                     g.tabs[idx].pr_refresh_inputs()
                 };
 
-                // Phase 2 — no lock: the PR's network legs, if this tab has any.
-                // Timed separately from the rebuild, because this is the leg that
-                // reaches the network and the only one that can stall — reporting
-                // the rebuild alone would leave the part worth watching invisible.
                 let mut fetch_failed = false;
                 let t_fetch = std::time::Instant::now();
                 let fetched = inputs.and_then(|inputs| {
@@ -1696,9 +1511,6 @@ fn main() {
                 });
                 let fetch_ms = t_fetch.elapsed().as_millis();
 
-                // Phase 3 — brief lock: apply and rebuild the diff. `None` means a
-                // failed fetch, which leaves the stub alone rather than rebuilding
-                // against refs that could not be refreshed; phase 2 logged why.
                 let t = std::time::Instant::now();
                 let res = if fetch_failed {
                     None
@@ -1719,9 +1531,6 @@ fn main() {
                             "background_tab_warmup",
                             &[
                                 ("tab_idx", idx.to_string()),
-                                // Split so a slow warmup says which leg cost it:
-                                // `fetch_ms` is the network, `refresh_ms` is the
-                                // local diff rebuild. `ms` is the sum of both.
                                 ("fetch_ms", fetch_ms.to_string()),
                                 ("refresh_ms", refresh_ms.to_string()),
                                 ("ms", (fetch_ms + refresh_ms).to_string()),
@@ -1732,7 +1541,6 @@ fn main() {
                     Some(Err(e)) => log::warn!("background tab warmup failed: {e}"),
                     None => {}
                 }
-                // Yield between tabs so the UI thread can grab the mutex if needed.
                 std::thread::sleep(std::time::Duration::from_millis(150));
             }
         });
@@ -1740,14 +1548,7 @@ fn main() {
 
     let persist_app = Arc::clone(&app_arc);
     let persist_app_on_close = Arc::clone(&app_arc);
-    // Throttles eager geometry saves on move/resize (see the on_window_event
-    // handler below). Init to now() so the programmatic resizes fired during the
-    // startup restore_state don't trigger a redundant save.
     let window_geom_last_save = Arc::new(Mutex::new(std::time::Instant::now()));
-    // Gates eager saves until the window has been placed + shown. The plugin's
-    // restore_state fires Moved/Resized while it sets the (possibly off-screen,
-    // pre-clamp) position; saving then would persist that bad geometry. Flipped
-    // true at the end of the startup reveal.
     let window_ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let window_ready_event = Arc::clone(&window_ready);
     #[expect(
@@ -1773,8 +1574,6 @@ fn main() {
         )
         .manage(state)
         .manage(BrowserWebviewState::default())
-        // `erp://host/path` proxies `http://host/path`; `erps://host/path`
-        // proxies `https://host/path`. HTML responses get the annotation script.
         .register_uri_scheme_protocol("erp", |_app, request| {
             safe_proxied_response(&request, "http")
         })
@@ -1791,12 +1590,6 @@ fn main() {
                         tabs::persist_app_tabs(&guard);
                     }
                 }
-                // The window-state plugin only writes geometry to disk on a
-                // graceful RunEvent::Exit; move/resize merely update its in-memory
-                // cache. A `tauri dev` rebuild (or a crash) hard-kills the app, so
-                // that cache is lost and the window reopens at the last *cleanly*
-                // saved geometry. Persist eagerly here (throttled to one write per
-                // 400ms) so the last position+size survive rebuilds and crashes.
                 tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
                     use tauri_plugin_window_state::AppHandleExt;
                     if !window_ready_event.load(std::sync::atomic::Ordering::Acquire) {
@@ -1827,11 +1620,6 @@ fn main() {
                     &state.tauri_app_handle,
                     &prefs,
                 );
-                // Revision watcher: emit a Tauri event whenever the backend's
-                // `desktop_revision` advances. The frontend listens and only
-                // calls `poll` on demand instead of every 2s — cuts idle
-                // backend mutex/lock contention to ~zero, and lets the UI
-                // react within ~50ms of a real change.
                 let watch_handle = app.handle().clone();
                 let watch_rev = Arc::clone(&state.desktop_revision);
                 std::thread::spawn(move || run_revision_watcher(&watch_handle, &watch_rev));
@@ -1858,12 +1646,6 @@ fn main() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true);
             let window = window_builder
-                // Tauri's OS drag-drop handler unconditionally reports every
-                // drag as handled, so wry never forwards to WKWebView's own
-                // NSDraggingDestination. That swallows in-page HTML5 drag and
-                // drop everywhere (tab strip, sidebar reordering): dragstart
-                // fires, the drag session is refused, dragend lands in the same
-                // tick. Nothing here consumes tauri://drag-drop file drops.
                 .disable_drag_drop_handler()
                 .visible(false)
                 .transparent(true)
@@ -1875,17 +1657,9 @@ fn main() {
                 .build()?;
 
             use tauri_plugin_window_state::WindowExt;
-            // Restore size+position only — NOT visibility. The window stays
-            // hidden (`.visible(false)`) until we've clamped it onto a valid
-            // monitor, then we show. Restoring VISIBLE would flash the window at
-            // the stale off-screen position.
             window.restore_state(window_state_restore_flags())?;
             reveal_main_window(&window, app.handle(), "startup")?;
-            // The window is placed and shown; eager geometry saves may now run.
             window_ready.store(true, std::sync::atomic::Ordering::Release);
-            // Heal any stale off-screen/maximized geometry the restore clamped
-            // away: persist the now-valid on-screen position so the next launch
-            // restores it directly instead of re-clamping a poisoned prev_x.
             {
                 use tauri_plugin_window_state::AppHandleExt;
                 let _ = app.handle().save_window_state(window_state_save_flags());
@@ -2107,8 +1881,6 @@ fn main() {
                 if let Ok(guard) = persist_app.lock() {
                     tabs::persist_app_tabs(&guard);
                 }
-                // Kill any live shell sessions. Drop runs PtySession::drop on
-                // each, which kills + reaps the child.
                 if let Ok(mut map) = terminals_for_exit.lock() {
                     map.clear();
                 }
@@ -2244,10 +2016,6 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    // ── comment_sync_recently_synced (skip gate) ──
-    // `base` is the synced-at instant; `base + elapsed` is "now", so the gate
-    // sees exactly `elapsed` since the last sync without depending on wall time.
-
     #[test]
     fn comment_sync_skips_when_same_oid_within_ttl() {
         let base = Instant::now();
@@ -2274,7 +2042,6 @@ mod tests {
 
     #[test]
     fn comment_sync_syncs_when_oid_differs_even_if_recent() {
-        // A new push (different head OID) must sync immediately regardless of TTL.
         let base = Instant::now();
         let entry = ("oid-old".to_string(), base);
         assert!(!comment_sync_recently_synced(
@@ -2287,7 +2054,6 @@ mod tests {
 
     #[test]
     fn comment_sync_never_skips_on_empty_oid() {
-        // Fail open: an unknown/empty cached OID must keep syncing every tick.
         let base = Instant::now();
         let entry = ("".to_string(), base);
         assert!(!comment_sync_recently_synced(
@@ -2307,11 +2073,6 @@ mod tests {
             Duration::from_secs(300),
         ));
     }
-
-    // ── local-PR slug vs remote-only watch ──
-    // Local PR tabs store `remote_repo` for GitHub status keys. Treating that
-    // as remote-only made both watch sides `None`, which cleared a just-attached
-    // checkout root. Local Branch then loaded the same `gh pr diff` as PR Diff.
 
     fn local_pr_tab_with_slug() -> er_engine::app::TabState {
         let mut tab = er_engine::app::TabState::new_for_test(vec![]);
@@ -2369,8 +2130,6 @@ mod tests {
         assert!(tab.local_branch_checkout_root.is_none());
     }
 
-    // ── probe_recently_done (throttle) ──
-
     #[test]
     fn probe_skips_within_throttle_window() {
         let base = Instant::now();
@@ -2393,7 +2152,6 @@ mod tests {
 
     #[test]
     fn probe_at_exactly_ttl_boundary_runs() {
-        // age == ttl → `<` excludes it → not throttled (probe runs).
         let base = Instant::now();
         assert!(!probe_recently_done(
             Some(&base),
@@ -2503,8 +2261,6 @@ mod tests {
 
     #[test]
     fn asset_size_limit_exceeds_observed_vite_chunks() {
-        // Observed Vite dep chunks that triggered reload loops were ~5.2 MB
-        // and later ~26.2 MB.
         const { assert!(PROXY_ASSET_SIZE_LIMIT > 25 * 1024 * 1024) };
         const { assert!(PROXY_ASSET_SIZE_LIMIT >= 26_219_024) };
     }
@@ -2601,8 +2357,6 @@ mod tests {
         );
     }
 
-    // ── startup_root_from_projects ──
-
     fn projects_file(active: &str, roots: &[(&str, &str)]) -> projects::ProjectsFile {
         let projects: Vec<_> = roots
             .iter()
@@ -2623,8 +2377,6 @@ mod tests {
 
     #[test]
     fn startup_root_skips_active_project_whose_folder_is_gone() {
-        // A moved repo left the active project pointing at a missing folder,
-        // and the Finder launch exited before any window appeared.
         let live = tempfile::tempdir().expect("tempdir");
         let live = live.path().to_str().unwrap();
         let gone = std::env::temp_dir().join("er-startup-root-missing-repo");

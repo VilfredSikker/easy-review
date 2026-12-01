@@ -329,16 +329,10 @@ mod tests {
 
     #[test]
     fn redirect_with_header_unsafe_location_falls_back_to_handoff() {
-        // A redirect target with a control character (here a raw newline) is not
-        // a valid HTTP header value. The old `.unwrap()` aborted the whole app
-        // here; now we degrade to the HTML navigation handoff instead of
-        // panicking. `HeaderValue` permits spaces and high bytes, so the unsafe
-        // case is specifically control characters.
         let resp = browser_redirect_response(302, "https://tech-professor.com/a\nb");
         assert_eq!(resp.status(), 200);
         assert!(resp.headers().get("Location").is_none());
         let body = String::from_utf8(resp.body().clone()).unwrap();
-        // Exact handoff body: the unsafe newline is JSON-escaped to \\n.
         assert_eq!(
             body,
             "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><script>location.replace(\"erps://tech-professor.com/a\\nb\");</script></head><body></body></html>"
@@ -347,8 +341,6 @@ mod tests {
 
     #[test]
     fn redirect_with_space_in_location_is_still_a_real_redirect() {
-        // Spaces and non-ASCII bytes are valid header-value bytes, so these stay
-        // a normal pass-through redirect (no handoff fallback needed).
         let resp = browser_redirect_response(302, "https://tech-professor.com/path with space");
         assert_eq!(resp.status(), 302);
         let loc = resp

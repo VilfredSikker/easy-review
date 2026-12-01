@@ -70,7 +70,7 @@ pub fn should_queue_auto_triage(
     match project.auto_triage_when.as_str() {
         "new-only" => ctx.is_new_pr,
         "review-requested" => ctx.requested_me,
-        _ => true, // new-and-push (default)
+        _ => true,
     }
 }
 
@@ -162,7 +162,6 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
 
     let er_dir = resolve_er_dir(&req.remote, &req.repo_root, req.pr_number)?;
     std::fs::create_dir_all(&er_dir).map_err(|e| format!("mkdir {er_dir}: {e}"))?;
-    // A remote-only project has no clone to name the repo, so key off `owner/repo`.
     let rules_key = if req.repo_root.is_empty() {
         er_engine::storage::rules_key("", Some(&req.remote))
     } else {

@@ -181,11 +181,6 @@ pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64)
 /// and the 30s background `gh_status` loop).
 pub fn now_epoch_secs() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
-    // Fall back to u64::MAX (not 0) on a pre-epoch clock: an unrepresentable
-    // "now" then reads as maximally-OLD in `status_is_fresh` (age >= ttl →
-    // stale → fetch), preserving the fail-open contract. `unwrap_or(0)` would
-    // instead make every gate see age 0 and treat a real `last_updated` as
-    // fresh, wrongly skipping the fetch.
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -268,8 +263,6 @@ mod tests {
 
     #[test]
     fn a_fetch_that_started_earlier_cannot_overwrite_a_later_one() {
-        // A background fetch begins, then a PR action refreshes and stores the
-        // post-action state; the background fetch finishing last must not win.
         let cache = Mutex::new(GithubStatusCache::new());
         let key = ("race-owner".to_string(), "race-repo".to_string(), 1);
         let background = begin_fetch();
@@ -282,7 +275,6 @@ mod tests {
         assert!(!store_fetched(&cache, key.clone(), background, stale));
         assert_eq!(cache.lock().unwrap()[&key].state, "MERGED");
 
-        // A fetch started after that is stored as usual.
         let next = make_snapshot("race-owner", "race-repo", 1);
         assert!(store_fetched(&cache, key.clone(), begin_fetch(), next));
         assert_eq!(cache.lock().unwrap()[&key].state, "OPEN");
@@ -373,17 +365,12 @@ mod tests {
 
     #[test]
     fn prune_matches_case_insensitively() {
-        // Cache keys preserve the casing of the URL a PR was opened with
-        // (`tab.remote_repo` is built from the raw `PrRef`), so a mixed-case slug
-        // lands a mixed-case key in the cache.
         let mut map: GithubStatusCache = HashMap::new();
         let mixed = ("MyOrg".to_string(), "MyRepo".to_string(), 5);
         let other = ("OtherOrg".to_string(), "OtherRepo".to_string(), 9);
         map.insert(mixed.clone(), make_snapshot("MyOrg", "MyRepo", 5));
         map.insert(other.clone(), make_snapshot("OtherOrg", "OtherRepo", 9));
 
-        // The keep-set comes from `project.remote`, always lowercased at
-        // registration (`normalize_remote_slug`). Only PR #5 is kept.
         let mut keep = HashSet::new();
         keep.insert(("myorg".to_string(), "myrepo".to_string(), 5));
 
@@ -404,16 +391,14 @@ mod tests {
         );
     }
 
-    // ── status_is_fresh ──
-
     #[test]
     fn status_is_fresh_within_ttl() {
-        assert!(status_is_fresh(Some("1000"), 1050, 90)); // 50s old, ttl 90s
+        assert!(status_is_fresh(Some("1000"), 1050, 90));
     }
 
     #[test]
     fn status_is_fresh_stale_beyond_ttl() {
-        assert!(!status_is_fresh(Some("1000"), 1200, 90)); // 200s old, ttl 90s
+        assert!(!status_is_fresh(Some("1000"), 1200, 90));
     }
 
     #[test]
@@ -423,14 +408,11 @@ mod tests {
 
     #[test]
     fn status_is_fresh_non_numeric_is_stale() {
-        // The ISO-string shape from the (unrepresentative) test fixture above —
-        // confirms a format mismatch fails open rather than panicking.
         assert!(!status_is_fresh(Some("2024-01-02T11:00:00Z"), 1000, 90));
     }
 
     #[test]
     fn status_is_fresh_exactly_at_ttl_boundary_is_stale() {
-        // age == ttl_secs exactly → `<` excludes it → stale, not fresh.
         assert!(!status_is_fresh(Some("1000"), 1090, 90));
     }
 
@@ -441,9 +423,6 @@ mod tests {
 
     #[test]
     fn status_is_fresh_max_now_sentinel_is_stale() {
-        // `now_epoch_secs()` returns u64::MAX on a pre-epoch clock fault. A real
-        // stored `last_updated` must then read as maximally-old (fail open →
-        // fetch), never as fresh — the opposite of the old `unwrap_or(0)`.
         assert!(!status_is_fresh(Some("1750000000"), u64::MAX, 90));
     }
 }

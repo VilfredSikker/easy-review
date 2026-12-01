@@ -47,7 +47,7 @@ const fn feature_allows_mode(features: &FeatureFlags, mode: DiffMode) -> bool {
         DiffMode::Conflicts => features.view_conflicts,
         DiffMode::Hidden => features.view_hidden,
         DiffMode::Tour => features.view_tour,
-        DiffMode::PrDiff => true, // PrDiff is always allowed when the tab is in PR mode
+        DiffMode::PrDiff => true,
     }
 }
 
@@ -76,8 +76,6 @@ fn apply_config_side_effects(app: &mut er_engine::app::App, watched_changed: boo
         app.tab_mut().watched_config = app.config.watched.clone();
         app.tab_mut().refresh_watched_files();
     }
-    // The filter and the header resolve the per-repo tables off the tab, so a
-    // config change has to reach the tabs that are already open.
     app.sync_repo_rules_to_tabs();
     clamp_tab_mode_to_features(app);
 }
@@ -102,8 +100,6 @@ fn family_options() -> Vec<String> {
 #[tauri::command]
 pub fn get_config_hub(state: State<AppState>) -> Result<GetConfigHubResponse, String> {
     let mut app = state.app.lock().map_err(|e| e.to_string())?;
-    // Reopening Settings is the desktop's reload point: a file the user repaired
-    // in place is adopted here, before the page reads `app.config`.
     app.reload_config_if_failed();
     let settings = desktop_settings_snapshot(
         &app.config,
@@ -132,9 +128,6 @@ pub async fn apply_config_patch(
     state: State<'_, AppState>,
 ) -> Result<GetConfigHubResponse, String> {
     let state = state.inner().clone();
-    // Off the main thread: this writes the config to disk, runs the side
-    // effects (watched-file re-discovery), and builds the whole settings
-    // snapshot, all under the App lock.
     crate::commands::run_blocking(move || {
         let mut app = state.app.lock().map_err(|e| e.to_string())?;
         let repo_root = app.tab().repo_root.clone();
@@ -142,8 +135,6 @@ pub async fn apply_config_patch(
         let watched_changed = apply_config_field(&mut app.config, &patch.key, patch.value);
         save_config(&app.config).map_err(|e| e.to_string())?;
         apply_config_side_effects(&mut app, watched_changed);
-        // Only resync session selection when AI Hub defaults actually changed —
-        // theme/display patches must not wipe a palette pick.
         if patch.key.starts_with("ai_hub.") {
             app.sync_ai_selection_from_defaults();
         }
@@ -172,8 +163,6 @@ pub async fn apply_config_patch(
 #[tauri::command]
 pub async fn save_config_global_cmd(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
     let state = state.inner().clone();
-    // Off the main thread: writes the config file, then builds a full
-    // snapshot, both under the App lock.
     crate::commands::run_blocking(move || {
         let app = state.app.lock().map_err(|e| e.to_string())?;
         save_config(&app.config).map_err(|e| e.to_string())?;
@@ -187,8 +176,6 @@ pub async fn save_config_global_cmd(state: State<'_, AppState>) -> Result<AppSna
     })
     .await
 }
-
-// ── Uninstall ───────────────────────────────────────────────────────────────
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -289,8 +276,6 @@ pub async fn run_uninstall(
                 .iter()
                 .map(|(p, e)| format!("{}: {e}", p.display()))
                 .collect(),
-            // Must quit whenever deferred deletes were scheduled — otherwise the
-            // waiter never sees this PID exit.
             should_quit: report.is_success() || !report.deferred.is_empty(),
         })
     })
@@ -321,8 +306,6 @@ pub async fn run_uninstall(
 
     Ok(result)
 }
-
-// ── AI provider / model editor ──────────────────────────────────────────────
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -490,7 +473,6 @@ pub async fn refresh_ai_models(
                     app.apply_discovered_models(&pid, &models);
                 }
                 Err(e) => {
-                    // Stale-while-revalidate: keep serving prior cache if present.
                     if let Some(cache) = cache {
                         app.apply_discovered_models(&pid, &cache.models);
                     }

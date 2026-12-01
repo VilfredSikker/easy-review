@@ -33,12 +33,9 @@ impl PtySession {
         if !cwd.is_empty() {
             cmd.cwd(cwd);
         }
-        // Sane defaults for a TTY-aware shell.
         cmd.env("TERM", "xterm-256color");
 
         let child = pair.slave.spawn_command(cmd)?;
-        // Drop the slave half — the child holds its own fd. Keeping it open in
-        // the parent would prevent EOF detection when the shell exits.
         drop(pair.slave);
 
         let reader = pair.master.try_clone_reader()?;
@@ -72,8 +69,6 @@ impl PtySession {
 
 impl Drop for PtySession {
     fn drop(&mut self) {
-        // Best-effort: kill the child. If it's already exited, the error is
-        // benign.
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

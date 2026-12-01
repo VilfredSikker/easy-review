@@ -59,12 +59,7 @@ mod tests {
 
     #[test]
     fn profile_target_maps_to_the_profile_group() {
-        // `profile_log` emits with this target so the records reach the LogDir
-        // file, and the logger's filter is what decides whether they survive.
-        // If this mapping drifts, every profile line is silently dropped and the
-        // log file stays empty — the failure is invisible by construction.
         assert_eq!(log_target_group("er.profile"), GROUP_PROFILE);
-        // The stderr-era spelling, kept working by the `contains` arm.
         assert_eq!(log_target_group("er_desktop::profile_log"), GROUP_PROFILE);
     }
 

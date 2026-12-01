@@ -221,8 +221,6 @@ mod tests {
             .iter()
             .map(|p| (p.path.as_str(), p.risk.as_str()))
             .collect();
-        // b.rs rises to its finding; a.rs falls to the review's grade; c.rs is
-        // new; a low finding alone does not make d.rs a priority.
         assert_eq!(files, [("b.rs", "high"), ("c.rs", "med"), ("a.rs", "low")]);
         assert_eq!(u.priority_files[1].reason, "med in c.rs");
     }

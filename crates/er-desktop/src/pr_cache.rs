@@ -106,7 +106,6 @@ pub fn merge_pr_results(
         if let Some(prs) = prs {
             existing.insert(remote, prs);
         }
-        // On failure: leave the existing entry untouched (stale is better than gone)
     }
 }
 
@@ -371,9 +370,6 @@ fn merge_open_and_closed(open: Vec<PrInfo>, closed: Vec<PrInfo>) -> Vec<PrInfo> 
 }
 
 async fn run_pr_list(remote: &str, state: &str, limit: usize) -> Option<Vec<PrInfo>> {
-    // statusCheckRollup is intentionally excluded — it forces GitHub to aggregate
-    // CI checks for every PR and is the dominant cause of latency (adds ~5s per fetch).
-    // Icon colors use reviewDecision instead, which is cheap.
     let out = tokio::process::Command::new("gh")
         .args([
             "pr",
@@ -468,7 +464,7 @@ fn parse_pr_list(stdout: &[u8]) -> Option<Vec<PrInfo>> {
                     checks_state: None,
                     review_decision: r.review_decision,
                     merged_at: r.merged_at,
-                    approved_by_me: false, // computed in build_projects()
+                    approved_by_me: false,
                     base_ref: r.base_ref_name,
                     head_oid: r.head_ref_oid,
                     updated_at: r.updated_at,
@@ -512,8 +508,6 @@ mod tests {
 
     #[test]
     fn merge_keeps_old_open_prs_next_to_recent_closed_ones() {
-        // #1506 is far older than every closed PR, which is exactly the
-        // stack layer a single newest-100 window used to drop.
         let open = vec![make_pr(1506, "stack-bottom"), make_pr(1512, "stack-top")];
         let closed = vec![
             with_state(make_pr(1609, "merged"), "MERGED", "2026-09-30T08:00:00Z"),
@@ -573,7 +567,6 @@ mod tests {
             closed_fetch_needed(&previous, &open, Some(0), now + CLOSED_PR_MAX_AGE_MS),
             "a stale closed list is re-fetched"
         );
-        // #1 merged: it left the open list, so its new state is needed now.
         assert!(closed_fetch_needed(
             &previous,
             &[make_pr(2, "new")],
@@ -636,12 +629,9 @@ mod tests {
         let results = vec![("org/repo".to_string(), None)];
         merge_pr_results(&mut cache, results);
 
-        // stale data survives
         assert_eq!(cache["org/repo"].len(), 1);
         assert_eq!(cache["org/repo"][0].number, 10);
     }
-
-    // ── patch_pr_head_oid (30s probe writer) ──
 
     fn pr_cache_with(pr: PrInfo) -> PrCacheMap {
         Arc::new(Mutex::new(HashMap::from([(
@@ -688,7 +678,6 @@ mod tests {
 
     #[test]
     fn patch_pr_head_oid_noop_when_pr_missing() {
-        // Cache knows the remote but a different PR number.
         let cache = pr_cache_with(make_pr(99, "other"));
 
         let changed = patch_pr_head_oid(&cache, "org/repo", 42, "newsha");
@@ -717,8 +706,8 @@ mod tests {
         cache.insert("org/b".to_string(), vec![make_pr(2, "b")]);
 
         let results = vec![
-            ("org/a".to_string(), Some(vec![make_pr(3, "a-new")])), // success
-            ("org/b".to_string(), None),                            // failure
+            ("org/a".to_string(), Some(vec![make_pr(3, "a-new")])),
+            ("org/b".to_string(), None),
         ];
         merge_pr_results(&mut cache, results);
 
