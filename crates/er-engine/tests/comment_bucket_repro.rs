@@ -1,11 +1,3 @@
-//! Reproduction: local GitHub comments vanish when `pr_number` is assigned to a
-//! local branch tab AFTER comments were already added.
-//!
-//! A local-branch tab starts with `pr_number = None`; the desktop sets it later
-//! (e.g. when the user toggles the PR Diff view, see `set_mode` in commands.rs).
-//! `github_comments_dir()` resolves to the branch view bucket while `pr_number`
-//! is None and to the PR bucket once it is set, so comments written early end up
-//! orphaned in the branch bucket and disappear from the panel.
 #![expect(
     clippy::expect_used,
     reason = "integration-test scaffolding: a failed setup step should abort the test"
@@ -17,8 +9,6 @@ use std::sync::Mutex;
 use er_engine::ai::CommentType;
 use er_engine::app::{App, CommentTarget};
 
-/// These tests mutate the process-global `ER_STORAGE_ROOT` env var, so they must
-/// not run concurrently with each other.
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 fn git(dir: &std::path::Path, args: &[&str]) {
@@ -158,12 +148,6 @@ fn local_comments_survive_late_pr_number_assignment() {
     assert_eq!(total, 3, "all three local comments should be visible");
 }
 
-/// A freshly submitted comment must be anchored to the active view's `diff_hash`
-/// (what `relocate_all_comments` checks), not `branch_diff_hash`. Otherwise, in
-/// any view where the two differ (PR Diff, remote PR), relocate re-anchors the
-/// brand-new comment on the very next refresh and can mark it `stale` — which
-/// the panel's default "Hide outdated" filter then hides. Regression test for
-/// "newly added comments don't show up in the comments panel".
 #[test]
 fn fresh_comment_is_anchored_to_diff_hash_and_survives_relocate() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -251,9 +235,6 @@ fn fresh_comment_is_anchored_to_diff_hash_and_survives_relocate() {
     );
 }
 
-/// Adding a local (unpushed) GitHub comment must not call `reload_ai_state`,
-/// which re-reads every sidecar from disk and drops in-memory-only AI state.
-/// That reload is what made each inline comment feel like a full review sync.
 #[test]
 fn adding_local_github_comment_does_not_reload_all_ai_sidecars() {
     use er_engine::ai::ErReview;

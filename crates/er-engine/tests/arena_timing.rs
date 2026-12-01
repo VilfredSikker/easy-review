@@ -1,21 +1,3 @@
-//! Phase 0 harness: arena wall-clock, measured end to end through the real
-//! supervisor rather than inferred from code structure.
-//!
-//! Drives [`start_arena_run`] with a fake provider — a shell script that
-//! sleeps for a fixed time and then echoes the matching round fixture — so the
-//! numbers are deterministic and no model is ever called. The provider's sleep
-//! stands in for model latency, which is where an agent actually spends its
-//! time (measured separately: ~6% CPU utilisation).
-//!
-//! Run with output visible:
-//!
-//! ```text
-//! ER_AGENT_TIMING=1 cargo test -p er-engine --test arena_timing -- --nocapture
-//! ```
-//!
-//! The test sets the env var itself, so `--nocapture` alone is enough. It is
-//! the only test in this binary, which keeps the process-global gate and
-//! `ER_FAKE_ARENA_DIR` free of cross-test races.
 #![expect(
     clippy::expect_used,
     reason = "integration-test scaffolding: a failed setup step should abort the test"
@@ -33,12 +15,8 @@ use er_engine::arena::{
 };
 use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
 
-/// Simulated reviewer latency, in seconds, per round.
 const REVIEWER_SECS: u64 = 2;
-/// Simulated arbiter latency, in seconds.
 const ARBITER_SECS: u64 = 1;
-/// Three reviewers; with a single round the run must still finish in about one
-/// reviewer's latency, which is what proves the round is concurrent.
 const REVIEWERS: usize = 3;
 
 const SAMPLE_DIFF: &str = "\
@@ -52,9 +30,6 @@ index 0000000..1111111 100644
  fn c() {}
 ";
 
-/// Write a fake provider that sleeps, then echoes the fixture for whichever
-/// round its prompt belongs to. The prompt arrives as an argv, so the script
-/// can tell the rounds apart by their text.
 fn write_fake_provider(dir: &Path) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/arena/fake")
@@ -114,7 +89,6 @@ fn fake_ref() -> ReviewerRef {
     }
 }
 
-/// Run one arena to completion and return how long it took.
 fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> Duration {
     let repo_root = tmp.join(format!("repo-{label}"));
     let er_dir = tmp.join(format!("er-{label}"));
@@ -175,11 +149,6 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
     started.elapsed()
 }
 
-/// The claim under test: arena wall-clock is set by the round count, not by
-/// the concurrency cap. Every reviewer sleeps the same fixed time, so any
-/// difference between the two runs below is the cost of one extra round —
-/// and if the cap were the binding constraint, the single-round run would
-/// still serialise its three reviewers.
 #[test]
 fn arena_wall_clock_tracks_round_count_not_the_cap() {
     std::env::set_var("ER_AGENT_TIMING", "1");
