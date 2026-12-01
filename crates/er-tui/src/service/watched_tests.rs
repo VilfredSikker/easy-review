@@ -173,7 +173,8 @@ fn a_watcher_refresh_reads_the_selected_text_again() {
 
         let selected = selected_path(&shell);
         std::fs::write(repo.path().join(&selected), "A=2\n").unwrap_or_else(|e| panic!("{e}"));
-        let past = Instant::now() - Duration::from_secs(60);
+        let past = Instant::now().checked_sub(Duration::from_secs(60));
+        let past = past.unwrap_or_else(|| panic!("no instant a minute back"));
         let changed = vec![format!("{path}/{selected}")];
         let sender = shell.watch_mut().sender();
         sender
