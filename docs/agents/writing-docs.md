@@ -64,8 +64,7 @@ docs-check` verifies every ADR reference resolves, so a citation to an ADR
 cannot rot the way a comment does.
 
 If a why does not clear the bar under "Adding an ADR", make the code say it
-instead: a name, a type, a test. If the code cannot say it, it is a decision
-after all, and it gets an ADR.
+instead: a name, a type, a test.
 
 ### What stays
 
