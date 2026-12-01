@@ -1,5 +1,3 @@
-//! Deep review confirmation and explicit-input arena start.
-
 use super::progress;
 use super::{App, ReviewFlowContext};
 use crate::ai::flow_providers::{resolve_review_models, FlowProvider};
@@ -11,8 +9,6 @@ use crate::arena::{
 use anyhow::{bail, Context, Result};
 
 impl App {
-    /// Freeze the exact Deep reviewer and arbiter plan and attach its estimate
-    /// before the reducer exposes confirmation. No process is started here.
     pub(super) fn prepare_deep(context: &ReviewFlowContext, flow: &mut ReviewFlow) -> Result<()> {
         let reviewers = deep_reviewers(context)?;
         if reviewers.len() < MIN_QUORUM {
@@ -38,8 +34,6 @@ impl App {
         Ok(())
     }
 
-    /// Start the already-approved Deep plan against its captured bucket and
-    /// bytes. The flow state itself is the single-confirmation guard.
     pub fn confirm_review_flow(&mut self, er_dir: &str) -> Result<()> {
         let Some(flow) = self.review_flows.get(er_dir) else {
             bail!("no review flow exists for this bucket");
@@ -200,8 +194,6 @@ impl App {
         Ok(())
     }
 
-    /// Decline only a pending Deep confirmation. The regular advance/cleanup
-    /// path releases the bucket lease once any owned work has drained.
     pub fn decline_review_flow(&mut self, er_dir: &str) -> Result<()> {
         let target = self
             .review_flow_contexts

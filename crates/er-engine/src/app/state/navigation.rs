@@ -182,7 +182,6 @@ impl TabState {
         }
     }
 
-    /// Returns true if the line at `idx` in the current hunk is a Fold marker.
     fn is_fold_line(&self, idx: usize) -> bool {
         self.selected_diff_file()
             .and_then(|f| f.hunks.get(self.current_hunk))
@@ -191,7 +190,6 @@ impl TabState {
             .unwrap_or(false)
     }
 
-    /// Move to the next line within the current hunk (arrow down)
     pub fn next_line(&mut self) {
         self.selection_anchor = None;
         let total_lines = self.current_hunk_line_count();
@@ -236,7 +234,6 @@ impl TabState {
         }
     }
 
-    /// Move to the previous line within the current hunk (arrow up)
     pub fn prev_line(&mut self) {
         self.selection_anchor = None;
         match self.current_line {
@@ -292,7 +289,6 @@ impl TabState {
         }
     }
 
-    /// Get the number of lines in the current hunk
     pub fn current_hunk_line_count(&self) -> usize {
         self.selected_diff_file()
             .and_then(|f| f.hunks.get(self.current_hunk))
@@ -300,9 +296,6 @@ impl TabState {
             .unwrap_or(0)
     }
 
-    /// Get the line number for the currently selected diff line.
-    /// Prefers `new_num`; falls back to `old_num` for delete-only lines so comments
-    /// anchor inline on removed code (e.g. full-file deletes).
     pub fn current_line_number(&self) -> Option<usize> {
         let file = self.selected_diff_file()?;
         let hunk = file.hunks.get(self.current_hunk)?;
@@ -311,10 +304,6 @@ impl TabState {
         diff_line.new_num.or(diff_line.old_num)
     }
 
-    /// GitHub/question/note `side` for the current cursor line.
-    ///
-    /// Deleted lines (no new number) and split-view old-side focus store `"LEFT"`.
-    /// Everything else is `"RIGHT"` (GitHub default).
     pub fn comment_side_for_cursor(&self, split_active: bool) -> String {
         if split_active && self.split_focus == SplitSide::Old {
             return "LEFT".to_string();
@@ -338,7 +327,6 @@ impl TabState {
         }
     }
 
-    /// Get the line number for the focused side in split diff view
     pub fn current_line_number_for_split(&self, side: SplitSide) -> Option<usize> {
         let file = self.selected_diff_file()?;
         let hunk = file.hunks.get(self.current_hunk)?;
@@ -350,7 +338,6 @@ impl TabState {
         }
     }
 
-    /// Increment the focused pane's horizontal scroll in split diff view
     pub const fn scroll_right_split(&mut self) {
         match self.split_focus {
             SplitSide::Old => self.h_scroll_old = self.h_scroll_old.saturating_add(1),
@@ -358,7 +345,6 @@ impl TabState {
         }
     }
 
-    /// Decrement the focused pane's horizontal scroll in split diff view
     pub const fn scroll_left_split(&mut self) {
         match self.split_focus {
             SplitSide::Old => self.h_scroll_old = self.h_scroll_old.saturating_sub(1),
@@ -366,7 +352,6 @@ impl TabState {
         }
     }
 
-    /// Get the selected line range within the current hunk (from shift+arrow selection)
     pub fn selected_range(&self) -> Option<std::ops::RangeInclusive<usize>> {
         let anchor = self.selection_anchor?;
         let current = self.current_line?;
@@ -412,9 +397,6 @@ impl TabState {
         self.panel_scroll = self.panel_scroll.saturating_sub(amount);
     }
 
-    /// Move the cursor (current_hunk + current_line) to match the current
-    /// diff_scroll position.  Uses the same layout model as the renderer:
-    /// 2 header lines, then per hunk: 1 header + N content lines + 1 blank.
     fn sync_cursor_to_scroll(&mut self) {
         let result = {
             let file = match self.selected_diff_file() {
@@ -461,14 +443,12 @@ impl TabState {
         self.h_scroll = self.h_scroll.saturating_sub(amount);
     }
 
-    /// Rebuild hunk offsets for the currently selected file
     pub fn rebuild_hunk_offsets(&mut self) {
         self.hunk_offsets = self
             .selected_diff_file()
             .map(|f| HunkOffsets::build(&f.hunks));
     }
 
-    /// Update memory budget counters
     pub fn update_mem_budget(&mut self) {
         let mut total_lines = 0usize;
         let mut compacted = 0usize;
@@ -488,15 +468,11 @@ impl TabState {
         };
     }
 
-    /// In lazy mode, ensure the currently selected file has its hunks parsed.
-    /// No-op in eager mode or if already parsed.
     pub fn ensure_file_parsed(&mut self) {
         let idx = self.selected_file;
         self.ensure_file_parsed_at(idx);
     }
 
-    /// Parse a specific file by its index in `self.files` without changing navigation state.
-    /// Used to pre-load in-viewport lazy stubs without disturbing the selection.
     pub fn ensure_file_parsed_at(&mut self, index: usize) {
         if !self.lazy_mode {
             return;
@@ -559,9 +535,6 @@ impl TabState {
         self.update_mem_budget();
     }
 
-    /// Toggle expand/compact for the currently selected file.
-    /// If compacted, expand by re-fetching from git.
-    /// If expanded (and was compacted), re-compact it.
     pub fn toggle_compacted(&mut self) -> Result<()> {
         let is_remote = self.is_remote();
         let is_compacted = self
@@ -615,9 +588,6 @@ impl TabState {
         Ok(())
     }
 
-    /// Expand context lines for the currently selected file.
-    /// Steps through increasing levels per `git::CONTEXT_STEPS`.
-    /// If the file is compacted, expands it first.
     pub fn expand_context(&mut self) -> Result<()> {
         if self.mode == DiffMode::History {
             return Ok(());
@@ -668,8 +638,6 @@ impl TabState {
         Ok(())
     }
 
-    /// Collapse context lines for the currently selected file.
-    /// Steps back through context levels: full → 80 → 40 → 20 → 10.
     pub fn collapse_context(&mut self) -> Result<()> {
         if self.mode == DiffMode::History {
             return Ok(());
@@ -723,12 +691,6 @@ impl TabState {
         Ok(())
     }
 
-    /// Auto-pick unified context for the selected file based on its size.
-    /// Smaller files get more context, larger files stay lean. Bigger files
-    /// keep the default `-U=3` so memory and parse time stay bounded.
-    /// Files with many small hunks are bumped one tier higher (extra context
-    /// helps scattered hunks merge into a readable block).
-    /// Pass `enabled = 0` to disable; any non-zero value enables the ladder.
     pub fn maybe_auto_expand_context(&mut self, enabled: usize) {
         if enabled == 0 || self.mode == DiffMode::History {
             return;
@@ -806,7 +768,6 @@ impl TabState {
         Ok(())
     }
 
-    /// Move to the next commit in history (older)
     pub fn history_next_commit(&mut self) {
         let history = match self.history.as_mut() {
             Some(h) => h,
@@ -818,7 +779,6 @@ impl TabState {
         }
     }
 
-    /// Move to the previous commit in history (newer)
     pub fn history_prev_commit(&mut self) {
         let history = match self.history.as_mut() {
             Some(h) => h,
@@ -830,7 +790,6 @@ impl TabState {
         }
     }
 
-    /// Load the diff for the currently selected commit
     pub fn history_load_selected_diff(&mut self) {
         let (hash, repo_root) = {
             let history = match self.history.as_mut() {
@@ -893,7 +852,6 @@ impl TabState {
         history.h_scroll = 0;
     }
 
-    /// Select a file within the current commit diff (History mode).
     pub fn history_select_file(&mut self, idx: usize) {
         let history = match self.history.as_mut() {
             Some(h) => h,
@@ -908,7 +866,6 @@ impl TabState {
         Self::history_scroll_to_file(history);
     }
 
-    /// Move to next file within the selected commit's diff
     pub fn history_next_file(&mut self) {
         let history = match self.history.as_mut() {
             Some(h) => h,
@@ -925,7 +882,6 @@ impl TabState {
         }
     }
 
-    /// Move to previous file within the selected commit's diff
     pub fn history_prev_file(&mut self) {
         let history = match self.history.as_mut() {
             Some(h) => h,
@@ -939,7 +895,6 @@ impl TabState {
         }
     }
 
-    /// Move to next line within the commit diff
     pub fn history_next_line(&mut self) {
         let history = match self.history.as_mut() {
             Some(h) => h,
@@ -981,7 +936,6 @@ impl TabState {
         }
     }
 
-    /// Move to previous line within the commit diff
     pub fn history_prev_line(&mut self) {
         let history = match self.history.as_mut() {
             Some(h) => h,
@@ -1040,7 +994,6 @@ impl TabState {
         }
     }
 
-    /// Scroll to the current file header in history mode
     fn history_scroll_to_file(history: &mut HistoryState) {
         let mut line_offset: usize = 0;
         for (file_idx, file) in history.commit_files.iter().enumerate() {
@@ -1055,7 +1008,6 @@ impl TabState {
         }
     }
 
-    /// Scroll to the current line position in history mode
     fn history_scroll_to_current(history: &mut HistoryState) {
         let mut line_offset: usize = 0;
         for (file_idx, file) in history.commit_files.iter().enumerate() {
@@ -1072,7 +1024,6 @@ impl TabState {
         }
     }
 
-    /// Load more commits when scrolling past the end
     pub fn history_load_more(&mut self) {
         let (skip, all_loaded) = match self.history.as_ref() {
             Some(h) => (h.commits.len(), h.all_loaded),
@@ -1103,7 +1054,6 @@ impl TabState {
         }
     }
 
-    /// Get visible commits (filtered by search query)
     pub fn visible_commits(&self) -> Vec<(usize, &CommitInfo)> {
         let history = match self.history.as_ref() {
             Some(h) => h,
@@ -1127,28 +1077,24 @@ impl TabState {
         }
     }
 
-    /// Scroll down in history mode
     pub const fn history_scroll_down(&mut self, amount: u16) {
         if let Some(ref mut h) = self.history {
             h.diff_scroll = h.diff_scroll.saturating_add(amount);
         }
     }
 
-    /// Scroll up in history mode
     pub const fn history_scroll_up(&mut self, amount: u16) {
         if let Some(ref mut h) = self.history {
             h.diff_scroll = h.diff_scroll.saturating_sub(amount);
         }
     }
 
-    /// Scroll right in history mode
     pub const fn history_scroll_right(&mut self, amount: u16) {
         if let Some(ref mut h) = self.history {
             h.h_scroll = h.h_scroll.saturating_add(amount);
         }
     }
 
-    /// Scroll left in history mode
     pub const fn history_scroll_left(&mut self, amount: u16) {
         if let Some(ref mut h) = self.history {
             h.h_scroll = h.h_scroll.saturating_sub(amount);
@@ -1156,11 +1102,6 @@ impl TabState {
     }
 }
 
-/// Tiered ladder via `git::SIZE_LADDER`: bigger context for smaller files,
-/// lean context for big ones. `total_lines` is the file's diff line count at
-/// the default `--unified` value; `hunks` is the hunk count. Returns the
-/// `--unified=N` value to use, falling back to `DEFAULT_CONTEXT_LINES` for
-/// files larger than the last tier.
 fn pick_context_for_size(total_lines: usize, hunks: usize) -> usize {
     let ladder = git::SIZE_LADDER;
     let base_tier = ladder.iter().position(|(limit, _)| total_lines <= *limit);

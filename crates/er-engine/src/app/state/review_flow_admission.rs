@@ -1,10 +1,8 @@
 use super::{App, CommandStatus};
 use anyhow::{bail, Result};
 
-/// Task kind and command name of a tour; both are the same string.
 pub(super) const TOUR_TASK_KIND: &str = "tour";
 
-/// Capability held by the one review flow that owns a bucket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ReviewFlowLease {
     bucket: String,
@@ -22,7 +20,6 @@ impl ReviewFlowLease {
 }
 
 impl App {
-    /// Reject ordinary actions only while a review flow owns this exact bucket.
     pub fn check_review_bucket_admission(&self, er_dir: &str) -> Result<()> {
         if self.review_flow_leases.contains_key(er_dir) {
             bail!("A review flow is already using this review bucket");
@@ -30,8 +27,6 @@ impl App {
         Ok(())
     }
 
-    /// Take exclusive ownership after proving that no producer can still write
-    /// into this bucket. Ordinary manual lenses are not made mutually exclusive.
     pub(super) fn acquire_review_flow_lease(&mut self, er_dir: &str) -> Result<ReviewFlowLease> {
         self.check_review_bucket_admission(er_dir)?;
         if self.bucket_has_producers(er_dir)? {
@@ -52,7 +47,6 @@ impl App {
         self.review_flow_leases.get(lease.bucket()) == Some(lease)
     }
 
-    /// Release only after all writers, including arena supervisors, have left.
     pub(super) fn release_review_flow_lease(&mut self, lease: &ReviewFlowLease) -> Result<()> {
         if !self.review_flow_lease_is_valid(lease) {
             bail!("Review flow lease is stale");
@@ -64,10 +58,6 @@ impl App {
         Ok(())
     }
 
-    /// A tour is not a producer: it reads its own prepared diff
-    /// (`prepared_diff::tour_input_dir`) and writes only `tour.json`, which no
-    /// review-flow stage reads or writes. Counting it would let a running tour
-    /// block a flow's acquire and its release.
     fn bucket_has_producers(&self, er_dir: &str) -> Result<bool> {
         if self.background_tasks.values().any(|task| {
             task.task.target.er_dir == er_dir

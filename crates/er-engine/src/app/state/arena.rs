@@ -15,29 +15,11 @@ use super::review_flow_admission::ReviewFlowLease;
 use super::App;
 use super::TabState;
 
-/// The `diff_hash` a review's sidecars carry, which is what a verdict's hash has
-/// to match for the overlay to apply.
-///
-/// Read off disk rather than recomputed, because the callers do not all hash the
-/// same bytes: the desktop pipeline filters review-ignore globs out of the diff
-/// before preparing it, the TUI does not. Recomputing here would produce a hash
-/// the review and its expert sidecars disagree with, and since the overlay
-/// compares against theirs, every verdict would silently fail to apply — with a
-/// UI line telling the user to re-run validation, which could never help.
 fn review_diff_hash(er_dir: &str, raw_diff: &str) -> String {
     crate::ai::prepared_diff::diff_tmp_hash(er_dir)
         .unwrap_or_else(|| crate::ai::compute_diff_hash(raw_diff))
 }
 
-/// Load a run's summary, memoized by `run.json` mtime+size.
-///
-/// `App::background_arena_runs` runs inside the desktop's per-poll
-/// `build_snapshot`, so re-reading + parsing every active run's `run.json`
-/// each tick would violate the "per-poll disk reads are mtime-cached"
-/// convention. When the file is unchanged we reuse the parsed summary after a
-/// single `stat`; a changed mtime/size (new finding, completion) re-parses.
-/// Status is intentionally not authoritative here — callers overlay the live
-/// registry status, which can lead the on-disk value.
 fn load_run_summary_cached(paths: &ArenaPaths) -> Option<crate::arena::ArenaRunSummary> {
     type Key = Option<(std::time::SystemTime, u64)>;
     type SummaryCache =
@@ -68,7 +50,6 @@ fn load_run_summary_cached(paths: &ArenaPaths) -> Option<crate::arena::ArenaRunS
 }
 
 impl TabState {
-    /// Arena uses the same diff as AI review ([`raw_diff_for_review`]); optional path filter.
     pub fn raw_diff_for_arena(
         &self,
         scope: ArenaScope,
@@ -97,8 +78,6 @@ impl App {
         }
     }
 
-    /// The one-instance-per-worktree contract makes unregistered historical
-    /// writers interrupted. Registry ownership is process-local, per ADR 0044.
     pub(super) fn recover_arena_bucket(&self, er_dir: &str) -> Result<()> {
         reconcile_stale_runs_excluding(Path::new(er_dir), |run_id| {
             self.arena_registry.is_active(run_id)
@@ -152,8 +131,6 @@ impl App {
         Ok(run_id)
     }
 
-    /// Start an arena for captured review-flow inputs. The lease binds this
-    /// operation to the bucket admitted by the flow, even after tab navigation.
     pub(super) fn arena_start_for(
         &mut self,
         inputs: ArenaRunInputs,
@@ -196,12 +173,6 @@ impl App {
         Ok(run_id)
     }
 
-    /// Validate the current tab's expert findings with a seeded arbiter pass.
-    ///
-    /// The cheap path end to end: the experts already ran, so this dedupes what
-    /// they produced and makes one arbiter call. Returns the run id, or `None`
-    /// when there is nothing to validate — a caller can then say so rather than
-    /// starting a run that would rule on nothing.
     pub fn arena_start_seeded(&mut self) -> Result<Option<String>> {
         let er_dir = self.tab().er_dir();
         self.check_review_bucket_admission(&er_dir)?;
@@ -245,8 +216,6 @@ impl App {
         Ok(Some(run_id))
     }
 
-    /// Start seeded verification from the flow's captured bucket and producer
-    /// set. This adapter never consults the active tab or current AI selection.
     pub(super) fn arena_start_seeded_for(
         &mut self,
         repo_root: String,
@@ -338,14 +307,6 @@ impl App {
         Ok(run_ids)
     }
 
-    /// Resolve the storage `er_dir` for a run independent of the active tab.
-    ///
-    /// Arena supervisor threads run in the background regardless of which tab is
-    /// in view, so per-run operations must address a run by its own `er_dir`,
-    /// not `self.tab().er_dir()`. Resolution order:
-    /// (a) invert `active_arena_runs` (run_id → er_dir);
-    /// (b) scan each tab's `er_dir` for an on-disk `arena/<run_id>` dir;
-    /// (c) fall back to the active tab (covers a brand-new run before lookup).
     fn arena_er_dir_for_run(&self, run_id: &str) -> std::path::PathBuf {
         for (er, ids) in &self.active_arena_runs {
             if ids.iter().any(|id| id == run_id) {
@@ -361,10 +322,6 @@ impl App {
         std::path::PathBuf::from(self.tab().er_dir())
     }
 
-    /// Active arena runs across ALL tabs (tab-independent background runs).
-    ///
-    /// Driven by the registry's globally-tracked active run ids, so it surfaces
-    /// in-flight runs regardless of which tab is in view. Newest first.
     pub fn background_arena_runs(&self) -> Vec<crate::arena::ArenaRunSummary> {
         let mut out = Vec::new();
         for run_id in self.arena_registry.active_run_ids() {
@@ -882,11 +839,6 @@ mod tests {
     use crate::git;
     use std::process::Command;
 
-    /// The recorded hash wins over a recomputed one. This is the review-ignore
-    /// case: the desktop filters globs out before preparing the diff, so the
-    /// bytes this function is handed hash differently from the bytes the review
-    /// and its sidecars were built from. Recomputing made every verdict fail to
-    /// apply, silently.
     #[test]
     fn review_diff_hash_prefers_what_the_agent_recorded() {
         let dir = tempfile::tempdir().unwrap();

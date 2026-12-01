@@ -1,5 +1,3 @@
-//! "Run standard instead": turn a pending Deep plan into a Standard one.
-
 use super::progress;
 use super::App;
 use crate::ai::flow_providers::resolve_review_models;
@@ -7,9 +5,6 @@ use crate::ai::review_flow::{FlowDepth, FlowEvent, FlowState, FlowTaskStage};
 use anyhow::{bail, Context, Result};
 
 impl App {
-    /// Run the lenses triage already chose as ordinary Standard finders. Triage
-    /// is not repeated, so its verdict and the prepared diff stay the flow's
-    /// own; the finders queue for agent slots like any other flow finder.
     pub fn run_review_flow_standard(&mut self, er_dir: &str) -> Result<()> {
         let Some(flow) = self.review_flows.get(er_dir) else {
             bail!("no review flow exists for this bucket");
@@ -95,8 +90,6 @@ mod tests {
     use crate::paths::ErRoot;
     use std::time::{Duration, Instant};
 
-    /// Triage always picks Deep; finder prompts fail fast, so the test can
-    /// drain the queued finders without a real provider.
     fn fake_app(dir: &tempfile::TempDir) -> App {
         let repo = dir.path().join("repo");
         let bucket = dir.path().join("bucket");

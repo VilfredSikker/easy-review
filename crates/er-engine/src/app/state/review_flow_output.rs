@@ -1,5 +1,3 @@
-//! Archive and validate the producer sidecars owned by one review flow.
-
 use anyhow::{bail, Context, Result};
 use std::fs;
 use std::io::{self, Write};
@@ -31,10 +29,6 @@ impl FlowProducer {
     }
 }
 
-/// A recoverable copy of the output that existed before a flow stage started.
-///
-/// The archived file is intentionally retained after restoration. Flow backups
-/// are recovery material, not temporary files.
 #[derive(Debug, Clone)]
 pub(super) struct FlowOutputBackup {
     bucket_root: PathBuf,
@@ -49,14 +43,6 @@ impl FlowOutputBackup {
         self.archived.as_deref()
     }
 
-    /// Restore the previous file only when the stage left no usable output.
-    ///
-    /// A parseable producer output is left in place, even if it belongs to a
-    /// different diff. The caller can then report that output as stale without
-    /// risking replacement of a newer generation. Malformed or wrong-expert
-    /// output is moved into this run's backup before restoration.
-    ///
-    /// The caller must ensure the owned writer has stopped before restoring.
     pub(super) fn restore(&self) -> Result<()> {
         let destination_relative = self
             .destination
@@ -163,9 +149,6 @@ fn restore_copy_without_clobber(archived: &Path, destination: &Path) -> Result<(
     Ok(())
 }
 
-/// Move an existing producer output into a fresh bucket-local run archive.
-/// A run key is one path component and may not be reused, even when the old
-/// output is absent.
 pub(super) fn archive_flow_output(
     er_dir: &Path,
     run_key: &str,
@@ -232,8 +215,6 @@ pub(super) fn archive_flow_output(
     })
 }
 
-/// Parse the raw sidecar for `producer` and require the exact prepared diff
-/// hash. Expert files must also identify the requested registered expert.
 pub(super) fn validate_flow_output(
     er_dir: &Path,
     producer: &FlowProducer,
@@ -283,9 +264,6 @@ fn canonical_bucket_root(er_dir: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
-/// Reject symlinks along a bucket-relative path. The bucket root is already
-/// canonicalized, so system-level aliases such as `/tmp` do not count as
-/// components below the managed bucket.
 fn reject_symlink_components(bucket_root: &Path, relative: &Path) -> Result<()> {
     if relative.is_absolute() {
         bail!("flow sidecar path must be bucket-relative");

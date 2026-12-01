@@ -1,9 +1,5 @@
 use super::*;
 
-/// Review agents never need a second checkout: they run inside the repo (or, for a remote PR
-/// whose repo is not checked out locally, work from the prepared diff plus `gh`). Cloning has
-/// only ever produced stray copies under `/tmp` that later runs then read stale code out of.
-/// A speed bump rather than a wall — `gh repo clone` and `cd x && git clone` slip past it.
 const CLONE_DENY_RULE: &str = "Bash(git clone*)";
 const IMPORTANCE_READ_ONLY_TOOLS: &[&str] = &["Read", "Glob", "Grep"];
 const MCP_DENY_RULE: &str = "mcp__*";
@@ -60,7 +56,6 @@ fn claude_allowed_tools(read_only: bool, prepared_diff: bool) -> &'static [&'sta
     }
 }
 
-/// Check the final configured launch policy before prompt text is substituted.
 fn validate_importance_launch(
     family: crate::config::CliFamily,
     args: &[String],
@@ -227,7 +222,6 @@ fn validate_importance_launch(
     Ok(())
 }
 
-/// Reject permission and config overrides before trusted model flags are injected.
 fn validate_importance_user_config(
     family: crate::config::CliFamily,
     args: &[String],
@@ -303,8 +297,6 @@ fn validate_importance_user_config(
     Ok(())
 }
 
-/// Wakes a host poll after the worker sends its result, including an
-/// unexpected worker panic that disconnects the result channel.
 struct NotifyBackgroundProgressOnDrop {
     result_tx: Option<std::sync::mpsc::Sender<Result<()>>>,
     notify: Option<crate::arena::ArenaNotify>,
@@ -614,17 +606,10 @@ mod importance_launch_policy {
     }
 }
 
-/// Whether a completed agent run writes its full transcript to
-/// `debug-agent.log`.
-///
-/// Off by default. The write formatted the whole of stdout and stderr into a
-/// third copy of strings the reader threads already held, on every run, to
-/// produce a file nothing reads unless someone is debugging a spawn.
 fn debug_agent_log_enabled() -> bool {
     std::env::var("ER_DEBUG").is_ok()
 }
 
-/// Delete GitHub comments in order on a background thread, discarding results.
 fn spawn_github_comment_deletes(gh: ai::GitHubSyncState, ids: Vec<u64>, repo_root: String) {
     std::thread::spawn(move || {
         for id in ids {
@@ -633,8 +618,6 @@ fn spawn_github_comment_deletes(gh: ai::GitHubSyncState, ids: Vec<u64>, repo_roo
     });
 }
 
-/// What one agent stdout line adds to the agent log: the parsed stream-json
-/// event, or the trimmed raw line for other formats. `None` when that is empty.
 fn stdout_log_text(line: &str, is_stream_json: bool) -> Option<String> {
     let display = if is_stream_json {
         parse_stream_json_line(line)
@@ -644,7 +627,6 @@ fn stdout_log_text(line: &str, is_stream_json: bool) -> Option<String> {
     display.filter(|text| !text.is_empty())
 }
 
-/// Cap a command failure at 80 chars for the status bar (safe for multi-byte UTF-8).
 fn status_bar_failure(msg: String) -> String {
     if msg.len() <= 80 {
         return msg;
@@ -653,8 +635,6 @@ fn status_bar_failure(msg: String) -> String {
     format!("{}…", msg.get(..boundary).unwrap_or_default())
 }
 
-/// A failed agent's stderr, trimmed and capped at 280 chars for the error
-/// message. Char-safe: agent stderr often includes multi-byte text.
 fn agent_stderr_snippet(stderr_lines: &[String]) -> String {
     const MAX_CHARS: usize = 280;
     let lines: Vec<_> = stderr_lines
@@ -713,8 +693,6 @@ fn mint_comment_id(prefix: &str) -> String {
     )
 }
 
-/// Anchor on 1-based `line` of a whole document, with the same three lines of
-/// context a hunk anchor keeps. `None` when the line is past the end.
 fn document_line_anchor(source: &str, line: usize) -> Option<LineAnchor> {
     let lines: Vec<&str> = source.lines().collect();
     let idx = line.checked_sub(1).filter(|&i| i < lines.len())?;
@@ -743,8 +721,6 @@ fn take_comment_id(tab: &mut TabState, prefix: &str) -> String {
     mint_comment_id(prefix)
 }
 
-/// Who a desktop submit is written as. Both fields are set on every desktop
-/// submit, so an override never carries over into the next one.
 #[derive(Default)]
 struct ReplyAttribution {
     author: Option<String>,
@@ -752,7 +728,6 @@ struct ReplyAttribution {
 }
 
 impl App {
-    /// Enter comment mode for the current file + hunk (and optionally line)
     pub fn start_comment(&mut self, comment_type: CommentType) {
         let split_active = self.split_diff_active(&self.config);
         let split_focus = self.tab().split_focus;
@@ -777,7 +752,6 @@ impl App {
         self.input_mode = InputMode::Comment;
     }
 
-    /// Start typing a general PR comment (not attached to any file/line)
     pub fn start_general_comment(&mut self) {
         let tab = self.tab_mut();
         tab.comment_textarea = TextArea::default();
@@ -792,7 +766,6 @@ impl App {
         self.input_mode = InputMode::Comment;
     }
 
-    /// Start editing an existing comment — opens comment input pre-filled with its text
     pub fn start_edit_comment(&mut self, comment_id: &str) {
         let tab = self.tab();
         let (text, comment_type) = if comment_id.starts_with("q-") {
@@ -840,7 +813,6 @@ impl App {
         self.input_mode = InputMode::Comment;
     }
 
-    /// Start replying to a comment or question — creates a threaded reply
     pub fn start_reply_comment(&mut self, comment_id: &str) {
         let tab = self.tab();
         let (file, hunk_index, line_start, comment_type) = if comment_id.starts_with("q-") {
@@ -900,7 +872,6 @@ impl App {
         self.input_mode = InputMode::Comment;
     }
 
-    /// Start replying to an AI finding — creates a GitHubComment referencing the finding
     pub fn start_reply_finding(&mut self, finding_id: &str) {
         let tab = self.tab();
         let (file, hunk_index, line_start) = if let Some(review) = &tab.ai.review {
@@ -944,7 +915,6 @@ impl App {
         self.input_mode = InputMode::Comment;
     }
 
-    /// Submit the current comment/question to the appropriate file
     pub fn submit_comment(&mut self) -> Result<()> {
         let tab = self.tab();
         let text = tab.comment_text();
@@ -966,7 +936,6 @@ impl App {
         }
     }
 
-    /// Submit a personal review question to .er-questions.json
     fn submit_question(&mut self, text: String) -> Result<()> {
         let tab = self.tab();
         let er_dir = tab.er_dir();
@@ -1073,8 +1042,6 @@ impl App {
         Ok(())
     }
 
-    /// Submit a local note to notes.json. Mirrors `submit_question` but writes to
-    /// the separate notes sidecar and uses an `n-` id prefix.
     fn submit_note(&mut self, text: String) -> Result<()> {
         let tab = self.tab();
         let er_dir = tab.er_dir();
@@ -1181,7 +1148,6 @@ impl App {
         Ok(())
     }
 
-    /// Submit a GitHub PR comment to .er/github-comments.json
     fn submit_github_comment(&mut self, text: String) -> Result<()> {
         let tab = self.tab();
         let diff_hash = tab.branch_diff_hash.clone();
@@ -1279,10 +1245,6 @@ impl App {
         Ok(())
     }
 
-    /// Anchor for the question or note being submitted, with the hunk it is
-    /// stored under. A document anchor set by `submit_document_comment` wins
-    /// and stores no hunk; a reply to a document-anchored thread inherits its
-    /// parent's line, since the diff holds no line to re-anchor it on.
     fn take_comment_anchor(
         &mut self,
         hunk_index: usize,
@@ -1302,9 +1264,6 @@ impl App {
         }
     }
 
-    /// The stored line of a question or note anchored on the document rather
-    /// than a hunk, or `None` for any other id. Replies and promotions copy it
-    /// so they stay on that line.
     pub fn document_anchor_of(&self, id: &str) -> Option<LineAnchor> {
         let ai = &self.tab().ai;
         ai.questions
@@ -1322,11 +1281,6 @@ impl App {
             })
     }
 
-    /// Anchor a question or note on a line of the document itself, which the
-    /// preview can show even when no hunk holds it. `source` is the file's
-    /// full new-side text; the caller reads it, since that can be a network
-    /// fetch and must not happen under the app lock. GitHub only takes
-    /// comments on diff lines, so a document anchor is private-only.
     pub fn submit_document_comment(
         &mut self,
         target: CommentTarget,
@@ -1353,7 +1307,6 @@ impl App {
         result
     }
 
-    /// Richer anchor data captured when placing a comment
     pub(crate) fn get_line_anchor(
         &self,
         hunk_index: usize,
@@ -1446,7 +1399,6 @@ impl App {
         }
     }
 
-    /// Inclusive end line for a multi-line anchor; `None` when single-line or invalid.
     pub(crate) const fn normalize_line_end(
         line_start: Option<usize>,
         line_end: Option<usize>,
@@ -1457,8 +1409,6 @@ impl App {
         }
     }
 
-    /// Submit a comment or question without going through InputMode flow.
-    /// Used by the desktop app where there is no TextArea widget.
     pub fn submit_comment_text(
         &mut self,
         target: CommentTarget,
@@ -1477,9 +1427,6 @@ impl App {
         )
     }
 
-    /// Submit an AI-written reply: `author` is "ai" rather than "You", and a
-    /// question or note reply also records which AI action wrote it, so a front
-    /// end can label it. Used by the desktop card AI flows.
     pub fn submit_ai_reply(
         &mut self,
         target: CommentTarget,
@@ -1534,13 +1481,10 @@ impl App {
         self.submit_comment()
     }
 
-    /// Delete a comment or question by ID, bypassing the confirmation dialog.
-    /// Used by the desktop app.
     pub fn delete_comment_direct(&mut self, comment_id: &str) -> Result<()> {
         self.confirm_delete_comment(comment_id)
     }
 
-    /// Update comment/question body in `.er/` sidecars. Syncs to GitHub when `github_id` is set.
     pub fn update_comment_text(&mut self, comment_id: &str, new_text: &str) -> Result<()> {
         let er_dir = self.tab().er_dir();
         let repo_root = self.tab().repo_root.clone();
@@ -1620,33 +1564,28 @@ impl App {
         Ok(())
     }
 
-    /// Cancel comment input
     pub fn cancel_comment(&mut self) {
         self.tab_mut().comment_textarea = TextArea::default();
         self.tab_mut().comment_edit_id = None;
         self.input_mode = InputMode::Normal;
     }
 
-    /// Check if there is a non-empty comment draft that is paused (not actively being edited)
     pub fn has_comment_draft(&self) -> bool {
         let lines = self.tab().comment_textarea.lines();
         let has_text = lines.len() > 1 || !lines[0].is_empty();
         has_text && self.input_mode != InputMode::Comment
     }
 
-    /// Pause comment editing — return to normal mode but keep the draft
     pub fn pause_comment(&mut self) {
         self.input_mode = InputMode::Normal;
     }
 
-    /// Resume editing a paused comment draft
     pub fn resume_comment(&mut self) {
         if self.has_comment_draft() {
             self.input_mode = InputMode::Comment;
         }
     }
 
-    /// Whether the user may switch question ↔ GitHub comment while composing.
     pub fn can_toggle_comment_type(&self) -> bool {
         let tab = self.tab();
         tab.comment_reply_to.is_none()
@@ -1655,7 +1594,6 @@ impl App {
             && !tab.comment_file.is_empty()
     }
 
-    /// Flip question ↔ GitHub comment for a new file-anchored draft.
     pub fn toggle_comment_type(&mut self) {
         if !self.can_toggle_comment_type() {
             return;
@@ -1668,7 +1606,6 @@ impl App {
         };
     }
 
-    /// Update an existing comment in-place: new text, re-anchored to current position
     fn update_comment(&mut self, comment_id: String, new_text: String) -> Result<()> {
         let tab = self.tab();
         let er_dir = tab.er_dir();
@@ -1757,18 +1694,14 @@ impl App {
         Ok(())
     }
 
-    /// Jump to the next comment across all files.
     pub fn next_comment(&mut self) {
         self.jump_comment(true, false);
     }
 
-    /// Jump to the previous comment across all files.
     pub fn prev_comment(&mut self) {
         self.jump_comment(false, false);
     }
 
-    /// Core jump logic: navigate forward/backward through comments or questions across all files.
-    /// Uses focused_comment_id for exact position tracking instead of file+hunk guessing.
     fn jump_comment(&mut self, forward: bool, questions_only: bool) {
         let tab = self.tab_mut();
         let all = if questions_only {
@@ -1852,18 +1785,14 @@ impl App {
         tab.scroll_to_current_hunk();
     }
 
-    /// Jump forward to the next AI finding.
     pub fn next_finding(&mut self) {
         self.jump_finding(true);
     }
 
-    /// Jump backward to the previous AI finding.
     pub fn prev_finding(&mut self) {
         self.jump_finding(false);
     }
 
-    /// Navigate to the next/prev finding within the current file's panel list.
-    /// Uses the same sort order as the FileDetail panel renderer.
     pub fn navigate_panel_finding(&mut self, forward: bool) {
         use crate::ai::RiskLevel;
         let tab = self.tab_mut();
@@ -1920,9 +1849,6 @@ impl App {
         tab.focused_finding_id = Some(sorted[next_idx].id.clone());
     }
 
-    /// Jump the diff view to the inline location of the currently focused finding.
-    /// Scoped to the current file — does not change selected_file.
-    /// Unfocuses the panel. Notifies if the finding is outside the diff.
     pub fn jump_to_focused_finding(&mut self) {
         let fid = match self.tab().focused_finding_id.clone() {
             Some(id) => id,
@@ -1994,8 +1920,6 @@ impl App {
         tab.scroll_to_current_hunk();
     }
 
-    /// Core jump logic: navigate forward/backward through AI findings across all files.
-    /// Uses focused_finding_id for exact position tracking.
     fn jump_finding(&mut self, forward: bool) {
         let tab = self.tab_mut();
         let file_paths: std::collections::HashSet<&str> =
@@ -2101,17 +2025,14 @@ impl App {
         tab.scroll_to_current_hunk();
     }
 
-    /// Jump to the next comment/question (Shift+J). Excludes findings.
     pub fn next_hint(&mut self) {
         self.jump_hint(true);
     }
 
-    /// Jump to the previous comment/question (Shift+K). Excludes findings.
     pub fn prev_hint(&mut self) {
         self.jump_hint(false);
     }
 
-    /// Navigation across comments and questions only (excludes findings).
     fn jump_hint(&mut self, forward: bool) {
         use crate::ai::HintType;
 
@@ -2204,12 +2125,6 @@ impl App {
         tab.scroll_to_current_hunk();
     }
 
-    /// Keep the in-memory questions in step with a sidecar we just rewrote.
-    ///
-    /// Adopting the written list avoids `reload_ai_state()`, which re-reads
-    /// every sidecar (review.json, experts, tour, …) to learn about a change
-    /// this process just made. That is what keeps `submit_github_comment` fast;
-    /// delete/edit/resolve follow the same path.
     fn adopt_questions(&mut self, qs: ai::ErQuestions, path: &str) {
         let tab = self.tab_mut();
         tab.ai.questions = Some(qs);
@@ -2231,7 +2146,6 @@ impl App {
         tab.mark_sidecar_written(path);
     }
 
-    /// Execute comment deletion after confirmation
     pub fn confirm_delete_comment(&mut self, comment_id: &str) -> Result<()> {
         let er_dir = self.tab().er_dir();
         let repo_root = self.tab().repo_root.clone();
@@ -2307,19 +2221,16 @@ impl App {
         Ok(())
     }
 
-    /// Cancel the confirm dialog
     pub fn cancel_confirm(&mut self) {
         self.input_mode = InputMode::Normal;
         self.clear_ai_selection_override();
     }
 
-    /// Start commit input (only in Staged mode)
     pub fn start_commit(&mut self) {
         self.tab_mut().commit_input.clear();
         self.input_mode = InputMode::Commit;
     }
 
-    /// Run git commit with the typed message
     pub fn submit_commit(&mut self) -> Result<()> {
         let message = self.tab().commit_input.trim().to_string();
         if message.is_empty() {
@@ -2336,13 +2247,11 @@ impl App {
         Ok(())
     }
 
-    /// Cancel commit input
     pub fn cancel_commit(&mut self) {
         self.tab_mut().commit_input.clear();
         self.input_mode = InputMode::Normal;
     }
 
-    /// Jump from AiSummary panel to the selected file in FileDetail mode
     pub fn review_jump_to_file(&mut self) {
         let file_path = {
             let tab = self.tab();
@@ -2389,11 +2298,6 @@ impl App {
         }
     }
 
-    /// Toggle the checklist item under the review cursor.
-    ///
-    /// The focus guard and the cursor are TUI navigation state, so they stay
-    /// here; the write itself is addressed by index, which is what the desktop
-    /// can send.
     pub fn review_toggle_checklist(&mut self) -> Result<()> {
         if self.tab().review_focus != ReviewFocus::Checklist {
             return Ok(());
@@ -2408,14 +2312,6 @@ impl App {
         Ok(())
     }
 
-    /// Toggle the checklist item at `index`, persist it, and report its new
-    /// state. `None` means the index names no item, so nothing was written or
-    /// toggled — the checklist may not exist yet, or the generator may have
-    /// rewritten it since the caller last read it.
-    ///
-    /// Addressed by index rather than by cursor or focus: the checklist is one
-    /// JSON document per view bucket, and a write path only one front end used
-    /// would let the two disagree on disk.
     pub fn toggle_checklist_item_at(&mut self, index: usize) -> Result<Option<bool>> {
         let tab = self.tab_mut();
         if tab
@@ -2445,7 +2341,6 @@ impl App {
             .map(|i| i.checked))
     }
 
-    /// Copy the current hunk to the system clipboard
     pub fn copy_review_json(&mut self) -> Result<()> {
         let er_dir = self.tab().er_dir();
         let path = std::path::Path::new(&er_dir).join("review.json");
@@ -2460,7 +2355,6 @@ impl App {
         Ok(())
     }
 
-    /// Copy the current questions.json to the system clipboard
     pub fn copy_questions_json(&mut self) -> Result<()> {
         let er_dir = self.tab().er_dir();
         let path = std::path::Path::new(&er_dir).join("questions.json");
@@ -2494,7 +2388,6 @@ impl App {
         Ok(())
     }
 
-    /// Copy all hunks for the selected file in unified diff format
     pub fn copy_full_file(&mut self) -> Result<()> {
         let tab = self.tab();
         if let Some(file) = tab.selected_diff_file() {
@@ -2512,7 +2405,6 @@ impl App {
         Ok(())
     }
 
-    /// Copy the selected file's path to clipboard
     pub fn copy_file_path(&mut self) -> Result<()> {
         let tab = self.tab();
         if let Some(file) = tab.selected_diff_file() {
@@ -2525,7 +2417,6 @@ impl App {
         Ok(())
     }
 
-    /// Copy the current line's content to clipboard (requires line-level navigation)
     pub fn copy_line(&mut self) -> Result<()> {
         let tab = self.tab();
         if let Some(file) = tab.selected_diff_file() {
@@ -2546,12 +2437,6 @@ impl App {
         Ok(())
     }
 
-    /// Copy rich context to clipboard for pasting into an agent terminal.
-    ///
-    /// What gets copied depends on navigation state:
-    /// - Selection active (shift+arrow): selected lines only
-    /// - Line-level nav (arrow keys): current line only
-    /// - Hunk-level nav (n/N keys): full hunk
     pub fn copy_context(&mut self) -> Result<()> {
         let tab = self.tab();
         let file = match tab.selected_diff_file() {
@@ -2680,16 +2565,10 @@ impl App {
         self.set_notification(msg, false);
     }
 
-    /// Like [`Self::notify`], flagged so a UI can leave it up longer.
     pub fn notify_long(&mut self, msg: &str) {
         self.set_notification(msg, true);
     }
 
-    /// Store `msg` as the current notification, stamping it with a fresh seq.
-    ///
-    /// `seq` comes from a process-wide counter rather than from what's already
-    /// stored, so a repeat of the same text still counts as a new message and
-    /// clearing the field does not rewind the numbering.
     fn set_notification(&mut self, msg: &str, long: bool) {
         self.notification = Some(Notification {
             message: msg.to_string(),
@@ -2698,17 +2577,10 @@ impl App {
         });
     }
 
-    /// Drop the current message.
-    ///
-    /// The TUI calls this when its dwell timer expires. The desktop never does:
-    /// its snapshots only arrive when the revision counter moves, so it dedupes
-    /// on [`Notification::seq`] and lets the message sit in the snapshot.
     pub fn clear_notification(&mut self) {
         self.notification = None;
     }
 
-    /// Build a human-readable summary after an agent command completes.
-    /// Reads the output files to report what was produced.
     fn agent_completion_summary_for(tab: &TabState, name: &str) -> String {
         let er_dir = std::path::PathBuf::from(tab.er_dir());
 
@@ -2773,9 +2645,6 @@ impl App {
         ) || name.starts_with("expert-")
     }
 
-    /// Spawn a shell command in the background under the given name.
-    /// The command string is run via `sh -c` in the repo root.
-    /// Placeholders {base}, {branch}, {repo}, {output} are substituted.
     #[expect(
         clippy::literal_string_with_formatting_args,
         reason = "{base}/{branch}/{repo}/{output} are template placeholders, not format args"
@@ -2937,15 +2806,7 @@ impl App {
         Ok(())
     }
 
-    /// Drain all pending agent log entries from the channel into `agent_log`.
-    /// Called each tick. Auto-scrolls the AgentLog panel when new entries arrive.
     pub fn drain_agent_log(&mut self) {
-        /// Most entries one tab may take in a single tick.
-        ///
-        /// A chatty agent can out-produce the loop, and draining without a
-        /// bound means one tick does unbounded work — the frame stretches, the
-        /// backlog grows, and the next tick is worse. Whatever is left stays in
-        /// the channel for the next tick.
         const MAX_PER_TICK: usize = 500;
 
         for (i, tab) in self.tabs.iter_mut().enumerate() {
@@ -2973,7 +2834,6 @@ impl App {
         }
     }
 
-    /// Poll all running commands for completion (called from event loop).
     pub fn check_commands(&mut self) {
         let mut notifications: Vec<String> = Vec::new();
 
@@ -3032,11 +2892,6 @@ impl App {
             self.notify_long(&msg);
         }
     }
-    /// Spawn the configured agent command with a pre-built prompt.
-    ///
-    /// Uses `agent.command` from config (default: "claude") with `-p` flag
-    /// for non-interactive agentic execution. The agent is expected to read
-    /// the diff and write `.er/` files directly.
     pub fn spawn_agent_prompt(&mut self, name: &str, prompt: &str) -> Result<()> {
         if self.tab().command_status.get(name) == Some(&CommandStatus::Running) {
             self.notify(&format!("{} already running", name));
@@ -3355,7 +3210,6 @@ impl App {
         Ok(())
     }
 
-    /// Spawn an app-level background general review (`kind` = `review`).
     pub fn spawn_background_review(
         &mut self,
         target: super::background::BackgroundTaskTarget,
@@ -3372,8 +3226,6 @@ impl App {
         )
     }
 
-    /// Spawn a specialized expert review (`kind` = `expert:{id}`). General and
-    /// multiple experts can run concurrently on the same target.
     pub fn spawn_background_expert_review(
         &mut self,
         expert_id: &str,
@@ -3393,7 +3245,6 @@ impl App {
         )
     }
 
-    /// Spawn guided-tour generation (`kind` = `tour`). Writes `tour.json` only.
     pub fn spawn_background_tour(
         &mut self,
         target: super::background::BackgroundTaskTarget,
@@ -3412,13 +3263,6 @@ impl App {
         .map(|_| ())
     }
 
-    /// Spawn the agent that proposes this repo's importance rules
-    /// (`kind` = `importance`).
-    ///
-    /// The prompt carries the repo, not a diff, and the agent has no write path:
-    /// it prints a rule table, and the worker validates and merges that into the
-    /// global config (`RiskRuleProposal::merge_into_global_config`). A table
-    /// nobody can read back before it lands is worse than no table.
     pub fn spawn_background_importance(&mut self) -> Result<()> {
         let scope = "branch".to_string();
         if self.tab().is_remote() {
@@ -3465,16 +3309,6 @@ impl App {
         )
     }
 
-    /// Generate a guided tour for the **active tab** and spawn it as an
-    /// app-level background task (`kind` = `tour`).
-    ///
-    /// Mirrors the desktop `generate_tour` command so the TUI and desktop
-    /// produce identical artifacts: captures the active view's diff (the PR
-    /// head-vs-base diff in PrDiff mode), writes the prepared-diff artifacts
-    /// into the active view's tour bucket (`tour_bucket_er_dir`), builds the
-    /// tour prompt, and enqueues the task. Completion is surfaced by the
-    /// app-level task poll (`poll_background_tasks`), which both reloads the
-    /// sidecars and lets the mtime poll surface the Guide tab.
     pub fn spawn_tour_for_active_tab(&mut self) -> Result<()> {
         let scope = "branch".to_string();
         let (repo_root, branch_label, base_branch, er_dir, pr_number, remote_repo, is_remote) = {
@@ -3526,9 +3360,6 @@ impl App {
         self.spawn_background_tour(target, prompt, true)
     }
 
-    /// Spawn diagram generation (`kind` = `diagram:<diagram-kind>`). The agent
-    /// runs read-only and emits JSON; the harness atomically writes
-    /// `diagrams/<file>.json` only (prompt-injection write confinement).
     pub fn spawn_background_diagram(
         &mut self,
         diagram_kind: &str,
@@ -3547,7 +3378,6 @@ impl App {
         )
     }
 
-    /// Spawn the Professor learning agent (`kind` = `professor`).
     pub fn spawn_background_professor_review(
         &mut self,
         target: super::background::BackgroundTaskTarget,
@@ -3564,7 +3394,6 @@ impl App {
         )
     }
 
-    /// Spawn triage scan (`kind` = `triage`) using the shared default model at low effort.
     pub fn spawn_background_triage_review(
         &mut self,
         target: super::background::BackgroundTaskTarget,
@@ -3581,7 +3410,6 @@ impl App {
         )
     }
 
-    /// Number of background agent tasks currently running a subprocess.
     pub(crate) fn running_background_task_count(&self) -> usize {
         self.background_tasks
             .values()
@@ -3589,14 +3417,10 @@ impl App {
             .count()
     }
 
-    /// Mark an accepted background task as belonging to a review flow.
-    /// Call this immediately after enqueue returns its ID.
     pub(crate) fn register_review_flow_task(&mut self, id: String) {
         self.owned_flow_task_ids.insert(id);
     }
 
-    /// Consume one terminal task record. Ownership is released at the same
-    /// time, so later polling cannot retain or redeliver it.
     pub(crate) fn take_review_flow_task_completion(
         &mut self,
         id: &str,
@@ -3615,9 +3439,6 @@ impl App {
         }
     }
 
-    /// App-level background agent task (review or expert). When the number
-    /// of running tasks has reached `ai_hub.max_concurrent_reviews`, the
-    /// task is queued and launched later by `poll_background_tasks`.
     fn spawn_background_agent_task(
         &mut self,
         kind: String,
@@ -3640,9 +3461,6 @@ impl App {
         .map(|_| ())
     }
 
-    /// Accept a background task and return the exact ID assigned before it is
-    /// queued or launched. Flow callers register the ID before App polling can
-    /// observe a terminal result.
     #[expect(
         clippy::too_many_arguments,
         reason = "preserve ordinary action admission with the captured launch configuration"
@@ -3669,8 +3487,6 @@ impl App {
         )
     }
 
-    /// Capture a flow's execution checkout without changing its target key or
-    /// the ordinary actions' checkout lookup policy.
     #[expect(
         clippy::too_many_arguments,
         reason = "flow launches carry a captured checkout separately from stable target identity"
@@ -3742,9 +3558,6 @@ impl App {
         self.launch_background_agent_task(pending)
     }
 
-    /// Actually spawn the agent subprocess for an accepted task. Split from
-    /// `spawn_background_agent_task` so the dispatch loop can launch queued
-    /// tasks when capacity frees up.
     #[expect(
         clippy::literal_string_with_formatting_args,
         reason = "{prompt} is a template placeholder substituted via .replace()"
@@ -4192,9 +4005,6 @@ impl App {
         Ok(task_id)
     }
 
-    /// Drain log channels and check for completion across all app-level
-    /// background tasks. Should be called once per tick from the event loop
-    /// (or per `poll` Tauri call on the desktop).
     pub fn poll_background_tasks(&mut self) {
         let task_ids: Vec<String> = self.background_tasks.keys().cloned().collect();
         for id in &task_ids {
@@ -4329,9 +4139,6 @@ impl App {
         self.refresh_review_flow_progress();
     }
 
-    /// Pop queued review tasks and launch them while the running count is
-    /// below the configured cap. Launch failures are surfaced as failed
-    /// tasks so the UI shows them like any other review failure.
     fn dispatch_pending_background_tasks(&mut self) {
         let cap = self.config.ai_hub.effective_max_concurrent_reviews();
         while !self.pending_background_tasks.is_empty() && self.can_dispatch_task(cap) {
@@ -4356,25 +4163,10 @@ impl App {
         }
     }
 
-    /// Whether a queued review can start now.
-    ///
-    /// Two questions, and they are not the same one. The App's own count is
-    /// its queueing policy, and it is what the desktop's queued pills show —
-    /// deterministic, because the count moves the moment a task dispatches.
-    /// The slot pool is the real limit, and it is shared with arena reviewers,
-    /// card AI and tab commands.
-    ///
-    /// Checking only the first put work in flight that could not start: with
-    /// an arena holding every slot, a dispatched review showed as `Running`
-    /// while parked inside `acquire`, indistinguishable from running. Checking
-    /// only the second would race — the slot is taken on another thread, so a
-    /// second task could dispatch in the window before the first acquires.
     fn can_dispatch_task(&self, cap: usize) -> bool {
         self.running_background_task_count() < cap && crate::agent_slots::active_count() < cap
     }
 
-    /// Remove a queued (not yet started) review task. Returns true when a
-    /// matching task was found and removed.
     pub fn cancel_queued_background_task(&mut self, id: &str) -> bool {
         let mut cancelled = None;
         self.pending_background_tasks.retain(|pending| {
@@ -4399,18 +4191,6 @@ impl App {
         true
     }
 
-    /// The running process for a background task, if it has one.
-    ///
-    /// Returns the handle rather than stopping the run, because stopping it
-    /// forks a process and `AGENTS.md` forbids that under the app mutex. A
-    /// caller holding the lock clones this, releases, and *then* calls
-    /// [`crate::agent_run::AgentRunHandle::kill`]. A caller holding no lock
-    /// may kill straight away.
-    ///
-    /// Signalling is all a stop does. The worker owns the verdict and reaches
-    /// it after its `wait` returns — which the kill causes — so a stop must
-    /// not also write a result, or a stopped run and a finished one would
-    /// race to describe the same task.
     pub fn running_background_review(
         &self,
         id: &str,
@@ -4420,12 +4200,6 @@ impl App {
             .map(|h| std::sync::Arc::clone(&h.run))
     }
 
-    /// The running process for a tab-level command (the tab-command and
-    /// configured-shell paths), if it has one.
-    ///
-    /// Returns the handle for the same reason as
-    /// [`Self::running_background_review`]: kill forks, so the caller releases
-    /// the lock first.
     pub fn running_command(
         &self,
         name: &str,
@@ -4433,10 +4207,6 @@ impl App {
         self.tab().command_runs.get(name).map(std::sync::Arc::clone)
     }
 
-    /// Every running tab-level command, by name.
-    ///
-    /// Collected into owned handles so the caller can release the borrow —
-    /// and, in the desktop, the lock — before signalling any of them.
     pub fn running_commands(
         &self,
     ) -> Vec<(String, std::sync::Arc<crate::agent_run::AgentRunHandle>)> {
@@ -4447,8 +4217,6 @@ impl App {
             .collect()
     }
 
-    /// Snapshot of in-flight + recently finished background tasks. Includes
-    /// Running tasks and Done/Failed within the last 8 seconds.
     pub fn background_task_snapshots(&self) -> Vec<super::background::BackgroundTaskSnapshot> {
         let debug_bg = super::background::debug_bg_enabled()
             && (!self.background_tasks.is_empty() || !self.recent_background_tasks.is_empty());
@@ -4514,9 +4282,6 @@ impl App {
         out
     }
 
-    /// Background tasks whose target matches the given tab. Used to merge
-    /// app-level task entries into the active tab's `agent_commands`
-    /// snapshot list.
     pub fn background_tasks_for_tab(
         &self,
         tab: &TabState,
@@ -4552,8 +4317,6 @@ impl App {
         out
     }
 
-    /// Return a tail of log entries for a specific background task by ID.
-    /// Returns an empty Vec if the task is not found (may have been reaped).
     pub fn background_task_log_tail(&self, task_id: &str) -> Vec<AgentLogEntry> {
         self.background_tasks
             .get(task_id)
@@ -4580,17 +4343,6 @@ mod background_queue_tests {
         }
     }
 
-    /// Build an App over a throwaway git repo with a slow no-op agent so
-    /// spawned "reviews" run long enough to observe queue state. Returns
-    /// None when git isn't available (test then silently skips, matching
-    /// the pattern in background.rs).
-    /// Serializes the tests below, which share the process-wide slot pool.
-    ///
-    /// `agent_slots` is one pool for the whole process, and dispatch now asks
-    /// it whether a slot is free rather than counting only this App's own
-    /// tasks. So a slot held by one test changes another's dispatch decision,
-    /// and these run in parallel by default. Holding this for the duration
-    /// keeps each test's view of the pool its own.
     fn serial() -> crate::agent_slots::TestSerialGuard {
         crate::agent_slots::test_serial()
     }
@@ -5298,18 +5050,12 @@ mod background_queue_tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    /// One spawn case for the startup-trim tests: a fake CLI whose basename
-    /// sets the family, the provider args it is configured with, and the file
-    /// it writes its argv to, one argument per line.
     #[cfg(unix)]
     struct ArgvCase {
         provider_id: String,
         argv_file: std::path::PathBuf,
     }
 
-    /// Make `provider_id` a provider whose command is a script named `cli`
-    /// that records the argv it was given. The rename into place means a
-    /// reader never sees a half-written file.
     #[cfg(unix)]
     fn install_argv_recorder(
         app: &mut App,
@@ -5361,9 +5107,6 @@ mod background_queue_tests {
         });
     }
 
-    /// The three startup-trim cases every Claude argv builder must satisfy:
-    /// both flags added for Claude, a flag the user already set not repeated,
-    /// and nothing added for Codex.
     #[cfg(unix)]
     fn startup_trim_cases(app: &mut App, tmp: &std::path::Path) -> [ArgvCase; 3] {
         app.config.ai_hub.providers.clear();
@@ -5380,9 +5123,6 @@ mod background_queue_tests {
         ]
     }
 
-    /// Wait for each case's argv file, polling `poll` meanwhile, and return
-    /// how often each case saw `--strict-mcp-config` and
-    /// `--disable-slash-commands`.
     #[cfg(unix)]
     fn startup_flag_counts(cases: &[ArgvCase], mut poll: impl FnMut()) -> Vec<(usize, usize)> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -5682,12 +5422,6 @@ mod background_queue_tests {
         }
     }
 
-    /// Edit and delete keep the in-memory thread list in step with the sidecar
-    /// they just wrote, without `reload_ai_state()`. A reload would re-read
-    /// every sidecar (review.json, experts, tour, summary…) to learn about a
-    /// change this process made — that round trip was the cost of every
-    /// delete/edit click. `summary.md` is the canary: only a full reload
-    /// would pick it up.
     #[test]
     fn thread_edit_and_delete_update_memory_without_reloading_every_sidecar() {
         let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
@@ -5756,18 +5490,12 @@ mod background_queue_tests {
     }
 }
 
-/// The checklist toggle is the one write both front ends share: the TUI drives
-/// it from a cursor, the desktop from an index in the snapshot. These pin the
-/// split — the shared half persists and reports state with no navigation
-/// precondition, the TUI half keeps the focus guard.
 #[cfg(test)]
 mod checklist_toggle_tests {
     use crate::ai::{ChecklistItem, ErChecklist, ReviewFocus};
     use crate::app::App;
     use crate::paths::ErRoot;
 
-    /// An app whose view bucket is a throwaway directory: the toggle writes,
-    /// so the test needs a real er_dir it owns.
     fn app_with_checklist(tmp: &tempfile::TempDir) -> App {
         let mut app = App::new_for_test(vec![]);
         let tab = app.tab_mut();
@@ -5841,8 +5569,6 @@ mod checklist_toggle_tests {
         assert!(!tmp.path().join(".er/checklist.json").exists());
     }
 
-    /// Regression guard on the split: the shared function has no navigation
-    /// precondition, so the guard has to survive in the wrapper.
     #[test]
     fn the_tui_wrapper_still_requires_checklist_focus() {
         let tmp = tempfile::tempdir().unwrap();

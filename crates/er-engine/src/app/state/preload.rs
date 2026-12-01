@@ -1,30 +1,5 @@
-//! Background branch-scope diff preloading (desktop).
-//!
-//! The desktop prefetches the branch-scope raw diff (`git diff base...head`,
-//! `gh pr diff`, or the working-tree diff) in the background right after a PR
-//! tab opens, so the first switch to the Branch view doesn't run a network
-//! `gh` call or a large `git diff` synchronously under the App lock.
-//!
-//! Two pieces live here:
-//! - [`fetch_branch_scope_raw`] — the lock-free fetch, factored out of
-//!   `TabState::fetch_tab_raw_diff` so a worker thread can run it with just
-//!   captured inputs (never holding the App mutex during subprocess work).
-//! - `TabState::take_preloaded_branch_raw` — the one-shot consume with
-//!   validation: if any input the fetch depended on (base branch, PR number,
-//!   branch name, checkout root, remote slug) moved, the slot is dropped and
-//!   the normal synchronous fetch runs instead.
-
 use super::TabState;
 
-/// Branch-scope raw diff prefetched by the desktop in the background.
-///
-/// Consumed (one-shot) by the first Branch-view refresh; dropped when the
-/// captured inputs no longer match the tab (base/PR/checkout/branch moved).
-///
-/// `parity` marks content that is the PR-parity diff (`gh pr diff`) — it
-/// depends only on the PR number, so `pr_head_ref`/`base_branch` drift after
-/// open must not drop it (the background ref fetch lands ~1.8 s after open,
-/// before the user's first Branch click).
 #[derive(Debug, Clone)]
 pub struct PreloadedBranchRaw {
     pub raw: String,
@@ -35,15 +10,9 @@ pub struct PreloadedBranchRaw {
     pub checkout_root: Option<String>,
     pub remote_repo: Option<String>,
     pub pr_head_ref: Option<String>,
-    /// True when `raw` is the PR-parity diff (ref-independent). All current
-    /// preload sources are parity; kept as a field so a future non-parity
-    /// preload (e.g. a checked-out worktree diff) keeps the strict ref check.
     pub parity: bool,
 }
 
-/// Inputs needed to fetch a branch-scope raw diff without holding `&TabState`.
-/// Captured under the App lock by the desktop preloader, then handed to
-/// [`fetch_branch_scope_raw`] on a worker thread.
 #[derive(Debug, Clone)]
 pub struct BranchScopeFetchInputs {
     pub repo_root: String,
@@ -56,8 +25,6 @@ pub struct BranchScopeFetchInputs {
 }
 
 impl BranchScopeFetchInputs {
-    /// Stable identity for in-flight dedupe: (repo, PR). Remote tabs use the
-    /// owner/repo slug, local tabs use the checkout root (or repo root).
     pub fn dedupe_key(&self) -> (String, u64) {
         let repo = self
             .remote_repo
@@ -69,12 +36,6 @@ impl BranchScopeFetchInputs {
     }
 }
 
-/// Fetch the branch-scope raw diff — the same computation
-///
-/// `TabState::fetch_tab_raw_diff("branch")` performs, as a free function so a
-/// background thread can run it without holding the App lock. Handles both
-/// local PR tabs (working-tree diff when checked out, `gh pr diff` /
-/// `git diff base...ref` otherwise) and remote PR tabs (`gh pr diff --repo`).
 pub fn fetch_branch_scope_raw(
     scope: &str,
     inputs: &BranchScopeFetchInputs,
@@ -120,12 +81,6 @@ pub fn fetch_branch_scope_raw(
 }
 
 impl TabState {
-    /// One-shot consume of the background-prefetched branch raw diff.
-    ///
-    /// Returns `None` (and still drops the slot) when any input the fetch
-    /// depended on has moved — base branch, PR number, branch name, checkout
-    /// root, or remote slug. Callers then run the normal synchronous fetch.
-    /// Only meaningful for `scope == "branch"` refreshes; callers guard that.
     #[expect(
         clippy::suspicious_operation_groupings,
         reason = "pre.* and self.* fields intentionally differ in name (e.g. checkout_root vs local_branch_checkout_root)"
@@ -148,14 +103,6 @@ impl TabState {
         }
     }
 
-    /// One-shot consume of the background-loaded branch AI state. Returns the
-    /// state only when both the bucket dir and the diff hash still match the
-    /// tab's current branch view; the slot is KEPT on mismatch (an unrelated
-    /// view's reload — e.g. the PR bucket at open — must not destroy the
-    /// branch preload before the first Branch click). Note: under
-    /// `ER_REPO_LOCAL=1` every bucket collapses to `{repo}/.er`, so only the
-    /// diff hash separates the PR reload from the slot — harmless in practice
-    /// (the open-time hash is empty), but worth knowing.
     pub fn take_preloaded_branch_ai(
         &mut self,
         bucket_dir: &str,
@@ -172,17 +119,10 @@ impl TabState {
     }
 }
 
-/// Strip an `origin/` prefix for base-branch drift comparison.
 fn normalize_base(base: &str) -> &str {
     base.strip_prefix("origin/").unwrap_or(base)
 }
 
-/// Background-loaded AI sidecar state for the branch view bucket, so the
-///
-/// first switch to the Branch view doesn't re-read + re-parse every sidecar
-/// under the App lock (the diff itself is preloaded via
-/// [`PreloadedBranchRaw`]). Adopted by `reload_ai_state` only when the bucket
-/// dir and diff hash still match.
 pub struct BranchAiPreload {
     pub bucket_dir: String,
     pub diff_hash: String,
