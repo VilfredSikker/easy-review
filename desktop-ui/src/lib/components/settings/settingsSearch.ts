@@ -11,12 +11,6 @@ import {
   type ConfigValueField,
 } from "./settingsModel";
 
-/*
- * The search runs twice: each row filters itself on the text it renders, and
- * the nav counts matches on tabs that are not mounted. Both read the copy and
- * layouts below, so the nav never points at a tab whose rows hide the match.
- */
-
 /** What one row shows: its label, its description, and the controls it
  *  carries that a reader might search for (a button's label). */
 export interface RowCopy {
@@ -70,8 +64,6 @@ export const CONCURRENCY_DESCRIPTIONS: DescriptionOverrides = {
     "The slot cap across both. It covers review agents only; other subprocesses take no slot.",
 };
 
-// The engine titles these for the TUI's own config hub; the page uses the
-// prototype's sentence-case names and names each view by the key that opens it.
 export const TERMINAL_TITLES: Record<string, string> = { Views: "View modes", "Key Hints": "Key hints" };
 
 export const VIEW_KEY_DESCRIPTIONS: DescriptionOverrides = {

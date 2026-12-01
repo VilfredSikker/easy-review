@@ -65,8 +65,6 @@
   const models = $derived(selectedProvider?.models ?? []);
   const selectedModel = $derived(models.find((m) => m.is_selected) ?? null);
   const effortOptions = $derived(["Auto", ...(selectedModel?.effort_levels ?? [])]);
-  // A model without the saved level reads as Auto, which is what the provider
-  // will actually run.
   const effort = $derived(effortOptions.includes(activeEffort) ? activeEffort : "Auto");
 
   let editProviders = $state(false);
@@ -98,7 +96,6 @@
   async function refreshModels() {
     const provider = selectedProvider;
     if (!provider) return;
-    // Claude's CLI has no model listing, so its models are the ones er ships.
     if (!provider.has_models_command) {
       app.showToast("info", `${provider.label} has no model listing command; its models ship with Easy Review.`);
       return;

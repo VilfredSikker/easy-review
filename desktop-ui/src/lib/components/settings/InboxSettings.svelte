@@ -21,7 +21,6 @@
   const query = useSettingsQuery();
   const groups = $derived(groupInboxFields(fields));
   const count = $derived(inboxOnCount(groups));
-  // The group headers are the only text outside a row.
   const groupTitles = $derived(groups.map((g) => g.title));
   const testVisible = $derived(matchesQuery(query(), "Inbox", ...groupTitles, ...rowTerms(GENERAL_ROWS.testNotification)));
   let busyGroup = $state<string | null>(null);
@@ -31,8 +30,6 @@
     return group.rows.filter((r) => matchesQuery(query(), r.label, r.description));
   }
 
-  // The engine has no batch key, so All/None is one patch per switch that has
-  // to change, sent in order so each write sees the one before it.
   async function setGroup(group: InboxGroup) {
     busyGroup = group.title;
     try {

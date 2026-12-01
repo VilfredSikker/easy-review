@@ -49,8 +49,6 @@ export function groupInboxFields(fields: ConfigHubField[]): InboxGroup[] {
     const row = rows.get(kind) ?? { kind, label: field.label, description: "", show: null, notify: null };
     if (which === "show") row.show = field;
     else row.notify = field;
-    // The engine words each description for its own switch ("Show when…",
-    // "Notify when…"); the row names the event once, so strip the verb.
     if (!row.description) {
       const event = field.description.replace(/^(Show|Notify) when /, "");
       row.description = event.charAt(0).toUpperCase() + event.slice(1);

@@ -12,8 +12,6 @@
 
   const { options, value, onchange }: Props = $props();
 
-  // Swatch colors come from the same token set the theme applies (ADR 0030),
-  // so a card always previews what picking it will paint.
   const swatches = $derived(
     options.map((name) => {
       const theme = APP_THEMES.find((t) => t.name === name);

@@ -89,9 +89,6 @@
     }
   }
 
-  // `loading` starts true and is never set again: flipping it swaps the scroll
-  // container for the skeleton, and the new container mounts at the top, so
-  // every pick in the AI tab would scroll the page away from it.
   async function reload() {
     try {
       applySettings(await invoke<GetConfigHubResponse>("get_config_hub", {}));
@@ -135,10 +132,6 @@
     return (res.settings as GetConfigHubResponse["settings"] & RiskSettingsPayload).riskRules ?? [];
   }
 
-  // Hands off to the agent and returns as soon as the task is queued — it reads
-  // the whole repo, so the table lands minutes later and the tabs pick it up
-  // through the task poll. `app.cmd` ingests the returned snapshot; a raw
-  // `invoke` would discard it and swallow any failure with it.
   async function proposeRiskRules() {
     await app.cmd("run_importance_agent");
   }
@@ -173,8 +166,6 @@
     void reload();
   });
 
-  // A deep link (`app.openSettings("risk-rules")`) can arrive on mount or
-  // while the page is already open; either way it is taken once and cleared.
   $effect(() => {
     const target = app.settingsTarget;
     if (!target) return;
@@ -187,8 +178,6 @@
     });
   });
 
-  // The sections render only once the config hub has loaded, so a link that
-  // lands on first mount scrolls when they exist rather than straight away.
   $effect(() => {
     const section = pendingSection;
     if (!section || loading) return;

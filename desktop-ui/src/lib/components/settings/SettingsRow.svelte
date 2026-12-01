@@ -34,8 +34,6 @@
   const matched = $derived(!!(label || description || keywords.length) && matchesQuery(query(), label, description, ...keywords));
   const visible = $derived(always || !!section?.showAll() || matched);
 
-  // An `always` row reports too: it renders its text whatever the query, so a
-  // match on it is a match the section shows.
   const id = Symbol("settings-row");
   $effect(() => {
     if (!section) return;

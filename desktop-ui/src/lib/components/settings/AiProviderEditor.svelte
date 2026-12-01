@@ -28,7 +28,7 @@
   let addingProvider = $state(false);
   let formWarnings = $state<string[]>([]);
 
-  let editingModelKey = $state<string | null>(null); // providerId::modelId
+  let editingModelKey = $state<string | null>(null);
   let modelDraft = $state({
     id: "",
     label: "",

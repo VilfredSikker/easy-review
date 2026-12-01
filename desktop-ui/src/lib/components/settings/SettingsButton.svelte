@@ -1,8 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // The page's own button: sentence case at row height. The shared ui/Button
-  // is uppercase chrome for toolbars, which reads as shouting in a form.
   interface Props {
     children: Snippet;
     variant?: "default" | "ghost" | "danger" | "ai";
