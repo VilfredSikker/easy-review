@@ -221,6 +221,21 @@ More files that configs or conventions run, from example repos:
 - Serverless and edge: `serverless.yml` handlers, AWS SAM `CodeUri` + `Handler`, `wrangler.toml` `main`, Vercel's `api/`
   (with a vercel.json), Netlify's functions folder; Deno tasks and `main`; Expo Router's `app/`.
 
+## Added in 2026.12.01.8
+
+From running ink-booking and tech-professor with and without an architecture.json:
+
+- A request to the app's own server is recognised through helpers: a function that returns a literal path, in the same
+  file or imported (`attachmentFileHref(id)`, one wrapper call such as `appPath(\`/api/…\`)` allowed); a helper that only
+  prefixes its argument with a base that is '' (`apiUrl(path)`); an imported constant; `\`${base()}?/${action}\`` form
+  actions; and a fetched name followed through an alias, a function parameter and a Svelte prop to what callers pass.
+- A network call has to be code: `fetch()` inside a prompt string is not a request.
+- `import('./x').Type` in a type position is a type-only reference.
+- A file in architecture.json goes to the part with the most specific matching path; it used to go to the first part
+  listed, so a broad part before a narrow one took its files.
+- er Map: a connection made only of requests closes no loop and does not count towards a merge. The emit() regression
+  test's real-loop case now turns the commands into imports too, so both directions are imports.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
