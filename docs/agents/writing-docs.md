@@ -51,8 +51,8 @@ reference doc that is generated from the code — never in prose an agent reads.
 
 ## Inline comments
 
-**Code in `crates/` and `desktop-ui/src` has no inline comments and no doc
-comments** (`//`, `///`, `//!`, `/* */`, `/** */`, `<!-- -->`). The code is the
+**Code in `crates/`, `desktop-ui/src` and `scripts/` has no inline comments and
+no doc comments** (`//`, `///`, `//!`, `/* */`, `/** */`, `<!-- -->`). The code is the
 documentation of what and how. A why that a reader needs goes in an ADR, and the
 module's agent doc or a related ADR cites it by number. ADR 0098 records this
 decision.
