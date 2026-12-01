@@ -3,8 +3,6 @@ use anyhow::Result;
 use crate::ai;
 use crate::github;
 
-// The pure sync core (no App dependency) lives in `crate::sync`; re-exported
-// here so existing `crate::app::...` paths keep working.
 pub use crate::sync::{
     fetch_comment_sync_data, fetch_comment_sync_data_cached, CommentSyncContext, CommentSyncResult,
 };
@@ -14,8 +12,6 @@ use crate::sync::{
 
 use super::chrono_now;
 use super::App;
-
-// ── Two-phase background comment sync (App wrappers) ──────────────────────────
 
 impl App {
     /// Snapshot identity + files from the active tab. Call while holding the lock,
@@ -52,7 +48,7 @@ impl App {
         });
         let idx = match tab_idx {
             Some(i) => i,
-            None => return, // tab was closed or switched — file was written; next activate picks it up
+            None => return,
         };
         if result.is_remote {
             self.tabs[idx].reload_remote_comments();
@@ -62,7 +58,6 @@ impl App {
         if let Some(pr_data) = result.pr_data {
             self.tabs[idx].pr_data = Some(pr_data);
         }
-        // Only notify if this is the currently active tab.
         if idx == self.active_tab {
             self.notify(&format!(
                 "GitHub sync: {} from GitHub, {} local kept, PR status refreshed",
@@ -103,8 +98,6 @@ impl App {
             }
         };
 
-        // The hover prefetch warms this bundle: the
-        // two gh calls cost ~2.5–3 s on a cold cache, ~0 ms on a warm one.
         let bundle = if is_remote {
             github::gh_pr_comment_bundle_cached(&owner, &repo_name, pr_number, None)
         } else {
@@ -118,7 +111,6 @@ impl App {
             }
         };
 
-        // Load existing github-comments.json (PR-scoped: shared PR bucket for PR tabs)
         let comments_dir = self.tab().github_comments_dir();
         let _ = std::fs::create_dir_all(&comments_dir);
         let comments_path = self.tab().github_comments_path();
@@ -147,14 +139,12 @@ impl App {
             last_synced: chrono_now(),
         });
 
-        // Keep only truly local unpushed comments
         let local_unpushed: Vec<_> = gc
             .comments
             .into_iter()
             .filter(|c| c.source == "local" && !c.synced)
             .collect();
 
-        // Build fresh GitHub entries from API response
         let tab_files = self.tab().files.clone();
         let diff_hash_for_anchor = self.tab().diff_hash.clone();
         let mut github_entries = Vec::new();
@@ -162,8 +152,6 @@ impl App {
         for gh in &gh_comments {
             let file_path = gh.path.clone().unwrap_or_default();
 
-            // Prefer content-based matching via diff_hunk — robust against line-number drift when
-            // main has advanced since the PR was filed.
             let stable_line = gh.original_line.or(gh.line);
             let resolved_line: Option<usize> = if let (Some(diff_hunk), Some(f)) = (
                 &gh.diff_hunk,
@@ -241,7 +229,6 @@ impl App {
             self.tab_mut().reload_ai_state();
         }
 
-        // Refresh PR overview data (CI checks + reviewer status)
         let pr_number_for_overview = self.tab().pr_number;
         if is_remote {
             if let Some(pr_data) = github::gh_pr_overview_remote(
@@ -264,8 +251,6 @@ impl App {
 
     /// Push all unpushed local comments to GitHub
     pub fn push_all_comments_to_github(&mut self) -> Result<()> {
-        // Any push invalidates the comment-bundle cache: the next pull must
-        // see the pushed comments.
         crate::github::invalidate_pr_comments_cache();
         let tab = self.tab();
         let repo_root = tab.repo_root.clone();
@@ -308,7 +293,6 @@ impl App {
         let mut pushed = 0u32;
         let mut failed = 0u32;
 
-        // Push parents first
         let comment_ids: Vec<String> = gc
             .comments
             .iter()
@@ -320,7 +304,6 @@ impl App {
             let Some(comment) = gc.comments.iter().find(|c| c.id == *cid).cloned() else {
                 continue;
             };
-            // General comments (empty file) route to the issues API
             if comment.file.is_empty() {
                 match if is_remote {
                     github::gh_pr_general_comment_remote(
@@ -352,8 +335,6 @@ impl App {
                 continue;
             }
 
-            // Hunk-level comments have no line_start; the line-level push API requires
-            // a line, so they get anchored to line 1 on GitHub.
             let start = comment.line_start.unwrap_or(1);
             let end = comment.line_end.unwrap_or(start);
             let new_comment = github::NewLineComment {
@@ -381,7 +362,6 @@ impl App {
             }
         }
 
-        // Then push replies
         let reply_ids: Vec<String> = gc
             .comments
             .iter()

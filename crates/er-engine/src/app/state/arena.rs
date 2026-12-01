@@ -50,9 +50,6 @@ fn load_run_summary_cached(paths: &ArenaPaths) -> Option<crate::arena::ArenaRunS
         .ok()
         .and_then(|m| m.modified().ok().map(|t| (t, m.len())));
 
-    // Fast path: reuse the cached summary if run.json is unchanged. The lock is
-    // released before the disk read below so a slow read on one run can't block
-    // the cache for the others.
     if let Ok(cache) = CACHE.lock() {
         if let Some((cached_key, summary)) = cache.get(&json) {
             if *cached_key == key {
@@ -60,11 +57,8 @@ fn load_run_summary_cached(paths: &ArenaPaths) -> Option<crate::arena::ArenaRunS
             }
         }
     }
-    // Slow path: parse without holding the lock, then record. A concurrent miss
-    // may parse twice (benign); the per-poll caller is single-threaded anyway.
     let summary = load_run(paths).ok()?.summary();
     if let Ok(mut cache) = CACHE.lock() {
-        // Bounded: one entry per run.json path; drop everything if it grows.
         if cache.len() > 256 {
             cache.clear();
         }
@@ -221,8 +215,6 @@ impl App {
             .unwrap_or_else(|| tab.current_branch.clone());
         let base_branch = tab.base_branch.clone();
         let diff_hash = review_diff_hash(&er_dir, &raw_diff);
-        // An expert set generated alongside a review that has since gone stale
-        // is still this generation's work — same accommodation as the merge.
         let review_hash = tab
             .ai
             .review
@@ -378,11 +370,7 @@ impl App {
         for run_id in self.arena_registry.active_run_ids() {
             let er_dir = self.arena_er_dir_for_run(&run_id);
             let paths = ArenaPaths::for_run(&er_dir, &run_id);
-            // `build_snapshot` calls this every poll; memoize the disk read by
-            // run.json mtime so we don't re-parse each active run every tick.
             if let Some(mut summary) = load_run_summary_cached(&paths) {
-                // Status is the registry's live value, not the (possibly older)
-                // on-disk one — overlay it after the cached disk read.
                 if let Some(live) = self.arena_registry.get_status(&run_id) {
                     summary.status = live;
                 }
@@ -403,11 +391,6 @@ impl App {
         self.check_review_bucket_admission(&er_path)?;
         let paths = ArenaPaths::for_run(&er_dir, run_id);
         let mut run = load_run(&paths)?;
-        // A seeded run's verdicts reach the review through `arbiter.json`, which
-        // merges at load. Importing them as well would do the write ADR 0001
-        // routed around — `review.json` gains a fourth writer, and
-        // `import_arena_findings_to_review` re-stamps its `diff_hash` with this
-        // run's, marking a review that may be newer as matching a different diff.
         if run.config.run_kind == ArenaRunKind::Seeded {
             anyhow::bail!(
                 "a seeded run's verdicts are applied from arbiter.json on load; \
@@ -484,8 +467,6 @@ impl App {
         let er_dir = self.arena_er_dir_for_run(run_id);
         let paths = ArenaPaths::for_run(&er_dir, run_id);
         let mut run = load_run(&paths)?;
-        // Legacy Deep runs predate durable ownership. Keep their history read
-        // only unless the captured flow can supply its guarded acceptance path.
         if self.is_review_flow_arena_run(&er_dir.to_string_lossy(), &run) {
             run.config.run_kind = ArenaRunKind::ReviewFlow;
         }
@@ -1009,8 +990,6 @@ mod tests {
         );
     }
 
-    // ── Tab-independent run resolution (background runs) ──────────────────
-
     fn app_with_two_tabs(root_a: &str, root_b: &str) -> App {
         use crate::paths::ErRoot;
         let mut a = TabState::new_for_test(vec![]);
@@ -1021,7 +1000,7 @@ mod tests {
         b.repo_root = root_b.to_string();
         let mut app = App::new_for_test(vec![]);
         app.tabs = vec![a, b];
-        app.active_tab = 0; // tab A is in view; runs may belong to tab B
+        app.active_tab = 0;
         app
     }
 
@@ -1138,7 +1117,6 @@ mod tests {
         let er_b = app.tabs[1].er_dir();
         let paths = ArenaPaths::for_run(Path::new(&er_b), "arena-z");
         crate::arena::save_run(&paths, &sample_run("arena-z")).unwrap();
-        // Active tab is A; before the fix this resolved A's er_dir and errored.
         let snap = app.arena_get_snapshot("arena-z").unwrap();
         assert_eq!(snap.run.id, "arena-z");
     }
@@ -1152,12 +1130,10 @@ mod tests {
         let paths = ArenaPaths::for_run(Path::new(&er_b), "arena-ov");
         crate::arena::save_run(&paths, &sample_run("arena-ov")).unwrap();
 
-        // Active tab is A; the mutating wrapper must still resolve B's er_dir.
         let f = app
             .arena_override_finding("arena-ov", "f1", Verdict::Kept, "looks fine".into())
             .unwrap();
         assert_eq!(f.id, "f1");
-        // The override must have been persisted under tab B's er_dir.
         let reloaded = load_run(&paths).unwrap();
         assert!(
             reloaded.findings[0].override_.is_some(),
@@ -1165,21 +1141,17 @@ mod tests {
         );
     }
 
-    // ── background_arena_runs (the headline tab-independent surface) ──────
-
     #[test]
     fn background_arena_runs_surfaces_nonactive_tab_run_with_live_status() {
         let ta = tempfile::tempdir().unwrap();
         let tb = tempfile::tempdir().unwrap();
         let app = app_with_two_tabs(ta.path().to_str().unwrap(), tb.path().to_str().unwrap());
         let er_b = app.tabs[1].er_dir();
-        // On disk the run is Complete; the registry says it is mid-flight.
         let paths = ArenaPaths::for_run(Path::new(&er_b), "bg-run");
         crate::arena::save_run(&paths, &sample_run("bg-run")).unwrap();
         app.arena_registry
             .insert_active_for_test("bg-run", crate::arena::RunStatus::Running { round: 2 });
 
-        // Active tab is A, but the run lives under tab B.
         let runs = app.background_arena_runs();
         assert_eq!(runs.len(), 1, "run on a non-active tab must surface");
         assert_eq!(runs[0].id, "bg-run");
@@ -1226,12 +1198,9 @@ mod tests {
         app.arena_registry
             .insert_active_for_test("cache-run", crate::arena::RunStatus::Running { round: 1 });
 
-        // First read: one finding, populates the mtime cache.
         crate::arena::save_run(&paths, &sample_run("cache-run")).unwrap();
         assert_eq!(app.background_arena_runs()[0].finding_count, 1);
 
-        // Rewrite run.json with a second finding; the size/mtime change must
-        // invalidate the cached summary so the new count is re-parsed.
         let mut run = sample_run("cache-run");
         let mut second = run.findings[0].clone();
         second.id = "f2".into();
@@ -1243,8 +1212,6 @@ mod tests {
             "changed run.json must invalidate the mtime-keyed summary cache"
         );
     }
-
-    // ── Remaining mutating wrappers resolve a non-active tab's er_dir ─────
 
     #[test]
     fn arena_cancel_resolves_nonactive_tab() {
@@ -1259,7 +1226,6 @@ mod tests {
             crate::arena::RunStatus::Running { round: 1 },
         );
 
-        // Active tab is A; cancel must persist to B's run.json.
         app.arena_cancel("arena-cancel").unwrap();
         let reloaded = load_run(&paths).unwrap();
         assert_eq!(reloaded.status, crate::arena::RunStatus::Cancelled);
@@ -1275,7 +1241,6 @@ mod tests {
         crate::arena::save_run(&paths, &sample_run("arena-del")).unwrap();
         assert!(paths.root.is_dir());
 
-        // Active tab is A; delete must remove the run dir under B.
         app.arena_delete("arena-del").unwrap();
         assert!(
             !paths.root.is_dir(),
@@ -1307,7 +1272,6 @@ mod tests {
         let paths = ArenaPaths::for_run(Path::new(&er_b), "arena-acc");
         crate::arena::save_run(&paths, &sample_run("arena-acc")).unwrap();
 
-        // Active tab is A; the import must write review.json under B's er_dir.
         app.arena_accept_findings("arena-acc", None).unwrap();
         assert!(
             Path::new(&er_b).join("review.json").is_file(),

@@ -34,15 +34,6 @@ pub fn plan_card_ai_invocation(
     runtime_effort: Option<&str>,
     work_dir: String,
 ) -> CardAiInvocation {
-    // One resolution path. `agent_runtime` was written to be exactly this and
-    // then nothing called it, which left 1339 lines dead and this another copy
-    // of the same rules.
-    //
-    // The delegation is pinned by two tests in `agent_runtime`:
-    // `what_the_runtime_resolves_versus_what_card_ai_resolves` compares argv
-    // across every catalog provider and model, and its `..._with_no_hub_provider`
-    // sibling covers the legacy `[agent]` fallback -- the branch a delegation
-    // could quietly change, and the one a happy-path check would miss.
     let resolved = crate::agent_runtime::resolve_invocation(
         config,
         crate::agent_runtime::AgentInvocationRequest {
@@ -68,9 +59,6 @@ pub fn plan_card_ai_invocation(
             inv.output_protocol,
             inv.env,
         ),
-        // Unreachable in practice — `resolve_invocation` falls back internally
-        // rather than failing — but this path's contract is a display string,
-        // so a resolution failure has to produce a shape rather than a panic.
         Err(_) => (
             config.agent.command.clone(),
             config.agent.args.clone(),
@@ -81,9 +69,6 @@ pub fn plan_card_ai_invocation(
         ),
     };
 
-    // Kept as the old derivation rather than read off `output_protocol`: the
-    // protocol does not carry the command-family guard, so a non-CLI command
-    // with a `stream-json` argument would flip this field under the mapping.
     let uses_stream_json = agent_command_uses_stream_json(&command)
         && output_protocol == crate::agent_runtime::OutputProtocol::ClaudeStreamJson;
 
@@ -99,11 +84,6 @@ pub fn plan_card_ai_invocation(
         slot_ceiling: config.ai_hub.effective_max_concurrent_agents(),
     }
 }
-
-// `fallback_agent` and `inject_read_only_tools` lived here and are gone:
-// `agent_runtime::resolve_invocation` owns both the `[agent]` fallback and the
-// read-only tool list, and the delegation above is pinned against this file's
-// former behaviour by the differential tests in that module.
 
 /// Build argv: Claude uses `--append-system-prompt`; other CLIs (e.g. Codex) fold
 /// system context into the `{prompt}` placeholder or trailing prompt arg.
@@ -169,16 +149,8 @@ pub fn run_card_ai_subprocess(
         }
     }
 
-    // Spawned through the run handle rather than `cmd.output()`, so card AI
-    // gets the same deadline as the other spawn paths. It was the one path
-    // that never created a child at all, which is why it could not be stopped
-    // and could not time out.
     let run = crate::agent_run::AgentRunHandle::new();
 
-    // Waits for a slot, like every other spawn path. This is the path a user
-    // waits on directly, so it is the one where queueing is felt -- but a cap
-    // that exempts the interactive path is not a cap, and the caller runs
-    // under `run_blocking` so the UI stays responsive while it waits.
     let Some(slot) = crate::agent_slots::acquire(
         crate::agent_slots::Workload::Background,
         inv.slot_cap,
@@ -211,15 +183,12 @@ fn spawn_and_settle(
         let mut cmd = Command::new(&inv.command);
         cmd.args(&args)
             .current_dir(&inv.work_dir)
-            // `cmd.output()` set these itself; spawning by hand means asking.
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         for (key, value) in &inv.env {
             cmd.env(key, value);
         }
         match run.spawn(&mut cmd) {
-            // The Claude CLI goes on running for seconds after it prints its
-            // answer, and the user is waiting on this one.
             Ok(child) if inv.is_claude_compatible && stream_json => {
                 match read_until_result(run, child, inv.timeout, slot) {
                     StreamOutcome::Reply(reply) => return finish_reply(reply),
@@ -232,9 +201,6 @@ fn spawn_and_settle(
                 run.arm_timeout(inv.timeout);
                 match run.take_child(id) {
                     Some(child) => run.wait_for_output(child).map_err(anyhow::Error::from),
-                    // Unreachable: `register` just put it there under this id.
-                    // Reported as a spawn failure rather than panicking, since
-                    // this path's contract is to hand back a string.
                     None => Err(anyhow::anyhow!("card AI: lost its own child")),
                 }
             }
@@ -248,10 +214,6 @@ fn spawn_and_settle(
             finish_reply(extract_reply_from_stdout(&stdout, stream_json))
         }
         Ok(out) => {
-            // Reported through this path's usual string rather than the engine
-            // error types: card AI hands back display text, and a caller that
-            // has to tell a timeout from a crash here would need the signature
-            // changed for it.
             if run.is_timed_out() {
                 return format!(
                     "Pending — invoke via CLI ({})",
@@ -306,7 +268,6 @@ fn ensure_claude_stream_json(args: &mut Vec<String>) -> bool {
         Some("stream-json") => {}
         Some(_) => return false,
     }
-    // `--print` refuses stream-json without it.
     if !args.iter().any(|arg| arg == "--verbose") {
         args.push("--verbose".to_string());
     }
@@ -350,14 +311,11 @@ fn read_until_result(
     run.arm_timeout(timeout);
 
     let Some(stdout) = stdout else {
-        // Unreachable: the command was built with a piped stdout.
         return StreamOutcome::Exited(match run.take_child(id) {
             Some(child) => run.wait_for_output(child),
             None => Err(std::io::Error::other("card AI: lost its own child")),
         });
     };
-    // Drained alongside stdout: a child blocked on a full stderr pipe never
-    // gets as far as its `result` line.
     let stderr_reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut stderr) = stderr {
@@ -381,10 +339,7 @@ fn read_until_result(
             let reply = extract_reply_from_stdout(&seen, true);
             let run = Arc::clone(run);
             std::thread::spawn(move || {
-                // The slot goes with the reap, so the ADR 0021 cap still
-                // counts a CLI that has answered but not yet exited.
                 let _slot = slot;
-                // Dropping the pipe instead would kill the CLI on its next write.
                 let _ = std::io::copy(&mut reader, &mut std::io::sink());
                 let _ = stderr_reader.join();
                 if let Some(child) = run.take_child(id) {
@@ -454,7 +409,6 @@ mod tests {
             is_claude_compatible: false,
             uses_stream_json: false,
             env: vec![],
-            // Irrelevant to argv construction; these tests never spawn.
             timeout: std::time::Duration::from_secs(900),
             slot_cap: 3,
             slot_ceiling: 6,
@@ -475,7 +429,6 @@ mod tests {
             is_claude_compatible: true,
             uses_stream_json: false,
             env: vec![],
-            // Irrelevant to argv construction; these tests never spawn.
             timeout: std::time::Duration::from_secs(900),
             slot_cap: 3,
             slot_ceiling: 6,
@@ -502,7 +455,6 @@ mod tests {
             is_claude_compatible: true,
             uses_stream_json: true,
             env: vec![],
-            // Irrelevant to argv construction; these tests never spawn.
             timeout: std::time::Duration::from_secs(900),
             slot_cap: 3,
             slot_ceiling: 6,
@@ -531,8 +483,6 @@ mod tests {
             ])
         );
 
-        // The legacy default already asks for stream-json; only `--verbose`
-        // is missing, and neither flag may appear twice.
         let mut configured = args(&["--print", "--output-format", "stream-json", "--verbose"]);
         assert!(ensure_claude_stream_json(&mut configured));
         assert_eq!(
@@ -544,7 +494,6 @@ mod tests {
         assert!(ensure_claude_stream_json(&mut joined));
         assert_eq!(joined, args(&["--output-format=stream-json", "--verbose"]));
 
-        // A format the user picked is theirs; that run waits for exit.
         let mut text = args(&["--print", "--output-format", "text"]);
         assert!(!ensure_claude_stream_json(&mut text));
         assert_eq!(text, args(&["--print", "--output-format", "text"]));
@@ -561,8 +510,6 @@ mod tests {
             is_claude_compatible: true,
             uses_stream_json: false,
             env: vec![],
-            // Long enough never to fire here; short enough that a regression
-            // fails the suite instead of hanging it.
             timeout: std::time::Duration::from_secs(30),
             slot_cap: 1,
             slot_ceiling: 1,
@@ -744,9 +691,6 @@ mod tests {
 
     #[test]
     fn the_planned_invocation_carries_the_configured_deadline() {
-        // The spawn reads the limit off the invocation, so a plan that dropped
-        // it would leave card AI as the one path with no deadline -- exactly
-        // the state this changed.
         let mut config = ErConfig::default();
         let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
         assert_eq!(

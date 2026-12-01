@@ -31,8 +31,6 @@ impl App {
             if context.target.er_dir != er_dir {
                 bail!("review bucket no longer matches its captured target");
             }
-            // Same rechecks as confirming Deep: never run finders against
-            // model groups or diff bytes other than the ones triage saw.
             let current_model_pools = resolve_review_models(&self.config.ai_hub)
                 .context("could not recheck review model groups")?;
             if current_model_pools != context.model_pools {
@@ -50,8 +48,6 @@ impl App {
 
         let result = match planned {
             Ok(()) => {
-                // The Deep plan's reviewer and arbiter rows describe work that
-                // will not run; only the triage row carries over.
                 flow.tasks
                     .retain(|task| task.stage == FlowTaskStage::Triage);
                 progress::append_planned_tasks(&context, &mut flow, FlowDepth::Standard);

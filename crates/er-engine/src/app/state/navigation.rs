@@ -9,7 +9,6 @@ impl TabState {
             return;
         }
         if let Some(idx) = self.selected_watched {
-            // In watched section — move down within watched files
             let visible_watched = self.visible_watched_files();
             if let Some(pos) = visible_watched.iter().position(|(i, _)| *i == idx) {
                 if pos + 1 < visible_watched.len() {
@@ -17,7 +16,6 @@ impl TabState {
                     self.diff_scroll = 0;
                     self.h_scroll = 0;
                 } else {
-                    // At last watched file — wrap to first diff file
                     self.selected_watched = None;
                     let visible = self.visible_files();
                     if !visible.is_empty() {
@@ -34,10 +32,8 @@ impl TabState {
                 }
             }
         } else {
-            // In diff section
             let visible = self.visible_files();
             if visible.is_empty() {
-                // No diff files — jump to watched if available
                 let visible_watched = self.visible_watched_files();
                 if !visible_watched.is_empty() {
                     self.selected_watched = Some(visible_watched[0].0);
@@ -58,15 +54,12 @@ impl TabState {
                     self.ensure_file_parsed();
                     self.rebuild_hunk_offsets();
                 } else {
-                    // At last diff file
                     let visible_watched = self.visible_watched_files();
                     if !visible_watched.is_empty() {
-                        // Transition to watched section
                         self.selected_watched = Some(visible_watched[0].0);
                         self.diff_scroll = 0;
                         self.h_scroll = 0;
                     } else {
-                        // Wrap to first diff file
                         self.selected_file = visible[0].0;
                         self.current_hunk = 0;
                         self.current_line = None;
@@ -79,7 +72,6 @@ impl TabState {
                     }
                 }
             } else {
-                // Current selection not in visible set — snap to first
                 self.selected_file = visible[0].0;
                 self.current_hunk = 0;
                 self.diff_scroll = 0;
@@ -99,7 +91,6 @@ impl TabState {
             return;
         }
         if let Some(idx) = self.selected_watched {
-            // In watched section — move up within watched files
             let visible_watched = self.visible_watched_files();
             if let Some(pos) = visible_watched.iter().position(|(i, _)| *i == idx) {
                 if pos > 0 {
@@ -107,7 +98,6 @@ impl TabState {
                     self.diff_scroll = 0;
                     self.h_scroll = 0;
                 } else {
-                    // At first watched file — transition back to diff section
                     self.selected_watched = None;
                     let visible = self.visible_files();
                     if let Some(&(last, _)) = visible.last() {
@@ -124,7 +114,6 @@ impl TabState {
                 }
             }
         } else {
-            // In diff section — normal navigation
             let visible = self.visible_files();
             if visible.is_empty() {
                 return;
@@ -141,14 +130,12 @@ impl TabState {
                     self.ensure_file_parsed();
                     self.rebuild_hunk_offsets();
                 } else {
-                    // At first diff file — wrap to last item
                     let visible_watched = self.visible_watched_files();
                     if let Some(&(last, _)) = visible_watched.last() {
                         self.selected_watched = Some(last);
                         self.diff_scroll = 0;
                         self.h_scroll = 0;
                     } else if let Some(&(last, _)) = visible.last() {
-                        // Wrap to last diff file
                         self.selected_file = last;
                         self.current_hunk = 0;
                         self.current_line = None;
@@ -161,7 +148,6 @@ impl TabState {
                     }
                 }
             } else {
-                // Current selection not in visible set — snap to first
                 self.selected_file = visible[0].0;
                 self.current_hunk = 0;
                 self.diff_scroll = 0;
@@ -214,7 +200,6 @@ impl TabState {
         }
         match self.current_line {
             None => {
-                // Find the first non-Fold line
                 let mut idx = 0;
                 while idx < total_lines && self.is_fold_line(idx) {
                     idx += 1;
@@ -224,7 +209,6 @@ impl TabState {
             }
             Some(line) => {
                 if line + 1 < total_lines {
-                    // Skip Fold lines forward
                     let mut next = line + 1;
                     while next < total_lines && self.is_fold_line(next) {
                         next += 1;
@@ -233,7 +217,6 @@ impl TabState {
                         self.current_line = Some(next);
                         self.scroll_to_current_hunk();
                     } else {
-                        // Reached end of hunk — move to next hunk
                         let total_hunks = self.total_hunks();
                         if self.current_hunk + 1 < total_hunks {
                             self.current_hunk += 1;
@@ -258,7 +241,6 @@ impl TabState {
         self.selection_anchor = None;
         match self.current_line {
             None => {
-                // Enter line mode at the last non-Fold line of the current hunk
                 let count = self.current_hunk_line_count();
                 if count > 0 {
                     let mut idx = count - 1;
@@ -296,7 +278,6 @@ impl TabState {
                 }
             }
             Some(line) => {
-                // Skip Fold lines backward
                 let mut prev = line - 1;
                 while prev > 0 && self.is_fold_line(prev) {
                     prev -= 1;
@@ -304,7 +285,6 @@ impl TabState {
                 self.current_line = if !self.is_fold_line(prev) {
                     Some(prev)
                 } else {
-                    // All lines above are Folds — exit line mode
                     None
                 };
                 self.scroll_to_current_hunk();
@@ -394,7 +374,6 @@ impl TabState {
     }
 
     pub fn scroll_to_current_hunk(&mut self) {
-        // Use precomputed hunk offsets if available (O(1) lookup)
         if let Some(ref offsets) = self.hunk_offsets {
             if let Some(&base) = offsets.offsets.get(self.current_hunk) {
                 let line_offset = base + self.current_line.unwrap_or(0);
@@ -402,7 +381,6 @@ impl TabState {
                 return;
             }
         }
-        // Fallback: compute from hunks (for Overlay mode where offsets are approximate)
         if let Some(file) = self.selected_diff_file() {
             let mut line_offset: usize = 2;
             for (i, hunk) in file.hunks.iter().enumerate() {
@@ -438,8 +416,6 @@ impl TabState {
     /// diff_scroll position.  Uses the same layout model as the renderer:
     /// 2 header lines, then per hunk: 1 header + N content lines + 1 blank.
     fn sync_cursor_to_scroll(&mut self) {
-        // Compute target (hunk, line) from the scroll offset without
-        // holding a borrow across the mutation.
         let result = {
             let file = match self.selected_diff_file() {
                 Some(f) => f,
@@ -450,11 +426,11 @@ impl TabState {
             }
 
             let target = self.diff_scroll as usize;
-            let mut offset: usize = 2; // file header + blank
+            let mut offset: usize = 2;
 
             let mut found: Option<(usize, usize)> = None;
             for (i, hunk) in file.hunks.iter().enumerate() {
-                offset += 1; // hunk header line
+                offset += 1;
                 let content_start = offset;
                 let content_end = offset + hunk.lines.len();
 
@@ -464,15 +440,12 @@ impl TabState {
                     break;
                 }
 
-                offset = content_end + 1; // blank line after hunk
+                offset = content_end + 1;
             }
 
-            found.unwrap_or_else(|| {
-                // Past the end — clamp to last line of last hunk
-                match file.hunks.last() {
-                    Some(hunk) => (file.hunks.len() - 1, hunk.lines.len().saturating_sub(1)),
-                    None => (0, 0),
-                }
+            found.unwrap_or_else(|| match file.hunks.last() {
+                Some(hunk) => (file.hunks.len() - 1, hunk.lines.len().saturating_sub(1)),
+                None => (0, 0),
             })
         };
 
@@ -487,8 +460,6 @@ impl TabState {
     pub const fn scroll_left(&mut self, amount: u16) {
         self.h_scroll = self.h_scroll.saturating_sub(amount);
     }
-
-    // ── Performance helpers ──
 
     /// Rebuild hunk offsets for the currently selected file
     pub fn rebuild_hunk_offsets(&mut self) {
@@ -531,12 +502,10 @@ impl TabState {
             return;
         }
         if let Some(file) = self.files.get(index) {
-            // Already parsed (has hunks) or is compacted — skip
             if !file.hunks.is_empty() || file.compacted {
                 return;
             }
         }
-        // Parse on demand from raw diff — look up header by path (not index) to handle mtime sort
         let path = self.files.get(index).map(|f| f.path.clone());
         let header_idx = path
             .as_ref()
@@ -555,8 +524,6 @@ impl TabState {
                 return;
             }
         }
-        // Fallback: offset parse returned no hunks but file has changes — fetch from git directly
-        // Skip git fallback in remote mode — raw_diff is our only source
         let fallback_path = if self.is_remote() {
             None
         } else {
@@ -603,12 +570,8 @@ impl TabState {
             .is_some_and(|f| f.compacted);
         if is_compacted {
             let path = self.files[self.selected_file].path.clone();
-            // Local PR mode uses gh pr diff for the full load, so pr_head_ref is never
-            // fetched into the local clone. Treat it like remote when raw_diff is available;
-            // fetch the ref on demand when it isn't (e.g. pattern-compacted file in a small diff).
             let use_raw_diff = is_remote || (self.pr_number.is_some() && self.raw_diff.is_some());
             if use_raw_diff {
-                // Remote / local-PR with cached diff: re-parse from raw_diff
                 let header_idx = self.file_headers.iter().position(|h| h.path == path);
                 if let (Some(raw), Some(idx)) = (self.raw_diff.clone(), header_idx) {
                     let header = self.file_headers[idx].clone();
@@ -621,7 +584,6 @@ impl TabState {
                     }
                 }
             } else {
-                // Extract values before mutable borrow of files
                 let repo_root = self.repo_root.clone();
                 let git_mode = self.mode.git_mode().to_string();
                 let base_branch = self.base_branch.clone();
@@ -638,9 +600,6 @@ impl TabState {
             self.rebuild_hunk_offsets();
             self.update_mem_budget();
         } else if let Some(file) = self.files.get_mut(self.selected_file) {
-            // Re-compact: only if it matched a pattern or was large
-            // Enter re-compacts any expanded file, even one that never matched a
-            // compaction pattern in the first place.
             let path = file.path.clone();
             file.compacted = true;
             file.raw_hunk_count = file.hunks.len();
@@ -660,7 +619,6 @@ impl TabState {
     /// Steps through increasing levels per `git::CONTEXT_STEPS`.
     /// If the file is compacted, expands it first.
     pub fn expand_context(&mut self) -> Result<()> {
-        // History mode not supported (would need per-file commit diff)
         if self.mode == DiffMode::History {
             return Ok(());
         }
@@ -670,12 +628,10 @@ impl TabState {
             None => return Ok(()),
         };
 
-        // If compacted, expand it first (same as Enter)
         if file.compacted {
             return self.toggle_compacted();
         }
 
-        // Untracked files (Added status with synthetic diff) are already full-file
         if file.status == git::FileStatus::Added && file.hunks.len() <= 1 {
             return Ok(());
         }
@@ -687,7 +643,6 @@ impl TabState {
             .copied()
             .unwrap_or(git::DEFAULT_CONTEXT_LINES);
 
-        // Find next step above current
         let next = git::CONTEXT_STEPS
             .iter()
             .copied()
@@ -697,7 +652,6 @@ impl TabState {
             return Ok(());
         }
 
-        // Re-fetch the file diff with new context
         if let Some(file) = self.files.get_mut(self.selected_file) {
             git::refetch_file_with_context(
                 file,
@@ -741,7 +695,6 @@ impl TabState {
             return Ok(());
         }
 
-        // Find previous step below current
         let prev = git::CONTEXT_STEPS
             .iter()
             .rev()
@@ -823,8 +776,6 @@ impl TabState {
         }
     }
 
-    // ── Editor ──
-
     pub fn open_in_editor(&self) -> Result<()> {
         let file = match self.selected_diff_file() {
             Some(f) => f,
@@ -854,8 +805,6 @@ impl TabState {
         cmd.spawn().context("Failed to open editor")?;
         Ok(())
     }
-
-    // ── History Mode Navigation ──
 
     /// Move to the next commit in history (older)
     pub fn history_next_commit(&mut self) {
@@ -892,7 +841,6 @@ impl TabState {
                 Some(c) => c.hash.clone(),
                 None => return,
             };
-            // Check cache first (promotes to MRU on access)
             if let Some(cached) = history.diff_cache.get(&commit_hash) {
                 let files = cached.clone();
                 history.commit_files = files;
@@ -914,9 +862,6 @@ impl TabState {
                         || self.history_return_mode == DiffMode::PrDiff)
                     && !self.is_remote() =>
             {
-                // A PR commit missing from the object DB means the PR head was
-                // never fetched here. Fetching the head ref brings it in without
-                // touching the working tree (ADR 0020).
                 if let Some(pr_number) = self.pr_number {
                     if let Ok(head_ref) = crate::github::fetch_pr_head(pr_number, &self.repo_root) {
                         self.pr_head_ref = Some(head_ref);
@@ -1023,12 +968,10 @@ impl TabState {
                     history.current_line = Some(line + 1);
                     Self::history_scroll_to_current(history);
                 } else if history.current_hunk + 1 < hunk_count {
-                    // Move to next hunk's first line
                     history.current_hunk += 1;
                     history.current_line = Some(0);
                     Self::history_scroll_to_current(history);
                 } else if history.selected_file + 1 < history.commit_files.len() {
-                    // Move to next file's first hunk's first line
                     history.selected_file += 1;
                     history.current_hunk = 0;
                     history.current_line = Some(0);
@@ -1072,7 +1015,6 @@ impl TabState {
                     history.current_line = if count > 0 { Some(count - 1) } else { None };
                     Self::history_scroll_to_current(history);
                 } else if history.selected_file > 0 {
-                    // Move to prev file's last hunk's last line
                     history.selected_file -= 1;
                     let prev_file = &history.commit_files[history.selected_file];
                     if let Some(last_hunk) = prev_file.hunks.last() {
@@ -1106,10 +1048,9 @@ impl TabState {
                 history.diff_scroll = line_offset.min(u16::MAX as usize) as u16;
                 return;
             }
-            // File header (1) + blank line (1) + per-hunk (header + lines + blank)
-            line_offset += 2; // header + blank
+            line_offset += 2;
             for hunk in &file.hunks {
-                line_offset += 1 + hunk.lines.len() + 1; // header + lines + blank
+                line_offset += 1 + hunk.lines.len() + 1;
             }
         }
     }
@@ -1118,7 +1059,7 @@ impl TabState {
     fn history_scroll_to_current(history: &mut HistoryState) {
         let mut line_offset: usize = 0;
         for (file_idx, file) in history.commit_files.iter().enumerate() {
-            line_offset += 2; // file header + blank
+            line_offset += 2;
             for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
                 if file_idx == history.selected_file && hunk_idx == history.current_hunk {
                     line_offset += history.current_line.unwrap_or(0);
@@ -1147,8 +1088,6 @@ impl TabState {
             return;
         }
 
-        // Runs synchronously on the event loop thread — a slow `git log` blocks the UI
-        // for its full duration.
         let (head_ref, log_root) = self.history_log_source();
         let new_commits = git::git_log_range(&self.base_branch, &head_ref, &log_root, 50, skip)
             .unwrap_or_default();
@@ -1230,7 +1169,6 @@ fn pick_context_for_size(total_lines: usize, hunks: usize) -> usize {
         None => return git::DEFAULT_CONTEXT_LINES,
     };
 
-    // Hunk-count nudge: many scattered small hunks benefit from more context.
     let nudged = if hunks >= 4 && tier > 0 {
         tier - 1
     } else {
@@ -1275,23 +1213,18 @@ mod tests {
 
     #[test]
     fn hunk_nudge_bumps_one_tier() {
-        // 250 lines normally → 40; with 4+ hunks → 80
         assert_eq!(pick_context_for_size(250, 4), 80);
-        // 800 lines normally → 20; with 5 hunks → 40
         assert_eq!(pick_context_for_size(800, 5), 40);
-        // 100 lines normally → 80; nudge → full
         assert_eq!(pick_context_for_size(100, 4), 99999);
     }
 
     #[test]
     fn hunk_nudge_does_not_promote_top_tier() {
-        // already at top tier (full); nudge can't go higher
         assert_eq!(pick_context_for_size(20, 10), 99999);
     }
 
     #[test]
     fn hunk_nudge_does_not_rescue_huge_files() {
-        // > 1500 stays at 10 regardless of hunk count
         assert_eq!(pick_context_for_size(2000, 20), 10);
     }
 }

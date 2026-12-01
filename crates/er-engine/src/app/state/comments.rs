@@ -172,9 +172,6 @@ fn validate_importance_launch(
                 }).collect()
             };
             let tools = values("--tools");
-            // Autoapproval rules are additive to inherited settings. Only the
-            // actual tool set prevents inherited Write/Edit/Bash grants from
-            // reopening writes. MCP tools require their own deny rule.
             if tools.len() != 1 || tools[0] != IMPORTANCE_READ_ONLY_TOOLS.join(",")
                 || args.iter().filter(|arg| *arg == "--tools" || arg.starts_with("--tools=")).count() != 1
                 || !values("--disallowedTools").contains(&MCP_DENY_RULE)
@@ -330,7 +327,6 @@ impl NotifyBackgroundProgressOnDrop {
 
 impl Drop for NotifyBackgroundProgressOnDrop {
     fn drop(&mut self) {
-        // On panic the receiver must already see Disconnected before the wake.
         drop(self.result_tx.take());
         self.notify_host();
     }
@@ -756,8 +752,6 @@ struct ReplyAttribution {
 }
 
 impl App {
-    // ── Comment System ──
-
     /// Enter comment mode for the current file + hunk (and optionally line)
     pub fn start_comment(&mut self, comment_type: CommentType) {
         let split_active = self.split_diff_active(&self.config);
@@ -801,7 +795,6 @@ impl App {
     /// Start editing an existing comment — opens comment input pre-filled with its text
     pub fn start_edit_comment(&mut self, comment_id: &str) {
         let tab = self.tab();
-        // Find the comment text and type
         let (text, comment_type) = if comment_id.starts_with("q-") {
             if let Some(qs) = &tab.ai.questions {
                 if let Some(q) = qs.questions.iter().find(|q| q.id == comment_id) {
@@ -850,7 +843,6 @@ impl App {
     /// Start replying to a comment or question — creates a threaded reply
     pub fn start_reply_comment(&mut self, comment_id: &str) {
         let tab = self.tab();
-        // Determine type from ID prefix and find the parent comment's location
         let (file, hunk_index, line_start, comment_type) = if comment_id.starts_with("q-") {
             if let Some(qs) = &tab.ai.questions {
                 if let Some(q) = qs.questions.iter().find(|q| q.id == comment_id) {
@@ -911,7 +903,6 @@ impl App {
     /// Start replying to an AI finding — creates a GitHubComment referencing the finding
     pub fn start_reply_finding(&mut self, finding_id: &str) {
         let tab = self.tab();
-        // Find the finding's file and location
         let (file, hunk_index, line_start) = if let Some(review) = &tab.ai.review {
             let mut found = None;
             for (file_path, file_review) in &review.files {
@@ -963,7 +954,6 @@ impl App {
             return Ok(());
         }
 
-        // If editing an existing comment, update it in-place
         if let Some(edit_id) = tab.comment_edit_id.clone() {
             return self.update_comment(edit_id, text);
         }
@@ -990,9 +980,6 @@ impl App {
         let reply_to = tab.comment_reply_to.clone();
         let pr_head_ref_owned = tab.pr_head_ref.clone();
 
-        // Compute branch_diff_hash on-demand when not yet set (e.g., non-Branch mode with no AI data).
-        // Without this, questions would always be marked stale because the hash would be empty.
-        // Skip in remote mode — git_diff_raw requires a local git repo.
         if diff_hash.is_empty() && !self.tab().is_remote() {
             if let Ok(br) = git::git_diff_raw(
                 "branch",
@@ -1007,7 +994,6 @@ impl App {
 
         let (hunk_index, anchor) = self.take_comment_anchor(hunk_index, comment_line_num);
 
-        // Load or create questions.json
         let questions_path = format!("{}/questions.json", er_dir);
         let mut questions: ai::ErQuestions = match std::fs::read_to_string(&questions_path) {
             Ok(content) => match serde_json::from_str(&content) {
@@ -1028,8 +1014,6 @@ impl App {
             },
         };
 
-        // If diff hash changed, update it but preserve existing questions
-        // (the relocation system handles comment drift)
         if questions.diff_hash != diff_hash {
             questions.diff_hash = diff_hash;
         }
@@ -1073,7 +1057,6 @@ impl App {
             ai_action: self.tab_mut().comment_ai_action_override.take(),
         });
 
-        // Write atomically
         std::fs::create_dir_all(&er_dir)?;
         let json = serde_json::to_string_pretty(&questions)?;
         let tmp_path = format!("{}.tmp", questions_path);
@@ -1119,7 +1102,6 @@ impl App {
 
         let (hunk_index, anchor) = self.take_comment_anchor(hunk_index, comment_line_num);
 
-        // Load or create notes.json
         let notes_path = format!("{}/notes.json", er_dir);
         let mut notes: ai::ErNotes = match std::fs::read_to_string(&notes_path) {
             Ok(content) => match serde_json::from_str(&content) {
@@ -1183,7 +1165,6 @@ impl App {
             ai_action: self.tab_mut().comment_ai_action_override.take(),
         });
 
-        // Write atomically
         std::fs::create_dir_all(&er_dir)?;
         let json = serde_json::to_string_pretty(&notes)?;
         let tmp_path = format!("{}.tmp", notes_path);
@@ -1213,7 +1194,6 @@ impl App {
 
         let anchor = self.get_line_anchor(hunk_index, comment_line_num);
 
-        // Load or create github-comments.json (uses cache dir in remote mode)
         let comments_path = self.tab().github_comments_path();
         let mut gh_comments: ai::ErGitHubComments = match std::fs::read_to_string(&comments_path) {
             Ok(content) => match serde_json::from_str(&content) {
@@ -1238,8 +1218,6 @@ impl App {
             },
         };
 
-        // If diff hash changed, update it but preserve existing comments
-        // (the relocation system handles comment drift)
         if gh_comments.diff_hash != diff_hash {
             gh_comments.diff_hash = diff_hash;
         }
@@ -1284,7 +1262,6 @@ impl App {
             side,
         });
 
-        // Write atomically (github-comments.json is PR-scoped — shared PR bucket)
         let comments_dir = self.tab().github_comments_dir();
         std::fs::create_dir_all(&comments_dir)?;
         let json = serde_json::to_string_pretty(&gh_comments)?;
@@ -1292,9 +1269,6 @@ impl App {
         std::fs::write(&tmp_path, json)?;
         std::fs::rename(&tmp_path, &comments_path)?;
 
-        // Keep the in-memory copy. `reload_ai_state()` re-reads every sidecar
-        // (review/experts/tour/…) and is what made each local inline comment
-        // feel like a GitHub round-trip. The comment is local and unpushed.
         self.tab_mut().ai.github_comments = Some(gh_comments);
         self.tab_mut().ai.rebuild_comment_index();
         self.tab_mut().mark_sidecar_written(&comments_path);
@@ -1375,8 +1349,6 @@ impl App {
             None,
             ReplyAttribution::default(),
         );
-        // An empty body returns before the anchor is taken; never let it leak
-        // into the next submit.
         self.tab_mut().comment_document_anchor = None;
         result
     }
@@ -1404,7 +1376,6 @@ impl App {
         if let Some(df) = diff_file {
             if let Some(hunk) = df.hunks.get(hunk_index) {
                 if let Some(ln) = comment_line_num {
-                    // Find the target line index within the hunk
                     let target_idx = match tab.comment_side.as_deref() {
                         Some("LEFT") => hunk
                             .lines
@@ -1429,7 +1400,6 @@ impl App {
                         (String::new(), None)
                     };
 
-                    // Collect up to 3 content lines before the target (same hunk)
                     let context_before = if let Some(idx) = target_idx {
                         let start = idx.saturating_sub(3);
                         hunk.lines[start..idx]
@@ -1440,7 +1410,6 @@ impl App {
                         Vec::new()
                     };
 
-                    // Collect up to 3 content lines after the target (same hunk)
                     let context_after = if let Some(idx) = target_idx {
                         let end = (idx + 4).min(hunk.lines.len());
                         hunk.lines[(idx + 1)..end]
@@ -1460,7 +1429,6 @@ impl App {
                         hunk_header: hunk.header.clone(),
                     }
                 } else {
-                    // Hunk-level comment
                     LineAnchor {
                         line_start: None,
                         line_content: hunk.header.clone(),
@@ -1693,7 +1661,6 @@ impl App {
             return;
         }
         let tab = self.tab_mut();
-        // Cycle through all three local draft kinds: question → note → comment.
         tab.comment_type = match tab.comment_type {
             CommentType::Question => CommentType::Note,
             CommentType::Note => CommentType::GitHubComment,
@@ -1805,7 +1772,6 @@ impl App {
     fn jump_comment(&mut self, forward: bool, questions_only: bool) {
         let tab = self.tab_mut();
         let all = if questions_only {
-            // Convert 3-tuple to 4-tuple for uniform handling
             tab.ai
                 .all_questions_ordered()
                 .into_iter()
@@ -1819,7 +1785,6 @@ impl App {
             return;
         }
 
-        // Find current position by exact ID match first, then fallback to file position
         let current_pos = tab
             .focused_comment_id
             .as_ref()
@@ -1979,7 +1944,6 @@ impl App {
             }
         };
 
-        // Validate the hunk and line exist in the parsed diff.
         let hunk_ok = hunk_index.is_none_or(|h| {
             self.tab()
                 .files
@@ -2047,13 +2011,11 @@ impl App {
             return;
         }
 
-        // Find current position by exact ID match first, then fallback to file position
         let current_pos = tab
             .focused_finding_id
             .as_ref()
             .and_then(|fid| all.iter().position(|(_, _, _, id)| id == fid))
             .filter(|&pos| {
-                // Ignore stale focused ID if user moved to a different file
                 tab.files
                     .get(tab.selected_file)
                     .is_some_and(|f| f.path == all[pos].0)
@@ -2063,12 +2025,10 @@ impl App {
                 let current_hunk = tab.current_hunk;
                 current_file.and_then(|cf| {
                     if forward {
-                        // Find first finding at or after current position
                         all.iter().position(|(f, hi, _, _)| {
                             f.as_str() > cf || (f == cf && hi.unwrap_or(0) >= current_hunk)
                         })
                     } else {
-                        // Find last finding at or before current position
                         all.iter().rposition(|(f, hi, _, _)| {
                             f.as_str() < cf || (f == cf && hi.unwrap_or(0) <= current_hunk)
                         })
@@ -2125,17 +2085,14 @@ impl App {
             tab.current_line = None;
         }
 
-        // Compute current_line from finding's line_start for precise scroll positioning
         let hi = hunk_index.unwrap_or(0);
         if let Some(diff_file) = tab.files.get(tab.selected_file) {
             if let Some(hunk) = diff_file.hunks.get(hi) {
                 if let Some(ls) = line_start {
-                    // Line-level finding: scroll to the specific line within the hunk
                     if let Some(line_idx) = hunk.lines.iter().position(|l| l.new_num == Some(ls)) {
                         tab.current_line = Some(line_idx);
                     }
                 } else {
-                    // Hunk-level finding: renders at end of hunk, scroll near the end
                     tab.current_line = Some(hunk.lines.len().saturating_sub(1));
                 }
             }
@@ -2170,7 +2127,6 @@ impl App {
             return;
         }
 
-        // Find current position by matching the currently focused ID
         let current_id = tab
             .focused_comment_id
             .as_ref()
@@ -2213,7 +2169,6 @@ impl App {
 
         let (ref file, hunk_index, _, ref id, hint_type) = all[next_idx];
 
-        // Set the appropriate focus ID based on hint type
         match hint_type {
             HintType::Question | HintType::Note | HintType::GitHubComment => {
                 tab.focused_comment_id = Some(id.clone());
@@ -2281,9 +2236,7 @@ impl App {
         let er_dir = self.tab().er_dir();
         let repo_root = self.tab().repo_root.clone();
 
-        // Determine which file this comment lives in (by id prefix)
         if comment_id.starts_with("q-") {
-            // Delete from questions.json
             let path = format!("{}/questions.json", er_dir);
             if let Ok(content) = std::fs::read_to_string(&path) {
                 if let Ok(mut qs) = serde_json::from_str::<ai::ErQuestions>(&content) {
@@ -2298,7 +2251,6 @@ impl App {
                 }
             }
         } else if comment_id.starts_with("n-") {
-            // Delete from notes.json (cascade replies)
             let path = format!("{}/notes.json", er_dir);
             if let Ok(content) = std::fs::read_to_string(&path) {
                 if let Ok(mut ns) = serde_json::from_str::<ai::ErNotes>(&content) {
@@ -2313,13 +2265,11 @@ impl App {
                 }
             }
         } else {
-            // Delete from github-comments.json (uses cache dir in remote mode)
             let path = self.tab().github_comments_path();
             if let Some(mut gc) = std::fs::read_to_string(&path)
                 .ok()
                 .and_then(|content| serde_json::from_str::<ai::ErGitHubComments>(&content).ok())
             {
-                // Check if the comment has a github_id for API deletion
                 let github_id = gc
                     .comments
                     .iter()
@@ -2335,7 +2285,6 @@ impl App {
                     .filter_map(|c| c.github_id)
                     .collect();
 
-                // Remove comment and cascade replies
                 gc.comments
                     .retain(|c| c.id != comment_id && c.in_reply_to.as_deref() != Some(comment_id));
 
@@ -2344,10 +2293,6 @@ impl App {
                 std::fs::write(&tmp_path, &json)?;
                 std::fs::rename(&tmp_path, &path)?;
 
-                // Delete from GitHub off this thread. The results were already
-                // discarded (`let _ =`), and running `gh` inline held the
-                // desktop's app lock for the whole network round trip, so every
-                // poll and click queued behind a comment deletion.
                 if let (Some(gh_id), Some(gh)) = (github_id, gc.github.clone()) {
                     let ids = std::iter::once(gh_id).chain(reply_github_ids).collect();
                     spawn_github_comment_deletes(gh, ids, repo_root);
@@ -2367,10 +2312,6 @@ impl App {
         self.input_mode = InputMode::Normal;
         self.clear_ai_selection_override();
     }
-
-    // ── Hunk Comment (Shift-C) ──
-
-    // ── Commit ──
 
     /// Start commit input (only in Staged mode)
     pub fn start_commit(&mut self) {
@@ -2401,8 +2342,6 @@ impl App {
         self.input_mode = InputMode::Normal;
     }
 
-    // ── AiReview Navigation ──
-
     /// Jump from AiSummary panel to the selected file in FileDetail mode
     pub fn review_jump_to_file(&mut self) {
         let file_path = {
@@ -2416,7 +2355,6 @@ impl App {
         if let Some(path) = file_path {
             let file_idx = self.tab().files.iter().position(|f| f.path == path);
             if let Some(idx) = file_idx {
-                // Collect first anchored finding before taking mutable borrow
                 let first_finding = self
                     .tab()
                     .ai
@@ -2490,8 +2428,6 @@ impl App {
         }
         tab.ai.toggle_checklist_item(index);
 
-        // Persist atomically via temp file + rename, so a reader never sees a
-        // half-written document.
         if let Some(checklist) = tab.ai.checklist.as_ref() {
             let checklist_path = format!("{}/checklist.json", tab.er_dir());
             let tmp_path = format!("{}.tmp", checklist_path);
@@ -2508,8 +2444,6 @@ impl App {
             .and_then(|c| c.items.get(index))
             .map(|i| i.checked))
     }
-
-    // ── Clipboard ──
 
     /// Copy the current hunk to the system clipboard
     pub fn copy_review_json(&mut self) -> Result<()> {
@@ -2637,16 +2571,13 @@ impl App {
 
         let mut text = String::new();
 
-        // Header
         text.push_str(&format!("File: {}\n", file.path));
         text.push_str(&format!(
             "Branch: {} (vs {})\n",
             tab.current_branch, tab.base_branch
         ));
 
-        // Determine what to copy based on navigation state
         let (lines_to_copy, line_label) = if let Some(range) = tab.selected_range() {
-            // Shift+arrow selection: copy selected lines
             let selected: Vec<_> = hunk
                 .lines
                 .iter()
@@ -2663,7 +2594,6 @@ impl App {
             };
             (selected, label)
         } else if let Some(line_idx) = tab.current_line {
-            // Line-level navigation: copy current line only
             if let Some(line) = hunk.lines.get(line_idx) {
                 let ln = line.new_num.unwrap_or(0);
                 (vec![line], format!("Line {}", ln))
@@ -2672,17 +2602,14 @@ impl App {
                 (all, format!("Hunk #{}", tab.current_hunk + 1))
             }
         } else {
-            // Hunk-level navigation: copy full hunk
             let all: Vec<_> = hunk.lines.iter().collect();
             (all, format!("Hunk #{}", tab.current_hunk + 1))
         };
 
         text.push_str(&format!("{}:\n\n", line_label));
 
-        // Hunk header
         text.push_str(&format!(" {}\n", hunk.header));
 
-        // Diff lines
         for line in &lines_to_copy {
             let prefix = match line.line_type {
                 crate::git::LineType::Add => "+",
@@ -2693,7 +2620,6 @@ impl App {
             text.push_str(&format!("{}{}\n", prefix, line.content));
         }
 
-        // AI finding if present
         let findings =
             tab.ai
                 .findings_for_hunk(&file.path, tab.current_hunk, file.hunks.len(), &tab.layers);
@@ -2726,7 +2652,6 @@ impl App {
         } else if cfg!(target_os = "windows") {
             ("clip", vec![])
         } else {
-            // Linux — try xclip, fall back to xsel
             if std::process::Command::new("which")
                 .arg("xclip")
                 .output()
@@ -2752,8 +2677,6 @@ impl App {
         child.wait().context("Clipboard command failed")?;
         Ok(())
     }
-
-    // ── Notifications ──
 
     pub fn notify(&mut self, msg: &str) {
         self.set_notification(msg, false);
@@ -2785,8 +2708,6 @@ impl App {
     pub fn clear_notification(&mut self) {
         self.notification = None;
     }
-
-    // ── Background Commands ──
 
     /// Build a human-readable summary after an agent command completes.
     /// Reads the output files to report what was produced.
@@ -2874,7 +2795,6 @@ impl App {
         let er_dir = tab.er_dir();
         let output_path = format!("{}/summary.md", er_dir);
 
-        // Substitute placeholders — sanitize values for safe shell interpolation
         let cmd = shell_cmd
             .replace("{base}", &crate::ai::prompts::sanitize_for_shell(&base))
             .replace("{branch}", &crate::ai::prompts::sanitize_for_shell(&branch))
@@ -2892,7 +2812,6 @@ impl App {
         let push_to_pr = name == "summary" && self.config.summary.push_to_pr;
         let name_owned: std::sync::Arc<str> = std::sync::Arc::from(name);
 
-        // Send status log entry before spawning
         let _ = self.tab().log_tx.send(AgentLogEntry {
             timestamp: std::time::Instant::now(),
             command_name: std::sync::Arc::from(name),
@@ -2911,10 +2830,6 @@ impl App {
         std::thread::spawn(move || {
             let mut timer = crate::agent_timing::AgentRunTimer::start();
             let result = (|| -> Result<()> {
-                // Sixth spawn path: a configured shell command. The summary
-                // agent runs through here. It waits for a slot like every
-                // other path -- a cap that covers some spawn sites is not a
-                // cap, and this one launches provider CLIs just like the rest.
                 let Some(_slot) = crate::agent_slots::acquire(
                     crate::agent_slots::Workload::Background,
                     slot_cap,
@@ -2988,8 +2903,6 @@ impl App {
                 let accumulated_stderr = stderr_handle.join().unwrap_or_default();
                 timer.mark_finished();
 
-                // Timeout before cancel: a run killed by its deadline has both
-                // flags set, and "you stopped this" would be the wrong story.
                 if run.is_timed_out() {
                     return Err(crate::agent_run::timed_out(agent_timeout));
                 }
@@ -3002,10 +2915,8 @@ impl App {
                     anyhow::bail!("{} failed: {}", name_owned, stderr_text.trim());
                 }
 
-                // Summary-specific: optionally push to PR body
                 if push_to_pr {
                     let summary_path = std::path::Path::new(&er_dir).join("summary.md");
-                    // An unreadable summary is skipped, same as an empty one.
                     let summary = std::fs::read_to_string(&summary_path).unwrap_or_default();
                     if !summary.trim().is_empty() {
                         crate::github::gh_pr_edit_body(&repo_root, &summary)?;
@@ -3066,7 +2977,6 @@ impl App {
 
     /// Poll all running commands for completion (called from event loop).
     pub fn check_commands(&mut self) {
-        // Collect completions per tab to avoid borrow conflicts with notify_long
         let mut notifications: Vec<String> = Vec::new();
 
         for tab in self.tabs.iter_mut() {
@@ -3097,8 +3007,6 @@ impl App {
                             source: AgentLogSource::Status,
                             text: format!("{} completed", name),
                         });
-                        // Force AI reload for commands that write sidecar artifacts.
-                        // reload_ai_state() resets last_ai_check itself.
                         if Self::agent_command_writes_ai_artifacts(&name) {
                             tab.reload_ai_state();
                         }
@@ -3122,7 +3030,6 @@ impl App {
             }
         }
 
-        // Apply notifications after the tab iteration loop (avoids borrow conflict)
         for msg in notifications {
             self.notify_long(&msg);
         }
@@ -3242,13 +3149,11 @@ impl App {
             Some(er_dir_path.as_str()),
         );
 
-        // Ensure .er/ directory exists
         std::fs::create_dir_all(&er_dir_path)?;
 
         let name_owned: std::sync::Arc<str> = std::sync::Arc::from(name);
         let prompt_owned = prompt.to_string();
 
-        // Send status log entry before spawning
         let _ = self.tab().log_tx.send(AgentLogEntry {
             timestamp: std::time::Instant::now(),
             command_name: std::sync::Arc::from(name),
@@ -3267,10 +3172,6 @@ impl App {
         std::thread::spawn(move || {
             let mut timer = crate::agent_timing::AgentRunTimer::start();
             let result = (|| -> Result<()> {
-                // Waits for a slot like the background path. Admitting this
-                // immediately would make `queue_ms` read ~0 even with the cap
-                // saturated -- a measurement of the absent gate rather than of
-                // a queue.
                 let Some(_slot) = crate::agent_slots::acquire(
                     crate::agent_slots::Workload::Background,
                     slot_cap,
@@ -3287,16 +3188,11 @@ impl App {
                     .map(|a| a.replace("{prompt}", &prompt_owned))
                     .collect();
 
-                // Auto-inject --output-format stream-json for claude commands so the
-                // agent log panel can show real-time tool calls and progress. This is
-                // injected here (not in config defaults) so user configs that override
-                // agent.args still get streaming without manual changes.
                 if is_stream_json {
                     if !agent_args.iter().any(|a| a == "--output-format") {
                         agent_args.push("--output-format".to_string());
                         agent_args.push("stream-json".to_string());
                     }
-                    // --verbose is required when combining --print with stream-json (Claude only)
                     let has_print = agent_args.iter().any(|a| a == "--print");
                     let has_stream = agent_args.iter().any(|a| a == "stream-json");
                     let has_verbose = agent_args.iter().any(|a| a == "--verbose");
@@ -3305,8 +3201,6 @@ impl App {
                     }
                 }
 
-                // Grant the agent targeted tool permissions without blanket
-                // --dangerously-skip-permissions. The prompt is fully controlled by er.
                 if is_claude_compatible {
                     let allowed: &[&str] = &[
                         "Read",
@@ -3319,9 +3213,6 @@ impl App {
                         "Bash(git grep*)",
                         "Bash(git diff*)",
                         "Bash(git show*)",
-                        // Narrow on purpose: a bare `git fetch*` would also permit
-                        // `git fetch origin +refs/heads/*:refs/heads/*`, which can
-                        // clobber the user's local branches.
                         "Bash(git fetch origin pull/*)",
                         "Bash(shasum*)",
                         "Bash(sha256sum*)",
@@ -3336,10 +3227,6 @@ impl App {
                     agent_args.insert(0, "--disallowedTools".to_string());
                 }
 
-                // Remote mode has no repo around it, which is what sends the agent hunting
-                // the filesystem for a copy of the code. When the local checkout *is* the
-                // PR's repo, run there so verification reads hit real files; otherwise fall
-                // back to the artifact dir. Output dirs are absolute either way.
                 let remote_checkout = if is_remote {
                     remote_repo
                         .as_deref()
@@ -3373,9 +3260,6 @@ impl App {
                 run.register(child);
                 run.arm_timeout(agent_timeout);
 
-                // Accumulate stdout for debug log while also streaming to agent log.
-                // When output is stream-json (default for claude), parse events into
-                // human-readable log entries. Falls back to raw lines for other formats.
                 let log_tx_out = log_tx.clone();
                 let cmd_name_out = name_owned.clone();
                 let stdout_handle = std::thread::spawn(move || -> Vec<String> {
@@ -3384,8 +3268,6 @@ impl App {
                     let pipe_lines = stdout.into_iter().flat_map(|pipe| {
                         std::io::BufReader::new(pipe).lines().map_while(Result::ok)
                     });
-                    // Lines that parse to None (noise like empty results) are kept
-                    // in `lines` but not logged.
                     let log_texts = pipe_lines
                         .inspect(|line| lines.push(line.clone()))
                         .filter_map(|line| stdout_log_text(&line, is_stream_json));
@@ -3400,7 +3282,6 @@ impl App {
                     lines
                 });
 
-                // Accumulate stderr for debug log while also streaming to agent log
                 let log_tx_err = log_tx.clone();
                 let cmd_name_err = name_owned.clone();
                 let stderr_handle = std::thread::spawn(move || -> Vec<String> {
@@ -3431,8 +3312,6 @@ impl App {
                 let stderr_lines = stderr_handle.join().unwrap_or_default();
                 timer.mark_finished();
 
-                // Timeout before cancel: a run killed by its deadline has both
-                // flags set, and "you stopped this" would be the wrong story.
                 if run.is_timed_out() {
                     return Err(crate::agent_run::timed_out(agent_timeout));
                 }
@@ -3440,7 +3319,6 @@ impl App {
                     return Err(crate::agent_run::cancelled());
                 }
 
-                // Full transcript with accumulated stdout + stderr, opt-in.
                 if debug_agent_log_enabled() {
                     let debug_content = format!(
                         "=== {} agent command ===\ncommand: {} {}\nexit code: {}\n\n--- stdout ---\n{}\n\n--- stderr ---\n{}\n",
@@ -3455,7 +3333,6 @@ impl App {
                 }
 
                 if !status.success() {
-                    // Only point at the transcript when there is one to read.
                     let detail = if debug_agent_log_enabled() {
                         format!(" (full transcript in {er_dir_path}/debug-agent.log)")
                     } else {
@@ -3525,9 +3402,6 @@ impl App {
         prompt: String,
         prepared_diff: bool,
     ) -> Result<()> {
-        // Not `spawn_background_agent_task`: that refuses a bucket a review
-        // flow owns, and a tour shares nothing with the flow (it prepares its
-        // own diff and writes only `tour.json`).
         self.enqueue_background_agent_task(
             super::review_flow_admission::TOUR_TASK_KIND.to_string(),
             super::review_flow_admission::TOUR_TASK_KIND,
@@ -3549,9 +3423,6 @@ impl App {
     /// nobody can read back before it lands is worse than no table.
     pub fn spawn_background_importance(&mut self) -> Result<()> {
         let scope = "branch".to_string();
-        // Ranking reads the tree. A remote-only tab has none: its `repo_root`
-        // is the process's working directory, so the agent would rank an
-        // unrelated checkout and file the rules under the PR's repo.
         if self.tab().is_remote() {
             anyhow::bail!("Ranking importance needs a local clone of this repo");
         }
@@ -3573,7 +3444,6 @@ impl App {
             anyhow::bail!("Open a repository first — there is nothing to rank");
         }
 
-        // The tab's key, so the table lands where its filter and header read.
         let repo = self.tab().rules_key();
         let prompt = crate::ai::prompts::build_importance_prompt(&repo, &repo_root);
         let target = super::background::BackgroundTaskTarget {
@@ -3848,8 +3718,6 @@ impl App {
                 prompt,
                 prepared_diff,
                 host_write_diagram,
-                // Snapshot at enqueue so a mid-queue palette change cannot retarget
-                // an already-queued job.
                 ai_selection: Some(self.pending_ai_selection_override.clone().unwrap_or_else(
                     || {
                         self.sync_ai_selection();
@@ -3900,15 +3768,8 @@ impl App {
         } = pending;
         let command_name = command_name.as_str();
         let target = task.target.clone();
-        // Captured before the task moves into its handle: the worker recognises
-        // its own kind to know whose reply it is parsing, and which repo that
-        // reply's table belongs to.
         let task_kind = task.kind.clone();
-        // Ranking is refused on remote-only tabs, so the clone names the repo
-        // here as it does in the prompt (`TabState::rules_key`).
         let repo_for_worker = crate::storage::rules_key(&target.repo_root, None);
-        // The task may have waited in the queue; report runtime from launch.
-        // The id (assigned at enqueue) stays stable so UI pills don't jump.
         task.started_at_ms = super::background::unix_now_ms();
 
         let selection = ai_selection.unwrap_or_else(|| {
@@ -4004,12 +3865,6 @@ impl App {
             crate::config::inject_codex_ignore_user_config(&mut config_args);
         }
         crate::config::inject_claude_startup_trim(family, &mut config_args);
-        // Diagrams and importance leave persistence to the host. Importance's
-        // Claude tool ceiling and OpenCode's permission env deny edits while
-        // retaining bucket access for reading diff-tmp. Codex and
-        // Cursor have no tool list, so for them the only write control is the
-        // sandbox, and `--add-dir` is documented as adding a *writable* directory
-        // — so a read-only run withholds it and narrows the sandbox instead.
         let readonly_run = background_run_is_read_only(&task_kind, host_write_diagram.is_some());
         let storage_access = match family {
             crate::config::CliFamily::Codex | crate::config::CliFamily::Cursor if readonly_run => {
@@ -4065,8 +3920,6 @@ impl App {
         let remote_repo = target.remote_repo.clone();
         let is_remote = target.remote_repo.is_some();
         let managed_local = target.managed_local;
-        // For local-branch views (cache-dir er_dir) treat like remote — cwd is
-        // the cache dir so .er/* writes land where the loader reads them.
         let is_cache_er_dir = !er_dir.starts_with(&repo_root);
 
         let (log_tx, log_rx) = std::sync::mpsc::channel::<AgentLogEntry>();
@@ -4087,9 +3940,6 @@ impl App {
         let slot_cap = self.config.ai_hub.effective_max_concurrent_reviews();
         let ceiling = self.config.ai_hub.effective_max_concurrent_agents();
         let agent_timeout = config.ai_hub.effective_agent_timeout();
-        // The worker owns one clone; the App keeps the other so a stop control
-        // can reach the process. Built here, outside the thread, so the handle
-        // exists before anything can try to stop it.
         let run = crate::agent_run::AgentRunHandle::new();
         let run_for_task = std::sync::Arc::clone(&run);
         let progress_notify = self.background_progress_notify.clone();
@@ -4100,9 +3950,6 @@ impl App {
             };
             let mut timer = crate::agent_timing::AgentRunTimer::start();
             let result = (|| -> Result<()> {
-                // Hard process-wide cap shared with arena reviewers. The
-                // App-level queue already bounds how many of these workers
-                // exist, so this only waits while arena rounds hold slots.
                 let _slot = crate::agent_slots::acquire_blocking(
                     crate::agent_slots::Workload::Background,
                     slot_cap,
@@ -4149,10 +3996,6 @@ impl App {
                     validate_importance_launch(family, &agent_args, None, None)?;
                 }
 
-                // managed_local: er_dir is outside repo_root but git must run from repo_root.
-                // is_remote / is_cache_er_dir without managed_local: cwd = er_dir (cache-dir or remote).
-                // A remote PR whose repo *is* the local checkout runs there instead, so the
-                // agent can verify against real code rather than hunting the filesystem.
                 let remote_checkout = if execution_root.is_none() && is_remote {
                     remote_repo
                         .as_deref()
@@ -4185,8 +4028,6 @@ impl App {
 
                 let stdout = child.stdout.take();
                 let stderr = child.stderr.take();
-                // Hand ownership over only once the pipes are off it, so a
-                // timeout firing here still reaches the process.
                 run.register(child);
                 run.arm_timeout(agent_timeout);
 
@@ -4197,8 +4038,6 @@ impl App {
                     let pipe_lines = stdout.into_iter().flat_map(|pipe| {
                         std::io::BufReader::new(pipe).lines().map_while(Result::ok)
                     });
-                    // Lines that parse to None (noise like empty results) are kept
-                    // in `lines` but not logged.
                     let log_texts = pipe_lines
                         .inspect(|line| lines.push(line.clone()))
                         .filter_map(|line| stdout_log_text(&line, is_stream_json));
@@ -4242,10 +4081,6 @@ impl App {
                 let stderr_lines = stderr_handle.join().unwrap_or_default();
                 timer.mark_finished();
 
-                // The verdict, read once the child is reaped and the pipes are
-                // drained. Timeout first: a run killed by its deadline also
-                // has `cancel` set, and "you stopped this" would be the wrong
-                // story to tell about it.
                 if run.is_timed_out() {
                     return Err(crate::agent_run::timed_out(agent_timeout));
                 }
@@ -4288,9 +4123,6 @@ impl App {
                     }
                     anyhow::bail!("{command_name_fail} failed: {stderr_snip}");
                 }
-                // Host-owned importance write: the agent printed a rule table
-                // and had no Write/Edit. Validate it and merge it into the
-                // global config, replacing only this repo's table.
                 if task_kind == crate::ai::prompts::IMPORTANCE_TASK_KIND {
                     let reply = stdout_lines.join("\n");
                     let proposal =
@@ -4307,8 +4139,6 @@ impl App {
                         format!("{command_name_fail}: failed to merge the importance table")
                     })?;
                 }
-                // Host-owned diagram write: agent had no Write/Edit; persist
-                // only the validated diagrams/<id>.json from stdout.
                 if let Some(hw) = &host_write_diagram {
                     crate::ai::persist_diagram_from_agent_stdout(
                         &stdout_lines.join("\n"),
@@ -4322,8 +4152,6 @@ impl App {
                         format!("{command_name_fail}: failed to persist diagram sidecar")
                     })?;
                 }
-                // Selected-file reviews overwrite sidecars with a subset —
-                // merge back into the pre-scoped snapshot when present.
                 if let Err(e) = crate::ai::apply_scoped_sidecar_merge(
                     std::path::Path::new(&er_dir),
                     &command_name_fail,
@@ -4370,11 +4198,8 @@ impl App {
     /// background tasks. Should be called once per tick from the event loop
     /// (or per `poll` Tauri call on the desktop).
     pub fn poll_background_tasks(&mut self) {
-        // 1. Drain log channels — push entries into matching tabs' agent_log
-        //    so existing UI keeps working when viewing a matching tab.
         let task_ids: Vec<String> = self.background_tasks.keys().cloned().collect();
         for id in &task_ids {
-            // Pull log entries without holding a long borrow.
             let mut drained: Vec<AgentLogEntry> = Vec::new();
             if let Some(handle) = self.background_tasks.get(id) {
                 while let Ok(entry) = handle.log_rx.try_recv() {
@@ -4399,7 +4224,6 @@ impl App {
                     }
                 }
             }
-            // Also push into the per-handle ring buffer for app-wide log access.
             if let Some(handle) = self.background_tasks.get_mut(id) {
                 for entry in &drained {
                     handle.recent_log.push_back(entry.clone());
@@ -4410,7 +4234,6 @@ impl App {
             }
         }
 
-        // 2. Check for completion.
         let mut completed: Vec<(String, Result<()>)> = Vec::new();
         for id in &task_ids {
             if let Some(handle) = self.background_tasks.get(id) {
@@ -4456,17 +4279,11 @@ impl App {
             let completion_task = handle.task.clone();
             self.record_flow_task_completion(&completion_task);
 
-            // Force reload only on matching tabs. No `last_ai_check = None`
-            // reset here: the agent's freshly written sidecars have
-            // newer mtimes than the previous check, so `check_ai_files_changed`
-            // fires the reload naturally — while a tab whose poll already
-            // loaded the final files skips the redundant full re-read.
             for tab in self.tabs.iter_mut() {
                 if tab.matches_target(&target) {
                     tab.push_synthetic_log("review", status_msg.clone(), AgentLogSource::Status);
                 }
             }
-            // Mirror completion status into handle's recent_log.
             if let Some(handle) = self.background_tasks.get_mut(&id) {
                 handle.recent_log.push_back(AgentLogEntry {
                     timestamp: std::time::Instant::now(),
@@ -4479,31 +4296,17 @@ impl App {
                 }
             }
 
-            // The risk-rules worker writes the config *file*; the app's copy is
-            // now behind it, so re-read it and re-hand the rules to the tabs
-            // that filter with them.
             if wrote_importance && matches!(status, CommandStatus::Done) {
-                // Only the tables this task wrote: `[risk]`, and the `[importance]`
-                // table it retires. A wholesale reload is what
-                // silently reverted in-flight settings before — see the note on
-                // `sync_config_from_active_tab`, and `docs/adr/0005`.
                 let written = crate::config::load_global_config();
                 self.config.risk = written.risk;
                 self.config.importance = written.importance;
                 self.sync_repo_rules_to_tabs();
-                // The agent's own one-line distribution — the share each tier
-                // covers — is what tells a reader whether the table is
-                // over-broad, and it is in this task's log. Point at it rather
-                // than repeating it here, where it would be a number without
-                // the reasoning beside it.
                 self.notify_long("Risk rules written — see the task log for its report");
             }
 
             self.notify_long(&status_msg);
         }
 
-        // 3. Retire finished tasks past the 8s display window into
-        //    `recent_background_tasks` (snapshot-only).
         let cutoff = super::background::unix_now_ms().saturating_sub(8_000);
         let mut to_remove: Vec<String> = Vec::new();
         for (id, handle) in self.background_tasks.iter() {
@@ -4515,7 +4318,6 @@ impl App {
         }
         for id in to_remove {
             if let Some(handle) = self.background_tasks.remove(&id) {
-                // Keep around in finished form only briefly; bounded.
                 self.recent_background_tasks.push(handle.task);
                 if self.recent_background_tasks.len() > 32 {
                     self.recent_background_tasks.remove(0);
@@ -4523,11 +4325,8 @@ impl App {
             }
         }
 
-        // 4. Launch queued tasks while there's capacity.
         self.dispatch_pending_background_tasks();
 
-        // Flow advancement must observe the terminal records from this poll,
-        // including queued launch failures, before UI history is consulted.
         self.advance_review_flows();
         self.refresh_review_flow_progress();
     }
@@ -4653,9 +4452,6 @@ impl App {
     /// Snapshot of in-flight + recently finished background tasks. Includes
     /// Running tasks and Done/Failed within the last 8 seconds.
     pub fn background_task_snapshots(&self) -> Vec<super::background::BackgroundTaskSnapshot> {
-        // Only log when there's actually something interesting to report —
-        // otherwise this function fires many times per second from every
-        // build_snapshot call and floods stderr.
         let debug_bg = super::background::debug_bg_enabled()
             && (!self.background_tasks.is_empty() || !self.recent_background_tasks.is_empty());
         let cutoff = super::background::unix_now_ms().saturating_sub(8_000);
@@ -4806,11 +4602,6 @@ mod background_queue_tests {
             std::env::temp_dir().join(format!("er-bg-queue-test-{}-{}", std::process::id(), cap));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).ok()?;
-        // `git init` alone leaves HEAD unborn, so `rev-parse --abbrev-ref HEAD`
-        // yields nothing and `App::new_with_args` fails with "Failed to
-        // determine current branch". That made this helper return None for
-        // every caller, and every caller skips silently on None — so five
-        // tests in this module had never run at all.
         for args in [
             vec!["init", "-b", "main"],
             vec!["config", "user.email", "t@example.com"],
@@ -4867,11 +4658,9 @@ mod background_queue_tests {
             Some("gpt-5.3-codex-spark")
         );
 
-        // Same kind+target as the queued task is rejected as a duplicate.
         let dup = app.spawn_background_triage_review(target(&tmp, "feat-b"), "p".into(), true);
         assert!(dup.is_err(), "duplicate of queued task rejected");
 
-        // Queued task is visible in snapshots as "queued".
         let snaps = app.background_task_snapshots();
         assert!(
             snaps.iter().any(|s| s.status == "queued"),
@@ -4879,12 +4668,10 @@ mod background_queue_tests {
             snaps.iter().map(|s| s.status.clone()).collect::<Vec<_>>()
         );
 
-        // Polling while the first task still runs must not launch the queued one.
         app.poll_background_tasks();
         assert_eq!(app.running_background_task_count(), 1);
         assert_eq!(app.pending_background_tasks.len(), 1);
 
-        // Queued tasks can be cancelled by id.
         let queued_id = app.pending_background_tasks[0].task.id.clone();
         assert!(app.cancel_queued_background_task(&queued_id));
         assert!(app.pending_background_tasks.is_empty());
@@ -4895,13 +4682,6 @@ mod background_queue_tests {
 
     #[test]
     fn a_saturated_slot_pool_stops_the_app_dispatching() {
-        // The App's own running count is zero here, so the old condition would
-        // have dispatched — and the task would have shown as "Running" while
-        // parked inside `acquire`, which is the state this exists to prevent.
-        //
-        // Hold every slot to stand in for an arena run doing the same. The
-        // pool is process-wide, so this must take all `cap` rather than assume
-        // it starts empty: once held, nobody else can be in it.
         let _serial = serial();
         let Some((app, tmp)) = test_app(1) else {
             return;
@@ -4963,10 +4743,6 @@ mod background_queue_tests {
             Some("gpt-5.6-luna"),
             "queued task keeps the selection from enqueue time"
         );
-        // Effort is normalised against the model when the selection syncs, so
-        // a literal here would be asserting that normalisation rather than
-        // what this test is about. The claim is that the queued task holds
-        // what was resolved at enqueue, not what the palette says later.
         let enqueued_effort = queued.ai_selection.as_ref().and_then(|s| s.effort.clone());
         app.current_ai_effort = Some("low".into());
         assert_eq!(
@@ -4987,11 +4763,6 @@ mod background_queue_tests {
         let Some((mut app, tmp)) = test_app(2) else {
             return;
         };
-        // A fast-exiting agent, installed in the hub rather than via
-        // `config.agent`: the background path resolves its command from the
-        // hub providers, and `App::new_with_args` loads the *user's* global
-        // config, so leaving this to `config.agent` ran a real provider and
-        // took 24 s. Completion frees a slot on the next poll.
         let fake = tmp.join("fake-agent");
         std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
         {
@@ -5025,8 +4796,6 @@ mod background_queue_tests {
         assert_eq!(app.running_background_task_count(), 2);
         assert_eq!(app.pending_background_tasks.len(), 1);
 
-        // Wait for the fast agents to exit, then poll: completions are
-        // detected and the queued task is dispatched.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             app.poll_background_tasks();
@@ -5049,9 +4818,6 @@ mod background_queue_tests {
     #[cfg(unix)]
     fn background_codex_review_ignores_user_config() {
         use std::os::unix::fs::PermissionsExt;
-        // The transcript this test inspects is opt-in, so turn it on. Left set
-        // for the rest of the binary rather than removed: clear it mid-run and
-        // a concurrently finishing spawn could skip its own write.
         std::env::set_var("ER_DEBUG", "1");
 
         let _serial = serial();
@@ -5104,9 +4870,6 @@ mod background_queue_tests {
         }
 
         let debug_log = std::fs::read_to_string(tmp.join(".er/debug-agent.log")).unwrap();
-        // Assert the flag rather than its position: other flags (e.g. `--add-dir`)
-        // may be injected ahead of it, and the claim -- Codex is told not to
-        // read the user's config -- holds regardless of order.
         let command_line = debug_log
             .lines()
             .find(|l| l.starts_with("command: "))
@@ -5314,8 +5077,6 @@ mod background_queue_tests {
             )
             .unwrap();
         app.register_review_flow_task(id.clone());
-        // A different live cap can release queued work; captured launch
-        // configuration must not freeze this resource policy.
         app.config.ai_hub.max_concurrent_reviews = 16;
         app.background_tasks
             .get_mut(&blocker_id)
@@ -5652,8 +5413,6 @@ mod background_queue_tests {
     #[cfg(unix)]
     fn foreground_agent_prompt_trims_claude_startup_only() {
         let _serial = serial();
-        // `spawn_agent_prompt` writes into the tab's managed bucket, so keep
-        // that bucket out of the user's real storage.
         let _storage = crate::storage::STORAGE_TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -5795,8 +5554,6 @@ mod background_queue_tests {
             let argv = std::fs::read_to_string(&args_path).unwrap();
             match family {
                 "claude" => {
-                    // Inherited allow rules for Write/Edit/Bash cannot restore tools
-                    // removed from the actual tool set by --tools.
                     assert!(argv.contains("--tools\nRead,Glob,Grep\n"), "{argv}");
                     assert_eq!(argv.lines().filter(|arg| *arg == "--tools").count(), 1);
                     assert!(argv.contains("--disallowedTools\nmcp__*\n"), "{argv}");
@@ -5965,7 +5722,6 @@ mod background_queue_tests {
             Some(2)
         );
 
-        // Written after the reload: visible only to a full `reload_ai_state()`.
         std::fs::write(format!("{er_dir}/summary.md"), "# summary").unwrap();
 
         app.update_comment_text("q-1", "edited").unwrap();
@@ -6057,8 +5813,6 @@ mod checklist_toggle_tests {
             "the toggle was persisted, so the other front end reads it on its next poll"
         );
 
-        // Toggling the same index back must land on false on both sides — the
-        // state the desktop reads in its next snapshot comes from this file.
         assert_eq!(app.toggle_checklist_item_at(0).unwrap(), Some(false));
         assert!(!on_disk(&tmp).items[0].checked);
         assert!(!item(&app, 0).checked);

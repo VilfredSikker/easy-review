@@ -47,8 +47,6 @@ impl TabState {
             return None;
         }
         let checkout = self.local_branch_checkout_root.is_some();
-        // Mirrors `fetch_pr_diff_for_review`: a checked-out PR's Branch view is
-        // the working tree, every other PR-tab view is the parity diff.
         let route = if self.pr_number.is_some()
             && !(checkout && mode == DiffMode::Branch)
             && (self.is_remote() || !self.repo_root.is_empty())
@@ -59,7 +57,6 @@ impl TabState {
         } else {
             DiffRoute::Branch
         };
-        // Mirrors `fetch_preview_head`.
         let pairs_preview_head = self.pr_number.is_some()
             && (self.is_remote()
                 || mode == DiffMode::PrDiff

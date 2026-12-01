@@ -108,10 +108,6 @@ impl App {
                 .local_branch_view
                 .clone()
                 .unwrap_or_else(|| tab.current_branch.clone());
-            // A PR or branch view whose head has no worktree runs in the main
-            // checkout, like the other review actions, and the prompts name the
-            // ref that holds the reviewed code. Staged and unstaged diffs only
-            // exist in a checkout of the viewed branch.
             let (execution_root, reviewed_ref_note) = match tab.local_checkout_root() {
                 Some(root) => (root.to_owned(), None),
                 None if arena_scope == ArenaScope::Branch => (
@@ -186,8 +182,6 @@ impl App {
             effort: triage_effort,
         };
 
-        // Acquire before touching any shared prepared-diff or output files.
-        // App mutation is serialized by the caller's App lock.
         self.recover_arena_bucket(&target.er_dir)?;
         let lease = self.acquire_review_flow_lease(&target.er_dir)?;
         let review_md = crate::ai::review_md::collect(&review_md_source, &raw_diff);
@@ -586,17 +580,12 @@ impl App {
         if let Some(run_id) = context.arena_run_id.clone() {
             changed |= progress::refresh_arena_tasks(&mut context, &mut flow, &run_id);
             if flow.state == FlowState::Verifying {
-                // The registry status can become Complete before the supervisor
-                // saves its final record and releases its registry entry. Only
-                // the persisted terminal record after release is authoritative.
                 if !self.arena_registry.is_active(&run_id) {
                     let disk_run = load_run(&ArenaPaths::for_run(
                         Path::new(&context.target.er_dir),
                         &run_id,
                     ))
                     .ok();
-                    // Progress can advance between the first read and supervisor
-                    // release. Consume its final events before closing task rows.
                     progress::refresh_arena_tasks(&mut context, &mut flow, &run_id);
                     match disk_run {
                         Some(run) if run.status == RunStatus::Complete => {
@@ -726,8 +715,6 @@ impl App {
                             context.target.branch_label
                         ));
                     }
-                    // Keep terminal flow projection and captured run target for
-                    // later generation-checked acceptance.
                 }
                 Err(error) => {
                     self.notify_long(&format!("Review flow cleanup is still pending: {error}"));
@@ -970,9 +957,6 @@ impl App {
     }
 
     fn restore_backup_for(context: &mut ReviewFlowContext, archive_key: &str) {
-        // Backups remain recovery material even when the producer wrote a
-        // parseable but stale generation. Restore only follows output helper
-        // rules and never overwrites a newer sidecar.
         if let Some(backup) = context.backups.get(archive_key) {
             let _ = backup.restore();
         }
@@ -1348,7 +1332,6 @@ mod tests {
             .replace("__SENSITIVE__", sensitive)
             .replace("__TRIAGE_HASH__", triage_hash_expr)
             .replace("__REVIEW_BEHAVIOR__", review_behavior)
-            // Review behaviors are inserted after the first path replacement.
             .replace("__BUCKET__", &bucket.to_string_lossy());
         let provider = AiProviderConfig {
             command: "/bin/sh".into(),
@@ -1437,8 +1420,6 @@ mod tests {
                 let bucket = app.tab().er_dir();
                 let log = dir.0.join("execution.log");
                 let provider = app.config.ai_hub.providers.get_mut("fake").unwrap();
-                // Every actual subprocess records the source it can read. The
-                // arena response satisfies all three round schemas.
                 let script = format!(
                     r#"
 record() {{ printf '%s|%s\n%s\n' "$1" "$(pwd -P)" "$(cat src/lib.rs)" >> '{log}'; }}
@@ -1568,9 +1549,6 @@ esac
             let repo = dir.0.join("repo");
             let bucket = app.tab().er_dir();
             let log = dir.0.join("execution.log");
-            // Each subprocess records where it ran and whether its prompt names
-            // the PR head ref and how to fetch it, since the working tree holds
-            // another branch. The general finding gives verification work.
             let script = format!(
                 r#"
 record() {{ case "$2" in *refs/er/pr/7/head*pull/7/head*|*pull/7/head*refs/er/pr/7/head*) r=ref ;; *) r=noref ;; esac; printf '%s|%s|%s\n' "$1" "$(pwd -P)" "$r" >> '{log}'; }}

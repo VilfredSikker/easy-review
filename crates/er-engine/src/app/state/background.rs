@@ -75,8 +75,6 @@ pub fn kind_label(kind: &str) -> String {
             format!("Diagram ({})", crate::ai::diagram_kind_label(sub))
         }
         other => {
-            // expert:<id>, professor, and triage all resolve through the
-            // shared finding-agent label map.
             let id = other.strip_prefix("expert:").unwrap_or(other);
             crate::ai::agent_label_for_id(id).to_string()
         }
@@ -218,8 +216,6 @@ impl BackgroundTaskSnapshot {
         Self {
             id: task.id.clone(),
             kind: task.kind.clone(),
-            // `label` is the agent's intent (what it's doing); `target_label`
-            // stays the branch/PR (where it's doing it) for secondary context.
             label: kind_label(&task.kind),
             target_label: task.target.display_label(),
             scope: task.target.scope.clone(),
@@ -249,7 +245,6 @@ impl TabState {
         if self.remote_repo != target.remote_repo {
             return false;
         }
-        // Branch label: prefer local_branch_view, fall back to current_branch.
         let label = self
             .local_branch_view
             .clone()
@@ -322,8 +317,6 @@ mod tests {
 
     #[test]
     fn snapshot_label_is_intent_not_target() {
-        // Two agents on the same branch must produce distinct labels so the
-        // UI doesn't show the branch name twice.
         let t = target("feat-a", "branch");
         let sec = BackgroundTask::new("expert:security".to_string(), t.clone());
         let prof = BackgroundTask::new("professor".to_string(), t);
@@ -334,7 +327,6 @@ mod tests {
         assert_eq!(sec_snap.label, "Security");
         assert_eq!(prof_snap.label, "Professor");
         assert_ne!(sec_snap.label, prof_snap.label);
-        // Target context is preserved separately.
         assert_eq!(sec_snap.target_label, "feat-a");
         assert_eq!(prof_snap.target_label, "feat-a");
     }
@@ -351,14 +343,9 @@ mod tests {
     #[test]
     fn tab_matches_target_on_branch_label() {
         use crate::app::TabState;
-        // Build a minimal TabState by reusing the engine's constructor path
-        // is heavy — instead, just construct the small bit we need with the
-        // public default-like API. Since TabState doesn't expose a stub
-        // builder, use new_with_base if the repo exists; otherwise skip.
         let tmp = std::env::temp_dir().join("er-bg-tab-match-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
-        // Make it a git repo so TabState::new works.
         let ok = std::process::Command::new("git")
             .arg("init")
             .current_dir(&tmp)

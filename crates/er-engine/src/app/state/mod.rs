@@ -59,7 +59,6 @@ fn write_github_comments_best_effort(
 }
 
 fn log_branch_profile_phase(tab: &TabState, phase: &str, started_at: Instant) {
-    // Must stay behind the env gate: unconditional eprintln! corrupts the TUI.
     if !profile_branch_enabled() {
         return;
     }
@@ -133,8 +132,6 @@ pub struct CommentTarget {
     pub line_num_end: Option<usize>,
 }
 
-// ── Enums ──
-
 /// Which set of changes we're viewing
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffMode {
@@ -172,10 +169,7 @@ impl DiffMode {
             Self::History => "history",
             Self::Conflicts => "conflicts",
             Self::Hidden => "hidden",
-            // PrDiff uses branch-style git diff under the hood (PR head vs base).
-            // "pr" is used as the session-persistence key and bucket identifier only.
             Self::PrDiff => "pr",
-            // Tour reorders the branch diff; it shares the branch git scope/bucket.
             Self::Tour => "tour",
         }
     }
@@ -248,7 +242,6 @@ impl DiffCache {
     }
 
     pub fn insert(&mut self, hash: String, files: Vec<DiffFile>) {
-        // Remove existing entry for this hash if present
         self.entries.retain(|(h, _)| h != &hash);
         if self.entries.len() >= self.max_size {
             self.entries.pop_front();
@@ -313,7 +306,7 @@ impl TourState {
         let target = self.diff_scroll as usize;
         let mut row: usize = 0;
         for (file_idx, file) in self.files.iter().enumerate() {
-            let mut height = 2; // header + blank
+            let mut height = 2;
             for hunk in &file.hunks {
                 height += 1 + hunk.lines.len() + 1;
             }
@@ -322,7 +315,6 @@ impl TourState {
             }
             row += height;
         }
-        // Past the end — last pillar.
         self.pillar_file_ranges.len().checked_sub(1)
     }
 }
@@ -380,8 +372,6 @@ pub enum SplitSide {
     Old,
     New,
 }
-
-// ── Overlay types ──
 
 /// Inline editing state for the config hub (StringEdit / ListAdd items)
 #[derive(Debug, Clone)]
@@ -522,14 +512,12 @@ pub struct HubItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HubAction {
     Noop,
-    // Git hub actions
     PushToRemote,
     PullGitHubComments,
     PushCommentsToGitHub,
     RefreshDiff,
     StageFile,
     StageAll,
-    // AI hub actions
     CopyContext,
     CopyReviewJson,
     CopyQuestionsJson,
@@ -621,7 +609,6 @@ pub enum HubAction {
     ApprovePR,
     /// Post a general comment on the PR (not attached to a file/line)
     CommentOnPR,
-    // Open hub actions
     OpenDirectory,
     OpenWorktree,
     OpenRemoteUrl,
@@ -644,12 +631,10 @@ pub enum HubAction {
     },
     /// Re-run the `gh stack view` lookup for the active tab
     RefreshStack,
-    // Copy hub actions
     CopyFullFile,
     CopyFilePath,
     CopyHunk,
     CopyLine,
-    // Help — no dispatch, just informational
     /// Select a package in the verify flow, then show that package's commands
     SelectVerifyPackage {
         package_id: String,
@@ -660,8 +645,6 @@ pub enum HubAction {
         package_id: String,
     },
 }
-
-// ── Per-Tab State ──
 
 /// `gh stack` state for a tab's branch.
 ///
@@ -828,7 +811,6 @@ pub struct TabState {
     /// that staleness is measured against is only recomputed when it did.
     pub last_quick_branch_hash: Option<String>,
 
-    // ── Filter state ──
     /// Active filter expression (user-visible string)
     pub filter_expr: String,
 
@@ -841,7 +823,6 @@ pub struct TabState {
     /// History of applied filter expressions (most recent first, in-memory only)
     pub filter_history: Vec<String>,
 
-    // ── Comment input state ──
     /// Multi-line text area for the comment being typed
     pub comment_textarea: TextArea<'static>,
 
@@ -914,7 +895,6 @@ pub struct TabState {
     /// entered from the PR diff, the branch's own log otherwise.
     pub history_return_mode: DiffMode,
 
-    // ── Watched files state ──
     /// Configuration for watched files
     pub watched_config: WatchedConfig,
 
@@ -960,18 +940,15 @@ pub struct TabState {
     /// PR number when opened via --pr or PR URL. Used for comment sync and PR data fetching.
     pub pr_number: Option<u64>,
 
-    // ── Commit input state ──
     /// Text buffer for the commit message being typed
     pub commit_input: String,
 
-    // ── Merge conflict state ──
     /// Whether a merge is currently in progress (MERGE_HEAD exists)
     pub merge_active: bool,
 
     /// Number of files with unresolved conflict markers (subset of total merge files)
     pub unresolved_count: usize,
 
-    // ── Performance ──
     /// Configuration for auto-compaction of low-value files
     pub compaction_config: CompactionConfig,
 
@@ -981,7 +958,6 @@ pub struct TabState {
     /// Memory budget tracking
     pub mem_budget: MemoryBudget,
 
-    // ── Lazy parsing state ──
     /// Whether we're using lazy (two-phase) parsing for this diff
     pub lazy_mode: bool,
 
@@ -991,7 +967,6 @@ pub struct TabState {
     /// Raw diff string kept for on-demand parsing (only in lazy mode)
     raw_diff: Option<String>,
 
-    // ── Symbol references ──
     /// Symbol reference lookup state (populated via panel action)
     pub symbol_refs: Option<SymbolRefsState>,
 
@@ -1064,7 +1039,6 @@ pub struct TabState {
     /// by `reload_ai_state` when the bucket dir + diff hash still match).
     pub preloaded_branch_ai: Option<preload::BranchAiPreload>,
 
-    // ── Agent log state (per-tab) ──
     /// Receivers for running background commands (keyed by command name)
     pub command_rx: std::collections::HashMap<String, std::sync::mpsc::Receiver<Result<()>>>,
 
@@ -1091,7 +1065,6 @@ pub struct TabState {
     /// Whether the agent log panel auto-scrolls to the latest entry
     pub agent_log_auto_scroll: bool,
 
-    // ── Desktop browser pane (per-tab; TUI ignores) ──
     /// URL loaded in the review browser for this tab.
     pub browser_url: String,
     /// Layout of the browser relative to the diff view.
@@ -1157,8 +1130,6 @@ pub struct SymbolRefsState {
     pub external: Vec<SymbolRefEntry>,
     pub cursor: usize,
 }
-
-// ── Session Persistence ──
 
 /// Serializable session state for restoring review progress across restarts.
 /// Keyed by diff hash — only restored when the diff hasn't changed.
@@ -1262,12 +1233,12 @@ pub struct HunkOffsets {
 impl HunkOffsets {
     pub fn build(hunks: &[git::DiffHunk]) -> Self {
         let mut offsets = Vec::with_capacity(hunks.len());
-        let mut cursor: usize = 2; // file header lines
+        let mut cursor: usize = 2;
         for hunk in hunks {
             offsets.push(cursor);
-            cursor += 1; // hunk header
+            cursor += 1;
             cursor += hunk.lines.len();
-            cursor += 1; // blank line between hunks
+            cursor += 1;
         }
         Self { offsets }
     }
@@ -1399,10 +1370,6 @@ impl TabState {
             .filter(|s| !s.is_empty())
         {
             self.current_branch = head.to_string();
-            // A stub placed without a head-branch hint (inbox "Open target",
-            // first open of a PR) carries the `pr/<N>` placeholder. GitHub has
-            // now named the head: adopt it so the tab label, branch bucket, and
-            // sidecar scope match a tab opened with the hint.
             if self
                 .local_branch_view
                 .as_deref()
@@ -1418,9 +1385,6 @@ impl TabState {
         self.pr_commits = pr_commits;
         self.last_diff_head_oid = head_oid;
         self.preview_head_oid = self.last_diff_head_oid.clone();
-        // Lazy local-PR stubs start in Branch. This payload is `gh pr diff`,
-        // so land in PR Diff. Leaving Branch selected made the header toggle
-        // look stuck (clicking Local Branch was a no-op on already-branch).
         self.mode = DiffMode::PrDiff;
         self.needs_initial_refresh = false;
         self.apply_managed_root();
@@ -1443,9 +1407,6 @@ impl TabState {
     /// `refs/er/pr/<number>/head` without running `gh pr checkout` or touching the
     /// working tree. Diffs `<resolved_base>...refs/er/pr/<number>/head`.
     pub fn new_local_pr(repo_root: String, pr_number: u64) -> Result<Self> {
-        // Resolve display/base metadata in one gh call. The PR parity diff is
-        // loaded via `gh pr diff`, so initial open does not need to fetch the PR
-        // head ref into the local clone.
         let (base_branch, head_branch_name) =
             crate::github::gh_pr_branch_names(pr_number, &repo_root)?;
         let resolved_base = crate::github::ensure_base_ref_available(&repo_root, &base_branch)?;
@@ -1523,10 +1484,6 @@ impl TabState {
         tab.rebuild_hunk_offsets();
         tab.refresh_mtime_cache();
         tab.update_mem_budget();
-        // Light sync only: the open path immediately follows with
-        // `enter_pr_diff_preloaded`/`enter_pr_diff_freshly_loaded`, whose
-        // `apply_managed_root` re-routes to the PR bucket and performs the
-        // authoritative AI reload — a full reload here would be the 3rd of 3.
         tab.sync_managed_storage_light();
         Ok(tab)
     }
@@ -1534,11 +1491,9 @@ impl TabState {
     /// Create a TabState for remote PR review (no local git repo needed).
     /// Uses `gh pr diff --repo` instead of local git operations.
     pub fn new_remote(pr_ref: &crate::github::PrRef) -> Result<Self> {
-        // Get metadata (base/head branch names)
         let (base_branch, head_branch) =
             crate::github::gh_pr_metadata_remote(&pr_ref.owner, &pr_ref.repo, pr_ref.number)?;
 
-        // Get the diff from GitHub
         let preview_head_oid =
             crate::github::gh_pr_head_oid_remote(&pr_ref.owner, &pr_ref.repo, pr_ref.number).ok();
         let raw = crate::github::gh_pr_diff_remote(&pr_ref.owner, &pr_ref.repo, pr_ref.number)?;
@@ -1572,7 +1527,6 @@ impl TabState {
         let repo_slug = format!("{}/{}", pr_ref.owner, pr_ref.repo);
         let (agent_log_tx, agent_log_rx) = std::sync::mpsc::channel();
 
-        // Parse the diff
         let compaction_config = crate::git::CompactionConfig::default();
         let mut files = if raw.len() > 200_000 {
             let headers = crate::git::parse_diff_headers(&raw);
@@ -1587,7 +1541,6 @@ impl TabState {
         let lazy_mode = raw.len() > 200_000;
         let file_headers = if lazy_mode {
             let headers = crate::git::parse_diff_headers(&raw);
-            // Apply compaction to stubs in lazy mode
             for (file, header) in files.iter_mut().zip(headers.iter()) {
                 let total_lines = header.adds + header.dels;
                 let should_compact = compaction_config.enabled
@@ -1694,8 +1647,6 @@ impl TabState {
             mem_budget: MemoryBudget::default(),
             lazy_mode,
             file_headers,
-            // Keep the fetched PR diff so remote review can write prepared
-            // artifacts without a second `gh pr diff` from a sandboxed agent.
             raw_diff: Some(raw),
             symbol_refs: None,
             pending_unmark_count: 0,
@@ -1732,7 +1683,6 @@ impl TabState {
         tab.finish_storage_setup();
         tab.reload_ai_state();
 
-        // Build hunk offsets for initial selection
         tab.rebuild_hunk_offsets();
         tab.ensure_file_parsed();
         tab.update_mem_budget();
@@ -2330,17 +2280,9 @@ impl TabState {
     ///   GitHub slug for status keys; that does not make them remote-only.
     /// - Local tab without a PR: working-tree modes only, no PrDiff.
     pub fn visible_modes(&self, config: &crate::config::ErConfig) -> Vec<DiffMode> {
-        // Remote tabs have no local working tree — PR Diff is the only view.
         if self.is_remote() {
             return vec![DiffMode::PrDiff];
         }
-        // PR tabs without a checked-out head branch have no working tree to
-        // review either — their Branch mode would just re-show `gh pr diff`
-        // (the PR parity diff), which is what PR Diff already shows. So PR
-        // Diff is the only meaningful view, matching a remote tab. When the
-        // head branch IS checked out, the active-branch watcher (desktop) sets
-        // `local_branch_checkout_root` and we fall through to the working-tree
-        // mode list below — Saved/My PRs/Recent then behave like Tracked.
         if self.pr_number.is_some() && self.local_branch_checkout_root.is_none() {
             return vec![DiffMode::PrDiff];
         }
@@ -2356,16 +2298,12 @@ impl TabState {
         if config.features.view_staged && !read_only {
             modes.push(DiffMode::Staged);
         }
-        // PrDiff is available whenever a PR number is known (local clone with --pr).
         if self.pr_number.is_some() {
             modes.push(DiffMode::PrDiff);
         }
         if config.features.view_history && !read_only {
             modes.push(DiffMode::History);
         }
-        // Tour appears next to the working-tree views, only when a tour.json exists
-        // for this branch. `ai.tour` is loaded independent of the active bucket
-        // (see reload_ai_state), so this is stable across mode switches.
         if config.features.view_tour && self.ai.has_tour() {
             modes.push(DiffMode::Tour);
         }
@@ -2435,7 +2373,6 @@ impl TabState {
         if crate::storage::use_repo_local_storage() {
             return Some(format!("{}/.er", self.repo_root));
         }
-        // Remote tabs have no local working tree — the PR bucket is their only bucket.
         if let Some(ref remote_repo) = self.remote_repo {
             let pr_num = self.pr_number?;
             let owner_repo_slug = crate::storage::slug_branch(&remote_repo.to_lowercase());
@@ -2445,7 +2382,6 @@ impl TabState {
                     .into_owned(),
             );
         }
-        // Local tabs (including local PR tabs) keep the tour with the branch.
         let branch = self
             .local_branch_view
             .clone()
@@ -2470,13 +2406,6 @@ impl TabState {
             return;
         }
 
-        // Only the PR Diff view (head-vs-base) uses the shared PR bucket
-        // (prs/pr-<N>/). Its review artifacts — triage, review.json, questions,
-        // reviewed — stay separate from the local working-tree views. Remote tabs
-        // are always PrDiff (review_bucket() == Pr). Branch/Unstaged/Staged/History
-        // fall through to per-branch view buckets even on a local PR tab: the local
-        // branch diff is a different diff than the PR head-vs-base diff, so it is
-        // reviewed independently.
         if let Some(pr_num) = self.pr_number {
             if self.review_bucket() == ReviewBucket::Pr {
                 let owner_repo_slug = if let Some(ref remote_repo) = self.remote_repo {
@@ -2484,9 +2413,6 @@ impl TabState {
                 } else {
                     crate::github::canonical_owner_repo_slug(&self.repo_root)
                 };
-                // Only the PR bucket needs the owner/repo slug. If it can't be resolved
-                // (no usable git remote), fall through to the local view bucket rather
-                // than leaving er_root pointing at a previous mode's bucket.
                 if let Some(slug) = owner_repo_slug {
                     self.er_root =
                         crate::storage::resolve_managed_root_for_pr_bucket(&slug, pr_num);
@@ -2495,7 +2421,6 @@ impl TabState {
             }
         }
 
-        // Local view buckets (branch/unstaged/staged/history)
         let branch = self
             .local_branch_view
             .clone()
@@ -2509,9 +2434,6 @@ impl TabState {
 
         self.er_root =
             crate::storage::resolve_managed_root_for_view_bucket(&repo_slug, &branch_slug, bucket);
-        // Per-bucket dirs start clean — no migration from repo `.er/` or legacy cache.
-        // Migrating here would copy the same data into every bucket (branch/unstaged/
-        // staged/history) and break isolation between them.
     }
 
     /// Apply managed storage, migrate legacy paths, and load reviewed markers.
@@ -2562,8 +2484,6 @@ impl TabState {
         }
         self.save_reviewed_files()?;
         self.current_branch = git_branch.to_string();
-        // `gh stack view` reads the checked-out branch, so a cached lookup
-        // describes the branch we just left.
         self.stack = StackState::default();
         self.sync_managed_storage();
         Ok(())
@@ -2601,7 +2521,6 @@ impl TabState {
             return Some(view);
         }
         if self.remote_repo.is_some() {
-            // PR storage is keyed by pr-{n}; path isolation is enough.
             None
         } else if self.current_branch.is_empty() {
             None
@@ -2615,8 +2534,6 @@ impl TabState {
     pub fn github_comments_path(&self) -> String {
         format!("{}/github-comments.json", self.github_comments_dir())
     }
-
-    // ── PR Diff mode ──
 
     /// Switch to `PrDiff` mode: fetch the PR head + base refs (first entry only),
     /// resolve storage to the PR bucket (`prs/pr-<N>/`, separate from the local
@@ -2661,15 +2578,12 @@ impl TabState {
             .pr_number
             .ok_or_else(|| anyhow::anyhow!("No PR number set for this tab"))?;
 
-        // Leaving a PR tour for its own diff: the refs are already fetched and
-        // the tour holds the PR diff, so this is a plain mode switch.
         if self.pr_refs_fetched && self.can_reuse_loaded_diff(self.mode, DiffMode::PrDiff) {
             self.set_mode(DiffMode::PrDiff);
             return Ok(());
         }
 
         if !self.pr_refs_fetched {
-            // First entry: fetch and cache the refs. Errors surface to the caller.
             let t = Instant::now();
             let head_ref = crate::github::fetch_pr_head(pr_number, &self.repo_root)?;
             log_branch_profile_phase(self, "enter_pr_diff.fetch_pr_head", t);
@@ -2681,9 +2595,6 @@ impl TabState {
                 base.trim_start_matches("origin/"),
             )?;
             log_branch_profile_phase(self, "enter_pr_diff.fetch_base_branch_ref", t);
-            // Record the oid the diff is computed against so the desktop
-            // freshness check has a baseline on the normal open path (not just
-            // after a manual sync). The ref oid is stable until re-fetched.
             let t = Instant::now();
             self.last_diff_head_oid = crate::github::rev_parse_oid(&self.repo_root, &head_ref);
             self.preview_head_oid = self.last_diff_head_oid.clone();
@@ -2754,14 +2665,8 @@ impl TabState {
         Ok(())
     }
 
-    // ── Diff ──
-
     /// Re-run git diff and update the file list
     pub fn refresh_diff(&mut self) -> Result<()> {
-        // An explicit full refresh demands fresh data: drop any background
-        // preload, otherwise a remote PR tab would silently serve the
-        // open-time diff and never hit the network (the local path is
-        // additionally guarded by mode).
         self.preloaded_branch_raw = None;
         self.refresh_diff_impl(true, true, true)
     }
@@ -2802,15 +2707,8 @@ impl TabState {
         });
         let head_ref = head_result?;
 
-        // Base branch and commit list are two fields of one PR, so one
-        // `gh pr view` answers both. Two invocations cost two round trips
-        // (~0.6s each) for the same object.
         let (base_branch, commits) = match lookup_result {
             Ok(pair) => pair,
-            // A failed union cannot say which field was at fault, so fall back
-            // to the two-call form and keep its error split: a base lookup
-            // failure is fatal, a commit lookup failure is not (an empty list
-            // keeps the existing one — see `apply_pr_commit_refresh`).
             Err(_) => (
                 crate::github::gh_pr_base_branch(pr_number, repo_root)?,
                 crate::github::gh_pr_commits(repo_root, pr_number, 250)
@@ -2822,8 +2720,6 @@ impl TabState {
         };
 
         let resolved_base = crate::github::fetch_pr_base_ref(repo_root, pr_number, &base_branch)?;
-        // The oid the diff is about to be computed against, so the desktop
-        // freshness check can compare it to the latest PR head_oid.
         let last_diff_head_oid = crate::github::rev_parse_oid(repo_root, &head_ref);
 
         Ok(PrRefreshResult {
@@ -2844,10 +2740,6 @@ impl TabState {
         self.base_branch = result.resolved_base;
         self.last_diff_head_oid = result.last_diff_head_oid;
         self.preview_head_oid = self.last_diff_head_oid.clone();
-        // Refresh the PR commit list so the COMMITS panel follows the synced
-        // head. Best-effort: a fetch error keeps the existing list; an empty
-        // result (the failure signal for a real PR, which always has ≥1 commit)
-        // is also kept — see `apply_pr_commit_refresh`.
         apply_pr_commit_refresh(&mut self.pr_commits, result.commits);
     }
 
@@ -2871,8 +2763,6 @@ impl TabState {
             return;
         };
         let ref_name = format!("refs/er/pr/{pr_number}/head");
-        // Only ever fills a gap. Overwriting a known oid with `None` on an
-        // unresolvable ref would suppress a pill that was already correct.
         if let Some(oid) = crate::github::rev_parse_oid(&self.repo_root, &ref_name) {
             self.last_diff_head_oid = Some(oid);
         }
@@ -2881,27 +2771,14 @@ impl TabState {
     /// For local PR tabs: re-fetch the PR head ref and base branch from origin before
     /// refreshing the diff. For all other tab types, behaves like `refresh_diff`.
     pub fn refetch_and_refresh_diff(&mut self) -> Result<()> {
-        // A background preload captured the open-time diff — a refetch demands
-        // fresh data, so drop it (otherwise the refresh below would consume the
-        // preload and never hit the network).
         self.preloaded_branch_raw = None;
         let t_total = Instant::now();
         if let Some(inputs) = self.pr_refresh_inputs() {
-            // One phase log for the whole fetch. The head fetch and the gh
-            // lookup overlap inside `fetch_pr_refresh`, so logging them
-            // separately would report two intervals that share wall time.
             let t = Instant::now();
             let result = Self::fetch_pr_refresh(&inputs);
             log_branch_profile_phase(self, "fetch_pr_refresh", t);
             self.apply_pr_refresh(result?);
         } else if self.shows_branch_base_diff() {
-            // Branch ("Local Diff") view — main checkout or read-only branch view:
-            // the diff base is origin/<base>. Re-fetch
-            // it so the comparison reflects current origin (e.g. main advanced).
-            // Best-effort: if the fetch fails (e.g. offline), keep the existing
-            // base ref and still recompute the diff rather than erroring out.
-            // A base pinned under `refs/er/` is a deleted branch's last commit
-            // (see `fetch_pr_base_ref`): there is nothing on origin to re-fetch.
             let base = self.base_branch.clone();
             let base_short = base.strip_prefix("origin/").unwrap_or(&base);
             if !crate::github::is_pinned_pr_base(base_short) {
@@ -3020,10 +2897,6 @@ impl TabState {
             return Ok(());
         }
 
-        // Resolve to a usable local ref. Read-only local-branch views never
-        // fetch (they resolve purely from refs already present); everything
-        // else mirrors ensure_base_ref_available (local branch, origin/<name>,
-        // or a fetch from origin when neither exists yet).
         let resolved = if self.is_local_branch_view() && self.local_branch_checkout_root.is_none() {
             let base_short = new_base.strip_prefix("origin/").unwrap_or(&new_base);
             let candidates = [format!("origin/{base_short}"), base_short.to_string()];
@@ -3038,16 +2911,12 @@ impl TabState {
         };
 
         self.base_branch = resolved;
-        // The diff scope changes — per-file review hashes are stale.
         self.reviewed_file_hashes.clear();
         self.pending_unmark_count = 0;
-        // Local PR tabs cache fetched refs; force a re-fetch against the new base.
         self.pr_refs_fetched = false;
         self.preloaded_branch_raw = None;
         self.preloaded_branch_ai = None;
 
-        // Refresh against the new base. Local PR tabs go through the PR-entry
-        // flow (refetch + managed-root reload); others just re-run the diff.
         if self.pr_number.is_some() && !self.is_remote() {
             if self.mode == DiffMode::PrDiff {
                 self.enter_pr_diff()
@@ -3074,22 +2943,18 @@ impl TabState {
         let raw = git::git_diff_conflicts(&self.repo_root).unwrap_or_default();
         let parsed = git::parse_diff(&raw);
 
-        // Get the set of paths that still have conflict markers
         let unmerged_paths: std::collections::HashSet<String> =
             git::unmerged_files(&self.repo_root)
                 .unwrap_or_default()
                 .into_iter()
                 .collect();
 
-        // Deduplicate by path — keep the last occurrence so that the unmerged
-        // working-tree diff wins over the staged diff for conflict files.
         let mut seen: std::collections::HashMap<String, git::DiffFile> =
             std::collections::HashMap::new();
         for file in parsed {
             seen.insert(file.path.clone(), file);
         }
 
-        // Apply status: unmerged paths get FileStatus::Unmerged; others keep parsed status
         let mut files: Vec<git::DiffFile> = seen
             .into_values()
             .map(|mut file| {
@@ -3100,7 +2965,6 @@ impl TabState {
             })
             .collect();
 
-        // Sort: unresolved (Unmerged) first, then alphabetically by path
         files.sort_by(|a, b| {
             let a_unmerged = a.status == git::FileStatus::Unmerged;
             let b_unmerged = b.status == git::FileStatus::Unmerged;
@@ -3132,8 +2996,6 @@ impl TabState {
         match scope {
             "unstaged" => self.mode == DiffMode::Unstaged,
             "staged" => self.mode == DiffMode::Staged,
-            // Tour is the branch diff regrouped, so its cached raw_diff is the
-            // branch diff and matches a "branch"-scoped review.
             _ => {
                 self.mode == DiffMode::Branch
                     || self.mode == DiffMode::PrDiff
@@ -3150,8 +3012,6 @@ impl TabState {
     /// parity diff).
     fn fetch_pr_diff_for_review(&self, _scope: &str) -> Option<Result<String>> {
         let pr_number = self.pr_number?;
-        // Checked-out PR tab: Branch/Unstaged/Staged review the working tree,
-        // not the PR parity diff. PrDiff/Tour keep the parity diff.
         if self.local_branch_checkout_root.is_some()
             && matches!(
                 self.mode,
@@ -3160,10 +3020,6 @@ impl TabState {
         {
             return None;
         }
-        // Remote-only tabs (`gh pr diff --repo`). Local PR tabs also store a
-        // GitHub slug for status keys; they still have a clone, so they use
-        // local `gh pr diff` below. Using the remote path here made Branch
-        // and PR Diff load the same network diff.
         if self.is_remote() {
             if let Some(ref repo_slug) = self.remote_repo {
                 let parts: Vec<&str> = repo_slug.split('/').collect();
@@ -3275,32 +3131,24 @@ impl TabState {
         compute_per_file_hashes: bool,
     ) -> Result<()> {
         let t_total = Instant::now();
-        // Cleared before anything can fail, so a refresh that errors halfway
-        // never leaves a key vouching for a half-replaced diff.
         self.loaded_diff_source = None;
 
         self.sync_storage_if_checkout_branch_changed()?;
 
-        // History mode doesn't use git_diff_raw — skip normal diff refresh
         if self.mode == DiffMode::History {
             return Ok(());
         }
 
-        // Conflicts mode refreshes via refresh_conflicts() only
         if self.mode == DiffMode::Conflicts {
             self.merge_active = git::is_merge_in_progress(&self.repo_root);
             return Ok(());
         }
 
-        // Hidden mode only shows watched files — reload them instead of running git diff
         if self.mode == DiffMode::Hidden {
             self.refresh_watched_files();
             return Ok(());
         }
 
-        // Local branch view: read-only `git diff <base>...<branch>` from the user's clone,
-        // or mode-aware diffs when the branch is checked out (working tree).
-        // For local PR review, pr_head_ref holds the fetched ref to diff against instead.
         if self.local_branch_view.is_some() {
             let t_raw_diff = Instant::now();
             let scope = if self.local_branch_checkout_root.is_some() {
@@ -3308,13 +3156,6 @@ impl TabState {
             } else {
                 "branch"
             };
-            // Branch-scope preload (desktop): the background prefetcher already
-            // fetched this exact raw diff — consume it instead of running
-            // git/gh synchronously under the App lock. One-shot; validation
-            // happens on consume (dropped when inputs moved). Guarded to the
-            // branch-scope views: in PrDiff mode the fetch below returns the
-            // PR parity diff, and consuming the branch raw here would swap
-            // wrong-scope content into the PrDiff view.
             let (raw, fetched_preview_head_oid) = self.load_diff_with_preview_head(
                 scope,
                 scope == "branch" && matches!(self.mode, DiffMode::Branch | DiffMode::Tour),
@@ -3355,15 +3196,6 @@ impl TabState {
                 self.last_quick_branch_hash = None;
             } else {
                 let fast = format!("{:016x}", crate::ai::compute_diff_hash_fast(&raw));
-                // The fast hash decides whether to pay for the SHA-256. On this
-                // view the common watch event is an uncommitted edit, which
-                // does not move the branch diff at all, so the expensive branch
-                // is the rare one.
-                //
-                // `branch_diff_hash` must follow a HEAD move the app did not
-                // perform itself -- a commit from a terminal -- or `is_stale`
-                // stays false and findings render as current against a diff
-                // they no longer match.
                 let moved = self.last_quick_branch_hash.as_deref() != Some(fast.as_str());
                 self.last_quick_branch_hash = Some(fast.clone());
                 self.diff_hash = fast;
@@ -3373,7 +3205,6 @@ impl TabState {
             }
             log_branch_profile_phase(self, "local_branch_diff_hash", t_diff_hash);
 
-            // Restore selection
             if let Some(ref path) = prev_path {
                 if let Some(idx) = self.files.iter().position(|f| f.path == *path) {
                     self.selected_file = idx;
@@ -3388,20 +3219,14 @@ impl TabState {
             self.rebuild_hunk_offsets();
             self.refresh_mtime_cache();
             self.update_mem_budget();
-            // Reload AI sidecar for this branch's comment directory. Gated so a
-            // watch event that changed neither the sidecars nor `branch_diff_hash`
-            // does not re-read and re-parse every one of them.
             let t_ai_reload = Instant::now();
             if !self.ai_state_is_current() {
                 self.reload_ai_state();
             }
             log_branch_profile_phase(self, "local_branch_ai_reload", t_ai_reload);
-            // Full refreshes and quick-with-unmark refreshes recompute per-file
-            // hashes; plain quick refreshes skip the SHA-256 pass.
             if recompute_branch_hash || compute_per_file_hashes {
                 self.refresh_per_file_hashes_and_unmark(&raw, auto_unmark);
             }
-            // Tour reorders this branch diff into pillars — rebuild after re-parse.
             if self.mode == DiffMode::Tour {
                 self.rebuild_tour_state();
             }
@@ -3410,7 +3235,6 @@ impl TabState {
             return Ok(());
         }
 
-        // Remote mode: fetch diff from GitHub API instead of local git
         if let (Some(repo_slug), Some(_pr_number)) = (&self.remote_repo, self.pr_number) {
             if repo_slug.split('/').count() == 2 {
                 let (raw, fetched_preview_head_oid) =
@@ -3436,8 +3260,6 @@ impl TabState {
                     self.lazy_mode = false;
                     crate::git::compact_files(&mut self.files, &self.compaction_config);
                 }
-                // Same as local-branch refresh: keep the bytes so AI review can
-                // prepare diff-tmp without the sandboxed agent calling `gh`.
                 self.raw_diff = Some(raw.clone());
                 self.preview_head_oid = fetched_preview_head_oid.clone();
 
@@ -3448,7 +3270,6 @@ impl TabState {
                     self.diff_hash = format!("{:016x}", crate::ai::compute_diff_hash_fast(&raw));
                 }
 
-                // Restore selection
                 if let Some(ref path) = prev_path {
                     if let Some(idx) = self.files.iter().position(|f| f.path == *path) {
                         self.selected_file = idx;
@@ -3472,12 +3293,9 @@ impl TabState {
                 if self.ai.is_stale {
                     self.compute_stale_files(&raw);
                 }
-                // Full refreshes and quick-with-unmark refreshes recompute
-                // per-file hashes; plain quick refreshes skip.
                 if recompute_branch_hash || compute_per_file_hashes {
                     self.refresh_per_file_hashes_and_unmark(&raw, auto_unmark);
                 }
-                // Tour reorders this branch diff into pillars — rebuild after re-parse.
                 if self.mode == DiffMode::Tour {
                     self.rebuild_tour_state();
                 }
@@ -3488,10 +3306,8 @@ impl TabState {
             return Ok(());
         }
 
-        // Update merge_active on every refresh
         self.merge_active = git::is_merge_in_progress(&self.repo_root);
 
-        // Remember current position to restore after re-parse
         let prev_path = self.files.get(self.selected_file).map(|f| f.path.clone());
         let prev_hunk = self.current_hunk;
         let prev_line = self.current_line;
@@ -3507,7 +3323,6 @@ impl TabState {
                     head_ref_owned.as_deref(),
                 )?;
                 if !staged_raw.is_empty() {
-                    // New staged changes exist — resume normal staged view
                     self.committed_unpushed = false;
                     (staged_raw, None)
                 } else {
@@ -3523,12 +3338,7 @@ impl TabState {
                 self.load_diff_with_preview_head(self.mode.fetch_scope(), false)?
             };
 
-        // Decide parsing strategy based on diff size.
-        // Use byte-length heuristic (O(1)) instead of counting newlines (O(n)).
-        // 200_000 bytes ≈ ~5000 lines (at ~40 bytes/line), equivalent to LAZY_PARSE_THRESHOLD.
         if raw.len() > 200_000 {
-            // Lazy mode: header-only parse; large/pattern files become compacted stubs,
-            // small files are parsed eagerly so they render without a lazy round-trip.
             let headers = git::parse_diff_headers(&raw);
             let compaction_config = self.compaction_config.clone();
             let files =
@@ -3541,22 +3351,14 @@ impl TabState {
             self.preview_head_oid = fetched_preview_head_oid.clone();
             self.lazy_mode = true;
         } else {
-            // Eager mode: full parse (fast enough for smaller diffs)
             self.files = git::parse_diff(&raw);
             self.file_headers = crate::git::parse_diff_headers(&raw);
-            // Retained even though eager parsing has no re-parse use for it:
-            // `per_file_hash` resolves a file's hash from here whenever the
-            // cached map misses, which is every newly-marked file. Dropping it
-            // silently disabled auto-unmark for files marked after a refresh.
-            // Bounded by the lazy threshold that selected this branch.
             self.raw_diff = Some(raw.clone());
             self.preview_head_oid = fetched_preview_head_oid.clone();
             self.lazy_mode = false;
 
-            // Apply auto-compaction to low-value files
             git::compact_files(&mut self.files, &self.compaction_config);
 
-            // Re-expand any files the user explicitly opened (fresh parse means hunks are available)
             let to_expand: Vec<String> = self
                 .files
                 .iter()
@@ -3580,46 +3382,25 @@ impl TabState {
             }
         }
 
-        // Clear per-file context overrides — diff content has changed
         self.context_overrides.clear();
 
-        // Refresh mtime cache once per diff load (avoids per-frame fs::metadata calls).
-        // Must run before the sort: the sort reads this cache rather than statting
-        // once per comparison.
         self.refresh_mtime_cache();
 
         if self.sort_by_mtime {
             self.sort_files_by_mtime();
         }
 
-        // Update memory budget
         self.update_mem_budget();
 
-        // Compute diff hash for the current mode.
-        // Use fast hash for quick refreshes (watch events), SHA-256 for full refreshes
-        // (AI staleness needs SHA-256 to compare with .er-review.json).
         if recompute_branch_hash {
-            // Full refresh: compute SHA-256 for AI compatibility
             self.diff_hash = ai::compute_diff_hash(&raw);
         } else {
-            // Quick refresh: use fast hash (skip expensive SHA-256)
             self.diff_hash = format!("{:016x}", ai::compute_diff_hash_fast(&raw));
         }
 
-        // Branch diff hash for AI staleness detection (and tour freshness).
-        // In Branch mode, and in a Tour entered from it (whose `raw` is the
-        // branch diff), reuse — no second git call needed. A quick refresh must
-        // re-derive the hash here too: a Tour -> Branch switch reuses this diff
-        // and trusts `ai_state_is_current`, which compares against this hash.
-        // In other modes, only run the extra git diff on a full refresh when there's a
-        // consumer — AI data, questions, or a tour (whose stale pill compares against it).
-        // Skipping otherwise avoids a redundant git diff call with no consumer.
         let raw_is_branch_diff =
             self.mode == DiffMode::Branch || (self.mode == DiffMode::Tour && !self.tour_is_pr);
         let branch_raw_owned: Option<String> = if raw_is_branch_diff {
-            // Always use SHA-256 for branch_diff_hash (used by .er/questions.json).
-            // diff_hash may be a fast hash during quick refresh, but branch_diff_hash
-            // must always be SHA-256 for compatibility with external skills.
             if recompute_branch_hash {
                 self.branch_diff_hash = self.diff_hash.clone();
             } else {
@@ -3641,60 +3422,43 @@ impl TabState {
             None
         };
 
-        // Refresh per-file hashes and auto-unmark reviewed files whose diff
-        // changed since they were marked. Only reviewed files are hashed here;
-        // a mark resolves its own file's hash on demand via `per_file_hash`.
-        // Plain quick refreshes skip this pass unless the caller opts in (the
-        // file-watcher paths).
         if recompute_branch_hash || compute_per_file_hashes {
             let t = Instant::now();
             self.refresh_per_file_hashes_and_unmark(&raw, auto_unmark);
             log_branch_profile_phase(self, "compute_per_file_hashes", t);
         }
 
-        // Load AI state from .er-* files (only on full refresh — watch-triggered
-        // quick refreshes let the separate AI polling handle .er/ changes)
         if recompute_branch_hash {
             let t = Instant::now();
             self.reload_ai_state();
             log_branch_profile_phase(self, "reload_ai_state", t);
         }
 
-        // Relocate comments to follow moved code
         let t = Instant::now();
         self.relocate_all_comments();
         log_branch_profile_phase(self, "relocate_all_comments", t);
 
-        // Per-finding staleness — findings follow neither the comments' relocation
-        // nor the file-level `stale_files` set.
         let t = Instant::now();
         self.refresh_finding_staleness();
         log_branch_profile_phase(self, "refresh_finding_staleness", t);
 
-        // Compute per-file staleness when the review is stale and has file_hashes.
-        // Reuse the branch_raw we already fetched — no additional git call.
         if self.ai.is_stale {
             if let Some(ref branch_diff) = branch_raw_owned {
                 self.compute_stale_files(branch_diff);
             }
         }
 
-        // Restore selection by path (file order may change after sort/re-parse)
         if let Some(ref path) = prev_path {
             if let Some(idx) = self.files.iter().position(|f| f.path == *path) {
                 self.selected_file = idx;
-                // Restore hunk/line/scroll within the same file
                 if prev_hunk < self.total_hunks() {
                     self.current_hunk = prev_hunk;
                     self.current_line = prev_line;
                 } else {
                     self.clamp_hunk();
                 }
-                // Always restore scroll position when the file is unchanged —
-                // even if hunks shifted, the user's viewport is still meaningful.
                 self.diff_scroll = prev_scroll;
             } else {
-                // File disappeared from diff — clamp index
                 if self.selected_file >= self.files.len() {
                     self.selected_file = self.files.len().saturating_sub(1);
                 }
@@ -3707,13 +3471,10 @@ impl TabState {
             self.scroll_to_current_hunk();
         }
 
-        // In lazy mode, parse the initially selected file on demand
         self.ensure_file_parsed();
 
-        // Rebuild hunk offsets for the new selection
         self.rebuild_hunk_offsets();
 
-        // Tour mode reorders this branch diff into pillars — rebuild after re-parse.
         if self.mode == DiffMode::Tour {
             self.rebuild_tour_state();
         }
@@ -3760,13 +3521,10 @@ impl TabState {
             self.pr_bucket_er_dir()
         };
         let own = own_dir.as_deref().and_then(Self::load_tour_from_dir);
-        // Avoid re-reading the same file when both buckets resolve to one dir.
         let cross = match (&own_dir, &cross_dir) {
             (Some(o), Some(c)) if o == c => None,
             _ => cross_dir.as_deref().and_then(Self::load_tour_from_dir),
         };
-        // "Fresh for the active view" reuses the same per-context staleness rule, so a
-        // tour generated against the matching diff is reused even from the other bucket.
         let is_fresh = |t: &ai::ErTour| {
             !tour_stale_for(
                 &t.diff_hash,
@@ -3836,9 +3594,6 @@ impl TabState {
         let branch_scope = self.storage_branch_scope().map(str::to_string);
         let arbiter_stamp = ai::arbiter_overlay_stamp(&er_dir);
         let prev_tour_stale = self.ai.tour_stale;
-        // Adopt the background branch-AI preload when it matches this view's
-        // bucket + diff hash (the worker loaded it without holding the App
-        // lock) — otherwise read the sidecars as before.
         let diff_hash = self.branch_diff_hash.clone();
         self.ai = match self.take_preloaded_branch_ai(&er_dir, &diff_hash, arbiter_stamp.as_deref())
         {
@@ -3852,8 +3607,6 @@ impl TabState {
         };
         self.finish_ai_reload(&er_dir, prev_stale_files, prev_tour_stale);
         self.last_arbiter_overlay = arbiter_stamp;
-        // The gate follows the review rather than a remembered choice, so it is
-        // recomputed on every load — unless the reviewer set it by hand.
         if !self.layers.min_trust_pinned {
             self.layers.min_trust = ai::min_trust_for(&self.ai.arbiter_effect);
         }
@@ -3869,9 +3622,6 @@ impl TabState {
         prev_stale_files: std::collections::HashSet<String>,
         prev_tour_stale: bool,
     ) {
-        // GitHub PR comments are PR-scoped: stored in the shared PR bucket and shown
-        // only in the Local branch (Branch) and PR Diff views — hidden in Unstaged/
-        // Staged/History, where PR-line comments don't apply.
         if self.pr_number.is_some() {
             if matches!(
                 self.review_bucket(),
@@ -3879,11 +3629,6 @@ impl TabState {
             ) {
                 let gh_dir = self.github_comments_dir();
                 if gh_dir != er_dir {
-                    // `load_ai_state(er_dir)` may have loaded github comments from the
-                    // active (branch) bucket — these are orphans written while this tab
-                    // still had no `pr_number` (github_comments_dir() fell back to
-                    // er_dir then). The PR bucket is now authoritative, so migrate any
-                    // such local comments into it instead of discarding them.
                     let orphaned = self.ai.github_comments.take();
                     let gh_path = std::path::Path::new(&gh_dir).join("github-comments.json");
                     let mut pr_comments = std::fs::read_to_string(&gh_path)
@@ -3895,7 +3640,6 @@ impl TabState {
                         write_github_comments_best_effort(&gh_dir, &gh_path, gc);
                     }
                     if migrated {
-                        // Drop the orphan file so the migration runs only once.
                         let orphan_path =
                             std::path::Path::new(&er_dir).join("github-comments.json");
                         let _ = std::fs::remove_file(&orphan_path);
@@ -3908,12 +3652,6 @@ impl TabState {
             }
         }
 
-        // Guided tour (per-view buckets): the Local branch tour lives in the branch
-        // bucket, the PR Diff tour in the PR bucket. The active context (branch vs PR —
-        // including which view the Guide tab was opened from, via `tour_context_is_pr`)
-        // selects the bucket, and a tour whose diff_hash matches the active diff is
-        // reused across the two when the branch and PR diffs are identical. Staleness is
-        // computed per-context with `tour_stale_for`.
         self.ai.tour = self.resolve_view_tour();
         let want_pr = self.tour_context_is_pr();
         self.ai.tour_stale = match self.ai.tour.as_ref() {
@@ -3926,19 +3664,14 @@ impl TabState {
                 prev_tour_stale,
             ),
         };
-        // Finding IDs may change after review reload — clear stale reference
         self.focused_finding_id = None;
-        // Preserve per-file staleness across .er-* file reloads (recomputed in refresh_diff)
         if self.ai.is_stale {
             self.ai.stale_files = prev_stale_files;
         }
-        // Clamp cursor to valid range after reload (item count may have decreased)
         let item_count = match self.review_focus {
             ReviewFocus::Files => self.ai.review_file_count(),
             ReviewFocus::Checklist => self.ai.review_checklist_count(),
         };
-        // review_cursor stays 0 for an empty list; consumers must still guard
-        // item_count == 0 before indexing.
         let max_cursor = if item_count == 0 { 0 } else { item_count - 1 };
         self.review_cursor = self.review_cursor.min(max_cursor);
         self.last_ai_check = ai::latest_er_mtime(er_dir);
@@ -3961,7 +3694,6 @@ impl TabState {
     pub fn relocate_all_comments(&mut self) {
         let current_hash = self.diff_hash.clone();
 
-        // Build rename map: old path → new path
         let rename_map: std::collections::HashMap<String, String> = self
             .files
             .iter()
@@ -3976,9 +3708,6 @@ impl TabState {
 
         let is_lazy = self.lazy_mode;
 
-        // Ready / unparsed-stub / missing. Unparsed lazy stubs must not be
-        // treated as Missing — that stamped every comment `stale` and the
-        // Comments panel hid them behind Hide outdated.
         enum RelocateLookup {
             Ready(usize),
             UnparsedStub,
@@ -4001,14 +3730,12 @@ impl TabState {
             RelocateLookup::Ready(idx)
         };
 
-        // Process questions
         let questions_changed = if let Some(ref mut qs) = self.ai.questions {
             let mut changed = false;
             for q in &mut qs.questions {
                 if q.relocated_at_hash == current_hash {
                     continue;
                 }
-                // File-level and document-line questions have no hunk anchor to relocate — skip
                 if q.is_file_level() || q.is_document_anchor() {
                     q.relocated_at_hash = current_hash.clone();
                     continue;
@@ -4060,7 +3787,6 @@ impl TabState {
             false
         };
 
-        // Process notes (same anchoring model as questions)
         let notes_changed = if let Some(ref mut ns) = self.ai.notes {
             let mut changed = false;
             for n in &mut ns.notes {
@@ -4118,7 +3844,6 @@ impl TabState {
             false
         };
 
-        // Process GitHub comments (top-level only; replies follow their parent)
         let comments_changed = if let Some(ref mut gc) = self.ai.github_comments {
             let mut changed = false;
             for c in &mut gc.comments {
@@ -4128,7 +3853,6 @@ impl TabState {
                 if c.in_reply_to.is_some() {
                     continue;
                 }
-                // File-level comments have no anchor to relocate — skip
                 if c.hunk_index.is_none() && c.line_start.is_none() && c.hunk_header.is_empty() {
                     c.relocated_at_hash = current_hash.clone();
                     continue;
@@ -4180,8 +3904,6 @@ impl TabState {
             false
         };
 
-        // Write back to disk if anything changed. Write failures are ignored — the
-        // next refresh re-relocates the same comments from scratch.
         if questions_changed {
             if let Some(ref qs) = self.ai.questions {
                 let path = format!("{}/questions.json", self.er_dir());
@@ -4211,9 +3933,6 @@ impl TabState {
             }
         }
 
-        // Relocation mutates hunk_index / line_start in memory; rebuild the lazy
-        // comment index so inline lookups stay in sync (file-level counts alone
-        // would still look correct with a stale index).
         if questions_changed || notes_changed || comments_changed {
             self.ai.rebuild_comment_index();
         }
@@ -4246,8 +3965,6 @@ impl TabState {
         let Some(ref mut review) = self.ai.review else {
             return;
         };
-        // Indexed once: this runs on every refresh and a linear scan per review
-        // file is quadratic on a large diff.
         let index_by_path: std::collections::HashMap<&str, usize> = files
             .iter()
             .enumerate()
@@ -4265,16 +3982,11 @@ impl TabState {
             let diff_file = match idx {
                 Some(idx) => {
                     let file = &files[idx];
-                    // Not loaded yet is not the same as gone — the trap
-                    // `relocate_all_comments` documents. Leave the flags alone.
                     if is_lazy && file.hunks.is_empty() && !file.compacted {
                         continue;
                     }
                     Some(file)
                 }
-                // The file left the diff entirely, so an anchored finding points
-                // at nothing. The comment path reaches the same verdict
-                // (`Missing → Lost → stale`).
                 None => None,
             };
             for finding in &mut file_review.findings {
@@ -4299,7 +4011,6 @@ impl TabState {
                     }
                 }
             }
-            // Files in current diff but not in review are new (not stale)
             self.ai.stale_files = stale;
         }
     }
@@ -4372,8 +4083,6 @@ impl TabState {
         }
         self.last_ai_check = Some(written);
     }
-
-    // ── Layer toggles ──
 
     pub const fn toggle_layer_questions(&mut self) {
         self.layers.show_questions = !self.layers.show_questions;
@@ -4471,8 +4180,6 @@ impl TabState {
         }
     }
 
-    // ── Panel/review navigation ──
-
     /// Number of items in the left column (file risk list)
     pub fn review_file_count(&self) -> usize {
         self.ai.review_file_count()
@@ -4517,45 +4224,39 @@ impl TabState {
     pub fn ai_summary_section_offsets(&self) -> (u16, u16) {
         let mut line: u16 = 0;
 
-        // Title bar + separator (added by render_panel before content)
         line += 2;
 
-        // "AI Review Summary" header + blank
         line += 2;
 
-        // Summary content
         if let Some(ref summary) = self.ai.summary {
             for text_line in summary.lines() {
                 if text_line.is_empty() || text_line.starts_with('#') {
                     line += 1;
                 } else {
-                    // Approximate word_wrap: each ~70 chars = 1 line (rough estimate)
                     let chars = text_line.len();
                     line += ((chars / 70) + 1) as u16;
                 }
             }
         } else {
-            line += 1; // "No .er-summary.md found"
+            line += 1;
         }
 
-        line += 1; // blank after summary
+        line += 1;
 
         let files_start = line;
 
-        // "File Risk Overview" header + blank
         line += 2;
 
-        // File entries
         if let Some(ref review) = self.ai.review {
             line += review.files.len() as u16;
             if self.ai.total_findings() > 0 {
-                line += 2; // total findings + blank
+                line += 2;
             }
         } else {
-            line += 1; // "No .er-review.json"
+            line += 1;
         }
 
-        line += 1; // blank
+        line += 1;
 
         let checklist_start = line;
 
@@ -4626,8 +4327,6 @@ impl TabState {
     /// Anything that reads or writes those tables for the tab goes through
     /// this, so Settings, the importance agent and the filter name one table.
     pub fn rules_key(&self) -> String {
-        // A local PR tab carries `remote_repo` too, but has a clone to ask; only
-        // a remote-only tab is named by the PR's repo.
         let remote_only = self
             .is_remote()
             .then_some(self.remote_repo.as_deref())
@@ -4685,7 +4384,6 @@ impl TabState {
         let mut visible: Vec<(usize, &DiffFile)> =
             self.active_diff_files().iter().enumerate().collect();
 
-        // Phase 1: Apply filter rules
         if !self.filter_rules.is_empty() {
             let review = self.ai.review.as_ref();
             visible.retain(|(_, f)| {
@@ -4699,12 +4397,10 @@ impl TabState {
             });
         }
 
-        // Phase 2: Apply search query (uses pre-lowercased query to avoid per-call allocation)
         if !self.search_query_lower.is_empty() {
             visible.retain(|(_, f)| f.path.to_lowercase().contains(&self.search_query_lower));
         }
 
-        // Phase 3: Apply unreviewed-only toggle
         if self.show_unreviewed_only {
             visible.retain(|(_, f)| !self.reviewed.contains_key(&f.path));
         }
@@ -4779,19 +4475,15 @@ impl TabState {
             .unwrap_or(0)
     }
 
-    // ── Navigation ──
-
     /// Snap selected_file to the first visible file if current selection is not visible
     pub fn snap_to_visible(&mut self) {
         if let Some(idx) = self.selected_watched {
-            // In watched section — check if selection is still visible
             let visible_watched = self.visible_watched_files();
             if !visible_watched.iter().any(|(i, _)| *i == idx) {
                 if !visible_watched.is_empty() {
                     self.selected_watched = Some(visible_watched[0].0);
                 } else {
                     self.selected_watched = None;
-                    // Fall back to diff files
                     let visible = self.visible_files();
                     if !visible.is_empty() {
                         self.selected_file = visible[0].0;
@@ -4818,8 +4510,6 @@ impl TabState {
             }
         }
     }
-
-    // ── Mode ──
 
     /// Root to run commit-log/diff git commands in: the branch's own worktree
     /// when this tab views a checked-out local branch, else the tab's repo root.
@@ -4855,9 +4545,6 @@ impl TabState {
         let mut ranges: Vec<(usize, usize)> = Vec::new();
         let mut used: HashSet<String> = HashSet::new();
 
-        // Push a diff file into the flat tour list once. `related` rows render
-        // indented under the primary file they belong to. Returns whether a row
-        // was pushed (false when the path is absent from the diff or already used).
         let push_file = |files: &mut Vec<DiffFile>,
                          file_is_related: &mut Vec<bool>,
                          used: &mut HashSet<String>,
@@ -4879,11 +4566,6 @@ impl TabState {
         for p in &ordered {
             let start = files.len();
             for tf in &p.files {
-                // Only nest a file's related items when the primary itself is in
-                // this pillar; otherwise an orphaned `↳` row with no parent would
-                // appear. A related file whose primary is absent falls through to
-                // the "Other changes" pillar as a standalone row — matching the
-                // desktop snapshot (`build_tour_snapshot`).
                 let pushed_primary =
                     push_file(&mut files, &mut file_is_related, &mut used, &tf.path, false);
                 if pushed_primary {
@@ -4893,15 +4575,12 @@ impl TabState {
                 }
             }
             let end = files.len();
-            // Skip pillars whose files are all absent from the current diff.
             if end == start {
                 continue;
             }
             pillars.push(TourPillarView {
                 id: p.id.clone(),
                 title: p.title.clone(),
-                // The TUI draws this as plain text, so diff-path links would
-                // show as raw `[name](path)` markup.
                 description: crate::ai::strip_diff_links(&p.description),
                 importance: p.importance,
                 foundation: p.foundation,
@@ -4909,7 +4588,6 @@ impl TabState {
             ranges.push((start, end));
         }
 
-        // Trailing "Other changes" pillar for diff files no pillar referenced.
         let start = files.len();
         for df in &self.files {
             if !used.contains(&df.path) {
@@ -5004,19 +4682,13 @@ impl TabState {
     pub fn set_mode(&mut self, mode: DiffMode) {
         if self.mode != mode {
             let t_switch = Instant::now();
-            // Remember current position to restore after mode switch
             let prev_path = self.files.get(self.selected_file).map(|f| f.path.clone());
             let prev_hunk = self.current_hunk;
             let prev_line = self.current_line;
 
-            // Capture bucket BEFORE changing mode so we can detect a bucket change.
             let prev_bucket = self.review_bucket();
             let prev_mode = self.mode;
 
-            // Entering Tour: remember whether the originating view was the PR diff
-            // so the guide stays attached to the PR (vs the local branch) and the
-            // Diff toggle returns to the right view. Remote-only tabs are always PR.
-            // Local PR tabs store a GitHub slug; Branch origin stays branch-scoped.
             if mode == DiffMode::Tour {
                 self.tour_is_pr = prev_mode == DiffMode::PrDiff || self.is_remote();
             }
@@ -5029,8 +4701,6 @@ impl TabState {
                 } else {
                     DiffMode::Branch
                 };
-                // The cached commit list was built for the other source; a
-                // sha from this view's list would miss in it.
                 if return_mode != self.history_return_mode {
                     self.history = None;
                 }
@@ -5040,18 +4710,12 @@ impl TabState {
             self.mode = mode;
             self.committed_unpushed = false;
 
-            // Reload per-bucket storage when the bucket changes on mode switch (covers
-            // all branches: Branch↔Unstaged↔Staged↔History↔Conflicts↔Hidden).
-            // Must run before refresh_diff_mode_switch() and before the selection restore.
             if self.review_bucket() != prev_bucket {
                 self.apply_managed_root();
                 self.reviewed = Self::load_reviewed_files_from_path(&self.er_root.reviewed_path());
                 self.reload_ai_state();
             }
 
-            // The Tour and the view it regroups show one diff; when nothing that
-            // decides it has moved, re-fetching it only repeats the bytes in
-            // memory (ADR 0050).
             let reuse_diff =
                 self.review_bucket() == prev_bucket && self.can_reuse_loaded_diff(prev_mode, mode);
             if reuse_diff && !self.ai_state_is_current() {
@@ -5059,7 +4723,6 @@ impl TabState {
             }
 
             if mode == DiffMode::History {
-                // Initialize history state if first time
                 if self.history.is_none() {
                     let (commits, all_loaded) = self.history_commits();
                     self.history = Some(HistoryState {
@@ -5074,8 +4737,6 @@ impl TabState {
                         all_loaded,
                         diff_cache: DiffCache::new(5),
                     });
-                    // A remote PR has no object DB to diff a commit in, so its
-                    // commits stay display-only.
                     if !self.is_remote() {
                         self.history_load_selected_diff();
                     }
@@ -5085,7 +4746,6 @@ impl TabState {
                 self.current_line = None;
                 self.selected_watched = None;
                 self.diff_scroll = 0;
-                // Tour reorders the branch diff — load it first (fetch_scope == "branch").
                 if !reuse_diff {
                     let _ = self.refresh_diff_mode_switch();
                 }
@@ -5101,10 +4761,8 @@ impl TabState {
                 self.current_line = None;
                 self.selected_watched = None;
                 self.diff_scroll = 0;
-                // Reload watched paths from the global config
                 let er_config = crate::config::load_global_config();
                 self.watched_config = er_config.watched;
-                // Hidden mode shows only watched/gitignored files — clear regular diff
                 self.files.clear();
                 self.loaded_diff_source = None;
                 self.show_watched = true;
@@ -5121,12 +4779,10 @@ impl TabState {
                     let _ = self.refresh_diff_mode_switch();
                 }
 
-                // Restore selection by path (file order may differ between modes)
                 let prev_idx =
                     prev_path.and_then(|path| self.files.iter().position(|f| f.path == path));
                 if let Some(idx) = prev_idx {
                     self.selected_file = idx;
-                    // Restore hunk/line if the file still has enough hunks
                     if prev_hunk < self.total_hunks() {
                         self.current_hunk = prev_hunk;
                         self.current_line = prev_line;
@@ -5146,8 +4802,6 @@ impl TabState {
         }
     }
 
-    // ── Watched Files ──
-
     /// Reload watched files from disk
     pub fn refresh_watched_files(&mut self) {
         if !self.show_watched || self.watched_config.paths.is_empty() {
@@ -5156,8 +4810,6 @@ impl TabState {
         }
         match git::discover_watched_files(&self.repo_root, &self.watched_config.paths) {
             Ok(files) => {
-                // One batched `git check-ignore` instead of one subprocess per file —
-                // a dozen watched files would cost ~200ms of spawns on every open.
                 let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
                 let ignored = git::gitignored_paths(&self.repo_root, &paths);
                 self.watched_not_ignored = files
@@ -5171,7 +4823,6 @@ impl TabState {
                 self.watched_files.clear();
             }
         }
-        // Clamp selection
         if let Some(idx) = self.selected_watched {
             if idx >= self.watched_files.len() {
                 if self.watched_files.is_empty() {
@@ -5202,15 +4853,10 @@ impl TabState {
     fn sort_files_by_mtime(&mut self) {
         use std::time::SystemTime;
 
-        // Callers refresh first. This covers one that does not: with an empty
-        // cache every mtime reads as UNIX_EPOCH and the sort would silently
-        // become a no-op rather than an obviously wrong order.
         if self.mtime_cache.len() < self.files.len() {
             self.refresh_mtime_cache();
         }
 
-        // In lazy mode this breaks the index correspondence between self.files and
-        // self.file_headers that ensure_file_parsed() relies on.
         let mut files = std::mem::take(&mut self.files);
         files.sort_by(|a, b| {
             let mtime_a = self
@@ -5223,7 +4869,6 @@ impl TabState {
                 .get(&b.path)
                 .copied()
                 .unwrap_or(SystemTime::UNIX_EPOCH);
-            // Newest first (reverse chronological)
             mtime_b.cmp(&mtime_a)
         });
         self.files = files;
@@ -5259,8 +4904,6 @@ impl TabState {
         }
     }
 
-    // ── Filter ──
-
     /// Parse and apply a filter expression, updating history
     pub fn apply_filter_expr(&mut self, expr: &str) {
         let expr = expr.trim().to_string();
@@ -5271,11 +4914,9 @@ impl TabState {
         self.filter_expr = expr.clone();
         self.filter_rules = super::filter::parse_filter_expr(&self.filter_expr);
 
-        // Add to history (remove duplicate if exists, push to front)
         self.filter_history.retain(|h| h != &expr);
         self.filter_history.insert(0, expr);
 
-        // Cap history at 20 entries
         self.filter_history.truncate(20);
 
         self.snap_to_visible();
@@ -5287,8 +4928,6 @@ impl TabState {
         self.filter_rules.clear();
         self.snap_to_visible();
     }
-
-    // ── Reviewed-File Tracking ──
 
     /// Whether the active tab has a diff that can be toured — i.e. the branch /
     /// PR raw diff can be resolved (loaded into `files`, or fetchable). History /
@@ -5346,9 +4985,6 @@ impl TabState {
                 .map(|l| l.trim())
                 .filter(|l| !l.is_empty())
                 .map(|l| {
-                    // New format: "path\thash". Old format: "path" (no tab).
-                    // Old-format entries get an empty-string hash sentinel — they are
-                    // never auto-unmarked so existing reviewed state is preserved.
                     if let Some((p, h)) = l.split_once('\t') {
                         (p.to_string(), h.to_string())
                     } else {
@@ -5361,16 +4997,11 @@ impl TabState {
     }
 
     pub fn save_reviewed_files(&self) -> Result<()> {
-        // Remote tabs that belong to the Pr bucket (PrDiff mode or --remote) are
-        // allowed to persist — they write to the shared prs/pr-N dir.
-        // Only skip when remote AND NOT the Pr bucket (shouldn't happen today, but
-        // guards against future remote modes that have no managed dir).
         if self.is_remote() && self.review_bucket() != ReviewBucket::Pr {
             return Ok(());
         }
         let path = self.er_root.reviewed_path();
         if self.reviewed.is_empty() {
-            // Remove file if no reviewed files
             let _ = std::fs::remove_file(&path);
             return Ok(());
         }
@@ -5495,7 +5126,6 @@ impl TabState {
             self.reviewed_revision += 1;
             let _ = self.save_reviewed_files();
         } else if orphan_count > 0 {
-            // Orphans were pruned by prune_reviewed_not_in_diff; bump here too.
             self.reviewed_revision += 1;
         }
         orphan_count + stale.len()
@@ -5538,12 +5168,10 @@ impl TabState {
             None => return false,
         };
 
-        // Only restore if the diff hasn't changed
         if session.diff_hash != self.branch_diff_hash {
             return false;
         }
 
-        // Restore diff mode
         let mode = match session.diff_mode.as_str() {
             "branch" => DiffMode::Branch,
             "unstaged" => DiffMode::Unstaged,
@@ -5556,7 +5184,6 @@ impl TabState {
             self.set_mode(mode);
         }
 
-        // Restore navigation (clamped to current file count)
         let file_count = self.files.len();
         if file_count == 0 {
             return false;
@@ -5565,7 +5192,6 @@ impl TabState {
         self.diff_scroll = session.diff_scroll;
         self.h_scroll = session.h_scroll;
 
-        // Restore hunk/line within the selected file
         if let Some(file) = self.files.get(self.selected_file) {
             let hunk_count = file.hunks.len();
             if hunk_count > 0 {
@@ -5574,17 +5200,14 @@ impl TabState {
             self.current_line = session.current_line;
         }
 
-        // Restore filter
         if !session.filter_expr.is_empty() {
             self.apply_filter_expr(&session.filter_expr);
         }
         self.filter_history = session.filter_history;
 
-        // Restore view preferences
         self.show_unreviewed_only = session.show_unreviewed_only;
         self.sort_by_mtime = session.sort_by_mtime;
 
-        // Restore comment draft if non-empty
         if !session.comment_draft.is_empty() {
             self.comment_textarea = TextArea::new(vec![session.comment_draft]);
             self.comment_file = session.comment_draft_file;
@@ -5609,8 +5232,6 @@ impl TabState {
         let _ = session.save(&self.er_root.session_path());
     }
 }
-
-// ── Main App State ──
 
 /// Status of a background command (generic, replaces SummaryAgentStatus)
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5886,20 +5507,16 @@ impl App {
             let mut tabs = Vec::new();
             for path in paths {
                 if crate::github::is_github_pr_url(path) {
-                    // GitHub PR URL — fetch head ref and open without checkout
                     let pr_ref = crate::github::parse_github_pr_url(path)
                         .ok_or_else(|| anyhow::anyhow!("Invalid GitHub PR URL: {}", path))?;
                     crate::github::ensure_gh_installed()?;
 
-                    // We need to be in the repo. Use cwd.
                     let repo_root = git::get_repo_root().context(
                         "Cannot open PR URL: not in a git repository. Clone the repo first.",
                     )?;
 
-                    // Verify the local repo matches the PR's repo
                     crate::github::verify_remote_matches(&repo_root, &pr_ref)?;
 
-                    // Fetch PR head to a local ref without touching the working tree
                     let head_ref = crate::github::fetch_pr_head(pr_ref.number, &repo_root)?;
                     let base = crate::github::gh_pr_base_branch(pr_ref.number, &repo_root)?;
                     let base = crate::github::ensure_base_ref_available(&repo_root, &base)?;
@@ -5914,7 +5531,6 @@ impl App {
                     tab.refresh_diff()?;
                     tabs.push(tab);
                 } else {
-                    // Local path
                     let canonical = std::fs::canonicalize(path)
                         .with_context(|| format!("Path not found: {}", path))?;
                     let dir = canonical.to_string_lossy().to_string();
@@ -5926,7 +5542,6 @@ impl App {
             tabs
         };
 
-        // Config is global-only; every tab shares the same settings.
         let (er_config, config_load_error) = config::load_global_config_checked();
         let (current_ai_provider, current_ai_model) = Self::initial_ai_selection(&er_config);
         let current_ai_effort = Self::initial_ai_effort(&er_config);
@@ -5969,8 +5584,6 @@ impl App {
             available_update: None,
             pending_model_discovery: None,
         };
-        // These tabs were built before the config loaded, so `push_tab` never
-        // saw them.
         app.sync_repo_rules_to_tabs();
         app.drain_storage_notices();
         app.overlay_cached_discovered_models();
@@ -6407,7 +6020,6 @@ impl App {
             })
             .collect();
         if discovery_on && has_models_command {
-            // Soft-refresh when cache is missing or past TTL (stale-while-revalidate).
             let needs_refresh =
                 match crate::model_discovery::load_valid_cache(&provider_id, &models_command) {
                     Some(cache) => !crate::model_discovery::cache_is_fresh(&cache),
@@ -6502,7 +6114,6 @@ impl App {
         let pr_ref = crate::github::parse_github_pr_url(url)
             .ok_or_else(|| anyhow::anyhow!("Invalid GitHub PR URL"))?;
 
-        // Check if this remote PR is already open
         let slug = format!("{}/{}", pr_ref.owner, pr_ref.repo);
         for (i, tab) in self.tabs.iter().enumerate() {
             if tab.remote_repo.as_deref() == Some(&slug) && tab.pr_number == Some(pr_ref.number) {
@@ -6525,8 +6136,6 @@ impl App {
         self.notify(&format!("Opened remote: {}", name));
         Ok(())
     }
-
-    // ── Tab Accessors ──
 
     pub fn toggle_panel(&mut self, name: &str) {
         match name {
@@ -6563,8 +6172,6 @@ impl App {
         }
         true
     }
-
-    // ── Tab Management ──
 
     /// Open a tab, handing it the config it reads.
     ///
@@ -6607,7 +6214,6 @@ impl App {
 
     /// Open a repo in a new tab (or switch to existing tab if already open)
     pub fn open_in_new_tab(&mut self, repo_root: String) -> Result<()> {
-        // Check if this repo is already open in a tab
         for (i, tab) in self.tabs.iter().enumerate() {
             if tab.repo_root == repo_root {
                 self.select_tab(i);
@@ -6713,7 +6319,6 @@ impl App {
         let name = self.tabs[idx].tab_name();
         self.tabs.remove(idx);
         if self.active_tab == idx {
-            // Focus previous (or 0 if removed first).
             self.active_tab = if idx == 0 { 0 } else { idx - 1 };
         } else if self.active_tab > idx {
             self.active_tab -= 1;
@@ -6747,7 +6352,6 @@ impl App {
         let tab = self.tabs.remove(from);
         self.tabs.insert(to, tab);
 
-        // Fix up active_tab so the previously-focused tab stays focused.
         self.active_tab = if self.active_tab == from {
             to
         } else if from < self.active_tab && self.active_tab <= to {
@@ -6759,8 +6363,6 @@ impl App {
         };
         true
     }
-
-    // ── Overlay: Worktree Picker ──
 
     /// Open the worktree picker overlay
     pub fn open_worktree_picker(&mut self) -> Result<()> {
@@ -6799,8 +6401,6 @@ impl App {
             selected: 0,
         });
     }
-
-    // ── Overlay: Modal Hubs ──
 
     /// Open the Git modal hub
     pub fn open_git_hub(&mut self) {
@@ -7330,7 +6930,6 @@ impl App {
         let not_configured = "set in [commands] in the config hub (,)";
         let mut items: Vec<HubItem> = Vec::new();
 
-        // Packages section — only shown when [packages] is configured
         if self.config.has_packages() {
             items.push(HubItem {
                 label: "── Packages ──".into(),
@@ -7404,8 +7003,6 @@ impl App {
             enabled: cmds.security.is_some(),
         });
 
-        // Pre-select the first enabled item, falling back to the first non-header row so
-        // the cursor never lands on a section header when nothing is enabled.
         let selected = items
             .iter()
             .position(|item| !item.is_header && item.enabled)
@@ -7624,7 +7221,6 @@ impl App {
     /// Open the Help modal hub (keybind reference)
     pub fn open_help_hub(&mut self) {
         let items = vec![
-            // ── Navigation ──
             HubItem {
                 label: "── Navigation ──".into(),
                 hint: "".into(),
@@ -7705,7 +7301,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── Review ──
             HubItem {
                 label: "── Review ──".into(),
                 hint: "".into(),
@@ -7778,7 +7373,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── Comments ──
             HubItem {
                 label: "── Comments ──".into(),
                 hint: "".into(),
@@ -7835,7 +7429,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── Layers ──
             HubItem {
                 label: "── Layers ──".into(),
                 hint: "".into(),
@@ -7868,7 +7461,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── Tools ──
             HubItem {
                 label: "── Tools ──".into(),
                 hint: "".into(),
@@ -7941,7 +7533,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── Panels & Tabs ──
             HubItem {
                 label: "── Panels & Tabs ──".into(),
                 hint: "".into(),
@@ -8006,7 +7597,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── Modals ──
             HubItem {
                 label: "── Modals ──".into(),
                 hint: "".into(),
@@ -8047,7 +7637,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── Staged Mode ──
             HubItem {
                 label: "── Staged Mode ──".into(),
                 hint: "".into(),
@@ -8072,7 +7661,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── PR Panel Focused ──
             HubItem {
                 label: "── PR Panel Focused ──".into(),
                 hint: "".into(),
@@ -8097,7 +7685,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── Hidden Mode ──
             HubItem {
                 label: "── Hidden Mode ──".into(),
                 hint: "".into(),
@@ -8114,7 +7701,6 @@ impl App {
                 is_header: false,
                 enabled: false,
             },
-            // ── General ──
             HubItem {
                 label: "".into(),
                 hint: "".into(),
@@ -8142,9 +7728,6 @@ impl App {
 
     /// Open the Open modal hub (browse folders, switch worktree, remote PR, open in browser)
     pub fn open_open_hub(&mut self) {
-        // Ask for a `gh stack view` lookup on first open. The hub paints
-        // immediately with a loading row; the TUI runs the lookup off the UI
-        // thread (see `take_stack_load_request`) and fills the rows in later.
         self.request_stack_load();
 
         let repo_root = self.tab().repo_root.clone();
@@ -8207,9 +7790,6 @@ impl App {
             },
         ];
 
-        // ── Stacked PRs (gh stack) ──
-        // Sits above the current-PR section: on a stacked branch the stack, not
-        // a single PR, is what `o` is for.
         items.push(Self::hub_header("── Stack ──"));
         items.extend(self.stack_hub_items());
 
@@ -8285,10 +7865,6 @@ impl App {
     pub fn stack_hub_items(&self) -> Vec<HubItem> {
         let tab = self.tab();
 
-        // A checkout reads `gh stack view`; a PR tab without one rebuilds the
-        // chain from open PRs. Only a branch view that is neither has nothing to
-        // read — `gh stack view` would describe some other branch. A PR tab still
-        // waiting on its head branch falls through to the loading row.
         if tab.stack_source().is_none() && !tab.stack_source_pending() {
             return vec![Self::hub_row(
                 "Stacked PRs",
@@ -8318,16 +7894,12 @@ impl App {
                         pr_url,
                         branch: row.label.clone(),
                     },
-                    // No PR yet (a fresh layer) or no URL to open — the row
-                    // still shows the branch, it just can't be selected.
                     _ => HubAction::Noop,
                 };
                 Self::hub_row(&row.label, &row.hint, &row.description, action, row.enabled)
             })
             .collect();
 
-        // Only offer a refresh once there is something to refresh; the loading
-        // row already covers the first fetch.
         items.push(Self::hub_row(
             "Refresh stack",
             "",
@@ -8401,8 +7973,6 @@ impl App {
                 .position(|tab| tab.stack.request_seq == lookup_seq)
             {
                 Some(idx) => idx,
-                // The requesting tab was closed, or a newer lookup superseded
-                // this one.
                 None => return,
             }
         };
@@ -8432,8 +8002,6 @@ impl App {
             selected, items, ..
         }) = &mut self.overlay
         {
-            // Keep the cursor where the user left it; the row count only
-            // changes on the first load (loading row -> stack rows).
             if previous < items.len() {
                 *selected = previous;
             }
@@ -8481,8 +8049,6 @@ impl App {
     /// adopted and clears the save refusal; a file that still fails keeps the
     /// banner and the defaults.
     pub fn reload_config_if_failed(&mut self) {
-        // The banner is set at startup, but a file that breaks mid-session is
-        // recorded by the config module without raising one. Reload for either.
         if self.config_load_error.is_none() && !config::managed_config_load_failed() {
             return;
         }
@@ -8497,9 +8063,6 @@ impl App {
     }
 
     pub fn open_config_hub(&mut self) {
-        // A failed load left `self.config` at the defaults. Re-read the file on
-        // open: a repaired file is adopted and clears the save refusal; a file
-        // that still fails keeps the banner and the defaults.
         self.reload_config_if_failed();
         let tab = config::SettingsScope::General;
         let items = config::config_hub_items_for_scope(&self.config, tab);
@@ -8562,10 +8125,7 @@ impl App {
         if let Some(OverlayData::ConfigHub { saved_config, .. }) = &mut self.overlay {
             **saved_config = self.config.clone();
         }
-        // Watched paths are mirrored onto the active tab so `W` sees updates
-        // without requiring an explicit Save.
         self.tab_mut().watched_config = self.config.watched.clone();
-        // Same for the per-repo rule tables the filter and header resolve against.
         self.sync_repo_rules_to_tabs();
     }
 
@@ -8741,7 +8301,6 @@ impl App {
             _ => return,
         };
 
-        // Clear editing first
         if let Some(OverlayData::ConfigHub { editing, .. }) = &mut self.overlay {
             *editing = None;
         }
@@ -8809,12 +8368,10 @@ impl App {
         }) = &mut self.overlay
         {
             *items = config::config_hub_items_for_scope(&self.config, *tab);
-            // Clamp selected to valid range, skip headers
             let len = items.len();
             if *selected >= len {
                 *selected = len.saturating_sub(1);
             }
-            // Skip headers at the clamped position
             while *selected < len
                 && matches!(items[*selected], config::ConfigItem::SectionHeader(_))
             {
@@ -8824,7 +8381,6 @@ impl App {
                     break;
                 }
             }
-            // Also clear editing if item index is now out of range
             if let Some(ref ed) = editing {
                 if ed.item_index >= len {
                     *editing = None;
@@ -8832,8 +8388,6 @@ impl App {
             }
         }
     }
-
-    // ── Overlay: Navigation ──
 
     #[expect(
         clippy::collapsible_match,
@@ -8856,8 +8410,6 @@ impl App {
                     *selected += 1;
                 }
             }
-            // `selected` indexes presets (0..preset_count) then history (preset_count..);
-            // the visual separator in the overlay is render-only and not selectable
             Some(OverlayData::FilterHistory {
                 history,
                 selected,
@@ -8870,7 +8422,6 @@ impl App {
             Some(OverlayData::ModalHub {
                 items, selected, ..
             }) => {
-                // Skip headers when navigating down
                 let mut next = *selected + 1;
                 while next < items.len() {
                     if !items[next].is_header {
@@ -8888,7 +8439,6 @@ impl App {
                 editing,
                 ..
             }) => {
-                // Don't navigate while editing
                 if editing.is_some() {
                     return;
                 }
@@ -8952,7 +8502,6 @@ impl App {
             Some(OverlayData::ModalHub {
                 items, selected, ..
             }) => {
-                // Skip headers when navigating up
                 if *selected > 0 {
                     let mut prev = *selected - 1;
                     while prev > 0 && items[prev].is_header {
@@ -8969,7 +8518,6 @@ impl App {
                 editing,
                 ..
             }) => {
-                // Don't navigate while editing
                 if editing.is_some() {
                     return;
                 }
@@ -9054,10 +8602,8 @@ impl App {
                     let full_path = format!("{}/{}", current_path, entry.name);
                     if entry.is_dir {
                         if entry.is_git_repo {
-                            // It's a git repo — open in new tab
                             self.open_in_new_tab(full_path)?;
                         } else {
-                            // Descend into directory
                             let new_entries = Self::read_directory(&full_path);
                             self.overlay = Some(OverlayData::DirectoryBrowser {
                                 current_path: full_path,
@@ -9066,9 +8612,7 @@ impl App {
                             });
                         }
                     }
-                    // Non-directory entries are ignored
                 } else {
-                    // Restore overlay if nothing was selected
                     self.overlay = Some(OverlayData::DirectoryBrowser {
                         current_path,
                         entries,
@@ -9081,26 +8625,19 @@ impl App {
             } => {
                 if let Some(item) = items.get(selected) {
                     if item.is_header || item.action == HubAction::Noop {
-                        // Headers and noops — do nothing
                     } else if item.enabled {
-                        // Store action, close overlay, then caller dispatches
                         self.pending_hub_action = Some(item.action.clone());
                     } else if !item.description.is_empty() {
-                        // Disabled item — show why via notification
                         self.notify(&item.description);
                     }
                 }
             }
-            OverlayData::ConfigHub { .. } => {
-                // ConfigHub enter is handled directly in handle_overlay_input
-            }
+            OverlayData::ConfigHub { .. } => {}
             overlay @ OverlayData::ExportPicker { .. } => {
-                // ExportPicker enter is handled directly in handle_overlay_input
                 self.overlay = Some(overlay);
             }
             overlay @ (OverlayData::ReviewFlowResults { .. }
             | OverlayData::ReviewFlowProgress { .. }) => {
-                // Selection and acceptance are handled by the TUI input layer.
                 self.overlay = Some(overlay);
             }
         }
@@ -9171,7 +8708,6 @@ impl App {
                 ..
             })
         ) {
-            // Navigate back to the package picker instead of closing entirely.
             self.open_verify_hub();
         } else if !self.pop_ai_effort_picker() {
             self.overlay = None;
@@ -9184,7 +8720,6 @@ impl App {
         if let Ok(read_dir) = std::fs::read_dir(path) {
             for entry in read_dir.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
-                // Skip hidden files/dirs (except .git check is internal)
                 if name.starts_with('.') {
                     continue;
                 }
@@ -9210,8 +8745,6 @@ impl App {
         });
         entries
     }
-
-    // ── Staging ──
 
     /// Stage or unstage the current file (toggle based on mode)
     pub fn toggle_stage_file(&mut self) -> Result<()> {
@@ -9259,8 +8792,6 @@ impl App {
         Ok(())
     }
 
-    // ── Reviewed-File Tracking ──
-
     /// Toggle the current file's reviewed status
     pub fn toggle_reviewed(&mut self) -> Result<()> {
         let si = self.tab().selected_file;
@@ -9269,8 +8800,6 @@ impl App {
         }
         let path = self.tab().files[si].path.clone();
 
-        // Capture current position in visible list before toggling — needed for
-        // advancing selection when show_unreviewed_only is active.
         let visible_before: Vec<usize> = self
             .tab()
             .visible_files()
@@ -9284,17 +8813,12 @@ impl App {
         if was_reviewed {
             tab.reviewed.remove(&path);
         } else {
-            // Store the current per-file hash so we can detect when the diff changes.
-            // Falls back to empty string if the file isn't in the current diff (shouldn't
-            // happen normally, but guards against a race between parse and toggle).
             let hash = tab.per_file_hash(&path);
             tab.reviewed.insert(path.clone(), hash);
         }
         tab.reviewed_revision += 1;
         tab.save_reviewed_files()?;
 
-        // When marking a file reviewed while show_unreviewed_only is active, advance
-        // to the next unreviewed file so the user doesn't land on a now-hidden entry.
         if !was_reviewed && self.tab().show_unreviewed_only {
             let visible_after: Vec<usize> = self
                 .tab()
@@ -9303,7 +8827,6 @@ impl App {
                 .map(|(i, _)| i)
                 .collect();
             if !visible_after.is_empty() {
-                // Pick file at same position, clamped to last.
                 let next_pos = pos_before.min(visible_after.len() - 1);
                 let target = visible_after[next_pos];
                 let tab = self.tab_mut();
@@ -9341,7 +8864,6 @@ impl App {
 
     /// Jump to the next unreviewed file (wraps around). Reports if all reviewed.
     pub fn next_unreviewed_file(&mut self) {
-        // Collect the data we need before any mutable borrow.
         let (current_pos, targets): (usize, Vec<(usize, bool)>) = {
             let tab = self.tab();
             let visible = tab.visible_files();
@@ -9364,7 +8886,6 @@ impl App {
         }
 
         let len = targets.len();
-        // Scan forward (wrapping) starting one past current position.
         for offset in 1..=len {
             let idx = (current_pos + offset) % len;
             let (raw_idx, is_reviewed) = targets[idx];
@@ -9377,7 +8898,6 @@ impl App {
                 tab.h_scroll = 0;
                 tab.ensure_file_parsed();
                 tab.rebuild_hunk_offsets();
-                // Borrow the path for the notification after releasing tab_mut.
                 let path = self.tab().files[raw_idx].path.clone();
                 self.notify(&format!("Jumped to: {}", path));
                 return;
@@ -9396,7 +8916,6 @@ fn parse_stream_json_line(line: &str) -> Option<String> {
 
     match obj.get("type")?.as_str()? {
         "assistant" => {
-            // Assistant message — content is in message.content[] array
             let message = obj.get("message")?.as_object()?;
             let content = message.get("content")?.as_array()?;
             let mut parts: Vec<String> = Vec::new();
@@ -9455,7 +8974,7 @@ fn parse_stream_json_line(line: &str) -> Option<String> {
                             parts.push(format!("→ {} {}", tool, detail));
                         }
                     }
-                    _ => {} // skip thinking, signatures, etc.
+                    _ => {}
                 }
             }
             if parts.is_empty() {
@@ -9464,15 +8983,10 @@ fn parse_stream_json_line(line: &str) -> Option<String> {
                 Some(parts.join("  "))
             }
         }
-        "tool_result" | "result" => {
-            // Tool results are verbose — skip them to reduce noise
-            None
-        }
+        "tool_result" | "result" => None,
         "system" => {
-            // System events — show cost/usage subtypes, skip hooks and noise
             let subtype = obj.get("subtype").and_then(|s| s.as_str()).unwrap_or("");
             if subtype.contains("cost") || subtype.contains("usage") || subtype.contains("result") {
-                // Try to extract a message field, fall back to subtype
                 let text = obj
                     .get("message")
                     .and_then(|m| m.as_str())
@@ -9487,7 +9001,6 @@ fn parse_stream_json_line(line: &str) -> Option<String> {
 }
 
 fn shorten_path(path: &str) -> String {
-    // Show last 2 components for readability
     let parts: Vec<&str> = path.rsplit('/').take(2).collect();
     if parts.len() == 2 {
         format!("{}/{}", parts[1], parts[0])
@@ -9496,10 +9009,6 @@ fn shorten_path(path: &str) -> String {
     }
 }
 
-// ── Helpers ──
-
-// chrono_now moved to the always-on sync module; re-exported so existing
-// `crate::app::chrono_now` / `super::chrono_now` paths keep working.
 pub use crate::sync::chrono_now;
 
 /// Delete personal questions sidecar files. Errors are ignored (files may not exist).
@@ -9876,7 +9385,6 @@ mod tests {
         }
         let expected = vec!["new.rs", "mid.rs", "old.rs"];
 
-        // Deliberately not mtime order, so an untouched list cannot pass.
         let mut tab = make_test_tab(vec![
             make_file("old.rs", vec![], 1, 1),
             make_file("new.rs", vec![], 1, 1),
@@ -9884,13 +9392,10 @@ mod tests {
         ]);
         tab.repo_root = dir.path().to_string_lossy().to_string();
 
-        // A caller that never refreshed still sorts, rather than silently
-        // leaving the list alone because every cached mtime is absent.
         tab.mtime_cache.clear();
         tab.sort_files_by_mtime();
         assert_eq!(order(&tab), expected, "unrefreshed caller");
 
-        // Production order: refresh once, then sort from the cache.
         tab.mtime_cache.clear();
         tab.refresh_mtime_cache();
         tab.sort_files_by_mtime();
@@ -9901,7 +9406,6 @@ mod tests {
     fn a_moved_branch_diff_invalidates_the_loaded_ai_state() {
         let dir = tempfile::tempdir().unwrap();
         let mut tab = make_test_tab(vec![]);
-        // Point at an empty dir so only the diff-hash stamp can decide.
         tab.er_root = ErRoot::RepoLocal(dir.path().to_string_lossy().to_string());
         tab.last_ai_check = None;
         tab.branch_diff_hash = "hash-a".to_string();
@@ -9941,12 +9445,9 @@ mod tests {
         );
         let mut tab = make_test_tab(vec![]);
         tab.raw_diff = Some(raw.to_string());
-        // b.rs is already reviewed, a.rs is not.
         tab.reviewed
             .insert("b.rs".to_string(), "old-hash".to_string());
 
-        // Watch-path refresh: only reviewed files get cached, because only they
-        // are consulted without a user action.
         tab.refresh_per_file_hashes_and_unmark(raw, false);
         assert!(
             tab.reviewed_file_hashes.contains_key("b.rs"),
@@ -9957,9 +9458,6 @@ mod tests {
             "unreviewed files are not hashed on the watch path"
         );
 
-        // Marking a.rs must still record a real hash. An empty one would be
-        // skipped by auto_unmark_changed_reviewed, silently disabling
-        // auto-unmark for this file forever.
         let stored = tab.per_file_hash("a.rs");
         assert!(
             !stored.is_empty(),
@@ -9970,7 +9468,6 @@ mod tests {
             crate::ai::compute_per_file_hash(raw, "a.rs").unwrap()
         );
 
-        // A cached path still resolves from the cache.
         assert_eq!(tab.per_file_hash("b.rs"), tab.reviewed_file_hashes["b.rs"]);
     }
 
@@ -10010,10 +9507,6 @@ mod tests {
 
     #[test]
     fn an_eager_refresh_retains_what_a_later_mark_needs_to_resolve_a_hash() {
-        // The other tests in this file seed `raw_diff` by hand, which would
-        // green-light a state production never reaches. This one goes through
-        // a real refresh on the eager branch — the common case, since only
-        // diffs over 200 KB go lazy.
         let dir = init_repo_with_unstaged_change();
         let root = dir.path().to_string_lossy().to_string();
         let mut tab = TabState::new(root).expect("tab for the temp repo");
@@ -10068,10 +9561,6 @@ mod tests {
 
     #[test]
     fn a_quick_refresh_re_derives_staleness_when_the_branch_moves() {
-        // A quick refresh of a local-branch view must re-derive
-        // `branch_diff_hash`: a HEAD move the app did not perform itself -- a
-        // commit from a terminal -- must not leave `is_stale` false with
-        // findings rendering as current against a diff they no longer match.
         let dir = init_repo_with_a_feature_branch();
         let root = dir.path().to_string_lossy().to_string();
         let mut tab = TabState::new(root.clone()).expect("tab for the temp repo");
@@ -10083,9 +9572,6 @@ mod tests {
         let before = tab.branch_diff_hash.clone();
         assert!(!before.is_empty(), "a full refresh sets a real hash");
 
-        // A commit the app knows nothing about: nothing calls refresh_diff.
-        // It has to change the *diff*, so an empty commit will not do -- the
-        // branch diff would be identical and the hash rightly unchanged.
         std::fs::write(dir.path().join("b.txt"), "new work\n").unwrap();
         for args in [
             vec!["checkout", "-q", "feature"],
@@ -10106,8 +9592,6 @@ mod tests {
             "the quick refresh must re-derive the branch hash the diff moved"
         );
 
-        // And a second quick refresh with nothing moved leaves it alone, so
-        // the fast-hash guard does not churn the value it was meant to hold.
         tab.refresh_diff_quick_with_unmark().expect("quick refresh");
         assert_eq!(
             after, tab.branch_diff_hash,
@@ -10160,8 +9644,6 @@ mod tests {
         let mut tab = loaded_feature_view(&root);
         assert_eq!(file_paths(&tab), vec!["a.txt"]);
 
-        // A commit only a re-diff could see: if either switch below ran
-        // `git diff`, b.txt would appear.
         commit_to_feature_behind_the_apps_back(&root, "b.txt");
 
         tab.set_mode(DiffMode::Tour);
@@ -10180,8 +9662,6 @@ mod tests {
             "leaving the Tour re-ran the diff"
         );
 
-        // The watcher's refresh is what brings the commit in, in either view,
-        // and the round trip after it reuses the refreshed diff.
         tab.set_mode(DiffMode::Tour);
         tab.refresh_diff_quick_with_unmark()
             .expect("watcher refresh");
@@ -10195,11 +9675,6 @@ mod tests {
 
     #[test]
     fn a_tour_round_trip_keeps_the_branch_hash_in_step_with_the_reused_diff() {
-        // The plain working-tree tab: no local-branch view, not remote. A
-        // watcher refresh during the Tour replaces the diff, and the switch
-        // back to Branch reuses it, so the hash AI staleness compares against
-        // must already describe that diff -- or findings render as current
-        // against a diff they no longer match.
         let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -10257,8 +9732,6 @@ mod tests {
         tab.set_mode(DiffMode::Tour);
 
         commit_to_feature_behind_the_apps_back(&root, "b.txt");
-        // A base change that skipped its own refresh: the loaded diff no
-        // longer answers for the refs the next refresh would read.
         std::process::Command::new("git")
             .args(["branch", "main2", "main"])
             .current_dir(&root)
@@ -10273,7 +9746,6 @@ mod tests {
             "a moved diff source must be re-fetched on the switch"
         );
 
-        // A refresh that failed halfway vouches for nothing either.
         commit_to_feature_behind_the_apps_back(&root, "c.txt");
         tab.loaded_diff_source = None;
         tab.set_mode(DiffMode::Tour);
@@ -10308,7 +9780,6 @@ mod tests {
             "a branch tour is not the PR diff's source"
         );
 
-        // A pending background preload is newer data than the loaded diff.
         tab.preloaded_branch_raw = Some(preload::PreloadedBranchRaw {
             raw: String::new(),
             preview_head_oid: None,
@@ -10333,7 +9804,6 @@ mod tests {
         tab.record_loaded_diff_source();
         assert!(!tab.can_reuse_loaded_diff(DiffMode::Branch, DiffMode::Tour));
 
-        // Entered from the PR Diff, the Tour and its source are one diff.
         tab.mode = DiffMode::PrDiff;
         tab.tour_is_pr = true;
         tab.record_loaded_diff_source();
@@ -10352,7 +9822,6 @@ mod tests {
         tab.mode = DiffMode::Tour;
         let files_before = file_paths(&tab);
 
-        // Any fetch would fail against the nonexistent repo and surface here.
         tab.enter_pr_diff().expect("no fetch on a reused switch");
         assert_eq!(tab.mode, DiffMode::PrDiff);
         assert_eq!(file_paths(&tab), files_before);
@@ -10437,8 +9906,6 @@ mod tests {
                 .output()
                 .unwrap()
         };
-        // Base sits at the fork point and the checked-out `main` moves past it,
-        // so `fork..main` lists commits that are not in the PR.
         git(&["tag", "fork", "main"]);
         for n in 1..=2 {
             std::fs::write(dir.path().join("m.txt"), format!("{n}\n")).unwrap();
@@ -10490,8 +9957,6 @@ mod tests {
         assert_eq!(tab.history_return_mode, DiffMode::PrDiff);
         assert_eq!(tab.history.as_ref().unwrap().commits.len(), 1);
 
-        // From the branch view the PR's list is the wrong source: it must be
-        // rebuilt from the branch log (empty in this repo-less tab).
         tab.mode = DiffMode::Branch;
         tab.set_mode(DiffMode::History);
         assert_eq!(tab.history_return_mode, DiffMode::Branch);
@@ -10540,7 +10005,6 @@ mod tests {
         assert!(!hash.is_empty());
         tab.reviewed.insert("a.txt".to_string(), hash);
 
-        // A count an earlier refresh left undrained is not this Sync's.
         tab.pending_unmark_count = 9;
         assert_eq!(tab.refetch_and_refresh_diff_counting_cleared().unwrap(), 0);
         assert!(tab.reviewed.contains_key("a.txt"));
@@ -10616,14 +10080,8 @@ mod tests {
         }
     }
 
-    // ── relocate_all_comments / lazy stubs ──
-
     #[test]
     fn relocate_skips_unparsed_lazy_stubs_instead_of_marking_lost() {
-        // Large diffs keep files as empty-hunk stubs until parsed. find_file()
-        // returns None for those stubs "to avoid false Lost", but the caller
-        // treated None as Lost — which marked every GitHub comment stale and
-        // the Comments panel hid them behind Hide outdated.
         let stub = make_file("big.rs", vec![], 10, 10);
         let mut tab = make_test_tab(vec![stub]);
         tab.lazy_mode = true;
@@ -10667,8 +10125,6 @@ mod tests {
         assert_eq!(c.anchor_status, "lost");
         assert_eq!(c.relocated_at_hash, "current-hash");
     }
-
-    // ── refresh_finding_staleness ──
 
     /// A finding as a sidecar writes it, carrying its anchored line's text.
     fn finding_at(id: &str, line: usize, content: &str) -> ai::Finding {
@@ -10721,8 +10177,6 @@ mod tests {
 
     #[test]
     fn finding_staleness_is_per_finding_not_per_file() {
-        // `stale_files` marks the whole file; a finding whose neighbour was
-        // edited must not inherit that.
         let file = make_file(
             "a.rs",
             vec![make_hunk(vec![
@@ -10752,7 +10206,6 @@ mod tests {
 
     #[test]
     fn finding_staleness_marks_a_file_absent_from_the_diff() {
-        // The comment path reaches Lost here; findings must agree.
         let mut tab = make_test_tab(vec![make_file("other.rs", vec![], 1, 1)]);
         tab.ai.review = Some(review_with(
             "gone.rs",
@@ -10766,8 +10219,6 @@ mod tests {
 
     #[test]
     fn finding_staleness_skips_unparsed_lazy_stubs() {
-        // Mirrors `relocate_skips_unparsed_lazy_stubs_instead_of_marking_lost`:
-        // empty hunks means "not loaded yet", not "the code is gone".
         let stub = make_file("big.rs", vec![], 10, 10);
         let mut tab = make_test_tab(vec![stub]);
         tab.lazy_mode = true;
@@ -10784,8 +10235,6 @@ mod tests {
             "an unparsed stub must not mark findings stale"
         );
     }
-
-    // ── truncate ──
 
     #[test]
     fn truncate_shorter_than_limit_returned_as_is() {
@@ -10813,8 +10262,6 @@ mod tests {
     fn truncate_empty_string_returned_as_is() {
         assert_eq!(truncate("", 5), "");
     }
-
-    // ── visible_files ──
 
     #[test]
     fn visible_files_no_search_no_filter_returns_all() {
@@ -11150,8 +10597,6 @@ mod tests {
         assert_eq!(visible[0].1.path, "src/lib.rs");
     }
 
-    // ── reviewed_count ──
-
     #[test]
     fn reviewed_count_no_files_returns_zero_zero() {
         let tab = make_test_tab(vec![]);
@@ -11218,8 +10663,6 @@ mod tests {
         assert!(tab.reviewed.contains_key("a.json"));
     }
 
-    // ── auto-unmark reviewed files whose diff changed ──
-
     fn reviewed_diff_raw() -> String {
         "diff --git a/a.json b/a.json\n\
          new file mode 100644\n\
@@ -11274,7 +10717,6 @@ mod tests {
         tab.reviewed.insert("a.json".to_string(), String::new());
         let revision_before = tab.reviewed_revision;
         assert_eq!(tab.auto_unmark_changed_reviewed(), 1);
-        // gone.rs is pruned; a.json is a legacy empty-hash entry that is kept.
         assert_eq!(tab.reviewed.len(), 1);
         assert!(tab.reviewed.contains_key("a.json"));
         assert_eq!(tab.reviewed_revision, revision_before + 1);
@@ -11282,9 +10724,6 @@ mod tests {
 
     #[test]
     fn auto_unmark_keeps_legacy_empty_hash_entries() {
-        // Old single-column format loaded with an empty-hash sentinel — those
-        // entries are never auto-unmarked (backwards compat), but absent paths
-        // are still pruned.
         let mut tab = make_test_tab(vec![make_file("a.json", vec![], 1, 0)]);
         tab.reviewed.insert("a.json".to_string(), String::new());
         let revision_before = tab.reviewed_revision;
@@ -11303,17 +10742,11 @@ mod tests {
         let stored = original["a.json"].clone();
         tab.reviewed.insert("a.json".to_string(), stored.clone());
         tab.pending_unmark_count = 0;
-        // The raw changed, so the marked file's section hash differs and it
-        // auto-unmarks.
         let raw = changed_reviewed_diff_raw();
-        // A refresh always retains the raw diff; `per_file_hash` falls back to it.
         tab.raw_diff = Some(raw.clone());
         tab.refresh_per_file_hashes_and_unmark(&raw, true);
         assert!(tab.reviewed.is_empty());
         assert_eq!(tab.pending_unmark_count, 1);
-        // The map now caches only reviewed files, so this guarantee is stated
-        // through the accessor every mark path uses: a newly-marked file must
-        // still resolve a real hash.
         assert_eq!(
             tab.per_file_hash("a.json"),
             crate::ai::compute_per_file_hash(&raw, "a.json").unwrap(),
@@ -11327,8 +10760,6 @@ mod tests {
         tab.pending_unmark_count = 7;
         let raw = changed_reviewed_diff_raw();
         tab.raw_diff = Some(raw.clone());
-        // Nothing marked reviewed: the unmark pass finds nothing stale, so the
-        // counter is reset to 0 (its contract: 0 = nothing to surface).
         tab.refresh_per_file_hashes_and_unmark(&raw, true);
         assert!(
             tab.reviewed_file_hashes.is_empty(),
@@ -11350,7 +10781,6 @@ mod tests {
         tab.pending_unmark_count = 7;
         let raw = reviewed_diff_raw();
         tab.raw_diff = Some(raw.clone());
-        // auto_unmark=false (mode switch): nothing unmarks.
         tab.refresh_per_file_hashes_and_unmark(&raw, false);
         assert_eq!(tab.pending_unmark_count, 7);
         assert!(tab.reviewed.contains_key("a.json"));
@@ -11360,8 +10790,6 @@ mod tests {
             "mode-switch refresh must still resolve hashes for newly-marked files"
         );
     }
-
-    // ── set_base_branch (compare target) ──
 
     #[test]
     fn set_base_branch_rejects_remote_only_tabs() {
@@ -11386,12 +10814,9 @@ mod tests {
     fn set_base_branch_same_base_is_noop() {
         let mut tab = make_test_tab(vec![]);
         tab.base_branch = "origin/main".into();
-        // Same value returns Ok without touching anything (no git resolution).
         assert!(tab.set_base_branch("origin/main").is_ok());
         assert_eq!(tab.base_branch, "origin/main");
     }
-
-    // ── next_file / prev_file ──
 
     #[test]
     fn next_file_at_last_file_wraps_to_first() {
@@ -11449,12 +10874,9 @@ mod tests {
         let mut tab = make_test_tab(files);
         tab.search_query = "zzz".to_string();
         tab.search_query_lower = "zzz".to_string();
-        // Should not panic
         tab.next_file();
         assert_eq!(tab.selected_file, 0);
     }
-
-    // ── next_hunk / prev_hunk ──
 
     #[test]
     fn next_hunk_increments_current_hunk() {
@@ -11507,8 +10929,6 @@ mod tests {
         assert_eq!(tab.current_hunk, 0);
     }
 
-    // ── next_line / prev_line ──
-
     #[test]
     fn next_line_from_none_enters_line_mode_at_zero() {
         let lines = vec![
@@ -11547,7 +10967,7 @@ mod tests {
         )];
         let mut tab = make_test_tab(files);
         tab.current_hunk = 0;
-        tab.current_line = Some(0); // last line of hunk 0
+        tab.current_line = Some(0);
         tab.next_line();
         assert_eq!(tab.current_hunk, 1);
         assert_eq!(tab.current_line, Some(0));
@@ -11559,7 +10979,7 @@ mod tests {
         let files = vec![make_file("a.rs", vec![make_hunk(lines)], 1, 0)];
         let mut tab = make_test_tab(files);
         tab.current_hunk = 0;
-        tab.current_line = Some(0); // last (and only) line of last hunk
+        tab.current_line = Some(0);
         tab.next_line();
         assert_eq!(tab.current_hunk, 0);
         assert_eq!(tab.current_line, Some(0));
@@ -11572,7 +10992,7 @@ mod tests {
         let mut tab = make_test_tab(files);
         tab.current_line = None;
         tab.prev_line();
-        assert_eq!(tab.current_line, Some(0)); // last (and only) line
+        assert_eq!(tab.current_line, Some(0));
         assert_eq!(tab.current_hunk, 0);
     }
 
@@ -11606,7 +11026,7 @@ mod tests {
         tab.current_line = Some(0);
         tab.prev_line();
         assert_eq!(tab.current_hunk, 0);
-        assert_eq!(tab.current_line, Some(1)); // last line of hunk 0 (2 lines, index 1)
+        assert_eq!(tab.current_line, Some(1));
     }
 
     #[test]
@@ -11621,8 +11041,6 @@ mod tests {
         tab.prev_line();
         assert_eq!(tab.current_line, Some(0));
     }
-
-    // ── total_hunks ──
 
     #[test]
     fn total_hunks_no_files_returns_zero() {
@@ -11641,8 +11059,6 @@ mod tests {
         let tab = make_test_tab(files);
         assert_eq!(tab.total_hunks(), 3);
     }
-
-    // ── current_line_number ──
 
     #[test]
     fn current_line_number_with_new_num_returns_some() {
@@ -11676,8 +11092,6 @@ mod tests {
         assert_eq!(tab.current_line_number(), Some(1));
     }
 
-    // ── snap_to_visible ──
-
     #[test]
     fn snap_to_visible_selected_file_is_visible_no_change() {
         let files = vec![
@@ -11697,14 +11111,12 @@ mod tests {
             make_file("tests/foo.rs", vec![], 1, 0),
         ];
         let mut tab = make_test_tab(files);
-        tab.selected_file = 1; // points at tests/foo.rs
-        tab.search_query = "src".to_string(); // only src/main.rs visible
+        tab.selected_file = 1;
+        tab.search_query = "src".to_string();
         tab.search_query_lower = "src".to_string();
         tab.snap_to_visible();
-        assert_eq!(tab.selected_file, 0); // snapped to src/main.rs (index 0)
+        assert_eq!(tab.selected_file, 0);
     }
-
-    // ── DiffMode methods ──
 
     #[test]
     fn diff_mode_label_returns_correct_strings() {
@@ -11724,8 +11136,6 @@ mod tests {
         assert_eq!(DiffMode::Conflicts.git_mode(), "conflicts");
     }
 
-    // ── clamp_hunk ──
-
     #[test]
     fn clamp_hunk_beyond_total_clamped_to_last() {
         let files = vec![make_file(
@@ -11737,7 +11147,7 @@ mod tests {
         let mut tab = make_test_tab(files);
         tab.current_hunk = 99;
         tab.clamp_hunk();
-        assert_eq!(tab.current_hunk, 1); // total 2 hunks → max index 1
+        assert_eq!(tab.current_hunk, 1);
     }
 
     #[test]
@@ -11750,8 +11160,6 @@ mod tests {
         assert_eq!(tab.current_hunk, 0);
         assert_eq!(tab.current_line, None);
     }
-
-    // ── scroll methods ──
 
     #[test]
     fn scroll_down_adds_to_diff_scroll() {
@@ -11766,7 +11174,7 @@ mod tests {
         let mut tab = make_test_tab(vec![]);
         tab.diff_scroll = 3;
         tab.scroll_up(10);
-        assert_eq!(tab.diff_scroll, 0); // saturating — no underflow
+        assert_eq!(tab.diff_scroll, 0);
     }
 
     #[test]
@@ -11782,10 +11190,8 @@ mod tests {
         let mut tab = make_test_tab(vec![]);
         tab.h_scroll = 2;
         tab.scroll_left(10);
-        assert_eq!(tab.h_scroll, 0); // saturating — no underflow
+        assert_eq!(tab.h_scroll, 0);
     }
-
-    // ── sync_cursor_to_scroll ──
 
     /// Layout for a file with 2 hunks (3 lines, 2 lines):
     /// offset 0: file header
@@ -11822,7 +11228,6 @@ mod tests {
     #[test]
     fn scroll_down_syncs_cursor_to_first_hunk_first_line() {
         let mut tab = make_two_hunk_tab();
-        // Scroll to offset 3 → hunk 0, line 0
         tab.scroll_down(3);
         assert_eq!(tab.diff_scroll, 3);
         assert_eq!(tab.current_hunk, 0);
@@ -11832,7 +11237,6 @@ mod tests {
     #[test]
     fn scroll_down_syncs_cursor_mid_hunk() {
         let mut tab = make_two_hunk_tab();
-        // Scroll to offset 5 → hunk 0, line 2
         tab.scroll_down(5);
         assert_eq!(tab.current_hunk, 0);
         assert_eq!(tab.current_line, Some(2));
@@ -11841,7 +11245,6 @@ mod tests {
     #[test]
     fn scroll_down_syncs_cursor_to_second_hunk() {
         let mut tab = make_two_hunk_tab();
-        // Scroll to offset 8 → hunk 1, line 0
         tab.scroll_down(8);
         assert_eq!(tab.current_hunk, 1);
         assert_eq!(tab.current_line, Some(0));
@@ -11850,7 +11253,6 @@ mod tests {
     #[test]
     fn scroll_down_on_hunk_header_snaps_to_first_content_line() {
         let mut tab = make_two_hunk_tab();
-        // Scroll to offset 7 → hunk 1 header → snaps to hunk 1 line 0
         tab.scroll_down(7);
         assert_eq!(tab.current_hunk, 1);
         assert_eq!(tab.current_line, Some(0));
@@ -11861,7 +11263,7 @@ mod tests {
         let mut tab = make_two_hunk_tab();
         tab.scroll_down(100);
         assert_eq!(tab.current_hunk, 1);
-        assert_eq!(tab.current_line, Some(1)); // last line of last hunk
+        assert_eq!(tab.current_line, Some(1));
     }
 
     #[test]
@@ -11870,7 +11272,6 @@ mod tests {
         tab.diff_scroll = 8;
         tab.current_hunk = 1;
         tab.current_line = Some(0);
-        // Scroll up to offset 3 → hunk 0, line 0
         tab.scroll_up(5);
         assert_eq!(tab.diff_scroll, 3);
         assert_eq!(tab.current_hunk, 0);
@@ -11881,7 +11282,6 @@ mod tests {
     fn scroll_up_to_file_header_snaps_to_first_content_line() {
         let mut tab = make_two_hunk_tab();
         tab.diff_scroll = 5;
-        // Scroll up to offset 0 → file header area → snaps to hunk 0 line 0
         tab.scroll_up(5);
         assert_eq!(tab.diff_scroll, 0);
         assert_eq!(tab.current_hunk, 0);
@@ -11891,13 +11291,10 @@ mod tests {
     #[test]
     fn scroll_on_blank_between_hunks_snaps_to_next_hunk() {
         let mut tab = make_two_hunk_tab();
-        // Scroll to offset 6 → blank after hunk 0 → snaps to hunk 1 line 0
         tab.scroll_down(6);
         assert_eq!(tab.current_hunk, 1);
         assert_eq!(tab.current_line, Some(0));
     }
-
-    // ── TabState new field defaults ──
 
     #[test]
     fn new_tab_state_has_default_layers() {
@@ -11918,8 +11315,6 @@ mod tests {
         let tab = make_test_tab(vec![]);
         assert!(!tab.panel_focus);
     }
-
-    // ── Layer toggles ──
 
     #[test]
     fn toggle_layer_ai_flips_show_ai_findings() {
@@ -11951,8 +11346,6 @@ mod tests {
         assert!(tab.layers.show_github_comments);
     }
 
-    // ── toggle_panel ──
-
     #[test]
     fn toggle_panel_opens_file_detail_from_none() {
         let mut tab = make_test_tab(vec![]);
@@ -11975,7 +11368,6 @@ mod tests {
         let mut tab = make_test_tab(vec![]);
         tab.panel = Some(crate::ai::PanelContent::FileDetail);
         tab.toggle_panel();
-        // No AI data, no PR data, no SymbolRefs: FileDetail → AgentLog (AI and PR skipped)
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
     }
 
@@ -11996,7 +11388,6 @@ mod tests {
         });
         tab.panel = Some(crate::ai::PanelContent::FileDetail);
         tab.toggle_panel();
-        // No AI data, but PR available: FileDetail → PrOverview
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::PrOverview));
     }
 
@@ -12006,7 +11397,6 @@ mod tests {
         tab.ai.summary = Some("summary".to_string());
         tab.panel = Some(crate::ai::PanelContent::AiSummary);
         tab.toggle_panel();
-        // AiSummary → AgentLog (no PR available, no SymbolRefs)
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
     }
 
@@ -12028,7 +11418,6 @@ mod tests {
         });
         tab.panel = Some(crate::ai::PanelContent::AiSummary);
         tab.toggle_panel();
-        // AiSummary → PrOverview (PR available)
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::PrOverview));
     }
 
@@ -12040,14 +11429,13 @@ mod tests {
         assert_eq!(tab.panel_scroll, 0);
 
         tab.panel_scroll = 10;
-        tab.toggle_panel(); // FileDetail → AgentLog (no AI or PR data)
+        tab.toggle_panel();
         assert_eq!(tab.panel_scroll, 0);
     }
 
     #[test]
     fn toggle_panel_sets_panel_focus_false_when_closing() {
         let mut tab = make_test_tab(vec![]);
-        // AgentLog → None closes the panel and clears focus
         tab.panel = Some(crate::ai::PanelContent::AgentLog);
         tab.panel_focus = true;
         tab.toggle_panel();
@@ -12058,22 +11446,19 @@ mod tests {
     fn toggle_panel_does_not_clear_panel_focus_when_opening() {
         let mut tab = make_test_tab(vec![]);
         tab.panel_focus = false;
-        tab.toggle_panel(); // None → FileDetail
-                            // panel_focus stays as-is when panel is opened
+        tab.toggle_panel();
         assert!(!tab.panel_focus);
     }
-
-    // ── toggle_panel full cycle ──
 
     #[test]
     fn toggle_panel_full_cycle_no_ai_no_pr() {
         let mut tab = make_test_tab(vec![]);
         assert_eq!(tab.panel, None);
-        tab.toggle_panel(); // None → FileDetail
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::FileDetail));
-        tab.toggle_panel(); // FileDetail → AgentLog (no AI, no PR, no SymbolRefs)
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
-        tab.toggle_panel(); // AgentLog → None
+        tab.toggle_panel();
         assert_eq!(tab.panel, None);
     }
 
@@ -12083,13 +11468,13 @@ mod tests {
         tab.ai.summary = Some("summary".to_string());
         tab.layers.show_ai_findings = true;
         assert_eq!(tab.panel, None);
-        tab.toggle_panel(); // None → FileDetail
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::FileDetail));
-        tab.toggle_panel(); // FileDetail → AiSummary (AI present)
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AiSummary));
-        tab.toggle_panel(); // AiSummary → AgentLog (no PR, no SymbolRefs)
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
-        tab.toggle_panel(); // AgentLog → None
+        tab.toggle_panel();
         assert_eq!(tab.panel, None);
     }
 
@@ -12111,29 +11496,27 @@ mod tests {
             reviewers: vec![],
         });
         assert_eq!(tab.panel, None);
-        tab.toggle_panel(); // None → FileDetail
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::FileDetail));
-        tab.toggle_panel(); // FileDetail → AiSummary
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AiSummary));
-        tab.toggle_panel(); // AiSummary → PrOverview
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::PrOverview));
-        tab.toggle_panel(); // PrOverview → AgentLog (no SymbolRefs)
+        tab.toggle_panel();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
-        tab.toggle_panel(); // AgentLog → None
+        tab.toggle_panel();
         assert_eq!(tab.panel, None);
     }
-
-    // ── toggle_panel_reverse full cycle ──
 
     #[test]
     fn toggle_panel_reverse_full_cycle_no_ai_no_pr() {
         let mut tab = make_test_tab(vec![]);
         assert_eq!(tab.panel, None);
-        tab.toggle_panel_reverse(); // None → AgentLog (always available, last in forward cycle)
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
-        tab.toggle_panel_reverse(); // AgentLog → FileDetail (no sym, no PR, no AI)
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::FileDetail));
-        tab.toggle_panel_reverse(); // FileDetail → None
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, None);
     }
 
@@ -12143,13 +11526,13 @@ mod tests {
         tab.ai.summary = Some("summary".to_string());
         tab.layers.show_ai_findings = true;
         assert_eq!(tab.panel, None);
-        tab.toggle_panel_reverse(); // None → AgentLog (always last in forward cycle)
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
-        tab.toggle_panel_reverse(); // AgentLog → AiSummary (no sym, no PR, has AI)
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AiSummary));
-        tab.toggle_panel_reverse(); // AiSummary → FileDetail
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::FileDetail));
-        tab.toggle_panel_reverse(); // FileDetail → None
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, None);
     }
 
@@ -12171,25 +11554,23 @@ mod tests {
             reviewers: vec![],
         });
         assert_eq!(tab.panel, None);
-        tab.toggle_panel_reverse(); // None → AgentLog (always last in forward cycle)
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
-        tab.toggle_panel_reverse(); // AgentLog → PrOverview (no sym, has PR)
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::PrOverview));
-        tab.toggle_panel_reverse(); // PrOverview → AiSummary
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AiSummary));
-        tab.toggle_panel_reverse(); // AiSummary → FileDetail
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::FileDetail));
-        tab.toggle_panel_reverse(); // FileDetail → None
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel, None);
     }
 
     #[test]
     fn toggle_panel_reverse_skips_unavailable_panels() {
         let mut tab = make_test_tab(vec![]);
-        // No AI, no PR: reverse from None goes to AgentLog (always available)
         tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::AgentLog));
-        // AgentLog → FileDetail (no sym, no PR, no AI)
         tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::FileDetail));
     }
@@ -12209,7 +11590,6 @@ mod tests {
             checks: vec![],
             reviewers: vec![],
         });
-        // From PrOverview, no AI present: should go to FileDetail (skip AiSummary)
         tab.panel = Some(crate::ai::PanelContent::PrOverview);
         tab.toggle_panel_reverse();
         assert_eq!(tab.panel, Some(crate::ai::PanelContent::FileDetail));
@@ -12220,15 +11600,12 @@ mod tests {
         let mut tab = make_test_tab(vec![]);
         tab.panel_scroll = 10;
         tab.panel_focus = true;
-        tab.toggle_panel_reverse(); // None → AgentLog
+        tab.toggle_panel_reverse();
         assert_eq!(tab.panel_scroll, 0);
-        // panel_focus stays true when panel is open
-        tab.toggle_panel_reverse(); // AgentLog → FileDetail (no sym, no PR, no AI)
-        tab.toggle_panel_reverse(); // FileDetail → None
+        tab.toggle_panel_reverse();
+        tab.toggle_panel_reverse();
         assert!(!tab.panel_focus);
     }
-
-    // ── DiffCache ──
 
     #[test]
     fn diff_cache_get_on_empty_returns_none() {
@@ -12265,12 +11642,10 @@ mod tests {
             "second".to_string(),
             vec![make_file("second.rs", vec![], 1, 0)],
         );
-        // Cache is full (max_size=2). Insert a third entry.
         cache.insert(
             "third".to_string(),
             vec![make_file("third.rs", vec![], 1, 0)],
         );
-        // Oldest ("first") should be evicted
         assert!(cache.get("first").is_none());
         assert!(cache.get("second").is_some());
         assert!(cache.get("third").is_some());
@@ -12281,22 +11656,18 @@ mod tests {
         let mut cache = DiffCache::new(3);
         cache.insert("hash1".to_string(), vec![make_file("v1.rs", vec![], 1, 0)]);
         cache.insert("hash2".to_string(), vec![]);
-        // Re-insert hash1 with new data
         cache.insert("hash1".to_string(), vec![make_file("v2.rs", vec![], 2, 0)]);
-        // Updated entry should have new data
         let result = cache.get("hash1").unwrap();
         assert_eq!(result[0].path, "v2.rs");
         assert!(cache.get("hash2").is_some());
     }
-
-    // ── DiffCache basic behavior ──
 
     #[test]
     fn diff_cache_evicts_oldest_at_capacity() {
         let mut cache = DiffCache::new(2);
         cache.insert("a".to_string(), vec![]);
         cache.insert("b".to_string(), vec![]);
-        cache.insert("c".to_string(), vec![]); // should evict "a"
+        cache.insert("c".to_string(), vec![]);
         assert!(cache.get("a").is_none());
         assert!(cache.get("b").is_some());
         assert!(cache.get("c").is_some());
@@ -12307,8 +11678,8 @@ mod tests {
         let mut cache = DiffCache::new(2);
         cache.insert("a".to_string(), vec![]);
         cache.insert("b".to_string(), vec![]);
-        cache.get("a"); // promote "a" to MRU
-        cache.insert("c".to_string(), vec![]); // should evict "b", not "a"
+        cache.get("a");
+        cache.insert("c".to_string(), vec![]);
         assert!(cache.get("a").is_some());
         assert!(cache.get("b").is_none());
         assert!(cache.get("c").is_some());
@@ -12332,10 +11703,8 @@ mod tests {
             ],
         );
         let result = cache.get("a").unwrap();
-        assert_eq!(result.len(), 2); // updated, not original
+        assert_eq!(result.len(), 2);
     }
-
-    // ── DiffCache MRU promotion ──
 
     #[test]
     fn diff_cache_get_promotes_entry_so_it_survives_eviction() {
@@ -12352,20 +11721,16 @@ mod tests {
             "third".to_string(),
             vec![make_file("third.rs", vec![], 1, 0)],
         );
-        // Cache is full (max_size=3). Access "first" — promotes it to MRU position.
         let _ = cache.get("first");
-        // Insert a 4th entry — should evict "second" (now LRU), not "first"
         cache.insert(
             "fourth".to_string(),
             vec![make_file("fourth.rs", vec![], 1, 0)],
         );
         assert!(cache.get("first").is_some());
-        assert!(cache.get("second").is_none()); // evicted — was LRU after "first" was promoted
+        assert!(cache.get("second").is_none());
         assert!(cache.get("third").is_some());
         assert!(cache.get("fourth").is_some());
     }
-
-    // ── user_expanded tracking ──
 
     #[test]
     fn toggle_compacted_on_compacted_file_adds_path_to_user_expanded() {
@@ -12380,45 +11745,28 @@ mod tests {
             similarity: None,
         };
         let mut tab = make_test_tab(vec![compacted_file]);
-        // user_expanded starts empty
         assert!(!tab.user_expanded.contains("big_generated.rs"));
-        // toggle_compacted on a compacted file tries to expand it via git, which will fail
-        // in a test environment — we only check the HashSet tracking side-effect
-        // by directly simulating the expansion path: mark as not-compacted then re-compact
-        // Instead, verify that marking expanded=true and calling the re-compact branch
-        // removes the path, and vice versa — by setting up the state manually.
         tab.user_expanded.insert("big_generated.rs".to_string());
         assert!(tab.user_expanded.contains("big_generated.rs"));
-        // Simulating re-compact branch: remove path from user_expanded
         tab.user_expanded.remove("big_generated.rs");
         assert!(!tab.user_expanded.contains("big_generated.rs"));
     }
 
     #[test]
     fn toggle_compacted_on_expanded_file_removes_path_from_user_expanded() {
-        // Start with a non-compacted file that was previously user-expanded
         let mut tab = make_test_tab(vec![make_file("src/lib.rs", vec![], 5, 2)]);
         tab.user_expanded.insert("src/lib.rs".to_string());
         assert!(tab.user_expanded.contains("src/lib.rs"));
-        // Simulate the re-compact branch logic (file.compacted = false → compact it)
-        // The actual toggle_compacted would call file.compacted = true and remove from set.
-        // We test the HashSet contract directly here.
         tab.user_expanded.remove("src/lib.rs");
         assert!(!tab.user_expanded.contains("src/lib.rs"));
     }
 
-    // ── ai_poll_counter type ──
-
     #[test]
     fn ai_poll_counter_can_hold_values_above_255() {
-        // ai_poll_counter is u16 — must hold values > u8::MAX (255)
-        // Confirm the type can represent 1000 (would overflow u8)
         let counter: u16 = 1000;
         assert_eq!(counter, 1000);
         assert!(counter > 255);
     }
-
-    // ── get_line_anchor ──
 
     fn make_test_app(tab: TabState) -> App {
         App {
@@ -12663,7 +12011,6 @@ mod tests {
         let tab = make_test_tab(vec![make_file("a.rs", vec![make_hunk(lines)], 0, 1)]);
         let app = make_test_app(tab);
 
-        // comment_line_num carries old_num (2) for a delete-only line
         let anchor = app.get_line_anchor(0, Some(2));
 
         assert_eq!(anchor.line_content, "deleted line");
@@ -12681,7 +12028,6 @@ mod tests {
         let tab = make_test_tab(vec![make_file("a.rs", vec![make_hunk(lines)], 1, 0)]);
         let app = make_test_app(tab);
 
-        // line number 99 does not exist in the hunk
         let anchor = app.get_line_anchor(0, Some(99));
 
         assert_eq!(anchor.line_content, "");
@@ -12716,13 +12062,8 @@ mod tests {
         assert_eq!(anchor.line_start, Some(2));
     }
 
-    // ── config hub display toggles ──
-
     #[test]
     fn config_hub_split_diff_toggle_survives_close_and_persists() {
-        // Display toggles must auto-persist (like theme). Esc/close must not
-        // silently revert split_diff — that made the setting look dead after the
-        // managed-config move (users toggle [x], then Esc, and nothing sticks).
         let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -12770,7 +12111,6 @@ mod tests {
             "split rendering should activate immediately after toggle"
         );
 
-        // Esc / close must keep the change (auto-persisted), not revert it.
         app.config_hub_close();
         assert!(
             app.config.display.split_diff,
@@ -12821,20 +12161,16 @@ mod tests {
             app.config = config;
             assert_eq!(app.config.agent.model, "keepme");
 
-            // The file breaks after startup. The desktop save path records the
-            // failure without raising the App banner.
             std::fs::write(&path, "{").unwrap();
             assert!(crate::config::save_config(&app.config).is_err());
             assert!(app.config_load_error.is_none());
             assert!(crate::config::managed_config_load_failed());
 
-            // The user repairs it and reopens Settings.
             std::fs::write(&path, "[agent]\nmodel = \"keepme\"\n").unwrap();
             app.open_config_hub();
             assert!(app.config_load_error.is_none());
             assert_eq!(app.config.agent.model, "keepme");
 
-            // Saving now succeeds and keeps the user's value.
             crate::config::save_config(&app.config).unwrap();
             let (reloaded, error) = crate::config::load_config_from(&path);
             assert!(error.is_none(), "{error:?}");
@@ -12842,13 +12178,11 @@ mod tests {
         });
     }
 
-    // ── split_diff_active ──
-
     #[test]
     fn split_diff_active_returns_false_when_config_off() {
         let tab = make_test_tab(vec![]);
         let app = make_test_app(tab);
-        let config = ErConfig::default(); // split_diff defaults to false
+        let config = ErConfig::default();
         assert!(!app.split_diff_active(&config));
     }
 
@@ -12892,8 +12226,6 @@ mod tests {
         assert!(app.split_diff_active(&config));
     }
 
-    // ── scroll_right_split / scroll_left_split ──
-
     #[test]
     fn scroll_right_split_increments_new_scroll_when_focus_is_new() {
         let mut tab = make_test_tab(vec![]);
@@ -12933,8 +12265,6 @@ mod tests {
         assert_eq!(tab.h_scroll_old, 0);
     }
 
-    // ── current_line_number_for_split ──
-
     #[test]
     fn current_line_number_for_split_new_returns_new_num() {
         let lines = vec![DiffLine {
@@ -12970,8 +12300,6 @@ mod tests {
         assert_eq!(tab.current_line_number_for_split(SplitSide::Old), None);
     }
 
-    // ── Filter pipeline ──
-
     #[test]
     fn filter_rules_search_and_unreviewed_all_active() {
         let files = vec![
@@ -12981,19 +12309,13 @@ mod tests {
             make_file("src/utils.rs", vec![], 2, 0),
         ];
         let mut tab = make_test_tab(files);
-        // Phase 1: Filter to "src/" files only
         tab.filter_rules = crate::app::filter::parse_filter_expr("src/*");
-        // Phase 2: Search query narrows further
         tab.search_query_lower = "main".to_string();
-        // Phase 3: Mark main.rs as reviewed, toggle unreviewed only
         tab.reviewed
             .insert("src/main.rs".to_string(), String::new());
         tab.show_unreviewed_only = true;
 
         let visible = tab.visible_files();
-        // src/main.rs matches filter+search but is reviewed → excluded
-        // src/lib.rs matches filter but not search → excluded
-        // tests/test.rs doesn't match filter → excluded
         assert_eq!(visible.len(), 0);
     }
 
@@ -13021,10 +12343,8 @@ mod tests {
         ];
         let mut tab = make_test_tab(files);
         tab.selected_file = 0;
-        // Filter out all files
         tab.search_query_lower = "nonexistent".to_string();
         tab.snap_to_visible();
-        // visible_files is empty, snap_to_visible returns early without changing
         let visible = tab.visible_files();
         assert!(visible.is_empty());
     }
@@ -13035,8 +12355,7 @@ mod tests {
         let mut tab = make_test_tab(files);
         tab.apply_filter_expr("*.rs");
         tab.apply_filter_expr("*.ts");
-        tab.apply_filter_expr("*.rs"); // duplicate
-                                       // "*.rs" should appear only once (at front)
+        tab.apply_filter_expr("*.rs");
         assert_eq!(tab.filter_history.len(), 2);
         assert_eq!(tab.filter_history[0], "*.rs");
         assert_eq!(tab.filter_history[1], "*.ts");
@@ -13050,7 +12369,6 @@ mod tests {
             tab.apply_filter_expr(&format!("filter_{}", i));
         }
         assert_eq!(tab.filter_history.len(), 20);
-        // Most recent should be first
         assert_eq!(tab.filter_history[0], "filter_24");
     }
 
@@ -13066,8 +12384,6 @@ mod tests {
         tab.clear_filter();
         assert_eq!(tab.visible_files().len(), 2);
     }
-
-    // ── Comment lifecycle ──
 
     #[test]
     fn start_comment_sets_input_mode() {
@@ -13267,17 +12583,14 @@ mod tests {
             0,
         )];
         let mut tab = make_test_tab(files);
-        // Route the note sidecar into the TempDir's .er/ dir.
         tab.er_root = ErRoot::RepoLocal(root.clone());
         tab.repo_root = root.clone();
         let mut app = make_test_app(tab);
 
-        // Author a note via the composer (the TUI reaches Note through Ctrl+t).
         app.start_comment(CommentType::Note);
         app.tab_mut().comment_textarea = TextArea::new(vec!["Refactor this helper".to_string()]);
         app.submit_comment().unwrap();
 
-        // notes.json holds the new note with an n- prefixed id.
         let content = std::fs::read_to_string(format!("{root}/.er/notes.json"))
             .expect("notes.json should be written");
         let notes: crate::ai::ErNotes = serde_json::from_str(&content).unwrap();
@@ -13289,7 +12602,6 @@ mod tests {
         assert_eq!(notes.notes[0].text, "Refactor this helper");
         assert_eq!(notes.notes[0].file, "src/main.rs");
 
-        // The reloaded state reflects the note in the per-file count (counts.2).
         assert_eq!(app.tab().ai.file_note_count("src/main.rs"), 1);
         assert!(app.tab().ai.has_notes());
     }
@@ -13439,7 +12751,6 @@ mod tests {
             .id
             .clone();
 
-        // The desktop reply path: the parent's hunk, or 0 when it has none.
         app.submit_comment_text(
             document_target(6),
             "Because.".to_string(),
@@ -13540,7 +12851,6 @@ mod tests {
             .id
             .clone();
 
-        // What `promote_to_note` does before it submits the note.
         app.tab_mut().comment_document_anchor = app.document_anchor_of(&id);
         app.submit_comment_text(
             document_target(6),
@@ -13569,7 +12879,6 @@ mod tests {
         let tab = make_test_tab(files);
         let mut app = make_test_app(tab);
         app.start_comment(CommentType::Question);
-        // Comment input is empty
         assert!(app.submit_comment().is_ok());
         assert!(matches!(app.input_mode, InputMode::Normal));
     }
@@ -13579,7 +12888,6 @@ mod tests {
         let files = vec![make_file("src/main.rs", vec![], 0, 0)];
         let tab = make_test_tab(files);
         let mut app = make_test_app(tab);
-        // Should not crash even with no comments
         app.next_comment();
         app.prev_comment();
     }
@@ -13593,7 +12901,6 @@ mod tests {
             0,
         )];
         let mut tab = make_test_tab(files);
-        // Manually add a question to the AI state
         tab.ai.questions = Some(crate::ai::ErQuestions {
             version: 1,
             diff_hash: String::new(),
@@ -13629,8 +12936,6 @@ mod tests {
         assert_eq!(app.tab().comment_edit_id, Some("q-123-0".to_string()));
     }
 
-    // ── remote PR review ──
-
     #[test]
     fn new_for_test_initializes_remote_repo_as_none() {
         let tab = TabState::new_for_test(vec![]);
@@ -13664,11 +12969,6 @@ mod tests {
 
     #[test]
     fn enter_pr_diff_preloaded_trusts_cached_diff_without_refetch() {
-        // A tab whose diff is already loaded from the desktop open-diff cache:
-        // files + raw_diff + diff_hash populated, mode still Branch (as
-        // `new_local_pr_from_github_diff` leaves it), no head oid yet. The body
-        // of `enter_pr_diff_preloaded` issues no gh/git calls, so this passing
-        // outside a git repo is itself proof that no fetch/refresh ran.
         let raw = "diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n";
         let mut tab = TabState::new_for_test(vec![make_file(
             "x",
@@ -13684,12 +12984,9 @@ mod tests {
         tab.enter_pr_diff_preloaded("head-oid-abc".to_string(), false)
             .expect("preloaded entry succeeds when a PR number is set");
 
-        // Seeds the freshness baseline and marks refs as fetched — no round-trip.
         assert_eq!(tab.last_diff_head_oid.as_deref(), Some("head-oid-abc"));
         assert!(tab.pr_refs_fetched);
         assert_eq!(tab.mode, DiffMode::PrDiff);
-        // The cached diff is trusted as-is: diff_hash is neither recomputed nor
-        // cleared, so AI artifacts keyed to this hash stay fresh on a cache hit.
         assert_eq!(tab.diff_hash, cached_hash);
         assert_eq!(tab.files.len(), 1, "cached files are left intact");
     }
@@ -13706,10 +13003,6 @@ mod tests {
 
     #[test]
     fn reload_ai_state_adopts_matching_branch_ai_preload() {
-        // Collapsed-Branch-view fix: the background worker preloads the branch
-        // bucket's AI sidecars at open; the first Branch click's
-        // `reload_ai_state` must adopt them (no disk reads) when bucket +
-        // diff hash match, and fall back to reading the sidecars otherwise.
         let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -13728,7 +13021,6 @@ mod tests {
         )
         .unwrap();
 
-        // A matching preload (empty state) is adopted without reading disk.
         tab.branch_diff_hash = "hash-abc".to_string();
         tab.preloaded_branch_ai = Some(crate::app::state::preload::BranchAiPreload {
             bucket_dir: er_dir.clone(),
@@ -13742,8 +13034,6 @@ mod tests {
             "matching preload adopted — sidecar not re-read"
         );
 
-        // An overlay written after the preload invalidates it even when the
-        // bucket and diff are unchanged.
         tab.preloaded_branch_ai = Some(crate::app::state::preload::BranchAiPreload {
             bucket_dir: er_dir.clone(),
             diff_hash: "hash-abc".to_string(),
@@ -13754,8 +13044,6 @@ mod tests {
         tab.reload_ai_state();
         assert_eq!(tab.ai.questions.as_ref().unwrap().questions.len(), 1);
 
-        // A stale preload (hash mismatch) is not served; the disk is read.
-        // The slot itself survives (see the preload.rs keep-on-mismatch test).
         tab.branch_diff_hash = "hash-abc".to_string();
         tab.preloaded_branch_ai = Some(crate::app::state::preload::BranchAiPreload {
             bucket_dir: er_dir,
@@ -13818,7 +13106,6 @@ mod tests {
         assert!(tab.needs_initial_refresh, "stub flagged for async populate");
         assert_eq!(tab.last_diff_head_oid.as_deref(), Some("oid-1"));
         assert_eq!(tab.pr_head_ref.as_deref(), Some("refs/er/pr/42/head"));
-        // The stub routes to the PR bucket (review_bucket() == Pr in PrDiff).
         assert!(
             tab.er_dir().contains("prs/pr-42"),
             "stub er_dir routes to the PR bucket: {}",
@@ -13930,10 +13217,6 @@ mod tests {
 
     #[test]
     fn populate_pr_tab_promotes_pr_placeholder_to_head_branch() {
-        // Inbox "Open target" places the stub without a head-branch hint, so
-        // the view label is the `pr/<N>` placeholder until `gh pr view`
-        // answers. Adopt the real head then — keeping the placeholder left the
-        // sidecar scope disagreeing with review.json's head_branch.
         let mut tab = TabState::new_for_test(vec![]);
         tab.pr_number = Some(1560);
         tab.local_branch_view = Some(crate::storage::pr_placeholder_branch(1560));
@@ -13987,10 +13270,6 @@ mod tests {
 
     #[test]
     fn deferred_enter_pr_diff_preloaded_defers_ai_reload() {
-        // Two-phase open contract: with `defer_ai_reload = true` the PR-bucket
-        // routing + reviewed set apply synchronously, but the AI sidecars are
-        // NOT read — the offload worker performs the single authoritative
-        // `reload_ai_state()` after the command returns.
         let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -14012,7 +13291,6 @@ mod tests {
         let hash = crate::ai::compute_diff_hash(raw);
         tab.diff_hash = hash.clone();
         tab.branch_diff_hash = hash.clone();
-        // Route to the PR bucket so the sidecar lands where the reload reads.
         tab.mode = DiffMode::PrDiff;
         tab.apply_managed_root();
         let er_dir = std::path::PathBuf::from(tab.er_dir());
@@ -14039,7 +13317,6 @@ mod tests {
             "deferred entry must not read the sidecars"
         );
 
-        // The offload worker's single authoritative reload picks them up.
         tab.reload_ai_state();
         assert_eq!(
             tab.ai
@@ -14058,13 +13335,6 @@ mod tests {
 
     #[test]
     fn enter_pr_diff_freshly_loaded_skips_refresh_when_files_already_loaded() {
-        // Simulates the desktop cold-open path: `new_local_pr_from_github_diff`
-        // has already parsed `inputs.raw_diff` into files/raw_diff/diff_hash
-        // before this call. Pre-set `pr_refs_fetched` so the first-entry
-        // git-fetch block (a separate, out-of-scope concern) is also skipped —
-        // this isolates the `refresh_diff()` guard. Outside a real git repo any
-        // `gh pr diff` call here would fail, so `Ok(())` is itself proof no
-        // refetch ran.
         let raw = "diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n";
         let mut tab = TabState::new_for_test(vec![make_file(
             "x",
@@ -14091,11 +13361,6 @@ mod tests {
 
     #[test]
     fn enter_pr_diff_freshly_loaded_falls_back_to_refresh_when_files_empty() {
-        // Defensive fallback: if `files` is empty (0-file PR, or caller
-        // misuse), the skip must not apply — a real refresh must still be
-        // attempted so the tab never silently shows a blank diff. Outside a
-        // real git repo this refetch attempt fails, which is itself proof the
-        // fallback path executed (not a silent no-op).
         let mut tab = TabState::new_for_test(vec![]);
         tab.pr_number = Some(42);
         tab.pr_refs_fetched = true;
@@ -14109,11 +13374,6 @@ mod tests {
 
     #[test]
     fn enter_pr_diff_always_refreshes_even_when_files_already_loaded() {
-        // Guards against widening the skip to the general entry point: TUI
-        // (normal.rs) and desktop `set_mode` call `enter_pr_diff()` when
-        // switching from another mode (e.g. Unstaged) whose `files` holds a
-        // *different*, wrong-scope diff. `enter_pr_diff()` must always
-        // refresh, never trust pre-existing `files`.
         let raw = "diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n";
         let mut tab = TabState::new_for_test(vec![make_file(
             "x",
@@ -14135,12 +13395,9 @@ mod tests {
 
     #[test]
     fn review_scope_matches_cached_diff_treats_tour_as_branch() {
-        // Tour is the branch diff regrouped, so its cached raw_diff satisfies a
-        // "branch"-scoped review — no redundant git diff refetch.
         let mut tab = TabState::new_for_test(vec![]);
         tab.mode = DiffMode::Tour;
         assert!(tab.review_scope_matches_cached_diff("branch"));
-        // Working-tree scopes still don't match a Tour cache.
         assert!(!tab.review_scope_matches_cached_diff("unstaged"));
         assert!(!tab.review_scope_matches_cached_diff("staged"));
     }
@@ -14218,7 +13475,6 @@ mod tests {
         tab.sync_managed_storage();
         let repo_slug = crate::storage::slug_repo(&tab.repo_root);
         let branch_slug = crate::storage::slug_branch("claude/dev-5067");
-        // Phase 1: storage is now in a view-bucket subdir, not the branch root
         let expected = crate::storage::view_bucket_dir(&repo_slug, &branch_slug, "branch");
         assert_eq!(tab.comments_dir(), expected.to_string_lossy());
         assert_ne!(
@@ -14244,7 +13500,6 @@ mod tests {
         tab.sync_managed_storage();
         let repo_slug = crate::storage::slug_repo(&tab.repo_root);
         let branch_slug = crate::storage::slug_branch("claude/dev-5067");
-        // Phase 1: reviewed file is inside the view-bucket subdir
         let expected =
             crate::storage::view_bucket_dir(&repo_slug, &branch_slug, "branch").join("reviewed");
         assert_eq!(tab.er_root.reviewed_path(), expected.to_string_lossy());
@@ -14268,7 +13523,6 @@ mod tests {
         tab.sync_managed_storage();
 
         let repo_slug = crate::storage::slug_repo(&tab.repo_root);
-        // Phase 1: reviewed files live inside the view-bucket subdir, not the branch root
         let main_dir = crate::storage::view_bucket_dir(
             &repo_slug,
             &crate::storage::slug_branch("main"),
@@ -14314,12 +13568,10 @@ mod tests {
 
     #[test]
     fn comments_dir_uses_normal_mode_when_pr_number_missing() {
-        // remote_repo without pr_number falls back to normal mode path
         let mut tab = TabState::new_for_test(vec![]);
         tab.repo_root = "/home/user/my-project".to_string();
         tab.er_root = ErRoot::RepoLocal(tab.repo_root.clone());
         tab.remote_repo = Some("owner/repo".to_string());
-        // pr_number is None — should fall through to normal path
         assert_eq!(tab.comments_dir(), "/home/user/my-project/.er");
     }
 
@@ -14370,7 +13622,6 @@ mod tests {
             .join(format!("er-test-reload-{}", std::process::id()))
             .to_string_lossy()
             .to_string();
-        // In normal mode, comments_dir() returns "{repo_root}/.er"
         let er_dir = format!("{}/.er", repo_root);
         std::fs::create_dir_all(&er_dir).unwrap();
 
@@ -14414,10 +13665,7 @@ mod tests {
     fn reload_remote_comments_handles_missing_file_gracefully() {
         let mut tab = TabState::new_for_test(vec![]);
         tab.repo_root = "/nonexistent/path/that/does/not/exist".to_string();
-        // new_for_test pins er_root at /tmp/test; leftover github-comments.json
-        // there must not satisfy this assertion.
         tab.er_root = ErRoot::RepoLocal(tab.repo_root.clone());
-        // Should not panic
         tab.reload_remote_comments();
         assert!(tab.ai.github_comments.is_none());
     }
@@ -14444,12 +13692,9 @@ mod tests {
         let path = tab.github_comments_path();
         assert!(path.ends_with("/github-comments.json"), "path = {}", path);
 
-        // Reload should not panic even when the cache dir doesn't exist
         tab.reload_remote_comments();
         assert!(tab.ai.github_comments.is_none());
     }
-
-    // ── parse_stream_json_line ──
 
     #[test]
     fn parse_stream_json_assistant_text_event() {
@@ -14557,11 +13802,8 @@ mod tests {
         assert_eq!(parse_stream_json_line(line), None);
     }
 
-    // ── no truncation: the log is the user's audit trail of what the agent ran ──
-
     #[test]
     fn parse_stream_json_long_bash_command_not_truncated() {
-        // A 60-char cap would cut this mid-flag, hiding what the agent ran.
         let cmd = r#"find / -maxdepth 6 -iname "discovery-api" -type d 2>/dev/null | head -20"#;
         assert!(cmd.chars().count() > 60);
         let line = format!(
@@ -14601,8 +13843,6 @@ mod tests {
         assert!(!result.contains('…'), "result = {result}");
     }
 
-    // ── shorten_path ──
-
     #[test]
     fn shorten_path_multiple_components() {
         assert_eq!(
@@ -14625,8 +13865,6 @@ mod tests {
     fn shorten_path_deeply_nested() {
         assert_eq!(shorten_path("/a/b/c/d/e/f.rs"), "e/f.rs");
     }
-
-    // ── textarea comment system ──
 
     #[test]
     fn comment_text_empty_textarea() {
@@ -14707,8 +13945,6 @@ mod tests {
         assert_eq!(app.tab().comment_text(), "");
     }
 
-    // ── reorder_tabs ──
-
     /// Build an `App` with `n` distinct tabs so we can assert on order/active.
     /// Each tab gets a unique repo_root marker we can read back after reorder.
     fn make_app_with_n_tabs(n: usize) -> App {
@@ -14732,7 +13968,6 @@ mod tests {
         app.active_tab = 0;
         assert!(app.reorder_tabs(0, 2));
         assert_eq!(tab_roots(&app), vec!["tab1", "tab2", "tab0"]);
-        // Active followed the moved tab.
         assert_eq!(app.active_tab, 2);
     }
 
@@ -14747,8 +13982,6 @@ mod tests {
 
     #[test]
     fn reorder_tabs_shifts_active_when_other_tab_moves_past_it() {
-        // Active is tab1 (idx 1). Move tab0 → idx 2. tab1 should still be active
-        // but its index shifts down to 0.
         let mut app = make_app_with_n_tabs(3);
         app.active_tab = 1;
         assert!(app.reorder_tabs(0, 2));
@@ -14758,7 +13991,6 @@ mod tests {
 
     #[test]
     fn reorder_tabs_shifts_active_when_other_tab_moves_back_past_it() {
-        // Active is tab1 (idx 1). Move tab2 → idx 0. tab1 stays active at idx 2.
         let mut app = make_app_with_n_tabs(3);
         app.active_tab = 1;
         assert!(app.reorder_tabs(2, 0));
@@ -14782,8 +14014,6 @@ mod tests {
         assert!(!app.reorder_tabs(0, 5));
         assert_eq!(tab_roots(&app), vec!["tab0", "tab1", "tab2"]);
     }
-
-    // ── reviewed by path (History mode) ──
 
     fn test_diff_file(path: &str) -> crate::git::DiffFile {
         use crate::git::{DiffFile, FileStatus};
@@ -14809,7 +14039,7 @@ mod tests {
             test_diff_file("a.ts"),
             test_diff_file("a.test.ts"),
             test_diff_file("b.ts"),
-            test_diff_file("c.ts"), // unassigned → "Other changes"
+            test_diff_file("c.ts"),
         ]);
 
         tab.ai.tour = Some(ErTour {
@@ -14850,12 +14080,10 @@ mod tests {
         tab.rebuild_tour_state();
         let tour = tab.tour.as_ref().expect("tour state built");
 
-        // a.test.ts is nested directly after a.ts, then b.ts, then the Other file.
         let order: Vec<&str> = tour.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(order, vec!["a.ts", "a.test.ts", "b.ts", "c.ts"]);
         assert_eq!(tour.file_is_related, vec![false, true, false, false]);
 
-        // The test file lives in the same pillar as its source, not "Other changes".
         let p1 = tour.pillar_of_file(0);
         assert_eq!(
             p1,
@@ -14863,7 +14091,6 @@ mod tests {
             "related file shares parent's pillar"
         );
         assert_ne!(p1, tour.pillar_of_file(3), "c.ts falls into Other changes");
-        // Two pillars: "Core" + "Other changes".
         assert_eq!(tour.pillars.len(), 2);
     }
 
@@ -14874,7 +14101,6 @@ mod tests {
     fn rebuild_tour_state_drops_related_when_primary_absent() {
         use crate::ai::{ErTour, TourFile, TourPillar, TourRelatedFile};
 
-        // Only the test file is in the diff; its primary `a.ts` is unchanged/absent.
         let mut tab = make_test_tab(vec![test_diff_file("a.test.ts")]);
         tab.ai.tour = Some(ErTour {
             version: 1,
@@ -14906,7 +14132,6 @@ mod tests {
         tab.rebuild_tour_state();
         let tour = tab.tour.as_ref().expect("tour state built");
 
-        // a.test.ts is the only row, rendered standalone (not a nested child).
         assert_eq!(
             tour.files
                 .iter()
@@ -14915,7 +14140,6 @@ mod tests {
             vec!["a.test.ts"]
         );
         assert_eq!(tour.file_is_related, vec![false]);
-        // The "Core" pillar has no in-diff files, so only "Other changes" shows.
         assert_eq!(tour.pillars.len(), 1);
         assert_eq!(tour.pillars[0].id, "__other__");
     }
@@ -14958,7 +14182,6 @@ mod tests {
         assert_eq!(tab.active_diff_files().len(), 2);
         assert_eq!(tab.active_diff_files()[1].path, "commit-b.rs");
 
-        // Old index-based lookup would use tab.files[1] (missing / wrong path).
         assert!(tab.files.get(1).is_none());
 
         let path = "commit-b.rs";
@@ -15047,8 +14270,6 @@ mod tests {
         );
     }
 
-    // ── local PR commit refresh decision (the seam shared with the remote path) ──
-
     /// A non-empty fetch (the synced commit list) replaces the existing one —
     /// this is the wiring the local `refetch_and_refresh_diff` branch relies on.
     #[test]
@@ -15084,8 +14305,6 @@ mod tests {
         assert_eq!(existing.len(), 3);
         assert_eq!(existing[0].subject, "old 0");
     }
-
-    // ── stale-pill seeding for a diff rebuilt without a fetch ──
 
     /// A tab that rebuilds its diff from the local PR ref *without* fetching
     /// must record the oid it built against. `compute_oid_staleness` refuses to
@@ -15163,8 +14382,6 @@ mod tests {
         );
     }
 
-    // ── visible_modes / PrDiff wiring ──
-
     /// A remote tab (remote_repo set) exposes only [PrDiff] — no working-tree views.
     #[test]
     fn visible_modes_remote_tab_returns_only_pr_diff() {
@@ -15226,7 +14443,6 @@ mod tests {
     fn visible_modes_local_pr_tab_not_checked_out_returns_only_pr_diff() {
         let mut tab = make_test_tab(vec![]);
         tab.pr_number = Some(7);
-        // local_branch_checkout_root stays None (not checked out).
         let config = ErConfig::default();
         assert_eq!(tab.visible_modes(&config), vec![DiffMode::PrDiff]);
     }
@@ -15247,9 +14463,6 @@ mod tests {
     #[test]
     fn visible_modes_live_local_checkout_keeps_unstaged_staged_after_enter_pr_diff() {
         let mut tab = make_test_tab(vec![]);
-        // Simulate a working-tree tab: local_branch_view is None → read_only = false.
-        // Set pr_number + pr_head_ref as enter_pr_diff would, plus the checkout
-        // root the desktop active-branch watcher attaches for a live checkout.
         tab.pr_number = Some(42);
         tab.pr_head_ref = Some("refs/er/pr/42/head".into());
         tab.local_branch_checkout_root = Some("/tmp/test".into());
@@ -15268,14 +14481,6 @@ mod tests {
             "PrDiff must also be present"
         );
     }
-
-    // ── fetch_pr_diff_for_review routing (checked-out PR tab) ──
-    //
-    // These assert the *routing decision* (skip → working tree vs. use →
-    // parity diff), not the gh call itself. The skip cases return `None`
-    // (no shell-out); the non-skip cases return `Some(_)` whose inner
-    // `Result` would shell out to `gh pr diff`, so we only assert `is_some`
-    // for those without evaluating the inner Result.
 
     /// A checked-out PR tab in Branch/Unstaged/Staged mode must skip the PR
     /// parity diff and fall through to the working-tree path (`None`).
@@ -15316,7 +14521,6 @@ mod tests {
         let mut tab = make_test_tab(vec![]);
         tab.mode = DiffMode::Branch;
         tab.pr_number = Some(42);
-        // local_branch_checkout_root stays None.
         assert!(
             tab.fetch_pr_diff_for_review("branch").is_some(),
             "non-checked-out PR tab in Branch must use the parity diff (Some)"
@@ -15358,35 +14562,28 @@ mod tests {
     fn tour_context_follows_view() {
         let mut tab = make_test_tab(vec![]);
 
-        // Local branch diff → branch-scoped tour.
         tab.mode = DiffMode::Branch;
         assert!(!tab.tour_context_is_pr());
 
-        // PR diff → PR-scoped tour. Entering the Guide from here must keep it
-        // attached to the PR (the bug: it flipped to the local branch).
         tab.mode = DiffMode::PrDiff;
         assert!(tab.tour_context_is_pr());
 
-        // Tour mode follows the originating view via tour_is_pr.
         tab.mode = DiffMode::Tour;
         tab.tour_is_pr = false;
         assert!(!tab.tour_context_is_pr());
         tab.tour_is_pr = true;
         assert!(tab.tour_context_is_pr());
 
-        // Working-tree scopes are always branch-scoped, regardless of tour_is_pr.
         for m in [DiffMode::Unstaged, DiffMode::Staged, DiffMode::History] {
             tab.mode = m;
             assert!(!tab.tour_context_is_pr(), "{m:?} must be branch-scoped");
         }
 
-        // Remote PR tabs are always PR-scoped.
         let mut remote = make_test_tab(vec![]);
         remote.remote_repo = Some("owner/repo".into());
         remote.mode = DiffMode::PrDiff;
         assert!(remote.tour_context_is_pr());
 
-        // Local PR tabs store a GitHub slug; Branch stays branch-scoped.
         let mut local_pr = make_test_tab(vec![]);
         local_pr.remote_repo = Some("owner/repo".into());
         local_pr.local_branch_view = Some("feat/x".into());
@@ -15423,8 +14620,6 @@ mod tests {
         tab.mode = DiffMode::PrDiff;
         assert!(tab.tour_bucket_er_dir().unwrap().contains("prs/pr-42"));
 
-        // Guide opened from the PR view (Tour mode + tour_is_pr) must target the PR
-        // bucket — the regenerate write/read mismatch this guards against.
         tab.mode = DiffMode::Tour;
         tab.tour_is_pr = true;
         assert!(
@@ -15468,7 +14663,6 @@ mod tests {
         let repo = tempfile::TempDir::new().unwrap();
         let mut tab = local_pr_tab_with_remote(repo.path(), 42);
 
-        // PR Diff → managed PR bucket.
         tab.mode = DiffMode::PrDiff;
         tab.apply_managed_root();
         let pr_dir = tab.er_dir();
@@ -15477,7 +14671,6 @@ mod tests {
             "PR Diff must use PR bucket: {pr_dir}"
         );
 
-        // Entering Tour from PR Diff: tour_is_pr + mode change must not move storage.
         let prev_bucket = tab.review_bucket();
         tab.tour_is_pr = true;
         tab.mode = DiffMode::Tour;
@@ -15494,7 +14687,6 @@ mod tests {
             "Tour from PR Diff must keep the same PR er_dir"
         );
 
-        // Local Branch → branch view-bucket.
         tab.mode = DiffMode::Branch;
         tab.tour_is_pr = false;
         tab.apply_managed_root();
@@ -15504,7 +14696,6 @@ mod tests {
             "Branch mode must use branch view-bucket: {branch_dir}"
         );
 
-        // Entering Tour from Local Branch stays on the branch bucket.
         let prev_bucket = tab.review_bucket();
         tab.tour_is_pr = false;
         tab.mode = DiffMode::Tour;
@@ -15527,14 +14718,12 @@ mod tests {
     #[test]
     fn tour_stale_for_branch_uses_branch_hash() {
         let branch_hash = "b".repeat(64);
-        let unstaged_hash = "u".repeat(64); // a full SHA-256 of a *different* diff
+        let unstaged_hash = "u".repeat(64);
 
-        // Fresh branch tour, viewed in a mode whose diff_hash != branch_hash.
         assert!(
             !tour_stale_for(&branch_hash, false, &unstaged_hash, &branch_hash, false),
             "fresh branch tour must not read stale when diff_hash is another scope"
         );
-        // Genuinely stale branch tour.
         assert!(tour_stale_for(
             "old",
             false,
@@ -15543,7 +14732,6 @@ mod tests {
             false
         ));
 
-        // PR context: baseline against diff_hash (the PR diff) when it's SHA-256.
         let pr_hash = "p".repeat(64);
         assert!(!tour_stale_for(
             &pr_hash,
@@ -15554,7 +14742,6 @@ mod tests {
         ));
         assert!(tour_stale_for("old", true, &pr_hash, &branch_hash, false));
 
-        // PR context, fast-hash refresh (len != 64) → keep previous value.
         assert!(tour_stale_for(
             &pr_hash,
             true,
@@ -15577,7 +14764,6 @@ mod tests {
     fn set_mode_tour_records_origin_view() {
         let mut tab = make_test_tab(vec![]);
 
-        // From PR Diff → Tour is PR-scoped (and uses the PR review bucket).
         tab.mode = DiffMode::PrDiff;
         tab.pr_number = Some(1);
         tab.tour_is_pr = false;
@@ -15588,7 +14774,6 @@ mod tests {
         );
         assert_eq!(tab.review_bucket(), ReviewBucket::Pr);
 
-        // From the local branch → Tour is branch-scoped.
         tab.mode = DiffMode::Branch;
         tab.set_mode(DiffMode::Tour);
         assert!(
@@ -15620,8 +14805,6 @@ mod tests {
         assert!(!tab.pr_refs_fetched);
     }
 
-    // ── view-bucket storage integration ──
-
     /// Reviewed entries must be isolated per view bucket on disk.
     ///
     /// Sequence:
@@ -15643,18 +14826,14 @@ mod tests {
         tab.repo_root = "/home/user/my-project".to_string();
         tab.current_branch = "main".to_string();
         tab.mode = DiffMode::Branch;
-        // Point er_root at the Branch view-bucket under our TempDir.
         tab.apply_managed_root();
 
-        // Write "a.rs" as reviewed in the Branch bucket.
         tab.reviewed
             .insert("a.rs".to_string(), "hash-branch".to_string());
         tab.save_reviewed_files().unwrap();
 
-        // --- Switch to Unstaged bucket ---
         tab.reviewed.clear();
         tab.mode = DiffMode::Unstaged;
-        // sync_managed_storage: apply_managed_root (re-routes to unstaged dir) + reload.
         tab.sync_managed_storage();
 
         assert!(
@@ -15662,7 +14841,6 @@ mod tests {
             "a.rs must NOT be reviewed in the Unstaged bucket (was only saved in Branch)"
         );
 
-        // --- Switch back to Branch bucket ---
         tab.mode = DiffMode::Branch;
         tab.sync_managed_storage();
 
@@ -15690,31 +14868,22 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         std::env::set_var("ER_STORAGE_ROOT", tmp.path());
 
-        // The slug that apply_managed_root() produces for a remote tab is:
-        //   slug_branch(&remote_repo.to_lowercase())
-        // where remote_repo comes from the GitHub URL owner/repo string.
         let remote_slug = crate::storage::slug_branch(&"Acme/My-Repo".to_lowercase());
 
-        // A local clone tab routes via canonical_owner_repo_slug(repo_root), which
-        // internally does: slug_branch(&format!("{}/{}", owner, repo).to_lowercase()).
-        // Simulate that — same expression, known-good values from URL parsing.
         let clone_slug = crate::storage::slug_branch(&"acme/my-repo".to_lowercase());
 
-        // Both must resolve to the same slug so they share the same pr-bucket dir.
         assert_eq!(
             remote_slug, clone_slug,
             "remote slug and clone slug must match so the PR bucket is shared"
         );
         assert_eq!(remote_slug, "acme-my-repo", "canonical PR bucket slug");
 
-        // Mixed-case variant must also converge.
         let mixed_slug = crate::storage::slug_branch(&"acme/my-repo".to_lowercase());
         assert_eq!(
             remote_slug, mixed_slug,
             "lowercase PR URL must resolve to the same bucket"
         );
 
-        // The actual directory paths must be identical.
         let dir_from_remote = crate::storage::pr_bucket_dir(&remote_slug, 42);
         let dir_from_clone = crate::storage::pr_bucket_dir(&clone_slug, 42);
         assert_eq!(
@@ -15837,7 +15006,6 @@ mod tests {
         let er_dir = std::path::PathBuf::from(tab.er_dir());
         std::fs::create_dir_all(&er_dir).unwrap();
 
-        // Baseline sidecar + reload: last_ai_check = its mtime.
         std::fs::write(er_dir.join("questions.json"), "[]").unwrap();
         tab.reload_ai_state();
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -15846,16 +15014,12 @@ mod tests {
             "no newer files — mtime comparison alone must not reload"
         );
 
-        // Agent writes its output after the last check (completion path no
-        // longer resets last_ai_check to None — the newer mtime must fire the
-        // reload on its own).
         std::fs::write(er_dir.join("review.json"), r#"{"head_branch":"feature"}"#).unwrap();
         assert!(
             tab.check_ai_files_changed(),
             "newer sidecar must fire the reload without a forced reset"
         );
 
-        // And the state settles again after reload.
         tab.reload_ai_state();
         assert!(
             !tab.check_ai_files_changed(),
@@ -15997,8 +15161,6 @@ mod tests {
         std::env::remove_var("ER_STORAGE_ROOT");
     }
 
-    // ── tour split (branch-scoped, hidden from PR Diff) ──
-
     /// The guided tour walks the branch diff, so for a local PR tab it must live in
     /// the per-branch "branch" view bucket — NOT the PR bucket — keeping it split
     /// from the PR Diff view.
@@ -16103,12 +15265,10 @@ mod tests {
         let repo = tempfile::TempDir::new().unwrap();
         let mut tab = local_pr_tab_with_remote(repo.path(), 99);
 
-        // Branch tour (branch bucket), generated against diff hash "h".
         tab.mode = DiffMode::Branch;
         tab.apply_managed_root();
         write_tour_json(&tab.er_dir(), "h", "Branch tour");
 
-        // PR Diff view, identical diff (same hash) → reuse the branch tour.
         tab.mode = DiffMode::PrDiff;
         tab.apply_managed_root();
         tab.branch_diff_hash = "h".to_string();
@@ -16208,7 +15368,6 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         std::env::set_var("ER_STORAGE_ROOT", tmp.path());
         let repo = tempfile::TempDir::new().unwrap();
-        // Git repo with NO origin remote → canonical_owner_repo_slug returns None.
         run_git_for_history_test(repo.path(), &["init", "-q"]);
 
         let mut tab = TabState::new_for_test(vec![]);
@@ -16218,7 +15377,6 @@ mod tests {
         tab.pr_number = Some(7);
         tab.remote_repo = None;
         tab.mode = DiffMode::PrDiff;
-        // Sentinel: a clearly-wrong previous er_root that must be replaced.
         tab.er_root = ErRoot::RepoLocal("/sentinel".to_string());
         tab.apply_managed_root();
 
@@ -16274,8 +15432,6 @@ mod tests {
         std::env::remove_var("ER_STORAGE_ROOT");
     }
 
-    // ── GitHub comments shared (PR-scoped) across views ──
-
     /// Without a PR, github-comments resolves to the active bucket (no PR bucket).
     #[test]
     fn github_comments_dir_without_pr_uses_active_bucket() {
@@ -16307,7 +15463,6 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         std::env::set_var("ER_STORAGE_ROOT", tmp.path());
 
-        // Real git repo with a GitHub origin so canonical_owner_repo_slug resolves.
         let repo = tempfile::TempDir::new().unwrap();
         let root = repo.path();
         run_git_for_history_test(root, &["init", "-q"]);
@@ -16355,7 +15510,6 @@ mod tests {
         )
         .unwrap();
 
-        // Branch view: github comments load from the PR bucket (shared).
         tab.reload_ai_state();
         let gc_branch = tab
             .ai
@@ -16365,7 +15519,6 @@ mod tests {
         assert_eq!(gc_branch.comments.len(), 1);
         assert_eq!(gc_branch.comments[0].id, "gc-1");
 
-        // PR Diff view: same github comments (active bucket IS the PR bucket).
         tab.mode = DiffMode::PrDiff;
         tab.apply_managed_root();
         tab.reload_ai_state();
@@ -16410,7 +15563,6 @@ mod tests {
         tab.remote_repo = Some("owner/repo".to_string());
         tab.pr_number = Some(42);
         tab.mode = DiffMode::PrDiff;
-        // Route er_root to the PR bucket under the TempDir.
         tab.apply_managed_root();
 
         tab.reviewed
@@ -16475,15 +15627,8 @@ mod tests {
         assert!(!experts.join("security.json").exists());
     }
 
-    // ── Notifications ──
-    //
-    // `seq` is process-wide, so these assert ordering rather than exact values:
-    // tests run in parallel and share the counter.
-
     #[test]
     fn a_repeated_notification_still_gets_a_fresh_seq() {
-        // The desktop dedupes on `seq` and never sees the field cleared, so a
-        // repeated message that reused a number would be swallowed silently.
         let mut app = App::new_for_test(vec![]);
 
         app.notify("review started...");
@@ -16502,8 +15647,6 @@ mod tests {
 
     #[test]
     fn clearing_a_notification_does_not_rewind_the_seq() {
-        // The TUI clears on its dwell timer. A UI still holding the cleared
-        // seq must not treat the next message as one it has already shown.
         let mut app = App::new_for_test(vec![]);
 
         app.notify("models updated");
@@ -16544,7 +15687,6 @@ mod tests {
         assert_eq!(root, StackSource::Checkout("tab0".into()));
         assert_ne!(app.tabs[0].stack.request_seq, 0);
 
-        // A superseded/orphaned id must not be cached.
         app.apply_stack_result(idx, seq + 1, StackInfo::Unavailable("stale".into()));
         assert!(app.tabs[0].stack.info.is_none());
         assert_ne!(
@@ -16552,7 +15694,6 @@ mod tests {
             "the real lookup is still pending"
         );
 
-        // The matching id lands and clears the pending flags.
         app.apply_stack_result(idx, seq, StackInfo::Unavailable("not in a stack".into()));
         assert_eq!(
             app.tabs[0].stack.info,
@@ -16571,11 +15712,8 @@ mod tests {
         let (idx, _root, seq) = app.take_stack_load_request().expect("claim pending lookup");
         assert_eq!(idx, 1);
 
-        // The requesting tab moves to the front while the lookup is in flight.
         assert!(app.reorder_tabs(1, 0));
 
-        // The result still lands on the tab that asked for it, not on whatever
-        // tab now sits at the original index.
         app.apply_stack_result(idx, seq, StackInfo::Unavailable("not in a stack".into()));
         assert_eq!(
             app.tabs[0].stack.info,
@@ -16596,25 +15734,20 @@ mod tests {
 
         app.close_tab_at(idx);
         assert_eq!(app.tabs.len(), 1);
-        // Doesn't panic and caches nothing: the requester is gone.
         app.apply_stack_result(idx, seq, StackInfo::Unavailable("gone".into()));
         assert!(app.tabs.iter().all(|t| t.stack.info.is_none()));
     }
 
     #[test]
     fn local_checkout_root_only_resolves_the_viewed_branch() {
-        // A plain working/branch tab runs in its own repo root.
         let mut working = TabState::new_for_test(vec![]);
         working.repo_root = "/repo".into();
         assert_eq!(working.local_checkout_root(), Some("/repo"));
 
-        // A remote-PR tab has no local checkout at all.
         let mut remote = TabState::new_for_test(vec![]);
         remote.remote_repo = Some("o/r".into());
         assert_eq!(remote.local_checkout_root(), None);
 
-        // A local PR/branch view's `current_branch` is the PR head, *not* the
-        // checkout — so without a checkout root there is nothing safe to run in.
         let mut pr = TabState::new_for_test(vec![]);
         pr.repo_root = "/repo".into();
         pr.remote_repo = Some("o/r".into());
@@ -16622,7 +15755,6 @@ mod tests {
         pr.current_branch = "feat/pr-head".into();
         assert_eq!(pr.local_checkout_root(), None);
 
-        // Unless the head is checked out in a worktree.
         pr.local_branch_checkout_root = Some("/wt".into());
         assert_eq!(pr.local_checkout_root(), Some("/wt"));
     }
@@ -16641,8 +15773,6 @@ mod tests {
         assert!(!app.tabs[0].stack.loading);
         assert!(app.take_stack_load_request().is_none());
 
-        // Once the branch is checked out, the lookup is eligible and runs in
-        // that checkout (a linked worktree), not the tab's repo root.
         app.tab_mut().local_branch_checkout_root = Some("/wt".into());
         app.request_stack_load();
         assert!(app.tabs[0].stack.loading);
@@ -16653,9 +15783,6 @@ mod tests {
 
     #[test]
     fn stack_lookup_waits_for_a_pr_tabs_head_branch() {
-        // Opening the hub on a remote PR tab before its details (and so its
-        // head branch) have landed: the lookup stays requested instead of the
-        // section reading "not checked out", and runs once the head is known.
         let mut app = make_app_with_n_tabs(1);
         let tab = app.tab_mut();
         tab.remote_repo = Some("o/r".into());
@@ -16682,13 +15809,11 @@ mod tests {
     fn pr_tab_without_a_checkout_reads_the_stack_from_its_pr_chain() {
         use crate::gh_stack::StackSource;
 
-        // A remote PR tab (the reported case: `discovery#1512 [remote]`).
         let mut app = make_app_with_n_tabs(1);
         let tab = app.tab_mut();
         tab.remote_repo = Some("o/r".into());
         tab.pr_number = Some(1512);
         tab.local_branch_view = Some(crate::storage::pr_placeholder_branch(1512));
-        // The placeholder is not a head branch: nothing to look up yet.
         assert_eq!(tab.stack_source(), None);
 
         tab.local_branch_view = Some("plate-designer".into());
@@ -16704,7 +15829,6 @@ mod tests {
             }
         );
 
-        // A checkout, when there is one, still wins.
         app.tabs[0].local_branch_checkout_root = Some("/wt".into());
         assert_eq!(
             app.tabs[0].stack_source(),
@@ -16728,15 +15852,11 @@ mod tests {
         tab.sync_managed_storage();
         tab.stack.info = Some(StackInfo::Unavailable("not in a stack".into()));
 
-        // `gh stack view` reads the checked-out branch, so a cached lookup
-        // describes the branch we just left.
         tab.apply_checkout_branch_storage_change("feat/b").unwrap();
 
         assert_eq!(tab.current_branch, "feat/b");
         assert!(tab.stack.info.is_none());
     }
-
-    // ── placeholder tab (no repo at launch) ──
 
     fn with_storage_root<T>(f: impl FnOnce() -> T) -> T {
         let _guard = crate::storage::STORAGE_TEST_ENV_LOCK

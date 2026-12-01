@@ -297,7 +297,6 @@ mod tests {
                     .values()
                     .any(|task| task.task.kind == TOUR_TASK_KIND)
         );
-        // A queued or running tour must not hold the flow's lease open.
         assert!(app.release_review_flow_lease(&lease).is_ok());
     }
 
