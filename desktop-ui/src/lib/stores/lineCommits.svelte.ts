@@ -27,11 +27,7 @@ function get(path: string, cacheKey: string): LineCommits | null {
 }
 
 function request(path: string, cacheKey: string, fetcher = fetchLineCommits): void {
-  // Called from the diff view's window effect: reading `results` here must not
-  // make that effect depend on the map this request is about to write.
   untrack(() => {
-    // Recorded before the early returns: a file that changes and changes back
-    // must move `latest` back too, or the reply for the abandoned key wins.
     latest.set(path, cacheKey);
     if (get(path, cacheKey)) return;
     const key = `${path}\0${cacheKey}`;
@@ -42,7 +38,6 @@ function request(path: string, cacheKey: string, fetcher = fetchLineCommits): vo
       (reply) => {
         if (gen !== generation) return;
         if (latest.get(path) !== cacheKey) {
-          // Superseded, not failed: the file may come back to this content.
           asked.delete(key);
           return;
         }

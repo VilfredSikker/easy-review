@@ -1,9 +1,3 @@
-// The review page (Overview / Tour / Diff) is shell state, not a diff mode:
-// Overview is a frontend-only page, and Tour and Diff are the engine's own
-// `DiffMode::Tour` and the mode it returns to. Keeping Overview out of the
-// engine's mode set is what ADR 0006 asks for, so this module translates a page
-// into a main view plus, at most, one `set_mode`.
-
 import type { AppSnapshot, TabSummary } from "../types";
 import type { MainViewMode } from "./app.svelte";
 

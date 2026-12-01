@@ -55,8 +55,6 @@ describe("SLOW_COMMANDS", () => {
   });
 
   it("keeps review-flow controls and lazy per-file reads off the switching overlay", () => {
-    // Neither switches the view: the flow runs in the background and reports
-    // through the jobs popover, and line_commits fills in one file's markers.
     const block = src.slice(src.indexOf("const SLOW_COMMANDS"), src.indexOf("const VOID_COMMANDS"));
     for (const command of [
       "start_review_flow",
@@ -70,8 +68,6 @@ describe("SLOW_COMMANDS", () => {
   });
 
   it("keeps pending-review commands off the overlay and out of the optimistic writer", () => {
-    // Each is a GitHub round trip that can be refused, and none switches the
-    // view: they neither paint ahead nor cover the window while they run.
     const block = src.slice(src.indexOf("const SLOW_COMMANDS"), src.indexOf("function timingSegmentMs"));
     const optimistic = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "..", "optimisticLocal.ts"),
@@ -96,7 +92,6 @@ describe("SLOW_COMMANDS", () => {
     expect(src).toContain("rollbackOptimisticOp(originSnap, op);");
     expect(src).toContain("this.snapshot !== originSnap");
     expect(src).toContain("this.keepOptimisticOps();");
-    // A blocked paint explains itself instead of silently dropping the click.
     expect(src).toContain("if (global ? this.switching : !this.canPaintOptimistic()) {");
     expect(src).toContain("this.explainPaintBlocked(command);");
     expect(src).toContain("!this.pendingTabSwitch && !this.switching");
@@ -114,8 +109,6 @@ describe("SLOW_COMMANDS", () => {
     expect(fn).toContain("this.snapshotGeneration += 1;");
     expect(fn).toContain("this.keepOptimisticOps();");
     expect(fn).not.toContain("ingestCommandSnapshot");
-    // cmdReviewed's own chrome merge takes inbox/projects from the backend, so it
-    // must reapply in-flight global ops too.
     const reviewed = src.slice(
       src.indexOf("private async cmdReviewed("),
       src.indexOf("async cmd(command: string"),
@@ -211,7 +204,6 @@ describe("optimistic local-write call sites", () => {
     const clearIdx = composer.indexOf("diffSel.clear();");
     expect(cmdIdx).toBeGreaterThan(-1);
     expect(clearIdx).toBeGreaterThan(cmdIdx);
-    // A GitHub comment is not painted ahead, so its draft waits for GitHub.
     const postFn = composer.slice(
       composer.indexOf("async function postToGithub"),
       composer.indexOf("function submitPrimary"),
@@ -228,7 +220,6 @@ describe("optimistic local-write call sites", () => {
     expect(replyFn.indexOf('void app.cmd("reply_to_thread"')).toBeLessThan(
       replyFn.indexOf('replyText = "";'),
     );
-    // Deleting guards before it consumes the two-step confirm click.
     const deleteFn = thread.slice(
       thread.indexOf("function deleteThread"),
       thread.indexOf("function deleteReply"),
@@ -285,7 +276,6 @@ describe("panel chrome is local-first", () => {
   });
 
   it("command palette toggles all three chrome panels through togglePanel", () => {
-    // The View & Layout menu is built in commandPaletteMenus.ts.
     const palette = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "..", "commandPaletteMenus.ts"),
       "utf8",

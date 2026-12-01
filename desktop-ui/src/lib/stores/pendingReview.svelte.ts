@@ -109,7 +109,6 @@ class PendingReviewStore {
       void app.cmd("pull_github_comments", { force: true });
       return true;
     } catch {
-      // app.cmd already raised the error toast.
       return false;
     } finally {
       this.busy = false;
@@ -141,7 +140,6 @@ class PendingReviewStore {
         { throwOnError: true },
       );
     } catch {
-      // The popover stays open with the draft; app.cmd raised the toast.
       return;
     } finally {
       this.busy = false;

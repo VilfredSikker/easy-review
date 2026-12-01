@@ -133,7 +133,6 @@ describe("ReviewPageMemory", () => {
   it("restores the page a visited tab was left on", () => {
     const m = new ReviewPageMemory();
     m.follow("a", "overview");
-    // Reader moves to Diff on a, then opens b and leaves it on Overview.
     expect(m.follow("b", "diff")).toBe("overview");
     expect(m.follow("a", "overview")).toBe("diff");
     expect(m.follow("b", "diff")).toBe("overview");
@@ -143,7 +142,6 @@ describe("ReviewPageMemory", () => {
     const m = new ReviewPageMemory();
     m.follow("a", "overview");
     expect(m.follow("b", "overview")).toBeNull();
-    // Reader switches b to Diff, then goes back to a and returns to b.
     expect(m.follow("a", "diff")).toBe("overview");
     expect(m.follow("b", "overview")).toBe("diff");
   });

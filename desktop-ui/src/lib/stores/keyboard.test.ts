@@ -1,8 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
-// Characterisation of the global keydown handler: which action each key
-// reaches, in precedence order, and whether it calls preventDefault.
-
 const calls: string[] = [];
 const log = (name: string) => () => {
   calls.push(name);
@@ -116,8 +113,6 @@ mock.module("./commandPalette.svelte", () => ({
 mock.module("$lib/stores/fileTreeCollapse.svelte", () => ({
   fileTreeCollapse: { collapsed: new Set<string>() },
 }));
-// Spied, not module-mocked: bun keeps a module mock for the whole run, which
-// left diffNav.test.ts holding this stub. Spies are restored in afterAll.
 const { diffNav } = await import("$lib/stores/diffNav.svelte");
 spyOn(diffNav, "scrollToFile").mockImplementation(async (p: string) => {
   calls.push(`diffNav.scrollToFile:${p}`);
@@ -126,7 +121,6 @@ spyOn(diffNav, "scrollToNextPillar").mockImplementation(() => {
   calls.push("diffNav.scrollToNextPillar");
   return true;
 });
-// The Tour has drawn only a.ts, so j there stays put where the tree would move on.
 spyOn(diffNav, "drawnFilePaths").mockImplementation(() => ["a.ts"]);
 spyOn(diffNav, "visibleFilePath").mockImplementation(() => visiblePath);
 mock.module("$lib/stores/rightRail.svelte", () => ({ rightRail: { toggle: log("rightRail.toggle") } }));
