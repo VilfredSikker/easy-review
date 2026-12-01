@@ -18,9 +18,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '2026.12.01.6';
+const VERSION = '2026.12.01.7';
 const SELF = (() => { try { return createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 10); } catch { return 'unknown'; } })();
-const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position', 'ipc-wrappers', 'rust-net-calls', 'framework-entries', 'python-reachability', 'recipe-runs', 'generated-dirs', 'framework-conventions'];
+const FEATURES = ['imports', 'processes', 'network', 'files', 'service-sdks', 'tauri-commands', 'tauri-events', 'tests-inline', 'generated-headers', 'entry-points', 'undeclared-modules', 'name-mentions', 'auto-tooling', 'model-validation', 'change', 'script-entries', 'import-meta-glob', 'framework-parts', 'knip-entries', 'tables', 'type-only-refs', 'path-string-entries', 'test-support-names', 'adr-event-names', 'test-feature-gates', 'reexports-by-path', 'run-identity', 'sdk-type-imports', 'rust-local-mods', 'ipc-call-position', 'ipc-wrappers', 'rust-net-calls', 'framework-entries', 'python-reachability', 'recipe-runs', 'generated-dirs', 'framework-conventions', 'deploy-configs'];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
@@ -794,6 +794,7 @@ const pathRefs = []; // [from, to, line]
     if (deps.next) under(/^(src\/)?(app\/(.*\/)?(page|layout|route|loading|error|global-error|not-found|template|default|opengraph-image|twitter-image|icon|apple-icon|sitemap|robots|manifest)\.(tsx?|jsx?|mdx?)|pages\/.+\.(tsx?|jsx?|mdx?)|(middleware|instrumentation(-client)?)\.(ts|js))$/);
     if (deps.nuxt) under(/^(app\.vue|error\.vue|app\.config\.(ts|js)|(pages|layouts|middleware|plugins|server)\/.+)$/);
     if (deps.astro) under(/^src\/(pages\/.+|middleware\.(ts|js)|content\/config\.(ts|js)|content\.config\.(ts|js))$/);
+    if (deps['expo-router']) under(/^(src\/)?app\/.+\.(tsx?|jsx?)$/);
     if (deps['@remix-run/react'] || deps['@remix-run/node'] || deps['@react-router/dev']) under(/^app\/((root|entry\.(server|client))\.(tsx?|jsx?)|routes\/.+\.(tsx?|jsx?|mdx?))$/);
     // Nuxt auto-imports: a component by its tag (<MyButton>, <my-button>), a composable or util by an exported name
     if (deps.nuxt) {
@@ -807,6 +808,22 @@ const pathRefs = []; // [from, to, line]
       for (const [f, i] of files) for (const [to, n, re] of names) { if (to === i) continue; const mm = re.exec(f.text); if (mm) add(i, to, 'import', n + ' (auto-import)', lineAt(lineIndex(f.text), mm.index)); }
     }
   }
+  const tryJs2 = (dir, spec) => { if (!spec || typeof spec !== 'string') return; const i = findFile(path.posix.join(dir, spec.replace(/^\.\//, ''))); if (i != null) entries.add(i); };
+  // Serverless and edge configs name their handlers: serverless.yml `handler: src/x.handler`, an AWS SAM template's
+  // CodeUri + Handler, wrangler.toml `main`, Vercel's api/ folder, Netlify's functions folder
+  const handlerFile = (dir, h) => { const stem = h.replace(/\.[A-Za-z_$][\w$]*$/, ''); for (const ext of ['.ts', '.js', '.mjs', '.cjs', '.py', '']) { const i = fileSet.get(path.posix.normalize(path.posix.join(dir, stem + ext))); if (i != null) return i; } return null; };
+  for (const p of all.filter((x) => /(^|\/)serverless\.ya?ml$/.test(x) && !SKIP.test(x))) for (const m of (read(p) || '').matchAll(/^\s*handler:\s*["']?([\w./-]+)["']?\s*$/gm)) { const i = handlerFile(dirOf(p), m[1]); if (i != null) entries.add(i); }
+  for (const p of all.filter((x) => /(^|\/)(template|samconfig)[\w.-]*\.ya?ml$/.test(x) && !SKIP.test(x))) { const t = read(p) || ''; if (!/AWS::Serverless::Function/.test(t)) continue; for (const blk of t.split(/AWS::Serverless::Function/).slice(1)) { const cu = (/CodeUri:\s*["']?([\w./-]+)/.exec(blk) || [])[1] || '', h = (/Handler:\s*["']?([\w./-]+)/.exec(blk) || [])[1]; if (h) { const i = handlerFile(path.posix.join(dirOf(p), cu), h); if (i != null) entries.add(i); } } }
+  for (const p of all.filter((x) => /(^|\/)wrangler\.(toml|jsonc?)$/.test(x) && !SKIP.test(x))) { const m = /["']?main["']?\s*[=:]\s*["']([^"']+)["']/.exec(read(p) || ''); if (m) tryJs2(dirOf(p), m[1]); }
+  for (const p of all.filter((x) => /(^|\/)vercel\.json$/.test(x) && !SKIP.test(x))) { const base = dirOf(p) ? dirOf(p) + '/' : ''; F.forEach((f, i) => { if (f.lang === 'js' && f.rel.startsWith(base + 'api/') && !RX.test.test(f.rel)) entries.add(i); }); }
+  for (const p of all.filter((x) => /(^|\/)netlify\.toml$/.test(x) && !SKIP.test(x))) { const d2 = (/^\s*directory\s*=\s*["']([^"']+)["']/m.exec(read(p) || '') || [])[1] || 'netlify/functions', base = path.posix.join(dirOf(p), d2) + '/'; F.forEach((f, i) => { if (f.rel.startsWith(base) && !RX.test.test(f.rel)) entries.add(i); }); }
+  // Deno tasks run scripts as package.json scripts do
+  for (const p of all.filter((x) => /(^|\/)deno\.jsonc?$/.test(x) && !SKIP.test(x))) { const j2 = readJson(path.join(ROOT, p)) || {}; for (const cmd of Object.values(j2.tasks || {})) for (const tok of String(cmd).split(/\s+/)) if (/\.(ts|tsx|js|mjs)$/.test(tok)) tryJs2(dirOf(p), tok); if (typeof j2.main === 'string') tryJs2(dirOf(p), j2.main); }
+  // Python: console scripts a pyproject or setup.py declares (`mytool = "pkg.cli:main"`), Celery's autodiscovered tasks.py,
+  // and Alembic's env.py and migration versions under its script_location
+  for (const p of all.filter((x) => /(^|\/)(pyproject\.toml|setup\.py|setup\.cfg)$/.test(x) && !SKIP.test(x))) { const t = read(p) || ''; for (const m of t.matchAll(/["']?[\w.-]+["']?\s*=\s*["']([a-z_][\w.]*):[\w.]+["']|["'][\w.-]+\s*=\s*([a-z_][\w.]*):[\w.]+["']/g)) { const i = resolvePy(m[1] || m[2]); if (i != null) entries.add(i); } }
+  if (all.some((p) => /(^|\/)(pyproject\.toml|requirements[\w.-]*\.txt)$/.test(p) && /\bcelery\b/i.test(read(p) || ''))) F.forEach((f, i) => { if (f.lang === 'python' && /(^|\/)tasks\.py$/.test(f.rel) && !RX.test.test(f.rel)) entries.add(i); });
+  for (const p of all.filter((x) => /(^|\/)alembic\.ini$/.test(x) && !SKIP.test(x))) { const loc = (/^\s*script_location\s*=\s*(\S+)/m.exec(read(p) || '') || [])[1]; if (!loc) continue; const base = path.posix.join(dirOf(p), loc.replace(/^%\(here\)s\/?/, '')) + '/'; F.forEach((f, i) => { if (f.lang === 'python' && f.rel.startsWith(base) && (/\/env\.py$/.test(f.rel) || f.rel.startsWith(base + 'versions/'))) entries.add(i); }); }
   // Django loads each installed app's models, admin and apps modules, its management commands, migrations and template
   // tags by where they sit
   if (all.some((p) => /(^|\/)manage\.py$/.test(p)) || all.some((p) => /(^|\/)(pyproject\.toml|requirements[\w.-]*\.txt)$/.test(p) && /\bdjango\b/i.test(read(p) || ''))) {

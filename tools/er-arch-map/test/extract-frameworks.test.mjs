@@ -87,3 +87,21 @@ test('Astro and Remix: pages, routes, middleware, content config, root and entry
   });
   for (const f of ['app/root.tsx', 'app/entry.server.tsx', 'app/entry.client.tsx', 'app/routes/_index.tsx']) assert.ok(r.live(f), f);
 });
+
+// one fixture per convention: every listed file is live, and `dead` is the one file nothing uses
+const cases = {
+  'Python console scripts': [{ 'pyproject.toml': '[project]\nname = "tool"\n[project.scripts]\nmytool = "tool.cli:main"\n', 'tool/__init__.py': '', 'tool/cli.py': 'from tool.core import run\ndef main(): run()\n', 'tool/core.py': 'def run(): ...\n', 'tool/dead.py': 'x = 1\n' }, ['tool/cli.py', 'tool/core.py'], 'tool/dead.py'],
+  'Celery tasks': [{ 'pyproject.toml': '[project]\nname = "w"\ndependencies = ["celery"]\n', 'billing/__init__.py': '', 'billing/tasks.py': 'def charge(): ...\n', 'billing/dead.py': 'y = 2\n' }, ['billing/tasks.py'], 'billing/dead.py'],
+  'Alembic migrations': [{ 'alembic.ini': '[alembic]\nscript_location = migrations\n', 'migrations/env.py': 'x = 1\n', 'migrations/versions/0001_init.py': 'revision = "0001"\n', 'app/main.py': 'if __name__ == "__main__":\n    pass\n', 'app/dead.py': 'z = 3\n' }, ['migrations/env.py', 'migrations/versions/0001_init.py'], 'app/dead.py'],
+  'serverless.yml and SAM handlers': [{ 'package.json': '{"name":"s"}', 'serverless.yml': 'functions:\n  hello:\n    handler: src/handlers/hello.handler\n', 'template.yaml': 'Resources:\n  Fn:\n    Type: AWS::Serverless::Function\n    Properties:\n      CodeUri: sam/\n      Handler: app.lambdaHandler\n', 'src/handlers/hello.ts': 'export const handler = async () => ({});\n', 'sam/app.js': 'exports.lambdaHandler = async () => ({});\n', 'src/handlers/dead.ts': 'export const d = 1;\n' }, ['src/handlers/hello.ts', 'sam/app.js'], 'src/handlers/dead.ts'],
+  'Cloudflare, Vercel and Netlify functions': [{ 'package.json': '{"name":"c"}', 'wrangler.toml': 'name = "w"\nmain = "worker/index.ts"\n', 'worker/index.ts': 'export default {};\n', 'worker/dead.ts': 'export const d = 1;\n', 'vercel.json': '{}', 'api/hello.ts': 'export default function h(){}\n', 'netlify.toml': '[functions]\ndirectory = "netlify/functions"\n', 'netlify/functions/ping.ts': 'export default async () => 1;\n' }, ['worker/index.ts', 'api/hello.ts', 'netlify/functions/ping.ts'], 'worker/dead.ts'],
+  'Expo Router': [{ 'package.json': '{"name":"e","main":"expo-router/entry","dependencies":{"expo-router":"3"}}', 'app/_layout.tsx': 'export default function L(){return null}\n', 'app/index.tsx': 'export default function I(){return null}\n', 'app/(tabs)/settings.tsx': 'export default function S(){return null}\n', 'components/Dead.tsx': 'export const Dead = () => null;\n' }, ['app/_layout.tsx', 'app/index.tsx', 'app/(tabs)/settings.tsx'], 'components/Dead.tsx'],
+  'Deno tasks': [{ 'deno.json': '{"tasks":{"start":"deno run -A main.ts","jobs":"deno run jobs/nightly.ts"}}', 'main.ts': 'import { a } from "./lib/a.ts";\nconsole.log(a);\n', 'lib/a.ts': 'export const a = 1;\n', 'lib/dead.ts': 'export const d = 1;\n', 'jobs/nightly.ts': 'console.log(1);\n' }, ['main.ts', 'jobs/nightly.ts', 'lib/a.ts'], 'lib/dead.ts'],
+};
+for (const [name, [files, liveFiles, dead]] of Object.entries(cases)) {
+  test(name + ': the files the config or convention runs are live; an unused one is not', () => {
+    const { live } = extract(files);
+    for (const f of liveFiles) assert.ok(live(f), f);
+    assert.ok(!live(dead), dead);
+  });
+}
