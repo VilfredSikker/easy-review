@@ -154,6 +154,19 @@ From checking the ink-booking run against `ib-model/REVIEW.md`:
   query Supabase in 150 places, and the service check said "None reach past it". A path exception inside the pair still
   does not count.
 
+## Added in 2026.12.01.2
+
+From checking an older easy-review commit with its declared model (`er-a`):
+
+- Rust: a module the file declares (`pub mod config;`) is referenced by its bare name, so `pub use config::X` and
+  `config::f()` count. er-engine's `lib.rs` re-exports from `config`, and with the reference missing the map called it
+  a second group that never touches the rest ("Split er-engine along the groups that never touch").
+- Tauri: a command name that is compared (`command === "mark_reviewed"`) or listed in a type union is not a backend
+  call. Both branches of `cmd(x ? "a" : "b")` still are. A name passed to a wrapper (`app.cmd("x")`) still counts
+  against the file that names it.
+- Checked and left alone: the Rust network rule counts any `ureq::`/`reqwest::` path, types included, so evidence lines
+  can land on a type. Every part it named on er-a does send requests (`agent.get(…).call()`).
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
