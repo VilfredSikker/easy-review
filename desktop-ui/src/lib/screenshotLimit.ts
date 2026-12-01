@@ -8,7 +8,7 @@ export const MAX_SCREENSHOT_BYTES = 32_000_000;
 /** The decoded size of a base64 `data:` URL, without decoding it. */
 export function dataUrlBytes(dataUrl: string): number {
   const payload = dataUrl.slice(dataUrl.indexOf(",") + 1).replace(/\s/g, "");
-  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+  const padding = payload.length - payload.replace(/=+$/, "").length;
   return Math.floor((payload.length * 3) / 4) - padding;
 }
 
