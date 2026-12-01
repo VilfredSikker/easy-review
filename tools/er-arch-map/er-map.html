@@ -589,12 +589,14 @@ function patterns(vw) {
   if (V.source.kind === 'declared' && V.id === '' && V.layers.length >= 4) {
     const mid = kids.filter(k => k.layer === 1);
     if (mid.length === 1) {
-      const fronts = kids.filter(k => k.layer === 0 && k.kind !== 'tool').map(k => k.id), fe = inner.filter(i => fronts.includes(i.from) && byId[i.to].kind !== 'external' && i.to !== 'protocol'),
+      const fronts = kids.filter(k => k.layer === 0 && k.kind !== 'tool').map(k => k.id), fe = inner.filter(i => fronts.includes(i.from) && (byId[i.to].kind !== 'external' || isEx(i.cat)) && i.to !== 'protocol'),
         // references a declared allowed list permits (wire types, say) do not reach past the service
         allowedW = i => i.to === mid[0].id || !V.allows ? 0 : i.leaves.filter(l => V.allows(l.a, l.b)).reduce((s, l) => s + l.w, 0);
       // with declared layers, only references that bend or break a declared rule reach past the service; using shared UI or
       // foundation code the layers allow is not going around it
-      const past = i => i.to === mid[0].id ? 0 : !isEx(i.cat) ? 0 : i.w - allowedW(i);
+      // a path exception (the self-update writing its own binary) inside an otherwise bending pair is on record, not around it
+      const sancW = i => i.leaves.filter(l => l.sanc).reduce((s, l) => s + l.w, 0);
+      const past = i => i.to === mid[0].id ? 0 : !isEx(i.cat) ? 0 : Math.max(0, i.w - allowedW(i) - sancW(i));
       const through = sumW(fe.filter(i => i.to === mid[0].id)), all = through + fe.reduce((s, i) => s + past(i), 0), share = all ? through / all : 1;
       out.push({ id: 'service', glyph: 'funnel', name: 'Service layer', st: share >= .9 ? 'holds' : 'partly', ev: `${Math.round(share * 100)}% of what the front ends ask for goes through ${mid[0].name}. ${all - through ? `The other ${(all - through).toLocaleString()} reference${all - through === 1 ? '' : 's'} reach${all - through === 1 ? 'es' : ''} past it.` : 'None reach past it.'}`, nodes: [mid[0].id, ...fronts], keys: fe.map(i => i.key) });
       roles.set(mid[0].id, 'service');

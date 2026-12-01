@@ -112,6 +112,11 @@ test('callers that use lower parts the way the declared layers allow are not off
   assert.deepEqual(fits.filter((id) => id.startsWith('fa:')), []);
 });
 
+test('a front end that reaches an outside system past its declared port goes around the service', async () => {
+  const ev = await inMap(arch({ other: true }), () => patterns(view('', null)).list.find((x) => x.id === 'service').ev);
+  assert.match(ev, /The other 1 reference reaches past it\./);
+});
+
 test('with declared layers and no allowed list, a front end using foundation code does not go around the service', async () => {
   const ev = await inMap(arch({ noAllowed: true }), () => patterns(view('', null)).list.find((x) => x.id === 'service'));
   assert.equal(ev.st, 'holds');
