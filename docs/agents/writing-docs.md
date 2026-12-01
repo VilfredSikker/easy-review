@@ -51,16 +51,40 @@ reference doc that is generated from the code — never in prose an agent reads.
 
 ## Inline comments
 
-The code carries what and how, but the inline comment is the one place in the
-code where a why belongs — and it fails the same way a doc does, for the same
-reason: it is read by someone who was not there when it was written.
+**Code in `crates/` and `desktop-ui/src` has no inline comments and no doc
+comments** (`//`, `///`, `//!`, `/* */`, `/** */`, `<!-- -->`). The code is the
+documentation of what and how. A why that a reader needs goes in an ADR, and the
+module's agent doc or a related ADR cites it by number. ADR 0098 records this
+decision.
 
-**Comment the why, and only when a reader would otherwise get it wrong.** Code
-that already says what it does needs no comment. A reason that is not visible in
-the code is the one thing only a comment can carry.
+A comment fails the same way a doc does, for the same reason: it is read by
+someone who was not there when it was written. It restates code that then
+changes under it, or it cites something the reader cannot reach. `just
+docs-check` verifies every ADR reference resolves, so a citation to an ADR
+cannot rot the way a comment does.
 
-Write nothing a reader cannot resolve. Each of these is meaningful only at the
-moment of writing, and reads as noise from then on:
+If a why does not clear the bar under "Adding an ADR", make the code say it
+instead: a name, a type, a test. If the code cannot say it, it is a decision
+after all, and it gets an ADR.
+
+### What stays
+
+Three kinds of comment stay, because a tool reads them or a lint requires them:
+
+- **Lint and tool directives, with their reason.** `#[expect(lint, reason =
+  …)]`, `// eslint-disable-next-line rule -- why`, `@ts-expect-error`,
+  `svelte-ignore`. The lint gate needs a disable scoped to one site with its
+  reason (ADR 0038), and that reason is the one why that stays beside the code.
+- **`// SAFETY:` notes** on `unsafe` blocks. Clippy's `undocumented_unsafe_blocks`
+  is at deny, so an `unsafe` block without one fails the build.
+- **The filler in an empty block** that ESLint's `no-empty` rejects otherwise.
+  Say in a few words why the block is empty.
+
+### What a remaining comment must not cite
+
+A directive's reason or a `SAFETY` note is still read later by someone holding
+only the code. Write nothing in it that reader cannot resolve. Each of these is
+meaningful only at the moment of writing, and reads as noise from then on:
 
 - **A change reference.** `used to`, `previously`, `was removed for`, `no longer
   X`, `this used to live here`. The diff said it once; the code does not need it
@@ -73,15 +97,14 @@ moment of writing, and reads as noise from then on:
   finished or abandoned; either way it is not the code's job to point at it.
 - **A merge or release event.** `Restored by the release/v0.4.19 merge`.
 
-When a past-looking shape is doing real work — the code is oddly shaped
-*because* something went wrong once — say the failure, not the history. "The
-ensure call must not sit inside the comments gate, or validate silently
-no-ops" is durable. "The ensure call previously sat inside the comments gate"
-is not.
+`just comments-check` rejects most tracker, finding-code, plan and release
+shapes. A change reference has no pattern that tells it apart from a durable
+statement, so it still needs a reader.
 
-When the reasoning is longer than a comment should be, put it in an ADR and cite
-the number. `just docs-check` verifies every ADR reference resolves, so that
-citation cannot rot the way the ones above do.
+When the code is oddly shaped *because* something went wrong once, the ADR says
+the failure, and leaves out the history. "The ensure call must not sit inside
+the comments gate, or validate silently no-ops" is durable. "The ensure call
+previously sat inside the comments gate" is not.
 
 ## Adding an ADR
 
