@@ -204,7 +204,7 @@ pub fn list_repo_pr_artifacts(
 }
 
 /// Test / custom-root variant of [`list_repo_pr_artifacts`].
-pub fn list_repo_pr_artifacts_in_dir(
+fn list_repo_pr_artifacts_in_dir(
     owner: &str,
     repo: &str,
     prs_dir: &Path,
@@ -261,12 +261,7 @@ pub fn summarize_pr_sidecars(owner: &str, repo: &str, number: u64) -> PrSidecarS
 }
 
 /// Summarize sidecars already located at `bucket` (test / custom roots).
-pub fn summarize_pr_bucket(
-    owner: &str,
-    repo: &str,
-    number: u64,
-    bucket: &Path,
-) -> PrSidecarSummary {
+fn summarize_pr_bucket(owner: &str, repo: &str, number: u64, bucket: &Path) -> PrSidecarSummary {
     let path_str = bucket.to_string_lossy().into_owned();
     let mut missing = Vec::new();
 

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import type { ArenaRunView, RunStatus, Verdict } from "$lib/types/arena";
 import { buildSnapshot } from "$lib/arena/projections";
-import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 import ArenaHarness from "./ArenaHarness.svelte";
 
 function seededVerificationSnapshot(status: RunStatus): ArenaRunView {

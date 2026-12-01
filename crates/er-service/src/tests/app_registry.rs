@@ -470,7 +470,9 @@ fn the_local_cache_warms_through_the_ports_and_prunes() -> anyhow::Result<()> {
         seen.sort();
         assert_eq!(seen, ["pr_commits", "pr_diff"]);
 
-        registry.prune_pr_open_cache(&HashSet::from([("proj".to_string(), 8)]));
+        let keep = HashSet::from([("proj".to_string(), 8)]);
+        let pruned = registry.send(AppCommand::PrunePrOpenCache { keep })?;
+        assert_eq!(pruned, Reply::Acknowledged);
         assert!(registry.pr_open_entry(&key).is_none());
         assert!(!saved(), "the pruned cache was not saved");
         Ok(())

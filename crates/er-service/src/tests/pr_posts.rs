@@ -64,14 +64,17 @@ fn the_pr_level_posts_round_trip() -> anyhow::Result<()> {
             Reply::ReviewSubmitted { pr: acme_7() }
         );
 
-        let (general, check, line, submit) = (
+        let (general, check, line, submit, drop) = (
             "post_general",
             "pending_review",
             "post_line_comment",
             "submit_review_remote",
+            "invalidate_comments",
         );
-        let order = calls_named(&github, &[general, check, line, submit]);
-        assert_eq!(order, [general, check, line, submit]);
+        // Each write drops the pull's cached comment list in its own effect,
+        // so no front end has to.
+        let order = calls_named(&github, &[general, check, line, submit, drop]);
+        assert_eq!(order, [general, drop, check, line, drop, submit, drop]);
         let announced = events
             .try_iter()
             .filter(|event| matches!(event, Event::CommentPosted { .. }))

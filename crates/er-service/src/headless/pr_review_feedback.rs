@@ -544,7 +544,7 @@ fn stored_diff_hash(current: &mut String, reply: &ThreadReply<'_>) {
 
 /// The one writer of question and note replies, for MCP and the workspace
 /// effects alike. Returns the stored file.
-pub fn write_thread_reply(reply: ThreadReply<'_>) -> Result<WrittenPayload> {
+pub(crate) fn write_thread_reply(reply: ThreadReply<'_>) -> Result<WrittenPayload> {
     let (store, scope) = store_for(reply.er_dir)?;
     let starts = matches!(reply.anchor, ReplyAnchor::Resolved(_));
     match reply.kind {
@@ -630,7 +630,7 @@ fn mark_resolved(
 
 /// The one writer of question and note resolves, for MCP (`roots_only`) and
 /// the workspace effect. Nothing is deleted.
-pub fn resolve_thread_row(
+pub(crate) fn resolve_thread_row(
     er_dir: &str,
     kind: ThreadKind,
     id: &str,

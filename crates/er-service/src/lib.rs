@@ -46,6 +46,7 @@ pub mod pr_actions;
 mod pr_posts;
 mod pr_resource;
 mod protocol;
+mod review_json;
 mod reviewed_resource;
 mod run_worker;
 pub mod runs;
@@ -97,6 +98,7 @@ pub use protocol::{
     FlowCommand, FlowContext, JobOutcome, OpenTarget, PrRef, Reply, ReviewArtifact, ReviewEvent,
     ReviewLineTarget, SyncSource, TabContext,
 };
+pub use review_json::review_json_resource;
 pub use reviewed_resource::{
     content_view, painted_view_matches, reviewed_resource, reviewed_version,
 };

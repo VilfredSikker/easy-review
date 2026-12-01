@@ -1034,7 +1034,7 @@ pub struct WatchedFile {
 /// that would escape it (absolute paths or `..` components). `rel_path` comes
 /// from user-configured `[watched]` glob patterns, so it is not
 /// trusted to stay inside the repository.
-fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
+pub(crate) fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
     use std::path::Component;
     let rel = Path::new(rel_path);
     if rel.is_absolute()
@@ -1150,39 +1150,6 @@ pub(crate) fn gitignored_paths(
         .collect()
 }
 
-/// Save a snapshot of a watched file for later diffing.
-///
-/// `snapshots_dir` is the absolute path to the snapshots directory (e.g. from
-/// `tab.er_root.snapshots_dir()`).
-pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> Result<()> {
-    let src = join_within(repo_root, rel_path)?;
-    let dst = join_within(snapshots_dir, rel_path)?;
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    // Copy via tmp + rename so a crash mid-copy can't leave a truncated
-    // snapshot that would later produce a misleading diff. The temporary
-    // carries the pid and a counter: two saves of one file must not share it.
-    let tmp = snapshot_tmp_path(&dst);
-    std::fs::copy(src, &tmp)?;
-    if let Err(error) = std::fs::rename(&tmp, dst) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(error.into());
-    }
-    Ok(())
-}
-
-/// `<file>.tmp-snapshot.<pid>.<counter>` beside the destination.
-fn snapshot_tmp_path(dst: &std::path::Path) -> std::path::PathBuf {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = dst
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("snapshot");
-    dst.with_file_name(format!("{name}.tmp-snapshot.{}.{nth}", std::process::id()))
-}
-
 /// Read the content of a watched file, returning None if binary
 pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Option<String>> {
     let full_path = join_within(repo_root, rel_path)?;
@@ -1214,59 +1181,6 @@ pub fn delete_watched_file(repo_root: &str, rel_path: &str) -> Result<()> {
     }
     std::fs::remove_file(parent.join(name))?;
     Ok(())
-}
-
-/// Diff a watched file against its snapshot, saving a snapshot when there
-/// is none yet and answering `None` for it.
-///
-/// `snapshots_dir` is the absolute path to the snapshots directory (e.g. from
-/// `tab.er_root.snapshots_dir()`).
-pub(crate) fn diff_watched_file_snapshot(
-    repo_root: &str,
-    rel_path: &str,
-    snapshots_dir: &str,
-) -> Result<Option<String>, GitError> {
-    let diff = read_watched_snapshot_diff(repo_root, rel_path, snapshots_dir)?;
-    if diff.is_none() {
-        save_snapshot(repo_root, rel_path, snapshots_dir).map_err(|e| invalid(e.to_string()))?;
-    }
-    Ok(diff)
-}
-
-/// Diff a watched file against its snapshot using `git diff --no-index`.
-/// Writes nothing: with no snapshot yet it answers `None`.
-pub fn read_watched_snapshot_diff(
-    repo_root: &str,
-    rel_path: &str,
-    snapshots_dir: &str,
-) -> Result<Option<String>, GitError> {
-    let current_path = join_within(repo_root, rel_path).map_err(|e| invalid(e.to_string()))?;
-    let snapshot_path = join_within(snapshots_dir, rel_path).map_err(|e| invalid(e.to_string()))?;
-    if !snapshot_path.exists() {
-        return Ok(None);
-    }
-
-    let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = Command::new("git")
-        .args([
-            "diff",
-            "--no-index",
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-        ])
-        .arg(&snapshot_path)
-        .arg(&current_path)
-        .current_dir(repo_root)
-        .output()
-        .map_err(|e| spawn_error("Failed to run git diff --no-index", e))?;
-
-    let raw = String::from_utf8_lossy(&output.stdout).to_string();
-    if raw.is_empty() {
-        return Ok(Some(String::new())); // No changes since snapshot
-    }
-
-    Ok(Some(raw))
 }
 
 /// Resolve a retained file version without reading its contents.
@@ -1570,19 +1484,47 @@ pub(crate) fn git_branch_merged(root: &str, base: &str) -> Result<String, GitErr
 
 /// Write the `ER_DEBUG` log. A fixed name in a shared temp directory invites a
 /// planted symlink, so the file is created 0600 and never follows a symlink at
-/// the path; any failure is ignored, as before.
+/// the path. `mode` applies only on create, so on Unix the opened file is also
+/// checked: a file that is not a regular file of ours with one link is left
+/// alone, and a log of ours with group or other bits is tightened to 0600
+/// before the old contents are dropped. Any failure is ignored, as before.
 fn write_debug_log(path: &Path, contents: &str) {
     use std::io::Write;
     let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    opts.write(true).create(true);
+    #[cfg(not(unix))]
+    opts.truncate(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    if let Ok(mut f) = opts.open(path) {
-        let _ = f.write_all(contents.as_bytes());
+    let Ok(mut f) = opts.open(path) else { return };
+    #[cfg(unix)]
+    if !debug_log_is_ours(&f) {
+        return;
     }
+    let _ = f.write_all(contents.as_bytes());
+}
+
+/// Check the open file, not the path, so nothing can be swapped in between.
+/// Truncates only once the file is ours, which is why the open does not.
+#[cfg(unix)]
+fn debug_log_is_ours(f: &std::fs::File) -> bool {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let Ok(meta) = f.metadata() else { return false };
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let euid = unsafe { libc::geteuid() };
+    if !meta.is_file() || meta.uid() != euid || meta.nlink() != 1 {
+        return false;
+    }
+    if meta.mode() & 0o077 != 0
+        && f.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .is_err()
+    {
+        return false;
+    }
+    f.set_len(0).is_ok()
 }
 
 #[cfg(test)]
@@ -1614,33 +1556,57 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn debug_log_of_ours_with_open_mode_is_tightened() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("er_debug.log");
+        std::fs::write(&log, "old log from an older er").unwrap();
+        std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_debug_log(&log, "new");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "new");
+        let mode = std::fs::metadata(&log).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn debug_log_is_not_written_through_a_hardlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        let log = dir.path().join("er_debug.log");
+        std::fs::hard_link(&victim, &log).unwrap();
+        write_debug_log(&log, "overwritten");
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+    }
+
+    /// Needs root to hand a file to another uid; CI runs non-root, so it is
+    /// skipped there.
+    #[cfg(unix)]
+    #[test]
+    fn debug_log_owned_by_another_user_is_not_written() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("er_debug.log");
+        std::fs::write(&log, "theirs").unwrap();
+        std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o666)).unwrap();
+        std::os::unix::fs::chown(&log, Some(12345), Some(12345)).unwrap();
+        write_debug_log(&log, "overwritten");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "theirs");
+    }
+
     #[test]
     fn byte_prefix_backs_off_to_a_char_boundary() {
         // "é" is two bytes, so byte 2 falls inside the first one.
         assert_eq!(byte_prefix("aéé", 2), "a");
         assert_eq!(byte_prefix("aéé", 3), "aé");
         assert_eq!(byte_prefix("aéé", 200), "aéé");
-    }
-
-    /// The read-only diff saves no snapshot, where the port's read saves one.
-    #[test]
-    fn a_snapshot_read_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_string_lossy().into_owned();
-        let snapshots = dir.path().join("snapshots");
-        let snapshots = snapshots.to_string_lossy().into_owned();
-        std::fs::write(dir.path().join("a.env"), "A=1\n").unwrap();
-        let read = read_watched_snapshot_diff(&root, "a.env", &snapshots).unwrap();
-        assert_eq!(read, None);
-        assert!(
-            !dir.path().join("snapshots/a.env").exists(),
-            "the read saved"
-        );
-        assert_eq!(
-            diff_watched_file_snapshot(&root, "a.env", &snapshots).unwrap(),
-            None
-        );
-        assert!(dir.path().join("snapshots/a.env").exists());
     }
 
     // ── FileStatus::symbol ──

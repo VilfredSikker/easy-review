@@ -1,9 +1,8 @@
-//! What a tab's buckets hold: `annotations(tab)`, built
-//! from the AI section its workspace published, the browser annotations,
-//! from the rows it published beside it, and the review reads computed on
-//! each fetch. Each reads the bucket of the content the
-//! tab's workspace published, `context.er_dir`; the GitHub-comment bucket is
-//! never one of them.
+//! What a tab's buckets hold: `annotations(tab)` and the review JSON, built
+//! from the AI section its workspace published, and the browser annotations,
+//! from the rows it published beside it. None reads a bucket here; each
+//! comes from the content of `context.er_dir` the tab's workspace loaded, and
+//! the GitHub-comment bucket is never one of them.
 
 use std::sync::Arc;
 
@@ -73,38 +72,27 @@ pub fn review_json(
     let Some(content) = loaded(desktop, wire)? else {
         return Ok((0, Resource::ReviewJson(ReviewJson::default())));
     };
-    let scope = content.tab.identity().storage_branch_scope();
-    let json = super::annotation_review::review_projection(
-        &content.context.er_dir,
-        &content.context.branch_diff_hash,
-        scope,
-    )
-    .map_err(|message| not_found(&message))?;
+    let json = er_service::review_json_resource(&content).map_err(|message| not_found(&message))?;
     Ok((0, Resource::ReviewJson(ReviewJson { json })))
 }
 
+/// The one revision a bucket with a review holds; none without one.
 pub fn review_revisions(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
 ) -> Result<(u64, Resource), ErError> {
-    let revisions = loaded(desktop, wire)?.map_or_else(Vec::new, |content| {
-        let context = &content.context;
-        super::annotation_review::review_revisions(
-            &context.repo_root,
-            &context.er_dir,
-            &context.branch_diff_hash,
-        )
-    });
-    let revisions = revisions
-        .into_iter()
-        .map(|r| ReviewRevision {
-            revision_id: r.revision_id,
-            created_at: r.created_at,
-            scope: r.scope,
-            diff_hash: r.diff_hash,
-            active: r.active,
-            agents: r.agents,
+    let revisions = loaded(desktop, wire)?
+        .filter(|content| !content.context.repo_root.is_empty())
+        .filter(|content| content.ai.extras.has_review_json)
+        .map(|content| ReviewRevision {
+            revision_id: "current".to_string(),
+            created_at: String::new(),
+            scope: String::new(),
+            diff_hash: content.context.branch_diff_hash.clone(),
+            active: true,
+            agents: vec!["claude".to_string()],
         })
+        .into_iter()
         .collect();
     Ok((0, Resource::ReviewRevisions(ReviewRevisions { revisions })))
 }

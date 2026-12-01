@@ -84,5 +84,23 @@ the painted key.
   command that answers with page state. A Tauri command outside the three is
   a direct one, for work that is not published state (a terminal, the
   browser webview, an export, an OS launch).
+- Every write goes to the service, and a change to a shared cache belongs to
+  the write that stales it: a GitHub post drops the comment cache in its own
+  effect, and pruning the PR open cache is a registry command. Beside the
+  direct commands above, the desktop runs no effect of its own.
+- Some reads stay on the desktop's side, computed off the actor because no
+  resource could say when they moved, or because they run before any actor
+  does. They read and never write: a tab's bucket and identity as the
+  registry describes it (`descriptor_bucket`, `resolve_descriptor`), the
+  checkout the watcher follows (`resolve_head_checkout`), a review flow's
+  diff, context and run file (`current_review_diff`, `flow_context`,
+  `read_flow_run`), the pending review GitHub holds, which the page reads
+  again after each change (`read_pending_review`), a file preview
+  (`FilePreviewRequest::read`), and the port reads of the direct commands,
+  the branch watcher and the PR-description image fetch. Process start-up is
+  outside the protocol too: the CLI path (`init_cli_path`), the log filter
+  (`dev_log::init_filter`), the store audit (`startup_audit`) and the file
+  watcher (`FileWatcher`) run before the first resource exists. A new read
+  outside this set needs a reason of the same kind, or a resource.
 - A store that looks stale points at a writer that did not stamp a version,
   or a relay that did not hand it on. Shortening the safety net hides that.
