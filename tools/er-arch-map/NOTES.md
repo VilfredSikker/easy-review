@@ -197,6 +197,17 @@ From running on three more repos (a Python/TS monorepo, two SvelteKit apps), whe
 - er Map: no merge inside a loop of three or more parts, or with a "(small folders)" bucket; no fold for a part that
   ships on its own (its own manifest or Dockerfile).
 
+## Added in 2026.12.01.6
+
+From example repos for frameworks none of the checked repos use, where every convention file was called unused:
+
+- Next.js: app/ route and metadata files (page, layout, route, not-found, sitemap, opengraph-image, …), pages/**,
+  middleware and instrumentation. Nuxt: app.vue, pages, layouts, middleware, plugins and server; components by tag and
+  composables or utils by exported name (auto-imports). Astro: src/pages/**, middleware, content config, and `.astro`
+  files are read. Remix: root, entry files and app/routes/**. Each only in a package that depends on the framework.
+- Django: an app's models, admin and apps modules, management commands, migrations and template tags.
+- Go: every file of a used package is live, since a package compiles as one.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
