@@ -21,9 +21,10 @@ Binary name is `er`. Run it from any git repo.
   of the above. Read it before editing a doc.
 - **`AGENTS.md`** — routing for tools other than Claude Code.
 
-The code carries what and how; these files carry why. A comment that restates
-what the code does is noise — the code already says it, and the restatement is
-what rots.
+The code carries what and how; these files carry why. Code has no inline or doc
+comments: a why that a reader needs goes in an ADR (ADR 0098). Only lint and
+tool directives with their reasons, `// SAFETY:` notes and empty-block fillers
+stay; `docs/agents/writing-docs.md` says why each one does.
 
 This is measured, not stylistic. An audit of these docs found **39% of their
 checkable claims wrong**, and the failures sat in file tables, module inventories
