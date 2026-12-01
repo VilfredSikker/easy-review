@@ -1446,8 +1446,16 @@ const IDB = { open() { return new Promise((res, rej) => { try { const r = indexe
   async all() { try { const db = await IDB.open(); return await new Promise((res) => { const st = db.transaction('imports').objectStore('imports'), ks = st.getAllKeys(), vs = st.getAll(); vs.onsuccess = () => res(ks.result.map((k, i) => [k, vs.result[i]])); vs.onerror = () => res([]); }); } catch (_) { return []; } },
   async del(k) { try { const db = await IDB.open(); db.transaction('imports', 'readwrite').objectStore('imports').delete(k); } catch (_) {} } };
 let importMsg = '';
+/* An architecture.json is the extractor's input (often with // comments), and people drop it here by mistake. */
+function parseArch(text) {
+  const model = () => new Error('This is an architecture.json, the model the extractor reads. Run node er-arch-extract.mjs in the repository (it picks up architecture.json there), then import the .er-arch.json it writes.');
+  let j; try { j = JSON.parse(text); } catch (e) { if (/"(layers|parts)"\s*:/.test(text) && !/"edges"\s*:/.test(text)) throw model(); throw new Error('This is not an .er-arch.json file: ' + e.message); }
+  if (j && j.repo && Array.isArray(j.files) && Array.isArray(j.edges)) return j;
+  if (j && (j.layers || j.parts)) throw model();
+  throw new Error('This is not an .er-arch.json file. Run node er-arch-extract.mjs in the repository and import the file it writes.');
+}
 function useImport(text, remember) {
-  const j = JSON.parse(text), snap = importArch(j), key = 'imp:' + j.repo.name + '@' + (j.repo.branch && j.repo.branch !== 'HEAD' ? j.repo.branch : j.repo.commit.slice(0, 7));
+  const j = parseArch(text), snap = importArch(j), key = 'imp:' + j.repo.name + '@' + (j.repo.branch && j.repo.branch !== 'HEAD' ? j.repo.branch : j.repo.commit.slice(0, 7));
   snap.key = key; SNAPS[key] = snap; if (remember) IDB.put(key, text);
   importMsg = `Imported ${j.repo.name}: ${j.files.length} files, ${j.parts.length} parts, ${j.edges.length} dependencies.${snap.warnings.length ? ' ' + snap.warnings.join(' ') : ''}`;
   return key;

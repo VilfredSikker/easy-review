@@ -345,3 +345,21 @@ test('a client and the API routes it calls are not offered a merge when only req
   const titles = await inMap(reqPair(), recTitles);
   assert.ok(!titles.some((t) => t.startsWith('Merge ')), titles.join(' | '));
 });
+
+test('dropping an architecture.json or another JSON file says which file to import', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route('**/data.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'var SNAPS = {};' }));
+    await page.goto('file://' + path.join(tool, 'er-map.html'));
+    const tryImport = (text) => page.evaluate((t) => { try { useImport(t, false); return 'imported'; } catch (e) { return e.message; } }, text);
+    const commented = '{\n  // the intended structure\n  "name": "x",\n  "layers": ["Top"],\n  "parts": [{ "id": "a", "paths": ["a/**"] }]\n}';
+    const plain = JSON.stringify({ name: 'x', layers: ['Top'], parts: [{ id: 'a', paths: ['a/**'] }] });
+    for (const model of [commented, plain]) {
+      const msg = await tryImport(model);
+      assert.match(msg, /architecture\.json/, msg);
+      assert.match(msg, /er-arch-extract/, msg);
+    }
+    const other = await tryImport('{"hello": 1}');
+    assert.match(other, /not an \.er-arch\.json/, other);
+  } finally { await page.close(); }
+});
