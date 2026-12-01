@@ -8,8 +8,6 @@ use ratatui::{
 use super::styles;
 use er_engine::app::{DirEntry, HubAction, HubItem, HubKind, OverlayData, Worktree};
 
-/// Render the active overlay on top of the main UI
-/// Note: ConfigHub overlay is rendered separately in ui/mod.rs since it needs App access.
 pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
     match overlay {
         OverlayData::WorktreePicker {

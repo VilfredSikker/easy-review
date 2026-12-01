@@ -14,7 +14,6 @@ use highlight::Highlighter;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::Frame;
 
-/// Render the entire UI
 pub fn draw(f: &mut Frame, app: &App, hl: &mut Highlighter) {
     themes::set_theme_by_name(&app.config.display.theme);
     let top_height = status_bar::top_bar_height(app, f.area().width);

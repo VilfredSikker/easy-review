@@ -12,7 +12,6 @@ use er_engine::ai::{Finding, RiskLevel};
 use er_engine::app::{App, DiffMode};
 use er_engine::git::FileStatus;
 
-/// Format a SystemTime as a relative time string (e.g. "2m ago", "1h ago")
 fn format_relative_time(mtime: SystemTime) -> String {
     let elapsed = SystemTime::now().duration_since(mtime).unwrap_or_default();
     let secs = elapsed.as_secs();
@@ -76,7 +75,6 @@ fn finding_dot_spans(findings: &[&Finding], stale: bool) -> Vec<Span<'static>> {
     spans
 }
 
-/// Render the file tree panel (left side)
 pub fn render(f: &mut Frame, area: Rect, app: &App) {
     let tab = app.tab();
 
@@ -372,7 +370,6 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(list, area);
 }
 
-/// Render the commit list panel (left side, History mode)
 fn render_commit_list(f: &mut Frame, area: Rect, app: &App) {
     let tab = app.tab();
     let visible = tab.visible_commits();
@@ -508,8 +505,6 @@ fn render_commit_list(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(list, area);
 }
 
-/// Render the tour pillar list (left panel in Tour mode). Each pillar shows its
-/// title, a foundation/importance badge, a reviewed/total count, and its files.
 fn render_pillar_list(f: &mut Frame, area: Rect, app: &App) {
     let tab = app.tab();
     let Some(tour) = tab.tour.as_ref() else {
@@ -650,7 +645,6 @@ fn render_pillar_list(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(list, area);
 }
 
-/// Shorten a file path to fit within max_width
 pub fn shorten_path(path: &str, max_width: usize) -> String {
     if path.len() <= max_width {
         return path.to_string();

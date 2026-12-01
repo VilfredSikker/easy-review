@@ -11,11 +11,6 @@ pub mod normal;
 
 pub use normal::handle_normal_input;
 
-/// How a gate level reads in a notification.
-///
-/// Phrasing for this surface, so it lives here rather than on the engine state:
-/// the desktop names the same three levels its own way, and both are sentences
-/// about a number neither front end owns.
 fn min_trust_label(level: er_engine::ai::Confidence) -> &'static str {
     use er_engine::ai::Confidence;
     match level {
@@ -25,12 +20,10 @@ fn min_trust_label(level: er_engine::ai::Confidence) -> &'static str {
     }
 }
 
-/// Byte index of the char boundary immediately before `pos` (0 if at start).
 fn prev_char_boundary(s: &str, pos: usize) -> usize {
     (0..pos).rev().find(|&i| s.is_char_boundary(i)).unwrap_or(0)
 }
 
-/// Byte index of the char boundary immediately after `pos` (`s.len()` if at end).
 fn next_char_boundary(s: &str, pos: usize) -> usize {
     (pos + 1..s.len())
         .find(|&i| s.is_char_boundary(i))
@@ -310,12 +303,6 @@ fn open_review_flow_results(app: &mut App, er_dir: &str, run_id: &str, selected:
     }
 }
 
-/// Open a PR on GitHub via `gh pr view --web`.
-///
-/// `gh` outlives the caller, so the child is spawned detached and reaped on its
-/// own thread; the TUI never waits on a browser launch. `remote_repo` is the
-/// `owner/repo` slug passed as `-R` when the PR is not in the current repo.
-/// Returns whether the process was spawned.
 fn spawn_gh_pr_view_web(repo_root: &str, pr_number: u64, remote_repo: Option<&str>) -> bool {
     let mut args = vec![
         "pr".to_string(),
@@ -864,7 +851,6 @@ pub fn handle_remote_url_input(app: &mut App, key: KeyEvent) -> Result<()> {
     Ok(())
 }
 
-/// Text entry for changing the compare/base branch of the active tab.
 pub fn handle_base_branch_input(app: &mut App, key: KeyEvent) -> Result<()> {
     match key.code {
         KeyCode::Enter => {
@@ -1092,7 +1078,6 @@ pub fn handle_commit_input(app: &mut App, key: KeyEvent) -> Result<()> {
     Ok(())
 }
 
-/// Build the triage scan prompt (local diff modes only).
 pub fn build_agent_triage_prompt(app: &mut App, er_dir: &str, diff_hash: &str) -> Option<String> {
     let tab = app.tab();
     if tab.is_remote() {
@@ -1108,7 +1093,6 @@ pub fn build_agent_triage_prompt(app: &mut App, er_dir: &str, diff_hash: &str) -
     )
 }
 
-/// Build the Professor learning prompt (local diff modes only).
 pub fn build_agent_professor_prompt(
     app: &mut App,
     er_dir: &str,
@@ -1137,7 +1121,6 @@ pub fn build_agent_professor_prompt(
     }
 }
 
-/// Build a specialized expert review prompt (local diff modes only).
 pub fn build_agent_expert_prompt(
     app: &mut App,
     expert_id: &str,
@@ -1170,14 +1153,6 @@ pub fn build_agent_expert_prompt(
     }
 }
 
-/// Prepare the harness diff artifacts (diff-tmp + diff-annotated + markers)
-/// for an agent action, aborting with a notification when there is no diff
-/// to prepare. Review/validate/expert/professor/triage must anchor against
-/// the SAME prepared bytes: an agent-side git or `gh pr diff` would use
-/// different `--unified` flags and mis-anchor findings. Remote tabs
-/// (`er --remote`) already hold the PR diff in memory
-/// (or can re-fetch it from this unsandboxed process); they use the same
-/// prepared-artifact path so the sandboxed agent does not call `gh`.
 pub fn ensure_prepared_diff_for_action(app: &mut App) -> Option<(String, String)> {
     let scope = app.tab().mode.fetch_scope();
     let er_dir = app.tab().er_dir();
@@ -1220,9 +1195,6 @@ pub fn ensure_prepared_diff_for_action(app: &mut App) -> Option<(String, String)
     }
 }
 
-/// Write prepared artifacts and spawn the review agent. Shared by the hub
-/// action and the confirm-dialog keep/clear paths so remote and local tabs
-/// cannot drift (desktop `run_ai_review` already uses this same prompt).
 fn start_agent_review(app: &mut App) -> anyhow::Result<()> {
     if let Some((er_dir, diff_hash)) = ensure_prepared_diff_for_action(app) {
         start_agent_review_with_prepared_diff(app, &er_dir, &diff_hash)?;
@@ -1241,9 +1213,6 @@ fn start_agent_review_with_prepared_diff(
     Ok(())
 }
 
-/// Build the review agent prompt from prepared-diff artifacts. Remote
-/// (`--remote`) and local tabs share this prompt — the caller pre-writes
-/// `diff-tmp`/`diff-annotated` so the agent never shells out to `gh`/`git`.
 pub fn build_agent_review_prompt(app: &mut App, er_dir: &str, diff_hash: &str) -> Option<String> {
     let tab = app.tab();
     let mode = tab.mode;
@@ -1269,11 +1238,6 @@ pub fn build_agent_review_prompt(app: &mut App, er_dir: &str, diff_hash: &str) -
     }
 }
 
-/// Build the validate agent prompt. Local mode only — remote validation needs a working
-/// tree to read, which is a separate plumbing job (defer). Uses the prepared-diff prompt:
-/// the caller pre-writes `diff-tmp`/`diff-annotated` via `ensure_diff_artifacts`, so the
-/// agent anchors against the harness-computed hash instead of re-running `git diff` +
-/// `sha256sum` + awk.
 pub fn build_agent_validate_prompt(app: &mut App, er_dir: &str, diff_hash: &str) -> Option<String> {
     let tab = app.tab();
     if tab.is_remote() {
@@ -1297,7 +1261,6 @@ pub fn build_agent_validate_prompt(app: &mut App, er_dir: &str, diff_hash: &str)
     }
 }
 
-/// Build the questions agent prompt, using remote mode if applicable.
 pub fn build_agent_questions_prompt(app: &mut App) -> Option<String> {
     let tab = app.tab();
     if tab.is_remote() {
@@ -1339,7 +1302,6 @@ pub fn build_agent_questions_prompt(app: &mut App) -> Option<String> {
     }
 }
 
-/// Build the notes-addressing agent prompt, using remote mode if applicable.
 pub fn build_agent_notes_prompt(app: &mut App) -> Option<String> {
     let tab = app.tab();
     if tab.is_remote() {
@@ -1381,7 +1343,6 @@ pub fn build_agent_notes_prompt(app: &mut App) -> Option<String> {
     }
 }
 
-/// Build the summary generation agent prompt, using remote mode if applicable.
 pub fn build_agent_summary_prompt(app: &mut App) -> Option<String> {
     let tab = app.tab();
     if tab.is_remote() {
@@ -1423,13 +1384,6 @@ pub fn build_agent_summary_prompt(app: &mut App) -> Option<String> {
     }
 }
 
-/// Extract the commented line content and preceding context from a GitHub `diff_hunk` string.
-///
-/// GitHub's diff_hunk ends at the commented line. The last non-deleted line is the target;
-/// the preceding non-deleted lines are context. Used as a fallback when the local DiffLine
-/// lookup fails (e.g. because the PR base has drifted from our local base).
-///
-/// Returns `(line_content, context_before)`.
 fn extract_anchor_from_diff_hunk(diff_hunk: &str) -> (String, Vec<String>) {
     let new_side: Vec<&str> = diff_hunk
         .lines()
@@ -1450,8 +1404,6 @@ fn extract_anchor_from_diff_hunk(diff_hunk: &str) -> (String, Vec<String>) {
     (line_content, context_before)
 }
 
-/// Where a synced GitHub comment anchors in the local diff. Empty when its line falls outside
-/// every hunk.
 #[derive(Default)]
 struct GithubAnchor {
     hunk_index: Option<usize>,
@@ -1511,13 +1463,6 @@ fn github_anchor(line: usize, file: &git::DiffFile, diff_hunk: Option<&str>) -> 
     }
 }
 
-/// Given a GitHub `diff_hunk` string, find the matching local line number in a file's diff.
-///
-/// GitHub's `line` field uses line numbers from the PR diff (against the PR base commit),
-/// which may differ from our local diff when `main` has advanced since the PR was filed.
-/// `diff_hunk` contains the actual diff text, so we can use content-based matching instead.
-///
-/// Returns `(hunk_index, local_line_start)` if a match is found.
 fn find_local_line_for_diff_hunk(diff_hunk: &str, file: &git::DiffFile) -> Option<(usize, usize)> {
     let hunk_lines: Vec<&str> = diff_hunk.lines().collect();
     let content_lines: Vec<&str> = hunk_lines.iter().skip(1).copied().collect();
@@ -1580,7 +1525,6 @@ fn find_local_line_for_diff_hunk(diff_hunk: &str, file: &git::DiffFile) -> Optio
     None
 }
 
-/// Sync GitHub PR comments (pull)
 pub fn sync_github_comments(app: &mut App) -> Result<()> {
     let tab = app.tab();
     let repo_root = tab.repo_root.clone();
@@ -1776,7 +1720,6 @@ pub fn sync_github_comments(app: &mut App) -> Result<()> {
     Ok(())
 }
 
-/// Push all unpushed local comments to GitHub
 fn push_all_comments_to_github(app: &mut App) -> Result<()> {
     let tab = app.tab();
     let repo_root = tab.repo_root.clone();
