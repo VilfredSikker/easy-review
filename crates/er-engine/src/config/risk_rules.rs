@@ -117,11 +117,18 @@ pub struct RiskRuleProposal {
     pub report: String,
 }
 
+/// Professor learning agent for local-managed app/TUI runs.
+/// Markers around the rules table in the agent's reply. The harness parses what
+/// is between them and writes the config itself: an agent that can write files
+/// can write anywhere, and this prompt carries a whole codebase.
+pub const IMPORTANCE_JSON_BEGIN: &str = "===IMPORTANCE_JSON_BEGIN===";
+pub const IMPORTANCE_JSON_END: &str = "===IMPORTANCE_JSON_END===";
+
 impl RiskRuleProposal {
     /// Pull the proposal out of an agent's reply, if it printed one.
     pub fn from_reply(reply: &str) -> Option<Self> {
-        let (_, rest) = reply.split_once(crate::ai::prompts::IMPORTANCE_JSON_BEGIN)?;
-        let (body, _) = rest.split_once(crate::ai::prompts::IMPORTANCE_JSON_END)?;
+        let (_, rest) = reply.split_once(IMPORTANCE_JSON_BEGIN)?;
+        let (body, _) = rest.split_once(IMPORTANCE_JSON_END)?;
         serde_json::from_str(body.trim()).ok()
     }
 
@@ -526,8 +533,7 @@ mod tests {
     fn marked(json: &str) -> String {
         format!(
             "Here is the table.\n{}\n{json}\n{}\n",
-            crate::ai::prompts::IMPORTANCE_JSON_BEGIN,
-            crate::ai::prompts::IMPORTANCE_JSON_END
+            IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END
         )
     }
 

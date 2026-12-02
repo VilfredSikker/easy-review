@@ -29,7 +29,7 @@ pub use provider_view::{
 pub use risk_rules::{
     apply_risk_rule_edit, load_risk_rules_table, merged_table, MatchedRiskRule, ResolvedRisk,
     RiskConfig, RiskRule, RiskRuleEdit, RiskRuleProposal, RiskRuleSource, RiskRuleTable, RiskRules,
-    RiskRulesArtifact, RiskTier,
+    RiskRulesArtifact, RiskTier, IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END,
 };
 pub use risk_settings::{risk_rules_view, RiskFileDto, RiskFilesView, RiskRuleDto, RiskRulesView};
 use serde::{Deserialize, Serialize};
