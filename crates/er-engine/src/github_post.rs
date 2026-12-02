@@ -106,7 +106,7 @@ impl GhCommentPoster {
 /// One create attempt remembered across retries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingGitHubPost {
-    /// `chrono_now()` at the first begin; never moved by a retry.
+    /// `now_rfc3339()` at the first begin; never moved by a retry.
     pub started_at: String,
     /// Epoch seconds before which a retry must not list or post.
     pub not_before_epoch: u64,

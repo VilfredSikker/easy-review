@@ -17,87 +17,6 @@ use crate::github;
 use crate::github::PrOverviewData;
 use crate::github::ReviewThreadState;
 
-// ── Timestamp helper ──────────────────────────────────────────────────────────
-
-/// Simple ISO 8601 UTC timestamp (no external crate needed).
-/// Kept in ISO format so stored timestamps are human-readable.
-pub fn chrono_now() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    format_iso8601(secs)
-}
-
-/// Format a Unix timestamp (seconds since the epoch) as an ISO 8601 UTC string.
-///
-/// Pure calendar math — no external crate and no system clock — so the leap-year
-/// and month-walking logic is unit-testable with known inputs.
-fn format_iso8601(secs: u64) -> String {
-    let days = secs / 86400;
-    let remaining = secs % 86400;
-    let hours = remaining / 3600;
-    let minutes = (remaining % 3600) / 60;
-    let seconds = remaining % 60;
-
-    // Walk years from epoch, subtracting days per year (handles leap years via Gregorian rule)
-    let mut y = 1970i64;
-    let mut d = i64::try_from(days).unwrap_or(i64::MAX);
-    loop {
-        let days_in_year = if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) {
-            366
-        } else {
-            365
-        };
-        if d < days_in_year {
-            break;
-        }
-        d -= days_in_year;
-        y += 1;
-    }
-
-    // Walk months within the year (m is 0-indexed, d ends as 0-indexed day-of-month)
-    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-    let month_days: [i64; 12] = [
-        31,
-        if leap { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    let mut m = 0usize;
-    for md in &month_days {
-        if d < *md {
-            break;
-        }
-        d -= *md;
-        m += 1;
-    }
-    // Guard against overflow past December (shouldn't happen, but be safe)
-    if m >= 12 {
-        m = 11;
-        d = 0;
-    }
-
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        y,
-        m + 1,
-        d + 1,
-        hours,
-        minutes,
-        seconds
-    )
-}
-
 // ── Two-phase background comment sync ─────────────────────────────────────────
 
 /// Data copied from the tab before the sync runs.
@@ -204,7 +123,7 @@ pub fn rebuild_comment_store(
         pr_number: Some(ctx.pr_number),
         owner: ctx.owner.clone(),
         repo: ctx.repo_name.clone(),
-        last_synced: chrono_now(),
+        last_synced: er_core::clock::now_rfc3339(),
     });
 
     let local_kept: Vec<_> = gc.comments.into_iter().filter(keep_on_pull).collect();
@@ -708,65 +627,6 @@ mod tests {
         };
 
         assert!(!merged_outdated_state(state, false));
-    }
-
-    // ── format_iso8601 ────────────────────────────────────────────────────────
-
-    #[test]
-    fn format_iso8601_epoch() {
-        assert_eq!(format_iso8601(0), "1970-01-01T00:00:00Z");
-    }
-
-    #[test]
-    fn format_iso8601_end_of_first_day() {
-        assert_eq!(format_iso8601(86_399), "1970-01-01T23:59:59Z");
-    }
-
-    #[test]
-    fn format_iso8601_rolls_into_second_day() {
-        assert_eq!(format_iso8601(86_400), "1970-01-02T00:00:00Z");
-    }
-
-    #[test]
-    fn format_iso8601_year_boundary_non_leap() {
-        // 1970 has 365 days (not a leap year), so 365 days lands on 1971-01-01.
-        assert_eq!(format_iso8601(31_536_000), "1971-01-01T00:00:00Z");
-    }
-
-    #[test]
-    fn format_iso8601_leap_day_1972() {
-        // 1972 is a leap year — exercises the Feb 29 branch.
-        assert_eq!(format_iso8601(68_169_600), "1972-02-29T00:00:00Z");
-        assert_eq!(format_iso8601(68_256_000), "1972-03-01T00:00:00Z");
-    }
-
-    #[test]
-    fn format_iso8601_modern_timestamp() {
-        assert_eq!(format_iso8601(1_700_000_000), "2023-11-14T22:13:20Z");
-    }
-
-    #[test]
-    fn format_iso8601_leap_day_2024() {
-        // 2024 is divisible by 4 and not by 100 — a leap year.
-        assert_eq!(format_iso8601(1_709_251_199), "2024-02-29T23:59:59Z");
-        assert_eq!(format_iso8601(1_709_251_200), "2024-03-01T00:00:00Z");
-    }
-
-    #[test]
-    fn chrono_now_is_well_formed() {
-        let now = chrono_now();
-        // YYYY-MM-DDTHH:MM:SSZ
-        assert_eq!(now.len(), 20, "got {now}");
-        assert!(now.ends_with('Z'));
-        let bytes = now.as_bytes();
-        assert_eq!(bytes[4], b'-');
-        assert_eq!(bytes[7], b'-');
-        assert_eq!(bytes[10], b'T');
-        assert_eq!(bytes[13], b':');
-        assert_eq!(bytes[16], b':');
-        // Year is at least the project's lifetime — sanity that the math isn't wildly off.
-        let year: i64 = now.get(..4).unwrap().parse().unwrap();
-        assert!(year >= 2024, "got year {year}");
     }
 
     // ── extract_anchor_from_diff_hunk ─────────────────────────────────────────

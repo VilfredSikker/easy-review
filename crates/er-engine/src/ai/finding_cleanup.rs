@@ -207,7 +207,7 @@ pub fn set_finding_resolved(
     resolved: bool,
 ) -> std::io::Result<bool> {
     let resolved_at = if resolved {
-        crate::sync::chrono_now()
+        er_core::clock::now_rfc3339()
     } else {
         String::new()
     };

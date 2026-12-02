@@ -120,7 +120,7 @@ pub fn accept_findings(
             .map(|finding| finding.id.clone())
             .collect(),
     };
-    let now = crate::sync::chrono_now();
+    let now = er_core::clock::now_rfc3339();
     let rows = accepted_finding_rows(&run, &ids, &now);
     if rows.is_empty() {
         return Ok(0);
@@ -161,7 +161,7 @@ pub fn override_finding(
     finding.override_ = Some(HumanOverride {
         verdict: verdict.clone(),
         note,
-        at: crate::sync::chrono_now(),
+        at: er_core::clock::now_rfc3339(),
     });
     finding.verdict = verdict;
     let updated = finding.clone();

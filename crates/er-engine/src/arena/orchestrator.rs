@@ -550,7 +550,7 @@ fn start_arena_run_with_kind(
         base_branch,
         scope: params.scope,
         diff_hash,
-        created_at: crate::sync::chrono_now(),
+        created_at: er_core::clock::now_rfc3339(),
         completed_at: None,
         status: RunStatus::Queued,
         config: ArenaConfig {
@@ -610,7 +610,7 @@ fn start_arena_run_with_kind(
                 control.set_status(RunStatus::Cancelled);
                 if let Ok(mut run) = load_run(&paths_clone) {
                     run.status = RunStatus::Cancelled;
-                    run.completed_at = Some(crate::sync::chrono_now());
+                    run.completed_at = Some(er_core::clock::now_rfc3339());
                     let _ = save_run(&paths_clone, &run);
                 }
             } else {
@@ -618,7 +618,7 @@ fn start_arena_run_with_kind(
                 control.set_status(RunStatus::Failed);
                 if let Ok(mut run) = load_run(&paths_clone) {
                     run.status = RunStatus::Failed;
-                    run.completed_at = Some(crate::sync::chrono_now());
+                    run.completed_at = Some(er_core::clock::now_rfc3339());
                     let _ = save_run(&paths_clone, &run);
                 }
             }
@@ -630,7 +630,7 @@ fn start_arena_run_with_kind(
         // must leave neither behind.
         if let Ok(mut run) = load_run(&paths) {
             run.status = RunStatus::Failed;
-            run.completed_at = Some(crate::sync::chrono_now());
+            run.completed_at = Some(er_core::clock::now_rfc3339());
             let _ = save_run(&paths, &run);
         }
         if let Some(workflow) = workflow_for_error.as_ref() {
@@ -792,7 +792,7 @@ pub fn start_seeded_run(
                     crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
                 }
                 run.status = RunStatus::Complete;
-                run.completed_at = Some(crate::sync::chrono_now());
+                run.completed_at = Some(er_core::clock::now_rfc3339());
                 control.set_status(RunStatus::Complete);
                 let _ = save_run(&paths_clone, &run);
                 control.emit(&ProgressEvent::RunComplete {
@@ -803,7 +803,7 @@ pub fn start_seeded_run(
                 crate::dev_log::arena_line(format!("seeded {run_id_thread} failed: {e:#}"));
                 control.set_status(RunStatus::Failed);
                 run.status = RunStatus::Failed;
-                run.completed_at = Some(crate::sync::chrono_now());
+                run.completed_at = Some(er_core::clock::now_rfc3339());
                 let _ = save_run(&paths_clone, &run);
             }
         }
@@ -811,7 +811,7 @@ pub fn start_seeded_run(
     if let Err(error) = started {
         if let Ok(mut run) = load_run(&paths) {
             run.status = RunStatus::Failed;
-            run.completed_at = Some(crate::sync::chrono_now());
+            run.completed_at = Some(er_core::clock::now_rfc3339());
             let _ = save_run(&paths, &run);
         }
         if let Some(workflow) = workflow_for_error.as_ref() {
@@ -878,7 +878,7 @@ fn arbiter_review_from_run(
     crate::ai::ArbiterReview {
         version: 1,
         diff_hash: diff_hash.to_string(),
-        created_at: crate::sync::chrono_now(),
+        created_at: er_core::clock::now_rfc3339(),
         run_id: run_id.to_string(),
         verdicts,
     }
@@ -1404,7 +1404,7 @@ fn run_supervisor(
     macro_rules! bail_cancelled {
         () => {
             run.status = RunStatus::Cancelled;
-            run.completed_at = Some(crate::sync::chrono_now());
+            run.completed_at = Some(er_core::clock::now_rfc3339());
             save_run(paths, &run)?;
             control.set_status(RunStatus::Cancelled);
             emit(
@@ -1504,7 +1504,7 @@ fn run_supervisor(
             panel.record(&run)?;
         }
         run.status = RunStatus::Complete;
-        run.completed_at = Some(crate::sync::chrono_now());
+        run.completed_at = Some(er_core::clock::now_rfc3339());
         control.set_status(RunStatus::Complete);
         save_run(paths, &run)?;
         emit(control, &ProgressEvent::RunComplete { run_id });
@@ -1581,7 +1581,7 @@ fn run_supervisor(
     }
 
     run.status = RunStatus::Complete;
-    run.completed_at = Some(crate::sync::chrono_now());
+    run.completed_at = Some(er_core::clock::now_rfc3339());
     control.set_status(RunStatus::Complete);
     save_run(paths, &run)?;
     emit(control, &ProgressEvent::RunComplete { run_id });
@@ -1831,7 +1831,7 @@ fn run_arbiter(
 /// did at the call site before this was extracted.
 fn cancel_run(ctx: &SupervisorCtx<'_>, run: &mut ArenaRun) -> Result<ArbiterOutcome> {
     run.status = RunStatus::Cancelled;
-    run.completed_at = Some(crate::sync::chrono_now());
+    run.completed_at = Some(er_core::clock::now_rfc3339());
     save_run(ctx.paths, run)?;
     ctx.control.set_status(RunStatus::Cancelled);
     emit(
