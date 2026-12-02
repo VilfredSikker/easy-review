@@ -1,5 +1,5 @@
 import type { FileRiskView, FileView, MatchedRiskRule, RiskTier } from "$lib/pageTypes";
-import { riskRows } from "$lib/components/rpanel/risksPanel";
+import { riskRows } from "$lib/risksPanel";
 
 /**
  * How the risk queue is ordered. Every signal here is available with no AI.
