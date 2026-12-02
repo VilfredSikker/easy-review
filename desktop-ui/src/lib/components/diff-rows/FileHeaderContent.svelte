@@ -186,6 +186,7 @@
   <span class="mono text-xs text-del-fg shrink-0">−{row.deletions}</span>
 {/if}
 
+<!-- Reviewed toggle, labelled: an icon-only box was easy to miss. -->
 <button
   type="button"
   role="checkbox"

@@ -179,6 +179,7 @@ export const PROJECT_ROWS = {
   },
 } satisfies Record<string, RowCopy>;
 
+/** The rows ProjectSettingsCard shows for `project`, under the same conditions. */
 export function projectRows(project: ProjectView): RowCopy[] {
   const rows: RowCopy[] = [PROJECT_ROWS.location];
   if (project.remote) {

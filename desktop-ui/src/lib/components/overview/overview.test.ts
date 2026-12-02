@@ -210,6 +210,8 @@ describe("overview jumps", () => {
     return src.slice(start, next === -1 ? undefined : next);
   }
 
+  // These cards used to sit beside the diff; on the Overview no diff is
+  // mounted, so a jump that only selects a file changes nothing on screen.
   it.each([
     ["../overviewFileOpen.ts", "export async function openOverviewFile", 'await app.cmd("select_file"'],
     ["ChecklistCard.svelte", "async function jumpToFile", 'await app.cmd("select_file"'],

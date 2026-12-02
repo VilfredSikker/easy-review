@@ -2816,7 +2816,7 @@
   },
   "desktop-ui/src/lib/components/diff-rows/FileHeaderContent.svelte": {
     "comment": {
-      "count": 16
+      "count": 17
     }
   },
   "desktop-ui/src/lib/components/diff-rows/ImagePreviewRow.svelte": {
@@ -2871,7 +2871,7 @@
   },
   "desktop-ui/src/lib/components/overview/OverviewAside.svelte": {
     "comment": {
-      "count": 4
+      "count": 7
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewDescription.svelte": {
@@ -2917,6 +2917,11 @@
   "desktop-ui/src/lib/components/overview/findingsList.ts": {
     "comment": {
       "count": 17
+    }
+  },
+  "desktop-ui/src/lib/components/overview/overview.test.ts": {
+    "comment": {
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/overviewModel.ts": {
@@ -3091,7 +3096,7 @@
   },
   "desktop-ui/src/lib/components/settings/settingsSearch.ts": {
     "comment": {
-      "count": 9
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/shell/ConfigLoadBanner.svelte": {

@@ -1,3 +1,4 @@
+// ADR 0048
 import type { RiskFileView, RiskRuleView, RiskRuleSource, RiskTier } from "$lib/pageTypes";
 
 export type { RiskRuleSource, RiskTier };
