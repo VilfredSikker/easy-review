@@ -1,23 +1,3 @@
-# Cargo aliases → `cargo er <task>` → scripts/ (single source of truth).
-# Wrapper: .cargo/bin/cargo-er (add to PATH — see .envrc or export PATH="$PWD/.cargo/bin:$PATH")
-#
-#   cargo tui-build       → scripts/er-tui.sh build -p er-tui
-#   cargo tui-release     → scripts/er-tui.sh build --release -p er-tui
-#   cargo tui-install     → scripts/er-tui.sh install --path crates/er-tui
-#   cargo tui-test        → scripts/er-tui.sh test -p er-engine -p er-tui
-#   cargo tui-run         → scripts/er-tui.sh run -p er-tui
-#   cargo tui …           → scripts/er-tui.sh …
-#   cargo er-dev                 → scripts/tauri-dev.sh
-#   cargo desktop-release        → scripts/tauri-build.sh
-#   cargo desktop-sign-release   → scripts/tauri-sign-release.sh (Developer ID + notarize)
-#
-# Extra args append: cargo tui-build --release, cargo er-dev --logs arena
-
-# `cargo er <task>` requires `.cargo/bin` on PATH so cargo can find the
-# `cargo-er` wrapper. Cargo's [env] table is NOT consulted when resolving
-# external subcommands, so it can't put it there for you. Use direnv
-# (`direnv allow` — see .envrc) or, for one shell: export PATH="$PWD/.cargo/bin:$PATH"
-
 [alias]
 tui = "er tui"
 tui-build = "er tui-build"

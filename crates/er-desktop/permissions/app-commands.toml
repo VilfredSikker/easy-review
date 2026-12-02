@@ -1,6 +1,3 @@
-# All application IPC commands (main window). Required once explicit capabilities
-# are enabled in tauri.conf.json — plugin-only permissions are not enough.
-
 [[permission]]
 identifier = "allow-app-commands"
 description = "All Easy Review application commands"
