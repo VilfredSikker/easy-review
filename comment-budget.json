@@ -1281,7 +1281,7 @@
   },
   "crates/er-service/src/ai_labels.rs": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "crates/er-service/src/annotations.rs": {

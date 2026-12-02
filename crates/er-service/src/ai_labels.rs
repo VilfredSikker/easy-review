@@ -12,7 +12,6 @@ pub struct AiLabels {
     pub effort: Option<String>,
 }
 
-/// The labels of `config`'s default AI selection.
 pub fn ai_labels(config: &ErConfig) -> AiLabels {
     let hub = &config.ai_hub;
     let selection = hub.resolve_default_selection(&config.agent);
