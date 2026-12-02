@@ -1,5 +1,3 @@
-//! Specialized expert reviewers — registry and sidecar types.
-
 pub use er_core::experts::{
     backfill_finding_lenses, expert_by_id, expert_hash_accepted, expert_id_for_id_prefix,
     expert_label_for_id, expert_task_kind, lens_for_producer_id, parse_reviewer_kind, ExpertDef,
@@ -11,7 +9,6 @@ use super::review::{ErReview, Finding, GENERAL_LENS};
 #[cfg(test)]
 use std::collections::HashMap;
 
-/// Caps for findings in prompts (general vs expert).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FindingCaps {
     pub per_file: u32,
@@ -45,7 +42,6 @@ impl FindingCaps {
     }
 }
 
-/// What the `summary` field in an expert sidecar should cover (prompt + skills).
 pub fn expert_summary_focus(expert_id: &str) -> &'static str {
     match expert_id {
         "security" => {
@@ -92,7 +88,6 @@ pub fn agent_label_for_id(id: &str) -> &'static str {
     "General"
 }
 
-/// One selectable reviewer in the AI Hub / file-review picker.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ReviewerInfo {
     pub kind: String,
@@ -128,7 +123,6 @@ pub fn list_ai_reviewers() -> Vec<ReviewerInfo> {
     out
 }
 
-/// Desktop / Tauri list payload.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ExpertInfo {
     pub id: String,
@@ -318,7 +312,6 @@ mod tests {
         assert_eq!(lens_for_producer_id("general"), GENERAL_LENS);
         assert_eq!(lens_for_producer_id("triage"), GENERAL_LENS);
         assert_eq!(lens_for_producer_id(""), GENERAL_LENS);
-        // An expert task kind with an id no longer in the registry.
         assert_eq!(lens_for_producer_id("expert:retired"), GENERAL_LENS);
     }
 

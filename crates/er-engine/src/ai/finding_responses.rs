@@ -1,5 +1,3 @@
-//! Read/write `Finding.responses` in `review.json` (AI validation replies on findings).
-
 use super::experts::{expert_by_id, ExpertReview};
 use super::finding_cleanup::{matches_finding_id, sidecar_update, SidecarWrite};
 use super::professor::{ProfessorReview, PROFESSOR_ID_PREFIX};
@@ -55,8 +53,6 @@ fn iso_now() -> String {
     format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}Z")
 }
 
-/// Find the first finding matching `finding_id` (replaying the `id_prefix`
-/// applied at merge time) and apply `f` to it. Returns whether it was found.
 pub(crate) fn apply_to_findings<F>(
     files: &mut [&mut Vec<Finding>],
     finding_id: &str,
@@ -118,7 +114,6 @@ where
         return Ok(());
     }
 
-    // Professor insights merge with a `prof-` id prefix.
     let written = sidecar_update::<ProfessorReview, _>(&store, &scope, (), |prof| {
         let mut files: Vec<&mut Vec<Finding>> = prof
             .files
@@ -158,7 +153,6 @@ where
     anyhow::bail!("Finding not found: {finding_id}");
 }
 
-/// Append an AI validation reply to a finding. Returns the new response id.
 pub fn append_finding_response(
     er_dir: &str,
     finding_id: &str,
@@ -224,7 +218,6 @@ struct PromoteReply {
     dedupe_key: String,
 }
 
-/// Collect validation replies for promote body: finding responses + linked thread replies.
 pub fn collect_finding_promote_replies(ai: &AiState, finding_id: &str) -> Vec<(String, String)> {
     let mut entries: Vec<PromoteReply> = Vec::new();
 
@@ -441,9 +434,6 @@ mod tests {
         }
     }
 
-    // An expert finding lives in `experts/{id}.json`, not `review.json`. The UI
-    // works with the merged, prefixed id (`api-1`); the reply must be routed
-    // back to the expert sidecar — even when `review.json` does not exist.
     #[test]
     fn append_response_routes_to_expert_sidecar() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -470,7 +460,6 @@ mod tests {
             };
             write_sidecar_slot(er, er_store::ExpertId::new("api").unwrap(), &expert);
 
-            // No review.json at all — must not error with "No such file or directory".
             append_finding_response(er.to_str().unwrap(), "api-1", "validated").unwrap();
 
             let loaded: ExpertReview =
@@ -482,8 +471,6 @@ mod tests {
         });
     }
 
-    // A corrupt review.json must not be rewritten as an empty review when the
-    // reply belongs to an expert sidecar.
     #[test]
     fn replying_to_a_finding_leaves_a_malformed_review_json_untouched() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -528,8 +515,6 @@ mod tests {
         });
     }
 
-    // A newer review.json must not be rewritten when the reply belongs to an
-    // expert sidecar.
     #[test]
     fn replying_to_a_finding_leaves_a_newer_review_file_untouched() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -574,8 +559,6 @@ mod tests {
         });
     }
 
-    // With both sidecars present, a general finding still lands in review.json
-    // and an expert finding still lands in the expert sidecar.
     #[test]
     fn routes_general_and_expert_findings_independently() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -640,8 +623,6 @@ mod tests {
         });
     }
 
-    // A corrupt review.json must not block validation of a finding that lives in
-    // an expert sidecar — routing falls through to experts/*.json.
     #[test]
     fn corrupt_review_json_still_routes_to_expert() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -680,8 +661,6 @@ mod tests {
         });
     }
 
-    // Professor insights merge with a `prof-` id prefix and persist in
-    // professor.json — replies must route there.
     #[test]
     fn append_response_routes_to_professor_sidecar() {
         use crate::ai::professor::{ProfessorFileReview, ProfessorReview};
@@ -717,9 +696,6 @@ mod tests {
         });
     }
 
-    // An unknown expert (not in the registry) is never merged into the in-memory
-    // review, so it must be skipped on write too — a bare-id collision with a
-    // general finding must not corrupt the unknown sidecar.
     #[test]
     fn unknown_expert_sidecar_is_skipped() {
         use crate::ai::experts::{ExpertFileReview, ExpertReview};
@@ -749,7 +725,6 @@ mod tests {
             };
             write_sidecar(er, &review);
 
-            // Unknown expert id with a colliding bare finding id "1".
             let unknown = ExpertReview {
                 version: 1,
                 expert_id: "made-up".to_string(),
@@ -769,14 +744,12 @@ mod tests {
 
             append_finding_response(er.to_str().unwrap(), "1", "general-reply").unwrap();
 
-            // The reply lands in review.json…
             let r: ErReview = read_sidecar(er);
             assert_eq!(
                 r.files["a.rs"].findings[0].responses[0].text,
                 "general-reply"
             );
 
-            // …and the unknown sidecar is left untouched (no responses written).
             let u: ExpertReview =
                 read_sidecar_slot(er, er_store::ExpertId::new("made-up").unwrap());
             assert!(u.files["a.rs"].findings[0].responses.is_empty());
