@@ -3,7 +3,7 @@
 //! content.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use serde::Serialize;
 
@@ -14,7 +14,10 @@ use er_service::front_end::Git;
 use er_service::front_end::TabKey;
 use er_service::{Command, RemoteTips};
 
+use crate::profile_log;
 use crate::service::actor_key;
+use crate::state::SessionClock;
+use er_service::app_records::pr_cache;
 use er_service::app_records::sidebar::PrInfo;
 use er_service::ServiceHost;
 
@@ -221,3 +224,183 @@ pub struct WatchStatusRecord {
 }
 
 pub type WatchStatusState = Arc<Mutex<WatchStatusRecord>>;
+
+/// The desktop active-branch watcher thread. Follows the currently active tab's
+/// local-branch checkout (project root or linked worktree) and refreshes the
+/// diff when tracked files in that checkout change.
+///
+/// The target comes from the registry's active tab and its content
+/// (`watcher::Follower`), and a file change refreshes that tab's content with
+/// auto-unmark.
+pub fn run_active_branch_watcher(
+    watcher_status: WatchStatusState,
+    watcher_session: SessionClock,
+    watcher_desktop_rev: Arc<AtomicU64>,
+    watcher_service: Arc<ServiceHost>,
+    watcher_git: Arc<dyn Git>,
+) {
+    use er_service::front_end::watch::{FileWatcher, WatchEvent};
+    use std::path::Path;
+    use std::sync::mpsc;
+
+    let (tx, rx) = mpsc::channel::<WatchEvent>();
+    // Held only for its Drop side effect: dropping stops the watcher.
+    let mut _watcher: Option<FileWatcher> = None;
+    let mut current_key: Option<(String, String)> = None;
+    let poll_interval = std::time::Duration::from_millis(400);
+    let mut follower = Follower::default();
+
+    loop {
+        let desired = follower
+            .next(&watcher_service, &*watcher_git)
+            .and_then(|w| w.target());
+
+        if desired != current_key {
+            _watcher = None; // drop old watcher
+            if let Some((ref branch, ref root_path)) = desired {
+                match FileWatcher::new(Path::new(root_path), 250, tx.clone()) {
+                    Ok(w) => {
+                        _watcher = Some(w);
+                        watcher_session.set_watch_status(
+                            &watcher_status,
+                            WatchStatusRecord {
+                                active: true,
+                                branch: Some(branch.clone()),
+                                root_path: Some(root_path.clone()),
+                            },
+                        );
+                    }
+                    Err(e) => {
+                        log::error!(
+                            "er-desktop: active-branch watcher failed for {root_path}: {e}"
+                        );
+                        watcher_session
+                            .set_watch_status(&watcher_status, WatchStatusRecord::default());
+                    }
+                }
+            } else {
+                watcher_session.set_watch_status(&watcher_status, WatchStatusRecord::default());
+            }
+
+            current_key = desired;
+            profile_log::bump_desktop_revision(&watcher_desktop_rev, "watcher_status");
+        }
+
+        // Drain any pending watch events. Coalesce — we only need to
+        // know "something changed" to trigger one refresh.
+        let mut got_event = false;
+        match rx.recv_timeout(poll_interval) {
+            Ok(WatchEvent::FilesChanged(_)) => {
+                got_event = true;
+                while let Ok(WatchEvent::FilesChanged(_)) = rx.try_recv() {}
+            }
+            Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {}
+        }
+
+        if got_event && current_key.is_some() {
+            follower.on_change(&watcher_service);
+        }
+    }
+}
+
+/// The branch-base probe, on the same cadence. It reads its target from the
+/// registry and the content (`watcher::probe_target`), and posts origin's tip
+/// of a branch view's base and the PR list's head for the checkout to the
+/// tab's actor, whose content then carries the stale mark and the divergence.
+pub fn spawn_base_probe(
+    service: Arc<ServiceHost>,
+    git: Arc<dyn Git>,
+    pr_cache: pr_cache::PrCacheMap,
+) {
+    std::thread::spawn(move || {
+        let mut interval = PROBE_INTERVAL_SECS;
+        loop {
+            let probed = probe_target(&service).map(|target| {
+                // A failed read keeps the tip the content holds and backs
+                // off; the PR head still posts.
+                let read = target
+                    .base
+                    .as_deref()
+                    .map(|base| remote_tip(&*git, &target.repo_root, base));
+                let base_tip = match &read {
+                    Some(Some(tip)) => Some(tip.clone()),
+                    Some(None) => target.tips.base_tip.clone(),
+                    None => None,
+                };
+                let pr_head = pr_cache
+                    .lock()
+                    .ok()
+                    .and_then(|lists| pr_head(&lists, &target));
+                let tips = RemoteTips { base_tip, pr_head };
+                let moved = tips != target.tips && read != Some(None);
+                post_tips(&service, &target, tips);
+                interval = next_probe_interval_secs(interval, moved);
+                target.key
+            });
+            if probed.is_none() {
+                interval = PROBE_INTERVAL_SECS;
+            }
+            // Sleeps the interval, and probes again within a second when
+            // another tab becomes active, or while the active one has not
+            // loaded yet.
+            for _ in 0..interval {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                if service.registry().tabs_view().active != probed {
+                    break;
+                }
+            }
+        }
+    });
+}
+
+/// Base cadence for the branch-base staleness probe: one `git ls-remote` a
+/// minute while origin's tip is moving.
+const PROBE_INTERVAL_SECS: u64 = 60;
+
+/// Ceiling the probe backs off to while that tip stays put.
+const PROBE_MAX_INTERVAL_SECS: u64 = 300;
+
+/// Next probe interval in seconds.
+///
+/// The probe is a network call on a loop that runs for the whole session, and a
+/// review can sit on one branch for hours. Backing off while the tip is
+/// unchanged bounds that steady-state traffic to a probe every five minutes.
+///
+/// The cost of that: once backed off, a change is only *noticed* at the next
+/// probe, so a branch that starts moving after a long idle wait is up to
+/// `PROBE_MAX_INTERVAL_SECS` away from being seen. The snap back to the base
+/// cadence happens on detection, not on the change itself.
+fn next_probe_interval_secs(current: u64, changed: bool) -> u64 {
+    if changed {
+        PROBE_INTERVAL_SECS
+    } else {
+        current.saturating_mul(2).min(PROBE_MAX_INTERVAL_SECS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_interval_backs_off_while_the_base_tip_is_unchanged() {
+        let mut interval = PROBE_INTERVAL_SECS;
+        interval = next_probe_interval_secs(interval, false);
+        assert_eq!(interval, 120, "backs off while nothing moves");
+        interval = next_probe_interval_secs(interval, false);
+        assert_eq!(interval, 240);
+        interval = next_probe_interval_secs(interval, false);
+        assert_eq!(
+            interval, PROBE_MAX_INTERVAL_SECS,
+            "capped rather than growing without bound"
+        );
+        interval = next_probe_interval_secs(interval, false);
+        assert_eq!(interval, PROBE_MAX_INTERVAL_SECS, "stays at the cap");
+
+        assert_eq!(
+            next_probe_interval_secs(interval, true),
+            PROBE_INTERVAL_SECS,
+            "a tip that moved snaps back to the fast cadence"
+        );
+    }
+}

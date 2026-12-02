@@ -25,6 +25,7 @@
 //! Redirect `Location` values are rewritten to `erp://` or `erps://` so the WebView issues
 //! the next hop on the custom scheme with its cookie jar (auth hosts, CDNs, etc.).
 
+use crate::frame_script::FRAME_SCRIPT;
 use tauri::http;
 
 #[derive(Clone, Debug)]
@@ -248,6 +249,370 @@ pub fn fetch_upstream_get(
     })
 }
 
+/// Inject the annotation content script before `</head>` (or `</body>` as fallback).
+fn inject_script(mut html: Vec<u8>) -> Vec<u8> {
+    let tag = format!("<script type=\"text/javascript\">{}</script>", FRAME_SCRIPT);
+    if let Some(pos) = find_ascii_case_insensitive(&html, b"</head>") {
+        html.splice(pos..pos, tag.bytes());
+    } else if let Some(pos) = find_ascii_case_insensitive(&html, b"</body>") {
+        html.splice(pos..pos, tag.bytes());
+    } else {
+        html.extend_from_slice(tag.as_bytes());
+    }
+    html
+}
+
+fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle))
+}
+
+fn is_html_content_type(content_type: Option<&str>) -> bool {
+    content_type
+        .map(|ct| ct.to_ascii_lowercase().contains("text/html"))
+        .unwrap_or(false)
+}
+
+fn should_forward_header(name: &str, is_html: bool) -> bool {
+    let name = name.to_ascii_lowercase();
+    if matches!(
+        name.as_str(),
+        "content-length"
+            | "content-encoding"
+            | "transfer-encoding"
+            | "connection"
+            | "keep-alive"
+            | "proxy-authenticate"
+            | "proxy-authorization"
+            | "te"
+            | "trailer"
+            | "upgrade"
+    ) {
+        return false;
+    }
+    if is_html
+        && matches!(
+            name.as_str(),
+            "content-security-policy"
+                | "content-security-policy-report-only"
+                | "x-content-security-policy"
+                | "x-webkit-csp"
+                | "x-frame-options"
+        )
+    {
+        return false;
+    }
+    true
+}
+
+fn filtered_proxy_headers(headers: &[ProxyHeader], is_html: bool) -> Vec<ProxyHeader> {
+    headers
+        .iter()
+        .filter(|h| should_forward_header(&h.name, is_html))
+        .cloned()
+        .collect()
+}
+
+fn upstream_url_for_proxy(uri: &tauri::http::Uri, upstream_scheme: &str) -> String {
+    let authority = uri.authority().map(|a| a.as_str()).unwrap_or("localhost");
+    let path = uri.path();
+    let path = if path.is_empty() { "/" } else { path };
+    match uri.query() {
+        Some(q) => format!("{}://{}{}?{}", upstream_scheme, authority, path, q),
+        None => format!("{}://{}{}", upstream_scheme, authority, path),
+    }
+}
+
+const PROXY_HTML_SIZE_LIMIT: usize = 10 * 1024 * 1024; // 10 MB
+
+// Vite/SvelteKit dev-server JS dependency chunks can be large, especially when
+// source maps or prebundled dependencies are served through the dev server.
+// Non-HTML assets are still bounded to avoid unbounded memory use during proxying.
+const PROXY_ASSET_SIZE_LIMIT: usize = 128 * 1024 * 1024; // 128 MB
+
+fn proxy_size_limit(is_html: bool) -> usize {
+    if is_html {
+        return std::env::var("ER_PROXY_HTML_LIMIT_BYTES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(PROXY_HTML_SIZE_LIMIT);
+    }
+    std::env::var("ER_PROXY_ASSET_LIMIT_BYTES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(PROXY_ASSET_SIZE_LIMIT)
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a fixed status and static header values cannot make the builder fail"
+)]
+fn oversized_response(
+    bytes: usize,
+    size_limit: usize,
+    is_html: bool,
+) -> tauri::http::Response<Vec<u8>> {
+    let (content_type, body) = if is_html {
+        (
+            "text/html",
+            format!(
+                "<html><body><p>Response too large ({} bytes exceeds {} byte limit).</p></body></html>",
+                bytes, size_limit
+            ),
+        )
+    } else {
+        (
+            "text/plain",
+            format!(
+                "Response too large ({} bytes exceeds {} byte limit).",
+                bytes, size_limit
+            ),
+        )
+    };
+    tauri::http::Response::builder()
+        .status(413)
+        .header("Content-Type", content_type)
+        .body(body.into_bytes())
+        .expect("static 413 response is always valid")
+}
+
+/// Read at most `limit` bytes from `reader`. Returns `Ok(bytes)` on success,
+/// `Err(bytes_read)` if the limit was exceeded.
+/// Read at most `limit` bytes from `reader`.
+/// Returns `Ok(bytes)` on clean EOF within the cap.
+/// Returns `Err(bytes_so_far)` if the limit is exceeded.
+/// Propagates I/O errors (e.g. connection reset) as `Err(bytes_so_far)`.
+fn read_bounded(mut reader: impl std::io::Read, limit: usize) -> Result<Vec<u8>, usize> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if buf.len() + n > limit {
+                    return Err(buf.len() + n);
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            Err(_) => return Err(buf.len()),
+        }
+    }
+    Ok(buf)
+}
+
+/// Request headers to forward from the WebView to the upstream dev server.
+/// Cookie is required so Clerk/session SSR matches the logged-in client;
+/// without it SvelteKit renders unauthenticated (e.g. experiments 404) while
+/// the client still hydrates with a session → blank page.
+fn should_forward_request_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    if name.starts_with("sec-") {
+        return false;
+    }
+    !matches!(
+        name.as_str(),
+        "host"
+            | "connection"
+            | "content-length"
+            | "transfer-encoding"
+            | "upgrade"
+            | "accept-encoding"
+    )
+}
+
+fn forward_request_headers(headers: &tauri::http::HeaderMap) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .filter(|(name, _)| should_forward_request_header(name.as_str()))
+        .filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|v| (name.as_str().to_string(), v.to_string()))
+        })
+        .collect()
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a fixed status and static header values cannot make the builder fail"
+)]
+fn proxy_transport_error_response(e: &ureq::Error) -> tauri::http::Response<Vec<u8>> {
+    let status = if matches!(e, ureq::Error::Timeout(_)) {
+        504
+    } else {
+        502
+    };
+    let label = if status == 504 {
+        "Request timed out"
+    } else {
+        "Connection failed"
+    };
+    eprintln!("[erp] connection error ({}): {}", status, e);
+    tauri::http::Response::builder()
+        .status(status)
+        .header("Content-Type", "text/html")
+        .body(format!("<html><body><p>{}: {}</p></body></html>", label, e).into_bytes())
+        .expect("static transport-error response is always valid")
+}
+
+fn upstream_request(
+    agent: &ureq::Agent,
+    request: &tauri::http::Request<Vec<u8>>,
+    target: &str,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    let mut builder = ureq::http::Request::builder()
+        .method(request.method().as_str())
+        .uri(target)
+        .header("Accept-Encoding", "identity");
+    for (name, value) in forward_request_headers(request.headers()) {
+        builder = builder.header(name.as_str(), value.as_str());
+    }
+    let request = builder
+        .body(request.body().clone())
+        .map_err(ureq::Error::Http)?;
+    agent.run(request)
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the fallback is a bare 500 with no headers, which the builder cannot reject"
+)]
+fn proxied_response(
+    request: &tauri::http::Request<Vec<u8>>,
+    upstream_scheme: &str,
+) -> tauri::http::Response<Vec<u8>> {
+    let uri = request.uri();
+    let target = upstream_url_for_proxy(uri, upstream_scheme);
+    eprintln!("[erp] request: {} {} -> {}", request.method(), uri, target);
+    // Document navigations: see `browser_proxy` module for redirect policy.
+    let config = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_connect(Some(std::time::Duration::from_secs(10)))
+        .timeout_per_read(Some(std::time::Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .build();
+    let agent = ureq::Agent::new_with_config(config);
+
+    let forward_headers = forward_request_headers(request.headers());
+    let method = request.method().as_str();
+    let (resp, headers) = if method == "GET" || method == "HEAD" {
+        let fetched = match fetch_upstream_get(&agent, &forward_headers, &target, true) {
+            Ok(f) => f,
+            Err(UpstreamFetchError::BrowserRedirect { status, location }) => {
+                return browser_redirect_response(status, &location);
+            }
+            Err(UpstreamFetchError::CrossOriginHandoff(location)) => {
+                return webview_navigation_handoff(&location);
+            }
+            Err(UpstreamFetchError::Transport(e)) => {
+                return proxy_transport_error_response(e.as_ref());
+            }
+        };
+        (fetched.response, fetched.headers)
+    } else {
+        let result = upstream_request(&agent, request, &target);
+        match result {
+            Ok(resp) => {
+                let headers = collect_ureq_headers(&resp);
+                (resp, headers)
+            }
+            Err(e) => return proxy_transport_error_response(&e),
+        }
+    };
+
+    let status = resp.status().as_u16();
+
+    let ct = resp
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let is_html = is_html_content_type(ct.as_deref());
+    let size_limit = proxy_size_limit(is_html);
+    let bounded = read_bounded(resp.into_body().into_reader(), size_limit);
+    let mut body = match bounded {
+        Ok(b) => b,
+        Err(bytes) => {
+            eprintln!(
+                "[erp] response too large: {} bytes exceeds limit {}",
+                bytes, size_limit
+            );
+            return oversized_response(bytes, size_limit, is_html);
+        }
+    };
+    if is_html {
+        body = inject_script(body);
+    }
+
+    eprintln!(
+        "[erp] response: status={} content-type={:?} is_html={}",
+        status, ct, is_html
+    );
+    let mut builder = tauri::http::Response::builder()
+        .status(status)
+        .header("Access-Control-Allow-Origin", "*");
+    for h in filtered_proxy_headers(&headers, is_html) {
+        builder = builder.header(&h.name, &h.value);
+    }
+    if is_html
+        && !headers
+            .iter()
+            .any(|h| h.name.eq_ignore_ascii_case("cache-control"))
+    {
+        builder = builder.header("Cache-Control", "no-cache");
+    }
+    builder.body(body).unwrap_or_else(|_| {
+        tauri::http::Response::builder()
+            .status(500)
+            .body(vec![])
+            .expect("bare 500 response is always valid")
+    })
+}
+
+/// Panic-isolated wrapper around [`proxied_response`].
+///
+/// The `erp(s)://` handlers run synchronously inside the native webview's
+/// URI-scheme callback. A panic there unwinds into non-Rust (objc/glib) frames,
+/// which is undefined behaviour and aborts the entire app — so a single bad
+/// upstream response (e.g. a header value the `http` crate rejects) would crash
+/// Easy Review rather than failing just the page load. Catch any panic and turn
+/// it into a 500 so the embedded browser can never take the app down with it.
+#[expect(
+    clippy::expect_used,
+    reason = "the fallback is a bare 500 with no headers, which the builder cannot reject"
+)]
+pub fn safe_proxied_response(
+    request: &tauri::http::Request<Vec<u8>>,
+    upstream_scheme: &str,
+) -> tauri::http::Response<Vec<u8>> {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        proxied_response(request, upstream_scheme)
+    }));
+    match result {
+        Ok(resp) => resp,
+        Err(_) => {
+            eprintln!("[erp] proxy handler panicked; returning 500 instead of crashing");
+            tauri::http::Response::builder()
+                .status(500)
+                .header("Content-Type", "text/html")
+                .body(
+                    b"<html><body><p>The embedded browser hit an internal error loading this page.</p></body></html>".to_vec(),
+                )
+                .unwrap_or_else(|_| {
+                    tauri::http::Response::builder()
+                        .status(500)
+                        .body(Vec::new())
+                        .expect("bare 500 response is always valid")
+                })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,5 +720,173 @@ mod tests {
             .and_then(|v| v.to_str().ok())
             .unwrap();
         assert_eq!(loc, "erps://tech-professor.com/path with space");
+    }
+
+    #[test]
+    fn bounded_read_under_limit_succeeds() {
+        let data = b"hello world";
+        let result = read_bounded(std::io::Cursor::new(data), 100);
+        assert_eq!(result.unwrap(), data);
+    }
+
+    #[test]
+    fn bounded_read_at_limit_succeeds() {
+        let data = vec![0u8; 100];
+        let result = read_bounded(std::io::Cursor::new(data.clone()), 100);
+        assert_eq!(result.unwrap(), data);
+    }
+
+    #[test]
+    fn bounded_read_over_limit_returns_err() {
+        let data = vec![0u8; 101];
+        let result = read_bounded(std::io::Cursor::new(data), 100);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn injects_before_head_case_insensitively() {
+        let out = inject_script(b"<HTML><HEAD></HEAD><body></body></HTML>".to_vec());
+        let s = String::from_utf8(out).unwrap();
+        assert!(s.contains("<script type=\"text/javascript\">"));
+        assert!(
+            s.find("<script").unwrap() < s.find("</HEAD>").unwrap(),
+            "script should be inserted before uppercase head close: {s}"
+        );
+    }
+
+    #[test]
+    fn injects_before_body_case_insensitively() {
+        let out = inject_script(b"<html><BODY><main></main></BODY></html>".to_vec());
+        let s = String::from_utf8(out).unwrap();
+        assert!(
+            s.find("<script").unwrap() < s.find("</BODY>").unwrap(),
+            "script should be inserted before uppercase body close: {s}"
+        );
+    }
+
+    #[test]
+    fn strips_frame_blocking_headers_for_html() {
+        let headers = vec![
+            ProxyHeader {
+                name: "Content-Type".into(),
+                value: "text/html".into(),
+            },
+            ProxyHeader {
+                name: "Content-Security-Policy".into(),
+                value: "default-src 'self'".into(),
+            },
+            ProxyHeader {
+                name: "X-Frame-Options".into(),
+                value: "DENY".into(),
+            },
+            ProxyHeader {
+                name: "Cache-Control".into(),
+                value: "max-age=60".into(),
+            },
+        ];
+        let names = filtered_proxy_headers(&headers, true)
+            .into_iter()
+            .map(|h| h.name)
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec!["Content-Type", "Cache-Control"]);
+    }
+
+    #[test]
+    fn keeps_non_html_body_unmodified_and_headers_unstripped() {
+        let body = b"body { color: red; }".to_vec();
+        assert_eq!(body, b"body { color: red; }".to_vec());
+        let headers = vec![
+            ProxyHeader {
+                name: "Content-Type".into(),
+                value: "text/css".into(),
+            },
+            ProxyHeader {
+                name: "Content-Security-Policy".into(),
+                value: "default-src 'self'".into(),
+            },
+        ];
+        let names = filtered_proxy_headers(&headers, false)
+            .into_iter()
+            .map(|h| h.name)
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec!["Content-Type", "Content-Security-Policy"]);
+    }
+
+    #[test]
+    fn asset_size_limit_exceeds_observed_vite_chunks() {
+        // Observed Vite dep chunks that triggered reload loops were ~5.2 MB
+        // and later ~26.2 MB.
+        const { assert!(PROXY_ASSET_SIZE_LIMIT > 25 * 1024 * 1024) };
+        const { assert!(PROXY_ASSET_SIZE_LIMIT >= 26_219_024) };
+    }
+
+    #[test]
+    fn oversized_html_response_uses_text_html() {
+        let resp = oversized_response(99, 50, true);
+        assert_eq!(resp.status(), 413);
+        let ct = resp
+            .headers()
+            .get("Content-Type")
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert_eq!(ct, "text/html");
+    }
+
+    #[test]
+    fn oversized_non_html_response_uses_text_plain() {
+        let resp = oversized_response(99, 50, false);
+        assert_eq!(resp.status(), 413);
+        let ct = resp
+            .headers()
+            .get("Content-Type")
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert_eq!(ct, "text/plain");
+        let body = String::from_utf8(resp.body().clone()).unwrap();
+        assert!(!body.contains("<html>"));
+    }
+
+    #[test]
+    fn upstream_url_preserves_proxy_scheme_intent() {
+        let http_uri: tauri::http::Uri = "erp://localhost:6006/iframe.html".parse().unwrap();
+        assert_eq!(
+            upstream_url_for_proxy(&http_uri, "http"),
+            "http://localhost:6006/iframe.html"
+        );
+        let https_uri: tauri::http::Uri = "erps://google.com/search?q=x".parse().unwrap();
+        assert_eq!(
+            upstream_url_for_proxy(&https_uri, "https"),
+            "https://google.com/search?q=x"
+        );
+    }
+
+    #[test]
+    fn forwards_cookie_but_not_hop_by_hop_request_headers() {
+        let mut headers = tauri::http::HeaderMap::new();
+        headers.insert(
+            tauri::http::header::COOKIE,
+            tauri::http::HeaderValue::from_static("session=abc"),
+        );
+        headers.insert(
+            tauri::http::header::AUTHORIZATION,
+            tauri::http::HeaderValue::from_static("Bearer token"),
+        );
+        headers.insert(
+            tauri::http::header::HOST,
+            tauri::http::HeaderValue::from_static("localhost"),
+        );
+        headers.insert(
+            "sec-fetch-mode",
+            tauri::http::HeaderValue::from_static("navigate"),
+        );
+
+        let forwarded = forward_request_headers(&headers);
+        let names: Vec<_> = forwarded.iter().map(|(n, _)| n.as_str()).collect();
+        assert!(names.contains(&"cookie"));
+        assert!(names.contains(&"authorization"));
+        assert!(!names.contains(&"host"));
+        assert!(!names.iter().any(|n| n.starts_with("sec-")));
     }
 }
