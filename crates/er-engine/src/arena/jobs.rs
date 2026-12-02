@@ -227,6 +227,7 @@ fn truncate(s: &str, max: usize) -> String {
     format!("{}…", s.get(..end).unwrap_or_default())
 }
 
+/// Serializes tests that read or write `ER_FAKE_ARENA_DIR`.
 #[cfg(test)]
 pub(crate) static ARENA_TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

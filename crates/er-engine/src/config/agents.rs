@@ -207,6 +207,7 @@ fn has_agent_sections(table: &toml::Table) -> bool {
     table.contains_key("agent") || table.contains_key("ai_hub")
 }
 
+/// Take the two raw tables out of `table`, keeping every key verbatim.
 fn take_sections(table: &mut toml::Table) -> toml::Table {
     let mut sections = toml::Table::new();
     for name in ["agent", "ai_hub"] {

@@ -2005,6 +2005,8 @@ fn ensure_config_saveable(path: &std::path::Path) -> Result<()> {
     }
 }
 
+/// `config.toml`'s text: everything but the two sections that live in
+/// `agents.toml`.
 fn config_toml_string(config: &ErConfig) -> Result<String> {
     let mut value = toml::Value::try_from(persisted_config(config))?;
     if let Some(table) = value.as_table_mut() {

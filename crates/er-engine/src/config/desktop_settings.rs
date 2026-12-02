@@ -389,6 +389,9 @@ mod tests {
 
     #[test]
     fn the_cap_picker_offers_exactly_what_the_setter_accepts() {
+        // These disagreed: the picker offered 1-6 while the write path
+        // accepted 1-16, so a value in 7-16 was kept but unselectable, and the
+        // picker could not reach its own maximum. Both now read one constant.
         use crate::config::settings::{settings_fields_grouped, SettingsScope};
 
         let grouped = settings_fields_grouped(&ErConfig::default());
