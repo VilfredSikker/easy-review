@@ -82,16 +82,12 @@ pub const HANDLING_RULES: &str = "\
 > A question remains discussion-only even when it proposes or recommends a code change.
 ";
 
-/// True when an item should be skipped because the per-category allow-list is
-/// `Some` and does not contain `item_id`.
 fn allow_list_excludes(allow: Option<&[String]>, item_id: &str) -> bool {
     allow
         .map(|ids| !ids.iter().any(|id| id == item_id))
         .unwrap_or(false)
 }
 
-/// Render the tab's annotations as a single markdown document, grouped by
-/// file path. Returns a placeholder body when there is nothing to export.
 pub fn render(source: &ExportSource<'_>, opts: &ExportOpts) -> String {
     let branch = if source.branch.is_empty() {
         "(unknown)"
@@ -544,7 +540,6 @@ mod tests {
     };
     use std::collections::HashMap;
 
-    /// What a tab hands the renderer: its AI state and its view bucket.
     struct Tab {
         ai: AiState,
         er_dir: String,
@@ -597,7 +592,6 @@ mod tests {
             ],
         });
 
-        // Opt-in: the section exists for callers that ask for it.
         let opts = ExportOpts {
             include_checklist: true,
             ..Default::default()
@@ -605,7 +599,6 @@ mod tests {
         let out = render_markdown(&tab_with_ai(ai), &opts);
 
         assert!(out.contains("## Review checklist"), "{out}");
-        // Categories in the order the checklist raises them.
         let schema_at = out.find("### schema").expect("schema group");
         let tests_at = out.find("### tests").expect("tests group");
         assert!(schema_at < tests_at, "first-raised category comes first");
@@ -823,7 +816,6 @@ mod tests {
             "preamble must sit above the file groups:\n{out}"
         );
 
-        // Nothing to hand off → no rules, just the placeholder.
         let empty = render_markdown(&tab_with_ai(AiState::default()), &ExportOpts::default());
         assert!(
             !empty.contains("## Handling rules"),
@@ -835,8 +827,6 @@ mod tests {
     fn includes_ui_annotations() {
         use crate::ai::{save_ui_annotations, UiAnnotation};
 
-        // Empty case: no annotations file → no "## UI annotations" section,
-        // but other content still renders.
         let empty_dir =
             std::env::temp_dir().join(format!("er-export-anns-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&empty_dir);
@@ -859,8 +849,6 @@ mod tests {
             "other content should still render:\n{out}"
         );
 
-        // Populated case: two annotations on the same URL plus one on another,
-        // mixing selector + cross-origin (no selector).
         let pop_dir =
             std::env::temp_dir().join(format!("er-export-anns-pop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&pop_dir);
@@ -966,7 +954,6 @@ mod tests {
             "settings pin should restart numbering at 1:\n{out}"
         );
 
-        // include_annotations: false skips the section even when data exists.
         let opts = ExportOpts {
             include_annotations: false,
             ..ExportOpts::default()
@@ -1035,8 +1022,6 @@ mod tests {
         assert!(out.contains("Use Map"));
     }
 
-    // ── Per-item allow-lists ──
-
     #[test]
     fn question_allow_list_filters_to_named_questions() {
         let mut ai = AiState::default();
@@ -1082,7 +1067,6 @@ mod tests {
         let opts = ExportOpts {
             include_questions: true,
             include_notes: true,
-            // Only note n-2 selected — question q-1 and note n-1 drop.
             include_note_ids: Some(vec!["n-2".to_string()]),
             ..ExportOpts::default()
         };
@@ -1249,7 +1233,6 @@ mod tests {
             ],
         });
         let tab = tab_with_ai(ai);
-        // Default opts: all category toggles on, all lists None.
         let out = render_markdown(&tab, &ExportOpts::default());
         assert!(out.contains("First") && out.contains("Second"));
     }
