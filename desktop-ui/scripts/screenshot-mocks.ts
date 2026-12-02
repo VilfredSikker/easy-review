@@ -1,9 +1,3 @@
-/**
- * Render the mock HTML files in chromium and save PNGs so we can compare
- * pixel-for-pixel with the corresponding Storybook stories.
- *
- * Run: `bun run scripts/screenshot-mocks.ts`
- */
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -35,7 +29,6 @@ async function main() {
     const url = pathToFileURL(abs).href;
     console.log(`→ ${mock.name}: ${url}`);
     await page.goto(url, { waitUntil: "networkidle" });
-    // Mock pages load Alpine + Tailwind from CDN — give them time.
     await page.waitForTimeout(2000);
     const out = `${OUT_DIR}/${mock.name}.png`;
     await page.screenshot({ path: out, fullPage: false });
