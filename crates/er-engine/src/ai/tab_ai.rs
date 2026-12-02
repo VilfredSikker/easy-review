@@ -9,12 +9,10 @@ use super::{AiState, ErGithubComments, ErTour, GithubComment};
 use crate::tab_identity::{ReviewBucket, TabIdentity};
 use std::collections::HashSet;
 
-/// What one tab's AI state is assembled against.
 #[derive(Clone, Copy)]
 pub struct TabAiLoad<'a> {
     pub identity: TabIdentity<'a>,
     pub git: &'a dyn er_git::Git,
-    /// The active bucket, which the sidecars were loaded from.
     pub er_dir: &'a str,
     pub diff_hash: &'a str,
     pub branch_diff_hash: &'a str,
@@ -116,7 +114,6 @@ pub fn tour_stale_for(
     prev
 }
 
-/// Parse the per-view `tour.json` from a bucket directory, if present and valid.
 fn load_tour_from_dir(dir: &str) -> Option<ErTour> {
     super::load_tour_sidecar(dir, "tour.json")
 }
