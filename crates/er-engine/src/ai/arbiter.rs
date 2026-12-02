@@ -17,7 +17,6 @@ pub use er_core::arbiter::{
     ArbiterVerdict,
 };
 
-/// Read `<er_dir>/arbiter.json`. Absent or malformed reads as "no verdicts".
 pub fn load_arbiter_review(er_dir: &str) -> Option<ArbiterReview> {
     crate::store_registry::read_found::<ArbiterReview>(er_dir, ())
 }
@@ -36,7 +35,6 @@ pub fn arbiter_overlay_stamp(er_dir: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Serialize verdicts for `<er_dir>/arbiter.json`, atomically.
 pub fn write_arbiter_review(er_dir: &str, review: &ArbiterReview) -> anyhow::Result<()> {
     let store = crate::store_registry::store();
     let scope = er_store::Scope::dir(er_dir)?;

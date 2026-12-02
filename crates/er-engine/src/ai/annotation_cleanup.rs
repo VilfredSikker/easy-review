@@ -6,8 +6,6 @@ use er_store::{Scope, StoreError, UpdateError};
 
 use crate::ai::{annotation_store, ErNotes, ErQuestions, PrivateAnnotation};
 
-/// Delete the questions and notes, and their `.prev.json` backups, under one
-/// lock hold.
 pub fn cleanup_questions_and_notes(er_dir: &str) -> Result<(), StoreError> {
     let store = crate::store_registry::store();
     let scope = Scope::dir(er_dir)?;
@@ -17,7 +15,6 @@ pub fn cleanup_questions_and_notes(er_dir: &str) -> Result<(), StoreError> {
         &er_store::ArtifactKey::<ErQuestions>::new(scope.clone(), ())?,
     )?;
     store.delete_locked(&guard, &er_store::ArtifactKey::<ErNotes>::new(scope, ())?)?;
-    // The `.prev.json` backups are no store kind, so they go by name.
     for backup in ["questions.prev.json", "notes.prev.json"] {
         if let Ok(file) = er_store::RelPath::new(backup) {
             let _ = store.delete_text_locked(&guard, &file);
@@ -26,8 +23,6 @@ pub fn cleanup_questions_and_notes(er_dir: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Remove Claude's replies from the notes, keeping human notes, and reopen
-/// the notes they answered. A missing notes file has nothing to clear.
 pub fn cleanup_note_replies(er_dir: &str) -> Result<(), StoreError> {
     let store = crate::store_registry::store();
     let scope = Scope::dir(er_dir)?;
@@ -38,8 +33,6 @@ pub fn cleanup_note_replies(er_dir: &str) -> Result<(), StoreError> {
     }))
 }
 
-/// Remove Claude's answers from the questions, keeping human questions, and
-/// reopen the questions they answered.
 pub fn cleanup_question_answers(er_dir: &str) -> Result<(), StoreError> {
     let store = crate::store_registry::store();
     let scope = Scope::dir(er_dir)?;
@@ -54,7 +47,6 @@ pub fn cleanup_question_answers(er_dir: &str) -> Result<(), StoreError> {
     ))
 }
 
-/// A file with nothing to read: the update writes nothing.
 struct Absent;
 
 fn absent_is_clear<T>(updated: Result<T, UpdateError<Absent>>) -> Result<(), StoreError> {
@@ -99,8 +91,6 @@ mod tests {
         "experts/sec.json",
     ];
 
-    /// Every clear keeps to its bucket: a sibling bucket of the same parent,
-    /// holding the same files, keeps every one of them.
     #[test]
     fn the_clears_never_touch_a_sibling_bucket() {
         let dir = tempfile::tempdir().unwrap();
