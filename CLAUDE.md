@@ -52,6 +52,10 @@ Prefer `just` — it is a thin front-end over `scripts/`, which own the split
 target dirs (`target/tui` vs `target/desktop`, so a Tauri build never bloats the
 TUI's incremental cache) and the automatic cargo-gc.
 
+While editing, check with `cargo check -p <crate>` and run tests once it
+compiles: a full test build per edit costs minutes and gigabytes. The disk
+rules are under "`target/` hygiene" in `docs/DEVELOPMENT.md`.
+
 `cargo install --path .` does **not** work: the root `Cargo.toml` is a virtual
 manifest with no package, so cargo refuses before building anything.
 

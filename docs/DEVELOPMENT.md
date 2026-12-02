@@ -451,6 +451,9 @@ curl -fsSL .../install.sh | bash -s -- --version v0.3.0
 - TUI work → `./scripts/er-tui.sh` (`target/tui`)
 - Desktop work → `./scripts/tauri-dev.sh` (`target/desktop`)
 - Reclaim disk → `./scripts/cargo-gc.sh` (prunes when `target/debug` exceeds ~8 GB or 80k files)
+- Iterate with `cargo check -p <crate>`: it type-checks without generating or linking binaries, so it is faster and writes far less. Run the tests once the change compiles.
+- Dev builds keep line tables only, and dependencies carry no debug info (`[profile.dev]` in [`Cargo.toml`](../Cargo.toml)). Backtraces still name file and line. To step through a dependency in a debugger, raise `debug` locally for that build.
+- Several agents on one machine share one `CARGO_TARGET_DIR`. Heavy checks already run one at a time through the machine-wide lock, so separate build folders only multiply the compiled dependencies.
 
 ## Repo utility scripts
 

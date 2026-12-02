@@ -180,6 +180,12 @@ home = "crates/er-git"
 [workspace.metadata.lint-gate.spawn.gh]
 home = "crates/er-github"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 opt-level = 3
 lto = true
