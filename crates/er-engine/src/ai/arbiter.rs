@@ -24,17 +24,16 @@ pub fn load_arbiter_review(er_dir: &str) -> Option<ArbiterReview> {
 
 /// Capture the exact bytes used for change detection and for the overlay value.
 ///
-/// The store still decides whether the file is usable at load time (version,
-/// size, shape); these bytes are the generation a caller stamps and loads, so
-/// the value stays tied to the stamp it was captured with.
+/// The store caps the size and refuses a symlink; load still decides whether
+/// the value is usable (version, shape). These bytes are the generation a
+/// caller stamps and loads, so the value stays tied to the stamp.
 pub fn arbiter_overlay_stamp(er_dir: &str) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let file = std::fs::File::open(std::path::Path::new(er_dir).join("arbiter.json")).ok()?;
-    let mut bytes = Vec::new();
-    file.take(er_store::MAX_ARTIFACT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() <= er_store::MAX_ARTIFACT_BYTES as usize).then_some(bytes)
+    let scope = er_store::Scope::dir(er_dir).ok()?;
+    let key = er_store::ArtifactKey::<ArbiterReview>::new(scope, ()).ok()?;
+    match crate::store_registry::store().snapshot(&key).ok()? {
+        er_store::Loaded::Found(stored) => Some(stored.value.bytes().to_vec()),
+        _ => None,
+    }
 }
 
 /// Serialize verdicts for `<er_dir>/arbiter.json`, atomically.
