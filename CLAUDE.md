@@ -26,8 +26,8 @@ The code carries what and how; these files carry why. Tracked code and config â€
 files and `.github/` â€” have no inline or doc comments: a why that a reader
 needs goes in an ADR (ADR 0098). Only what a tool reads stays: lint and tool
 directives with their reasons, `// SAFETY:` notes, empty-block fillers, justfile
-`[doc]` attributes, Cargo `[lints]` reasons, and the `# vX.Y.Z` on a SHA-pinned
-action. `config.toml.example` is user documentation and keeps its comments;
+`[doc]` attributes, and Cargo `[lints]` reasons. `config.toml.example` is user
+documentation and keeps its comments;
 `docs/agents/writing-docs.md` says why each kind stays.
 
 This is measured, not stylistic. An audit of these docs found **39% of their

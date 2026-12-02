@@ -86,8 +86,6 @@ Only what a tool reads, or a lint requires, stays:
 - **A Cargo `[lints]` reason** beside the lint it adjusts in the manifest's
   `[lints]` table (ADR 0038). The ESLint config keeps none, so its reasons are
   in that ADR.
-- **A pinned action's version**, the `# vX.Y.Z` after a SHA-pinned `uses:` line,
-  because Dependabot reads it to raise the pin.
 
 `config.toml.example` is user documentation, so its comments stay.
 
