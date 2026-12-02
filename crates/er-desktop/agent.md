@@ -111,6 +111,9 @@ staleness. `branch_diff_hash` exists as the always-SHA-256 sibling for that reas
   mark them synced only after GitHub confirms.
 - Reviewing a PR must not touch the user's worktree; use fetched refs and the PR tab
   constructors. `docs/adr/0020-read-only-pr-review.md`.
+- Once explicit capabilities are enabled in `tauri.conf.json`, every app command
+  needs its own permission in `permissions/app-commands.toml`; a plugin-only
+  grant does not cover it.
 
 ## Paths
 

@@ -39,7 +39,7 @@ source dependencies instead.
 
 ## Cargo aliases
 
-Defined in [`.cargo/config.toml`](../.cargo/config.toml). Each alias runs [`cargo er <task>`](../.cargo/bin/cargo-er), which execs the matching script. Add `.cargo/bin` to your `PATH` once (e.g. [`direnv allow`](../.envrc) if you use direnv, or `export PATH="$PWD/.cargo/bin:$PATH"`).
+Defined in [`.cargo/config.toml`](../.cargo/config.toml). Each alias runs [`cargo er <task>`](../.cargo/bin/cargo-er), which execs the matching script. Add `.cargo/bin` to your `PATH` once (e.g. [`direnv allow`](../.envrc) if you use direnv, or `export PATH="$PWD/.cargo/bin:$PATH"`). Cargo's `[env]` table cannot do this: it is not consulted when cargo resolves an external subcommand, so it cannot make the `cargo-er` wrapper findable.
 
 | Alias | Script | Use for |
 |-------|--------|---------|
@@ -121,6 +121,13 @@ cargo er-dev --logs arena
 # Dev (manual)
 cd crates/er-desktop && cargo tauri dev
 ```
+
+`tauri-dev.sh` scans for a free port from 5183 and passes the same one to Vite
+and to Tauri's `devUrl`. Vite's `strictPort` keeps it from moving silently to
+another port, which would leave Tauri pointed at a server that is not there. On
+a CSS change Vite forces a full reload, because Tailwind v4 and the Tauri
+webview sometimes drop CSS HMR without an error; the slower refresh is the
+price of styles that are always current.
 
 **Profiling (opt-in):**
 
