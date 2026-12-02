@@ -3761,7 +3761,7 @@
   },
   "desktop-ui/src/lib/stores/app.svelte.ts": {
     "comment": {
-      "count": 22
+      "count": 21
     }
   },
   "desktop-ui/src/lib/stores/arena.svelte.ts": {

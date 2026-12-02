@@ -237,7 +237,7 @@ class AppStore {
   }
 
   resumeToast(id: number, durationMs: number) {
-    if (this.toastTimers.has(id)) return; // already running
+    if (this.toastTimers.has(id)) return;
     const toast = this.toasts.find((t) => t.id === id);
     if (!toast || toast.persist) return;
     const timer = setTimeout(() => {
