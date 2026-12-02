@@ -4,7 +4,6 @@ import { activeDiffSource } from "$lib/sourceToggle";
 export interface EmptyBucketCopy {
   title: string;
   body: string;
-  /** The view the artifacts are in, for the switch button. */
   otherView: OtherBucketView["view"];
   switchLabel: string;
 }
@@ -14,7 +13,6 @@ const VIEW_NAME: Record<OtherBucketView["view"], string> = {
   branch: "Local branch view",
 };
 
-/** "a triage, 4 findings and a 4-pillar tour" — what the other view holds. */
 function holdings(other: OtherBucketView): string[] {
   const parts: string[] = [];
   if (other.has_triage) parts.push("a triage");

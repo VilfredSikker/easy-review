@@ -90,7 +90,6 @@
     }
   }
 
-  // Split filePath into directory and filename for breadcrumb emphasis
   const pathParts = $derived.by(() => {
     const i = row.filePath.lastIndexOf("/");
     if (i === -1) return { dir: "", name: row.filePath };
@@ -114,7 +113,6 @@
   }
 </script>
 
-<!-- Collapse chevron (primary action, leftmost) -->
 <button
   type="button"
   class="shrink-0 w-5 h-5 text-fg-2 hover:bg-hover hover:text-fg rounded flex items-center justify-center transition"
@@ -170,7 +168,6 @@
   <span class="chip chip-new">new</span>
 {/if}
 
-<!-- +N/−N totals -->
 {#if documentKind}
   <div class="doc-modes flex shrink-0 gap-1 text-xs" role="group" aria-label="Document view">
     {#each viewModes as [mode, label] (mode)}
@@ -189,7 +186,6 @@
   <span class="mono text-xs text-del-fg shrink-0">−{row.deletions}</span>
 {/if}
 
-<!-- Reviewed toggle, labelled: an icon-only box was easy to miss. -->
 <button
   type="button"
   role="checkbox"
@@ -211,7 +207,6 @@
   <span class="rev-label">Reviewed</span>
 </button>
 
-<!-- Open source (icon only) -->
 <button
   type="button"
   onclick={openSource}

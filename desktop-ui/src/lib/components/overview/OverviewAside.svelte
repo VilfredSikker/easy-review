@@ -59,7 +59,6 @@
     neutral: "bg-fg-3",
   };
 
-  // ── Branch & PR (the right panel's old Branch tab) ────────────────────────
   const identity = $derived(resolveContextIdentity(snap));
   const tabOwnsPr = $derived(activeRow?.pr_number != null);
   const isMerged = $derived(
@@ -139,9 +138,6 @@
     </div>
   </OverviewSection>
 
-  <!-- Branch tools the right panel's Branch tab held: stack, save, watch and
-       the GitHub summary, then pushing and submitting comments. Open by
-       default and right under who is reviewing: it is where the PR is acted on. -->
   {#if snap}
     <OverviewSection id={overviewSectionId("branch")} name="aside-branch" title="Branch & PR" class="scroll-mt-4">
       <h3 class={h3}>Branch &amp; PR</h3>

@@ -49,7 +49,6 @@
   const accepted = $derived(finding ? isAccepted(snapshot.run, finding) : false);
   const location = $derived(finding ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "");
 
-  /** The last thing a reviewer said about this finding, quoted under their votes. */
   function lastNote(reviewerId: string): string {
     if (!finding) return "";
     const trail = ballotTrail(finding, reviewerId, rounds);

@@ -19,7 +19,6 @@
   const maxDiffKb = $derived(project.auto_triage_max_diff_kb ?? 0);
   const ignoreGlobs = $derived(project.review_ignore_globs ?? []);
 
-  // Editable draft; resets whenever the saved value changes.
   let maxDiffInput = $derived(maxDiffKb === 0 ? "" : String(maxDiffKb));
 
   function commitMaxDiff() {

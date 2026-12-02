@@ -203,7 +203,6 @@ describe("overview jumps", () => {
   const card = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", name), "utf8");
   const SHOW_DIFF = 'reviewPage.show("diff");';
 
-  /** The body of one function, from its declaration to the next one. */
   function fnBody(src: string, decl: string): string {
     const start = src.indexOf(decl);
     expect(start).toBeGreaterThan(-1);
@@ -211,8 +210,6 @@ describe("overview jumps", () => {
     return src.slice(start, next === -1 ? undefined : next);
   }
 
-  // These cards used to sit beside the diff; on the Overview no diff is
-  // mounted, so a jump that only selects a file changes nothing on screen.
   it.each([
     ["../overviewFileOpen.ts", "export async function openOverviewFile", 'await app.cmd("select_file"'],
     ["ChecklistCard.svelte", "async function jumpToFile", 'await app.cmd("select_file"'],

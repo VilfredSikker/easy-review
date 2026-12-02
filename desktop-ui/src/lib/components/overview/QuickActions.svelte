@@ -29,8 +29,6 @@
   const arenaRun = $derived(latestArenaRun(snap));
   const exportCount = $derived(exportOptions.itemCount);
 
-  // The branch bar's copy buttons, which the top bar left without a home.
-  // ⌘-click goes one step further than copying: reveal the worktree, open the PR.
   const branch = $derived(resolveContextIdentity(snap).branch);
   // A story passes its own snapshot; the page reads the tabs adapter.
   const activeTab = $derived(

@@ -17,7 +17,6 @@
 
   interface Props {
     snapshot: ArenaRunView;
-    /** Reviewer round whose ballots fill the vote cells. */
     round: number;
     selectedId: string | null;
     onSelect: (id: string) => void;
