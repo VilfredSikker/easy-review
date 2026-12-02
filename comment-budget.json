@@ -181,7 +181,7 @@
   },
   "crates/er-desktop/src/os_launch.rs": {
     "comment": {
-      "count": 13
+      "count": 12
     }
   },
   "crates/er-desktop/src/profile_log.rs": {
