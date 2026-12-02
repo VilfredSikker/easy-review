@@ -24,7 +24,6 @@ pub fn annotations_version(content: &TabContent) -> u64 {
         .max(content.mode_revision)
 }
 
-/// `content` as `annotations(tab)` carries it.
 pub fn annotations_resource(content: &TabContent) -> wire::Annotations {
     let ai = &content.ai.state;
     let shown_tour = ai.tour.as_ref();
@@ -184,7 +183,6 @@ fn stale_reason(ai: &AiState, branch_diff_hash: &str) -> Option<String> {
 
 type Rows<'a> = Vec<(&'a str, &'a Finding)>;
 
-/// The findings to draw, the resolved and the arbiter-ruled-out, with duplicates collapsed.
 fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
     let (mut active, mut resolved, mut dropped) = (Vec::new(), Vec::new(), Vec::new());
     if let Some(review) = &ai.review {
@@ -391,7 +389,6 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
     }
 }
 
-/// What a root thread shows, whichever sidecar holds it.
 struct Root<'a> {
     id: &'a str,
     file: &'a str,
@@ -745,7 +742,6 @@ pub fn tour_resource(content: &TabContent) -> wire::Tour {
     }
 }
 
-/// What the other view's bucket holds, against the diff on screen.
 fn other_bucket(
     other: &OtherBucketFacts,
     shown_tour: Option<&ErTour>,

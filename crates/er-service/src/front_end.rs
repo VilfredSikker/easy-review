@@ -18,7 +18,6 @@ pub use er_engine::store_registry::FrontEnd;
 pub use er_engine::TabKey;
 pub use er_git::Git;
 
-/// The debug-startup audit of the store, as `front_end` runs it.
 pub fn store_audit(front_end: FrontEnd) {
     er_engine::store_registry::startup_audit(front_end, &er_engine::store_registry::registry());
 }
@@ -74,7 +73,6 @@ pub mod copy_text {
 
     pub use er_engine::copy_text::{context, full_file, hunk, line, path, Built, Copied, Cursor};
 
-    /// The stored bytes of `review.json`, unparsed.
     pub fn review_json(er_dir: &str) -> Built {
         match er_engine::agent_prompt::stored_text(er_dir, ErReview::FILE) {
             Ok(Loaded::Found(stored)) => sized(stored.value, "review.json"),
@@ -244,7 +242,6 @@ pub mod uninstall {
 pub mod view_file {
     pub use er_engine::session_store::SessionState;
 
-    /// The session saved in the bucket at `er_dir`, if one reads.
     pub fn load_view_file(er_dir: &str) -> Option<SessionState> {
         let scope = er_store::Scope::dir(er_dir).ok()?;
         er_engine::session_store::load_session(&er_engine::store_registry::store(), &scope)

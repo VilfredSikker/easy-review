@@ -10,7 +10,6 @@ use er_protocol::{ArenaRunJob, ArenaRunProgress, ArenaRunStatus, TaskJob};
 use crate::tasks::TaskHost;
 use crate::workspace::{LiveReviewFlow, WorkspaceView};
 
-/// The rows, each part sorted by its key.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JobRows {
     /// Oldest first.
@@ -21,7 +20,6 @@ pub struct JobRows {
     pub review_flows: Vec<LiveReviewFlow>,
 }
 
-/// The rows of `tasks` and of every view in `views`.
 pub fn job_rows(views: &[Arc<WorkspaceView>], tasks: &TaskHost) -> JobRows {
     let mut arena_runs: Vec<ArenaRunJob> = views
         .iter()

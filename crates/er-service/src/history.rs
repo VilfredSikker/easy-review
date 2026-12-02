@@ -12,7 +12,6 @@ use er_engine::tab_identity::{DiffMode, ResolvedTab};
 use crate::actor::WorkspaceDeps;
 use crate::content::HistorySection;
 
-/// Whether `mode` shows a diff the tab's scope does not fetch.
 pub(crate) const fn own_diff(mode: DiffMode) -> bool {
     matches!(
         mode,
@@ -20,18 +19,13 @@ pub(crate) const fn own_diff(mode: DiffMode) -> bool {
     )
 }
 
-/// What a load knows about History.
 pub(crate) struct HistoryInput {
-    /// The section the tab held, which a load in another view carries.
     pub prev: Option<Arc<HistorySection>>,
-    /// The view History returns to.
     pub return_mode: DiffMode,
-    /// The commit to show, when History lists it.
     pub select: Option<String>,
 }
 
 impl HistoryInput {
-    /// The section `prev` names, returning to where it did.
     pub fn carried(prev: Option<Arc<HistorySection>>) -> Self {
         let return_mode = prev.as_ref().map_or(DiffMode::Branch, |h| h.return_mode);
         Self {
@@ -42,7 +36,6 @@ impl HistoryInput {
     }
 }
 
-/// What History reads from `tab`.
 pub(crate) fn source(tab: &ResolvedTab, return_mode: DiffMode) -> HistorySource<'_> {
     HistorySource {
         repo_root: &tab.repo_root,
@@ -57,12 +50,10 @@ pub(crate) fn source(tab: &ResolvedTab, return_mode: DiffMode) -> HistorySource<
     }
 }
 
-/// The view's files, parsed whole.
 pub(crate) struct OwnDiff {
     pub raw: String,
     pub parsed: ParsedDiff,
     pub history: Option<Arc<HistorySection>>,
-    /// The PR head ref a missing commit made History fetch.
     pub fetched_head: Option<String>,
     /// Conflicts' merge flag and unresolved count.
     pub conflicts: Option<(bool, usize)>,
@@ -164,7 +155,6 @@ pub(crate) fn more(
     history::more_commits(&*deps.ports().git, &source, held.commits.len())
 }
 
-/// The commit scroller's rows for `tab`, read in every view.
 pub(crate) fn scroller(
     git: &dyn git::Git,
     tab: &ResolvedTab,

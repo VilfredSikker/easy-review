@@ -45,7 +45,6 @@ fn ports() -> Ports {
     Ports { git, github }
 }
 
-/// A job whose provider is a shell script.
 fn script_job(script: &str, work_dir: &Path) -> JobSubmission {
     JobSubmission {
         spec: JobSpec {
@@ -77,7 +76,6 @@ fn actor_sink(handle: &WorkspaceHandle) -> ActorJobSink {
     ActorJobSink::new(handle.tx.clone())
 }
 
-/// Waits for the first event `matches` accepts, failing at the deadline.
 fn wait_for(events: &Receiver<Event>, matches: impl Fn(&Event) -> bool) -> Event {
     let deadline = Instant::now() + DEADLINE;
     loop {
@@ -189,8 +187,6 @@ fn cancel_job_reaches_the_runner() {
     ));
 }
 
-/// Records each submission and answers it with a reviewer's round-one output,
-/// so a run's stages can be counted without an agent.
 #[derive(Default)]
 struct RecordingSink {
     specs: Mutex<Vec<JobSpec>>,
@@ -329,7 +325,6 @@ fn a_workspace_load_spawns_nothing() {
     std::fs::create_dir_all(&bucket_path).unwrap();
     let bucket = bucket_path.to_string_lossy().into_owned();
     er_engine::storage::with_process_test_storage_root(dir.path(), || {
-        // An arena run whose owner died mid-round.
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/arena/run-fixture-001/run.json");
         let mut run: er_engine::arena::ArenaRun =
@@ -337,7 +332,6 @@ fn a_workspace_load_spawns_nothing() {
         run.status = RunStatus::Running { round: 1 };
         let paths = ArenaPaths::for_run(&bucket_path, &run.id);
         er_engine::arena::save_run(&paths, &run).unwrap();
-        // A workflow whose owner died with a stage running.
         er_engine::test_support::write_sidecar_json::<er_engine::ai::workflow_record::WorkflowRecord>(
             &bucket_path,
             serde_json::json!({

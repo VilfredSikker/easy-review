@@ -16,13 +16,10 @@ use er_protocol as wire;
 
 use crate::content::TabContent;
 
-/// What the list reads beside the content: the repo's rule tables and the
-/// tab's file-list view.
 #[derive(Default)]
 pub struct DiffInputs<'a> {
     pub file_kinds: FileKindRepoConfig,
     pub risk_rules: RiskRules,
-    /// The filter expression; empty for none.
     pub filter: &'a str,
     /// The tab's recent filters, newest first.
     pub filter_history: &'a [String],
@@ -80,7 +77,6 @@ pub fn listed_files<'f>(
     listed
 }
 
-/// `content` as `diff(tab)` carries it.
 pub fn diff_resource(content: &TabContent, inputs: &DiffInputs<'_>) -> wire::TabDiff {
     let tab = &content.tab;
     let meta = &content.diff.meta;
@@ -182,7 +178,6 @@ fn commit_row(commit: &ScrollerCommit) -> wire::CommitRow {
     }
 }
 
-/// The answer for a tab whose first load failed: no rows, and why.
 pub fn diff_load_error(message: &str) -> wire::TabDiff {
     wire::TabDiff {
         load_error: Some(message.to_string()),

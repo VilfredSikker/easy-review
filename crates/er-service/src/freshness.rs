@@ -9,32 +9,24 @@ use er_engine::tab_identity::{DiffMode, ResolvedTab};
 /// What origin reported last, as the desktop's probes post it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RemoteTips {
-    /// The tip of the base branch on origin, for a branch-vs-base view.
     pub base_tip: Option<String>,
-    /// The PR's head in the PR list, for a checkout that has a PR.
     pub pr_head: Option<String>,
 }
 
-/// A branch view's base, built from one commit while origin's tip is another.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BaseBehind {
     pub built_from_oid: String,
     pub latest_oid: String,
-    /// Commits the tip has that the base lacks.
     pub commits_behind: Option<usize>,
 }
 
-/// A checkout against its PR's head.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Divergence {
     pub pr_head_oid: String,
-    /// Commits on the checkout's HEAD that the PR head lacks.
     pub ahead: Option<usize>,
-    /// Files with unstaged changes in the checkout.
     pub unstaged_files: usize,
 }
 
-/// The tips a tab was last told of and what they show against it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Freshness {
     pub tips: RemoteTips,
@@ -105,7 +97,6 @@ pub(crate) fn remeasure(
     measure(&*deps.ports().git, &content.tab, tips, unstaged)
 }
 
-/// Commits reachable from `to` and not from `from`.
 fn count(git: &dyn Git, root: &str, from: &str, to: &str) -> Option<usize> {
     let range = format!("{from}..{to}");
     git.rev_list_count(root, &range).ok()?.trim().parse().ok()

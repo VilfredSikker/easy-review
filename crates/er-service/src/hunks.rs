@@ -8,14 +8,10 @@ use er_protocol as wire;
 
 use crate::content::TabContent;
 
-/// What a read of one file's hunks finds in a tab's content.
 #[derive(Debug, PartialEq, Eq)]
 pub enum HunkRead {
     Hunks(wire::FileHunks),
-    /// The file is a lazy stub still unparsed; a parse through the actor
-    /// fills it.
     Unparsed,
-    /// The content no longer holds that hash for the path.
     Stale,
 }
 
@@ -70,7 +66,6 @@ pub fn read_hunks(content: &TabContent, path: &str, hash: &str) -> HunkRead {
     })
 }
 
-/// `file`'s hunks as the wire carries them.
 pub fn file_hunks(file: &DiffFile) -> Vec<wire::Hunk> {
     file.hunks
         .iter()

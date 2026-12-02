@@ -30,18 +30,12 @@ use crate::protocol::TabContext;
 use crate::tab_pr::still_reads;
 use crate::ui_annotations::{UiRows, UiSection};
 
-/// One open tab's content.
 #[derive(Clone)]
 pub struct TabContent {
     pub key: TabKey,
-    /// What the tab reviews, in the mode it shows.
     pub tab: ResolvedTab,
-    /// The inputs a command on this tab carries, resolved at its last load.
     pub context: TabContext,
-    /// Whether this tab fetched its PR head and base refs, which entering the
-    /// PR diff does once.
     pub pr_refs_fetched: bool,
-    /// The revision of the load that set `tab.mode`.
     pub mode_revision: u64,
     pub diff: Arc<DiffSection>,
     pub reviewed: Arc<ReviewedSection>,
@@ -51,7 +45,6 @@ pub struct TabContent {
     /// History's commits once the tab has shown History, carried across
     /// loads in the other views.
     pub history: Option<Arc<HistorySection>>,
-    /// The browser annotations in the view bucket.
     pub ui: Arc<UiSection>,
 }
 
@@ -147,7 +140,6 @@ impl TabContent {
         }
     }
 
-    /// This content with its AI state read again from the sidecars.
     fn with_ai(&self, ai: ReloadedAi, revision: u64) -> Self {
         Self {
             ai: Arc::new(AiSection {
@@ -197,7 +189,6 @@ impl TabContent {
         })
     }
 
-    /// This content with the saved reviewed marks, when it reads `er_dir`.
     fn with_marks(
         &self,
         er_dir: &str,
@@ -318,13 +309,10 @@ impl fmt::Debug for TabContent {
     }
 }
 
-/// The tab's parsed diff.
 pub struct DiffSection {
     pub revision: u64,
     pub files: Vec<Arc<DiffFile>>,
-    /// Shared with the sections a lazy parse makes from this one.
     pub meta: Arc<DiffMeta>,
-    /// The compacted files the user expanded, which a load parses in full.
     pub expanded: BTreeSet<String>,
     /// Each file's context-line count away from the default. A reload in the
     /// same view and base fetches the file with it again; a mode switch or a
@@ -332,20 +320,16 @@ pub struct DiffSection {
     pub context: HashMap<String, usize>,
 }
 
-/// What a diff section keeps beside its files.
 pub struct DiffMeta {
     pub headers: Vec<DiffFileHeader>,
     /// The raw diff: a lazy file parses from it, and a mark hashes its file
     /// in it.
     pub raw: String,
-    /// Whether some files are stubs that a parse fills.
     pub lazy: bool,
     pub diff_hash: String,
     /// The SHA-256 of the branch diff, which the sidecars are checked against.
     pub branch_diff_hash: String,
-    /// The PR head the diff was taken at, for the views that preview it.
     pub preview_head_oid: Option<String>,
-    /// What the preview keys read beside the diff, taken when it loaded.
     pub stamps: PreviewStamps,
     /// The checkout's unstaged and staged counts, which the scope picker
     /// shows without switching views. Zero for a tab with no live checkout.
@@ -354,7 +338,6 @@ pub struct DiffMeta {
     /// committed risk table, read when the diff loaded.
     pub rules_key: String,
     pub risk_artifact: Option<er_engine::config::RiskRuleTable>,
-    /// The commit scroller's rows, read with the diff in every view.
     pub commits: Vec<ScrollerCommit>,
     /// Staged shows the last commit instead of an empty index: set by a
     /// commit, and cleared by a push, a mode switch, new staged changes, or a
@@ -363,21 +346,15 @@ pub struct DiffMeta {
     /// Whether a merge is in progress, read on every load; the mode bar lists
     /// Conflicts while it holds.
     pub merge_active: bool,
-    /// How many files still have conflict markers; Conflicts counts them.
     pub unresolved: usize,
 }
 
-/// The commits History lists and the one it shows.
 #[derive(Debug)]
 pub struct HistorySection {
     /// Newest first.
     pub commits: Vec<CommitInfo>,
-    /// Whether a later page would add nothing.
     pub all_loaded: bool,
-    /// The commit whose diff the diff section holds while the tab shows
-    /// History; the first listed until one is picked.
     pub selected: Option<String>,
-    /// The view History was entered from, which leaving it returns to.
     pub return_mode: DiffMode,
     /// The revision of the page that last extended the list, so a load
     /// started before it is refused instead of dropping the page.
@@ -391,29 +368,22 @@ pub struct ScopeStats {
     pub staged: (usize, usize, usize),
 }
 
-/// The tab's reviewed marks, as saved.
 pub struct ReviewedSection {
     pub revision: u64,
     /// Path to the file's diff hash when it was marked.
     pub marks: HashMap<String, String>,
-    /// The reviewed paths' hashes in the diff of the last full refresh.
     pub file_hashes: HashMap<String, String>,
 }
 
-/// The tab's AI state, assembled from its sidecars.
 pub struct AiSection {
     pub revision: u64,
     /// The revision of the last load or write, which a reload keeps.
     pub written: u64,
     pub state: AiState,
-    /// The sidecars as they stood when `state` was read.
     pub stamp: SidecarStamp,
-    /// What the annotations read beside `state`, read under the same stamp.
     pub extras: AiExtras,
 }
 
-/// The PR a tab reviews: what GitHub says about it, and the head its diff
-/// was taken at. Empty for a tab with no PR.
 pub struct PrSection {
     pub revision: u64,
     /// The PR this section was filled for; a tab that gains a PR fills again.
@@ -432,7 +402,6 @@ pub struct PrSection {
     pub branch: Option<String>,
 }
 
-/// One stack lookup: where it read, for which branch, and what it found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackRead {
     pub source: StackSource,
@@ -456,16 +425,12 @@ impl PrSection {
     }
 }
 
-/// The sidecars a tab's AI state was read from, file by file, as an
-/// external writer leaves them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SidecarStamp {
     /// The buckets read, the view's own first: the GitHub-comment bucket and
     /// the tour buckets follow, each once.
     pub dirs: Vec<String>,
-    /// Each sidecar in those buckets that exists, with its mtime.
     pub files: BTreeMap<PathBuf, SystemTime>,
-    /// The view's arbiter overlay, which the AI state was read under.
     pub arbiter: Option<Vec<u8>>,
 }
 
@@ -498,14 +463,10 @@ impl SidecarStamp {
         }
     }
 
-    /// Whether any sidecar moved between `self` and `now`: one changed,
-    /// appeared or went, or the arbiter changed.
     pub(crate) fn moved_to(&self, now: &Self) -> bool {
         self != now
     }
 
-    /// This stamp with `path` as a write left it, when a stamped bucket holds
-    /// it.
     fn with_written(&self, path: &Path, written: Option<SystemTime>) -> Self {
         let mut next = self.clone();
         if self
@@ -535,7 +496,6 @@ pub(crate) fn read_stamped<T>(
     (stamp, read)
 }
 
-/// The file a sidecar write stores in `dir`.
 pub(crate) fn sidecar_path(dir: &str, payload: &WrittenPayload) -> PathBuf {
     let name = match payload {
         WrittenPayload::Questions(_) => "questions.json",
@@ -545,7 +505,6 @@ pub(crate) fn sidecar_path(dir: &str, payload: &WrittenPayload) -> PathBuf {
     Path::new(dir).join(name)
 }
 
-/// What a load effect read, before the actor puts it behind `Arc`s.
 pub(crate) struct LoadedTab {
     pub tab: ResolvedTab,
     pub context: TabContext,
@@ -559,11 +518,8 @@ pub(crate) struct LoadedTab {
     pub pr: LoadedPr,
     pub freshness: Freshness,
     pub history: Option<Arc<HistorySection>>,
-    /// How many reviewed marks the load cleared.
     pub cleared: usize,
-    /// The sequence the clear's save took, when it saved.
     pub marks_seq: Option<u64>,
-    /// The browser annotations in the view bucket.
     pub ui: UiRows,
 }
 
@@ -584,7 +540,6 @@ pub(crate) struct LoadedPr {
     pub branch: Option<String>,
 }
 
-/// An AI state read again from the sidecars, with their stamp.
 pub(crate) struct ReloadedAi {
     pub state: AiState,
     pub stamp: SidecarStamp,
@@ -679,7 +634,6 @@ pub(crate) enum ContentPatch {
         rows: Vec<er_engine::ai::UiAnnotation>,
         seq: u64,
     },
-    /// The tab closed: its content leaves the view.
     Dropped {
         key: TabKey,
     },
@@ -717,10 +671,8 @@ impl ContentPatch {
     }
 }
 
-/// Why a patch was not applied.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PatchRefused {
-    /// The tab was closed or changed after the effect started.
     Moved,
 }
 
@@ -732,12 +684,10 @@ impl fmt::Display for PatchRefused {
     }
 }
 
-/// Whether a failure is a load refused because its tab moved meanwhile.
 pub fn refused_as_moved(message: &str) -> bool {
     message == PatchRefused::Moved.to_string()
 }
 
-/// The keys `patch` loads into the view and the keys it drops from it.
 pub(crate) fn lifecycle_keys(
     patch: &ContentPatch,
     loads: &mut Vec<TabKey>,
@@ -829,7 +779,6 @@ pub(crate) fn drop_stale_marks(patch: &mut ContentPatch, applied: &mut HashMap<S
     }
 }
 
-/// The reviewed parts of `patch`: the marks a write already saved.
 pub(crate) fn saved_marks(patch: ContentPatch) -> Vec<ContentPatch> {
     match patch {
         ContentPatch::Reviewed { .. } => vec![patch],
