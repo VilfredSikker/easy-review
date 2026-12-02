@@ -60,7 +60,7 @@ Remote-tab logic needs no change. The transport layer is new surface area, and t
 
 **Pragmatic path:** start with **A** for parity and speed.
 
-`er-api` is a deferred extraction, not an existing crate: `sync.rs` and `er-engine`'s Cargo comment name it as a headless consumer, and nothing implements it. The contract worth porting is the engine's own state model plus the snapshot and revision-event protocol (ADR 0006, ADR 0011, ADR 0012); mobile would be another consumer of it over HTTP/WebSocket instead of Tauri IPC.
+`er-api` is a deferred extraction, not an existing crate: nothing implements it. The contract worth porting is the engine's own state model plus the snapshot and revision-event protocol (ADR 0006, ADR 0011, ADR 0012); mobile would be another consumer of it over HTTP/WebSocket instead of Tauri IPC.
 
 ### 3. AI review: read vs run (product decision)
 
