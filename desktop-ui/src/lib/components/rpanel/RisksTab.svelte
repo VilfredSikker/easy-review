@@ -16,7 +16,7 @@
     unreviewedHigh,
     type RiskRuleWire,
     type RiskTier,
-  } from "./risksPanel";
+  } from "$lib/risksPanel";
   import PanelActions from "./PanelActions.svelte";
 
   interface Props {

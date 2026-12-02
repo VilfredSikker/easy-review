@@ -23,8 +23,8 @@ import {
   threadExcerpt,
   COMMENTS_KIND_KEY,
 } from "./commentsPanel";
-import { groupRiskRows, riskRows, tierCounts, tierHeading, unreviewedHigh } from "./risksPanel";
-import { migrateLegacyStoredTab, migrateRightPanelTab, isSecondaryTab } from "./rightPanelTabs";
+import { groupRiskRows, riskRows, tierCounts, tierHeading, unreviewedHigh } from "$lib/risksPanel";
+import { migrateLegacyStoredTab, migrateRightPanelTab, isSecondaryTab } from "$lib/rightPanelTabs";
 
 function finding(over: Partial<FlatFinding>): FlatFinding {
   return {

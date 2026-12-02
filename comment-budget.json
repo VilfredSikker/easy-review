@@ -3024,16 +3024,6 @@
       "count": 6
     }
   },
-  "desktop-ui/src/lib/components/rpanel/rightPanelTabs.ts": {
-    "comment": {
-      "count": 19
-    }
-  },
-  "desktop-ui/src/lib/components/rpanel/risksPanel.ts": {
-    "comment": {
-      "count": 20
-    }
-  },
   "desktop-ui/src/lib/components/settings/AiProviderEditor.svelte": {
     "comment": {
       "count": 1
@@ -3739,9 +3729,19 @@
       "count": 17
     }
   },
+  "desktop-ui/src/lib/rightPanelTabs.ts": {
+    "comment": {
+      "count": 19
+    }
+  },
   "desktop-ui/src/lib/riskRequests.ts": {
     "comment": {
       "count": 6
+    }
+  },
+  "desktop-ui/src/lib/risksPanel.ts": {
+    "comment": {
+      "count": 20
     }
   },
   "desktop-ui/src/lib/rulerGeometry.ts": {
