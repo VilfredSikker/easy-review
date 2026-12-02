@@ -746,7 +746,7 @@
   },
   "crates/er-engine/src/arena/jobs.rs": {
     "comment": {
-      "count": 23
+      "count": 24
     }
   },
   "crates/er-engine/src/arena/mod.rs": {
@@ -806,12 +806,12 @@
   },
   "crates/er-engine/src/config/agents.rs": {
     "comment": {
-      "count": 28
+      "count": 29
     }
   },
   "crates/er-engine/src/config/desktop_settings.rs": {
     "comment": {
-      "count": 17
+      "count": 20
     }
   },
   "crates/er-engine/src/config/file_kinds.rs": {
@@ -836,7 +836,7 @@
   },
   "crates/er-engine/src/config/mod.rs": {
     "comment": {
-      "count": 324
+      "count": 326
     }
   },
   "crates/er-engine/src/config/provider_view.rs": {
