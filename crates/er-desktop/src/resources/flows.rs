@@ -9,7 +9,7 @@ use er_protocol::{
     ResourceVersion, ReviewFlowAction,
 };
 
-use super::tabs::Routed;
+use super::send::Routed;
 use crate::flow_service::{self, Control};
 use crate::state::DesktopState;
 

@@ -22,6 +22,11 @@ pub struct Applied {
     pub uninstalled: Option<UninstallResult>,
 }
 
+pub enum Routed {
+    Applied(Result<Ack, ErError>),
+    Other(Command),
+}
+
 /// What a command reaches beyond its owner, handed in by the caller.
 pub struct Effects<'a> {
     /// What the person should read once (an editor's soft warning, a
@@ -43,103 +48,103 @@ pub fn apply(
     effects: &Effects<'_>,
 ) -> Result<Applied, ErError> {
     let command = match super::tabs::apply(desktop, command, effects) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::diff::apply(desktop, command, effects) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::reviewed::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::annotation_writes::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::arena::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::ai_asks::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::runs::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::flows::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::ui_annotation_writes::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::github_writes::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let command = match super::pr::apply(desktop, command) {
-        super::tabs::Routed::Applied(ack) => {
+        Routed::Applied(ack) => {
             return ack.map(|ack| Applied {
                 ack,
                 uninstalled: None,
             })
         }
-        super::tabs::Routed::Other(command) => command,
+        Routed::Other(command) => command,
     };
     let refreshed = match &command {
         Command::RefreshAiModels {

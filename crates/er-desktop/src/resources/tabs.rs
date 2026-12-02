@@ -13,17 +13,11 @@ use er_service::{resolve_tab_key, wire_tab_key, AppCommand};
 
 use super::content_routes;
 use super::pr_open_freshness::PrOpenHint;
-use super::send::Effects;
+use super::send::{Effects, Routed};
 use super::tab_open;
 use crate::browser_webview::{webview_step, TabWebviews};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState};
-
-/// A tab command's answer, or the command handed back for the next owner.
-pub enum Routed {
-    Applied(Result<Ack, ErError>),
-    Other(Command),
-}
 
 /// Applies `command` when it is a tab command or an open.
 pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) -> Routed {

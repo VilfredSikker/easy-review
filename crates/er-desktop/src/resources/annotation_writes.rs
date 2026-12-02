@@ -14,7 +14,7 @@ use er_service::front_end::TabKey;
 use er_service::{AnnotationKind, AnnotationTarget, Reply, ReviewArtifact, TabContent};
 
 use super::content_routes;
-use super::tabs::Routed;
+use super::send::Routed;
 use crate::state::DesktopState;
 
 const DOCUMENT_CHANGED: &str = "The document changed before the comment was saved";

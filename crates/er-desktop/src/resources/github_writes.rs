@@ -14,7 +14,7 @@ use er_service::front_end::TabKey;
 use er_service::{resolve_tab_key, Reply, ReviewEvent, WorkspaceError};
 
 use super::content_routes;
-use super::tabs::Routed;
+use super::send::Routed;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 

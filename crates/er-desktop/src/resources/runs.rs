@@ -7,7 +7,7 @@ use std::sync::Arc;
 use er_protocol::{Ack, Command, ResourceChanged, ResourceKey, ResourceVersion};
 use er_service::app_records::auto_triage::AutoTriageContext;
 
-use super::tabs::Routed;
+use super::send::Routed;
 use crate::state::DesktopState;
 
 /// Applies `command` when it is a run or task command.
