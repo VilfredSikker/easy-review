@@ -8,7 +8,6 @@ use er_service::TabContent;
 use crate::input::keys::OverlayAction;
 use crate::screen::view::HubItem;
 
-/// A stack layer's PR, which Enter opens for review.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackPr {
     pub url: String,
@@ -38,9 +37,7 @@ pub enum OpenStep {
     RefreshStack,
     Browse,
     Worktrees,
-    /// "Open PR in browser": the tab's own PR.
     Browser,
-    /// `b` on a stack row: that layer's PR.
     StackBrowser(StackPr),
 }
 
@@ -48,8 +45,6 @@ pub struct OpenHub {
     pub rows: Vec<HubItem>,
     picks: Vec<OpenPick>,
     pub selected: usize,
-    /// The tab, its PR section's revision, whether its stack was being read
-    /// again, and how many worktrees were known, when the rows were built.
     built: (TabKey, u64, bool, Option<usize>),
 }
 
@@ -73,8 +68,6 @@ fn header(label: &str) -> Row {
     (item, pick)
 }
 
-/// The Navigate section. `worktrees`: how many the repo has, once the
-/// service's list landed.
 fn navigate_rows(content: &TabContent, worktrees: Option<usize>) -> Vec<Row> {
     let tab = &content.tab;
     let remote = tab.identity().is_remote();
@@ -111,8 +104,6 @@ fn navigate_rows(content: &TabContent, worktrees: Option<usize>) -> Vec<Row> {
     ]
 }
 
-/// The Stack section, from the PR section's stack: nothing to read, a lookup
-/// on the way (`reading`), or the stack's rows and "Refresh stack".
 fn stack_rows(content: &TabContent, reading: bool) -> Vec<Row> {
     if er_service::stack_source_of(content).is_none() {
         let reason = "Not available — this branch isn't checked out";
@@ -156,7 +147,6 @@ fn stack_rows(content: &TabContent, reading: bool) -> Vec<Row> {
     rows
 }
 
-/// The Current PR section.
 fn current_pr_rows(content: &TabContent) -> Vec<Row> {
     if content.tab.pr_number.is_none() {
         return Vec::new();
@@ -173,8 +163,6 @@ fn current_pr_rows(content: &TabContent) -> Vec<Row> {
 }
 
 impl OpenHub {
-    /// The hub as it opens on this tab, on its first enabled row.
-    /// `reading`: a stack lookup for the tab is on the way.
     pub fn open(content: &TabContent, reading: bool, worktrees: Option<usize>) -> Self {
         let mut rows = navigate_rows(content, worktrees);
         rows.push(header("── Stack ──"));
@@ -193,8 +181,6 @@ impl OpenHub {
         }
     }
 
-    /// Builds the rows again once the tab's PR section moved or a lookup
-    /// landed, keeping the cursor.
     pub fn follow(&mut self, content: &TabContent, reading: bool, worktrees: Option<usize>) {
         let now = (content.key, content.pr.revision, reading, worktrees);
         if self.built == now || self.built.0 != content.key {
@@ -221,7 +207,6 @@ impl OpenHub {
                 }
             }
             OverlayAction::Close => return OpenStep::Close,
-            // `b` opens an enabled layer in the browser.
             OverlayAction::SecondaryRow => {
                 let enabled = self.rows.get(self.selected).is_some_and(|row| row.enabled);
                 if let Some(OpenPick::StackPr(pr)) = self.picks.get(self.selected) {

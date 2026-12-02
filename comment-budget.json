@@ -2061,152 +2061,152 @@
   },
   "crates/er-tui/src/service/modes.rs": {
     "comment": {
-      "count": 18
+      "count": 5
     }
   },
   "crates/er-tui/src/service/modes_tests.rs": {
     "comment": {
-      "count": 24
+      "count": 5
     }
   },
   "crates/er-tui/src/service/open.rs": {
     "comment": {
-      "count": 8
+      "count": 3
     }
   },
   "crates/er-tui/src/service/open_hub.rs": {
     "comment": {
-      "count": 18
+      "count": 3
     }
   },
   "crates/er-tui/src/service/open_pr.rs": {
     "comment": {
-      "count": 13
+      "count": 7
     }
   },
   "crates/er-tui/src/service/open_tests.rs": {
     "comment": {
-      "count": 36
+      "count": 11
     }
   },
   "crates/er-tui/src/service/parity.rs": {
     "comment": {
-      "count": 85
+      "count": 59
     }
   },
   "crates/er-tui/src/service/pr_probe.rs": {
     "comment": {
-      "count": 8
+      "count": 4
     }
   },
   "crates/er-tui/src/service/pr_stack_tests.rs": {
     "comment": {
-      "count": 26
+      "count": 8
     }
   },
   "crates/er-tui/src/service/review_hub.rs": {
     "comment": {
-      "count": 22
+      "count": 6
     }
   },
   "crates/er-tui/src/service/review_hub_tests.rs": {
     "comment": {
-      "count": 25
+      "count": 5
     }
   },
   "crates/er-tui/src/service/reviewed.rs": {
     "comment": {
-      "count": 5
+      "count": 3
     }
   },
   "crates/er-tui/src/service/reviewed_tests.rs": {
     "comment": {
-      "count": 17
+      "count": 4
     }
   },
   "crates/er-tui/src/service/session.rs": {
     "comment": {
-      "count": 26
+      "count": 19
     }
   },
   "crates/er-tui/src/service/settings.rs": {
     "comment": {
-      "count": 39
+      "count": 15
     }
   },
   "crates/er-tui/src/service/settings_tests.rs": {
     "comment": {
-      "count": 27
+      "count": 7
     }
   },
   "crates/er-tui/src/service/shell.rs": {
     "comment": {
-      "count": 218
+      "count": 54
     }
   },
   "crates/er-tui/src/service/startup.rs": {
     "comment": {
-      "count": 65
+      "count": 5
     }
   },
   "crates/er-tui/src/service/tests.rs": {
     "comment": {
-      "count": 74
+      "count": 41
     }
   },
   "crates/er-tui/src/service/thread_writes_tests.rs": {
     "comment": {
-      "count": 27
+      "count": 10
     }
   },
   "crates/er-tui/src/service/threads.rs": {
     "comment": {
-      "count": 47
+      "count": 14
     }
   },
   "crates/er-tui/src/service/threads_tests.rs": {
     "comment": {
-      "count": 40
+      "count": 14
     }
   },
   "crates/er-tui/src/service/tour.rs": {
     "comment": {
-      "count": 26
+      "count": 13
     }
   },
   "crates/er-tui/src/service/tour_tests.rs": {
     "comment": {
-      "count": 28
+      "count": 12
     }
   },
   "crates/er-tui/src/service/tui_view.rs": {
     "comment": {
-      "count": 117
+      "count": 35
     }
   },
   "crates/er-tui/src/service/watched.rs": {
     "comment": {
-      "count": 59
+      "count": 20
     }
   },
   "crates/er-tui/src/service/watched_tests.rs": {
     "comment": {
-      "count": 39
+      "count": 12
     }
   },
   "crates/er-tui/src/service/watcher.rs": {
     "comment": {
-      "count": 13
+      "count": 2
     }
   },
   "crates/er-tui/src/service/worktree.rs": {
     "comment": {
-      "count": 16
+      "count": 4
     }
   },
   "crates/er-tui/src/service/worktree_tests.rs": {
     "comment": {
-      "count": 18
+      "count": 4
     }
   },
   "crates/er-tui/src/ui/diff_view.rs": {

@@ -9,20 +9,15 @@ use er_service::front_end::watch::{FileWatcher, WatchEvent};
 use er_service::front_end::TabKey;
 use er_service::TabContent;
 
-/// How long the changes must stop before the refresh.
 const DEBOUNCE: Duration = Duration::from_millis(200);
-/// The watcher's own debounce.
 const WATCH_DEBOUNCE_MS: u64 = 500;
 
 pub struct Watch {
-    /// On at the start; `w` turns it off and on.
     pub on: bool,
     watching: Option<(String, FileWatcher)>,
-    /// The active tab, which a change counted now belongs to.
     key: Option<TabKey>,
     tx: Sender<WatchEvent>,
     rx: Receiver<WatchEvent>,
-    /// Per tab, the changes counted and when their refresh is due.
     due: HashMap<TabKey, (Instant, usize)>,
     out: HashSet<TabKey>,
     seen: HashSet<TabKey>,
@@ -44,7 +39,6 @@ impl Default for Watch {
     }
 }
 
-/// A tab's checkout, else its repo root; a remote tab has none.
 fn root_of(content: &TabContent) -> Option<&str> {
     let tab = &content.tab;
     if tab.identity().is_remote() {
@@ -58,8 +52,6 @@ impl Watch {
         self.watching.is_some()
     }
 
-    /// Watches the active tab's root. A tab followed before is refreshed once
-    /// when shown again; a watcher that cannot open turns watching off.
     pub fn follow(&mut self, active: Option<(TabKey, &TabContent)>, now: Instant) {
         let root = active.and_then(|(key, content)| Some((key, root_of(content)?)));
         let Some((key, root)) = root else {
@@ -86,7 +78,6 @@ impl Watch {
         }
     }
 
-    /// `w`: stops or starts watching the active tab, with its notices.
     pub fn toggle(&mut self, key: TabKey, content: &TabContent) -> String {
         if content.tab.identity().is_remote() {
             return "Watch not available in remote mode".into();
@@ -113,7 +104,6 @@ impl Watch {
         }
     }
 
-    /// Counts the changes that arrived for the tab watched when they came.
     pub fn count(&mut self, now: Instant) {
         while let Ok(WatchEvent::FilesChanged(paths)) = self.rx.try_recv() {
             let Some(key) = self.key else { continue };
@@ -122,7 +112,6 @@ impl Watch {
         }
     }
 
-    /// A tab past the debounce with no refresh out; it is out until `landed`.
     pub fn ready(&mut self, now: Instant) -> Option<(TabKey, usize)> {
         let (&key, &(_, files)) = self
             .due

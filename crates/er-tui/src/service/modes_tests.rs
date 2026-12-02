@@ -41,7 +41,6 @@ fn idle(shell: &Shell) -> bool {
     shell.in_flight() == 0
 }
 
-/// One key, then the frame against its golden.
 fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(key(code));
@@ -54,7 +53,6 @@ fn write(root: &std::path::Path, file: &str, text: &str) {
     std::fs::write(root.join(file), text).unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// `f001` and `f002` edited, `stage` staged, `other` at the tip, set mtimes.
 fn worktree_fixture(stage: &[&str]) -> tempfile::TempDir {
     let repo = fixture(3);
     let root = repo.path();
@@ -77,7 +75,6 @@ fn worktree_fixture(stage: &[&str]) -> tempfile::TempDir {
     repo
 }
 
-/// Mode keys and the mtime sort match their parity goldens.
 #[test]
 fn mode_keys_and_the_mtime_sort_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -93,7 +90,6 @@ fn mode_keys_and_the_mtime_sort_draw_like_the_app() {
     });
 }
 
-/// A watched change refreshes its tab, with the watcher's notices.
 #[test]
 fn the_watcher_refreshes_its_tab_and_counts_cleared_marks() {
     let repo = fixture(2);
@@ -138,7 +134,6 @@ fn the_watcher_refreshes_its_tab_and_counts_cleared_marks() {
     });
 }
 
-/// The base row and input rediff the tab and keep its base.
 #[test]
 fn the_base_input_rediffs_the_tab_and_keeps_its_base() {
     let _golden = super::parity::guard();
@@ -147,7 +142,6 @@ fn the_base_input_rediffs_the_tab_and_keeps_its_base() {
     er_engine::storage::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path_of(&flag_repo)], None, storage.path());
         let before = content(&shell).diff.files.len();
-        // The hub's first row opens the folder browser (P75.2); Esc leaves it.
         shell.handle_key(key(KeyCode::Char('o')));
         shell.handle_key(key(KeyCode::Enter));
         let browsing = matches!(shell.view().overlay, Some(Overlay::Directory(_)));
@@ -174,7 +168,6 @@ fn the_base_input_rediffs_the_tab_and_keeps_its_base() {
     });
 }
 
-/// `--target` is every start tab's base.
 #[test]
 fn target_is_every_tabs_base() {
     let (first, second) = (worktree_fixture(&[]), worktree_fixture(&[]));
@@ -195,7 +188,6 @@ fn target_is_every_tabs_base() {
     });
 }
 
-/// A session saved in another view restores there.
 #[test]
 fn a_session_saved_in_another_view_restores_there_like_the_app() {
     let _golden = super::parity::guard();
@@ -218,7 +210,6 @@ fn a_session_saved_in_another_view_restores_there_like_the_app() {
     });
 }
 
-/// The rule tables are read again after a refresh moves the rules key.
 #[test]
 fn the_rule_tables_are_read_again_after_a_refresh() {
     let repo = fixture(3);
@@ -264,7 +255,6 @@ fn the_file_order_comes_from_the_service() {
     }
 }
 
-/// Commits a change to `file` and tells the watcher about it.
 fn change(shell: &mut Shell, root: &std::path::Path, file: &str) {
     write(root, file, "let watched = 1;\n");
     git(root, &["commit", "-qam", "watched"]);
@@ -287,7 +277,6 @@ fn shows(content: &er_service::TabContent, file: &str) -> bool {
 
 const MOVED: &str = "the tab changed while it loaded";
 
-/// One watcher refresh out per tab, and one more for what came meanwhile.
 #[test]
 fn one_watcher_refresh_is_out_per_tab() {
     let repo = fixture(2);
@@ -297,7 +286,6 @@ fn one_watcher_refresh_is_out_per_tab() {
         let content = content(&shell);
         let key = shell.host().registry().tabs_view().active;
         let key = key.unwrap_or_else(|| panic!("no tab"));
-        // The watch alone, on its own clock.
         let mut watch = super::watcher::Watch::default();
         watch.on = false;
         let t0 = Instant::now();
@@ -315,7 +303,6 @@ fn one_watcher_refresh_is_out_per_tab() {
         assert_eq!(watch.ready(later(2)), Some((key, 1)));
         assert_eq!(watch.ready(later(3)), None);
 
-        // The shell, with two changes in a row.
         let start = Instant::now();
         change(&mut shell, repo.path(), "src/f000.rs");
         shell.tick(start);
@@ -338,7 +325,6 @@ fn one_watcher_refresh_is_out_per_tab() {
     });
 }
 
-/// A reload refused as moved is sent again silently.
 #[test]
 fn a_reload_refused_as_moved_is_sent_again() {
     let repo = fixture(2);
@@ -359,7 +345,6 @@ fn a_reload_refused_as_moved_is_sent_again() {
     });
 }
 
-/// Changes refresh the tab they came on; a tab shown again is refreshed.
 #[test]
 fn changes_refresh_the_tab_they_were_counted_on() {
     let (first, second) = (fixture(2), fixture(2));
@@ -393,7 +378,6 @@ fn changes_refresh_the_tab_they_were_counted_on() {
             idle(shell) && shows(&of(shell, two, &two_ws), "src/f000.rs")
         });
         assert!(refreshed, "the shown tab's change was not refreshed");
-        // A change on the first tab while the second is watched.
         write(first.path(), "src/f001.rs", "let watched = 1;\n");
         git(first.path(), &["commit", "-qam", "unwatched"]);
         shell.watch_mut().on = true;
@@ -413,8 +397,6 @@ fn changes_refresh_the_tab_they_were_counted_on() {
     });
 }
 
-/// A refused refresh leaves a switch alone; a refused restore switch keeps
-/// the filter and toggles.
 #[test]
 fn a_refused_restore_switch_keeps_the_filter_and_toggles() {
     let repo = fixture(3);
@@ -435,7 +417,6 @@ fn a_refused_restore_switch_keeps_the_filter_and_toggles() {
         });
         state.follow = Some(super::modes::Follow::of(state, &content));
         let workspace = entry.descriptor.workspace_key();
-        // A refused refresh leaves the switch's follow and the session alone.
         let refresh = super::startup::After::Refreshed(super::startup::Refresh::Key);
         shell.lose_write(entry.key, workspace.clone(), refresh);
         shell.tick(Instant::now());

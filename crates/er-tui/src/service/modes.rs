@@ -8,7 +8,6 @@ use er_service::{Command, TabContent};
 use super::tui_view::TabViewState;
 use crate::input::keys::Edit;
 
-/// Where the selection stood when a mode switch or a refresh went out.
 #[derive(Clone)]
 pub struct Follow {
     path: Option<String>,
@@ -21,7 +20,6 @@ pub struct Follow {
 }
 
 impl Follow {
-    /// In History the selection is the one History was entered from.
     pub fn of(state: &TabViewState, content: &TabContent) -> Self {
         if content.tab.mode == DiffMode::History {
             if let Some(left) = &state.history.left {
@@ -40,7 +38,6 @@ impl Follow {
     }
 }
 
-/// A mode key's command, none for the shown mode.
 pub fn switch(key: TabKey, content: &TabContent, mode: DiffMode) -> Option<Command> {
     let tab = &content.tab;
     (mode != tab.mode).then(|| Command::SetDiffMode {
@@ -60,12 +57,6 @@ fn hunks(content: &TabContent, index: usize) -> usize {
         .map_or(0, |file| file.hunks.len())
 }
 
-/// A mode switch landed, and the selection moves. History keeps the diff
-/// view's selection for its return. Conflicts selects its first file. Hidden
-/// shows the watched files, and the shell selects the first. Any other view
-/// keeps the file selected before when it lists it, with its hunk and line
-/// while it still has that hunk, else the first file; then the snap, then the
-/// scroll to the hunk. Answers the file it selected.
 pub fn switched(
     state: &mut TabViewState,
     follow: Follow,
@@ -112,8 +103,6 @@ fn follow_file(state: &mut TabViewState, content: &TabContent, follow: Follow, s
     state.scroll_to_cursor(files.get(state.selected_file).map(|file| &**file));
 }
 
-/// A refresh landed: the refresh selection rule. History's position
-/// follows its commit, and the diff view's waits.
 pub fn refreshed(state: &mut TabViewState, follow: Follow, content: &TabContent) -> Option<usize> {
     if content.tab.mode == DiffMode::History {
         return None;
@@ -152,7 +141,6 @@ pub enum BaseStep {
     Send(String),
 }
 
-/// One key in the base input.
 pub fn base_key(text: &mut String, edit: Edit) -> BaseStep {
     match edit {
         Edit::Submit => {
@@ -179,7 +167,6 @@ pub fn base_key(text: &mut String, edit: Edit) -> BaseStep {
     }
 }
 
-/// The watcher's notice; none for a re-arm refresh that cleared nothing.
 pub fn watch_notice(cleared: usize, files: usize) -> Option<String> {
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     if cleared > 0 {

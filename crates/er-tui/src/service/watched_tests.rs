@@ -86,7 +86,6 @@ fn selected_path(shell: &Shell) -> String {
     file.map(|file| file.path.clone()).unwrap_or_default()
 }
 
-/// The bucket's snapshot of `name`.
 fn snapshot_of(shell: &Shell, name: &str) -> std::path::PathBuf {
     let content = shell.active_content().unwrap_or_else(|| panic!("no tab"));
     Path::new(&content.context.er_dir)
@@ -94,9 +93,6 @@ fn snapshot_of(shell: &Shell, name: &str) -> std::path::PathBuf {
         .join(name)
 }
 
-/// The list draws, then moving into it shows the new file's notice, then
-/// its unchanged diff, the diff of an edit, the update `s` saves, and `W`
-/// hiding and showing the list, each as its parity golden holds.
 #[test]
 fn the_watched_files_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -120,7 +116,6 @@ fn the_watched_files_draw_like_the_app() {
 
         std::fs::write(repo.path().join(&selected), "A=2\n").unwrap_or_else(|e| panic!("{e}"));
         aged(&repo.path().join(&selected), 1200);
-        // The loop rescans every five seconds.
         shell.tick(Instant::now() + Duration::from_secs(6));
         settle(&mut shell, |shell| {
             showing(shell, |diff| matches!(diff, SnapshotDiff::Changed(_)))
@@ -144,7 +139,6 @@ fn the_watched_files_draw_like_the_app() {
     });
 }
 
-/// The selected file's text as the reader landed it.
 fn text(shell: &Shell) -> String {
     match watched(shell).and_then(TabWatched::content) {
         Some(WatchedContent::Text(text)) => text.clone(),
@@ -152,9 +146,6 @@ fn text(shell: &Shell) -> String {
     }
 }
 
-/// A watcher refresh reads the selected watched file's text again, so an
-/// edit shows without waiting for the five-second rescan. The loop's clock
-/// stays a minute back, where no rescan comes due.
 #[test]
 fn a_watcher_refresh_reads_the_selected_text_again() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -190,8 +181,6 @@ fn a_watcher_refresh_reads_the_selected_text_again() {
     });
 }
 
-/// `s` on a watched file saves its snapshot through the service, and the
-/// next read shows the file unchanged.
 #[test]
 fn a_snapshot_update_goes_through_the_service() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -204,7 +193,6 @@ fn a_snapshot_update_goes_through_the_service() {
 
         let selected = selected_path(&shell);
         std::fs::write(repo.path().join(&selected), "A=2\n").unwrap_or_else(|e| panic!("{e}"));
-        // A forced rescan; the next one is not due for a while after it.
         shell.tick(Instant::now() + Duration::from_secs(6));
         settle(&mut shell, |shell| {
             showing(shell, |diff| matches!(diff, SnapshotDiff::Changed(_)))
@@ -221,8 +209,6 @@ fn a_snapshot_update_goes_through_the_service() {
     });
 }
 
-/// In Hidden, `x` then `y` deletes the selected watched file on both paths,
-/// and the frames match after.
 #[test]
 fn a_watched_delete_writes_and_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -263,8 +249,6 @@ fn a_watched_delete_writes_and_draws_like_the_app() {
     });
 }
 
-/// Sends a watched-paths patch through the settings actor, after a forced
-/// rescan, so the five-second rescan is not due for the next few seconds.
 fn patch_paths(shell: &mut Shell, key: &str, value: ConfigFieldValue) {
     shell.tick(Instant::now() + Duration::from_secs(6));
     shell.send_settings(SettingsCommand::ApplyConfigPatch {
@@ -273,8 +257,6 @@ fn patch_paths(shell: &mut Shell, key: &str, value: ConfigFieldValue) {
     });
 }
 
-/// A hub edit that adds a watched path lists its files on the next ticks,
-/// without waiting for the five-second rescan.
 #[test]
 fn a_watched_path_added_in_the_hub_lists_at_once() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -292,8 +274,6 @@ fn a_watched_path_added_in_the_hub_lists_at_once() {
     });
 }
 
-/// A hub edit that leaves no watched paths clears the shown list and its
-/// selection.
 #[test]
 fn emptied_watched_paths_clear_the_list() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -340,7 +320,6 @@ fn scans_before_a_diff(reader: &Reader, key: er_engine::TabKey, root: &str) -> u
     panic!("the diff read never landed");
 }
 
-/// A held scan on `root`, with the reader whose next due the caller picks.
 fn held_scan(root: &str) -> (Arc<Gate>, Reader, er_engine::TabKey, Instant) {
     let gate = Arc::new(Gate::default());
     let mut reader = Reader::spawn(Arc::new(GatedGit(Arc::clone(&gate))));
@@ -356,8 +335,6 @@ fn held_scan(root: &str) -> (Arc<Gate>, Reader, er_engine::TabKey, Instant) {
     (gate, reader, key, start)
 }
 
-/// A scan still held when the five-second rescan comes due lands once
-/// released: the rescan does not make it stale.
 #[test]
 fn a_scan_slower_than_the_rescan_still_lands() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -373,7 +350,6 @@ fn a_scan_slower_than_the_rescan_still_lands() {
     );
 }
 
-/// A scan held across a settings edit is dropped once released.
 #[test]
 fn a_scan_sent_before_a_settings_edit_is_dropped() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -397,9 +373,6 @@ fn listed(path: &str, modified: SystemTime) -> er_git::WatchedFile {
     }
 }
 
-/// A file whose delete was sent saves no first snapshot while a listing
-/// still shows it as it was. A listing without it, a listing that shows it
-/// re-created, or a refused delete lets its first snapshot save again.
 #[test]
 fn a_file_being_deleted_saves_no_first_snapshot() {
     let old = SystemTime::now() - Duration::from_secs(600);
