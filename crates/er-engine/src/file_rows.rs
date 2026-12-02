@@ -47,7 +47,6 @@ pub fn file_lines_key(f: &DiffFile) -> u64 {
     h.finish()
 }
 
-/// The name the desktop gives a diff mode.
 pub const fn mode_str(mode: DiffMode) -> &'static str {
     match mode {
         DiffMode::Branch => "branch",
@@ -92,7 +91,6 @@ pub fn finding_is_escalated(ai: &AiState, path: &str, finding: &Finding) -> bool
     )
 }
 
-/// The open findings the review shows for `file`, or for every file.
 pub fn active_finding_count(ai: &AiState, file: Option<&str>) -> usize {
     let Some(review) = &ai.review else { return 0 };
     let files: Box<dyn Iterator<Item = (&String, &ErFileReview)> + '_> = match file {

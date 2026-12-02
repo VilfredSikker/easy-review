@@ -45,8 +45,6 @@ pub fn stored_text(er_dir: &str, file: &str) -> Result<er_store::Loaded<String>>
     Ok(store.read_text(&scope, &file)?)
 }
 
-/// Push the summary file to the PR body. An unreadable summary is skipped, same
-/// as an empty one.
 fn push_summary_to_pr(github: &dyn er_github::GitHub, er_dir: &str, repo_root: &str) -> Result<()> {
     let summary = match stored_text(er_dir, "summary.md") {
         Ok(er_store::Loaded::Found(stored)) => stored.value,
@@ -65,7 +63,6 @@ fn push_summary_to_pr(github: &dyn er_github::GitHub, er_dir: &str, repo_root: &
 static SUBMITTED_TAB_JOB_KINDS: std::sync::Mutex<Vec<er_agent::job::JobKind>> =
     std::sync::Mutex::new(Vec::new());
 
-/// Take the job kinds the tab-local spawn paths submitted since the last call.
 #[cfg(any(test, feature = "test-support"))]
 pub fn take_submitted_tab_job_kinds() -> Vec<er_agent::job::JobKind> {
     SUBMITTED_TAB_JOB_KINDS
@@ -87,9 +84,6 @@ pub(crate) fn record_submitted_tab_job(kind: &er_agent::job::JobKind) {
     }
 }
 
-/// What `launch_agent_prompt` runs: a tab command's name and prompt,
-/// the tab's roots, the config and pick it runs with, and where its log
-/// lines go.
 pub struct AgentPromptRequest<'a> {
     pub name: &'a str,
     pub prompt: &'a str,
@@ -103,18 +97,11 @@ pub struct AgentPromptRequest<'a> {
     pub log_tx: std::sync::mpsc::Sender<AgentLogEntry>,
 }
 
-/// A launched tab command: its stop handle and the receiver its outcome
-/// arrives on.
 pub struct AgentPromptRun {
     pub run: std::sync::Arc<er_agent::agent_run::AgentRunHandle>,
     pub result: std::sync::mpsc::Receiver<Result<()>>,
 }
 
-/// Launches the agent for the tab command `request.name` on its own
-/// thread, with the argv, tool allow-list, effort and staging the tab
-/// commands share, and commits its staged output when it succeeds.
-/// Answers the run's stop handle and the receiver its outcome arrives on.
-/// A host calls it with a tab's published content.
 pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromptRun> {
     let AgentPromptRequest {
         name,
@@ -223,7 +210,6 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
     let opencode_env =
         crate::config::apply_opencode_spawn(family, &mut config_args, Some(storage_dir.as_str()));
 
-    // Ensure .er/ directory exists
     std::fs::create_dir_all(std::path::Path::new(&er_dir_path))?;
 
     let name_owned: std::sync::Arc<str> = std::sync::Arc::from(name);
@@ -235,7 +221,6 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
     let git_handle = ports.git.clone();
     let github_handle = ports.github.clone();
 
-    // Send status log entry before spawning
     let _ = log_tx.send(AgentLogEntry {
         timestamp: std::time::Instant::now(),
         command_name: std::sync::Arc::from(name),
@@ -431,7 +416,6 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
             let stderr_lines: Vec<String> = output.stderr.lines().map(str::to_string).collect();
             let status = output.status;
 
-            // Full transcript with accumulated stdout + stderr, opt-in.
             if let Some(debug_args) = &debug_args {
                 let debug_content = format!(
                     "=== {} agent command ===\ncommand: {} {}\nexit code: {}\n\n--- stdout ---\n{}\n\n--- stderr ---\n{}\n",
@@ -446,7 +430,6 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
             }
 
             if !status.success() {
-                // Only point at the transcript when there is one to read.
                 let detail = if debug_agent_log_enabled() {
                     format!(" (full transcript in {er_dir_path}/{})", DEBUG_LOG_FILE)
                 } else {

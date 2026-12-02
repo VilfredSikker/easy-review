@@ -18,21 +18,15 @@ use std::collections::{HashMap, HashSet};
 /// 200_000 bytes is about 5000 lines at ~40 bytes a line.
 pub const LAZY_PARSE_BYTES: usize = 200_000;
 
-/// A raw diff split into files.
 pub struct ParsedDiff {
     pub files: Vec<DiffFile>,
     pub headers: Vec<DiffFileHeader>,
-    /// Whether some files are unparsed stubs that [`parse_lazy_file`] fills.
     pub lazy: bool,
 }
 
-/// A merge's conflicts, as the Conflicts view lists them.
 pub struct ConflictFiles {
-    /// The combined changeset the files were parsed from.
     pub raw: String,
-    /// Unresolved files first, then the rest, each by path.
     pub files: Vec<DiffFile>,
-    /// How many files still have conflict markers.
     pub unresolved: usize,
     pub merge_active: bool,
 }
@@ -102,7 +96,6 @@ pub fn parse_raw(
         // Eager mode: full parse (fast enough for smaller diffs)
         let mut files = git::parse_diff(raw);
         let headers = git::parse_diff_headers(raw);
-        // Apply auto-compaction to low-value files
         git::compact_files(&mut files, compaction);
         ParsedDiff {
             files,
@@ -175,8 +168,6 @@ pub fn orphaned_reviewed(reviewed: &HashMap<String, String>, active: &[DiffFile]
 /// parity diff).
 pub fn fetch_pr_diff(ports: &Ports, id: &TabIdentity<'_>) -> Option<Result<String>> {
     let pr_number = id.pr_number?;
-    // Checked-out PR tab: Branch/Unstaged/Staged review the working tree,
-    // not the PR parity diff. PrDiff/Tour keep the parity diff.
     if id.checkout_root.is_some()
         && matches!(
             id.mode,
@@ -286,8 +277,6 @@ pub fn fetch_raw(
         .map_err(anyhow::Error::from)
 }
 
-/// The PR head commit a preview reads files at, for the views that show the
-/// PR head rather than the working tree; `None` for the others.
 pub fn fetch_preview_head(ports: &Ports, id: &TabIdentity<'_>) -> Option<String> {
     if id.pr_number.is_some()
         && (id.is_remote()
@@ -336,7 +325,6 @@ pub fn parse_lazy_file(
     index: usize,
 ) -> bool {
     if let Some(file) = files.get(index) {
-        // Already parsed (has hunks) or is compacted — skip
         if !file.hunks.is_empty() || file.compacted {
             return false;
         }
@@ -358,7 +346,6 @@ pub fn parse_lazy_file(
             return true;
         }
     }
-    // Fallback: offset parse returned no hunks but file has changes — fetch from git directly
     // Skip git fallback in remote mode — raw_diff is our only source
     let fallback_path = if id.is_remote() {
         None
@@ -400,11 +387,9 @@ pub struct PrRefreshInputs {
     pub pr_number: u64,
 }
 
-/// What [`fetch_pr_refresh_with`] brought back, ready for a tab to adopt.
 #[derive(Debug)]
 pub struct PrRefreshResult {
     pub head_ref: String,
-    /// The resolved remote-tracking base (e.g. `origin/main`).
     pub resolved_base: String,
     pub last_diff_head_oid: Option<String>,
     pub commits: Vec<crate::git::CommitInfo>,
@@ -469,8 +454,6 @@ pub fn fetch_pr_refresh_with(
 mod tests {
     use super::*;
 
-    /// A conflicted file is listed once, from the working-tree diff that
-    /// comes last, marked unmerged and placed first; the rest follow by path.
     #[test]
     fn conflicts_list_each_file_once_with_the_unresolved_first() {
         let raw = "\

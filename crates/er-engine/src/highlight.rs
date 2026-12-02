@@ -4,7 +4,6 @@ use syntect::easy::HighlightLines;
 use syntect::highlighting::ThemeSet;
 use syntect::parsing::{SyntaxDefinition, SyntaxSet};
 
-/// A syntax-highlighted text span with color as hex string.
 #[derive(Debug, Clone)]
 pub struct HighlightSpan {
     pub text: String,
@@ -12,11 +11,9 @@ pub struct HighlightSpan {
     pub color: String,
 }
 
-/// Cache entry: (text, color_hex) per span in the line.
 #[derive(Debug, Clone)]
 struct CachedLine {
     spans: Vec<(String, String)>,
-    /// LRU generation counter for eviction
     access_gen: u64,
 }
 
@@ -73,8 +70,6 @@ impl Highlighter {
         }
     }
 
-    /// Highlight a single line. `theme_name` is a syntect theme name (e.g.
-    /// "OneHalfDark"). Falls back to "OneHalfDark" if not found.
     #[expect(
         clippy::expect_used,
         reason = "the theme set starts from syntect's bundled defaults, which are never empty"
@@ -274,7 +269,6 @@ mod tests {
         for (t, c) in &colors {
             println!("  {:?} => {}", t, c);
         }
-        // Look for distinct colors — `import`, `from` must NOT be default.
         let distinct: std::collections::HashSet<_> =
             colors.iter().map(|(_, c)| c.as_str()).collect();
         assert!(
@@ -307,8 +301,6 @@ mod tests {
 
     #[test]
     fn first_line_sniff_is_memoised_per_filename() {
-        // A file syntect knows by neither name nor extension, so resolution
-        // depends on reading its first line.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("script_without_extension");
         std::fs::write(&path, "#!/usr/bin/env python\n").unwrap();

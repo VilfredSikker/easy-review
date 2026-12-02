@@ -3,8 +3,6 @@ use crate::config::{FileKindRepoConfig, RiskRules, RiskTier};
 use crate::git::{classify_path, DiffFile, FileKind, FileStatus};
 use glob::{MatchOptions, Pattern};
 
-// ── Types ──
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusKind {
     Added,
@@ -111,8 +109,6 @@ impl FilterRule {
     }
 }
 
-// ── Parser ──
-
 /// Parse a comma-separated filter expression into a list of rules.
 /// Invalid globs are silently skipped.
 ///
@@ -141,7 +137,6 @@ pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
             continue;
         }
 
-        // Extract +/- prefix
         let (include, body, signed) = if let Some(rest) = segment.strip_prefix('-') {
             (false, rest.trim(), true)
         } else if let Some(rest) = segment.strip_prefix('+') {
@@ -189,21 +184,16 @@ pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
             continue;
         }
 
-        // Try size: >N or <N
         if let Some(rule) = try_parse_size(include, body) {
             rules.push(rule);
             continue;
         }
 
-        // Try status keywords
         if let Some(rule) = try_parse_status(include, body) {
             rules.push(rule);
             continue;
         }
 
-        // Plain text without glob metacharacters → case-insensitive substring
-        // match on the full path. (Status/size/risk keywords already parsed
-        // above keep their existing semantics.)
         if !body.contains(['*', '?', '[']) {
             rules.push(FilterRule::Substring {
                 include,
@@ -212,11 +202,9 @@ pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
             continue;
         }
 
-        // Otherwise treat as glob pattern
         if let Ok(pattern) = Pattern::new(body) {
             rules.push(FilterRule::Glob { include, pattern });
         }
-        // Invalid globs silently skipped
     }
     rules
 }
@@ -266,16 +254,12 @@ fn try_parse_kind(include: bool, body: &str) -> Option<FilterRule> {
     })
 }
 
-/// A `risk:` / `importance:` / `kind:` segment with one value, or `None` when
-/// the value does not read.
 fn parse_list_rule(include: bool, body: &str) -> Option<FilterRule> {
     try_parse_risk(include, body)
         .or_else(|| try_parse_importance(include, body))
         .or_else(|| try_parse_kind(include, body))
 }
 
-/// Add `value` to a value-list rule when it reads as one of that rule's
-/// values. False leaves the rule untouched and the segment to parse on its own.
 fn extend_value_list(rule: &mut FilterRule, value: &str) -> bool {
     match rule {
         FilterRule::Risk { levels, .. } => risk_value(value).map(|l| levels.push(l)).is_some(),
@@ -319,8 +303,6 @@ fn try_parse_status(include: bool, body: &str) -> Option<FilterRule> {
     };
     Some(FilterRule::Status { include, status })
 }
-
-// ── Evaluator ──
 
 const MATCH_OPTIONS: MatchOptions = MatchOptions {
     case_sensitive: true,
@@ -368,13 +350,11 @@ pub fn apply_filter_with_kinds(
 
     let has_includes = rules.iter().any(|r| r.is_include());
 
-    // Phase 1: Check include rules (OR logic)
     let included = if has_includes {
         rules.iter().any(|r| {
             r.is_include() && matches_rule_with_context(r, file, review, importance, file_kinds)
         })
     } else {
-        // No include rules → start with all files
         true
     };
 
@@ -382,7 +362,6 @@ pub fn apply_filter_with_kinds(
         return false;
     }
 
-    // Phase 2: Check exclude rules (any match removes the file)
     let excluded = rules.iter().any(|r| {
         !r.is_include() && matches_rule_with_context(r, file, review, importance, file_kinds)
     });
@@ -472,8 +451,6 @@ mod tests {
             similarity: None,
         }
     }
-
-    // ── Parser tests ──
 
     #[test]
     fn parse_empty_string_returns_empty() {
@@ -601,9 +578,7 @@ mod tests {
 
     #[test]
     fn parse_invalid_glob_silently_skipped() {
-        // '[' without closing ']' is invalid
         let rules = parse_filter_expr("[invalid, *.rs");
-        // The invalid glob is skipped, *.rs is parsed
         assert_eq!(rules.len(), 1);
         assert!(matches!(&rules[0], FilterRule::Glob { include: true, .. }));
     }
@@ -634,8 +609,6 @@ mod tests {
         assert!(rules.is_empty());
     }
 
-    // ── Evaluator tests ──
-
     #[test]
     fn no_rules_includes_everything() {
         let file = make_file("src/main.rs", FileStatus::Modified, 5, 3);
@@ -660,7 +633,6 @@ mod tests {
     fn exclude_glob_removes_match() {
         let rules = parse_filter_expr("-*.lock");
         let file = make_file("package-lock.json", FileStatus::Modified, 100, 50);
-        // No include rules → starts with all, but *.lock doesn't match .json
         assert!(apply_filter(&rules, &file));
 
         let lock_file = make_file("Cargo.lock", FileStatus::Modified, 100, 50);
@@ -723,8 +695,8 @@ mod tests {
     #[test]
     fn size_greater_than_filters() {
         let rules = parse_filter_expr("+>10");
-        let big = make_file("big.rs", FileStatus::Modified, 8, 5); // 13 changes
-        let small = make_file("small.rs", FileStatus::Modified, 3, 2); // 5 changes
+        let big = make_file("big.rs", FileStatus::Modified, 8, 5);
+        let small = make_file("small.rs", FileStatus::Modified, 3, 2);
         assert!(apply_filter(&rules, &big));
         assert!(!apply_filter(&rules, &small));
     }
@@ -732,8 +704,8 @@ mod tests {
     #[test]
     fn size_less_than_exclude() {
         let rules = parse_filter_expr("-<3");
-        let tiny = make_file("tiny.rs", FileStatus::Modified, 1, 0); // 1 change
-        let normal = make_file("normal.rs", FileStatus::Modified, 5, 3); // 8 changes
+        let tiny = make_file("tiny.rs", FileStatus::Modified, 1, 0);
+        let normal = make_file("normal.rs", FileStatus::Modified, 5, 3);
         assert!(!apply_filter(&rules, &tiny));
         assert!(apply_filter(&rules, &normal));
     }
@@ -748,7 +720,6 @@ mod tests {
 
     #[test]
     fn exclude_only_starts_with_all() {
-        // No include rules → all files included, excludes remove
         let rules = parse_filter_expr("-*.lock, -*.json");
         let rs = make_file("src/main.rs", FileStatus::Modified, 5, 3);
         let lock = make_file("Cargo.lock", FileStatus::Modified, 100, 50);
@@ -764,29 +735,20 @@ mod tests {
         let added_ts = make_file("new.ts", FileStatus::Added, 10, 0);
         let modified_rs = make_file("src/main.rs", FileStatus::Modified, 5, 3);
         let modified_ts = make_file("src/app.ts", FileStatus::Modified, 5, 3);
-        // added_ts: matches +added → included
         assert!(apply_filter(&rules, &added_ts));
-        // modified_rs: matches +*.rs → included
         assert!(apply_filter(&rules, &modified_rs));
-        // modified_ts: matches neither → excluded
         assert!(!apply_filter(&rules, &modified_ts));
     }
 
     #[test]
     fn size_boundary_exactly_at_threshold() {
         let rules = parse_filter_expr("+>10");
-        let exactly_10 = make_file("exact.rs", FileStatus::Modified, 5, 5); // 10 changes
-                                                                            // > 10 means strictly greater, 10 does NOT pass
+        let exactly_10 = make_file("exact.rs", FileStatus::Modified, 5, 5);
         assert!(!apply_filter(&rules, &exactly_10));
     }
 
-    // ── Risk filter tests ──
-
     #[test]
     fn test_parse_risk_filter() {
-        // risk: accepts multiple levels within the same token via "risk:high medium"
-        // but the top-level parser splits on ',', so each risk level is a separate token.
-        // "+risk:high" produces one Risk rule with [High].
         let rules = parse_filter_expr("+risk:high");
         assert_eq!(rules.len(), 1);
         match &rules[0] {
@@ -839,7 +801,6 @@ mod tests {
 
     #[test]
     fn test_parse_risk_med_alias() {
-        // "med" should be an alias for Medium
         let rules = parse_filter_expr("+risk:med");
         assert_eq!(rules.len(), 1);
         match &rules[0] {
@@ -852,19 +813,13 @@ mod tests {
 
     #[test]
     fn test_parse_risk_all_levels() {
-        // Each level is a separate token in a comma-separated expression.
-        // Four separate risk:* tokens produce four Risk rules.
         let _rules = parse_filter_expr("+risk:high +risk:medium +risk:low +risk:info");
-        // top-level splits on space too? No — only on comma. So this is one segment.
-        // Use four separate segments with commas:
         let rules = parse_filter_expr("+risk:high, +risk:medium, +risk:low, +risk:info");
         assert_eq!(rules.len(), 4);
         for rule in &rules {
             assert!(matches!(rule, FilterRule::Risk { include: true, .. }));
         }
     }
-
-    // ── Substring filter tests ──
 
     #[test]
     fn parse_plain_text_becomes_substring() {
@@ -873,7 +828,7 @@ mod tests {
         match &rules[0] {
             FilterRule::Substring { include, needle } => {
                 assert!(*include);
-                assert_eq!(needle, "regi"); // stored lowercased
+                assert_eq!(needle, "regi");
             }
             _ => panic!("expected Substring rule"),
         }
@@ -952,13 +907,12 @@ mod tests {
         let svelte = make_file("src/ExperimentList.svelte", FileStatus::Modified, 5, 3);
         let other = make_file("src/registry.ts", FileStatus::Modified, 1, 0);
         assert!(apply_filter(&rules, &ts));
-        assert!(!apply_filter(&rules, &svelte)); // included by Exp, excluded by glob
-        assert!(!apply_filter(&rules, &other)); // no include rule matches
+        assert!(!apply_filter(&rules, &svelte));
+        assert!(!apply_filter(&rules, &other));
     }
 
     #[test]
     fn substring_matches_directory_component() {
-        // Full-path matching: a needle can hit a directory name too.
         let rules = parse_filter_expr("experiments/");
         let nested = make_file(
             "src/experiments/quality-control/wells.ts",
@@ -973,13 +927,9 @@ mod tests {
 
     #[test]
     fn test_parse_risk_unknown_level_skipped() {
-        // "critical" is not a level. The segment is dropped: as a substring
-        // "risk:critical" would match no path and empty the list.
         let rules = parse_filter_expr("+risk:critical");
         assert!(rules.is_empty(), "{rules:?}");
     }
-
-    // ── Importance filter tests ──
 
     use crate::config::test_support::risk_rules;
 
@@ -1035,8 +985,6 @@ mod tests {
 
     #[test]
     fn parse_importance_unknown_tier_produces_no_rule() {
-        // Parallel to the risk case: "importance:critical" is not a tier, so the
-        // segment is dropped rather than becoming a substring nothing matches.
         let rules = parse_filter_expr("+importance:critical");
         assert!(rules.is_empty(), "{rules:?}");
     }
@@ -1166,8 +1114,6 @@ mod tests {
         assert!(apply_filter(&api_rules, &proto));
         assert!(!apply_filter(&api_rules, &docs));
     }
-
-    // ── Kind filter tests ──
 
     #[test]
     fn kind_code_is_an_alias_for_production() {

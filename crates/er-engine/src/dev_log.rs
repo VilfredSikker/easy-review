@@ -1,8 +1,3 @@
-//! Dev-only log groups for desktop / arena diagnostics.
-//!
-//! Filter via `ER_LOG` (comma-separated) or `--logs arena` on the binary.
-//! Empty / `all` / `*` → show every group.
-
 use std::sync::OnceLock;
 
 static FILTER: OnceLock<Option<Vec<String>>> = OnceLock::new();
@@ -13,17 +8,14 @@ pub const GROUP_PROFILE: &str = "profile";
 pub const GROUP_ERP: &str = "erp";
 pub const GROUP_APP: &str = "app";
 
-/// Install the active filter (`None` = show all groups).
 pub fn init_filter(groups: Option<Vec<String>>) {
     let _ = FILTER.set(normalize_groups(groups));
 }
 
-/// `true` when no filter is active (default dev: everything).
 pub fn shows_all() -> bool {
     matches!(FILTER.get(), None | Some(None))
 }
 
-/// Whether a log group should be emitted.
 pub fn enabled(group: &str) -> bool {
     match FILTER.get() {
         None | Some(None) => true,
@@ -31,7 +23,6 @@ pub fn enabled(group: &str) -> bool {
     }
 }
 
-/// Arena diagnostics (`[er-arena]` on stderr).
 pub fn arena_line(message: impl AsRef<str>) {
     if enabled(GROUP_ARENA) {
         eprintln!("[er-arena] {}", message.as_ref());
@@ -58,7 +49,6 @@ fn normalize_groups(groups: Option<Vec<String>>) -> Option<Vec<String>> {
     Some(expanded)
 }
 
-/// Parse `ER_LOG` and strip `--logs` / `--logs=…` from `args` (mutated).
 pub fn parse_env_and_args(args: &mut Vec<String>) -> Option<Vec<String>> {
     let mut from_args: Option<String> = None;
     let mut i = 0;

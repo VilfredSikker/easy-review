@@ -11,11 +11,8 @@ pub struct DiffFileHeader {
     pub adds: usize,
     pub dels: usize,
     pub hunk_count: usize,
-    /// See [`DiffFile::similarity`].
     pub similarity: Option<u8>,
-    /// Byte offset of this file's section start in the raw diff string
     pub byte_offset: usize,
-    /// Length of this file's section in bytes
     pub byte_length: usize,
 }
 
@@ -37,7 +34,6 @@ fn path_from_diff_git_line(line: &str) -> String {
     }
 }
 
-/// The percentage from a `similarity index N%` extended header line.
 fn parse_similarity(line: &str) -> Option<u8> {
     line.strip_prefix("similarity index ")?
         .trim_end()
@@ -63,7 +59,6 @@ pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
         let line = line.strip_suffix('\r').unwrap_or(line);
 
         if line.starts_with("diff --git") {
-            // Flush previous header
             if let Some(ref mut h) = current_header {
                 h.byte_length = byte_pos.saturating_sub(h.byte_offset);
                 headers.push(h.clone());
@@ -82,7 +77,6 @@ pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
                 byte_length: 0,
             });
         } else if let Some(ref mut h) = current_header {
-            // Detect file status
             if line.starts_with("new file") {
                 h.status = FileStatus::Added;
             } else if line.starts_with("deleted file") {
@@ -104,7 +98,6 @@ pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
         byte_pos = line_byte_end;
     }
 
-    // Flush last header
     if let Some(ref mut h) = current_header {
         h.byte_length = raw.len().saturating_sub(h.byte_offset);
         headers.push(h.clone());
@@ -113,9 +106,6 @@ pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
     headers
 }
 
-/// Keep only file sections whose paths appear in `paths`.
-///
-/// Uses header byte offsets from [`parse_diff_headers`] — no full re-parse.
 pub fn filter_raw_diff_by_paths(raw: &str, paths: &[String]) -> String {
     if raw.is_empty() || paths.is_empty() {
         return String::new();
@@ -152,8 +142,6 @@ pub fn filter_raw_diff_exclude_globs(raw: &str, globs: &[String]) -> String {
     out
 }
 
-/// Parse hunks for a single file from a raw diff section.
-/// Used for on-demand (lazy) parsing when a file is selected.
 pub fn parse_file_at_offset(raw: &str, header: &DiffFileHeader) -> DiffFile {
     let end = (header.byte_offset + header.byte_length).min(raw.len());
     // `get` instead of slicing: a stale or drifted offset that lands inside a
@@ -162,13 +150,11 @@ pub fn parse_file_at_offset(raw: &str, header: &DiffFileHeader) -> DiffFile {
     let section = raw.get(header.byte_offset..end).unwrap_or("");
     let mut files = parse_diff(section);
     if let Some(mut file) = files.pop() {
-        // Ensure path matches (the section parse may produce a valid file)
         file.path = header.path.clone();
         file.status = header.status.clone();
         file.similarity = header.similarity;
         file
     } else {
-        // Fallback: empty file with header metadata
         DiffFile {
             path: header.path.clone(),
             status: header.status.clone(),
@@ -231,7 +217,6 @@ pub fn lazy_files_with_compaction(
         .collect()
 }
 
-/// Convert a DiffFileHeader to a DiffFile with no hunks (for display in file tree)
 pub fn header_to_stub(header: &DiffFileHeader) -> DiffFile {
     DiffFile {
         path: header.path.clone(),
@@ -245,7 +230,6 @@ pub fn header_to_stub(header: &DiffFileHeader) -> DiffFile {
     }
 }
 
-/// Parse unified diff output into structured data
 pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
     let mut files: Vec<DiffFile> = Vec::new();
     let mut current_file: Option<DiffFile> = None;
@@ -254,9 +238,7 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
     let mut new_line: usize = 0;
 
     for line in raw.lines() {
-        // New file header: diff --git a/path b/path
         if line.starts_with("diff --git") {
-            // Save previous hunk and file
             if let Some(hunk) = current_hunk.take() {
                 if let Some(ref mut file) = current_file {
                     file.hunks.push(hunk);
@@ -270,7 +252,7 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
 
             current_file = Some(DiffFile {
                 path,
-                status: FileStatus::Modified, // will be refined below
+                status: FileStatus::Modified,
                 hunks: Vec::new(),
                 adds: 0,
                 dels: 0,
@@ -281,7 +263,6 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
             continue;
         }
 
-        // Detect file status from diff headers
         if let Some(ref mut file) = current_file {
             if line.starts_with("new file") {
                 file.status = FileStatus::Added;
@@ -300,7 +281,6 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
                 file.similarity = Some(pct);
                 continue;
             }
-            // Skip other header lines (index, ---, +++)
             if line.starts_with("index ")
                 || line.starts_with("--- ")
                 || line.starts_with("+++ ")
@@ -312,9 +292,7 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
             }
         }
 
-        // Hunk header: @@ -old_start,old_count +new_start,new_count @@ context
         if line.starts_with("@@") {
-            // Save previous hunk
             if let Some(hunk) = current_hunk.take() {
                 if let Some(ref mut file) = current_file {
                     file.hunks.push(hunk);
@@ -329,7 +307,6 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
             continue;
         }
 
-        // Diff content lines
         if let Some(ref mut hunk) = current_hunk {
             if let Some(stripped) = line.strip_prefix('+') {
                 hunk.lines.push(DiffLine {
@@ -370,7 +347,6 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
         }
     }
 
-    // Don't forget the last hunk/file
     if let Some(hunk) = current_hunk {
         if let Some(ref mut file) = current_file {
             file.hunks.push(hunk);
@@ -389,14 +365,11 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
     files
 }
 
-/// Parse a hunk header like "@@ -10,4 +10,15 @@ fn foo()"
 fn parse_hunk_header(line: &str) -> Option<DiffHunk> {
-    // Find the range info between @@ markers
     let after_first = line.strip_prefix("@@ ")?;
     let (range_str, context) = after_first.split_once(" @@")?;
     let context = context.trim().to_string();
 
-    // Parse "-old_start,old_count +new_start,new_count"
     let parts: Vec<&str> = range_str.split_whitespace().collect();
     if parts.len() < 2 {
         return None;
@@ -427,7 +400,6 @@ fn parse_hunk_header(line: &str) -> Option<DiffHunk> {
     })
 }
 
-/// Parse "start,count" or just "start" (count defaults to 1)
 fn parse_range(s: &str) -> Option<(usize, usize)> {
     if let Some((start, count)) = s.split_once(',') {
         Some((start.parse().ok()?, count.parse().ok()?))
@@ -436,11 +408,6 @@ fn parse_range(s: &str) -> Option<(usize, usize)> {
     }
 }
 
-// ── Context Folding ──
-
-/// Collapse long runs of consecutive context lines within a hunk.
-/// Keeps `keep` lines before and after each change; replaces the middle with a Fold marker.
-/// No-op when a run has `keep * 2` or fewer context lines.
 pub fn fold_context_lines(lines: &mut Vec<DiffLine>, keep: usize) {
     let min_foldable = keep * 2 + 1;
     let mut result: Vec<DiffLine> = Vec::with_capacity(lines.len());
@@ -448,7 +415,6 @@ pub fn fold_context_lines(lines: &mut Vec<DiffLine>, keep: usize) {
 
     while i < lines.len() {
         if matches!(lines[i].line_type, LineType::Context) {
-            // Find the end of this context run
             let run_start = i;
             while i < lines.len() && matches!(lines[i].line_type, LineType::Context) {
                 i += 1;
@@ -457,11 +423,9 @@ pub fn fold_context_lines(lines: &mut Vec<DiffLine>, keep: usize) {
             let run_len = run_end - run_start;
 
             if run_len >= min_foldable {
-                // Keep first `keep` lines
                 for line in &lines[run_start..run_start + keep] {
                     result.push(line.clone());
                 }
-                // Insert fold marker
                 let hidden = run_len - keep * 2;
                 result.push(DiffLine {
                     line_type: LineType::Fold(hidden),
@@ -469,7 +433,6 @@ pub fn fold_context_lines(lines: &mut Vec<DiffLine>, keep: usize) {
                     old_num: None,
                     new_num: None,
                 });
-                // Keep last `keep` lines
                 for line in &lines[run_end - keep..run_end] {
                     result.push(line.clone());
                 }
@@ -487,9 +450,6 @@ pub fn fold_context_lines(lines: &mut Vec<DiffLine>, keep: usize) {
     *lines = result;
 }
 
-// ── Compaction ──
-
-/// Default glob patterns for files that should be auto-compacted
 const DEFAULT_COMPACTION_PATTERNS: &[&str] = &[
     "*.lock",
     "package-lock.json",
@@ -508,7 +468,6 @@ const DEFAULT_COMPACTION_PATTERNS: &[&str] = &[
     "*.g.dart",
 ];
 
-/// Configuration for auto-compaction of low-value files
 #[derive(Debug, Clone)]
 pub struct CompactionConfig {
     pub enabled: bool,
@@ -529,22 +488,15 @@ impl Default for CompactionConfig {
     }
 }
 
-/// Check if a file path matches a glob-like pattern.
-/// Supports: `*.ext`, `exact_name`, `prefix*suffix`, `dir/**`
-/// Public alias for use in lazy-mode compaction.
 pub fn compact_files_match(pattern: &str, path: &str) -> bool {
     glob_match(pattern, path)
 }
 
 fn glob_match(pattern: &str, path: &str) -> bool {
-    // Get just the filename for extension-based patterns
     let filename = path.rsplit('/').next().unwrap_or(path);
 
     if let Some(suffix) = pattern.strip_prefix("*.") {
-        // *.ext — match against filename extension(s)
-        // For patterns like "*.generated.*", check if filename contains the pattern
         if suffix.contains('*') {
-            // Complex pattern like "*.generated.*" — check if middle part is present
             if let Some(middle) = suffix.strip_suffix(".*") {
                 return filename.contains(&format!(".{}.", middle))
                     || filename.ends_with(&format!(".{}", middle));
@@ -552,17 +504,13 @@ fn glob_match(pattern: &str, path: &str) -> bool {
         }
         filename.ends_with(&format!(".{}", suffix))
     } else if pattern.ends_with("/**") {
-        // dir/** — match if path starts with dir/
         let dir = pattern.trim_end_matches("/**");
         path.starts_with(&format!("{}/", dir))
     } else {
-        // Exact filename match (e.g., "package-lock.json")
         filename == pattern || path == pattern
     }
 }
 
-/// Apply compaction to files based on pattern matching and size thresholds.
-/// Compacted files have their hunks cleared to save memory.
 pub fn compact_files(files: &mut [DiffFile], config: &CompactionConfig) {
     if !config.enabled {
         return;
@@ -581,8 +529,6 @@ pub fn compact_files(files: &mut [DiffFile], config: &CompactionConfig) {
     }
 }
 
-/// Expand a previously compacted file by re-parsing its diff from git.
-/// Uses `git diff -- <path>` for just that one file.
 pub fn expand_compacted_file(
     file: &mut DiffFile,
     git: &dyn er_git::Git,
@@ -658,8 +604,6 @@ mod tests {
         assert_eq!(parse_diff(raw)[0].path, "a");
     }
 
-    // === Existing tests ===
-
     #[test]
     fn test_parse_simple_diff() {
         let raw = r#"diff --git a/src/main.rs b/src/main.rs
@@ -708,10 +652,6 @@ index 0000000..abc1234
         assert_eq!(h.new_start, 10);
         assert_eq!(h.new_count, 15);
     }
-
-    // === New tests ===
-
-    // --- parse_diff ---
 
     #[test]
     fn test_parse_diff_empty_input() {
@@ -862,7 +802,6 @@ index aaa..bbb 100644
 
         let context_after = &hunk.lines[3];
         assert_eq!(context_after.line_type, LineType::Context);
-        // old_num advanced past the deleted line, new_num past the added line
         assert_eq!(context_after.old_num, Some(7));
         assert_eq!(context_after.new_num, Some(7));
     }
@@ -884,31 +823,25 @@ index aaa..bbb 100644
         let files = parse_diff(raw);
         let hunk = &files[0].hunks[0];
 
-        // context_line at old=10, new=10
         assert_eq!(hunk.lines[0].old_num, Some(10));
         assert_eq!(hunk.lines[0].new_num, Some(10));
 
-        // deleted_a at old=11, no new_num
         assert_eq!(hunk.lines[1].line_type, LineType::Delete);
         assert_eq!(hunk.lines[1].old_num, Some(11));
         assert_eq!(hunk.lines[1].new_num, None);
 
-        // deleted_b at old=12, no new_num
         assert_eq!(hunk.lines[2].line_type, LineType::Delete);
         assert_eq!(hunk.lines[2].old_num, Some(12));
         assert_eq!(hunk.lines[2].new_num, None);
 
-        // added_x: no old_num, new=11
         assert_eq!(hunk.lines[3].line_type, LineType::Add);
         assert_eq!(hunk.lines[3].old_num, None);
         assert_eq!(hunk.lines[3].new_num, Some(11));
 
-        // added_y: no old_num, new=12
         assert_eq!(hunk.lines[4].line_type, LineType::Add);
         assert_eq!(hunk.lines[4].old_num, None);
         assert_eq!(hunk.lines[4].new_num, Some(12));
 
-        // context_end at old=13, new=13
         assert_eq!(hunk.lines[5].old_num, Some(13));
         assert_eq!(hunk.lines[5].new_num, Some(13));
     }
@@ -927,7 +860,6 @@ index aaa..bbb 100644
 "#;
         let files = parse_diff(raw);
         let hunk = &files[0].hunks[0];
-        // The "\ No newline" line must not appear as a diff line
         assert_eq!(hunk.lines.len(), 3);
         for line in &hunk.lines {
             assert!(!line.content.contains("No newline"));
@@ -1014,13 +946,9 @@ index aaa..bbb 100644
 "#;
         let files = parse_diff(raw);
         assert_eq!(files.len(), 1);
-        // hunk 1: +extra_top, -beta_old, +beta_new  => 2 adds, 1 del
-        // hunk 2: +omega_extra, -omega_removed, +omega_replaced => 2 adds, 1 del
         assert_eq!(files[0].adds, 4);
         assert_eq!(files[0].dels, 2);
     }
-
-    // --- parse_hunk_header ---
 
     #[test]
     fn test_parse_hunk_header_without_context() {
@@ -1029,13 +957,11 @@ index aaa..bbb 100644
         assert_eq!(h.old_count, 3);
         assert_eq!(h.new_start, 1);
         assert_eq!(h.new_count, 4);
-        // Header reconstructed without trailing context
         assert_eq!(h.header, "@@ -1,3 +1,4 @@");
     }
 
     #[test]
     fn test_parse_hunk_header_start_only_no_count() {
-        // "@@ -1 +1 @@" — count defaults to 1 for both sides
         let h = parse_hunk_header("@@ -1 +1 @@").unwrap();
         assert_eq!(h.old_start, 1);
         assert_eq!(h.old_count, 1);
@@ -1045,22 +971,18 @@ index aaa..bbb 100644
 
     #[test]
     fn test_parse_hunk_header_malformed_missing_closing_markers() {
-        // Missing second "@@" — should return None
         let result = parse_hunk_header("@@ -1,3 +1,4");
         assert!(result.is_none());
     }
 
     #[test]
     fn test_parse_hunk_header_zero_ranges_new_file() {
-        // New file hunk: old side is 0,0
         let h = parse_hunk_header("@@ -0,0 +1,2 @@").unwrap();
         assert_eq!(h.old_start, 0);
         assert_eq!(h.old_count, 0);
         assert_eq!(h.new_start, 1);
         assert_eq!(h.new_count, 2);
     }
-
-    // --- DiffHunk::to_text ---
 
     #[test]
     fn test_to_text_mixed_lines() {
@@ -1156,11 +1078,8 @@ index aaa..bbb 100644
         };
 
         let text = hunk.to_text();
-        // Empty context line renders as " \n" (space prefix, empty content, newline)
         assert_eq!(text, "@@ -5,3 +5,3 @@\n \n+fn foo() {}\n-fn bar() {}\n");
     }
-
-    // ── glob_match ──
 
     #[test]
     fn glob_match_extension_pattern() {
@@ -1205,8 +1124,6 @@ index aaa..bbb 100644
         assert!(super::glob_match("*.min.css", "styles.min.css"));
         assert!(!super::glob_match("*.min.js", "bundle.js"));
     }
-
-    // ── compact_files ──
 
     #[test]
     fn compact_files_by_pattern() {
@@ -1254,7 +1171,6 @@ index aaa..bbb 100644
 
     #[test]
     fn compact_files_by_size_threshold() {
-        // threshold is 2000; use 2100 to confirm compaction kicks in above it
         let many_lines: Vec<DiffLine> = (0..2100)
             .map(|i| DiffLine {
                 line_type: LineType::Add,
@@ -1318,8 +1234,6 @@ index aaa..bbb 100644
         assert!(!files[0].compacted);
     }
 
-    // ── parse_diff_headers ──
-
     #[test]
     fn parse_diff_headers_single_file() {
         let raw = "diff --git a/src/main.rs b/src/main.rs\nindex abc..def 100644\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,3 +1,4 @@\n+use std::io;\n fn main() {\n }\n";
@@ -1366,8 +1280,6 @@ index aaa..bbb 100644
         assert!(matches!(headers[0].status, FileStatus::Deleted));
     }
 
-    // ── parse_file_at_offset ──
-
     #[test]
     fn parse_file_at_offset_extracts_hunks() {
         let raw = "diff --git a/foo.rs b/foo.rs\nindex abc..def 100644\n--- a/foo.rs\n+++ b/foo.rs\n@@ -1,1 +1,2 @@\n context\n+added line\n";
@@ -1392,8 +1304,6 @@ index aaa..bbb 100644
         assert_eq!(file_b.path, "b.rs");
         assert!(!file_b.hunks.is_empty());
     }
-
-    // ── filter_raw_diff_by_paths ──
 
     #[test]
     fn filter_raw_diff_by_paths_single_file() {
@@ -1427,8 +1337,6 @@ index aaa..bbb 100644
         assert!(!filtered.contains("package-lock.json"));
     }
 
-    // ── header_to_stub ──
-
     #[test]
     fn header_to_stub_creates_empty_hunks_file() {
         let header = DiffFileHeader {
@@ -1448,8 +1356,6 @@ index aaa..bbb 100644
         assert_eq!(file.raw_hunk_count, 2);
         assert!(file.hunks.is_empty());
     }
-
-    // ── fold_context_lines ──
 
     fn make_context(n: usize) -> Vec<DiffLine> {
         (0..n)
@@ -1473,7 +1379,6 @@ index aaa..bbb 100644
 
     #[test]
     fn fold_short_run_is_noop() {
-        // 6 context lines: exactly keep*2, should NOT fold
         let mut lines = make_context(6);
         fold_context_lines(&mut lines, 3);
         assert_eq!(lines.len(), 6);
@@ -1482,7 +1387,6 @@ index aaa..bbb 100644
 
     #[test]
     fn fold_long_run_replaces_middle() {
-        // 10 context lines: should keep 3, fold 4, keep 3 → 7 output lines
         let mut lines = make_context(10);
         fold_context_lines(&mut lines, 3);
         assert_eq!(lines.len(), 7);
@@ -1497,12 +1401,10 @@ index aaa..bbb 100644
 
     #[test]
     fn fold_context_between_changes() {
-        // change, 10 context, change → fold the middle context
         let mut lines = vec![make_change()];
         lines.extend(make_context(10));
         lines.push(make_change());
         fold_context_lines(&mut lines, 3);
-        // 1 change + 3 ctx + fold(4) + 3 ctx + 1 change = 9
         assert_eq!(lines.len(), 9);
         assert_eq!(lines[0].line_type, LineType::Add);
         assert_eq!(lines[4].line_type, LineType::Fold(4));
@@ -1513,11 +1415,9 @@ index aaa..bbb 100644
     fn fold_preserves_line_content_at_edges() {
         let mut lines = make_context(10);
         fold_context_lines(&mut lines, 3);
-        // First 3 context lines should have their original content
         assert_eq!(lines[0].content, "ctx 0");
         assert_eq!(lines[1].content, "ctx 1");
         assert_eq!(lines[2].content, "ctx 2");
-        // Last 3 context lines (originally indices 7, 8, 9)
         assert_eq!(lines[4].content, "ctx 7");
         assert_eq!(lines[5].content, "ctx 8");
         assert_eq!(lines[6].content, "ctx 9");
@@ -1525,16 +1425,12 @@ index aaa..bbb 100644
 
     #[test]
     fn fold_minimum_foldable_run() {
-        // 7 context lines: exactly keep*2+1, should fold 1 line
         let mut lines = make_context(7);
         fold_context_lines(&mut lines, 3);
-        assert_eq!(lines.len(), 7); // 3 + fold(1) + 3
+        assert_eq!(lines.len(), 7);
         assert_eq!(lines[3].line_type, LineType::Fold(1));
     }
 
-    // ── lazy_files_with_compaction ──
-
-    /// Build a realistic unified-diff section for `n` added lines in `path`.
     fn make_file_diff(path: &str, n_adds: usize) -> String {
         let mut s = format!(
             "diff --git a/{path} b/{path}\nindex 000000..aaaaaa 100644\n--- a/{path}\n+++ b/{path}\n@@ -0,0 +1,{n_adds} @@\n",
@@ -1548,7 +1444,6 @@ index aaa..bbb 100644
 
     #[test]
     fn lazy_compaction_large_file_becomes_stub() {
-        // A file with 2500 added lines must be compacted (threshold = 2000).
         let raw = make_file_diff("src/large.rs", 2500);
         let headers = parse_diff_headers(&raw);
         let config = CompactionConfig::default();
@@ -1561,7 +1456,6 @@ index aaa..bbb 100644
 
     #[test]
     fn lazy_compaction_small_file_is_parsed_eagerly() {
-        // A file with 10 added lines must be parsed (threshold = 2000).
         let raw = make_file_diff("src/small.rs", 10);
         let headers = parse_diff_headers(&raw);
         let config = CompactionConfig::default();
@@ -1570,7 +1464,6 @@ index aaa..bbb 100644
         let f = &files[0];
         assert!(!f.compacted, "small file must not be compacted");
         assert!(!f.hunks.is_empty(), "small file must have hunks");
-        // Verify a real hunk line, not just existence
         let first_line = &f.hunks[0].lines[0];
         assert_eq!(first_line.line_type, LineType::Add);
         assert_eq!(first_line.content, "line 1");
@@ -1578,7 +1471,6 @@ index aaa..bbb 100644
 
     #[test]
     fn lazy_compaction_lock_file_pattern_hit() {
-        // Cargo.lock (small) must be compacted via pattern, regardless of line count.
         let raw = make_file_diff("Cargo.lock", 5);
         let headers = parse_diff_headers(&raw);
         let config = CompactionConfig::default();
@@ -1591,7 +1483,6 @@ index aaa..bbb 100644
 
     #[test]
     fn lazy_compaction_below_threshold_is_not_compacted() {
-        // NEGATIVE: a ~1500-line file must NOT be compacted (threshold is 2000, not 1000).
         let raw = make_file_diff("src/medium.rs", 1500);
         let headers = parse_diff_headers(&raw);
         let config = CompactionConfig::default();
@@ -1608,7 +1499,6 @@ index aaa..bbb 100644
 
     #[test]
     fn lazy_compaction_user_expanded_large_file_is_parsed() {
-        // A large file the user has explicitly expanded must be parsed, not compacted.
         let raw = make_file_diff("src/large.rs", 2500);
         let headers = parse_diff_headers(&raw);
         let config = CompactionConfig::default();
@@ -1622,9 +1512,6 @@ index aaa..bbb 100644
 
     #[test]
     fn lazy_compaction_many_files_keeps_small_files_as_stubs() {
-        // Above MAX_EAGER_LAZY_PARSE_FILES, small files stay on-demand stubs
-        // (empty hunks) instead of being eager-parsed, while compaction and
-        // user-expand still apply per file.
         let mut raw = String::new();
         for i in 0..=MAX_EAGER_LAZY_PARSE_FILES {
             raw.push_str(&make_file_diff(&format!("src/small_{i}.rs"), 3));

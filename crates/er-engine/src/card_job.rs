@@ -1,6 +1,3 @@
-//! Invocation planning and the job call for desktop card-level AI (Ask AI /
-//! Validate with AI).
-
 use crate::config::{agent_command_uses_stream_json, ErConfig};
 use er_agent::agent_slots::Workload;
 use er_agent::decode::OutputProtocol;
@@ -23,31 +20,25 @@ impl CardReply {
     }
 }
 
-/// Receives one progress line at a time, on the drain thread.
 pub type ProgressSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Lines buffered ahead of the drain. A stalled sink fills this and then trips
 /// the provider timeout rather than blocking the job forever.
 const PROGRESS_CAPACITY: usize = 32;
 
-/// Resolved agent command + args for a card AI subprocess.
 pub struct CardAiInvocation {
     pub command: String,
     pub args: Vec<String>,
     pub work_dir: String,
     pub is_claude_compatible: bool,
     pub uses_stream_json: bool,
-    /// Extra process environment (OpenCode read-only permissions).
     pub env: Vec<(String, String)>,
     /// Wall-clock limit for this run, resolved from config when the invocation
     /// is planned. Carried on the invocation because the spawn is the only
     /// place that needs it, and it must not be re-resolved there against a
     /// config the caller may since have changed.
     pub timeout: std::time::Duration,
-    /// Process-wide concurrency cap this run waits on before spawning,
-    /// resolved from config alongside the deadline.
     pub slot_cap: usize,
-    /// Shared ceiling across both workloads, resolved alongside `slot_cap`.
     pub slot_ceiling: usize,
 }
 
@@ -130,8 +121,6 @@ pub fn plan_card_ai_invocation(
 // read-only tool list, and the delegation above is pinned against this file's
 // former behaviour by the differential tests in that module.
 
-/// Build argv: Claude uses `--append-system-prompt`; other CLIs (e.g. Codex) fold
-/// system context into the `{prompt}` placeholder or trailing prompt arg.
 pub fn build_card_ai_argv(inv: &CardAiInvocation, system: &str, user: &str) -> Vec<String> {
     let mut args = inv.args.clone();
     let has_placeholder = args.iter().any(|a| a.contains("{prompt}"));
@@ -170,7 +159,6 @@ pub fn build_card_ai_argv(inv: &CardAiInvocation, system: &str, user: &str) -> V
     args
 }
 
-/// The fake sentinel, from this thread's test override or the environment.
 fn fake_claude() -> Option<String> {
     #[cfg(feature = "test-support")]
     {
@@ -335,7 +323,6 @@ mod tests {
             is_claude_compatible: false,
             uses_stream_json: false,
             env: vec![],
-            // Irrelevant to argv construction; these tests never spawn.
             timeout: std::time::Duration::from_mins(15),
             slot_cap: 3,
             slot_ceiling: 6,
@@ -356,7 +343,6 @@ mod tests {
             is_claude_compatible: true,
             uses_stream_json: false,
             env: vec![],
-            // Irrelevant to argv construction; these tests never spawn.
             timeout: std::time::Duration::from_mins(15),
             slot_cap: 3,
             slot_ceiling: 6,
@@ -389,8 +375,6 @@ mod tests {
             ])
         );
 
-        // The legacy default already asks for stream-json; only `--verbose`
-        // is missing, and neither flag may appear twice.
         let mut configured = args(&["--print", "--output-format", "stream-json", "--verbose"]);
         assert!(ensure_claude_stream_json(&mut configured));
         assert_eq!(
@@ -402,14 +386,11 @@ mod tests {
         assert!(ensure_claude_stream_json(&mut joined));
         assert_eq!(joined, args(&["--output-format=stream-json", "--verbose"]));
 
-        // A format the user picked is theirs; that run waits for exit.
         let mut text = args(&["--print", "--output-format", "text"]);
         assert!(!ensure_claude_stream_json(&mut text));
         assert_eq!(text, args(&["--print", "--output-format", "text"]));
     }
 
-    /// A Claude-family invocation that runs `sh -c <script>` in place of the
-    /// CLI. The flags card AI appends land in the script's positional args.
     #[cfg(unix)]
     fn fake_claude(script: &str) -> CardAiInvocation {
         CardAiInvocation {
