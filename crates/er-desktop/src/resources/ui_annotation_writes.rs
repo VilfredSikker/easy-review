@@ -12,7 +12,7 @@ use er_service::ui_annotations::{self as service, UiAnnotationWrite};
 use er_service::Reply;
 
 use super::content_routes;
-use super::tabs::Routed;
+use super::send::Routed;
 use crate::state::DesktopState;
 
 /// Applies `command` when it is a browser annotation write.

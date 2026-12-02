@@ -226,7 +226,7 @@
   },
   "crates/er-desktop/src/resources/flows.rs": {
     "comment": {
-      "count": 16
+      "count": 12
     }
   },
   "crates/er-desktop/src/resources/github_status_key.rs": {
@@ -311,7 +311,7 @@
   },
   "crates/er-desktop/src/resources/tabs.rs": {
     "comment": {
-      "count": 19
+      "count": 18
     }
   },
   "crates/er-desktop/src/resources/tick.rs": {
