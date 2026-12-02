@@ -1278,10 +1278,12 @@ mod tests {
                 "git://github.com/VilfredSikker/easy-review.git",
                 "VilfredSikker/easy-review",
             ),
+            // Trailing slash survives a hand-edited config.
             (
                 "https://github.com/VilfredSikker/easy-review/",
                 "VilfredSikker/easy-review",
             ),
+            // Scheme-less with a port and an explicit user.
             (
                 "ssh://git@github.com:22/VilfredSikker/easy-review.git",
                 "VilfredSikker/easy-review",

@@ -1331,7 +1331,7 @@
   },
   "crates/er-service/src/app_records/app_owner/inbox_sweep/tests.rs": {
     "comment": {
-      "count": 6
+      "count": 7
     }
   },
   "crates/er-service/src/app_records/app_owner/project_commands.rs": {
@@ -1341,7 +1341,7 @@
   },
   "crates/er-service/src/app_records/app_owner/tests.rs": {
     "comment": {
-      "count": 36
+      "count": 37
     }
   },
   "crates/er-service/src/app_records/auto_triage.rs": {
@@ -1361,7 +1361,7 @@
   },
   "crates/er-service/src/app_records/meta_refresh.rs": {
     "comment": {
-      "count": 108
+      "count": 109
     }
   },
   "crates/er-service/src/app_records/pr_cache.rs": {
@@ -1371,7 +1371,7 @@
   },
   "crates/er-service/src/app_records/projects.rs": {
     "comment": {
-      "count": 127
+      "count": 129
     }
   },
   "crates/er-service/src/app_records/sidebar.rs": {

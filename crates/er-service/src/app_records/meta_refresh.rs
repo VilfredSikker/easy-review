@@ -100,7 +100,7 @@ fn refresh_meta_cache_filtered(
             )
         })
         .collect();
-    let _ = active_root;
+    let _ = active_root; // active_root is unused now that ProjectMeta drops worktrees.
     if let Ok(mut g) = cache.lock() {
         if only_project_id.is_some() {
             for (id, meta) in updates {

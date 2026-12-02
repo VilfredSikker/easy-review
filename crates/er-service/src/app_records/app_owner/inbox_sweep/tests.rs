@@ -75,6 +75,7 @@ fn what_the_sweep_files_survives_a_reload() {
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
     });
     in_storage(|| {
+        // A failed refresh takes in no GitHub notifications, so no `gh` runs.
         let bumps = owner(Some("me")).sweep_inbox(&prefs, Some("acme/a".into()));
         assert_eq!(bumps, ["inbox_items"]);
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);

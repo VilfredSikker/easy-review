@@ -580,6 +580,7 @@ fn a_status_fetch_moves_only_its_own_revision() {
         let owner = Arc::new(owner());
         let (mine, other) = (status_key(7), status_key(8));
         assert_eq!(owner.status_fetch_revision(&mine), 0);
+        // The other PR has fetched before, so it has a count to wrongly move.
         drop(owner.begin_status_fetch(&other));
         assert_eq!(owner.status_fetch_revision(&other), 2);
 
