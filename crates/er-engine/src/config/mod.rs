@@ -59,7 +59,6 @@ pub struct ErConfig {
     pub ai_hub: AiHubConfig,
     #[serde(default)]
     pub packages: PackagesConfig,
-    /// `[risk.<repo>]`: each repo's risk rules.
     #[serde(default)]
     pub risk: RiskConfig,
     /// `[user_risk]`: the user's risk rules, consulted in every repo after its
@@ -80,22 +79,16 @@ pub struct ErConfig {
 /// `{output}` (default output path, e.g. managed `{er_dir}/summary.md`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CommandsConfig {
-    /// Run tests (Verify hub)
     #[serde(default)]
     pub test: Option<String>,
-    /// Run linter (Verify hub)
     #[serde(default)]
     pub lint: Option<String>,
-    /// Type check (Verify hub)
     #[serde(default)]
     pub typecheck: Option<String>,
-    /// Security scan (Verify hub)
     #[serde(default)]
     pub security: Option<String>,
 }
 
-/// Per-package command overrides for mono-repo setups.
-/// Each key under [packages] is a package ID with its own commands.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct PackageConfig {
@@ -115,8 +108,6 @@ impl PackageConfig {
     }
 }
 
-/// [packages] section — per-package command definitions for mono-repos.
-/// Each key maps to a PackageConfig with its own test/lint/typecheck/security commands.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct PackagesConfig {
@@ -144,7 +135,6 @@ impl ErConfig {
     }
 }
 
-/// [watched] section configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WatchedConfig {
     /// Glob patterns for git-ignored paths to include in the UI
@@ -181,7 +171,6 @@ pub struct FeatureFlags {
     /// `tour.json` exists for the branch.
     #[serde(default = "default_true")]
     pub view_tour: bool,
-    /// Multi-round AI Review Arena (orchestrated debate + consensus UI).
     #[serde(default = "default_true")]
     pub arena: bool,
     /// Discover models from provider CLIs (`models_command`) and merge into pickers.
@@ -205,7 +194,6 @@ pub struct AiHubConfig {
     /// installed configured provider.
     #[serde(default)]
     pub flow_providers: Vec<String>,
-    /// Exact model choices available to review flows at each review depth.
     #[serde(default)]
     pub review_models: ReviewModelGroups,
     #[serde(default)]
@@ -246,7 +234,6 @@ pub struct AiHubConfig {
     pub max_concurrent_agents: usize,
 }
 
-/// Default cap on concurrently running agent processes.
 pub const DEFAULT_MAX_CONCURRENT_REVIEWS: usize = 3;
 
 /// Accepted range for `ai_hub.max_concurrent_reviews`.
@@ -298,7 +285,6 @@ pub struct AiSelection {
 }
 
 impl AiHubConfig {
-    /// Effective concurrency cap — configured value, or the default when unset.
     pub const fn effective_max_concurrent_reviews(&self) -> usize {
         if self.max_concurrent_reviews == 0 {
             DEFAULT_MAX_CONCURRENT_REVIEWS
@@ -307,7 +293,6 @@ impl AiHubConfig {
         }
     }
 
-    /// Effective arena reviewer cap — configured value, or the default.
     pub const fn effective_max_concurrent_arena_reviews(&self) -> usize {
         if self.max_concurrent_arena_reviews == 0 {
             DEFAULT_MAX_CONCURRENT_ARENA_REVIEWS
@@ -398,7 +383,6 @@ pub struct AiModelConfig {
     pub edited: bool,
 }
 
-/// [summary] section — configuration for diff summary / changelog generation
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SummaryConfig {
     /// Command to run for summary generation (defaults to agent.command)
@@ -407,7 +391,6 @@ pub struct SummaryConfig {
     /// Args for the summary command ({diff} is replaced with the raw diff)
     #[serde(default)]
     pub args: Option<Vec<String>>,
-    /// Whether to auto-push the summary to the GitHub PR body
     #[serde(default)]
     pub push_to_pr: bool,
 }
@@ -430,7 +413,6 @@ pub struct DisplayConfig {
     pub theme: String,
 }
 
-/// [hints] section — toggle visibility of key hint groups in the bottom bar
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HintConfig {
     #[serde(default = "default_true")]
@@ -509,10 +491,8 @@ impl Default for AgentConfig {
 }
 
 impl AgentConfig {
-    /// Human-readable name for the agent (derived from command basename).
     pub fn display_name(&self) -> String {
         let basename = self.command.rsplit('/').next().unwrap_or(&self.command);
-        // Capitalize first letter
         let mut chars = basename.chars();
         match chars.next() {
             Some(c) => c.to_uppercase().to_string() + chars.as_str(),
@@ -738,7 +718,6 @@ impl AiHubConfig {
         Ok(self.resolve_default_selection(agent))
     }
 
-    /// Whether any configured provider exposes this model id.
     pub fn hub_model_exists(&self, model_id: &str) -> bool {
         self.providers
             .values()
@@ -877,7 +856,6 @@ impl AiProviderConfig {
             .unwrap_or_else(|| title_case(provider_id))
     }
 
-    /// Resolve the CLI family: explicit `family` override when valid, else detect from `command`.
     pub fn cli_family(&self) -> CliFamily {
         self.family
             .as_deref()
@@ -885,7 +863,6 @@ impl AiProviderConfig {
             .unwrap_or_else(|| CliFamily::detect(&self.command))
     }
 
-    /// True when this provider's CLI emits Claude/Cursor-style `stream-json` on stdout.
     pub fn uses_stream_json_log(&self) -> bool {
         matches!(self.cli_family(), CliFamily::Claude | CliFamily::Cursor)
     }
@@ -1023,7 +1000,6 @@ pub fn validate_provider_config(id: &str, p: &AiProviderConfig) -> Result<Vec<St
     Ok(warnings)
 }
 
-/// CLI commands that emit Claude/Cursor-style `stream-json` on stdout.
 pub fn agent_command_uses_stream_json(command: &str) -> bool {
     matches!(agent_command_stem(command), "claude" | "agent")
 }
@@ -1040,22 +1016,18 @@ pub fn agent_command_stem(command: &str) -> &str {
         .unwrap_or(base)
 }
 
-/// True when the provider command is the Claude CLI (supports `--effort`).
 pub fn agent_command_is_claude(command: &str) -> bool {
     agent_command_stem(command) == "claude"
 }
 
-/// True when the provider command is the Codex CLI (supports `-c model_reasoning_effort=...`).
 pub fn agent_command_is_codex(command: &str) -> bool {
     agent_command_stem(command) == "codex"
 }
 
-/// True when the provider command is Cursor Agent (supports `--add-dir`).
 pub fn agent_command_is_cursor(command: &str) -> bool {
     agent_command_stem(command) == "agent"
 }
 
-/// True when the provider command is OpenCode (`opencode run`).
 pub fn agent_command_is_opencode(command: &str) -> bool {
     agent_command_stem(command) == "opencode"
 }
@@ -1168,7 +1140,6 @@ pub fn apply_opencode_readonly_storage_spawn(
     opencode_readonly_storage_permission_env(storage_dir)
 }
 
-/// OpenCode permission: deny all edits; allow reading only `storage_dir`.
 pub fn opencode_readonly_storage_permission_env(
     storage_dir: Option<&str>,
 ) -> Option<(String, String)> {
@@ -1383,7 +1354,6 @@ pub fn inject_claude_startup_trim(family: CliFamily, args: &mut Vec<String>) {
 pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 pub const AUTO_EFFORT: &str = "Auto";
 
-/// Title-case a catalog effort id for picker labels (`xhigh` → `XHigh`).
 pub fn effort_display_label(level: &str) -> String {
     if level.eq_ignore_ascii_case("xhigh") {
         return "XHigh".to_string();
@@ -1395,7 +1365,6 @@ pub fn effort_display_label(level: &str) -> String {
     }
 }
 
-/// Return the effort metadata advertised by the selected hub model.
 pub fn effort_levels_for_hub_model<'a>(
     hub: &'a AiHubConfig,
     provider_id: Option<&str>,
@@ -1458,7 +1427,6 @@ pub fn resolve_effort_for_model(
     normalize_effort(hub, provider_id, model_id, candidate.as_deref())
 }
 
-/// Append `--effort <level>` when not already present.
 pub fn inject_claude_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
@@ -1470,7 +1438,6 @@ pub fn inject_claude_effort(args: &mut Vec<String>, effort: Option<&str>) {
     args.push(level.to_string());
 }
 
-/// Append Codex's per-invocation reasoning override when not already present.
 pub fn inject_codex_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
@@ -1485,7 +1452,6 @@ pub fn inject_codex_effort(args: &mut Vec<String>, effort: Option<&str>) {
     args.push(format!("model_reasoning_effort={level}"));
 }
 
-/// Append OpenCode `--variant <level>` before `{prompt}` when not already present.
 pub fn inject_opencode_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
@@ -1563,7 +1529,6 @@ impl ErConfig {
         !self.packages.items.is_empty()
     }
 
-    /// Resolve a command for a specific package. Returns None if package or command not configured.
     pub fn resolve_package_command(&self, package_id: &str, command: &str) -> Option<String> {
         let pkg = self.packages.items.get(package_id)?;
         match command {
@@ -1600,7 +1565,6 @@ pub fn split_shell_args(s: &str) -> Vec<String> {
                 in_double = !in_double;
             }
             '\\' if in_double || !in_single => {
-                // Backslash escapes the next character
                 if let Some(next) = chars.next() {
                     current.push(next);
                 }
@@ -1796,7 +1760,6 @@ impl std::fmt::Display for ConfigLoadError {
 impl std::error::Error for ConfigLoadError {}
 
 impl ConfigLoadError {
-    /// The one-line banner a front end shows, naming the file that failed.
     pub fn banner(&self) -> String {
         load_banner(&self.path)
     }
@@ -1816,7 +1779,6 @@ impl std::fmt::Display for ConfigReadError {
     }
 }
 
-/// Read a config file as raw TOML tables, before any typed parse.
 fn read_config_table(path: &std::path::Path) -> Result<toml::Table, ConfigReadError> {
     let content = std::fs::read_to_string(path).map_err(ConfigReadError::Read)?;
     content
@@ -1979,14 +1941,11 @@ pub fn adopt_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoad
     load_pair(path, true)
 }
 
-/// Load the global config from managed storage.
 pub fn load_global_config() -> ErConfig {
     let (config, _error) = load_config_from(&managed_config_path());
     config
 }
 
-/// Load the global config, reporting a failed managed-config load instead of
-/// only defaulting.
 pub fn load_global_config_checked() -> (ErConfig, Option<ConfigLoadError>) {
     adopt_config_from(&managed_config_path())
 }
@@ -2026,8 +1985,6 @@ pub fn save_config_pair_to(config_path: &std::path::Path, config: &ErConfig) -> 
     save_config_to(config_path, config)
 }
 
-/// Refuse a save when `path` has a recorded failed load or does not parse,
-/// without writing anything.
 fn ensure_config_saveable(path: &std::path::Path) -> Result<()> {
     if config_load_failed(path) {
         anyhow::bail!(
@@ -2048,8 +2005,6 @@ fn ensure_config_saveable(path: &std::path::Path) -> Result<()> {
     }
 }
 
-/// `config.toml`'s text: everything but the two sections that live in
-/// `agents.toml`.
 fn config_toml_string(config: &ErConfig) -> Result<String> {
     let mut value = toml::Value::try_from(persisted_config(config))?;
     if let Some(table) = value.as_table_mut() {
@@ -2069,7 +2024,6 @@ pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
     Ok(())
 }
 
-/// Config hub item types for the enhanced config hub UI.
 #[derive(Clone)]
 pub enum ConfigItem {
     SectionHeader(String),
@@ -2168,7 +2122,6 @@ impl std::fmt::Debug for ConfigItem {
     }
 }
 
-/// Build config hub items for one settings tab.
 pub fn config_hub_items_for_scope(config: &ErConfig, scope: SettingsScope) -> Vec<ConfigItem> {
     match scope {
         SettingsScope::General => general_config_hub_items(config),
@@ -2177,7 +2130,6 @@ pub fn config_hub_items_for_scope(config: &ErConfig, scope: SettingsScope) -> Ve
     }
 }
 
-/// Flat list (all tabs) for tests.
 pub fn config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
     let mut items = config_hub_items_for_scope(config, SettingsScope::General);
     items.extend(config_hub_items_for_scope(config, SettingsScope::Terminal));
@@ -2541,7 +2493,6 @@ fn terminal_config_hub_items(_config: &ErConfig) -> Vec<ConfigItem> {
 pub(crate) mod test_support {
     use super::{RiskRule, RiskRuleTable, RiskRules};
 
-    /// Project rules holding `entries`, falling back to `default`.
     pub(crate) fn risk_rules(entries: &[(&str, &str)], default: Option<&str>) -> RiskRules {
         RiskRules {
             project: RiskRuleTable {
@@ -2576,8 +2527,6 @@ mod tests {
         );
     }
 
-    // ── agent timeout ──
-
     #[test]
     fn an_unset_agent_timeout_takes_the_default_rather_than_no_limit() {
         // Zero is the serde default for a field nobody set. Reading it as "no
@@ -2603,14 +2552,11 @@ mod tests {
         );
     }
 
-    // ── ai_hub supplementation ──
-
     #[test]
     fn supplement_ai_hub_populates_empty_hub_from_catalog() {
         let mut hub = AiHubConfig::default();
         assert!(hub.providers.is_empty());
         supplement_ai_hub(&mut hub);
-        // Catalog is fixed: claude, codex, cursor, opencode.
         assert_eq!(hub.providers.len(), 4);
         assert!(hub.providers.contains_key("codex"));
     }
@@ -2635,7 +2581,6 @@ mod tests {
         let codex = hub.providers.get("codex").unwrap();
         // The user's model is preserved and stays first.
         assert_eq!(codex.models[0].id, "my-codex-model");
-        // The catalog supplements the remaining codex models in-memory.
         assert!(!codex.models.iter().any(|m| m.id == "gpt-5.3-codex"));
         assert!(codex.models.iter().any(|m| m.id == "gpt-6-astra"));
         assert!(codex.models.iter().any(|m| m.id == "gpt-6-sol"));
@@ -2644,8 +2589,6 @@ mod tests {
         assert!(codex.models.iter().any(|m| m.id == "gpt-5.6-terra"));
         assert!(codex.models.iter().any(|m| m.id == "gpt-5.6-luna"));
     }
-
-    // ── Default values ──
 
     #[test]
     fn feature_flags_all_default_to_true() {
@@ -2768,8 +2711,6 @@ mod tests {
         assert_eq!(decoded.ai_hub.flow_providers, config.ai_hub.flow_providers);
     }
 
-    // ── split_shell_args ──
-
     #[test]
     fn split_shell_args_simple() {
         assert_eq!(
@@ -2830,13 +2771,11 @@ mod tests {
 
     #[test]
     fn split_shell_args_adjacent_quoted_segments() {
-        // 'hello'" "'world' should join into "hello world"
         assert_eq!(split_shell_args("'hello'\" \"'world'"), vec!["hello world"]);
     }
 
     #[test]
     fn split_shell_args_prompt_placeholder() {
-        // The default agent args pattern
         assert_eq!(
             split_shell_args("--print --output-format stream-json -p {prompt}"),
             vec![
@@ -2849,13 +2788,10 @@ mod tests {
         );
     }
 
-    // ── config_hub_items ──
-
     #[test]
     fn config_hub_items_returns_expected_sections_and_count() {
         let config = ErConfig::default();
         let items = config_hub_items(&config);
-        // Count non-header items
         let toggleable: Vec<_> = items
             .iter()
             .filter(|i| !matches!(i, ConfigItem::SectionHeader(_)))
@@ -2870,7 +2806,6 @@ mod tests {
             "Expected at least 22 total items (with headers), got {}",
             items.len()
         );
-        // Concrete spot checks: specific known items must be present (not just a count).
         assert!(items.iter().any(|i| matches!(
             i,
             ConfigItem::StringEdit { label, .. } if label == "Test"
@@ -2968,7 +2903,6 @@ mod tests {
         let mut config = ErConfig::default();
         let items = config_hub_items_for_scope(&config, SettingsScope::Terminal);
 
-        // Find the "Branch diff" toggle
         let branch_toggle = items.iter().find(|i| match i {
             ConfigItem::BoolToggle { label, .. } => label.contains("Branch"),
             _ => false,
@@ -3106,8 +3040,6 @@ mod tests {
             .any(|i| matches!(i, ConfigItem::ListAdd { .. }));
         assert!(has_add, "Should include a ListAdd item for watched paths");
     }
-
-    // ── AgentConfig::display_name ──
 
     #[test]
     fn agent_display_name_capitalizes_basename() {
@@ -3433,7 +3365,6 @@ mod tests {
         assert_eq!(toml.matches("edited = true").count(), 1);
         assert!(!toml.contains("edited = false"));
 
-        // Loading what was written gives back the same list.
         let mut reloaded: ErConfig = toml::from_str(&toml).unwrap();
         supplement_ai_hub(&mut reloaded.ai_hub);
         assert_eq!(claude_ids(&reloaded.ai_hub), loaded);
@@ -4207,7 +4138,6 @@ mod tests {
         let cursor = hub.providers.get_mut("cursor").unwrap();
         cursor.removed_catalog_models = vec![cursor_model.clone()];
         cursor.models.retain(|m| m.id != cursor_model);
-        // re-borrow after mutate
         supplement_ai_hub(&mut hub);
         assert!(!hub
             .providers
@@ -4242,12 +4172,10 @@ mod tests {
             cursor.models_command,
             vec!["agent".to_string(), "--list-models".to_string()]
         );
-        // family may be None on catalog or set — either way user unset stays fillable
         assert!(
             cursor.family.as_deref() == Some("cursor") || cursor.cli_family() == CliFamily::Cursor
         );
 
-        // User-set models_command is preserved
         hub.providers.get_mut("cursor").unwrap().models_command =
             vec!["custom".into(), "models".into()];
         hub.providers.get_mut("cursor").unwrap().family = Some("claude".into());
@@ -4311,7 +4239,6 @@ mod tests {
                     let cfg = load_global_config();
                     assert_eq!(cfg.display.theme, ErConfig::default().display.theme);
                     assert!(!managed.exists());
-                    // The legacy file is not touched either.
                     assert_eq!(
                         std::fs::read_to_string(&legacy).unwrap(),
                         "[display]\ntheme = \"slate\"\n"
@@ -4535,7 +4462,6 @@ mod tests {
         assert!(error.is_some());
         assert_eq!(config.display.theme, ErConfig::default().display.theme);
 
-        // The user repairs the file while the app still holds the defaults.
         std::fs::write(&path, "[display]\ntheme = \"paper\"\n").unwrap();
         let error = save_config_to(&path, &ErConfig::default()).unwrap_err();
         assert!(
@@ -4547,7 +4473,6 @@ mod tests {
             "[display]\ntheme = \"paper\"\n"
         );
 
-        // A successful reload adopts the repaired values and lifts the refusal.
         let (reloaded, error) = adopt_config_from(&path);
         assert!(error.is_none(), "{error:?}");
         assert_eq!(reloaded.display.theme, "paper");
@@ -4565,7 +4490,6 @@ mod tests {
             std::fs::write(&path, "{").unwrap();
             assert!(load_config_from(&path).1.is_some());
 
-            // The user repairs the file while the app still holds the defaults.
             std::fs::write(&path, "[agent]\nmodel = \"keepme\"\n").unwrap();
 
             // A new tab, a finished review or a desktop command loads and discards.
@@ -4615,7 +4539,6 @@ mod tests {
         };
         assert_eq!(backups().len(), 1, "{:?}", backups());
 
-        // Different bytes still get their own backup.
         std::fs::write(&path, "not = [valid").unwrap();
         assert!(load_config_from(&path).1.is_some());
         assert_eq!(backups().len(), 2, "{:?}", backups());
@@ -4716,7 +4639,6 @@ mod tests {
         assert!(!hub.providers.contains_key("mytool"));
         assert!(!hub.removed_catalog_providers.iter().any(|p| p == "mytool"));
 
-        // Catalog delete still tombstones.
         supplement_ai_hub(&mut hub);
         assert!(hub.providers.contains_key("cursor"));
         remove_ai_provider(&mut hub, "cursor");

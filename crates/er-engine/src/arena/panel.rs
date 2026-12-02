@@ -50,7 +50,6 @@ struct JobCtx {
     er_dir: String,
 }
 
-/// The panel's view of one arena run.
 #[derive(Clone)]
 pub(super) struct Panel {
     ctx: Arc<JobCtx>,
@@ -75,7 +74,6 @@ impl Panel {
         }
     }
 
-    /// Round 1: every reviewer proposes findings independently.
     pub(super) fn round1(&self, reviewers: &[Reviewer]) -> Result<Round1ParallelOutcome> {
         let outcome = self.run_round(Round::Propose, reviewers);
         Ok(Round1ParallelOutcome {
@@ -108,7 +106,6 @@ impl Panel {
         })
     }
 
-    /// Write the panel's durable record once every reviewer round has returned.
     pub(super) fn record(&self, run: &super::model::ArenaRun) -> Result<()> {
         let scope = er_store::Scope::dir(&self.ctx.er_dir)?;
         let record = panel_run_record(run);
@@ -304,8 +301,6 @@ impl Panel {
     }
 }
 
-/// One reviewer's named result in a round, as the supervisor records failures
-/// and consumes outputs.
 type ReviewerOutput<T> = (String, T);
 type ReviewerFailure = ReviewerOutput<String>;
 
@@ -352,7 +347,6 @@ fn take_one<T>(value: Arc<Mutex<Vec<T>>>) -> Vec<T> {
         .unwrap_or_default()
 }
 
-/// Which round a worker is running.
 #[derive(Clone)]
 enum Round {
     Propose,

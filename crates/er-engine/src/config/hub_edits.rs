@@ -34,7 +34,6 @@ pub struct ModelUpsert {
     pub avg_latency_ms: Option<u32>,
 }
 
-/// What an upsert leaves for the caller.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HubEdit {
     /// Soft validation messages (e.g. missing `{prompt}`).
@@ -93,7 +92,6 @@ pub fn upsert_provider(config: &mut ErConfig, provider: ProviderUpsert) -> Resul
     })
 }
 
-/// Removes a provider, tombstoning a catalog id, and moves the default off it.
 pub fn delete_provider(config: &mut ErConfig, provider_id: &str) -> Result<(), String> {
     let id = provider_id.trim();
     if id.is_empty() {
@@ -108,8 +106,6 @@ pub fn delete_provider(config: &mut ErConfig, provider_id: &str) -> Result<(), S
     Ok(())
 }
 
-/// Adds or replaces one model of a provider, following a rename of the
-/// default model.
 pub fn upsert_model(
     config: &mut ErConfig,
     provider_id: &str,
@@ -167,7 +163,6 @@ pub fn upsert_model(
     })
 }
 
-/// Removes one model, tombstoning a catalog id, and moves the default off it.
 pub fn delete_model(
     config: &mut ErConfig,
     provider_id: &str,

@@ -17,7 +17,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// One live run's control.
 pub struct ArenaRunControl {
     pub run_id: String,
     pub er_dir: String,
@@ -55,7 +54,6 @@ impl ArenaRunControl {
         })
     }
 
-    /// Where this run's reviewer and arbiter jobs go: the host's sink.
     pub fn jobs(&self) -> &dyn JobSink {
         self.jobs.as_ref()
     }
@@ -89,7 +87,6 @@ impl ArenaRunControl {
             .unwrap_or_else(|error| error.into_inner()) = status;
     }
 
-    /// Fold one progress event into the live state and wake the host.
     pub fn emit(&self, event: &ProgressEvent) {
         self.progress
             .lock()
@@ -136,7 +133,6 @@ impl ArenaRunControl {
             .unwrap_or_else(|error| error.into_inner())
     }
 
-    /// Wait for the supervisor to return. `false` on timeout.
     pub fn wait_finished(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut finished = self
@@ -171,7 +167,6 @@ impl ArenaRunControl {
     }
 }
 
-/// Answers whether another host is running the named run.
 pub type LiveElsewhere = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// A host's live runs, keyed by run id. This is not a process-wide registry:
@@ -180,7 +175,6 @@ pub type LiveElsewhere = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 pub struct ArenaRunControls {
     runs: Arc<Mutex<HashMap<String, Arc<ArenaRunControl>>>>,
     notify: Arc<Mutex<ArenaNotify>>,
-    /// The host's job sink, handed to every run this registry starts.
     jobs: Arc<dyn JobSink>,
     /// Names runs another host in this process is running, so recovery here
     /// does not mark them stale. Unset until a host calls
@@ -302,7 +296,6 @@ impl ArenaRunControls {
             .collect()
     }
 
-    /// Wake the host, e.g. after a write that changes a run's findings.
     pub fn notify_progress(&self) {
         let notify = self
             .notify
@@ -327,7 +320,6 @@ impl ArenaRunControls {
         Arc::clone(&control)
     }
 
-    /// Mark a test control's supervisor as returned.
     #[cfg(any(test, feature = "test-support"))]
     pub fn finish_for_test(&self, run_id: &str) {
         if let Some(control) = self.get(run_id) {
@@ -335,7 +327,6 @@ impl ArenaRunControls {
         }
     }
 
-    /// Make the next `start_arena_supervisor` fail without spawning.
     #[cfg(any(test, feature = "test-support"))]
     pub fn fail_next_start_for_test(&self) {
         self.fail_next_spawn.store(true, Ordering::SeqCst);
@@ -436,7 +427,6 @@ fn panic_text(payload: Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
-/// A fresh arena run id: the wall clock plus a per-process sequence.
 pub fn new_run_id() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
