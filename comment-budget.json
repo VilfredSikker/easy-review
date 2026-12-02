@@ -81,7 +81,7 @@
   },
   "crates/er-desktop/src/browser_proxy.rs": {
     "comment": {
-      "count": 48
+      "count": 75
     }
   },
   "crates/er-desktop/src/browser_webview.rs": {
@@ -166,7 +166,7 @@
   },
   "crates/er-desktop/src/main.rs": {
     "comment": {
-      "count": 234
+      "count": 174
     }
   },
   "crates/er-desktop/src/main_webview_policy.rs": {
@@ -551,7 +551,7 @@
   },
   "crates/er-desktop/src/watcher.rs": {
     "comment": {
-      "count": 43
+      "count": 76
     }
   },
   "crates/er-desktop/src/window_placement.rs": {
