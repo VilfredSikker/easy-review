@@ -84,7 +84,6 @@ fn install_panic_hook() {
     }));
 }
 
-/// Whether a panic here now ends the TUI, so the hook restores the terminal.
 fn leaves_the_screen() -> bool {
     !er_service::catching_panics()
 }
@@ -180,12 +179,10 @@ fn main() -> Result<()> {
         return update::run();
     }
 
-    // Reject conflicting --pr and PR URL arguments
     if cli.pr.is_some() && cli.paths.iter().any(|p| github::is_github_pr_url(p)) {
         anyhow::bail!("Cannot use --pr together with a PR URL argument");
     }
 
-    // Validate --remote flag
     if cli.remote {
         if cli.pr.is_some() {
             anyhow::bail!("Cannot use --remote together with --pr");
@@ -195,7 +192,6 @@ fn main() -> Result<()> {
         }
     }
 
-    // --target conflicts with PR-driven base resolution
     if cli.target.is_some() {
         if cli.pr.is_some() {
             anyhow::bail!("Cannot use --target together with --pr");
@@ -222,8 +218,6 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
 
-    /// A panic the planning worker catches leaves the terminal as it is; any
-    /// other panic restores it, on this thread too while a plan runs.
     #[test]
     fn a_caught_planning_panic_leaves_the_screen_alone() {
         assert!(leaves_the_screen());

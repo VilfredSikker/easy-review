@@ -2,8 +2,6 @@ use er_service::front_end::highlight::Highlighter as EngineHighlighter;
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 
-/// TUI syntax highlighter — thin adapter over the engine's Highlighter.
-/// Converts `#RRGGBB` color strings to ratatui Color and layers them on a base style.
 pub struct Highlighter(EngineHighlighter);
 
 impl Highlighter {
