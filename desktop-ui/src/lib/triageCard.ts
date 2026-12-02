@@ -1,5 +1,5 @@
 import type { DiffStale, TriagePriorityFileView, TriageView } from "$lib/pageTypes";
-import type { PillTone } from "$lib/components/ui/Pill.svelte";
+import type { PillTone } from "$lib/pillTone";
 import { longAge } from "$lib/relativeTime";
 
 /**
