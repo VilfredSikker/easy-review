@@ -21,11 +21,14 @@ Binary name is `er`. Run it from any git repo.
   of the above. Read it before editing a doc.
 - **`AGENTS.md`** — routing for tools other than Claude Code.
 
-The code carries what and how; these files carry why. Code in `crates/`,
-`desktop-ui/src` and `scripts/` has no inline or doc comments: a why that a reader needs goes
-in an ADR (ADR 0098). Only lint and
-tool directives with their reasons, `// SAFETY:` notes and empty-block fillers
-stay; `docs/agents/writing-docs.md` says why each one does.
+The code carries what and how; these files carry why. Tracked code and config —
+`crates/`, `desktop-ui/src` and its tooling, `scripts/`, the `justfile`, TOML
+files and `.github/` — have no inline or doc comments: a why that a reader
+needs goes in an ADR (ADR 0098). Only what a tool reads stays: lint and tool
+directives with their reasons, `// SAFETY:` notes, empty-block fillers, justfile
+`[doc]` attributes, Cargo `[lints]` reasons, and the `# vX.Y.Z` on a SHA-pinned
+action. `config.toml.example` is user documentation and keeps its comments;
+`docs/agents/writing-docs.md` says why each kind stays.
 
 This is measured, not stylistic. An audit of these docs found **39% of their
 checkable claims wrong**, and the failures sat in file tables, module inventories
