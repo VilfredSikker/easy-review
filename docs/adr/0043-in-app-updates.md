@@ -8,6 +8,8 @@ The TUI's `er update` downloads `er-<triple>.tar.gz`, checks it against the rele
 
 Each front end does its own fetching. ADR 0026 keeps `er-engine` free of an HTTP client, and release assets are anonymous public downloads that a user without `gh auth` should still get. The engine holds only the decisions (version order, asset naming, checksum match, the atomic swap) in `release_update.rs`.
 
+The release workflow signs and notarizes the desktop in the `build-desktop` job. The Apple credentials sit in the job's `env` because each gated step's `if:` reads them, and a step's own `env` is not visible to its own `if`. The updater key sits on the single build step instead: no `if:` reads it, and step scope keeps it away from the other steps and actions in the job. The imported certificate's keychain needs a partition list (`apple-tool:,apple:,codesign:`), or codesign blocks on an interactive prompt no runner can answer. The job is `continue-on-error`, because an expired certificate or a notary outage must not take the release down: the release tolerates a missing DMG and publishes the TUI binaries without it. Its steps are gated on `APPLE_CERTIFICATE` rather than left to fail, so a missing certificate skips a ten-minute build instead of burning it to die at codesign.
+
 ## Considered Options
 
 - **Desktop: mount the DMG and copy the `.app` over.** No new secret, but the only integrity check is Gatekeeper's, and a copy interrupted halfway leaves a broken bundle in `/Applications`. Rejected.
