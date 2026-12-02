@@ -8,7 +8,6 @@ pub fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// Every `.rs` file under `dir`, sorted.
 pub fn rust_files(dir: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut dirs = vec![dir.to_path_buf()];
@@ -28,7 +27,6 @@ pub fn rust_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The code of `text`: comments dropped, test items and modules cut out.
 pub fn code_of(text: &str) -> String {
     const ATTR: &str = "#[cfg(test)]";
     let text = without_comments(text);
@@ -50,7 +48,6 @@ pub fn code_of(text: &str) -> String {
     out
 }
 
-/// `text` with its comments dropped; string and char literals are kept.
 fn without_comments(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -81,8 +78,6 @@ fn without_comments(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Past the string, raw string or char literal at `at`; one byte on for
-/// anything else.
 fn literal_end(text: &str, at: usize) -> usize {
     let bytes = text.as_bytes();
     let find = |from: usize, what: &str| text.get(from..).and_then(|rest| rest.find(what));
@@ -115,7 +110,6 @@ fn literal_end(text: &str, at: usize) -> usize {
     }
 }
 
-/// Past the `}` that closes the `{` at `open` in comment-free code.
 pub fn block_end(text: &str, open: usize) -> usize {
     let bytes = text.as_bytes();
     let (mut at, mut depth) = (open, 0usize);
@@ -142,7 +136,6 @@ pub fn block_end(text: &str, open: usize) -> usize {
     text.len()
 }
 
-/// Each `pub fn` in `code`, with its body.
 pub fn functions(code: &str) -> Vec<(String, String)> {
     code.match_indices("pub fn ")
         .map(|(at, _)| {
@@ -164,8 +157,6 @@ pub fn functions(code: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// How often `code` names `name` as a word of its own, other than as a
-/// method (`.name`).
 pub fn mentions(code: &str, name: &str) -> usize {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     code.match_indices(name)

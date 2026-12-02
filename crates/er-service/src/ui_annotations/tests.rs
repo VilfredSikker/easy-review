@@ -1,6 +1,3 @@
-//! The browser annotation writes and the screenshot read, on their own and
-//! through a workspace actor.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
@@ -38,8 +35,6 @@ fn save_annotation_screenshot_writes_bytes_and_returns_path() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_string_lossy().to_string();
 
-    // Minimal 1x1 transparent PNG (8-byte signature + IHDR + IDAT + IEND).
-    // Bytes don't need to be a valid image for the I/O test — just round-trip.
     let png_bytes: Vec<u8> = vec![
         0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0xDE, 0xAD, 0xBE, 0xEF,
     ];
@@ -195,8 +190,6 @@ fn ui_annotation_writes_sent_together_each_land() {
     );
 }
 
-/// The tabs on `bucket`, one loaded at revision 1 whose rows were read at
-/// `seq`.
 fn tabs_on(bucket: &str, seq: u64) -> BTreeMap<er_engine::TabKey, Arc<TabContent>> {
     let mut loaded = crate::content_tests::loaded_tab("/repo");
     loaded.context.er_dir = bucket.to_string();
@@ -213,9 +206,6 @@ fn ids(tabs: &BTreeMap<er_engine::TabKey, Arc<TabContent>>) -> Vec<String> {
     content.ui.rows.iter().map(|a| a.id.clone()).collect()
 }
 
-/// A write's rows reach the tabs on its bucket and move their published
-/// revision, so `ui_annotations(tab)` is pushed again. A write that took an
-/// older sequence, or a load read before the write, leaves the newer rows.
 #[test]
 fn a_ui_annotation_write_moves_the_published_revision() {
     let mut tabs = tabs_on("/bucket", 1);
@@ -253,7 +243,6 @@ fn a_ui_annotation_write_moves_the_published_revision() {
     assert_eq!(ids(&other), ["ui-loaded"], "a write reached another bucket");
 }
 
-/// A screenshot saved through a write reads back with the bytes it was sent.
 #[test]
 fn a_saved_screenshot_reads_back_byte_for_byte() {
     let tmp = tempfile::tempdir().unwrap();
@@ -305,8 +294,6 @@ fn a_screenshot_path_outside_the_bucket_is_refused() {
     }
 }
 
-/// Clearing a page's annotations removes their screenshots, while a clear of
-/// another page leaves them.
 #[test]
 fn a_clear_removes_the_cleared_rows_screenshots() {
     let tmp = tempfile::tempdir().unwrap();
@@ -334,8 +321,6 @@ fn a_clear_removes_the_cleared_rows_screenshots() {
     });
 }
 
-/// A screenshot id that climbs out of `screenshots/` is refused, and nothing
-/// lands beside the bucket.
 #[test]
 fn a_screenshot_id_with_dots_is_refused_and_writes_nothing_outside() {
     let tmp = tempfile::tempdir().unwrap();
@@ -349,8 +334,6 @@ fn a_screenshot_id_with_dots_is_refused_and_writes_nothing_outside() {
     assert!(!tmp.path().join("x.png").exists(), "a file landed outside");
 }
 
-/// A screenshot over the limit fails the write that carries it, as a command
-/// or inside an add, so it never saves and then fails to read.
 #[test]
 fn a_screenshot_over_the_limit_is_refused() {
     let tmp = tempfile::tempdir().unwrap();

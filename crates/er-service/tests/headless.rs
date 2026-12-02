@@ -20,7 +20,6 @@ fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// The code of every file in `files`, joined.
 fn code(files: &[PathBuf]) -> String {
     files
         .iter()
@@ -58,7 +57,6 @@ fn every_headless_function_is_one_mcp_calls_or_one_it_needs() {
     }
 }
 
-/// The struct literal `text` starts with, up to its matching brace.
 fn literal(text: &str) -> &str {
     let mut depth = 0usize;
     for (at, c) in text.char_indices() {

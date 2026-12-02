@@ -1,6 +1,3 @@
-//! A working tab's branch PR (`LoadBranchPr`): the PR section fills from the
-//! probed number while the tab stays a working tab, and a load carries it.
-
 use super::*;
 
 fn overview(title: &str) -> er_engine::github::PrOverviewData {
@@ -72,8 +69,6 @@ fn branch_pr(key: TabKey, branch: &str) -> ContentPatch {
     }
 }
 
-/// A reload that began before the branch PR landed keeps the section when
-/// it applies; a load on another branch drops it.
 #[test]
 fn a_load_keeps_the_branch_pr_only_while_the_branch_holds() -> Result<(), PatchRefused> {
     let mut state = WorkspaceState::new();

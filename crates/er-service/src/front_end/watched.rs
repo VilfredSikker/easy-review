@@ -6,18 +6,14 @@ pub use er_engine::git::WatchedFile;
 
 use er_git::Git;
 
-/// What the diff view shows for a watched file in snapshot mode.
 pub enum SnapshotDiff {
     Unchanged,
     Changed(Option<er_engine::git::DiffFile>),
-    /// There was no snapshot yet.
     Created,
     /// The diff could not be read; the view shows the file's content.
     Unreadable,
 }
 
-/// The files `patterns` match under `root`, and the paths among them git does
-/// not ignore.
 pub fn scan(git: &dyn Git, root: &str, patterns: &[String]) -> (Vec<WatchedFile>, Vec<String>) {
     let files = er_git::discover_watched_files(root, patterns).unwrap_or_default();
     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
@@ -29,7 +25,6 @@ pub fn scan(git: &dyn Git, root: &str, patterns: &[String]) -> (Vec<WatchedFile>
     (files, not_ignored)
 }
 
-/// `path`'s diff against its snapshot in `snapshots`.
 pub fn snapshot_diff(root: &str, path: &str, snapshots: &str) -> SnapshotDiff {
     match er_git::read_watched_snapshot_diff(root, path, snapshots) {
         Ok(Some(raw)) if raw.is_empty() => SnapshotDiff::Unchanged,

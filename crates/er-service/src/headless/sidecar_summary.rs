@@ -1,5 +1,3 @@
-//! Compact summaries of managed triage / review / tour sidecars for MCP tooling.
-
 use er_engine::ai::{
     load_tour_sidecar, load_triage_review, ErReview, ErTour, RiskLevel, TriageReview,
 };
@@ -11,7 +9,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-/// Slim view of what Easy Review already knows about a PR from local sidecars.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrSidecarSummary {
     pub owner: String,
@@ -129,7 +126,6 @@ fn summarize_tour(t: &ErTour) -> TourSummary {
     }
 }
 
-/// Kind labels present in a PR bucket (`triage` / `review` / `tour`).
 pub fn present_kinds(summary: &PrSidecarSummary) -> Vec<&'static str> {
     let mut kinds = Vec::new();
     if summary.triage.is_some() {
@@ -177,14 +173,11 @@ fn bucket_sidecar_mtime_secs(bucket: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// One PR bucket that has at least one triage/review/tour sidecar.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ListedPrArtifacts {
     #[serde(flatten)]
     pub summary: PrSidecarSummary,
-    /// Present kinds: `triage`, `review`, `tour`.
     pub kinds: Vec<String>,
-    /// Max mtime (unix seconds) among present sidecar files.
     pub mtime_secs: u64,
 }
 
@@ -203,7 +196,6 @@ pub fn list_repo_pr_artifacts(
     list_repo_pr_artifacts_in_dir(owner, repo, &prs_dir, kinds_filter, limit)
 }
 
-/// Test / custom-root variant of [`list_repo_pr_artifacts`].
 fn list_repo_pr_artifacts_in_dir(
     owner: &str,
     repo: &str,
@@ -253,14 +245,12 @@ fn list_repo_pr_artifacts_in_dir(
     listed
 }
 
-/// Read managed PR-bucket sidecars for `owner/repo` PR `#number`.
 pub fn summarize_pr_sidecars(owner: &str, repo: &str, number: u64) -> PrSidecarSummary {
     let slug = owner_repo_storage_slug(owner, repo);
     let bucket = pr_bucket_dir(&slug, number);
     summarize_pr_bucket(owner, repo, number, &bucket)
 }
 
-/// Summarize sidecars already located at `bucket` (test / custom roots).
 fn summarize_pr_bucket(owner: &str, repo: &str, number: u64, bucket: &Path) -> PrSidecarSummary {
     let path_str = bucket.to_string_lossy().into_owned();
     let mut missing = Vec::new();

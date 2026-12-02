@@ -1,6 +1,3 @@
-//! Resolve a user-facing PR `ref` (URL, worktree path, owner/repo, branch, number)
-//! into owner/repo/number for MCP and skills.
-
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -9,7 +6,6 @@ use er_engine::github::{owner_repo_storage_slug, parse_github_pr_url, parse_remo
 use er_engine::ports::Ports;
 use er_engine::storage;
 
-/// Easy Review project entry used when resolving `owner/repo` or active project.
 #[derive(Debug, Clone)]
 pub struct ProjectHint {
     pub id: String,
@@ -34,7 +30,6 @@ pub struct ResolvedPrRef {
 
 #[derive(Debug, Clone)]
 pub struct ResolvePrRefInput<'a> {
-    /// Catch-all user ref (URL, path, owner/repo, branch, number).
     pub ref_str: Option<&'a str>,
     pub pr_url: Option<&'a str>,
     pub repo: Option<&'a str>,
@@ -45,7 +40,6 @@ pub struct ResolvePrRefInput<'a> {
     pub active_project_id: Option<&'a str>,
 }
 
-/// Resolve a PR target from explicit fields and/or a single `ref` string.
 pub fn resolve_pr_ref(ports: &Ports, input: &ResolvePrRefInput<'_>) -> Result<ResolvedPrRef> {
     if let Some(url) = input.pr_url.map(str::trim).filter(|s| !s.is_empty()) {
         return resolve_from_pr_url(url, None, "pr_url");
