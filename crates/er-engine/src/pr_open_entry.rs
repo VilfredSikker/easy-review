@@ -34,7 +34,6 @@ pub struct PrOpenCacheEntry {
     pub last_touched: u64,
 }
 
-/// How many PR commits an open caches.
 pub const PR_COMMIT_CACHE_LIMIT: usize = 250;
 
 /// Monotonic counter for `PrOpenCacheEntry::last_touched`. Strictly increasing

@@ -10,7 +10,6 @@
 /// the engine tab resets different fields on different branches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileMove {
-    /// Nothing to move to.
     Stay,
     /// Selects the watched file at this index; the diff and horizontal
     /// scroll reset.
@@ -96,12 +95,10 @@ pub fn prev_file(
         .map_or(FileMove::File(last), |&w| FileMove::Watched(w))
 }
 
-/// The hunk after `current`, if the file has one.
 pub fn next_hunk(current: usize, hunk_count: usize) -> Option<usize> {
     (current + 1 < hunk_count).then_some(current + 1)
 }
 
-/// The hunk before `current`, if there is one.
 pub fn prev_hunk(current: usize) -> Option<usize> {
     current.checked_sub(1)
 }
@@ -113,7 +110,6 @@ pub struct LineCursor {
     pub line: Option<usize>,
 }
 
-/// What a line move does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineMove {
     Stay,
@@ -241,7 +237,6 @@ mod tests {
             FileMove,
         );
         let cases: [Case; 10] = [
-            // name, file, watched sel, visible, watched, next, prev
             ("start", 0, None, &[0, 2, 4], &[0, 1], File(2), Watched(1)),
             ("middle", 2, None, &[0, 2, 4], &[0, 1], File(4), File(0)),
             ("end", 4, None, &[0, 2, 4], &[0, 1], Watched(0), File(2)),

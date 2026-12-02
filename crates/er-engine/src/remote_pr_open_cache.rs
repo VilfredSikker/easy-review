@@ -37,7 +37,6 @@ pub struct RemotePrOpenEntry {
     /// Without it an advanced head would never light the stale pill, because
     /// the baseline is seeded from the *current* head.
     pub head_oid: Option<String>,
-    /// Monotonic LRU recency tick (see [`RemotePrOpenCache`]).
     pub last_touched: u64,
 }
 

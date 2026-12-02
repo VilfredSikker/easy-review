@@ -6,9 +6,7 @@
 /// `ER_STORAGE_ROOT`, when set, replaces the whole root and gets no `v1`.
 #[derive(Clone, Debug)]
 pub enum ErRoot {
-    /// Shared managed storage (TUI + Desktop).
     Managed {
-        /// Absolute path to the branch review directory (review.json, questions.json, …).
         agent_dir: String,
         /// Same as `agent_dir` — the session and reviewed artifacts are stored
         /// under this directory through the artifact store.
@@ -17,7 +15,6 @@ pub enum ErRoot {
 }
 
 impl ErRoot {
-    /// A root whose review files live in `dir`.
     pub fn managed(dir: impl Into<String>) -> Self {
         let dir = dir.into();
         Self::Managed {
@@ -42,18 +39,15 @@ impl ErRoot {
         )
     }
 
-    /// The directory where review.json, order.json, questions.json, github-comments.json, etc. live.
     pub fn er_dir(&self) -> String {
         let Self::Managed { agent_dir, .. } = self;
         agent_dir.clone()
     }
 
-    /// Directory for file snapshots (watched-file baseline copies).
     pub fn snapshots_dir(&self) -> String {
         format!("{}/snapshots", self.er_dir())
     }
 
-    /// Path for the agent subprocess debug log (overwritten each run).
     pub fn debug_log_path(&self) -> String {
         format!("{}/debug-agent.log", self.er_dir())
     }

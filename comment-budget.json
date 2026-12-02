@@ -976,27 +976,27 @@
   },
   "crates/er-engine/src/job_commit.rs": {
     "comment": {
-      "count": 39
+      "count": 32
     }
   },
   "crates/er-engine/src/job_merge.rs": {
     "comment": {
-      "count": 20
+      "count": 19
     }
   },
   "crates/er-engine/src/job_staging.rs": {
     "comment": {
-      "count": 35
+      "count": 33
     }
   },
   "crates/er-engine/src/jobs.rs": {
     "comment": {
-      "count": 30
+      "count": 23
     }
   },
   "crates/er-engine/src/legacy_projects.rs": {
     "comment": {
-      "count": 25
+      "count": 21
     }
   },
   "crates/er-engine/src/lib.rs": {
@@ -1006,52 +1006,52 @@
   },
   "crates/er-engine/src/model_discovery.rs": {
     "comment": {
-      "count": 34
+      "count": 28
     }
   },
   "crates/er-engine/src/navigation.rs": {
     "comment": {
-      "count": 47
+      "count": 42
     }
   },
   "crates/er-engine/src/os_launch.rs": {
     "comment": {
-      "count": 12
+      "count": 8
     }
   },
   "crates/er-engine/src/paths.rs": {
     "comment": {
-      "count": 18
+      "count": 12
     }
   },
   "crates/er-engine/src/ports.rs": {
     "comment": {
-      "count": 12
+      "count": 6
     }
   },
   "crates/er-engine/src/pr_open_cache.rs": {
     "comment": {
-      "count": 22
+      "count": 21
     }
   },
   "crates/er-engine/src/pr_open_entry.rs": {
     "comment": {
-      "count": 23
+      "count": 22
     }
   },
   "crates/er-engine/src/preview_key.rs": {
     "comment": {
-      "count": 23
+      "count": 17
     }
   },
   "crates/er-engine/src/preview_read.rs": {
     "comment": {
-      "count": 22
+      "count": 19
     }
   },
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
-      "count": 70
+      "count": 64
     }
   },
   "crates/er-engine/src/release_install.rs": {
@@ -1061,17 +1061,17 @@
   },
   "crates/er-engine/src/release_update.rs": {
     "comment": {
-      "count": 28
+      "count": 25
     }
   },
   "crates/er-engine/src/remote_pr_open_cache.rs": {
     "comment": {
-      "count": 40
+      "count": 39
     }
   },
   "crates/er-engine/src/review_export.rs": {
     "comment": {
-      "count": 88
+      "count": 72
     }
   },
   "crates/er-engine/src/review_flow_driver/deep.rs": {
