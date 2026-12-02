@@ -841,7 +841,7 @@
   },
   "crates/er-engine/src/config/mod.rs": {
     "comment": {
-      "count": 399
+      "count": 396
     }
   },
   "crates/er-engine/src/config/provider_view.rs": {
@@ -1011,7 +1011,7 @@
   },
   "crates/er-engine/src/model_discovery.rs": {
     "comment": {
-      "count": 31
+      "count": 34
     }
   },
   "crates/er-engine/src/navigation.rs": {

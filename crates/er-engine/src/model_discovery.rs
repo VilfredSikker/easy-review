@@ -2,10 +2,12 @@
 //!
 //! Always-on module: std + serde + storage only — no ui/watch/highlight deps.
 
+use crate::config::{AiModelConfig, AiProviderConfig};
 use anyhow::{bail, Context, Result};
 use er_agent::decode::OutputProtocol;
 use er_agent::provider::{self, ProviderError, ProviderSpec};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -22,6 +24,30 @@ pub struct DiscoveredModel {
     /// Effort levels the CLI advertises; empty when its listing carries none.
     #[serde(default)]
     pub effort_levels: Vec<String>,
+}
+
+/// Overlay CLI-discovered models onto a provider: presets win on id collision;
+/// previous discovered rows are replaced. Safe to call repeatedly.
+pub fn overlay_discovered_models(provider: &mut AiProviderConfig, models: &[DiscoveredModel]) {
+    provider.models.retain(|m| !m.discovered);
+    let preset_ids: HashSet<String> = provider.models.iter().map(|m| m.id.clone()).collect();
+    for model in models {
+        if preset_ids.contains(&model.id) {
+            continue;
+        }
+        provider.models.push(AiModelConfig {
+            id: model.id.clone(),
+            label: Some(model.label.clone()),
+            description: None,
+            args: vec!["--model".into(), model.id.clone()],
+            effort_levels: model.effort_levels.clone(),
+            cost_per_1k_in: None,
+            cost_per_1k_out: None,
+            avg_latency_ms: None,
+            discovered: true,
+            edited: false,
+        });
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -238,6 +264,7 @@ pub fn load_valid_cache(provider_id: &str, command: &[String]) -> Option<ModelCa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{AgentConfig, AiHubConfig};
     use tempfile::TempDir;
 
     #[test]
@@ -305,6 +332,74 @@ mod tests {
         assert!(parse_models_output("").is_empty());
         assert!(parse_models_output("hello world no dash\n  \n").is_empty());
         assert!(parse_models_output("bad id - Label\n").is_empty());
+    }
+
+    #[test]
+    fn overlay_discovered_preset_wins_reapply_and_select() {
+        let mut provider = AiProviderConfig {
+            command: "agent".into(),
+            models: vec![AiModelConfig {
+                id: "composer-2.5".into(),
+                label: Some("Preset Composer".into()),
+                discovered: false,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let discovered = vec![
+            DiscoveredModel {
+                id: "composer-2.5".into(),
+                label: "Discovered Composer".into(),
+                ..Default::default()
+            },
+            DiscoveredModel {
+                id: "gpt-5.2".into(),
+                label: "GPT-5.2".into(),
+                ..Default::default()
+            },
+        ];
+        overlay_discovered_models(&mut provider, &discovered);
+        assert_eq!(provider.models.len(), 2);
+        let preset = provider
+            .models
+            .iter()
+            .find(|m| m.id == "composer-2.5")
+            .unwrap();
+        assert!(!preset.discovered);
+        assert_eq!(preset.label.as_deref(), Some("Preset Composer"));
+        let disc = provider.models.iter().find(|m| m.id == "gpt-5.2").unwrap();
+        assert!(disc.discovered);
+
+        // Re-apply replaces prior discovered rows, does not duplicate.
+        overlay_discovered_models(
+            &mut provider,
+            &[DiscoveredModel {
+                id: "gpt-5.2".into(),
+                label: "GPT-5.2 refreshed".into(),
+                ..Default::default()
+            }],
+        );
+        assert_eq!(provider.models.iter().filter(|m| m.discovered).count(), 1);
+        assert_eq!(
+            provider
+                .models
+                .iter()
+                .find(|m| m.id == "gpt-5.2")
+                .unwrap()
+                .label
+                .as_deref(),
+            Some("GPT-5.2 refreshed")
+        );
+
+        let mut hub = AiHubConfig {
+            providers: std::iter::once(("cursor".into(), provider)).collect(),
+            ..Default::default()
+        };
+        let agent = AgentConfig::default();
+        let selection = hub
+            .set_default_selection("cursor", Some("gpt-5.2"), &agent)
+            .unwrap();
+        assert_eq!(selection.model_id.as_deref(), Some("gpt-5.2"));
     }
 
     #[test]

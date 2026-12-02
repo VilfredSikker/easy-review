@@ -891,33 +891,6 @@ impl AiProviderConfig {
     }
 }
 
-/// Overlay CLI-discovered models onto a provider: presets win on id collision;
-/// previous discovered rows are replaced. Safe to call repeatedly.
-pub fn overlay_discovered_models(
-    provider: &mut AiProviderConfig,
-    models: &[crate::model_discovery::DiscoveredModel],
-) {
-    provider.models.retain(|m| !m.discovered);
-    let preset_ids: HashSet<String> = provider.models.iter().map(|m| m.id.clone()).collect();
-    for model in models {
-        if preset_ids.contains(&model.id) {
-            continue;
-        }
-        provider.models.push(AiModelConfig {
-            id: model.id.clone(),
-            label: Some(model.label.clone()),
-            description: None,
-            args: vec!["--model".into(), model.id.clone()],
-            effort_levels: model.effort_levels.clone(),
-            cost_per_1k_in: None,
-            cost_per_1k_out: None,
-            avg_latency_ms: None,
-            discovered: true,
-            edited: false,
-        });
-    }
-}
-
 /// Remove a provider; tombstone catalog ids so `supplement_ai_hub` does not resurrect them.
 /// User-created providers are removed with no tombstone.
 pub fn remove_ai_provider(hub: &mut AiHubConfig, id: &str) {
@@ -4716,74 +4689,6 @@ mod tests {
                 },
             );
         });
-    }
-
-    #[test]
-    fn overlay_discovered_preset_wins_reapply_and_select() {
-        let mut provider = AiProviderConfig {
-            command: "agent".into(),
-            models: vec![AiModelConfig {
-                id: "composer-2.5".into(),
-                label: Some("Preset Composer".into()),
-                discovered: false,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let discovered = vec![
-            crate::model_discovery::DiscoveredModel {
-                id: "composer-2.5".into(),
-                label: "Discovered Composer".into(),
-                ..Default::default()
-            },
-            crate::model_discovery::DiscoveredModel {
-                id: "gpt-5.2".into(),
-                label: "GPT-5.2".into(),
-                ..Default::default()
-            },
-        ];
-        overlay_discovered_models(&mut provider, &discovered);
-        assert_eq!(provider.models.len(), 2);
-        let preset = provider
-            .models
-            .iter()
-            .find(|m| m.id == "composer-2.5")
-            .unwrap();
-        assert!(!preset.discovered);
-        assert_eq!(preset.label.as_deref(), Some("Preset Composer"));
-        let disc = provider.models.iter().find(|m| m.id == "gpt-5.2").unwrap();
-        assert!(disc.discovered);
-
-        // Re-apply replaces prior discovered rows, does not duplicate.
-        overlay_discovered_models(
-            &mut provider,
-            &[crate::model_discovery::DiscoveredModel {
-                id: "gpt-5.2".into(),
-                label: "GPT-5.2 refreshed".into(),
-                ..Default::default()
-            }],
-        );
-        assert_eq!(provider.models.iter().filter(|m| m.discovered).count(), 1);
-        assert_eq!(
-            provider
-                .models
-                .iter()
-                .find(|m| m.id == "gpt-5.2")
-                .unwrap()
-                .label
-                .as_deref(),
-            Some("GPT-5.2 refreshed")
-        );
-
-        let mut hub = AiHubConfig {
-            providers: std::iter::once(("cursor".into(), provider)).collect(),
-            ..Default::default()
-        };
-        let agent = AgentConfig::default();
-        let selection = hub
-            .set_default_selection("cursor", Some("gpt-5.2"), &agent)
-            .unwrap();
-        assert_eq!(selection.model_id.as_deref(), Some("gpt-5.2"));
     }
 
     #[test]
