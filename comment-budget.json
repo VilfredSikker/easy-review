@@ -2819,16 +2819,6 @@
       "count": 16
     }
   },
-  "desktop-ui/src/lib/components/diff-rows/FileHeaderRow.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/diff-rows/FindingRow.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/components/diff-rows/ImagePreviewRow.svelte": {
     "comment": {
       "count": 11
@@ -2846,22 +2836,17 @@
   },
   "desktop-ui/src/lib/components/diff-rows/SplitContentRow.svelte": {
     "comment": {
-      "count": 12
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/diff-rows/StickyFileHeader.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "desktop-ui/src/lib/components/diff-rows/ThreadRow.svelte": {
     "comment": {
       "count": 1
     }
   },
   "desktop-ui/src/lib/components/diff-rows/UnifiedRow.svelte": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/overview/ActivityBody.svelte": {
@@ -2871,37 +2856,37 @@
   },
   "desktop-ui/src/lib/components/overview/EmptyBucket.svelte": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/GithubMarkdown.svelte": {
     "comment": {
-      "count": 25
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewActivity.svelte": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewAside.svelte": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewDescription.svelte": {
     "comment": {
-      "count": 3
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewFindings.svelte": {
     "comment": {
-      "count": 6
+      "count": 4
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewLinks.svelte": {
     "comment": {
-      "count": 5
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewSection.svelte": {
@@ -2911,22 +2896,17 @@
   },
   "desktop-ui/src/lib/components/overview/OverviewTour.svelte": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewView.svelte": {
     "comment": {
-      "count": 15
+      "count": 14
     }
   },
   "desktop-ui/src/lib/components/overview/QuickActions.svelte": {
     "comment": {
-      "count": 3
-    }
-  },
-  "desktop-ui/src/lib/components/overview/ReviewerCommentsPopover.svelte": {
-    "comment": {
-      "count": 1
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/emptyBucket.ts": {
@@ -3019,11 +2999,6 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/components/settings/FieldRows.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/settings/InboxSettings.svelte": {
     "comment": {
       "count": 2
@@ -3075,11 +3050,6 @@
     }
   },
   "desktop-ui/src/lib/components/settings/Stepper.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/settings/Switch.svelte": {
     "comment": {
       "count": 1
     }

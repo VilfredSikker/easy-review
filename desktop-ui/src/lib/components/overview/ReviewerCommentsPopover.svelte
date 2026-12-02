@@ -18,7 +18,6 @@
 
   interface Props {
     reviewer: GhReviewerSummary;
-    /** Full name for the popover header; the login otherwise. */
     displayName?: string;
     reviews?: readonly GhReviewSummary[];
     comments?: readonly GhCommentSummary[];

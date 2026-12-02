@@ -10,8 +10,6 @@
   interface Props {
     fields: ConfigValueField[];
     warnings?: Record<string, string | null>;
-    /** Per-key description overrides, where the page words a row differently
-     *  from the engine's catalog. */
     descriptions?: Record<string, string>;
     onpatch: (key: string, value: ConfigFieldValue) => Promise<void>;
   }
