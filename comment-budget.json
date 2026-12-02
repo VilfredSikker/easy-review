@@ -2011,7 +2011,7 @@
   },
   "crates/er-tui/src/service/flows_tests.rs": {
     "comment": {
-      "count": 21
+      "count": 22
     }
   },
   "crates/er-tui/src/service/github.rs": {
@@ -2041,7 +2041,7 @@
   },
   "crates/er-tui/src/service/history_tests.rs": {
     "comment": {
-      "count": 8
+      "count": 10
     }
   },
   "crates/er-tui/src/service/layers.rs": {
