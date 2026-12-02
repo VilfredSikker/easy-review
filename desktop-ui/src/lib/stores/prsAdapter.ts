@@ -10,13 +10,11 @@ export function prsKey(remote: string): ResourceKey {
   return { kind: "prs", remote };
 }
 
-/** Whether a refresh of the sidebar's PR lists runs, as `jobs` holds it. */
 export function prListRefreshing(store: Pick<ResourceStore, "get">): boolean {
   const held = store.get(JOBS)?.value;
   return held?.kind === "jobs" && held.pr_list_refresh;
 }
 
-/** After this long the sidebar marks a remote's PR list stale (10 min). */
 export const PR_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export function prInfo(row: PrRow): PrInfo {

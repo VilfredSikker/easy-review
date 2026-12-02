@@ -18,17 +18,11 @@ function marks(paths: string[], count: number, mode = "branch"): TabReviewed {
   return { paths, reviewed_count: count, total_count: 2, view: { ...VIEW, mode } };
 }
 
-/** A page view: two unreviewed files and a count only it holds. */
 function snapshot(): PageView {
   const file = (path: string) => ({ path, reviewed: false });
   return { files: [file("src/a.rs"), file("src/b.rs")], reviewed_count: 5 } as unknown as PageView;
 }
 
-/**
- * A backend whose `er_fetch` answers `reviewed(tab)` at the version and
- * marks it holds, at once or, after `holdFetches`, when the test releases
- * it; and whose `er_send` waits until the test answers it.
- */
 function backend(held: { version: number; value: TabReviewed }, { shown = true } = {}) {
   const sent: unknown[] = [];
   let answer: { ack?: Ack; error?: unknown; resolve?: (ack: Ack) => void; reject?: (e: unknown) => void } = {};
@@ -54,7 +48,6 @@ function backend(held: { version: number; value: TabReviewed }, { shown = true }
     sent,
     store,
     held,
-    /** Holds every `er_fetch` from here until `releaseFetches`. */
     holdFetches() {
       gate = new Promise((resolve) => {
         open = resolve;
@@ -64,11 +57,9 @@ function backend(held: { version: number; value: TabReviewed }, { shown = true }
       gate = null;
       open();
     },
-    /** Shows `reviewed(KEY)`, which fetches it, as the page does on a tab switch. */
     show() {
       store.show(reviewedKey(KEY));
     },
-    /** Lands the write: the backend holds `value` at `version` and the `Ack` names it. */
     ack(version: number, value: TabReviewed) {
       Object.assign(held, { version, value });
       answer.resolve?.({ changed: [{ key: reviewedKey(KEY), version }], created: null });

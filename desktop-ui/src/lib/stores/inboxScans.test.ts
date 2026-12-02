@@ -29,9 +29,9 @@ describe("inbox source scans", () => {
   // be counted anywhere either. It stays a text scan: a count spread over
   // several statements could still pass.
   const READ_STATE = [
-    join("lib", "pageTypes.ts"), // declares the snapshot field
-    ADAPTER, // maps the wire's readAtMs to it
-    join("lib", "inboxThreads.ts"), // a thread's unread ids
+    join("lib", "pageTypes.ts"),
+    ADAPTER,
+    join("lib", "inboxThreads.ts"),
   ];
   it("no module counts the unread items", () => {
     const readState = /\b(read_at_ms|readAtMs)\b/;
