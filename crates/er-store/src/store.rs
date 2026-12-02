@@ -1147,9 +1147,6 @@ mod tests {
             .is_empty());
     }
 
-    /// A bucket reached through a link, `<tmp>/linked/bucket` for
-    /// `<tmp>/real/bucket`, with `shots/a.png` in it, a sibling
-    /// `<tmp>/real/bucket2` and a link `out` in the bucket to that sibling.
     #[cfg(unix)]
     fn linked_bucket() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
         let tmp = TempDir::new().unwrap();

@@ -83,8 +83,6 @@ mod tests {
             .collect()
     }
 
-    /// A save lands at the file's own path below the snapshots directory,
-    /// creating its parents, and a second save replaces the first whole.
     #[test]
     fn a_snapshot_lands_at_the_files_path_and_replaces_the_last() {
         let (_dir, repo, snapshots) = dirs();
@@ -101,8 +99,6 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
-    /// A path that leaves either root is refused with er-git's message, and
-    /// nothing is written.
     #[test]
     fn a_path_out_of_the_root_is_refused() {
         let (dir, repo, snapshots) = dirs();
@@ -117,7 +113,6 @@ mod tests {
         assert!(!Path::new(&snapshots).exists(), "a refused save wrote");
     }
 
-    /// A rename that fails removes the temporary it copied to.
     #[test]
     fn a_failed_rename_leaves_no_temporary() {
         let (_dir, repo, snapshots) = dirs();
