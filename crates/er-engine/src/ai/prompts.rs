@@ -1,4 +1,3 @@
-/// Read-budget line for card-level AI (Ask / Validate on a single thread).
 pub const CARD_AI_READ_BUDGET_LINE: &str = r#"### Investigation budget
 
 Up to **~10** file/range reads for **this** finding or thread only; **no global session cap**. Use `Read` / `grep` / `rg` under `repo_root`. Cite paths and line ranges in your reply.
@@ -25,8 +24,6 @@ fn finding_caps_line(caps: FindingCaps) -> String {
         caps.per_file, caps.total
     )
 }
-/// Returns true if the value contains only characters safe for shell interpolation.
-/// Allows alphanumeric, dots, underscores, hyphens, colons, slashes, and @.
 #[cfg(test)]
 fn is_safe_shell_value(s: &str) -> bool {
     s.chars()
@@ -225,7 +222,6 @@ const fn general_review_json_example() -> &'static str {
         }}"#
 }
 
-/// The scoped run's only output: the lens overlay.
 fn scoped_output_section(output_dir: &str, overlay_path: &str) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
@@ -548,7 +544,6 @@ pub fn reviewed_ref_section(head_ref: &str, pr_number: Option<u64>) -> String {
     )
 }
 
-/// Append a [`reviewed_ref_section`] note to a prompt when there is one.
 pub fn with_reviewed_ref_note(prompt: String, note: Option<&str>) -> String {
     match note {
         Some(note) => format!("{prompt}\n\n{note}"),
@@ -556,7 +551,6 @@ pub fn with_reviewed_ref_note(prompt: String, note: Option<&str>) -> String {
     }
 }
 
-/// Specialized expert review for local-managed app/TUI runs.
 #[expect(
     clippy::expect_used,
     reason = "callers pass ids from the expert registry; an unknown id is a programming error"
@@ -599,7 +593,6 @@ pub fn build_expert_review_prompt_local_managed(
     )
 }
 
-/// Specialized expert review when `{output_dir}/diff-tmp` is already prepared (desktop).
 #[expect(
     clippy::expect_used,
     reason = "callers pass ids from the expert registry; an unknown id is a programming error"
@@ -720,8 +713,6 @@ Do NOT modify `review.json`, `order.json`, or any other file. Write only `{safe_
     )
 }
 
-/// Per-kind task instructions shared by [`build_diagram_prompt_prepared_diff`]
-/// (desktop, host-owned write) and [`build_diagram_prompt_mcp`] (MCP clients).
 fn diagram_task_for_kind(kind: &str) -> &'static str {
     match kind {
         super::diagrams::DIAGRAM_KIND_MENTAL_MODEL => {
@@ -1148,7 +1139,6 @@ pub fn build_professor_review_prompt_local_managed(
     )
 }
 
-/// Professor when `{output_dir}/diff-tmp` is already prepared (desktop).
 pub fn build_professor_review_prompt_prepared_diff(
     scope: &str,
     output_dir: &str,
@@ -1283,7 +1273,6 @@ Skill reference: `/{TRIAGE_SKILL}`."#,
     )
 }
 
-/// Triage scan for local-managed app/TUI runs.
 pub fn build_triage_review_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1329,7 +1318,6 @@ pub fn build_triage_review_prompt_local_managed(
     )
 }
 
-/// Triage when `{output_dir}/diff-tmp` is already prepared (desktop).
 pub fn build_triage_review_prompt_prepared_diff(
     scope: &str,
     output_dir: &str,
@@ -1365,7 +1353,6 @@ pub fn build_triage_review_prompt_prepared_diff(
     )
 }
 
-/// Build the questions-answering prompt for local-managed app/TUI runs.
 pub fn build_questions_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1431,7 +1418,6 @@ Target: complete in under 60 seconds. Read the diff once, answer all questions i
     )
 }
 
-/// Validate prompt when `{output_dir}/diff-tmp` is already written by `er`.
 pub fn build_validate_prompt_prepared_diff(
     _scope: &str,
     output_dir: &str,
@@ -1552,7 +1538,6 @@ fn validation_finding_index(output_dir: &str) -> (String, String) {
     (table, review.created_at)
 }
 
-/// Validate and re-anchor GitHub PR comments when `{output_dir}/diff-tmp` is already on disk.
 pub fn build_validate_github_comments_prompt_prepared_diff(
     output_dir: &str,
     diff_hash: &str,
@@ -1592,7 +1577,6 @@ Target: complete in under 5 minutes."#
     )
 }
 
-/// Build the summary-only prompt for local-managed app/TUI runs.
 pub fn build_summary_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1632,12 +1616,6 @@ pub fn build_summary_prompt_local_managed(
     )
 }
 
-/// Build review prompt for remote mode (uses gh pr diff instead of git diff).
-///
-/// The prompt instructs the agent to:
-/// 1. Fetch the PR diff via `gh pr diff`
-/// 2. Analyse all files
-/// 3. Write review artifacts to `output_dir/`
 pub fn build_review_prompt_remote(
     owner: &str,
     repo: &str,
@@ -1674,7 +1652,6 @@ Ensure `{safe_output_dir}/` exists before writing: `mkdir -p {safe_output_dir}`"
     )
 }
 
-/// Build the summary-only prompt for remote mode (uses gh pr diff instead of git diff).
 pub fn build_summary_prompt_remote(
     owner: &str,
     repo: &str,
@@ -1712,13 +1689,6 @@ pub fn build_summary_prompt_remote(
     )
 }
 
-/// Build questions-answering prompt for remote mode (uses gh pr diff instead of git diff).
-///
-/// The prompt instructs the agent to:
-/// 1. Read `output_dir/questions.json`
-/// 2. Fetch the PR diff via `gh pr diff`
-/// 3. Answer each unresolved question
-/// 4. Write updated `output_dir/questions.json`
 pub fn build_questions_prompt_remote(
     owner: &str,
     repo: &str,
@@ -1783,7 +1753,6 @@ Target: complete in under 60 seconds. Read the diff once, answer all questions i
     )
 }
 
-/// Build the note-addressing prompt for local-managed app/TUI runs.
 pub fn build_notes_prompt_local_managed(
     base_branch: &str,
     scope: &str,
@@ -1850,7 +1819,6 @@ Target: complete in under 90 seconds. Read the diff once, address all notes in-c
     )
 }
 
-/// Build notes-addressing prompt for remote mode (uses gh pr diff instead of git diff).
 pub fn build_notes_prompt_remote(
     owner: &str,
     repo: &str,
@@ -1915,13 +1883,10 @@ Target: complete in under 90 seconds. Read the diff once, address all notes in-c
     )
 }
 
-// ── AI Review Arena (JSON-only stdout) ──
-
 pub fn build_arena_round1_prompt(diff_patch_path: &str, reviewer_label: &str) -> String {
     build_arena_round1_prompt_agent(diff_patch_path, reviewer_label, None, None)
 }
 
-/// Round-1 arena prompt; optional `agent_kind` applies specialized lens (general / expert / professor).
 pub fn build_arena_round1_prompt_agent(
     diff_patch_path: &str,
     reviewer_label: &str,
@@ -2084,8 +2049,6 @@ mod tests {
     /// `ai::prepared_diff::ensure_diff_artifacts` at call time).
     const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
 
-    // ── sanitize_for_shell ──
-
     #[test]
     fn sanitize_empty_string() {
         assert_eq!(sanitize_for_shell(""), "''");
@@ -2123,8 +2086,6 @@ mod tests {
         assert_eq!(result, "'`whoami` $HOME'");
     }
 
-    // ── is_safe_shell_value ──
-
     #[test]
     fn safe_shell_value_alphanumeric() {
         assert!(is_safe_shell_value("main"));
@@ -2152,8 +2113,6 @@ mod tests {
     fn safe_shell_value_empty_is_safe() {
         assert!(is_safe_shell_value(""));
     }
-
-    // ── build_review_prompt_local_managed ──
 
     #[test]
     fn review_prompt_branch_scope_includes_base_branch() {
@@ -2187,8 +2146,6 @@ mod tests {
         assert!(!prompt.contains("main; rm -rf / --unified"));
     }
 
-    // ── build_questions_prompt_local_managed ──
-
     #[test]
     fn questions_prompt_branch_scope_includes_base() {
         let prompt = build_questions_prompt_local_managed("develop", "branch", "/tmp/er-test");
@@ -2200,8 +2157,6 @@ mod tests {
         let prompt = build_questions_prompt_local_managed("main", "staged", "/tmp/er-test");
         assert!(prompt.contains("--staged"));
     }
-
-    // ── build_review_prompt_remote ──
 
     #[test]
     fn remote_review_prompt_uses_gh_pr_diff() {
@@ -2218,16 +2173,12 @@ mod tests {
         assert!(prompt.contains("'re;po'"));
     }
 
-    // ── build_questions_prompt_remote ──
-
     #[test]
     fn remote_questions_prompt_uses_gh_pr_diff() {
         let prompt = build_questions_prompt_remote("owner", "repo", 10, "/tmp/cache");
         assert!(prompt.contains("gh pr diff 10"));
         assert!(prompt.contains("'owner'/'repo'"));
     }
-
-    // ── annotate_diff_command ──
 
     #[test]
     fn annotate_diff_command_quotes_paths_and_redirects() {
@@ -2273,8 +2224,6 @@ mod tests {
         assert!(prompt.contains("'/tmp/cache/diff-annotated'"));
     }
 
-    // ── build_notes_prompt_local_managed ──
-
     #[test]
     fn notes_prompt_branch_scope_includes_base() {
         let prompt = build_notes_prompt_local_managed("develop", "branch", "/tmp/er-test");
@@ -2301,8 +2250,6 @@ mod tests {
         assert!(prompt.contains("'/tmp/er-test/diff-annotated'"));
         assert!(prompt.contains("[h<hunk> L<file_line>]"));
     }
-
-    // ── agentic review + confidence ──
 
     #[test]
     fn review_prompt_uses_unified_20() {
@@ -2353,8 +2300,6 @@ mod tests {
         assert!(prompt.contains("\"verification_plan\""));
     }
 
-    // ── build_validate_github_comments_prompt_prepared_diff ──
-
     #[test]
     fn validate_github_comments_prompt_reads_github_comments_json() {
         let prompt = build_validate_github_comments_prompt_prepared_diff("/tmp/out", HASH);
@@ -2362,8 +2307,6 @@ mod tests {
         assert!(prompt.contains("outdated"));
         assert!(prompt.contains("diff-annotated"));
     }
-
-    // ── prepared diff prompts (desktop) ──
 
     #[test]
     fn prepared_review_prompt_uses_harness_hash_and_pre_annotated_diff() {
@@ -2644,8 +2587,6 @@ mod tests {
         assert!(expert.contains("'/tmp/out/diff-tmp'"));
         assert!(!expert.contains("`.er/experts/`"));
     }
-
-    // ── review_rules_preamble + experts ──
 
     #[test]
     fn review_rules_preamble_gate_text_unchanged() {
