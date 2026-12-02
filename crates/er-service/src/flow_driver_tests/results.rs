@@ -1,8 +1,3 @@
-//! A finished flow's results and their guarded acceptance: the results read
-//! writes nothing, acceptance takes only kept findings of the flow's current
-//! run, checks the fresh diff the command carries, recovers the bucket's
-//! stale history first and rolls back when the run cannot be saved.
-
 use std::path::Path;
 use std::process::Command;
 
@@ -61,9 +56,6 @@ fn fresh_diff(target: &BackgroundTaskTarget) -> String {
     filtered_review_diff(&raw, &target.repo_root, None)
 }
 
-/// Runs `f` on a `feature` branch one commit ahead of `main` and a finished
-/// flow whose run kept one finding and dropped another, with storage rooted
-/// in the repo's directory.
 fn with_fixture(f: impl FnOnce(&Fixture)) {
     let repo = tempfile::tempdir().unwrap();
     let storage = repo.path().to_path_buf();
@@ -185,7 +177,6 @@ impl Fixture {
         ArenaPaths::for_run(Path::new(&self.er_dir), &self.run_id)
     }
 
-    /// Runs `f` with the bucket's lease held by the flow host.
     fn with_lease<R>(&self, f: impl FnOnce() -> R) -> R {
         let lease = self
             .harness
@@ -218,9 +209,6 @@ fn already_in_use(error: &anyhow::Error) -> bool {
         .contains("A review flow is already using this review bucket")
 }
 
-/// A run another process left running or queued in the captured bucket is
-/// marked failed by the acceptance itself; listing the bucket's runs first
-/// writes nothing.
 #[test]
 fn acceptance_recovers_an_interrupted_history_run_in_the_captured_bucket() {
     for status in [RunStatus::Running { round: 1 }, RunStatus::Queued] {
@@ -374,9 +362,6 @@ fn opening_and_closing_results_is_read_only_and_run_identity_is_explicit() {
     });
 }
 
-/// A flow run's record says it is flow-owned, so the service's generic arena
-/// acceptance (`ArenaCommand::AcceptFindings`) refuses it with no flow in
-/// memory, as after a restart.
 #[test]
 fn persisted_flow_run_cannot_use_generic_acceptance_after_restart() {
     with_fixture(|fixture| {
@@ -402,8 +387,6 @@ fn persisted_flow_run_cannot_use_generic_acceptance_after_restart() {
     });
 }
 
-/// The service's run read keeps a seeded verification's kind and writes
-/// nothing.
 #[test]
 fn a_run_snapshot_keeps_a_seeded_verification_and_writes_nothing() {
     with_fixture(|fixture| {
@@ -566,8 +549,6 @@ fn run_save_failure_restores_superseded_overlay_byte_for_byte() {
     });
 }
 
-/// Acceptance writes into the bucket the flow captured, whatever the reader
-/// shows now, and records the accepted rows apart from `review.json`.
 #[test]
 fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
     with_fixture(|fixture| {
@@ -684,7 +665,6 @@ fn acceptance_rejects_a_changed_working_diff() {
     });
 }
 
-/// With no open view of the target the command carries no fresh diff.
 #[test]
 fn acceptance_refuses_when_captured_target_is_closed() {
     with_fixture(|fixture| {

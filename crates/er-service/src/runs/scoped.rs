@@ -36,8 +36,6 @@ impl ScopedAsk {
     }
 }
 
-/// Runs the reviewers over the paths, or over the whole diff when there are
-/// none, and tells the person who started.
 pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     let ScopedAsk {
         scope,
@@ -92,10 +90,6 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     Ok(())
 }
 
-/// The diff a scoped run reviews: `raw` cut to `paths` (sorted, without
-/// duplicates) with the file manifest and the overlay directory written into
-/// the bucket, or the whole diff without the project's ignored files when
-/// `paths` is empty. Answers whether it is scoped, the paths and the diff.
 fn scoped_diff(
     er_dir: &str,
     raw: String,
@@ -132,8 +126,6 @@ fn scoped_diff(
     Ok((scoped_files, scope_paths, diff_body))
 }
 
-/// What a scoped run tells the person: who started, over how many files,
-/// and who was already running.
 fn scoped_message(started: &[String], skipped: &[String], file_count: Option<usize>) -> String {
     let file_note = match file_count {
         Some(count) => format!(" for {count} file{}", if count == 1 { "" } else { "s" }),
@@ -245,8 +237,6 @@ fn base_identity<T: er_store::Artifact>(
     (diff_hash.to_string(), created_at.to_string())
 }
 
-/// Starts one scoped reviewer through `spawn`, which takes its kind, its
-/// target, its prompt and its stamp.
 type SpawnReviewer<'a> = dyn FnMut(
         &er_engine::ai::ReviewerKind,
         er_engine::task_target::BackgroundTaskTarget,

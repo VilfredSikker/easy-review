@@ -28,7 +28,6 @@ diff --git a/src/b.rs b/src/b.rs
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
 
-/// A remote PR tab, acme/widgets#7, whose comments live in `bucket`.
 pub(super) fn pr_tab(bucket: &str) -> TabContext {
     TabContext {
         er_dir: bucket.to_string(),
@@ -61,7 +60,6 @@ pub(super) fn actor(github: &Arc<FakeGitHub>) -> WorkspaceHandle {
     spawn(WorkspaceDeps::new(Ports { git, github }))
 }
 
-/// The method names the fake saw, in order, for the methods in `of`.
 pub(super) fn calls_named(github: &FakeGitHub, of: &[&str]) -> Vec<String> {
     github
         .calls()
@@ -86,7 +84,6 @@ pub(super) fn overview(author: &str) -> er_github::PrOverviewData {
     }
 }
 
-/// One review comment on `src/b.rs` line 2, as GitHub lists it.
 fn listed_comment() -> anyhow::Result<er_github::GitHubComment> {
     Ok(serde_json::from_value(serde_json::json!({
         "id": 42, "body": "from github", "path": "src/b.rs", "line": 2,
@@ -96,7 +93,6 @@ fn listed_comment() -> anyhow::Result<er_github::GitHubComment> {
     }))?)
 }
 
-/// A fake that answers a manual, unforced sync of acme/widgets#7.
 fn syncing_github() -> anyhow::Result<Arc<FakeGitHub>> {
     let bundle = er_github::PrCommentBundle {
         comments: vec![listed_comment()?],
@@ -111,7 +107,6 @@ fn syncing_github() -> anyhow::Result<Arc<FakeGitHub>> {
     ))
 }
 
-/// A temp root with one bucket holding a private local comment.
 fn seeded_bucket() -> anyhow::Result<(tempfile::TempDir, String)> {
     let dir = tempfile::tempdir()?;
     let bucket = dir.path().join("bucket");
@@ -275,8 +270,6 @@ fn a_sync_publishes_an_event_the_relay_hears() -> anyhow::Result<()> {
     })
 }
 
-/// The pulled comments reach the AI section of a loaded tab that reads the
-/// synced bucket, so the published content follows a sync without a reload.
 #[test]
 fn a_sync_patches_the_ai_section_of_the_tab_on_its_bucket() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -345,7 +338,6 @@ fn a_sync_patches_the_ai_section_of_the_tab_on_its_bucket() -> anyhow::Result<()
     })
 }
 
-/// A pending review holding one draft comment, `PRRC_0`.
 pub(super) fn pending() -> PendingReview {
     let draft = PendingReviewComment {
         id: "PRRC_0".to_string(),

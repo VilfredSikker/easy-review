@@ -1,5 +1,3 @@
-//! The PR-level posts through the actor, against a scripted GitHub.
-
 use std::sync::Arc;
 
 use er_engine::github_post::PENDING_REVIEW_BLOCKS_COMMENT;
@@ -158,8 +156,6 @@ fn a_decision_error_crosses_the_service_typed() {
     assert_eq!(reply, Err(WorkspaceError::Github(refused)));
 }
 
-/// A bucket holding a posted comment and its two posted replies on
-/// acme/widgets#7.
 fn posted_thread() -> anyhow::Result<(tempfile::TempDir, String)> {
     let dir = tempfile::tempdir()?;
     let bucket = dir.path().join("bucket");

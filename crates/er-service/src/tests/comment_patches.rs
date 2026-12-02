@@ -1,6 +1,3 @@
-//! A comment post or a promote patches the AI section of the loaded tab on
-//! its bucket, so the published content follows the write without a reload.
-
 use std::sync::Arc;
 
 use er_engine::ports::Ports;
@@ -31,8 +28,6 @@ fn line_two() -> AnnotationTarget {
     }
 }
 
-/// Runs `test` on an actor over `github` with one plain tab loaded on a repo
-/// under a temp storage root.
 fn with_loaded_tab(
     github: FakeGitHub,
     test: impl FnOnce(&WorkspaceHandle, TabKey) -> anyhow::Result<()>,
@@ -83,7 +78,6 @@ fn content(handle: &WorkspaceHandle, key: TabKey) -> anyhow::Result<Arc<TabConte
         .ok_or_else(|| anyhow::anyhow!("no content under {key:?}"))
 }
 
-/// The tab's context, posting to acme/widgets#7.
 fn on_pr(content: &TabContent) -> TabContext {
     TabContext {
         is_remote: true,
@@ -191,7 +185,6 @@ fn a_promote_moves_the_thread_from_questions_to_comments_in_the_tab() -> anyhow:
     })
 }
 
-/// The promoted finding leaves the review in the tab, not only on disk.
 #[test]
 fn a_promoted_finding_leaves_the_review_in_the_tab() -> anyhow::Result<()> {
     let github = FakeGitHub::default()

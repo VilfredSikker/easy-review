@@ -1,7 +1,3 @@
-//! What a tab's content carries beyond the diff and its marks: the preview
-//! stamps, the PR section, every mode, expanded files, and sidecars an outside
-//! writer moved.
-
 use std::path::Path;
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, RwLock};
@@ -132,8 +128,6 @@ fn load_remote(handle: &WorkspaceHandle, key: TabKey) -> anyhow::Result<Reply> {
     send(handle, Command::LoadTab { key, tab, mode })
 }
 
-/// The overview and commits are read once; a refresh and a mode switch carry
-/// them, and only a sync reads them again.
 #[test]
 fn a_pr_section_is_filled_once_and_read_again_only_on_a_sync() -> anyhow::Result<()> {
     with_root(|_| {
@@ -177,7 +171,6 @@ fn a_pr_section_is_filled_once_and_read_again_only_on_a_sync() -> anyhow::Result
     })
 }
 
-/// A PR the open cache already holds fills its section with no GitHub read.
 #[test]
 fn a_pr_section_comes_from_the_open_cache_when_a_prefetch_warmed_it() -> anyhow::Result<()> {
     with_root(|_| {
@@ -253,8 +246,6 @@ diff --git a/a.rs b/a.rs
 +a2
 ";
 
-/// A checkout with two commits on the branch, a merge in progress and a
-/// commit whose diff git answers.
 fn views_git() -> Arc<FakeGit> {
     Arc::new(
         FakeGit::default()
@@ -275,9 +266,6 @@ fn paths(content: &crate::TabContent) -> Vec<&str> {
     content.diff.files.iter().map(|f| f.path.as_str()).collect()
 }
 
-/// A tab opened straight into History, Conflicts or Hidden loads that view:
-/// History the newest commit's files, Conflicts each file of the merge once,
-/// Hidden no files. Every view carries the commit scroller's rows.
 #[test]
 fn each_view_with_its_own_diff_loads_on_a_load_tab() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -320,9 +308,6 @@ fn each_view_with_its_own_diff_loads_on_a_load_tab() -> anyhow::Result<()> {
     })
 }
 
-/// `LoadMoreHistory` lists the next page after the commits History holds,
-/// and the page moves the tab's generation, so a load started before it is
-/// refused instead of writing back the shorter list.
 #[test]
 fn history_lists_its_next_page_and_moves_the_generation() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -346,9 +331,6 @@ fn history_lists_its_next_page_and_moves_the_generation() -> anyhow::Result<()> 
     })
 }
 
-/// Entering History reads the History bucket's context and AI, a commit
-/// picked there keeps them, and leaving returns to the view it was entered
-/// from with that view's bucket.
 #[test]
 fn a_switch_into_history_reads_the_history_bucket() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -396,8 +378,6 @@ fn a_switch_into_history_reads_the_history_bucket() -> anyhow::Result<()> {
     })
 }
 
-/// A sidecar reload or a stack lookup that lands while a load runs lets it
-/// apply, keeping the newer stack; a sidecar the workspace wrote still refuses it.
 #[test]
 fn a_load_applies_over_a_reload_but_not_over_a_write() -> Result<(), PatchRefused> {
     let mut state = WorkspaceState::new();
@@ -456,8 +436,6 @@ diff --git a/src/a.rs b/src/a.rs
 +a-new
 ";
 
-/// An expanded compacted file is parsed in full and stays so across a
-/// refresh; a plain parse leaves it compacted.
 #[test]
 fn an_expanded_file_stays_expanded_across_a_refresh() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -506,7 +484,6 @@ fn an_expanded_file_stays_expanded_across_a_refresh() -> anyhow::Result<()> {
     })
 }
 
-/// A review an outside writer leaves in the tab's bucket.
 fn write_review(er_dir: &str, diff_hash: &str) {
     er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
         Path::new(er_dir),
@@ -528,8 +505,6 @@ fn reloaded(reply: Reply) -> anyhow::Result<bool> {
     }
 }
 
-/// An outside write reaches the AI section on the next reload; a reload with
-/// nothing new publishes nothing.
 #[test]
 fn a_reload_takes_an_outside_write_and_publishes_nothing_when_idle() -> anyhow::Result<()> {
     with_root(|repo| {

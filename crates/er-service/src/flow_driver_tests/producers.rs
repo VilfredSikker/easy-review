@@ -1,8 +1,3 @@
-//! A review flow and the app's task host share buckets (#764). A host task
-//! queued or running in a bucket keeps a flow from taking its lease and from
-//! letting it go, and a run cannot queue into a bucket a flow holds. A tour
-//! is the one task that runs beside a flow: it writes only `tour.json`.
-
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -44,8 +39,6 @@ fn hooks() -> TaskHooks {
     }
 }
 
-/// A launcher task named `kind` on `bucket` that runs until the answer is
-/// sent on the sender this returns.
 fn held(tasks: &TaskHost, bucket: &str, kind: &str) -> Sender<anyhow::Result<()>> {
     hold(tasks, bucket, kind).unwrap()
 }
@@ -61,8 +54,6 @@ fn hold(tasks: &TaskHost, bucket: &str, kind: &str) -> Result<Sender<anyhow::Res
     Ok(done)
 }
 
-/// Queues a run of `kind` on `bucket`. The caller holds a task elsewhere,
-/// so it waits in the queue.
 fn queue(tasks: &TaskHost, bucket: &str, kind: &str) -> Result<String, String> {
     let launch = Launch {
         kind: kind.into(),
@@ -94,12 +85,10 @@ fn finished(tasks: &TaskHost, kind: &str) -> bool {
         .any(|row| row.kind == kind && row.status == "done")
 }
 
-/// Another bucket beside `bucket`, for the task that fills the cap.
 fn elsewhere(bucket: &str) -> String {
     format!("{bucket}-elsewhere")
 }
 
-/// A test storage root with one bucket in it.
 fn in_bucket(test: impl FnOnce(&str)) {
     let root = tempfile::tempdir().unwrap();
     let bucket = root.path().join("bucket").to_string_lossy().into_owned();

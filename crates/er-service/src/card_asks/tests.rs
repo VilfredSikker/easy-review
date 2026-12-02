@@ -1,5 +1,3 @@
-//! The card prompts, the provider run and the ask context.
-
 use er_engine::ai::{AI_ACTION_ASK, AI_ACTION_ELABORATE};
 use er_engine::card_job::{run_card_ai_subprocess, CardAiInvocation};
 

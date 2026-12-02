@@ -1,8 +1,3 @@
-//! Headless read/write of PR review feedback: questions, notes, and AI findings.
-//!
-//! Used by `er-mcp` so client agents can inspect and respond to review artifacts
-//! stored in the managed PR bucket (`prs/pr-<N>/`).
-
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -16,7 +11,6 @@ use er_engine::ai::{
 };
 use er_engine::annotations::{LineAnchor, WrittenPayload};
 
-/// Slim finding row for MCP / API consumers (merged review + experts + professor).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrFindingItem {
     pub id: String,
@@ -174,7 +168,6 @@ fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
     }
 }
 
-/// The store and bucket scope for one review bucket.
 fn store_for(er_dir: &str) -> Result<(er_store::ArtifactStore, er_store::Scope)> {
     Ok((
         er_engine::store_registry::store(),
@@ -252,7 +245,6 @@ fn open_threads(items: Vec<PrivateAnnotation>, include_resolved: bool) -> Vec<Pr
         .collect()
 }
 
-/// Read questions, notes, and merged AI findings from a review bucket.
 pub fn get_review_feedback_in_dir(
     owner: &str,
     repo: &str,
@@ -294,7 +286,6 @@ pub fn get_review_feedback_in_dir(
     })
 }
 
-/// Reply to a top-level question thread in a review bucket.
 pub fn reply_to_question_in_dir(
     er_dir: &str,
     question_id: &str,
@@ -315,7 +306,6 @@ pub fn reply_to_question_in_dir(
     })
 }
 
-/// Reply to a top-level note thread in a review bucket.
 pub fn reply_to_note_in_dir(
     er_dir: &str,
     note_id: &str,
@@ -336,7 +326,6 @@ pub fn reply_to_note_in_dir(
     })
 }
 
-/// Append a validation / follow-up reply on an AI finding in a review bucket.
 pub fn reply_to_finding_in_dir(
     er_dir: &str,
     finding_id: &str,
@@ -359,7 +348,6 @@ pub fn resolve_question_in_dir(er_dir: &str, question_id: &str) -> Result<PrFeed
     mcp_resolve(er_dir, ThreadKind::Question, question_id)
 }
 
-/// Resolve a top-level note thread in a review bucket.
 pub fn resolve_note_in_dir(er_dir: &str, note_id: &str) -> Result<PrFeedbackResolve> {
     mcp_resolve(er_dir, ThreadKind::Note, note_id)
 }
@@ -402,8 +390,6 @@ fn mcp_resolve(er_dir: &str, kind: ThreadKind, id: &str) -> Result<PrFeedbackRes
     }
 }
 
-/// A question thread or a note thread: the two private stores a reply or a
-/// resolve writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThreadKind {
     Question,
@@ -418,7 +404,6 @@ impl ThreadKind {
         }
     }
 
-    /// The id prefix of the kind's rows.
     pub const fn prefix(self) -> &'static str {
         match self {
             Self::Question => "q-",
@@ -427,7 +412,6 @@ impl ThreadKind {
     }
 }
 
-/// Where a reply row stands: its file, line and the anchor around it.
 pub struct ReplyPlace {
     pub file: String,
     pub hunk_index: Option<usize>,
@@ -441,7 +425,6 @@ pub struct ReplyPlace {
 }
 
 impl ReplyPlace {
-    /// The parent row's place, copied whole.
     fn of(parent: &PrivateAnnotation) -> Self {
         Self {
             file: parent.file.clone(),
@@ -475,7 +458,6 @@ pub enum ReplyAnchor {
     Resolved(Box<ReplyPlace>),
 }
 
-/// One question or note reply to write.
 pub struct ThreadReply<'a> {
     pub er_dir: &'a str,
     pub kind: ThreadKind,
@@ -483,12 +465,10 @@ pub struct ThreadReply<'a> {
     pub id: String,
     pub text: &'a str,
     pub author: &'a str,
-    /// The diff hash the file is stored against.
     pub diff_hash: &'a str,
     pub anchor: ReplyAnchor,
 }
 
-/// The reply row, built from its place.
 fn reply_row(reply: &ThreadReply<'_>, rows: &[PrivateAnnotation]) -> Result<PrivateAnnotation> {
     let copied;
     let place = match &reply.anchor {
@@ -593,11 +573,8 @@ pub(crate) fn write_thread_reply(reply: ThreadReply<'_>) -> Result<WrittenPayloa
     }
 }
 
-/// What a resolve found.
 pub enum ResolveOutcome {
-    /// No file, or no row with the id.
     NotFound,
-    /// The file is there but cannot be read; the message says where.
     Unreadable(String),
     /// The row is resolved; `updated` is the stored file, or none when it
     /// already was and nothing was written.
@@ -607,7 +584,6 @@ pub enum ResolveOutcome {
     },
 }
 
-/// Mark the row `id` resolved. With `roots_only`, a reply id is refused.
 fn mark_resolved(
     rows: &mut [PrivateAnnotation],
     kind: ThreadKind,

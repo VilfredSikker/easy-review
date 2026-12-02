@@ -1,7 +1,3 @@
-//! The AI section's sidecar stamp: a workspace write moves it to what the
-//! write left, the stamp is read before the state it vouches for, and a
-//! reload that cannot start leaves no key behind.
-
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
@@ -17,8 +13,6 @@ fn reloaded(reply: Reply) -> anyhow::Result<bool> {
     }
 }
 
-/// The question a service write stores is in the AI section and its stamp,
-/// so the tick's next reload finds nothing new and the section moves once.
 #[test]
 fn a_service_question_moves_the_ai_section_once_across_the_next_reload() -> anyhow::Result<()> {
     with_root(|repo| {
