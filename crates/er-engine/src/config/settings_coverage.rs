@@ -30,7 +30,6 @@ const BESPOKE_ROOTS: &[&str] = &[
     "packages",
 ];
 
-/// Leaves no surface edits.
 const NON_FORM: &[&str] = &[
     // Discovery tombstones: written when a catalog provider is deleted.
     "ai_hub.removed_catalog_providers",

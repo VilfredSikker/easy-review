@@ -5,7 +5,6 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Wire value for a single config field patch from the desktop settings UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ConfigFieldValue {
@@ -14,7 +13,6 @@ pub enum ConfigFieldValue {
     Number(u64),
 }
 
-/// One row in the desktop settings page.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ConfigHubFieldDto {
@@ -414,7 +412,6 @@ mod tests {
             .collect();
         assert_eq!(offered, MAX_CONCURRENT_REVIEWS_RANGE.collect::<Vec<_>>());
 
-        // And the setter agrees with the picker at both ends.
         let mut config = ErConfig::default();
         for n in [
             *MAX_CONCURRENT_REVIEWS_RANGE.start(),
@@ -580,7 +577,6 @@ mod tests {
         assert_eq!(rows[0].resolved.tier, RiskTier::Med);
         assert_eq!(key(1), Some("crates/er-engine/src/**"));
         assert_eq!(rows[1].resolved.tier, RiskTier::High);
-        // Nothing claimed this one, so no key is named and the default answers.
         assert_eq!(key(2), None);
         assert_eq!(rows[2].resolved.tier, RiskTier::Ai);
     }
