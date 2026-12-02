@@ -26,6 +26,7 @@ use super::threads_tests::{active_key, args, er_dir, step};
 use super::tui_view::Overlay;
 use crate::ui::highlight::Highlighter;
 
+/// A Deep flow runs triage, two reviewers over three rounds and an arbiter.
 const FLOW_WAIT: Duration = Duration::from_secs(60);
 
 /// Triage (staged, after WAIT) picks the arena; round one raises two

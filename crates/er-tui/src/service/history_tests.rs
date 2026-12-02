@@ -251,6 +251,8 @@ fn a_mode_key_behind_queued_commit_moves_switches() {
     });
 }
 
+/// A commit move refused as moved every time is sent four times in all, as
+/// a reload is, then the refusal shows.
 #[test]
 fn a_moved_commit_load_is_resent_three_times_at_most() {
     let repo = two_commits();
