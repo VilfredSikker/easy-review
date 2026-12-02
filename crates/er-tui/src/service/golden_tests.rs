@@ -1,7 +1,3 @@
-//! P63's golden suite. Each fixture fills the TUI's own view state and a
-//! tab's published content, draws them through `tui_view::screen`, and must
-//! match its file under `goldens/`, byte for byte.
-
 use std::sync::Arc;
 
 use er_engine::config::ErConfig;
@@ -16,8 +12,6 @@ use super::tui_view::{self, Frame, Mode, Overlay, TabViewState, TuiView};
 use crate::ui::highlight::Highlighter;
 use er_engine::ai::PanelContent;
 
-/// What one fixture draws: the view state, the published content and the
-/// settings the frame reads.
 pub(crate) struct Scene {
     pub(crate) view: TuiView,
     pub(crate) state: TabViewState,
@@ -32,7 +26,6 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
-    /// The settings view, carrying the scene's config as it now stands.
     fn settings(&self) -> er_service::SettingsView {
         let mut view = self.settings.clone();
         view.config = Arc::new(self.config.clone());
@@ -75,8 +68,6 @@ impl Scene {
         });
     }
 
-    /// A merge in progress with `unresolved` conflicted files, as the load
-    /// reads it.
     pub(crate) fn merge(&mut self, active: bool, unresolved: usize) {
         let diff = &self.content.diff;
         let meta = &diff.meta;
@@ -164,7 +155,6 @@ fn scene(loaded: &TabContent, settings: &er_service::SettingsView) -> Scene {
     }
 }
 
-/// The screen the renderers read for `scene`, as the loop builds it.
 pub(crate) fn screen_of(scene: &Scene) -> crate::screen::Screen<'_> {
     let content = &scene.content;
     let total = content.diff.files.len();
@@ -198,8 +188,6 @@ fn draw(scene: &Scene, width: u16, height: u16, hl: &mut Highlighter) -> Buffer 
     terminal.backend().buffer().clone()
 }
 
-/// Loads a real tab once and hands its content and the settings view to
-/// `run`, which builds its scenes from them.
 fn with_loaded(run: impl FnOnce(&TabContent, &er_service::SettingsView)) {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -218,8 +206,6 @@ fn with_loaded(run: impl FnOnce(&TabContent, &er_service::SettingsView)) {
     });
 }
 
-/// `golden.rs`'s base tab as a `SectionData` scene, for a renderer's unit
-/// test to change and draw through [`screen_of`].
 pub(crate) fn section_scene() -> Scene {
     let mut built = None;
     with_loaded(|loaded, settings| built = Some(scene(loaded, settings)));
@@ -249,7 +235,6 @@ fn check(fixtures: &[Fixture]) {
     });
 }
 
-/// The panels, the diff modes, the split diff and the watched files.
 const PANES: &[Fixture] = &[
     fixture_of("pane_file_detail", 140, 24, |scene| {
         scene.ai(crate::golden::seed_review);
@@ -382,14 +367,12 @@ fn watched_file(path: &str, hours: u64, size: u64) -> er_engine::git::WatchedFil
     }
 }
 
-/// The snapshot diff `golden.rs`'s watched fixtures script.
 fn snapshot_changed() -> crate::screen::watched::SnapshotDiff {
     let snapshot = "diff --git a/.env.local b/.env.local\n--- a/.env.local\n+++ b/.env.local\n@@ -1,1 +1,2 @@\n KEY=1\n+TOKEN=abc\n";
     let file = er_engine::git::parse_diff(snapshot).into_iter().next();
     crate::screen::watched::SnapshotDiff::Changed(file)
 }
 
-/// History on `golden.rs`'s one commit, aged `age`.
 fn history(scene: &mut Scene, age: &str) {
     let commit = er_engine::git::CommitInfo {
         hash: "a".repeat(40),
@@ -676,7 +659,6 @@ const CHROME: &[Fixture] = &[
     }),
 ];
 
-/// Opens the AI hub as `A` does, on the scene's settings.
 fn open_ai_hub(scene: &mut Scene) {
     let flow = super::flows::FlowFacts::of(&scene.content, None);
     let facts = super::ai_picker::HubFacts::of(&scene.content.ai.state, true, flow);
@@ -685,8 +667,6 @@ fn open_ai_hub(scene: &mut Scene) {
     scene.overlay(opened(step));
 }
 
-/// Moves the open picker down to the row holding `to` and runs it, as `j`
-/// and Enter do; the picker it opens replaces it.
 fn drive(scene: &mut Scene, to: &str) {
     use crate::input::keys::OverlayAction;
     let view = scene.settings();
@@ -708,7 +688,6 @@ fn drive(scene: &mut Scene, to: &str) {
     scene.overlay(opened(step));
 }
 
-/// The overlay a hub's opening answers.
 fn opened(step: super::config_hub::Step) -> Overlay {
     match step {
         super::config_hub::Step::Open(overlay, _) => *overlay,

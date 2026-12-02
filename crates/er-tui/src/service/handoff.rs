@@ -21,7 +21,6 @@ pub trait Launch {
     fn editor(&self, repo_root: &str, path: &Path, line: usize) -> anyhow::Result<()>;
 }
 
-/// The operating system's clipboard and the user's editor.
 #[cfg_attr(test, expect(dead_code, reason = "tests launch through the recorder"))]
 struct Os;
 
@@ -40,7 +39,6 @@ pub fn launcher() -> Box<dyn Launch> {
     Box::new(Os)
 }
 
-/// Each launch a test asked for.
 #[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launched {
@@ -52,7 +50,6 @@ pub enum Launched {
     },
 }
 
-/// Records the launches, and answers each with `fail` when it is set.
 #[cfg(test)]
 #[derive(Clone, Default)]
 pub struct Recorder {

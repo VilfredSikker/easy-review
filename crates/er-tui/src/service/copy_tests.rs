@@ -32,7 +32,6 @@ fn notice(shell: &Shell) -> String {
     shell.view().notification.clone().unwrap_or_default()
 }
 
-/// The one clipboard write since the last read.
 fn copied(shell: &Shell) -> String {
     match shell.recorder.taken().as_slice() {
         [Launched::Clipboard(text)] => text.clone(),
@@ -40,14 +39,12 @@ fn copied(shell: &Shell) -> String {
     }
 }
 
-/// The one copy and its notice, checked against the golden.
 fn assert_copied(shell: &Shell, step: &str) -> (String, String) {
     let got = (copied(shell), notice(shell));
     assert_json(step, &got);
     got
 }
 
-/// A finding on the first file's second hunk, with a suggestion.
 fn seed_review(dir: &str, hash: &str) {
     let finding = serde_json::json!({
         "id": "f1", "severity": "medium", "title": "Edited twice",
@@ -63,7 +60,6 @@ fn seed_review(dir: &str, hash: &str) {
     );
 }
 
-/// Moves the open hub's cursor down to the row whose text holds `label`.
 fn select(shell: &mut Shell, label: &str) {
     for _ in 0..64 {
         let text = match shell.view().overlay.as_ref() {
@@ -114,8 +110,6 @@ fn copies_reach_no_app_copy_and_launch_only_through_the_seam() {
     }
 }
 
-/// A question written through the service is in the export, and the notice
-/// counts the text copied.
 #[test]
 fn an_export_holds_a_question_added_on_the_flag_path() {
     let repo = fixture(2);
@@ -145,8 +139,6 @@ fn an_export_holds_a_question_added_on_the_flag_path() {
     });
 }
 
-/// The picker draws and toggles as its parity golden; Enter renders what
-/// the golden holds, and with every row off it says so and opens afresh.
 #[test]
 fn the_export_picker_toggles_and_renders_like_the_app() {
     let _golden = super::parity::guard();
@@ -177,7 +169,6 @@ fn the_export_picker_toggles_and_renders_like_the_app() {
             format!("Copied review export ({count} chars)")
         );
 
-        // Every row off: both say so and open the picker again, all on.
         step(&mut shell, &mut hl, shift(KeyCode::Char('E')));
         for row in 0..4 {
             if row > 0 {
@@ -191,7 +182,6 @@ fn the_export_picker_toggles_and_renders_like_the_app() {
     });
 }
 
-/// A copy right after a file move reads the newly selected file.
 #[test]
 fn a_copy_after_a_move_reads_the_new_file() {
     let _golden = super::parity::guard();
@@ -227,10 +217,6 @@ fn copy_context(shell: &mut Shell) {
     shell.handle_key(key(KeyCode::Enter));
 }
 
-/// The Copy hub matches its parity golden, its Line row live only on a
-/// line; the AI hub's "Copy context" copies the shift-arrow selection, then
-/// the line once a plain arrow drops it; and each Copy hub row copies what
-/// the golden holds after the same keys.
 #[test]
 fn copies_match_the_app_after_the_same_keys() {
     let _golden = super::parity::guard();
@@ -316,9 +302,6 @@ fn the_sidecar_rows_copy_the_stored_bytes() {
     });
 }
 
-/// `e` with no comment focused opens the selected file at the current
-/// hunk's first new line; a failed launch says so and the loop goes on; a
-/// remote tab opens nothing and says why.
 #[test]
 fn the_editor_opens_at_the_hunk_and_a_failure_shows() {
     let repo = fixture(2);
@@ -391,7 +374,6 @@ fn the_editor_opens_at_the_hunk_and_a_failure_shows() {
     });
 }
 
-/// A finding seeded on the second file, for a jump that changes file.
 fn seed_second(dir: &str, hash: &str) {
     let finding = serde_json::json!({
         "id": "f2", "severity": "medium", "title": "Second file",
@@ -435,7 +417,6 @@ fn a_jump_to_another_file_drops_the_selection() {
     });
 }
 
-/// In History, `e` and "Copy context" read the commit's selected file.
 #[test]
 fn history_copies_and_edits_the_commit_file() {
     let _golden = super::parity::guard();
@@ -519,7 +500,6 @@ fn a_refresh_that_moves_the_file_keeps_its_selection() {
     });
 }
 
-/// Findings on both files' first hunks, for jumps away and back.
 fn seed_both_files(dir: &str, hash: &str) {
     let finding = |id: &str| {
         serde_json::json!({

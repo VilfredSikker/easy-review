@@ -90,8 +90,6 @@ fn passes(ai: &AiState, state: &TabViewState, path: &str, id: &str) -> bool {
         .is_some_and(|finding| finding.passes(&state.layers))
 }
 
-/// Puts the cursor on the focused finding's line in `file`, or on its hunk's
-/// last line for a hunk-level finding, and scrolls there.
 fn place(state: &mut TabViewState, ai: &AiState, file: Option<&DiffFile>) {
     let finding = file
         .zip(state.focused_finding_id.as_deref())
@@ -113,8 +111,6 @@ fn place(state: &mut TabViewState, ai: &AiState, file: Option<&DiffFile>) {
     state.scroll_to_cursor(file);
 }
 
-/// A finding's file that was a stub has parsed: the cursor goes to the
-/// finding.
 pub fn place_if_parsed(state: &mut TabViewState, content: &TabContent) {
     let Some(at) = state.place_on_parse else {
         return;
@@ -131,8 +127,6 @@ pub fn place_if_parsed(state: &mut TabViewState, content: &TabContent) {
     }
 }
 
-/// Each new AI revision drops a finding focus whose finding is gone and
-/// keeps the review cursor on a row.
 pub fn follow(state: &mut TabViewState, content: &TabContent) {
     let revision = content.ai.revision;
     if state.findings_followed == Some(revision) {
@@ -219,7 +213,6 @@ pub fn jump_to_focused(state: &mut TabViewState, content: &TabContent) -> Option
     None
 }
 
-/// What an AI Summary key asks of the loop.
 pub enum Summary {
     Done,
     Notice(String),
@@ -236,7 +229,6 @@ pub enum Summary {
     },
 }
 
-/// Runs an AI Summary key on the tab's view state.
 pub fn summary_key(
     state: &mut TabViewState,
     content: &TabContent,
@@ -288,7 +280,6 @@ pub fn summary_key(
     Summary::Done
 }
 
-/// The notice for a checklist row's new state.
 pub const fn checklist_notice(checked: bool) -> &'static str {
     if checked {
         "✓ Item checked"

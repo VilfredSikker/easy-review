@@ -49,7 +49,6 @@ impl Rerun {
         empty.then(|| self.refused("Nothing to review"))
     }
 
-    /// What a refused clear says; the run does not start.
     pub fn refused(self, error: &str) -> String {
         let what = match self {
             Self::Review => "Review",
@@ -59,7 +58,6 @@ impl Rerun {
         format!("{what} not started: {error}")
     }
 
-    /// Whether the last run left something the prompt offers to clear.
     fn left_over(self, content: &TabContent) -> bool {
         let ai = &content.ai.state;
         match self {
@@ -70,14 +68,12 @@ impl Rerun {
     }
 }
 
-/// What a run row starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Start {
     Rerun(Rerun),
     Run(RunRequest),
 }
 
-/// What choosing a run row does next.
 pub enum Next {
     Ask(Rerun),
     Run(RunRequest),
@@ -105,7 +101,6 @@ pub fn started(request: &RunRequest) -> Option<String> {
     Some(format!("{name} started..."))
 }
 
-/// One hub row.
 pub struct Row {
     pub label: String,
     pub hint: String,
@@ -115,7 +110,6 @@ pub struct Row {
     pub choice: Option<Choice>,
 }
 
-/// What choosing a Verify or expert row does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     Start(Start),
@@ -140,8 +134,6 @@ fn header(label: &str) -> Row {
     }
 }
 
-/// An AI hub run row by its label: its description, whether it is live,
-/// and what it starts. `None` for a row that is no run.
 pub fn hub_row(label: &str, facts: &HubFacts, via: &str) -> Option<(String, bool, Start)> {
     let run = |request| Start::Run(request);
     Some(match label {
@@ -222,7 +214,6 @@ pub fn hub_row(label: &str, facts: &HubFacts, via: &str) -> Option<(String, bool
     })
 }
 
-/// The Specialized review picker: one row per expert lens.
 pub fn expert_rows() -> Vec<Row> {
     er_service::front_end::ai::EXPERTS
         .iter()
@@ -244,7 +235,6 @@ const COMMANDS: [(&str, &str); 4] = [
     ("Security scan", "security"),
 ];
 
-/// A named command's row; live once the config sets its line.
 fn command_row(label: &str, name: String, line: Option<String>, unset: &str) -> Row {
     let enabled = line.is_some();
     let description = line.clone().unwrap_or_else(|| unset.to_string());
@@ -282,8 +272,6 @@ pub fn verify_rows(config: &ErConfig) -> Vec<Row> {
     rows
 }
 
-/// One package's commands and the hub's title; `None` for a package the
-/// config no longer lists.
 pub fn package_rows(config: &ErConfig, id: &str) -> Option<(String, Vec<Row>)> {
     let package = config.packages.items.get(id)?;
     let unset = "set in [packages] in the global config.toml";

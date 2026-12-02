@@ -54,18 +54,15 @@ const SPECIALIZED_ABOUT: &str = "Focused expert lens — security, patterns, tes
 const CLEANUP_DRAFTS: &str = "Cleanup questions & notes";
 const CLEANUP_REVIEWS: &str = "Cleanup reviews";
 
-/// What the AI hub's rows read from the tab.
 #[derive(Clone)]
 pub struct HubFacts {
     has_ai: bool,
     pub(super) has_review: bool,
     has_drafts: bool,
     pub(super) has_tour: bool,
-    /// The tab's diff has a file to review.
     pub(super) has_diff: bool,
     pub(super) has_unanswered: bool,
     pub(super) has_unaddressed: bool,
-    /// The GitHub comments a validation re-anchors.
     pub(super) comment_count: usize,
     flow: FlowFacts,
 }
@@ -131,7 +128,6 @@ const LAYER_ROWS: [(&str, &str, HubRow); 6] = [
 /// Which list a picker shows, so it can be built again from a newer view.
 #[derive(Clone)]
 enum Of {
-    /// The hub, and what its rows read from the tab.
     AiHub(HubFacts),
     Provider,
     Model(String),
@@ -141,7 +137,6 @@ enum Of {
     Package(String),
 }
 
-/// What choosing a row does.
 #[derive(Clone)]
 enum Pick {
     /// A header, or a row whose command is not set: it runs nothing.
@@ -170,7 +165,6 @@ pub struct Picker {
 }
 
 impl Picker {
-    /// The rows that are no header and run nothing.
     #[cfg(test)]
     pub fn inert_rows(&self) -> Vec<&str> {
         self.rows
@@ -245,7 +239,6 @@ fn layer(label: &str, hint: &str, facts: &HubFacts) -> (HubItem, Pick) {
     }
 }
 
-/// The expert and Verify rows as the picker lists them.
 fn listed(rows: Vec<ai_runs::Row>) -> (Vec<HubItem>, Vec<Pick>) {
     rows.into_iter()
         .map(|listed| {
@@ -455,8 +448,6 @@ fn build(of: Of, view: &SettingsView, ai_label: &str) -> Option<Picker> {
     })
 }
 
-/// Whether the model picker offers a refresh: discovery is on and the
-/// provider can list its models.
 fn refreshes(config: &ErConfig, provider_id: &str) -> bool {
     config.features.model_discovery
         && config
@@ -473,13 +464,10 @@ fn opened(of: Of, view: &SettingsView, ai_label: &str, also: Option<SettingsComm
     }
 }
 
-/// The Verify hub over the settings view's `[commands]` and `[packages]`.
 pub fn open_verify_hub(view: &SettingsView, ai_label: &str) -> Step {
     opened(Of::Verify, view, ai_label, None)
 }
 
-/// The AI hub: the way to the pickers, the run rows, the layer rows
-/// and the Cleanup rows.
 pub fn open_ai_hub(view: &SettingsView, ai_label: &str, facts: HubFacts) -> Step {
     opened(Of::AiHub(facts), view, ai_label, None)
 }
@@ -532,7 +520,6 @@ fn pick(provider_id: &str, model_id: Option<&str>, effort: Option<&str>) -> Step
     })
 }
 
-/// Runs one key on the open picker.
 pub fn act(picker: &mut Picker, action: OverlayAction, view: &SettingsView, label: &str) -> Step {
     use OverlayAction as O;
     match action {

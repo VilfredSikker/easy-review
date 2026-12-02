@@ -11,7 +11,6 @@ use er_service::{FlowRequest, LiveReviewFlow, Reply, ServiceHost, TabContent, Wo
 
 use crate::input::keys::OverlayAction;
 
-/// What a Review row does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
     Start { scope: String },
@@ -24,8 +23,6 @@ pub enum Act {
 }
 
 impl Act {
-    /// The request a row sends, and what its answer says; `None` for a row
-    /// that opens an overlay or does nothing.
     pub fn request(self) -> Option<(FlowRequest, Ask)> {
         Some(match self {
             Self::Start { scope } => (FlowRequest::Start { scope }, Ask::Start),
@@ -37,7 +34,6 @@ impl Act {
     }
 }
 
-/// The tab's flow as the hub reads it when it opens.
 #[derive(Clone)]
 pub struct FlowFacts {
     er_dir: String,
@@ -169,7 +165,6 @@ fn estimate(flow: &ReviewFlow) -> String {
     }
 }
 
-/// What a flow request's answer says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     Start,
@@ -207,7 +202,6 @@ impl Ask {
     }
 }
 
-/// The progress overlay over a copy of the published flow.
 pub struct Progress {
     pub er_dir: String,
     pub flow: ReviewFlow,
@@ -225,7 +219,6 @@ impl Progress {
         }
     }
 
-    /// Takes the newer flow and keeps the selected task by id.
     pub fn refresh(&mut self, latest: &ReviewFlow) {
         let selected_id = self.flow.tasks.get(self.selected).map(|task| &task.id);
         let next = selected_id
@@ -239,7 +232,6 @@ impl Progress {
     }
 }
 
-/// The results overlay: the run's surviving findings and the picked ones.
 pub struct Results {
     pub found: ReviewFlowResults,
     pub selected: usize,
@@ -258,7 +250,6 @@ impl Results {
     }
 }
 
-/// What a key on a flow overlay does next.
 pub enum Then {
     Stay,
     Close,
@@ -271,7 +262,6 @@ pub enum Then {
     },
 }
 
-/// Moves `selected` within `len` rows; a move starts the detail at its top.
 fn step(selected: &mut usize, detail_scroll: &mut usize, len: usize, action: &OverlayAction) {
     let to = match action {
         OverlayAction::Next if *selected + 1 < len => *selected + 1,

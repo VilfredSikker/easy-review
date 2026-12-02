@@ -1,5 +1,3 @@
-//! The context-line keys and the automatic pick (P71.3).
-
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
@@ -10,7 +8,6 @@ use super::startup::Args;
 use super::tests::{fixture, key, loaded, path_of, service_sources, settle, shell, shell_frame};
 use crate::ui::highlight::Highlighter;
 
-/// One key, then the frame against its golden.
 fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(key(code));
@@ -19,7 +16,6 @@ fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     assert_frame(&format!("{code:?}"), &frame);
 }
 
-/// `keys`, with the automatic pick at `threshold`.
 fn parity(threshold: usize, keys: &str) {
     let flag_repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -38,14 +34,12 @@ fn parity(threshold: usize, keys: &str) {
     });
 }
 
-/// `+` and `-` step the counts, per file, to full context and back.
 #[test]
 fn context_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
     parity(0, "-++j+k+++-=---");
 }
 
-/// A file a move selects takes the automatic count.
 #[test]
 fn the_automatic_pick_draws_like_the_app() {
     let _golden = super::parity::guard();
