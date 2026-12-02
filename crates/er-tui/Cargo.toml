@@ -13,21 +13,17 @@ path = "src/main.rs"
 [dependencies]
 er-engine = { path = "../er-engine" }
 
-# TUI
 ratatui = "0.30"
 crossterm = "0.29"
 
-# CLI
 clap = { version = "4", features = ["derive"] }
 
 tui-textarea-2 = { version = "0.10.2", default-features = false, features = ["crossterm"] }
 
-# Shared (needed for types crossing the boundary, e.g. serde derives, anyhow::Result)
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 
-# `er update` and the status-bar release check (HTTP stays out of er-engine, ADR 0026)
 ureq = { version = "2", default-features = false, features = ["tls"] }
 tempfile = "3"
 

@@ -10,7 +10,6 @@ license = "MIT"
 repository = "https://github.com/VilfredSikker/easy-review"
 
 [workspace.dependencies]
-# shared deps — pin once, reuse across crates
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
@@ -22,12 +21,7 @@ dirs = "6"
 notify = "8"
 notify-debouncer-mini = "0.7"
 
-# Lint is a gate, in two tiers (docs/adr/0038-lint-is-a-ratcheted-gate.md).
-# `just clippy` runs it through er-lint-gate, which fails on any diagnostic
-# except the budgeted lints listed under [workspace.metadata.lint-gate]; those
-# are counted per file against clippy-warning-budget.json and may only shrink.
 [workspace.lints.clippy]
-# ── error tier ──────────────────────────────────────────────────────────────
 # Pedantic is on as a group, so a pedantic lint with no hits today guards new
 # code for free. The allows below each had many hits that are an idiom here,
 # or churn with no reader benefit.
@@ -84,7 +78,6 @@ undocumented_unsafe_blocks = "deny"
 # cognitive_complexity, because er-crap already owns complexity (ADR 0028)
 # and two measures that disagree would give two answers.
 
-# ── warn tier: budgeted per file in clippy-warning-budget.json ──────────────
 unwrap_used = "warn"
 expect_used = "warn"
 string_slice = "warn"                    # byte-index slicing panics off a UTF-8 boundary
@@ -93,7 +86,6 @@ allow_attributes = "warn"                # prefer #[expect], which fails once un
 allow_attributes_without_reason = "warn"
 
 [workspace.metadata.lint-gate]
-# The warn tier. Every other diagnostic fails the gate outright.
 budgeted = [
     "clippy::too_many_arguments",
     "clippy::type_complexity",
@@ -105,8 +97,6 @@ budgeted = [
     "clippy::allow_attributes_without_reason",
     "er::impl_cohesion",
 ]
-# An inherent impl is flagged when its methods fall into more than max-groups
-# groups that never use each other, each spanning min-group-lines or more.
 impl-cohesion = { max-groups = 1, min-group-lines = 40 }
 
 [profile.release]
