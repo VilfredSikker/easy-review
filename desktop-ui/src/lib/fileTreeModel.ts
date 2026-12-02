@@ -26,8 +26,6 @@ export function toggledPath(selected: ReadonlySet<string> | undefined, path: str
   return next;
 }
 
-/// A fresh selection with every path in `paths` removed when `allSelected`,
-/// otherwise added.
 export function toggledPaths(
   selected: ReadonlySet<string> | undefined,
   paths: string[],

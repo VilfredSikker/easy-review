@@ -12,7 +12,6 @@ function file(
   deletions: number,
   extra: Partial<FileView> = {},
 ) {
-  // Only the fields the queue reads; the rest of FileView is irrelevant here.
   return { path, additions, deletions, reviewed: false, risk_tier: "ai", ...extra } as FileView;
 }
 
@@ -64,7 +63,6 @@ describe("riskQueueRows", () => {
       "c.rs",
       "b.rs",
     ]);
-    // c.rs has two questions and no comments; b.rs has five comments.
     expect(riskQueueRows(risks, files, "comments").map((r) => r.path)).toEqual([
       "b.rs",
       "c.rs",

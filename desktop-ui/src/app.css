@@ -227,7 +227,6 @@ body {
   line-height: 1.4;
 }
 
-/* Mock uses `class="mono"` (defined inline in 01-main.html) — keep the verbatim ports working without rewrites. */
 .mono {
   font-family: var(--font-mono);
 }
@@ -317,7 +316,6 @@ body {
 }
 .diff-hbar > div { height: 1px; }
 
-/* Diff row hover + selection styles — required by drag-select (mock lines 33–43). */
 .diff-row { cursor: default; }
 /* Keep wrapped line paint inside the model row height so drag hit-testing stays aligned. */
 .diff-row > div:not(.gutter) { overflow: hidden; }
@@ -395,13 +393,11 @@ body {
 /* Intra-line "changed word" highlight boxes (theme-derived, see themes.ts). */
 .wd-change-add { background-color: var(--color-wd-add-bg); }
 .wd-change-del { background-color: var(--color-wd-del-bg); }
-/* First gutter per panel gets the left accent border — unified nth-child(1), split left nth-child(1), split right nth-child(3) */
 .diff-row > .gutter:nth-child(1).diff-add,
 .diff-row > .gutter:nth-child(3).diff-add { box-shadow: inset 3px 0 0 0 var(--color-add-fg); }
 .diff-row > .gutter:nth-child(1).diff-del,
 .diff-row > .gutter:nth-child(3).diff-del { box-shadow: inset 3px 0 0 0 var(--color-del-fg); }
 
-/* Add-comment "+" button — shown in gutter on row hover. */
 .add-comment-btn {
   opacity: 0;
   position: absolute;
@@ -438,7 +434,6 @@ body {
  * unselectable, and WebKit needs -webkit-user-drag to treat it as a source. */
 .dnd-source { -webkit-user-drag: element; }
 
-/* Jump-to pulse animation. */
 .flash { animation: flash-pulse 1200ms ease-out; }
 @keyframes flash-pulse {
   0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent), 0 0 0 0 color-mix(in srgb, var(--color-accent) 35%, transparent); }

@@ -178,7 +178,6 @@ describe("toggleKindShown", () => {
     const next = { ...STUCK_HIDE_ALL, ...toggleKindShown(STUCK_HIDE_ALL, "hideComments") };
     expect(next.hideAll).toBe(false);
     expect(kindShown(next, "hideComments")).toBe(true);
-    // The other kinds were on underneath hideAll, so they come back too.
     expect(kindShown(next, "hideQuestions")).toBe(true);
   });
 

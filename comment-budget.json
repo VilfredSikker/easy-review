@@ -2286,47 +2286,42 @@
   },
   "desktop-ui/src/App.svelte": {
     "comment": {
-      "count": 43
+      "count": 39
     }
   },
   "desktop-ui/src/app.css": {
     "comment": {
-      "count": 74
+      "count": 69
     }
   },
   "desktop-ui/src/lib/activityTimeline.ts": {
     "comment": {
-      "count": 28
+      "count": 27
     }
   },
   "desktop-ui/src/lib/aiReviewAgents.ts": {
     "comment": {
-      "count": 14
-    }
-  },
-  "desktop-ui/src/lib/anchoredMenu.test.ts": {
-    "comment": {
-      "count": 2
+      "count": 7
     }
   },
   "desktop-ui/src/lib/anchoredMenu.ts": {
     "comment": {
-      "count": 8
+      "count": 7
     }
   },
   "desktop-ui/src/lib/annotationActions.ts": {
     "comment": {
-      "count": 28
+      "count": 25
     }
   },
   "desktop-ui/src/lib/annotationCounts.ts": {
     "comment": {
-      "count": 7
+      "count": 6
     }
   },
   "desktop-ui/src/lib/annotationDraftCache.ts": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/appUpdate.ts": {
@@ -2351,7 +2346,7 @@
   },
   "desktop-ui/src/lib/browserPayload.ts": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "desktop-ui/src/lib/checkCounts.ts": {
@@ -2361,12 +2356,12 @@
   },
   "desktop-ui/src/lib/checklist.test.ts": {
     "comment": {
-      "count": 6
+      "count": 2
     }
   },
   "desktop-ui/src/lib/checklist.ts": {
     "comment": {
-      "count": 15
+      "count": 12
     }
   },
   "desktop-ui/src/lib/clipboard.ts": {
@@ -2386,12 +2381,12 @@
   },
   "desktop-ui/src/lib/commandPaletteKeys.ts": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/commandPaletteMenus.ts": {
     "comment": {
-      "count": 18
+      "count": 14
     }
   },
   "desktop-ui/src/lib/commandPaletteModel.test.ts": {
@@ -2401,12 +2396,12 @@
   },
   "desktop-ui/src/lib/commandPaletteModel.ts": {
     "comment": {
-      "count": 13
+      "count": 9
     }
   },
   "desktop-ui/src/lib/commandPaletteView.ts": {
     "comment": {
-      "count": 24
+      "count": 17
     }
   },
   "desktop-ui/src/lib/commentAutoPull.ts": {
@@ -2416,12 +2411,12 @@
   },
   "desktop-ui/src/lib/commentVisibility.test.ts": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/commentVisibility.ts": {
     "comment": {
-      "count": 35
+      "count": 31
     }
   },
   "desktop-ui/src/lib/commitAfterPaint.ts": {
@@ -2431,7 +2426,7 @@
   },
   "desktop-ui/src/lib/commitColors.ts": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "desktop-ui/src/lib/components/AnnotationComposer.svelte": {
@@ -3114,49 +3109,39 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/composerPlacement.test.ts": {
-    "comment": {
-      "count": 18
-    }
-  },
   "desktop-ui/src/lib/composerPlacement.ts": {
     "comment": {
-      "count": 36
+      "count": 33
     }
   },
   "desktop-ui/src/lib/contextIdentity.ts": {
     "comment": {
-      "count": 9
-    }
-  },
-  "desktop-ui/src/lib/diffAnnotations.test.ts": {
-    "comment": {
-      "count": 18
+      "count": 8
     }
   },
   "desktop-ui/src/lib/diffAnnotations.ts": {
     "comment": {
-      "count": 49
+      "count": 44
     }
   },
   "desktop-ui/src/lib/diffContrast.test.ts": {
     "comment": {
-      "count": 11
+      "count": 7
     }
   },
   "desktop-ui/src/lib/diffContrast.ts": {
     "comment": {
-      "count": 41
+      "count": 36
     }
   },
   "desktop-ui/src/lib/diffRenderModel.test.ts": {
     "comment": {
-      "count": 34
+      "count": 8
     }
   },
   "desktop-ui/src/lib/diffRenderModel.ts": {
     "comment": {
-      "count": 101
+      "count": 77
     }
   },
   "desktop-ui/src/lib/diffToolbarModel.ts": {
@@ -3169,19 +3154,14 @@
       "count": 1
     }
   },
-  "desktop-ui/src/lib/documentAnchors.test.ts": {
-    "comment": {
-      "count": 7
-    }
-  },
   "desktop-ui/src/lib/documentAnchors.ts": {
     "comment": {
-      "count": 29
+      "count": 27
     }
   },
   "desktop-ui/src/lib/documentPreview.ts": {
     "comment": {
-      "count": 20
+      "count": 19
     }
   },
   "desktop-ui/src/lib/documentPreviewCache.ts": {
@@ -3189,14 +3169,9 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/documentSideLayout.test.ts": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/documentSideLayout.ts": {
     "comment": {
-      "count": 16
+      "count": 14
     }
   },
   "desktop-ui/src/lib/documentSideView.svelte.ts": {
@@ -3206,7 +3181,7 @@
   },
   "desktop-ui/src/lib/dom.ts": {
     "comment": {
-      "count": 23
+      "count": 20
     }
   },
   "desktop-ui/src/lib/dragSlop.ts": {
@@ -3221,17 +3196,17 @@
   },
   "desktop-ui/src/lib/exportOptions.ts": {
     "comment": {
-      "count": 37
+      "count": 35
     }
   },
   "desktop-ui/src/lib/extToLang.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/fileRiskQueue.test.ts": {
     "comment": {
-      "count": 4
+      "count": 2
     }
   },
   "desktop-ui/src/lib/fileRiskQueue.ts": {
@@ -3251,12 +3226,12 @@
   },
   "desktop-ui/src/lib/fileTreeModel.ts": {
     "comment": {
-      "count": 6
+      "count": 4
     }
   },
   "desktop-ui/src/lib/filterSuggestions.ts": {
     "comment": {
-      "count": 12
+      "count": 11
     }
   },
   "desktop-ui/src/lib/findingReplies.ts": {
@@ -3266,7 +3241,7 @@
   },
   "desktop-ui/src/lib/highlightCache.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/highlightClient.ts": {
@@ -3281,32 +3256,32 @@
   },
   "desktop-ui/src/lib/highlightPlan.ts": {
     "comment": {
-      "count": 18
+      "count": 5
     }
   },
   "desktop-ui/src/lib/highlightWorker.ts": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/hunkCache.ts": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "desktop-ui/src/lib/hunkLoader.ts": {
     "comment": {
-      "count": 11
+      "count": 10
     }
   },
   "desktop-ui/src/lib/imagePreview.ts": {
     "comment": {
-      "count": 22
+      "count": 21
     }
   },
   "desktop-ui/src/lib/immutableSet.ts": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "desktop-ui/src/lib/inboxCategories.test.ts": {
@@ -3324,14 +3299,9 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/inboxThreads.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/inboxThreads.ts": {
     "comment": {
-      "count": 27
+      "count": 25
     }
   },
   "desktop-ui/src/lib/ipcAllowlist.test.ts": {
@@ -3349,24 +3319,14 @@
       "count": 6
     }
   },
-  "desktop-ui/src/lib/lineWrap.test.ts": {
-    "comment": {
-      "count": 7
-    }
-  },
   "desktop-ui/src/lib/lineWrap.ts": {
     "comment": {
-      "count": 46
-    }
-  },
-  "desktop-ui/src/lib/listReorder.test.ts": {
-    "comment": {
-      "count": 2
+      "count": 42
     }
   },
   "desktop-ui/src/lib/listReorder.ts": {
     "comment": {
-      "count": 10
+      "count": 7
     }
   },
   "desktop-ui/src/lib/liveIndicator.ts": {
@@ -4406,7 +4366,7 @@
   },
   "desktop-ui/src/main.ts": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "scripts/comments-check.sh": {

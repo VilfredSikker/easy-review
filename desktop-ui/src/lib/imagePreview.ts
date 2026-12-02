@@ -124,7 +124,6 @@ export class ImagePreviewCache {
 
 export interface ImagePane { label: string; src: string; note: string }
 
-/** The panes a ready image shows, Before then After. */
 export function imagePanes(
   { before, after }: Extract<ImagePreviewState, { status: 'ready' }>,
   status: FileView['status'],

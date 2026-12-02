@@ -82,13 +82,10 @@ export function lineInThreadAnchorRange(
   return line >= start && line <= hi;
 }
 
-/** Minimal Ai subset used by the helpers. */
 type AiInput = Pick<Ai, "threads" | "findings">;
 
-/** An `AiInput` plus the resolved rows the snapshot carries in their own array. */
 export type AiWithResolved = AiInput & { resolved_findings?: FlatFinding[] };
 
-/** Which findings the viewer has asked to see. */
 export type FindingView = {
   showResolved: boolean;
   minTrust: Confidence;
@@ -167,7 +164,6 @@ function lineNum(line: Line): number | null {
   return line.new_num ?? line.old_num;
 }
 
-/** Non-cryptographic deterministic string hash (djb2). */
 function hashStr(s: string): number {
   let h = 5381;
   for (let i = 0; i < s.length; i++) {
@@ -400,7 +396,6 @@ export function findingsForSplitRow(
   return out;
 }
 
-/** Apply CommentVisibility + findingThreadIds gates to a per-hunk thread list. */
 function visibleThreads(
   threads: ThreadView[],
   findingThreadIds: Set<string>,
