@@ -21,7 +21,6 @@ use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::app_records::SidebarOwner;
 
-/// `wire`'s PR card and stack at the version its PR section was published at.
 pub fn pr(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, Resource), ErError> {
     let entry = listed(desktop, wire)?;
     let (version, pr) = match published(desktop, &entry) {
@@ -35,8 +34,6 @@ pub fn pr(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, Res
     Ok((version, Resource::Pr(Box::new(pr))))
 }
 
-/// The version `pr(key)` answers at, for the relay. Zero while nothing
-/// loaded or failed.
 pub fn published_version(desktop: &DesktopState, entry: &TabEntry) -> u64 {
     match published(desktop, entry) {
         Published::Content(content) => pr_version(&content),
@@ -69,18 +66,15 @@ pub fn status_version(desktop: &DesktopState, remote: &str, number: u64, stored:
     }
 }
 
-/// `remote`'s PR `number` as the owner keys its status.
 fn status_key_of(remote: &str, number: u64) -> Option<(String, String, u64)> {
     let (owner, repo) = remote.split_once('/')?;
     Some((owner.to_string(), repo.to_string(), number))
 }
 
-/// Whether a status fetch of `remote`'s PR `number` is running.
 fn fetching(desktop: &DesktopState, remote: &str, number: u64) -> bool {
     status_key_of(remote, number).is_some_and(|key| desktop.app_owner.status_fetching(&key))
 }
 
-/// Every status a fetch has started for, as `pr_status` keys.
 pub fn fetched_keys(desktop: &DesktopState) -> Vec<ResourceKey> {
     desktop
         .app_owner
@@ -93,9 +87,6 @@ pub fn fetched_keys(desktop: &DesktopState) -> Vec<ResourceKey> {
         .collect()
 }
 
-/// The `(owner, repo, number)` whose status `key`'s card shows: the tab's own
-/// PR, or the PR the cache lists for its branch. None while the tab's
-/// content has not loaded.
 pub fn status_key(desktop: &DesktopState, key: TabKey) -> Option<(String, String, u64)> {
     let tabs = desktop.service.registry().tabs_view();
     let entry = tabs.tabs.iter().find(|entry| entry.key == key)?;
@@ -104,7 +95,6 @@ pub fn status_key(desktop: &DesktopState, key: TabKey) -> Option<(String, String
     super::github_status_key::resolve_github_status_key_for(&content.tab.identity(), &cache)
 }
 
-/// [`status_key`] of the registry's active tab.
 pub fn active_status_key(desktop: &DesktopState) -> Option<(String, String, u64)> {
     let active = desktop.service.registry().tabs_view().active?;
     status_key(desktop, active)
@@ -116,7 +106,6 @@ fn kick_status(desktop: &DesktopState, owner: String, repo: String, number: u64)
         .kick_github_status_refresh(owner, repo, number);
 }
 
-/// Applies `command` when it is a PR card command.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     match command {
         Command::RefreshStack { tab } => Routed::Applied(refresh_stack(desktop, tab)),
@@ -125,8 +114,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     }
 }
 
-/// Reads the tab's stack again and answers `pr(tab)` at the version the
-/// lookup published.
 fn refresh_stack(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ack, ErError> {
     let key = resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     let (_, tab) = content_routes::keyed_content(desktop, key, None).map_err(refused)?;

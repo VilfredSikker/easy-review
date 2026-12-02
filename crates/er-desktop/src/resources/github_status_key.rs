@@ -5,8 +5,6 @@ use std::collections::HashMap;
 
 use er_service::app_records::sidebar::PrInfo;
 
-/// [`resolve_github_status_key`] over a tab's identity, which the desktop
-/// reads from the tab's published content.
 pub fn resolve_github_status_key_for(
     tab: &er_service::front_end::tab_identity::TabIdentity<'_>,
     pr_cache: &HashMap<String, Vec<PrInfo>>,

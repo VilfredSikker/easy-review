@@ -1,5 +1,3 @@
-//! The three resource commands.
-
 use er_protocol::{Ack, Command, ErError, Resource, ResourceKey, ResourceVersion, Versioned};
 use tauri::State;
 
@@ -88,7 +86,6 @@ where
         })?
 }
 
-/// Quits after an uninstall that asked for it, and reports what failed.
 fn finish_uninstall(
     app_handle: &tauri::AppHandle,
     result: er_service::front_end::uninstall::UninstallResult,

@@ -1,6 +1,3 @@
-//! Desktop inbox preferences: which event kinds appear in the sidebar, and
-//! which fire OS notifications.
-
 use super::desktop_settings::ConfigHubFieldDto;
 use super::ErConfig;
 use serde::{Deserialize, Serialize};
@@ -9,7 +6,6 @@ const fn default_true() -> bool {
     true
 }
 
-/// One row in Settings → Inbox / Inbox notifications.
 pub struct InboxKindMeta {
     pub key: &'static str,
     pub label: &'static str,
@@ -167,7 +163,6 @@ inbox_kind_toggles!(
     ai_triage_failed,
 );
 
-/// `[inbox]` section — desktop sidebar inbox and OS notifications.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InboxConfig {

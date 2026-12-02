@@ -34,7 +34,6 @@ impl TickWake {
     }
 }
 
-/// Starts the tick on its own thread, one tick per `interval` or per wake.
 pub fn spawn(desktop: DesktopState, interval: Duration) -> TickWake {
     let (tx, wakes) = mpsc::channel();
     // Unnamed, like every thread that reaches the storage root: a test's
@@ -44,7 +43,6 @@ pub fn spawn(desktop: DesktopState, interval: Duration) -> TickWake {
             Ok(()) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        // A burst of wakes runs one tick.
         while wakes.try_recv().is_ok() {}
         run(&desktop);
     });
@@ -78,8 +76,6 @@ pub fn run(desktop: &DesktopState) {
     desktop.app_owner.publish();
 }
 
-/// The active tab's repository and base branch, as its loaded content holds
-/// them; none until the active tab has loaded.
 fn warm_target(desktop: &DesktopState) -> Option<(String, String)> {
     let tabs = desktop.service.registry().tabs_view();
     let active = tabs.active_entry()?;
