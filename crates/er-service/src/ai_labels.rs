@@ -3,8 +3,6 @@
 
 use er_engine::config::ErConfig;
 
-/// The default selection as a front end labels it: provider and model by
-/// their display names, then the effort.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiLabels {
     /// `provider / model · effort`, or the agent's name with no provider.

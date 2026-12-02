@@ -42,7 +42,6 @@ pub struct WorkspaceDeps {
     /// The app's task host. A review flow reads it to see the host tasks
     /// that write into its bucket (#764).
     tasks: Option<crate::tasks::TaskHost>,
-    /// The browser annotations' write lock per bucket.
     ui_locks: crate::ui_annotations::BucketLocks,
 }
 
@@ -60,33 +59,26 @@ impl WorkspaceDeps {
         }
     }
 
-    /// Shares the app's task host with the actors built from this, so their
-    /// flows see the host's tasks.
     #[must_use]
     pub fn with_tasks(mut self, tasks: crate::tasks::TaskHost) -> Self {
         self.tasks = Some(tasks);
         self
     }
 
-    /// The task host these deps share, when one was given.
     pub fn tasks(&self) -> Option<&crate::tasks::TaskHost> {
         self.tasks.as_ref()
     }
 
-    /// Shares the service's one app registry with the actors built from this.
     #[must_use]
     pub fn with_app_registry(mut self, registry: Arc<crate::app_registry::AppRegistry>) -> Self {
         self.app_registry = Some(registry);
         self
     }
 
-    /// The app registry, when the service gave one.
     pub fn app_registry(&self) -> Option<&Arc<crate::app_registry::AppRegistry>> {
         self.app_registry.as_ref()
     }
 
-    /// Sends the workspace's agent jobs to `jobs` instead of the actor's own
-    /// sink. Tests record submissions with this.
     #[must_use]
     pub fn with_jobs(mut self, jobs: Arc<dyn JobSink>) -> Self {
         self.jobs = Some(jobs);
@@ -231,9 +223,6 @@ fn run(
     }
 }
 
-/// Publishes what a flow call changed: the flow section with a new revision
-/// and `WorkflowChanged` per changed bucket, then `PanelRunChanged` per new
-/// panel record.
 fn apply_flows(
     state: &mut WorkspaceState,
     jobs: &JobHost,
@@ -277,8 +266,6 @@ fn spawn_fetch(
     });
 }
 
-/// Runs one command's blocking work off the actor thread and sends the typed
-/// result back.
 pub(crate) fn spawn_effect<R: Into<Effected>>(
     tx: &Sender<ActorMsg>,
     reply: ReplySender,
@@ -293,7 +280,6 @@ pub(crate) fn spawn_effect<R: Into<Effected>>(
     });
 }
 
-/// Answers a tab command whose key this actor has not loaded.
 pub(crate) fn refuse_unknown_tab(reply: ReplySender) {
     let _ = reply.send(Err(WorkspaceError::Failed(
         "no loaded tab has that key".into(),
@@ -338,7 +324,6 @@ fn spawn_load(
     });
 }
 
-/// The input that reloads loaded content as it is, in `mode`.
 pub(crate) fn reload_input(content: &TabContent, mode: DiffMode) -> LoadInput {
     let mut tab = content.tab.clone();
     tab.mode = mode;
@@ -453,7 +438,6 @@ fn spawn_bucket_write(
     });
 }
 
-/// Answers a command whose view has moved on, without running its effect.
 fn refuse_stale(reply: ReplySender) {
     let _ = reply.send(Err(WorkspaceError::Failed(
         "the workspace moved to another target before the write".into(),
@@ -1351,8 +1335,6 @@ fn handle_command(
     }
 }
 
-/// Applies an effect result on the actor thread, publishes the new view, and
-/// tells subscribers and the caller.
 fn apply(
     state: &mut WorkspaceState,
     result: Result<Effected, WorkspaceError>,
@@ -1423,7 +1405,6 @@ pub(crate) fn publish(view: &RwLock<Arc<WorkspaceView>>, state: &WorkspaceState)
     }
 }
 
-/// Sends one event to every subscriber, dropping those whose receiver is gone.
 pub(crate) fn broadcast(subscribers: &Mutex<Vec<Sender<Event>>>, event: Event) {
     if let Ok(mut subscribers) = subscribers.lock() {
         subscribers.retain(|sender| sender.send(event.clone()).is_ok());

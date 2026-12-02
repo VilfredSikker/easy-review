@@ -46,7 +46,6 @@ use crate::workspace::LiveReviewFlow;
 #[path = "flow_driver_tests/mod.rs"]
 mod driver_tests;
 
-/// What one flow call changed, sent to the actor to publish.
 pub(crate) struct FlowsUpdate {
     pub(crate) flows: Vec<LiveReviewFlow>,
     /// Panel runs whose `panel-run.json` appeared since the last update, as
@@ -54,11 +53,9 @@ pub(crate) struct FlowsUpdate {
     pub(crate) panel_runs: Vec<(String, String)>,
 }
 
-/// The actor's handle on its flows.
 #[derive(Clone)]
 pub(crate) struct FlowRunner {
     shared: Arc<Mutex<Flows>>,
-    /// Set while an advance is queued and has not yet started.
     advance_pending: Arc<AtomicBool>,
     tx: Sender<ActorMsg>,
 }
@@ -264,21 +261,15 @@ fn resume_plan(er_dir: &str, flow: &ReviewFlow) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The completion error the driver keeps a cancelled row on.
 const CANCELLED_BEFORE_LAUNCH: &str = "cancelled before launch";
 
-/// A stage task the host launched and has not handed back.
 struct StageTask {
     kind: String,
     target: BackgroundTaskTarget,
     run: Arc<er_agent::agent_run::AgentRunHandle>,
-    /// Stopped while it still waited for its agent slot.
     cancelled: bool,
 }
 
-/// The service's [`ReviewFlowHost`]. It holds the settings and the view the
-/// latest command carried, the bucket leases, the stage tasks it launched and
-/// the actor's arena runs.
 struct ServiceFlowHost {
     deps: WorkspaceDeps,
     sink: Arc<dyn JobSink>,
@@ -287,12 +278,10 @@ struct ServiceFlowHost {
     config: Arc<ErConfig>,
     effort: Option<String>,
     view: Result<ReviewFlowInputs, String>,
-    /// Set for the length of one acceptance.
     acceptance: Option<AcceptanceDiff>,
     leases: HashMap<String, er_store::LeaseGuard>,
     next_lease: u64,
     tasks: HashMap<String, StageTask>,
-    /// Filled by each stage's worker when its job and commit are done.
     finished: Arc<Mutex<HashMap<String, StageCompletion>>>,
     panel_runs_seen: HashSet<(String, String)>,
     /// The app's task host, whose tasks write into the same buckets.
@@ -306,7 +295,6 @@ impl ServiceFlowHost {
         self.view = context.view;
     }
 
-    /// A start reviews the view it carried, so that view names its bucket.
     fn started_bucket(&self) -> Reply {
         let er_dir = self
             .view
@@ -346,7 +334,6 @@ impl ServiceFlowHost {
         Ok(())
     }
 
-    /// A flow's frozen settings with today's concurrency limits.
     fn with_live_limits(&self, mut captured: ErConfig) -> ErConfig {
         let live = &self.config.ai_hub;
         captured.ai_hub.max_concurrent_reviews = live.max_concurrent_reviews;
@@ -355,7 +342,6 @@ impl ServiceFlowHost {
         captured
     }
 
-    /// Each flow's panel run whose record has appeared since the last look.
     fn new_panel_runs(&mut self, flows: &ReviewFlows) -> Vec<(String, String)> {
         let store = er_engine::store_registry::store();
         let mut fresh = Vec::new();
@@ -410,8 +396,6 @@ impl ReviewFlowHost for ServiceFlowHost {
         self.view.clone().map_err(|reason| anyhow!(reason))
     }
 
-    /// The fresh diff the acceptance carried, when the desktop fetched it
-    /// for this target.
     fn current_review_diff(&self, target: &BackgroundTaskTarget) -> Result<String> {
         match &self.acceptance {
             Some(current) if current.target == *target => {

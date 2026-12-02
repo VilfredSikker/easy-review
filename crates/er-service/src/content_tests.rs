@@ -1,8 +1,3 @@
-//! Tab content: a load publishes the sections, a write patches every tab on
-//! its bucket, a tick shares the sections, a key the actor never loaded is
-//! refused before any effect, and a patch from a stale load is refused with
-//! nothing moved.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -68,8 +63,6 @@ fn actor_over(git: Arc<FakeGit>) -> WorkspaceHandle {
     spawn(WorkspaceDeps::new(Ports { git, github }))
 }
 
-/// A plain tab on `repo` with a saved base, so a load reads the checkout's
-/// branch and the diff and nothing else.
 fn working_tab(repo: &str) -> TabDescriptor {
     TabDescriptor {
         kind: TabKind::Working,
@@ -95,7 +88,6 @@ fn load(handle: &WorkspaceHandle, key: TabKey, repo: &str) -> anyhow::Result<Rep
     )?)
 }
 
-/// A plain refresh of `key`.
 pub(crate) fn refresh(key: TabKey) -> Command {
     Command::RefreshDiff {
         key,
@@ -104,8 +96,6 @@ pub(crate) fn refresh(key: TabKey) -> Command {
     }
 }
 
-/// Runs `test` with a storage root every effect thread sees, and a repo dir
-/// under it.
 fn with_root(test: impl FnOnce(&str) -> anyhow::Result<()>) -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let repo = dir.path().join("repo");
@@ -120,8 +110,6 @@ fn content_of(view: &WorkspaceView, key: TabKey) -> anyhow::Result<Arc<crate::Ta
         .ok_or_else(|| anyhow::anyhow!("no content under {key:?}"))
 }
 
-/// A load that ran on the actor thread would trip the guard there, and the
-/// reply would never arrive.
 #[test]
 fn a_loaded_tab_publishes_its_diff_and_context() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -309,8 +297,6 @@ fn a_tab_command_for_a_key_never_loaded_is_refused_before_any_effect() -> anyhow
     })
 }
 
-/// A full load drops the marks whose file left the diff or changed since it
-/// was marked, and saves the marks that are left.
 #[test]
 fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -349,8 +335,6 @@ fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()>
     })
 }
 
-/// Loading, refreshing and closing a tab read the diff and the sidecars; none
-/// of them may submit an agent job.
 #[test]
 fn a_tab_load_submits_no_job() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -375,9 +359,6 @@ fn a_tab_load_submits_no_job() -> anyhow::Result<()> {
     })
 }
 
-/// The PR the header detected seeds a tab that has none, so entering the PR
-/// diff fetches that PR's refs before `enter_pr_diff`.
-/// A tab that already has a PR keeps its own.
 #[test]
 fn a_mode_switch_seeds_the_detected_pr_only_onto_a_tab_without_one() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -440,7 +421,6 @@ fn a_mode_switch_seeds_the_detected_pr_only_onto_a_tab_without_one() -> anyhow::
     })
 }
 
-/// A diff of `lines` changed lines, a hundred to a file.
 fn large_diff(lines: usize) -> String {
     let mut raw = String::new();
     for file in 0..lines.div_ceil(100) {
@@ -469,8 +449,6 @@ fn median(
     Ok(samples[runs / 2])
 }
 
-/// Times a tab load and a reviewed mark through the actor over a 5,000-line
-/// diff, against the same effects called directly with the same ports.
 #[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_content_routes_stay_within_the_latency_budget() -> anyhow::Result<()> {
@@ -599,8 +577,6 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
     })
 }
 
-/// A load or parse that started before the tab moved must not overwrite what
-/// landed meanwhile: the patch is refused, and no section or revision moves.
 #[test]
 fn a_patch_from_before_the_tab_moved_is_refused_with_nothing_moved() -> anyhow::Result<()> {
     let mut state = WorkspaceState::new();
@@ -659,9 +635,6 @@ fn a_patch_from_before_the_tab_moved_is_refused_with_nothing_moved() -> anyhow::
     Ok(())
 }
 
-/// A tab closed while its first load is still running: the drop reaches the
-/// actor first, and the load that lands after it must not bring the closed
-/// tab's content back.
 #[test]
 fn a_first_load_landing_after_its_tab_closed_is_refused() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -686,9 +659,6 @@ fn a_first_load_landing_after_its_tab_closed_is_refused() -> anyhow::Result<()> 
     })
 }
 
-/// A drop of a key that never loaded changes no view: it moves no revision,
-/// and a later first load for the key is still refused. A drop of a loaded
-/// key does move it.
 #[test]
 fn a_drop_of_a_key_that_never_loaded_moves_no_version() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -712,9 +682,6 @@ fn a_drop_of_a_key_that_never_loaded_moves_no_version() -> anyhow::Result<()> {
     })
 }
 
-/// A tab closed before its workspace actor started: the drop reached no
-/// actor, so only the app registry's list can tell the late load belongs to
-/// a closed tab.
 #[test]
 fn a_load_for_a_key_the_registry_no_longer_lists_is_refused() -> anyhow::Result<()> {
     use crate::app_registry::{AppCommand, AppRegistry};
@@ -755,9 +722,6 @@ fn a_load_for_a_key_the_registry_no_longer_lists_is_refused() -> anyhow::Result<
     })
 }
 
-/// The workspace remembers a bounded number of closed keys, the newest ones,
-/// however many tabs open and close; a load landing after the newest close
-/// is still refused.
 #[test]
 fn the_closed_keys_stay_bounded_after_ten_thousand_closes() {
     let mut state = WorkspaceState::new();
@@ -795,9 +759,6 @@ fn the_closed_keys_stay_bounded_after_ten_thousand_closes() {
     );
 }
 
-/// `diff(tab)` lists the newest file first when the view sorts by mtime, by
-/// the mtimes the load stamped, and keeps each file's index in the diff, which
-/// the file commands name.
 #[test]
 fn the_diff_resource_keeps_the_mtime_order() {
     let file = |path: &str| er_engine::git::DiffFile {
@@ -837,9 +798,6 @@ fn the_diff_resource_keeps_the_mtime_order() {
     assert_eq!(listed(false), named(in_diff));
 }
 
-/// `diff(tab)` names the PR head its diff was built from on any PR tab, which
-/// the stale mark compares with the newest head, and the head on screen only
-/// while the view shows the PR's own head, which the merge pins to.
 #[test]
 fn the_diff_resource_names_both_pr_heads() {
     let pr_tab = |mode: DiffMode, remote: bool| {
@@ -865,18 +823,15 @@ fn the_diff_resource_names_both_pr_heads() {
     );
     assert_eq!(heads(&pr_tab(DiffMode::PrDiff, false)), both, "PR Diff");
     assert_eq!(heads(&pr_tab(DiffMode::Branch, true)), both, "a remote PR");
-    // The local branch view shows the working tree, which no PR head names.
     let local = (Some("built-head".to_string()), None);
     assert_eq!(heads(&pr_tab(DiffMode::Branch, false)), local, "local view");
 
-    // A tab with no PR has no PR head, whatever its section holds.
     let mut plain = loaded_tab("/repo");
     plain.pr.head_oid = Some("built-head".to_string());
     let plain = crate::content::TabContent::from_loaded(TabKey::next(), *plain, 1);
     assert_eq!(heads(&plain), (None, None), "a plain tab");
 }
 
-/// A write to any one section `diff(tab)` reads raises its version.
 #[test]
 fn each_section_the_diff_reads_raises_its_version() {
     use crate::content::TabContent;
@@ -897,7 +852,6 @@ fn each_section_the_diff_reads_raises_its_version() {
     }
 }
 
-/// Staged just after a commit, a run and an ask read the last commit.
 #[test]
 fn a_run_on_staged_after_a_commit_reads_the_last_commit() -> anyhow::Result<()> {
     let mut state = WorkspaceState::new();

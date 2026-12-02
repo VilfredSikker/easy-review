@@ -41,10 +41,8 @@ use crate::settings::{spawn_settings, SettingsHandle};
 use crate::tasks::{TaskHooks, TaskHost};
 use crate::workspace::WorkspaceView;
 
-/// What a posted command answers on, once.
 pub type ReplyReceiver = Receiver<Result<Reply, WorkspaceError>>;
 
-/// The actors one process has started, and its one registry.
 pub struct ServiceHost {
     deps: WorkspaceDeps,
     registry: Arc<AppRegistry>,
@@ -127,13 +125,10 @@ impl ServiceHost {
         self
     }
 
-    /// The ports every actor reads through, for a front end's own reads that
-    /// no command covers, such as the TUI's start-up PR probe.
     pub fn ports(&self) -> &Ports {
         self.deps.ports()
     }
 
-    /// The deps every actor is built with, for a read that needs no actor.
     pub fn deps(&self) -> &WorkspaceDeps {
         &self.deps
     }
@@ -144,8 +139,6 @@ impl ServiceHost {
         &self.registry
     }
 
-    /// The actor for a workspace key, started on first use. Two tabs on one
-    /// repo share it.
     pub fn handle_for(&self, workspace_key: &str) -> WorkspaceHandle {
         lock(&self.handles)
             .entry(workspace_key.to_string())
@@ -159,8 +152,6 @@ impl ServiceHost {
             .clone()
     }
 
-    /// Sends `command` to the actor for `workspace_key` and answers at once
-    /// with the receiver its reply lands on.
     pub fn post(&self, workspace_key: &str, command: Command) -> ReplyReceiver {
         self.handle_for(workspace_key).send(command)
     }
@@ -179,8 +170,6 @@ impl ServiceHost {
         lock(&self.handles).get(workspace_key).cloned()
     }
 
-    /// Sends `command` to the actor for `workspace_key` when it is up,
-    /// without waiting for the reply. Answers whether it was sent.
     pub fn post_if_started(&self, workspace_key: &str, command: Command) -> bool {
         self.started(workspace_key)
             .map(|handle| drop(handle.send(command)))
@@ -246,8 +235,6 @@ impl ServiceHost {
         true
     }
 
-    /// Loads `key` on `tab`'s actor and waits for its bounded reply, unless
-    /// a load of it is already on its way. Answers whether this call loaded.
     pub fn load_and_wait(&self, key: TabKey, tab: &TabDescriptor) -> bool {
         self.claim_load(key)
             && self
@@ -262,7 +249,6 @@ impl ServiceHost {
             .is_some_and(|view| view.tab(key).is_some() || view.load_errors.contains_key(&key))
     }
 
-    /// Claims `key`'s load for the reply bound; false when it is claimed.
     pub fn claim_load(&self, key: TabKey) -> bool {
         let mut asked = lock(&self.load_requests);
         asked.retain(|_, at| at.elapsed() < REPLY_TIMEOUT);
@@ -292,12 +278,10 @@ impl ServiceHost {
         self.settings.get().cloned()
     }
 
-    /// How many workspace actors this host has started.
     pub fn actor_count(&self) -> usize {
         lock(&self.handles).len()
     }
 
-    /// The app's one task host. Each row change sends `TasksChanged`.
     pub fn tasks(&self) -> &TaskHost {
         &self.tasks
     }
@@ -408,7 +392,6 @@ impl ServiceHost {
             .map_or_else(|| workspace_key.to_string(), |(key, _)| key)
     }
 
-    /// The actor whose published view holds `er_dir`'s flow, and that view.
     fn holder(&self, er_dir: &str) -> Option<(String, Arc<WorkspaceView>)> {
         lock(&self.handles).iter().find_map(|(key, handle)| {
             let view = handle.view();
@@ -469,8 +452,6 @@ fn send(events: &Mutex<Option<Sender<Event>>>, event: Event) {
     }
 }
 
-/// One thread per subscription, alive until the subscription ends or nothing
-/// reads `events`.
 fn forward(subscription: Receiver<Event>, events: Sender<Event>) {
     let _ = std::thread::Builder::new()
         .name("er-host-events".into())
@@ -528,8 +509,6 @@ mod tests {
         }
     }
 
-    /// Two tabs on one repo share one actor; a tab on another repo starts a
-    /// second. Nothing starts before its first use.
     #[test]
     fn two_tabs_on_one_repo_share_one_actor() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -548,8 +527,6 @@ mod tests {
         Ok(())
     }
 
-    /// A load for a key the host's registry does not list is refused at
-    /// dispatch, on every actor the host starts.
     #[test]
     fn a_load_for_an_unlisted_key_is_refused() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -579,9 +556,6 @@ mod tests {
         })
     }
 
-    /// The host's registry neither opens the saved tab list or open cache
-    /// nor writes either: both files stay as seeded through tab commands and
-    /// a prune.
     #[test]
     fn the_host_registry_reads_and_writes_no_app_record() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -655,8 +629,6 @@ mod tests {
         )
     }
 
-    /// The desktop's host saves its tab list, where the in-memory host of
-    /// the test above writes none.
     #[test]
     fn the_records_host_saves_the_tab_list() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -676,8 +648,6 @@ mod tests {
         })
     }
 
-    /// A publish of the records owner that moves a version reaches the
-    /// host's sender, so the desktop wakes on a sidebar write as on a view.
     #[test]
     fn a_records_publish_reaches_the_sender() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -695,8 +665,6 @@ mod tests {
         })
     }
 
-    /// A second load of one key inside the reply bound posts nothing, and
-    /// neither does a waited load: the first load's publish answers both.
     #[test]
     fn a_second_load_inside_its_window_posts_none() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -721,8 +689,6 @@ mod tests {
         })
     }
 
-    /// Every actor's events and the registry's reach the one sender, so a
-    /// front end's loop can wake on either.
     #[test]
     fn actor_and_registry_events_reach_the_sender() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
