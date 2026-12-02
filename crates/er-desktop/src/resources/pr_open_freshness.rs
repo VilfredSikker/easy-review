@@ -52,7 +52,6 @@ pub(crate) fn freshness_from_pr_info(pr: &PrInfo, diff_head_oid: Option<&str>) -
     }
 }
 
-/// The open hint an inbox PR open takes from its cached PR.
 pub(super) fn open_hint(pr: &PrInfo) -> PrOpenHint {
     PrOpenHint {
         base_ref: pr.base_ref.clone(),

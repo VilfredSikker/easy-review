@@ -31,7 +31,6 @@ pub fn file_preview(
     document(desktop, &entry, path, context).map(|preview| (0, Resource::FilePreview(preview)))
 }
 
-/// Both sides of the image at `path` in `wire`'s view, as `file_preview`.
 pub fn image_preview(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -42,7 +41,6 @@ pub fn image_preview(
     image(desktop, &entry, path, context).map(|preview| (0, Resource::ImagePreview(preview)))
 }
 
-/// Every path `wire`'s diff holds, in whichever view it shows.
 pub fn diff_paths(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -117,7 +115,6 @@ pub fn image(
     })
 }
 
-/// Captures a read in the tab's view, when it is still the one at `context`.
 fn captured<T>(
     desktop: &DesktopState,
     entry: &TabEntry,
@@ -143,7 +140,6 @@ fn captured<T>(
     capture(&source, status.map(|f| f.status.clone())).map_err(failed)
 }
 
-/// Refuses a read whose view moved while the file was read.
 fn unmoved(
     desktop: &DesktopState,
     entry: &TabEntry,

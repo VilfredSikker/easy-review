@@ -76,7 +76,6 @@ pub fn review_json(
     Ok((0, Resource::ReviewJson(ReviewJson { json })))
 }
 
-/// The one revision a bucket with a review holds; none without one.
 pub fn review_revisions(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,

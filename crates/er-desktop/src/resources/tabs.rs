@@ -1,9 +1,3 @@
-//! The tab commands, the opens and each tab's `view`.
-//!
-//! A command names its tab by the wire key, looked up in the registry's
-//! published list, and a browser command acts on the registry's active tab.
-//! Every body takes `DesktopState`.
-
 use er_protocol::{
     Ack, BrowserLayout as WireLayout, BrowserView, Command, ErError, ErErrorKind, Resource,
     ResourceChanged, ResourceKey, ResourceVersion, TabView,
@@ -19,7 +13,6 @@ use crate::browser_webview::{webview_step, TabWebviews};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState};
 
-/// Applies `command` when it is a tab command or an open.
 pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) -> Routed {
     let applied = match command {
         Command::NewTab => tab_open::service_new_tab(desktop)
@@ -123,21 +116,17 @@ pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) ->
     Routed::Applied(applied)
 }
 
-/// Closes the tab and drops its content. The `Ack` names the closed tab's
-/// view too, which the prune empties.
 fn close(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ack, ErError> {
     let key = resolve(desktop, wire)?;
     content_routes::close_key(desktop, key).map_err(refused)?;
     Ok(tabs_moved(desktop, None))
 }
 
-/// Runs an open; the `Ack` names the tab it left active.
 fn open(desktop: &DesktopState, run: impl FnOnce() -> Result<(), String>) -> Result<Ack, ErError> {
     run().map_err(refused)?;
     Ok(opened(desktop))
 }
 
-/// The `Ack` of an open: `tabs`, and the tab it left active as created.
 pub(super) fn opened(desktop: &DesktopState) -> Ack {
     let active = desktop.service.registry().tabs_view().active;
     tabs_moved(desktop, active.map(|key| wire_tab_key(key).0.to_string()))
@@ -164,7 +153,6 @@ fn refused(message: String) -> ErError {
     }
 }
 
-/// The registry's active tab and its position, which the webviews are keyed by.
 fn active_tab(desktop: &DesktopState) -> Result<(TabKey, usize), ErError> {
     let view = desktop.service.registry().tabs_view();
     view.active
@@ -237,7 +225,6 @@ fn view_moved(key: TabKey, version: u64) -> Ack {
     }
 }
 
-/// One listed tab's view at the tick its browser state was last written.
 pub fn view(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, Resource), ErError> {
     let key = resolve(desktop, wire)?;
     let view = desktop.view.lock().map_err(|e| refused(e.to_string()))?;
