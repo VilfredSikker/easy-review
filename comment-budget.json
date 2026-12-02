@@ -211,7 +211,7 @@
   },
   "crates/er-desktop/src/resources/commands.rs": {
     "comment": {
-      "count": 13
+      "count": 10
     }
   },
   "crates/er-desktop/src/resources/content_routes.rs": {
