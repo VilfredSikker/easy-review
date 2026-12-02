@@ -1,9 +1,4 @@
 {
-  "crates/er-agent/src/agent_slots.rs": {
-    "comment": {
-      "count": 1
-    }
-  },
   "crates/er-core/src/accepted_findings.rs": {
     "comment": {
       "count": 6
@@ -21,7 +16,7 @@
   },
   "crates/er-core/src/commit.rs": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "crates/er-core/src/experts.rs": {
@@ -1256,7 +1251,7 @@
   },
   "crates/er-git/src/snapshot.rs": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "crates/er-git/src/status.rs": {
@@ -1271,7 +1266,7 @@
   },
   "crates/er-mcp/tests/ports.rs": {
     "comment": {
-      "count": 25
+      "count": 21
     }
   },
   "crates/er-service/src/actor.rs": {
@@ -1841,17 +1836,17 @@
   },
   "crates/er-store/src/snapshot.rs": {
     "comment": {
-      "count": 22
+      "count": 17
     }
   },
   "crates/er-store/src/store.rs": {
     "comment": {
-      "count": 9
+      "count": 6
     }
   },
   "crates/er-store/src/tree.rs": {
     "comment": {
-      "count": 13
+      "count": 12
     }
   },
   "crates/er-tui/src/golden.rs": {
