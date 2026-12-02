@@ -34,7 +34,6 @@ fn optional(value: &Value, case: &Value) -> Option<usize> {
     (!value.is_null()).then(|| index(value, case))
 }
 
-/// A move as the fixture writes it.
 fn encoded(movement: FileMove) -> Value {
     match movement {
         FileMove::Stay => serde_json::json!(["stay"]),

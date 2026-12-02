@@ -40,8 +40,6 @@ pub struct HostWriteDiagram {
     pub custom_prompt: Option<String>,
 }
 
-/// Give a file-writing kind its staging directory and re-point its prompt
-/// there. Kinds whose output is stdout only keep the prompt as it is.
 pub fn staging_for(
     kind: &str,
     prompt: String,
@@ -58,7 +56,6 @@ pub fn staging_for(
     Ok((staging, prompt))
 }
 
-/// One accepted stage task, as the host hands it over.
 pub struct StageJobRequest<'a> {
     pub kind: &'a str,
     pub command_name: &'a str,
@@ -76,7 +73,6 @@ pub struct StageJobRequest<'a> {
     pub selection: &'a AiSelection,
 }
 
-/// A stage job whose argv passed every launch check, ready to run.
 pub struct StageJob {
     kind: String,
     command_name: Arc<str>,
@@ -292,8 +288,6 @@ impl StageJob {
         })
     }
 
-    /// Whether the provider streams JSON, which decides how its stdout lines
-    /// read in a log.
     pub fn is_stream_json(&self) -> bool {
         self.is_stream_json
     }
@@ -591,8 +585,6 @@ impl StageJob {
     }
 }
 
-/// How a background task kind maps to the runner's job kind. `general` is a
-/// review; `importance` and `diagram:<kind>` have no runner variant yet.
 pub(crate) fn background_job_kind(kind: &str) -> er_agent::job::JobKind {
     match kind {
         "" | "review" | "general" => er_agent::job::JobKind::Review,
@@ -990,8 +982,6 @@ mod tests {
 
     const DIFF: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
 
-    /// Records each spec and plays the agent: it writes `outputs` into the
-    /// job's staging directory and answers a clean exit.
     struct RecordingSink {
         specs: Mutex<Vec<JobSpec>>,
         outputs: Vec<(&'static str, String)>,
@@ -1079,8 +1069,6 @@ mod tests {
         ]
     }
 
-    /// A review job reaches the sink as one spec aimed
-    /// at its staging directory, and what it staged is committed to the bucket.
     #[test]
     fn a_stage_job_runs_through_the_sink_and_commits_without_the_app() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1147,8 +1135,6 @@ mod tests {
         });
     }
 
-    /// A host-written diagram runs read-only: Claude gets the read-only tool
-    /// list and no write tool, whichever host launched it.
     #[test]
     fn a_host_written_diagram_reaches_the_sink_read_only() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1182,8 +1168,6 @@ mod tests {
                 outputs: Vec::new(),
             };
 
-            // The fake prints no diagram, so the host write fails; the spec
-            // the sink saw is what this test reads.
             let _ = job.run(&sink, limits(), AgentRunHandle::new(), None);
 
             let specs = sink.specs.lock().unwrap();

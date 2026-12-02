@@ -9,8 +9,6 @@ use crate::config::{FileKindRepoConfig, RiskRules};
 use crate::filter::{apply_filter_with_kinds, FilterRule};
 use crate::git::DiffFile;
 
-/// What a file list is filtered by: the view's filter, search and toggle,
-/// plus the rule data the filter reads beside the diff.
 pub struct FileListView<'a> {
     pub rules: &'a [FilterRule],
     /// The loaded review, which `risk:` rules read.
@@ -20,7 +18,6 @@ pub struct FileListView<'a> {
     /// The search query, already lowercased; empty for no search.
     pub search_lower: &'a str,
     pub unreviewed_only: bool,
-    /// The tab's reviewed marks, by path.
     pub reviewed: &'a HashMap<String, String>,
 }
 
@@ -36,7 +33,6 @@ impl FileListView<'_> {
     }
 }
 
-/// The listed files with their index in `files`, in diff order.
 pub fn visible_files<'f>(
     files: impl IntoIterator<Item = &'f DiffFile>,
     view: &FileListView<'_>,
@@ -110,8 +106,6 @@ mod tests {
         }
     }
 
-    /// Each step narrows what the one before it kept, and the indices stay
-    /// those of the full list.
     #[test]
     fn the_filter_then_the_search_then_the_toggle_narrow_the_list() {
         let files = [

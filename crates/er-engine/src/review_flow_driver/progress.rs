@@ -1,5 +1,3 @@
-//! Retained review-flow task metadata and incremental arena progress updates.
-
 use super::{ReviewFlowContext, ReviewFlowHost};
 use crate::ai::flow_providers::FlowProvider;
 use crate::ai::review_flow::{
@@ -456,7 +454,6 @@ mod tests {
     use crate::task_target::BackgroundTaskTarget;
     use std::collections::{HashMap, HashSet};
 
-    /// The bucket's lease, as a host takes it before it builds a context.
     fn lease(bucket: &str) -> (ReviewFlowLease, er_store::LeaseGuard) {
         let scope = er_store::Scope::dir(bucket).unwrap();
         let guard = crate::store_registry::store()

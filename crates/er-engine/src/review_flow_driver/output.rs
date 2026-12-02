@@ -1,5 +1,3 @@
-//! Archive and validate the producer sidecars owned by one review flow.
-
 use anyhow::{bail, Context, Result};
 use er_store::{
     Artifact, ArtifactKey, ArtifactStore, BackupSnapshot, ExpertId, Loaded, RelPath, Scope,
@@ -55,7 +53,6 @@ enum OutputKey {
     Expert(ArtifactKey<ExpertReview>),
 }
 
-/// Whether the destination holds output, and whether that output is usable.
 struct OutputState {
     present: bool,
     well_formed: bool,
@@ -290,17 +287,14 @@ fn validate_run_key(run_key: &str) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// A producer output written the way the host stores it.
     fn output<T: er_store::Artifact<Slot = ()>>(dir: &Path, value: &T) {
         crate::test_support::write_sidecar(dir, value);
     }
 
-    /// A producer output for a kind that has a slot.
     fn output_slot<T: er_store::Artifact>(dir: &Path, slot: T::Slot, value: &T) {
         crate::test_support::write_sidecar_slot(dir, slot, value);
     }
 
-    /// A file outside the bucket, which the symlink tests point at.
     fn raw_output(path: &Path, value: &impl serde::Serialize) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
