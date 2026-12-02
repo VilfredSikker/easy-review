@@ -20,10 +20,8 @@ use crate::handle::{ActorMsg, ReplySender, WorkspaceError};
 use crate::protocol::{Event, Reply};
 use crate::workspace::{WorkspaceState, WorkspaceView};
 
-/// What a reload read, for the actor to apply.
 pub(crate) struct Reloaded {
     key: TabKey,
-    /// The AI revision the read started from.
     since: u64,
     /// `None` when the sidecars had not moved.
     ai: Option<ReloadedAi>,
@@ -138,7 +136,6 @@ impl SidecarReloads {
     }
 }
 
-/// The loaded tabs that read the sidecars in `er_dir`.
 pub(crate) fn readers(state: &WorkspaceState, er_dir: &str) -> Vec<Arc<TabContent>> {
     state
         .view()

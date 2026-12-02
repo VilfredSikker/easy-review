@@ -1,5 +1,3 @@
-//! Runs and flow commands through the host.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
@@ -51,7 +49,6 @@ fn gated_ports(closed: Arc<AtomicBool>) -> Ports {
     }
 }
 
-/// A working tab on `repo`, listed and loaded on `host`.
 fn loaded(host: &ServiceHost, repo: &str) -> anyhow::Result<(TabKey, Arc<TabContent>)> {
     let tab = TabDescriptor {
         kind: TabKind::Working,
@@ -97,8 +94,6 @@ fn with_repo(
     })
 }
 
-/// A review whose planning waits on git answers the caller within one
-/// render tick, still planning; the plan finishes once git answers.
 #[test]
 fn planning_that_reads_git_does_not_hold_the_caller() -> anyhow::Result<()> {
     with_repo(|dir, repo| {
@@ -133,8 +128,6 @@ fn planning_that_reads_git_does_not_hold_the_caller() -> anyhow::Result<()> {
     })
 }
 
-/// A question added on the tab lands in the bucket file the agent of a
-/// questions run, planned through the host, is told to read.
 #[test]
 fn a_questions_run_points_the_agent_at_the_new_question() -> anyhow::Result<()> {
     with_repo(|dir, repo| {
@@ -193,8 +186,6 @@ fn a_questions_run_points_the_agent_at_the_new_question() -> anyhow::Result<()> 
     })
 }
 
-/// A control for a bucket the tab no longer shows is refused before it
-/// reaches the actor, as the desktop's flow controls are.
 #[test]
 fn a_control_for_a_moved_bucket_is_refused() -> anyhow::Result<()> {
     with_repo(|dir, repo| {
@@ -213,8 +204,6 @@ fn a_control_for_a_moved_bucket_is_refused() -> anyhow::Result<()> {
     })
 }
 
-/// An acceptance goes to the actor whose view holds the flow, even from a
-/// tab of another project; a control goes to the tab's own actor.
 #[test]
 fn an_acceptance_goes_to_the_actor_holding_the_flow() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -249,9 +238,6 @@ fn an_acceptance_goes_to_the_actor_holding_the_flow() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Runs `request` on a loaded tab with the gated agent, and answers the task
-/// kinds listed for the tab's bucket and whether the bucket holds the
-/// prepared diff.
 fn lens_run(request: RunRequest) -> anyhow::Result<(Vec<String>, bool)> {
     let mut seen = (Vec::new(), false);
     with_repo(|dir, repo| {
@@ -277,7 +263,6 @@ fn lens_run(request: RunRequest) -> anyhow::Result<(Vec<String>, bool)> {
     Ok(seen)
 }
 
-/// Professor queues the professor lens on a prepared diff.
 #[test]
 fn a_professor_run_queues_the_professor_lens() -> anyhow::Result<()> {
     let (kinds, prepared) = lens_run(RunRequest::Professor)?;
@@ -286,7 +271,6 @@ fn a_professor_run_queues_the_professor_lens() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Triage queues the triage lens on a prepared diff.
 #[test]
 fn a_triage_run_queues_the_triage_lens() -> anyhow::Result<()> {
     let (kinds, prepared) = lens_run(RunRequest::Triage)?;
@@ -295,8 +279,6 @@ fn a_triage_run_queues_the_triage_lens() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Professor refuses History, and both lenses refuse a remote tab, each
-/// with its message and with no task queued.
 #[test]
 fn the_lenses_refuse_what_the_app_refuses() -> anyhow::Result<()> {
     with_repo(|dir, repo| {
@@ -342,9 +324,6 @@ fn the_lenses_refuse_what_the_app_refuses() -> anyhow::Result<()> {
     })
 }
 
-/// An acceptance sent through `flow` from another project's tab reaches the
-/// actor whose view holds the flow: that actor is held, so no answer comes,
-/// where the tab's own actor would answer at once.
 #[test]
 fn a_flow_acceptance_reaches_the_actor_holding_the_flow() -> anyhow::Result<()> {
     with_repo(|dir, repo| {

@@ -13,7 +13,6 @@ use er_protocol as wire;
 
 use crate::settings::{SettingsCommand, SettingsView};
 
-/// The `settings` resource: the page's rows and AI defaults from `view`.
 pub fn settings_resource(view: &SettingsView) -> wire::Settings {
     let hub = &view.hub;
     wire::Settings {

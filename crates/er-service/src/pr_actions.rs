@@ -13,7 +13,6 @@ use crate::app_records::sidebar::GithubStatusRecord;
 use crate::handle::WorkspaceError;
 use crate::protocol::{PrRef, Reply};
 
-/// A branch action as the merge box sends it.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PrActionRequest {
@@ -71,8 +70,6 @@ pub fn still_shown(pr: &PrRef, owner: &str, repo: &str, number: u64) -> Result<(
     ))
 }
 
-/// The effect of `Command::RunGithubPrAction`. A refusal or a failed call
-/// answers its text as it is.
 pub(crate) fn run(
     deps: &WorkspaceDeps,
     pr: &PrRef,
@@ -101,7 +98,6 @@ fn perform(
     perform_with(github, action, owner, repo, number, cached, &run)
 }
 
-/// [`perform`] with the call that runs a `PrAction` handed in.
 fn perform_with(
     github: &dyn GitHub,
     action: &PrActionRequest,
