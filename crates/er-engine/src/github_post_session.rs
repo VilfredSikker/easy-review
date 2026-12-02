@@ -21,7 +21,7 @@ use crate::github_post::{
     GitHubPostRequest, GitHubPostTarget, InFlightGuard, PendingGitHubPost, PostedGitHubComment,
     PrPostTarget, RETRY_TOO_EARLY, UNKNOWN_RETRY_NOT_BEFORE_SECS,
 };
-use crate::sync::chrono_now;
+use er_core::clock::now_rfc3339;
 
 /// A comment the user just created, ready to become a GitHub request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,7 +175,7 @@ impl PostSession {
         self.pending.insert(
             request.client_id.clone(),
             PendingGitHubPost {
-                started_at: chrono_now(),
+                started_at: now_rfc3339(),
                 not_before_epoch: 0,
                 known_ids: HashSet::new(),
                 bodies: vec![request.body.clone()],
@@ -329,7 +329,7 @@ impl PostSession {
             comments_path,
             branch_diff_hash: input.branch_diff_hash,
             diff_hash: input.diff_hash,
-            started_at: chrono_now(),
+            started_at: now_rfc3339(),
             known_ids,
             location,
             _in_flight: guard,

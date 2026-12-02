@@ -8,13 +8,13 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use er_core::clock::now_rfc3339;
 use er_engine::ai::annotation_store;
 use er_engine::ai::{
     append_finding_response, compute_diff_hash, load_ai_state, ErNotes, ErQuestions, Finding,
     PrivateAnnotation, RiskLevel,
 };
 use er_engine::annotations::{LineAnchor, WrittenPayload};
-use er_engine::sync::chrono_now;
 
 /// Slim finding row for MCP / API consumers (merged review + experts + professor).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -506,7 +506,7 @@ fn reply_row(reply: &ThreadReply<'_>, rows: &[PrivateAnnotation]) -> Result<Priv
     };
     Ok(PrivateAnnotation {
         id: reply.id.clone(),
-        timestamp: chrono_now(),
+        timestamp: now_rfc3339(),
         file: place.file.clone(),
         hunk_index: place.hunk_index,
         line_start: place.anchor.line_start,

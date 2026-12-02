@@ -247,7 +247,7 @@ pub fn write_annotation(
             CommentType::GitHubComment => "c-",
         },
     );
-    let timestamp = crate::sync::chrono_now();
+    let timestamp = er_core::clock::now_rfc3339();
     let side = input.side.unwrap_or("RIGHT").to_string();
     let author = input
         .attribution

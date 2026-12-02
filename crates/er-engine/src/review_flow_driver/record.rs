@@ -39,7 +39,7 @@ impl ReviewFlows {
         let record = WorkflowRecord::new(
             kind,
             diff_hash,
-            crate::sync::chrono_now(),
+            er_core::clock::now_rfc3339(),
             holder,
             tasks,
             arena_run_id,

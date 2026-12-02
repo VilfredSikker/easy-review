@@ -1402,7 +1402,7 @@ diff --git a/src/b.rs b/src/b.rs
             comments_dir: comments_dir.to_string_lossy().into_owned(),
             ..pr_context(&private)
         };
-        let now = er_engine::sync::chrono_now();
+        let now = er_core::clock::now_rfc3339();
         // The comment the first attempt landed, as the retry lists it.
         let on_github: er_github::GitHubComment = serde_json::from_value(serde_json::json!({
             "id": 77, "body": "retry me", "path": "src/b.rs", "line": 2, "original_line": 2,

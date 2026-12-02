@@ -419,7 +419,7 @@ fn mark_run_failed(control: &ArenaRunControl) {
             RunStatus::Complete | RunStatus::Cancelled | RunStatus::Failed
         ) {
             run.status = RunStatus::Failed;
-            run.completed_at = Some(crate::sync::chrono_now());
+            run.completed_at = Some(er_core::clock::now_rfc3339());
             let _ = save_run(&paths, &run);
         }
     }

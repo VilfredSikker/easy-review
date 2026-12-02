@@ -28,7 +28,7 @@ pub struct DiscoveredModel {
 pub struct ModelCache {
     pub version: u32,
     pub command: Vec<String>,
-    /// RFC3339 UTC timestamp (same format as `sync::chrono_now`).
+    /// RFC3339 UTC timestamp (same format as `er_core::clock::now_rfc3339`).
     pub fetched_at: String,
     /// Unix seconds — authoritative for TTL checks (avoids a chrono dependency).
     #[serde(default)]
@@ -218,7 +218,7 @@ pub fn discover_and_cache(provider_id: &str, command: &[String]) -> Result<Vec<D
     let cache = ModelCache {
         version: CACHE_VERSION,
         command: command.to_vec(),
-        fetched_at: crate::sync::chrono_now(),
+        fetched_at: er_core::clock::now_rfc3339(),
         fetched_at_unix: now,
         models: models.clone(),
     };
@@ -315,7 +315,7 @@ mod tests {
             let cache = ModelCache {
                 version: 1,
                 command: cmd.clone(),
-                fetched_at: crate::sync::chrono_now(),
+                fetched_at: er_core::clock::now_rfc3339(),
                 fetched_at_unix: er_core::clock::now_epoch_secs(),
                 models: vec![DiscoveredModel {
                     id: "m1".into(),
