@@ -10,7 +10,6 @@ import type { ResourceStore } from "./resourceStore";
 
 export const TABS_KEY: ResourceKey = { kind: "tabs" };
 
-/** What the tab strip renders: the rows in strip order and the active row's `idx`. */
 export interface TabsView {
   tabs: TabSummary[];
   active: number;
@@ -21,14 +20,8 @@ function summaryKind(kind: TabKind): TabSummary["kind"] {
   return kind === "local_pr" ? "local_branch" : kind;
 }
 
-/** Whether a tab's diff is behind its PR or, on the active branch view, its base. */
 export type TabStaleness = (row: TabRow, isActive: boolean) => boolean;
 
-/**
- * The resource's rows as the strip renders them. The staleness comes from
- * `stale`, which compares the tab's `diff(tab)` with its PR list, found by
- * the row's `owner/repo`.
- */
 export function tabsFromResource(wire: Tabs, stale: TabStaleness = () => false): TabsView {
   const at = wire.active === null ? -1 : wire.tabs.findIndex((row) => row.key === wire.active);
   const active = Math.max(at, 0);
@@ -66,7 +59,6 @@ export function wireCommand(
   return tabCommand(command, a, keyAt) ?? openCommand(command, a);
 }
 
-/** The commands on an open tab: the strip's and the review browser's. */
 function tabCommand(command: string, a: Args, keyAt: (idx: number) => TabKey | null): Command | undefined {
   const key = (idx: unknown): TabKey => {
     const at = typeof idx === "number" ? keyAt(idx) : null;
@@ -99,7 +91,6 @@ function tabCommand(command: string, a: Args, keyAt: (idx: number) => TabKey | n
   }
 }
 
-/** The opens and the open-cache warm-ups. */
 function openCommand(command: string, a: Args): Command | null | undefined {
   const replace = a.replace === true;
   switch (command) {
@@ -147,11 +138,9 @@ function prefetchCommand(a: Args): Command | null {
 
 interface TabsAdapterDeps {
   store: Pick<ResourceStore, "get" | "show" | "send" | "whenAt">;
-  /** A tab's staleness. */
   stale?: TabStaleness;
 }
 
-/** The open tabs, read from the `tabs` resource. */
 export class TabsAdapter {
   constructor(private readonly deps: TabsAdapterDeps) {
     deps.store.show(TABS_KEY);
@@ -159,17 +148,14 @@ export class TabsAdapter {
 
   read(): TabsView {
     const held = this.held();
-    // Until the first fetch answers there are no rows to show.
     if (held === null) return { tabs: [], active: 0 };
     return tabsFromResource(held, this.deps.stale);
   }
 
-  /** Whether the first fetch has answered. */
   get loaded(): boolean {
     return this.held() !== null;
   }
 
-  /** The PR tabs in the strip and their `owner/repo`, whose stale mark reads their diff and PR list. */
   prRows(): { key: TabKey; remote: string }[] {
     return (this.held()?.tabs ?? []).flatMap((row) =>
       row.pr_number !== null && row.remote ? [{ key: row.key, remote: row.remote }] : [],
@@ -184,26 +170,19 @@ export class TabsAdapter {
     return this.read().active;
   }
 
-  /** The active row, as the strip highlights it. */
   get activeTab(): TabSummary | null {
     const view = this.read();
     return view.tabs.find((tab) => tab.is_active) ?? view.tabs[view.active] ?? null;
   }
 
-  /** The active tab's wire key; null before the first fetch. */
   get activeKey(): TabKey | null {
     return this.held()?.active ?? null;
   }
 
-  /** The wire key of the row at `idx` in the resource's order. */
   keyAt(idx: number): TabKey | null {
     return this.held()?.tabs[idx]?.key ?? null;
   }
 
-  /**
-   * A tab command or an open goes through `er_send` and resolves once every
-   * key its `Ack` names is held at that version; null for any other command.
-   */
   route(command: string, args: Args = {}): Promise<void> | null {
     let wire: Command | null | undefined;
     try {

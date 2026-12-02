@@ -38,9 +38,7 @@ class ReferenceHighlight {
   mode = $state<HighlightMode>("identifier");
   popoverOpen = $state(false);
   popoverAnchor = $state<{ x: number; y: number } | null>(null);
-  /** Cmd+F search bar visibility. */
   searchOpen = $state(false);
-  /** Index into the flat match list while navigating; −1 = no current match. */
   searchActiveIdx = $state(-1);
   /**
    * Bumped on every `openSearch()` call. The search bar focuses + selects its
@@ -49,7 +47,6 @@ class ReferenceHighlight {
    */
   searchFocusEpoch = $state(0);
 
-  /** Matching semantics for the active mode. */
   get matchOptions(): MatchOptions {
     if (this.mode === "query") {
       return {
@@ -115,7 +112,6 @@ class ReferenceHighlight {
     }
   }
 
-  /** Set the Cmd+F search query (empty string clears the highlight). */
   setQuery(q: string): void {
     this.identifier = q.length > 0 ? q : null;
     this.mode = "query";
@@ -146,7 +142,6 @@ class ReferenceHighlight {
     }
   }
 
-  /** Close the search bar AND clear the highlight (Esc does both). */
   closeSearch(): void {
     this.searchOpen = false;
     this.clear();

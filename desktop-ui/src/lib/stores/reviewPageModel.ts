@@ -17,12 +17,10 @@ export interface SetModeArgs {
 
 type ModeView = Pick<PageView, "mode" | "tour" | "features" | "github" | "pr"> & DetectView;
 
-/** The main views that show a review page; every other main view replaces it. */
 export function isReviewMainView(view: MainViewMode): boolean {
   return view === "overview" || view === "diff";
 }
 
-/** The page on screen, or null while a non-review main view (Settings, Export…) is up. */
 export function currentReviewPage(
   view: MainViewMode,
   mode: PageView["mode"] | undefined,
@@ -118,7 +116,6 @@ export class ReviewPageMemory {
   }
 }
 
-/** How a review page's component sits in the shell: on screen, kept but hidden, or unmounted. */
 export type ReviewLayer = "shown" | "hidden" | "absent";
 
 export interface ReviewLayers {

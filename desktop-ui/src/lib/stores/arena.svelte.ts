@@ -66,12 +66,9 @@ class ArenaStore {
   runningOpen = $state(false);
   runningMinimized = $state(false);
   overlayOpen = $state(false);
-  /** Live run tracked for progress modal + pill. */
   liveRunId = $state<string | null>(null);
   liveRuns = $state<LiveRunEntry[]>([]);
-  /** Per-run poll state when batching multiple agent arenas. */
   liveRunStates = $state<Record<string, LiveRunState>>({});
-  /** Run shown in results overlay (may be historical). */
   overlayRunId = $state<string | null>(null);
   /** Flow overlays accept through the bucket-bound flow command. */
   flowAcceptanceOrigin = $state<FlowAcceptanceOrigin | null>(null);
@@ -82,9 +79,7 @@ class ArenaStore {
   layoutMode = $state<"bracket" | "matrix" | "funnel">("matrix");
   /** Matrix round; null follows the last round of whichever run is open. */
   matrixRound = $state<number | null>(null);
-  /** Findings the reviewer chose to leave out of the import, per run. */
   importExcluded = $state<Record<string, string[]>>({});
-  /** Rounds and survivors per run, filled as runs are loaded (see ArenaRunDigest). */
   digests = $state<Record<string, ArenaRunDigest>>({});
   private overlaySeq = 0;
   loading = $state(false);
@@ -114,7 +109,6 @@ class ArenaStore {
     return this.summaries.filter((s) => s.branch_ref === branch);
   }
 
-  /** Active arena runs across ALL tabs (tab-independent background runs). */
   get backgroundRuns(): ArenaRunSummary[] {
     return pageView.current?.background_arena_runs ?? [];
   }
@@ -298,7 +292,6 @@ class ArenaStore {
     }
   }
 
-  /** Import a completed single review into managed review.json and focus the Review tab filter. */
   private async importSingleReviewToTab(runId: string, snap: ArenaRunView) {
     const label = agentLabelFromSnapshot(snap);
     try {
@@ -624,7 +617,6 @@ class ArenaStore {
     this.importExcluded = { ...this.importExcluded, [runId]: next };
   }
 
-  /** The page's single import action: survivors minus what was left out. */
   async importSurvivors(snapshot: ArenaRunView): Promise<number> {
     const ids = importableFindings(snapshot.run, this.excludedFor(snapshot.run.id)).map((f) => f.id);
     if (ids.length === 0) return 0;
@@ -656,7 +648,6 @@ class ArenaStore {
     }
   }
 
-  /** Leave the arena for the diff, with the finding's file in view. */
   async openFileInDiff(path: string) {
     this.closeOverlay();
     app.setMainView("diff");
@@ -671,7 +662,6 @@ class ArenaStore {
     this.digests = { ...this.digests, [snap.run.id]: runDigest(snap) };
   }
 
-  /** Load a run once to learn its rounds and survivors, for summaries outside the page. */
   async loadDigest(runId: string): Promise<ArenaRunDigest | null> {
     const known = this.digests[runId];
     if (known) return known;
