@@ -110,6 +110,8 @@ fn content_of(view: &WorkspaceView, key: TabKey) -> anyhow::Result<Arc<crate::Ta
         .ok_or_else(|| anyhow::anyhow!("no content under {key:?}"))
 }
 
+/// A load that ran on the actor thread would trip the guard there, and the
+/// reply would never arrive.
 #[test]
 fn a_loaded_tab_publishes_its_diff_and_context() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -823,6 +825,7 @@ fn the_diff_resource_names_both_pr_heads() {
     );
     assert_eq!(heads(&pr_tab(DiffMode::PrDiff, false)), both, "PR Diff");
     assert_eq!(heads(&pr_tab(DiffMode::Branch, true)), both, "a remote PR");
+    // The local branch view shows the working tree, which no PR head names.
     let local = (Some("built-head".to_string()), None);
     assert_eq!(heads(&pr_tab(DiffMode::Branch, false)), local, "local view");
 

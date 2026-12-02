@@ -261,6 +261,7 @@ fn resume_plan(er_dir: &str, flow: &ReviewFlow) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The completion error the driver keeps a cancelled row on.
 const CANCELLED_BEFORE_LAUNCH: &str = "cancelled before launch";
 
 struct StageTask {
