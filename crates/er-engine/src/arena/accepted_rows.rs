@@ -69,7 +69,6 @@ const fn is_importable(f: &ArenaFinding, run: &ArenaRun) -> bool {
     }
 }
 
-/// Build the artifact rows for the selected findings, in the given order.
 pub fn accepted_finding_rows(
     run: &ArenaRun,
     ids: &[String],
@@ -95,7 +94,6 @@ pub fn accepted_finding_rows(
         .collect()
 }
 
-/// Mark the run's own record for the rows the artifact just took.
 pub fn mark_accepted(run: &mut ArenaRun, rows: &[AcceptedFinding], accepted_at: &str) {
     for row in rows {
         if let Some(finding) = run

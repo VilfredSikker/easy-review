@@ -21,7 +21,6 @@ use super::send::Routed;
 use crate::arena_service::ArenaTab;
 use crate::state::DesktopState;
 
-/// Applies `command` when it is a card ask.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let asked = match command {
         Command::AskAi {
@@ -96,7 +95,6 @@ fn jobs(desktop: &DesktopState) -> ResourceChanged {
     }
 }
 
-/// The tab an ask is made on, as er-service reads it.
 fn asked(tab: &ArenaTab) -> AskedTab {
     AskedTab {
         key: tab.entry.key,
@@ -106,8 +104,6 @@ fn asked(tab: &ArenaTab) -> AskedTab {
     }
 }
 
-/// The desktop's side of an ask: its ports, the settings view's config, the
-/// tabs' actors, the page's notice, and what moves when an answer lands.
 pub fn hooks(desktop: &DesktopState) -> AskHooks {
     let (sender, reader, teller, lander) = (
         desktop.clone(),
@@ -128,8 +124,6 @@ pub fn hooks(desktop: &DesktopState) -> AskHooks {
     }
 }
 
-/// Asks about a thread with `prompt`, or with the thread kind's own prompt
-/// when it is empty.
 pub fn ask(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
@@ -147,7 +141,6 @@ pub fn ask(
     .map_err(refused)
 }
 
-/// Has the AI rewrite a question or note as a self-contained one.
 pub fn elaborate(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
@@ -170,8 +163,6 @@ pub fn elaborate(
     .map_err(refused)
 }
 
-/// Has the AI check a finding, or the finding a thread was opened on, or
-/// else the thread itself.
 pub fn validate(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
@@ -183,9 +174,6 @@ pub fn validate(
     run::validate(&hooks(desktop), replies, &tab, thread_id, finding_id).map_err(refused)
 }
 
-/// Asks about a finding in its thread: the thread is found or created
-/// through the workspace, refused when the tab no longer shows `view`, and
-/// the ask answers in it. Answers the thread's root id.
 pub fn ask_on_finding(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
@@ -225,7 +213,6 @@ pub fn ask_on_finding(
     Ok(root_id)
 }
 
-/// A notice the page shows once.
 fn notify(desktop: &DesktopState, message: String) {
     let handle = desktop
         .tauri_app_handle

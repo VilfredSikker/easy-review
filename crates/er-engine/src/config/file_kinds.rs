@@ -53,7 +53,6 @@ impl PartialEq for FileKindRepoConfig {
 impl Eq for FileKindRepoConfig {}
 
 impl FileKindsConfig {
-    /// The overrides declared for `repo`, if there are any.
     pub fn repo(&self, repo: &str) -> Option<&FileKindRepoConfig> {
         self.items.get(repo)
     }

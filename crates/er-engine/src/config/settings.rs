@@ -1,5 +1,3 @@
-//! Settings field catalog split by scope (General / App / Terminal).
-
 use super::desktop_settings::ConfigHubFieldDto;
 use super::{ErConfig, MAX_CONCURRENT_REVIEWS_RANGE};
 
@@ -14,7 +12,6 @@ pub const THEME_OPTIONS: &[&str] = &[
     "contrast-light",
 ];
 
-/// Which settings surface a field belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SettingsScope {

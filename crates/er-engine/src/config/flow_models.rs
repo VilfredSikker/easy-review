@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// An exact provider/model pair allowed in a review-flow model group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewModelRef {
     pub provider_id: String,
