@@ -67,7 +67,6 @@
   const isVerificationPage = $derived(isReadOnlyVerification || run.config.run_kind === "review_flow");
   const readOnly = $derived(access.readOnly);
 
-  // The page always shows a detail; a stale pick from another run falls back to the first finding.
   const selectedId = $derived(
     run.findings.some((f) => f.id === pickedId) ? pickedId : run.findings[0]?.id ?? null,
   );

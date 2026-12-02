@@ -6,7 +6,6 @@
 
   interface Props {
     title: string;
-    /** Right-aligned beside the heading: a count, a scope or a hint. */
     aside?: Snippet;
     children: Snippet;
     id?: string;
@@ -14,7 +13,6 @@
      *  match here, like one on the title, shows every row. Rows match on their
      *  own text and need nothing here. */
     keywords?: string[];
-    /** Render the body without the card, for a section that lays out cards of its own. */
     bare?: boolean;
     danger?: boolean;
   }

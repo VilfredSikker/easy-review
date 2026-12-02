@@ -5,7 +5,6 @@
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "file-header" }> | null;
-    /** When true, hide the overlay (real file-header row is in viewport top band). */
     hidden?: boolean;
     previewPaths?: ReadonlySet<string>;
     sidePaths?: ReadonlySet<string>;

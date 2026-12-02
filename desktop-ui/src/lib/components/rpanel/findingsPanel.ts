@@ -10,13 +10,11 @@ export const SEVERITIES: readonly Severity[] = ["high", "med", "low"];
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, med: 1, low: 2 };
 
 export interface FindingsPanelView {
-  /** What the list draws, in draw order. */
   rows: FlatFinding[];
   /** Open findings per severity, before the gate and the tile filter: a tile
    *  counts what clicking it would show, not what is already shown. */
   counts: Record<Severity, number>;
   openCount: number;
-  /** Files carrying at least one open finding. */
   fileCount: number;
   resolvedCount: number;
   /** Open rows matching the tile filter that the gate holds back. Said out
@@ -69,7 +67,6 @@ export function findingsPanelView(
   };
 }
 
-/** Clicking the active tile again clears it, so a tile is its own off switch. */
 export function toggleSeverity(current: SeverityFilter, clicked: Severity): SeverityFilter {
   return current === clicked ? "all" : clicked;
 }
@@ -83,18 +80,15 @@ export function findingLens(finding: Pick<FlatFinding, "raised_by" | "lens_categ
   return finding.raised_by[finding.raised_by.length - 1] ?? "";
 }
 
-/** Truncate from the end with an ellipsis; file names lead with what differs. */
 export function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 2)}…` : text;
 }
 
-/** `name:line` for a row; a finding without a line names only the file. */
 export function findingLocation(name: string, line: number | null, max = 24): string {
   const shown = clip(name, max);
   return line === null ? shown : `${shown}:${line}`;
 }
 
-/** Arbiter rulings as one line: "2 dropped, 1 merged by arbiter", or null. */
 export function arbiterSummary(counts: {
   arbiter_dropped: number;
   arbiter_merged: number;
@@ -111,7 +105,6 @@ export function arbiterSummary(counts: {
 export interface ReviewerScope {
   open: FlatFinding[];
   resolved: FlatFinding[];
-  /** Reviewers the picker offers, in registry order. */
   labels: string[];
 }
 
