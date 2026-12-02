@@ -18,7 +18,6 @@ const config: StorybookConfig = {
       ...(viteConfig.server.fs.allow ?? [searchForWorkspaceRoot(fileURLToPath(new URL("..", import.meta.url)))]),
       realpathSync(new URL("../node_modules", import.meta.url)),
     ];
-    // Reuse the same $lib alias as the main Vite build.
     viteConfig.resolve = viteConfig.resolve ?? {};
     viteConfig.resolve.alias = {
       ...(viteConfig.resolve.alias ?? {}),
