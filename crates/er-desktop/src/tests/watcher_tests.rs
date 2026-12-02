@@ -257,7 +257,7 @@ fn the_watcher_target_is_chosen_from_the_registry() {
 /// change to the follower, which refreshes the content.
 #[test]
 fn the_watcher_takes_the_follower_target() {
-    let source = include_str!("../main.rs");
+    let source = include_str!("../watcher.rs");
     let start = source
         .find("fn run_active_branch_watcher(")
         .unwrap_or_else(|| panic!("no watcher"));
@@ -449,13 +449,13 @@ fn the_probe_target_is_chosen_from_the_registry() {
 /// The probe takes its target from the registry and the content.
 #[test]
 fn the_probe_never_reads_the_app() {
-    let source = include_str!("../main.rs");
+    let source = include_str!("../watcher.rs");
     let start = source
         .find("fn spawn_base_probe(")
         .unwrap_or_else(|| panic!("no probe"));
     let body = source.get(start..).unwrap_or_default();
     let body = body.split_once("\n}\n").map_or(body, |(body, _)| body);
-    assert!(body.contains("watcher::probe_target(&service)"));
+    assert!(body.contains("probe_target(&service)"));
     for app in ["App", "app_arc", "try_lock"] {
         assert!(!body.contains(app), "the probe reads {app}");
     }
