@@ -185,7 +185,7 @@ pub fn promote_to_note(
     };
     crate::ai::PrivateAnnotation {
         id: annotation_store::new_annotation_id("n-"),
-        timestamp: crate::sync::chrono_now(),
+        timestamp: er_core::clock::now_rfc3339(),
         file,
         hunk_index,
         line_start: source.line_start,

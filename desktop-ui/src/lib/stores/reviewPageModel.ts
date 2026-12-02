@@ -6,7 +6,7 @@
 
 import { detectedPrNumber, type DetectView } from "../sidebarReads";
 import type { PageView, FeatureFlagsView, TabSummary } from "../pageTypes";
-import type { MainViewMode } from "./app.svelte";
+import type { MainViewMode } from "$lib/viewMode";
 
 export type ReviewPage = "overview" | "tour" | "diff";
 

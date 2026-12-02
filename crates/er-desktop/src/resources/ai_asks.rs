@@ -17,7 +17,7 @@ use er_service::card_asks::{context, run, AskHooks, AskedTab};
 use er_service::Reply;
 
 use super::content_routes;
-use super::tabs::Routed;
+use super::send::Routed;
 use crate::arena_service::ArenaTab;
 use crate::state::DesktopState;
 

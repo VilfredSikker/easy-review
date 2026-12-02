@@ -20,25 +20,6 @@ pub fn shell_command(cwd: &str) -> CommandBuilder {
     cmd
 }
 
-/// Open `file_path` at `line_num` in the user's editor.
-pub fn open_editor_at(repo_root: &str, file_path: &Path, line_num: usize) -> anyhow::Result<()> {
-    use anyhow::Context;
-    let editor = std::env::var("EDITOR").unwrap_or_else(|_| "code".to_string());
-    let mut cmd = Command::new(&editor);
-    if editor.contains("code") || editor.contains("cursor") {
-        cmd.arg(repo_root)
-            .arg("-g")
-            .arg(format!("{}:{}", file_path.display(), line_num));
-    } else if editor.contains("zed") {
-        cmd.arg(repo_root)
-            .arg(format!("{}:{}", file_path.display(), line_num));
-    } else {
-        cmd.arg(format!("+{line_num}")).arg(file_path);
-    }
-    cmd.spawn().context("Failed to open editor")?;
-    Ok(())
-}
-
 /// Open `file_path` at `line_num` in VS Code.
 pub fn open_vscode_at(repo_root: &str, file_path: &Path, line_num: usize) -> anyhow::Result<()> {
     use anyhow::Context;

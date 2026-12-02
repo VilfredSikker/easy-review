@@ -41,7 +41,7 @@
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import OverviewView from "$lib/components/overview/OverviewView.svelte";
   import { showOverviewSection, type OverviewSection } from "$lib/components/overview/overviewNav";
-  import { isSecondaryTab, type SecondaryRightPanelTab } from "$lib/components/rpanel/rightPanelTabs";
+  import { isSecondaryTab, type SecondaryRightPanelTab } from "$lib/rightPanelTabs";
   import Terminal from "$lib/components/Terminal.svelte";
   import { terminal } from "$lib/stores/terminal.svelte";
   import { rightRail } from "$lib/stores/rightRail.svelte";

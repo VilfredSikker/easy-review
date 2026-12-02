@@ -172,7 +172,9 @@ fn launch(target: Target, editor: Editor) -> Result<OpenSource, ErError> {
     let (kind, target) = match target {
         Target::Local { root, file, line } => {
             match editor {
-                Editor::Default => crate::os_launch::open_editor_at(&root, &file, line),
+                Editor::Default => {
+                    er_service::front_end::os_launch::open_editor(&root, &file, line)
+                }
                 Editor::VsCode => crate::os_launch::open_vscode_at(&root, &file, line),
             }
             .map_err(failed)?;

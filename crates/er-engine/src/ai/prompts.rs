@@ -15,6 +15,7 @@ Up to **~10** file/range reads for **this** finding or thread only; **no global 
 use super::experts::{expert_by_id, expert_summary_focus, FindingCaps};
 use super::professor::PROFESSOR_SUMMARY_FOCUS;
 use super::triage::TRIAGE_SKILL;
+use crate::config::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 
 const FINDING_GATE_RULES: &str = "**Do not flag:** naming, formatting, style, import order, file moves without logic change, comment nits.\n**Gate:** \"Does this affect correctness, security, or reliability?\" — if no, skip.";
 
@@ -1023,13 +1024,6 @@ fn professor_output_section(output_dir: &str, scoped_overlay: Option<&str>) -> S
         professor_summary_focus = PROFESSOR_SUMMARY_FOCUS,
     )
 }
-
-/// Professor learning agent for local-managed app/TUI runs.
-/// Markers around the rules table in the agent's reply. The harness parses what
-/// is between them and writes the config itself: an agent that can write files
-/// can write anywhere, and this prompt carries a whole codebase.
-pub const IMPORTANCE_JSON_BEGIN: &str = "===IMPORTANCE_JSON_BEGIN===";
-pub const IMPORTANCE_JSON_END: &str = "===IMPORTANCE_JSON_END===";
 
 /// Background task kind for the risk-rules agent. The worker recognises its
 /// own reply by this kind and commits the table as the repo's `risk-rules`

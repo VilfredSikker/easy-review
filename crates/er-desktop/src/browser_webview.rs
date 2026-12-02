@@ -7,14 +7,13 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use er_protocol::ErError;
+use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState, ViewStateHandle};
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Url, WebviewUrl};
 
-use crate::direct::failed;
 use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
 
 pub const REVIEW_BROWSER_LABEL_PREFIX: &str = "review-browser";
@@ -414,6 +413,13 @@ pub fn on_tab_selected(
     browser_state.set_tab_annotate_mode(tab_idx, browser.annotate_mode);
     let (wv, newly_created) = ensure_tab_webview(app, browser_state, tab_idx, url)?;
     finish_browser_navigate(app, browser_state, tab_idx, &wv, url, newly_created)
+}
+
+fn failed(message: impl std::fmt::Display) -> ErError {
+    ErError {
+        kind: ErErrorKind::Internal,
+        message: message.to_string(),
+    }
 }
 
 /// Create or show a tab's review browser child webview and navigate to `url`.

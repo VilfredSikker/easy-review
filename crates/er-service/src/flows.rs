@@ -619,7 +619,7 @@ impl ReviewFlowHost for ServiceFlowHost {
         let paths = arena::ArenaPaths::for_run(Path::new(&control.er_dir), run_id);
         if let Ok(mut run) = arena::load_run(&paths) {
             run.status = RunStatus::Cancelled;
-            run.completed_at = Some(er_engine::sync::chrono_now());
+            run.completed_at = Some(er_core::clock::now_rfc3339());
             let _ = arena::save_run(&paths, &run);
         }
         Ok(())

@@ -14,7 +14,7 @@
   import CommentsTab from "./rpanel/CommentsTab.svelte";
   import DiagramsCard from "./DiagramsCard.svelte";
   import { useCommentAutoPull } from "./rpanel/commentAutoPull.svelte";
-  import { PRIMARY_TABS, isSecondaryTab, type PrimaryRightPanelTab } from "./rpanel/rightPanelTabs";
+  import { PRIMARY_TABS, isSecondaryTab, type PrimaryRightPanelTab } from "$lib/rightPanelTabs";
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
 
   interface Props {

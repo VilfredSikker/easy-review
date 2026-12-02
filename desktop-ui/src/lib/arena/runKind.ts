@@ -1,6 +1,6 @@
 import { agentCatalogEntry } from "$lib/arena/agents";
+import type { ArenaStartConfig } from "$lib/arena/types";
 import type { ArenaRunView } from "$lib/types/arena";
-import type { ArenaStartConfig } from "$lib/stores/arena.svelte";
 
 export function isArenaRunFromConfig(config: ArenaStartConfig | null): boolean {
   if (!config) return false;

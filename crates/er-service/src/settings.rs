@@ -24,12 +24,11 @@ use std::time::Duration;
 
 use er_engine::config::{
     adopt_config_from, apply_config_field, config_hub_view, config_pair_load_banner,
-    config_pair_load_failed, hub_edits, normalize_effort, overlay_discovered_models,
-    risk_rules_view, save_config_pair_to, AiSelection, ConfigFieldValue, ConfigHubView,
-    ConfigLoadError, ErConfig, ModelUpsert, ProviderUpsert, ReviewModelGroups, RiskFilesView,
-    RiskRuleTable, RiskRulesView,
+    config_pair_load_failed, hub_edits, normalize_effort, risk_rules_view, save_config_pair_to,
+    AiSelection, ConfigFieldValue, ConfigHubView, ConfigLoadError, ErConfig, ModelUpsert,
+    ProviderUpsert, ReviewModelGroups, RiskFilesView, RiskRuleTable, RiskRulesView,
 };
-use er_engine::model_discovery::DiscoveredModel;
+use er_engine::model_discovery::{overlay_discovered_models, DiscoveredModel};
 use er_engine::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
 
 use crate::actor::WorkspaceDeps;

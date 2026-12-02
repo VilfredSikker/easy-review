@@ -16,7 +16,7 @@ use er_service::{pr_resource, pr_version, resolve_tab_key, TabEntry};
 
 use super::content_routes;
 use super::diff::{listed, published, Published};
-use super::tabs::Routed;
+use super::send::Routed;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::app_records::SidebarOwner;

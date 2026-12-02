@@ -70,19 +70,21 @@ fn a_write_during_the_read_leaves_the_stamp_behind_it() -> anyhow::Result<()> {
     let bucket = dir.path().to_string_lossy().into_owned();
     std::fs::write(dir.path().join("questions.json"), "{}")?;
 
-    let (stamp, ()) = read_stamped(vec![bucket.clone()], |_| {
-        let later = std::time::SystemTime::now() + Duration::from_secs(60);
-        let path = Path::new(&bucket).join("questions.json");
-        let file = std::fs::File::options().write(true).open(path);
-        let stamped = file.and_then(|file| file.set_modified(later));
-        assert!(stamped.is_ok(), "{stamped:?}");
-    });
+    er_engine::storage::with_test_storage_root(dir.path().join("store"), || {
+        let (stamp, ()) = read_stamped(vec![bucket.clone()], |_| {
+            let later = std::time::SystemTime::now() + Duration::from_secs(60);
+            let path = Path::new(&bucket).join("questions.json");
+            let file = std::fs::File::options().write(true).open(path);
+            let stamped = file.and_then(|file| file.set_modified(later));
+            assert!(stamped.is_ok(), "{stamped:?}");
+        });
 
-    let (now, ()) = read_stamped(vec![bucket], |_| {});
-    assert!(
-        stamp.moved_to(&now),
-        "the stamp took the write the read missed"
-    );
+        let (now, ()) = read_stamped(vec![bucket], |_| {});
+        assert!(
+            stamp.moved_to(&now),
+            "the stamp took the write the read missed"
+        );
+    });
     Ok(())
 }
 

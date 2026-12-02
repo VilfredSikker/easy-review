@@ -81,7 +81,7 @@
   },
   "crates/er-desktop/src/browser_proxy.rs": {
     "comment": {
-      "count": 48
+      "count": 75
     }
   },
   "crates/er-desktop/src/browser_webview.rs": {
@@ -166,7 +166,7 @@
   },
   "crates/er-desktop/src/main.rs": {
     "comment": {
-      "count": 234
+      "count": 174
     }
   },
   "crates/er-desktop/src/main_webview_policy.rs": {
@@ -181,7 +181,7 @@
   },
   "crates/er-desktop/src/os_launch.rs": {
     "comment": {
-      "count": 13
+      "count": 12
     }
   },
   "crates/er-desktop/src/profile_log.rs": {
@@ -211,7 +211,7 @@
   },
   "crates/er-desktop/src/resources/commands.rs": {
     "comment": {
-      "count": 13
+      "count": 10
     }
   },
   "crates/er-desktop/src/resources/content_routes.rs": {
@@ -226,7 +226,7 @@
   },
   "crates/er-desktop/src/resources/flows.rs": {
     "comment": {
-      "count": 16
+      "count": 12
     }
   },
   "crates/er-desktop/src/resources/github_status_key.rs": {
@@ -311,7 +311,7 @@
   },
   "crates/er-desktop/src/resources/tabs.rs": {
     "comment": {
-      "count": 19
+      "count": 18
     }
   },
   "crates/er-desktop/src/resources/tick.rs": {
@@ -551,7 +551,7 @@
   },
   "crates/er-desktop/src/watcher.rs": {
     "comment": {
-      "count": 43
+      "count": 76
     }
   },
   "crates/er-desktop/src/window_placement.rs": {
@@ -676,7 +676,7 @@
   },
   "crates/er-engine/src/ai/prompts.rs": {
     "comment": {
-      "count": 181
+      "count": 177
     }
   },
   "crates/er-engine/src/ai/review.rs": {
@@ -841,7 +841,7 @@
   },
   "crates/er-engine/src/config/mod.rs": {
     "comment": {
-      "count": 399
+      "count": 396
     }
   },
   "crates/er-engine/src/config/provider_view.rs": {
@@ -851,7 +851,7 @@
   },
   "crates/er-engine/src/config/risk_rules.rs": {
     "comment": {
-      "count": 76
+      "count": 80
     }
   },
   "crates/er-engine/src/config/risk_settings.rs": {
@@ -1011,7 +1011,7 @@
   },
   "crates/er-engine/src/model_discovery.rs": {
     "comment": {
-      "count": 31
+      "count": 34
     }
   },
   "crates/er-engine/src/navigation.rs": {
@@ -1156,7 +1156,7 @@
   },
   "crates/er-engine/src/sync.rs": {
     "comment": {
-      "count": 130
+      "count": 114
     }
   },
   "crates/er-engine/src/tab_identity.rs": {
@@ -3024,16 +3024,6 @@
       "count": 6
     }
   },
-  "desktop-ui/src/lib/components/rpanel/rightPanelTabs.ts": {
-    "comment": {
-      "count": 19
-    }
-  },
-  "desktop-ui/src/lib/components/rpanel/risksPanel.ts": {
-    "comment": {
-      "count": 20
-    }
-  },
   "desktop-ui/src/lib/components/settings/AiProviderEditor.svelte": {
     "comment": {
       "count": 1
@@ -3261,7 +3251,7 @@
   },
   "desktop-ui/src/lib/components/ui/Pill.svelte": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/ui/SectionLabel.svelte": {
@@ -3739,9 +3729,19 @@
       "count": 17
     }
   },
+  "desktop-ui/src/lib/rightPanelTabs.ts": {
+    "comment": {
+      "count": 19
+    }
+  },
   "desktop-ui/src/lib/riskRequests.ts": {
     "comment": {
       "count": 6
+    }
+  },
+  "desktop-ui/src/lib/risksPanel.ts": {
+    "comment": {
+      "count": 20
     }
   },
   "desktop-ui/src/lib/rulerGeometry.ts": {
@@ -3911,12 +3911,12 @@
   },
   "desktop-ui/src/lib/stores/app.svelte.ts": {
     "comment": {
-      "count": 47
+      "count": 46
     }
   },
   "desktop-ui/src/lib/stores/arena.svelte.ts": {
     "comment": {
-      "count": 50
+      "count": 48
     }
   },
   "desktop-ui/src/lib/stores/arenaAdapter.test.ts": {

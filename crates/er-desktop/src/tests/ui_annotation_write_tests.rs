@@ -15,7 +15,7 @@ use super::annotation_write_tests::view;
 use super::annotations_resource_tests::branch_view_of_a_pr;
 use super::diff_command_tests::{send, with_tab};
 use super::diff_resource_tests::with_storage;
-use crate::resources::tabs::Routed;
+use crate::resources::send::Routed;
 use crate::resources::ui_annotation_writes;
 use crate::state::DesktopState;
 

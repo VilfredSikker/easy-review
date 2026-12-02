@@ -253,7 +253,7 @@ impl ReviewFlows {
         // live in their own artifact. The run's own record is saved after the
         // artifact, and a failed save rolls the artifact back so the two never
         // disagree.
-        let now = crate::sync::chrono_now();
+        let now = er_core::clock::now_rfc3339();
         let rows = accepted_finding_rows(&run, &finding_ids, &now);
         if rows.is_empty() {
             bail!("Selection contains a missing, dropped, or already accepted finding");

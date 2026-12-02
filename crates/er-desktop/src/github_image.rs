@@ -11,6 +11,8 @@ use std::io::Read as _;
 use std::sync::Arc;
 use std::time::Duration;
 
+use er_protocol::{ErError, ErErrorKind};
+
 use crate::state::{run_blocking, DesktopState};
 
 /// Larger attachments are screenshots of a whole screen at most; a cap keeps a
@@ -101,15 +103,22 @@ fn fetch(github: &dyn er_service::front_end::github::GitHub, url: &str) -> Resul
     ))
 }
 
+fn failed(message: impl std::fmt::Display) -> ErError {
+    ErError {
+        kind: ErErrorKind::Internal,
+        message: message.to_string(),
+    }
+}
+
 #[tauri::command]
 pub async fn fetch_github_image(
     url: String,
     state: tauri::State<'_, DesktopState>,
-) -> Result<String, er_protocol::ErError> {
+) -> Result<String, ErError> {
     let github = Arc::clone(&state.ports.github);
     run_blocking(move || fetch(&*github, &url))
         .await
-        .map_err(crate::direct::failed)
+        .map_err(failed)
 }
 
 #[cfg(test)]

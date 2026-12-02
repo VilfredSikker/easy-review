@@ -12,7 +12,7 @@ use er_service::front_end::arena::{
     AgentGroupStart, ArenaBatchStartParams, ArenaRunSummary, ArenaStartParams, ReviewerRef,
 };
 
-use super::tabs::Routed;
+use super::send::Routed;
 use crate::arena_service::{self, ArenaTab, Plan};
 use crate::state::DesktopState;
 

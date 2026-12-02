@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -217,15 +217,22 @@ fn spawn_diagnostics(
 
 fn sidecar_fs_diagnostics(root: &Path, deny: &[String]) -> anyhow::Result<Vec<Diagnostic>> {
     let mut by_file = BTreeMap::new();
+    let mut existing = BTreeSet::new();
     for rel in crate_sources(root)? {
         let source = std::fs::read_to_string(root.join(&rel))?;
         let file = rel.to_string_lossy().replace('\\', "/");
+        existing.insert(file.clone());
         let findings = sidecar_fs::findings(&source);
         if !findings.is_empty() {
             by_file.insert(file, findings);
         }
     }
-    Ok(sidecar_fs::evaluate(&by_file, deny, sidecar_fs::CODE))
+    Ok(sidecar_fs::evaluate(
+        &by_file,
+        &existing,
+        deny,
+        sidecar_fs::CODE,
+    ))
 }
 
 fn agent_spawn_diagnostics(root: &Path, os_launch: &[String]) -> anyhow::Result<Vec<Diagnostic>> {
@@ -611,6 +618,16 @@ allow = ["crates/x/src/a.rs"]
     fn every_desktop_command_passes_command_shape() {
         let root = workspace_root().expect("the workspace root");
         let diags = command_shape_diagnostics(&root).expect("the er-desktop sources");
+        let rendered: String = diags.iter().map(|d| d.rendered.as_str()).collect();
+        assert!(diags.is_empty(), "{rendered}");
+    }
+
+    #[test]
+    fn every_sidecar_fs_deny_entry_names_a_file_that_exists() {
+        let root = workspace_root().expect("the workspace root");
+        let config = gate_config(&root).expect("the lint-gate table");
+        let diags =
+            sidecar_fs_diagnostics(&root, &config.sidecar_fs_deny).expect("the crate sources");
         let rendered: String = diags.iter().map(|d| d.rendered.as_str()).collect();
         assert!(diags.is_empty(), "{rendered}");
     }
