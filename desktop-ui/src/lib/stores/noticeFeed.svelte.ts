@@ -6,7 +6,6 @@ const feed = new NoticeFeed((notice) =>
 );
 let unlisten: Promise<() => void> | null = null;
 
-/** Shows the backend's notices as toasts. */
 export function startNotices(): void {
   if (unlisten) return;
   unlisten = feed.listen();

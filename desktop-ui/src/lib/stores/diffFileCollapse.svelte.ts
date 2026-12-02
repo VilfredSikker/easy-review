@@ -1,7 +1,6 @@
 import { untrack } from "svelte";
 import { toggled, withAll, without } from "$lib/immutableSet";
 
-/** Per-file diff body collapse in the flat diff view (keyed by file path). */
 let collapsed = $state<ReadonlySet<string>>(new Set());
 /** Bumped on every mutation so derived models reliably re-run. */
 let revision = $state(0);

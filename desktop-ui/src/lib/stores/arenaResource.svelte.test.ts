@@ -26,7 +26,6 @@ void mock.module("./app.svelte", () => ({ app: { routeCmds: () => {} } }));
 const { followRunProgress } = await import("./arenaResource.svelte");
 const { jobsFixture } = await import("./arenaResourceFixture.svelte");
 
-/** Lets the effects the last write scheduled run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("followRunProgress", () => {

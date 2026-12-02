@@ -27,7 +27,6 @@ function ai(threads: ThreadView[], findings: FlatFinding[] = []): Ai {
   return { threads, findings, resolved_findings: [], dropped_findings: [] } as unknown as Ai;
 }
 
-/** A store whose sends and version waits resolve when the test says. */
 function harness(shown: Ai) {
   const sent: Command[] = [];
   let answer: (ack: Ack) => void = () => {};

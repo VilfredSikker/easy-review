@@ -4,7 +4,6 @@ import { SelectionAdapter } from "./selectionAdapter";
 
 const KEY = 7;
 
-/** Three shown files; `c.rs` is the only unreviewed one, and `a.rs` has two hunks. */
 function snapshot(): PageView {
   const file = (path: string, source_index: number, reviewed: boolean, hunks = 1) => ({
     path,
@@ -23,7 +22,6 @@ function adapter(opts: { drawsFromDiff?: boolean } = {}) {
     drawsFromDiff: () => opts.drawsFromDiff ?? true,
     shown: () => page.snap,
   });
-  /** Runs a command as `app.cmd` would, then shows the overlaid snapshot. */
   const run = (command: string, args: Record<string, unknown> = {}) => {
     const routed = selection.route(command, args);
     page.snap = selection.overlay(snapshot());

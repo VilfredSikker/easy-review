@@ -11,7 +11,6 @@ export { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath };
 export type BrowserLayout = "hidden" | "split" | "fullscreen";
 
 class BrowserStore {
-  /** Whether the browser pane is visible (split or fullscreen). */
   get open(): boolean {
     return this.layout !== "hidden";
   }
@@ -38,10 +37,8 @@ class BrowserStore {
     return browserView.read().show_tooltips;
   }
 
-  /** Annotation id to scroll into view in the right-panel card. */
   scrollToId = $state<string | null>(null);
 
-  /** Pin id to flash/highlight in the iframe overlay. */
   highlightPinId = $state<string | null>(null);
 
   /** Click intercepted by the page content-script, awaiting composer. */

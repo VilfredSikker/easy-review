@@ -3721,7 +3721,7 @@
   },
   "desktop-ui/src/lib/stores/aiAsks.ts": {
     "comment": {
-      "count": 12
+      "count": 11
     }
   },
   "desktop-ui/src/lib/stores/aiReviewFilter.svelte.ts": {
@@ -3731,72 +3731,57 @@
   },
   "desktop-ui/src/lib/stores/annotationDrafts.svelte.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/annotationReads.ts": {
-    "comment": {
-      "count": 7
-    }
-  },
-  "desktop-ui/src/lib/stores/annotationWrites.test.ts": {
     "comment": {
       "count": 1
     }
   },
   "desktop-ui/src/lib/stores/annotationWrites.ts": {
     "comment": {
-      "count": 34
+      "count": 24
     }
   },
   "desktop-ui/src/lib/stores/annotationsAdapter.test.ts": {
     "comment": {
-      "count": 7
+      "count": 4
     }
   },
   "desktop-ui/src/lib/stores/annotationsAdapter.ts": {
     "comment": {
-      "count": 17
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/annotationsResource.svelte.ts": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "desktop-ui/src/lib/stores/app.svelte.ts": {
     "comment": {
-      "count": 46
+      "count": 22
     }
   },
   "desktop-ui/src/lib/stores/arena.svelte.ts": {
     "comment": {
-      "count": 48
-    }
-  },
-  "desktop-ui/src/lib/stores/arenaAdapter.test.ts": {
-    "comment": {
-      "count": 1
+      "count": 38
     }
   },
   "desktop-ui/src/lib/stores/arenaAdapter.ts": {
     "comment": {
-      "count": 18
+      "count": 3
     }
   },
   "desktop-ui/src/lib/stores/arenaResource.svelte.test.ts": {
     "comment": {
-      "count": 7
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/arenaResource.svelte.ts": {
     "comment": {
-      "count": 11
-    }
-  },
-  "desktop-ui/src/lib/stores/arenaResourceFixture.svelte.ts": {
-    "comment": {
-      "count": 1
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/browser.svelte.test.ts": {
@@ -3806,47 +3791,42 @@
   },
   "desktop-ui/src/lib/stores/browser.svelte.ts": {
     "comment": {
-      "count": 8
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/browserHost.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/browserUrl.ts": {
     "comment": {
-      "count": 31
+      "count": 28
     }
   },
   "desktop-ui/src/lib/stores/browserView.ts": {
     "comment": {
-      "count": 10
+      "count": 4
     }
   },
   "desktop-ui/src/lib/stores/commandPalette.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/diffAdapter.test.ts": {
     "comment": {
-      "count": 4
-    }
-  },
-  "desktop-ui/src/lib/stores/diffAdapter.ts": {
-    "comment": {
-      "count": 40
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/diffFileCollapse.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/diffNav.svelte.ts": {
     "comment": {
-      "count": 26
+      "count": 18
     }
   },
   "desktop-ui/src/lib/stores/diffNav.test.ts": {
@@ -3861,17 +3841,17 @@
   },
   "desktop-ui/src/lib/stores/diffResource.svelte.ts": {
     "comment": {
-      "count": 14
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/diffScroll.svelte.ts": {
     "comment": {
-      "count": 12
+      "count": 11
     }
   },
   "desktop-ui/src/lib/stores/diffSelection.svelte.ts": {
     "comment": {
-      "count": 33
+      "count": 18
     }
   },
   "desktop-ui/src/lib/stores/exportOptions.svelte.test.ts": {
@@ -3881,32 +3861,32 @@
   },
   "desktop-ui/src/lib/stores/exportOptions.svelte.ts": {
     "comment": {
-      "count": 14
+      "count": 11
     }
   },
   "desktop-ui/src/lib/stores/fileTreeCollapse.svelte.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/findingsVisibility.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/githubResource.svelte.ts": {
     "comment": {
-      "count": 6
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/githubWrites.ts": {
     "comment": {
-      "count": 9
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/hunksResource.svelte.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/imagePreview.svelte.ts": {
@@ -3916,22 +3896,17 @@
   },
   "desktop-ui/src/lib/stores/inboxAdapter.test.ts": {
     "comment": {
-      "count": 10
+      "count": 9
     }
   },
   "desktop-ui/src/lib/stores/inboxAdapter.ts": {
     "comment": {
-      "count": 14
-    }
-  },
-  "desktop-ui/src/lib/stores/inboxResource.svelte.ts": {
-    "comment": {
-      "count": 1
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/inboxScans.test.ts": {
     "comment": {
-      "count": 12
+      "count": 9
     }
   },
   "desktop-ui/src/lib/stores/inboxView.svelte.ts": {
@@ -3941,12 +3916,12 @@
   },
   "desktop-ui/src/lib/stores/keyboard.test.ts": {
     "comment": {
-      "count": 8
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/keyboard.ts": {
     "comment": {
-      "count": 39
+      "count": 35
     }
   },
   "desktop-ui/src/lib/stores/layoutPanelVisibility.ts": {
@@ -3959,29 +3934,14 @@
       "count": 4
     }
   },
-  "desktop-ui/src/lib/stores/lineCommits.svelte.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/stores/lineCommits.svelte.ts": {
     "comment": {
       "count": 17
     }
   },
-  "desktop-ui/src/lib/stores/loadingFlags.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/stores/noticeFeed.svelte.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/stores/overlay.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/stores/overviewCollapse.svelte.ts": {
@@ -3991,7 +3951,7 @@
   },
   "desktop-ui/src/lib/stores/pageView.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/panelMirror.ts": {
@@ -4001,22 +3961,17 @@
   },
   "desktop-ui/src/lib/stores/pendingReview.svelte.ts": {
     "comment": {
-      "count": 12
-    }
-  },
-  "desktop-ui/src/lib/stores/prAdapter.test.ts": {
-    "comment": {
-      "count": 1
+      "count": 10
     }
   },
   "desktop-ui/src/lib/stores/prAdapter.ts": {
     "comment": {
-      "count": 27
+      "count": 13
     }
   },
   "desktop-ui/src/lib/stores/prResource.svelte.ts": {
     "comment": {
-      "count": 4
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/prUrlModal.svelte.ts": {
@@ -4026,37 +3981,32 @@
   },
   "desktop-ui/src/lib/stores/projectsAdapter.test.ts": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/stores/projectsAdapter.ts": {
     "comment": {
-      "count": 39
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/projectsResource.svelte.ts": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "desktop-ui/src/lib/stores/projectsScans.test.ts": {
     "comment": {
-      "count": 6
-    }
-  },
-  "desktop-ui/src/lib/stores/prsAdapter.test.ts": {
-    "comment": {
-      "count": 1
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/prsAdapter.ts": {
     "comment": {
-      "count": 21
+      "count": 19
     }
   },
   "desktop-ui/src/lib/stores/quickExport.ts": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/railView.svelte.ts": {
@@ -4066,42 +4016,32 @@
   },
   "desktop-ui/src/lib/stores/referenceHighlight.svelte.ts": {
     "comment": {
-      "count": 59
+      "count": 54
     }
   },
   "desktop-ui/src/lib/stores/resourceScans.test.ts": {
     "comment": {
-      "count": 28
+      "count": 23
     }
   },
   "desktop-ui/src/lib/stores/resourceStore.test.ts": {
     "comment": {
-      "count": 8
+      "count": 3
     }
   },
   "desktop-ui/src/lib/stores/resourceStore.ts": {
     "comment": {
-      "count": 31
-    }
-  },
-  "desktop-ui/src/lib/stores/reviewFlowAdapter.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/stores/reviewFlowAdapter.ts": {
-    "comment": {
-      "count": 13
+      "count": 20
     }
   },
   "desktop-ui/src/lib/stores/reviewFlowResource.svelte.ts": {
     "comment": {
-      "count": 4
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/reviewPage.svelte.ts": {
     "comment": {
-      "count": 13
+      "count": 12
     }
   },
   "desktop-ui/src/lib/stores/reviewPageModel.test.ts": {
@@ -4111,22 +4051,22 @@
   },
   "desktop-ui/src/lib/stores/reviewPageModel.ts": {
     "comment": {
-      "count": 47
+      "count": 44
     }
   },
   "desktop-ui/src/lib/stores/reviewedAdapter.test.ts": {
     "comment": {
-      "count": 14
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/reviewedAdapter.ts": {
     "comment": {
-      "count": 24
+      "count": 18
     }
   },
   "desktop-ui/src/lib/stores/reviewedResource.svelte.ts": {
     "comment": {
-      "count": 4
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/rightPanelTab.svelte.ts": {
@@ -4141,12 +4081,12 @@
   },
   "desktop-ui/src/lib/stores/riskAdapter.test.ts": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/riskAdapter.ts": {
     "comment": {
-      "count": 15
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/sectionOrder.svelte.ts": {
@@ -4154,14 +4094,9 @@
       "count": 4
     }
   },
-  "desktop-ui/src/lib/stores/selectionAdapter.test.ts": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/stores/selectionAdapter.ts": {
     "comment": {
-      "count": 13
+      "count": 10
     }
   },
   "desktop-ui/src/lib/stores/selectionRangeHint.ts": {
@@ -4171,37 +4106,27 @@
   },
   "desktop-ui/src/lib/stores/selectionResource.svelte.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/sessionAdapter.test.ts": {
     "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/sessionAdapter.ts": {
     "comment": {
-      "count": 13
-    }
-  },
-  "desktop-ui/src/lib/stores/sessionResource.svelte.ts": {
-    "comment": {
-      "count": 1
+      "count": 7
     }
   },
   "desktop-ui/src/lib/stores/settingsAdapter.test.ts": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/stores/settingsAdapter.ts": {
     "comment": {
-      "count": 20
-    }
-  },
-  "desktop-ui/src/lib/stores/settingsResource.svelte.ts": {
-    "comment": {
-      "count": 2
+      "count": 13
     }
   },
   "desktop-ui/src/lib/stores/slowCommands.test.ts": {
@@ -4211,37 +4136,32 @@
   },
   "desktop-ui/src/lib/stores/tabSeen.svelte.ts": {
     "comment": {
-      "count": 14
+      "count": 9
     }
   },
   "desktop-ui/src/lib/stores/tabsAdapter.test.ts": {
     "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/tabsAdapter.ts": {
     "comment": {
-      "count": 30
+      "count": 9
     }
   },
   "desktop-ui/src/lib/stores/tabsResource.svelte.ts": {
     "comment": {
-      "count": 5
-    }
-  },
-  "desktop-ui/src/lib/stores/tasksAdapter.test.ts": {
-    "comment": {
-      "count": 1
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/tasksAdapter.ts": {
     "comment": {
-      "count": 42
+      "count": 12
     }
   },
   "desktop-ui/src/lib/stores/tasksResource.svelte.ts": {
     "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/terminal.svelte.ts": {
@@ -4249,14 +4169,9 @@
       "count": 8
     }
   },
-  "desktop-ui/src/lib/stores/terminalTabs.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/stores/viewPrefs.ts": {
     "comment": {
-      "count": 7
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/worktreesAdapter.test.ts": {
@@ -4266,7 +4181,7 @@
   },
   "desktop-ui/src/lib/stores/worktreesAdapter.ts": {
     "comment": {
-      "count": 8
+      "count": 4
     }
   },
   "desktop-ui/src/lib/syntaxThemes.ts": {
