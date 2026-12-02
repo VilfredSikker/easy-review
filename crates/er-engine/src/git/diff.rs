@@ -122,7 +122,6 @@ pub fn filter_raw_diff_by_paths(raw: &str, paths: &[String]) -> String {
     out
 }
 
-/// Drop file sections whose paths match any glob in `globs` (see [`compact_files_match`]).
 pub fn filter_raw_diff_exclude_globs(raw: &str, globs: &[String]) -> String {
     if raw.is_empty() || globs.is_empty() {
         return raw.to_string();

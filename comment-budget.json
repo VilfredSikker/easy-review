@@ -916,7 +916,7 @@
   },
   "crates/er-engine/src/git/diff.rs": {
     "comment": {
-      "count": 46
+      "count": 45
     }
   },
   "crates/er-engine/src/git/diff_stats.rs": {
