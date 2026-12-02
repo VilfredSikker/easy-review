@@ -8,7 +8,6 @@
    * surfaces alike. Geometry mirrors `brand/app-icon/review-list-dark.svg`.
    */
   interface Props {
-    /** Rendered size in px (square). */
     size?: number;
     class?: string;
   }

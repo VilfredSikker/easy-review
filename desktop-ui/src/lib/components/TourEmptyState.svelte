@@ -5,7 +5,6 @@
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { tourEmptyCopy } from "$lib/tourEmpty";
 
-  /** The Tour page for a view with no tour: say so, and offer the ways out. */
   const snapshot = $derived(pageView.current);
   const copy = $derived(tourEmptyCopy(snapshot?.other_bucket));
   let generating = $state(false);

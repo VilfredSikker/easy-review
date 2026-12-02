@@ -36,7 +36,6 @@
    *  from, so ← returns to the same active item. */
   let submenuStack = $state<{ item: CommandItem; selectedIdx: number; query: string }[]>([]);
 
-  // ── AI submenu state ─────────────────────────────────────────────────────
   let aiProviders = $state<AiProviderInfo[]>([]);
   let reviewerSelection = $state<Set<string>>(new Set());
   let reviewerHighlight = $state(0);
@@ -54,7 +53,6 @@
     flashId = null;
   }
 
-  /** Also clears the submenu stack, so the next open lands at the root. */
   function close() {
     cancelFlash();
     commandPalette.close();
@@ -85,7 +83,6 @@
     dismissLocal,
   };
 
-  // ── AI actions ───────────────────────────────────────────────────────────
   function buildAiItems(): CommandItem[] {
     const mode = snapshot?.mode;
     const reviewScope = reviewScopeFromMode(mode);
@@ -301,7 +298,6 @@
     };
   }
 
-  // ── Provider / model / effort nested picker ──────────────────────────────
   /** Saves the pick as the default; a refused one shows why. */
   function pickAi(providerId: string, modelId: string | null, effort?: string): Promise<void> {
     return sessionResource
@@ -396,7 +392,6 @@
     );
   }
 
-  // ── Root menu containers ──────────────────────────────────────────────────
   function buildItems(): CommandItem[] {
     const reviewScope = reviewScopeFromMode(snapshot?.mode);
     const activeAiLabel = sessionResource.activeAiLabel;
@@ -476,7 +471,6 @@
     }, RUN_FLASH_MS);
   }
 
-  /** Open a list item: push a submenu if it has one, otherwise run it. */
   function openItem(item: CommandItem) {
     if (item.submenuItems || item.view) pushSubmenu(item);
     else runWithFlash(item);
@@ -493,7 +487,6 @@
     if (keepSearchFocus) queueMicrotask(() => inputEl?.focus());
   }
 
-  /** The top item of the submenu stack, or null when showing the root list. */
   const activeSubmenu = $derived(submenuStack[submenuStack.length - 1]?.item ?? null);
 
   /** Root items: the menu containers (Actions / Navigate / … / Files).
@@ -506,27 +499,23 @@
     commandPalette.open ? flattenLeaves(allRootItems.flatMap((menu) => menu.submenuItems ?? [])) : [],
   );
 
-  /** Root search: every menu's matches, each menu's together under its name. */
   const searchRows = $derived(
     query.trim() === ""
       ? []
       : groupByMenu(searchableItems.filter((item) => matches(item.label, query))),
   );
 
-  /** Items shown in a submenu (filtered by the query). */
   const filtered = $derived(
     activeSubmenu
       ? (activeSubmenu.submenuItems ?? []).filter((item) => matches(item.label, query))
       : [],
   );
 
-  /** The list navigated by arrows/Enter in the current view, in render order. */
   const navList = $derived.by(() => {
     if (activeSubmenu) return filtered;
     return query.trim() !== "" ? searchRows.map((row) => row.item) : allRootItems;
   });
 
-  /** Group header to draw above each row; only root search has them. */
   const rowHeaders = $derived(
     !activeSubmenu && query.trim() !== "" ? searchRows.map((row) => row.header) : [],
   );
@@ -540,11 +529,9 @@
 
   $effect(() => {
     if (!commandPalette.open) return;
-    // Reset selection when filter narrows past current index.
     if (selectedIdx >= navList.length) selectedIdx = 0;
   });
 
-  /** Keep the active row in view when keyboard-navigating. */
   $effect(() => {
     if (!commandPalette.open) return;
     void selectedIdx;

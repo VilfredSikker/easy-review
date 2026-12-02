@@ -18,7 +18,6 @@
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
 
   interface Props {
-    /** When true, render narrow icon-only rail (mock lines 414–421). */
     collapsed?: boolean;
     /** Checkbox multi-select for AI file picker modals. */
     pickerMode?: boolean;
@@ -26,10 +25,8 @@
     embedded?: boolean;
     /** Override file list (picker uses full diff paths, not filtered snapshot). */
     files?: FileView[];
-    /** Checked paths when `pickerMode` is true. */
     selectedPaths?: Set<string>;
     onSelectedPathsChange?: (paths: Set<string>) => void;
-    /** Enter in picker mode (e.g. run review). */
     onPickerEnter?: () => void;
   }
   const {
@@ -77,7 +74,6 @@
     return parts.join(" · ");
   }
 
-  // ── Filter input state ────────────────────────────────────────────────────
   let filterDraft = $state("");
   let inputFocused = $state(false);
 
@@ -126,7 +122,6 @@
     else app.cmd("clear_filter");
   }
 
-  /** Quick filters listed under the box for the current draft. */
   const suggestions = $derived(
     pickerMode ? [] : visibleSuggestions(diff.filter_suggestions ?? [], filterDraft),
   );
@@ -209,7 +204,6 @@
     if (blurTimer !== null) clearTimeout(blurTimer);
   });
 
-  // ── Virtualization ────────────────────────────────────────────────────────
   const VIRTUALIZE_THRESHOLD = 1000;
   const ROW_HEIGHT = 28;
   let listEl: HTMLDivElement | null = $state(null);
@@ -251,7 +245,6 @@
     return selectedPaths?.has(path) ?? false;
   }
 
-  /** All file paths under `folderPath` (this folder and nested subfolders). */
   function filePathsUnderFolder(folderPath: string): string[] {
     const prefix = `${folderPath}/`;
     return files.filter((f) => f.path.startsWith(prefix)).map((f) => f.path);

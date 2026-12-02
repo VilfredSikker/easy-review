@@ -64,7 +64,6 @@
   let expandChecks = $state(false);
   let descriptionOpen = $state(false);
 
-  // First non-empty paragraph of the body, stripped of markdown syntax.
   function descriptionPreview(body: string): string {
     const firstPara = body
       .split(/\n\s*\n/)
@@ -157,7 +156,6 @@
 
   const totalChanges = $derived(additions + deletions);
 
-  // ── Stack (gh stack) ──────────────────────────────────────────────────────
   // The dropdown sits next to the branch name: a `n / size` badge for the
   // current layer, and one row per layer to switch the view to. Rows come from
   // `stackControl`, so ordering/labels are unit-tested away from the DOM.
@@ -246,7 +244,6 @@
 <Card>
   <div class="flex flex-col gap-3.5">
 
-    <!-- ── (a) Title row ──────────────────────────────────────────────────── -->
     <div class="flex items-center gap-1.5 min-w-0">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         class="text-accent shrink-0">
@@ -361,7 +358,6 @@
       </div>
     </div>
 
-    <!-- ── (b) Base ref row ───────────────────────────────────────────────── -->
     <div class="flex items-center gap-1.5 text-[11px] min-w-0">
       <span class="text-muted shrink-0">base</span>
       <span class="font-mono bg-bg border border-hairline rounded px-1.5 py-0.5 text-fg-2 truncate max-w-[80px]">{base}</span>
@@ -371,7 +367,6 @@
       <span class="font-mono bg-bg border border-hairline rounded px-1.5 py-0.5 text-fg-2 truncate min-w-0 flex-1">{branch}</span>
     </div>
 
-    <!-- ── (c) Changes meter ──────────────────────────────────────────────── -->
     <div class="flex flex-col gap-1.5">
       <div class="flex items-center gap-1.5 text-[11px]">
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-muted shrink-0">
@@ -394,10 +389,8 @@
       {/if}
     </div>
 
-    <!-- ── (d) GitHub card ────────────────────────────────────────────────── -->
     {#if github}
       <div class="border border-hairline rounded-lg overflow-hidden bg-bg">
-        <!-- Header strip -->
         <div class="flex items-center gap-2 px-2.5 py-2 bg-card border-b border-hairline">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 text-fg-2">
             <path d="M12 0C5.4 0 0 5.4 0 12c0 5.3 3.4 9.8 8.2 11.4.6.1.8-.3.8-.6v-2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2 1-.3 2-.4 3-.4s2 .1 3 .4c2.3-1.6 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6C20.6 21.8 24 17.3 24 12c0-6.6-5.4-12-12-12z"/>
@@ -424,11 +417,8 @@
           </button>
         </div>
 
-        <!-- Body -->
         <div class="p-2.5 flex flex-col gap-2">
-          <!-- 3-cell status grid -->
           <div class="grid grid-cols-3 gap-1.5">
-            <!-- Status cell -->
             <div class="bg-card rounded-md p-1.5 flex flex-col gap-1">
               <div class="text-[9px] uppercase tracking-wider text-muted font-semibold flex items-center gap-1">
                 <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
@@ -438,7 +428,6 @@
                 <div class="text-[11px] font-medium {githubStateLabel.colorClass}">{githubStateLabel.text}</div>
               {/if}
             </div>
-            <!-- Review cell -->
             <div class="bg-card rounded-md p-1.5 flex flex-col gap-1">
               <div class="text-[9px] uppercase tracking-wider text-muted font-semibold flex items-center gap-1">
                 <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -448,7 +437,6 @@
                 <div class="text-[11px] font-medium {githubReviewLabel.colorClass}">{githubReviewLabel.text}</div>
               {/if}
             </div>
-            <!-- Mergeable cell -->
             <div class="bg-card rounded-md p-1.5 flex flex-col gap-1">
               <div class="text-[9px] uppercase tracking-wider text-muted font-semibold flex items-center gap-1">
                 <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 9v6a3 3 0 0 0 3 3h9"/></svg>
@@ -458,7 +446,6 @@
             </div>
           </div>
 
-          <!-- CI row -->
           {#if checkStats.total > 0}
             <button
               type="button"
@@ -524,10 +511,8 @@
             {/if}
           {/if}
 
-          <!-- Merge box: merge, update branch, delete/restore branch, … -->
           {#if mergeBox}<PrMergeBox {github} />{/if}
 
-          <!-- Labels -->
           {#if github.labels.length > 0}
             <div class="flex flex-wrap gap-1">
               {#each github.labels as label (label)}
@@ -536,7 +521,6 @@
             </div>
           {/if}
 
-          <!-- Activity counts -->
           <div class="flex items-center gap-3 text-[11px] text-muted">
             <span>{github.comments_count} comment{github.comments_count === 1 ? "" : "s"}</span>
             <span>·</span>
@@ -546,7 +530,6 @@
       </div>
 
     {:else}
-      <!-- Fallback: simple PR + checks rows when no live GitHub data -->
       {#if effectivePrNumber !== null}
         {#if effectiveGithubUrl}
           <button type="button"
@@ -603,7 +586,6 @@
       {/if}
     {/if}
 
-    <!-- ── (e) Description block ──────────────────────────────────────────── -->
     {#if github?.body.trim()}
       <div>
         <div class="text-[10px] uppercase tracking-wider text-muted font-semibold mb-1.5">Description</div>
@@ -624,7 +606,6 @@
       </div>
     {/if}
 
-    <!-- ── (f) Review ─────────────────────────────────────────────────────── -->
     {#if github}
       <div class="border-t border-hairline pt-3">
         <button

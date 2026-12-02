@@ -4,11 +4,8 @@
   import { renderMermaid } from "$lib/mermaidClient";
 
   interface Props {
-    /** Bare mermaid source. */
     source: string;
-    /** Extra classes on the wrapper (e.g. max-height for inline previews). */
     class?: string;
-    /** Enable zoom/pan controls and interactions. */
     interactive?: boolean;
   }
 
@@ -36,7 +33,6 @@
     const prev = zoom;
     const next = clampZoom(prev + delta);
     if (next === prev) return;
-    // Zoom centered on cursor position when container ref is available.
     if (centerX !== undefined && centerY !== undefined && containerEl) {
       const rect = containerEl.getBoundingClientRect();
       const cx = centerX - rect.left - rect.width / 2;
@@ -104,7 +100,6 @@
     };
   });
 
-  // Reset zoom/pan when source changes.
   $effect(() => {
     source;
     resetView();

@@ -199,7 +199,6 @@
   class:opacity-60={finding.resolved}
   style="border-left: 3px solid {severityColor};"
 >
-  <!-- Header -->
   <div class="px-3 py-2 border-b border-hairline flex items-center gap-2 text-xs flex-wrap">
     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0" style="color: {severityColor}"><circle cx="12" cy="12" r="10"/><path d="M8 12l3 3 5-6"/></svg>
     <span class="font-medium shrink-0" style="color: {severityColor}">{headerKind}</span>
@@ -237,7 +236,6 @@
     <span class="ml-auto text-[10px] mono text-muted">AI</span>
   </div>
 
-  <!-- Body -->
   <div class="px-3 py-2 text-sm text-fg-2 min-w-0">
     <div class="annotation-body-scroll">
       <MarkdownText text={finding.title} className="text-sm text-fg-2 {finding.resolved ? 'line-through' : ''}" />
@@ -247,7 +245,6 @@
     </div>
   </div>
 
-  <!-- Actions on the finding (not on replies below) -->
   <div class="px-3 py-1.5 border-t border-hairline flex items-center gap-2 text-[11px] flex-wrap">
     {#if !isPromoted}
       <button type="button" onclick={() => (showPromote = true)} title="Turns this finding into a GitHub comment and removes the finding" class="px-2 h-6 rounded-[7px] border border-border bg-surface text-fg-2 hover:border-fg-3 flex items-center gap-1">
@@ -333,7 +330,6 @@
     </div>
   {/if}
 
-  <!-- Reply composer -->
   {#if replyVisible}
   <div class="px-3 py-2 border-t border-hairline flex items-center gap-2">
     <input
