@@ -8,7 +8,6 @@ use er_service::{Command, TabContent};
 
 use super::tui_view::TabViewState;
 
-/// The count `path` shows once the sends in flight land.
 fn current(state: &TabViewState, content: &TabContent, path: &str) -> Option<usize> {
     let sent = state.context_sent.get(path);
     sent.or_else(|| content.diff.context.get(path)).copied()
@@ -72,8 +71,6 @@ pub fn auto(
     Some(send(key, state, &file.path, lines))
 }
 
-/// A count's reply landed: what the content shows is no longer in flight,
-/// and a refusal lets go of the send it answers.
 pub fn landed(
     state: &mut TabViewState,
     content: &TabContent,

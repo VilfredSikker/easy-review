@@ -1,6 +1,3 @@
-//! History, Conflicts and Hidden through the mode keys, History's next page,
-//! and sessions saved in History or Conflicts.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,8 +36,6 @@ fn idle(shell: &Shell) -> bool {
     shell.in_flight() == 0
 }
 
-/// Presses `k` twice, the second press before the first lands, and compares
-/// the frames once its replies have landed.
 fn two_k(shell: &mut Shell, hl: &mut Highlighter, step: &str) {
     for _ in 0..2 {
         shell.handle_key(key(KeyCode::Char('k')));
@@ -49,8 +44,6 @@ fn two_k(shell: &mut Shell, hl: &mut Highlighter, step: &str) {
     assert_frame(step, &shell_frame(shell, hl));
 }
 
-/// Presses `code` on both paths and compares the frames once the flag
-/// path's replies have landed.
 fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(key(code));
@@ -74,8 +67,6 @@ fn dated(root: &Path) {
     );
 }
 
-/// The three-file fixture with a second commit on `feature` that edits
-/// `f001` and adds `f003`.
 fn two_commits() -> tempfile::TempDir {
     let repo = fixture(3);
     let root = repo.path();
@@ -90,7 +81,6 @@ fn two_commits() -> tempfile::TempDir {
     repo
 }
 
-/// A merge of `other` into `feature` stopped on a conflict in `f000`.
 #[cfg(test)]
 fn merging() -> tempfile::TempDir {
     let repo = fixture(2);
@@ -116,9 +106,6 @@ fn merging() -> tempfile::TempDir {
     repo
 }
 
-/// History's key shows the commits and the selected commit's files; `k`,
-/// `j`, `n` and the line keys move, and leaving History for another view
-/// selects the file History was entered on, by path.
 #[test]
 fn history_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -148,7 +135,6 @@ fn history_draws_like_the_app() {
     });
 }
 
-/// History's previous-file and scroll keys match their parity goldens.
 #[test]
 fn history_scroll_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -176,8 +162,6 @@ fn history_scroll_keys_draw_like_the_app() {
     });
 }
 
-/// Two quick `k`s move two commits, and two on the first page's last
-/// commit, the 50th of 56, list the next page and move into it.
 #[test]
 fn history_lists_its_next_page_like_the_app() {
     let _golden = super::parity::guard();
@@ -249,8 +233,6 @@ fn in_long_history(storage: &Path) -> (tempfile::TempDir, Shell) {
     (repo, shell)
 }
 
-/// A mode key pressed behind queued `k` presses switches: the switch drops
-/// the moves still waiting, which would each move the tab under it.
 #[test]
 fn a_mode_key_behind_queued_commit_moves_switches() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -269,8 +251,6 @@ fn a_mode_key_behind_queued_commit_moves_switches() {
     });
 }
 
-/// A commit move refused as moved every time is sent four times in all, as
-/// a reload is, then the refusal shows.
 #[test]
 fn a_moved_commit_load_is_resent_three_times_at_most() {
     let repo = two_commits();
@@ -293,7 +273,6 @@ fn a_moved_commit_load_is_resent_three_times_at_most() {
     });
 }
 
-/// A press still queued when the tab has left History sends nothing.
 #[test]
 fn queued_commit_moves_go_nowhere_outside_history() {
     let repo = two_commits();
@@ -314,8 +293,6 @@ fn queued_commit_moves_go_nowhere_outside_history() {
     });
 }
 
-/// While a merge runs the mode bar lists Conflicts; its key shows the merge
-/// changeset with the unresolved count.
 #[test]
 fn conflicts_show_while_a_merge_runs_like_the_app() {
     let _golden = super::parity::guard();
@@ -331,8 +308,6 @@ fn conflicts_show_while_a_merge_runs_like_the_app() {
     });
 }
 
-/// `R` and the watcher leave History alone: no reload, and a refresh's
-/// notices.
 #[test]
 fn a_refresh_leaves_history_alone() {
     let repo = two_commits();
@@ -365,8 +340,6 @@ fn a_refresh_leaves_history_alone() {
     });
 }
 
-/// In Conflicts, staging a resolved file lists it as resolved after the
-/// reload, and the unresolved count drops.
 #[test]
 fn a_staged_resolution_drops_the_unresolved_count_like_the_app() {
     let _golden = super::parity::guard();
@@ -392,8 +365,6 @@ fn a_staged_resolution_drops_the_unresolved_count_like_the_app() {
     });
 }
 
-/// Hidden's key shows the watched files though `W` hid them, and selects
-/// the first.
 #[test]
 fn hidden_shows_the_watched_files_like_the_app() {
     let _golden = super::parity::guard();
@@ -426,8 +397,6 @@ fn hidden_shows_the_watched_files_like_the_app() {
     });
 }
 
-/// A session saved in Conflicts comes back there at its file, and one saved
-/// in History comes back in History.
 #[test]
 fn sessions_saved_in_history_or_conflicts_restore_there() {
     let _golden = super::parity::guard();

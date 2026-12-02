@@ -1,7 +1,3 @@
-//! The start and loop duties: the update notice, the gh check, the
-//! first-launch notice, the resume hint and the "AI data refreshed" notice
-//! (P75.4).
-
 use std::path::Path;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};

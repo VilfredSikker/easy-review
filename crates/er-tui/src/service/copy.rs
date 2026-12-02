@@ -46,7 +46,6 @@ const ROWS: [(&str, &str, Pick); 4] = [
 ];
 
 impl CopyHub {
-    /// The hub's rows: each needs a file, and Line a cursor line.
     pub fn open(state: &TabViewState, content: &TabContent) -> Self {
         let has_file = !content.diff.files.is_empty();
         let has_line = has_file && state.current_line.is_some();
@@ -98,8 +97,6 @@ impl CopyHub {
     }
 }
 
-/// The text `pick` copies from the tab as it stands. A file whose parse has
-/// not landed has no hunks to copy yet.
 pub fn build(pick: Pick, state: &TabViewState, content: &TabContent) -> Built {
     let files = &content.diff.files;
     // The hunk copy reads the selected index even on a watched file.

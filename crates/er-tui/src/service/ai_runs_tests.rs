@@ -43,8 +43,6 @@ fn shell_on(repos: &[&tempfile::TempDir], agent: &Agent) -> Shell {
     shell
 }
 
-/// Opens the hub key `hub` opens, or the picker already open for `' '`, and
-/// chooses the row labelled `label`.
 pub(super) fn choose(shell: &mut Shell, hub: char, label: &str) {
     if hub != ' ' {
         shell.handle_key(key(KeyCode::Char(hub)));
@@ -114,9 +112,6 @@ fn flag_on_runs_go_through_the_host() {
     }
 }
 
-/// Each AI hub run row, the expert picker and both Verify hubs list a row
-/// of their kind on the tab's bucket. The host refuses importance for a
-/// custom CLI, and its notice says why on the status line.
 #[test]
 fn each_run_row_runs_its_kind() {
     let repo = fixture(1);
@@ -267,8 +262,6 @@ fn a_questions_rerun_clears_the_answers_first() {
     });
 }
 
-/// A pick saves the default through the settings actor, and the next run
-/// reads it: the agent gets the picked model's argument.
 #[test]
 fn a_pick_moves_the_model_the_next_run_uses() {
     let repo = fixture(1);
@@ -292,10 +285,6 @@ fn a_pick_moves_the_model_the_next_run_uses() {
     });
 }
 
-/// One review run of the gated agent: its output reaches the Log panel
-/// while it runs, and the panel and the status bar's running badge draw the
-/// lines and the running command. Once the tab
-/// closes, its bucket's log goes.
 #[test]
 fn the_log_panel_and_running_badge_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -338,7 +327,6 @@ fn the_log_panel_and_running_badge_draw_like_the_app() {
     });
 }
 
-/// Seeds a one-file review into `dir` and waits until the tab shows it.
 fn seed_review(shell: &mut Shell, dir: &str) {
     std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
     er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
@@ -365,8 +353,6 @@ fn told(shell: &Shell, text: &str) -> bool {
     shell.told.iter().any(|message| message.contains(text))
 }
 
-/// A clear the bucket's lease refuses starts no run: the status line says
-/// why and the host lists no task.
 #[test]
 fn a_refused_clear_starts_no_run() {
     let repo = fixture(1);
@@ -443,8 +429,6 @@ fn a_test_build_never_starts_a_real_provider_cli() {
     });
 }
 
-/// Writes `kind`'s sidecar (`questions` or `notes`) with one open row and,
-/// with `answered`, Claude's reply to it.
 fn seed_rows(shell: &mut Shell, kind: &str, answered: bool) {
     let dir = er_dir(shell);
     let row = |id: &str, reply: Option<&str>, author: &str| {
@@ -483,9 +467,6 @@ fn seed_rows(shell: &mut Shell, kind: &str, answered: bool) {
     });
 }
 
-/// Validate review runs `validate` over a review and says it started; a
-/// question with no answer of Claude's runs at once, with no prompt; and
-/// the notes rerun clears Claude's reply before it runs.
 #[test]
 fn validate_questions_and_notes_run_their_kinds() {
     let repo = fixture(1);
@@ -528,7 +509,6 @@ fn validate_questions_and_notes_run_their_kinds() {
     });
 }
 
-/// One project at `root` whose review ignores `globs`.
 fn ignore_in(root: &str, globs: &[&str]) {
     er_engine::projects_pins::update(|file| {
         file.projects.push(er_engine::projects_pins::ProjectRecord {

@@ -26,7 +26,6 @@ use super::threads_tests::{active_key, args, er_dir, step};
 use super::tui_view::Overlay;
 use crate::ui::highlight::Highlighter;
 
-/// A Deep flow runs triage, two reviewers over three rounds and an arbiter.
 const FLOW_WAIT: Duration = Duration::from_secs(60);
 
 /// Triage (staged, after WAIT) picks the arena; round one raises two
@@ -41,8 +40,6 @@ case "$1" in
 *) true ;;
 esac"#;
 
-/// The flow fake in `storage`'s config, read by both paths; with `gated`,
-/// triage waits for the agent's first gate.
 fn flow_agent(storage: &Path, gated: bool) -> Agent {
     let agent = Agent::in_dir(storage);
     let (gate, settings) = (agent.first.display(), agent.settings.display());
@@ -88,7 +85,6 @@ fn flow_shell(repo: &tempfile::TempDir, storage: &Path) -> Shell {
     shell
 }
 
-/// The active tab's flow as its actor published it.
 fn live(shell: &Shell) -> Option<LiveReviewFlow> {
     let key = active_key(shell);
     let tabs = shell.host().registry().tabs_view();
@@ -110,7 +106,6 @@ fn done(live: &LiveReviewFlow) -> bool {
     matches!(live.flow.state, FlowState::Done { .. }) && !live.draining
 }
 
-/// Opens the AI hub and checks the frame against its golden.
 fn hub_parity(shell: &mut Shell, hl: &mut Highlighter, at: &str) {
     shell.view_mut().notification = None;
     shell.handle_key(key(KeyCode::Char('a')));
@@ -183,8 +178,6 @@ fn an_accepted_flow_lands_both_findings_in_the_review() {
     });
 }
 
-/// Cancel review stops a running flow, and Cancel Deep review declines one
-/// that waits for its confirmation; each says what the actor answered.
 #[test]
 fn the_flow_rows_cancel_and_decline() {
     let repo = fixture(1);
@@ -221,9 +214,6 @@ fn the_flow_rows_cancel_and_decline() {
     });
 }
 
-/// The AI hub matches its parity golden in each flow state: none, triage
-/// running, Deep waiting to confirm, and done with findings to accept; then
-/// so does the results overlay.
 #[test]
 fn the_ai_hub_draws_like_the_app_in_each_flow_state() {
     let _golden = super::parity::guard();
@@ -264,9 +254,6 @@ fn the_ai_hub_draws_like_the_app_in_each_flow_state() {
     });
 }
 
-/// A dead owner's Deep flow shows interrupted on load: the hub and its
-/// progress overlay match their parity goldens, and `r` there re-runs it
-/// on the holder actor.
 #[test]
 fn an_interrupted_flow_shows_and_reruns_like_the_app() {
     let _golden = super::parity::guard();
@@ -320,8 +307,6 @@ fn interrupted_record(bucket: &Path) {
     );
 }
 
-/// Show arbiter's drops lists the finding the arbiter dropped in the AI
-/// summary, and hides it again.
 #[test]
 fn the_drops_row_lists_like_the_app() {
     let _golden = super::parity::guard();
@@ -357,7 +342,6 @@ fn the_drops_row_lists_like_the_app() {
     });
 }
 
-/// A review of two findings, one of which the arbiter dropped.
 fn dropped_review(dir: &str, hash: &str) {
     let dir = Path::new(dir);
     std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
@@ -405,7 +389,6 @@ fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
     })
 }
 
-/// The progress overlay's keys only move and scroll; none sends a request.
 #[test]
 fn the_progress_keys_only_move_and_scroll() {
     use super::flows::{progress_key, Progress, Then};
@@ -443,7 +426,6 @@ fn the_progress_keys_only_move_and_scroll() {
     assert_eq!((progress.selected, progress.detail_scroll), (1, 0));
 }
 
-/// Space toggles only a row the run left selectable.
 #[test]
 fn only_a_selectable_result_row_toggles() {
     use super::flows::{results_key, Then};

@@ -1,7 +1,3 @@
-//! The GitHub writes (P68.1) against a scripted GitHub: the pull, the
-//! approval, the GitHub composer and the PR-wide comment, and the start's
-//! PR probe.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,8 +22,6 @@ use super::tests::{
 use super::tui_view::{Ask, Mode, PrKnown, TabViewState};
 use crate::ui::highlight::Highlighter;
 
-/// A fake that finds acme/widgets#7 for the branch and can post a line
-/// comment on it.
 pub(super) fn on_pr_7() -> FakeGitHub {
     FakeGitHub::default()
         .with_lookup_pr_for_current_branch(Ok(PrLookup::Present {
@@ -60,7 +54,6 @@ pub(super) fn ports(github: &Arc<FakeGitHub>) -> Ports {
     }
 }
 
-/// The TUI on one working tab of `repo`, loaded.
 pub(super) fn working(repo: &tempfile::TempDir, github: &Arc<FakeGitHub>, config: &Path) -> Shell {
     let args = Args {
         paths: vec![path_of(repo)],
@@ -114,7 +107,6 @@ pub(super) fn calls(github: &FakeGitHub, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// Opens the Git hub and runs its row at `row`.
 pub(super) fn git_hub_row(shell: &mut Shell, row: usize) {
     shell.handle_key(key(KeyCode::Char('g')));
     for _ in 0..row {
@@ -127,8 +119,6 @@ const PULL_ROW: usize = 4;
 const COMMENT_ROW: usize = 5;
 const APPROVE_ROW: usize = 6;
 
-/// `G` pulls the PR's comments through the actor, past the cached bundle,
-/// once while a pull is in flight; the AI section moves and the counts show.
 #[test]
 fn a_pull_reads_github_and_moves_the_ai_section() {
     let repo = fixture(1);
@@ -174,8 +164,6 @@ fn a_pull_reads_github_and_moves_the_ai_section() {
     });
 }
 
-/// A pull GitHub answers with "no PR" marks the tab, and the GitHub
-/// composer and the review row then refuse on it.
 #[test]
 fn a_pull_with_no_pr_marks_the_tab_absent() {
     let repo = fixture(1);
@@ -252,9 +240,6 @@ pub(super) fn overview(author: &str) -> PrOverviewData {
     }
 }
 
-/// "Approve PR", then `y`: one Approve review goes to GitHub through the
-/// actor, a second confirm while it is in flight sends nothing, and the
-/// approval's notice shows.
 #[test]
 fn approve_sends_one_approve_decision() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -277,8 +262,6 @@ fn approve_sends_one_approve_decision() {
     });
 }
 
-/// Approving your own PR shows the service's refusal, once, and posts no
-/// review.
 #[test]
 fn approving_your_own_pr_shows_the_refusal() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -297,8 +280,6 @@ fn approving_your_own_pr_shows_the_refusal() {
     });
 }
 
-/// Presses `event` and checks the frame against its golden once the
-/// replies have landed.
 fn step(shell: &mut Shell, hl: &mut Highlighter, event: KeyEvent) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(event);
@@ -308,8 +289,6 @@ fn step(shell: &mut Shell, hl: &mut Highlighter, event: KeyEvent) {
     assert_frame(&format!("{event:?}"), &frame);
 }
 
-/// On a tab the probe found PR-less, `c` and "Comment on PR" refuse with
-/// their message and draw the held state.
 #[test]
 fn a_tab_known_to_have_no_pr_refuses_the_github_composer() {
     let _golden = super::parity::guard();
@@ -334,8 +313,6 @@ fn a_tab_known_to_have_no_pr_refuses_the_github_composer() {
     });
 }
 
-/// A probe that fails leaves the PR unknown, so `c` opens the composer; a
-/// PR on another base says how to open it.
 #[test]
 fn the_probe_marks_only_a_no_pr_answer_absent() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -365,9 +342,6 @@ fn the_probe_marks_only_a_no_pr_answer_absent() {
     });
 }
 
-/// A GitHub comment whose outcome is unknown keeps the composer and its
-/// text; sent again, it carries the same client id, so the service waits
-/// for GitHub instead of posting a second copy.
 #[test]
 fn a_refused_github_comment_keeps_its_text_and_its_client_id() {
     let repo = fixture(1);
@@ -400,8 +374,6 @@ fn a_refused_github_comment_keeps_its_text_and_its_client_id() {
     });
 }
 
-/// "Comment on PR" posts PR-wide with a client id, so a resend after an
-/// unknown outcome posts no second copy.
 #[test]
 fn comment_on_pr_posts_pr_wide_once() {
     let repo = fixture(1);
@@ -427,8 +399,6 @@ fn comment_on_pr_posts_pr_wide_once() {
     });
 }
 
-/// A GitHub line comment on a deleted line posts and records, and the
-/// frames match their parity goldens.
 #[test]
 fn a_github_line_comment_posts_like_the_app() {
     let _golden = super::parity::guard();
@@ -458,8 +428,6 @@ fn a_github_line_comment_posts_like_the_app() {
     });
 }
 
-/// Seeds a comment posted on acme/widgets#7 by `author`, with a posted
-/// reply, and focuses the comment with J.
 fn seed_posted(shell: &mut Shell, author: &str) -> String {
     let content = shell.active_content().unwrap_or_else(|| panic!("gone"));
     let dir = content.context.comments_dir.clone();
@@ -503,8 +471,6 @@ fn comment_ids(dir: &str) -> Vec<String> {
     rows.into_iter().map(|row| row.id).collect()
 }
 
-/// `r` on a posted comment replies in its GitHub thread; an unknown outcome
-/// keeps the client id, so a resend posts no second copy.
 #[test]
 fn r_on_a_posted_comment_replies_in_its_thread() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -542,9 +508,6 @@ fn r_on_a_posted_comment_replies_in_its_thread() {
     });
 }
 
-/// `e` on your posted comment edits it on GitHub, then its row; a refused edit
-/// keeps the row and the composer, and a second Enter while the edit is in
-/// flight sends nothing.
 #[test]
 fn e_on_a_posted_comment_edits_it_on_github_first() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -589,9 +552,6 @@ fn e_on_a_posted_comment_edits_it_on_github_first() {
     });
 }
 
-/// `x`, `y` on your posted comment deletes its reply and it on GitHub, then the
-/// rows; a refused delete keeps both rows and says why, and a second `x`,
-/// `y` while it is in flight sends nothing.
 #[test]
 fn x_on_a_posted_comment_deletes_it_on_github_first() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -680,8 +640,6 @@ fn github_writes_reach_github_only_through_the_service() {
     }
 }
 
-/// A GitHub comment on a branch whose PR lookup fails keeps the composer
-/// and its text, and says it was not posted.
 #[test]
 fn a_comment_whose_pr_lookup_fails_keeps_its_text() {
     let repo = fixture(1);
