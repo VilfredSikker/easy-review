@@ -51,11 +51,12 @@ reference doc that is generated from the code — never in prose an agent reads.
 
 ## Inline comments
 
-**Code in `crates/`, `desktop-ui/src` and `scripts/` has no inline comments and
-no doc comments** (`//`, `///`, `//!`, `/* */`, `/** */`, `<!-- -->`). The code is the
-documentation of what and how. A why that a reader needs goes in an ADR, and the
-module's agent doc or a related ADR cites it by number. ADR 0098 records this
-decision.
+**Tracked code and config in `crates/`, `desktop-ui/src` and its tooling,
+`scripts/`, the `justfile`, TOML files and `.github/` have no inline comments
+and no doc comments** (`//`, `///`, `//!`, `/* */`, `/** */`, `#`,
+`<!-- -->`). The code is the documentation of what and how. A why that a reader
+needs goes in an ADR, and the module's agent doc or a related ADR cites it by
+number. ADR 0098 records this decision.
 
 A comment fails the same way a doc does, for the same reason: it is read by
 someone who was not there when it was written. It restates code that then
@@ -68,17 +69,25 @@ instead: a name, a type, a test.
 
 ### What stays
 
-Three kinds stay, because a tool reads them or a lint requires them:
+Only what a tool reads, or a lint requires, stays:
 
 - **Lint and tool directives, with their reason.** In TypeScript and Svelte the
   directive is a comment: `// eslint-disable-next-line rule -- why`,
   `@ts-expect-error`, `svelte-ignore`. In Rust it is an attribute,
-  `#[expect(lint, reason = …)]`, and the reason is its argument. The lint gate needs a disable scoped to one site with its
-  reason (ADR 0038), and that reason is the one why that stays beside the code.
+  `#[expect(lint, reason = …)]`, and the reason is its argument. The lint gate
+  needs a disable scoped to one site with its reason (ADR 0038), and that reason
+  is the one why that stays beside the code.
 - **`// SAFETY:` notes** on `unsafe` blocks. Clippy's `undocumented_unsafe_blocks`
   is at deny, so an `unsafe` block without one fails the build.
 - **The filler in an empty block** that ESLint's `no-empty` rejects otherwise.
   Say in a few words why the block is empty.
+- **A justfile recipe's description** in its `[doc]` attribute, which
+  `just --list` prints; the rest of the file holds no comments.
+- **A Cargo `[lints]` reason** beside the lint it adjusts in the manifest's
+  `[lints]` table (ADR 0038). The ESLint config keeps none, so its reasons are
+  in that ADR.
+
+`config.toml.example` is user documentation, so its comments stay.
 
 ### What a remaining comment must leave out
 
