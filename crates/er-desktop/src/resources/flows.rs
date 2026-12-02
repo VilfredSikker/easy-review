@@ -13,8 +13,6 @@ use super::send::Routed;
 use crate::flow_service::{self, Control};
 use crate::state::DesktopState;
 
-/// A flow's run, read from the bucket it captured on the actor that runs
-/// the flow, else on `wire`'s.
 pub fn run(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -61,8 +59,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     Routed::Applied(applied.map(|()| ack(desktop, tab, None)))
 }
 
-/// What an action asks of `flow_service`: a control, or an acceptance,
-/// which carries the run and the findings it takes.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Step {
     Control(Control),

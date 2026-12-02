@@ -1,15 +1,11 @@
-//! Notices: what the backend tells the person once, on `er://notice`.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use er_protocol::{Notice, NoticeLevel};
 
-/// The event each notice is emitted on.
 pub const NOTICE_EVENT: &str = "er://notice";
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// A notice with the next sequence number of this process.
 pub fn notice(level: NoticeLevel, message: String) -> Notice {
     Notice {
         seq: SEQ.fetch_add(1, Ordering::Relaxed) + 1,
@@ -19,8 +15,6 @@ pub fn notice(level: NoticeLevel, message: String) -> Notice {
     }
 }
 
-/// Shows `message` once, worded and levelled as an engine notification;
-/// logged when no window is up.
 pub fn tell(desktop: &crate::state::DesktopState, message: String, long: bool) {
     let handle = desktop
         .tauri_app_handle
@@ -53,7 +47,6 @@ fn told_on(desktop: &crate::state::DesktopState, message: &str) {
     told.push((told_key(desktop), message.to_string()));
 }
 
-/// What `tell` sent on `desktop`, from any thread, since the last call.
 #[cfg(test)]
 pub fn told(desktop: &crate::state::DesktopState) -> Vec<String> {
     let key = told_key(desktop);
@@ -84,7 +77,6 @@ pub fn engine_notice(message: String, long: bool) -> Notice {
     }
 }
 
-/// Emits `notice` to the page.
 pub fn emit(handle: &tauri::AppHandle, notice: &Notice) {
     use tauri::Emitter;
     if let Err(e) = handle.emit(NOTICE_EVENT, notice) {
@@ -109,8 +101,6 @@ mod tests {
         );
     }
 
-    /// An engine notification reads as an error by its wording, and a long
-    /// one stays up longer.
     #[test]
     fn an_engine_notification_keeps_its_toast() {
         let failed = engine_notice("Review failed: no provider".to_owned(), true);

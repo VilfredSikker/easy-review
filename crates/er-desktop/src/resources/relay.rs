@@ -69,7 +69,6 @@ pub fn moved(last: &mut BTreeMap<Watched, u64>, now: BTreeMap<Watched, u64>) -> 
     moved
 }
 
-/// The part of a burst the frontend can fetch.
 pub fn wire(moved: &[(Watched, u64)]) -> Vec<ResourceChanged> {
     moved
         .iter()

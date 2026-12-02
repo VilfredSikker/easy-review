@@ -10,7 +10,6 @@ use er_service::app_records::auto_triage::AutoTriageContext;
 use super::send::Routed;
 use crate::state::DesktopState;
 
-/// Applies `command` when it is a run or task command.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let ran = match command {
         Command::RunReview { tab, scope } => crate::runs::review(desktop, Some(tab), scope),
