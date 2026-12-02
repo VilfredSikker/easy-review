@@ -24,7 +24,6 @@
   const ran = $derived(roundsRun(findings));
   const ruled = $derived(arbiterRuled(snapshot));
 
-  /** Rounds that ran, then the arbiter once it has ruled. */
   const columns = $derived([
     ...rounds.filter((n) => n <= Math.max(ran, 1)).map((n) => ({ key: `r${n}`, label: `Round ${n}`, round: n })),
     ...(ruled ? [{ key: "arb", label: "Arbiter", round: null }] : []),

@@ -6,11 +6,8 @@
   import { reviewRunCard, type StepState } from "$lib/reviewRunCard";
   import RunningAgentPanel from "$lib/components/RunningAgentPanel.svelte";
 
-  /** One review flow as a single card: stepper, the Deep confirmation or the
-   *  result, and the per-task process grouped by stage. */
   interface Props {
     flow: ReviewFlowRecord;
-    /** Session background tasks, for each row's live log. */
     tasks?: readonly BackgroundTask[];
     erDir?: string | null;
     mode?: string;

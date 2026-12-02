@@ -9,7 +9,6 @@
   interface Props {
     children: Snippet;
     tone?: PillTone;
-    /** Color of the leading dot. `null` = no dot. */
     dot?: string | null;
     title?: string;
   }

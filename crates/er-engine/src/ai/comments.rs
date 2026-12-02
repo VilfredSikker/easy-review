@@ -1,18 +1,10 @@
-// ── Comment type discriminator ──
-
-/// Distinguishes between personal review questions, local notes, and GitHub PR comments
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommentType {
-    /// Personal internal question (stored in questions.json)
     Question,
-    /// Local actionable note (stored in notes.json) — private, like a question,
-    /// but framed as an instruction to hand off to an agent.
     Note,
-    /// GitHub PR comment (stored in github-comments.json)
     GitHubComment,
 }
 
-/// Type of navigable hint for unified J/K navigation
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HintType {
     Question,
@@ -21,9 +13,6 @@ pub enum HintType {
     Finding,
 }
 
-/// Unified reference to a question, a note, or a GitHub comment.
-/// Used by query methods and UI rendering to handle all three uniformly.
-///
 /// Notes reuse the [`PrivateAnnotation`] struct (their fields are identical); the
 /// `Note` variant exists so callers can distinguish a note from a question for
 /// icons, colors, and snapshot `kind` tagging.
@@ -163,7 +152,6 @@ impl CommentRef<'_> {
         }
     }
 
-    /// Whether this comment can be replied to (top-level comments/questions, not replies themselves)
     pub const fn can_reply(&self) -> bool {
         match self {
             CommentRef::Question(q) | CommentRef::Note(q) => q.in_reply_to.is_none(),
@@ -171,7 +159,6 @@ impl CommentRef<'_> {
         }
     }
 
-    /// Whether this comment can be deleted by the user
     pub fn can_delete(&self) -> bool {
         match self {
             CommentRef::Question(_) | CommentRef::Note(_) => true,
@@ -187,12 +174,10 @@ pub use er_core::annotations::{
     AI_ACTION_ASK, AI_ACTION_ELABORATE,
 };
 
-/// Top-level GitHub comment eligible for batch validate / re-anchor.
 pub const fn github_comment_eligible_for_batch_validate(c: &GithubComment) -> bool {
     !c.resolved && !c.outdated && c.in_reply_to.is_none() && c.line_start.is_some()
 }
 
-/// Count GitHub comments eligible for batch validate.
 pub fn count_eligible_github_comments(gc: &ErGithubComments) -> usize {
     gc.comments
         .iter()
@@ -416,7 +401,6 @@ mod tests {
         assert_eq!(cref.comment_type(), CommentType::Note);
         assert_eq!(cref.id(), "n-1");
         assert_eq!(cref.text(), "Refactor before merge");
-        // Notes are local-only, like questions.
         assert!(!cref.is_on_github());
         assert!(cref.can_delete());
     }

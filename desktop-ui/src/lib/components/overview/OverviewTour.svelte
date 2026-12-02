@@ -8,7 +8,6 @@
   import { shortAge } from "$lib/relativeTime";
 
   interface Props {
-    /** Defaults to the live snapshot's tour; stories pass one. */
     tour?: TourView | null;
   }
 

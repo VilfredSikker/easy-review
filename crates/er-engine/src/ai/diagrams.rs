@@ -65,7 +65,6 @@ impl er_store::Artifact for ErDiagram {
     }
 }
 
-/// A selectable diagram preset in the UI.
 #[derive(Debug, Clone, Serialize)]
 pub struct DiagramPresetInfo {
     pub kind: String,
@@ -133,8 +132,6 @@ pub fn is_safe_diagram_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Absolute path for a diagram sidecar under `er_dir`, or `None` if `file_name`
-/// is not a safe `<id>.json`.
 pub fn diagram_sidecar_path(er_dir: &str, file_name: &str) -> Option<PathBuf> {
     let id = file_name.strip_suffix(".json")?;
     if !is_safe_diagram_id(id) {
@@ -428,8 +425,6 @@ mod tests {
                 .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
                 .collect();
             entries.sort();
-            // `.lock` is the store's scope lock; the point is that no temp file
-            // survives beside it.
             assert_eq!(entries, vec![".lock", "diagrams"]);
         });
     }

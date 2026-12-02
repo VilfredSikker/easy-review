@@ -75,7 +75,6 @@ const counts = (query: string, inputs: Partial<SearchInputs> = {}) =>
 describe("settings search index", () => {
   it("counts matches per tab so the nav can point at another tab", () => {
     expect(counts("wrap").terminal).toBe(2);
-    // The desktop's own Wrap long lines row (Diff display) is on General.
     expect(counts("wrap").general).toBe(2);
     expect(counts("parallel").ai).toBe(1);
     expect(counts("brand new").general).toBe(1);
@@ -108,7 +107,6 @@ describe("settings search index", () => {
     expect(counts("ignore in ai reviews", { project: project({}) }).projects).toBe(0);
     expect(counts("size limit", { project: project({}) }).projects).toBe(0);
     expect(counts("size limit", { project: project({ remote: "o/r" }) }).projects).toBe(1);
-    // The retired auto-triage controls are no longer rows on any project.
     expect(counts("auto-triage", { project: project({ remote: "o/r" }) }).projects).toBe(0);
     expect(counts("run triage", { project: project({ remote: "o/r" }) }).projects).toBe(0);
     expect(counts("include my own prs", { project: project({ remote: "o/r" }) }).projects).toBe(0);

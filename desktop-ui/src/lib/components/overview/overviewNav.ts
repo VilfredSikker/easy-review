@@ -4,11 +4,6 @@ import { rightRail } from "$lib/stores/rightRail.svelte";
 import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
 import { overviewCollapse } from "$lib/stores/overviewCollapse.svelte";
 
-/**
- * Overview sections other surfaces link into. Branch & PR, Triage & checklist
- * and Diagrams used to be right-panel tabs; their old entry points (the
- * collapsed rail, the palette, "Push to GitHub…") now land here.
- */
 export type OverviewSection = "branch" | "triage" | "diagrams";
 
 export function overviewSectionId(section: OverviewSection): string {
@@ -21,7 +16,6 @@ const FOLD: Partial<Record<OverviewSection, string>> = {
   diagrams: "diagrams",
 };
 
-/** Opens the Overview and brings `section` into view, expanding it if folded. */
 export async function showOverviewSection(section: OverviewSection): Promise<void> {
   reviewPage.show("overview");
   if (reviewPage.current !== "overview") return;

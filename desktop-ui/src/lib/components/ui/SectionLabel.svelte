@@ -3,7 +3,6 @@
 
   interface Props {
     children: Snippet;
-    /** "lg" = `text-xs` (default — card headers). "sm" = `text-[10px]` (sub-section headers). */
     size?: "lg" | "sm";
   }
 

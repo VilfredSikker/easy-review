@@ -6,18 +6,13 @@ import { filesByPillar } from "$lib/pillarFiles";
 import { baseName } from "$lib/shortFileName";
 import { reviewFlowControls } from "$lib/reviewFlow";
 
-// ── Header ──────────────────────────────────────────────────────────────────
-
 export interface OverviewHeader {
   title: string;
   prNumber: number | null;
-  /** GitHub login of the PR's author; null off a PR. */
   author: string | null;
   base: string;
   head: string;
-  /** Null when neither GitHub nor the local log has counted them. */
   commits: number | null;
-  /** When the PR was opened (ISO); null off a PR or before GitHub answers. */
   openedAt: string | null;
 }
 
@@ -42,8 +37,6 @@ export function overviewHeader(snap: PageView | null): OverviewHeader {
   };
 }
 
-// ── Status ──────────────────────────────────────────────────────────────────
-
 export interface PrStatus {
   label: string;
   tone: MergeBoxTone;
@@ -67,19 +60,15 @@ export function prStatus(github: GithubStatusRecord): PrStatus {
   return { label: `Open${verdict}`, tone: model.tone };
 }
 
-// ── Checks ──────────────────────────────────────────────────────────────────
-
 export type CheckState = "ok" | "pend" | "fail" | "neutral";
 
 export interface CheckRow {
   name: string;
   state: CheckState;
-  /** Duration of a finished check, its status text, or "pending". */
   detail: string;
   url: string | null;
 }
 
-/** "41s", "1m 52s", "1h 3m": the precision a CI duration is read at. */
 export function formatDuration(secs: number): string {
   const s = Math.max(0, Math.round(secs));
   if (s < 60) return `${s}s`;
@@ -117,13 +106,10 @@ export function checkRows(checks: readonly CheckSummary[]): CheckRow[] {
     .sort((a, b) => ORDER[a.state] - ORDER[b.state]);
 }
 
-// ── Quick actions ───────────────────────────────────────────────────────────
-
 export type Generator = "triage" | "review" | "tour";
 
 export interface GeneratorState {
   id: Generator;
-  /** When this view's artifact was made; null when it has none. */
   at: string | null;
   busy: boolean;
   /** A Deep review flow is waiting for the reviewer to confirm its estimate. */
@@ -192,7 +178,6 @@ export function reviewFlowCommand(
   return { command: "start_review_flow", args: { scope, erDir } };
 }
 
-/** The newest arena run and how many there are, for the Arena button's caption. */
 export function latestArenaRun(
   snap: Pick<PageView, "arena_runs"> | null,
 ): { count: number; at: string } | null {
@@ -201,8 +186,6 @@ export function latestArenaRun(
   const at = runs.map((r) => r.created_at).sort().at(-1) ?? "";
   return { count: runs.length, at };
 }
-
-// ── Files by pillar ─────────────────────────────────────────────────────────
 
 export interface AsideFile {
   path: string;
@@ -216,7 +199,6 @@ export interface AsideFile {
 }
 
 export interface AsideFileGroup {
-  /** Pillar title; null when the diff has no tour to group by. */
   title: string | null;
   additions: number;
   deletions: number;

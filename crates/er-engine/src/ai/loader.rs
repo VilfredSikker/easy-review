@@ -23,7 +23,6 @@ pub fn storage_branches_match(expected: &str, stored: &str) -> bool {
     crate::storage::slug_branch(expected) == crate::storage::slug_branch(stored)
 }
 
-/// Branch name from AI-generated `summary.md` titles (`# Branch Review: …`).
 pub fn summary_declares_branch(summary: &str) -> Option<String> {
     for line in summary.lines() {
         let trimmed = line.trim();
@@ -71,7 +70,6 @@ fn load_summary(er_dir: &str) -> Option<String> {
     }
 }
 
-/// True when sidecars in `er_dir` clearly belong to another branch than `scope`.
 pub fn artifacts_branch_mismatch(er_dir: &Path, scope: &str) -> bool {
     if !branch_declaration_is_real(scope) {
         return false;
@@ -152,17 +150,14 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // The store-backed sidecars share one scope; an invalid directory skips them.
     let store = crate::store_registry::store();
     let scope = er_store::Scope::dir(er_dir).ok();
 
-    // Load order.json through the store.
     if let Some(scope) = &scope {
         if let Ok(er_store::Loaded::Found(stored)) =
             super::checklist_store::load_order(&store, scope)
         {
             let order = stored.value;
-            // Check staleness against review hash or independently
             if !state.is_stale && order.diff_hash != current_diff_hash {
                 state.is_stale = true;
             }
@@ -174,14 +169,12 @@ pub fn load_ai_state_with_arbiter(
     // vs PR) and is loaded by `tab_ai::resolve_view_tour`,
     // which knows the active view's bucket. It is intentionally not loaded here.
 
-    // Load .er/summary.md through the store's plain-text path.
     if let Some(content) = load_summary(er_dir) {
         if !content.trim().is_empty() {
             state.summary = Some(content);
         }
     }
 
-    // Load checklist.json through the store.
     if let Some(scope) = &scope {
         if let Ok(er_store::Loaded::Found(stored)) =
             super::checklist_store::load_checklist(&store, scope)
@@ -194,7 +187,6 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load the three annotation sidecars through their single writer.
     if let Some(scope) = &scope {
         if let Ok(er_store::Loaded::Found(stored)) =
             super::annotation_store::load_questions(&store, scope)
@@ -307,13 +299,11 @@ pub fn load_ai_state_with_arbiter(
     state.arbiter_verdicts = projection.arbiter_verdicts;
     state.validation_effect = projection.validation_effect;
 
-    // Load .er/diagrams/*.json (mermaid diagrams — one file per generated diagram)
     state.diagrams = load_diagrams(er_dir, current_diff_hash);
 
     state
 }
 
-/// Every completed scoped expert overlay in the bucket, in slot order.
 fn load_scoped_expert_overlays(er_dir: &str) -> Vec<super::scoped_overlay::ScopedExpertReview> {
     if er_dir.is_empty() {
         return Vec::new();
@@ -389,7 +379,6 @@ pub fn load_diagrams(er_dir: &str, current_diff_hash: &str) -> Vec<ErDiagram> {
         };
         rank(a)
             .cmp(&rank(b))
-            // Newest first within a rank (created_at is ISO 8601).
             .then_with(|| b.created_at.cmp(&a.created_at))
     });
     out
@@ -1324,7 +1313,6 @@ mod tests {
             assert_eq!(loaded.file_pillar("src/a.rs").unwrap().id, "p-1");
             assert_eq!(loaded.diff_hash, "abc");
 
-            // load_ai_state does not load the tour and leaves staleness defaulted.
             let state = load_ai_state(er_dir, "abc", None);
             assert!(!state.has_tour());
             assert!(!state.is_stale);
@@ -1489,7 +1477,6 @@ mod tests {
             .iter()
             .map(|p| p.id.as_str())
             .collect();
-        // order 0 foundation first, then order 0 non-foundation, then order 1.
         assert_eq!(ordered, vec!["a", "b", "c"]);
     }
 
@@ -1547,16 +1534,14 @@ mod tests {
                 "2026-08-11T12:00:00Z",
                 "sequenceDiagram\nA->>B: hi",
             );
-            // Empty mermaid source and malformed JSON are skipped, not fatal.
             write("empty.json", "custom", "abc", "2026-08-11T13:00:00Z", "  ");
             std::fs::write(diagrams_dir.join("broken.json"), "{not json").unwrap();
 
             let diagrams = load_diagrams(er_dir, "abc");
             let ids: Vec<&str> = diagrams.iter().map(|d| d.id.as_str()).collect();
-            // Presets in fixed display order, then customs; broken/empty skipped.
             assert_eq!(ids, vec!["mental-model", "flows", "custom-1"]);
-            assert!(!diagrams[1].stale); // flows matches the current diff hash
-            assert!(diagrams[0].stale); // mental-model was generated for another diff
+            assert!(!diagrams[1].stale);
+            assert!(diagrams[0].stale);
             assert_eq!(load_ai_state(er_dir, "abc", None).diagrams.len(), 3);
         });
     }
@@ -1594,8 +1579,6 @@ mod tests {
             "b5949b4e084b58626df729a9e6df634b3dbe207d8234f62cec3f368b3b6b99f6"
         );
     }
-
-    // ── compute_per_file_hashes ──
 
     #[test]
     fn per_file_hashes_empty_diff_returns_empty() {
@@ -1641,8 +1624,6 @@ mod tests {
         let h2 = compute_per_file_hashes(diff_v2);
         assert_ne!(h1["x.rs"], h2["x.rs"]);
     }
-
-    // ── compute_per_file_hashes_for ──
 
     const MULTI_DIFF: &str = concat!(
         "diff --git a/foo.rs b/foo.rs\n",

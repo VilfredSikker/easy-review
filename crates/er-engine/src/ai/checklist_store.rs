@@ -37,7 +37,6 @@ impl Artifact for ErChecklist {
     }
 }
 
-/// Register the order and checklist kinds.
 pub fn register(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<ErOrder>()?;
     registry.register::<ErChecklist>()?;
@@ -59,7 +58,6 @@ pub fn load_checklist(
     store.read(&key(scope)?)
 }
 
-/// The checklist item an update wanted is not in the stored file.
 #[derive(Debug)]
 pub struct ChecklistItemMissing;
 
@@ -71,7 +69,6 @@ impl std::fmt::Display for ChecklistItemMissing {
 
 impl std::error::Error for ChecklistItemMissing {}
 
-/// The path the checklist resolves to, for `mark_sidecar_written`.
 pub fn path_of(store: &ArtifactStore, scope: &Scope) -> Result<PathBuf, StoreError> {
     Ok(store.path(&key::<ErChecklist>(scope)?))
 }
@@ -184,13 +181,11 @@ mod tests {
                 serde_json::json!({"version":1,"diff_hash":"hash","items":[{"id":"c1","text":"first"}]}),
             );
             let shown = loaded(&store, &scope);
-            // The agent rewrites the checklist after the host loaded it.
             crate::test_support::write_sidecar_json::<ErChecklist>(
                 tmp.path(),
                 serde_json::json!({"version":1,"diff_hash":"hash","items":[{"id":"c1","text":"first"},{"id":"c2","text":"added by the agent"}]}),
             );
 
-            // The service toggles the item the page showed, from the stored flag.
             toggle_checked(&store, &scope, &shown.items[0].id).unwrap();
 
             let after = loaded(&store, &scope);
@@ -216,7 +211,6 @@ mod tests {
                 serde_json::json!({"version":1,"diff_hash":"hash","items":[{"id":"c1","text":"first"},{"id":"c2","text":"second"}]}),
             );
             let shown = loaded(&store, &scope);
-            // The agent rewrites the checklist without the item the host loaded.
             crate::test_support::write_sidecar_json::<ErChecklist>(
                 tmp.path(),
                 serde_json::json!({"version":1,"diff_hash":"hash","items":[{"id":"c1","text":"first"}]}),

@@ -60,7 +60,6 @@
   );
   const groups = $derived(verificationGroups(run.findings, filter));
   const order = $derived(visibleOrder(run.findings, filter));
-  // A pick hidden by the filter falls back to the first visible finding, so the detail never goes blank.
   const selectedId = $derived(pickedId && order.includes(pickedId) ? pickedId : order[0] ?? null);
   const selected = $derived(run.findings.find((f) => f.id === selectedId) ?? null);
 

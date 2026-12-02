@@ -21,7 +21,6 @@ pub const CHANGE_FACTS_FILE: &str = "change-facts.md";
 const MAX_EXISTING_ROWS: usize = 40;
 const MAX_NEW_DIRS: usize = 20;
 
-/// The per-repo tables the facts resolve against.
 #[derive(Clone, Copy)]
 pub struct RepoRules<'a> {
     pub file_kinds: &'a FileKindRepoConfig,
@@ -41,8 +40,6 @@ impl<'a> RepoRules<'a> {
     }
 }
 
-/// A repo's tables held by value, for callers that cannot keep a borrow of a
-/// tab or config across the diff preparation.
 #[derive(Debug, Clone, Default)]
 pub struct OwnedRepoRules {
     pub file_kinds: FileKindRepoConfig,
@@ -50,8 +47,6 @@ pub struct OwnedRepoRules {
 }
 
 impl OwnedRepoRules {
-    /// The tables `config` resolves under `key` (see `storage::rules_key`),
-    /// with the repo's committed importance artifact filling any gap.
     pub fn from_config(
         config: &crate::config::ErConfig,
         key: &str,
@@ -359,7 +354,6 @@ mod tests {
             facts.contains("| `src/util.ts` | edited | +9 −0 | ai (default) |"),
             "{facts}"
         );
-        // High sorts first even with less churn.
         let router = facts.find("src/router.ts").unwrap();
         let util = facts.find("src/util.ts").unwrap();
         assert!(router < util);

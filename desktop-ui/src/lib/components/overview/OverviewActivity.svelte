@@ -18,10 +18,8 @@
   } from "$lib/activityTimeline";
 
   interface Props {
-    /** Defaults to the active tab's live GitHub status; stories pass one. */
     github?: GithubStatusRecord | null;
     ai?: Ai | null;
-    /** Stories stand in for the backend's attachment fetch and tab opening. */
     loadImage?: (url: string) => Promise<string>;
     onOpenRef?: (ref: GithubRef, url: string, e: MouseEvent) => void;
   }
