@@ -12,7 +12,6 @@ use crate::app_records::sidebar::PrInfo;
 #[cfg(test)]
 mod tests;
 
-/// What an inbox item opens.
 #[derive(Debug)]
 pub enum InboxOpenTarget {
     LocalPr {
@@ -35,7 +34,6 @@ pub enum InboxOpenTarget {
 }
 
 impl AppOwner {
-    /// What `target` opens; none when no project holds it.
     pub fn inbox_open_target(&self, target: InboxTarget) -> Option<InboxOpenTarget> {
         let file = projects::load();
         let cache = lock(&self.pr_cache);

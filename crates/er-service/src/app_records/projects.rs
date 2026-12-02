@@ -183,7 +183,6 @@ pub(crate) fn unsave_pr(project_id: &str, pr_number: u64) -> anyhow::Result<()> 
     unsave_pr_entry(project_id, pr_number).map(|_| ())
 }
 
-/// Remove a saved PR; whether one was there.
 fn unsave_pr_entry(project_id: &str, pr_number: u64) -> anyhow::Result<bool> {
     let mut removed = false;
     update_file(|file| {
@@ -200,9 +199,6 @@ fn unsave_pr_entry(project_id: &str, pr_number: u64) -> anyhow::Result<bool> {
     Ok(removed)
 }
 
-/// MCP's project lookup: the project `project_id` names, or the one whose
-/// remote is `owner/repo`; `None` when there is none. Returns its id and
-/// name (the remote, for a project with no name).
 pub fn find_project(
     project_id: Option<&str>,
     owner: &str,
@@ -273,7 +269,6 @@ pub fn pin_pr_for_mcp(
     Ok((id, name, entry))
 }
 
-/// MCP's unpin; whether the PR was saved.
 pub fn unpin_pr_for_mcp(project_id: &str, number: u64) -> anyhow::Result<bool> {
     unsave_pr_entry(project_id, number)
 }
@@ -288,10 +283,8 @@ pub fn saved_prs(project_id: &str) -> anyhow::Result<Vec<SavedPrEntry>> {
         .ok_or_else(|| anyhow::anyhow!("Project not found: {project_id}"))
 }
 
-/// Where the projects record lives in the store, for mtime watchers.
 use std::sync::Mutex;
 
-/// The last record read, under its path and mtime.
 type LoadCache = Option<(
     Option<std::path::PathBuf>,
     std::time::SystemTime,
@@ -302,7 +295,6 @@ static PROJECTS_LOAD_CACHE: Mutex<LoadCache> = Mutex::new(None);
 static PROJECTS_CONTENT_GEN: AtomicU64 = AtomicU64::new(0);
 static PROJECTS_IO: Mutex<()> = Mutex::new(());
 
-/// Drop the in-process parse cache so the next [`load`] re-reads from disk.
 pub fn invalidate_load_cache() {
     if let Ok(mut guard) = PROJECTS_LOAD_CACHE.lock() {
         *guard = None;
@@ -466,7 +458,6 @@ pub struct TabProjectRef {
 }
 
 impl TabProjectRef {
-    /// A saved tab's root, and for a remote PR the remote it names.
     pub fn from_descriptor(tab: &er_engine::tabs_record::TabDescriptor) -> Self {
         let remote = match (&tab.pr_owner, &tab.pr_repo) {
             (Some(owner), Some(repo)) => Some(format!("{owner}/{repo}")),
@@ -524,7 +515,6 @@ fn register_local_root_in_file(file: &mut ProjectsFile, root_path: &str) -> bool
     true
 }
 
-/// Upsert project rows for tab refs into an in-memory file. Returns true if changed.
 #[cfg(test)]
 fn sync_project_refs_in_file(file: &mut ProjectsFile, refs: &[TabProjectRef]) -> bool {
     use std::collections::HashSet;
@@ -549,7 +539,6 @@ fn sync_project_refs_in_file(file: &mut ProjectsFile, refs: &[TabProjectRef]) ->
     changed
 }
 
-/// Register every unique local repo and remote slug in `refs`.
 pub(crate) fn sync_projects_from_refs(
     github: &dyn er_engine::github::GitHub,
     git: &dyn er_engine::git::Git,
@@ -597,8 +586,6 @@ fn project_root_for(git: &dyn er_engine::git::Git, path: &str) -> Option<String>
     Some(root).filter(|r| !r.is_empty())
 }
 
-/// Register the repository containing `root_path`, or `None` when the path
-/// isn't in a repository. Returns the existing row when one already covers it.
 pub(crate) fn auto_register(
     github: &dyn er_engine::github::GitHub,
     git: &dyn er_engine::git::Git,
@@ -968,8 +955,6 @@ mod tests {
 
     #[test]
     fn needs_remote_query_skips_when_remote_known() {
-        // The hot path: re-opening a PR/branch for an already-registered project
-        // whose remote is resolved must NOT trigger a `gh repo view` subprocess.
         let file = ProjectsFile {
             projects: vec![local_project("local", Some("owner/repo"))],
             active_id: None,
@@ -982,8 +967,6 @@ mod tests {
 
     #[test]
     fn needs_remote_query_runs_for_new_or_unresolved() {
-        // Unknown root → must query (new project). Registered but remote-less →
-        // must query so a missing remote gets backfilled.
         let mut file = ProjectsFile {
             projects: vec![local_project("local", None)],
             active_id: None,
@@ -996,7 +979,6 @@ mod tests {
             needs_remote_query(&file, "/tmp/local"),
             "registered root with no remote must query gh to backfill"
         );
-        // Once the remote is filled in, subsequent registrations skip the query.
         file.projects[0].remote = Some("owner/repo".to_string());
         assert!(!needs_remote_query(&file, "/tmp/local"));
     }
@@ -1105,7 +1087,6 @@ mod tests {
         assert!(roots.contains(&"/tmp/discovery"));
         assert!(roots.contains(&"/tmp/inkbooking"));
 
-        // Idempotent — duplicate refs do not add rows.
         assert!(!sync_project_refs_in_file(&mut file, &refs));
         assert_eq!(file.projects.len(), 3);
     }
@@ -1175,8 +1156,6 @@ mod tests {
             ],
             active_id: None,
         };
-        // A live stored id wins over both fallbacks, even when the remote
-        // matches another row first.
         assert_eq!(
             resolve_inbox_project_in_file(
                 &file,
@@ -1318,7 +1297,6 @@ mod tests {
         }
     }
 
-    /// Build a throwaway repo with the given remotes, in order.
     fn repo_with_remotes(remotes: &[(&str, &str)]) -> tempfile::TempDir {
         let tmp = tempfile::tempdir().expect("tempdir");
         let repo = tmp.path().join("repo");

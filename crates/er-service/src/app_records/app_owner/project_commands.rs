@@ -12,7 +12,6 @@ use crate::app_records::sidebar::PrInfo;
 #[cfg(test)]
 mod tests;
 
-/// The project `id` names, or the error a command answers with.
 fn project(id: &str) -> Result<ProjectRecord, String> {
     projects::load()
         .projects
@@ -21,7 +20,6 @@ fn project(id: &str) -> Result<ProjectRecord, String> {
         .ok_or_else(|| format!("Project not found: {id}"))
 }
 
-/// The project a triage request names, or the error it answers with.
 fn triage_project(id: &str) -> Result<(ProjectRecord, String), String> {
     let file = projects::load();
     let project = file
@@ -37,9 +35,6 @@ fn triage_project(id: &str) -> Result<(ProjectRecord, String), String> {
 }
 
 impl AppOwner {
-    /// Tracks `name` under its project once git confirms the branch exists
-    /// locally, then refreshes the project's metadata so its branch rows
-    /// follow.
     pub fn track_branch(&self, git: &dyn Git, project_id: &str, name: &str) -> Result<(), String> {
         let proj = project(project_id)?;
         let exists = git
@@ -54,8 +49,6 @@ impl AppOwner {
         Ok(())
     }
 
-    /// Hides `name` from its project's list, then refreshes the project's
-    /// metadata so its branch rows follow; the checked-out branch stays.
     pub fn untrack_branch(
         &self,
         git: &dyn Git,
@@ -76,7 +69,6 @@ impl AppOwner {
         Ok(())
     }
 
-    /// The project's local branches neither checked out nor tracked.
     pub fn available_branches(
         &self,
         git: &dyn Git,
@@ -86,8 +78,6 @@ impl AppOwner {
         available_branches(git, &proj.root_path, &proj.tracked_branches)
     }
 
-    /// Deletes the project, and the cached PRs of its remote when no other
-    /// project shares it.
     pub fn delete_project_and_its_prs(&self, project_id: &str) -> Result<(), String> {
         let deleted_remote = projects::load()
             .projects
@@ -109,8 +99,6 @@ impl AppOwner {
         Ok(())
     }
 
-    /// The title a saved PR keeps: `title` when it has text, else the cached
-    /// PR's, else `PR #<number>`.
     pub fn pr_title_for_project(
         &self,
         project_id: &str,
@@ -134,8 +122,6 @@ impl AppOwner {
             .unwrap_or_else(|| format!("PR #{pr_number}")))
     }
 
-    /// The project's cached PRs that no sidebar list shows: not dismissed,
-    /// not tracked, and not the login's own, assigned or requested.
     pub fn available_prs(&self, project_id: &str) -> Result<Vec<PrInfo>, String> {
         let proj = project(project_id)?;
         let Some(remote) = proj.remote.as_ref() else {
@@ -162,12 +148,10 @@ impl AppOwner {
         Ok(avail)
     }
 
-    /// The root of the project `id` names.
     pub fn project_root(&self, id: &str) -> Result<String, String> {
         project(id).map(|p| p.root_path)
     }
 
-    /// Queues triage of one project's PR on `ctx`.
     pub fn pr_triage(
         &self,
         ctx: &AutoTriageContext,
@@ -192,8 +176,6 @@ impl AppOwner {
         Ok(())
     }
 
-    /// Queues triage of one project's branch on `ctx`: its open PR when it
-    /// has one, else the branch diff.
     pub fn branch_triage(
         &self,
         ctx: &AutoTriageContext,
@@ -216,7 +198,6 @@ impl AppOwner {
         Ok(())
     }
 
-    /// The first cached PR of `remote` that `matches`.
     fn cached_pr(&self, remote: &str, matches: impl Fn(&PrInfo) -> bool) -> Option<PrInfo> {
         let cache = lock(&self.pr_cache);
         let prs = cache.get(remote)?;
@@ -224,7 +205,6 @@ impl AppOwner {
     }
 }
 
-/// Branch names not checked out and not already tracked.
 fn available_branches(
     git: &dyn Git,
     root_path: &str,
