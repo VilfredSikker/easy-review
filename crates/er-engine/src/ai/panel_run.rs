@@ -60,15 +60,12 @@ impl Artifact for PanelRun {
     }
 }
 
-/// Write the panel's record. The panel is the only writer.
 pub fn save(store: &ArtifactStore, scope: &Scope, record: &PanelRun) -> anyhow::Result<()> {
     let key = ArtifactKey::<PanelRun>::new(scope.clone(), ())?;
     store.write_durable(&key, record)?;
     Ok(())
 }
 
-/// The panel record stored in this bucket, if it parses. An absent or
-/// unreadable record reads as `None`, like every other sidecar.
 pub fn load(store: &ArtifactStore, scope: &Scope) -> Option<PanelRun> {
     let key = ArtifactKey::<PanelRun>::new(scope.clone(), ()).ok()?;
     match store.read(&key).ok()? {
@@ -102,8 +99,6 @@ mod tests {
         })
     }
 
-    /// The measurement is the reason the artifact exists; a record without it
-    /// must not parse.
     #[test]
     fn panel_run_schema_requires_the_proxy() {
         let parsed: PanelRun = serde_json::from_value(record_json()).expect("the full record");

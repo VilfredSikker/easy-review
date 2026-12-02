@@ -131,7 +131,6 @@ fn marker_matches(dir: &Path, marker: &str, hash: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Write a prepared-diff file through the shared atomic writer.
 pub(crate) fn atomic_write(dir: &Path, name: &str, content: &str) -> Result<(), String> {
     let path = dir.join(name);
     er_store::atomic::write_atomic(&path, content.as_bytes())
@@ -155,7 +154,6 @@ pub fn read_diff_tmp(er_dir: &str) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))
 }
 
-/// Byte length of the prepared diff, or 0 when it is absent.
 pub fn diff_tmp_len(er_dir: &str) -> u64 {
     std::fs::metadata(Path::new(er_dir).join("diff-tmp"))
         .map(|metadata| metadata.len())
@@ -356,12 +354,9 @@ mod tests {
         let out = hunks_for_findings(
             diff,
             &[
-                // Two findings in the same hunk, one of them on the added line.
                 ("src/a.rs".to_string(), Some(2)),
                 ("src/a.rs".to_string(), None),
-                // A file the diff no longer contains.
                 ("src/gone.rs".to_string(), Some(1)),
-                // A line the hunk does not cover.
                 ("src/a.rs".to_string(), Some(900)),
             ],
         );
@@ -427,7 +422,6 @@ mod tests {
 
     #[test]
     fn annotate_matches_the_awk_contract() {
-        // Byte-identical to `awk` from prompts.rs `annotate_diff_command`.
         let expected = concat!(
             "diff --git a/src/foo.rs b/src/foo.rs\n",
             "index 0000000..1111111 100644\n",
@@ -514,7 +508,6 @@ mod tests {
             "a different raw is not current"
         );
 
-        // A marker that outlives its content file must not suppress the rewrite.
         std::fs::remove_file(path.join("diff-annotated")).unwrap();
         assert!(
             !artifacts_current(path, &hash),
