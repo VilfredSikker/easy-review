@@ -40,7 +40,6 @@
   }
 
   interface Props {
-    /** When true, render the narrow icon-only rail (mock lines 239–266). */
     collapsed?: boolean;
     /** Override pinned items (currently no snapshot field — story-time injection). */
     pinnedOverride?: PinnedItem[];
@@ -61,7 +60,6 @@
       ? groupInboxThreads(inboxResource.items, projects).filter(isThreadUnread).length
       : 0,
   );
-  // The collapsed-rail Inbox button closes the Inbox when it is open.
   const inboxOpen = $derived(app.mainView === "inbox");
   const inboxUnread = $derived(unreadPrs > 0 ? `${unreadPrs} unread` : "");
   const inboxTitle = $derived(inboxOpen ? "Close Inbox (Esc)" : ["Inbox", inboxUnread].filter(Boolean).join(" · "));
@@ -148,7 +146,6 @@
   let prRecentRevealCountByProject = $state<Record<string, number>>({});
   let prMergedRevealCountByProject = $state<Record<string, number>>({});
   let sidebarSearch = $state("");
-  // Per-project 3-dot menu open state
   let projectMenuOpen = $state<string | null>(null);
   interface MenuAnchor {
     right: number;
@@ -165,9 +162,7 @@
   const ROW_MENU_EST_HEIGHT = 176;
   /** Settings footer + gap — keep menus above it when flipping. */
   const SIDEBAR_FOOTER_RESERVE_PX = 52;
-  // Per-project sync loading state
   let syncingProject = $state<string | null>(null);
-  // Per-project pending delete state
   let pendingDeleteProjectId = $state<string | null>(null);
   let pendingDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -205,7 +200,6 @@
     !pendingOrder || searchActive ? filteredProjects : orderedByIds(filteredProjects, pendingOrder),
   );
 
-  // Branch-picker state for the project 3-dot menu "New" item.
   let addingTo = $state<string | null>(null);
   let availableBranches = $state<string[]>([]);
   let pickerLoading = $state(false);
@@ -301,7 +295,6 @@
     if (pr.review_decision === "CHANGES_REQUESTED") return "text-del-fg";
     if (pr.review_decision === "APPROVED") return "text-add-fg";
     if (pr.is_draft) return "text-muted";
-    // Ready for review (open, not draft, no decision yet)
     return "text-fg-3";
   }
 
@@ -342,7 +335,6 @@
       : project.my_prs;
   }
 
-  // item 6: exclude CLOSED PRs from To Review
   function visibleToReviewPrs(project: ProjectView) {
     const base = project.prs_to_review.filter((pr) => pr.state === "OPEN");
     return searchActive
@@ -454,7 +446,6 @@
     dropAt = null;
   }
 
-  // ── Section drag reorder ──
   function handleSectionDragStart(e: DragEvent, idx: number) {
     if (sectionOrder.order.length < 2) {
       e.preventDefault();
@@ -754,7 +745,6 @@
     }
   }
 
-  /** The sidebar PR open waiting on the tab-open modal's answer. */
   let pendingPrOpen = $state<{ project: ProjectView; prNumber: number; hint?: PrInfo } | null>(null);
 
   /** A PR click asks "new tab or here?" (P1C's modal) unless the click already
@@ -831,7 +821,6 @@
 </script>
 
 {#if collapsed}
-  <!-- Collapsed rail -->
   <aside class="w-11 bg-surface border-r border-hairline shrink-0 flex flex-col items-center py-3 gap-2 transition-[width] duration-200">
     <button type="button"
       onclick={() => app.togglePanel("left")}
@@ -888,7 +877,6 @@
 <aside class="w-[284px] bg-surface border-r border-hairline shrink-0 flex flex-col h-full overflow-hidden transition-[width] duration-200">
   <!-- Scrollable content; Settings footer is fixed at bottom outside this wrapper. -->
   <div class="flex-1 overflow-y-auto min-h-0">
-  <!-- Top actions -->
   <div class="px-2 pt-2 pb-2 space-y-0.5">
     <button type="button"
       onclick={() => (app.showEmptyState = true)}
@@ -933,9 +921,7 @@
 
   <InboxPanel />
 
-  <!-- Projects -->
   <div class="px-2 pt-3 pb-2">
-    <!-- Section eyebrow — 10px uppercase 0.06em font-semibold text-muted -->
     <div class="flex items-center px-2 mb-1.5 gap-1">
       <span class="text-[10px] font-semibold uppercase tracking-[0.06em] text-muted">Projects</span>
       <div class="ml-auto flex items-center gap-1">
@@ -991,7 +977,6 @@
         {#each displayProjects as project, i (project.id)}
           {@const badge = projectBadge(project)}
           {@const open = isProjectOpen(project)}
-          <!-- Project header row: chevron + folder + name + badge + 3-dot menu -->
           <div class="group relative {dragFrom === i ? 'opacity-50' : ''}">
             {#if dragFrom !== null && dropAt === i}
               <div class="absolute -top-px left-2 right-2 h-0.5 bg-accent rounded-full z-10" aria-hidden="true"></div>
@@ -1011,7 +996,6 @@
                 title={canReorder ? "Drag to reorder" : undefined}
                 class="flex-1 flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-hover text-[12px] text-left {project.is_active ? 'text-fg-2' : 'text-fg-3'} min-w-0 {canReorder ? 'dnd-source cursor-grab active:cursor-grabbing' : ''}"
               >
-                <!-- Chevron caret: down when expanded, right when collapsed — 10px fg-muted -->
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0 text-muted transition-transform {open ? '' : '-rotate-90'}">
                   <path d="M6 9l6 6 6-6"/>
                 </svg>
@@ -1026,7 +1010,6 @@
                   <span class="font-mono text-[10px] text-muted ml-auto shrink-0">{badge}</span>
                 {/if}
               </button>
-              <!-- 3-dot more menu button — revealed on row hover -->
               <button
                 type="button"
                 onclick={(e) => openProjectMenu(project.id, e)}
@@ -1034,7 +1017,6 @@
                 aria-label="More options for {project.name}"
                 class="w-6 h-6 rounded flex items-center justify-center text-muted hover:text-fg hover:bg-hover opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mr-1"
               >
-                <!-- 3-dot icon -->
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="shrink-0">
                   <circle cx="12" cy="5" r="1.5"/>
                   <circle cx="12" cy="12" r="1.5"/>
@@ -1092,7 +1074,6 @@
               </div>
             {/if}
 
-            <!-- Branch picker (opened from 3-dot menu → New) -->
             {#if addingTo === project.id && branchPickerAnchor}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1607,7 +1588,6 @@
     </div>
   {/if}
 
-  <!-- Version footer: update dot beside the version, pill only while an update is offered. -->
   <div class="border-t border-hairline px-2 py-2 shrink-0 flex items-center gap-2 min-w-0 text-[12px] text-fg-2">
     {#if updateAvailable}
       <span class="w-[7px] h-[7px] rounded-full bg-accent shrink-0" class:animate-pulse={updateBusy} title="Update available" aria-hidden="true"></span>

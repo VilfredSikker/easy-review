@@ -62,7 +62,7 @@ describe("continuous-scroll snapshot contract", () => {
       files: [
         makeFile("a.ts", [hunk(1), hunk(20)]),
         makeFile("b.ts", [hunk(5)]),
-        makeFile("vendored.lock", [], true), // compacted, no hunks is allowed
+        makeFile("vendored.lock", [], true),
         { ...makeFile("huge.ts", [], false), is_lazy_stub: true },
       ],
       selected_file: 0,

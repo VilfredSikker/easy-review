@@ -19,7 +19,6 @@
 
 {#if hasActivity}
   <div class="rounded-lg border border-hairline bg-card overflow-hidden flex flex-col max-h-[360px]">
-    <!-- header -->
     <div class="flex items-center gap-2 px-3 py-2 border-b border-hairline shrink-0">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-accent shrink-0">
         <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
@@ -33,7 +32,6 @@
       {/if}
     </div>
 
-    <!-- command statuses -->
     {#if commands.length > 0}
       <div class="px-3 py-2 space-y-1 border-b border-hairline shrink-0">
         {#each commands as cmd, i (i)}
@@ -48,7 +46,6 @@
       </div>
     {/if}
 
-    <!-- log output -->
     {#if log.length > 0}
       <div class="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-0.5">
         {#each log as entry, i (i)}

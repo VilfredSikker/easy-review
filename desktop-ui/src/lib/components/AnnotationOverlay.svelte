@@ -9,27 +9,20 @@
   import type { UiAnnotation, UiDomContext } from "$lib/pageTypes";
 
   interface Props {
-    /** Width of the iframe (used to position pins). */
     width: number;
-    /** Height of the iframe. */
     height: number;
     /** Native review webview is above the overlay; the page script handles hover/click. */
     pageHandlesAnnotate?: boolean;
     /** Hovered DOM element info from the content script (annotation mode only). */
     hoveredEl?: { selector: string | null; rect: { left: number; top: number; width: number; height: number }; element_context?: string | null; dom_context?: UiDomContext | null } | null;
-    /** Live bounding rect from a DOM query for the currently-hovered annotation pin. */
     livePinRect?: { left: number; top: number; width: number; height: number } | null;
-    /** Live bounding rects for all visible annotations, keyed by annotation id. */
     allPinRects?: Record<string, { left: number; top: number; width: number; height: number } | null>;
     /** Called when the user hovers a pin; parent queries the live DOM for its rect. */
     onHoverPin?: (selector: string | null) => void;
-    /** Called on click to fire an immediate hover query at the given coords. */
     queryHoverAt?: (x: number, y: number) => void;
-    /** Called when overlay-owned hover state should be cleared. */
     onPointerLeave?: () => void;
     /** Returns the iframe's bounding rect so screenshots can be cropped. */
     getIframeRect?: () => DOMRect | null;
-    /** Called when the user submits a new annotation. */
     onSubmit: ComponentProps<typeof AnnotationComposer>["onSave"];
   }
 
@@ -52,7 +45,6 @@
     element_context: string | null;
     dom_context: UiDomContext | null;
     text: string;
-    /** Cached PNG data URL from a successful screen-capture, attached on save. */
     screenshotDataUrl: string | null;
   } | null>(null);
 
@@ -173,7 +165,6 @@
     onPointerLeave?.();
   });
 
-  /** Lazy thumbnails for pin hover, keyed by screenshot_path. */
   const pinThumbs = $state<Record<string, string>>({});
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request-dedupe cache, never read reactively; pinThumbs carries the state
   const pinRequested = new Set<string>();
@@ -218,7 +209,6 @@
     return a.element_context ? `${a.element_context}\n${a.text}` : a.text;
   }
 
-  // When a hoveredEl result arrives and there's a pending native click, resolve it.
   $effect(() => {
     if (!pendingNativeClick || !hoveredEl?.rect) return;
     if (pendingNativeClickTimer !== null) { clearTimeout(pendingNativeClickTimer); pendingNativeClickTimer = null; }
@@ -238,7 +228,6 @@
     onPointerLeave?.();
   });
 
-  // When hovering a pin, ask the parent to query the live DOM for its current rect.
   $effect(() => {
     if (hoveredPinId) {
       const a = annotations.find((x) => x.id === hoveredPinId);
@@ -278,7 +267,6 @@
   onpointerleave={onOverlayPointerLeave}
   onclick={onOverlayClick}
 >
-  <!-- DOM element highlight while in annotation mode (from content script hover query) -->
   {#if browser.annotateMode && hoverRect && !composer && !pageHandlesAnnotate}
     {@const hr = hoverRect}
     <div

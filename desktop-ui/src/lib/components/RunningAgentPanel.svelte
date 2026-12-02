@@ -5,7 +5,6 @@
   import { copyToClipboard } from "$lib/clipboard";
   import { tasksAdapter } from "$lib/stores/tasksResource.svelte";
 
-  /** Live log tail of one background task, expanded inside a jobs-popover row. */
   interface Props {
     taskId: string;
     /** The task's snapshot row; absent once the backend pruned it. */

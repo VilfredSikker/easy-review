@@ -13,7 +13,6 @@
     sessionId: string;
     cwd: string;
     visible: boolean;
-    /** Increment to refit after drawer resize. */
     refitToken?: number;
   }
 
@@ -31,7 +30,6 @@
   const branch = $derived(pageView.current?.branch ?? "");
 
   const xtermTheme = $derived(xtermThemeFor(themeByName(sessionResource.theme)));
-  // Re-theme a live terminal when the app theme changes.
   $effect(() => {
     if (term) term.options.theme = xtermTheme;
   });
