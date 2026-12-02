@@ -8,6 +8,7 @@ import {
   seededVerificationNotice,
 } from "$lib/arena/runKind";
 import { performUnlessSeeded } from "$lib/arena/runAction";
+import type { ArenaStartConfig } from "$lib/arena/types";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
@@ -28,29 +29,6 @@ import type {
 } from "$lib/types/arena";
 
 export type ArenaLauncherMode = "arena" | "single";
-export type LauncherReviewerMode = "models" | "agents";
-
-export interface AgentGroupConfig {
-  agent_kind: string;
-  models: ReviewerRef[];
-  title?: string;
-}
-
-export interface ArenaStartConfig {
-  title?: string;
-  /** Run-level lens for a single-agent review, so it files under that agent's label. */
-  agent_kind?: string;
-  mode?: LauncherReviewerMode;
-  reviewers?: ReviewerRef[];
-  agent_groups?: AgentGroupConfig[];
-  scope: ArenaScope;
-  rounds?: number;
-  arbiter?: ReviewerRef;
-  files?: string[];
-  confirm?: boolean;
-  /** Per-run effort override; omit to use global session effort. */
-  effort?: string;
-}
 
 export interface LiveRunEntry {
   runId: string;
@@ -75,6 +53,12 @@ export {
   isArenaRunFromSnapshot,
   isSingleReviewRun,
 } from "$lib/arena/runKind";
+
+export type {
+  AgentGroupConfig,
+  ArenaStartConfig,
+  LauncherReviewerMode,
+} from "$lib/arena/types";
 
 class ArenaStore {
   launcherMode = $state<ArenaLauncherMode>("arena");

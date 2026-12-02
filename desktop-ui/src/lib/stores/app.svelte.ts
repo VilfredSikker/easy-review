@@ -10,6 +10,7 @@ import { DEFAULT_SYNTAX_THEME_ID } from "../syntaxThemes";
 import type { PageView, SettingsTab } from "../pageTypes";
 import { resolveSettingsTarget, type SettingsSectionId, type SettingsTarget } from "../settingsLink";
 import { viewIdentity } from "../viewIdentity";
+import type { MainViewMode } from "../viewMode";
 import { aiReviewFilter } from "./aiReviewFilter.svelte";
 import { layoutPanels } from "./layoutPanels.svelte";
 import { mirrorPanelToggle } from "./panelMirror";
@@ -28,6 +29,7 @@ import { inboxReturnView } from "../inboxNav";
 import { errorText } from "./settingsAdapter";
 
 export type { CommentVisibility };
+export type { MainViewMode };
 
 export interface ToastMessage {
   id: number;
@@ -65,14 +67,6 @@ const MAX_LOGS = 500;
 export const TOAST_LONG_MS = 8_000;
 
 export type DiffViewMode = "unified" | "split";
-/** `overview` and `diff` show a review page (see `reviewPage`); the rest replace it. */
-export type MainViewMode =
-  | "overview"
-  | "diff"
-  | "inbox"
-  | "agent-output"
-  | "export-review"
-  | "settings";
 const DIFF_VIEW_MODE_KEY = "er.diffViewMode";
 const COMMENT_VISIBILITY_KEY = "er.commentVisibility";
 const COMPACT_LINES_KEY = "er.compactLines";
