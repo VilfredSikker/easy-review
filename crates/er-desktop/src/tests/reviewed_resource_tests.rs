@@ -1,8 +1,3 @@
-//! `reviewed(tab)` and the keyed reviewed writes on `er_send`: a write
-//! names the tab the page painted and is refused once the registry's active
-//! tab is another (decision A); a bulk write also names the view it was
-//! painted on and is refused once the tab shows another view.
-
 use er_engine::TabKey;
 use er_protocol::{Ack, Command, ErErrorKind, PaintedView, Resource, ResourceKey, TabReviewed};
 
@@ -26,7 +21,6 @@ fn marks(state: &DesktopState, key: TabKey) -> Vec<String> {
     reviewed(state, key).1.paths
 }
 
-/// The three single-file writes on `tab`, each setting `src/f0.rs`'s mark.
 fn writes(tab: TabKey) -> [(&'static str, Command); 3] {
     let tab = er_service::wire_tab_key(tab);
     let path = || "src/f0.rs".to_string();
@@ -51,8 +45,6 @@ fn writes(tab: TabKey) -> [(&'static str, Command); 3] {
     ]
 }
 
-/// The registry has moved to B while the page still shows A: each reviewed
-/// write the page keys A is refused, and B keeps its marks.
 #[test]
 fn a_reviewed_write_keyed_to_the_tab_the_registry_left_is_refused() {
     with_storage(|dir| {
@@ -101,8 +93,6 @@ fn a_reviewed_write_keyed_to_the_tab_the_registry_left_is_refused() {
     });
 }
 
-/// A write keyed to the active tab lands, and its `Ack` names the marks
-/// and the diff at the versions a fetch then answers.
 #[test]
 fn a_reviewed_write_moves_the_marks_and_the_counts() {
     with_tab(|state, (key, _)| {
@@ -135,7 +125,6 @@ fn named(ack: &Ack) -> Vec<(ResourceKey, u64)> {
         .collect()
 }
 
-/// A tour whose one pillar holds `src/f0.rs`, in the tab's review bucket.
 fn seed_tour(state: &DesktopState, key: TabKey, tab: &er_engine::tabs_record::TabDescriptor) {
     let content = state.service.tab_content(key, tab).expect("the loaded tab");
     er_engine::test_support::write_sidecar_json::<er_engine::ai::ErTour>(
@@ -157,9 +146,6 @@ fn bulk(key: TabKey, view: PaintedView) -> Command {
     }
 }
 
-/// A bulk review painted while the tab showed Branch is refused once it
-/// shows Staged, and nothing is marked; back on Branch, the view
-/// `reviewed(tab)` names is the painted one again, and the same write lands.
 #[test]
 fn a_bulk_review_painted_in_another_mode_of_the_tab_is_refused() {
     with_tab(|state, (key, tab)| {
@@ -190,9 +176,6 @@ fn a_bulk_review_painted_in_another_mode_of_the_tab_is_refused() {
     });
 }
 
-/// The view `reviewed(tab)` names is the one the comparison accepts, on
-/// every kind of tab: a local PR saved without a branch shows `pr/N`, and
-/// a remote PR's content roots where its tab row does not.
 #[test]
 fn a_bulk_review_on_the_view_the_marks_name_is_accepted_on_every_kind() {
     super::tab_key_tests::with_storage(|dir| {
@@ -255,7 +238,6 @@ fn the_mark_reviewed_reports_its_median() {
             webviews: &crate::browser_webview::NoWebviews,
             pick_folder: &|| None,
         };
-        // All the `Ack` names, then only `reviewed(tab)`, which the checkmark reads.
         for (name, all) in [("ack keys", true), ("reviewed(tab) only", false)] {
             let mut samples = Vec::new();
             let mut bytes = 0;

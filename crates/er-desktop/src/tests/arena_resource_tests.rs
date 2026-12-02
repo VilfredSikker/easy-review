@@ -1,7 +1,3 @@
-//! The arena: a command names its tab and runs there, whichever
-//! tab is active, and its context comes from that tab's
-//! content and the settings actor's view.
-
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -25,8 +21,6 @@ use er_service::ServiceHost;
 
 const WAIT: Duration = Duration::from_secs(10);
 
-/// A provider the settings actor loads from the test's own config, so a run
-/// can name its reviewers.
 const CONFIG: &str = r#"
 [ai_hub.providers.fake]
 command = "fake-provider"
@@ -37,11 +31,8 @@ id = "fake-1"
 effort_levels = ["low", "high"]
 "#;
 
-/// A job and the answer the sink has not sent.
 type HeldJob = (JobSubmission, Sender<JobResult>);
 
-/// Holds every job unanswered, so a run stays live until the test lets go;
-/// once released, each new job ends at once.
 #[derive(Default)]
 pub(super) struct HoldingSink {
     held: Mutex<Option<Vec<HeldJob>>>,
@@ -62,7 +53,6 @@ impl JobSink for HoldingSink {
 }
 
 impl HoldingSink {
-    /// How many jobs the sink holds unanswered.
     pub(super) fn held(&self) -> usize {
         self.held
             .lock()
@@ -71,8 +61,6 @@ impl HoldingSink {
             .map_or(0, Vec::len)
     }
 
-    /// Ends the oldest held job with no answer, which its reviewer reads as a
-    /// failure; the other held jobs stay live.
     pub(super) fn end_one(&self) {
         let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
         let jobs = held.get_or_insert_with(Vec::new);
@@ -91,8 +79,6 @@ impl HoldingSink {
     }
 }
 
-/// A state whose actors hand their jobs to `sink` and whose settings actor
-/// reads the test's config.
 pub(super) fn arena_state(
     dir: &ReviewFlowTestDir,
     ports: er_engine::ports::Ports,
@@ -113,7 +99,6 @@ pub(super) fn arena_state(
     state
 }
 
-/// A git with no remote, so each repo's buckets are its own.
 pub(super) fn local_ports() -> er_engine::ports::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(
         er_git::FakeGit::default()
@@ -127,7 +112,6 @@ pub(super) fn local_ports() -> er_engine::ports::Ports {
     er_engine::ports::Ports::with_git(git)
 }
 
-/// Opens a Working tab on a directory of its own; it becomes the active tab.
 pub(super) fn open(state: &DesktopState, dir: &Path, name: &str) -> (TabKey, TabDescriptor) {
     let root = dir.join(name);
     std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -138,7 +122,6 @@ pub(super) fn open(state: &DesktopState, dir: &Path, name: &str) -> (TabKey, Tab
     (active.unwrap_or_else(|| panic!("no active tab")), tab)
 }
 
-/// The tab's bucket once its content is published.
 pub(super) fn bucket(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> String {
     wait_until("the tab's content", || {
         state.service.tab_content(*key, tab).is_some()
@@ -184,7 +167,6 @@ pub(super) fn record(bucket: &str, run_id: &str) -> Option<er_engine::arena::Are
     er_engine::arena::load_run(&ArenaPaths::for_run(Path::new(bucket), run_id)).ok()
 }
 
-/// Starts two fake reviewers on `tab` on a thread; answers the run.
 pub(super) fn started(state: &DesktopState, tab: TabKey) -> String {
     super::on_a_thread(state, "arena start", move |state| {
         let wire = er_service::wire_tab_key(tab);
@@ -194,8 +176,6 @@ pub(super) fn started(state: &DesktopState, tab: TabKey) -> String {
     .unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-/// The registry moved to B while the page shows A: a start keyed to A files
-/// its run in A's bucket and none in B's.
 #[test]
 fn an_arena_start_runs_on_the_tab_it_names() {
     with_storage(|dir| {
@@ -223,9 +203,6 @@ fn an_arena_start_runs_on_the_tab_it_names() {
     });
 }
 
-/// The saved selection's effort is what a start with no
-/// effort of its own runs at: the settings actor's view, which `SetAiEffort`
-/// just wrote.
 #[test]
 fn an_arena_start_runs_at_the_saved_effort() {
     with_storage(|dir| {
@@ -246,9 +223,6 @@ fn an_arena_start_runs_at_the_saved_effort() {
     });
 }
 
-/// A branch tab viewing a branch other than the checkout's, with a review in
-/// its AI section: the context files under the
-/// viewed branch and carries the review's hash.
 #[test]
 fn an_arena_context_takes_the_viewed_branch_and_the_review_hash() {
     with_storage(|dir| {
@@ -303,9 +277,6 @@ fn an_arena_context_takes_the_viewed_branch_and_the_review_hash() {
     });
 }
 
-/// A remote PR tab's content lives on its `remote:` actor, never on the
-/// actor of the process directory its content roots at: a start keyed to it
-/// runs there.
 #[test]
 fn an_arena_run_on_a_remote_pr_tab_keys_through_tabs() {
     with_storage(|dir| {
@@ -340,9 +311,6 @@ fn an_arena_run_on_a_remote_pr_tab_keys_through_tabs() {
     });
 }
 
-/// A loaded tab that left the mode it was restored in files under its
-/// content's bucket, which differs from the bucket its descriptor resolves
-/// to; a context built for another tab lists that content bucket.
 #[test]
 fn a_tab_moved_off_its_restore_mode_lists_its_content_bucket() {
     with_storage(|dir| {
@@ -386,9 +354,6 @@ fn a_tab_moved_off_its_restore_mode_lists_its_content_bucket() {
     });
 }
 
-/// For each kind of tab, the bucket its descriptor resolves to with no load
-/// is the bucket its first load shows. The local PR tab opens on PR Diff,
-/// whose bucket differs from its Branch view's.
 #[test]
 fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
     // Each kind in storage of its own: a saved tab of the same PR would take
@@ -432,9 +397,6 @@ fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
     }
 }
 
-/// `arena_service.rs` names no `AppState` or `.app.lock(` outside its tests:
-/// every command and read builds its context from the tab's content and the
-/// settings view.
 #[test]
 fn the_arena_module_names_no_app() {
     for (name, source) in [("arena_service.rs", include_str!("../arena_service.rs"))] {

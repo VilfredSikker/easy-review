@@ -1,7 +1,3 @@
-//! The desktop's tests that run the resources, the routes and the sidebar
-//! wiring over a `DesktopState` built on fakes. They share the fixtures below
-//! and each other's helpers, so they sit together.
-
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 
@@ -125,7 +121,6 @@ fn on_a_thread<T: Send + 'static>(
     result
 }
 
-/// The registry's active tab.
 fn active_key(state: &DesktopState) -> er_engine::TabKey {
     let active = state.service.registry().tabs_view().active;
     active.unwrap_or_else(|| panic!("no active tab"))

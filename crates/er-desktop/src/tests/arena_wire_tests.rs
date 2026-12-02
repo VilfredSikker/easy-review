@@ -1,7 +1,3 @@
-//! The arena on `er_send` and `er_fetch`: a command names the tab the page
-//! painted and runs there, a read answers from the tab's
-//! buckets, and the live runs reach the page through `jobs`.
-
 use std::sync::Arc;
 
 use er_engine::TabKey;
@@ -71,9 +67,6 @@ fn ended(job: &ArenaRunJob) -> bool {
     )
 }
 
-/// The registry moved to B while the page shows A: an `er_send` start keyed
-/// to A files its run in A's bucket and none in B's, and `jobs` lists it
-/// there.
 #[test]
 fn an_er_send_start_runs_on_the_tab_it_names() {
     with_storage(|dir| {
@@ -107,8 +100,6 @@ fn an_er_send_start_runs_on_the_tab_it_names() {
     });
 }
 
-/// A live run's start and its end each move `jobs` and the relay names it;
-/// a diff refresh, which publishes the tab's actor again, moves neither.
 #[test]
 fn a_live_run_moves_jobs_and_a_diff_publish_does_not() {
     with_storage(|dir| {
@@ -151,8 +142,6 @@ fn a_live_run_moves_jobs_and_a_diff_publish_does_not() {
     });
 }
 
-/// One reviewer's end moves the run's progress while its status holds: the
-/// progress alone moves `jobs` and the relay names it.
 #[test]
 fn a_progress_tick_moves_jobs_while_the_status_holds() {
     with_storage(|dir| {
@@ -189,8 +178,6 @@ fn a_progress_tick_moves_jobs_while_the_status_holds() {
     });
 }
 
-/// Two lists that differ only in a run's progress move the count; the same
-/// list read again does not.
 #[test]
 fn live_jobs_counts_a_change_of_progress_alone() {
     let run = |done: &[&str]| ArenaRunJob {
@@ -216,8 +203,6 @@ fn live_jobs_counts_a_change_of_progress_alone() {
     );
 }
 
-/// `arena_estimate` prices the plan on the files it names, read off the
-/// actor's queue.
 #[test]
 fn an_estimate_prices_the_files_its_plan_names() {
     with_storage(|dir| {
@@ -244,7 +229,6 @@ fn an_estimate_prices_the_files_its_plan_names() {
     });
 }
 
-/// `arena_run`'s text is the run read, serialised whole.
 #[test]
 fn an_arena_run_reads_as_its_snapshot_text() {
     with_storage(|dir| {
@@ -279,8 +263,6 @@ fn an_arena_run_reads_as_its_snapshot_text() {
     });
 }
 
-/// A listed tab nothing has loaded answers an empty run list at version 0
-/// and is sent a load, so the page reads again once the content publishes.
 #[test]
 fn an_unloaded_tab_answers_no_runs_and_loads() {
     with_storage(|dir| {
@@ -304,8 +286,6 @@ fn an_unloaded_tab_answers_no_runs_and_loads() {
     });
 }
 
-/// `arena_runs` lists what the engine lists for the same bucket and branch,
-/// newest first.
 #[test]
 fn the_run_list_matches_the_engine_list() {
     with_storage(|dir| {
@@ -356,7 +336,6 @@ fn the_run_list_matches_the_engine_list() {
     });
 }
 
-/// The wire mapping names no `AppState` or `.app.lock(` outside its tests.
 #[test]
 fn the_arena_wire_names_no_app() {
     let source = include_str!("../resources/arena.rs");

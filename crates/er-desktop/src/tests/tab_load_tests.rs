@@ -1,7 +1,3 @@
-//! The loads that no route asks for: the tab the registry makes
-//! active loads on that change, and the warmer loads the active repo's other
-//! tabs once each, never the active one.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -31,8 +27,6 @@ fn wait_for_load(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> bool
     true
 }
 
-/// Nothing fetches `diff(tab)` here, so only the follower can load: the
-/// restored active tab loads at once, and a stub loads when it is selected.
 #[test]
 fn a_followed_stub_gets_its_first_diff_when_it_becomes_active() {
     with_storage(|dir| {
@@ -58,10 +52,6 @@ fn a_followed_stub_gets_its_first_diff_when_it_becomes_active() {
     });
 }
 
-/// The warmer loads the other tabs on the active tab's repo, once each, and
-/// leaves another repo's tab alone. It never loads the active tab, which its
-/// activation loads: here nothing follows the registry, so the active tab
-/// stays unloaded.
 #[test]
 fn the_warmer_loads_each_unloaded_tab_of_the_active_repo_once() {
     with_storage(|dir| {
@@ -84,9 +74,6 @@ fn the_warmer_loads_each_unloaded_tab_of_the_active_repo_once() {
     });
 }
 
-/// An open's own load races the follower's activation load of the same new
-/// tab. The actor refuses whichever first load lands second, and the open
-/// still succeeds, since the tab loaded.
 #[test]
 fn an_open_succeeds_when_the_follower_loads_its_tab_first() {
     with_storage(|dir| {
@@ -147,8 +134,6 @@ fn a_route_load_refused_behind_another_first_load_answers_from_its_content() {
     });
 }
 
-/// A route's load claims its key, so a follower that reaches the key while
-/// the route's load is on its way posts no second one.
 #[test]
 fn a_route_load_claims_its_key() {
     with_storage(|dir| {

@@ -1,8 +1,3 @@
-//! The PR lists: `prs(remote)` holds each project's lists, the PR commands go
-//! through `er_send` to the sidebar's owner, which applies the dismissed
-//! filter and the saved cap, and the head probe's target follows the
-//! registry.
-
 use std::time::{Duration, Instant};
 
 use er_engine::tabs_record::{TabDescriptor, TabKind};
@@ -79,8 +74,6 @@ fn lists(prs: &Prs, project: &str) -> er_protocol::ProjectPrs {
         .unwrap_or_else(|| panic!("no lists for {project}"))
 }
 
-/// Project `p` on `acme/p`, signed in as `me`: one PR of mine, two to
-/// review and one merged.
 fn command_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     state.ports = er_engine::ports::Ports {
@@ -117,9 +110,6 @@ fn send(state: &DesktopState, command: Command) -> er_protocol::Ack {
     .ack
 }
 
-/// A dismiss through `er_send` leaves the PR out of mine, to review and
-/// recently merged on the server, keeps its row for the frontend's own
-/// lookups, lists it as dismissed, and names the moved `prs` in the `Ack`.
 #[test]
 fn a_dismissed_pr_leaves_the_lists_on_the_server() {
     with_storage(|dir| {
@@ -173,8 +163,6 @@ fn a_dismissed_pr_leaves_the_lists_on_the_server() {
     });
 }
 
-/// The saved list keeps today's rule on the server: each save goes to the
-/// front, and the 51st drops the oldest.
 #[test]
 fn the_51st_save_drops_the_oldest() {
     with_storage(|dir| {
@@ -210,10 +198,6 @@ fn the_51st_save_drops_the_oldest() {
     });
 }
 
-/// The save-PR median on the resource path: `er_send` `save_pr` to its
-/// `Ack`, then `er_fetch` of what it names and the serialisation. Each run
-/// saves a PR the list does not hold, so the version moves; an untimed unsave
-/// follows.
 #[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_save_pr_reports_its_median() {
@@ -257,8 +241,6 @@ fn the_save_pr_reports_its_median() {
     });
 }
 
-/// `available_prs(project)` is computed on read at version 0: the cached PRs
-/// the project neither tracks nor dismissed that are not the user's.
 #[test]
 fn the_available_prs_are_computed_on_read() {
     with_storage(|dir| {
@@ -298,9 +280,6 @@ fn the_available_prs_are_computed_on_read() {
     });
 }
 
-/// Each PR command reaches the sidebar's owner through `er_send`'s body,
-/// none is answered as another owner's, and one naming a project the
-/// record does not hold is not found.
 #[test]
 fn every_pr_command_reaches_the_sidebar_owner() {
     with_storage(|dir| {
@@ -374,7 +353,6 @@ fn every_pr_command_reaches_the_sidebar_owner() {
     });
 }
 
-/// The head probe's target is the registry's active PR tab.
 #[test]
 fn the_probe_target_reads_the_registry() {
     with_storage(|dir| {

@@ -1,8 +1,3 @@
-//! The watcher: its target comes from the registry and the content, a file
-//! change refreshes the watched tab's content and
-//! clears the marks whose diff changed, and a load resolves the checkout root
-//! by the watcher's rule, a linked worktree included.
-
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -21,8 +16,6 @@ use crate::watcher;
 
 const WAIT: Duration = Duration::from_secs(20);
 
-/// The fixture's own git, run as a test process; the code under test reads
-/// the repo through the `Git` port.
 #[cfg(test)]
 pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
@@ -46,7 +39,6 @@ pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// A repo on `main` with `a.txt`, and a `feature` branch that adds `b.txt`.
 fn repo(dir: &ReviewFlowTestDir) -> std::path::PathBuf {
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
@@ -80,7 +72,6 @@ fn branch_view(root: &Path) -> TabDescriptor {
     }
 }
 
-/// Lists `tab` in the registry and loads it in `mode`.
 fn load(state: &DesktopState, tab: &TabDescriptor, mode: DiffMode) -> TabKey {
     let added = state
         .service
@@ -118,9 +109,6 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// On a branch view whose branch is checked out in a linked worktree with an
-/// unstaged edit, the load finds the worktree, so its Unstaged view is the
-/// worktree's: the files git shows changed there.
 #[test]
 fn a_branch_checked_out_in_a_linked_worktree_loads_that_worktree() {
     with_storage(|dir| {
@@ -156,8 +144,6 @@ fn a_branch_checked_out_in_a_linked_worktree_loads_that_worktree() {
     });
 }
 
-/// A branch checked out after the load is followed: the watcher's next turn
-/// finds the worktree and reloads the tab onto it, once.
 #[test]
 fn a_branch_checked_out_after_the_load_is_followed() {
     with_storage(|dir| {
@@ -188,9 +174,6 @@ fn a_branch_checked_out_after_the_load_is_followed() {
     });
 }
 
-/// A file write in the watched checkout, then the watcher's refresh, moves
-/// the tab's `diff(tab)` version and its reviewed section, and clears the
-/// mark on the file whose diff changed.
 #[test]
 fn a_file_change_refreshes_the_watched_content_and_clears_its_marks() {
     with_storage(|dir| {
@@ -232,7 +215,6 @@ fn a_file_change_refreshes_the_watched_content_and_clears_its_marks() {
     });
 }
 
-/// The watcher chooses its target from the registry and the content.
 #[test]
 fn the_watcher_target_is_chosen_from_the_registry() {
     with_storage(|dir| {
@@ -253,8 +235,6 @@ fn the_watcher_target_is_chosen_from_the_registry() {
     });
 }
 
-/// The watcher loop takes its target from the follower, and sends a file
-/// change to the follower, which refreshes the content.
 #[test]
 fn the_watcher_takes_the_follower_target() {
     let source = include_str!("../watcher.rs");
@@ -297,7 +277,6 @@ fn post(state: &DesktopState, tips: er_service::RemoteTips) {
     );
 }
 
-/// A branch view of `main` diffed against `main`, loaded on the repo root.
 fn main_view(state: &DesktopState, root: &Path) -> (TabKey, TabDescriptor) {
     let tab = TabDescriptor {
         base_ref: Some("main".into()),
@@ -306,9 +285,6 @@ fn main_view(state: &DesktopState, root: &Path) -> (TabKey, TabDescriptor) {
     (load(state, &tab, DiffMode::Branch), tab)
 }
 
-/// The probe's tip of the base lights the branch view's stale mark in
-/// `diff(tab)`, with the commits it is behind, and a tip back on the base
-/// clears it.
 #[test]
 fn a_remote_tip_move_lights_the_base_mark_until_the_tip_is_the_base() {
     with_storage(|dir| {
@@ -351,8 +327,6 @@ fn a_remote_tip_move_lights_the_base_mark_until_the_tip_is_the_base() {
     });
 }
 
-/// The PR head the probe posts measures the checkout: the commits it has
-/// that the PR head lacks, and its files with unstaged changes.
 #[test]
 fn the_divergence_counts_the_checkout_against_the_pr_head() {
     with_storage(|dir| {
@@ -378,7 +352,6 @@ fn the_divergence_counts_the_checkout_against_the_pr_head() {
             diff_of(&state, key, &tab).local_branch_divergence.as_ref() == Some(&divergence)
         });
 
-        // A local commit moves the count while the tips hold still.
         git(&root, &["commit", "-q", "-am", "local"]);
         post(&state, tips);
         divergence.ahead = Some(2);
@@ -390,8 +363,6 @@ fn the_divergence_counts_the_checkout_against_the_pr_head() {
     });
 }
 
-/// The probe finds a tab's PR in its repo's list by number, else by the
-/// branch its checkout is on.
 #[test]
 fn the_probe_finds_the_prs_head_by_number_then_by_branch() {
     let pr = |number: u64, head_ref: &str, head_oid: &str| {
@@ -426,7 +397,6 @@ fn the_probe_finds_the_prs_head_by_number_then_by_branch() {
     assert_eq!(watcher::pr_head(&lists, &target(None, Some("other"))), None);
 }
 
-/// The probe chooses its target from the registry and the content.
 #[test]
 fn the_probe_target_is_chosen_from_the_registry() {
     with_storage(|dir| {
@@ -446,7 +416,6 @@ fn the_probe_target_is_chosen_from_the_registry() {
     });
 }
 
-/// The probe takes its target from the registry and the content.
 #[test]
 fn the_probe_never_reads_the_app() {
     let source = include_str!("../watcher.rs");

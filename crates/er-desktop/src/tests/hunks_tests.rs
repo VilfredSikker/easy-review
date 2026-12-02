@@ -1,8 +1,3 @@
-//! `hunks(tab, path, hash)`: a comment moves the tab's
-//! annotations and never a file's hash, an unparsed file is parsed by its
-//! actor, a hash the diff no longer holds answers `Stale`, and compaction
-//! runs both ways on the service and holds across a load.
-
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
@@ -84,9 +79,6 @@ fn load(state: &DesktopState, key: TabKey, tab: &TabDescriptor, mode: DiffMode) 
     assert!(loaded.is_ok(), "{loaded:?}");
 }
 
-/// A question on a file moves the tab's AI section, while the file's hash
-/// and its hunks stay as they were: the payload carries no thread, so the
-/// page has no file to fetch again.
 #[test]
 fn a_comment_moves_the_annotations_and_never_the_file_hash() {
     with_storage(|dir| {
@@ -127,8 +119,6 @@ fn a_comment_moves_the_annotations_and_never_the_file_hash() {
     });
 }
 
-/// More files than the eager parse takes, past the lazy size, so each one
-/// lists as a stub until something parses it.
 fn lazy_raw() -> String {
     use std::fmt::Write as _;
 
@@ -144,9 +134,6 @@ fn lazy_raw() -> String {
     raw
 }
 
-/// A batch of unparsed files is parsed by the tab's actor, once: the
-/// published content holds them parsed, its diff section moved by one
-/// publish, and each answer names the parsed hash the next `diff(tab)` lists.
 #[test]
 fn unparsed_files_are_parsed_through_their_actor_once_per_batch() {
     with_storage(|dir| {
@@ -217,7 +204,6 @@ fn a_parse_refused_twice_answers_stale_and_an_empty_parse_answers_empty() {
     assert_eq!(empty.map_err(|e| e.kind), Ok(none));
 }
 
-/// A repo whose `a.txt` has an unstaged edit.
 fn edited_repo(dir: &super::ReviewFlowTestDir) -> std::path::PathBuf {
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
@@ -229,9 +215,6 @@ fn edited_repo(dir: &super::ReviewFlowTestDir) -> std::path::PathBuf {
     canonical(&root)
 }
 
-/// A file rewritten after the page read its hash answers `Stale` for that
-/// hash, never the new hunks; the next `diff(tab)` names a new hash, which
-/// answers the new text.
 #[test]
 fn a_rewritten_file_answers_stale_and_never_new_hunks_under_its_old_hash() {
     with_storage(|dir| {
@@ -307,9 +290,6 @@ fn lock_row(state: &DesktopState, key: TabKey) -> er_protocol::FileRow {
     row.unwrap_or_else(|| panic!("Cargo.lock is not listed"))
 }
 
-/// A compacted file expanded through the service shows in full, and stays
-/// expanded across a reload; compacted again, it shows compacted, leaves the
-/// tab's expanded set, and a reload keeps it compacted.
 #[test]
 fn compaction_runs_both_ways_on_the_service_and_holds_across_a_load() {
     with_storage(|dir| {
@@ -351,11 +331,6 @@ fn compaction_runs_both_ways_on_the_service_and_holds_across_a_load() {
     });
 }
 
-/// The tab-switch median on the resource path, over a 5,000-line diff:
-/// `er_send` `select_tab` to its `Ack`, then `er_fetch` of what it names and
-/// of the new tab's `diff(tab)`, serialised. Warm: the page holds the tab's
-/// hunks by hash, so that is all a switch back fetches. Cold: the first
-/// twelve files' hunks too.
 #[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_tab_switch_reports_its_median() {
