@@ -1436,7 +1436,7 @@
   },
   "crates/er-service/src/content_tests.rs": {
     "comment": {
-      "count": 5
+      "count": 8
     }
   },
   "crates/er-service/src/content_tests/branch_pr.rs": {
@@ -1541,7 +1541,7 @@
   },
   "crates/er-service/src/flows.rs": {
     "comment": {
-      "count": 52
+      "count": 53
     }
   },
   "crates/er-service/src/freshness.rs": {
