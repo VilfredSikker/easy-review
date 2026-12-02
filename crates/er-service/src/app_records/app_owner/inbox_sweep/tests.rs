@@ -42,7 +42,6 @@ fn task(id: &str, status: &str) -> TaskJob {
     }
 }
 
-/// A notifier that counts what it shows, and answers `shows`.
 fn counting(owner: &AppOwner, shows: bool) -> Arc<AtomicUsize> {
     let shown = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&shown);
@@ -67,9 +66,6 @@ fn inbox_version(owner: &AppOwner) -> u64 {
     inbox.next().map_or(0, |(_, version)| version)
 }
 
-/// What a sweep files is on disk when it answers: a reload reads the
-/// failed refresh back, before and after the GitHub login is known, and so
-/// does a task the owner files.
 #[test]
 fn what_the_sweep_files_survives_a_reload() {
     let prefs = InboxConfig::default();
@@ -79,7 +75,6 @@ fn what_the_sweep_files_survives_a_reload() {
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
     });
     in_storage(|| {
-        // A failed refresh takes in no GitHub notifications, so no `gh` runs.
         let bumps = owner(Some("me")).sweep_inbox(&prefs, Some("acme/a".into()));
         assert_eq!(bumps, ["inbox_items"]);
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
@@ -113,8 +108,6 @@ fn the_sweep_and_the_filing_move_the_inbox_by_themselves() {
     });
 }
 
-/// An item is shown once: a flush after the filing showed it, and a second
-/// filing of the same task, show nothing more.
 #[test]
 fn an_item_is_shown_once() {
     in_storage(|| {
@@ -203,7 +196,6 @@ fn failed_native_send_is_not_marked_notified() {
 #[test]
 fn flush_pending_respects_passed_prefs() {
     in_storage(|| {
-        // Filed before a notifier was set, so nothing showed or was marked.
         let owner = owner(None);
         assert!(owner.file_tasks(&InboxConfig::default(), &[task("flush-skip", "done")]));
         let shown = counting(&owner, true);

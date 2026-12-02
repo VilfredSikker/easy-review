@@ -38,8 +38,6 @@ fn only_the_desktop_registers_the_app_record_kinds() {
     );
 }
 
-/// Every er-service source under `src`, outside the tests, with its path
-/// from `src`.
 fn service_sources() -> Vec<(String, String)> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut out = Vec::new();
@@ -126,8 +124,6 @@ fn only_the_owner_writes_the_projects_record_and_saves_the_inbox() {
     }
 }
 
-/// The names the `use` items of `text` that name `module::` import,
-/// braced lists included.
 fn imported(text: &str, module: &str) -> Vec<String> {
     let path = format!("{module}::");
     text.split("use ")
@@ -190,7 +186,6 @@ fn check_summary_carries_timing_and_duration() {
     assert_eq!(summary.started_at.as_deref(), Some("2026-10-30T10:00:00Z"));
 }
 
-/// Sidebar triage names no desktop state.
 #[test]
 fn triage_is_off_the_app() {
     let triage = include_str!("auto_triage.rs");

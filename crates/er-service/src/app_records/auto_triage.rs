@@ -14,9 +14,6 @@ use crate::tasks::{TaskHooks, TaskHost};
 
 pub type AutoTriageInFlight = Arc<Mutex<HashSet<String>>>;
 
-/// What a triage run reaches: the host it queues its task on, with the
-/// hooks that give it ports and tell the person, and the request set whose
-/// moves `jobs` shows.
 #[derive(Clone)]
 pub struct AutoTriageContext {
     pub host: TaskHost,
@@ -27,7 +24,6 @@ pub struct AutoTriageContext {
 }
 
 impl AutoTriageContext {
-    /// Claims `key` in the request set; false when it is already there.
     fn claim(&self, key: &str) -> bool {
         let claimed = self
             .in_flight
@@ -39,7 +35,6 @@ impl AutoTriageContext {
         claimed
     }
 
-    /// Queues the prepared triage task and tells the person once.
     fn spawn(
         &self,
         target: BackgroundTaskTarget,

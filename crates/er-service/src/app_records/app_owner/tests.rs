@@ -36,7 +36,6 @@ fn owner() -> AppOwner {
     )
 }
 
-/// A repository on `main` with `feature` beside it, and `worktrees` checked out.
 fn git(worktrees: Vec<er_git::Worktree>) -> er_git::FakeGit {
     er_git::FakeGit::default()
         .with_current_branch(Ok("main".into()))
@@ -112,7 +111,6 @@ fn a_refresh_moves_only_the_branches_it_changed() {
     });
 }
 
-/// A publish over unchanged sources stamps nothing and answers nothing.
 #[test]
 fn a_publish_that_changes_nothing_moves_nothing() {
     in_storage(|| {
@@ -128,8 +126,6 @@ fn a_publish_that_changes_nothing_moves_nothing() {
     });
 }
 
-/// A project removed and registered again under its id comes back above
-/// any version it had, and while it is gone its key reads empty at 0.
 #[test]
 fn a_project_that_returns_never_repeats_a_version() {
     in_storage(|| {
@@ -214,7 +210,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn production_source(path: &str) -> String {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(root.join(path)).unwrap();
-    // Unit tests sit at the bottom of each file, behind `#[cfg(test)]`.
     text.split("#[cfg(test)]\nmod tests {")
         .next()
         .unwrap_or_default()
@@ -349,7 +344,6 @@ fn no_sidebar_resource_says_what_is_active() {
     }
 }
 
-/// The owner reads its own sources and names no desktop state.
 #[test]
 fn the_owner_never_names_the_app() {
     let text = production_source("src/app_records/app_owner.rs");
@@ -586,7 +580,6 @@ fn a_status_fetch_moves_only_its_own_revision() {
         let owner = Arc::new(owner());
         let (mine, other) = (status_key(7), status_key(8));
         assert_eq!(owner.status_fetch_revision(&mine), 0);
-        // The other PR has fetched before, so it has a count to wrongly move.
         drop(owner.begin_status_fetch(&other));
         assert_eq!(owner.status_fetch_revision(&other), 2);
 

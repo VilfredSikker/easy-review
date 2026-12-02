@@ -64,9 +64,6 @@ fn an_available_branch_error_names_the_command_once() {
     assert!(text.contains("fatal: not a git repository"), "{text}");
 }
 
-/// Tracking and untracking a branch write the record through the owner,
-/// and a branch git does not know, or the checked-out one, is refused with
-/// the command's text.
 #[test]
 fn a_branch_track_and_untrack_write_the_record() {
     in_storage(|| {
@@ -90,8 +87,6 @@ fn a_branch_track_and_untrack_write_the_record() {
     });
 }
 
-/// Deleting a project moves `projects`, and drops its remote's cached PRs
-/// only when no other project shares the remote.
 #[test]
 fn a_deleted_project_takes_its_remote_prs_when_none_shares_them() {
     in_storage(|| {
@@ -117,8 +112,6 @@ fn a_deleted_project_takes_its_remote_prs_when_none_shares_them() {
     });
 }
 
-/// A track and an untrack refresh the project's metadata themselves, so
-/// `branches` gains and loses the row with no other call.
 #[test]
 fn a_branch_track_and_untrack_move_the_branch_rows() {
     in_storage(|| {

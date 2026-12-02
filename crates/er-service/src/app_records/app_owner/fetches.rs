@@ -15,18 +15,14 @@ use super::{lock, AppOwner};
 use crate::app_records::sidebar::{GithubStatusRecord, PrInfo};
 use crate::app_records::{gh_status_cache, pr_cache, status_fetch};
 
-/// A status's key: `(owner, repo, number)`.
 pub type StatusKey = (String, String, u64);
 
 #[cfg(any(test, feature = "test-support"))]
-/// What [`AppOwner::set_status_source`] takes: one PR's status, fetched.
 pub type StatusSource = dyn Fn(&str, &str, u64) -> Option<GithubStatusRecord> + Send + Sync;
 
 #[derive(Default)]
 pub(super) struct Fetches {
-    /// Whether a PR-list refresh is running, which `jobs` shows.
     pr_list_running: AtomicBool,
-    /// Moves when a PR-list refresh starts or ends, so `jobs` pushes it.
     pr_list_clock: AtomicU64,
     /// Keys with a status fetch running; a second fetch of one is refused.
     in_flight: Mutex<HashSet<StatusKey>>,
@@ -47,7 +43,6 @@ impl AppOwner {
         &self.pr_cache
     }
 
-    /// The GitHub login, once known.
     pub fn gh_user(&self) -> &crate::app_records::sidebar::GhUser {
         &self.gh_user
     }
@@ -63,12 +58,10 @@ impl AppOwner {
         Some(PrListRefresh(Arc::clone(self)))
     }
 
-    /// Whether a PR-list refresh is running.
     pub fn pr_list_running(&self) -> bool {
         self.fetches.pr_list_running.load(Ordering::Acquire)
     }
 
-    /// How many times a PR-list refresh started or ended.
     pub fn pr_list_revision(&self) -> u64 {
         self.fetches.pr_list_clock.load(Ordering::Acquire)
     }
@@ -117,8 +110,6 @@ impl AppOwner {
         Ok(fetched)
     }
 
-    /// Marks the status fetch of `key` as running and moves its `pr_status`;
-    /// None when it already runs. Dropping the guard ends the fetch.
     pub fn begin_status_fetch(self: &Arc<Self>, key: &StatusKey) -> Option<StatusFetch> {
         if !lock(&self.fetches.in_flight).insert(key.clone()) {
             return None;
@@ -130,24 +121,18 @@ impl AppOwner {
         })
     }
 
-    /// Whether the status fetch of `key` is running.
     pub fn status_fetching(&self, key: &StatusKey) -> bool {
         lock(&self.fetches.in_flight).contains(key)
     }
 
-    /// Every key a status fetch has started for.
     pub fn status_fetched(&self) -> Vec<StatusKey> {
         lock(&self.fetches.clocks).keys().cloned().collect()
     }
 
-    /// How many times a status fetch of `key` started or ended.
     pub fn status_fetch_revision(&self, key: &StatusKey) -> u64 {
         lock(&self.fetches.clocks).get(key).copied().unwrap_or(0)
     }
 
-    /// Starts a status fetch of `(owner, repo, number)` on a thread of its
-    /// own and saves the cache when it stored. A fetch of the key already
-    /// running absorbs it.
     pub fn kick_github_status_refresh(self: &Arc<Self>, owner: String, repo: String, number: u64) {
         let key = (owner.clone(), repo.clone(), number);
         let Some(fetch) = self.begin_status_fetch(&key) else {
@@ -188,13 +173,11 @@ impl AppOwner {
         let _ = self.fetches.source.set(Box::new(source));
     }
 
-    /// Moves `clock` and wakes the relay.
     fn tick(&self, clock: &AtomicU64) {
         clock.fetch_add(1, Ordering::AcqRel);
         self.wake_relay();
     }
 
-    /// Moves the status clock of `key` alone and wakes the relay.
     fn tick_status(&self, key: &StatusKey) {
         *lock(&self.fetches.clocks).entry(key.clone()).or_insert(0) += 1;
         self.wake_relay();
@@ -216,7 +199,6 @@ impl AppOwner {
         lock(&self.gh_status).get(key).cloned()
     }
 
-    /// Saves the held statuses to disk.
     pub fn save_statuses(&self) {
         gh_status_cache::save_persisted_gh_status_cache(&self.gh_status);
     }
