@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -67,11 +67,21 @@ pub fn findings(source: &str) -> Vec<Finding> {
 
 pub fn evaluate(
     findings_by_file: &BTreeMap<String, Vec<Finding>>,
+    existing: &BTreeSet<String>,
     deny: &[String],
     code: &str,
 ) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for entry in deny {
+        if !existing.contains(entry) {
+            out.push(error(
+                entry,
+                1,
+                code,
+                "deny entry names a missing file; move it with the file or remove it",
+            ));
+            continue;
+        }
         let Some(findings) = findings_by_file.get(entry) else {
             continue;
         };
@@ -112,10 +122,14 @@ mod tests {
         map
     }
 
+    fn existing(files: &[&str]) -> BTreeSet<String> {
+        files.iter().map(|file| file.to_string()).collect()
+    }
+
     #[test]
     fn std_fs_call_in_a_listed_file_is_flagged() {
         let map = by_file(LISTED, "fn f() { std::fs::write(\"x\", \"y\").unwrap(); }");
-        let diags = evaluate(&map, &[LISTED.to_string()], CODE);
+        let diags = evaluate(&map, &existing(&[LISTED]), &[LISTED.to_string()], CODE);
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].level, "error");
         assert_eq!(diags[0].code.as_deref(), Some(CODE));
@@ -140,8 +154,38 @@ mod tests {
             "fn f() { std::fs::write(\"x\", \"y\").unwrap(); }",
         );
         assert!(!map.is_empty(), "the finder still sees the call");
-        let diags = evaluate(&map, &[LISTED.to_string()], CODE);
+        let diags = evaluate(&map, &existing(&[LISTED]), &[LISTED.to_string()], CODE);
         assert!(diags.is_empty(), "{diags:?}");
+    }
+
+    #[test]
+    fn an_entry_with_no_findings_is_fine() {
+        let diags = evaluate(
+            &BTreeMap::new(),
+            &existing(&[LISTED]),
+            &[LISTED.to_string()],
+            CODE,
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+    }
+
+    #[test]
+    fn an_entry_for_a_file_that_does_not_exist_fails() {
+        let missing = "crates/er-engine/src/diagram_upload.rs";
+        let diags = evaluate(
+            &BTreeMap::new(),
+            &existing(&[LISTED]),
+            &[missing.to_string()],
+            CODE,
+        );
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert_eq!(diags[0].level, "error");
+        assert_eq!(diags[0].code.as_deref(), Some(CODE));
+        assert_eq!(diags[0].file.as_deref(), Some(missing));
+        assert!(
+            diags[0].rendered.contains("names a missing file"),
+            "{diags:?}"
+        );
     }
 
     #[test]
