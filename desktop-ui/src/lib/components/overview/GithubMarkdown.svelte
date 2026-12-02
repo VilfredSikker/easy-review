@@ -11,9 +11,7 @@
   interface Props {
     /** Markdown with raw HTML, as written on GitHub. */
     body: string;
-    /** A conversation card's smaller type, without the description's measure. */
     compact?: boolean;
-    /** The PR's repo, so a bare `#12` links within it. */
     owner?: string;
     repo?: string;
     /**
@@ -22,10 +20,6 @@
      * requests a private attachment itself.
      */
     loadImage?: (url: string) => Promise<string>;
-    /**
-     * A `#12` or PR link was clicked. The default opens the PR in a new tab,
-     * and the page on GitHub when it is not a PR the app can open.
-     */
     onOpenRef?: (ref: GithubRef, url: string, e: MouseEvent) => void;
   }
 

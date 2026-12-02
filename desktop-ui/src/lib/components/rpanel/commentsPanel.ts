@@ -62,7 +62,6 @@ export function commentRows(
     );
 }
 
-/** `12` or `12–18`: the lines a thread is anchored to. */
 export function lineRange(line: number, lineEnd?: number | null): string {
   return lineEnd != null && lineEnd !== line ? `${line}–${lineEnd}` : String(line);
 }
@@ -81,7 +80,6 @@ export function threadAudience(kind: ThreadKind): string {
   return kind === "comment" ? "GitHub" : "only you";
 }
 
-/** First line of a markdown body, flattened for a one-line row. */
 export function threadExcerpt(body: string, max = 110): string {
   const flat = body.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 2)}…` : flat;

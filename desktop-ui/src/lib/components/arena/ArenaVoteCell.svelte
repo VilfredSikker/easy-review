@@ -4,7 +4,6 @@
 
   interface Props {
     vote?: Vote;
-    /** Overrides the default "Round n: Keep"-style hover text. */
     title?: string;
   }
 

@@ -1,16 +1,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /**
-   * A collapsible row inside a card. Collapsed, the header carries a one-line
-   * teaser of the body, so a reader can scan every row without opening any.
-   */
   interface Props {
     children: Snippet;
     label: string;
-    /** Shown in place of the body while collapsed, truncated to the row. */
     preview?: string;
-    /** A count after the label, e.g. how many rows the body holds. */
     badge?: number | string | null;
     open?: boolean;
   }

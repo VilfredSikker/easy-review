@@ -35,21 +35,18 @@ fn installed_providers_with(
     ids
 }
 
-/// An admitted provider and the model the existing config resolver selects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowProvider {
     pub provider_id: String,
     pub model_id: String,
 }
 
-/// Exact provider/model choices assigned to one finder lens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowLensAssignment {
     pub lens: String,
     pub providers: Vec<FlowProvider>,
 }
 
-/// Resolved exact provider/model pools captured for one flow.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedReviewModels {
     pub fast: Vec<FlowProvider>,

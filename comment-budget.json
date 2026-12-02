@@ -571,67 +571,67 @@
   },
   "crates/er-engine/src/ai/accepted_findings.rs": {
     "comment": {
-      "count": 14
+      "count": 10
     }
   },
   "crates/er-engine/src/ai/annotation_cleanup.rs": {
     "comment": {
-      "count": 13
+      "count": 3
     }
   },
   "crates/er-engine/src/ai/annotation_store.rs": {
     "comment": {
-      "count": 24
+      "count": 17
     }
   },
   "crates/er-engine/src/ai/arbiter.rs": {
     "comment": {
-      "count": 42
+      "count": 40
     }
   },
   "crates/er-engine/src/ai/change_facts.rs": {
     "comment": {
-      "count": 39
+      "count": 33
     }
   },
   "crates/er-engine/src/ai/checklist_store.rs": {
     "comment": {
-      "count": 17
+      "count": 11
     }
   },
   "crates/er-engine/src/ai/comments.rs": {
     "comment": {
-      "count": 24
+      "count": 9
     }
   },
   "crates/er-engine/src/ai/diagrams.rs": {
     "comment": {
-      "count": 56
+      "count": 51
     }
   },
   "crates/er-engine/src/ai/experts.rs": {
     "comment": {
-      "count": 20
+      "count": 14
     }
   },
   "crates/er-engine/src/ai/finding_cleanup.rs": {
     "comment": {
-      "count": 38
+      "count": 20
     }
   },
   "crates/er-engine/src/ai/finding_responses.rs": {
     "comment": {
-      "count": 50
+      "count": 24
     }
   },
   "crates/er-engine/src/ai/flow_providers.rs": {
     "comment": {
-      "count": 30
+      "count": 27
     }
   },
   "crates/er-engine/src/ai/loader.rs": {
     "comment": {
-      "count": 129
+      "count": 110
     }
   },
   "crates/er-engine/src/ai/mtime.rs": {
@@ -2761,7 +2761,7 @@
   },
   "desktop-ui/src/lib/components/arena/ArenaFindingDetail.svelte": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/arena/ArenaHistoryList.svelte": {
@@ -2776,20 +2776,10 @@
   },
   "desktop-ui/src/lib/components/arena/ArenaOverlay.svelte": {
     "comment": {
-      "count": 10
+      "count": 9
     }
   },
   "desktop-ui/src/lib/components/arena/ArenaPanelCard.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/arena/ArenaProcessBracket.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/arena/ArenaProcessMatrix.svelte": {
     "comment": {
       "count": 1
     }
@@ -2804,11 +2794,6 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/components/arena/ArenaVoteCell.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/components/arena/VerificationFindingDetail.svelte": {
     "comment": {
       "count": 4
@@ -2816,7 +2801,7 @@
   },
   "desktop-ui/src/lib/components/arena/VerificationView.svelte": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/components/diff-rows/DiffLineContent.svelte": {
@@ -2826,17 +2811,7 @@
   },
   "desktop-ui/src/lib/components/diff-rows/FileHeaderContent.svelte": {
     "comment": {
-      "count": 21
-    }
-  },
-  "desktop-ui/src/lib/components/diff-rows/FileHeaderRow.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/diff-rows/FindingRow.svelte": {
-    "comment": {
-      "count": 1
+      "count": 17
     }
   },
   "desktop-ui/src/lib/components/diff-rows/ImagePreviewRow.svelte": {
@@ -2856,22 +2831,17 @@
   },
   "desktop-ui/src/lib/components/diff-rows/SplitContentRow.svelte": {
     "comment": {
-      "count": 16
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/diff-rows/StickyFileHeader.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "desktop-ui/src/lib/components/diff-rows/ThreadRow.svelte": {
     "comment": {
       "count": 1
     }
   },
   "desktop-ui/src/lib/components/diff-rows/UnifiedRow.svelte": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/overview/ActivityBody.svelte": {
@@ -2881,37 +2851,37 @@
   },
   "desktop-ui/src/lib/components/overview/EmptyBucket.svelte": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/GithubMarkdown.svelte": {
     "comment": {
-      "count": 25
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewActivity.svelte": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewAside.svelte": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewDescription.svelte": {
     "comment": {
-      "count": 3
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewFindings.svelte": {
     "comment": {
-      "count": 6
+      "count": 4
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewLinks.svelte": {
     "comment": {
-      "count": 5
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewSection.svelte": {
@@ -2921,47 +2891,42 @@
   },
   "desktop-ui/src/lib/components/overview/OverviewTour.svelte": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewView.svelte": {
     "comment": {
-      "count": 15
+      "count": 14
     }
   },
   "desktop-ui/src/lib/components/overview/QuickActions.svelte": {
     "comment": {
-      "count": 5
-    }
-  },
-  "desktop-ui/src/lib/components/overview/ReviewerCommentsPopover.svelte": {
-    "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/emptyBucket.ts": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/overview/findingsList.ts": {
     "comment": {
-      "count": 20
+      "count": 17
     }
   },
   "desktop-ui/src/lib/components/overview/overview.test.ts": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/overviewModel.ts": {
     "comment": {
-      "count": 47
+      "count": 34
     }
   },
   "desktop-ui/src/lib/components/overview/overviewNav.ts": {
     "comment": {
-      "count": 9
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/rpanel/CommentsTab.svelte": {
@@ -2996,17 +2961,17 @@
   },
   "desktop-ui/src/lib/components/rpanel/commentsAuthorFilter.svelte.ts": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/rpanel/commentsPanel.ts": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/rpanel/findingsPanel.ts": {
     "comment": {
-      "count": 26
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/rpanel/panelFilters.svelte.ts": {
@@ -3034,19 +2999,9 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/components/settings/FieldRows.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/settings/InboxSettings.svelte": {
     "comment": {
-      "count": 3
-    }
-  },
-  "desktop-ui/src/lib/components/settings/ProjectSettingsCard.svelte": {
-    "comment": {
-      "count": 1
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/settings/ProjectsSettings.svelte": {
@@ -3056,12 +3011,12 @@
   },
   "desktop-ui/src/lib/components/settings/ReviewModelGroupsEditor.svelte": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/settings/RiskRuleForm.svelte": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/settings/RiskRulesSection.svelte": {
@@ -3086,25 +3041,15 @@
   },
   "desktop-ui/src/lib/components/settings/SettingsRow.svelte": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "desktop-ui/src/lib/components/settings/SettingsSection.svelte": {
     "comment": {
-      "count": 7
-    }
-  },
-  "desktop-ui/src/lib/components/settings/SettingsTextField.svelte": {
-    "comment": {
-      "count": 1
+      "count": 5
     }
   },
   "desktop-ui/src/lib/components/settings/Stepper.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/settings/Switch.svelte": {
     "comment": {
       "count": 1
     }
@@ -3121,17 +3066,12 @@
   },
   "desktop-ui/src/lib/components/settings/inboxGroups.ts": {
     "comment": {
-      "count": 20
-    }
-  },
-  "desktop-ui/src/lib/components/settings/riskRules.test.ts": {
-    "comment": {
-      "count": 2
+      "count": 18
     }
   },
   "desktop-ui/src/lib/components/settings/riskRules.ts": {
     "comment": {
-      "count": 17
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/settings/settingsContext.ts": {
@@ -3139,24 +3079,19 @@
       "count": 14
     }
   },
-  "desktop-ui/src/lib/components/settings/settingsModel.test.ts": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/settings/settingsModel.ts": {
     "comment": {
-      "count": 21
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/settings/settingsSearch.test.ts": {
     "comment": {
-      "count": 4
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/settings/settingsSearch.ts": {
     "comment": {
-      "count": 20
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/shell/ConfigLoadBanner.svelte": {
@@ -3169,44 +3104,29 @@
       "count": 10
     }
   },
-  "desktop-ui/src/lib/components/shell/JobsPopover.svelte": {
-    "comment": {
-      "count": 4
-    }
-  },
   "desktop-ui/src/lib/components/shell/LocalBranchBanner.svelte": {
     "comment": {
       "count": 6
     }
   },
-  "desktop-ui/src/lib/components/shell/ReviewRunCard.svelte": {
-    "comment": {
-      "count": 3
-    }
-  },
   "desktop-ui/src/lib/components/shell/ReviewSubmitPopover.svelte": {
     "comment": {
-      "count": 7
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/shell/RunningPill.svelte": {
     "comment": {
-      "count": 7
-    }
-  },
-  "desktop-ui/src/lib/components/shell/StaleBanner.svelte": {
-    "comment": {
-      "count": 1
+      "count": 6
     }
   },
   "desktop-ui/src/lib/components/shell/TopBar.svelte": {
     "comment": {
-      "count": 5
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/shell/ViewBar.svelte": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/shell/diffSync.svelte.ts": {
@@ -3224,17 +3144,7 @@
       "count": 4
     }
   },
-  "desktop-ui/src/lib/components/ui/CardDeleteButton.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/ui/Disclosure.svelte": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "desktop-ui/src/lib/components/ui/Disclosure.test.ts": {
     "comment": {
       "count": 2
     }
@@ -3242,16 +3152,6 @@
   "desktop-ui/src/lib/components/ui/ModalShell.svelte": {
     "comment": {
       "count": 2
-    }
-  },
-  "desktop-ui/src/lib/components/ui/Pill.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/ui/SectionLabel.svelte": {
-    "comment": {
-      "count": 1
     }
   },
   "desktop-ui/src/lib/composerPlacement.test.ts": {
