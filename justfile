@@ -7,11 +7,10 @@ alias f := fmt
 alias l := lint
 alias sign := sign-release-desktop
 
-[doc("Bare `just` lists every recipe. The `_` prefix hides this entry from the list itself.")]
 _default:
     @just --list
 
-[doc("are checked first; this never installs Rust, Bun, or other system tools.")]
+[doc("Install locked workspace and desktop frontend dependencies after checking the required toolchains; this never installs Rust, Bun, or other system tools.")]
 [group('dev/setup')]
 install-deps:
     ./scripts/install-deps.sh
@@ -131,7 +130,7 @@ fmt:
 fmt-check:
     cargo fmt --all -- --check
 
-[doc("ratcheted per file against clippy-warning-budget.json (ADR 0038).")]
+[doc("Clippy as a gate: every diagnostic fails except the budgeted lints, which are ratcheted per file against clippy-warning-budget.json (ADR 0038).")]
 [group('lint')]
 clippy *ARGS:
     cargo run -q -p er-lint-gate -- {{ARGS}}
@@ -156,7 +155,7 @@ check:
 check-ui:
     cd desktop-ui && bun run check
 
-[doc("fixed baselined violation fails until pruned (ADR 0038).")]
+[doc("ESLint gate for the desktop frontend: new errors and warnings fail, and a fixed baselined violation fails until pruned (ADR 0038).")]
 [group('lint')]
 lint-ui:
     cd desktop-ui && bun run lint
@@ -166,21 +165,21 @@ lint-ui:
 lint-ui-prune:
     cd desktop-ui && bun run lint:prune
 
-[doc("Catches the rot that prose acquires silently — see docs/agents/writing-docs.md.")]
+[doc("Verify agent-facing docs cite files, links and ADRs that still exist (see docs/agents/writing-docs.md).")]
 [group('lint')]
 docs-check:
     ./scripts/docs-check.sh
 
-[doc('See docs/agents/writing-docs.md, "Inline comments".')]
+[doc('Reject inline comments that cite a change, a review finding, a plan step or a tracker number (see docs/agents/writing-docs.md, "Inline comments").')]
 [group('lint')]
 comments-check:
     ./scripts/comments-check.sh
 
-[doc("and the two citation checks (docs, and inline comments).")]
+[doc("All static checks: rustfmt, clippy, the frontend type-check and lint gate, and the two citation checks (docs and inline comments).")]
 [group('lint')]
 lint: fmt-check clippy check-ui lint-ui docs-check comments-check
 
-[doc("headless engine builds.")]
+[doc("Mirror the GitHub CI gate plus the two citation checks CI does not run: format, the clippy and frontend lint gates, tests, docs, inline comments and headless engine builds.")]
 [group('ci')]
 ci: fmt-check clippy lint-ui docs-check comments-check test build-engine-headless
 
@@ -199,7 +198,7 @@ verify: fmt clippy test
 crap-test:
     cargo test -p er-crap
 
-[doc("Needs `cargo llvm-cov` (install: cargo binstall cargo-llvm-cov && rustup component add llvm-tools-preview).")]
+[doc("Compute the CRAP metric for er-engine + er-tui from real coverage and gate on the threshold; needs `cargo llvm-cov`.")]
 [group('quality')]
 crap:
     @command -v cargo-llvm-cov >/dev/null || { echo "missing cargo-llvm-cov — install with: cargo binstall cargo-llvm-cov && rustup component add llvm-tools-preview"; exit 1; }
@@ -213,7 +212,7 @@ crap-report:
     cargo llvm-cov -p er-engine -p er-tui --lcov --output-path lcov.info
     cargo run -p er-crap -- --lcov lcov.info --path crates/er-engine --path crates/er-tui
 
-[doc("anything else leaves the log alone rather than claiming a baseline never produced.")]
+[doc("Mutation-test the engine on demand; stamps quality/mutants-last-run.txt (not scheduled; see docs/quality-checks.md).")]
 [group('quality')]
 mutants:
     @command -v cargo-mutants >/dev/null || { echo "missing cargo-mutants — install with: cargo binstall cargo-mutants"; exit 1; }
