@@ -1,5 +1,7 @@
 # In-app updates: signed updater for the desktop, checksummed self-replace for the TUI
 
+_Area: tooling._
+
 Both front ends notice a newer GitHub release and install it themselves. They use different mechanisms because they ship differently. The desktop is a notarized `.app` that a running process cannot safely overwrite piece by piece. The TUI is one static binary that a rename can swap in a single step.
 
 The desktop uses `tauri-plugin-updater`. The release carries `latest.json` and a `.app.tar.gz` signed with a minisign key. The plugin verifies the archive against the public key compiled into the app, replaces the bundle and relaunches. `scripts/tauri-sign-release.sh` builds that archive itself, after re-signing and stapling. Tauri's `createUpdaterArtifacts` stays off: the bundler archives the `.app` before the script's plist fix and staple, so the update would ship a bundle that differs from the one Apple notarized.

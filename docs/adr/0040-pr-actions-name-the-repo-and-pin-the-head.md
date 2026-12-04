@@ -1,5 +1,7 @@
 # PR branch actions name the repository and pin the head commit
 
+_Area: git-github._
+
 The desktop's merge box can merge a pull request, update its branch, close or reopen it, toggle draft, and delete or restore its head branch. Every one of these calls names the repository explicitly (`gh … --repo owner/repo`, or a REST path under `repos/owner/repo`) and none runs against the user's working tree. The head branch is deleted through `git/refs` rather than with `gh pr merge --delete-branch`.
 
 `--delete-branch` is the obvious flag, and the reason it is not used is ADR 0020. Run inside a checkout, `gh pr merge --delete-branch` also deletes the local branch, switching to the base branch first if the deleted branch is checked out. A review tool that moves the user's HEAD after a click labelled "merge" is exactly the late-surfacing mutation 0020 exists to prevent, and the flag's behaviour depends on the `gh` version and on whether `--repo` was passed. Deleting the remote ref directly has one meaning everywhere.

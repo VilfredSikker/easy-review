@@ -1,5 +1,7 @@
 # AI runs in the user's agent CLI, over the sidecar files
 
+_Area: agents-jobs._
+
 `er` does not reason about code and holds no provider client. Every AI action
 builds a prompt and spawns the agent CLI the user configured (`ai_hub.providers`:
 a command, its args, and the family whose argument conventions it follows —

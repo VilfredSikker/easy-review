@@ -1,5 +1,7 @@
 # Review uses explicit model groups
 
+_Area: agents-jobs._
+
 The default model is a preference for standalone actions. Treating every installed CLI as permission to distribute a Review made that setting misleading. It also selected models through provider fallback order, which can retain an obsolete model from an older configuration.
 
 Review uses explicit Fast, Standard and Advanced model groups. The groups define which exact models may receive the diff. Fast covers triage and Quick, Standard covers ordinary review, and Advanced covers Deep and the arbiter. The default provider is preferred when it belongs to the chosen group. Standalone actions keep their default model.

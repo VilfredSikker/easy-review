@@ -1,5 +1,7 @@
 # Poll invalidation is derived from the snapshot fields, not declared by writers
 
+_Area: desktop-protocol._
+
 _Superseded by ADR 0072._
 
 `compute_content_revision` and `compute_chrome_revision` hash an explicit list of snapshot fields. `poll_impl` recomputes both and compares them against the `last_sent_*` markers to decide whether to send anything at all. Nothing declares "this changed"; the hash of the fields is the declaration.

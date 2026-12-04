@@ -1,5 +1,7 @@
 # Arbiter verdicts are a load-time overlay with content-addressed ids
 
+_Area: findings._
+
 ## Context
 
 An Arbiter judges findings produced by other reviewers — merging duplicates,
@@ -38,7 +40,7 @@ bucket, and merged into the review at **load** time — the same overlay pattern
 Nothing but the arbiter writes that file, and the arbiter writes nothing else.
 
 Findings are content-addressed for the purpose of matching. `arena/identity.rs`
-already provides `finding_id` as `sha1(file + nearest_function + canonical_text)`,
+already provides `finding_id` as `sha1(file + nearest_function + canonical_finding_text)`,
 stable across runs and tested for it; a `Finding` carries no `nearest_function`, so
 the variant used here is `finding_key` — `sha1(file + line + canonical(title))` over
 the existing `canonical_finding_text` normaliser.
