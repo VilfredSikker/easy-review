@@ -1,5 +1,7 @@
 # Shell out to git rather than link a git library
 
+_Area: git-github._
+
 Every git read and write is a `git` subprocess. No gitoxide, `gix`, or `git2` dependency exists in this workspace, and none ever has. Git already handles every edge case the tool walks into, it is installed wherever `er` runs (the tool only works inside a git repo in the first place), and spawning it keeps the binary free of runtime dependencies — no C toolchain, no vendored object-database implementation to keep in step with the user's actual git. The price is a process spawn per operation plus a text parser instead of a typed object model, and the escape hatch was recorded as "optimize later if profiling shows it matters". Profiling has not shown it does.
 
 ## Considered Options
