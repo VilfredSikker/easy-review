@@ -41,6 +41,7 @@ mod host;
 mod hunks;
 mod job_rows;
 mod jobs;
+mod os_launch;
 mod pending_review;
 pub mod pr_actions;
 mod pr_posts;
@@ -59,6 +60,7 @@ pub mod tasks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod ui_annotations;
+mod uninstall;
 mod workspace;
 mod worktree;
 

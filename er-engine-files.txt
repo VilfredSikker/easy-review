@@ -80,13 +80,9 @@ crates/er-engine/src/dir_browse.rs
 crates/er-engine/src/env_path.rs
 crates/er-engine/src/env_var.rs
 crates/er-engine/src/file_rows.rs
-crates/er-engine/src/filter.rs
 crates/er-engine/src/first_launch.rs
 crates/er-engine/src/gh_stack.rs
-crates/er-engine/src/git/context.rs
 crates/er-engine/src/git/diff.rs
-crates/er-engine/src/git/diff_stats.rs
-crates/er-engine/src/git/file_kind.rs
 crates/er-engine/src/git/mod.rs
 crates/er-engine/src/github.rs
 crates/er-engine/src/github_post.rs
@@ -102,7 +98,6 @@ crates/er-engine/src/legacy_projects.rs
 crates/er-engine/src/lib.rs
 crates/er-engine/src/model_discovery.rs
 crates/er-engine/src/navigation.rs
-crates/er-engine/src/os_launch.rs
 crates/er-engine/src/paths.rs
 crates/er-engine/src/ports.rs
 crates/er-engine/src/pr_open_cache.rs
@@ -135,7 +130,5 @@ crates/er-engine/src/tab_key.rs
 crates/er-engine/src/tabs_record.rs
 crates/er-engine/src/task_target.rs
 crates/er-engine/src/test_support.rs
-crates/er-engine/src/uninstall.rs
-crates/er-engine/src/visible_files.rs
 crates/er-engine/src/watch/mod.rs
 crates/er-engine/src/workflow_recovery.rs
