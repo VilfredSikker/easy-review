@@ -1,5 +1,3 @@
-//! Command-line interface (clap derive).
-
 use std::path::PathBuf;
 
 use clap::Parser;

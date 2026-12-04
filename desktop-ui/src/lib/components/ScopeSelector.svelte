@@ -1,8 +1,9 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { railView } from "$lib/stores/railView.svelte";
   import { footerScopeLabel } from "$lib/scopeRail";
-  import type { CommitSummary } from "$lib/types";
+  import type { CommitSummary } from "$lib/pageTypes";
   import ScopeSegment from "./ScopeSegment.svelte";
   import CommitsSection from "./CommitsSection.svelte";
 
@@ -20,7 +21,7 @@
     $props();
 
   const view = railView();
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
   const commitsToShow = $derived(commits.length > 0 ? commits : (snapshot?.commits ?? []));
   const selectedSha = $derived(snapshot?.selected_commit_sha ?? null);
 

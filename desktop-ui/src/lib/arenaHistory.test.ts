@@ -1,19 +1,19 @@
 import { describe, expect, it } from "bun:test";
 import { captureHistoryFlowOrigin, openArenaHistory } from "./arenaHistory";
 import { arenaAcceptanceRoute } from "./arenaFlowAcceptance";
-import type { ReviewFlowSnapshot } from "./types";
-import type { ArenaRunSnapshot } from "./types/arena";
+import type { ReviewFlowRecord } from "./pageTypes";
+import type { ArenaRunView } from "./types/arena";
 
-function snapshot(kind: "models" | "review_flow" | "seeded"): ArenaRunSnapshot {
+function snapshot(kind: "models" | "review_flow" | "seeded"): ArenaRunView {
   return {
     run: { id: "deep-a", config: { run_kind: kind }, reviewers: [{}, {}] },
-  } as ArenaRunSnapshot;
+  } as ArenaRunView;
 }
 
-function capturedFlow(depth: ReviewFlowSnapshot["depth"]) {
+function capturedFlow(depth: ReviewFlowRecord["depth"]) {
   return captureHistoryFlowOrigin({
     review_bucket_er_dir: "/a/branch",
-    review_flow: { depth, arena_run_id: "deep-a" } as ReviewFlowSnapshot,
+    review_flow: { depth, arena_run_id: "deep-a" } as ReviewFlowRecord,
   });
 }
 

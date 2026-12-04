@@ -1,0 +1,45 @@
+use sha2::{Digest, Sha256};
+
+const READABLE_MAX_BYTES: usize = 80;
+
+pub fn slugify(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string()
+}
+
+pub fn slug_branch(branch: &str) -> String {
+    named_slug(branch, &readable_part(branch))
+}
+
+pub fn readable_part(raw: &str) -> String {
+    let slug = slugify(raw).to_lowercase();
+    if slug.len() <= READABLE_MAX_BYTES {
+        return slug;
+    }
+    let mut end = READABLE_MAX_BYTES;
+    while !slug.is_char_boundary(end) {
+        end -= 1;
+    }
+    slug.get(..end).map(str::to_string).unwrap_or(slug)
+}
+
+pub fn short_hash(raw: &str) -> String {
+    let digest = Sha256::digest(raw.as_bytes());
+    format!(
+        "{:08x}",
+        u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]])
+    )
+}
+
+pub fn named_slug(raw: &str, readable: &str) -> String {
+    format!("{readable}-{}", short_hash(raw))
+}

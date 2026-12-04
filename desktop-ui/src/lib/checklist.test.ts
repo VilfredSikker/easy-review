@@ -5,9 +5,9 @@ import {
   checklistProgress,
   groupChecklistItems,
 } from "./checklist";
-import type { ChecklistItemSnapshot } from "./types";
+import type { ChecklistItemView } from "./pageTypes";
 
-function item(overrides: Partial<ChecklistItemSnapshot> = {}): ChecklistItemSnapshot {
+function item(overrides: Partial<ChecklistItemView> = {}): ChecklistItemView {
   return {
     id: "c-1",
     text: "An outcome worth confirming",

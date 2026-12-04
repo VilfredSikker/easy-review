@@ -1,0 +1,223 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
+
+use er_engine::config::InboxConfig;
+use er_protocol::{ResourceKey, TaskJob};
+
+use crate::app_records::inbox::{load_inbox_state, InboxState};
+use crate::app_records::{AppOwner, SidebarOwner};
+
+fn owner(login: Option<&str>) -> AppOwner {
+    AppOwner::new(
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Arc::new(Mutex::new(login.map(Into::into))),
+        InboxState::default(),
+    )
+}
+
+fn in_storage(test: impl FnOnce()) {
+    let tmp = tempfile::tempdir().unwrap();
+    er_engine::storage::with_test_storage_root(tmp.path(), test);
+}
+
+fn task(id: &str, status: &str) -> TaskJob {
+    TaskJob {
+        id: id.into(),
+        kind: "review".into(),
+        label: "branch feature".into(),
+        target_label: "feature".into(),
+        scope: "branch".into(),
+        repo_root: "/src/a".into(),
+        branch_label: "feature".into(),
+        pr_number: None,
+        remote_repo: None,
+        er_dir: "/er".into(),
+        status: status.into(),
+        error: None,
+        started_at_ms: 0,
+        finished_at_ms: Some(1),
+    }
+}
+
+/// A notifier that counts what it shows, and answers `shows`.
+fn counting(owner: &AppOwner, shows: bool) -> Arc<AtomicUsize> {
+    let shown = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&shown);
+    owner.set_notifier(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+        shows
+    });
+    shown
+}
+
+fn kinds(state: &InboxState) -> Vec<&str> {
+    state.items.iter().map(|item| item.kind.as_str()).collect()
+}
+
+fn notified(owner: &AppOwner, id: &str) -> bool {
+    owner.inbox.lock().unwrap().notified_item_ids.contains(id)
+}
+
+fn inbox_version(owner: &AppOwner) -> u64 {
+    let versions = owner.versions().into_iter();
+    let mut inbox = versions.filter(|(key, _)| *key == ResourceKey::Inbox);
+    inbox.next().map_or(0, |(_, version)| version)
+}
+
+/// What a sweep files is on disk when it answers: a reload reads the
+/// failed refresh back, before and after the GitHub login is known, and so
+/// does a task the owner files.
+#[test]
+fn what_the_sweep_files_survives_a_reload() {
+    let prefs = InboxConfig::default();
+    in_storage(|| {
+        let bumps = owner(None).sweep_inbox(&prefs, Some("acme/a".into()));
+        assert_eq!(bumps, ["inbox_refresh_failed"]);
+        assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
+    });
+    in_storage(|| {
+        // A failed refresh takes in no GitHub notifications, so no `gh` runs.
+        let bumps = owner(Some("me")).sweep_inbox(&prefs, Some("acme/a".into()));
+        assert_eq!(bumps, ["inbox_items"]);
+        assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
+    });
+    in_storage(|| {
+        assert!(owner(None).file_tasks(&prefs, &[task("t1", "done")]));
+        assert_eq!(kinds(&load_inbox_state()), ["ai_review_done"]);
+    });
+}
+
+/// A sweep and a task filing each move `inbox` before they answer, with no
+/// publish between.
+#[test]
+fn the_sweep_and_the_filing_move_the_inbox_by_themselves() {
+    in_storage(|| {
+        let owner = owner(None);
+        owner.read_inbox_prefs_from(|| Some(InboxConfig::default()));
+        owner.publish();
+        let before = inbox_version(&owner);
+
+        owner.sweep_inbox(&InboxConfig::default(), Some("acme/a".into()));
+        let swept = inbox_version(&owner);
+        assert!(swept > before, "the sweep did not move inbox");
+        assert_eq!(owner.inbox().1.items.len(), 1);
+
+        owner.file_tasks(&InboxConfig::default(), &[task("t1", "done")]);
+        assert!(
+            inbox_version(&owner) > swept,
+            "the filing did not move inbox"
+        );
+    });
+}
+
+/// An item is shown once: a flush after the filing showed it, and a second
+/// filing of the same task, show nothing more.
+#[test]
+fn an_item_is_shown_once() {
+    in_storage(|| {
+        let owner = owner(None);
+        let shown = counting(&owner, true);
+        let prefs = InboxConfig::default();
+        assert!(owner.file_tasks(&prefs, &[task("t1", "done")]));
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
+
+        owner.flush_notifications(&prefs);
+        assert!(!owner.file_tasks(&prefs, &[task("t1", "done")]));
+        assert_eq!(shown.load(Ordering::SeqCst), 1, "an item was shown twice");
+        assert!(notified(&owner, "inbox-ai-t1-done"));
+    });
+}
+
+/// A shown item's mark is saved by the filing that showed it, so a restart
+/// does not show it again.
+#[test]
+fn a_shown_mark_is_saved_with_the_filing() {
+    in_storage(|| {
+        let owner = owner(None);
+        let _shown = counting(&owner, true);
+        assert!(owner.file_tasks(&InboxConfig::default(), &[task("t1", "done")]));
+        let saved = load_inbox_state().notified_item_ids;
+        assert!(
+            saved.contains("inbox-ai-t1-done"),
+            "the mark was not saved: {saved:?}"
+        );
+    });
+}
+
+/// The notifier runs after the filing loop has dropped its guard and takes
+/// the inbox lock afresh, so a finished review never waits on its own lock.
+#[test]
+fn ai_review_done_inbox_notify_does_not_deadlock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = tmp.path().to_path_buf();
+    let owner = Arc::new(owner(None));
+    let _shown = counting(&owner, true);
+    let (tx, rx) = mpsc::channel();
+    let filer = Arc::clone(&owner);
+    std::thread::spawn(move || {
+        let file = || filer.file_tasks(&InboxConfig::default(), &[task("t1", "done")]);
+        let _ = tx.send(er_engine::storage::with_test_storage_root(storage, file));
+    });
+    let filed = rx.recv_timeout(Duration::from_millis(500));
+    assert_eq!(
+        filed,
+        Ok(true),
+        "inbox notify path deadlocked (re-entrant lock on ai_review_done)"
+    );
+    assert_eq!(owner.inbox.lock().unwrap().items.len(), 1);
+}
+
+#[test]
+fn disabled_notify_kind_is_not_marked_notified() {
+    in_storage(|| {
+        let owner = owner(None);
+        let shown = counting(&owner, true);
+        let mut prefs = InboxConfig::default();
+        prefs.notify.ai_review_done = false;
+        assert!(owner.file_tasks(&prefs, &[task("skip", "done")]));
+        assert_eq!(shown.load(Ordering::SeqCst), 0);
+        assert!(
+            !notified(&owner, "inbox-ai-skip-done"),
+            "disabled notify kinds must not be marked notified"
+        );
+    });
+}
+
+#[test]
+fn failed_native_send_is_not_marked_notified() {
+    in_storage(|| {
+        let owner = owner(None);
+        let shown = counting(&owner, false);
+        assert!(owner.file_tasks(&InboxConfig::default(), &[task("fail-send", "done")]));
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
+        assert!(
+            !notified(&owner, "inbox-ai-fail-send-done"),
+            "a failed native send must not be marked notified"
+        );
+    });
+}
+
+#[test]
+fn flush_pending_respects_passed_prefs() {
+    in_storage(|| {
+        // Filed before a notifier was set, so nothing showed or was marked.
+        let owner = owner(None);
+        assert!(owner.file_tasks(&InboxConfig::default(), &[task("flush-skip", "done")]));
+        let shown = counting(&owner, true);
+
+        let mut prefs = InboxConfig::default();
+        prefs.notify.ai_review_done = false;
+        owner.flush_notifications(&prefs);
+        assert_eq!(shown.load(Ordering::SeqCst), 0);
+        assert!(
+            !notified(&owner, "inbox-ai-flush-skip-done"),
+            "flush must honor the prefs it was given, not disk defaults"
+        );
+
+        owner.flush_notifications(&InboxConfig::default());
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
+    });
+}

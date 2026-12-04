@@ -12,13 +12,13 @@ import {
   type AgentFilter,
 } from "$lib/aiReviewAgents";
 import type {
-  AiSnapshot,
+  Ai,
   Confidence,
-  FileSnapshot,
+  FileView,
   FlatFinding,
-  LineSnapshot,
-  ThreadSnapshot,
-} from "$lib/types";
+  Line,
+  ThreadView,
+} from "$lib/pageTypes";
 import {
   ALL_VISIBLE,
   type CommentVisibility,
@@ -34,11 +34,11 @@ export interface AnnotationIndex {
   /** finding id → finding. Fast lookup for flat model row dispatch. */
   findingMap: Map<string, FlatFinding>;
   /** thread id → thread snapshot. Includes both ai.threads and per-hunk threads. */
-  threadMap: Map<string, ThreadSnapshot>;
+  threadMap: Map<string, ThreadView>;
   /** Thread IDs owned by a finding (rendered inside the finding card, not as standalone thread). */
   findingThreadIds: Set<string>;
-  /** `${path}#${hunkIdx}` → ThreadSnapshot[] from `file.hunks[].threads`. */
-  threadsByHunk: Map<string, ThreadSnapshot[]>;
+  /** `${path}#${hunkIdx}` → ThreadView[] from `file.hunks[].threads`. */
+  threadsByHunk: Map<string, ThreadView[]>;
   /** Per-file thread anchor ranges for persistent multi-line highlights. */
   threadRangesByFile: Map<string, ThreadAnchorRange[]>;
   /** Stable hash; see annotationVersion. */
@@ -52,18 +52,18 @@ export interface ThreadAnchorRange {
   side: "old" | "new";
 }
 
-export function threadAnchorEnd(t: ThreadSnapshot): number {
+export function threadAnchorEnd(t: ThreadView): number {
   if (t.line_end != null && t.line_end > t.line) return t.line_end;
   return t.line;
 }
 
-export function threadReviewSide(t: ThreadSnapshot): "old" | "new" {
+export function threadReviewSide(t: ThreadView): "old" | "new" {
   return t.side === "LEFT" ? "old" : "new";
 }
 
 /** Split-view pane for a finding. New-side if the line has a new_num; old-side
  *  only when it is a del-only line. No line → new (matches unset thread side). */
-export function findingReviewSide(f: FlatFinding, hunkLines: LineSnapshot[]): "old" | "new" {
+export function findingReviewSide(f: FlatFinding, hunkLines: Line[]): "old" | "new" {
   if (f.line === null) return "new";
   if (hunkLines.some((l) => l.new_num === f.line)) return "new";
   if (hunkLines.some((l) => l.kind === "del" && l.old_num === f.line)) return "old";
@@ -71,7 +71,7 @@ export function findingReviewSide(f: FlatFinding, hunkLines: LineSnapshot[]): "o
 }
 
 export function lineInThreadAnchorRange(
-  t: ThreadSnapshot,
+  t: ThreadView,
   line: number,
   side: "old" | "new" | null,
 ): boolean {
@@ -82,8 +82,8 @@ export function lineInThreadAnchorRange(
   return line >= start && line <= hi;
 }
 
-/** Minimal AiSnapshot subset used by the helpers. */
-type AiInput = Pick<AiSnapshot, "threads" | "findings">;
+/** Minimal Ai subset used by the helpers. */
+type AiInput = Pick<Ai, "threads" | "findings">;
 
 /** An `AiInput` plus the resolved rows the snapshot carries in their own array. */
 export type AiWithResolved = AiInput & { resolved_findings?: FlatFinding[] };
@@ -158,12 +158,12 @@ export interface HunkQuery {
   idx: AnnotationIndex;
   filePath: string;
   hunkIndex: number;
-  hunkLines: LineSnapshot[];
+  hunkLines: Line[];
   mode: string;
   vis?: CommentVisibility;
 }
 
-function lineNum(line: LineSnapshot): number | null {
+function lineNum(line: Line): number | null {
   return line.new_num ?? line.old_num;
 }
 
@@ -184,7 +184,7 @@ function findingVersion(f: FlatFinding): number {
 
 export function annotationVersion(
   ai: AiInput,
-  files: FileSnapshot[],
+  files: FileView[],
   mode: string,
   vis: CommentVisibility,
   { agentFilter = ALL_REVIEWERS, severityFilter = "all" }: AnnotationFilters = {},
@@ -228,7 +228,7 @@ function visibleFindingsFor(
 
 export function buildAnnotationIndex(
   ai: AiInput,
-  files: FileSnapshot[],
+  files: FileView[],
   mode: string,
   visibility: CommentVisibility,
   filters: AnnotationFilters = {},
@@ -249,10 +249,10 @@ export function buildAnnotationIndex(
     }
   }
 
-  const threadMap = new Map<string, ThreadSnapshot>();
+  const threadMap = new Map<string, ThreadView>();
   for (const t of ai.threads) threadMap.set(t.id, t);
 
-  const threadsByHunk = new Map<string, ThreadSnapshot[]>();
+  const threadsByHunk = new Map<string, ThreadView[]>();
   for (const file of files) {
     for (let i = 0; i < file.hunks.length; i++) {
       const hunk = file.hunks[i];
@@ -337,7 +337,7 @@ export function findingRendersInline(
   f: FlatFinding,
   filePath: string,
   hunkIndex: number,
-  hunkLines: LineSnapshot[],
+  hunkLines: Line[],
   mode: string,
 ): boolean {
   if (f.file !== filePath || f.line === null) return false;
@@ -402,10 +402,10 @@ export function findingsForSplitRow(
 
 /** Apply CommentVisibility + findingThreadIds gates to a per-hunk thread list. */
 function visibleThreads(
-  threads: ThreadSnapshot[],
+  threads: ThreadView[],
   findingThreadIds: Set<string>,
   vis: CommentVisibility,
-): ThreadSnapshot[] {
+): ThreadView[] {
   if (vis.hideAll) return [];
   return threads.filter(
     (t) =>
@@ -422,7 +422,7 @@ export function threadsForLine(
   q: HunkQuery,
   line: number,
   side: "old" | "new" | null = null,
-): ThreadSnapshot[] {
+): ThreadView[] {
   const { idx, filePath, hunkIndex, vis = ALL_VISIBLE } = q;
   const threads = idx.threadsByHunk.get(`${filePath}#${hunkIndex}`) ?? [];
   return visibleThreads(threads, idx.findingThreadIds, vis).filter((t) => {
@@ -454,7 +454,7 @@ export function lineHasAnchorRangeHighlight(
 export function fallbackThreadsForHunk(
   q: HunkQuery,
   renderedLineNums: Set<number>,
-): ThreadSnapshot[] {
+): ThreadView[] {
   const { idx, filePath, hunkIndex, vis = ALL_VISIBLE } = q;
   const threads = idx.threadsByHunk.get(`${filePath}#${hunkIndex}`) ?? [];
   return visibleThreads(threads, idx.findingThreadIds, vis).filter((t) => {
@@ -466,9 +466,9 @@ export function fallbackThreadsForHunk(
 /** Exposed for callers that need the visibility filter against a raw thread list
  *  (e.g. DiffView's current template that filters `hunk.threads` directly). */
 export function applyThreadVisibility(
-  threads: ThreadSnapshot[],
+  threads: ThreadView[],
   findingThreadIds: Set<string>,
   vis: CommentVisibility,
-): ThreadSnapshot[] {
+): ThreadView[] {
   return visibleThreads(threads, findingThreadIds, vis);
 }

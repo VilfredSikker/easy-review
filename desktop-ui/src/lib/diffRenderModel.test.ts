@@ -30,17 +30,17 @@ import {
   type CommentVisibility,
 } from "./diffAnnotations";
 import type {
-  AiSnapshot,
-  FileSnapshot,
+  Ai,
+  FileView,
   FlatFinding,
-  HunkSnapshot,
-  LineSnapshot,
-  ThreadSnapshot,
-} from "./types";
+  HunkView,
+  Line,
+  ThreadView,
+} from "./pageTypes";
 
 // ---------------- Fixture builders ----------------
 
-function line(opts: Partial<LineSnapshot> & { kind: LineSnapshot["kind"] }): LineSnapshot {
+function line(opts: Partial<Line> & { kind: Line["kind"] }): Line {
   return {
     old_num: opts.old_num ?? null,
     new_num: opts.new_num ?? null,
@@ -56,9 +56,9 @@ function hunk(opts: {
   old_count?: number;
   new_start?: number;
   new_count?: number;
-  lines: LineSnapshot[];
-  threads?: ThreadSnapshot[];
-}): HunkSnapshot {
+  lines: Line[];
+  threads?: ThreadView[];
+}): HunkView {
   return {
     header: opts.header ?? "@@ -1,1 +1,1 @@",
     old_start: opts.old_start ?? 1,
@@ -70,7 +70,7 @@ function hunk(opts: {
   };
 }
 
-function file(opts: Partial<FileSnapshot> & { path: string; hunks: HunkSnapshot[] }): FileSnapshot {
+function file(opts: Partial<FileView> & { path: string; hunks: HunkView[] }): FileView {
   return {
     path: opts.path,
     status: opts.status ?? "modified",
@@ -93,14 +93,13 @@ function file(opts: Partial<FileSnapshot> & { path: string; hunks: HunkSnapshot[
   };
 }
 
-function thread(id: string, fileP: string, ln: number, extra: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
+function thread(id: string, fileP: string, ln: number, extra: Partial<ThreadView> = {}): ThreadView {
   return {
     id,
     kind: "comment",
     file: fileP,
     line: ln,
     source: "local",
-    synced: false,
     stale: false,
     resolved: false,
     root: { id: `${id}-root`, author: "me", kind: "you", timestamp: "", body_markdown: "" },
@@ -130,7 +129,7 @@ function finding(id: string, fileP: string, ln: number | null, extra: Partial<Fl
   };
 }
 
-function emptyAi(threads: ThreadSnapshot[] = [], findings: FlatFinding[] = []): AiSnapshot {
+function emptyAi(threads: ThreadView[] = [], findings: FlatFinding[] = []): Ai {
   return {
     fresh: true,
     stale_reason: null,
@@ -143,7 +142,6 @@ function emptyAi(threads: ThreadSnapshot[] = [], findings: FlatFinding[] = []): 
     github_comment_count: 0,
     comments: 0,
     questions: 0,
-    unpushed: 0,
     threads,
     findings,
     file_risks: [],
@@ -171,9 +169,9 @@ interface MkInputsOptions {
 }
 
 function mkInputs(
-  f: FileSnapshot,
-  files: FileSnapshot[],
-  ai: AiSnapshot,
+  f: FileView,
+  files: FileView[],
+  ai: Ai,
   {
     viewMode = "unified",
     vis = VIS_DEFAULT,
@@ -632,7 +630,7 @@ describe("getFileBlock — geometry & invariants", () => {
     expect(block.rows[0].type).toBe("file-header");
   });
 
-  it("file-header sourceIndex matches FileSnapshot.source_index, not display fileIndex", () => {
+  it("file-header sourceIndex matches FileView.source_index, not display fileIndex", () => {
     // Tree order: nested file first; backend path sort would put baz first.
     const nested = file({ path: "src/foo/bar.ts", hunks: [], source_index: 1 });
     const flat = file({ path: "src/baz.ts", hunks: [], source_index: 0 });
@@ -806,11 +804,11 @@ describe("getFileBlock — caching", () => {
 // ---------------- cross-file model tests ----------------
 
 import { buildAnnotationIndex as _build } from "./diffAnnotations";
-import type { AiSnapshot, FileSnapshot as _FS } from "./types";
+import type { Ai, FileView as _FS } from "./pageTypes";
 
 function mkCross(
-  files: FileSnapshot[],
-  ai: AiSnapshot,
+  files: FileView[],
+  ai: Ai,
   opts: {
     viewMode?: "unified" | "split";
     vis?: CommentVisibility;
@@ -840,8 +838,8 @@ function mkCross(
   });
 }
 
-function makeSimpleFile(path: string, ctxLines = 2): FileSnapshot {
-  const lines: LineSnapshot[] = [];
+function makeSimpleFile(path: string, ctxLines = 2): FileView {
+  const lines: Line[] = [];
   for (let i = 1; i <= ctxLines; i++) {
     lines.push(line({ kind: "context", old_num: i, new_num: i, text: `${path}-${i}` }));
   }
@@ -987,7 +985,7 @@ describe("document preview rows", () => {
 });
 
 describe("image preview rows", () => {
-  const types = (f: FileSnapshot) => mkCross([f], emptyAi()).rows.map((r) => r.type);
+  const types = (f: FileView) => mkCross([f], emptyAi()).rows.map((r) => r.type);
 
   it("replaces no-changes for a hunkless image the backend can serve", () => {
     const png = file({ path: "assets/logo.PNG", hunks: [], preview_key: "blob-a" });

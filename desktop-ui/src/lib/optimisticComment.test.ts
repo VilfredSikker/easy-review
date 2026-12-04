@@ -1,22 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
   applyOptimisticThread,
-  buildOptimisticThread,
+  buildOptimisticThreadForKind,
+  newCommentClientId,
   parseAddThreadArgs,
   reapplyOptimisticThreads,
   removeOptimisticThread,
 } from "./optimisticComment";
-import { snapshotViewIdentity } from "./snapshotChrome";
+import { viewIdentity } from "./viewIdentity";
 import type {
-  AiSnapshot,
-  AppSnapshot,
-  FileSnapshot,
-  HunkSnapshot,
+  Ai,
+  PageView,
+  FileView,
+  HunkView,
   TabSummary,
-  ThreadSnapshot,
-} from "./types";
+  ThreadView,
+} from "./pageTypes";
 
-function emptyAi(overrides: Partial<AiSnapshot> = {}): AiSnapshot {
+function emptyAi(overrides: Partial<Ai> = {}): Ai {
   return {
     fresh: true,
     stale_reason: null,
@@ -30,7 +31,6 @@ function emptyAi(overrides: Partial<AiSnapshot> = {}): AiSnapshot {
     comments: 0,
     questions: 0,
     notes: 0,
-    unpushed: 0,
     threads: [],
     findings: [],
     has_review_json: false,
@@ -42,7 +42,7 @@ function emptyAi(overrides: Partial<AiSnapshot> = {}): AiSnapshot {
   };
 }
 
-function hunk(overrides: Partial<HunkSnapshot> = {}): HunkSnapshot {
+function hunk(overrides: Partial<HunkView> = {}): HunkView {
   return {
     header: "@@ -1,1 +1,1 @@",
     old_start: 1,
@@ -55,7 +55,7 @@ function hunk(overrides: Partial<HunkSnapshot> = {}): HunkSnapshot {
   };
 }
 
-function file(overrides: Partial<FileSnapshot> = {}): FileSnapshot {
+function file(overrides: Partial<FileView> = {}): FileView {
   return {
     path: "src/a.ts",
     status: "modified",
@@ -88,7 +88,7 @@ function tab(): TabSummary {
   };
 }
 
-function snap(overrides: Partial<AppSnapshot> = {}): AppSnapshot {
+function snap(overrides: Partial<PageView> = {}): PageView {
   return {
     mode: "branch",
     branch: "feat",
@@ -112,26 +112,31 @@ function snap(overrides: Partial<AppSnapshot> = {}): AppSnapshot {
     notification: null,
     tabs: [tab()],
     active_tab: 0,
-    bg_loading: {
-      pr_list: false,
-      gh_status: false,
-      gh_comments: false,
-      tab_diff: false,
-    },
     ...overrides,
   };
 }
 
 function pendingFor(
   command: "add_comment" | "add_question" | "add_note",
-  view: AppSnapshot,
+  view: PageView,
   args: Record<string, unknown>,
   id: string,
-): ReturnType<typeof buildOptimisticThread> {
-  const parsed = parseAddThreadArgs(command, args);
+): ReturnType<typeof buildOptimisticThreadForKind> {
+  // add_comment is no longer an optimistic command; the comment-kind thread
+  // still exists for finding replies, so the primitive is exercised directly.
+  const parsed = parseAddThreadArgs(
+    command === "add_comment" ? "add_question" : command,
+    args,
+  );
   if (!parsed) throw new Error("expected parsed args");
+  const KIND = {
+    add_comment: "comment",
+    add_note: "note",
+    add_question: "question",
+  } as const;
+  const kind = KIND[command];
   const filePath = parsed.file || view.files[0]?.path || "";
-  return buildOptimisticThread(command, parsed, snapshotViewIdentity(view), filePath, {
+  return buildOptimisticThreadForKind(kind, parsed, viewIdentity(view), filePath, {
     id,
     nowIso: "2026-08-17T00:00:00.000Z",
   });
@@ -146,9 +151,15 @@ const commentArgs = {
   side: "RIGHT",
 };
 
+describe("newCommentClientId", () => {
+  it("mints a persistable c- id for a GitHub comment create", () => {
+    expect(newCommentClientId().startsWith("c-")).toBe(true);
+  });
+});
+
 describe("parseAddThreadArgs", () => {
   it("reads camelCase composer args", () => {
-    expect(parseAddThreadArgs("add_comment", commentArgs)).toEqual({
+    expect(parseAddThreadArgs("add_question", commentArgs)).toEqual({
       file: "src/a.ts",
       hunkIdx: 0,
       lineNum: 12,
@@ -179,7 +190,7 @@ describe("parseAddThreadArgs", () => {
   });
 
   it("rejects empty text and unknown commands", () => {
-    expect(parseAddThreadArgs("add_comment", { ...commentArgs, text: "  " })).toBeNull();
+    expect(parseAddThreadArgs("add_question", { ...commentArgs, text: "  " })).toBeNull();
     expect(parseAddThreadArgs("reply_to_thread", commentArgs)).toBeNull();
   });
 });
@@ -194,12 +205,10 @@ describe("applyOptimisticThread", () => {
     expect(view.files[0].hunks[0].threads.map((t) => t.id)).toEqual(["opt-1"]);
     expect(view.ai.comments).toBe(1);
     expect(view.ai.local_comment_count).toBe(1);
-    expect(view.ai.unpushed).toBe(1);
     expect(view.files[0].comment_count).toBe(1);
     expect(view.ai.threads[0]).toMatchObject({
       kind: "comment",
       source: "local",
-      synced: false,
       stale: false,
       side: "RIGHT",
       line: 12,
@@ -208,14 +217,13 @@ describe("applyOptimisticThread", () => {
     });
   });
 
-  it("bumps question counts and not unpushed", () => {
+  it("bumps question counts", () => {
     const view = snap();
     applyOptimisticThread(
       view,
       pendingFor("add_question", view, { ...commentArgs, text: "why?" }, "opt-q"),
     );
     expect(view.ai.questions).toBe(1);
-    expect(view.ai.unpushed).toBe(0);
     expect(view.files[0].question_count).toBe(1);
     expect(view.ai.threads[0].kind).toBe("question");
   });
@@ -266,7 +274,6 @@ describe("removeOptimisticThread", () => {
     expect(view.files[0].hunks[0].threads).toEqual([]);
     expect(view.ai.comments).toBe(0);
     expect(view.ai.local_comment_count).toBe(0);
-    expect(view.ai.unpushed).toBe(0);
     expect(view.files[0].comment_count).toBe(0);
   });
 
@@ -285,8 +292,8 @@ describe("reapplyOptimisticThreads", () => {
     const pending = pendingFor("add_comment", view, commentArgs, "opt-1");
     const stale = snap();
     reapplyOptimisticThreads(stale, [pending]);
-    expect(stale.ai.threads.map((t: ThreadSnapshot) => t.id)).toEqual(["opt-1"]);
-    expect(stale.files[0].hunks[0].threads.map((t: ThreadSnapshot) => t.id)).toEqual(["opt-1"]);
+    expect(stale.ai.threads.map((t: ThreadView) => t.id)).toEqual(["opt-1"]);
+    expect(stale.files[0].hunks[0].threads.map((t: ThreadView) => t.id)).toEqual(["opt-1"]);
     expect(stale.ai.comments).toBe(1);
   });
 

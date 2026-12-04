@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Pane entrypoint: open the Easy Review TUI.
-# Herdr starts plugin pane commands in the plugin directory so the relative
-# `bash open.sh` command resolves. That is not the workspace checkout.
-# Without an explicit cd, `er` reviews the plugin's own git repo.
-# When opened for a PR link (via open-pr.sh --env), review that URL remotely.
 set -euo pipefail
 
 plugin_root="${HERDR_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"

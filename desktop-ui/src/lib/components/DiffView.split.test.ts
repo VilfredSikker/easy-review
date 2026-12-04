@@ -1,22 +1,22 @@
 import { describe, expect, it } from "bun:test";
 import { splitRows } from "$lib/splitRows";
-import type { LineSnapshot } from "$lib/types";
+import type { Line } from "$lib/pageTypes";
 
-const ctx = (oldN: number, newN: number, text = "ctx"): LineSnapshot => ({
+const ctx = (oldN: number, newN: number, text = "ctx"): Line => ({
   old_num: oldN,
   new_num: newN,
   kind: "context",
   text,
   spans: [{ text, color: "" }],
 });
-const add = (newN: number, text = "add"): LineSnapshot => ({
+const add = (newN: number, text = "add"): Line => ({
   old_num: null,
   new_num: newN,
   kind: "add",
   text,
   spans: [{ text, color: "" }],
 });
-const del = (oldN: number, text = "del"): LineSnapshot => ({
+const del = (oldN: number, text = "del"): Line => ({
   old_num: oldN,
   new_num: null,
   kind: "del",

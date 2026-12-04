@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { ratedRows, riskCounts, riskQueueRows, riskWhy } from "./fileRiskQueue";
-import type { FileRiskSnapshot, FileSnapshot } from "./types";
+import type { FileRiskView, FileView } from "./pageTypes";
 
-function risk(path: string, level: FileRiskSnapshot["risk"]): FileRiskSnapshot {
+function risk(path: string, level: FileRiskView["risk"]): FileRiskView {
   return { path, risk: level, risk_reason: `${level} because`, summary: "" };
 }
 
@@ -10,10 +10,10 @@ function file(
   path: string,
   additions: number,
   deletions: number,
-  extra: Partial<FileSnapshot> = {},
+  extra: Partial<FileView> = {},
 ) {
-  // Only the fields the queue reads; the rest of FileSnapshot is irrelevant here.
-  return { path, additions, deletions, reviewed: false, risk_tier: "ai", ...extra } as FileSnapshot;
+  // Only the fields the queue reads; the rest of FileView is irrelevant here.
+  return { path, additions, deletions, reviewed: false, risk_tier: "ai", ...extra } as FileView;
 }
 
 const risks = [risk("b.rs", "low"), risk("a.rs", "high"), risk("c.rs", "med")];

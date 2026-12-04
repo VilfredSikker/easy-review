@@ -1,13 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ReviewPageSwitchHarness from "./ReviewPageSwitchHarness.svelte";
 import { richSnapshot } from "./fixtures";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/types";
+import type { PageView, FileView, HunkView, Line } from "$lib/pageTypes";
 
-/**
- * Overview → Diff with the diff kept mounted under the Overview, against the
- * old remount. "Measure" reports the median time to the second frame after
- * the switch, so the two stories give the before and after for the same diff.
- */
 const meta = {
   title: "Shell/Review page switch",
   component: ReviewPageSwitchHarness,
@@ -17,7 +12,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function line(kind: LineSnapshot["kind"], n: number, text: string): LineSnapshot {
+function line(kind: Line["kind"], n: number, text: string): Line {
   return {
     old_num: kind === "add" ? null : n,
     new_num: kind === "del" ? null : n,
@@ -27,8 +22,8 @@ function line(kind: LineSnapshot["kind"], n: number, text: string): LineSnapshot
   };
 }
 
-function hunk(path: string, start: number): HunkSnapshot {
-  const lines: LineSnapshot[] = [];
+function hunk(path: string, start: number): HunkView {
+  const lines: Line[] = [];
   for (let i = 0; i < 24; i++) {
     const kind = i % 6 === 2 ? "add" : i % 6 === 4 ? "del" : "context";
     lines.push(line(kind, start + i, `  const value${i} = compute("${path}", ${start + i});`));
@@ -44,7 +39,7 @@ function hunk(path: string, start: number): HunkSnapshot {
   };
 }
 
-function file(idx: number): FileSnapshot {
+function file(idx: number): FileView {
   const path = `src/review/module-${String(idx).padStart(2, "0")}.ts`;
   return {
     path,
@@ -64,7 +59,7 @@ function file(idx: number): FileSnapshot {
 }
 
 const files = Array.from({ length: 60 }, (_, i) => file(i));
-const snapshot: AppSnapshot = {
+const snapshot: PageView = {
   ...richSnapshot,
   files,
   selected_file: 0,

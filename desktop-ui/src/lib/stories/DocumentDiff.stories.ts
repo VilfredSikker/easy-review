@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import DocumentDiffHarness from "./DocumentDiffHarness.svelte";
 import { richSnapshot, fileMediaCombobox, commentThread } from "./fixtures";
-import type { AppSnapshot, FileSnapshot } from "$lib/types";
+import type { PageView, FileView } from "$lib/pageTypes";
 
 const meta = {
   title: "Diff/Document previews",
@@ -40,7 +40,7 @@ sequenceDiagram
 ${Array.from({ length: 16 }, (_, i) => `## Section ${i + 1}\n\nA paragraph in the resulting document. The diff only contains the changed lines.`).join("\n\n")}
 `;
 const text = "Plain text preserves whitespace.\n\n    Indented text\n\tTabbed text\n\n" + "A long line wraps within the full diff column. ".repeat(18);
-function documentFile(path: string, idx: number): FileSnapshot {
+function documentFile(path: string, idx: number): FileView {
   return {
     ...fileMediaCombobox,
     path,
@@ -59,7 +59,7 @@ function documentFile(path: string, idx: number): FileSnapshot {
 const files = [documentFile("docs/README.MD", 0), { ...fileMediaCombobox, source_index: 1 }, documentFile("notes.text", 2), documentFile("empty.md", 3), documentFile("unavailable.md", 4)];
 const documentThread = { ...commentThread, id: "document-thread", file: "docs/README.MD", line: 1, replies: [], root: { ...commentThread.root, id: "document-thread", body_markdown: "Document review comment" } };
 const documentFinding = { ...richSnapshot.ai.findings[0], id: "document-finding", file: "docs/README.MD", line: 1, hunk_index: 0, title: "Document review finding", thread_id: null };
-const snapshot: AppSnapshot = {
+const snapshot: PageView = {
   ...richSnapshot,
   preview_context_key: "storybook-document-context",
   files: files.map((f) => f.path === documentThread.file ? { ...f, hunks: f.hunks.map((h) => ({ ...h, threads: [documentThread] })) } : f),
@@ -129,7 +129,7 @@ The SDK has three parts:
 | Config | Platform |
 `;
 const rfcLines = rfc.split("\n");
-const rfcFile: FileSnapshot = {
+const rfcFile: FileView = {
   ...documentFile("docs/rfd/0002-platform-agent/README.md", 0),
   additions: rfcLines.length,
   deletions: 0,
@@ -140,7 +140,7 @@ const rfcFile: FileSnapshot = {
   }],
 };
 const rfcThread = { ...documentThread, id: "rfc-thread", file: rfcFile.path, line: 17, root: { ...documentThread.root, id: "rfc-thread", body_markdown: "Should the server part own rate limits, or the platform?" } };
-const rfcSnapshot: AppSnapshot = {
+const rfcSnapshot: PageView = {
   ...snapshot,
   files: [{ ...rfcFile, hunks: rfcFile.hunks.map((h) => ({ ...h, threads: [rfcThread] })) }],
   total_count: 1,
@@ -162,10 +162,10 @@ const longDoc = Array.from({ length: 24 }, (_, i) => [
 ].join("\n")).join("\n");
 const longLines = longDoc.split("\n");
 const longPath = "docs/long.md";
-function sideFile(path: string, hunks: FileSnapshot["hunks"]): FileSnapshot {
+function sideFile(path: string, hunks: FileView["hunks"]): FileView {
   return { ...documentFile(path, 0), additions: 0, deletions: 0, hunks };
 }
-const longSnapshot = (file: FileSnapshot): AppSnapshot => ({
+const longSnapshot = (file: FileView): PageView => ({
   ...snapshot, files: [file], total_count: 1, ai: { ...snapshot.ai, threads: [], findings: [] },
 });
 export const SideBySideLong: Story = {
@@ -180,11 +180,10 @@ export const SideBySideLong: Story = {
   },
 };
 
-/** Two hunks of an edited document: one changed line in each, three lines of context around it. */
 function editedHunk(changedLine: number) {
   const from = Math.max(1, changedLine - 3);
   const to = Math.min(longLines.length, changedLine + 3);
-  const lines: FileSnapshot["hunks"][number]["lines"] = [];
+  const lines: FileView["hunks"][number]["lines"] = [];
   for (let n = from; n <= to; n++) {
     if (n === changedLine) {
       lines.push({ kind: "del", old_num: n, new_num: null, text: `${longLines[n - 1]} (old wording)`, spans: [] });

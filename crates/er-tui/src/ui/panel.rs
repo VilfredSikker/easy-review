@@ -9,8 +9,10 @@ use ratatui::{
 use super::file_tree::shorten_path;
 use super::styles;
 use super::utils::{horizontal_rule, word_wrap};
-use er_engine::ai::{CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel};
-use er_engine::app::App;
+use crate::screen::Screen;
+use er_service::front_end::ai::{
+    CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel,
+};
 
 // PR check conclusion display helpers
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
@@ -33,23 +35,23 @@ fn review_state_style(state: &str) -> (&'static str, ratatui::style::Color) {
 }
 
 /// Render the context panel (right side, when tab.panel is Some)
-pub fn render(f: &mut Frame, area: Rect, app: &App) {
-    let tab = app.tab();
-    let panel_content = match &tab.panel {
+pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
+    let panel_content = match &screen.tab.panel {
         Some(c) => *c,
         None => return,
     };
 
-    render_panel(f, area, app, panel_content);
+    render_panel(f, area, screen, panel_content);
 }
 
-fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
-    let tab = app.tab();
+fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelContent) {
+    let tab = &screen.tab;
+    let ai = screen.data.ai;
     let mut lines: Vec<Line> = Vec::new();
 
     // Title bar: [File] [AI] [PR] — AI and PR only shown when available
-    let has_ai = tab.ai.has_data();
-    let has_pr = tab.pr_data.is_some();
+    let has_ai = ai.has_data();
+    let has_pr = screen.data.pr.is_some();
 
     let file_style = if content == PanelContent::FileDetail {
         Style::default()
@@ -91,19 +93,6 @@ fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
         tab_spans.push(Span::styled("]", Style::default().fg(styles::MUTED())));
     }
 
-    if tab.symbol_refs.is_some() {
-        let refs_style = if content == PanelContent::SymbolRefs {
-            Style::default()
-                .fg(styles::PURPLE())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(styles::DIM())
-        };
-        tab_spans.push(Span::styled(" [", Style::default().fg(styles::MUTED())));
-        tab_spans.push(Span::styled("Refs", refs_style));
-        tab_spans.push(Span::styled("]", Style::default().fg(styles::MUTED())));
-    }
-
     let log_style = if content == PanelContent::AgentLog {
         Style::default()
             .fg(styles::PURPLE())
@@ -123,11 +112,10 @@ fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
 
     // Content area
     match content {
-        PanelContent::FileDetail => render_file_detail(&mut lines, area, tab),
-        PanelContent::AiSummary => render_ai_summary(&mut lines, area, tab),
-        PanelContent::PrOverview => render_pr_overview(&mut lines, area, tab),
-        PanelContent::SymbolRefs => render_symbol_refs(&mut lines, area, tab),
-        PanelContent::AgentLog => render_agent_log(&mut lines, area, tab),
+        PanelContent::FileDetail => render_file_detail(&mut lines, area, screen),
+        PanelContent::PrOverview => render_pr_overview(&mut lines, area, screen),
+        PanelContent::AiSummary => render_ai_summary(&mut lines, area, screen, ai),
+        PanelContent::AgentLog => render_agent_log(&mut lines, area, screen),
     }
 
     let border_style = if tab.panel_focus {
@@ -146,7 +134,7 @@ fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
     // or more lines — so the stored offset under-shoots the bottom. Recompute here, where
     // the wrapped line count is known. Only borders LEFT + horizontal padding, so the inner
     // height is the full area height.
-    let scroll = if content == PanelContent::AgentLog && tab.agent_log_auto_scroll {
+    let scroll = if content == PanelContent::AgentLog {
         lines
             .len()
             .saturating_sub(area.height as usize)
@@ -162,16 +150,14 @@ fn render_panel(f: &mut Frame, area: Rect, app: &App, content: PanelContent) {
 
 // ── FileDetail ──
 
-fn render_file_detail<'a>(
-    lines: &mut Vec<Line<'a>>,
-    area: Rect,
-    tab: &'a er_engine::app::TabState,
-) {
-    let ai_stale = tab.ai.is_stale;
+fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Screen<'a>) {
+    let tab = &screen.tab;
+    let ai = screen.data.ai;
+    let ai_stale = ai.is_stale;
 
-    let file = tab.selected_diff_file();
+    let file = tab.selected_diff_file;
     let file_path = file.map(|f| f.path.as_str());
-    let file_stale = file_path.map_or(ai_stale, |p| tab.ai.is_file_stale(p));
+    let file_stale = file_path.map_or(ai_stale, |p| ai.is_file_stale(p));
 
     let Some(path) = file_path else {
         lines.push(Line::from(""));
@@ -197,7 +183,7 @@ fn render_file_detail<'a>(
 
     // AI file risk (assessment metadata — distinct from line-anchored findings below)
     if tab.layers.show_ai_findings {
-        if let Some(fr) = tab.ai.file_review(path) {
+        if let Some(fr) = ai.file_review(path) {
             let risk_label = match fr.risk {
                 RiskLevel::High => "HIGH",
                 RiskLevel::Medium => "MED",
@@ -245,17 +231,17 @@ fn render_file_detail<'a>(
         }
     }
 
-    render_file_findings(lines, area, tab, path);
+    render_file_findings(lines, area, screen, path);
 
     // Comments section — collect all top-level comments for this file across all hunks
     // hunk_count comes from the current diff model, not the AI sidecar; a stale
     // sidecar may reference hunks beyond it, which the comment lookups tolerate.
-    let selected_file = tab.files.get(tab.selected_file);
+    let selected_file = screen.data.file(tab.selected_file);
     let hunk_count = selected_file.map(|f| f.hunks.len()).unwrap_or(0);
 
-    let mut file_comments: Vec<CommentRef> = tab.ai.comments_for_file_unanchored(path);
+    let mut file_comments: Vec<CommentRef> = ai.comments_for_file_unanchored(path);
     for hi in 0..hunk_count {
-        for cr in tab.ai.comments_for_hunk(path, hi) {
+        for cr in ai.comments_for_hunk(path, hi) {
             if cr.in_reply_to().is_none() {
                 file_comments.push(cr);
             }
@@ -347,20 +333,15 @@ fn render_file_detail<'a>(
             ));
         }
 
-        if comment.is_synced() {
+        if comment.is_on_github() {
             header_spans.push(Span::styled(
                 "  ↑ synced",
                 Style::default().fg(styles::GREEN()),
             ));
-        } else if comment.comment_type() == CommentType::GitHubComment {
-            header_spans.push(Span::styled(
-                "  ↑ local",
-                Style::default().fg(styles::DIM()),
-            ));
         }
 
         // Reply indicator
-        let replies = tab.ai.replies_to(comment.id());
+        let replies = ai.replies_to(comment.id());
         if !replies.is_empty() {
             header_spans.push(Span::styled(
                 format!("  ↳ {}", replies.len()),
@@ -407,25 +388,88 @@ fn render_file_detail<'a>(
 }
 
 /// All findings for this file — sorted by severity, then location.
-fn render_file_findings(
-    lines: &mut Vec<Line<'_>>,
-    area: Rect,
-    tab: &er_engine::app::TabState,
-    path: &str,
-) {
+fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, path: &str) {
+    let tab = &screen.tab;
+    let ai = screen.data.ai;
     if !tab.layers.show_ai_findings {
         return;
     }
-    let Some(fr) = tab.ai.file_review(path) else {
+    let Some(fr) = ai.file_review(path) else {
         return;
     };
     if fr.findings.is_empty() {
         return;
     }
-    let file_stale = tab.ai.is_file_stale(path);
+    let file_stale = ai.is_file_stale(path);
     let max_w = area.width.saturating_sub(5) as usize;
 
-    let mut sorted_findings: Vec<&er_engine::ai::Finding> = fr.findings.iter().collect();
+    let sorted_findings = sorted_file_findings(fr);
+
+    // The count describes what the list is about to draw, and names
+    // what it is not drawing. A number that counts hidden rows is
+    // how a filter stops being trusted.
+    let passing = sorted_findings
+        .iter()
+        .filter(|f| f.passes(tab.layers))
+        .count();
+    let (security, ordinary) = file_finding_rows(ai, tab.layers, path, fr);
+    let resolved_count = sorted_findings.iter().filter(|f| f.resolved).count();
+    let dropped_count = sorted_findings
+        .iter()
+        .filter(|f| matches!(f.confidence, Confidence::Dropped))
+        .count();
+    let below_gate = sorted_findings
+        .len()
+        .saturating_sub(passing + resolved_count + dropped_count);
+    let mut header = format!(" Findings ({})", security.len() + ordinary.len());
+    if below_gate > 0 {
+        header.push_str(&format!(" · {} below gate", below_gate));
+    }
+    if resolved_count > 0 {
+        header.push_str(&format!(" · {} resolved", resolved_count));
+    }
+    lines.push(Line::from(vec![Span::styled(
+        header,
+        Style::default()
+            .fg(styles::PURPLE())
+            .add_modifier(Modifier::BOLD),
+    )]));
+    push_arbiter_effect(lines, screen, &fr.findings);
+    lines.push(Line::from(""));
+    let has_security = !security.is_empty();
+    if !security.is_empty() {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" Security ({})", security.len()),
+            Style::default()
+                .fg(styles::YELLOW())
+                .add_modifier(Modifier::BOLD),
+        )]));
+        for finding in security {
+            push_finding(lines, screen, finding, file_stale, max_w);
+        }
+    }
+    if !ordinary.is_empty() {
+        if has_security {
+            lines.push(Line::from(vec![Span::styled(
+                format!(" Findings ({})", ordinary.len()),
+                Style::default()
+                    .fg(styles::PURPLE())
+                    .add_modifier(Modifier::BOLD),
+            )]));
+        }
+        for finding in ordinary {
+            push_finding(lines, screen, finding, file_stale, max_w);
+        }
+    }
+}
+
+/// A file's findings in the File panel's order: resolved last, then by how
+/// much the grade can be trusted, the place and the severity.
+fn sorted_file_findings(
+    fr: &er_service::front_end::ai::ErFileReview,
+) -> Vec<&er_service::front_end::ai::Finding> {
+    let mut sorted_findings: Vec<&er_service::front_end::ai::Finding> =
+        fr.findings.iter().collect();
     sorted_findings.sort_by(|a, b| {
         let sev_ord = |r: &RiskLevel| match r {
             RiskLevel::High => 0,
@@ -443,74 +487,52 @@ fn render_file_findings(
             .then_with(|| a.line_start.cmp(&b.line_start))
             .then_with(|| sev_ord(&a.severity).cmp(&sev_ord(&b.severity)))
     });
-
-    // The count describes what the list is about to draw, and names
-    // what it is not drawing. A number that counts hidden rows is
-    // how a filter stops being trusted.
-    let filtered: Vec<&er_engine::ai::Finding> = sorted_findings
-        .iter()
-        .copied()
-        .filter(|f| f.passes(&tab.layers))
-        .collect();
-    let visible =
-        project_file_findings(path, filtered.iter().copied(), &tab.ai.arbiter_graded_keys);
-    let (security, ordinary) = security_first(&visible);
-    let resolved_count = sorted_findings.iter().filter(|f| f.resolved).count();
-    let dropped_count = sorted_findings
-        .iter()
-        .filter(|f| matches!(f.confidence, Confidence::Dropped))
-        .count();
-    let below_gate = sorted_findings
-        .len()
-        .saturating_sub(filtered.len() + resolved_count + dropped_count);
-    let mut header = format!(" Findings ({})", visible.len());
-    if below_gate > 0 {
-        header.push_str(&format!(" · {} below gate", below_gate));
-    }
-    if resolved_count > 0 {
-        header.push_str(&format!(" · {} resolved", resolved_count));
-    }
-    lines.push(Line::from(vec![Span::styled(
-        header,
-        Style::default()
-            .fg(styles::PURPLE())
-            .add_modifier(Modifier::BOLD),
-    )]));
-    push_arbiter_effect(lines, tab, &fr.findings);
-    lines.push(Line::from(""));
-    let has_security = !security.is_empty();
-    if !security.is_empty() {
-        lines.push(Line::from(vec![Span::styled(
-            format!(" Security ({})", security.len()),
-            Style::default()
-                .fg(styles::YELLOW())
-                .add_modifier(Modifier::BOLD),
-        )]));
-        for finding in security {
-            push_finding(lines, tab, finding, file_stale, max_w);
-        }
-    }
-    if !ordinary.is_empty() {
-        if has_security {
-            lines.push(Line::from(vec![Span::styled(
-                format!(" Findings ({})", ordinary.len()),
-                Style::default()
-                    .fg(styles::PURPLE())
-                    .add_modifier(Modifier::BOLD),
-            )]));
-        }
-        for finding in ordinary {
-            push_finding(lines, tab, finding, file_stale, max_w);
-        }
-    }
+    sorted_findings
 }
+
+/// The findings the File panel draws for `path`, top to bottom: the rows
+/// that pass the Gate, with duplicates collapsed and security first. The
+/// panel's j/k steps through this list.
+pub fn drawn_file_findings<'a>(
+    ai: &'a er_service::front_end::ai::AiState,
+    layers: &er_service::front_end::ai::InlineLayers,
+    path: &'a str,
+) -> Vec<&'a er_service::front_end::ai::Finding> {
+    let Some(fr) = ai.file_review(path).filter(|_| layers.show_ai_findings) else {
+        return Vec::new();
+    };
+    let (security, ordinary) = file_finding_rows(ai, layers, path, fr);
+    security.into_iter().chain(ordinary).collect()
+}
+
+/// The File panel's finding rows for `path`, as the security group and the
+/// rest: the findings that pass the Gate, in the panel's order, with
+/// duplicates collapsed. The renderer draws these, and the panel's j/k steps
+/// through them.
+fn file_finding_rows<'a>(
+    ai: &'a er_service::front_end::ai::AiState,
+    layers: &er_service::front_end::ai::InlineLayers,
+    path: &'a str,
+    fr: &'a er_service::front_end::ai::ErFileReview,
+) -> FindingRows<'a> {
+    let passing = sorted_file_findings(fr)
+        .into_iter()
+        .filter(|f| f.passes(layers));
+    let visible = project_file_findings(path, passing, &ai.arbiter_graded_keys);
+    security_first(&visible)
+}
+
+type FindingRows<'a> = (
+    Vec<&'a er_service::front_end::ai::Finding>,
+    Vec<&'a er_service::front_end::ai::Finding>,
+);
 
 fn project_file_findings<'a>(
     path: &'a str,
-    findings: impl IntoIterator<Item = &'a er_engine::ai::Finding>,
+    findings: impl IntoIterator<Item = &'a er_service::front_end::ai::Finding>,
     graded_keys: &std::collections::HashSet<String>,
-) -> Vec<&'a er_engine::ai::Finding> {
-    er_engine::ai::project_visible_findings(
+) -> Vec<&'a er_service::front_end::ai::Finding> {
+    er_service::front_end::ai::project_visible_findings(
         findings.into_iter().map(|finding| (path, finding)),
         graded_keys,
     )
@@ -520,10 +542,10 @@ fn project_file_findings<'a>(
 }
 
 fn security_first<'a>(
-    findings: &[&'a er_engine::ai::Finding],
+    findings: &[&'a er_service::front_end::ai::Finding],
 ) -> (
-    Vec<&'a er_engine::ai::Finding>,
-    Vec<&'a er_engine::ai::Finding>,
+    Vec<&'a er_service::front_end::ai::Finding>,
+    Vec<&'a er_service::front_end::ai::Finding>,
 ) {
     findings
         .iter()
@@ -531,7 +553,7 @@ fn security_first<'a>(
         .partition(|finding| finding.is_security_stage())
 }
 
-fn finding_display_tag(finding: &er_engine::ai::Finding) -> String {
+fn finding_display_tag(finding: &er_service::front_end::ai::Finding) -> String {
     let mut tag = finding.lens_category_tag();
     if finding.providers.len() >= 2 {
         let provider_tag = format!("{} providers", finding.providers.len());
@@ -547,13 +569,15 @@ fn finding_display_tag(finding: &er_engine::ai::Finding) -> String {
 
 fn push_arbiter_effect(
     lines: &mut Vec<Line<'_>>,
-    tab: &er_engine::app::TabState,
-    findings: &[er_engine::ai::Finding],
+    screen: &Screen,
+    findings: &[er_service::front_end::ai::Finding],
 ) {
+    let tab = &screen.tab;
+    let ai = screen.data.ai;
     // A filter that hides things without saying so is how people
     // stop trusting it, so the arbiter's rulings are counted here
     // rather than the list just being shorter.
-    let effect = tab.ai.arbiter_effect;
+    let effect = ai.arbiter_effect;
     let mut parts = Vec::new();
     if effect.dropped > 0 {
         parts.push(format!("{} dropped", effect.dropped));
@@ -609,12 +633,13 @@ fn push_arbiter_effect(
 
 fn push_finding(
     lines: &mut Vec<Line<'_>>,
-    tab: &er_engine::app::TabState,
-    finding: &er_engine::ai::Finding,
+    screen: &Screen,
+    finding: &er_service::front_end::ai::Finding,
     file_stale: bool,
     max_w: usize,
 ) {
-    let is_focused = tab.focused_finding_id.as_deref() == Some(&finding.id);
+    let tab = &screen.tab;
+    let is_focused = tab.focused_finding_id == Some(finding.id.as_str());
     let bg = if is_focused {
         styles::FINDING_FOCUS_BG()
     } else {
@@ -687,7 +712,7 @@ fn push_finding(
     // Location line for inline findings (hunk/line-anchored)
     if finding.hunk_index.is_some() || finding.line_start.is_some() {
         // Validate that the referenced hunk/line actually exists in the parsed diff.
-        let diff_hunks = tab.files.get(tab.selected_file).map(|f| &f.hunks);
+        let diff_hunks = screen.data.file(tab.selected_file).map(|f| &f.hunks);
         let hunk_exists = finding
             .hunk_index
             .is_none_or(|h| diff_hunks.is_some_and(|hs| h < hs.len()));
@@ -740,8 +765,14 @@ fn push_finding(
 
 // ── AiSummary ──
 
-fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engine::app::TabState) {
-    let ai_stale = tab.ai.is_stale;
+fn render_ai_summary<'a>(
+    lines: &mut Vec<Line<'a>>,
+    area: Rect,
+    screen: &'a Screen<'a>,
+    ai: &'a er_service::front_end::ai::AiState,
+) {
+    let tab = &screen.tab;
+    let ai_stale = ai.is_stale;
     let stale_tag = if ai_stale { " [stale]" } else { "" };
 
     // Overall summary
@@ -753,8 +784,9 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
     )]));
     lines.push(Line::from(""));
 
-    if let Some(ref triage) = tab.ai.triage {
-        let triage_stale = !er_engine::ai::triage_is_fresh(triage, &tab.branch_diff_hash);
+    if let Some(ref triage) = ai.triage {
+        let triage_stale =
+            !er_service::front_end::ai::triage_is_fresh(triage, tab.branch_diff_hash);
         let tag = if triage_stale { " [stale]" } else { "" };
         lines.push(Line::from(vec![Span::styled(
             format!(" Triage verdict{tag}"),
@@ -762,7 +794,7 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
                 .fg(styles::CYAN())
                 .add_modifier(Modifier::BOLD),
         )]));
-        let primary = er_engine::ai::verdict_primary_str(&triage.verdict.primary);
+        let primary = er_service::front_end::ai::verdict_primary_str(&triage.verdict.primary);
         lines.push(Line::from(vec![Span::styled(
             format!(" Next: {primary} ({})", triage.verdict.confidence),
             Style::default().fg(styles::BRIGHT()),
@@ -795,7 +827,7 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
         lines.push(Line::from(""));
     }
 
-    if let Some(ref summary) = tab.ai.summary {
+    if let Some(ref summary) = ai.summary {
         let max_w = area.width.saturating_sub(4) as usize;
         for line in summary.lines() {
             if line.is_empty() {
@@ -841,7 +873,7 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
     )]));
     lines.push(Line::from(""));
 
-    if let Some(ref review) = tab.ai.review {
+    if let Some(ref review) = ai.review {
         let mut file_entries: Vec<_> = review.files.iter().collect();
         file_entries.sort_by(|a, b| {
             let risk_ord = |r: &RiskLevel| match r {
@@ -858,7 +890,7 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
         let cursor = tab.review_cursor;
         for (idx, (path, fr)) in file_entries.iter().enumerate() {
             let is_selected = is_files_focused && idx == cursor;
-            let per_file_stale = tab.ai.is_file_stale(path);
+            let per_file_stale = ai.is_file_stale(path);
 
             let risk_style = if per_file_stale {
                 styles::stale_style()
@@ -910,7 +942,7 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
             ]));
         }
 
-        let total = tab.ai.total_findings();
+        let total = ai.total_findings();
         if total > 0 {
             lines.push(Line::from(""));
             lines.push(Line::from(vec![Span::styled(
@@ -944,7 +976,7 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
     )]));
     lines.push(Line::from(""));
 
-    if let Some(ref checklist) = tab.ai.checklist {
+    if let Some(ref checklist) = ai.checklist {
         let cursor = tab.review_cursor;
         for (idx, item) in checklist.items.iter().enumerate() {
             let is_selected = is_checklist_focused && idx == cursor;
@@ -1009,11 +1041,8 @@ fn render_ai_summary<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engi
 
 // ── PrOverview ──
 
-fn render_pr_overview<'a>(
-    lines: &mut Vec<Line<'a>>,
-    area: Rect,
-    tab: &'a er_engine::app::TabState,
-) {
+fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Screen<'a>) {
+    let ai = screen.data.ai;
     lines.push(Line::from(vec![Span::styled(
         " PR Overview",
         Style::default()
@@ -1022,7 +1051,7 @@ fn render_pr_overview<'a>(
     )]));
     lines.push(Line::from(""));
 
-    let Some(pr) = tab.pr_data.as_ref() else {
+    let Some(pr) = screen.data.pr else {
         lines.push(Line::from(vec![Span::styled(
             " No PR data loaded",
             Style::default().fg(styles::DIM()),
@@ -1063,11 +1092,9 @@ fn render_pr_overview<'a>(
     let max_w = area.width.saturating_sub(3) as usize;
     if !pr.url.is_empty() {
         // Short display that fits narrow panels: "owner/repo#N"
-        let display = pr
-            .url
-            .strip_prefix("https://github.com/")
-            .unwrap_or(&pr.url)
-            .replace("/pull/", "#");
+        let display = er_service::front_end::github::parse_github_pr_url(&pr.url)
+            .map(|pr_ref| format!("{}/{}#{}", pr_ref.owner, pr_ref.repo, pr_ref.number))
+            .unwrap_or_else(|| pr.url.clone());
         let url_style = Style::default()
             .fg(styles::DIM())
             .add_modifier(Modifier::UNDERLINED);
@@ -1188,12 +1215,14 @@ fn render_pr_overview<'a>(
         )]));
         lines.push(Line::from(""));
         // Deduplicate: keep latest review state per reviewer
-        let mut seen: std::collections::HashMap<&str, &er_engine::github::ReviewerStatus> =
-            std::collections::HashMap::new();
+        let mut seen: std::collections::HashMap<
+            &str,
+            &er_service::front_end::github::ReviewerStatus,
+        > = std::collections::HashMap::new();
         for r in &pr.reviewers {
             seen.insert(&r.login, r);
         }
-        let mut sorted_reviewers: Vec<&er_engine::github::ReviewerStatus> =
+        let mut sorted_reviewers: Vec<&er_service::front_end::github::ReviewerStatus> =
             seen.values().copied().collect();
         sorted_reviewers.sort_by(|a, b| a.login.cmp(&b.login));
         for reviewer in sorted_reviewers {
@@ -1212,8 +1241,7 @@ fn render_pr_overview<'a>(
     }
 
     // General PR comments (those with empty file field)
-    let general_comments: Vec<_> = tab
-        .ai
+    let general_comments: Vec<_> = ai
         .github_comments
         .as_ref()
         .map(|gc| {
@@ -1231,7 +1259,7 @@ fn render_pr_overview<'a>(
         )]));
         lines.push(Line::from(""));
         for c in &general_comments {
-            let author_style = if c.source == "local" && !c.synced {
+            let author_style = if c.source == "local" {
                 Style::default().fg(styles::CYAN())
             } else {
                 Style::default().fg(styles::DIM())
@@ -1256,159 +1284,13 @@ fn render_pr_overview<'a>(
     }
 }
 
-// ── SymbolRefs ──
-
-fn render_symbol_refs<'a>(
-    lines: &mut Vec<Line<'a>>,
-    area: Rect,
-    tab: &'a er_engine::app::TabState,
-) {
-    let state = match tab.symbol_refs.as_ref() {
-        Some(s) => s,
-        None => {
-            lines.push(Line::from(vec![Span::styled(
-                " No symbol references",
-                Style::default().fg(styles::MUTED()),
-            )]));
-            return;
-        }
-    };
-
-    // Header: symbol name
-    lines.push(Line::from(vec![
-        Span::styled(" Symbol: ", Style::default().fg(styles::DIM())),
-        Span::styled(
-            &*state.symbol,
-            Style::default()
-                .fg(styles::BLUE())
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]));
-    lines.push(Line::from(""));
-
-    let max_w = area.width.saturating_sub(4) as usize;
-    let mut entry_idx: usize = 0;
-
-    // In-diff section
-    if !state.in_diff.is_empty() {
-        lines.push(Line::from(vec![Span::styled(
-            format!(" In this diff ({})", state.in_diff.len()),
-            Style::default()
-                .fg(styles::CYAN())
-                .add_modifier(Modifier::BOLD),
-        )]));
-
-        for entry in &state.in_diff {
-            let is_selected = entry_idx == state.cursor && tab.panel_focus;
-            let loc = format!(" {}:{}", entry.file, entry.line_num);
-            let content = entry.line_content.trim();
-            let truncated = if content.chars().count() > max_w {
-                format!(
-                    "{}…",
-                    content
-                        .chars()
-                        .take(max_w.saturating_sub(1))
-                        .collect::<String>()
-                )
-            } else {
-                content.to_string()
-            };
-
-            let style = if is_selected {
-                Style::default().fg(styles::TEXT()).bg(styles::PANEL())
-            } else {
-                Style::default().fg(styles::TEXT())
-            };
-            let loc_style = if is_selected {
-                Style::default()
-                    .fg(styles::BLUE())
-                    .bg(styles::PANEL())
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(styles::BLUE())
-            };
-
-            lines.push(Line::from(vec![Span::styled(loc, loc_style)]));
-            lines.push(Line::from(vec![Span::styled(
-                format!("   {}", truncated),
-                style,
-            )]));
-
-            entry_idx += 1;
-        }
-        lines.push(Line::from(""));
-    }
-
-    // External section
-    if !state.external.is_empty() {
-        lines.push(Line::from(vec![Span::styled(
-            format!(" Other files ({})", state.external.len()),
-            Style::default()
-                .fg(styles::DIM())
-                .add_modifier(Modifier::BOLD),
-        )]));
-
-        for entry in &state.external {
-            let is_selected = entry_idx == state.cursor && tab.panel_focus;
-            let loc = format!(" {}:{}", entry.file, entry.line_num);
-            let content = entry.line_content.trim();
-            let truncated = if content.chars().count() > max_w {
-                format!(
-                    "{}…",
-                    content
-                        .chars()
-                        .take(max_w.saturating_sub(1))
-                        .collect::<String>()
-                )
-            } else {
-                content.to_string()
-            };
-
-            let style = if is_selected {
-                Style::default().fg(styles::DIM()).bg(styles::PANEL())
-            } else {
-                Style::default().fg(styles::DIM())
-            };
-            let loc_style = if is_selected {
-                Style::default()
-                    .fg(styles::MUTED())
-                    .bg(styles::PANEL())
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(styles::MUTED())
-            };
-
-            lines.push(Line::from(vec![Span::styled(loc, loc_style)]));
-            lines.push(Line::from(vec![Span::styled(
-                format!("   {}", truncated),
-                style,
-            )]));
-
-            entry_idx += 1;
-        }
-    }
-
-    if state.in_diff.is_empty() && state.external.is_empty() {
-        lines.push(Line::from(vec![Span::styled(
-            " No references found",
-            Style::default().fg(styles::MUTED()),
-        )]));
-    }
-}
-
-// ── AgentLog ──
-
-fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engine::app::TabState) {
-    use er_engine::app::{AgentLogSource, CommandStatus};
+fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'a>) {
+    use crate::screen::view::AgentLogSource;
 
     let max_w = area.width.saturating_sub(4) as usize; // panel padding + border
+    let (agent_log, running_count) = (screen.data.agent_log, screen.data.running_commands.len());
 
     // Header
-    let running_count = tab
-        .command_status
-        .values()
-        .filter(|s| matches!(s, CommandStatus::Running))
-        .count();
 
     let mut header_spans = vec![Span::styled(
         "Agent Log",
@@ -1426,7 +1308,7 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engin
     lines.push(Line::from(header_spans));
     lines.push(Line::from(""));
 
-    if tab.agent_log.is_empty() {
+    if agent_log.is_empty() {
         lines.push(Line::from(Span::styled(
             "No agent output yet",
             Style::default().fg(styles::MUTED()),
@@ -1445,9 +1327,9 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engin
     }
 
     // Calculate relative timestamps from first entry
-    let first_ts = tab.agent_log.front().map(|e| e.timestamp);
+    let first_ts = agent_log.first().map(|e| e.timestamp);
 
-    for entry in tab.agent_log.iter() {
+    for entry in agent_log {
         let elapsed = first_ts
             .map(|first| entry.timestamp.duration_since(first))
             .unwrap_or_default();
@@ -1507,8 +1389,8 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, tab: &'a er_engin
 /// ` Reach: broad · guarded: feature_flag plates.move (src/x.ts:8)`, or
 /// nothing for triage from before reach existed. An unevidenced guard claim
 /// is left off, same as on the desktop.
-fn reach_line(reach: &er_engine::ai::TriageReach) -> Option<Line<'static>> {
-    use er_engine::ai::ReachLevel;
+fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'static>> {
+    use er_service::front_end::ai::ReachLevel;
     let color = match reach.level {
         ReachLevel::Unknown => return None,
         ReachLevel::Broad => styles::YELLOW(),
@@ -1559,6 +1441,78 @@ mod tests {
             "confidence": confidence,
         }))
         .unwrap()
+    }
+
+    /// The rows the File panel draws for a file, top to bottom, are the list
+    /// the panel's j/k steps through: the Gate, the order, the collapsed
+    /// duplicate and the security group come from one place.
+    #[test]
+    fn the_drawn_finding_rows_are_the_step_list() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut scene = crate::service::golden_tests::section_scene();
+        let row = |id: &str, lens: &str, title: &str, line: usize, confidence: &str| {
+            let raised_by = if lens == "security" || title == "Shared claim" {
+                vec!["general", "security"]
+            } else {
+                vec!["general"]
+            };
+            serde_json::json!({
+                "id": id, "severity": "high", "lens": lens, "category": "correctness",
+                "title": title, "hunk_index": 0, "line_start": line,
+                "raised_by": raised_by, "confidence": confidence,
+                "resolved": id == "done-row"
+            })
+        };
+        // The ordinary row sorts first, and the security group draws first.
+        let findings = [
+            row("general-row", "general", "Shared claim", 2, "confirmed"),
+            row("security-row", "security", "Shared claim", 2, "confirmed"),
+            row("ordinary-row", "general", "Other claim", 1, "confirmed"),
+            row("plain-row", "general", "Plain claim", 3, "informational"),
+            row("done-row", "general", "Closed claim", 4, "confirmed"),
+            row("dropped-row", "security", "Dropped claim", 5, "dropped"),
+        ];
+        let mut ai = scene.content.ai.state.clone();
+        ai.review = Some(
+            serde_json::from_value(serde_json::json!({
+                "version": 1, "diff_hash": "hash",
+                "files": {"src/auth.rs": {"risk": "high", "findings": findings}}
+            }))
+            .unwrap(),
+        );
+        ai.arbiter_graded_keys = HashSet::from([er_engine::ai::identity::finding_key(
+            "src/auth.rs",
+            Some(2),
+            "Shared claim",
+        )]);
+        scene.ai(|state| *state = ai);
+        scene.state.layers.min_trust = Confidence::Tentative;
+        scene.state.panel = Some(PanelContent::FileDetail);
+        let screen = crate::service::golden_tests::screen_of(&scene);
+        let mut terminal = Terminal::new(TestBackend::new(80, 40)).unwrap();
+        terminal.draw(|f| render(f, f.area(), &screen)).unwrap();
+        let titles = [
+            "Shared claim",
+            "Other claim",
+            "Plain claim",
+            "Closed claim",
+            "Dropped claim",
+        ];
+        let drawn: Vec<&str> = terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(80)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .filter_map(|row| titles.into_iter().find(|title| row.contains(title)))
+            .collect();
+        let ai = &scene.content.ai.state;
+        let steps: Vec<&str> = drawn_file_findings(ai, &scene.state.layers, "src/auth.rs")
+            .iter()
+            .map(|finding| finding.title.as_str())
+            .collect();
+        assert_eq!(drawn, steps);
+        assert_eq!(steps, ["Shared claim", "Other claim"]);
     }
 
     fn reach_text(reach: &er_engine::ai::TriageReach) -> Option<String> {

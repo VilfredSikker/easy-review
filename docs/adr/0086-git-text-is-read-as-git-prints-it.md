@@ -1,0 +1,15 @@
+# Git's text output is read the way git actually prints it
+
+`er` shells out to git (ADR 0001), so its model of a commit, a blame or a base branch is only as good as its reading of git's text. Several of git's formats have quirks a straightforward parser gets wrong: fields that appear only once per commit, blank lines and missing sections, a `.git` that is sometimes a file. Each reader below follows what git prints, and asks git narrowly rather than enumerating (`crates/er-git/src/blame.rs`, `crates/er-git/src/status.rs`).
+
+## Choices that would surprise a reader
+
+- Blame for a commit range attributes added lines from `git blame <start>..<end>`; lines whose blame stops at the boundary existed before the range and stay unattributed. Deleted lines come from `git blame --reverse`, which names the last commit a line still existed in, and the commit that removed it is that commit's first-parent successor. That successor is exact on linear history and a best guess across merges, so deleted-line attribution is best-effort and its failure never fails the added side.
+- Blame without a range start runs with `--root`; without it git reports a root commit as a boundary and its lines would go unattributed.
+- Porcelain blame repeats the `<sha> <orig> <final>` header before every line but names `boundary` only the first time a commit appears, so the boundary flag is applied after the whole output is read.
+- `git log` metadata is delimited with `\x1e`, so a commit's fields sit on one line whatever its subject contains. The reader skips the blank line git puts before `--shortstat` and accepts a missing stat, which git omits for empty commits and merges.
+- A commit diff is asked for by the full hash, never the short one: an ambiguous short prefix makes git fail.
+- Base-branch detection uses targeted `rev-parse` probes, not `for-each-ref`. Enumerating every local and remote-tracking ref costs more on a large repository than the few names the chain asks about, and `for-each-ref` does not populate `%(HEAD)`, so the current-branch exclusion would have to come from elsewhere anyway.
+- A merge in progress is found through `git rev-parse --git-dir`, not `<root>/.git`: in a linked worktree `.git` is a file.
+- A worktree carries the `HEAD <oid>` from `git worktree list --porcelain`, so a cache of worktree metadata keys on a change signal instead of a timer: a commit, a rebase and a branch switch all move it.
+- In an scp-like remote (`[user@]host:path`), a slash before the colon or a one-letter drive prefix (`C:/…`, `C:\…`) means a filesystem path, not a host.

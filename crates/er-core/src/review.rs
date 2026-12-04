@@ -1,0 +1,378 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+use super::relocate::{relocate_comment, CommentAnchor, RelocationResult};
+use crate::artifact::Artifact;
+use crate::diff::DiffFile;
+
+#[derive(Debug, Clone)]
+pub struct InlineLayers {
+    pub show_questions: bool,
+    pub show_github_comments: bool,
+    pub show_ai_findings: bool,
+    pub hide_resolved: bool,
+    pub min_trust: Confidence,
+    pub min_trust_pinned: bool,
+    pub show_dropped: bool,
+}
+
+impl Default for InlineLayers {
+    fn default() -> Self {
+        Self {
+            show_questions: true,
+            show_github_comments: true,
+            show_ai_findings: true,
+            hide_resolved: false,
+            min_trust: Confidence::Informational,
+            min_trust_pinned: false,
+            show_dropped: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ErReview {
+    pub version: u32,
+    pub diff_hash: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub base_branch: String,
+    #[serde(default)]
+    pub head_branch: String,
+    #[serde(default)]
+    pub files: HashMap<String, ErFileReview>,
+    /// Per-file diff hashes for incremental staleness detection
+    #[serde(default)]
+    pub file_hashes: HashMap<String, String>,
+}
+
+impl Artifact for ErReview {
+    const KIND: &'static str = "review";
+    const VERSION: u32 = 1;
+    const FILE: &'static str = "review.json";
+    type Slot = ();
+
+    fn diff_hash(&self) -> Option<&str> {
+        Some(&self.diff_hash)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ErFileReview {
+    pub risk: RiskLevel,
+    #[serde(default)]
+    pub risk_reason: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default, deserialize_with = "lenient_findings")]
+    pub findings: Vec<Finding>,
+}
+
+pub fn lenient_line_anchor<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .as_ref()
+        .and_then(serde_json::Value::as_i64)
+        .and_then(|n| usize::try_from(n).ok()))
+}
+
+pub fn lenient_findings<'de, D>(deserializer: D) -> Result<Vec<Finding>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
+pub fn lenient_verdicts<'de, D>(
+    deserializer: D,
+) -> Result<Vec<super::arbiter::ArbiterVerdict>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
+pub fn lenient_risk_level<'de, D>(deserializer: D) -> Result<RiskLevel, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .and_then(|v| serde_json::from_value::<RiskLevel>(v).ok())
+        .unwrap_or(RiskLevel::Info))
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum RiskLevel {
+    High,
+    Medium,
+    Low,
+    /// Default: no signal. Also where an unrecognised value lands — see
+    /// `lenient_risk_level`.
+    #[default]
+    Info,
+}
+
+impl RiskLevel {
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::High => "high",
+            Self::Medium => "medium",
+            Self::Low => "low",
+            Self::Info => "info",
+        }
+    }
+
+    pub const fn symbol(&self) -> &'static str {
+        match self {
+            Self::High => "●",
+            Self::Medium => "●",
+            Self::Low => "●",
+            Self::Info => "○",
+        }
+    }
+}
+
+/// Confidence in a finding, set by the AI based on what it could verify.
+#[derive(
+    Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    /// Default for older review.json files. Review pass uses this when a finding
+    /// couldn't be verified within the read budget. Validate pass should resolve.
+    #[default]
+    Tentative,
+    /// Evidence supports the finding; the reviewer should act on it.
+    Confirmed,
+    /// Real, but pre-existing or low-impact relative to this PR. Optional fix.
+    Informational,
+    /// Validate disproved the concern. Kept for audit trail; rendered dimmed.
+    Dropped,
+}
+
+impl Confidence {
+    pub const fn score(self) -> f32 {
+        match self {
+            Self::Confirmed => 0.9,
+            Self::Tentative => 0.6,
+            Self::Informational => 0.3,
+            Self::Dropped => 0.0,
+        }
+    }
+
+    pub const fn from_score(score: f32) -> Self {
+        if score >= 0.75 {
+            Self::Confirmed
+        } else if score >= 0.5 {
+            Self::Tentative
+        } else {
+            Self::Informational
+        }
+    }
+
+    pub const fn trust_rank(self) -> u8 {
+        match self {
+            Self::Confirmed => 0,
+            Self::Tentative => 1,
+            Self::Informational => 2,
+            Self::Dropped => 3,
+        }
+    }
+}
+
+/// One read or grep result the AI used to justify (or revise) a finding.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct EvidenceItem {
+    pub file: String,
+    #[serde(default, deserialize_with = "lenient_line_anchor")]
+    pub line_start: Option<usize>,
+    #[serde(default, deserialize_with = "lenient_line_anchor")]
+    pub line_end: Option<usize>,
+    /// What the agent learned from this file/range.
+    pub note: String,
+}
+
+pub const GENERAL_LENS: &str = "general";
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Finding {
+    pub id: String,
+    pub severity: RiskLevel,
+    /// Who produced this finding — an expert id, or `general` / `professor` /
+    /// `arbiter`. Set at load time by whichever merge path owns the sidecar, so
+    /// a producer never writes it. See CONTEXT.md, "Lens". Empty on sidecars
+    /// written before the field existed; backfilled from the finding id prefix.
+    #[serde(default)]
+    pub lens: String,
+    /// What kind of defect this finding describes (`correctness`, …). Orthogonal
+    /// to `lens` — the security lens can raise a correctness finding.
+    #[serde(default)]
+    pub category: String,
+    /// Every lens that raised this claim. `lens` names the one it is filed
+    /// under; this is the full set, so a claim several experts independently
+    /// found reads as such. Empty on sidecars written before it existed, and
+    /// treated as `[lens]` when read.
+    #[serde(default)]
+    pub raised_by: Vec<String>,
+    /// Host-derived provider IDs. Producers cannot persist or author this field.
+    #[serde(default, skip_serializing)]
+    pub providers: Vec<String>,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    /// 0-based index into the file's hunks
+    #[serde(default, deserialize_with = "lenient_line_anchor")]
+    pub hunk_index: Option<usize>,
+    #[serde(default, deserialize_with = "lenient_line_anchor")]
+    pub line_start: Option<usize>,
+    #[serde(default, deserialize_with = "lenient_line_anchor")]
+    pub line_end: Option<usize>,
+    /// Text of the line this finding anchors to, as it was when the finding was
+    /// written. Mirrors the comment types. Empty for file- and hunk-level
+    /// findings, which cannot go stale individually.
+    #[serde(default)]
+    pub line_content: String,
+    /// Runtime-only: the anchored line is no longer in the diff. Recomputed on
+    /// each refresh from `line_content`; never persisted.
+    #[serde(skip)]
+    pub stale: bool,
+    #[serde(default)]
+    pub suggestion: String,
+    #[serde(default)]
+    pub related_files: Vec<String>,
+    /// True when the AI flagged the referenced code as outside the diff hunks
+    /// (i.e. the issue was not introduced by this PR). Downstream agents reading
+    /// this file should treat such findings as informational — fix is optional
+    /// and may belong in a separate change.
+    #[serde(default)]
+    pub outside_diff: bool,
+    /// AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative)
+    /// and refined by validate (confirmed/informational/dropped).
+    #[serde(default)]
+    pub confidence: Confidence,
+    /// One-line description of what would resolve a Tentative finding —
+    /// what file/symbol/test the validate pass should read or grep.
+    #[serde(default)]
+    pub verification_plan: String,
+    /// Files/ranges the AI actually read while evaluating this finding.
+    #[serde(default)]
+    pub evidence: Vec<EvidenceItem>,
+    #[serde(default)]
+    pub responses: Vec<AiResponse>,
+    /// User has fixed (or otherwise addressed) this finding. Set by validate
+    /// when the issue is no longer present in the current diff/file. Orthogonal
+    /// to `confidence` — a Confirmed finding can become resolved.
+    #[serde(default)]
+    pub resolved: bool,
+    /// One-line summary of what changed that resolved the finding (e.g.
+    /// "line 42 now has the null check", "function deleted").
+    #[serde(default)]
+    pub resolved_note: String,
+    /// ISO 8601 timestamp when validate marked this resolved. Empty otherwise.
+    #[serde(default)]
+    pub resolved_at: String,
+    /// ID of the GitHub comment this finding was promoted to (if any).
+    /// Populated from a sibling `.er/finding-promotions.json` mapping at load time
+    /// to avoid writing into AI-owned `.er/review.json`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
+    pub promoted_to: Option<String>,
+}
+
+impl Finding {
+    pub fn is_security_stage(&self) -> bool {
+        self.raisers().contains(&"security")
+    }
+
+    pub const fn is_active(&self) -> bool {
+        !self.resolved && !matches!(self.confidence, Confidence::Dropped)
+    }
+
+    pub fn passes(&self, layers: &InlineLayers) -> bool {
+        self.is_active() && self.confidence.trust_rank() <= layers.min_trust.trust_rank()
+    }
+
+    pub fn refresh_stale(&mut self, diff_file: Option<&DiffFile>) {
+        if self.line_content.is_empty() || self.line_start.is_none() {
+            self.stale = false;
+            return;
+        }
+        let Some(diff_file) = diff_file else {
+            self.stale = true;
+            return;
+        };
+        let anchor = CommentAnchor {
+            hunk_index: self.hunk_index,
+            line_start: self.line_start,
+            line_content: self.line_content.clone(),
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+            old_line_start: None,
+            hunk_header: String::new(),
+        };
+        self.stale = matches!(relocate_comment(&anchor, diff_file), RelocationResult::Lost);
+    }
+
+    pub fn raisers(&self) -> Vec<&str> {
+        if self.raised_by.is_empty() {
+            if self.lens.is_empty() {
+                Vec::new()
+            } else {
+                vec![self.lens.as_str()]
+            }
+        } else {
+            self.raised_by.iter().map(String::as_str).collect()
+        }
+    }
+
+    pub fn named_raisers(&self) -> Vec<&str> {
+        self.raisers()
+            .into_iter()
+            .filter(|raiser| *raiser != GENERAL_LENS)
+            .collect()
+    }
+
+    pub fn lens_category_tag(&self) -> String {
+        let producers = self.named_raisers().join(", ");
+        let collapsed = if self.lens == self.category {
+            ""
+        } else {
+            self.category.as_str()
+        };
+        match (producers.is_empty(), collapsed.is_empty()) {
+            (false, false) => format!("{producers} · {collapsed}"),
+            (false, true) => producers,
+            (true, false) => collapsed.to_string(),
+            (true, true) => String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AiResponse {
+    pub id: String,
+    #[serde(default)]
+    pub in_reply_to: String,
+    #[serde(default)]
+    pub timestamp: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub new_findings: Vec<String>,
+}

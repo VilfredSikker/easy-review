@@ -1,30 +1,18 @@
 use serde::{Deserialize, Serialize};
-use std::cell::{OnceCell, Ref, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
-use super::relocate::{relocate_comment, CommentAnchor, RelocationResult};
-use crate::git::{DiffFile, DiffHunk};
+#[cfg(test)]
+use crate::git::DiffFile;
+use crate::git::DiffHunk;
 
 // ── Inline layer visibility ──
 
-/// Inline annotation layer visibility (replaces ViewMode)
-#[derive(Debug, Clone)]
-pub struct InlineLayers {
-    pub show_questions: bool,
-    pub show_github_comments: bool,
-    pub show_ai_findings: bool,
-    pub hide_resolved: bool,
-    /// Least trustworthy grade a finding may carry and still render. Resolved
-    /// from whether an arbiter has graded the current diff, so the gate follows
-    /// the state of the review rather than a remembered preference.
-    pub min_trust: Confidence,
-    /// The gate was set by hand, so a review reload must not overwrite it.
-    pub min_trust_pinned: bool,
-    /// List the findings the arbiter ruled out, under the count of them. Off by
-    /// default: the count is the signal, and the rows are what you ask for when
-    /// the count surprises you.
-    pub show_dropped: bool,
-}
+pub use er_core::review::{
+    lenient_findings, lenient_line_anchor, lenient_risk_level, lenient_verdicts, AiResponse,
+    Confidence, ErFileReview, ErReview, EvidenceItem, Finding, InlineLayers, RiskLevel,
+    GENERAL_LENS,
+};
 
 /// What the confidence gate defaults to for a review in this state.
 ///
@@ -40,428 +28,43 @@ pub fn min_trust_for(effect: &super::arbiter::ArbiterEffect) -> Confidence {
     }
 }
 
-impl Default for InlineLayers {
-    fn default() -> Self {
-        Self {
-            show_questions: true,
-            show_github_comments: true,
-            show_ai_findings: true,
-            hide_resolved: false,
-            min_trust: Confidence::Informational,
-            min_trust_pinned: false,
-            show_dropped: false,
-        }
-    }
-}
-
 /// What the right context panel shows (replaces ViewMode::SidePanel/AiReview)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelContent {
     PrOverview,
     AiSummary,
     FileDetail,
-    SymbolRefs,
     AgentLog,
 }
 
-// ── .er-review.json ──
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ErReview {
-    pub version: u32,
-    pub diff_hash: String,
-    #[serde(default)]
-    pub created_at: String,
-    #[serde(default)]
-    pub base_branch: String,
-    #[serde(default)]
-    pub head_branch: String,
-    #[serde(default)]
-    pub files: HashMap<String, ErFileReview>,
-    /// Per-file diff hashes for incremental staleness detection
-    #[serde(default)]
-    pub file_hashes: HashMap<String, String>,
+fn review_key(er_dir: &str) -> Option<er_store::ArtifactKey<ErReview>> {
+    let scope = er_store::Scope::dir(er_dir).ok()?;
+    er_store::ArtifactKey::<ErReview>::new(scope, ()).ok()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ErFileReview {
-    pub risk: RiskLevel,
-    #[serde(default)]
-    pub risk_reason: String,
-    #[serde(default)]
-    pub summary: String,
-    #[serde(default, deserialize_with = "lenient_findings")]
-    pub findings: Vec<Finding>,
+/// The store handle for a bucket the caller already holds. A directory scope
+/// ignores the managed root, so this one never resolves it.
+fn bucket_store(er_dir: &str) -> er_store::ArtifactStore {
+    er_store::ArtifactStore::new(er_dir)
 }
 
-/// Deserialize an optional line anchor from model-authored JSON without
-///
-/// failing the whole sidecar. The annotated diff tags deleted lines as
-/// `[h<N> L-<old>]`, and models sometimes copy the negative number into
-/// `line_start` verbatim — which `Option<usize>` would reject, silently
-/// discarding the entire review. Anything that isn't a non-negative integer
-/// degrades to `None` (hunk-level anchor).
-pub fn lenient_line_anchor<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(value
-        .as_ref()
-        .and_then(serde_json::Value::as_i64)
-        .and_then(|n| usize::try_from(n).ok()))
-}
-
-/// Deserialize a findings array, skipping individual entries that fail to
-///
-/// parse instead of rejecting the whole sidecar. AI-authored files
-/// occasionally contain one malformed finding; losing that finding is far
-/// better than showing "no findings" for the entire review.
-pub fn lenient_findings<'de, D>(deserializer: D) -> Result<Vec<Finding>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(raw
-        .into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
-        .collect())
-}
-
-/// Deserialize a verdicts array, skipping entries that fail to parse instead of
-/// rejecting the whole `arbiter.json`. Same trade as `lenient_findings`: losing
-/// one verdict beats losing every grade in the file.
-pub fn lenient_verdicts<'de, D>(
-    deserializer: D,
-) -> Result<Vec<super::arbiter::ArbiterVerdict>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(raw
-        .into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
-        .collect())
-}
-
-/// Deserialize a risk level, degrading an unrecognised value to `Info` rather
-/// than rejecting the sidecar that holds it. Models write free-form words here
-/// (`"moderate"`, `"unknown"`), and losing a whole triage verdict over one
-/// adjective is a worse trade than an imprecise tier.
-pub fn lenient_risk_level<'de, D>(deserializer: D) -> Result<RiskLevel, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(value
-        .and_then(|v| serde_json::from_value::<RiskLevel>(v).ok())
-        .unwrap_or(RiskLevel::Info))
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RiskLevel {
-    High,
-    Medium,
-    Low,
-    /// Default: no signal. Also where an unrecognised value lands — see
-    /// `lenient_risk_level`.
-    #[default]
-    Info,
-}
-
-impl RiskLevel {
-    /// Lowercase level name, matching serde's serialization: `"high"`,
-    /// `"medium"`, `"low"`, `"info"`. The desktop's file-risk dot uses its own
-    /// shorter vocabulary (`severity_str`, where `Medium` is `"med"`), so the
-    /// two are deliberately not interchangeable.
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            Self::High => "high",
-            Self::Medium => "medium",
-            Self::Low => "low",
-            Self::Info => "info",
-        }
-    }
-
-    pub const fn symbol(&self) -> &'static str {
-        match self {
-            Self::High => "●",
-            Self::Medium => "●",
-            Self::Low => "●",
-            Self::Info => "○",
-        }
+/// Load `review.json` through the store. A file that cannot be used reads as
+/// `None`, the same as an absent one.
+pub fn load_review(er_dir: &str) -> Option<ErReview> {
+    let key = review_key(er_dir)?;
+    match bucket_store(er_dir).read(&key).ok()? {
+        er_store::Loaded::Found(stored) => Some(stored.value),
+        _ => None,
     }
 }
 
-/// Confidence in a finding, set by the AI based on what it could verify.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Confidence {
-    /// Default for older review.json files. Review pass uses this when a finding
-    /// couldn't be verified within the read budget. Validate pass should resolve.
-    #[default]
-    Tentative,
-    /// Evidence supports the finding; the reviewer should act on it.
-    Confirmed,
-    /// Real, but pre-existing or low-impact relative to this PR. Optional fix.
-    Informational,
-    /// Validate disproved the concern. Kept for audit trail; rendered dimmed.
-    Dropped,
-}
-
-impl Confidence {
-    /// This level as the 0..1 the arena carries.
-    ///
-    /// The pair with `from_score` has to stay a round trip: a grade written by
-    /// one mapping and read back by a diverging copy would silently change a
-    /// finding's confidence on the way through the arena.
-    pub const fn score(self) -> f32 {
-        match self {
-            Self::Confirmed => 0.9,
-            Self::Tentative => 0.6,
-            Self::Informational => 0.3,
-            Self::Dropped => 0.0,
-        }
-    }
-
-    /// The level a 0..1 score represents. Thresholds are `score`'s, inverted.
-    pub const fn from_score(score: f32) -> Self {
-        if score >= 0.75 {
-            Self::Confirmed
-        } else if score >= 0.5 {
-            Self::Tentative
-        } else {
-            Self::Informational
-        }
-    }
-
-    /// Trust ordering, **lower meaning more trustworthy**.
-    ///
-    /// Named `trust_rank` rather than `rank` so a call site cannot misread the
-    /// direction: every gate and sort in the codebase compares these with `<=`
-    /// or ascending order.
-    pub const fn trust_rank(self) -> u8 {
-        match self {
-            Self::Confirmed => 0,
-            Self::Tentative => 1,
-            Self::Informational => 2,
-            Self::Dropped => 3,
-        }
-    }
-}
-
-/// One read or grep result the AI used to justify (or revise) a finding.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EvidenceItem {
-    pub file: String,
-    #[serde(default, deserialize_with = "lenient_line_anchor")]
-    pub line_start: Option<usize>,
-    #[serde(default, deserialize_with = "lenient_line_anchor")]
-    pub line_end: Option<usize>,
-    /// What the agent learned from this file/range.
-    pub note: String,
-}
-
-/// Lens id for findings produced by the general review pass — the fallback when
-/// nothing else claims a finding. See CONTEXT.md, "Lens".
-pub const GENERAL_LENS: &str = "general";
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Finding {
-    pub id: String,
-    pub severity: RiskLevel,
-    /// Who produced this finding — an expert id, or `general` / `professor` /
-    /// `arbiter`. Set at load time by whichever merge path owns the sidecar, so
-    /// a producer never writes it. See CONTEXT.md, "Lens". Empty on sidecars
-    /// written before the field existed; backfilled from the finding id prefix.
-    #[serde(default)]
-    pub lens: String,
-    /// What kind of defect this finding describes (`correctness`, …). Orthogonal
-    /// to `lens` — the security lens can raise a correctness finding.
-    #[serde(default)]
-    pub category: String,
-    /// Every lens that raised this claim. `lens` names the one it is filed
-    /// under; this is the full set, so a claim several experts independently
-    /// found reads as such. Empty on sidecars written before it existed, and
-    /// treated as `[lens]` when read.
-    #[serde(default)]
-    pub raised_by: Vec<String>,
-    /// Host-derived provider IDs. Producers cannot persist or author this field.
-    #[serde(default, skip_serializing)]
-    pub providers: Vec<String>,
-    pub title: String,
-    #[serde(default)]
-    pub description: String,
-    /// 0-based index into the file's hunks
-    #[serde(default, deserialize_with = "lenient_line_anchor")]
-    pub hunk_index: Option<usize>,
-    #[serde(default, deserialize_with = "lenient_line_anchor")]
-    pub line_start: Option<usize>,
-    #[serde(default, deserialize_with = "lenient_line_anchor")]
-    pub line_end: Option<usize>,
-    /// Text of the line this finding anchors to, as it was when the finding was
-    /// written. Mirrors the comment types. Empty for file- and hunk-level
-    /// findings, which cannot go stale individually.
-    #[serde(default)]
-    pub line_content: String,
-    /// Runtime-only: the anchored line is no longer in the diff. Recomputed on
-    /// each refresh from `line_content`; never persisted.
-    #[serde(skip)]
-    pub stale: bool,
-    #[serde(default)]
-    pub suggestion: String,
-    #[serde(default)]
-    pub related_files: Vec<String>,
-    /// True when the AI flagged the referenced code as outside the diff hunks
-    /// (i.e. the issue was not introduced by this PR). Downstream agents reading
-    /// this file should treat such findings as informational — fix is optional
-    /// and may belong in a separate change.
-    #[serde(default)]
-    pub outside_diff: bool,
-    /// AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative)
-    /// and refined by validate (confirmed/informational/dropped).
-    #[serde(default)]
-    pub confidence: Confidence,
-    /// One-line description of what would resolve a Tentative finding —
-    /// what file/symbol/test the validate pass should read or grep.
-    #[serde(default)]
-    pub verification_plan: String,
-    /// Files/ranges the AI actually read while evaluating this finding.
-    #[serde(default)]
-    pub evidence: Vec<EvidenceItem>,
-    #[serde(default)]
-    pub responses: Vec<AiResponse>,
-    /// User has fixed (or otherwise addressed) this finding. Set by validate
-    /// when the issue is no longer present in the current diff/file. Orthogonal
-    /// to `confidence` — a Confirmed finding can become resolved.
-    #[serde(default)]
-    pub resolved: bool,
-    /// One-line summary of what changed that resolved the finding (e.g.
-    /// "line 42 now has the null check", "function deleted").
-    #[serde(default)]
-    pub resolved_note: String,
-    /// ISO 8601 timestamp when validate marked this resolved. Empty otherwise.
-    #[serde(default)]
-    pub resolved_at: String,
-    /// ID of the GitHub comment this finding was promoted to (if any).
-    /// Populated from a sibling `.er/finding-promotions.json` mapping at load time
-    /// to avoid writing into AI-owned `.er/review.json`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(default)]
-    pub promoted_to: Option<String>,
-}
-
-impl Finding {
-    /// Whether at least one producer assigned this finding to the security lens.
-    pub fn is_security_stage(&self) -> bool {
-        self.raisers().contains(&"security")
-    }
-
-    /// Whether this finding still demands the reviewer's attention. False
-    /// when the user has fixed it (`resolved`) or the AI dismissed it as a
-    /// false positive (`Confidence::Dropped`).
-    pub const fn is_active(&self) -> bool {
-        !self.resolved && !matches!(self.confidence, Confidence::Dropped)
-    }
-
-    /// Whether this finding clears the layers' confidence gate.
-    ///
-    /// `is_active()` runs first, so `Dropped` never reaches the comparison and a
-    /// `min_trust` of `Dropped` cannot resurrect a removed finding.
-    pub fn passes(&self, layers: &InlineLayers) -> bool {
-        self.is_active() && self.confidence.trust_rank() <= layers.min_trust.trust_rank()
-    }
-
-    /// Recompute `stale` against the current diff.
-    ///
-    /// A finding whose target line can no longer be found is suspect; one whose
-    /// line merely moved is not — the same distinction the comment path draws
-    /// with `relocate_comment`. Findings are never re-anchored, so the position
-    /// the reviewer wrote stays put and only the flag moves.
-    ///
-    /// `diff_file` is `None` when the file itself has left the diff, which is
-    /// the comment path's `Missing → Lost` case: an anchored finding there is
-    /// stale. A caller that merely hasn't parsed the file yet must not pass
-    /// `None` — see `TabState::refresh_finding_staleness`.
-    ///
-    /// File- and hunk-level findings carry no `line_content` and stay fresh:
-    /// `AiState::stale_files` already covers the file as a whole.
-    pub fn refresh_stale(&mut self, diff_file: Option<&DiffFile>) {
-        if self.line_content.is_empty() || self.line_start.is_none() {
-            self.stale = false;
-            return;
-        }
-        let Some(diff_file) = diff_file else {
-            self.stale = true;
-            return;
-        };
-        let anchor = CommentAnchor {
-            hunk_index: self.hunk_index,
-            line_start: self.line_start,
-            line_content: self.line_content.clone(),
-            context_before: Vec::new(),
-            context_after: Vec::new(),
-            old_line_start: None,
-            hunk_header: String::new(),
-        };
-        self.stale = matches!(relocate_comment(&anchor, diff_file), RelocationResult::Lost);
-    }
-
-    /// The full set of raisers, falling back to `lens` for a finding written
-    /// before `raised_by` existed. Never empty when the finding is attributed.
-    pub fn raisers(&self) -> Vec<&str> {
-        if self.raised_by.is_empty() {
-            if self.lens.is_empty() {
-                Vec::new()
-            } else {
-                vec![self.lens.as_str()]
-            }
-        } else {
-            self.raised_by.iter().map(String::as_str).collect()
-        }
-    }
-
-    /// The producers worth naming on a row: every raiser except the `general`
-    /// fallback, which is noise on the general review's own findings.
-    pub fn named_raisers(&self) -> Vec<&str> {
-        self.raisers()
-            .into_iter()
-            .filter(|raiser| *raiser != GENERAL_LENS)
-            .collect()
-    }
-
-    /// Compact `producers · category` tag for a finding row.
-    ///
-    /// Both are displayed (see CONTEXT.md), and either is skipped when empty. A
-    /// `general` raiser is left out — it is the fallback producer, and naming it
-    /// on every row of the general review is noise. So a general finding shows
-    /// its defect kind, an expert finding shows `security · correctness`, and a
-    /// claim two experts both found shows `reliability, security · correctness`.
-    ///
-    /// A repeated value collapses to one: sidecars written before the two fields
-    /// were separated stored the producer in `category`, so an old
-    /// `professor.json` would otherwise read `professor · professor`. The stored
-    /// `category` is left as it was — nothing can tell such a value apart from a
-    /// finding genuinely categorised `professor`, and dropping a real defect kind
-    /// costs more than showing one twice.
-    pub fn lens_category_tag(&self) -> String {
-        // Every raiser, not just the one it is filed under: a claim three experts
-        // independently found reads as such on the row, which is the whole point
-        // of merging them.
-        let producers = self.named_raisers().join(", ");
-        let collapsed = if self.lens == self.category {
-            ""
-        } else {
-            self.category.as_str()
-        };
-        match (producers.is_empty(), collapsed.is_empty()) {
-            (false, false) => format!("{producers} · {collapsed}"),
-            (false, true) => producers,
-            (true, false) => collapsed.to_string(),
-            (true, true) => String::new(),
-        }
-    }
+/// Whether the bucket holds a regular `review.json`, without parsing it, so a
+/// caller can offer to rewrite a malformed one.
+pub fn review_file_exists(er_dir: &str) -> bool {
+    let Some(key) = review_key(er_dir) else {
+        return false;
+    };
+    bucket_store(er_dir).exists(&key)
 }
 
 /// Collapse repeated canonical claims after callers apply visibility rules.
@@ -509,22 +112,9 @@ fn visible_representative_key(finding: &Finding) -> (u8, &str, &str) {
     )
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AiResponse {
-    pub id: String,
-    #[serde(default)]
-    pub in_reply_to: String,
-    #[serde(default)]
-    pub timestamp: String,
-    #[serde(default)]
-    pub text: String,
-    #[serde(default)]
-    pub new_findings: Vec<String>,
-}
-
 // ── .er-order.json ──
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErOrder {
     pub version: u32,
     pub diff_hash: String,
@@ -534,7 +124,7 @@ pub struct ErOrder {
     pub groups: HashMap<String, OrderGroup>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct OrderEntry {
     pub path: String,
     #[serde(default)]
@@ -543,7 +133,7 @@ pub struct OrderEntry {
     pub group: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct OrderGroup {
     #[serde(default)]
     pub label: String,
@@ -559,7 +149,7 @@ pub struct OrderGroup {
 // keeps its own ordering and grouping and never overwrites `order.json` or
 // `review.json` (it may reference review findings by id).
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErTour {
     pub version: u32,
     pub diff_hash: String,
@@ -575,7 +165,18 @@ pub struct ErTour {
     pub pillars: Vec<TourPillar>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+impl er_store::Artifact for ErTour {
+    const KIND: &'static str = "tour";
+    const VERSION: u32 = 1;
+    const FILE: &'static str = "tour.json";
+    type Slot = ();
+
+    fn diff_hash(&self) -> Option<&str> {
+        Some(&self.diff_hash)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TourPillar {
     pub id: String,
     pub title: String,
@@ -600,7 +201,7 @@ pub struct TourPillar {
     pub files: Vec<TourFile>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TourFile {
     /// New-side path; matches `DiffFile.path`.
     pub path: String,
@@ -618,7 +219,7 @@ pub struct TourFile {
 
 /// A file co-located with a `TourFile` (a test, style, story, or snapshot for
 /// it). Rendered as an indented child row under its parent in the guide.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TourRelatedFile {
     /// New-side path; matches `DiffFile.path`. Only rendered when present in the
     /// current diff.
@@ -741,7 +342,7 @@ impl ErTour {
 
 // ── .er-checklist.json ──
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErChecklist {
     pub version: u32,
     pub diff_hash: String,
@@ -749,7 +350,7 @@ pub struct ErChecklist {
     pub items: Vec<ChecklistItem>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ChecklistItem {
     pub id: String,
     pub text: String,
@@ -763,8 +364,8 @@ pub struct ChecklistItem {
     pub related_files: Vec<String>,
 }
 
-// Comment types, question/GitHub comment data, and legacy feedback are in comments.rs.
-use super::comments::{CommentRef, ErFeedback, ErGitHubComments, ErNotes, ErQuestions, HintType};
+// Comment types and question/GitHub comment data are in comments.rs.
+use super::comments::{CommentRef, ErGithubComments, ErNotes, ErQuestions, HintType};
 
 // ── AiReview navigation ──
 
@@ -790,16 +391,14 @@ enum CommentSource {
 fn indexed_hunk_index(comment: &CommentRef<'_>) -> Option<usize> {
     match comment {
         CommentRef::Question(q) | CommentRef::Note(q) => q.hunk_index,
-        CommentRef::GitHubComment(c) => c.hunk_index,
-        CommentRef::Legacy(c) => c.hunk_index,
+        CommentRef::GithubComment(c) => c.hunk_index,
     }
 }
 
 fn indexed_line_start(comment: &CommentRef<'_>) -> Option<usize> {
     match comment {
         CommentRef::Question(q) | CommentRef::Note(q) => q.line_start,
-        CommentRef::GitHubComment(c) => c.line_start,
-        CommentRef::Legacy(c) => c.line_start,
+        CommentRef::GithubComment(c) => c.line_start,
     }
 }
 
@@ -835,13 +434,11 @@ pub struct AiState {
     /// Local actionable notes (notes.json) — private, agent hand-off oriented
     pub notes: Option<ErNotes>,
     /// GitHub PR comments (.er-github-comments.json)
-    pub github_comments: Option<ErGitHubComments>,
+    pub github_comments: Option<ErGithubComments>,
     /// Fast branch triage (`.er/triage.json`) — routing verdict, not merged into review.
     pub triage: Option<super::triage::TriageReview>,
     /// Mermaid diagrams of the diff (`diagrams/*.json`), newest preset state only.
     pub diagrams: Vec<super::diagrams::ErDiagram>,
-    /// Legacy feedback (kept for migration, not used for new comments)
-    pub feedback: Option<ErFeedback>,
     /// Whether the loaded data matches the current diff
     pub is_stale: bool,
     /// Whether the loaded guided tour (`tour`) no longer matches the current
@@ -861,9 +458,13 @@ pub struct AiState {
     /// Verdicts matched to the loaded review, keyed by canonical claim identity.
     /// This is a load-time overlay and is never written into producer sidecars.
     pub arbiter_verdicts: HashMap<String, (super::arbiter::ArbiterRuling, String)>,
+    /// What the validate pass applied on this load (diagnostics only in 1.0).
+    pub validation_effect: super::validation::ValidationEffect,
     /// Lazily-built comment index for O(1) lookups.
     /// An empty cell means unbuilt; rebuilt on first query after invalidation.
-    comment_index: RefCell<OnceCell<CommentIndexData>>,
+    /// A `OnceLock` rather than a `RefCell` so the state is `Sync` and can be
+    /// published behind an `Arc` to readers on other threads.
+    comment_index: OnceLock<CommentIndexData>,
 }
 
 impl Default for AiState {
@@ -880,17 +481,52 @@ impl Default for AiState {
             github_comments: None,
             triage: None,
             diagrams: Vec::new(),
-            feedback: None,
             is_stale: false,
             tour_stale: false,
             stale_files: HashSet::new(),
             arbiter_effect: super::arbiter::ArbiterEffect::default(),
             arbiter_graded_keys: HashSet::new(),
             arbiter_verdicts: HashMap::new(),
-            comment_index: RefCell::new(OnceCell::new()),
+            validation_effect: super::validation::ValidationEffect::default(),
+            comment_index: OnceLock::new(),
         }
     }
 }
+
+/// The index is dropped rather than copied: it is derived, so the clone
+/// rebuilds it from its own data on first query.
+impl Clone for AiState {
+    fn clone(&self) -> Self {
+        Self {
+            review: self.review.clone(),
+            order: self.order.clone(),
+            tour: self.tour.clone(),
+            summary: self.summary.clone(),
+            agent_summaries: self.agent_summaries.clone(),
+            checklist: self.checklist.clone(),
+            questions: self.questions.clone(),
+            notes: self.notes.clone(),
+            github_comments: self.github_comments.clone(),
+            triage: self.triage.clone(),
+            diagrams: self.diagrams.clone(),
+            is_stale: self.is_stale,
+            tour_stale: self.tour_stale,
+            stale_files: self.stale_files.clone(),
+            arbiter_effect: self.arbiter_effect,
+            arbiter_graded_keys: self.arbiter_graded_keys.clone(),
+            arbiter_verdicts: self.arbiter_verdicts.clone(),
+            validation_effect: self.validation_effect,
+            comment_index: OnceLock::new(),
+        }
+    }
+}
+
+// A tab's AI state is published to readers on other threads behind an `Arc`,
+// and copied when one of its sidecars changes.
+const _: () = {
+    const fn shareable<T: Send + Sync + Clone>() {}
+    shareable::<AiState>();
+};
 
 /// A navigable hint: `(file, hunk_index, line_start, id, hint_type)`.
 pub type OrderedHint = (String, Option<usize>, Option<usize>, String, HintType);
@@ -898,15 +534,14 @@ pub type OrderedHint = (String, Option<usize>, Option<usize>, String, HintType);
 impl AiState {
     /// Invalidate the comment index (forces rebuild on next query).
     /// Call this after mutating `questions` or `github_comments` in-place.
-    pub fn rebuild_comment_index(&self) {
-        *self.comment_index.borrow_mut() = OnceCell::new();
+    pub fn rebuild_comment_index(&mut self) {
+        self.comment_index = OnceLock::new();
     }
 
     /// The comment index, built from current data on first use after invalidation.
-    fn comment_index(&self) -> Ref<'_, CommentIndexData> {
-        Ref::map(self.comment_index.borrow(), |cell| {
-            cell.get_or_init(|| self.build_comment_index())
-        })
+    fn comment_index(&self) -> &CommentIndexData {
+        self.comment_index
+            .get_or_init(|| self.build_comment_index())
     }
 
     /// The comment an index entry points at, or `None` when that source is no
@@ -925,7 +560,7 @@ impl AiState {
                 .as_ref()?
                 .comments
                 .get(idx)
-                .map(CommentRef::GitHubComment),
+                .map(CommentRef::GithubComment),
         }
     }
 
@@ -1061,6 +696,26 @@ impl AiState {
                         .iter()
                         .any(|r| r.in_reply_to.as_deref() == Some(q.id.as_str()))
             })
+        })
+    }
+
+    /// Claude has answered a question, so the hub's rerun asks whether to
+    /// clear the answers first.
+    pub fn has_claude_answers(&self) -> bool {
+        self.questions.as_ref().is_some_and(|qs| {
+            qs.questions
+                .iter()
+                .any(|q| q.in_reply_to.is_some() && q.author == "Claude")
+        })
+    }
+
+    /// Claude has replied to a note, so the hub's rerun asks whether to clear
+    /// the replies first.
+    pub fn has_claude_note_replies(&self) -> bool {
+        self.notes.as_ref().is_some_and(|ns| {
+            ns.notes
+                .iter()
+                .any(|n| n.in_reply_to.is_some() && n.author == "Claude")
         })
     }
 
@@ -1214,7 +869,7 @@ impl AiState {
 
     /// Get all comments (questions + GitHub) for a specific file and hunk (including replies)
     pub fn comments_for_hunk(&self, path: &str, hunk_index: usize) -> Vec<CommentRef<'_>> {
-        // Use index only when questions, notes, or github_comments are present (not legacy fallback)
+        // Use the index only when one of the comment stores is loaded.
         if self.questions.is_some() || self.notes.is_some() || self.github_comments.is_some() {
             let index = self.comment_index();
             let key = (path.to_string(), Some(hunk_index));
@@ -1228,16 +883,7 @@ impl AiState {
             }
             return result;
         }
-        // Legacy fallback
-        let mut result = Vec::new();
-        if let Some(fb) = &self.feedback {
-            for c in &fb.comments {
-                if c.file == path && c.hunk_index == Some(hunk_index) {
-                    result.push(CommentRef::Legacy(c));
-                }
-            }
-        }
-        result
+        Vec::new()
     }
 
     /// Like `comments_for_hunk` but also matches comments whose `hunk_index` is missing
@@ -1302,24 +948,13 @@ impl AiState {
         if let Some(gc) = &self.github_comments {
             for c in &gc.comments {
                 if c.file == path && c.in_reply_to.is_none() {
-                    let cr = CommentRef::GitHubComment(c);
+                    let cr = CommentRef::GithubComment(c);
                     if comment_matches_hunk(&cr) && seen_ids.insert(c.id.clone()) {
-                        result.push(CommentRef::GitHubComment(c));
+                        result.push(CommentRef::GithubComment(c));
                     }
                 }
             }
         }
-        if let Some(fb) = &self.feedback {
-            for c in &fb.comments {
-                if c.file == path && c.in_reply_to.is_none() {
-                    let cr = CommentRef::Legacy(c);
-                    if comment_matches_hunk(&cr) && seen_ids.insert(c.id.clone()) {
-                        result.push(CommentRef::Legacy(c));
-                    }
-                }
-            }
-        }
-
         // For each top-level comment found, also include its replies
         let top_level_ids: Vec<String> = result.iter().map(|c| c.id().to_string()).collect();
         if let Some(qs) = &self.questions {
@@ -1344,21 +979,11 @@ impl AiState {
             for c in &gc.comments {
                 if let Some(ref parent) = c.in_reply_to {
                     if top_level_ids.contains(parent) && seen_ids.insert(c.id.clone()) {
-                        result.push(CommentRef::GitHubComment(c));
+                        result.push(CommentRef::GithubComment(c));
                     }
                 }
             }
         }
-        if let Some(fb) = &self.feedback {
-            for c in &fb.comments {
-                if let Some(ref parent) = c.in_reply_to {
-                    if top_level_ids.contains(parent) && seen_ids.insert(c.id.clone()) {
-                        result.push(CommentRef::Legacy(c));
-                    }
-                }
-            }
-        }
-
         result
     }
 
@@ -1407,20 +1032,7 @@ impl AiState {
             }
             return result;
         }
-        // Legacy fallback
-        let mut result = Vec::new();
-        if let Some(fb) = &self.feedback {
-            for c in &fb.comments {
-                if c.file == path
-                    && c.hunk_index == Some(hunk_idx)
-                    && c.line_start == Some(line_num)
-                    && c.in_reply_to.is_none()
-                {
-                    result.push(CommentRef::Legacy(c));
-                }
-            }
-        }
-        result
+        Vec::new()
     }
 
     /// Comments targeting the hunk as a whole (no specific line, top-level only)
@@ -1441,20 +1053,7 @@ impl AiState {
             }
             return result;
         }
-        // Legacy fallback
-        let mut result = Vec::new();
-        if let Some(fb) = &self.feedback {
-            for c in &fb.comments {
-                if c.file == path
-                    && c.hunk_index == Some(hunk_idx)
-                    && c.line_start.is_none()
-                    && c.in_reply_to.is_none()
-                {
-                    result.push(CommentRef::Legacy(c));
-                }
-            }
-        }
-        result
+        Vec::new()
     }
 
     /// Comments for a file that have no valid anchor (hunk_index is None).
@@ -1478,17 +1077,7 @@ impl AiState {
         if let Some(gc) = &self.github_comments {
             for c in &gc.comments {
                 if c.file == path && c.hunk_index.is_none() && c.in_reply_to.is_none() {
-                    result.push(CommentRef::GitHubComment(c));
-                }
-            }
-        }
-        // Legacy fallback
-        if result.is_empty() {
-            if let Some(fb) = &self.feedback {
-                for c in &fb.comments {
-                    if c.file == path && c.hunk_index.is_none() && c.in_reply_to.is_none() {
-                        result.push(CommentRef::Legacy(c));
-                    }
+                    result.push(CommentRef::GithubComment(c));
                 }
             }
         }
@@ -1518,17 +1107,7 @@ impl AiState {
         if let Some(gc) = &self.github_comments {
             for c in &gc.comments {
                 if c.in_reply_to.as_deref() == Some(comment_id) {
-                    result.push(CommentRef::GitHubComment(c));
-                }
-            }
-        }
-        // Legacy fallback
-        if result.is_empty() {
-            if let Some(fb) = &self.feedback {
-                for c in &fb.comments {
-                    if c.in_reply_to.as_deref() == Some(comment_id) {
-                        result.push(CommentRef::Legacy(c));
-                    }
+                    result.push(CommentRef::GithubComment(c));
                 }
             }
         }
@@ -1755,12 +1334,7 @@ impl AiState {
         }
         if let Some(gc) = &self.github_comments {
             if let Some(c) = gc.comments.iter().find(|c| c.id == id) {
-                return Some(CommentRef::GitHubComment(c));
-            }
-        }
-        if let Some(fb) = &self.feedback {
-            if let Some(c) = fb.comments.iter().find(|c| c.id == id) {
-                return Some(CommentRef::Legacy(c));
+                return Some(CommentRef::GithubComment(c));
             }
         }
         None
@@ -1772,7 +1346,7 @@ impl AiState {
         if let Some(gc) = &self.github_comments {
             for c in &gc.comments {
                 if c.finding_ref.as_deref() == Some(finding_id) {
-                    result.push(CommentRef::GitHubComment(c));
+                    result.push(CommentRef::GithubComment(c));
                 }
             }
         }
@@ -1840,10 +1414,66 @@ impl AiState {
     reason = "tests build fixtures by mutating a default one field at a time"
 )]
 mod tests {
-    use super::super::comments::{FeedbackComment, GitHubReviewComment, ReviewQuestion};
+    use super::super::comments::{GithubComment, PrivateAnnotation};
     use super::*;
     use crate::git::LineType;
     use std::collections::HashMap;
+
+    /// The two desktop loaders disagree on a malformed file by design: the
+    /// batch validate target exists, but there is no review to load. This test
+    /// deliberately runs with no storage-root override, so the store guard
+    /// proves neither helper resolves the managed root on its own.
+    #[test]
+    fn load_review_and_review_file_exists_treat_a_malformed_file_differently() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("review.json"), b"not json").unwrap();
+        let er_dir = dir.path().to_str().unwrap();
+        assert!(
+            review_file_exists(er_dir),
+            "the batch validate target still exists"
+        );
+        assert!(load_review(er_dir).is_none(), "there is no review to load");
+
+        let store = er_store::ArtifactStore::new(dir.path());
+        let scope = er_store::Scope::dir(dir.path()).unwrap();
+        let key = er_store::ArtifactKey::<ErReview>::new(scope, ()).unwrap();
+        let review: ErReview = serde_json::from_value(
+            serde_json::json!({"version": 1, "diff_hash": "hash", "files": {}}),
+        )
+        .unwrap();
+        store.write(&key, &review).unwrap();
+        assert!(load_review(er_dir).is_some());
+        assert!(review_file_exists(er_dir));
+    }
+
+    /// A pre-1.0 payload or a direct agent write has no envelope. It stays on
+    /// disk (so it can be inspected or replaced) but never reads as a review.
+    #[test]
+    fn a_bare_review_on_disk_reads_as_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("review.json"),
+            br#"{"version":1,"diff_hash":"hash","files":{}}"#,
+        )
+        .unwrap();
+        let er_dir = dir.path().to_str().unwrap();
+        assert!(review_file_exists(er_dir));
+        assert!(load_review(er_dir).is_none());
+
+        let store = er_store::ArtifactStore::new(dir.path());
+        let key =
+            er_store::ArtifactKey::<ErReview>::new(er_store::Scope::dir(dir.path()).unwrap(), ())
+                .unwrap();
+        match store.read(&key).unwrap() {
+            er_store::Loaded::Unreadable(er_store::Unreadable::Malformed(reason)) => {
+                assert!(
+                    reason.contains("missing envelope"),
+                    "the reason names the missing envelope: {reason}"
+                );
+            }
+            other => panic!("expected a malformed read, got {other:?}"),
+        }
+    }
 
     // ── Helpers ──
 
@@ -2363,71 +1993,6 @@ mod tests {
         assert!(!category_only.is_security_stage());
     }
 
-    fn make_feedback_comment(file: &str, hunk_index: Option<usize>) -> FeedbackComment {
-        FeedbackComment {
-            id: format!("{}-{:?}", file, hunk_index),
-            timestamp: String::new(),
-            file: file.to_string(),
-            hunk_index,
-            line_start: None,
-            line_end: None,
-            line_content: String::new(),
-            comment: "test comment".to_string(),
-            in_reply_to: None,
-            resolved: false,
-            source: "local".to_string(),
-            github_id: None,
-            author: "You".to_string(),
-            synced: false,
-        }
-    }
-
-    fn make_feedback_comment_with_line(
-        file: &str,
-        hunk_index: Option<usize>,
-        line_start: Option<usize>,
-    ) -> FeedbackComment {
-        FeedbackComment {
-            id: format!("{}-{:?}-{:?}", file, hunk_index, line_start),
-            timestamp: String::new(),
-            file: file.to_string(),
-            hunk_index,
-            line_start,
-            line_end: None,
-            line_content: String::new(),
-            comment: "test comment".to_string(),
-            in_reply_to: None,
-            resolved: false,
-            source: "local".to_string(),
-            github_id: None,
-            author: "You".to_string(),
-            synced: false,
-        }
-    }
-
-    fn make_feedback_reply(
-        file: &str,
-        hunk_index: Option<usize>,
-        in_reply_to: &str,
-    ) -> FeedbackComment {
-        FeedbackComment {
-            id: format!("reply-{}-{:?}", file, hunk_index),
-            timestamp: String::new(),
-            file: file.to_string(),
-            hunk_index,
-            line_start: None,
-            line_end: None,
-            line_content: String::new(),
-            comment: "reply comment".to_string(),
-            in_reply_to: Some(in_reply_to.to_string()),
-            resolved: false,
-            source: "local".to_string(),
-            github_id: None,
-            author: "You".to_string(),
-            synced: false,
-        }
-    }
-
     // ── RiskLevel ──
 
     #[test]
@@ -2776,7 +2341,7 @@ mod tests {
     // ── AiState::comments_for_hunk ──
 
     #[test]
-    fn comments_for_hunk_no_feedback_returns_empty() {
+    fn comments_for_hunk_with_nothing_loaded_returns_empty() {
         let state = AiState::default();
         assert!(state.comments_for_hunk("a.rs", 0).is_empty());
     }
@@ -2784,14 +2349,14 @@ mod tests {
     #[test]
     fn comments_for_hunk_matching_file_and_hunk_returned() {
         let mut state = AiState::default();
-        state.feedback = Some(ErFeedback {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
             comments: vec![
-                make_feedback_comment("a.rs", Some(0)),
-                make_feedback_comment("a.rs", Some(1)),
-                make_feedback_comment("b.rs", Some(0)),
+                make_github_comment("c1", "a.rs", Some(0), None),
+                make_github_comment("c2", "a.rs", Some(1), None),
+                make_github_comment("c3", "b.rs", Some(0), None),
             ],
         });
         let results = state.comments_for_hunk("a.rs", 0);
@@ -2803,11 +2368,11 @@ mod tests {
     #[test]
     fn comments_for_hunk_wrong_file_returns_empty() {
         let mut state = AiState::default();
-        state.feedback = Some(ErFeedback {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
-            comments: vec![make_feedback_comment("a.rs", Some(0))],
+            comments: vec![make_github_comment("c1", "a.rs", Some(0), None)],
         });
         let results = state.comments_for_hunk("b.rs", 0);
         assert!(results.is_empty());
@@ -2818,15 +2383,16 @@ mod tests {
     #[test]
     fn comments_for_line_returns_matching_line_comments() {
         let mut state = AiState::default();
-        state.feedback = Some(ErFeedback {
+        let mut line_10 = make_github_comment("c1", "a.rs", Some(0), None);
+        line_10.line_start = Some(10);
+        let mut line_20 = make_github_comment("c2", "a.rs", Some(0), None);
+        line_20.line_start = Some(20);
+        let hunk_level = make_github_comment("c3", "a.rs", Some(0), None); // no line
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
-            comments: vec![
-                make_feedback_comment_with_line("a.rs", Some(0), Some(10)),
-                make_feedback_comment_with_line("a.rs", Some(0), Some(20)),
-                make_feedback_comment("a.rs", Some(0)), // hunk-level, no line
-            ],
+            comments: vec![line_10, line_20, hunk_level],
         });
         let results = state.comments_for_line("a.rs", 0, 10);
         assert_eq!(results.len(), 1);
@@ -2836,9 +2402,10 @@ mod tests {
     #[test]
     fn comments_for_line_excludes_replies() {
         let mut state = AiState::default();
-        let parent = make_feedback_comment_with_line("a.rs", Some(0), Some(10));
-        let reply = make_feedback_reply("a.rs", Some(0), &parent.id);
-        state.feedback = Some(ErFeedback {
+        let mut parent = make_github_comment("parent", "a.rs", Some(0), None);
+        parent.line_start = Some(10);
+        let reply = make_github_comment("reply", "a.rs", Some(0), Some(&parent.id));
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -2875,6 +2442,30 @@ mod tests {
             1,
             "rebuilt index should match updated line_start"
         );
+    }
+
+    #[test]
+    fn clone_rebuilds_its_own_comment_index() {
+        let mut state = AiState::default();
+        let mut q = make_question("q1", "a.rs", Some(0));
+        q.line_start = Some(42);
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![q],
+        });
+        assert_eq!(state.comments_for_line("a.rs", 0, 42).len(), 1);
+
+        let mut copy = state.clone();
+        assert!(
+            copy.comment_index.get().is_none(),
+            "a clone must not carry the source's index"
+        );
+        if let Some(qs) = copy.questions.as_mut() {
+            qs.questions[0].line_start = Some(50);
+        }
+        assert_eq!(copy.comments_for_line("a.rs", 0, 50).len(), 1);
+        assert_eq!(state.comments_for_line("a.rs", 0, 42).len(), 1);
     }
 
     #[test]
@@ -2919,7 +2510,7 @@ mod tests {
         let mut state = AiState::default();
         let mut c = make_github_comment("c1", "pipeline.py", Some(0), None);
         c.line_start = Some(222);
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -2949,7 +2540,7 @@ mod tests {
         let mut c = make_github_comment("c1", "pipeline.py", Some(0), None);
         c.line_start = Some(222);
         c.side = "RIGHT".to_string();
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -2972,7 +2563,7 @@ mod tests {
         let mut state = AiState::default();
         let mut c = make_github_comment("c1", "pipeline.py", Some(1), None);
         c.line_start = Some(222);
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -2999,7 +2590,7 @@ mod tests {
         c.line_start = Some(222);
         c.old_line_start = Some(222);
         c.side = "LEFT".to_string();
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3044,7 +2635,7 @@ mod tests {
         c.line_start = Some(10);
         c.old_line_start = Some(10);
         c.side = "LEFT".to_string();
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3066,7 +2657,7 @@ mod tests {
         c.line_start = Some(288);
         c.side = "RIGHT".to_string();
         let mut state = AiState::default();
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "h".to_string(),
             github: None,
@@ -3130,14 +2721,14 @@ mod tests {
     #[test]
     fn comments_for_hunk_only_returns_hunk_level_comments() {
         let mut state = AiState::default();
-        state.feedback = Some(ErFeedback {
+        let hunk_level = make_github_comment("c1", "a.rs", Some(0), None);
+        let mut line_level = make_github_comment("c2", "a.rs", Some(0), None);
+        line_level.line_start = Some(10);
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
-            comments: vec![
-                make_feedback_comment("a.rs", Some(0)), // hunk-level
-                make_feedback_comment_with_line("a.rs", Some(0), Some(10)), // line-level
-            ],
+            comments: vec![hunk_level, line_level],
         });
         let results = state.comments_for_hunk_only("a.rs", 0);
         assert_eq!(results.len(), 1);
@@ -3147,9 +2738,9 @@ mod tests {
     #[test]
     fn comments_for_hunk_only_excludes_replies() {
         let mut state = AiState::default();
-        let parent = make_feedback_comment("a.rs", Some(0));
-        let reply = make_feedback_reply("a.rs", Some(0), &parent.id);
-        state.feedback = Some(ErFeedback {
+        let parent = make_github_comment("parent", "a.rs", Some(0), None);
+        let reply = make_github_comment("reply", "a.rs", Some(0), Some(&parent.id));
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3164,10 +2755,10 @@ mod tests {
     #[test]
     fn replies_to_returns_replies() {
         let mut state = AiState::default();
-        let parent = make_feedback_comment("a.rs", Some(0));
+        let parent = make_github_comment("parent", "a.rs", Some(0), None);
         let parent_id = parent.id.clone();
-        let reply = make_feedback_reply("a.rs", Some(0), &parent_id);
-        state.feedback = Some(ErFeedback {
+        let reply = make_github_comment("reply", "a.rs", Some(0), Some(&parent_id));
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3181,11 +2772,11 @@ mod tests {
     #[test]
     fn replies_to_no_replies_returns_empty() {
         let mut state = AiState::default();
-        state.feedback = Some(ErFeedback {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
-            comments: vec![make_feedback_comment("a.rs", Some(0))],
+            comments: vec![make_github_comment("c1", "a.rs", Some(0), None)],
         });
         let results = state.replies_to("nonexistent");
         assert!(results.is_empty());
@@ -3352,8 +2943,8 @@ mod tests {
 
     // ── Helpers for question / github comment tests ──
 
-    fn make_question(id: &str, file: &str, hunk_index: Option<usize>) -> ReviewQuestion {
-        ReviewQuestion {
+    fn make_question(id: &str, file: &str, hunk_index: Option<usize>) -> PrivateAnnotation {
+        PrivateAnnotation {
             id: id.to_string(),
             timestamp: String::new(),
             file: file.to_string(),
@@ -3384,8 +2975,8 @@ mod tests {
         file: &str,
         hunk_index: Option<usize>,
         in_reply_to: Option<&str>,
-    ) -> GitHubReviewComment {
-        GitHubReviewComment {
+    ) -> GithubComment {
+        GithubComment {
             id: id.to_string(),
             timestamp: String::new(),
             file: file.to_string(),
@@ -3399,7 +2990,6 @@ mod tests {
             source: "local".to_string(),
             github_id: None,
             author: "You".to_string(),
-            synced: false,
             outdated: false,
             stale: false,
             context_before: vec![],
@@ -3448,7 +3038,7 @@ mod tests {
         let mut state = AiState::default();
         let parent = make_github_comment("c1", "a.rs", Some(0), None);
         let reply = make_github_comment("c2", "a.rs", Some(0), Some("c1"));
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3467,7 +3057,7 @@ mod tests {
             diff_hash: "test".to_string(),
             questions: vec![make_question("q1", "a.rs", Some(0))],
         });
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3578,7 +3168,7 @@ mod tests {
         let mut state = AiState::default();
         let parent = make_github_comment("c1", "a.rs", Some(0), None);
         let reply = make_github_comment("c2", "a.rs", Some(0), Some("c1"));
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3591,7 +3181,7 @@ mod tests {
     #[test]
     fn file_github_comment_count_correct_per_file() {
         let mut state = AiState::default();
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3636,7 +3226,7 @@ mod tests {
         let mut outdated = make_github_comment("c3", "a.rs", Some(0), None);
         outdated.outdated = true;
         let active = make_github_comment("c4", "a.rs", Some(0), None);
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,
@@ -3717,7 +3307,7 @@ mod tests {
         let reply0 = make_github_comment("c-reply0", "a.rs", Some(0), Some("c-parent0"));
         let parent1 = make_github_comment("c-parent1", "a.rs", Some(1), None);
         let reply1 = make_github_comment("c-reply1", "a.rs", Some(1), Some("c-parent1"));
-        state.github_comments = Some(ErGitHubComments {
+        state.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "test".to_string(),
             github: None,

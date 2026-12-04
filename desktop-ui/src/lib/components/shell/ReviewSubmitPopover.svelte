@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { ThreadSnapshot } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
+  import type { ThreadView } from "$lib/pageTypes";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { pendingReview } from "$lib/stores/pendingReview.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { navigateToThread } from "$lib/dom";
@@ -26,7 +26,7 @@
   }
   const { prNumber, anchor }: Props = $props();
 
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
   const github = $derived(snapshot?.github ?? null);
   const review = $derived(pendingReview.review);
   const comments = $derived(review?.comments ?? []);
@@ -66,7 +66,7 @@
     pendingReview.open = false;
     const id = c.database_id != null ? `gh-${c.database_id}` : c.id;
     const drawn = snapshot?.ai?.threads.find((t) => t.id === id);
-    const target = drawn ?? ({ id, file: c.path, line: c.line ?? 0 } as ThreadSnapshot);
+    const target = drawn ?? ({ id, file: c.path, line: c.line ?? 0 } as ThreadView);
     reviewPage.show("diff");
     void navigateToThread(target);
   }

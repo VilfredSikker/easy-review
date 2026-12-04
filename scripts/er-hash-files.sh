@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-#
-# Compute per-file SHA-256 hashes from a git diff.
-#
-# Usage: scripts/er-hash-files.sh <scope-args...>
-# Output: <file>\t<hash>  .er/diff-tmp   (one line per changed file)
-#
-# Examples:
-#   scripts/er-hash-files.sh main --unified=3 --no-color --no-ext-diff
-#   scripts/er-hash-files.sh --unified=3 --no-color --no-ext-diff
-#   scripts/er-hash-files.sh --staged --unified=3 --no-color --no-ext-diff
 
 set -euo pipefail
 

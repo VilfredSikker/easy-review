@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { readAnnotationScreenshot } from "$lib/stores/annotationReads";
   import type { ComponentProps } from "svelte";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { browser } from "$lib/stores/browser.svelte";
   import { annotationMatchesPage } from "$lib/stores/browserUrl";
   import AnnotationComposer from "./AnnotationComposer.svelte";
-  import type { UiAnnotation, UiDomContext } from "$lib/types";
+  import type { UiAnnotation, UiDomContext } from "$lib/pageTypes";
 
   interface Props {
     /** Width of the iframe (used to position pins). */
@@ -39,7 +40,7 @@
   );
 
   const annotations: UiAnnotation[] = $derived(
-    (app.snapshot?.ui_annotations ?? []).filter((a) => annotationMatchesPage(a.url, browser.url)),
+    (pageView.current?.ui_annotations ?? []).filter((a) => annotationMatchesPage(a.url, browser.url)),
   );
 
   let composer = $state<{
@@ -179,11 +180,13 @@
   function ensurePinThumb(path: string | null | undefined) {
     if (!path || pinThumbs[path] || pinRequested.has(path)) return;
     pinRequested.add(path);
-    invoke<string>("read_annotation_screenshot", { path })
+    readAnnotationScreenshot(path)
       .then((d) => {
         if (d) pinThumbs[path] = d;
       })
-      .catch(() => {});
+      .catch(() => {
+        pinRequested.delete(path);
+      });
   }
 
   $effect(() => {

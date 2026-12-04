@@ -2,344 +2,22 @@
 //!
 //! One rule system covers both the declared ranking and the review's per-file
 //! risk: a rule either fixes a path's tier, or says `ai` and leaves the tier to
-//! the review. `docs/adr/0048-risk-rules-merge-importance.md`.
+//! the review. The importance job commits its table as a repo-scoped artifact;
+//! the user's `[risk.<repo>]` entries layer on top of it. See
+//! `docs/adr/0048-risk-rules-merge-importance.md` and
+//! `docs/adr/0064-importance-is-a-risk-rules-artifact.md`.
 
 use super::path_rules;
+use er_store::{Artifact, ArtifactKey, ArtifactStore, Loaded, Scope, Slug};
 use glob::Pattern;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// How closely a path needs reading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RiskTier {
-    High,
-    Med,
-    Low,
-    /// No fixed tier: the review rates the file from what the code does. Also
-    /// the answer for a path nothing claims, because a declared tier the user
-    /// never wrote would read as a judgement nobody made.
-    #[default]
-    Ai,
-}
-
-impl RiskTier {
-    /// Read a tier out of a config value.
-    ///
-    /// An unrecognized spelling resolves to nothing rather than failing the
-    /// load: one typo in a rule table must not cost the user every other
-    /// section of their config. The `[importance]` spellings are read too, so
-    /// an `[importance.<repo>]` table keeps its meaning.
-    pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "high" | "foundational" => Some(Self::High),
-            "med" | "medium" => Some(Self::Med),
-            "low" | "isolated" => Some(Self::Low),
-            "ai" | "normal" => Some(Self::Ai),
-            _ => None,
-        }
-    }
-
-    /// The canonical spelling, which `parse` reads back.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::High => "high",
-            Self::Med => "med",
-            Self::Low => "low",
-            Self::Ai => "ai",
-        }
-    }
-}
-
-/// One rule's value: a tier, and optionally the label a reader sees beside it.
-///
-/// Written as a bare tier (`"db/**" = "high"`) or as an inline table
-/// (`"db/**" = { tier = "high", label = "Migrations" }`). The tier stays text
-/// until resolution so an unreadable one can be dropped at its level instead of
-/// failing the load.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RiskRule {
-    pub tier: String,
-    pub label: Option<String>,
-}
-
-impl RiskRule {
-    pub fn tier(&self) -> Option<RiskTier> {
-        RiskTier::parse(&self.tier)
-    }
-}
-
-impl From<&str> for RiskRule {
-    fn from(tier: &str) -> Self {
-        Self {
-            tier: tier.to_string(),
-            label: None,
-        }
-    }
-}
-
-/// Every shape a rule value can take on disk, including the wrong ones.
-///
-/// An unreadable shape (a typo'd `teir` key, a number, a non-text label) still
-/// deserializes: it becomes a rule with no readable tier, which is listed as
-/// unreadable and claims nothing. Failing here would fail the whole config
-/// parse, and a save after that writes the defaults back over the user's file.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RiskRuleWire {
-    Tier(String),
-    Labelled {
-        #[serde(default)]
-        tier: Option<WireText>,
-        #[serde(default)]
-        label: Option<WireText>,
-    },
-    Other(serde::de::IgnoredAny),
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum WireText {
-    Text(String),
-    Other(serde::de::IgnoredAny),
-}
-
-impl WireText {
-    fn into_text(self) -> Option<String> {
-        match self {
-            Self::Text(text) => Some(text),
-            Self::Other(_) => None,
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for RiskRule {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(match RiskRuleWire::deserialize(deserializer)? {
-            RiskRuleWire::Tier(tier) => Self { tier, label: None },
-            RiskRuleWire::Labelled { tier, label } => Self {
-                tier: tier.and_then(WireText::into_text).unwrap_or_default(),
-                label: label.and_then(WireText::into_text),
-            },
-            RiskRuleWire::Other(_) => Self {
-                tier: String::new(),
-                label: None,
-            },
-        })
-    }
-}
-
-impl Serialize for RiskRule {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        match &self.label {
-            None => serializer.serialize_str(&self.tier),
-            Some(label) => {
-                let mut map = serializer.serialize_map(Some(2))?;
-                map.serialize_entry("tier", &self.tier)?;
-                map.serialize_entry("label", label)?;
-                map.end()
-            }
-        }
-    }
-}
-
-/// One source's rule table: keys are paths, globs or file types.
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(default)]
-pub struct RiskRuleTable {
-    /// Tier for a path no rule in either source claims.
-    pub default: Option<String>,
-    #[serde(flatten)]
-    pub rules: BTreeMap<String, RiskRule>,
-}
-
-impl RiskRuleTable {
-    pub fn is_empty(&self) -> bool {
-        self.default.is_none() && self.rules.is_empty()
-    }
-
-    /// The rule that claims `path`: its key as written, the rule, and its tier.
-    /// Precedence is [`path_rules::matching_rule`]'s.
-    pub fn matching_rule(&self, path: &str) -> Option<(&str, &RiskRule, RiskTier)> {
-        path_rules::matching_entry(&self.rules, path, RiskRule::tier)
-    }
-
-    /// The default as it resolves; `None` when unset or unreadable.
-    pub fn default_tier(&self) -> Option<RiskTier> {
-        self.default.as_deref().and_then(RiskTier::parse)
-    }
-
-    /// A table read from the `[importance.<repo>]` section.
-    pub fn from_importance(legacy: &ImportanceRepoConfig) -> Self {
-        Self {
-            default: legacy.default.clone(),
-            rules: legacy
-                .rules
-                .iter()
-                .map(|(key, tier)| (key.clone(), RiskRule::from(tier.as_str())))
-                .collect(),
-        }
-    }
-}
-
-/// `[risk.<repo>]`: each repo's project rules, keyed by `storage::rules_key`.
-///
-/// Keyed by repo rather than carried in a repo file: per-repo config was removed
-/// for cause (`docs/adr/0005-global-only-config.md`).
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct RiskConfig {
-    #[serde(flatten)]
-    pub items: BTreeMap<String, RiskRuleTable>,
-}
-
-/// The `[importance.<repo>]` section, read so a table generated
-/// in the old vocabulary keeps working until something rewrites it.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct ImportanceConfig {
-    #[serde(flatten)]
-    pub items: BTreeMap<String, ImportanceRepoConfig>,
-}
-
-impl ImportanceConfig {
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-}
-
-/// One repo's `[importance]` table; values are `foundational|normal|isolated`.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct ImportanceRepoConfig {
-    pub default: Option<String>,
-    #[serde(flatten)]
-    pub rules: BTreeMap<String, String>,
-}
-
-/// Which table a rule came from. Ordered the way resolution consults them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RiskRuleSource {
-    /// `[risk.<repo>]`: rules for this repo.
-    Project,
-    /// `[user_risk]`: the user's rules, applied in every repo.
-    User,
-}
-
-impl RiskRuleSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Project => "project",
-            Self::User => "user",
-        }
-    }
-}
-
-/// The rule that decided a path's tier, for "why is this one high?".
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MatchedRiskRule {
-    /// The rule key as written.
-    pub key: String,
-    pub label: Option<String>,
-    pub source: RiskRuleSource,
-}
-
-/// A path's tier and the rule behind it; `rule` is `None` when a default (or
-/// nothing at all) answered.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResolvedRisk {
-    pub tier: RiskTier,
-    pub rule: Option<MatchedRiskRule>,
-}
-
-/// Everything one repo's paths resolve against: its project rules, then the
-/// user's. What a tab carries.
-#[derive(Debug, Clone, Default)]
-pub struct RiskRules {
-    pub project: RiskRuleTable,
-    pub user: RiskRuleTable,
-}
-
-impl RiskRules {
-    /// Whether anything was declared at all. A repo with nothing declared reads
-    /// every path as `ai`, and a surface must not present that as a judgement.
-    pub fn is_declared(&self) -> bool {
-        !self.project.is_empty() || !self.user.is_empty()
-    }
-
-    /// The rule that claims `path`, and the table it came from.
-    ///
-    /// Project rules are searched to the end of their precedence before the
-    /// user's are consulted, so a broad project glob beats a narrow user rule:
-    /// the project table is the one written about this repo. Within a table the
-    /// order is [`path_rules::matching_rule`]'s, and this is the only place the
-    /// two tables are combined, so no caller can order them differently.
-    pub fn matching_rule(&self, path: &str) -> Option<(RiskRuleSource, &str, &RiskRule, RiskTier)> {
-        [
-            (RiskRuleSource::Project, &self.project),
-            (RiskRuleSource::User, &self.user),
-        ]
-        .into_iter()
-        .find_map(|(source, table)| {
-            table
-                .matching_rule(path)
-                .map(|(key, rule, tier)| (source, key, rule, tier))
-        })
-    }
-
-    /// What a path no rule claims resolves to. A default is weaker than any
-    /// rule, so the project's default never hides a user rule.
-    pub fn default_tier(&self) -> RiskTier {
-        self.project
-            .default_tier()
-            .or_else(|| self.user.default_tier())
-            .unwrap_or_default()
-    }
-
-    /// The tier alone, without allocating: for filters run per file per
-    /// keystroke.
-    pub fn tier_of(&self, path: &str) -> RiskTier {
-        self.matching_rule(path)
-            .map_or_else(|| self.default_tier(), |(_, _, _, tier)| tier)
-    }
-
-    /// The tier and the rule that produced it.
-    pub fn resolve(&self, path: &str) -> ResolvedRisk {
-        match self.matching_rule(path) {
-            Some((source, key, rule, tier)) => ResolvedRisk {
-                tier,
-                rule: Some(MatchedRiskRule {
-                    key: key.to_string(),
-                    label: rule.label.clone(),
-                    source,
-                }),
-            },
-            None => ResolvedRisk {
-                tier: self.default_tier(),
-                rule: None,
-            },
-        }
-    }
-
-    /// How many of `paths` each rule claims, keyed by (source, rule key).
-    /// A rule that claims nothing is absent, which is how an idle rule reads.
-    pub fn claim_counts<'p>(
-        &self,
-        paths: impl IntoIterator<Item = &'p str>,
-    ) -> BTreeMap<(RiskRuleSource, String), usize> {
-        let mut counts = BTreeMap::new();
-        for path in paths {
-            if let Some((source, key, _, _)) = self.matching_rule(path) {
-                *counts.entry((source, key.to_string())).or_insert(0) += 1;
-            }
-        }
-        counts
-    }
-}
+pub use er_core::risk_rules::{
+    MatchedRiskRule, ResolvedRisk, RiskConfig, RiskRule, RiskRuleSource, RiskRuleTable, RiskRules,
+    RiskTier,
+};
 
 /// Canonicalize a rule for writing: the tier must read and a pattern key must
 /// compile. A pattern the matcher cannot compile would be listed as an active
@@ -362,7 +40,66 @@ fn validated(key: &str, rule: RiskRule) -> Option<RiskRule> {
     })
 }
 
-/// A rule table an agent proposed, before the host merges it into the config.
+/// The importance job's committed rule table for one repo.
+///
+/// Scoped to `repos/<repo>`, so a repository holds one generated table across
+/// its branches and views. The user's `[risk.<repo>]` entries stay in
+/// `config.toml` and win over this table for any key they name.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RiskRulesArtifact {
+    /// The repo key this table is for; a load whose key differs treats the
+    /// artifact as absent rather than applying it to the wrong repo.
+    pub repo: String,
+    pub table: RiskRuleTable,
+}
+
+impl Artifact for RiskRulesArtifact {
+    const KIND: &'static str = "risk-rules";
+    const VERSION: u32 = 1;
+    const FILE: &'static str = "risk-rules.json";
+    type Slot = ();
+}
+
+impl RiskRulesArtifact {
+    /// The artifact committed for `repo`, when it exists and names that repo.
+    pub fn load(repo: &str, store: &ArtifactStore) -> Option<Self> {
+        let scope = Scope::Repo {
+            repo: Slug::new(repo).ok()?,
+        };
+        let key = ArtifactKey::<Self>::new(scope, ()).ok()?;
+        match store.read(&key).ok()? {
+            Loaded::Found(stored) if stored.value.repo == repo => Some(stored.value),
+            _ => None,
+        }
+    }
+}
+
+/// The importance table committed for `repo`, when the artifact belongs to it.
+pub fn load_risk_rules_table(repo: &str) -> Option<RiskRuleTable> {
+    RiskRulesArtifact::load(repo, &crate::store_registry::store()).map(|artifact| artifact.table)
+}
+
+/// The project table a repo resolves against: the committed artifact's rules,
+/// with the user's `[risk.<repo>]` entries layered on top.
+///
+/// The user's rule wins for a key it names, and its default wins when set; the
+/// artifact fills the gaps. `[user_risk]` is a separate table, still consulted
+/// after this one by [`RiskRules`].
+pub fn merged_table(
+    artifact: Option<RiskRuleTable>,
+    config: Option<RiskRuleTable>,
+) -> RiskRuleTable {
+    let mut merged = artifact.unwrap_or_default();
+    if let Some(config) = config {
+        if config.default.is_some() {
+            merged.default = config.default;
+        }
+        merged.rules.extend(config.rules);
+    }
+    merged
+}
+
+/// A rule table an agent proposed, before the host commits it as an artifact.
 ///
 /// The agent prints this; the host validates and writes it. Rules whose tier
 /// does not read, or whose pattern does not compile, are dropped and counted
@@ -380,31 +117,45 @@ pub struct RiskRuleProposal {
     pub report: String,
 }
 
+/// Professor learning agent for local-managed app/TUI runs.
+/// Markers around the rules table in the agent's reply. The harness parses what
+/// is between them and writes the config itself: an agent that can write files
+/// can write anywhere, and this prompt carries a whole codebase.
+pub const IMPORTANCE_JSON_BEGIN: &str = "===IMPORTANCE_JSON_BEGIN===";
+pub const IMPORTANCE_JSON_END: &str = "===IMPORTANCE_JSON_END===";
+
 impl RiskRuleProposal {
     /// Pull the proposal out of an agent's reply, if it printed one.
     pub fn from_reply(reply: &str) -> Option<Self> {
-        let (_, rest) = reply.split_once(crate::ai::prompts::IMPORTANCE_JSON_BEGIN)?;
-        let (body, _) = rest.split_once(crate::ai::prompts::IMPORTANCE_JSON_END)?;
+        let (_, rest) = reply.split_once(IMPORTANCE_JSON_BEGIN)?;
+        let (body, _) = rest.split_once(IMPORTANCE_JSON_END)?;
         serde_json::from_str(body.trim()).ok()
     }
 
-    /// Merge a proposal into the on-disk global config and save it.
+    /// Commit a proposal as `repo`'s risk-rules artifact.
     ///
-    /// The background worker that ran the agent holds no `App`, so this is the
-    /// file path: read the config, replace one repo's project table, write it
-    /// back with every other section as it was found. An
-    /// `[importance.<repo>]` table is removed in the same write so the repo is
-    /// left with one table.
-    pub fn merge_into_global_config(repo: &str, proposal: Self) -> anyhow::Result<(usize, usize)> {
-        if proposal.repo != repo {
-            anyhow::bail!("risk rule proposal names `{}`, not `{repo}`", proposal.repo);
+    /// The background worker that ran the agent holds no front end; it writes the
+    /// table through the store under the repo's scope. The user's config is
+    /// never written here, so a job cannot reach `config.toml`.
+    pub fn commit_to_store(
+        self,
+        repo: &str,
+        store: &ArtifactStore,
+    ) -> anyhow::Result<(usize, usize)> {
+        if self.repo != repo {
+            anyhow::bail!("risk rule proposal names `{}`, not `{repo}`", self.repo);
         }
-        let mut config = super::load_global_config();
-        let (table, dropped) = proposal.into_table();
+        let (table, dropped) = self.into_table();
         let kept = table.rules.len();
-        config.risk.items.insert(repo.to_string(), table);
-        config.importance.items.remove(repo);
-        super::save_config(&config)?;
+        let artifact = RiskRulesArtifact {
+            repo: repo.to_string(),
+            table,
+        };
+        let scope = Scope::Repo {
+            repo: Slug::new(repo)?,
+        };
+        let key = ArtifactKey::<RiskRulesArtifact>::new(scope, ())?;
+        store.write_durable(&key, &artifact)?;
         Ok((kept, dropped))
     }
 
@@ -454,9 +205,7 @@ pub struct RiskRuleEdit {
 
 /// Apply `edit` to `config`, or say why it was refused and change nothing.
 ///
-/// Editing a repo that still has only a `[importance]` table first
-/// carries that table over, so the edit lands beside the rules the reviewer was
-/// looking at rather than replacing them.
+/// A project edit creates that repo's table when it does not exist yet.
 pub fn apply_risk_rule_edit(
     config: &mut super::ErConfig,
     edit: RiskRuleEdit,
@@ -487,17 +236,7 @@ pub fn apply_risk_rule_edit(
             if repo.is_empty() {
                 return Err("a project rule needs the repo it belongs to".into());
             }
-            let legacy = config.importance.items.remove(repo);
-            config
-                .risk
-                .items
-                .entry(repo.to_string())
-                .or_insert_with(|| {
-                    legacy
-                        .as_ref()
-                        .map(RiskRuleTable::from_importance)
-                        .unwrap_or_default()
-                })
+            config.risk.items.entry(repo.to_string()).or_default()
         }
     };
     if let Some(old) = edit.replaces.as_deref() {
@@ -538,21 +277,21 @@ mod tests {
     }
 
     #[test]
-    fn tiers_read_their_own_and_the_importance_spellings() {
+    fn tiers_read_only_the_current_spellings() {
         for (text, tier) in [
             ("high", RiskTier::High),
             ("MED", RiskTier::Med),
             ("medium", RiskTier::Med),
             (" low ", RiskTier::Low),
             ("ai", RiskTier::Ai),
-            ("foundational", RiskTier::High),
-            ("normal", RiskTier::Ai),
-            ("isolated", RiskTier::Low),
         ] {
             assert_eq!(RiskTier::parse(text), Some(tier), "{text}");
             assert_eq!(RiskTier::parse(tier.as_str()), Some(tier));
         }
         assert_eq!(RiskTier::parse("critical"), None);
+        for old in ["foundational", "isolated", "normal"] {
+            assert_eq!(RiskTier::parse(old), None, "{old}");
+        }
     }
 
     #[test]
@@ -712,42 +451,30 @@ mod tests {
         assert_eq!(back.risk.items["er"], config.risk.items["er"]);
     }
 
-    /// An empty `[user_risk]` or legacy table is not written back as an empty
-    /// section: the file is the user's, and noise in it is not free.
+    /// An empty `[user_risk]` table is not written back as an empty section:
+    /// the file is the user's, and noise in it is not free.
     #[test]
     fn empty_rule_sections_are_not_written() {
         let text = toml::to_string_pretty(&ErConfig::default()).unwrap();
         assert!(!text.contains("user_risk"), "{text}");
-        assert!(!text.contains("importance"), "{text}");
     }
 
     #[test]
-    fn a_pre_merge_importance_table_is_read_as_project_rules() {
+    fn an_importance_table_is_ignored() {
         let config: ErConfig = toml::from_str(
             r#"
             [importance.easy-review]
-            "crates/er-engine/src/**" = "foundational"
-            "*.md" = "isolated"
-            "src/odd/**" = "normal"
-            default = "normal"
+            "src/**" = "foundational"
             "#,
         )
-        .unwrap();
-        let rules = config.risk_rules("easy-review");
-        assert!(rules.is_declared());
-        assert_eq!(rules.tier_of("crates/er-engine/src/lib.rs"), RiskTier::High);
-        assert_eq!(rules.tier_of("README.md"), RiskTier::Low);
-        assert_eq!(rules.tier_of("src/odd/x.rs"), RiskTier::Ai);
-        assert_eq!(rules.tier_of("desktop-ui/x.ts"), RiskTier::Ai);
+        .expect("an old table does not fail the load");
+        assert!(!config.risk_rules("easy-review").is_declared());
         assert_eq!(
-            rules.resolve("src/odd/x.rs").rule.map(|r| r.key),
-            Some("src/odd/**".to_string()),
-            "an `ai` rule still names itself: it was declared"
+            config.risk_rules("easy-review").tier_of("src/lib.rs"),
+            RiskTier::Ai
         );
     }
 
-    /// Once a repo has a `[risk]` table it is the one table; a stale
-    /// `[importance]` table beside it is not consulted.
     /// A malformed rule value must not fail the parse: a failed parse loads the
     /// defaults, and the next save writes them over every other section.
     #[test]
@@ -781,20 +508,6 @@ mod tests {
     }
 
     #[test]
-    fn a_risk_table_shadows_the_importance_table_for_the_same_repo() {
-        let config: ErConfig = toml::from_str(
-            r#"
-            [importance.er]
-            "*.md" = "foundational"
-            [risk.er]
-            "src/**" = "high"
-            "#,
-        )
-        .unwrap();
-        assert_eq!(config.risk_rules("er").tier_of("README.md"), RiskTier::Ai);
-    }
-
-    #[test]
     fn claim_counts_name_each_rule_and_skip_idle_ones() {
         let rules = RiskRules {
             project: table(&[("src/**", "high"), ("docs/**", "low")], None),
@@ -820,8 +533,7 @@ mod tests {
     fn marked(json: &str) -> String {
         format!(
             "Here is the table.\n{}\n{json}\n{}\n",
-            crate::ai::prompts::IMPORTANCE_JSON_BEGIN,
-            crate::ai::prompts::IMPORTANCE_JSON_END
+            IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END
         )
     }
 
@@ -851,7 +563,7 @@ mod tests {
             repo: "er".into(),
             default: Some("banana".into()),
             rules: BTreeMap::from([
-                ("src/**".to_string(), RiskRule::from("foundational")),
+                ("src/**".to_string(), RiskRule::from("HIGH")),
                 ("docs/**".to_string(), RiskRule::from("LOW")),
                 ("weird/**".to_string(), RiskRule::from("nonsense")),
                 ("crates/[".to_string(), RiskRule::from("high")),
@@ -871,68 +583,90 @@ mod tests {
 
     #[test]
     fn a_proposal_naming_another_repo_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(tmp.path());
         let proposal = RiskRuleProposal {
             repo: "someone-elses".into(),
             ..Default::default()
         };
-        let err = RiskRuleProposal::merge_into_global_config("er", proposal).unwrap_err();
+        let err = proposal.commit_to_store("er", &store).unwrap_err();
         assert!(err.to_string().contains("someone-elses"), "{err}");
     }
 
-    /// The config also holds the reviewer's provider and display settings, so a
-    /// generated table must replace one repo's rules and nothing else — and it
-    /// retires that repo's `[importance]` table so one table is left.
+    /// The job's only write is the artifact: a config path that does not exist
+    /// before the run must not exist after it.
     #[test]
-    fn merging_a_proposal_replaces_only_that_repos_table() {
-        let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let tmp = tempfile::TempDir::new().unwrap();
-        std::env::set_var("ER_STORAGE_ROOT", tmp.path());
-        std::env::set_var("ER_CONFIG_PATH", tmp.path().join("config.toml"));
+    fn committing_a_proposal_writes_the_artifact_and_never_the_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config_path = tmp.path().join("config.toml");
+        let store = ArtifactStore::new(tmp.path().join("store"));
 
-        let mut config = ErConfig::default();
-        config.features.view_branch = false;
-        config
-            .risk
-            .items
-            .insert("another-repo".into(), table(&[("keep/**", "low")], None));
-        config.importance.items.insert(
-            "er".into(),
-            ImportanceRepoConfig {
+        crate::config::with_managed_config_path(&config_path, || {
+            let proposal = RiskRuleProposal {
+                repo: "er".into(),
                 default: None,
-                rules: BTreeMap::from([("old/**".to_string(), "foundational".to_string())]),
-            },
-        );
-        config.user_risk = table(&[("*.lock", "low")], None);
-        crate::config::save_config(&config).unwrap();
+                rules: BTreeMap::from([("src/**".to_string(), RiskRule::from("high"))]),
+                report: "1 rule".into(),
+            };
+            let (kept, dropped) = proposal.commit_to_store("er", &store).unwrap();
+            assert_eq!((kept, dropped), (1, 0));
+            assert!(
+                !config_path.exists(),
+                "the job must not write the config file"
+            );
 
-        let proposal = RiskRuleProposal {
-            repo: "er".into(),
-            default: None,
-            rules: BTreeMap::from([("src/**".to_string(), RiskRule::from("high"))]),
-            report: "1 rule".into(),
+            let key = ArtifactKey::<RiskRulesArtifact>::new(
+                Scope::Repo {
+                    repo: Slug::new("er").unwrap(),
+                },
+                (),
+            )
+            .unwrap();
+            assert!(store.path(&key).is_file(), "the artifact was not committed");
+            let loaded = RiskRulesArtifact::load("er", &store).expect("the artifact reads back");
+            assert_eq!(loaded.repo, "er");
+            assert_eq!(loaded.table.rules["src/**"].tier, "high");
+        });
+    }
+
+    /// A table stored under one repo but naming another is not applied to the
+    /// repo its key points at.
+    #[test]
+    fn a_mismatched_artifact_reads_as_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(tmp.path());
+        let artifact = RiskRulesArtifact {
+            repo: "other".into(),
+            table: table(&[("src/**", "high")], None),
         };
-        let (kept, dropped) = RiskRuleProposal::merge_into_global_config("er", proposal).unwrap();
+        let key = ArtifactKey::<RiskRulesArtifact>::new(
+            Scope::Repo {
+                repo: Slug::new("er").unwrap(),
+            },
+            (),
+        )
+        .unwrap();
+        store.write_durable(&key, &artifact).unwrap();
+        assert!(RiskRulesArtifact::load("er", &store).is_none());
+    }
 
-        let loaded = crate::config::load_global_config();
-        assert_eq!((kept, dropped), (1, 0));
-        assert!(!loaded.features.view_branch, "other sections survive");
-        assert!(loaded.risk.items.contains_key("another-repo"));
-        assert!(
-            !loaded.importance.items.contains_key("er"),
-            "the old table is retired"
-        );
+    /// The user's config wins for a key it names, and its default wins when it
+    /// set one; the artifact fills the gaps.
+    #[test]
+    fn the_users_config_wins_over_the_artifact() {
+        let artifact = table(&[("src/**", "high"), ("db/**", "med")], Some("low"));
+        let config = table(&[("src/**", "low")], Some("high"));
+        let merged = merged_table(Some(artifact), Some(config));
+        assert_eq!(merged.rules["src/**"].tier, "low");
+        assert_eq!(merged.rules["db/**"].tier, "med");
+        assert_eq!(merged.default.as_deref(), Some("high"));
+
+        let merged = merged_table(Some(table(&[], Some("ai"))), Some(RiskRuleTable::default()));
         assert_eq!(
-            loaded.user_risk, config.user_risk,
-            "the user's rules are untouched"
+            merged.default.as_deref(),
+            Some("ai"),
+            "an unset config default keeps the artifact's"
         );
-        let rules = loaded.risk_rules("er");
-        assert_eq!(rules.tier_of("src/lib.rs"), RiskTier::High);
-        assert_eq!(rules.tier_of("old/x.rs"), RiskTier::Ai);
-
-        std::env::remove_var("ER_STORAGE_ROOT");
-        std::env::remove_var("ER_CONFIG_PATH");
     }
 
     // ── edits ──
@@ -1010,33 +744,5 @@ mod tests {
         }
         assert!(config.risk.items.is_empty());
         assert!(config.user_risk.is_empty());
-    }
-
-    /// Editing a repo that only has a `[importance]` table carries those rules over,
-    /// so the edit adds to what the reviewer saw rather than replacing it.
-    #[test]
-    fn editing_a_pre_merge_repo_carries_its_importance_rules_over() {
-        let mut config = ErConfig::default();
-        config.importance.items.insert(
-            "er".into(),
-            ImportanceRepoConfig {
-                default: Some("isolated".into()),
-                rules: BTreeMap::from([("src/**".to_string(), "foundational".to_string())]),
-            },
-        );
-        apply_risk_rule_edit(
-            &mut config,
-            edit(RiskRuleSource::Project, "*.md", Some("low")),
-        )
-        .unwrap();
-        assert!(config.importance.items.is_empty(), "one table is left");
-        let rules = config.risk_rules("er");
-        assert_eq!(rules.tier_of("src/lib.rs"), RiskTier::High);
-        assert_eq!(rules.tier_of("README.md"), RiskTier::Low);
-        assert_eq!(
-            rules.tier_of("other/x"),
-            RiskTier::Low,
-            "the default came too"
-        );
     }
 }

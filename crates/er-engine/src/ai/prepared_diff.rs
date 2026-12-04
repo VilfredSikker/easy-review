@@ -24,8 +24,8 @@ use std::sync::Mutex;
 static ARTIFACT_LOCK: Mutex<()> = Mutex::new(());
 
 /// Directory inside a bucket where a tour keeps its own prepared diff, so it
-/// never rewrites the `diff-tmp` that a review flow has pinned. The caller
-/// creates it; `ensure_diff_artifacts` does not.
+/// never rewrites the `diff-tmp` that a review flow has pinned.
+/// `ensure_diff_artifacts` creates it.
 pub fn tour_input_dir(er_dir: &str) -> String {
     Path::new(er_dir)
         .join("tour-input")
@@ -53,6 +53,7 @@ pub fn ensure_diff_artifacts(er_dir: &str, raw: &str) -> Result<String, String> 
 /// The body of [`ensure_diff_artifacts`]; the caller holds `ARTIFACT_LOCK`.
 fn ensure_diff_artifacts_locked(er_dir: &str, raw: &str) -> Result<String, String> {
     let dir = Path::new(er_dir);
+    std::fs::create_dir_all(dir).map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
     let hash = crate::ai::compute_diff_hash(raw);
 
     if artifacts_current(dir, &hash) {
@@ -65,7 +66,7 @@ fn ensure_diff_artifacts_locked(er_dir: &str, raw: &str) -> Result<String, Strin
     }
 
     #[cfg(test)]
-    crate::agent_timing::record_annotate_pass();
+    er_agent::agent_timing::record_annotate_pass();
     let annotated = annotate_diff_raw(raw);
     if content_changed(dir, ".diff-annotated.sha256", &hash, "diff-annotated") {
         atomic_write(dir, "diff-annotated", &annotated)?;
@@ -105,7 +106,11 @@ pub fn ensure_review_inputs_from_config(
     review_md: Option<&str>,
 ) -> Result<String, String> {
     let config = crate::config::load_global_config();
-    let rules = crate::ai::change_facts::OwnedRepoRules::from_config(&config, repo_key);
+    let rules = crate::ai::change_facts::OwnedRepoRules::from_config(
+        &config,
+        repo_key,
+        crate::config::load_risk_rules_table(repo_key),
+    );
     ensure_review_inputs(er_dir, raw, rules.as_rules(), review_md)
 }
 
@@ -126,15 +131,11 @@ fn marker_matches(dir: &Path, marker: &str, hash: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// tmp+rename write (same pattern as the durable sidecar writers).
+/// Write a prepared-diff file through the shared atomic writer.
 pub(crate) fn atomic_write(dir: &Path, name: &str, content: &str) -> Result<(), String> {
     let path = dir.join(name);
-    let tmp = dir.join(format!("{name}.tmp"));
-    std::fs::write(&tmp, content).map_err(|e| format!("Failed to write {name}: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("Failed to finalize {name}: {e}")
-    })
+    er_store::atomic::write_atomic(&path, content.as_bytes())
+        .map_err(|e| format!("Failed to write {name}: {e}"))
 }
 
 /// Read the recorded `diff-tmp` hash without touching the diff (used by the
@@ -143,6 +144,22 @@ pub fn diff_tmp_hash(er_dir: &str) -> Option<String> {
     std::fs::read_to_string(Path::new(er_dir).join(".diff-tmp.sha256"))
         .ok()
         .map(|s| s.trim().to_string())
+}
+
+/// Read the prepared diff from a bucket.
+///
+/// `diff-tmp` is an agent input, not a store kind; this keeps its one reader
+/// here so the upload modules hold no direct filesystem call.
+pub fn read_diff_tmp(er_dir: &str) -> Result<String, String> {
+    let path = Path::new(er_dir).join("diff-tmp");
+    std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))
+}
+
+/// Byte length of the prepared diff, or 0 when it is absent.
+pub fn diff_tmp_len(er_dir: &str) -> u64 {
+    std::fs::metadata(Path::new(er_dir).join("diff-tmp"))
+        .map(|metadata| metadata.len())
+        .unwrap_or(0)
 }
 
 fn content_changed(dir: &Path, marker: &str, hash: &str, content_file: &str) -> bool {
@@ -462,12 +479,12 @@ mod tests {
         let er_dir = dir.path().to_str().unwrap();
 
         ensure_diff_artifacts(er_dir, FIXTURE_DIFF).unwrap();
-        let after_first = crate::agent_timing::annotate_passes();
+        let after_first = er_agent::agent_timing::annotate_passes();
 
         ensure_diff_artifacts(er_dir, FIXTURE_DIFF).unwrap();
         ensure_diff_artifacts(er_dir, FIXTURE_DIFF).unwrap();
         assert_eq!(
-            crate::agent_timing::annotate_passes(),
+            er_agent::agent_timing::annotate_passes(),
             after_first,
             "repeat calls on an unchanged diff must not rebuild the annotation"
         );
@@ -475,7 +492,7 @@ mod tests {
         let changed = FIXTURE_DIFF.replace("fn bar() {}", "fn bar2() {}");
         ensure_diff_artifacts(er_dir, &changed).unwrap();
         assert_eq!(
-            crate::agent_timing::annotate_passes(),
+            er_agent::agent_timing::annotate_passes(),
             after_first + 1,
             "a changed diff must be re-annotated"
         );

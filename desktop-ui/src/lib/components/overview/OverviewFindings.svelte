@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { AiSnapshot, FlatFinding } from "$lib/types";
+  import type { Ai, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import { navigateToFinding } from "$lib/dom";
@@ -22,16 +23,16 @@
 
   interface Props {
     /** Defaults to the live snapshot's review; stories pass one. */
-    ai?: AiSnapshot | null;
+    ai?: Ai | null;
     /** Defaults to whether the PR diff view is on screen. */
     onPrView?: boolean;
   }
 
   const { ai: aiOverride, onPrView: prViewOverride }: Props = $props();
 
-  const ai = $derived(aiOverride !== undefined ? aiOverride : (app.snapshot?.ai ?? null));
+  const ai = $derived(aiOverride !== undefined ? aiOverride : (pageView.current?.ai ?? null));
   const onPrView = $derived(
-    prViewOverride ?? activeDiffSource(app.snapshot?.mode, app.snapshot?.tour?.scope) === "pr",
+    prViewOverride ?? activeDiffSource(pageView.current?.mode, pageView.current?.tour?.scope) === "pr",
   );
   // The Gate (CONTEXT.md) the right panel and the diff use, so the three lists
   // never disagree about which findings exist.
@@ -57,20 +58,28 @@
   // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved(finding: FlatFinding) {
     const command = finding.resolved ? "unresolve_finding" : "resolve_finding";
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked(command);
     void app.cmd(command, { findingId: finding.id });
   }
 
   let promoting = $state<FlatFinding | null>(null);
+  let promoteError = $state<string | null>(null);
   const promotingThread = $derived(
     promoting?.thread_id ? (ai?.threads.find((t) => t.id === promoting?.thread_id) ?? null) : null,
   );
 
-  function submitPromote(body: string) {
+  async function submitPromote(body: string) {
     if (!promoting) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked("promote_finding_to_comment");
-    void app.cmd("promote_finding_to_comment", { findingId: promoting.id, body });
-    promoting = null;
+    promoteError = null;
+    try {
+      await app.cmd(
+        "promote_finding_to_comment",
+        { findingId: promoting.id, body },
+        { throwOnError: true },
+      );
+      promoting = null;
+    } catch (e) {
+      promoteError = e instanceof Error ? e.message : String(e);
+    }
   }
 </script>
 
@@ -177,6 +186,7 @@
   sourceId={promoting?.id ?? ""}
   initialBody={promoting ? promoteBody(promoting, promotingThread) : ""}
   targetLineLabel={promoting ? fileLine(promoting) : ""}
+  error={promoteError}
   onSubmit={submitPromote}
-  onClose={() => (promoting = null)}
+  onClose={() => { promoting = null; promoteError = null; }}
 />

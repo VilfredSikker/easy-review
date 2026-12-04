@@ -1,4 +1,4 @@
-import type { AiSnapshot, GithubStatusSnapshot } from "./types";
+import type { Ai, GithubStatusRecord } from "./pageTypes";
 
 /**
  * One row of the Overview's Activity timeline. `gh pr view --json` has no
@@ -43,7 +43,7 @@ function time(iso: string | null | undefined): number {
 }
 
 type AiInput = Pick<
-  AiSnapshot,
+  Ai,
   "summary_markdown" | "findings" | "fresh" | "has_review_json" | "review_created_at"
 >;
 
@@ -67,7 +67,7 @@ function aiReviewEvent(ai: AiInput | null | undefined): ActivityEvent | null {
   };
 }
 
-function githubEvents(gh: GithubStatusSnapshot): ActivityEvent[] {
+function githubEvents(gh: GithubStatusRecord): ActivityEvent[] {
   const events: ActivityEvent[] = [];
   if (gh.created_at) {
     events.push({
@@ -113,7 +113,7 @@ const KIND_ORDER: Record<ActivityEvent["kind"], number> = {
 };
 
 export function buildActivity(
-  github: GithubStatusSnapshot | null | undefined,
+  github: GithubStatusRecord | null | undefined,
   ai: AiInput | null | undefined,
 ): ActivityTimeline {
   const events = github ? githubEvents(github) : [];

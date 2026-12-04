@@ -1,74 +1,6 @@
-use super::status::FileStatus;
+use er_git::FileStatus;
 
-/// A single line in a diff hunk
-#[derive(Debug, Clone)]
-pub struct DiffLine {
-    pub line_type: LineType,
-    pub content: String,
-    pub old_num: Option<usize>,
-    pub new_num: Option<usize>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LineType {
-    Context,
-    Add,
-    Delete,
-    /// A folded run of context lines. Carries the count of hidden lines.
-    Fold(usize),
-}
-
-/// A diff hunk with header and lines
-#[derive(Debug, Clone)]
-pub struct DiffHunk {
-    pub header: String,
-    pub old_start: usize,
-    pub old_count: usize,
-    pub new_start: usize,
-    pub new_count: usize,
-    pub lines: Vec<DiffLine>,
-}
-
-impl DiffHunk {
-    /// Format this hunk as displayable text (for clipboard)
-    pub fn to_text(&self) -> String {
-        let mut text = String::new();
-        text.push_str(&self.header);
-        text.push('\n');
-        for line in &self.lines {
-            let prefix = match line.line_type {
-                LineType::Add => "+",
-                LineType::Delete => "-",
-                LineType::Context => " ",
-                LineType::Fold(_) => continue,
-            };
-            text.push_str(prefix);
-            text.push_str(&line.content);
-            text.push('\n');
-        }
-        text
-    }
-}
-
-/// A file with its diff hunks and metadata
-#[derive(Debug, Clone)]
-pub struct DiffFile {
-    pub path: String,
-    pub status: FileStatus,
-    pub hunks: Vec<DiffHunk>,
-    pub adds: usize,
-    pub dels: usize,
-    /// Whether this file is compacted (hunks not parsed/rendered)
-    pub compacted: bool,
-    /// Raw hunk count before compaction (for display)
-    pub raw_hunk_count: usize,
-    /// Git's `similarity index N%` for a rename or copy; `None` for every other
-    /// status. Kept beside `status` rather than inside `FileStatus::Renamed` so
-    /// the many matches on that variant do not change shape.
-    pub similarity: Option<u8>,
-    // Binary files ("Binary files a/x and b/x differ") parse to hunks=[], adds=0,
-    // dels=0 — indistinguishable here from a mode-only change.
-}
+pub use er_core::diff::{DiffFile, DiffHunk, DiffLine, LineType};
 
 /// Lightweight file header extracted from a fast scan of the raw diff.
 /// Contains metadata but no parsed hunks — used for lazy parsing.
@@ -653,12 +585,13 @@ pub fn compact_files(files: &mut [DiffFile], config: &CompactionConfig) {
 /// Uses `git diff -- <path>` for just that one file.
 pub fn expand_compacted_file(
     file: &mut DiffFile,
+    git: &dyn er_git::Git,
     repo_root: &str,
     mode: &str,
     base: &str,
     head_ref: Option<&str>,
 ) -> anyhow::Result<()> {
-    let raw = super::status::git_diff_raw_file(mode, base, repo_root, &file.path, None, head_ref)?;
+    let raw = git.diff_raw_file(mode, base, repo_root, &file.path, None, head_ref)?;
     let parsed = parse_diff(&raw);
     if let Some(f) = parsed.into_iter().next() {
         file.hunks = f.hunks;
@@ -674,13 +607,14 @@ pub fn expand_compacted_file(
 /// Replaces hunks, adds, and dels. Does not touch the `compacted` flag.
 pub fn refetch_file_with_context(
     file: &mut DiffFile,
+    git: &dyn er_git::Git,
     repo_root: &str,
     mode: &str,
     base: &str,
     context_lines: usize,
     head_ref: Option<&str>,
 ) -> anyhow::Result<()> {
-    let raw = super::status::git_diff_raw_file(
+    let raw = git.diff_raw_file(
         mode,
         base,
         repo_root,
@@ -699,8 +633,8 @@ pub fn refetch_file_with_context(
 
 #[cfg(test)]
 mod tests {
-    use super::super::status::FileStatus;
     use super::*;
+    use er_git::FileStatus;
 
     #[test]
     fn filter_by_paths_keeps_the_exact_section_of_a_crlf_diff() {
@@ -1720,6 +1654,46 @@ index aaa..bbb 100644
         assert!(
             !expanded.hunks.is_empty(),
             "user-expanded file is parsed even above the eager limit"
+        );
+    }
+
+    #[test]
+    fn expand_compacted_file_reads_the_diff_through_the_handle() {
+        let raw = "diff --git a/f.rs b/f.rs\n--- a/f.rs\n+++ b/f.rs\n@@ -1 +1 @@\n-old\n+new\n";
+        let mut file = parse_diff(raw).remove(0);
+        file.hunks.clear();
+        file.compacted = true;
+        let fake =
+            std::sync::Arc::new(er_git::FakeGit::default().with_diff_raw_file(Ok(raw.to_string())));
+
+        expand_compacted_file(&mut file, &*fake, "/repo", "branch", "main", None).unwrap();
+
+        assert_eq!(file.hunks.len(), 1);
+        assert!(!file.compacted);
+        assert_eq!(
+            fake.calls(),
+            vec![
+                "diff_raw_file(mode=\"branch\", base=\"main\", repo_root=\"/repo\", \
+                 path=\"f.rs\", context_lines=None, head_ref=None)"
+                    .to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn refetch_file_with_context_passes_the_context_to_the_handle() {
+        let raw = "diff --git a/f.rs b/f.rs\n--- a/f.rs\n+++ b/f.rs\n@@ -1 +1 @@\n-old\n+new\n";
+        let mut file = parse_diff(raw).remove(0);
+        let fake =
+            std::sync::Arc::new(er_git::FakeGit::default().with_diff_raw_file(Ok(raw.to_string())));
+
+        refetch_file_with_context(&mut file, &*fake, "/repo", "branch", "main", 40, None).unwrap();
+
+        assert_eq!(file.hunks.len(), 1);
+        assert!(
+            fake.calls()[0].contains("context_lines=Some(40)"),
+            "{:?}",
+            fake.calls()
         );
     }
 }

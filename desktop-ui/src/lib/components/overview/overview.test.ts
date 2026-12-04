@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AppSnapshot, FlatFinding, OtherBucketSnapshot } from "$lib/types";
+import type { PageView, FlatFinding, OtherBucketView } from "$lib/pageTypes";
 import { canPromote, confidenceWord, lensCaption, overviewFindingsView, promoteBody } from "./findingsList";
 import { emptyBucketCopy } from "./emptyBucket";
 
@@ -86,7 +86,7 @@ describe("finding row", () => {
   });
 });
 
-const other: OtherBucketSnapshot = {
+const other: OtherBucketView = {
   view: "pr",
   has_triage: true,
   has_review: true,
@@ -96,10 +96,10 @@ const other: OtherBucketSnapshot = {
   same_diff: false,
 };
 
-function bucket(over: Partial<AppSnapshot> = {}): Pick<AppSnapshot, "mode" | "ai" | "tour" | "other_bucket"> {
+function bucket(over: Partial<PageView> = {}): Pick<PageView, "mode" | "ai" | "tour" | "other_bucket"> {
   return {
     mode: "branch",
-    ai: { triage: null, has_review_json: false, summary_markdown: null, findings: [] } as unknown as AppSnapshot["ai"],
+    ai: { triage: null, has_review_json: false, summary_markdown: null, findings: [] } as unknown as PageView["ai"],
     tour: undefined,
     other_bucket: other,
     ...over,
@@ -131,7 +131,7 @@ describe("emptyBucketCopy", () => {
 
   it("is absent once this view has a triage or a review", () => {
     const withTriage = bucket();
-    withTriage.ai = { ...withTriage.ai, triage: {} as AppSnapshot["ai"]["triage"] };
+    withTriage.ai = { ...withTriage.ai, triage: {} as PageView["ai"]["triage"] };
     expect(emptyBucketCopy(withTriage)).toBeNull();
     const withReview = bucket();
     withReview.ai = { ...withReview.ai, has_review_json: true };
@@ -163,17 +163,12 @@ describe("emptyBucketCopy", () => {
 const read = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), name), "utf8");
 
 describe("overview writes", () => {
-  const PAINT_GUARD = "if (!app.canPaintOptimistic()) return app.explainPaintBlocked(";
-
-  it("guards promote and resolve before painting, and keeps Promote behind the modal", () => {
+  it("keeps Promote behind the modal", () => {
     const src = read("OverviewFindings.svelte");
     const promoteFn = src.slice(src.indexOf("function submitPromote"), src.indexOf("</script>"));
-    expect(promoteFn.indexOf(PAINT_GUARD)).toBeGreaterThan(-1);
     expect(promoteFn.indexOf('void app.cmd("promote_finding_to_comment"')).toBeLessThan(promoteFn.indexOf("promoting = null;"));
     expect(src).toContain("<PromoteModal");
     expect(src).not.toContain('onclick={() => void app.cmd("promote_finding_to_comment"');
-    const resolveFn = src.slice(src.indexOf("function toggleResolved"), src.indexOf("let promoting"));
-    expect(resolveFn).toContain(PAINT_GUARD);
   });
 
   it("keeps the comment draft when posting fails", () => {
@@ -191,7 +186,7 @@ describe("overview writes", () => {
     expect(setMode).toBeGreaterThan(-1);
     expect(fn).not.toContain('reviewPage.show("tour")');
     expect(fn.indexOf('if (!reviewPage.available("tour")) return;')).toBeGreaterThan(-1);
-    expect(fn.indexOf('app.snapshot?.mode !== "tour") return;')).toBeGreaterThan(setMode);
+    expect(fn.indexOf('pageView.current?.mode !== "tour") return;')).toBeGreaterThan(setMode);
     expect(fn.indexOf("await diffNav.scrollToFile(first)")).toBeGreaterThan(setMode);
     const row = src.slice(src.indexOf('data-testid="overview-tour-row"'));
     expect(row.slice(0, row.indexOf("onclick"))).toContain("disabled={!tourAvailable}");

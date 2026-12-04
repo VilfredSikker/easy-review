@@ -6,8 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { syncSkills, SKILL_DIRS, OUT_ROOT } = require("../scripts/sync-skills.js");
 
-// Repo checkout only — `crates/` is not part of the published package.
-const EXPORT_RS = path.join(__dirname, "..", "..", "..", "crates", "er-engine", "src", "export.rs");
+const EXPORT_RS = path.join(__dirname, "..", "..", "..", "crates", "er-engine", "src", "review_export.rs");
 
 describe("sync-skills", () => {
   it("copies all ER skills with inlined shared docs", () => {
@@ -29,8 +28,6 @@ describe("sync-skills", () => {
     }
   });
 
-  // The handling rules live in the skill and in the markdown export preamble.
-  // An agent may read either one, so the two must not drift.
   it("keeps er-respond handling rules identical to the export preamble", (t) => {
     if (!fs.existsSync(EXPORT_RS)) {
       t.skip("crates/ not present (published package)");
@@ -39,10 +36,49 @@ describe("sync-skills", () => {
     syncSkills();
     const rust = fs.readFileSync(EXPORT_RS, "utf8");
     const literal = rust.match(/pub const HANDLING_RULES: &str = "\\\n([\s\S]*?)\n";/);
-    assert.ok(literal, "HANDLING_RULES literal not found in export.rs");
+    assert.ok(literal, "HANDLING_RULES literal not found in review_export.rs");
     const skill = fs.readFileSync(path.join(OUT_ROOT, "er-respond", "SKILL.md"), "utf8");
     for (const line of literal[1].split("\n").filter((l) => l.trim())) {
       assert.ok(skill.includes(line), `er-respond is missing export rule: ${line}`);
     }
+  });
+});
+
+const PKG_ROOT = path.join(__dirname, "..");
+const OLD_PATHS = [
+  /(Application Support|\.local\/share)\/easy-review\/(?!v1\/)/,
+  /\.config\/er\//,
+  /Application Support\/er\//,
+];
+
+function skillFiles() {
+  const files = [];
+  for (const root of ["source", "skills"]) {
+    for (const name of SKILL_DIRS) {
+      files.push(path.join(PKG_ROOT, root, name, "SKILL.md"));
+    }
+  }
+  const shared = path.join(PKG_ROOT, "source", "_shared");
+  for (const name of fs.readdirSync(shared)) {
+    files.push(path.join(shared, name));
+  }
+  return files;
+}
+
+describe("storage path", () => {
+  it("names no pre-1.0 storage path in a skill's source or built copy", () => {
+    for (const file of skillFiles()) {
+      const text = fs.readFileSync(file, "utf8");
+      for (const old of OLD_PATHS) {
+        const hit = text.match(old);
+        assert.equal(hit, null, `${path.relative(PKG_ROOT, file)} names an old path: ${hit && hit[0]}`);
+      }
+    }
+  });
+
+  it("names the v1 storage path where the skills say where PR storage is", () => {
+    const shared = fs.readFileSync(path.join(PKG_ROOT, "source", "_shared", "PREREQUISITES.md"), "utf8");
+    assert.ok(shared.includes("Application Support/easy-review/v1/"), "macOS path is not v1");
+    assert.ok(shared.includes(".local/share/easy-review/v1/"), "Linux path is not v1");
   });
 });

@@ -1,4 +1,4 @@
-import type { AppSnapshot, FileSnapshot } from './types';
+import type { PageView, FileView } from './pageTypes';
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg']);
 
@@ -10,11 +10,11 @@ export function isImagePath(path: string): boolean {
 }
 
 /** The backend sets `preview_key` only when it can serve the image. */
-export function imagePreviewKey(file: FileSnapshot): string | null {
+export function imagePreviewKey(file: FileView): string | null {
   return file.preview_key && isImagePath(file.path) ? file.preview_key : null;
 }
 
-export function isImagePreview(file: FileSnapshot): boolean {
+export function isImagePreview(file: FileView): boolean {
   return imagePreviewKey(file) !== null;
 }
 
@@ -52,7 +52,7 @@ export class ImagePreviewCache {
   constructor(private loader: ImagePreviewLoader, private byteBudget = CACHE_BYTE_BUDGET) {}
 
   /** Drop everything once no review is open, as the document cache does. */
-  sync(snap: AppSnapshot | null): void {
+  sync(snap: PageView | null): void {
     if (snap && snap.tabs.length > 0) return;
     this.results.clear();
     this.pending.clear();
@@ -60,11 +60,11 @@ export class ImagePreviewCache {
     this.generation++;
   }
 
-  requestKey(snap: AppSnapshot, file: FileSnapshot): string {
+  requestKey(snap: PageView, file: FileView): string {
     return JSON.stringify([snap.preview_context_key ?? '', file.path, file.preview_key ?? '']);
   }
 
-  load(snap: AppSnapshot, file: FileSnapshot, retry = false): Promise<ImagePreviewState | null> {
+  load(snap: PageView, file: FileView, retry = false): Promise<ImagePreviewState | null> {
     const previewKey = file.preview_key;
     const context = snap.preview_context_key;
     if (!previewKey || !context) return Promise.resolve(null);
@@ -127,7 +127,7 @@ export interface ImagePane { label: string; src: string; note: string }
 /** The panes a ready image shows, Before then After. */
 export function imagePanes(
   { before, after }: Extract<ImagePreviewState, { status: 'ready' }>,
-  status: FileSnapshot['status'],
+  status: FileView['status'],
 ): ImagePane[] {
   if (before && after) return [{ label: 'Before', src: before, note: '' }, { label: 'After', src: after, note: '' }];
   if (before) return [{ label: 'Deleted', src: before, note: '' }];

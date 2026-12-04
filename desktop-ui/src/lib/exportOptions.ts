@@ -1,11 +1,11 @@
-import type { AiSnapshot, AppSnapshot, TabSummary } from "./types";
+import { asErError } from "./protocol/client";
+import type { Ai, PageView, TabSummary } from "./pageTypes";
 
 /**
- * The one TS mirror of the desktop `ExportOpts` in
- * `crates/er-desktop/src/export.rs` (camelCase over IPC): the engine's options
- * plus per-category exclusions. The `include*Ids` arrays are the engine's
- * allow-lists (undefined exports the whole category); the `exclude*Ids` arrays
- * drop single items and leave everything else alone.
+ * The Export page's whole choice, sent as er-protocol's `ExportOptions`: the
+ * engine's options plus per-category exclusions. The `include*Ids` arrays are
+ * the engine's allow-lists (undefined exports the whole category); the
+ * `exclude*Ids` arrays drop single items and leave everything else alone.
  */
 export type ExportOpts = {
   includeComments: boolean;
@@ -90,7 +90,7 @@ function oneLine(text: string): string {
  * why exclusions, never allow-lists, go over IPC, and why the item count comes
  * from the rendered markdown.
  */
-export function collectExportItems(ai: AiSnapshot | null | undefined): ExportItems {
+export function collectExportItems(ai: Ai | null | undefined): ExportItems {
   const threads = ai?.threads ?? [];
   const thread = (kind: "comment" | "question" | "note") =>
     threads
@@ -135,8 +135,8 @@ export function buildExportOpts(prefs: ExportPrefs, items: ExportItems, excluded
   };
 }
 
-// Item headings and UI annotation pins as `render_markdown` writes them in
-// `crates/er-engine/src/export.rs`. Item bodies are blockquoted and titles are
+// Item headings and UI annotation pins as `render` writes them in
+// `crates/er-engine/src/review_export.rs`. Item bodies are blockquoted and titles are
 // bold, so neither can start a line that matches.
 const ITEM_HEADING = /^### .* — (Question|Note|Comment|AI finding) \(/;
 const ANNOTATION_PIN = /^- \*\*Pin #\d+\*\*/;
@@ -157,11 +157,16 @@ export function countExportedItems(md: string): number {
 
 /** Item ids are only unique within one review, so exclusions are kept per tab.
  *  `idx` is not identity: closing a tab compacts the indices. */
-export function exportTabKey(snapshot: AppSnapshot | null | undefined): string {
+export function exportTabKey(snapshot: PageView | null | undefined): string {
   const tab: TabSummary | undefined =
     snapshot?.tabs.find((t) => t.is_active) ?? snapshot?.tabs.find((t) => t.idx === snapshot.active_tab);
   if (!tab) return "";
   return JSON.stringify([tab.repo_root, tab.remote, tab.kind, tab.pr_number == null ? tab.branch : null, tab.pr_number]);
+}
+
+/** What a failed export says. The backend rejects with an `ErError`. */
+export function exportFailedText(e: unknown): string {
+  return `Export failed: ${asErError(e).message}`;
 }
 
 export function markdownLineCount(md: string): number {

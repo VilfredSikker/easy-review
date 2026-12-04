@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FlatFinding, ThreadSnapshot } from "$lib/types";
+import type { FlatFinding, ThreadView } from "$lib/pageTypes";
 import { DEFAULT_COMMENT_VISIBILITY } from "$lib/commentVisibility";
 import {
   arbiterSummary,
@@ -23,8 +23,8 @@ import {
   threadExcerpt,
   COMMENTS_KIND_KEY,
 } from "./commentsPanel";
-import { groupRiskRows, riskRows, tierCounts, tierHeading, unreviewedHigh } from "./risksPanel";
-import { migrateLegacyStoredTab, migrateRightPanelTab, isSecondaryTab } from "./rightPanelTabs";
+import { groupRiskRows, riskRows, tierCounts, tierHeading, unreviewedHigh } from "$lib/risksPanel";
+import { migrateLegacyStoredTab, migrateRightPanelTab, isSecondaryTab } from "$lib/rightPanelTabs";
 
 function finding(over: Partial<FlatFinding>): FlatFinding {
   return {
@@ -49,14 +49,13 @@ function finding(over: Partial<FlatFinding>): FlatFinding {
   };
 }
 
-function thread(over: Partial<ThreadSnapshot>): ThreadSnapshot {
+function thread(over: Partial<ThreadView>): ThreadView {
   return {
     id: "t",
     kind: "comment",
     file: "src/a.ts",
     line: 1,
     source: "local",
-    synced: false,
     stale: false,
     resolved: false,
     root: { id: "r", author: "ann", kind: "human", timestamp: "", body_markdown: "hi" },

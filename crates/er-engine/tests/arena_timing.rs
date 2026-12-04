@@ -22,13 +22,11 @@
 )]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use er_engine::arena::{
-    load_run, start_arena_run, ArenaPaths, ArenaRegistry, ArenaRunInputs, ArenaScope,
+    load_run, start_arena_run, ArenaPaths, ArenaRunControls, ArenaRunInputs, ArenaScope,
     ArenaStartParams, ReviewerRef, RunStatus,
 };
 use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
@@ -61,9 +59,9 @@ fn write_fake_provider(dir: &Path) -> PathBuf {
         .canonicalize()
         .expect("arena fixtures are present");
     let script = dir.join("fake-provider.sh");
-    fs::write(
+    er_engine::test_support::write_executable_script(
         &script,
-        format!(
+        &format!(
             r#"#!/bin/sh
 # Phase 0 fake provider: sleep, then echo the fixture for this round.
 case "$*" in
@@ -78,11 +76,6 @@ esac
         ),
     )
     .expect("write fake provider");
-    let mut perms = fs::metadata(&script)
-        .expect("stat fake provider")
-        .permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&script, perms).expect("chmod fake provider");
     script
 }
 
@@ -123,7 +116,7 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
 
     let script = write_fake_provider(tmp);
     let config = config_with_provider(&script);
-    let registry = Arc::new(ArenaRegistry::new(Arc::new(|| {})));
+    let controls = ArenaRunControls::default();
     let er_dir_str = er_dir.to_string_lossy().to_string();
 
     let params = ArenaStartParams {
@@ -141,7 +134,7 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
     eprintln!("--- arena {label}: {reviewers} reviewers, rounds={rounds:?} ---");
     let started = Instant::now();
     let run_id = start_arena_run(
-        Arc::clone(&registry),
+        &controls,
         config,
         ArenaRunInputs {
             repo_root: repo_root.to_string_lossy().to_string(),
@@ -152,6 +145,7 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
             reviewed_ref_note: None,
         },
         params,
+        None,
     )
     .expect("arena starts");
 
@@ -184,7 +178,9 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
 /// still serialise its three reviewers.
 #[test]
 fn arena_wall_clock_tracks_round_count_not_the_cap() {
-    // Must be set before anything calls into agent_timing.
+    // Process-wide on purpose: provider runs read the flag from their own
+    // threads and `agent_timing::enabled` caches it once per process. This
+    // binary holds one test, so nothing else reads it.
     std::env::set_var("ER_AGENT_TIMING", "1");
     let tmp = tempfile::tempdir().expect("tempdir");
 
@@ -194,7 +190,7 @@ fn arena_wall_clock_tracks_round_count_not_the_cap() {
     // slot, so this round costs two reviewer latencies instead of one.
     let above_cap = run_arena("above-cap", REVIEWERS + 2, Some(1), tmp.path());
 
-    er_engine::agent_timing::emit_slot_summary("arena_harness");
+    er_agent::agent_timing::emit_slot_summary("arena_harness");
 
     let per_round = Duration::from_secs(REVIEWER_SECS);
     println!(
@@ -218,10 +214,12 @@ fn arena_wall_clock_tracks_round_count_not_the_cap() {
         "adding a round should cost wall-clock: one={one_round:?} two={two_rounds:?}"
     );
     // Above the cap the surplus queues for a slot, so the same single round
-    // now costs about two reviewer latencies. This is the only case where the
-    // cap, rather than the round count, sets the round's duration.
+    // now costs about two reviewer latencies. Bound it against the fixed
+    // reviewer latency directly: `one_round` carries startup jitter, and a
+    // slow first run can eat the old margin. A single wave costs about one
+    // reviewer latency; a second wave cannot fit under one and a half.
     assert!(
-        above_cap > one_round + per_round / 2,
+        above_cap > per_round + per_round / 2,
         "with {} reviewers over a cap of 3 the round should need a second wave: \
          one_round={one_round:?} above_cap={above_cap:?}",
         REVIEWERS + 2

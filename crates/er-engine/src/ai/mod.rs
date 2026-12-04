@@ -1,6 +1,7 @@
-pub mod browser_annotations;
-pub mod browser_prompt;
+pub mod annotation_cleanup;
+pub mod annotation_store;
 pub mod change_facts;
+pub mod checklist_store;
 pub mod comments;
 pub mod diagrams;
 pub mod experts;
@@ -8,32 +9,51 @@ pub mod finding_cleanup;
 pub mod finding_responses;
 pub mod flow_providers;
 mod loader;
+pub mod mtime;
+mod overlay_files;
+pub mod panel_run;
 pub mod prepared_diff;
 pub mod professor;
+pub mod projection;
+pub mod promote;
+pub mod promotions;
 pub mod prompts;
 mod relocate;
 mod review;
+pub mod review_cleanup;
 pub mod review_flow;
 pub mod review_md;
-pub mod scoped_merge;
+pub mod scoped_overlay;
+pub mod tab_ai;
+pub mod tab_refresh;
 pub mod triage;
+pub mod ui_annotations;
+pub mod validation;
+pub mod workflow_record;
 
-pub mod accepted_provenance;
+pub mod accepted_findings;
 pub mod arbiter;
 pub mod identity;
 pub use arbiter::*;
-pub use browser_annotations::*;
 pub use comments::*;
 pub use diagrams::*;
 pub use experts::*;
 pub use finding_cleanup::*;
 pub use finding_responses::*;
 pub use identity::*;
-#[cfg(feature = "ui")]
-pub(crate) use loader::read_sidecar;
 pub use loader::*;
+pub use mtime::er_mtimes;
+pub use panel_run::PanelRun;
 pub use professor::*;
+pub use projection::*;
+pub use promotions::{finding_promotions_path, load_finding_promotions, save_finding_promotions};
 pub use relocate::*;
 pub use review::*;
-pub use scoped_merge::*;
+pub use scoped_overlay::*;
 pub use triage::*;
+pub use ui_annotations::*;
+pub use validation::*;
+pub use workflow_record::{
+    StageKind, StageRecord, StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome,
+    WorkflowRecord,
+};

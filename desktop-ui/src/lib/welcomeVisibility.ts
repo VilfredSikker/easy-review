@@ -1,4 +1,4 @@
-import type { MainViewMode } from "$lib/stores/app.svelte";
+import type { MainViewMode } from "$lib/viewMode";
 
 export interface WelcomeInputs {
   /** The snapshot has no repo, no diff and no saved projects. */

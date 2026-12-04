@@ -1,4 +1,4 @@
-import type { MainViewMode } from "./stores/app.svelte";
+import type { MainViewMode } from "$lib/viewMode";
 
 /**
  * Where leaving the Inbox lands: the main view it was opened from, so Esc or a

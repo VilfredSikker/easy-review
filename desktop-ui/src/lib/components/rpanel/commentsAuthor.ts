@@ -1,4 +1,4 @@
-import type { ThreadSnapshot } from "$lib/types";
+import type { ThreadView } from "$lib/pageTypes";
 import { sameAuthor } from "$lib/reviewerComments";
 
 /**
@@ -7,7 +7,7 @@ import { sameAuthor } from "$lib/reviewerComments";
  * thread its inline entries came from. Questions and notes never left the
  * machine, and an AI reply is not the reviewer's, so neither matches.
  */
-export function threadsByAuthor<T extends Pick<ThreadSnapshot, "kind" | "root" | "replies">>(
+export function threadsByAuthor<T extends Pick<ThreadView, "kind" | "root" | "replies">>(
   threads: readonly T[],
   author: string | null,
 ): T[] {

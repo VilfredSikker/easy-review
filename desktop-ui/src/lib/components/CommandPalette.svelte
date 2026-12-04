@@ -1,8 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { exportReviewToFile } from "$lib/stores/quickExport";
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { showDiagrams } from "$lib/components/overview/overviewNav";
   import { arena } from "$lib/stores/arena.svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
@@ -10,7 +12,7 @@
   import { openAiReviewFilesModal } from "$lib/components/AiReviewFilesModal.svelte";
   import { openProfessorFocusModal } from "$lib/components/ProfessorFocusModal.svelte";
   import ReviewerPickerList from "$lib/components/ReviewerPickerList.svelte";
-  import type { AiModelInfo, AiProviderInfo, AppSnapshot } from "$lib/types";
+  import type { AiModelInfo, AiProviderInfo, PageView } from "$lib/pageTypes";
   import type { ReviewScope } from "$lib/reviewScope";
   import {
     effortChoicesForModel,
@@ -44,7 +46,7 @@
   let flashId = $state<string | null>(null);
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
 
   function cancelFlash() {
     if (flashTimer !== null) clearTimeout(flashTimer);
@@ -93,7 +95,7 @@
     const validateAvailable = hasReviewJson || eligibleCommentCount > 0;
     const tourAvailable = snapshot?.tour?.available ?? false;
     const runningCommands = (snapshot?.agent_commands ?? []).filter((c) => c.status === "running");
-    const activeAiLabel = snapshot?.active_ai_label ?? "";
+    const activeAiLabel = sessionResource.activeAiLabel;
     const validateHint = validateDescription({
       inScope: !!reviewScope,
       scopeDescription,
@@ -195,7 +197,7 @@
         description: "Export current diff context to clipboard",
         group: "AI" as const,
         kbd: "c",
-        run: () => { void dismissAndRun(() => app.cmd("export_to_agent")); },
+        run: () => { void dismissAndRun(exportReviewToFile); },
       },
       {
         id: "ai-provider-model",
@@ -212,7 +214,7 @@
   function buildReviewFlowItems(
     items: CommandItem[],
     reviewScope: ReviewScope | null,
-    flowSnapshot: AppSnapshot | null,
+    flowSnapshot: PageView | null,
   ): CommandItem[] {
     const flow = flowSnapshot?.review_flow;
     const controls = reviewFlowControls(flow);
@@ -234,10 +236,10 @@
   }
 
   function reviewFlowAction(
-    flow: AppSnapshot["review_flow"],
+    flow: PageView["review_flow"],
     controls: ReturnType<typeof reviewFlowControls>,
     reviewScope: ReviewScope | null,
-    flowSnapshot: AppSnapshot | null,
+    flowSnapshot: PageView | null,
   ): CommandItem {
     let label = "Review";
     if (controls.confirm) label = "Confirm Deep review";
@@ -265,7 +267,7 @@
     };
   }
 
-  function declineReviewFlowItem(flowSnapshot: AppSnapshot | null): CommandItem {
+  function declineReviewFlowItem(flowSnapshot: PageView | null): CommandItem {
     return {
       id: "ai-review-flow-decline",
       label: "Decline Deep review",
@@ -300,8 +302,15 @@
   }
 
   // ── Provider / model / effort nested picker ──────────────────────────────
+  /** Saves the pick as the default; a refused one shows why. */
+  function pickAi(providerId: string, modelId: string | null, effort?: string): Promise<void> {
+    return sessionResource
+      .setAiSelection(providerId, modelId, effort)
+      .catch((e) => app.showToast("error", `set_ai_selection: ${e}`));
+  }
+
   function providerItems(): CommandItem[] {
-    const currentEffort = snapshot?.active_ai_effort ?? null;
+    const currentEffort = sessionResource.activeAiEffort;
     return aiProviders.map((p) => ({
       id: `provider-${p.id}`,
       label: p.label,
@@ -309,9 +318,7 @@
       group: "AI" as const,
       run: () => {
         if (p.models.length === 0) {
-          void dismissAndRun(() =>
-            app.cmd("set_ai_selection", { providerId: p.id, modelId: null, persist: true }),
-          );
+          void dismissAndRun(() => pickAi(p.id, null));
         }
       },
       submenuItems: p.models.length > 0
@@ -333,9 +340,7 @@
       group: "AI" as const,
       run: () => {
         if (choices.length === 0) {
-          void dismissAndRun(() =>
-            app.cmd("set_ai_selection", { providerId, modelId: m.id, persist: true }),
-          );
+          void dismissAndRun(() => pickAi(providerId, m.id));
         }
       },
       submenuItems: choices.length > 0
@@ -345,14 +350,7 @@
             description: choice.selected ? "currently selected" : "",
             group: "AI" as const,
             run: () => {
-              void dismissAndRun(() =>
-                app.cmd("set_ai_selection", {
-                  providerId,
-                  modelId: m.id,
-                  effort: choice.id,
-                  persist: true,
-                }),
-              );
+              void dismissAndRun(() => pickAi(providerId, m.id, choice.id));
             },
           }))
         : undefined,
@@ -361,7 +359,7 @@
 
   async function openProviderPicker() {
     try {
-      const list = await invoke<AiProviderInfo[]>("list_ai_providers");
+      const list = await sessionResource.providers();
       aiProviders = list;
       if (list.length === 0) {
         app.showToast("error", "No [ai_hub] providers configured — add one in Settings → AI Hub");
@@ -401,7 +399,7 @@
   // ── Root menu containers ──────────────────────────────────────────────────
   function buildItems(): CommandItem[] {
     const reviewScope = reviewScopeFromMode(snapshot?.mode);
-    const activeAiLabel = snapshot?.active_ai_label ?? "";
+    const activeAiLabel = sessionResource.activeAiLabel;
     const aiDescription = reviewScope
       ? "Reviews, triage, Professor, model"
       : "Model picker available; reviews need a diff view";

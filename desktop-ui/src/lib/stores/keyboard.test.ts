@@ -33,17 +33,45 @@ mock.module("@tauri-apps/api/core", () => ({
 mock.module("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ close: log("window.close") }),
 }));
+const baseSnapshot = {
+  active_tab: 1,
+  tabs: [{}, {}],
+  selected_file: 0,
+  files: [
+    { path: "a.ts", source_index: 0, reviewed: false, hunks: [] },
+    { path: "b.ts", source_index: 1, reviewed: true, hunks: [] },
+  ],
+};
+// a.ts, b.ts and c.ts at the root, lib/x.ts under a folder the tests collapse.
+const collapsedFiles = ["a.ts", "b.ts", "c.ts", "lib/x.ts"].map((path, source_index) => ({
+  path,
+  source_index,
+  reviewed: false,
+}));
+let snapshot = baseSnapshot;
+mock.module("./pageView.svelte", () => ({
+  pageView: {
+    get current() {
+      return snapshot;
+    },
+    overlay: () => {},
+    readTabs: () => {},
+  },
+}));
+// The tab strip: the second of two tabs is active.
+mock.module("./tabsResource.svelte", () => ({
+  tabsResource: {
+    tabs: [
+      { idx: 0, is_active: false },
+      { idx: 1, is_active: true },
+    ],
+    active: 1,
+    activeKey: null,
+  },
+}));
 mock.module("./app.svelte", () => ({
   app: {
-    snapshot: {
-      active_tab: 1,
-      tabs: [{}, {}],
-      selected_file: 0,
-      files: [
-        { path: "a.ts", source_index: 0, reviewed: false },
-        { path: "b.ts", source_index: 1, reviewed: true },
-      ],
-    },
+    routeCmds: () => {},
     cmd: (name: string, args?: Record<string, unknown>) => {
       const arg =
         args && "idx" in args ? `:${String(args.idx)}` : args && "path" in args ? `:${String(args.path)}` : "";
@@ -113,8 +141,9 @@ mock.module("./commandPalette.svelte", () => ({
     },
   },
 }));
+const collapsed = new Set<string>();
 mock.module("$lib/stores/fileTreeCollapse.svelte", () => ({
-  fileTreeCollapse: { collapsed: new Set<string>() },
+  fileTreeCollapse: { collapsed },
 }));
 // Spied, not module-mocked: bun keeps a module mock for the whole run, which
 // left diffNav.test.ts holding this stub. Spies are restored in afterAll.
@@ -127,7 +156,8 @@ spyOn(diffNav, "scrollToNextPillar").mockImplementation(() => {
   return true;
 });
 // The Tour has drawn only a.ts, so j there stays put where the tree would move on.
-spyOn(diffNav, "drawnFilePaths").mockImplementation(() => ["a.ts"]);
+let drawnPaths = ["a.ts"];
+spyOn(diffNav, "drawnFilePaths").mockImplementation(() => drawnPaths);
 spyOn(diffNav, "visibleFilePath").mockImplementation(() => visiblePath);
 mock.module("$lib/stores/rightRail.svelte", () => ({ rightRail: { toggle: log("rightRail.toggle") } }));
 mock.module("./reviewPage.svelte", () => ({
@@ -182,7 +212,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { initKeyboard } = await import("./keyboard");
+const { initKeyboard, fileStep } = await import("./keyboard");
 initKeyboard();
 
 interface KeyInit {
@@ -226,6 +256,9 @@ function press(init: KeyInit): { calls: string[]; prevented: boolean } {
 beforeEach(() => {
   for (const k of Object.keys(state) as (keyof typeof state)[]) state[k] = false;
   visiblePath = null;
+  collapsed.clear();
+  drawnPaths = ["a.ts"];
+  snapshot = baseSnapshot;
 });
 
 describe("Escape precedence", () => {
@@ -434,5 +467,21 @@ describe("bare keys", () => {
     expect(press({ key: "d" }).calls).toEqual([]);
     state.modalOpen = false;
     expect(press({ key: "d", altKey: true }).calls).toEqual([]);
+  });
+});
+
+describe("fileStep", () => {
+  const asFiles = collapsedFiles as unknown as Parameters<typeof fileStep>[0]["files"];
+  const underCollapsed = { selected_file: 3, files: asFiles };
+  const order = ["a.ts", "b.ts", "c.ts"];
+  const step = (dir: 1 | -1, o: string[] = order, snap = underCollapsed) => fileStep(snap, o, dir)?.path ?? null;
+
+  it("snaps a selection the order does not hold to the order's first file", () => {
+    expect([step(1), step(-1)]).toEqual(["a.ts", "a.ts"]);
+  });
+
+  it("skips a Tour path the view lacks", () => {
+    const onA = { selected_file: 0, files: asFiles };
+    expect(step(1, ["a.ts", "gone.ts"], onA)).toBe("a.ts");
   });
 });

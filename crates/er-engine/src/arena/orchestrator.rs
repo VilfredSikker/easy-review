@@ -1,14 +1,12 @@
-use super::adapter::{is_cancelled_error, resolve_provider_command, run_provider_json};
 use super::agents::agent_meta;
+use super::control::{new_run_id, start_arena_supervisor, ArenaRunControl, ArenaRunControls};
 use super::merge::findings_from_round1;
 use super::model::*;
-use super::registry::{new_run_id, ArenaRegistry, ArenaRunHandle};
+use super::progress::ProgressEvent;
 use super::storage::{
-    append_progress_event, load_run, save_arbiter_output, save_diff_patch, save_round_output,
-    save_run, ArenaPaths, ProgressEvent,
+    load_run, save_arbiter_output, save_diff_patch, save_round_output, save_run, ArenaPaths,
 };
 use super::voting::{apply_round3_verdicts, record_arbiter_ballots, severity_from_cross_check};
-use crate::agent_slots::Workload;
 use crate::ai::compute_diff_hash;
 use crate::ai::flow_providers::FlowProvider;
 use crate::ai::prompts::{
@@ -20,7 +18,6 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::json;
 use std::path::Path;
-use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -328,7 +325,7 @@ pub fn estimate_cost_usd(
 }
 
 /// Diff size + cost/latency preview for launcher UI (same diff path as [`start_arena_run`]).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ArenaDiffPreview {
     pub diff_bytes: usize,
     pub cost_usd: f32,
@@ -362,7 +359,7 @@ pub fn estimate_latency_sec(
     sec.max(5)
 }
 
-/// Cost/latency preview from an already-resolved raw diff (see [`TabState::raw_diff_for_arena`]).
+/// Cost/latency preview from an already-resolved raw diff.
 pub fn build_arena_diff_preview(
     config: &ErConfig,
     raw_diff: &str,
@@ -394,7 +391,7 @@ pub fn reconcile_stale_runs(er_dir: &Path) -> Result<()> {
 
 /// Recover only this entered bucket. Registry membership owns the writer even
 /// after its status turns terminal, until the supervisor releases its entry.
-pub(crate) fn reconcile_stale_runs_excluding(
+pub fn reconcile_stale_runs_excluding(
     er_dir: &Path,
     is_registered: impl Fn(&str) -> bool,
 ) -> Result<()> {
@@ -428,27 +425,35 @@ pub struct ArenaRunInputs {
 }
 
 pub fn start_arena_run(
-    registry: Arc<ArenaRegistry>,
+    controls: &ArenaRunControls,
     config: ErConfig,
     inputs: ArenaRunInputs,
     params: ArenaStartParams,
+    workflow: Option<crate::ai::workflow_record::ArenaWorkflow>,
 ) -> Result<String> {
     let run_kind = if params.agent_kind.is_some() {
         ArenaRunKind::Agent
     } else {
         ArenaRunKind::Models
     };
-    start_arena_run_with_kind(registry, config, inputs, params, run_kind)
+    start_arena_run_with_kind(controls, config, inputs, params, run_kind, workflow)
 }
 
 /// Flow ownership is written with the first run record, before the supervisor starts.
-pub(crate) fn start_review_flow_run(
-    registry: Arc<ArenaRegistry>,
+pub fn start_review_flow_run(
+    controls: &ArenaRunControls,
     config: ErConfig,
     inputs: ArenaRunInputs,
     params: ArenaStartParams,
 ) -> Result<String> {
-    start_arena_run_with_kind(registry, config, inputs, params, ArenaRunKind::ReviewFlow)
+    start_arena_run_with_kind(
+        controls,
+        config,
+        inputs,
+        params,
+        ArenaRunKind::ReviewFlow,
+        None,
+    )
 }
 
 /// Put the base branch's `REVIEW.md` text in the run directory for the prompts
@@ -458,16 +463,17 @@ fn store_review_md(paths: &ArenaPaths, repo_root: &str, base_branch: &str, raw_d
         repo_root: repo_root.to_string(),
         base_ref: base_branch.to_string(),
     };
-    let text = crate::ai::review_md::collect(&source, raw_diff);
+    let text = crate::ai::review_md::collect(&crate::ports::Ports::cli(), &source, raw_diff);
     let _ = crate::ai::review_md::write_review_md(&paths.root.to_string_lossy(), text.as_deref());
 }
 
 fn start_arena_run_with_kind(
-    registry: Arc<ArenaRegistry>,
+    controls: &ArenaRunControls,
     config: ErConfig,
     inputs: ArenaRunInputs,
     params: ArenaStartParams,
     run_kind: ArenaRunKind,
+    workflow: Option<crate::ai::workflow_record::ArenaWorkflow>,
 ) -> Result<String> {
     let ArenaRunInputs {
         repo_root,
@@ -544,7 +550,7 @@ fn start_arena_run_with_kind(
         base_branch,
         scope: params.scope,
         diff_hash,
-        created_at: crate::app::chrono_now(),
+        created_at: er_core::clock::now_rfc3339(),
         completed_at: None,
         status: RunStatus::Queued,
         config: ArenaConfig {
@@ -568,63 +574,75 @@ fn start_arena_run_with_kind(
         },
     };
     save_run(&paths, &run)?;
+    if let Some(workflow) = workflow.as_ref() {
+        crate::ai::workflow_record::begin_arena_run(
+            &crate::store_registry::store(),
+            workflow,
+            &run_id,
+            rounds,
+        )?;
+    }
 
-    let cancel = Arc::new(AtomicBool::new(false));
-    let cancel_handle = Arc::clone(&cancel);
-    let children = Arc::new(Mutex::new(Vec::new()));
-    let children_handle = Arc::clone(&children);
-    let status = Arc::new(Mutex::new(RunStatus::Running { round: 1 }));
-    let status_handle = Arc::clone(&status);
-    let registry_thread = Arc::clone(&registry);
+    let control = controls.new_control(&run_id, &er_dir);
+    control.set_status(RunStatus::Running { round: 1 });
     let run_id_thread = run_id.clone();
     let paths_clone = paths.clone();
     let patch_path = paths.diff_patch().display().to_string();
+    let workflow_for_error = workflow.clone();
 
-    let join = thread::spawn(move || {
+    let started = start_arena_supervisor(controls, Arc::clone(&control), move |control| {
+        // The record must be closed by any way out of this thread, including a
+        // panic: a stage left `Running` by a dead supervisor is what a
+        // crash-resume record exists to prevent.
+        let _close_workflow =
+            CloseWorkflowOnExit::new(workflow.clone(), run_id_thread.clone(), paths_clone.clone());
         let ctx = SupervisorCtx {
-            registry: &registry_thread,
+            control,
             config: &config,
             repo_root: &repo_root,
+            er_dir: &er_dir,
             reviewed_ref_note: reviewed_ref_note.as_deref(),
             paths: &paths_clone,
-            cancel: &cancel,
-            children: &children,
-            status: &status,
         };
         let result = run_supervisor(&ctx, &patch_path, run_id_thread.clone(), reviewers);
         if let Err(e) = result {
-            if is_cancelled_error(&e) {
-                if let Ok(mut st) = status.lock() {
-                    *st = RunStatus::Cancelled;
-                }
+            if control.is_cancelled() {
+                control.set_status(RunStatus::Cancelled);
                 if let Ok(mut run) = load_run(&paths_clone) {
                     run.status = RunStatus::Cancelled;
-                    run.completed_at = Some(crate::app::chrono_now());
+                    run.completed_at = Some(er_core::clock::now_rfc3339());
                     let _ = save_run(&paths_clone, &run);
                 }
             } else {
                 crate::dev_log::arena_line(format!("run {} failed: {e:#}", run_id_thread));
-                if let Ok(mut st) = status.lock() {
-                    *st = RunStatus::Failed;
-                }
+                control.set_status(RunStatus::Failed);
                 if let Ok(mut run) = load_run(&paths_clone) {
                     run.status = RunStatus::Failed;
-                    run.completed_at = Some(crate::app::chrono_now());
+                    run.completed_at = Some(er_core::clock::now_rfc3339());
                     let _ = save_run(&paths_clone, &run);
                 }
             }
         }
-        registry_thread.release_run(&run_id_thread);
-        registry_thread.notify_progress();
     });
-
-    let handle = ArenaRunHandle {
-        cancel: cancel_handle,
-        children: children_handle,
-        status: status_handle,
-        join: Some(join),
-    };
-    registry.insert(run_id.clone(), handle);
+    if let Err(error) = started {
+        // The run record is already saved as Queued, and the closure that owns
+        // the workflow record was never run. A supervisor that never started
+        // must leave neither behind.
+        if let Ok(mut run) = load_run(&paths) {
+            run.status = RunStatus::Failed;
+            run.completed_at = Some(er_core::clock::now_rfc3339());
+            let _ = save_run(&paths, &run);
+        }
+        if let Some(workflow) = workflow_for_error.as_ref() {
+            let _ = crate::ai::workflow_record::end_arena_run(
+                &crate::store_registry::store(),
+                workflow,
+                &run_id,
+                crate::ai::WorkflowOutcome::Failed,
+            );
+        }
+        return Err(error).context("start the arena supervisor");
+    }
 
     Ok(run_id)
 }
@@ -665,15 +683,12 @@ pub struct SeededStartParams {
 ///
 /// Returns `None` when there are no expert findings to validate, so a caller
 /// offers the action only when it would do something.
-#[expect(
-    clippy::expect_used,
-    reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
-)]
 pub fn start_seeded_run(
-    registry: Arc<ArenaRegistry>,
+    controls: &ArenaRunControls,
     config: ErConfig,
     repo_root: String,
     params: SeededStartParams,
+    workflow: Option<crate::ai::workflow_record::ArenaWorkflow>,
 ) -> Result<Option<String>> {
     let strict_provenance = params.source_lenses.is_some();
     let findings = match params.source_lenses.as_deref() {
@@ -727,37 +742,39 @@ pub fn start_seeded_run(
         store_review_md(&paths, &repo_root, &params.base_branch, &params.raw_diff);
     }
     save_run(&paths, &run)?;
+    if let Some(workflow) = workflow.as_ref() {
+        crate::ai::workflow_record::begin_arena_run(
+            &crate::store_registry::store(),
+            workflow,
+            &run_id,
+            run.config.rounds,
+        )?;
+    }
 
-    let cancel = Arc::new(AtomicBool::new(false));
-    let cancel_handle = Arc::clone(&cancel);
-    let children = Arc::new(Mutex::new(Vec::new()));
-    let children_handle = Arc::clone(&children);
-    let status = Arc::new(Mutex::new(RunStatus::Running { round: 1 }));
-    let status_handle = Arc::clone(&status);
-    let registry_thread = Arc::clone(&registry);
+    let control = controls.new_control(&run_id, &params.er_dir);
+    control.set_status(RunStatus::Running { round: 1 });
     let run_id_thread = run_id.clone();
     let paths_clone = paths.clone();
     let er_dir = params.er_dir.clone();
     let diff_hash = params.diff_hash.clone();
     let reviewed_ref_note = params.reviewed_ref_note;
+    let workflow_for_error = workflow.clone();
 
-    let join = thread::spawn(move || {
+    let started = start_arena_supervisor(controls, Arc::clone(&control), move |control| {
+        let _close_workflow =
+            CloseWorkflowOnExit::new(workflow.clone(), run_id_thread.clone(), paths_clone.clone());
         let ctx = SupervisorCtx {
-            registry: &registry_thread,
+            control,
             config: &config,
             repo_root: &repo_root,
+            er_dir: &er_dir,
             reviewed_ref_note: reviewed_ref_note.as_deref(),
             paths: &paths_clone,
-            cancel: &cancel,
-            children: &children,
-            status: &status,
         };
         let mut run = match load_run(&paths_clone) {
             Ok(run) => run,
             Err(e) => {
                 crate::dev_log::arena_line(format!("seeded {run_id_thread}: load failed: {e:#}"));
-                registry_thread.release_run(&run_id_thread);
-                registry_thread.notify_progress();
                 return;
             }
         };
@@ -775,38 +792,38 @@ pub fn start_seeded_run(
                     crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
                 }
                 run.status = RunStatus::Complete;
-                run.completed_at = Some(crate::app::chrono_now());
-                *status.lock().expect("arena lock poisoned") = RunStatus::Complete;
+                run.completed_at = Some(er_core::clock::now_rfc3339());
+                control.set_status(RunStatus::Complete);
                 let _ = save_run(&paths_clone, &run);
-                emit(
-                    &registry_thread,
-                    &paths_clone,
-                    &ProgressEvent::RunComplete {
-                        run_id: run_id_thread.clone(),
-                    },
-                );
+                control.emit(&ProgressEvent::RunComplete {
+                    run_id: run_id_thread.clone(),
+                });
             }
             Err(e) => {
                 crate::dev_log::arena_line(format!("seeded {run_id_thread} failed: {e:#}"));
-                *status.lock().expect("arena lock poisoned") = RunStatus::Failed;
+                control.set_status(RunStatus::Failed);
                 run.status = RunStatus::Failed;
-                run.completed_at = Some(crate::app::chrono_now());
+                run.completed_at = Some(er_core::clock::now_rfc3339());
                 let _ = save_run(&paths_clone, &run);
             }
         }
-        registry_thread.release_run(&run_id_thread);
-        registry_thread.notify_progress();
     });
-
-    registry.insert(
-        run_id.clone(),
-        ArenaRunHandle {
-            cancel: cancel_handle,
-            children: children_handle,
-            status: status_handle,
-            join: Some(join),
-        },
-    );
+    if let Err(error) = started {
+        if let Ok(mut run) = load_run(&paths) {
+            run.status = RunStatus::Failed;
+            run.completed_at = Some(er_core::clock::now_rfc3339());
+            let _ = save_run(&paths, &run);
+        }
+        if let Some(workflow) = workflow_for_error.as_ref() {
+            let _ = crate::ai::workflow_record::end_arena_run(
+                &crate::store_registry::store(),
+                workflow,
+                &run_id,
+                crate::ai::WorkflowOutcome::Failed,
+            );
+        }
+        return Err(error).context("start the seeded arena supervisor");
+    }
     Ok(Some(run_id))
 }
 
@@ -861,7 +878,7 @@ fn arbiter_review_from_run(
     crate::ai::ArbiterReview {
         version: 1,
         diff_hash: diff_hash.to_string(),
-        created_at: crate::app::chrono_now(),
+        created_at: er_core::clock::now_rfc3339(),
         run_id: run_id.to_string(),
         verdicts,
     }
@@ -889,10 +906,11 @@ fn append_seeded_alias_verdicts(
 
 /// Start one arena/single run per agent group (parallel supervisors).
 pub fn start_arena_batch(
-    registry: Arc<ArenaRegistry>,
+    controls: &ArenaRunControls,
     config: ErConfig,
     inputs: ArenaRunInputs,
     batch: ArenaBatchStartParams,
+    workflow: Option<crate::ai::workflow_record::ArenaWorkflow>,
 ) -> Result<Vec<String>> {
     let mut run_ids = Vec::new();
     let mut total_est = 0.0f32;
@@ -946,10 +964,11 @@ pub fn start_arena_batch(
             effort: batch.effort.clone(),
         };
         let id = start_arena_run(
-            Arc::clone(&registry),
+            controls,
             config.clone(),
             inputs.clone(),
             params,
+            workflow.clone(),
         )?;
         run_ids.push(id);
     }
@@ -990,15 +1009,13 @@ pub fn estimate_batch_cost_usd(
     total
 }
 
-fn emit(registry: &ArenaRegistry, paths: &ArenaPaths, event: &ProgressEvent) {
-    let _ = append_progress_event(paths, event);
-    registry.notify_progress();
+pub(super) fn emit(control: &ArenaRunControl, event: &ProgressEvent) {
+    control.emit(event);
 }
 
-fn record_reviewer_failure(
-    paths: &ArenaPaths,
+pub(super) fn record_reviewer_failure(
+    control: &ArenaRunControl,
     failed: &Mutex<Vec<(String, String)>>,
-    notify_progress: &(dyn Fn() + Send + Sync),
     reviewer_id: &str,
     round: u8,
     reason: String,
@@ -1007,21 +1024,17 @@ fn record_reviewer_failure(
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .push((reviewer_id.to_string(), reason.clone()));
-    let _ = append_progress_event(
-        paths,
-        &ProgressEvent::ReviewerFailed {
-            reviewer_id: reviewer_id.to_string(),
-            round,
-            reason,
-        },
-    );
-    notify_progress();
+    control.emit(&ProgressEvent::ReviewerFailed {
+        reviewer_id: reviewer_id.to_string(),
+        round,
+        reason,
+    });
 }
 
-struct Round1ParallelOutcome {
-    ok: Vec<(String, super::schema::Round1Output)>,
-    failed: Vec<(String, String)>,
-    cancelled: bool,
+pub(super) struct Round1ParallelOutcome {
+    pub(super) ok: Vec<(String, super::schema::Round1Output)>,
+    pub(super) failed: Vec<(String, String)>,
+    pub(super) cancelled: bool,
 }
 
 #[expect(
@@ -1035,23 +1048,23 @@ fn run_round1_parallel(
     effort: Option<&str>,
 ) -> Result<Round1ParallelOutcome> {
     let SupervisorCtx {
-        registry,
+        control,
         config,
         repo_root,
         paths,
-        cancel,
-        children,
         reviewed_ref_note,
         ..
     } = *ctx;
+    let control = Arc::clone(control);
     let config = Arc::new(config.clone());
     let effort = effort.map(|s| s.to_string());
     let repo_root = repo_root.to_string();
     let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
     let patch_path = patch_path.to_string();
     let review_md = std::fs::read_to_string(paths.review_md()).ok();
-    let cancel = Arc::clone(cancel);
-    let children = Arc::clone(children);
+    let cancel = control.cancel_flag();
+    let limits = super::jobs::arena_limits(&config);
+    let bridge = super::jobs::CancelBridge::start(Arc::clone(&cancel));
     let ok: Arc<Mutex<Vec<(String, super::schema::Round1Output)>>> =
         Arc::new(Mutex::new(Vec::new()));
     let failed: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1083,13 +1096,11 @@ fn run_round1_parallel(
         let paths = paths.clone();
         let storage_dir = storage_dir.clone();
         let cancel = Arc::clone(&cancel);
-        let children = Arc::clone(&children);
+        let bridge = bridge.clone();
         let ok = Arc::clone(&ok);
         let failed = Arc::clone(&failed);
         let cancelled = Arc::clone(&cancelled);
-        // `emit` needs the registry, which cannot move into a 'static thread;
-        // its notify half can, and the file half comes from `paths`.
-        let notify_progress = Arc::clone(&registry.notify);
+        let control = Arc::clone(&control);
         handles.push(thread::spawn(move || {
             loop {
                 if cancel.load(Ordering::SeqCst) {
@@ -1103,42 +1114,8 @@ fn run_round1_parallel(
                 else {
                     return;
                 };
-                // Wait for an arena slot so several runs (or runs with many
-                // reviewers) can't spawn unbounded agent processes at once. The
-                // arena's own cap, charged against the shared ceiling, so a
-                // background review and an arena round do not take each
-                // other's slot.
-                let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
-                let ceiling = config.ai_hub.effective_max_concurrent_agents();
-                let Some(_slot) =
-                    crate::agent_slots::acquire(Workload::Arena, arena_cap, ceiling, &cancel)
-                else {
-                    cancelled.store(true, Ordering::SeqCst);
-                    return;
-                };
-                let cmd = match resolve_provider_command(
-                    &config.ai_hub,
-                    &reviewer.provider_id,
-                    &reviewer.model_id,
-                    effort.as_deref(),
-                    Some(storage_dir.as_str()),
-                ) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        record_reviewer_failure(
-                            &paths,
-                            &failed,
-                            notify_progress.as_ref(),
-                            &reviewer.id,
-                            1,
-                            e.to_string(),
-                        );
-                        // `continue`, not `return`: this worker still has the rest
-                        // of the queue to get through. Returning here would retire
-                        // the worker and silently drop every reviewer behind it.
-                        continue;
-                    }
-                };
+                // The runner owns the arena slot, and releases it between
+                // retries so one reviewer's backoff never parks the pool.
                 let prompt = build_arena_round1_prompt_agent(
                     &patch_path,
                     &reviewer.name,
@@ -1146,15 +1123,35 @@ fn run_round1_parallel(
                     review_md.as_deref(),
                 );
                 let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
-                let _ = append_progress_event(
-                    &paths,
-                    &ProgressEvent::ReviewerThinking {
-                        reviewer_id: reviewer.id.clone(),
-                        round: 1,
-                    },
-                );
-                notify_progress();
-                match run_provider_json(&cmd, &prompt, &repo_root, &cancel, &children) {
+                let spec = match super::jobs::arena_job(
+                    &config,
+                    &reviewer.provider_id,
+                    &reviewer.model_id,
+                    effort.as_deref(),
+                    &storage_dir,
+                    &prompt,
+                    &repo_root,
+                ) {
+                    Ok(spec) => spec,
+                    Err(e) => {
+                        record_reviewer_failure(&control, &failed, &reviewer.id, 1, e.to_string());
+                        // `continue`, not `return`: this worker still has the rest
+                        // of the queue to get through. Returning here would retire
+                        // the worker and silently drop every reviewer behind it.
+                        continue;
+                    }
+                };
+                control.emit(&ProgressEvent::ReviewerThinking {
+                    reviewer_id: reviewer.id.clone(),
+                    round: 1,
+                });
+                match super::jobs::run_arena_job(
+                    control.jobs(),
+                    limits,
+                    &spec,
+                    &bridge,
+                    "arena_child",
+                ) {
                     Ok(v) => match super::schema::validate_round1_output(&v) {
                         Ok(out) => {
                             let _ = save_round_output(&paths, 1, &reviewer.id, &v);
@@ -1162,43 +1159,30 @@ fn run_round1_parallel(
                             // tracks the slowest reviewer instead of the batch —
                             // emitting after the join would land every reviewer's
                             // "done" in one burst once the last one finished.
-                            let _ = append_progress_event(
-                                &paths,
-                                &ProgressEvent::ReviewerDone {
-                                    reviewer_id: reviewer.id.clone(),
-                                    round: 1,
-                                    findings_count: out.findings.len(),
-                                },
-                            );
-                            notify_progress();
+                            control.emit(&ProgressEvent::ReviewerDone {
+                                reviewer_id: reviewer.id.clone(),
+                                round: 1,
+                                findings_count: out.findings.len(),
+                            });
                             ok.lock()
                                 .expect("arena lock poisoned")
                                 .push((reviewer.id.clone(), out));
                         }
                         Err(e) => {
                             record_reviewer_failure(
-                                &paths,
+                                &control,
                                 &failed,
-                                notify_progress.as_ref(),
                                 &reviewer.id,
                                 1,
                                 e.to_string(),
                             );
                         }
                     },
-                    Err(e) => {
-                        if is_cancelled_error(&e) {
-                            cancelled.store(true, Ordering::SeqCst);
-                        } else {
-                            record_reviewer_failure(
-                                &paths,
-                                &failed,
-                                notify_progress.as_ref(),
-                                &reviewer.id,
-                                1,
-                                e.to_string(),
-                            );
-                        }
+                    Err(super::jobs::JobFailure::Cancelled) => {
+                        cancelled.store(true, Ordering::SeqCst);
+                    }
+                    Err(super::jobs::JobFailure::Failed(reason)) => {
+                        record_reviewer_failure(&control, &failed, &reviewer.id, 1, reason);
                     }
                 }
             }
@@ -1224,10 +1208,10 @@ fn run_round1_parallel(
     })
 }
 
-struct Round2ParallelOutcome {
-    ok: Vec<(String, super::schema::Round2Output)>,
-    failed: Vec<(String, String)>,
-    cancelled: bool,
+pub(super) struct Round2ParallelOutcome {
+    pub(super) ok: Vec<(String, super::schema::Round2Output)>,
+    pub(super) failed: Vec<(String, String)>,
+    pub(super) cancelled: bool,
 }
 
 #[expect(
@@ -1243,15 +1227,14 @@ fn run_round2_parallel(
     effort: Option<&str>,
 ) -> Result<Round2ParallelOutcome> {
     let SupervisorCtx {
-        registry,
+        control,
         config,
         repo_root,
         paths,
-        cancel,
-        children,
         reviewed_ref_note,
         ..
     } = *ctx;
+    let control = Arc::clone(control);
     let config = Arc::new(config.clone());
     let effort = effort.map(|s| s.to_string());
     let repo_root = repo_root.to_string();
@@ -1260,8 +1243,9 @@ fn run_round2_parallel(
     // One copy of the round findings payload, shared across all reviewer
     // threads.
     let findings_json = Arc::new(findings_json.to_string());
-    let cancel = Arc::clone(cancel);
-    let children = Arc::clone(children);
+    let cancel = control.cancel_flag();
+    let limits = super::jobs::arena_limits(&config);
+    let bridge = super::jobs::CancelBridge::start(Arc::clone(&cancel));
     let ok: Arc<Mutex<Vec<(String, super::schema::Round2Output)>>> =
         Arc::new(Mutex::new(Vec::new()));
     let failed: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1287,11 +1271,11 @@ fn run_round2_parallel(
         let reviewed_ref_note = reviewed_ref_note.clone();
         let patch_path = patch_path.clone();
         let findings_json = Arc::clone(&findings_json);
-        let notify_progress = Arc::clone(&registry.notify);
+        let control = Arc::clone(&control);
         let paths = paths.clone();
         let storage_dir = storage_dir.clone();
         let cancel = Arc::clone(&cancel);
-        let children = Arc::clone(&children);
+        let bridge = bridge.clone();
         let ok = Arc::clone(&ok);
         let failed = Arc::clone(&failed);
         let cancelled = Arc::clone(&cancelled);
@@ -1305,27 +1289,27 @@ fn run_round2_parallel(
                 else {
                     return;
                 };
-                let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
-                let ceiling = config.ai_hub.effective_max_concurrent_agents();
-                let Some(_slot) =
-                    crate::agent_slots::acquire(Workload::Arena, arena_cap, ceiling, &cancel)
-                else {
-                    cancelled.store(true, Ordering::SeqCst);
-                    return;
-                };
-                let cmd = match resolve_provider_command(
-                    &config.ai_hub,
+                let prompt = build_arena_round2_prompt(
+                    &patch_path,
+                    &reviewer.id,
+                    round,
+                    findings_json.as_str(),
+                );
+                let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
+                let spec = match super::jobs::arena_job(
+                    &config,
                     &reviewer.provider_id,
                     &reviewer.model_id,
                     effort.as_deref(),
-                    Some(storage_dir.as_str()),
+                    &storage_dir,
+                    &prompt,
+                    &repo_root,
                 ) {
-                    Ok(c) => c,
+                    Ok(spec) => spec,
                     Err(e) => {
                         record_reviewer_failure(
-                            &paths,
+                            &control,
                             &failed,
-                            notify_progress.as_ref(),
                             &reviewer.id,
                             round,
                             e.to_string(),
@@ -1335,63 +1319,45 @@ fn run_round2_parallel(
                         continue;
                     }
                 };
-                let prompt = build_arena_round2_prompt(
-                    &patch_path,
-                    &reviewer.id,
+                control.emit(&ProgressEvent::ReviewerThinking {
+                    reviewer_id: reviewer.id.clone(),
                     round,
-                    findings_json.as_str(),
-                );
-                let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
-                let _ = append_progress_event(
-                    &paths,
-                    &ProgressEvent::ReviewerThinking {
-                        reviewer_id: reviewer.id.clone(),
-                        round,
-                    },
-                );
-                notify_progress();
-                match run_provider_json(&cmd, &prompt, &repo_root, &cancel, &children) {
+                });
+                match super::jobs::run_arena_job(
+                    control.jobs(),
+                    limits,
+                    &spec,
+                    &bridge,
+                    "arena_child",
+                ) {
                     Ok(v) => match super::schema::validate_round2_output(&v) {
                         Ok(out) => {
                             let _ = save_round_output(&paths, round, &reviewer.id, &v);
                             // Announced as it completes — see round 1.
-                            let _ = append_progress_event(
-                                &paths,
-                                &ProgressEvent::ReviewerDone {
-                                    reviewer_id: reviewer.id.clone(),
-                                    round,
-                                    findings_count: out.ballots.len(),
-                                },
-                            );
-                            notify_progress();
+                            control.emit(&ProgressEvent::ReviewerDone {
+                                reviewer_id: reviewer.id.clone(),
+                                round,
+                                findings_count: out.ballots.len(),
+                            });
                             ok.lock()
                                 .expect("arena lock poisoned")
                                 .push((reviewer.id.clone(), out));
                         }
                         Err(e) => {
                             record_reviewer_failure(
-                                &paths,
+                                &control,
                                 &failed,
-                                notify_progress.as_ref(),
                                 &reviewer.id,
                                 round,
                                 e.to_string(),
                             );
                         }
                     },
-                    Err(e) => {
-                        if is_cancelled_error(&e) {
-                            cancelled.store(true, Ordering::SeqCst);
-                        } else {
-                            record_reviewer_failure(
-                                &paths,
-                                &failed,
-                                notify_progress.as_ref(),
-                                &reviewer.id,
-                                round,
-                                e.to_string(),
-                            );
-                        }
+                    Err(super::jobs::JobFailure::Cancelled) => {
+                        cancelled.store(true, Ordering::SeqCst);
+                    }
+                    Err(super::jobs::JobFailure::Failed(reason)) => {
+                        record_reviewer_failure(&control, &failed, &reviewer.id, round, reason);
                     }
                 }
             }
@@ -1417,23 +1383,20 @@ fn run_round2_parallel(
     })
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
-)]
 fn run_supervisor(
     ctx: &SupervisorCtx<'_>,
     patch_path: &str,
     run_id: String,
     reviewers: Vec<Reviewer>,
 ) -> Result<()> {
-    let SupervisorCtx {
-        registry,
-        paths,
-        cancel,
-        status,
-        ..
-    } = *ctx;
+    // Test seam for the record's close-on-panic path: the supervisor thread
+    // is the only place a panic can strand the run's stages.
+    #[cfg(test)]
+    assert!(
+        std::env::var_os("ER_TEST_PANIC_ARENA_SUPERVISOR").is_none(),
+        "simulated arena supervisor panic"
+    );
+    let SupervisorCtx { control, paths, .. } = *ctx;
     let mut run = load_run(paths)?;
     let total_rounds = run.config.rounds;
     let run_effort = run.config.effort.clone();
@@ -1441,12 +1404,11 @@ fn run_supervisor(
     macro_rules! bail_cancelled {
         () => {
             run.status = RunStatus::Cancelled;
-            run.completed_at = Some(crate::app::chrono_now());
+            run.completed_at = Some(er_core::clock::now_rfc3339());
             save_run(paths, &run)?;
-            *status.lock().expect("arena lock poisoned") = RunStatus::Cancelled;
+            control.set_status(RunStatus::Cancelled);
             emit(
-                registry,
-                paths,
+                control,
                 &ProgressEvent::RunComplete {
                     run_id: run_id.clone(),
                 },
@@ -1457,7 +1419,7 @@ fn run_supervisor(
 
     macro_rules! cancelled {
         () => {
-            if cancel.load(Ordering::SeqCst) || registry.is_cancelled(&run_id) {
+            if control.is_cancelled() {
                 bail_cancelled!();
             }
         };
@@ -1465,12 +1427,11 @@ fn run_supervisor(
 
     // Round 1
     cancelled!();
-    *status.lock().expect("arena lock poisoned") = RunStatus::Running { round: 1 };
+    control.set_status(RunStatus::Running { round: 1 });
     run.status = RunStatus::Running { round: 1 };
     save_run(paths, &run)?;
     emit(
-        registry,
-        paths,
+        control,
         &ProgressEvent::RoundStarted {
             round: 1,
             total_rounds,
@@ -1479,8 +1440,16 @@ fn run_supervisor(
 
     let round1_started = std::time::Instant::now();
     cancelled!();
-    let round1 = run_round1_parallel(ctx, patch_path, &reviewers, run_effort.as_deref())?;
-    crate::agent_timing::emit(
+    // A review flow's reviewers run as panel jobs; the launcher's and the
+    // seeded path's reviewers run their rounds here. One branch picks the
+    // round runner, so both share this supervisor.
+    let panel = (run.config.run_kind == ArenaRunKind::ReviewFlow)
+        .then(|| super::panel::Panel::new(ctx, patch_path, run_effort.as_deref()));
+    let round1 = match &panel {
+        Some(panel) => panel.round1(&reviewers)?,
+        None => run_round1_parallel(ctx, patch_path, &reviewers, run_effort.as_deref())?,
+    };
+    er_agent::agent_timing::emit(
         "arena_round",
         &[
             ("round", "1".to_string()),
@@ -1531,22 +1500,24 @@ fn run_supervisor(
 
     if total_rounds < 2 {
         finalize_single_round_verdicts(&mut run.findings);
+        if let Some(panel) = &panel {
+            panel.record(&run)?;
+        }
         run.status = RunStatus::Complete;
-        run.completed_at = Some(crate::app::chrono_now());
-        *status.lock().expect("arena lock poisoned") = RunStatus::Complete;
+        run.completed_at = Some(er_core::clock::now_rfc3339());
+        control.set_status(RunStatus::Complete);
         save_run(paths, &run)?;
-        emit(registry, paths, &ProgressEvent::RunComplete { run_id });
+        emit(control, &ProgressEvent::RunComplete { run_id });
         return Ok(());
     }
 
     for round in 2..=total_rounds {
         cancelled!();
-        *status.lock().expect("arena lock poisoned") = RunStatus::Running { round };
+        control.set_status(RunStatus::Running { round });
         run.status = RunStatus::Running { round };
         save_run(paths, &run)?;
         emit(
-            registry,
-            paths,
+            control,
             &ProgressEvent::RoundStarted {
                 round,
                 total_rounds,
@@ -1560,15 +1531,18 @@ fn run_supervisor(
             .collect();
         let round_started = std::time::Instant::now();
         cancelled!();
-        let cross_out = run_round2_parallel(
-            ctx,
-            patch_path,
-            round,
-            &findings_json,
-            &active,
-            run_effort.as_deref(),
-        )?;
-        crate::agent_timing::emit(
+        let cross_out = match &panel {
+            Some(panel) => panel.cross_round(round, &findings_json, &active)?,
+            None => run_round2_parallel(
+                ctx,
+                patch_path,
+                round,
+                &findings_json,
+                &active,
+                run_effort.as_deref(),
+            )?,
+        };
+        er_agent::agent_timing::emit(
             "arena_round",
             &[
                 ("round", round.to_string()),
@@ -1591,6 +1565,13 @@ fn run_supervisor(
         save_run(paths, &run)?;
     }
 
+    // The panel's durable trace, written from the same findings the arbiter
+    // is about to judge. It costs no extra call: the votes it reads were
+    // already parsed for grading.
+    if let Some(panel) = &panel {
+        panel.record(&run)?;
+    }
+
     // Arbiter phase (after all reviewer cross-check rounds)
     if matches!(
         run_arbiter(ctx, &mut run, run_effort.as_deref())?,
@@ -1600,26 +1581,78 @@ fn run_supervisor(
     }
 
     run.status = RunStatus::Complete;
-    run.completed_at = Some(crate::app::chrono_now());
-    *status.lock().expect("arena lock poisoned") = RunStatus::Complete;
+    run.completed_at = Some(er_core::clock::now_rfc3339());
+    control.set_status(RunStatus::Complete);
     save_run(paths, &run)?;
-    emit(registry, paths, &ProgressEvent::RunComplete { run_id });
+    emit(control, &ProgressEvent::RunComplete { run_id });
     Ok(())
+}
+
+/// Closes a run's record on any way out of its supervisor, a panic included.
+///
+/// A close placed after `run_supervisor` returns is skipped by a panic, and
+/// the run's stages then stay `Running`, so the bucket looks busy until a
+/// manual reconcile. `Drop` reads the status the run last wrote: only a clean
+/// completion or a user stop counts as itself, because a supervisor that
+/// unwound never decided how the run ended.
+struct CloseWorkflowOnExit {
+    workflow: Option<crate::ai::workflow_record::ArenaWorkflow>,
+    run_id: String,
+    paths: ArenaPaths,
+}
+
+impl CloseWorkflowOnExit {
+    fn new(
+        workflow: Option<crate::ai::workflow_record::ArenaWorkflow>,
+        run_id: String,
+        paths: ArenaPaths,
+    ) -> Self {
+        Self {
+            workflow,
+            run_id,
+            paths,
+        }
+    }
+}
+
+impl Drop for CloseWorkflowOnExit {
+    fn drop(&mut self) {
+        let Some(workflow) = self.workflow.as_ref() else {
+            return;
+        };
+        let outcome = match load_run(&self.paths) {
+            Ok(run) => super::panel::outcome_for(&run),
+            Err(_) => crate::ai::WorkflowOutcome::Failed,
+        };
+        let _ = crate::ai::workflow_record::end_arena_run(
+            &crate::store_registry::store(),
+            workflow,
+            &self.run_id,
+            outcome,
+        );
+    }
 }
 
 /// The supervisor's ambient scope, bundled so the supervisor, its reviewer
 /// rounds, and the arbiter call (shared by the normal path and the seeded one)
 /// take it whole instead of as a ten-argument signature.
-struct SupervisorCtx<'a> {
-    registry: &'a ArenaRegistry,
-    config: &'a ErConfig,
-    repo_root: &'a str,
+pub(super) struct SupervisorCtx<'a> {
+    /// The run's live control: stop flag, status and progress.
+    pub(super) control: &'a Arc<ArenaRunControl>,
+    pub(super) config: &'a ErConfig,
+    pub(super) repo_root: &'a str,
+    /// The bucket the run's sidecars belong to, for records stored at bucket
+    /// scope rather than in the run directory.
+    pub(super) er_dir: &'a str,
     /// See [`ArenaRunInputs::reviewed_ref_note`].
-    reviewed_ref_note: Option<&'a str>,
-    paths: &'a ArenaPaths,
-    cancel: &'a Arc<AtomicBool>,
-    children: &'a Arc<Mutex<Vec<Child>>>,
-    status: &'a Mutex<RunStatus>,
+    pub(super) reviewed_ref_note: Option<&'a str>,
+    pub(super) paths: &'a ArenaPaths,
+}
+
+impl SupervisorCtx<'_> {
+    fn cancelled(&self) -> bool {
+        self.control.is_cancelled()
+    }
 }
 
 /// Whether the arbiter pass ruled, or the run was cancelled under it.
@@ -1636,40 +1669,29 @@ enum ArbiterOutcome {
 /// Shared by the normal path (after every cross-check round) and the seeded path
 /// (straight from the expert dedupe). The caller owns what follows — marking the
 /// run complete, or returning early on cancellation.
-#[expect(
-    clippy::expect_used,
-    reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
-)]
 fn run_arbiter(
     ctx: &SupervisorCtx<'_>,
     run: &mut ArenaRun,
     run_effort: Option<&str>,
 ) -> Result<ArbiterOutcome> {
     let SupervisorCtx {
-        registry,
+        control,
         config,
         repo_root,
         paths,
-        cancel,
-        children,
         reviewed_ref_note,
-        status,
+        ..
     } = *ctx;
     let round = run.config.rounds;
-    let run_id = run.id.clone();
 
-    if cancel.load(Ordering::SeqCst) || registry.is_cancelled(&run_id) {
+    if ctx.cancelled() {
         return cancel_run(ctx, run);
     }
 
     let arbiter_ref = &run.config.arbiter;
     let arbiter_label = arbiter_display_label(&config.ai_hub, arbiter_ref);
-    emit(
-        registry,
-        paths,
-        &ProgressEvent::ArbiterStarted { arbiter_label },
-    );
-    *status.lock().expect("arena lock poisoned") = RunStatus::Running { round };
+    emit(control, &ProgressEvent::ArbiterStarted { arbiter_label });
+    control.set_status(RunStatus::Running { round });
     run.status = RunStatus::Running { round };
     save_run(paths, run)?;
 
@@ -1693,18 +1715,20 @@ fn run_arbiter(
         build_arena_round3_prompt(&summary.to_string(), &anchored, review_md.as_deref()),
         reviewed_ref_note,
     );
-    let cmd = match resolve_provider_command(
-        &config.ai_hub,
+    let storage_dir = paths.root.to_string_lossy().into_owned();
+    let spec = match super::jobs::arena_job(
+        config,
         &arbiter_ref.provider_id,
         &arbiter_ref.model_id,
         run_effort,
-        Some(paths.root.to_string_lossy().as_ref()),
+        &storage_dir,
+        &prompt,
+        repo_root,
     ) {
-        Ok(cmd) => cmd,
+        Ok(spec) => spec,
         Err(e) => {
             emit(
-                registry,
-                paths,
+                control,
                 &ProgressEvent::ReviewerFailed {
                     reviewer_id: ARBITER_REVIEWER_ID.to_string(),
                     round,
@@ -1714,49 +1738,37 @@ fn run_arbiter(
             return Err(e);
         }
     };
-    // The arbiter is an agent process like any reviewer, so it waits for a
-    // global slot too. Without this an arena could fork one more provider CLI
-    // than the cap allows — worst at the moment the cap is saturated — and N
-    // seeded runs would start N arbiters at once, since the seeded path has no
-    // reviewer loop to hold a slot on its behalf.
-    //
-    // Reviewers have released theirs by now (their round joined), so this
-    // normally does not wait. It can, if another arena run holds the slots.
-    let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
-    let ceiling = config.ai_hub.effective_max_concurrent_agents();
-    let Some(_arbiter_slot) =
-        crate::agent_slots::acquire(Workload::Arena, arena_cap, ceiling, cancel)
-    else {
-        return cancel_run(ctx, run);
-    };
+    // The arbiter is an agent process like any reviewer: the runner charges it
+    // to the same arena cap, so N seeded runs cannot start N arbiters past it.
+    let limits = super::jobs::arena_limits(config);
+    let bridge = super::jobs::CancelBridge::start(control.cancel_flag());
     emit(
-        registry,
-        paths,
+        control,
         &ProgressEvent::ReviewerThinking {
             reviewer_id: ARBITER_REVIEWER_ID.to_string(),
             round,
         },
     );
     let arbiter_started = std::time::Instant::now();
-    let v = match run_provider_json(&cmd, &prompt, repo_root, cancel, children) {
+    let v = match super::jobs::run_arena_job(control.jobs(), limits, &spec, &bridge, "arena_child")
+    {
         Ok(v) => v,
-        Err(e) if is_cancelled_error(&e) => return cancel_run(ctx, run),
-        Err(e) => {
+        Err(super::jobs::JobFailure::Cancelled) => return cancel_run(ctx, run),
+        Err(super::jobs::JobFailure::Failed(reason)) => {
             emit(
-                registry,
-                paths,
+                control,
                 &ProgressEvent::ReviewerFailed {
                     reviewer_id: ARBITER_REVIEWER_ID.to_string(),
                     round,
-                    reason: e.to_string(),
+                    reason: reason.clone(),
                 },
             );
-            return Err(e);
+            return Err(anyhow::anyhow!("{reason}"));
         }
     };
     // The arbiter cannot be overlapped: its wall time adds straight onto the
     // run and no cap change shortens it.
-    crate::agent_timing::emit(
+    er_agent::agent_timing::emit(
         "arena_round",
         &[
             ("round", "arbiter".to_string()),
@@ -1771,8 +1783,7 @@ fn run_arbiter(
         Ok(output) => output,
         Err(e) => {
             emit(
-                registry,
-                paths,
+                control,
                 &ProgressEvent::ReviewerFailed {
                     reviewer_id: ARBITER_REVIEWER_ID.to_string(),
                     round,
@@ -1785,6 +1796,16 @@ fn run_arbiter(
     let _ = save_arbiter_output(paths, &v);
     apply_round3_verdicts(&mut run.findings, &r3, run.config.auto_accept_threshold);
     record_arbiter_ballots(&mut run.findings, &r3, ARBITER_REVIEWER_ID);
+    // The arbiter reports its finish like any reviewer, so a poll that lands
+    // after the call still sees it done rather than thinking forever.
+    emit(
+        control,
+        &ProgressEvent::ReviewerDone {
+            reviewer_id: ARBITER_REVIEWER_ID.to_string(),
+            round,
+            findings_count: r3.verdicts.len(),
+        },
+    );
 
     for f in &run.findings {
         let verdict_str = match &f.verdict {
@@ -1795,8 +1816,7 @@ fn run_arbiter(
             Verdict::Pending => "pending",
         };
         emit(
-            registry,
-            paths,
+            control,
             &ProgressEvent::FindingVerdict {
                 finding_id: f.id.clone(),
                 verdict: verdict_str.to_string(),
@@ -1809,18 +1829,13 @@ fn run_arbiter(
 
 /// Mark the run cancelled and announce it, preserving what `bail_cancelled!`
 /// did at the call site before this was extracted.
-#[expect(
-    clippy::expect_used,
-    reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
-)]
 fn cancel_run(ctx: &SupervisorCtx<'_>, run: &mut ArenaRun) -> Result<ArbiterOutcome> {
     run.status = RunStatus::Cancelled;
-    run.completed_at = Some(crate::app::chrono_now());
+    run.completed_at = Some(er_core::clock::now_rfc3339());
     save_run(ctx.paths, run)?;
-    *ctx.status.lock().expect("arena lock poisoned") = RunStatus::Cancelled;
+    ctx.control.set_status(RunStatus::Cancelled);
     emit(
-        ctx.registry,
-        ctx.paths,
+        ctx.control,
         &ProgressEvent::RunComplete {
             run_id: run.id.clone(),
         },
@@ -1950,70 +1965,78 @@ mod tests {
     fn seeded_fuzzy_overlay_grades_every_producer_for_kept_and_dropped() {
         use serde_json::json;
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        std::fs::create_dir(dir.path().join("experts")).unwrap();
-        std::fs::write(dir.path().join("review.json"), serde_json::to_vec(&json!({
-            "version":1,"diff_hash":"hash","files":{"src/a.rs":{"risk":"medium","findings":[
-                {"id":"general-1","severity":"medium","title":"unvalidated input in cache key","description":"Long detailed general claim with supporting evidence","line_start":10}
-            ]}}
-        })).unwrap()).unwrap();
-        std::fs::write(dir.path().join("experts/security.json"), serde_json::to_vec(&json!({
-            "version":1,"expert_id":"security","diff_hash":"hash","files":{"src/a.rs":{"findings":[
-                {"id":"sec-1","severity":"medium","title":"unvalidated input in cache key.","description":"short","line_start":12}
-            ]}}
-        })).unwrap()).unwrap();
-        let findings = super::super::seeded::dedupe_flow_findings(er_dir, "hash", "", true);
-        assert_eq!(findings.len(), 1);
-        assert_eq!(findings[0].line, Some(10));
-        let mut config = ErConfig::default();
-        crate::config::supplement_ai_hub(&mut config.ai_hub);
-        let mut run = super::super::seeded::build_seeded_run(
-            &config,
-            super::super::seeded::SeededRunParams {
-                id: "seeded".into(),
-                diff_hash: "hash".into(),
-                base_branch: "main".into(),
-                branch_ref: "feature".into(),
-                scope: ArenaScope::Branch,
-                arbiter: ReviewerRef {
-                    provider_id: "arbiter".into(),
-                    model_id: "model".into(),
-                    agent_kind: None,
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            crate::test_support::write_sidecar_json::<crate::ai::ErReview>(
+                dir.path(),
+                json!({
+                    "version":1,"diff_hash":"hash","files":{"src/a.rs":{"risk":"medium","findings":[
+                        {"id":"general-1","severity":"medium","title":"unvalidated input in cache key","description":"Long detailed general claim with supporting evidence","line_start":10}
+                    ]}}
+                }),
+            );
+            crate::test_support::write_sidecar_json_slot::<crate::ai::ExpertReview>(
+                dir.path(),
+                er_store::ExpertId::new("security").unwrap(),
+                json!({
+                    "version":1,"expert_id":"security","diff_hash":"hash","files":{"src/a.rs":{"findings":[
+                        {"id":"sec-1","severity":"medium","title":"unvalidated input in cache key.","description":"short","line_start":12}
+                    ]}}
+                }),
+            );
+            let findings = super::super::seeded::dedupe_flow_findings(er_dir, "hash", "", true);
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].line, Some(10));
+            let mut config = ErConfig::default();
+            crate::config::supplement_ai_hub(&mut config.ai_hub);
+            let mut run = super::super::seeded::build_seeded_run(
+                &config,
+                super::super::seeded::SeededRunParams {
+                    id: "seeded".into(),
+                    diff_hash: "hash".into(),
+                    base_branch: "main".into(),
+                    branch_ref: "feature".into(),
+                    scope: ArenaScope::Branch,
+                    arbiter: ReviewerRef {
+                        provider_id: "arbiter".into(),
+                        model_id: "model".into(),
+                        agent_kind: None,
+                    },
+                    lens_providers: std::collections::BTreeMap::new(),
+                    strict_provenance: false,
                 },
-                lens_providers: std::collections::BTreeMap::new(),
-                strict_provenance: false,
-            },
-            findings,
-        )
-        .unwrap();
-        for verdict in [Verdict::Kept, Verdict::Dropped] {
-            run.findings[0].verdict = verdict.clone();
-            run.findings[0].confidence = 0.95;
-            let overlay = arbiter_review_from_run(&run, "seeded", "hash");
-            crate::ai::write_arbiter_review(er_dir, &overlay).unwrap();
-            let state = crate::ai::load_ai_state(er_dir, "hash", None);
-            let review = state.review.unwrap();
-            let rows = review.files.iter().flat_map(|(path, file)| {
-                file.findings
-                    .iter()
-                    .filter(|f| f.is_active())
-                    .map(move |f| (path.as_str(), f))
-            });
-            let visible = crate::ai::project_visible_findings(rows, &state.arbiter_graded_keys);
-            if verdict == Verdict::Kept {
-                assert_eq!(visible.len(), 1, "fuzzy child must be merged away");
-                assert_eq!(visible[0].1.raised_by, vec!["general", "security"]);
-                assert_eq!(
-                    visible[0].1.providers,
-                    super::super::provenance::providers_for(&run.findings[0], &run.reviewers)
-                );
-            } else {
-                assert!(
-                    visible.is_empty(),
-                    "a dropped fuzzy claim must hide every producer"
-                );
+                findings,
+            )
+            .unwrap();
+            for verdict in [Verdict::Kept, Verdict::Dropped] {
+                run.findings[0].verdict = verdict.clone();
+                run.findings[0].confidence = 0.95;
+                let overlay = arbiter_review_from_run(&run, "seeded", "hash");
+                crate::ai::write_arbiter_review(er_dir, &overlay).unwrap();
+                let state = crate::ai::load_ai_state(er_dir, "hash", None);
+                let review = state.review.unwrap();
+                let rows = review.files.iter().flat_map(|(path, file)| {
+                    file.findings
+                        .iter()
+                        .filter(|f| f.is_active())
+                        .map(move |f| (path.as_str(), f))
+                });
+                let visible = crate::ai::project_visible_findings(rows, &state.arbiter_graded_keys);
+                if verdict == Verdict::Kept {
+                    assert_eq!(visible.len(), 1, "fuzzy child must be merged away");
+                    assert_eq!(visible[0].1.raised_by, vec!["general", "security"]);
+                    assert_eq!(
+                        visible[0].1.providers,
+                        super::super::provenance::providers_for(&run.findings[0], &run.reviewers)
+                    );
+                } else {
+                    assert!(
+                        visible.is_empty(),
+                        "a dropped fuzzy claim must hide every producer"
+                    );
+                }
             }
-        }
+        });
     }
 
     #[test]

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import type { ThreadMessage, ThreadSnapshot } from "./types";
+import type { ThreadMessage, ThreadView } from "./pageTypes";
 import { entryWhere, reviewerEntries, reviewerStateLabel, reviewerStateTone, sameAuthor } from "./reviewerComments";
 
 function msg(id: string, author: string, kind: ThreadMessage["kind"] = "human", body = `${id} body`): ThreadMessage {
   return { id, author, kind, timestamp: "2026-10-30T10:00:00Z", body_markdown: body };
 }
 
-function thread(id: string, at: { file: string; line: number }, root: ThreadMessage, replies: ThreadMessage[] = [], kind: ThreadSnapshot["kind"] = "comment"): ThreadSnapshot {
-  return { id, kind, ...at, source: "github", synced: true, stale: false, resolved: false, root, replies, promoted_to: null };
+function thread(id: string, at: { file: string; line: number }, root: ThreadMessage, replies: ThreadMessage[] = [], kind: ThreadView["kind"] = "comment"): ThreadView {
+  return { id, kind, ...at, source: "github", stale: false, resolved: false, root, replies, promoted_to: null };
 }
 
 describe("reviewerEntries", () => {

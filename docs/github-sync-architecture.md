@@ -21,7 +21,7 @@ Desktop GitHub access shells out to `gh`, which no hosted surface can inherit (A
 - Web/mobile PR review, no subprocess: OAuth token in Keychain / Keystore.
 - No snapshot rebuild when only sidebar chrome changed.
 - `gh` stays the desktop default until an HTTP transport proves parity.
-- Same UX contract: `AppSnapshot` plus revision, unchanged revision answered `snapshot: null`.
+- Same UX contract: `PageView` plus revision, unchanged revision answered `snapshot: null`.
 - Keep `REMOTE_PR_MAX_*` semantics; server-side diff generation is an option for huge PRs.
 
 ---
@@ -138,7 +138,7 @@ Intended shape: one transport seam in the engine, `gh` subprocess default, HTTP 
 
 ## Client snapshot transport (web/mobile)
 
-- `GET /v1/snapshot?revision={last}` → `{ revision, snapshot: null | AppSnapshot }`
+- `GET /v1/snapshot?revision={last}` → `{ revision, snapshot: null | PageView }`
 - A `revision` event makes the client poll once, as `er://revision` plus `poll` does today.
 - Later: patch events for sidebar-only fields, so a chrome change never re-serializes the diff payload (the desktop merges chrome-only responses over hunks it holds — ADR 0016).
 
@@ -172,9 +172,9 @@ The GitHub API layer is roughly 35% of the mobile port ([mobile-port.md](./mobil
 
 ## References
 
-- [`crates/er-engine/src/github.rs`](../crates/er-engine/src/github.rs) — `gh` wrapper
+- [`crates/er-github/`](../crates/er-github/) — the `GitHub` port and its `gh` adapter
 - [`crates/er-engine/src/app/state/github_sync.rs`](../crates/er-engine/src/app/state/github_sync.rs) — comment sync and anchor resolution
-- [`crates/er-desktop/src/commands.rs`](../crates/er-desktop/src/commands.rs) — revision counters and `poll`
-- [`crates/er-desktop/src/snapshot.rs`](../crates/er-desktop/src/snapshot.rs) — snapshot builder, meta fingerprint
-- [`pr_cache.rs`](../crates/er-desktop/src/pr_cache.rs), [`gh_status_cache.rs`](../crates/er-desktop/src/gh_status_cache.rs) — TTL-gated chrome caches
+- [`crates/er-desktop/src/revision_watcher.rs`](../crates/er-desktop/src/revision_watcher.rs) — follows `desktop_revision` and wakes the backend tick
+- [`crates/er-service/src/app_records/sidebar.rs`](../crates/er-service/src/app_records/sidebar.rs) — PR and GitHub status types; [`meta_refresh.rs`](../crates/er-service/src/app_records/meta_refresh.rs) — meta fingerprint
+- [`pr_cache.rs`](../crates/er-service/src/app_records/pr_cache.rs), [`gh_status_cache.rs`](../crates/er-service/src/app_records/gh_status_cache.rs) — TTL-gated chrome caches
 - `ER_DESKTOP_PROFILE_POLL=1` → [`profile_log.rs`](../crates/er-desktop/src/profile_log.rs)

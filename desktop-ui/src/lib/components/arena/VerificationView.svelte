@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import {
     VERDICT_LABEL,
     findingLabels,
@@ -23,13 +23,13 @@
     type VerificationFilter,
   } from "$lib/arena/verificationView";
   import { arena } from "$lib/stores/arena.svelte";
-  import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { startWindowDrag } from "$lib/windowDrag";
   import ArenaVerdictPill from "$lib/components/arena/ArenaVerdictPill.svelte";
   import VerificationFindingDetail from "$lib/components/arena/VerificationFindingDetail.svelte";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     /** Opened from the review flow's own origin, which is what lets Deep results be accepted. */
     flowAcceptance?: boolean;
     onClose: () => void;
@@ -83,7 +83,7 @@
   const meta = $derived(verificationMeta(snapshot));
   const excerpt = $derived.by(() => {
     if (!selected) return [];
-    const file = app.snapshot?.files.find((f) => f.path === selected.file);
+    const file = pageView.current?.files.find((f) => f.path === selected.file);
     return file && !file.is_lazy_stub ? evidenceExcerpt(file.hunks, selected) : [];
   });
 

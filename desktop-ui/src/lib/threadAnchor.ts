@@ -1,4 +1,4 @@
-import type { AppSnapshot, FileSnapshot, ThreadSnapshot } from "./types";
+import type { PageView, FileView, ThreadView } from "./pageTypes";
 
 /**
  * Whether a question or note is anchored on a document line outside the diff
@@ -11,8 +11,8 @@ import type { AppSnapshot, FileSnapshot, ThreadSnapshot } from "./types";
  * Promote and letting the engine refuse it beats hiding a valid action.
  */
 export function isDocumentAnchored(
-  thread: Pick<ThreadSnapshot, "id" | "kind" | "file" | "line">,
-  files: readonly FileSnapshot[] | undefined,
+  thread: Pick<ThreadView, "id" | "kind" | "file" | "line">,
+  files: readonly FileView[] | undefined,
 ): boolean {
   if (thread.kind === "comment" || thread.line <= 0) return false;
   const file = files?.find((f) => f.path === thread.file);
@@ -20,7 +20,7 @@ export function isDocumentAnchored(
   return !file.hunks.some((h) => h.threads.some((t) => t.id === thread.id));
 }
 
-function findThread(snapshot: AppSnapshot, id: string): ThreadSnapshot | undefined {
+function findThread(snapshot: PageView, id: string): ThreadView | undefined {
   const flat = snapshot.ai.threads.find((t) => t.id === id);
   if (flat) return flat;
   for (const file of snapshot.files) {
@@ -37,7 +37,7 @@ function findThread(snapshot: AppSnapshot, id: string): ThreadSnapshot | undefin
  * before and after a reply is awaited, it tells whether the reply landed: a
  * failed or skipped optimistic write is rolled back without throwing.
  */
-export function ownReplyCount(snapshot: AppSnapshot | null, threadId: string, text: string): number {
+export function ownReplyCount(snapshot: PageView | null, threadId: string, text: string): number {
   if (!snapshot) return 0;
   const thread = findThread(snapshot, threadId);
   if (!thread) return 0;

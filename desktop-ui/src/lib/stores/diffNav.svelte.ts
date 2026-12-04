@@ -1,7 +1,7 @@
 import { tick } from "svelte";
 import type { CrossFileModel } from "$lib/diffRenderModel";
 import { nextPillarId, pillarOrder } from "$lib/tourModel";
-import type { FileSnapshot } from "$lib/types";
+import type { FileView } from "$lib/pageTypes";
 
 /**
  * Adapter the DiffView component registers with this store so external callers
@@ -19,7 +19,7 @@ export interface DiffNavigator {
   scrollAfterCollapse(collapsedPath: string): Promise<void>;
   requestFileContent(sourceIndex: number): Promise<void>;
   getModel(): CrossFileModel | null;
-  getFiles(): FileSnapshot[];
+  getFiles(): FileView[];
   /** The file under the reading line, which `r` marks; null over a pillar header. */
   getVisibleFilePath?(): string | null;
   /** The Tour pillar being read; null outside the Tour. */

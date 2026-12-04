@@ -10,12 +10,21 @@ description = "UI-agnostic engine for easy-review (git diffs, watching, AI sidec
 # A headless consumer builds with:
 #   default-features = false, features = ["highlight"]
 # (`er-api`, named in older notes, is a deferred extraction — not a crate.)
-default = ["ui", "watch", "highlight"]
-ui = ["dep:tui-textarea-2"]
+default = ["watch", "highlight"]
 watch = ["dep:notify", "dep:notify-debouncer-mini"]
 highlight = ["dep:syntect", "dep:two-face"]
+# Lets a dependent's tests scope the storage root to one thread instead of
+# mutating the process environment while parallel tests read it. Also turns on
+# the agent runtime's refusal of real provider CLIs.
+test-support = ["er-agent/test-support"]
 
 [dependencies]
+er-agent = { path = "../er-agent" }
+er-core = { path = "../er-core" }
+er-git = { path = "../er-git" }
+er-github = { path = "../er-github" }
+er-store = { path = "../er-store" }
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
@@ -25,15 +34,23 @@ libc = "0.2"
 glob.workspace = true
 toml.workspace = true
 dirs.workspace = true
+log = "0.4"
 tempfile = "3"
 png = "0.18"
 notify = { workspace = true, optional = true }
 notify-debouncer-mini = { workspace = true, optional = true }
-tui-textarea-2 = { version = "0.10.2", default-features = false, features = ["crossterm"], optional = true }
 syntect = { version = "5", optional = true }
 two-face = { version = "0.5.1", optional = true }
 
 [dev-dependencies]
+# The integration tests scope storage with `test_support`, so the library in a
+# test build must carry the feature even when another crate is not also under
+# test (`cargo test -p er-engine`).
+er-engine = { path = ".", features = ["test-support"] }
+# The moved runtime's test-only hooks (the serial guard, the timing switch and
+# the annotation counters) are compiled only under this feature when er-agent
+# is built as a dependency.
+er-agent = { path = "../er-agent", features = ["test-support"] }
 tempfile = "3"
 two-face = "0.5.1"
 

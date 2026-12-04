@@ -18,8 +18,9 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { readDiffPaths } from "$lib/stores/diffResource.svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FileTree from "$lib/components/FileTree.svelte";
@@ -29,7 +30,7 @@
   import { filesByPathMap } from "$lib/treeFromPaths";
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { triageRecommendedPaths } from "$lib/triageSuggestions";
-  import type { FileSnapshot } from "$lib/types";
+  import type { FileView } from "$lib/pageTypes";
 
   type SubView = "files" | "reviewers";
   type PickerMode = "review" | "pick-only";
@@ -40,7 +41,7 @@
   let subView = $state<SubView>("files");
   let loading = $state(false);
   let loadError = $state<string | null>(null);
-  let pickerFiles = $state<FileSnapshot[]>([]);
+  let pickerFiles = $state<FileView[]>([]);
   let selected = $state<Set<string>>(new Set());
   let selectedReviewers = $state<Set<string>>(new Set());
   let reviewerHighlight = $state(0);
@@ -48,7 +49,7 @@
   let treeHostEl: HTMLDivElement | null = $state(null);
   let reviewerPickerRef = $state<{ moveHighlight: (d: number) => void; toggleHighlighted: () => void } | null>(null);
 
-  const mode = $derived(app.snapshot?.mode);
+  const mode = $derived(pageView.current?.mode);
   const reviewScope = $derived(reviewScopeFromMode(mode));
 
   const scopeLabel = $derived.by(() => {
@@ -64,7 +65,7 @@
 
   // Triage-recommended files present in this view — drives the quick-select button.
   const triagePaths = $derived.by(() => {
-    const recommended = triageRecommendedPaths(app.snapshot?.ai.triage);
+    const recommended = triageRecommendedPaths(pageView.current?.ai.triage);
     if (recommended.length === 0) return [];
     const available = new Set(pickerFiles.map((f) => f.path));
     return recommended.filter((p) => available.has(p));
@@ -75,8 +76,8 @@
     selected = new Set(triagePaths);
   }
 
-  function pathsToFileSnapshots(paths: string[]): FileSnapshot[] {
-    const byPath = filesByPathMap(app.snapshot?.files ?? []);
+  function pathsToFileSnapshots(paths: string[]): FileView[] {
+    const byPath = filesByPathMap(pageView.current?.files ?? []);
     return paths.map((path, i) => {
       const existing = byPath.get(path);
       if (existing) return existing;
@@ -122,7 +123,7 @@
     loading = true;
     loadError = null;
     try {
-      const paths = await invoke<string[]>("list_diff_paths");
+      const paths = await readDiffPaths();
       pickerFiles = pathsToFileSnapshots(paths);
       const preselect =
         initialSelected && initialSelected.length > 0

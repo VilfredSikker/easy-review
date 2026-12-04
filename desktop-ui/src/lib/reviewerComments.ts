@@ -1,4 +1,4 @@
-import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadSnapshot } from "./types";
+import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadView } from "./pageTypes";
 
 /** One thing a reviewer said on the PR, as the reviewer popover lists it. */
 export interface ReviewerEntry {
@@ -48,7 +48,7 @@ export function reviewerStateTone(state: string | null): "ok" | "block" | "neutr
 export interface ReviewerSources {
   reviews?: readonly GhReviewSummary[];
   comments?: readonly GhCommentSummary[];
-  threads?: readonly ThreadSnapshot[] | null;
+  threads?: readonly ThreadView[] | null;
 }
 
 /**

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { tabSeen } from "$lib/stores/tabSeen.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { activeJobCount, aggregateJobs, jobsForTab } from "$lib/runningJobs";
   import { arenaRunsAcrossTabs, tabRowModel } from "$lib/tabStripModel";
-  import type { TabSummary } from "$lib/types";
+  import type { TabSummary } from "$lib/pageTypes";
   import { destIndexAfterRemove, dropSlot } from "$lib/listReorder";
   import { startWindowDrag } from "$lib/windowDrag";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
@@ -37,18 +39,18 @@
     runningTabs: runningProp,
   }: Props = $props();
 
-  // Default to the live snapshot; props win when supplied (Storybook).
-  const tabs = $derived(tabsProp ?? app.snapshot?.tabs ?? []);
-  const _active = $derived(activeProp ?? app.snapshot?.active_tab ?? 0);
+  // Default to the live tabs; props win when supplied (Storybook).
+  const tabs = $derived(tabsProp ?? tabsResource.tabs);
+  const _active = $derived(activeProp ?? tabsResource.active);
   const canClose = $derived(tabs.length > 1);
   const runningTabs = $derived.by(() => {
     if (runningProp) return runningProp;
     const jobs = aggregateJobs({
-      backgroundTasks: app.snapshot?.background_tasks,
-      agentCommands: app.snapshot?.agent_commands,
+      backgroundTasks: pageView.current?.background_tasks,
+      agentCommands: pageView.current?.agent_commands,
       arenaRuns: arenaRunsAcrossTabs(arena.summaries, arena.backgroundRuns),
       tabs,
-      activeTabIdx: app.snapshot?.active_tab ?? null,
+      activeTabIdx: tabsResource.active,
       nowMs: Date.now(),
     });
     return new Set(tabs.filter((t) => activeJobCount(jobsForTab(jobs, t.idx)) > 0).map((t) => t.idx));

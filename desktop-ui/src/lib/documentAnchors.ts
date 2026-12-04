@@ -1,5 +1,5 @@
 import type { DocumentBlock } from "./documentPreview";
-import type { FileSnapshot, ThreadSnapshot } from "./types";
+import type { FileView, ThreadView } from "./pageTypes";
 
 /** Inclusive 1-based source line range. */
 export interface LineRange {
@@ -70,7 +70,7 @@ function findPhrase(haystack: string, phrase: string, from: number): number {
  * line sits outside the diff. Only an in-diff range can carry a GitHub
  * comment, and only it shows in the diff view too.
  */
-export function hunkForLines(file: FileSnapshot, range: LineRange): number | null {
+export function hunkForLines(file: FileView, range: LineRange): number | null {
   for (let hunkIdx = 0; hunkIdx < file.hunks.length; hunkIdx++) {
     const shown = new Set<number>();
     for (const line of file.hunks[hunkIdx].lines) {
@@ -98,10 +98,10 @@ export function quotedBody(quote: string, body: string): string {
  */
 export function threadsByBlock(
   blocks: readonly DocumentBlock[],
-  threads: readonly ThreadSnapshot[],
+  threads: readonly ThreadView[],
   path: string,
-): Map<number, ThreadSnapshot[]> {
-  const placed = new Map<number, ThreadSnapshot[]>();
+): Map<number, ThreadView[]> {
+  const placed = new Map<number, ThreadView[]>();
   for (const thread of threads) {
     if (thread.file !== path || thread.side === "LEFT" || thread.resolved || thread.line < 1) continue;
     const block = blocks.find((b) => b.startLine <= thread.line && thread.line <= b.endLine);

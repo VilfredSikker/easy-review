@@ -123,7 +123,7 @@ sign-release-desktop *ARGS:
 # Test the TUI + engine (scoped to target/tui — fast, no Tauri build).
 [group('test')]
 test:
-    ./scripts/er-tui.sh test -p er-engine -p er-tui
+    ./scripts/er-tui.sh test -p er-engine -p er-tui -p er-git -p er-github -p er-store -p er-protocol
 
 # Test the desktop (Tauri) backend.
 [group('test')]
@@ -227,24 +227,79 @@ docs-check:
 comments-check:
     ./scripts/comments-check.sh
 
-# All static checks: rustfmt, clippy, the frontend type-check and lint gate,
-# and the two citation checks (docs, and inline comments).
+# Ratchet comment lines per file against comment-budget.json (ADR 0076).
 [group('lint')]
-lint: fmt-check clippy check-ui lint-ui docs-check comments-check
+comment-gate:
+    cargo run -q -p er-lint-gate --bin er-comment-gate
+
+# Shrink the comment budget after deleting comments.
+[group('lint')]
+comment-gate-prune:
+    cargo run -q -p er-lint-gate --bin er-comment-gate -- --prune
+
+# Rewrite the comment budget to the current counts, growth included (renames; the diff is reviewed).
+[group('lint')]
+comment-gate-accept:
+    cargo run -q -p er-lint-gate --bin er-comment-gate -- --accept
+
+# Comment lines per file, most first: where /delete-comments should go next.
+[group('lint')]
+comment-report:
+    cargo run -q -p er-lint-gate --bin er-comment-gate -- --report
+
+# Write the TypeScript for the wire types (er-protocol) into desktop-ui, with
+# the `lib/types.ts` barrel that re-exports them. Run it after changing a wire
+# type, and on a merge conflict in the generated files or the barrel.
+[group('lint')]
+protocol-gen:
+    cargo run -q -p er-protocol --bin protocol-gen -- desktop-ui/src/lib/protocol/generated desktop-ui/src/lib/types.ts
+
+# Fail when the committed TypeScript or its barrel differs from a fresh export
+# of the wire types: a hand edit, or a wire change without `just protocol-gen`.
+[group('lint')]
+protocol-check:
+    ./scripts/protocol-check.sh
+
+# Fail when an atomic write builds a fixed temporary name instead of the shared
+# helper (scripts/atomic-tmp-check.sh).
+[group('lint')]
+atomic-tmp-check:
+    ./scripts/atomic-tmp-check.sh
+
+# All static checks: rustfmt, clippy, the frontend type-check and lint gate,
+# and the citation checks (docs, inline comments, atomic temp names).
+[group('lint')]
+lint: fmt-check clippy check-ui lint-ui docs-check comments-check comment-gate atomic-tmp-check
 
 # ───────────────────────────────── aggregates ────────────────────────────────────
 
-# Mirror the GitHub CI gate, plus the two citation checks CI does not run:
-# format, the clippy and frontend lint gates, tests, docs and inline comments,
-# headless engine builds.
+# Mirror the GitHub CI gate, plus the checks CI does not run: format, the
+# clippy and frontend lint gates, tests, docs, inline comments, atomic temp
+# names, the protocol bindings, headless engine builds.
 [group('ci')]
-ci: fmt-check clippy lint-ui docs-check comments-check test build-engine-headless
+ci: fmt-check clippy lint-ui docs-check comments-check comment-gate atomic-tmp-check protocol-check test build-engine-headless build-service-headless check-desktop
 
 # Build the headless engine the way CI does (no UI features, then +highlight).
 [group('ci')]
 build-engine-headless:
     cargo build -p er-engine --no-default-features
     cargo build -p er-engine --no-default-features --features highlight
+
+# Build the service the way CI does: its own graph, no Tauri system deps, so a
+# service reference to a `watch`- or `highlight`-gated engine module, which a
+# workspace build turns on for another crate, fails here and nowhere else.
+[group('ci')]
+build-service-headless:
+    cargo check -p er-service --all-targets
+
+# Check the desktop and the TUI each in its own graph, tests included.
+# Resolver 2 unifies er-engine's features in a workspace build, so only these
+# checks fail when either front end relies on an engine feature (`watch`,
+# `highlight`) that only another crate turns on.
+[group('ci')]
+check-desktop:
+    cargo check -p er-desktop --all-targets
+    cargo check -p er-tui --all-targets
 
 # Fast local pre-commit gate: format the tree, clippy, then TUI/engine tests.
 [group('ci')]

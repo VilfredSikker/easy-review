@@ -7,7 +7,10 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use er_engine::app::{App, BrowserLayout};
+use er_protocol::{ErError, ErErrorKind};
+use er_service::front_end::TabKey;
+
+use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState, ViewStateHandle};
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Url, WebviewUrl};
 
@@ -24,7 +27,7 @@ pub struct BrowserWebviewState {
     /// tab_idx → child webview has been created
     created: Mutex<HashMap<usize, bool>>,
     active_tab: Mutex<usize>,
-    /// Per-tab annotate flag (mirrors TabState; used on page load before engine lock).
+    /// Per-tab annotate flag (mirrors the view state; used on page load before any lock).
     annotate_by_tab: Mutex<HashMap<usize, bool>>,
 }
 
@@ -222,31 +225,97 @@ fn finish_browser_navigate(
     Ok(())
 }
 
+/// The browser state of the tab `key` names, copied out so no lock is held
+/// while the webview is driven. Takes the view lock; the caller may hold the
+/// engine lock, never the view lock.
+pub fn tab_browser(view: &ViewStateHandle, key: TabKey) -> Result<TabBrowserState, String> {
+    let view = view.lock().map_err(|e| e.to_string())?;
+    Ok(view.browser(key))
+}
+
+/// What an `update_tab_browser` asks of the webview: a layout change or a
+/// navigation shows the page, and a write of only the other fields syncs the
+/// chrome (with the annotate flag when that is what changed). A URL saved
+/// without navigating drives nothing.
+pub fn webview_step(update: &BrowserUpdate, navigate: bool) -> (bool, Option<bool>) {
+    if update.layout.is_some() || navigate {
+        return (true, None);
+    }
+    let sync = update.url.is_none().then_some(update.annotate.is_some());
+    (false, sync)
+}
+
+/// Drives a tab's review webview after its browser state changed. The
+/// webviews stay keyed by the tab's position; the state by its key.
+pub trait TabWebviews {
+    /// Hides the others and shows the tab's page when its layout is visible.
+    fn show(&self, view: &ViewStateHandle, key: TabKey, tab_idx: usize) -> Result<(), String>;
+    /// Annotate, tooltips and split ratio, without a reload.
+    fn sync_chrome(
+        &self,
+        view: &ViewStateHandle,
+        key: TabKey,
+        tab_idx: usize,
+        sync_annotate: bool,
+    ) -> Result<(), String>;
+}
+
+impl TabWebviews for AppHandle {
+    fn show(&self, view: &ViewStateHandle, key: TabKey, tab_idx: usize) -> Result<(), String> {
+        let browser_state = self.state::<BrowserWebviewState>();
+        on_tab_selected(self, &browser_state, view, key, tab_idx)
+    }
+
+    fn sync_chrome(
+        &self,
+        view: &ViewStateHandle,
+        key: TabKey,
+        tab_idx: usize,
+        sync_annotate: bool,
+    ) -> Result<(), String> {
+        let browser_state = self.state::<BrowserWebviewState>();
+        sync_tab_browser_chrome(self, &browser_state, view, key, tab_idx, sync_annotate)
+    }
+}
+
+/// No window to drive: every step is done at once.
+#[cfg(test)]
+pub struct NoWebviews;
+
+#[cfg(test)]
+impl TabWebviews for NoWebviews {
+    fn show(&self, _: &ViewStateHandle, _: TabKey, _: usize) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn sync_chrome(&self, _: &ViewStateHandle, _: TabKey, _: usize, _: bool) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 /// Annotate / tooltips / split-ratio updates — never reload the page.
 pub fn sync_tab_browser_chrome(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
-    engine: &App,
+    view: &ViewStateHandle,
+    key: TabKey,
     tab_idx: usize,
     sync_annotate: bool,
 ) -> Result<(), String> {
     *browser_state.active_tab.lock().map_err(|e| e.to_string())? = tab_idx;
-    let tab = engine
-        .tabs
-        .get(tab_idx)
-        .ok_or_else(|| format!("tab index {tab_idx} out of range"))?;
-    if tab.browser_layout == BrowserLayout::Hidden {
+    let browser = tab_browser(view, key)?;
+    if browser.layout == BrowserLayout::Hidden {
         return Ok(());
     }
-    browser_state.set_tab_annotate_mode(tab_idx, tab.browser_annotate_mode);
-    let url = tab.browser_url.trim();
+    browser_state.set_tab_annotate_mode(tab_idx, browser.annotate_mode);
+    let url = browser.url.trim();
     if url.is_empty() || url == "about:blank" {
         return Ok(());
     }
     show_tab_webview(app, browser_state, tab_idx)?;
     if sync_annotate {
         if let Some(wv) = tab_webview(app, tab_idx) {
-            sync_annotate_mode_to_page(&wv, tab.browser_annotate_mode)?;
+            sync_annotate_mode_to_page(&wv, browser.annotate_mode)?;
         }
     }
     Ok(())
@@ -327,25 +396,30 @@ pub fn destroy_tab_webview(app: &AppHandle, tab_idx: usize) -> Result<(), String
 pub fn on_tab_selected(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
-    engine: &App,
+    view: &ViewStateHandle,
+    key: TabKey,
     tab_idx: usize,
 ) -> Result<(), String> {
     *browser_state.active_tab.lock().map_err(|e| e.to_string())? = tab_idx;
     hide_all_webviews(app, browser_state)?;
-    let tab = engine
-        .tabs
-        .get(tab_idx)
-        .ok_or_else(|| format!("tab index {tab_idx} out of range"))?;
-    if tab.browser_layout == BrowserLayout::Hidden {
+    let browser = tab_browser(view, key)?;
+    if browser.layout == BrowserLayout::Hidden {
         return Ok(());
     }
-    let url = tab.browser_url.trim();
+    let url = browser.url.trim();
     if url.is_empty() || url == "about:blank" {
         return Ok(());
     }
-    browser_state.set_tab_annotate_mode(tab_idx, tab.browser_annotate_mode);
+    browser_state.set_tab_annotate_mode(tab_idx, browser.annotate_mode);
     let (wv, newly_created) = ensure_tab_webview(app, browser_state, tab_idx, url)?;
     finish_browser_navigate(app, browser_state, tab_idx, &wv, url, newly_created)
+}
+
+fn failed(message: impl std::fmt::Display) -> ErError {
+    ErError {
+        kind: ErErrorKind::Internal,
+        message: message.to_string(),
+    }
 }
 
 /// Create or show a tab's review browser child webview and navigate to `url`.
@@ -359,10 +433,11 @@ pub fn browser_ensure(
     browser_state: State<'_, BrowserWebviewState>,
     url: String,
     tabIdx: Option<usize>,
-) -> Result<(), String> {
+) -> Result<(), ErError> {
     let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let (wv, newly_created) = ensure_tab_webview(&app, &browser_state, idx, &url)?;
-    finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created)
+    let (wv, newly_created) =
+        ensure_tab_webview(&app, &browser_state, idx, &url).map_err(failed)?;
+    finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created).map_err(failed)
 }
 
 /// Tear down all review child webviews before showing a Svelte modal. `hide()` alone
@@ -371,8 +446,8 @@ pub fn browser_ensure(
 pub fn browser_suspend_for_overlay(
     app: AppHandle,
     browser_state: State<'_, BrowserWebviewState>,
-) -> Result<(), String> {
-    reset_all_tab_webviews(&app, &browser_state)?;
+) -> Result<(), ErError> {
+    reset_all_tab_webviews(&app, &browser_state).map_err(failed)?;
     refocus_main_window(&app);
     Ok(())
 }
@@ -387,14 +462,14 @@ pub fn browser_hide(
     app: AppHandle,
     tabIdx: Option<usize>,
     browser_state: State<'_, BrowserWebviewState>,
-) -> Result<(), String> {
+) -> Result<(), ErError> {
     if let Some(idx) = tabIdx {
         if let Some(wv) = tab_webview(&app, idx) {
             park_tab_webview(&wv);
         }
         refocus_main_window(&app);
     } else {
-        hide_all_webviews(&app, &browser_state)?;
+        hide_all_webviews(&app, &browser_state).map_err(failed)?;
     }
     Ok(())
 }
@@ -413,15 +488,15 @@ pub fn browser_set_bounds(
     width: f64,
     height: f64,
     browser_state: State<'_, BrowserWebviewState>,
-) -> Result<(), String> {
+) -> Result<(), ErError> {
     let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
     let Some(wv) = tab_webview(&app, idx) else {
         return Ok(());
     };
     wv.set_position(LogicalPosition::new(x, y))
-        .map_err(|e| e.to_string())?;
+        .map_err(failed)?;
     wv.set_size(LogicalSize::new(width.max(1.0), height.max(1.0)))
-        .map_err(|e| e.to_string())?;
+        .map_err(failed)?;
     Ok(())
 }
 
@@ -436,10 +511,11 @@ pub fn browser_navigate(
     browser_state: State<'_, BrowserWebviewState>,
     url: String,
     tabIdx: Option<usize>,
-) -> Result<(), String> {
+) -> Result<(), ErError> {
     let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let (wv, newly_created) = ensure_tab_webview(&app, &browser_state, idx, &url)?;
-    finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created)
+    let (wv, newly_created) =
+        ensure_tab_webview(&app, &browser_state, idx, &url).map_err(failed)?;
+    finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created).map_err(failed)
 }
 
 /// Enable or disable in-page annotation listeners for a tab's webview.
@@ -453,20 +529,19 @@ pub fn browser_set_annotate_mode(
     active: bool,
     tabIdx: Option<usize>,
     browser_state: State<'_, BrowserWebviewState>,
-) -> Result<(), String> {
+) -> Result<(), ErError> {
     let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
     browser_state.set_tab_annotate_mode(idx, active);
     let Some(wv) = tab_webview(&app, idx) else {
         return Ok(());
     };
-    sync_annotate_mode_to_page(&wv, active)
+    sync_annotate_mode_to_page(&wv, active).map_err(failed)
 }
 
 /// Called from the injected content script on a review browser page.
 #[tauri::command]
-pub fn browser_host_message(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
-    app.emit(BROWSER_MESSAGE_EVENT, payload)
-        .map_err(|e| e.to_string())
+pub fn browser_host_message(app: AppHandle, payload: serde_json::Value) -> Result<(), ErError> {
+    app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
 }
 
 /// Reload the current page in a tab's review browser.
@@ -479,12 +554,12 @@ pub fn browser_reload(
     app: AppHandle,
     tabIdx: Option<usize>,
     browser_state: State<'_, BrowserWebviewState>,
-) -> Result<(), String> {
+) -> Result<(), ErError> {
     let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
     let Some(wv) = tab_webview(&app, idx) else {
         return Ok(());
     };
-    wv.reload().map_err(|e| e.to_string())
+    wv.reload().map_err(failed)
 }
 
 /// Deliver a host message to a tab's review browser page.
@@ -498,17 +573,37 @@ pub fn browser_send_to_page(
     payload: serde_json::Value,
     tabIdx: Option<usize>,
     browser_state: State<'_, BrowserWebviewState>,
-) -> Result<(), String> {
+) -> Result<(), ErError> {
     let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
     let Some(wv) = tab_webview(&app, idx) else {
         return Ok(());
     };
-    post_message_to_webview(&wv, &payload)
+    post_message_to_webview(&wv, &payload).map_err(failed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_webview_uses_the_view_state() {
+        let (first, second) = (TabKey::next(), TabKey::next());
+        let view = ViewStateHandle::default();
+        {
+            let mut v = view.lock().unwrap();
+            let browser = v.browser_mut(second);
+            browser.url = "http://localhost:5173/".to_string();
+            browser.layout = BrowserLayout::Split;
+        }
+
+        let selected = tab_browser(&view, second).unwrap();
+        assert_eq!(selected.url, "http://localhost:5173/");
+        assert_eq!(selected.layout, BrowserLayout::Split);
+        assert_eq!(
+            tab_browser(&view, first).unwrap(),
+            TabBrowserState::default()
+        );
+    }
 
     #[test]
     fn parse_nav_url_adds_http_scheme() {

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
-  import type { FlatFinding, ThreadSnapshot } from "$lib/types";
+  import type { FlatFinding, ThreadView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
   import ReplyActionBar from "$lib/components/ReplyActionBar.svelte";
@@ -12,11 +13,11 @@
 
   interface Props {
     finding: FlatFinding;
-    thread?: ThreadSnapshot | null;
+    thread?: ThreadView | null;
   }
 
   const { finding, thread = null }: Props = $props();
-  const draft = $derived(annotationDrafts.get(app.snapshot, "finding", finding.id));
+  const draft = $derived(annotationDrafts.get(pageView.current, "finding", finding.id));
 
   function severityColorFor(severity: FlatFinding["severity"]): string {
     if (severity === "high") return "var(--color-risk-high)";
@@ -50,6 +51,7 @@
   });
 
   let showPromote = $state(false);
+  let promoteError = $state<string | null>(null);
   let editMessageId = $state<string | null>(null);
   let editOrigin = $state<"finding_response" | "thread_reply" | null>(null);
   let editInitialBody = $state("");
@@ -73,13 +75,11 @@
   // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved() {
     const command = finding.resolved ? "unresolve_finding" : "resolve_finding";
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked(command);
     void app.cmd(command, { findingId: finding.id });
   }
   function reply() {
     const body = draft.replyText.trim();
     if (!body) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked("reply_to_finding");
     void app.cmd("reply_to_finding", { findingId: finding.id, body, aiAssist: false });
     draft.replyText = "";
     replyOpen = false;
@@ -107,7 +107,6 @@
 
   function submitEdit(body: string) {
     if (!editMessageId || !editOrigin) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked();
     const id = editMessageId;
     const origin = editOrigin;
     if (origin === "finding_response") {
@@ -163,10 +162,18 @@
     return parts.join("\n\n");
   }
 
-  function submitPromote(body: string) {
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked("promote_finding_to_comment");
-    void app.cmd("promote_finding_to_comment", { findingId: finding.id, body });
-    showPromote = false;
+  async function submitPromote(body: string) {
+    promoteError = null;
+    try {
+      await app.cmd(
+        "promote_finding_to_comment",
+        { findingId: finding.id, body },
+        { throwOnError: true },
+      );
+      showPromote = false;
+    } catch (e) {
+      promoteError = e instanceof Error ? e.message : String(e);
+    }
   }
 
   const targetLineLabel = $derived(
@@ -315,7 +322,6 @@
                 rootThreadId={thread?.id ?? null}
                 findingId={finding.id}
                 isQuestion={thread?.kind === "question"}
-                parentSynced={thread?.synced ?? false}
                 threadResolved={thread?.resolved ?? false}
                 onEdit={entry.editable ? () => openEdit(entry) : undefined}
                 onDelete={() => deleteReply(entry.id, entry.origin)}
@@ -357,8 +363,9 @@
   sourceId={finding.id}
   initialBody={buildPromoteBody()}
   {targetLineLabel}
+  error={promoteError}
   onSubmit={submitPromote}
-  onClose={() => (showPromote = false)}
+  onClose={() => { showPromote = false; promoteError = null; }}
 />
 
 <EditMessageModal

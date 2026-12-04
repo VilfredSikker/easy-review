@@ -7,3 +7,7 @@ Review uses explicit Fast, Standard and Advanced model groups. The groups define
 The plan is captured at the start of a Review. Settings changes apply to later runs. Deep confirmation rejects a changed allowed plan rather than starting different models from the ones estimated. A group with no installed choices produces a configuration error instead of falling back to an unselected provider.
 
 This makes distribution predictable at the cost of maintaining deliberate model choices. Installation does not establish authentication. The CLI still reports sign-in failures. Findings retain the provider provenance described in ADR 0044.
+
+## Choices that would surprise a reader
+
+- **A group's provider and model pairs are ordered.** Assignment rotates through each review-flow group's pairs in the order the settings list them, so reordering the list changes which model a stage gets.

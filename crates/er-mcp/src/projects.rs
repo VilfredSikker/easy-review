@@ -1,39 +1,11 @@
-//! Read Easy Review desktop project config (`~/.config/er/projects.json`).
-
 use anyhow::{Context, Result};
-use er_engine::pr_resolve::{self, ProjectHint, ResolvePrRefInput, ResolvedPrRef};
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use er_service::app_records::projects::{ProjectRecord, ProjectsFile};
+use er_service::headless::pr_resolve::{self, ProjectHint, ResolvePrRefInput, ResolvedPrRef};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ProjectsFile {
-    #[serde(default)]
-    pub projects: Vec<ProjectRecord>,
-    #[serde(default)]
-    pub active_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProjectRecord {
-    pub id: String,
-    pub name: String,
-    pub root_path: String,
-    #[serde(default)]
-    pub remote: Option<String>,
-}
-
-fn projects_path() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("er").join("projects.json"))
-}
+pub const PROJECTS_LIST_DESCRIPTION: &str = "List Easy Review projects from the app store.";
 
 pub fn load_projects() -> ProjectsFile {
-    let Some(path) = projects_path() else {
-        return ProjectsFile::default();
-    };
-    let Ok(content) = std::fs::read_to_string(&path) else {
-        return ProjectsFile::default();
-    };
-    serde_json::from_str(&content).unwrap_or_default()
+    er_service::app_records::projects::load()
 }
 
 pub fn project_hints(file: &ProjectsFile) -> Vec<ProjectHint> {
@@ -48,25 +20,12 @@ pub fn project_hints(file: &ProjectsFile) -> Vec<ProjectHint> {
         .collect()
 }
 
-/// Normalize `owner/repo` or a GitHub URL into `(owner, repo)`.
 pub fn parse_repo_slug(remote: &str) -> Result<(String, String)> {
-    er_engine::github::parse_remote_url(remote)
-        .or_else(|| {
-            let trimmed = remote.trim().trim_end_matches('/');
-            let parts: Vec<_> = trimmed.split('/').collect();
-            if parts.len() == 2 && !parts[0].is_empty() && !parts[1].is_empty() {
-                Some((
-                    parts[0].to_string(),
-                    parts[1].trim_end_matches(".git").to_string(),
-                ))
-            } else {
-                None
-            }
-        })
+    er_service::headless::RepoSlug::parse(remote)
+        .map(|slug| (slug.owner, slug.repo))
         .with_context(|| format!("invalid repo slug: {remote}"))
 }
 
-/// Resolved PR target for MCP tools.
 pub type ResolvedPr = ResolvedPrRef;
 
 #[derive(Debug, Clone, Default)]
@@ -78,21 +37,26 @@ pub struct PrTargetInput<'a> {
     pub number: Option<u64>,
 }
 
-pub fn resolve_pr_target(input: &PrTargetInput<'_>) -> Result<ResolvedPr> {
+pub fn resolve_pr_target(
+    ports: &er_service::headless::Ports,
+    input: &PrTargetInput<'_>,
+) -> Result<ResolvedPr> {
     let file = load_projects();
     let hints = project_hints(&file);
-    pr_resolve::resolve_pr_ref(&ResolvePrRefInput {
-        ref_str: input.ref_str,
-        pr_url: input.pr_url,
-        repo: input.repo,
-        project_id: input.project_id,
-        number: input.number,
-        projects: &hints,
-        active_project_id: file.active_id.as_deref(),
-    })
+    pr_resolve::resolve_pr_ref(
+        ports,
+        &ResolvePrRefInput {
+            ref_str: input.ref_str,
+            pr_url: input.pr_url,
+            repo: input.repo,
+            project_id: input.project_id,
+            number: input.number,
+            projects: &hints,
+            active_project_id: file.active_id.as_deref(),
+        },
+    )
 }
 
-/// Resolve `(owner, repo)` from explicit slug, project id, or active project.
 pub fn resolve_repo(
     repo: Option<&str>,
     project_id: Option<&str>,
@@ -102,7 +66,7 @@ pub fn resolve_repo(
         let (o, r) = parse_repo_slug(slug)?;
         return Ok((o, r, None));
     }
-    let project = if let Some(id) = project_id {
+    let project: &ProjectRecord = if let Some(id) = project_id {
         file.projects
             .iter()
             .find(|p| p.id == id)
@@ -111,7 +75,7 @@ pub fn resolve_repo(
         file.projects
             .iter()
             .find(|p| p.id == active)
-            .context("active project missing from projects.json")?
+            .context("active project missing from projects")?
     } else {
         file.projects
             .first()
@@ -139,26 +103,48 @@ mod tests {
 
     #[test]
     fn resolve_pr_from_url() {
-        let pr = resolve_pr_target(&PrTargetInput {
-            pr_url: Some("https://github.com/acme/widgets/pull/42/files"),
-            ..Default::default()
-        })
-        .unwrap();
-        assert_eq!(pr.owner, "acme");
-        assert_eq!(pr.repo, "widgets");
-        assert_eq!(pr.number, 42);
-        assert!(pr.bucket_path.contains("prs/pr-42"));
+        let dir = tempfile::tempdir().unwrap();
+        er_engine::storage::with_test_storage_root(dir.path(), || {
+            let pr = resolve_pr_target(
+                &er_engine::ports::Ports::for_test(),
+                &PrTargetInput {
+                    pr_url: Some("https://github.com/acme/widgets/pull/42/files"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(pr.owner, "acme");
+            assert_eq!(pr.repo, "widgets");
+            assert_eq!(pr.number, 42);
+            assert!(pr.bucket_path.contains("prs/pr-42"));
+        });
     }
 
     #[test]
     fn resolve_pr_from_repo_and_number() {
-        let pr = resolve_pr_target(&PrTargetInput {
-            repo: Some("acme/widgets"),
-            number: Some(7),
-            ..Default::default()
-        })
-        .unwrap();
-        assert_eq!(pr.number, 7);
-        assert!(pr.bucket_path.contains("prs/pr-7"));
+        let dir = tempfile::tempdir().unwrap();
+        er_engine::storage::with_test_storage_root(dir.path(), || {
+            let pr = resolve_pr_target(
+                &er_engine::ports::Ports::for_test(),
+                &PrTargetInput {
+                    repo: Some("acme/widgets"),
+                    number: Some(7),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(pr.number, 7);
+            assert!(pr.bucket_path.contains("prs/pr-7"));
+        });
+    }
+
+    #[test]
+    fn mcp_projects_list_description_names_no_old_path() {
+        let description = PROJECTS_LIST_DESCRIPTION;
+        assert!(!description.contains(".config/er"), "{description}");
+        assert!(
+            description.to_lowercase().contains("store"),
+            "{description}"
+        );
     }
 }

@@ -1,5 +1,5 @@
-import type { DiffStaleSnapshot, TriagePriorityFileSnapshot, TriageSnapshot } from "$lib/types";
-import type { PillTone } from "$lib/components/ui/Pill.svelte";
+import type { DiffStale, TriagePriorityFileView, TriageView } from "$lib/pageTypes";
+import type { PillTone } from "$lib/pillTone";
 import { longAge } from "$lib/relativeTime";
 
 /**
@@ -21,10 +21,10 @@ export function verdictLabel(primary: string): string {
   return VERDICT_LABELS[primary] ?? primary;
 }
 
-export type TriageGuard = NonNullable<TriageSnapshot["guard"]>;
+export type TriageGuard = NonNullable<TriageView["guard"]>;
 
 /** The guard, only when the agent cited where it is checked (ADR 0039). */
-export function evidencedGuard(triage: TriageSnapshot): TriageGuard | null {
+export function evidencedGuard(triage: TriageView): TriageGuard | null {
   const guard = triage.guard;
   return guard && guard.evidence ? guard : null;
 }
@@ -53,7 +53,7 @@ function plural(n: number, word: string): string {
  * The next step once a review has graded the diff, which says more than the
  * routing call triage made before anything was read. `null` until then.
  */
-export function reviewedNext(triage: TriageSnapshot): string | null {
+export function reviewedNext(triage: TriageView): string | null {
   const u = triage.review_update;
   if (!u) return null;
   if (u.next === "fix") return `Fix ${plural(u.high, "high")}`;
@@ -62,13 +62,13 @@ export function reviewedNext(triage: TriageSnapshot): string | null {
 }
 
 /** Who graded it, for the line under the verdict. */
-export function reviewedBy(triage: TriageSnapshot): string {
+export function reviewedBy(triage: TriageView): string {
   const by = triage.review_update?.reviewed_by ?? [];
   return by.length > 0 ? `Updated by review · ${by.join(", ")}` : "Updated by review";
 }
 
 /** Priority files as the review regraded them, falling back to triage's. */
-export function priorityFiles(triage: TriageSnapshot): TriagePriorityFileSnapshot[] {
+export function priorityFiles(triage: TriageView): TriagePriorityFileView[] {
   return triage.review_update?.priority_files ?? triage.priority_files;
 }
 
@@ -84,7 +84,7 @@ const REACH_TONE: Record<string, PillTone> = {
  * keeps it off, how sure the agent is, and how big the diff is. A signal the
  * triage did not record gets no pill.
  */
-export function summaryPills(triage: TriageSnapshot): TriagePill[] {
+export function summaryPills(triage: TriageView): TriagePill[] {
   const pills: TriagePill[] = [];
 
   const reviewed = triage.review_update;
@@ -157,7 +157,7 @@ export type FollowUp =
   | { kind: "command"; command: string; args: Record<string, unknown> }
   | { kind: "arena" };
 
-export function followUpFor(triage: TriageSnapshot, scope: string): FollowUp | null {
+export function followUpFor(triage: TriageView, scope: string): FollowUp | null {
   switch (triage.verdict_primary) {
     case "general":
       return { kind: "command", command: "run_ai_review", args: { scope } };
@@ -188,7 +188,7 @@ export function followUpFor(triage: TriageSnapshot, scope: string): FollowUp | n
 }
 
 /** Whether the reach row has anything to show beyond its pill. */
-export function hasReachDetail(triage: TriageSnapshot): boolean {
+export function hasReachDetail(triage: TriageView): boolean {
   if ((triage.reach ?? "unknown") === "unknown") return false;
   return (
     Boolean(triage.reach_reason) ||
@@ -198,7 +198,7 @@ export function hasReachDetail(triage: TriageSnapshot): boolean {
 }
 
 /** The reach row's teaser: the reason, or the first touch point when the agent gave none. */
-export function reachPreview(triage: TriageSnapshot): string {
+export function reachPreview(triage: TriageView): string {
   return previewLine(triage.reach_reason ?? "") || (triage.touch_points ?? [])[0] || "";
 }
 
@@ -247,7 +247,7 @@ export function basename(path: string): string {
 }
 
 /** The top priority file and why, as the Priority files row's teaser. */
-export function filesPreview(files: TriagePriorityFileSnapshot[]): string {
+export function filesPreview(files: TriagePriorityFileView[]): string {
   const top = files[0];
   if (!top) return "";
   return top.reason ? `${basename(top.path)} · ${top.reason}` : top.path;
@@ -285,7 +285,7 @@ const MAX_TOUCH_POINTS = 3;
  * Sensitive always appears, since its absence is the point (ADR 0039: only
  * evidenced reasons count).
  */
-export function takeaways(triage: TriageSnapshot): Takeaway[] {
+export function takeaways(triage: TriageView): Takeaway[] {
   const rows: Takeaway[] = [];
 
   const reach = triage.reach ?? "unknown";
@@ -341,8 +341,8 @@ export interface TriageFreshness {
  * commit, so the chip labels it as a diff rather than "built from".
  */
 export function triageFreshness(
-  triage: TriageSnapshot,
-  diffStale: Pick<DiffStaleSnapshot, "built_from_oid"> | null | undefined,
+  triage: TriageView,
+  diffStale: Pick<DiffStale, "built_from_oid"> | null | undefined,
   now: number = Date.now(),
 ): TriageFreshness {
   if (!triage.fresh) {

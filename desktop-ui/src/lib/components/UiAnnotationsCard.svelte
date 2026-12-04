@@ -6,8 +6,9 @@
 </script>
 
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { readAnnotationScreenshot } from "$lib/stores/annotationReads";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { browser } from "$lib/stores/browser.svelte";
   import { annotationMatchesPage, pageKey, urlPath } from "$lib/stores/browserUrl";
   import { dismissBrowserAnnotationComposerNow } from "$lib/stores/keyboard";
@@ -19,7 +20,7 @@
     if (!browser.open) return [];
     const url = browser.url.trim();
     if (!url) return [];
-    return (app.snapshot?.ui_annotations ?? []).filter((a) =>
+    return (pageView.current?.ui_annotations ?? []).filter((a) =>
       annotationMatchesPage(a.url, url),
     );
   });
@@ -38,14 +39,16 @@
     }
     if (requestedScreenshots.has(path)) return;
     requestedScreenshots.add(path);
-    invoke<string>("read_annotation_screenshot", { path })
+    readAnnotationScreenshot(path)
       .then((dataUrl) => {
         if (dataUrl) {
           thumbnailCache.set(path, dataUrl);
           thumbs[path] = dataUrl;
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        requestedScreenshots.delete(path);
+      });
   }
 
   $effect(() => {

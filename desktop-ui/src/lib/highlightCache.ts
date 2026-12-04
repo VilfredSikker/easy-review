@@ -1,8 +1,8 @@
-import type { SpanSnapshot } from "$lib/types";
+import type { SpanView } from "$lib/pageTypes";
 
 export interface HunkHighlight {
   hunk_index: number;
-  lines: SpanSnapshot[][];
+  lines: SpanView[][];
 }
 
 interface CacheEntry {

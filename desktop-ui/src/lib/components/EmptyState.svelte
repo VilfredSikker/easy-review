@@ -1,5 +1,8 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { projectsResource } from "$lib/stores/projectsResource.svelte";
   import { openPrUrlModal } from "$lib/stores/prUrlModal.svelte";
   import { startWindowDrag } from "$lib/windowDrag";
   import { openExternalUrl } from "$lib/openExternalUrl";
@@ -21,7 +24,7 @@
     if (prUrlInput) prUrl = prUrlInput.value;
   }
 
-  const projects = $derived(app.snapshot?.projects ?? []);
+  const projects = $derived(projectsResource.projects);
   let selectedProjectId = $state<string>("");
   let branchName = $state<string>("");
 
@@ -52,8 +55,8 @@
 
   const hasActiveReview = $derived(
     overlay ||
-      (app.snapshot?.tabs?.length ?? 0) > 0 ||
-      (app.snapshot?.files.length ?? 0) > 0,
+      tabsResource.tabs.length > 0 ||
+      (pageView.current?.files.length ?? 0) > 0,
   );
 
   function backToReview() {

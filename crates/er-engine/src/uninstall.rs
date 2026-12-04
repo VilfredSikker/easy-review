@@ -1,10 +1,9 @@
 //! Uninstall Easy Review user data and (optionally) installed apps.
 //!
 //! Shared by the TUI (`er uninstall`) and Desktop settings. Removes config,
-//! managed review storage, legacy cache, and discovered binaries / app bundles.
+//! managed review storage, caches, and discovered binaries / app bundles.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::storage;
 
@@ -23,7 +22,7 @@ impl UninstallKind {
         match self {
             Self::Config => "Config",
             Self::Data => "Review data",
-            Self::Cache => "Legacy cache",
+            Self::Cache => "Cache",
             Self::Binary => "Terminal binary",
             Self::DesktopApp => "Desktop app",
         }
@@ -163,21 +162,6 @@ fn launcher_cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
     out
 }
 
-/// Legacy cache directory (`~/.cache/er`).
-pub fn cache_dir() -> Option<PathBuf> {
-    let xdg = std::env::var("XDG_CACHE_HOME").ok();
-    legacy_cache_dir_from(xdg.as_deref().map(Path::new), dirs::home_dir().as_deref())
-}
-
-/// A relative `XDG_CACHE_HOME` falls back to `~/.cache`, as `dirs` does: joined
-/// as-is it would put an uninstall target inside the working directory.
-fn legacy_cache_dir_from(xdg: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
-    match xdg.filter(|dir| dir.is_absolute()) {
-        Some(xdg) => Some(xdg.join("er")),
-        None => home.map(|h| h.join(".cache").join("er")),
-    }
-}
-
 /// Build the uninstall plan for the given options (lists expected roots even when
 /// missing so dry-run / UI can show the full picture).
 pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
@@ -189,15 +173,14 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
         }
     }
     if opts.remove_data {
-        push_unique(&mut targets, UninstallKind::Data, storage::storage_root());
+        // The base holds both the old data and `v1/`, so one target removes
+        // everything the product wrote.
+        push_unique(&mut targets, UninstallKind::Data, storage::storage_base());
         for dir in bundle_data_dirs() {
             push_unique(&mut targets, UninstallKind::Data, dir);
         }
     }
     if opts.remove_cache {
-        if let Some(dir) = cache_dir() {
-            push_unique(&mut targets, UninstallKind::Cache, dir);
-        }
         for dir in launcher_cache_dirs() {
             push_unique(&mut targets, UninstallKind::Cache, dir);
         }
@@ -453,7 +436,7 @@ pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
 
     #[cfg(unix)]
     {
-        let start = process_start_token_unix(pid).unwrap_or_default();
+        let start = crate::os_launch::process_start_token(pid).unwrap_or_default();
         let start_q = shell_single_quote(&start);
         let quoted: Vec<String> = paths
             .iter()
@@ -474,10 +457,7 @@ pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
                rm -rf {joined}; \
              fi"
         );
-        Command::new("sh")
-            .arg("-c")
-            .arg(format!("( {script} ) >/dev/null 2>&1 &"))
-            .spawn()?;
+        crate::os_launch::spawn_deferred_removal_sh(&script)?;
         Ok(())
     }
 
@@ -503,32 +483,88 @@ pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
                @({joined}) | ForEach-Object {{ if (Test-Path $_) {{ Remove-Item -LiteralPath $_ -Recurse -Force }} }} \
              }}"
         );
-        Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
-            .spawn()?;
+        crate::os_launch::spawn_deferred_removal_powershell(&script)?;
         Ok(())
-    }
-}
-
-#[cfg(unix)]
-fn process_start_token_unix(pid: u32) -> Option<String> {
-    let output = Command::new("ps")
-        .args(["-p", &pid.to_string(), "-o", "lstart="])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if s.is_empty() {
-        None
-    } else {
-        Some(s)
     }
 }
 
 fn shell_single_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// One target as the Settings uninstall dialog lists it.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UninstallTargetDto {
+    pub kind: String,
+    pub path: String,
+    pub exists: bool,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UninstallPreview {
+    pub targets: Vec<UninstallTargetDto>,
+    pub existing_count: usize,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UninstallResult {
+    pub removed: Vec<String>,
+    pub deferred: Vec<String>,
+    pub missing: Vec<String>,
+    pub failed: Vec<String>,
+    /// Frontend should quit the app after a successful uninstall.
+    pub should_quit: bool,
+}
+
+/// What an uninstall with `opts` would remove. Reads the filesystem.
+pub fn preview(opts: &UninstallOptions) -> UninstallPreview {
+    let targets = plan(opts);
+    let existing_count = targets.iter().filter(|t| t.exists).count();
+    UninstallPreview {
+        targets: targets
+            .into_iter()
+            .map(|t| UninstallTargetDto {
+                kind: t.kind.label().to_string(),
+                path: t.path.display().to_string(),
+                exists: t.exists,
+                description: t.description(),
+            })
+            .collect(),
+        existing_count,
+    }
+}
+
+/// Removes what `opts` names and schedules what is in use. The caller quits
+/// the app when `should_quit` is set.
+pub fn run(opts: &UninstallOptions) -> Result<UninstallResult, String> {
+    let existing = existing_targets(opts);
+    if existing.is_empty() {
+        return Ok(UninstallResult::default());
+    }
+    let report = execute(&existing);
+    if !report.deferred.is_empty() {
+        if let Err(e) = schedule_deferred_removal(&report.deferred) {
+            return Err(format!("Could not schedule removal of in-use paths: {e}"));
+        }
+    }
+    let shown = |paths: &[PathBuf]| paths.iter().map(|p| p.display().to_string()).collect();
+    Ok(UninstallResult {
+        removed: shown(&report.removed),
+        deferred: shown(&report.deferred),
+        missing: shown(&report.missing),
+        failed: report
+            .failed
+            .iter()
+            .map(|(p, e)| format!("{}: {e}", p.display()))
+            .collect(),
+        // Must quit whenever deferred deletes were scheduled — otherwise the
+        // waiter never sees this PID exit.
+        should_quit: report.is_success() || !report.deferred.is_empty(),
+    })
 }
 
 #[cfg(test)]
@@ -626,24 +662,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_cache_dir_ignores_a_relative_xdg_root() {
-        let home = Path::new("/home/u");
-
-        assert_eq!(
-            legacy_cache_dir_from(Some(Path::new("/xdg-cache")), Some(home)),
-            Some(PathBuf::from("/xdg-cache/er"))
-        );
-        assert_eq!(
-            legacy_cache_dir_from(Some(Path::new(".")), Some(home)),
-            Some(PathBuf::from("/home/u/.cache/er"))
-        );
-        assert_eq!(
-            legacy_cache_dir_from(None, Some(home)),
-            Some(PathBuf::from("/home/u/.cache/er"))
-        );
-    }
-
-    #[test]
     fn launcher_cache_dirs_names_both_roots() {
         let Some(cache) = dirs::cache_dir() else {
             return;
@@ -656,6 +674,36 @@ mod tests {
         // A relative value must not become a target beside the working directory.
         let relative = launcher_cache_dirs_from(Some(Path::new("cache")));
         assert!(!relative.contains(&PathBuf::from("cache/easy-review")));
+    }
+
+    #[test]
+    fn data_target_is_the_storage_base_so_old_and_v1_data_both_go() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::storage::with_test_storage_root(tmp.path(), || {
+            let base = crate::storage::storage_base();
+
+            let targets = plan(&UninstallOptions {
+                remove_config: false,
+                remove_data: true,
+                remove_cache: false,
+                remove_binaries: false,
+                remove_desktop_app: false,
+            });
+
+            assert!(
+                targets
+                    .iter()
+                    .any(|target| target.kind == UninstallKind::Data && target.path == base),
+                "{targets:?}"
+            );
+        });
+        // Without an override the v1 root is the base's child, so one data
+        // target covers both generations of data.
+        let data_dir = PathBuf::from("/data");
+        assert_eq!(
+            crate::storage::storage_root_from(None, Some(data_dir.clone()), None),
+            crate::storage::storage_base_from(None, Some(data_dir), None).join("v1")
+        );
     }
 
     #[test]

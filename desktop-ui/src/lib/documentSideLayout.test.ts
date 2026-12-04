@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { CrossFileFlatRow } from "./diffRenderModel";
 import type { DocumentBlock } from "./documentPreview";
 import { sideBlockPadding, sideBlockSpans } from "./documentSideLayout";
-import type { FileSnapshot, LineSnapshot } from "./types";
+import type { FileView, Line } from "./pageTypes";
 
 const PATH = "doc.md";
 
@@ -12,11 +12,11 @@ function block(startLine: number, endLine: number): DocumentBlock {
 
 /** Rows for one hunk: a header, then one content row per line, with a thread
  *  row after any line listed in `threadsAfter`. */
-function fixture(lines: Pick<LineSnapshot, "kind" | "old_num" | "new_num">[], threadsAfter: number[] = []) {
+function fixture(lines: Pick<Line, "kind" | "old_num" | "new_num">[], threadsAfter: number[] = []) {
   const file = {
     path: PATH,
     hunks: [{ lines: lines.map((l) => ({ ...l, text: "" })) }],
-  } as unknown as FileSnapshot;
+  } as unknown as FileView;
   const rows: CrossFileFlatRow[] = [
     { type: "file-header", filePath: PATH, fileIndex: 0, sourceIndex: 0, height: 30, identity: "fh", additions: 0, deletions: 0, oldPath: null, similarity: null, kind: null, isNew: false },
     { type: "hunk-header", filePath: PATH, hunkIdx: 0, header: "@@", height: 20, identity: "hh" },

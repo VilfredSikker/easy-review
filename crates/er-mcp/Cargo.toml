@@ -12,7 +12,7 @@ name = "er-mcp"
 path = "src/main.rs"
 
 [dependencies]
-er-engine = { path = "../er-engine", default-features = false }
+er-service = { path = "../er-service" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -24,7 +24,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 schemars = "1"
 
 [dev-dependencies]
+# The tests scope the engine's storage root per thread and seed records with
+# the engine's test helpers; those are behind this feature. Production code
+# reaches the engine only through er-service.
+er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
 tempfile = "3"
+toml.workspace = true
 
 [lints]
 workspace = true

@@ -1,29 +1,41 @@
+mod agents;
 pub mod desktop_settings;
 mod file_kinds;
 mod flow_models;
+pub mod hub_edits;
 pub mod inbox;
 mod path_rules;
+pub mod provider_view;
 mod risk_rules;
+pub mod risk_settings;
 pub mod settings;
+#[cfg(test)]
+mod settings_coverage;
 
 use anyhow::Result;
 
+pub use agents::{agents_path, load_agents_from, save_agents_to, AgentsConfig};
 pub use desktop_settings::{
-    apply_config_field, desktop_settings_snapshot, validate_config_text_field, ConfigFieldValue,
-    ConfigHubFieldDto, DesktopSettingsSnapshot, RISK_RULE_PATCH_KEY,
+    apply_config_field, validate_config_text_field, ConfigFieldValue, ConfigHubFieldDto,
+    RISK_RULE_PATCH_KEY,
 };
 pub use file_kinds::{FileKindRepoConfig, FileKindsConfig};
 pub use flow_models::{ReviewModelGroups, ReviewModelRef, ReviewModelTier};
+pub use hub_edits::{HubEdit, ModelUpsert, ProviderUpsert};
 pub use inbox::{InboxConfig, InboxKindToggles};
-pub use risk_rules::{
-    apply_risk_rule_edit, ImportanceConfig, ImportanceRepoConfig, MatchedRiskRule, ResolvedRisk,
-    RiskConfig, RiskRule, RiskRuleEdit, RiskRuleProposal, RiskRuleSource, RiskRuleTable, RiskRules,
-    RiskTier,
+pub use provider_view::{
+    config_hub_view, map_ai_providers, AiModelInfo, AiProviderInfo, ConfigHubView,
 };
+pub use risk_rules::{
+    apply_risk_rule_edit, load_risk_rules_table, merged_table, MatchedRiskRule, ResolvedRisk,
+    RiskConfig, RiskRule, RiskRuleEdit, RiskRuleProposal, RiskRuleSource, RiskRuleTable, RiskRules,
+    RiskRulesArtifact, RiskTier, IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END,
+};
+pub use risk_settings::{risk_rules_view, RiskFileDto, RiskFilesView, RiskRuleDto, RiskRulesView};
 use serde::{Deserialize, Serialize};
 pub use settings::{
-    agent_effort_label, desktop_settings_fields_flat, desktop_settings_fields_for_scope,
-    settings_fields_grouped, SettingsFieldsGrouped, SettingsScope, THEME_OPTIONS,
+    desktop_settings_fields_flat, desktop_settings_fields_for_scope, settings_fields_grouped,
+    SettingsFieldsGrouped, SettingsScope, THEME_OPTIONS,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -51,14 +63,10 @@ pub struct ErConfig {
     #[serde(default)]
     pub risk: RiskConfig,
     /// `[user_risk]`: the user's risk rules, consulted in every repo after its
-    /// own. `docs/adr/0048-risk-rules-merge-importance.md`.
+    /// own. `docs/adr/0048-risk-rules-merge-importance.md` and
+    /// `docs/adr/0064-importance-is-a-risk-rules-artifact.md`.
     #[serde(default, skip_serializing_if = "RiskRuleTable::is_empty")]
     pub user_risk: RiskRuleTable,
-    /// The `[importance.<repo>]` tables, read as risk rules for a
-    /// repo with no `[risk]` table and retired when that repo's rules are
-    /// next written.
-    #[serde(default, skip_serializing_if = "ImportanceConfig::is_empty")]
-    pub importance: ImportanceConfig,
     #[serde(default)]
     pub file_kinds: FileKindsConfig,
     #[serde(default)]
@@ -72,9 +80,6 @@ pub struct ErConfig {
 /// `{output}` (default output path, e.g. managed `{er_dir}/summary.md`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CommandsConfig {
-    /// Generate diff summary (AI hub)
-    #[serde(default)]
-    pub summary: Option<String>,
     /// Run tests (Verify hub)
     #[serde(default)]
     pub test: Option<String>,
@@ -121,17 +126,19 @@ pub struct PackagesConfig {
 
 impl ErConfig {
     /// The risk rules `repo`'s paths resolve against (`repo` is
-    /// `storage::rules_key`). A repo with a `[risk]` table reads only that one;
-    /// a repo with only a `[importance]` table reads it in its place.
+    /// `storage::rules_key`).
     pub fn risk_rules(&self, repo: &str) -> RiskRules {
-        let project = self.risk.items.get(repo).cloned().or_else(|| {
-            self.importance
-                .items
-                .get(repo)
-                .map(RiskRuleTable::from_importance)
-        });
         RiskRules {
-            project: project.unwrap_or_default(),
+            project: self.risk.items.get(repo).cloned().unwrap_or_default(),
+            user: self.user_risk.clone(),
+        }
+    }
+
+    /// Like [`Self::risk_rules`], with the repo's committed importance artifact
+    /// filling any rule the user's `[risk.<repo>]` table does not name.
+    pub fn risk_rules_merged(&self, repo: &str, artifact: Option<RiskRuleTable>) -> RiskRules {
+        RiskRules {
+            project: merged_table(artifact, self.risk.items.get(repo).cloned()),
             user: self.user_risk.clone(),
         }
     }
@@ -182,9 +189,6 @@ pub struct FeatureFlags {
     pub model_discovery: bool,
 }
 
-/// Claude-compatible effort levels passed as `--effort` when spawning agents.
-pub const AGENT_EFFORT_OPTIONS: &[&str] = &["low", "medium", "high"];
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentConfig {
     #[serde(default = "default_agent_cmd")]
@@ -193,9 +197,6 @@ pub struct AgentConfig {
     pub args: Vec<String>,
     #[serde(default)]
     pub model: String,
-    /// Claude Code `--effort` when ai_hub is empty (legacy fallback).
-    #[serde(default)]
-    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -503,7 +504,6 @@ impl Default for AgentConfig {
             command: default_agent_cmd(),
             args: default_agent_args(),
             model: String::new(),
-            effort: None,
         }
     }
 }
@@ -758,51 +758,6 @@ pub fn ai_hub_catalog() -> AiHubConfig {
         .unwrap_or_default()
 }
 
-/// Presets dropped from the catalog: `(provider, retired id, successor id)`.
-///
-/// Presets are no longer saved (ADR 0042), but configs written before that hold
-/// copies with no `edited` mark, and an unknown id there could equally be the
-/// user's own model, so only this list may drop one. The successor keeps a
-/// retired default on the same tier rather than falling back to the catalog
-/// default.
-const RETIRED_PRESET_MODELS: &[(&str, &str, &str)] = &[
-    ("claude", "sonnet-4.6", "sonnet-5.5"),
-    ("claude", "sonnet-5", "sonnet-5.5"),
-    ("claude", "haiku-4.5", "haiku-5.5"),
-    ("claude", "opus-4.6", "opus-5.5"),
-    ("claude", "opus-4.7", "opus-5.5"),
-    ("claude", "opus-4.8", "opus-5.5"),
-    ("claude", "opus-5", "opus-5.5"),
-    ("claude", "fable-5", "fable-5.1"),
-    ("codex", "gpt-5.4", "gpt-5.6-terra"),
-    ("codex", "gpt-5.4-mini", "gpt-5.6-luna"),
-    ("codex", "gpt-5.3-codex-spark", "gpt-5.6-luna"),
-    ("codex", "gpt-5.3-codex", "gpt-6-sol"),
-];
-
-fn retire_preset_models(hub: &mut AiHubConfig) {
-    let default_provider = hub.resolve_provider_id(None);
-    for &(provider_id, retired, successor) in RETIRED_PRESET_MODELS {
-        let edited_retired = hub.providers.get(provider_id).is_some_and(|provider| {
-            provider
-                .models
-                .iter()
-                .any(|model| model.id == retired && model.edited)
-        });
-        if !edited_retired
-            && default_provider.as_deref() == Some(provider_id)
-            && hub.default_model.as_deref() == Some(retired)
-        {
-            hub.default_model = Some(successor.to_string());
-        }
-        if let Some(provider) = hub.providers.get_mut(provider_id) {
-            provider
-                .models
-                .retain(|model| model.id != retired || model.edited);
-        }
-    }
-}
-
 /// The catalog owns its presets: each comes from the catalog, in catalog order,
 /// unless the user edited it. The user's own models stay first, in saved order.
 fn merge_catalog_models(
@@ -830,7 +785,6 @@ fn merge_catalog_models(
 /// from the catalog so new metadata reaches previously-saved configs.
 pub fn supplement_ai_hub(hub: &mut AiHubConfig) {
     let catalog = ai_hub_catalog();
-    retire_preset_models(hub);
     if hub.providers.is_empty() {
         let removed_providers = std::mem::take(&mut hub.removed_catalog_providers);
         let saved_default_provider = hub.default_provider.clone();
@@ -855,9 +809,6 @@ pub fn supplement_ai_hub(hub: &mut AiHubConfig) {
                 hub.providers
                     .get(provider_id)
                     .is_some_and(|provider| provider.models.iter().any(|m| m.id == model_id))
-                    || RETIRED_PRESET_MODELS.iter().any(|(provider, retired, _)| {
-                        *provider == provider_id && *retired == model_id
-                    })
             })
         });
         if saved_provider_is_available
@@ -872,7 +823,6 @@ pub fn supplement_ai_hub(hub: &mut AiHubConfig) {
             hub.default_provider = catalog_default_provider;
             hub.default_model = catalog_default_model;
         }
-        retire_preset_models(hub);
         return;
     }
 
@@ -938,33 +888,6 @@ impl AiProviderConfig {
     /// True when this provider's CLI emits Claude/Cursor-style `stream-json` on stdout.
     pub fn uses_stream_json_log(&self) -> bool {
         matches!(self.cli_family(), CliFamily::Claude | CliFamily::Cursor)
-    }
-}
-
-/// Overlay CLI-discovered models onto a provider: presets win on id collision;
-/// previous discovered rows are replaced. Safe to call repeatedly.
-pub fn overlay_discovered_models(
-    provider: &mut AiProviderConfig,
-    models: &[crate::model_discovery::DiscoveredModel],
-) {
-    provider.models.retain(|m| !m.discovered);
-    let preset_ids: HashSet<String> = provider.models.iter().map(|m| m.id.clone()).collect();
-    for model in models {
-        if preset_ids.contains(&model.id) {
-            continue;
-        }
-        provider.models.push(AiModelConfig {
-            id: model.id.clone(),
-            label: Some(model.label.clone()),
-            description: None,
-            args: vec!["--model".into(), model.id.clone()],
-            effort_levels: model.effort_levels.clone(),
-            cost_per_1k_in: None,
-            cost_per_1k_out: None,
-            avg_latency_ms: None,
-            discovered: true,
-            edited: false,
-        });
     }
 }
 
@@ -1505,10 +1428,10 @@ pub fn normalize_effort(
         .then(|| value.to_string())
 }
 
-/// Precedence: run override → runtime → hub default → agent fallback.
+/// Precedence: run override → runtime → hub default.
 pub fn resolve_effort(
     hub: &AiHubConfig,
-    agent: &AgentConfig,
+    _agent: &AgentConfig,
     runtime: Option<&str>,
     run_override: Option<&str>,
 ) -> Option<String> {
@@ -1519,7 +1442,6 @@ pub fn resolve_effort(
     pick(run_override)
         .or_else(|| pick(runtime))
         .or_else(|| pick(hub.default_effort.as_deref()))
-        .or_else(|| pick(agent.effort.as_deref()))
 }
 
 /// Resolve the configured effort and discard values unsupported by the
@@ -1629,7 +1551,6 @@ impl ErConfig {
     /// disable the action and show a "not configured" hint.
     pub fn resolve_command(&self, name: &str) -> Option<String> {
         match name {
-            "summary" => self.commands.summary.clone(),
             "test" => self.commands.test.clone(),
             "lint" => self.commands.lint.clone(),
             "typecheck" => self.commands.typecheck.clone(),
@@ -1701,14 +1622,14 @@ pub fn split_shell_args(s: &str) -> Vec<String> {
 }
 
 /// Global config directory (`$XDG_CONFIG_HOME/er`, else `~/.config/er`, else
-/// the platform config dir). Used by migration (legacy source) and uninstall.
+/// the platform config dir). Used by uninstall.
 pub fn global_config_dir() -> Option<std::path::PathBuf> {
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+    if let Some(xdg) = crate::env_var::var("XDG_CONFIG_HOME") {
         if !xdg.is_empty() {
             return Some(std::path::PathBuf::from(xdg).join("er"));
         }
     }
-    if let Ok(home) = std::env::var("HOME") {
+    if let Some(home) = crate::env_var::var("HOME") {
         if !home.is_empty() {
             return Some(std::path::PathBuf::from(home).join(".config").join("er"));
         }
@@ -1749,7 +1670,7 @@ pub fn managed_config_path() -> std::path::PathBuf {
     if let Some(path) = TEST_CONFIG_PATH.with(|slot| slot.borrow().clone()) {
         return path;
     }
-    if let Ok(override_path) = std::env::var("ER_CONFIG_PATH") {
+    if let Some(override_path) = crate::env_var::var("ER_CONFIG_PATH") {
         if !override_path.is_empty() {
             return std::path::PathBuf::from(override_path);
         }
@@ -1757,44 +1678,22 @@ pub fn managed_config_path() -> std::path::PathBuf {
     crate::storage::storage_root().join("config.toml")
 }
 
-fn legacy_config_candidates() -> Vec<std::path::PathBuf> {
-    let mut paths = Vec::new();
-    if let Some(p) = global_config_dir().map(|d| d.join("config.toml")) {
-        paths.push(p);
-    }
-    if let Some(p) = dirs::config_dir().map(|d| d.join("er").join("config.toml")) {
-        if !paths.iter().any(|existing| existing == &p) {
-            paths.push(p);
-        }
-    }
-    paths
-}
-
-/// One-time copy of legacy `~/.config/er/config.toml` into managed storage.
-/// Copy-only — never moves or deletes the legacy file.
-fn migrate_legacy_config() {
-    let dest = managed_config_path();
-    if dest.exists() {
-        return;
-    }
-    let Some(src) = legacy_config_candidates().into_iter().find(|p| p.exists()) else {
-        return;
+/// Whether a config file still sets the retired `[commands].summary` key.
+///
+/// The typed config ignores unknown keys, so the file itself is the only
+/// place the key can still be seen. A file that cannot be read or parsed is
+/// not reported here; the load path already says so.
+pub(crate) fn retired_summary_command_set(path: &std::path::Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
     };
-    let Ok(content) = std::fs::read(&src) else {
-        return;
+    let Ok(value) = toml::from_str::<toml::Value>(&text) else {
+        return false;
     };
-    let root = crate::storage::storage_root();
-    if std::fs::create_dir_all(&root).is_err() {
-        return;
-    }
-    let tmp = root.join(format!("config.toml.tmp.{}", std::process::id()));
-    if std::fs::write(&tmp, &content).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return;
-    }
-    if std::fs::rename(&tmp, &dest).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
+    value
+        .get("commands")
+        .and_then(|commands| commands.get("summary"))
+        .is_some()
 }
 
 /// Shown persistently while a failed config load disables saving. The full
@@ -1834,11 +1733,34 @@ fn config_load_failed(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether the managed config has a recorded failed load. The config hub reads
-/// this after a refused save, so the persistent banner also appears when the
-/// file went bad after startup.
-pub(crate) fn managed_config_load_failed() -> bool {
-    config_load_failed(&managed_config_path())
+/// Whether `config_path`, or the `agents.toml` beside it, has a recorded
+/// failed load. A save that finds either file broken records the mark without
+/// any load reporting an error, so an owner that keeps its own load error must
+/// also ask this before it skips a reload.
+pub fn config_pair_load_failed(config_path: &std::path::Path) -> bool {
+    config_load_failed(config_path) || agents::agents_load_failed(&agents_path(config_path))
+}
+
+/// The banner a refused save shows: it names the file of the pair whose load
+/// failed, `config.toml` first. `None` when neither failed.
+pub fn config_pair_load_banner(config_path: &std::path::Path) -> Option<String> {
+    let agents = agents_path(config_path);
+    let failed = if config_load_failed(config_path) {
+        config_path
+    } else if agents::agents_load_failed(&agents) {
+        agents.as_path()
+    } else {
+        return None;
+    };
+    Some(load_banner(failed))
+}
+
+fn load_banner(path: &std::path::Path) -> String {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("config.toml");
+    format!("{name} failed to load; saving is disabled until it is reloaded")
 }
 
 /// Why a config file could not be loaded.
@@ -1873,6 +1795,13 @@ impl std::fmt::Display for ConfigLoadError {
 
 impl std::error::Error for ConfigLoadError {}
 
+impl ConfigLoadError {
+    /// The one-line banner a front end shows, naming the file that failed.
+    pub fn banner(&self) -> String {
+        load_banner(&self.path)
+    }
+}
+
 enum ConfigReadError {
     Read(std::io::Error),
     Parse(toml::de::Error),
@@ -1887,21 +1816,40 @@ impl std::fmt::Display for ConfigReadError {
     }
 }
 
-fn parse_config_from_path(path: &std::path::Path) -> Result<ErConfig, ConfigReadError> {
+/// Read a config file as raw TOML tables, before any typed parse.
+fn read_config_table(path: &std::path::Path) -> Result<toml::Table, ConfigReadError> {
     let content = std::fs::read_to_string(path).map_err(ConfigReadError::Read)?;
-    let table = content
+    content
         .parse::<toml::Table>()
-        .map_err(ConfigReadError::Parse)?;
+        .map_err(ConfigReadError::Parse)
+}
+
+fn parse_config_from_path(path: &std::path::Path) -> Result<ErConfig, ConfigReadError> {
+    let table = read_config_table(path)?;
     toml::Value::Table(table)
         .try_into::<ErConfig>()
         .map_err(ConfigReadError::Parse)
 }
 
-/// The newest existing backup with the same bytes, if one exists. A repeated
-/// failed load of unchanged bytes must not add another copy.
-fn newest_identical_backup(path: &std::path::Path, bytes: &[u8]) -> Option<std::path::PathBuf> {
+fn parse_config_document(
+    path: &std::path::Path,
+) -> Result<(toml::Table, ErConfig), ConfigReadError> {
+    let table = read_config_table(path)?;
+    let config = toml::Value::Table(table.clone())
+        .try_into::<ErConfig>()
+        .map_err(ConfigReadError::Parse)?;
+    Ok((table, config))
+}
+
+/// The newest existing backup with the same bytes for `reason`, if one exists.
+/// A repeated failed load of unchanged bytes must not add another copy.
+fn newest_identical_backup(
+    path: &std::path::Path,
+    reason: &str,
+    bytes: &[u8],
+) -> Option<std::path::PathBuf> {
     let name = path.file_name()?.to_str()?;
-    let prefix = format!("{name}.invalid-");
+    let prefix = format!("{name}.{reason}-");
     let mut newest: Option<(String, std::path::PathBuf)> = None;
     for entry in std::fs::read_dir(path.parent()?).ok()? {
         let entry = entry.ok()?;
@@ -1925,16 +1873,19 @@ fn newest_identical_backup(path: &std::path::Path, bytes: &[u8]) -> Option<std::
     newest.map(|(_, path)| path)
 }
 
-/// Copy an unreadable config beside itself, with a name no earlier backup
-/// holds. `create_new` reserves the name, so two failures in the same
-/// nanosecond still leave two files. The copy's failure is returned, never
-/// discarded: a backup that did not happen is not a backup.
-fn backup_invalid_config(path: &std::path::Path) -> (Option<std::path::PathBuf>, Option<String>) {
+/// Copy a config file beside itself under `reason`, with a name no earlier
+/// backup for that reason holds. `create_new` reserves the name, so two
+/// failures in the same nanosecond still leave two files. The copy's failure
+/// is returned, never discarded: a backup that did not happen is not a backup.
+fn backup_config_copy(
+    path: &std::path::Path,
+    reason: &str,
+) -> (Option<std::path::PathBuf>, Option<String>) {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return (None, Some("the config path has no file name".to_string()));
     };
     if let Ok(bytes) = std::fs::read(path) {
-        if let Some(existing) = newest_identical_backup(path, &bytes) {
+        if let Some(existing) = newest_identical_backup(path, reason, &bytes) {
             return (Some(existing), None);
         }
     }
@@ -1944,9 +1895,9 @@ fn backup_invalid_config(path: &std::path::Path) -> (Option<std::path::PathBuf>,
         .unwrap_or(0);
     for attempt in 0..100u32 {
         let candidate = path.with_file_name(if attempt == 0 {
-            format!("{name}.invalid-{stamp}")
+            format!("{name}.{reason}-{stamp}")
         } else {
-            format!("{name}.invalid-{stamp}-{attempt}")
+            format!("{name}.{reason}-{stamp}-{attempt}")
         });
         match std::fs::OpenOptions::new()
             .write(true)
@@ -1971,18 +1922,34 @@ fn backup_invalid_config(path: &std::path::Path) -> (Option<std::path::PathBuf>,
     (None, Some("could not find a free backup name".to_string()))
 }
 
-/// Load `path`, returning the default config and the error when the file
-/// exists but cannot be read or parsed. A missing file is not an error.
-pub fn load_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadError>) {
-    match parse_config_from_path(path) {
-        Ok(config) => (config, None),
+/// Load `path` and its sibling `agents.toml`, returning the default config and
+/// the error when either file exists but cannot be read or parsed. A missing
+/// file is not an error.
+///
+/// The load also completes an interrupted agent-settings move, so it may write
+/// both files once. `adopt` controls whether a successful parse clears this
+/// session's failed-load marks; only a load whose result becomes the app's
+/// config should clear them.
+fn load_pair(path: &std::path::Path, adopt: bool) -> (ErConfig, Option<ConfigLoadError>) {
+    let (table, mut config) = match parse_config_document(path) {
+        Ok(pair) => {
+            if adopt {
+                clear_config_load_failure(path);
+            }
+            pair
+        }
         Err(ConfigReadError::Read(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-            (ErConfig::default(), None)
+            if adopt {
+                clear_config_load_failure(path);
+            }
+            (toml::Table::new(), ErConfig::default())
         }
         Err(error) => {
+            // A config file that does not parse is left alone: no agents file
+            // is written and no move runs while this failure is recorded.
             record_config_load_failure(path);
-            let (backup, backup_error) = backup_invalid_config(path);
-            (
+            let (backup, backup_error) = backup_config_copy(path, "invalid");
+            return (
                 ErConfig::default(),
                 Some(ConfigLoadError {
                     path: path.to_path_buf(),
@@ -1990,9 +1957,18 @@ pub fn load_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadE
                     backup,
                     backup_error,
                 }),
-            )
+            );
         }
-    }
+    };
+    let error = agents::reconcile_on_load(path, table, &mut config, adopt);
+    supplement_ai_hub(&mut config.ai_hub);
+    (config, error)
+}
+
+/// Load `path`, returning the default config and the error when the file
+/// exists but cannot be read or parsed. A missing file is not an error.
+pub fn load_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadError>) {
+    load_pair(path, false)
 }
 
 /// Load `path` and, on success, clear a recorded failed-load mark. Call this
@@ -2000,49 +1976,19 @@ pub fn load_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadE
 /// reload). A load whose result is used and discarded must use
 /// [`load_config_from`], which never clears the mark.
 pub fn adopt_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadError>) {
-    let (config, error) = load_config_from(path);
-    if error.is_none() {
-        clear_config_load_failure(path);
-    }
-    (config, error)
+    load_pair(path, true)
 }
 
-/// Load the global config from managed storage (with one-time legacy migration).
+/// Load the global config from managed storage.
 pub fn load_global_config() -> ErConfig {
-    load_managed_config(false).0
+    let (config, _error) = load_config_from(&managed_config_path());
+    config
 }
 
 /// Load the global config, reporting a failed managed-config load instead of
-/// only defaulting. A legacy fallback is best-effort and never blocks a save:
-/// saves write the managed path, so the legacy file is not at risk.
+/// only defaulting.
 pub fn load_global_config_checked() -> (ErConfig, Option<ConfigLoadError>) {
-    load_managed_config(true)
-}
-
-fn load_managed_config(adopt: bool) -> (ErConfig, Option<ConfigLoadError>) {
-    let managed = managed_config_path();
-    if !managed.exists() {
-        migrate_legacy_config();
-    }
-
-    let (mut config, error) = if managed.exists() {
-        if adopt {
-            adopt_config_from(&managed)
-        } else {
-            load_config_from(&managed)
-        }
-    } else {
-        // Migration failed or no legacy file — try legacy paths for this session
-        // so a transient write error does not silently drop the user's settings.
-        let legacy = legacy_config_candidates()
-            .into_iter()
-            .find(|p| p.exists())
-            .and_then(|p| parse_config_from_path(&p).ok())
-            .unwrap_or_default();
-        (legacy, None)
-    };
-    supplement_ai_hub(&mut config.ai_hub);
-    (config, error)
+    adopt_config_from(&managed_config_path())
 }
 
 /// What `save_config` writes: discovered models and unedited catalog presets
@@ -2062,15 +2008,27 @@ pub fn persisted_config(config: &ErConfig) -> ErConfig {
     to_save
 }
 
-/// Save config to managed storage (`<storage_root>/config.toml`).
+/// Save config to managed storage: `agents.toml` and `config.toml`.
+///
+/// The config file is checked first, so a config.toml that does not parse
+/// leaves neither file written. The agents file is checked and written before
+/// config.toml, so a bad agents.toml stops the pair without a partial save.
 pub fn save_config(config: &ErConfig) -> Result<()> {
-    save_config_to(&managed_config_path(), config)
+    save_config_pair_to(&managed_config_path(), config)
 }
 
-/// Save `config` to `path`, refusing to overwrite a file that exists and does
-/// not load. The bytes the user must fix stay exactly as they were until the
-/// file parses again; a missing file is simply written.
-pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
+/// [`save_config`] against an explicit `config.toml` path, with `agents.toml`
+/// beside it. The settings actor owns its path rather than resolving the
+/// managed one per save, so a test can never reach the owner's files.
+pub fn save_config_pair_to(config_path: &std::path::Path, config: &ErConfig) -> Result<()> {
+    ensure_config_saveable(config_path)?;
+    agents::save_agents_to(&agents::agents_path(config_path), config)?;
+    save_config_to(config_path, config)
+}
+
+/// Refuse a save when `path` has a recorded failed load or does not parse,
+/// without writing anything.
+fn ensure_config_saveable(path: &std::path::Path) -> Result<()> {
     if config_load_failed(path) {
         anyhow::bail!(
             "Refusing to save: {} failed to load earlier in this session. Fix or remove the file, then reopen Settings or restart to reload it.",
@@ -2078,8 +2036,8 @@ pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
         );
     }
     match parse_config_from_path(path) {
-        Ok(_) => {}
-        Err(ConfigReadError::Read(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(_) => Ok(()),
+        Err(ConfigReadError::Read(error)) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => {
             record_config_load_failure(path);
             anyhow::bail!(
@@ -2088,19 +2046,26 @@ pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
             );
         }
     }
+}
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+/// `config.toml`'s text: everything but the two sections that live in
+/// `agents.toml`.
+fn config_toml_string(config: &ErConfig) -> Result<String> {
+    let mut value = toml::Value::try_from(persisted_config(config))?;
+    if let Some(table) = value.as_table_mut() {
+        table.remove("agent");
+        table.remove("ai_hub");
     }
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("config.toml");
-    let tmp_path = path.with_file_name(format!("{name}.tmp.{}", std::process::id()));
+    Ok(toml::to_string_pretty(&value)?)
+}
 
-    let content = toml::to_string_pretty(&persisted_config(config))?;
-    std::fs::write(&tmp_path, content)?;
-    std::fs::rename(&tmp_path, path)?;
+/// Save `config` to `path`, refusing to overwrite a file that exists and does
+/// not load. The bytes the user must fix stay exactly as they were until the
+/// file parses again; a missing file is simply written.
+pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
+    ensure_config_saveable(path)?;
+    let content = config_toml_string(config)?;
+    er_store::atomic::write_atomic_durable(path, content.as_bytes())?;
     Ok(())
 }
 
@@ -2109,12 +2074,16 @@ pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
 pub enum ConfigItem {
     SectionHeader(String),
     BoolToggle {
+        /// The `ApplyConfigPatch` key that writes this row's field.
+        key: &'static str,
         label: String,
         description: String,
         get: fn(&ErConfig) -> bool,
         set: fn(&mut ErConfig, bool),
     },
     StringCycle {
+        /// The `ApplyConfigPatch` key that writes this row's field.
+        key: &'static str,
         label: String,
         description: String,
         options: &'static [&'static str],
@@ -2122,6 +2091,8 @@ pub enum ConfigItem {
         set: fn(&mut ErConfig, String),
     },
     DynamicStringCycle {
+        /// The part of the default AI selection this row sets.
+        part: AiSelectionPart,
         label: String,
         description: String,
         options: fn(&ErConfig) -> Vec<String>,
@@ -2129,6 +2100,8 @@ pub enum ConfigItem {
         set: fn(&mut ErConfig, String),
     },
     StringEdit {
+        /// The `ApplyConfigPatch` key that writes this row's field.
+        key: &'static str,
         label: String,
         description: String,
         placeholder: String,
@@ -2136,6 +2109,8 @@ pub enum ConfigItem {
         set: fn(&mut ErConfig, String),
     },
     NumberEdit {
+        /// The `ApplyConfigPatch` key that writes this row's field.
+        key: &'static str,
         label: String,
         description: String,
         min: u8,
@@ -2144,10 +2119,14 @@ pub enum ConfigItem {
         set: fn(&mut ErConfig, u8),
     },
     ListEntry {
+        /// The patch key that removes this entry, by its index.
+        key: &'static str,
         label: String,
         index: usize,
     },
     ListAdd {
+        /// The patch key that adds the typed entry.
+        key: &'static str,
         label: String,
         section: String,
     },
@@ -2156,6 +2135,15 @@ pub enum ConfigItem {
         description: String,
         action_id: &'static str,
     },
+}
+
+/// Which part of the default AI selection a hub cycle sets. The selection is
+/// written as one resolved choice, so these rows carry no patch key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AiSelectionPart {
+    Provider,
+    Model,
+    Effort,
 }
 
 impl std::fmt::Debug for ConfigItem {
@@ -2169,10 +2157,10 @@ impl std::fmt::Debug for ConfigItem {
             }
             Self::StringEdit { label, .. } => write!(f, "StringEdit({:?})", label),
             Self::NumberEdit { label, .. } => write!(f, "NumberEdit({:?})", label),
-            Self::ListEntry { label, index } => {
+            Self::ListEntry { label, index, .. } => {
                 write!(f, "ListEntry({:?}, {})", label, index)
             }
-            Self::ListAdd { label, section } => {
+            Self::ListAdd { label, section, .. } => {
                 write!(f, "ListAdd({:?}, {:?})", label, section)
             }
             Self::Action { label, .. } => write!(f, "Action({:?})", label),
@@ -2200,14 +2188,8 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
     let mut items: Vec<ConfigItem> = vec![
         ConfigItem::SectionHeader("Commands".into()),
         ConfigItem::StringEdit {
-            label: "Summary".into(),
-            description: "Generate diff summary".into(),
-            placeholder: "e.g. claude -p 'Summarize: {diff}'".into(),
-            get: |c| c.commands.summary.clone().unwrap_or_default(),
-            set: |c, v| c.commands.summary = if v.is_empty() { None } else { Some(v) },
-        },
-        ConfigItem::StringEdit {
             label: "Test".into(),
+            key: "commands.test",
             description: "Run tests".into(),
             placeholder: "e.g. cargo test".into(),
             get: |c| c.commands.test.clone().unwrap_or_default(),
@@ -2215,6 +2197,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::StringEdit {
             label: "Lint".into(),
+            key: "commands.lint",
             description: "Run linter".into(),
             placeholder: "e.g. cargo clippy".into(),
             get: |c| c.commands.lint.clone().unwrap_or_default(),
@@ -2222,6 +2205,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::StringEdit {
             label: "Typecheck".into(),
+            key: "commands.typecheck",
             description: "Run type checker".into(),
             placeholder: "e.g. tsc --noEmit".into(),
             get: |c| c.commands.typecheck.clone().unwrap_or_default(),
@@ -2229,6 +2213,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::StringEdit {
             label: "Security".into(),
+            key: "commands.security",
             description: "Run security scan".into(),
             placeholder: "e.g. cargo audit".into(),
             get: |c| c.commands.security.clone().unwrap_or_default(),
@@ -2236,6 +2221,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::BoolToggle {
             label: "Push summary to PR body".into(),
+            key: "summary.push_to_pr",
             description: "Auto-push summary to GitHub PR".into(),
             get: |c| c.summary.push_to_pr,
             set: |c, v| c.summary.push_to_pr = v,
@@ -2243,6 +2229,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         ConfigItem::SectionHeader("Agent".into()),
         ConfigItem::StringEdit {
             label: "Command".into(),
+            key: "agent.command",
             description: "Agent executable".into(),
             placeholder: "e.g. claude".into(),
             get: |c| c.agent.command.clone(),
@@ -2254,28 +2241,16 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::StringEdit {
             label: "Args".into(),
+            key: "agent.args",
             description: "Agent arguments (space-separated)".into(),
             placeholder: "e.g. --print -p {prompt}".into(),
             get: |c| c.agent.args.join(" "),
             set: |c, v| c.agent.args = split_shell_args(&v),
         },
-        ConfigItem::StringCycle {
-            label: "Effort".into(),
-            description: "Claude effort level (--effort)".into(),
-            options: AGENT_EFFORT_OPTIONS,
-            get: |c| {
-                c.agent
-                    .effort
-                    .clone()
-                    .unwrap_or_else(|| "medium".to_string())
-            },
-            set: |c, v| {
-                c.agent.effort = if v.is_empty() { None } else { Some(v) };
-            },
-        },
         ConfigItem::SectionHeader("AI Hub".into()),
         ConfigItem::DynamicStringCycle {
             label: "Provider".into(),
+            part: AiSelectionPart::Provider,
             description: "Global AI Hub provider".into(),
             options: hub_provider_options,
             get: hub_provider_value,
@@ -2283,6 +2258,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::DynamicStringCycle {
             label: "Model".into(),
+            part: AiSelectionPart::Model,
             description: "Model for the selected provider".into(),
             options: hub_model_options,
             get: hub_model_value,
@@ -2290,6 +2266,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::DynamicStringCycle {
             label: "Effort / reasoning".into(),
+            part: AiSelectionPart::Effort,
             description: "Auto uses the provider default".into(),
             options: hub_effort_options,
             get: hub_effort_value,
@@ -2297,6 +2274,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::BoolToggle {
             label: "Model discovery".into(),
+            key: "features.model_discovery",
             description: "List models from provider CLIs".into(),
             get: |c| c.features.model_discovery,
             set: |c, v| c.features.model_discovery = v,
@@ -2304,6 +2282,7 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
         ConfigItem::SectionHeader("Watched Paths".into()),
         ConfigItem::StringCycle {
             label: "Diff mode".into(),
+            key: "watched.diff_mode",
             description: "How to diff watched files".into(),
             options: &["content", "snapshot"],
             get: |c| c.watched.diff_mode.clone(),
@@ -2313,12 +2292,14 @@ fn general_config_hub_items(config: &ErConfig) -> Vec<ConfigItem> {
 
     for (i, path) in config.watched.paths.iter().enumerate() {
         items.push(ConfigItem::ListEntry {
+            key: "watched.paths.remove",
             label: path.clone(),
             index: i,
         });
     }
 
     items.push(ConfigItem::ListAdd {
+        key: "watched.paths.add",
         label: "Add pattern...".into(),
         section: "watched".into(),
     });
@@ -2418,42 +2399,49 @@ fn terminal_config_hub_items(_config: &ErConfig) -> Vec<ConfigItem> {
         ConfigItem::SectionHeader("Views".into()),
         ConfigItem::BoolToggle {
             label: "Branch diff (1)".into(),
+            key: "features.view_branch",
             description: "Show branch diff mode".into(),
             get: |c| c.features.view_branch,
             set: |c, v| c.features.view_branch = v,
         },
         ConfigItem::BoolToggle {
             label: "Unstaged changes (2)".into(),
+            key: "features.view_unstaged",
             description: "Show unstaged changes mode".into(),
             get: |c| c.features.view_unstaged,
             set: |c, v| c.features.view_unstaged = v,
         },
         ConfigItem::BoolToggle {
             label: "Staged changes (3)".into(),
+            key: "features.view_staged",
             description: "Show staged changes mode".into(),
             get: |c| c.features.view_staged,
             set: |c, v| c.features.view_staged = v,
         },
         ConfigItem::BoolToggle {
             label: "History (4)".into(),
+            key: "features.view_history",
             description: "Show commit history mode".into(),
             get: |c| c.features.view_history,
             set: |c, v| c.features.view_history = v,
         },
         ConfigItem::BoolToggle {
             label: "Conflicts (5)".into(),
+            key: "features.view_conflicts",
             description: "Show merge conflicts mode".into(),
             get: |c| c.features.view_conflicts,
             set: |c, v| c.features.view_conflicts = v,
         },
         ConfigItem::BoolToggle {
             label: "Hidden files (6)".into(),
+            key: "features.view_hidden",
             description: "Show hidden files mode".into(),
             get: |c| c.features.view_hidden,
             set: |c, v| c.features.view_hidden = v,
         },
         ConfigItem::BoolToggle {
             label: "Tour".into(),
+            key: "features.view_tour",
             description: "Show AI guided tour mode (when a tour exists)".into(),
             get: |c| c.features.view_tour,
             set: |c, v| c.features.view_tour = v,
@@ -2461,6 +2449,7 @@ fn terminal_config_hub_items(_config: &ErConfig) -> Vec<ConfigItem> {
         ConfigItem::SectionHeader("Display".into()),
         ConfigItem::StringCycle {
             label: "Theme".into(),
+            key: "display.theme",
             description: "Color theme".into(),
             options: THEME_OPTIONS,
             get: |c| c.display.theme.clone(),
@@ -2468,30 +2457,35 @@ fn terminal_config_hub_items(_config: &ErConfig) -> Vec<ConfigItem> {
         },
         ConfigItem::BoolToggle {
             label: "Line numbers".into(),
+            key: "display.line_numbers",
             description: "Show line numbers in diff".into(),
             get: |c| c.display.line_numbers,
             set: |c, v| c.display.line_numbers = v,
         },
         ConfigItem::BoolToggle {
             label: "Wrap lines".into(),
+            key: "display.wrap_lines",
             description: "Wrap long lines".into(),
             get: |c| c.display.wrap_lines,
             set: |c, v| c.display.wrap_lines = v,
         },
         ConfigItem::BoolToggle {
             label: "Split diff".into(),
+            key: "display.split_diff",
             description: "Side-by-side diff view".into(),
             get: |c| c.display.split_diff,
             set: |c, v| c.display.split_diff = v,
         },
         ConfigItem::BoolToggle {
             label: "Auto-expand context".into(),
+            key: "display.auto_context",
             description: "Pick unified context per file (small → more, big → less)".into(),
             get: |c| c.display.auto_context_threshold > 0,
             set: |c, v| c.display.auto_context_threshold = if v { 1 } else { 0 },
         },
         ConfigItem::NumberEdit {
             label: "Tab width".into(),
+            key: "display.tab_width",
             description: "Spaces per tab stop".into(),
             min: 1,
             max: 16,
@@ -2501,24 +2495,28 @@ fn terminal_config_hub_items(_config: &ErConfig) -> Vec<ConfigItem> {
         ConfigItem::SectionHeader("Key Hints".into()),
         ConfigItem::BoolToggle {
             label: "Navigation hints".into(),
+            key: "hints.navigation",
             description: "Show j/k, n/N, ␣, / hints".into(),
             get: |c| c.hints.navigation,
             set: |c, v| c.hints.navigation = v,
         },
         ConfigItem::BoolToggle {
             label: "Staging hints".into(),
+            key: "hints.staging",
             description: "Show s, c commit hints".into(),
             get: |c| c.hints.staging,
             set: |c, v| c.hints.staging = v,
         },
         ConfigItem::BoolToggle {
             label: "Comment hints".into(),
+            key: "hints.comments",
             description: "Show r, d comment action hints".into(),
             get: |c| c.hints.comments,
             set: |c, v| c.hints.comments = v,
         },
         ConfigItem::BoolToggle {
             label: "Verbose hints".into(),
+            key: "hints.verbose",
             description: "Show all key hints (resize, filters, etc)".into(),
             get: |c| c.hints.verbose,
             set: |c, v| c.hints.verbose = v,
@@ -2561,6 +2559,22 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_saves_through_the_durable_atomic_write() {
+        let source = include_str!("mod.rs");
+        let body = source
+            .split("pub fn save_config_to")
+            .nth(1)
+            .expect("save_config_to is in this file")
+            .split("\n}\n")
+            .next()
+            .expect("save_config_to has a body");
+        assert!(
+            body.contains("write_atomic_durable"),
+            "a config save must fsync the file and its directory"
+        );
+    }
 
     // ── agent timeout ──
 
@@ -2730,7 +2744,6 @@ mod tests {
                 command: "my-agent".into(),
                 args: vec!["--flag".into()],
                 model: String::new(),
-                effort: None,
             },
             ..Default::default()
         };
@@ -2860,7 +2873,7 @@ mod tests {
         // Concrete spot checks: specific known items must be present (not just a count).
         assert!(items.iter().any(|i| matches!(
             i,
-            ConfigItem::StringEdit { label, .. } if label == "Summary"
+            ConfigItem::StringEdit { label, .. } if label == "Test"
         )));
         assert!(items.iter().any(|i| matches!(
             i,
@@ -3074,11 +3087,11 @@ mod tests {
             .filter(|i| matches!(i, ConfigItem::ListEntry { .. }))
             .collect();
         assert_eq!(list_entries.len(), 2);
-        if let ConfigItem::ListEntry { label, index } = &list_entries[0] {
+        if let ConfigItem::ListEntry { label, index, .. } = &list_entries[0] {
             assert_eq!(label, ".work/**");
             assert_eq!(*index, 0);
         }
-        if let ConfigItem::ListEntry { label, index } = &list_entries[1] {
+        if let ConfigItem::ListEntry { label, index, .. } = &list_entries[1] {
             assert_eq!(label, "logs/*.log");
             assert_eq!(*index, 1);
         }
@@ -3102,7 +3115,6 @@ mod tests {
             command: "claude".into(),
             args: vec![],
             model: String::new(),
-            effort: None,
         };
         assert_eq!(agent.display_name(), "Claude");
     }
@@ -3113,7 +3125,6 @@ mod tests {
             command: "/usr/local/bin/claude".into(),
             args: vec![],
             model: String::new(),
-            effort: None,
         };
         assert_eq!(agent.display_name(), "Claude");
     }
@@ -3124,7 +3135,6 @@ mod tests {
             command: "".into(),
             args: vec![],
             model: String::new(),
-            effort: None,
         };
         assert_eq!(agent.display_name(), "AI");
     }
@@ -3331,7 +3341,6 @@ mod tests {
             ..Default::default()
         };
         let mut hub = claude_hub(vec![
-            preset("haiku-4.5"),
             preset("fable-5.1"),
             AiModelConfig {
                 cost_per_1k_in: Some(0.5),
@@ -3431,63 +3440,7 @@ mod tests {
     }
 
     #[test]
-    fn supplement_ai_hub_retires_dropped_presets() {
-        let retired_for = |provider: &str| -> Vec<AiModelConfig> {
-            RETIRED_PRESET_MODELS
-                .iter()
-                .filter(|(p, _, _)| *p == provider)
-                .map(|(_, id, _)| AiModelConfig {
-                    id: (*id).into(),
-                    ..Default::default()
-                })
-                .collect()
-        };
-        let mut hub = AiHubConfig {
-            default_provider: Some("claude".into()),
-            default_model: Some("fable-5".into()),
-            providers: BTreeMap::from([
-                (
-                    "claude".into(),
-                    AiProviderConfig {
-                        models: retired_for("claude"),
-                        ..Default::default()
-                    },
-                ),
-                (
-                    "codex".into(),
-                    AiProviderConfig {
-                        models: retired_for("codex"),
-                        ..Default::default()
-                    },
-                ),
-            ]),
-            ..Default::default()
-        };
-
-        supplement_ai_hub(&mut hub);
-
-        for (provider_id, retired, successor) in RETIRED_PRESET_MODELS {
-            let provider = hub.providers.get(*provider_id).expect("provider kept");
-            assert!(
-                provider.models.iter().all(|m| m.id != *retired),
-                "{retired} should be gone from {provider_id}"
-            );
-            assert!(
-                provider.models.iter().any(|m| m.id == *successor),
-                "{successor} should replace {retired}"
-            );
-        }
-        // A retired default moves to its successor, not to the catalog default.
-        assert_eq!(hub.default_model.as_deref(), Some("fable-5.1"));
-        assert_eq!(
-            hub.resolve_model_id("claude", hub.default_model.as_deref())
-                .as_deref(),
-            Some("fable-5.1")
-        );
-    }
-
-    #[test]
-    fn supplement_ai_hub_retires_legacy_codex_model_for_old_saved_config() {
+    fn supplement_ai_hub_is_idempotent_and_keeps_custom_providers() {
         let mut hub = AiHubConfig {
             default_provider: Some("claude".into()),
             default_model: Some("sonnet-5.5".into()),
@@ -3503,11 +3456,6 @@ mod tests {
                     "codex".into(),
                     AiProviderConfig {
                         command: "codex".into(),
-                        models: vec![AiModelConfig {
-                            id: "gpt-5.3-codex".into(),
-                            args: vec!["--model".into(), "gpt-5.3-codex".into()],
-                            ..Default::default()
-                        }],
                         ..Default::default()
                     },
                 ),
@@ -3531,7 +3479,6 @@ mod tests {
         assert_eq!(hub.default_provider.as_deref(), Some("claude"));
         assert_eq!(hub.default_model.as_deref(), Some("sonnet-5.5"));
         let codex = &hub.providers["codex"];
-        assert!(codex.models.iter().all(|model| model.id != "gpt-5.3-codex"));
         let catalog_first = &ai_hub_catalog().providers["codex"].models[0].id;
         assert_eq!(
             codex.models.first().map(|model| &model.id),
@@ -3558,78 +3505,6 @@ mod tests {
         );
         assert_eq!(hub.default_provider.as_deref(), Some("claude"));
         assert_eq!(hub.default_model.as_deref(), Some("sonnet-5.5"));
-    }
-
-    #[test]
-    fn supplement_ai_hub_preserves_edited_retired_codex_model_and_default() {
-        let args = vec!["--model".into(), "my-edited-codex".into()];
-        let mut hub = AiHubConfig {
-            default_provider: Some("codex".into()),
-            default_model: Some("gpt-5.3-codex".into()),
-            providers: BTreeMap::from([(
-                "codex".into(),
-                AiProviderConfig {
-                    command: "codex".into(),
-                    models: vec![AiModelConfig {
-                        id: "gpt-5.3-codex".into(),
-                        args: args.clone(),
-                        edited: true,
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                },
-            )]),
-            ..Default::default()
-        };
-
-        supplement_ai_hub(&mut hub);
-
-        let codex = &hub.providers["codex"];
-        let edited = codex
-            .models
-            .iter()
-            .find(|model| model.id == "gpt-5.3-codex")
-            .expect("edited legacy model remains configured");
-        assert!(edited.edited);
-        assert_eq!(edited.args, args);
-        assert_eq!(hub.default_provider.as_deref(), Some("codex"));
-        assert_eq!(hub.default_model.as_deref(), Some("gpt-5.3-codex"));
-        assert_eq!(
-            hub.resolve_model_id("codex", None).as_deref(),
-            Some("gpt-5.3-codex")
-        );
-    }
-
-    #[test]
-    fn supplement_ai_hub_moves_unedited_retired_codex_default_to_successor() {
-        let mut hub = AiHubConfig {
-            default_provider: Some("codex".into()),
-            default_model: Some("gpt-5.3-codex".into()),
-            providers: BTreeMap::from([(
-                "codex".into(),
-                AiProviderConfig {
-                    command: "codex".into(),
-                    models: vec![AiModelConfig {
-                        id: "gpt-5.3-codex".into(),
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                },
-            )]),
-            ..Default::default()
-        };
-
-        supplement_ai_hub(&mut hub);
-
-        assert_eq!(hub.default_model.as_deref(), Some("gpt-6-sol"));
-        assert!(hub.providers["codex"]
-            .models
-            .iter()
-            .all(|model| model.id != "gpt-5.3-codex"));
-        assert_eq!(
-            hub.resolve_model_id("codex", None).as_deref(),
-            Some("gpt-6-sol")
-        );
     }
 
     #[test]
@@ -3702,68 +3577,6 @@ mod tests {
         let loaded: ErConfig = toml::from_str(&serialized).unwrap();
 
         assert_eq!(loaded.ai_hub.review_models, config.ai_hub.review_models);
-    }
-
-    #[test]
-    fn supplement_ai_hub_moves_a_saved_sonnet_5_default_to_sonnet_5_5() {
-        // Sonnet 5 was the catalog default, so most saved configs hold it.
-        let mut hub = AiHubConfig {
-            default_provider: Some("claude".into()),
-            default_model: Some("sonnet-5".into()),
-            providers: BTreeMap::from([(
-                "claude".into(),
-                AiProviderConfig {
-                    models: vec![AiModelConfig {
-                        id: "sonnet-5".into(),
-                        args: vec!["--model".into(), "claude-sonnet-5".into()],
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                },
-            )]),
-            ..Default::default()
-        };
-
-        supplement_ai_hub(&mut hub);
-
-        assert_eq!(hub.default_model.as_deref(), Some("sonnet-5.5"));
-        let sonnet = hub.providers["claude"]
-            .models
-            .iter()
-            .find(|m| m.id == "sonnet-5.5")
-            .expect("sonnet-5.5 merged from the catalog");
-        assert_eq!(sonnet.args, ["--model", "claude-sonnet-5-5"]);
-    }
-
-    #[test]
-    fn supplement_ai_hub_moves_a_saved_haiku_4_5_default_to_haiku_5_5() {
-        let mut hub = AiHubConfig {
-            default_provider: Some("claude".into()),
-            default_model: Some("haiku-4.5".into()),
-            providers: BTreeMap::from([(
-                "claude".into(),
-                AiProviderConfig {
-                    models: vec![AiModelConfig {
-                        id: "haiku-4.5".into(),
-                        args: vec!["--model".into(), "claude-haiku-4-5-20251001".into()],
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                },
-            )]),
-            ..Default::default()
-        };
-
-        supplement_ai_hub(&mut hub);
-
-        assert_eq!(hub.default_model.as_deref(), Some("haiku-5.5"));
-        let models = &hub.providers["claude"].models;
-        assert!(models.iter().all(|m| m.id != "haiku-4.5"));
-        let haiku = models
-            .iter()
-            .find(|m| m.id == "haiku-5.5")
-            .expect("haiku-5.5 merged from the catalog");
-        assert_eq!(haiku.args, ["--model", "claude-haiku-5-5"]);
     }
 
     #[test]
@@ -4178,10 +3991,7 @@ mod tests {
             default_effort: Some("medium".into()),
             ..Default::default()
         };
-        let agent = AgentConfig {
-            effort: Some("low".into()),
-            ..Default::default()
-        };
+        let agent = AgentConfig::default();
         assert_eq!(
             resolve_effort(&hub, &agent, Some("high"), None).as_deref(),
             Some("high")
@@ -4197,8 +4007,15 @@ mod tests {
         let hub_empty = AiHubConfig::default();
         assert_eq!(
             resolve_effort(&hub_empty, &agent, None, None).as_deref(),
-            Some("low")
+            None
         );
+    }
+
+    #[test]
+    fn a_config_with_the_removed_agent_effort_key_still_loads() {
+        let config: ErConfig =
+            toml::from_str("[agent]\ncommand = \"claude\"\neffort = \"high\"\n").unwrap();
+        assert_eq!(config.agent.command, "claude");
     }
 
     #[test]
@@ -4474,10 +4291,7 @@ mod tests {
     }
 
     #[test]
-    fn managed_config_migration_and_er_config_path() {
-        let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+    fn a_legacy_config_is_neither_read_nor_copied() {
         let tmp = tempfile::TempDir::new().unwrap();
         let storage = tmp.path().join("storage");
         let xdg = tmp.path().join("xdg");
@@ -4486,75 +4300,157 @@ mod tests {
         let legacy = legacy_dir.join("config.toml");
         std::fs::write(&legacy, "[display]\ntheme = \"slate\"\n").unwrap();
 
-        std::env::set_var("ER_STORAGE_ROOT", &storage);
-        std::env::set_var("XDG_CONFIG_HOME", &xdg);
-        std::env::remove_var("ER_CONFIG_PATH");
+        crate::storage::with_test_storage_root(&storage, || {
+            crate::test_support::with_var(
+                "XDG_CONFIG_HOME",
+                xdg.to_string_lossy().into_owned(),
+                || {
+                    let managed = managed_config_path();
+                    let _ = std::fs::remove_file(&managed);
+                    assert!(!managed.exists());
+                    let cfg = load_global_config();
+                    assert_eq!(cfg.display.theme, ErConfig::default().display.theme);
+                    assert!(!managed.exists());
+                    // The legacy file is not touched either.
+                    assert_eq!(
+                        std::fs::read_to_string(&legacy).unwrap(),
+                        "[display]\ntheme = \"slate\"\n"
+                    );
+                },
+            );
+        });
+    }
 
-        let managed = managed_config_path();
-        let _ = std::fs::remove_file(&managed);
-        assert!(!managed.exists());
-        let cfg = load_global_config();
-        assert_eq!(cfg.display.theme, "slate");
-        assert!(managed.exists());
-        // Legacy file left untouched
-        assert_eq!(
-            std::fs::read_to_string(&legacy).unwrap(),
-            "[display]\ntheme = \"slate\"\n"
-        );
-
-        // Second load is idempotent
-        let cfg2 = load_global_config();
-        assert_eq!(cfg2.display.theme, "slate");
-
-        // ER_CONFIG_PATH override
+    #[test]
+    fn er_config_path_overrides_the_managed_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let storage = tmp.path().join("storage");
         let override_path = tmp.path().join("override.toml");
         std::fs::write(&override_path, "[display]\ntheme = \"paper\"\n").unwrap();
-        std::env::set_var("ER_CONFIG_PATH", &override_path);
-        let cfg = load_global_config();
-        assert_eq!(cfg.display.theme, "paper");
 
-        std::env::remove_var("ER_STORAGE_ROOT");
-        std::env::remove_var("ER_CONFIG_PATH");
-        std::env::remove_var("XDG_CONFIG_HOME");
+        crate::storage::with_test_storage_root(&storage, || {
+            crate::test_support::with_var(
+                "ER_CONFIG_PATH",
+                override_path.to_string_lossy().into_owned(),
+                || {
+                    let cfg = load_global_config();
+                    assert_eq!(cfg.display.theme, "paper");
+                },
+            );
+        });
     }
 
     #[test]
     fn save_config_strips_discovered_models() {
-        let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
         let tmp = tempfile::TempDir::new().unwrap();
-        std::env::set_var("ER_STORAGE_ROOT", tmp.path());
-        std::env::set_var("ER_CONFIG_PATH", tmp.path().join("config.toml"));
 
-        let mut config = ErConfig::default();
-        config.ai_hub.providers.insert(
-            "cursor".into(),
-            AiProviderConfig {
-                command: "agent".into(),
-                models: vec![
-                    AiModelConfig {
-                        id: "preset".into(),
-                        discovered: false,
+        crate::storage::with_test_storage_root(tmp.path(), || {
+            crate::test_support::with_var(
+                "ER_CONFIG_PATH",
+                tmp.path()
+                    .join("config.toml")
+                    .to_string_lossy()
+                    .into_owned(),
+                || {
+                    let mut config = ErConfig::default();
+                    config.ai_hub.providers.insert(
+                        "cursor".into(),
+                        AiProviderConfig {
+                            command: "agent".into(),
+                            models: vec![
+                                AiModelConfig {
+                                    id: "preset".into(),
+                                    discovered: false,
+                                    ..Default::default()
+                                },
+                                AiModelConfig {
+                                    id: "disc".into(),
+                                    discovered: true,
+                                    ..Default::default()
+                                },
+                            ],
+                            ..Default::default()
+                        },
+                    );
+                    save_config(&config).unwrap();
+                    let loaded = load_global_config();
+                    let models = &loaded.ai_hub.providers.get("cursor").unwrap().models;
+                    assert!(models.iter().any(|m| m.id == "preset"));
+                    assert!(!models.iter().any(|m| m.id == "disc" && !m.discovered));
+                },
+            );
+        });
+    }
+
+    /// A managed save writes the split directly: agents.toml carries the two
+    /// moved sections, config.toml carries every other section and neither.
+    #[test]
+    fn a_managed_save_writes_both_files() {
+        let dir = tempfile::TempDir::new().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path().join("config.toml");
+            with_managed_config_path(&path, || {
+                let mut config = ErConfig::default();
+                config.display.theme = "ember".to_string();
+                config.agent.command = "my-agent".to_string();
+                config.agent.args = vec!["--flag".to_string()];
+                config.ai_hub.default_provider = Some("my-provider".to_string());
+                config.ai_hub.providers.insert(
+                    "my-provider".to_string(),
+                    AiProviderConfig {
+                        command: "my-provider-cli".to_string(),
                         ..Default::default()
                     },
-                    AiModelConfig {
-                        id: "disc".into(),
-                        discovered: true,
-                        ..Default::default()
-                    },
-                ],
-                ..Default::default()
-            },
-        );
-        save_config(&config).unwrap();
-        let loaded = load_global_config();
-        let models = &loaded.ai_hub.providers.get("cursor").unwrap().models;
-        assert!(models.iter().any(|m| m.id == "preset"));
-        assert!(!models.iter().any(|m| m.id == "disc" && !m.discovered));
+                );
 
-        std::env::remove_var("ER_STORAGE_ROOT");
-        std::env::remove_var("ER_CONFIG_PATH");
+                save_config(&config).unwrap();
+
+                let config_toml: toml::Table =
+                    std::fs::read_to_string(&path).unwrap().parse().unwrap();
+                assert!(
+                    !config_toml.contains_key("agent"),
+                    "config.toml kept [agent]: {config_toml:?}"
+                );
+                assert!(
+                    !config_toml.contains_key("ai_hub"),
+                    "config.toml kept [ai_hub]: {config_toml:?}"
+                );
+                assert_eq!(config_toml["display"]["theme"].as_str(), Some("ember"));
+
+                let agents: toml::Table = std::fs::read_to_string(agents_path(&path))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                assert_eq!(agents["agent"]["command"].as_str(), Some("my-agent"));
+                assert_eq!(agents["agent"]["args"][0].as_str(), Some("--flag"));
+                assert_eq!(
+                    agents["ai_hub"]["default_provider"].as_str(),
+                    Some("my-provider")
+                );
+                assert_eq!(
+                    agents["ai_hub"]["providers"]["my-provider"]["command"].as_str(),
+                    Some("my-provider-cli")
+                );
+            });
+        });
+    }
+
+    /// The banner names the file whose parse failed, not always config.toml.
+    #[test]
+    fn the_load_banner_names_the_file_that_failed() {
+        let dir = tempfile::TempDir::new().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path().join("config.toml");
+            std::fs::write(&path, "[display]\ntheme = \"paper\"\n").unwrap();
+            std::fs::write(agents_path(&path), "{").unwrap();
+            with_managed_config_path(&path, || {
+                let (_, error) = load_global_config_checked();
+                let error = error.expect("the agents load failed");
+                let banner = error.banner();
+                assert!(banner.starts_with("agents.toml "), "{banner}");
+                assert!(!banner.contains("config.toml"), "{banner}");
+            });
+        });
     }
 
     #[test]
@@ -4569,6 +4465,22 @@ mod tests {
 
         let error = save_config_to(&path, &ErConfig::default()).unwrap_err();
         assert!(error.to_string().contains("Refusing to save"), "{error}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+    }
+
+    #[test]
+    fn a_config_that_breaks_after_a_successful_load_is_not_overwritten() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[display]\ntheme = \"paper\"\n").unwrap();
+        let (config, error) = adopt_config_from(&path);
+        assert!(error.is_none(), "{error:?}");
+
+        // The file breaks after the app adopted it; no failed load is recorded,
+        // so the save's read-back check is the guard that must hold.
+        std::fs::write(&path, "{").unwrap();
+        let error = save_config_to(&path, &config).unwrap_err();
+        assert!(error.to_string().contains("could not be loaded"), "{error}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
     }
 
@@ -4649,34 +4561,40 @@ mod tests {
     fn a_non_adopting_load_does_not_clear_the_failed_load_mark() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("config.toml");
-        std::fs::write(&path, "{").unwrap();
-        assert!(load_config_from(&path).1.is_some());
+        crate::storage::with_test_storage_root(dir.path(), || {
+            std::fs::write(&path, "{").unwrap();
+            assert!(load_config_from(&path).1.is_some());
 
-        // The user repairs the file while the app still holds the defaults.
-        std::fs::write(&path, "[agent]\nmodel = \"keepme\"\n").unwrap();
+            // The user repairs the file while the app still holds the defaults.
+            std::fs::write(&path, "[agent]\nmodel = \"keepme\"\n").unwrap();
 
-        // A new tab, a finished review or a desktop command loads and discards.
-        let (loaded, error) = load_config_from(&path);
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(loaded.agent.model, "keepme");
+            // A new tab, a finished review or a desktop command loads and discards.
+            let (loaded, error) = load_config_from(&path);
+            assert!(error.is_none(), "{error:?}");
+            assert_eq!(loaded.agent.model, "keepme");
 
-        // The discarded load must not lift the refusal: the stale app config
-        // still cannot win.
-        let error = save_config_to(&path, &ErConfig::default()).unwrap_err();
-        assert!(
-            error.to_string().contains("failed to load earlier"),
-            "{error}"
-        );
-        assert!(std::fs::read_to_string(&path).unwrap().contains("keepme"));
+            // The discarded load must not lift the refusal: the stale app config
+            // still cannot win.
+            let error = save_config_to(&path, &ErConfig::default()).unwrap_err();
+            assert!(
+                error.to_string().contains("failed to load earlier"),
+                "{error}"
+            );
+            // The discarded load migrated the agent table, so the value now
+            // lives in agents.toml rather than config.toml.
+            assert!(std::fs::read_to_string(agents_path(&path))
+                .unwrap_or_default()
+                .contains("keepme"));
 
-        // Only an adopting load clears the mark.
-        let (adopted, error) = adopt_config_from(&path);
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(adopted.agent.model, "keepme");
-        save_config_to(&path, &adopted).unwrap();
-        let (reloaded, error) = load_config_from(&path);
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(reloaded.agent.model, "keepme");
+            // Only an adopting load clears the mark.
+            let (adopted, error) = adopt_config_from(&path);
+            assert!(error.is_none(), "{error:?}");
+            assert_eq!(adopted.agent.model, "keepme");
+            save_config_to(&path, &adopted).unwrap();
+            let (reloaded, error) = load_config_from(&path);
+            assert!(error.is_none(), "{error:?}");
+            assert_eq!(reloaded.agent.model, "keepme");
+        });
     }
 
     #[test]
@@ -4707,22 +4625,40 @@ mod tests {
     fn the_public_save_refuses_an_unparseable_managed_config() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("config.toml");
-        std::fs::write(&path, "{").unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            std::fs::write(&path, "{").unwrap();
 
-        with_managed_config_path(&path, || {
-            let (_config, error) = load_global_config_checked();
-            assert!(error.is_some());
-            let error = save_config(&ErConfig::default()).unwrap_err();
-            assert!(error.to_string().contains("Refusing to save"), "{error}");
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+            with_managed_config_path(&path, || {
+                let (_config, error) = load_global_config_checked();
+                assert!(error.is_some());
+                let error = save_config(&ErConfig::default()).unwrap_err();
+                assert!(error.to_string().contains("Refusing to save"), "{error}");
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+            });
         });
     }
 
     #[test]
+    fn the_retired_summary_key_is_seen_in_the_raw_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("config.toml");
+
+        std::fs::write(&path, "[commands]\nsummary = \"claude -p\"\n").unwrap();
+        assert!(retired_summary_command_set(&path));
+
+        std::fs::write(&path, "[commands]\ntest = \"cargo test\"\n").unwrap();
+        assert!(!retired_summary_command_set(&path));
+
+        assert!(!retired_summary_command_set(
+            &dir.path().join("missing.toml")
+        ));
+
+        std::fs::write(&path, "{ not toml").unwrap();
+        assert!(!retired_summary_command_set(&path));
+    }
+
+    #[test]
     fn managed_config_wins_when_both_exist_legacy_untouched() {
-        let _guard = crate::storage::STORAGE_TEST_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
         let tmp = tempfile::TempDir::new().unwrap();
         let storage = tmp.path().join("storage");
         let xdg = tmp.path().join("xdg");
@@ -4735,91 +4671,24 @@ mod tests {
         let managed = storage.join("config.toml");
         std::fs::write(&managed, "[display]\ntheme = \"ember\"\n").unwrap();
 
-        std::env::set_var("ER_STORAGE_ROOT", &storage);
-        std::env::set_var("XDG_CONFIG_HOME", &xdg);
-        std::env::remove_var("ER_CONFIG_PATH");
-
-        let cfg = load_global_config();
-        assert_eq!(cfg.display.theme, "ember");
-        assert_eq!(
-            std::fs::read_to_string(&legacy).unwrap(),
-            "[display]\ntheme = \"slate\"\n"
-        );
-        assert_eq!(
-            std::fs::read_to_string(&managed).unwrap(),
-            "[display]\ntheme = \"ember\"\n"
-        );
-
-        std::env::remove_var("ER_STORAGE_ROOT");
-        std::env::remove_var("XDG_CONFIG_HOME");
-    }
-
-    #[test]
-    fn overlay_discovered_preset_wins_reapply_and_select() {
-        let mut provider = AiProviderConfig {
-            command: "agent".into(),
-            models: vec![AiModelConfig {
-                id: "composer-2.5".into(),
-                label: Some("Preset Composer".into()),
-                discovered: false,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let discovered = vec![
-            crate::model_discovery::DiscoveredModel {
-                id: "composer-2.5".into(),
-                label: "Discovered Composer".into(),
-                ..Default::default()
-            },
-            crate::model_discovery::DiscoveredModel {
-                id: "gpt-5.2".into(),
-                label: "GPT-5.2".into(),
-                ..Default::default()
-            },
-        ];
-        overlay_discovered_models(&mut provider, &discovered);
-        assert_eq!(provider.models.len(), 2);
-        let preset = provider
-            .models
-            .iter()
-            .find(|m| m.id == "composer-2.5")
-            .unwrap();
-        assert!(!preset.discovered);
-        assert_eq!(preset.label.as_deref(), Some("Preset Composer"));
-        let disc = provider.models.iter().find(|m| m.id == "gpt-5.2").unwrap();
-        assert!(disc.discovered);
-
-        // Re-apply replaces prior discovered rows, does not duplicate.
-        overlay_discovered_models(
-            &mut provider,
-            &[crate::model_discovery::DiscoveredModel {
-                id: "gpt-5.2".into(),
-                label: "GPT-5.2 refreshed".into(),
-                ..Default::default()
-            }],
-        );
-        assert_eq!(provider.models.iter().filter(|m| m.discovered).count(), 1);
-        assert_eq!(
-            provider
-                .models
-                .iter()
-                .find(|m| m.id == "gpt-5.2")
-                .unwrap()
-                .label
-                .as_deref(),
-            Some("GPT-5.2 refreshed")
-        );
-
-        let mut hub = AiHubConfig {
-            providers: std::iter::once(("cursor".into(), provider)).collect(),
-            ..Default::default()
-        };
-        let agent = AgentConfig::default();
-        let selection = hub
-            .set_default_selection("cursor", Some("gpt-5.2"), &agent)
-            .unwrap();
-        assert_eq!(selection.model_id.as_deref(), Some("gpt-5.2"));
+        crate::storage::with_test_storage_root(&storage, || {
+            crate::test_support::with_var(
+                "XDG_CONFIG_HOME",
+                xdg.to_string_lossy().into_owned(),
+                || {
+                    let cfg = load_global_config();
+                    assert_eq!(cfg.display.theme, "ember");
+                    assert_eq!(
+                        std::fs::read_to_string(&legacy).unwrap(),
+                        "[display]\ntheme = \"slate\"\n"
+                    );
+                    assert_eq!(
+                        std::fs::read_to_string(&managed).unwrap(),
+                        "[display]\ntheme = \"ember\"\n"
+                    );
+                },
+            );
+        });
     }
 
     #[test]

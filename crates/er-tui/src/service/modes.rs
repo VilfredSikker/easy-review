@@ -1,0 +1,193 @@
+//! The mode keys, `R`, the mtime sort and the base change (P71.1);
+//! History, Conflicts and Hidden through the same keys (P71.2).
+
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::TabKey;
+use er_service::{Command, TabContent};
+
+use super::tui_view::TabViewState;
+use crate::input::keys::Edit;
+
+/// Where the selection stood when a mode switch or a refresh went out.
+#[derive(Clone)]
+pub struct Follow {
+    path: Option<String>,
+    /// The file by place, for a session restored in History, whose diff the
+    /// TUI holds no files of.
+    index: Option<usize>,
+    hunk: usize,
+    line: Option<usize>,
+    scroll: u16,
+}
+
+impl Follow {
+    /// In History the selection is the one History was entered from.
+    pub fn of(state: &TabViewState, content: &TabContent) -> Self {
+        if content.tab.mode == DiffMode::History {
+            if let Some(left) = &state.history.left {
+                return left.clone();
+            }
+        }
+        let path = content.diff.files.get(state.selected_file);
+        let in_history = content.tab.mode == DiffMode::History;
+        Self {
+            path: path.map(|file| file.path.clone()).filter(|_| !in_history),
+            index: in_history.then_some(state.selected_file),
+            hunk: state.current_hunk,
+            line: state.current_line,
+            scroll: state.diff_scroll,
+        }
+    }
+}
+
+/// A mode key's command, none for the shown mode.
+pub fn switch(key: TabKey, content: &TabContent, mode: DiffMode) -> Option<Command> {
+    let tab = &content.tab;
+    (mode != tab.mode).then(|| Command::SetDiffMode {
+        key,
+        mode,
+        pr_number: (mode == DiffMode::PrDiff)
+            .then_some(tab.pr_number)
+            .flatten(),
+    })
+}
+
+fn hunks(content: &TabContent, index: usize) -> usize {
+    content
+        .diff
+        .files
+        .get(index)
+        .map_or(0, |file| file.hunks.len())
+}
+
+/// A mode switch landed, and the selection moves. History keeps the diff
+/// view's selection for its return. Conflicts selects its first file. Hidden
+/// shows the watched files, and the shell selects the first. Any other view
+/// keeps the file selected before when it lists it, with its hunk and line
+/// while it still has that hunk, else the first file; then the snap, then the
+/// scroll to the hunk. Answers the file it selected.
+pub fn switched(
+    state: &mut TabViewState,
+    follow: Follow,
+    content: &TabContent,
+    shown: bool,
+) -> Option<usize> {
+    let mode = content.tab.mode;
+    if mode != DiffMode::History {
+        state.history.left = None;
+        state.current_hunk = 0;
+        state.current_line = None;
+        state.watched.selected = None;
+        state.diff_scroll = 0;
+    }
+    match mode {
+        DiffMode::History => {}
+        DiffMode::Conflicts => {
+            state.selected_file = 0;
+            state.h_scroll = 0;
+        }
+        DiffMode::Hidden => state.watched.shown = Some(true),
+        // The tour keeps its own place; the diff view's file stays selected.
+        DiffMode::Tour => {}
+        _ => follow_file(state, content, follow, shown),
+    }
+    if let Some(saved) = state.restore.take_if(|saved| saved.mode == mode) {
+        super::session::restore_in_mode(state, saved.session, content);
+    }
+    (!matches!(mode, DiffMode::History | DiffMode::Hidden)).then_some(state.selected_file)
+}
+
+fn follow_file(state: &mut TabViewState, content: &TabContent, follow: Follow, shown: bool) {
+    let files = &content.diff.files;
+    let at = match follow.path {
+        Some(path) => files.iter().position(|file| file.path == path),
+        None => follow.index.filter(|index| *index < files.len()),
+    };
+    state.selected_file = at.unwrap_or(0);
+    if at.is_some() && follow.hunk < hunks(content, state.selected_file) {
+        state.current_hunk = follow.hunk;
+        state.current_line = follow.line;
+    }
+    state.snap(content, shown);
+    state.scroll_to_cursor(files.get(state.selected_file).map(|file| &**file));
+}
+
+/// A refresh landed: the refresh selection rule. History's position
+/// follows its commit, and the diff view's waits.
+pub fn refreshed(state: &mut TabViewState, follow: Follow, content: &TabContent) -> Option<usize> {
+    if content.tab.mode == DiffMode::History {
+        return None;
+    }
+    let files = &content.diff.files;
+    let had_file = follow.path.is_some();
+    let at = follow
+        .path
+        .and_then(|path| files.iter().position(|file| file.path == path));
+    state.selected_file = match at {
+        Some(at) => at,
+        None if had_file => state.selected_file.min(files.len().saturating_sub(1)),
+        None => 0,
+    };
+    let total = hunks(content, state.selected_file);
+    if at.is_some() && follow.hunk < total {
+        state.current_hunk = follow.hunk;
+        state.current_line = follow.line;
+    } else if total == 0 {
+        state.current_hunk = 0;
+        state.current_line = None;
+    } else {
+        state.current_hunk = state.current_hunk.min(total - 1);
+    }
+    if at.is_some() {
+        state.diff_scroll = follow.scroll;
+    } else {
+        state.scroll_to_cursor(files.get(state.selected_file).map(|file| &**file));
+    }
+    Some(state.selected_file)
+}
+
+pub enum BaseStep {
+    Stay,
+    Close,
+    Send(String),
+}
+
+/// One key in the base input.
+pub fn base_key(text: &mut String, edit: Edit) -> BaseStep {
+    match edit {
+        Edit::Submit => {
+            let base = std::mem::take(text).trim().to_string();
+            if base.is_empty() {
+                BaseStep::Close
+            } else {
+                BaseStep::Send(base)
+            }
+        }
+        Edit::Cancel => {
+            text.clear();
+            BaseStep::Close
+        }
+        Edit::Insert(c) => {
+            text.push(c);
+            BaseStep::Stay
+        }
+        Edit::Backspace => {
+            text.pop();
+            BaseStep::Stay
+        }
+        Edit::Left | Edit::Right => BaseStep::Stay,
+    }
+}
+
+/// The watcher's notice; none for a re-arm refresh that cleared nothing.
+pub fn watch_notice(cleared: usize, files: usize) -> Option<String> {
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    if cleared > 0 {
+        Some(format!(
+            "{cleared} reviewed file{} auto-unmarked (diff changed)",
+            plural(cleared)
+        ))
+    } else {
+        (files > 0).then(|| format!("{files} file{} changed", plural(files)))
+    }
+}

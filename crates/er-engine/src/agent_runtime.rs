@@ -1,8 +1,8 @@
 //! Shared provider/model invocation and artifact contracts for app-launched AI.
 
 use crate::ai::{
-    ErChecklist, ErGitHubComments, ErOrder, ErQuestions, ErReview, ErTour, ExpertReview,
-    ProfessorReview, TriageReview,
+    ErChecklist, ErGithubComments, ErNotes, ErOrder, ErQuestions, ErReview, ErTour, ExpertReview,
+    ProfessorReview, TriageReview, ValidationReview,
 };
 use crate::config::{inject_provider_effort, ErConfig};
 use anyhow::{Context, Result};
@@ -13,6 +13,66 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 pub use crate::config::CliFamily;
+pub use er_agent::decode::OutputProtocol;
+
+/// One provider's runnable command, resolved the same way at every job site.
+#[derive(Debug, Clone)]
+pub struct ResolvedProvider {
+    pub program: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub protocol: OutputProtocol,
+    pub timeout: std::time::Duration,
+    pub family: CliFamily,
+    pub stream_json: bool,
+}
+
+/// Resolve a provider and model into the argv, environment and protocol a job
+/// runs with.
+///
+/// This is the one place provider flags are injected, so the arena, the
+/// background worker and the tab jobs cannot disagree about them.
+pub fn provider_spec(
+    hub: &crate::config::AiHubConfig,
+    provider_id: &str,
+    model_id: &str,
+    effort: Option<&str>,
+    storage_dir: Option<&str>,
+) -> Result<ResolvedProvider> {
+    let provider = hub
+        .providers
+        .get(provider_id)
+        .with_context(|| format!("unknown provider: {provider_id}"))?;
+    let family = provider.cli_family();
+    let mut args = provider.args.clone();
+    if let Some(model) = provider.models.iter().find(|m| m.id == model_id) {
+        crate::config::extend_provider_model_args(family, &mut args, &model.args);
+    }
+    let effort = crate::config::normalize_effort(hub, Some(provider_id), Some(model_id), effort);
+    inject_provider_effort(family, &mut args, Some(model_id), effort.as_deref());
+    if crate::config::agent_command_is_codex(&provider.command) {
+        crate::config::inject_codex_ignore_user_config(&mut args);
+    }
+    crate::config::inject_claude_startup_trim(family, &mut args);
+    crate::config::inject_agent_storage_access(family, &mut args, storage_dir);
+    let mut env = Vec::new();
+    if let Some(pair) = crate::config::apply_opencode_spawn(family, &mut args, storage_dir) {
+        env.push(pair);
+    }
+    Ok(ResolvedProvider {
+        program: provider.command.clone(),
+        args,
+        env,
+        protocol: if provider.uses_stream_json_log() {
+            OutputProtocol::ClaudeStreamJson
+        } else {
+            OutputProtocol::Plain
+        },
+        timeout: hub.effective_agent_timeout(),
+        family,
+        stream_json: provider.uses_stream_json_log(),
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentTaskKind {
@@ -61,6 +121,27 @@ impl AgentTaskKind {
             Self::ValidateReview => ArtifactContract::ValidateReview,
             Self::ValidateComments => ArtifactContract::ValidateComments,
             Self::CardReply | Self::ArenaRound | Self::Other(_) => ArtifactContract::None,
+        }
+    }
+
+    /// The runtime's view of this task. The two enums carry the same variants,
+    /// so a ported call site cannot silently change its kind.
+    pub fn job_kind(&self) -> er_agent::job::JobKind {
+        match self {
+            Self::Review => er_agent::job::JobKind::Review,
+            Self::Expert(id) => er_agent::job::JobKind::Expert(id.clone()),
+            Self::Professor => er_agent::job::JobKind::Professor,
+            Self::Triage => er_agent::job::JobKind::Triage,
+            Self::Tour { filename } => er_agent::job::JobKind::Tour {
+                filename: filename.clone(),
+            },
+            Self::Questions => er_agent::job::JobKind::Questions,
+            Self::Summary => er_agent::job::JobKind::Summary,
+            Self::ValidateReview => er_agent::job::JobKind::ValidateReview,
+            Self::ValidateComments => er_agent::job::JobKind::ValidateComments,
+            Self::CardReply => er_agent::job::JobKind::CardReply,
+            Self::ArenaRound => er_agent::job::JobKind::ArenaRound,
+            Self::Other(name) => er_agent::job::JobKind::Other(name.clone()),
         }
     }
 }
@@ -142,12 +223,6 @@ impl AgentAccessProfile {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutputProtocol {
-    Plain,
-    ClaudeStreamJson,
-}
-
 #[derive(Debug, Clone)]
 pub struct AgentInvocation {
     pub command: String,
@@ -157,6 +232,20 @@ pub struct AgentInvocation {
     pub output_protocol: OutputProtocol,
     /// Extra process environment (e.g. OpenCode managed-storage permissions).
     pub env: Vec<(String, String)>,
+}
+
+impl AgentInvocation {
+    /// The runtime's view of this invocation. The engine resolves the program,
+    /// args, env and output protocol; the timeout comes from config.
+    pub fn provider_spec(&self, timeout: std::time::Duration) -> er_agent::provider::ProviderSpec {
+        er_agent::provider::ProviderSpec {
+            program: self.command.clone(),
+            args: self.args.clone(),
+            env: self.env.clone(),
+            protocol: self.output_protocol,
+            timeout,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -401,56 +490,6 @@ pub fn build_argv(invocation: &AgentInvocation, prompt: AgentPrompt<'_>) -> Vec<
     args
 }
 
-/// The trimmed, non-empty text blocks of one `stream-json` assistant event, in order.
-pub(crate) fn assistant_text_blocks(
-    event: &serde_json::Value,
-) -> impl Iterator<Item = String> + '_ {
-    event
-        .get("message")
-        .and_then(|message| message.get("content"))
-        .and_then(|content| content.as_array())
-        .into_iter()
-        .flatten()
-        .filter(|item| item.get("type").and_then(|kind| kind.as_str()) == Some("text"))
-        .filter_map(|item| item.get("text").and_then(|text| text.as_str()))
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(str::to_string)
-}
-
-pub fn decode_final_text(stdout: &str, protocol: OutputProtocol) -> String {
-    if protocol == OutputProtocol::Plain {
-        return stdout.to_string();
-    }
-
-    let mut last_result = None;
-    let mut assistant_text = Vec::new();
-    for line in stdout
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-    {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        match value.get("type").and_then(|kind| kind.as_str()) {
-            Some("result") => {
-                if let Some(result) = value.get("result").and_then(|result| result.as_str()) {
-                    last_result = Some(result.to_string());
-                }
-            }
-            Some("assistant") => {
-                assistant_text.extend(assistant_text_blocks(&value));
-            }
-            _ => {}
-        }
-    }
-    last_result
-        .filter(|text| !text.trim().is_empty())
-        .or_else(|| (!assistant_text.is_empty()).then(|| assistant_text.join("\n\n")))
-        .unwrap_or_else(|| stdout.to_string())
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArtifactContract {
     None,
@@ -460,6 +499,7 @@ pub enum ArtifactContract {
     Triage,
     Tour { filename: String },
     Questions,
+    Notes,
     Summary,
     ValidateReview,
     ValidateComments,
@@ -588,17 +628,31 @@ impl ArtifactBaseline {
                     |v| &v.diff_hash,
                 )?;
             }
+            ArtifactContract::Notes => {
+                validate_json_hash::<ErNotes>(
+                    output_dir,
+                    "notes.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+                validate_json_hash::<ErNotes>(
+                    output_dir,
+                    "notes.prev.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+            }
             ArtifactContract::Summary => validate_non_empty(output_dir.join("summary.md"))?,
             ArtifactContract::ValidateReview => {
-                validate_json_hash::<ErReview>(
+                validate_json_hash::<ValidationReview>(
                     output_dir,
-                    "review.json",
+                    "validation.json",
                     expected_hash.as_deref(),
                     |v| &v.diff_hash,
                 )?;
                 validate_non_empty(output_dir.join("summary.md"))?;
             }
-            ArtifactContract::ValidateComments => validate_json_hash::<ErGitHubComments>(
+            ArtifactContract::ValidateComments => validate_json_hash::<ErGithubComments>(
                 output_dir,
                 "github-comments.json",
                 expected_hash.as_deref(),
@@ -641,13 +695,14 @@ impl ArtifactContract {
             Self::Triage => vec!["triage.json".into()],
             Self::Tour { filename } => vec![filename.clone()],
             Self::Questions => vec!["questions.json".into(), "questions.prev.json".into()],
+            Self::Notes => vec!["notes.json".into(), "notes.prev.json".into()],
             Self::Summary => vec!["summary.md".into()],
-            Self::ValidateReview => vec!["review.json".into(), "summary.md".into()],
+            Self::ValidateReview => vec!["validation.json".into(), "summary.md".into()],
             Self::ValidateComments => vec!["github-comments.json".into()],
         }
     }
 
-    const fn requires_diff_hash(&self) -> bool {
+    pub(crate) const fn requires_diff_hash(&self) -> bool {
         !matches!(self, Self::None | Self::Summary)
     }
 }
@@ -713,21 +768,18 @@ mod tests {
     }
 
     fn write_review_contract(dir: &Path, diff_hash: &str) {
-        std::fs::write(
-            dir.join("review.json"),
-            format!(r#"{{"version":1,"diff_hash":"{diff_hash}","files":{{}}}}"#),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join("order.json"),
-            format!(r#"{{"version":1,"diff_hash":"{diff_hash}","order":[],"groups":{{}}}}"#),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join("checklist.json"),
-            format!(r#"{{"version":1,"diff_hash":"{diff_hash}","items":[]}}"#),
-        )
-        .unwrap();
+        crate::test_support::write_sidecar_json::<ErReview>(
+            dir,
+            serde_json::json!({"version":1,"diff_hash":diff_hash,"files":{}}),
+        );
+        crate::test_support::write_sidecar_json::<ErOrder>(
+            dir,
+            serde_json::json!({"version":1,"diff_hash":diff_hash,"order":[],"groups":{}}),
+        );
+        crate::test_support::write_sidecar_json::<ErChecklist>(
+            dir,
+            serde_json::json!({"version":1,"diff_hash":diff_hash,"items":[]}),
+        );
         std::fs::write(dir.join("summary.md"), "Review summary").unwrap();
     }
 
@@ -797,7 +849,7 @@ mod tests {
         })
         .unwrap_or_default();
 
-        let card = crate::app::plan_card_ai_invocation(
+        let card = crate::card_job::plan_card_ai_invocation(
             config,
             Some(provider),
             Some(model),
@@ -1348,16 +1400,73 @@ mod tests {
     }
 
     #[test]
-    fn decode_stream_json_prefers_result() {
-        let stdout = concat!(
-            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"working"}]}}"#,
-            "\n",
-            r#"{"type":"result","result":"done"}"#,
+    fn provider_spec_carries_program_args_env_protocol_and_timeout() {
+        let config = opencode_config();
+        let task = AgentTaskKind::Review;
+        let invocation = resolve_invocation(
+            &config,
+            AgentInvocationRequest {
+                selection: AgentSelection::Exact {
+                    provider_id: "opencode",
+                    model_id: "claude-sonnet-4-5",
+                },
+                task: &task,
+                effort: None,
+                effort_override: None,
+                work_dir: "/repo".into(),
+                access: AgentAccessProfile::LocalArtifacts {
+                    output_dir: "/managed/review".into(),
+                },
+                live_logs: false,
+            },
+        )
+        .unwrap();
+        let timeout = std::time::Duration::from_secs(42);
+        let spec = invocation.provider_spec(timeout);
+        assert_eq!(spec.program, invocation.command);
+        assert_eq!(spec.args, invocation.args);
+        assert_eq!(spec.env, invocation.env);
+        assert_eq!(spec.protocol, invocation.output_protocol);
+        assert_eq!(spec.timeout, timeout);
+        assert!(
+            !spec.env.is_empty(),
+            "the OpenCode permission env must be carried"
         );
-        assert_eq!(
-            decode_final_text(stdout, OutputProtocol::ClaudeStreamJson),
-            "done"
-        );
+    }
+
+    #[test]
+    fn every_task_kind_maps_to_a_job_kind() {
+        use er_agent::job::JobKind;
+        let cases = [
+            (AgentTaskKind::Review, JobKind::Review),
+            (
+                AgentTaskKind::Expert("security".into()),
+                JobKind::Expert("security".into()),
+            ),
+            (AgentTaskKind::Professor, JobKind::Professor),
+            (AgentTaskKind::Triage, JobKind::Triage),
+            (
+                AgentTaskKind::Tour {
+                    filename: "tour.json".into(),
+                },
+                JobKind::Tour {
+                    filename: "tour.json".into(),
+                },
+            ),
+            (AgentTaskKind::Questions, JobKind::Questions),
+            (AgentTaskKind::Summary, JobKind::Summary),
+            (AgentTaskKind::ValidateReview, JobKind::ValidateReview),
+            (AgentTaskKind::ValidateComments, JobKind::ValidateComments),
+            (AgentTaskKind::CardReply, JobKind::CardReply),
+            (AgentTaskKind::ArenaRound, JobKind::ArenaRound),
+            (
+                AgentTaskKind::Other("custom".into()),
+                JobKind::Other("custom".into()),
+            ),
+        ];
+        for (task, expected) in cases {
+            assert_eq!(task.job_kind(), expected, "{task:?}");
+        }
     }
 
     #[test]
@@ -1420,24 +1529,44 @@ mod tests {
         let hash = crate::ai::compute_diff_hash(diff);
         std::fs::write(dir.join("diff-tmp"), diff).unwrap();
         std::fs::write(dir.join("summary.md"), "before").unwrap();
-        std::fs::write(
-            dir.join("github-comments.json"),
-            format!(r#"{{"version":1,"diff_hash":"{hash}","comments":[]}}"#),
-        )
-        .unwrap();
+        crate::test_support::write_sidecar_json::<ErGithubComments>(
+            &dir,
+            serde_json::json!({"version":1,"diff_hash":hash,"comments":[]}),
+        );
         let baseline =
             ArtifactBaseline::capture(ArtifactContract::ValidateComments, dir.to_str().unwrap())
                 .unwrap();
-        std::fs::write(
-            dir.join("github-comments.json"),
-            format!(r#"{{"version":1,"diff_hash":"{hash}","comments":[],"github":null}}"#),
-        )
-        .unwrap();
+        crate::test_support::write_sidecar_json::<ErGithubComments>(
+            &dir,
+            serde_json::json!({"version":1,"diff_hash":hash,"comments":[],"github":null}),
+        );
         let error = baseline
             .validate(dir.to_str().unwrap())
             .unwrap_err()
             .to_string();
         assert!(error.contains("summary.md"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn validate_contract_rejects_missing_validation_json() {
+        let dir = temp_dir("validate-missing-validation");
+        let diff = "validate diff";
+        let hash = crate::ai::compute_diff_hash(diff);
+        std::fs::write(dir.join("diff-tmp"), diff).unwrap();
+        let baseline =
+            ArtifactBaseline::capture(ArtifactContract::ValidateReview, dir.to_str().unwrap())
+                .unwrap();
+        crate::test_support::write_sidecar_json::<ErReview>(
+            &dir,
+            serde_json::json!({"version":1,"diff_hash":hash,"files":{}}),
+        );
+        std::fs::write(dir.join("summary.md"), "validated").unwrap();
+        let error = baseline
+            .validate(dir.to_str().unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("validation.json"), "{error}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1503,8 +1632,10 @@ mod tests {
                 ArtifactContract::ValidateReview,
                 vec![
                     (
-                        "review.json",
-                        format!(r#"{{"version":1,"diff_hash":"{hash}","files":{{}}}}"#),
+                        "validation.json",
+                        format!(
+                            r#"{{"version":1,"diff_hash":"{hash}","review_created_at":"t0","outcomes":[]}}"#
+                        ),
                     ),
                     ("summary.md", "validated".into()),
                 ],

@@ -10,9 +10,9 @@ import {
   LEGACY_RIGHT_PANEL_TAB_KEY,
   type LegacyRightPanelTab,
   type RightPanelTab,
-} from "$lib/components/rpanel/rightPanelTabs";
+} from "$lib/rightPanelTabs";
 
-export type { RightPanelTab } from "$lib/components/rpanel/rightPanelTabs";
+export type { RightPanelTab } from "$lib/rightPanelTabs";
 
 function loadInitial(): RightPanelTab {
   if (typeof localStorage === "undefined") return "findings";

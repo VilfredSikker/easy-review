@@ -1,24 +1,3 @@
-/**
- * er/class-cohesion — flag a class that is several classes in one (LCOM4).
- *
- * A class's members (methods, fields, accessors) are nodes. Two members are
- * joined when one uses the other through `this` (`this.x`, `this.#x`,
- * `this.method()`). The connected groups are the class's responsibilities: a
- * group never touches another group's state or methods, so it could be its own
- * class. The constructor is left out because it initialises everything, which
- * would join every group; that is the standard LCOM4 convention.
- *
- * Classes that `extend` another class or `implement` an interface are skipped:
- * their members answer to that contract and often share state through
- * inherited members this rule can't see (a storage port's methods are each an
- * independent query, by design).
- *
- * A group counts once its members span `minGroupLines` lines, so a class with
- * a few small independent getters is left alone. The rule reports when a class
- * has more than `maxGroups` groups that size and names each group's biggest
- * members: that list is the split.
- */
-
 function memberName(member) {
   const key = member.key;
   if (!key) return null;
@@ -31,14 +10,12 @@ function memberName(member) {
 const CLASS_NODES = new Set(["ClassBody", "ClassDeclaration", "ClassExpression"]);
 const SKIP_KEYS = new Set(["parent", "loc", "range"]);
 
-/** A nested class, or a plain function (which rebinds `this`), starts a new `this`. */
 function startsNewThis(node) {
   if (CLASS_NODES.has(node.type)) return true;
   const isFunction = node.type === "FunctionDeclaration" || node.type === "FunctionExpression";
   return isFunction && node.parent?.type !== "MethodDefinition";
 }
 
-/** The member a `this.x` / `this.#x` expression names, if it is one. */
 function thisMemberName(node) {
   if (node.type !== "MemberExpression" || node.object.type !== "ThisExpression" || node.computed) {
     return null;
@@ -58,7 +35,6 @@ function childNodes(node) {
   return out;
 }
 
-/** Member names this subtree reaches through `this`, not entering a new `this` scope. */
 function thisUses(node, out = new Set()) {
   if (startsNewThis(node)) return out;
   const name = thisMemberName(node);
@@ -102,7 +78,6 @@ export default {
         .filter((m) => m.name !== null);
       if (members.length <= maxGroups) return;
 
-      // Getter/setter pairs share a name: treat them as one member.
       const index = new Map();
       for (const m of members) if (!index.has(m.name)) index.set(m.name, index.size);
       const uf = makeUnionFind(index.size);

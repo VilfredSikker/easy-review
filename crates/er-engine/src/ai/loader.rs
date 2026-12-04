@@ -1,140 +1,21 @@
-use super::comments::{ErFeedback, ErGitHubComments, ErNotes, ErQuestions};
 use super::diagrams::{
     ErDiagram, DIAGRAM_KIND_FLOWS, DIAGRAM_KIND_MENTAL_MODEL, DIAGRAM_KIND_SUBSYSTEMS,
 };
-use super::experts::{
-    backfill_finding_lenses, expert_by_id, load_expert_reviews, merge_experts_into_review,
-    synthesize_review_from_experts,
-};
-use super::professor::{load_professor_review, merge_professor_into_review};
+use super::experts::{expert_by_id, load_expert_reviews};
+use super::professor::load_professor_review;
 use super::review::*;
 use super::triage::load_triage_review;
-use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::path::Path;
 
-const MAX_SIDECAR_BYTES: u64 = 10_000_000;
-
-/// Read a sidecar file with a size limit to prevent memory spikes from large/adversarial files.
-pub(crate) fn read_sidecar(path: &Path) -> std::io::Result<String> {
-    let metadata = std::fs::metadata(path)?;
-    if metadata.len() > MAX_SIDECAR_BYTES {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!(
-                "Sidecar file too large: {} bytes (limit {})",
-                metadata.len(),
-                MAX_SIDECAR_BYTES
-            ),
-        ));
-    }
-    std::fs::read_to_string(path)
-}
-
-/// Compute SHA-256 hash of raw diff output (for staleness detection).
-/// Used for .er-review.json compatibility where the hash is persisted.
-pub fn compute_diff_hash(raw_diff: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(raw_diff.as_bytes());
-    format!("{:x}", hasher.finalize())
-}
-
-/// Compute a fast (non-cryptographic) hash for internal change detection.
-///
-/// Much faster than SHA-256 — used for detecting if the diff has changed
-/// between ticks without the overhead of a full cryptographic hash.
-// `DefaultHasher` has no stability guarantee across Rust releases or program runs,
-// so this hash is for in-process change detection only — never persist or compare it across processes.
-pub fn compute_diff_hash_fast(raw_diff: &str) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    raw_diff.hash(&mut hasher);
-    hasher.finish()
-}
-
-/// Split a combined diff into per-file sections and hash each one.
-/// Returns a map of file path → SHA-256 hash of that file's diff section.
-pub fn compute_per_file_hashes(raw_diff: &str) -> HashMap<String, String> {
-    section_hashes(raw_diff, None)
-}
-
-/// Per-file hashes for the named paths only.
-///
-/// Same sectioning and path extraction as [`compute_per_file_hashes`], but a
-/// section whose file is not wanted is skipped without being accumulated or
-/// hashed. That is the point: a watch-event refresh only needs hashes for the
-/// files whose review state something consults without a user action, and
-/// hashing the rest is the cost this removes.
-///
-/// Hashes for a wanted path are identical to [`compute_per_file_hashes`].
-pub fn compute_per_file_hashes_for(
-    raw_diff: &str,
-    wanted: &HashSet<String>,
-) -> HashMap<String, String> {
-    section_hashes(raw_diff, Some(wanted))
-}
-
-/// Hash of a single file's diff section, or `None` when the diff has no such
-/// file. Used to resolve a file's hash at the moment it is marked reviewed,
-/// after the watch path has stopped caching hashes for every file.
-pub fn compute_per_file_hash(raw_diff: &str, path: &str) -> Option<String> {
-    let mut wanted = HashSet::new();
-    wanted.insert(path.to_string());
-    section_hashes(raw_diff, Some(&wanted)).remove(path)
-}
-
-/// One pass over the diff. `None` hashes every section; `Some(set)` hashes only
-/// those paths, leaving the others unaccumulated as well as unhashed.
-fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<String, String> {
-    let mut hashes = HashMap::new();
-    if matches!(wanted, Some(w) if w.is_empty()) {
-        return hashes;
-    }
-    let mut current_file: Option<String> = None;
-    let mut current_section = String::new();
-    let mut current_wanted = false;
-
-    for line in raw_diff.lines() {
-        if line.starts_with("diff --git a/") {
-            // Flush previous section
-            if let Some(file) = current_file.take() {
-                if current_wanted {
-                    hashes.insert(file, compute_diff_hash(&current_section));
-                }
-            }
-            // Parse file path from "diff --git a/path b/path".
-            // For renames ("diff --git a/old.rs b/new.rs") this extracts the old
-            // path, so per-file staleness lookups keyed by the new path miss
-            // renamed files.
-            let path = line
-                .strip_prefix("diff --git a/")
-                .and_then(|rest| rest.split(" b/").next())
-                .unwrap_or("")
-                .to_string();
-            current_wanted = wanted.is_none_or(|w| w.contains(&path));
-            current_file = Some(path);
-            current_section.clear();
-            if current_wanted {
-                current_section.push_str(line);
-                current_section.push('\n');
-            }
-        } else if current_file.is_some() && current_wanted {
-            current_section.push_str(line);
-            current_section.push('\n');
-        }
-    }
-
-    // Flush last section
-    if let Some(file) = current_file {
-        if current_wanted {
-            hashes.insert(file, compute_diff_hash(&current_section));
-        }
-    }
-
-    hashes
-}
+pub use er_core::hash::{
+    compute_diff_hash, compute_diff_hash_fast, compute_per_file_hash, compute_per_file_hashes,
+    compute_per_file_hashes_for,
+};
 
 /// True when `stored` names the same branch as `expected` (exact or slug match).
+///
+/// The slug carries a hash of the raw name, so two branches that only slugify
+/// alike (`feat/x` and `feat-x`) are different folders and do not match.
 pub fn storage_branches_match(expected: &str, stored: &str) -> bool {
     if expected == stored {
         return true;
@@ -173,23 +54,39 @@ fn branch_declaration_is_real(branch: &str) -> bool {
         && !crate::storage::is_pr_placeholder_branch(branch)
 }
 
+/// Read `summary.md` through the store's plain-text path.
+///
+/// The kind carries no envelope: the store adds the path, the size guard and
+/// the atomic write, and the bytes stay what the agent wrote.
+fn load_summary(er_dir: &str) -> Option<String> {
+    if er_dir.is_empty() {
+        return None;
+    }
+    let store = crate::store_registry::store();
+    let scope = er_store::Scope::dir(er_dir).ok()?;
+    let file = er_store::RelPath::new("summary.md").ok()?;
+    match store.read_text(&scope, &file).ok()? {
+        er_store::Loaded::Found(stored) => Some(stored.value),
+        _ => None,
+    }
+}
+
 /// True when sidecars in `er_dir` clearly belong to another branch than `scope`.
 pub fn artifacts_branch_mismatch(er_dir: &Path, scope: &str) -> bool {
     if !branch_declaration_is_real(scope) {
         return false;
     }
-    let review_path = er_dir.join("review.json");
-    if let Ok(content) = read_sidecar(&review_path) {
-        if let Ok(review) = serde_json::from_str::<ErReview>(&content) {
-            if branch_declaration_is_real(&review.head_branch)
-                && !storage_branches_match(scope, &review.head_branch)
-            {
-                return true;
-            }
+    if let Some(review) = er_dir
+        .to_str()
+        .and_then(|dir| crate::store_registry::read_found::<ErReview>(dir, ()))
+    {
+        if branch_declaration_is_real(&review.head_branch)
+            && !storage_branches_match(scope, &review.head_branch)
+        {
+            return true;
         }
     }
-    let summary_path = er_dir.join("summary.md");
-    if let Ok(content) = read_sidecar(&summary_path) {
+    if let Some(content) = er_dir.to_str().and_then(load_summary) {
         if let Some(declared) = summary_declares_branch(&content) {
             if branch_declaration_is_real(&declared) && !storage_branches_match(scope, &declared) {
                 return true;
@@ -226,23 +123,45 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load .er/review.json
-    let review_path = er_path.join("review.json");
-    if let Ok(content) = read_sidecar(&review_path) {
-        // A sidecar that fails to deserialize is treated the same as an absent file.
-        if let Ok(mut review) = serde_json::from_str::<ErReview>(&content) {
-            // Attribute findings from sidecars written before `Finding.lens`,
-            // before the expert/professor merges below add their own.
-            backfill_finding_lenses(&mut review);
-            state.is_stale = review.diff_hash != current_diff_hash;
-            state.review = Some(review);
+    // Load .er/review.json. A sidecar that cannot be used reads as absent.
+    // The projection below owns the lens backfill and the expert/professor
+    // merges; the review's staleness contribution comes from the projection.
+    let mut general: Option<ErReview> = None;
+    if let Some(review) = crate::store_registry::read_found::<ErReview>(er_dir, ()) {
+        general = Some(review);
+    }
+    // A completed scoped run overlays only its paths; the base identity it
+    // stamped decides freshness.
+    if let Some(overlay) =
+        crate::store_registry::read_found::<super::scoped_overlay::ScopedReview>(er_dir, ())
+    {
+        super::scoped_overlay::apply_scoped_review(&mut general, &overlay);
+    }
+
+    // A validation matching the current diff refreshes a stale review in place.
+    // Moving the hash here, before the expert/professor filters below, is what
+    // drops old-generation sidecars exactly as the old rewrite did.
+    let validation =
+        crate::store_registry::read_found::<super::validation::ValidationReview>(er_dir, ());
+    if let (Some(general), Some(validation)) = (general.as_mut(), validation.as_ref()) {
+        if validation.diff_hash == current_diff_hash
+            && validation.review_created_at == general.created_at
+            && general.diff_hash != current_diff_hash
+        {
+            general.diff_hash = current_diff_hash.to_string();
         }
     }
 
-    // Load .er/order.json
-    let order_path = Path::new(er_dir).join("order.json");
-    if let Ok(content) = read_sidecar(&order_path) {
-        if let Ok(order) = serde_json::from_str::<ErOrder>(&content) {
+    // The store-backed sidecars share one scope; an invalid directory skips them.
+    let store = crate::store_registry::store();
+    let scope = er_store::Scope::dir(er_dir).ok();
+
+    // Load order.json through the store.
+    if let Some(scope) = &scope {
+        if let Ok(er_store::Loaded::Found(stored)) =
+            super::checklist_store::load_order(&store, scope)
+        {
+            let order = stored.value;
             // Check staleness against review hash or independently
             if !state.is_stale && order.diff_hash != current_diff_hash {
                 state.is_stale = true;
@@ -252,21 +171,22 @@ pub fn load_ai_state_with_arbiter(
     }
 
     // The guided tour (`tour.json`, one per view bucket) is context-scoped (branch
-    // vs PR) and is loaded by `TabState::reload_ai_state` → `resolve_view_tour`,
+    // vs PR) and is loaded by `tab_ai::resolve_view_tour`,
     // which knows the active view's bucket. It is intentionally not loaded here.
 
-    // Load .er/summary.md
-    let summary_path = Path::new(er_dir).join("summary.md");
-    if let Ok(content) = read_sidecar(&summary_path) {
+    // Load .er/summary.md through the store's plain-text path.
+    if let Some(content) = load_summary(er_dir) {
         if !content.trim().is_empty() {
             state.summary = Some(content);
         }
     }
 
-    // Load .er/checklist.json
-    let checklist_path = Path::new(er_dir).join("checklist.json");
-    if let Ok(content) = read_sidecar(&checklist_path) {
-        if let Ok(checklist) = serde_json::from_str::<ErChecklist>(&content) {
+    // Load checklist.json through the store.
+    if let Some(scope) = &scope {
+        if let Ok(er_store::Loaded::Found(stored)) =
+            super::checklist_store::load_checklist(&store, scope)
+        {
+            let checklist = stored.value;
             if !state.is_stale && checklist.diff_hash != current_diff_hash {
                 state.is_stale = true;
             }
@@ -274,38 +194,36 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    // Load .er/questions.json (personal review questions)
-    let questions_path = Path::new(er_dir).join("questions.json");
-    if let Ok(content) = read_sidecar(&questions_path) {
-        if let Ok(questions) = serde_json::from_str::<ErQuestions>(&content) {
-            state.questions = Some(questions);
+    // Load the three annotation sidecars through their single writer.
+    if let Some(scope) = &scope {
+        if let Ok(er_store::Loaded::Found(stored)) =
+            super::annotation_store::load_questions(&store, scope)
+        {
+            state.questions = Some(stored.value);
+        }
+        if let Ok(er_store::Loaded::Found(stored)) =
+            super::annotation_store::load_notes(&store, scope)
+        {
+            state.notes = Some(stored.value);
+        }
+        if let Ok(er_store::Loaded::Found(stored)) =
+            super::annotation_store::load_github_comments(&store, scope)
+        {
+            state.github_comments = Some(stored.value);
         }
     }
 
-    // Load .er/notes.json (local actionable notes)
-    let notes_path = Path::new(er_dir).join("notes.json");
-    if let Ok(content) = read_sidecar(&notes_path) {
-        if let Ok(notes) = serde_json::from_str::<ErNotes>(&content) {
-            state.notes = Some(notes);
-        }
+    // Expert sidecars from the same generation as a (possibly stale) general
+    // review ride along with it — see `expert_hash_accepted`. Their findings
+    // are appended by the projection, not here. A completed scoped run
+    // overlays only its paths.
+    let mut experts = load_expert_reviews(er_dir);
+    for overlay in load_scoped_expert_overlays(er_dir) {
+        super::scoped_overlay::apply_scoped_expert(&mut experts, &overlay);
     }
-
-    // Load .er/github-comments.json (GitHub PR comments)
-    let gh_comments_path = Path::new(er_dir).join("github-comments.json");
-    if let Ok(content) = read_sidecar(&gh_comments_path) {
-        if let Ok(gh_comments) = serde_json::from_str::<ErGitHubComments>(&content) {
-            state.github_comments = Some(gh_comments);
-        }
-    }
-
-    // Merge specialized expert sidecars into review (load-time only). Experts
-    // from the same generation as a (possibly stale) general review ride along
-    // with it — see `expert_hash_accepted`.
-    let experts = load_expert_reviews(er_dir);
-    let review_hash = state
-        .review
+    let review_hash = general
         .as_ref()
-        .map(|r| r.diff_hash.as_str())
+        .map(|review| review.diff_hash.as_str())
         .unwrap_or("");
     for expert in &experts {
         if !super::experts::expert_hash_accepted(expert, review_hash, current_diff_hash) {
@@ -321,11 +239,6 @@ pub fn load_ai_state_with_arbiter(
                 .insert(def.label.to_string(), summary.to_string());
         }
     }
-    if let Some(review) = state.review.as_mut() {
-        merge_experts_into_review(review, &experts, current_diff_hash);
-    } else if let Some(synthetic) = synthesize_review_from_experts(&experts, current_diff_hash) {
-        state.review = Some(synthetic);
-    }
 
     if let Some(triage) = load_triage_review(er_dir) {
         if triage.diff_hash != current_diff_hash {
@@ -334,7 +247,14 @@ pub fn load_ai_state_with_arbiter(
         state.triage = Some(triage);
     }
 
-    if let Some(prof) = load_professor_review(er_dir) {
+    let mut professor = load_professor_review(er_dir);
+    if let Some(overlay) = crate::store_registry::read_found::<
+        super::scoped_overlay::ScopedProfessorReview,
+    >(er_dir, ())
+    {
+        super::scoped_overlay::apply_scoped_professor(&mut professor, &overlay);
+    }
+    if let Some(prof) = professor.as_ref() {
         let summary = prof.summary.trim();
         if prof.diff_hash == current_diff_hash && !summary.is_empty() {
             state.agent_summaries.insert(
@@ -342,167 +262,123 @@ pub fn load_ai_state_with_arbiter(
                 summary.to_string(),
             );
         }
-        if let Some(review) = state.review.as_mut() {
-            merge_professor_into_review(review, &prof, current_diff_hash);
-        } else {
-            let mut review = ErReview {
-                version: 1,
-                diff_hash: current_diff_hash.to_string(),
-                created_at: prof.created_at.clone(),
-                base_branch: String::new(),
-                head_branch: String::new(),
-                files: HashMap::new(),
-                file_hashes: HashMap::new(),
-            };
-            merge_professor_into_review(&mut review, &prof, current_diff_hash);
-            if !review.files.is_empty() {
-                state.review = Some(review);
-            }
-        }
     }
 
-    if let Some(review) = state.review.as_mut() {
-        restore_accepted_provenance(review, er_dir);
-    }
-
-    // Overlay arbiter verdicts last, so they grade every finding the merges
-    // above put into the review rather than only the review's own.
-    if let Some(arbiter) = overlay
-        .and_then(|bytes| serde_json::from_slice::<super::arbiter::ArbiterReview>(bytes).ok())
-    {
-        if let Some(review) = state.review.as_mut() {
-            if arbiter.diff_hash == review.diff_hash {
-                let verdicts: HashMap<&str, (super::arbiter::ArbiterRuling, &str)> = arbiter
-                    .verdicts
-                    .iter()
-                    .map(|verdict| {
-                        (
-                            verdict.id.as_str(),
-                            (verdict.verdict, verdict.rationale.as_str()),
-                        )
-                    })
-                    .collect();
-                state.arbiter_verdicts = review
-                    .files
-                    .iter()
-                    .flat_map(|(path, file_review)| {
-                        file_review.findings.iter().filter_map(|finding| {
-                            let key = super::identity::finding_key(
-                                path,
-                                finding.line_start,
-                                &finding.title,
-                            );
-                            let (ruling, rationale) = verdicts.get(key.as_str())?;
-                            Some((key, (*ruling, (*rationale).to_owned())))
-                        })
-                    })
-                    .collect();
-                state.arbiter_graded_keys = state.arbiter_verdicts.keys().cloned().collect();
-            }
-            state.arbiter_effect = super::arbiter::merge_arbiter_into_review(review, &arbiter);
+    // The arbiter overlay is the captured generation the caller stamped, and
+    // the store's parser decides whether it is usable, so a stamp taken from a
+    // newer version is not applied even if the file changes under it. The
+    // projection applies the parsed value last.
+    let arbiter = overlay.and_then(|bytes| {
+        let value = serde_json::from_slice(bytes).ok()?;
+        match er_store::envelope::parse::<super::arbiter::ArbiterReview>(value) {
+            er_store::Loaded::Found(stored) => Some(stored.value),
+            _ => None,
         }
-    }
+    });
+
+    // The artifact is host-written, so its rows carry the providers the arena
+    // recorded. An unreadable file reads as none, the same as every other
+    // sidecar a load skips.
+    let accepted =
+        crate::store_registry::read_found::<super::accepted_findings::AcceptedFindings>(er_dir, ())
+            .map(|artifact| artifact.findings)
+            .unwrap_or_default();
+
+    let projection =
+        super::projection::build_findings_projection(super::projection::ProjectionInputs {
+            general,
+            accepted: &accepted,
+            experts: &experts,
+            professor: professor.as_ref(),
+            arbiter: arbiter.as_ref(),
+            validation: validation.as_ref(),
+            current_diff_hash,
+        });
+    // The review's staleness comes from the projected hash; order, checklist
+    // and triage may already have marked the state stale.
+    let review_stale = projection
+        .review
+        .as_ref()
+        .is_some_and(|review| review.diff_hash != current_diff_hash);
+    state.is_stale |= review_stale;
+    state.review = projection.review;
+    state.arbiter_effect = projection.arbiter_effect;
+    state.arbiter_graded_keys = projection.arbiter_graded_keys;
+    state.arbiter_verdicts = projection.arbiter_verdicts;
+    state.validation_effect = projection.validation_effect;
 
     // Load .er/diagrams/*.json (mermaid diagrams — one file per generated diagram)
     state.diagrams = load_diagrams(er_dir, current_diff_hash);
 
-    // Load legacy .er-feedback.json (only if new files don't exist — migration support)
-    if state.questions.is_none() && state.github_comments.is_none() {
-        let feedback_path = Path::new(er_dir).join("feedback.json");
-        if let Ok(content) = read_sidecar(&feedback_path) {
-            if let Ok(feedback) = serde_json::from_str::<ErFeedback>(&content) {
-                state.feedback = Some(feedback);
-            }
-        }
-    }
-
     state
 }
 
-fn restore_accepted_provenance(review: &mut ErReview, er_dir: &str) {
-    let rows: Vec<_> = review
-        .files
-        .iter()
-        .flat_map(|(file, file_review)| {
-            file_review.findings.iter().map(move |finding| {
-                super::accepted_provenance::ReviewRowIdentity {
-                    id: finding.id.clone(),
-                    file: file.clone(),
-                    line: finding.line_start,
-                }
-            })
+/// Every completed scoped expert overlay in the bucket, in slot order.
+fn load_scoped_expert_overlays(er_dir: &str) -> Vec<super::scoped_overlay::ScopedExpertReview> {
+    if er_dir.is_empty() {
+        return Vec::new();
+    }
+    let store = crate::store_registry::store();
+    let Ok(scope) = er_store::Scope::dir(er_dir) else {
+        return Vec::new();
+    };
+    let Ok(slots) = store.list::<super::scoped_overlay::ScopedExpertReview>(&scope) else {
+        return Vec::new();
+    };
+    slots
+        .into_iter()
+        .filter_map(|slot| {
+            crate::store_registry::read_found::<super::scoped_overlay::ScopedExpertReview>(
+                er_dir, slot,
+            )
         })
-        .collect();
-    for file_review in review.files.values_mut() {
-        for finding in &mut file_review.findings {
-            // Provider attribution from review/expert producer JSON is never
-            // authoritative. Only accepted host runs or the arbiter restore it.
-            finding.providers.clear();
-        }
-    }
-    let restored = super::accepted_provenance::accepted_provenance_for_rows(
-        Path::new(er_dir),
-        &review.diff_hash,
-        &rows,
-    );
-    for diagnostic in restored.diagnostics {
-        crate::dev_log::arena_line(diagnostic);
-    }
-    for file_review in review.files.values_mut() {
-        for finding in &mut file_review.findings {
-            let Some(provenance) = restored.rows.get(&finding.id) else {
-                continue;
-            };
-            finding.providers = provenance.providers.clone();
-            if !provenance.raisers.is_empty() {
-                finding.raised_by = provenance.raisers.clone();
-                finding.lens = provenance.raisers[0].clone();
-            }
-        }
-    }
+        .collect()
 }
 
-/// Read and parse a guided-tour sidecar (`tour.json` / `tour.pr.json`) from a
-/// directory, honoring the shared sidecar size guard. Returns `None` if absent
-/// or malformed.
-pub fn load_tour_sidecar(dir: &str, name: &str) -> Option<ErTour> {
-    let path = Path::new(dir).join(name);
-    let content = read_sidecar(&path).ok()?;
-    serde_json::from_str::<ErTour>(&content).ok()
-}
-
-/// Load all mermaid diagrams from `{er_dir}/diagrams/*.json`. Each diagram is a
+/// Read and parse the guided-tour sidecar from a directory.
 ///
-/// standalone file (written one-per-run by the diagram agent), so unreadable or
-/// malformed files are skipped rather than failing the whole set. The `id` is
-/// the file stem and `stale` is computed against the current diff hash.
-/// Ordering: presets in their fixed display order, then customs newest-first.
+/// The store owns `tour.json`; any other name reads as absent. The name
+/// argument stays until its callers in the desktop and sidecar summaries are
+/// ready to drop it.
+pub fn load_tour_sidecar(dir: &str, name: &str) -> Option<ErTour> {
+    if name != "tour.json" {
+        return None;
+    }
+    crate::store_registry::read_found::<ErTour>(dir, ())
+}
+
+/// Load all mermaid diagrams from `{er_dir}/diagrams/*.json`.
+///
+/// Each diagram is a standalone file (written one-per-run by the host), so
+/// unreadable or malformed files are skipped rather than failing the whole
+/// set. The `id` is the store slot and `stale` is computed against the current
+/// diff hash. A file whose stem is not a valid diagram id is not a diagram and
+/// never loads. Ordering: presets in their fixed display order, then customs
+/// newest-first.
 pub fn load_diagrams(er_dir: &str, current_diff_hash: &str) -> Vec<ErDiagram> {
-    let dir = Path::new(er_dir).join("diagrams");
+    if er_dir.is_empty() {
+        return Vec::new();
+    }
+    let store = crate::store_registry::store();
+    let Ok(scope) = er_store::Scope::dir(er_dir) else {
+        return Vec::new();
+    };
+    let Ok(slots) = store.list::<ErDiagram>(&scope) else {
+        return Vec::new();
+    };
     let mut out: Vec<ErDiagram> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let Ok(content) = read_sidecar(&path) else {
-                continue;
-            };
-            let Ok(mut diagram) = serde_json::from_str::<ErDiagram>(&content) else {
-                continue;
-            };
-            if diagram.mermaid.trim().is_empty() {
-                continue;
-            }
-            diagram.id = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or_default()
-                .to_string();
-            diagram.stale = diagram.diff_hash != current_diff_hash;
-            out.push(diagram);
+    for slot in slots {
+        let Some(mut diagram) =
+            crate::store_registry::read_found::<ErDiagram>(er_dir, slot.clone())
+        else {
+            continue;
+        };
+        if diagram.mermaid.trim().is_empty() {
+            continue;
         }
+        diagram.id = slot.as_str().to_string();
+        diagram.stale = diagram.diff_hash != current_diff_hash;
+        out.push(diagram);
     }
     out.sort_by(|a, b| {
         let rank = |d: &ErDiagram| match d.kind.as_str() {
@@ -519,97 +395,54 @@ pub fn load_diagrams(er_dir: &str, current_diff_hash: &str) -> Vec<ErDiagram> {
     out
 }
 
-/// Get the mtime of the most recently modified .er-* file
-pub fn latest_er_mtime(er_dir: &str) -> Option<std::time::SystemTime> {
-    latest_er_mtime_skipping(er_dir, None)
-}
-
-pub fn latest_er_mtime_skipping(
-    er_dir: &str,
-    skip: Option<&Path>,
-) -> Option<std::time::SystemTime> {
-    let er_dir = Path::new(er_dir);
-    let files = [
-        "review.json",
-        "order.json",
-        "tour.json",
-        "summary.md",
-        "checklist.json",
-        "feedback.json",
-        "questions.json",
-        "notes.json",
-        "github-comments.json",
-        "triage.json",
-        "professor.json",
-    ];
-
-    let skip_eq = |path: &Path| skip.is_some_and(|s| s == path);
-
-    let mut latest = files
-        .iter()
-        .filter_map(|name| {
-            let path = er_dir.join(name);
-            if skip_eq(&path) {
-                return None;
-            }
-            std::fs::metadata(&path).ok()?.modified().ok()
-        })
-        .max();
-
-    let experts_dir = er_dir.join("experts");
-    if let Ok(entries) = std::fs::read_dir(&experts_dir) {
-        for entry in entries.flatten() {
-            if let Ok(m) = entry.metadata().and_then(|m| m.modified()) {
-                latest = Some(match latest {
-                    Some(prev) => prev.max(m),
-                    None => m,
-                });
-            }
-        }
-    }
-
-    let diagrams_dir = er_dir.join("diagrams");
-    if let Ok(entries) = std::fs::read_dir(&diagrams_dir) {
-        for entry in entries.flatten() {
-            if let Ok(m) = entry.metadata().and_then(|m| m.modified()) {
-                latest = Some(match latest {
-                    Some(prev) => prev.max(m),
-                    None => m,
-                });
-            }
-        }
-    }
-
-    #[cfg(feature = "ui")]
-    if let Some(arena_mtime) = crate::arena::latest_arena_mtime(er_dir) {
-        latest = Some(match latest {
-            Some(prev) => prev.max(arena_mtime),
-            None => arena_mtime,
-        });
-    }
-
-    latest
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{write_sidecar_json, write_sidecar_json_slot};
     use serde_json::json;
 
     #[test]
-    fn latest_er_mtime_sees_notes_json() {
-        // An agent that edits notes.json outside er (resolving a note it acted
-        // on) must trigger the reload poll, or the desktop keeps showing it.
+    fn load_ai_state_ignores_feedback_json() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("notes.json"), r#"{"version":1,"notes":[]}"#).unwrap();
-        assert!(latest_er_mtime(dir.path().to_str().unwrap()).is_some());
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            std::fs::write(
+            dir.path().join("feedback.json"),
+            r#"{"version":1,"diff_hash":"h","comments":[{"id":"fb-1","file":"a.rs","hunk_index":0,"comment":"old"}]}"#,
+        )
+        .unwrap();
+            let state = load_ai_state(er_dir, "h", None);
+            assert!(state.find_comment("fb-1").is_none());
+            assert!(state.comments_for_hunk("a.rs", 0).is_empty());
+        });
     }
 
+    fn project_rows(
+        review: ErReview,
+        accepted: &[crate::ai::accepted_findings::AcceptedFinding],
+    ) -> ErReview {
+        let mut projection = crate::ai::projection::build_findings_projection(
+            crate::ai::projection::ProjectionInputs {
+                general: Some(review),
+                accepted,
+                experts: &[],
+                professor: None,
+                arbiter: None,
+                validation: None,
+                current_diff_hash: "hash",
+            },
+        );
+        projection.review.take().expect("a projected review")
+    }
+
+    /// A bucket upgraded from before the artifact: the row lives in
+    /// `review.json` and the run still names it, but no artifact row exists.
+    /// The row stays visible; the provider pills and the run's lens
+    /// normalization are gone. That loss is deliberate (ADR 0066, D15).
     #[test]
-    fn producer_provider_metadata_is_cleared_and_accepted_run_restores_it() {
+    fn an_imported_row_without_an_artifact_keeps_its_text_and_raisers_but_loses_providers() {
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let mut review: ErReview = serde_json::from_value(json!({
+        let review: ErReview = serde_json::from_value(json!({
             "version": 1,
             "diff_hash": "hash",
             "files": { "src/a.rs": { "risk": "high", "findings": [{
@@ -633,88 +466,197 @@ mod tests {
         )
         .unwrap();
 
-        restore_accepted_provenance(&mut review, er_dir);
+        let review = project_rows(review, &[]);
         let finding = &review.files["src/a.rs"].findings[0];
-        assert_eq!(finding.providers, ["provider-a"]);
-        assert_eq!(finding.raised_by, ["security"]);
-        assert_eq!(finding.lens, "security");
+        assert!(
+            finding.providers.is_empty(),
+            "the run read no longer restores provider pills"
+        );
+        assert_eq!(
+            finding.raised_by,
+            ["general"],
+            "the row keeps what review.json holds"
+        );
+        assert_eq!(finding.lens, "general");
+        assert_eq!(finding.title, "claim");
+    }
 
-        std::fs::remove_dir_all(&run_dir).unwrap();
-        let mut producer_only: ErReview = serde_json::from_value(json!({
-            "version": 1, "diff_hash": "hash",
-            "files": { "src/a.rs": { "risk": "high", "findings": [{
-                "id": "plain", "severity": "high", "title": "claim", "providers": ["forged"]
-            }] } }
+    /// Provenance comes from the artifact alone; the bucket has no arena
+    /// directory at all.
+    #[test]
+    fn accepted_rows_restore_providers_from_the_artifact_without_a_run_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let review: ErReview = serde_json::from_value(json!({
+            "version": 1, "diff_hash": "hash", "files": {}
         }))
         .unwrap();
-        restore_accepted_provenance(&mut producer_only, er_dir);
-        assert!(producer_only.files["src/a.rs"].findings[0]
-            .providers
-            .is_empty());
+        let accepted: crate::ai::accepted_findings::AcceptedFinding =
+            serde_json::from_value(json!({
+                "file": "src/a.rs",
+                "run_finding_id": "f1",
+                "run_id": "run-1",
+                "run_diff_hash": "hash",
+                "accepted_at": "now",
+                "providers": ["provider-a"],
+                "finding": {
+                    "id": "arena-run-1-f1", "severity": "high", "title": "claim",
+                    "line_start": 9, "lens": "general", "raised_by": ["general"]
+                }
+            }))
+            .unwrap();
+
+        let review = project_rows(review, std::slice::from_ref(&accepted));
+        let finding = &review.files["src/a.rs"].findings[0];
+        assert_eq!(finding.id, "arena-run-1-f1");
+        assert_eq!(finding.providers, ["provider-a"]);
+        assert!(!dir.path().join("arena").exists());
     }
 
     #[test]
     fn arbiter_verdicts_follow_matching_review_identity_without_line_anchor() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path();
-        let key = super::super::identity::finding_key("src/a.rs", None, "claim");
-        std::fs::write(
-            path.join("review.json"),
-            serde_json::to_vec(&json!({
-                "version": 1, "diff_hash": "hash",
-                "files": { "src/a.rs": { "risk": "medium", "findings": [
-                    { "id": "f-1", "severity": "medium", "title": "claim", "line_start": null },
-                    { "id": "f-2", "severity": "medium", "title": "other", "line_start": null }
-                ] } }
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        let write_arbiter = |hash| {
-            std::fs::write(
-                path.join("arbiter.json"),
-                serde_json::to_vec(&json!({
-                    "version": 1, "diff_hash": hash, "verdicts": [
-                        { "id": key, "verdict": "escalated", "confidence": "informational" },
-                        { "id": "orphan", "verdict": "kept" }
-                    ]
-                }))
-                .unwrap(),
-            )
-            .unwrap();
-        };
-        write_arbiter("hash");
-        let state = load_ai_state(path.to_str().unwrap(), "hash", None);
-        assert_eq!(state.arbiter_verdicts.len(), 1);
-        assert_eq!(
-            state
-                .arbiter_verdicts
-                .get(&key)
-                .map(|(verdict, _)| *verdict),
-            Some(super::super::arbiter::ArbiterRuling::Escalated)
-        );
-        write_arbiter("old-hash");
-        let stale = load_ai_state(path.to_str().unwrap(), "hash", None);
-        assert!(stale.arbiter_verdicts.is_empty());
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            let key = super::super::identity::finding_key("src/a.rs", None, "claim");
+            write_sidecar_json::<ErReview>(
+                path,
+                json!({
+                    "version": 1, "diff_hash": "hash",
+                    "files": { "src/a.rs": { "risk": "medium", "findings": [
+                        { "id": "f-1", "severity": "medium", "title": "claim", "line_start": null },
+                        { "id": "f-2", "severity": "medium", "title": "other", "line_start": null }
+                    ] } }
+                }),
+            );
+            let write_arbiter = |hash| {
+                write_sidecar_json::<super::super::arbiter::ArbiterReview>(
+                    path,
+                    json!({
+                        "version": 1, "diff_hash": hash, "verdicts": [
+                            { "id": key, "verdict": "escalated", "confidence": "informational" },
+                            { "id": "orphan", "verdict": "kept" }
+                        ]
+                    }),
+                );
+            };
+            write_arbiter("hash");
+            let state = load_ai_state(path.to_str().unwrap(), "hash", None);
+            assert_eq!(state.arbiter_verdicts.len(), 1);
+            assert_eq!(
+                state
+                    .arbiter_verdicts
+                    .get(&key)
+                    .map(|(verdict, _)| *verdict),
+                Some(super::super::arbiter::ArbiterRuling::Escalated)
+            );
+            write_arbiter("old-hash");
+            let stale = load_ai_state(path.to_str().unwrap(), "hash", None);
+            assert!(stale.arbiter_verdicts.is_empty());
+        });
     }
 
     #[test]
     fn captured_arbiter_bytes_are_the_bytes_loaded() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path();
-        std::fs::write(path.join("review.json"), r#"{"version":1,"diff_hash":"hash","files":{"a.rs":{"risk":"medium","findings":[{"id":"f","severity":"medium","title":"claim"}]}}}"#).unwrap();
-        let key = super::super::identity::finding_key("a.rs", None, "claim");
-        let overlay = |rationale| {
-            serde_json::json!({"version":1,"diff_hash":"hash","verdicts":[{"id": key,"verdict":"escalated","rationale":rationale}]}).to_string()
-        };
-        let file = path.join("arbiter.json");
-        std::fs::write(&file, overlay("A")).unwrap();
-        let captured =
-            super::super::arbiter::arbiter_overlay_stamp(path.to_str().unwrap()).unwrap();
-        std::fs::write(&file, overlay("B")).unwrap();
-        let state =
-            load_ai_state_with_arbiter(path.to_str().unwrap(), "hash", None, Some(&captured));
-        assert_eq!(state.arbiter_verdicts.get(&key).unwrap().1, "A");
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_sidecar_json::<ErReview>(
+                path,
+                json!({"version":1,"diff_hash":"hash","files":{"a.rs":{"risk":"medium","findings":[{"id":"f","severity":"medium","title":"claim"}]}}}),
+            );
+            let key = super::super::identity::finding_key("a.rs", None, "claim");
+            let overlay = |rationale| {
+                write_sidecar_json::<super::super::arbiter::ArbiterReview>(
+                    path,
+                    json!({"version":1,"diff_hash":"hash","verdicts":[{"id": key,"verdict":"escalated","rationale":rationale}]}),
+                );
+            };
+            overlay("A");
+            let captured =
+                super::super::arbiter::arbiter_overlay_stamp(path.to_str().unwrap()).unwrap();
+            overlay("B");
+            let state =
+                load_ai_state_with_arbiter(path.to_str().unwrap(), "hash", None, Some(&captured));
+            assert_eq!(state.arbiter_verdicts.get(&key).unwrap().1, "A");
+        });
+    }
+
+    #[test]
+    fn an_arbiter_from_a_newer_version_is_not_overlaid() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_sidecar_json::<ErReview>(
+                path,
+                json!({"version":1,"diff_hash":"hash","files":{"a.rs":{"risk":"medium","findings":[{"id":"f","severity":"medium","title":"claim"}]}}}),
+            );
+            let key = super::super::identity::finding_key("a.rs", None, "claim");
+            // A newer version than the kind has, so it cannot go through the store.
+            std::fs::write(
+            path.join("arbiter.json"),
+            serde_json::json!({"version":2,"diff_hash":"hash","verdicts":[{"id": key,"verdict":"dropped","rationale":"no"}]}).to_string(),
+        )
+        .unwrap();
+            let captured =
+                super::super::arbiter::arbiter_overlay_stamp(path.to_str().unwrap()).unwrap();
+
+            let state =
+                load_ai_state_with_arbiter(path.to_str().unwrap(), "hash", None, Some(&captured));
+
+            assert_eq!(
+                state.arbiter_effect,
+                crate::ai::ArbiterEffect::default(),
+                "a newer arbiter is ignored"
+            );
+            assert_eq!(
+                state.review.expect("the review").files["a.rs"]
+                    .findings
+                    .len(),
+                1
+            );
+        });
+    }
+
+    #[test]
+    fn captured_newer_bytes_are_not_overlaid_after_a_rewrite() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_sidecar_json::<ErReview>(
+                path,
+                json!({"version":1,"diff_hash":"hash","files":{"a.rs":{"risk":"medium","findings":[{"id":"f","severity":"medium","title":"claim"}]}}}),
+            );
+            let key = super::super::identity::finding_key("a.rs", None, "claim");
+            let arbiter = |version: u32, rationale: &str| serde_json::json!({"version":version,"diff_hash":"hash","verdicts":[{"id": key,"verdict":"dropped","rationale":rationale}]});
+            // Version 2 is newer than the kind, so it stays a raw write.
+            std::fs::write(
+                path.join("arbiter.json"),
+                serde_json::to_vec(&arbiter(2, "from-v2")).unwrap(),
+            )
+            .unwrap();
+            let captured =
+                super::super::arbiter::arbiter_overlay_stamp(path.to_str().unwrap()).unwrap();
+            // The file on disk becomes a valid version 1 before the load runs.
+            // The raw write is forced: the store refuses to replace a newer file.
+            std::fs::write(
+                path.join("arbiter.json"),
+                serde_json::to_vec(&arbiter(1, "from-v1")).unwrap(),
+            )
+            .unwrap();
+
+            let state =
+                load_ai_state_with_arbiter(path.to_str().unwrap(), "hash", None, Some(&captured));
+
+            let applied: Vec<&str> = state
+                .arbiter_verdicts
+                .values()
+                .map(|(_, rationale)| rationale.as_str())
+                .collect();
+            assert!(
+                !applied.contains(&"from-v2"),
+                "the captured version-2 bytes were overlaid: {applied:?}"
+            );
+        });
     }
 
     #[test]
@@ -724,50 +666,48 @@ mod tests {
             verdict_target: &str,
         ) -> (tempfile::TempDir, AiState) {
             let dir = tempfile::tempdir().unwrap();
-            let er_dir = dir.path();
-            std::fs::write(
-                er_dir.join("review.json"),
-                serde_json::to_vec(&json!({
-                    "version": 1,
-                    "diff_hash": "hash",
-                    "files": { "src/a.rs": { "risk": "high", "findings": [
-                        { "id": "general-row", "severity": "high", "title": "same claim", "line_start": 9, "lens": "general", "raised_by": ["general"] },
-                        { "id": "security-row", "severity": "high", "title": "same claim", "line_start": 9, "lens": "security", "raised_by": ["security"] },
-                        { "id": "unrelated-a", "severity": "high", "title": "unrelated claim", "line_start": 4, "lens": "general", "raised_by": ["general"] }
-                    ] } }
-                }))
-                .unwrap(),
-            )
-            .unwrap();
-            if let Some(diff_hash) = arbiter_hash {
-                let (line, title, raised_by, providers) = if verdict_target == "duplicate-b" {
-                    (
-                        9,
-                        "same claim",
-                        json!(["general", "security"]),
-                        json!(["provider-a", "provider-b"]),
-                    )
-                } else {
-                    (
-                        4,
-                        "unrelated claim",
-                        json!(["general"]),
-                        json!(["provider-a"]),
-                    )
-                };
-                let key = super::super::identity::finding_key("src/a.rs", Some(line), title);
-                std::fs::write(
-                    er_dir.join("arbiter.json"),
-                    serde_json::to_vec(&json!({
-                        "version": 1, "diff_hash": diff_hash, "run_id": "run-1",
-                        "verdicts": [{ "id": key, "file": "src/a.rs", "verdict": "kept",
-                            "confidence": "confirmed", "raised_by": raised_by, "providers": providers }]
-                    }))
-                    .unwrap(),
-                )
-                .unwrap();
-            }
-            let state = load_ai_state(er_dir.to_str().unwrap(), "hash", None);
+            let state = crate::storage::with_test_storage_root(dir.path(), || {
+                let er_dir = dir.path();
+                write_sidecar_json::<ErReview>(
+                    er_dir,
+                    json!({
+                        "version": 1,
+                        "diff_hash": "hash",
+                        "files": { "src/a.rs": { "risk": "high", "findings": [
+                            { "id": "general-row", "severity": "high", "title": "same claim", "line_start": 9, "lens": "general", "raised_by": ["general"] },
+                            { "id": "security-row", "severity": "high", "title": "same claim", "line_start": 9, "lens": "security", "raised_by": ["security"] },
+                            { "id": "unrelated-a", "severity": "high", "title": "unrelated claim", "line_start": 4, "lens": "general", "raised_by": ["general"] }
+                        ] } }
+                    }),
+                );
+                if let Some(diff_hash) = arbiter_hash {
+                    let (line, title, raised_by, providers) = if verdict_target == "duplicate-b" {
+                        (
+                            9,
+                            "same claim",
+                            json!(["general", "security"]),
+                            json!(["provider-a", "provider-b"]),
+                        )
+                    } else {
+                        (
+                            4,
+                            "unrelated claim",
+                            json!(["general"]),
+                            json!(["provider-a"]),
+                        )
+                    };
+                    let key = super::super::identity::finding_key("src/a.rs", Some(line), title);
+                    write_sidecar_json::<super::super::arbiter::ArbiterReview>(
+                        er_dir,
+                        json!({
+                            "version": 1, "diff_hash": diff_hash, "run_id": "run-1",
+                            "verdicts": [{ "id": key, "file": "src/a.rs", "verdict": "kept",
+                                "confidence": "confirmed", "raised_by": raised_by, "providers": providers }]
+                        }),
+                    );
+                }
+                load_ai_state(er_dir.to_str().unwrap(), "hash", None)
+            });
             (dir, state)
         }
 
@@ -837,6 +777,11 @@ mod tests {
     }
 
     #[test]
+    fn storage_branches_match_keeps_slug_collisions_apart() {
+        assert!(!storage_branches_match("feat/x", "feat-x"));
+    }
+
+    #[test]
     fn summary_declares_branch_parses_heading() {
         let md = "# Branch Review: claude/dev-5067\n\nBody.";
         assert_eq!(
@@ -848,15 +793,17 @@ mod tests {
     #[test]
     fn load_ai_state_ignores_summary_only_wrong_branch() {
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        std::fs::write(
-            dir.path().join("summary.md"),
-            "# Branch Review: claude/dev-5067\n\nOld summary.",
-        )
-        .unwrap();
-        let state = load_ai_state(er_dir, "abc", Some("dependabot/npm_and_yarn/foo"));
-        assert!(state.review.is_none());
-        assert!(state.summary.is_none());
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            std::fs::write(
+                dir.path().join("summary.md"),
+                "# Branch Review: claude/dev-5067\n\nOld summary.",
+            )
+            .unwrap();
+            let state = load_ai_state(er_dir, "abc", Some("dependabot/npm_and_yarn/foo"));
+            assert!(state.review.is_none());
+            assert!(state.summary.is_none());
+        });
     }
 
     #[test]
@@ -865,37 +812,35 @@ mod tests {
         // branch writes head_branch "unknown"; the branch-mismatch guard must
         // not discard the review over it.
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let review = serde_json::json!({
-            "version": 1,
-            "diff_hash": "abc",
-            "head_branch": "unknown",
-            "files": {
-                "a.rs": {
-                    "risk": "low",
-                    "findings": [{
-                        "id": "f1",
-                        "title": "t",
-                        "description": "d",
-                        "severity": "low",
-                        "category": "logic",
-                        "hunk_index": 0
-                    }]
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            let review = serde_json::json!({
+                "version": 1,
+                "diff_hash": "abc",
+                "head_branch": "unknown",
+                "files": {
+                    "a.rs": {
+                        "risk": "low",
+                        "findings": [{
+                            "id": "f1",
+                            "title": "t",
+                            "description": "d",
+                            "severity": "low",
+                            "category": "logic",
+                            "hunk_index": 0
+                        }]
+                    }
                 }
-            }
-        });
-        std::fs::write(
-            dir.path().join("review.json"),
-            serde_json::to_string(&review).unwrap(),
-        )
-        .unwrap();
+            });
+            write_sidecar_json::<ErReview>(dir.path(), review);
 
-        let state = load_ai_state(er_dir, "abc", Some("mikkelam/dev-5713-add-outbox"));
-        let review = state
-            .review
-            .expect("review must survive unknown head_branch");
-        assert_eq!(review.files["a.rs"].findings.len(), 1);
-        assert!(!state.is_stale);
+            let state = load_ai_state(er_dir, "abc", Some("mikkelam/dev-5713-add-outbox"));
+            let review = state
+                .review
+                .expect("review must survive unknown head_branch");
+            assert_eq!(review.files["a.rs"].findings.len(), 1);
+            assert!(!state.is_stale);
+        });
     }
 
     #[test]
@@ -905,84 +850,80 @@ mod tests {
         // `line_start`. That must not fail deserialization of the whole review,
         // which showed "No findings written" despite a completed run.
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let review = serde_json::json!({
-            "version": 1,
-            "diff_hash": "abc",
-            "files": {
-                "a.rs": {
-                    "risk": "medium",
-                    "findings": [{
-                        "id": "f-1",
-                        "title": "deleted-line finding",
-                        "description": "d",
-                        "severity": "medium",
-                        "category": "testing",
-                        "hunk_index": 3,
-                        "line_start": -494
-                    }]
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            let review = serde_json::json!({
+                "version": 1,
+                "diff_hash": "abc",
+                "files": {
+                    "a.rs": {
+                        "risk": "medium",
+                        "findings": [{
+                            "id": "f-1",
+                            "title": "deleted-line finding",
+                            "description": "d",
+                            "severity": "medium",
+                            "category": "testing",
+                            "hunk_index": 3,
+                            "line_start": -494
+                        }]
+                    }
                 }
-            }
-        });
-        std::fs::write(
-            dir.path().join("review.json"),
-            serde_json::to_string(&review).unwrap(),
-        )
-        .unwrap();
+            });
+            write_sidecar_json::<ErReview>(dir.path(), review);
 
-        let state = load_ai_state(er_dir, "abc", None);
-        let review = state
-            .review
-            .expect("review must survive a negative line anchor");
-        let finding = &review.files["a.rs"].findings[0];
-        // Anchor degrades to hunk level instead of poisoning the parse.
-        assert_eq!(finding.line_start, None);
-        assert_eq!(finding.hunk_index, Some(3));
-        assert!(!state.is_stale);
+            let state = load_ai_state(er_dir, "abc", None);
+            let review = state
+                .review
+                .expect("review must survive a negative line anchor");
+            let finding = &review.files["a.rs"].findings[0];
+            // Anchor degrades to hunk level instead of poisoning the parse.
+            assert_eq!(finding.line_start, None);
+            assert_eq!(finding.hunk_index, Some(3));
+            assert!(!state.is_stale);
+        });
     }
 
     #[test]
     fn load_ai_state_skips_malformed_finding_keeps_rest() {
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let review = serde_json::json!({
-            "version": 1,
-            "diff_hash": "abc",
-            "files": {
-                "a.rs": {
-                    "risk": "low",
-                    "findings": [
-                        {
-                            "id": "f-bad",
-                            "title": "t",
-                            "severity": "catastrophic",
-                            "hunk_index": 0
-                        },
-                        {
-                            "id": "f-good",
-                            "title": "t",
-                            "description": "d",
-                            "severity": "low",
-                            "category": "logic",
-                            "hunk_index": 1,
-                            "line_start": 12
-                        }
-                    ]
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            let review = serde_json::json!({
+                "version": 1,
+                "diff_hash": "abc",
+                "files": {
+                    "a.rs": {
+                        "risk": "low",
+                        "findings": [
+                            {
+                                "id": "f-bad",
+                                "title": "t",
+                                "severity": "catastrophic",
+                                "hunk_index": 0
+                            },
+                            {
+                                "id": "f-good",
+                                "title": "t",
+                                "description": "d",
+                                "severity": "low",
+                                "category": "logic",
+                                "hunk_index": 1,
+                                "line_start": 12
+                            }
+                        ]
+                    }
                 }
-            }
-        });
-        std::fs::write(
-            dir.path().join("review.json"),
-            serde_json::to_string(&review).unwrap(),
-        )
-        .unwrap();
+            });
+            write_sidecar_json::<ErReview>(dir.path(), review);
 
-        let state = load_ai_state(er_dir, "abc", None);
-        let review = state.review.expect("review must survive one bad finding");
-        let findings = &review.files["a.rs"].findings;
-        assert_eq!(findings.len(), 1);
-        assert_eq!(findings[0].id, "f-good");
-        assert_eq!(findings[0].line_start, Some(12));
+            let state = load_ai_state(er_dir, "abc", None);
+            let review = state.review.expect("review must survive one bad finding");
+            let findings = &review.files["a.rs"].findings;
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].id, "f-good");
+            assert_eq!(findings[0].line_start, Some(12));
+        });
     }
 
     #[test]
@@ -990,24 +931,22 @@ mod tests {
         // An agent that copies the prompt template literally leaves
         // "<head branch if known>" — also not a real declaration.
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let review = serde_json::json!({
-            "version": 1,
-            "diff_hash": "abc",
-            "head_branch": "<head branch if known>",
-            "files": {}
-        });
-        std::fs::write(
-            dir.path().join("review.json"),
-            serde_json::to_string(&review).unwrap(),
-        )
-        .unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            let review = serde_json::json!({
+                "version": 1,
+                "diff_hash": "abc",
+                "head_branch": "<head branch if known>",
+                "files": {}
+            });
+            write_sidecar_json::<ErReview>(dir.path(), review);
 
-        let state = load_ai_state(er_dir, "abc", Some("feature/x"));
-        let r = state.review.expect("placeholder-head review should load");
-        assert_eq!(r.diff_hash, "abc");
-        assert!(r.files.is_empty());
-        assert!(!state.is_stale);
+            let state = load_ai_state(er_dir, "abc", Some("feature/x"));
+            let r = state.review.expect("placeholder-head review should load");
+            assert_eq!(r.diff_hash, "abc");
+            assert!(r.files.is_empty());
+            assert!(!state.is_stale);
+        });
     }
 
     fn write_review_for_head(dir: &std::path::Path, head_branch: &str) {
@@ -1029,11 +968,7 @@ mod tests {
                 }
             }
         });
-        std::fs::write(
-            dir.join("review.json"),
-            serde_json::to_string(&review).unwrap(),
-        )
-        .unwrap();
+        write_sidecar_json::<ErReview>(dir, review);
         std::fs::write(dir.join("summary.md"), "Adds the managing group.\n").unwrap();
     }
 
@@ -1044,15 +979,17 @@ mod tests {
         // the real head. The label is not a branch — it must not disqualify
         // the review (nor the summary, which the early return also dropped).
         let dir = tempfile::tempdir().unwrap();
-        write_review_for_head(dir.path(), "fix/superviewer-manager");
+        crate::storage::with_test_storage_root(dir.path(), || {
+            write_review_for_head(dir.path(), "fix/superviewer-manager");
 
-        let state = load_ai_state(dir.path().to_str().unwrap(), "abc", Some("pr/1560"));
-        let review = state
-            .review
-            .expect("placeholder scope must not discard the review");
-        assert_eq!(review.files["tests/test_bots.py"].findings.len(), 1);
-        assert_eq!(state.summary.as_deref(), Some("Adds the managing group.\n"));
-        assert!(!state.is_stale);
+            let state = load_ai_state(dir.path().to_str().unwrap(), "abc", Some("pr/1560"));
+            let review = state
+                .review
+                .expect("placeholder scope must not discard the review");
+            assert_eq!(review.files["tests/test_bots.py"].findings.len(), 1);
+            assert_eq!(state.summary.as_deref(), Some("Adds the managing group.\n"));
+            assert!(!state.is_stale);
+        });
     }
 
     #[test]
@@ -1061,18 +998,20 @@ mod tests {
         // `pr/1560` into head_branch; a tab that later knows the real head
         // must still load it.
         let dir = tempfile::tempdir().unwrap();
-        write_review_for_head(dir.path(), "pr/1560");
+        crate::storage::with_test_storage_root(dir.path(), || {
+            write_review_for_head(dir.path(), "pr/1560");
 
-        let state = load_ai_state(
-            dir.path().to_str().unwrap(),
-            "abc",
-            Some("fix/superviewer-manager"),
-        );
-        assert!(
-            state.review.is_some(),
-            "stored pr/<N> label is not a branch"
-        );
-        assert!(state.summary.is_some());
+            let state = load_ai_state(
+                dir.path().to_str().unwrap(),
+                "abc",
+                Some("fix/superviewer-manager"),
+            );
+            assert!(
+                state.review.is_some(),
+                "stored pr/<N> label is not a branch"
+            );
+            assert!(state.summary.is_some());
+        });
     }
 
     #[test]
@@ -1082,107 +1021,247 @@ mod tests {
         // stale — its experts' findings and summaries must load with it,
         // while an expert from an older generation stays out.
         let dir = tempfile::tempdir().unwrap();
-        let review = serde_json::json!({
-            "version": 1,
-            "diff_hash": "scoped",
-            "head_branch": "",
-            "files": {}
-        });
-        std::fs::write(
-            dir.path().join("review.json"),
-            serde_json::to_string(&review).unwrap(),
-        )
-        .unwrap();
-        let experts = dir.path().join("experts");
-        std::fs::create_dir_all(&experts).unwrap();
-        let expert = |id: &str, hash: &str, summary: &str| {
-            serde_json::json!({
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let review = serde_json::json!({
                 "version": 1,
-                "expert_id": id,
-                "diff_hash": hash,
-                "summary": summary,
+                "diff_hash": "scoped",
+                "head_branch": "",
+                "files": {}
+            });
+            write_sidecar_json::<ErReview>(dir.path(), review);
+            let expert = |id: &str, hash: &str, summary: &str| {
+                serde_json::json!({
+                    "version": 1,
+                    "expert_id": id,
+                    "diff_hash": hash,
+                    "summary": summary,
+                    "files": {
+                        "m.sql": {
+                            "findings": [{
+                                "id": "1",
+                                "title": "t",
+                                "description": "d",
+                                "severity": "medium",
+                                "category": "correctness",
+                                "hunk_index": 0
+                            }]
+                        }
+                    }
+                })
+            };
+            write_sidecar_json_slot::<crate::ai::experts::ExpertReview>(
+                dir.path(),
+                er_store::ExpertId::new("reliability").unwrap(),
+                expert("reliability", "scoped", "Rel summary"),
+            );
+            write_sidecar_json_slot::<crate::ai::experts::ExpertReview>(
+                dir.path(),
+                er_store::ExpertId::new("security").unwrap(),
+                expert("security", "older", "Old summary"),
+            );
+
+            let state = load_ai_state(dir.path().to_str().unwrap(), "full", None);
+            assert!(
+                state.is_stale,
+                "filtered-diff hash never matches the full tab diff"
+            );
+            let review = state.review.expect("review loads even when stale");
+            let ids: Vec<&str> = review.files["m.sql"]
+                .findings
+                .iter()
+                .map(|f| f.id.as_str())
+                .collect();
+            assert_eq!(
+                ids,
+                vec!["rel-1"],
+                "same-generation expert merged, older one skipped"
+            );
+            let summaries: Vec<&str> = state.agent_summaries.values().map(String::as_str).collect();
+            assert!(summaries.contains(&"Rel summary"));
+            assert!(!summaries.contains(&"Old summary"));
+        });
+    }
+
+    #[test]
+    fn a_review_json_with_another_diff_hash_loads_as_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let review = serde_json::json!({
+                "version": 1,
+                "diff_hash": "old",
                 "files": {
-                    "m.sql": {
+                    "a.rs": {
+                        "risk": "medium",
                         "findings": [{
                             "id": "1",
-                            "title": "t",
-                            "description": "d",
+                            "title": "claim",
                             "severity": "medium",
-                            "category": "correctness",
                             "hunk_index": 0
                         }]
                     }
                 }
-            })
-        };
-        std::fs::write(
-            experts.join("reliability.json"),
-            serde_json::to_string(&expert("reliability", "scoped", "Rel summary")).unwrap(),
-        )
-        .unwrap();
-        std::fs::write(
-            experts.join("security.json"),
-            serde_json::to_string(&expert("security", "older", "Old summary")).unwrap(),
-        )
-        .unwrap();
+            });
+            write_sidecar_json::<ErReview>(dir.path(), review);
 
-        let state = load_ai_state(dir.path().to_str().unwrap(), "full", None);
-        assert!(
-            state.is_stale,
-            "filtered-diff hash never matches the full tab diff"
-        );
-        let review = state.review.expect("review loads even when stale");
-        let ids: Vec<&str> = review.files["m.sql"]
-            .findings
-            .iter()
-            .map(|f| f.id.as_str())
-            .collect();
-        assert_eq!(
-            ids,
-            vec!["rel-1"],
-            "same-generation expert merged, older one skipped"
-        );
-        let summaries: Vec<&str> = state.agent_summaries.values().map(String::as_str).collect();
-        assert!(summaries.contains(&"Rel summary"));
-        assert!(!summaries.contains(&"Old summary"));
+            let state = load_ai_state(dir.path().to_str().unwrap(), "new", None);
+
+            assert!(state.is_stale);
+            let review = state.review.expect("a stale review still loads");
+            assert_eq!(review.diff_hash, "old");
+            assert_eq!(review.files["a.rs"].findings.len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_review_json_with_an_unknown_version_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            std::fs::write(
+                dir.path().join("review.json"),
+                r#"{"version":2,"diff_hash":"new","files":{}}"#,
+            )
+            .unwrap();
+
+            let state = load_ai_state(dir.path().to_str().unwrap(), "new", None);
+
+            assert!(
+                state.review.is_none(),
+                "a newer schema is ignored, never guessed at"
+            );
+        });
+    }
+
+    #[test]
+    fn a_malformed_review_json_loads_no_review_and_the_other_kinds_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            std::fs::write(dir.path().join("review.json"), "{ bad").unwrap();
+            write_sidecar_json::<crate::ai::triage::TriageReview>(
+                dir.path(),
+                json!({"version":1,"diff_hash":"hash","verdict":{"primary":"general"}}),
+            );
+            write_sidecar_json::<crate::ai::professor::ProfessorReview>(
+                dir.path(),
+                json!({"version":1,"diff_hash":"hash","summary":"the lesson"}),
+            );
+
+            let state = load_ai_state(dir.path().to_str().unwrap(), "hash", None);
+
+            assert!(state.review.is_none(), "a malformed review reads as absent");
+            assert!(state.triage.is_some(), "triage still loads");
+            assert_eq!(
+                state
+                    .agent_summaries
+                    .get(crate::ai::professor::PROFESSOR_LABEL)
+                    .map(String::as_str),
+                Some("the lesson"),
+                "the professor summary still loads"
+            );
+        });
+    }
+
+    #[test]
+    fn a_review_json_over_the_size_limit_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let pad = "x".repeat(er_store::MAX_ARTIFACT_BYTES as usize + 1);
+            std::fs::write(
+                dir.path().join("review.json"),
+                format!(r#"{{"version":1,"diff_hash":"hash","pad":"{pad}"}}"#),
+            )
+            .unwrap();
+
+            let state = load_ai_state(dir.path().to_str().unwrap(), "hash", None);
+
+            assert!(state.review.is_none(), "an oversized review is ignored");
+        });
+    }
+
+    #[test]
+    fn review_file_written_by_an_agent_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            write_sidecar_json::<ErReview>(
+                dir.path(),
+                json!({"version":1,"diff_hash":"hash","head_branch":"","files":{"a.rs":{"risk":"medium","findings":[{"id":"1","title":"claim","severity":"medium","hunk_index":0}]}}}),
+            );
+
+            let state = load_ai_state(dir.path().to_str().unwrap(), "hash", None);
+
+            let review = state.review.expect("the agent's review loads");
+            assert_eq!(review.files["a.rs"].findings.len(), 1);
+            assert!(!state.is_stale);
+        });
+    }
+
+    #[test]
+    fn a_malformed_order_json_is_ignored_and_the_other_kinds_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            std::fs::write(dir.path().join("order.json"), "{ bad").unwrap();
+            write_sidecar_json::<ErReview>(
+                dir.path(),
+                json!({"version": 1, "diff_hash": "abc", "files": {}}),
+            );
+
+            let state = load_ai_state(er_dir, "abc", None);
+            assert!(state.order.is_none());
+            assert!(state.review.is_some());
+        });
+    }
+
+    #[test]
+    fn a_malformed_checklist_json_is_ignored_and_the_other_kinds_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            std::fs::write(dir.path().join("checklist.json"), "{ bad").unwrap();
+            write_sidecar_json::<ErReview>(
+                dir.path(),
+                json!({"version": 1, "diff_hash": "abc", "files": {}}),
+            );
+
+            let state = load_ai_state(er_dir, "abc", None);
+            assert!(state.checklist.is_none());
+            assert!(state.review.is_some());
+        });
     }
 
     #[test]
     fn load_ai_state_ignores_review_for_wrong_branch_scope() {
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let review = serde_json::json!({
-            "version": 1,
-            "diff_hash": "abc",
-            "head_branch": "claude/dev-5067",
-            "files": {
-                "a.rs": {
-                    "risk": "low",
-                    "findings": [{
-                        "id": "f1",
-                        "title": "t",
-                        "description": "d",
-                        "severity": "low",
-                        "category": "logic",
-                        "hunk_index": 0
-                    }]
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            let review = serde_json::json!({
+                "version": 1,
+                "diff_hash": "abc",
+                "head_branch": "claude/dev-5067",
+                "files": {
+                    "a.rs": {
+                        "risk": "low",
+                        "findings": [{
+                            "id": "f1",
+                            "title": "t",
+                            "description": "d",
+                            "severity": "low",
+                            "category": "logic",
+                            "hunk_index": 0
+                        }]
+                    }
                 }
-            }
-        });
-        std::fs::write(
-            dir.path().join("review.json"),
-            serde_json::to_string(&review).unwrap(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.path().join("summary.md"),
-            "# Branch Review: claude/dev-5067\n\nOld summary.",
-        )
-        .unwrap();
+            });
+            write_sidecar_json::<ErReview>(dir.path(), review);
+            std::fs::write(
+                dir.path().join("summary.md"),
+                "# Branch Review: claude/dev-5067\n\nOld summary.",
+            )
+            .unwrap();
 
-        let state = load_ai_state(er_dir, "abc", Some("dependabot/npm_and_yarn/foo"));
-        assert!(state.review.is_none());
-        assert!(state.summary.is_none());
+            let state = load_ai_state(er_dir, "abc", Some("dependabot/npm_and_yarn/foo"));
+            assert!(state.review.is_none());
+            assert!(state.summary.is_none());
+        });
     }
 
     /// The spec's "loads with `lens == \"security\"`" bullet, through the read
@@ -1191,72 +1270,206 @@ mod tests {
     #[test]
     fn load_ai_state_backfills_lens_from_the_id_prefix() {
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let review = serde_json::json!({
-            "version": 1,
-            "diff_hash": "abc",
-            "files": {
-                "a.rs": {
-                    "risk": "low",
-                    "findings": [
-                        { "id": "sec-1", "title": "t", "severity": "high" },
-                        { "id": "f-2", "title": "t", "severity": "low" }
-                    ]
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            let review = serde_json::json!({
+                "version": 1,
+                "diff_hash": "abc",
+                "files": {
+                    "a.rs": {
+                        "risk": "low",
+                        "findings": [
+                            { "id": "sec-1", "title": "t", "severity": "high" },
+                            { "id": "f-2", "title": "t", "severity": "low" }
+                        ]
+                    }
                 }
-            }
+            });
+            write_sidecar_json::<ErReview>(dir.path(), review);
+
+            let state = load_ai_state(er_dir, "abc", None);
+
+            let findings = &state.review.expect("review loads").files["a.rs"].findings;
+            assert_eq!(findings[0].lens, "security", "expert prefix attributes");
+            assert_eq!(findings[1].lens, "general", "no prefix is the general pass");
         });
-        std::fs::write(
-            dir.path().join("review.json"),
-            serde_json::to_string(&review).unwrap(),
-        )
-        .unwrap();
-
-        let state = load_ai_state(er_dir, "abc", None);
-
-        let findings = &state.review.expect("review loads").files["a.rs"].findings;
-        assert_eq!(findings[0].lens, "security", "expert prefix attributes");
-        assert_eq!(findings[1].lens, "general", "no prefix is the general pass");
     }
 
     #[test]
     fn load_tour_sidecar_parses_pillars_and_load_ai_state_ignores_tour() {
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let tour = serde_json::json!({
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            let tour = serde_json::json!({
+                "version": 1,
+                "diff_hash": "abc",
+                "title": "Tour: foo",
+                "overview": "intro",
+                "pillars": [{
+                    "id": "p-1",
+                    "title": "Foundation",
+                    "description": "start here",
+                    "order": 0,
+                    "importance": 90,
+                    "foundation": true,
+                    "files": [{"path": "src/a.rs", "reason": "core", "finding_ids": ["f-1"]}]
+                }]
+            });
+            write_sidecar_json::<ErTour>(dir.path(), tour);
+
+            // The tour is context-scoped and loaded by TabState (via the size-guarded
+            // `load_tour_sidecar`), not by `load_ai_state`.
+            let loaded = load_tour_sidecar(er_dir, "tour.json").unwrap();
+            assert_eq!(loaded.pillars.len(), 1);
+            assert_eq!(loaded.file_pillar("src/a.rs").unwrap().id, "p-1");
+            assert_eq!(loaded.diff_hash, "abc");
+
+            // load_ai_state does not load the tour and leaves staleness defaulted.
+            let state = load_ai_state(er_dir, "abc", None);
+            assert!(!state.has_tour());
+            assert!(!state.is_stale);
+            assert!(!state.tour_stale);
+        });
+    }
+
+    fn write_diagram_envelope(dir: &Path, name: &str, hash: &str) {
+        let payload = serde_json::json!({
+            "version": 1,
+            "diff_hash": hash,
+            "kind": "flows",
+            "title": "title",
+            "mermaid": "flowchart TD\nA-->B",
+        });
+        let envelope = serde_json::json!({
+            "kind": "diagram",
+            "version": 1,
+            "diff_hash": hash,
+            "producer": "host",
+            "written_at": "2026-11-10T00:00:00Z",
+            "payload": payload,
+        });
+        let diagrams = dir.join("diagrams");
+        std::fs::create_dir_all(&diagrams).unwrap();
+        std::fs::write(
+            diagrams.join(name),
+            serde_json::to_string(&envelope).unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn write_tour(dir: &Path, name: &str, value: serde_json::Value) {
+        std::fs::write(dir.join(name), serde_json::to_string(&value).unwrap()).unwrap();
+    }
+
+    fn a_tour() -> serde_json::Value {
+        serde_json::json!({
             "version": 1,
             "diff_hash": "abc",
             "title": "Tour: foo",
-            "overview": "intro",
-            "pillars": [{
-                "id": "p-1",
-                "title": "Foundation",
-                "description": "start here",
-                "order": 0,
-                "importance": 90,
-                "foundation": true,
-                "files": [{"path": "src/a.rs", "reason": "core", "finding_ids": ["f-1"]}]
-            }]
+            "pillars": [{"id": "p-1", "title": "Foundation", "files": []}]
+        })
+    }
+
+    #[test]
+    fn load_tour_sidecar_ignores_any_name_but_tour_json() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            write_sidecar_json::<ErTour>(dir.path(), a_tour());
+            // A name that is not the kind's file stays a raw write.
+            write_tour(dir.path(), "tour.pr.json", a_tour());
+
+            assert!(load_tour_sidecar(er_dir, "tour.json").is_some());
+            assert!(load_tour_sidecar(er_dir, "tour.pr.json").is_none());
         });
-        std::fs::write(
-            dir.path().join("tour.json"),
-            serde_json::to_string(&tour).unwrap(),
-        )
-        .unwrap();
+    }
 
-        // The tour is context-scoped and loaded by TabState (via the size-guarded
-        // `load_tour_sidecar`), not by `load_ai_state`.
-        let loaded = load_tour_sidecar(er_dir, "tour.json").unwrap();
-        assert_eq!(loaded.pillars.len(), 1);
-        assert_eq!(loaded.file_pillar("src/a.rs").unwrap().id, "p-1");
-        assert_eq!(loaded.diff_hash, "abc");
+    #[test]
+    fn a_malformed_tour_json_loads_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            std::fs::write(dir.path().join("tour.json"), "{ not valid json").unwrap();
 
-        assert!(load_tour_sidecar(er_dir, "tour.pr.json").is_none());
+            assert!(load_tour_sidecar(dir.path().to_str().unwrap(), "tour.json").is_none());
+        });
+    }
 
-        // load_ai_state does not load the tour and leaves staleness defaulted.
-        let state = load_ai_state(er_dir, "abc", None);
-        assert!(!state.has_tour());
-        assert!(!state.is_stale);
-        assert!(!state.tour_stale);
+    #[test]
+    fn a_tour_json_with_an_unknown_version_loads_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let mut tour = a_tour();
+            tour["version"] = serde_json::json!(2);
+            write_tour(dir.path(), "tour.json", tour);
+
+            assert!(load_tour_sidecar(dir.path().to_str().unwrap(), "tour.json").is_none());
+        });
+    }
+
+    #[test]
+    fn an_empty_or_whitespace_summary_is_no_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            for body in ["", "   \n\t\n"] {
+                std::fs::write(dir.path().join("summary.md"), body).unwrap();
+                assert!(
+                    load_ai_state(er_dir, "abc", None).summary.is_none(),
+                    "{body:?}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn a_summary_over_the_size_limit_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let file = std::fs::File::create(dir.path().join("summary.md")).unwrap();
+            file.set_len(er_store::MAX_ARTIFACT_BYTES + 1).unwrap();
+
+            assert!(load_ai_state(dir.path().to_str().unwrap(), "abc", None)
+                .summary
+                .is_none());
+        });
+    }
+
+    #[test]
+    fn a_malformed_tour_does_not_hide_the_review_or_the_diagrams() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            std::fs::write(dir.path().join("tour.json"), "{ not valid json").unwrap();
+            write_sidecar_json::<ErReview>(
+                dir.path(),
+                json!({"version":1,"diff_hash":"abc","files":{"a.rs":{"risk":"medium","findings":[{"id":"1","title":"claim","severity":"medium","hunk_index":0}]}}}),
+            );
+            write_diagram_envelope(dir.path(), "flows.json", "abc");
+
+            let state = load_ai_state(er_dir, "abc", None);
+
+            assert_eq!(
+                state.review.expect("the review").files["a.rs"]
+                    .findings
+                    .len(),
+                1
+            );
+            assert_eq!(load_diagrams(er_dir, "abc").len(), 1);
+        });
+    }
+
+    #[test]
+    fn diagram_files_with_an_unsafe_name_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            write_diagram_envelope(dir.path(), "flows.json", "abc");
+            write_diagram_envelope(dir.path(), "my diagram.json", "abc");
+
+            let diagrams = load_diagrams(dir.path().to_str().unwrap(), "abc");
+
+            let ids: Vec<&str> = diagrams.iter().map(|d| d.id.as_str()).collect();
+            assert_eq!(ids, vec!["flows"]);
+        });
     }
 
     #[test]
@@ -1283,55 +1496,69 @@ mod tests {
     #[test]
     fn load_diagrams_reads_dir_sets_id_and_stale() {
         let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let diagrams_dir = dir.path().join("diagrams");
-        std::fs::create_dir_all(&diagrams_dir).unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            let diagrams_dir = dir.path().join("diagrams");
+            std::fs::create_dir_all(&diagrams_dir).unwrap();
 
-        let write = |name: &str, kind: &str, hash: &str, created: &str, mermaid: &str| {
-            let d = serde_json::json!({
-                "version": 1,
-                "diff_hash": hash,
-                "created_at": created,
-                "kind": kind,
-                "title": format!("title-{name}"),
-                "prompt": "",
-                "mermaid": mermaid,
-            });
-            std::fs::write(diagrams_dir.join(name), serde_json::to_string(&d).unwrap()).unwrap();
-        };
+            let write = |name: &str, kind: &str, hash: &str, created: &str, mermaid: &str| {
+                let payload = serde_json::json!({
+                    "version": 1,
+                    "diff_hash": hash,
+                    "created_at": created,
+                    "kind": kind,
+                    "title": format!("title-{name}"),
+                    "prompt": "",
+                    "mermaid": mermaid,
+                });
+                let envelope = serde_json::json!({
+                    "kind": "diagram",
+                    "version": 1,
+                    "diff_hash": hash,
+                    "producer": "host",
+                    "written_at": created,
+                    "payload": payload,
+                });
+                std::fs::write(
+                    diagrams_dir.join(name),
+                    serde_json::to_string(&envelope).unwrap(),
+                )
+                .unwrap();
+            };
 
-        write(
-            "flows.json",
-            "flows",
-            "abc",
-            "2026-08-11T10:00:00Z",
-            "flowchart TD\nA-->B",
-        );
-        write(
-            "mental-model.json",
-            "mental-model",
-            "stale-hash",
-            "2026-08-11T09:00:00Z",
-            "flowchart TD\nC-->D",
-        );
-        write(
-            "custom-1.json",
-            "custom",
-            "abc",
-            "2026-08-11T12:00:00Z",
-            "sequenceDiagram\nA->>B: hi",
-        );
-        // Empty mermaid source and malformed JSON are skipped, not fatal.
-        write("empty.json", "custom", "abc", "2026-08-11T13:00:00Z", "  ");
-        std::fs::write(diagrams_dir.join("broken.json"), "{not json").unwrap();
+            write(
+                "flows.json",
+                "flows",
+                "abc",
+                "2026-08-11T10:00:00Z",
+                "flowchart TD\nA-->B",
+            );
+            write(
+                "mental-model.json",
+                "mental-model",
+                "stale-hash",
+                "2026-08-11T09:00:00Z",
+                "flowchart TD\nC-->D",
+            );
+            write(
+                "custom-1.json",
+                "custom",
+                "abc",
+                "2026-08-11T12:00:00Z",
+                "sequenceDiagram\nA->>B: hi",
+            );
+            // Empty mermaid source and malformed JSON are skipped, not fatal.
+            write("empty.json", "custom", "abc", "2026-08-11T13:00:00Z", "  ");
+            std::fs::write(diagrams_dir.join("broken.json"), "{not json").unwrap();
 
-        let diagrams = load_diagrams(er_dir, "abc");
-        let ids: Vec<&str> = diagrams.iter().map(|d| d.id.as_str()).collect();
-        // Presets in fixed display order, then customs; broken/empty skipped.
-        assert_eq!(ids, vec!["mental-model", "flows", "custom-1"]);
-        assert!(!diagrams[1].stale); // flows matches the current diff hash
-        assert!(diagrams[0].stale); // mental-model was generated for another diff
-        assert_eq!(load_ai_state(er_dir, "abc", None).diagrams.len(), 3);
+            let diagrams = load_diagrams(er_dir, "abc");
+            let ids: Vec<&str> = diagrams.iter().map(|d| d.id.as_str()).collect();
+            // Presets in fixed display order, then customs; broken/empty skipped.
+            assert_eq!(ids, vec!["mental-model", "flows", "custom-1"]);
+            assert!(!diagrams[1].stale); // flows matches the current diff hash
+            assert!(diagrams[0].stale); // mental-model was generated for another diff
+            assert_eq!(load_ai_state(er_dir, "abc", None).diagrams.len(), 3);
+        });
     }
 
     #[test]
@@ -1493,5 +1720,209 @@ mod tests {
             compute_per_file_hash(MULTI_DIFF, "absent.rs").is_none(),
             "a path absent from the diff has no hash"
         );
+    }
+
+    fn write_review(path: &Path, hash: &str, created_at: &str) {
+        write_sidecar_json::<ErReview>(
+            path,
+            json!({
+                "version": 1, "diff_hash": hash, "created_at": created_at,
+                "files": {
+                    "src/a.rs": { "risk": "medium", "findings": [
+                        { "id": "a1", "severity": "medium", "title": "Old A", "line_start": 1 }
+                    ] },
+                    "src/b.rs": { "risk": "medium", "findings": [
+                        { "id": "b1", "severity": "medium", "title": "Old B", "line_start": 2 }
+                    ] }
+                }
+            }),
+        );
+    }
+
+    fn write_scoped_general(path: &Path, scope: &str, base_created_at: &str, title: &str) {
+        std::fs::create_dir_all(path.join("scoped/experts")).unwrap();
+        write_sidecar_json::<super::super::scoped_overlay::ScopedReview>(
+            path,
+            json!({
+                "version": 1, "diff_hash": "hash", "created_at": "t1",
+                "files": { scope: { "risk": "medium", "findings": [
+                    { "id": "n1", "severity": "medium", "title": title, "line_start": 5 }
+                ] } },
+                "scope_paths": [scope],
+                "base_diff_hash": "hash",
+                "base_created_at": base_created_at,
+                "host_stamped": true
+            }),
+        );
+    }
+
+    #[test]
+    fn scoped_overlay_applies_through_the_loader() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_review(path, "hash", "t0");
+            write_scoped_general(path, "src/a.rs", "t0", "New A");
+
+            let state = load_ai_state(path.to_str().unwrap(), "hash", None);
+
+            let review = state.review.expect("a projected review");
+            assert_eq!(review.files["src/a.rs"].findings[0].title, "New A");
+            assert_eq!(review.files["src/b.rs"].findings[0].title, "Old B");
+            assert_eq!(review.diff_hash, "hash", "the base identity stays put");
+            assert!(!state.is_stale);
+        });
+    }
+
+    #[test]
+    fn scoped_overlay_with_a_changed_base_is_not_applied_by_the_loader() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_review(path, "hash", "t0");
+            write_scoped_general(path, "src/a.rs", "t-moved", "New A");
+
+            let state = load_ai_state(path.to_str().unwrap(), "hash", None);
+
+            let review = state.review.expect("a projected review");
+            assert_eq!(review.files["src/a.rs"].findings[0].title, "Old A");
+        });
+    }
+
+    /// A validation matching the current diff refreshes the review's hash, so
+    /// experts from the old generation no longer ride along.
+    #[test]
+    fn validation_refreshes_a_stale_review_and_drops_stale_experts() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_review(path, "old", "t0");
+            write_sidecar_json_slot::<crate::ai::experts::ExpertReview>(
+                path,
+                er_store::ExpertId::new("security").unwrap(),
+                json!({
+                    "version": 1, "expert_id": "security", "diff_hash": "old",
+                    "created_at": "t0", "summary": "security summary",
+                    "files": { "src/a.rs": { "findings": [
+                        { "id": "sec-1", "severity": "high", "title": "Stale expert row" }
+                    ] } }
+                }),
+            );
+            write_sidecar_json::<crate::ai::validation::ValidationReview>(
+                path,
+                json!({
+                    "version": 1, "diff_hash": "new", "review_created_at": "t0",
+                    "created_at": "t1", "outcomes": []
+                }),
+            );
+
+            let state = load_ai_state(path.to_str().unwrap(), "new", None);
+
+            let review = state.review.expect("a projected review");
+            assert_eq!(review.diff_hash, "new", "validation refreshed the review");
+            assert!(!state.is_stale);
+            assert!(
+                !review.files["src/a.rs"]
+                    .findings
+                    .iter()
+                    .any(|finding| finding.title == "Stale expert row"),
+                "an expert from the old generation must not ride along"
+            );
+            assert!(!state.agent_summaries.contains_key("Security"));
+        });
+    }
+
+    /// A file a newer build wrote carries semantics this build cannot know; the
+    /// store refuses it, and the loader must not apply it.
+    #[test]
+    fn a_newer_version_validation_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_review(path, "hash", "t0");
+            let key = crate::ai::identity::finding_key("src/a.rs", Some(1), "Old A");
+            std::fs::write(
+                path.join("validation.json"),
+                serde_json::to_vec(&json!({
+                    "version": 99, "diff_hash": "hash", "review_created_at": "t0",
+                    "created_at": "t1",
+                    "outcomes": [{ "key": key, "file": "src/a.rs", "result": "resolved" }]
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+
+            let state = load_ai_state(path.to_str().unwrap(), "hash", None);
+
+            let review = state.review.expect("a projected review");
+            assert!(
+                review.files["src/a.rs"].findings[0].is_active(),
+                "a newer validation must not resolve the row"
+            );
+            assert_eq!(state.validation_effect.applied, 0);
+            assert_eq!(state.validation_effect.unmatched, 0);
+            assert!(!state.validation_effect.ignored);
+        });
+    }
+
+    /// The scoped general rerun keeps the base's identity, so a validation that
+    /// matched the base still applies after the rerun.
+    #[test]
+    fn scoped_general_rerun_keeps_validation_outcomes() {
+        use crate::ai::review::Confidence;
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_sidecar_json::<ErReview>(
+                path,
+                json!({
+                    "version": 1, "diff_hash": "hash", "created_at": "t0",
+                    "files": {
+                        "src/a.rs": { "risk": "medium", "findings": [
+                            { "id": "a1", "severity": "medium", "title": "Old A", "line_start": 1 }
+                        ] },
+                        "src/b.rs": { "risk": "medium", "findings": [
+                            { "id": "b1", "severity": "medium", "title": "Resolved B", "line_start": 2 }
+                        ] }
+                    }
+                }),
+            );
+            write_scoped_general(path, "src/a.rs", "t0", "New A");
+            let key = crate::ai::identity::finding_key("src/b.rs", Some(2), "Resolved B");
+            write_sidecar_json::<crate::ai::validation::ValidationReview>(
+                path,
+                json!({
+                    "version": 1, "diff_hash": "hash", "review_created_at": "t0",
+                    "created_at": "t1",
+                    "outcomes": [{ "key": key, "file": "src/b.rs", "result": "resolved" }]
+                }),
+            );
+
+            let state = load_ai_state(path.to_str().unwrap(), "hash", None);
+
+            let review = state.review.expect("a projected review");
+            assert_eq!(review.files["src/a.rs"].findings[0].title, "New A");
+            assert_eq!(
+                review.files["src/b.rs"].findings[0].confidence,
+                Confidence::Dropped,
+                "the validation survived the scoped rerun"
+            );
+            assert_eq!(state.validation_effect.applied, 1);
+        });
+    }
+
+    /// Loading never clears: clearing happens on run success, so a scoped
+    /// overlay still applies while the full review is on disk.
+    #[test]
+    fn loading_never_clears_the_overlay() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            write_review(path, "hash", "t0");
+            write_scoped_general(path, "src/a.rs", "t0", "New A");
+            let state = load_ai_state(path.to_str().unwrap(), "hash", None);
+            let review = state.review.expect("a projected review");
+            assert_eq!(review.files["src/a.rs"].findings[0].title, "New A");
+        });
     }
 }

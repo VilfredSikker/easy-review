@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { AppSnapshot, GhReviewerSummary } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
+  import type { PageView, GhReviewerSummary } from "$lib/pageTypes";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { openOverviewFile } from "$lib/overviewFileOpen";
   import { rightRail } from "$lib/stores/rightRail.svelte";
@@ -10,6 +11,7 @@
   import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
   import { githubStatusForActiveTab, resolveActivePrNumber, resolveActivePrUrl } from "$lib/prUrl";
   import { resolveContextIdentity } from "$lib/contextIdentity";
+  import { sidebarWorktrees } from "$lib/sidebarReads";
   import { openExternalUrl } from "$lib/openExternalUrl";
   import { avatarToken, initials } from "$lib/activityTimeline";
   import type { MergeBoxTone } from "$lib/prMergeBox";
@@ -23,11 +25,15 @@
 
   interface Props {
     /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
   }
 
   const { snapshot: snapshotOverride }: Props = $props();
-  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : app.snapshot);
+  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
+  // A story passes its own snapshot; the page reads the tabs adapter.
+  const activeRow = $derived(
+    snapshotOverride !== undefined ? snapshotOverride?.tabs.find((t) => t.is_active) : (tabsResource.activeTab ?? undefined),
+  );
 
   const github = $derived(snap ? githubStatusForActiveTab(snap) : null);
   const ai = $derived(snap?.ai ?? null);
@@ -55,10 +61,10 @@
 
   // ── Branch & PR (the right panel's old Branch tab) ────────────────────────
   const identity = $derived(resolveContextIdentity(snap));
-  const tabOwnsPr = $derived(snap?.tabs.find((t) => t.is_active)?.pr_number != null);
+  const tabOwnsPr = $derived(activeRow?.pr_number != null);
   const isMerged = $derived(
     github?.state === "MERGED" ||
-      (!tabOwnsPr && (snap?.worktrees.find((w) => w.is_current)?.is_merged ?? false)),
+      (!tabOwnsPr && (sidebarWorktrees(snap).find((w) => w.is_current)?.is_merged ?? false)),
   );
   const checksStatus = $derived.by((): "success" | "pending" | "failure" | null => {
     if (checks.length === 0) return null;

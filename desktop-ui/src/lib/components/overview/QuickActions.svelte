@@ -1,6 +1,9 @@
 <script lang="ts">
-  import type { AppSnapshot } from "$lib/types";
+  import type { PageView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { reviewScopeFromMode } from "$lib/reviewScope";
@@ -15,11 +18,11 @@
 
   interface Props {
     /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
   }
 
   const { snapshot: snapshotOverride }: Props = $props();
-  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : app.snapshot);
+  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
 
   const scope = $derived(reviewScopeFromMode(snap?.mode));
   const generators = $derived(generatorStates(snap));
@@ -29,7 +32,12 @@
   // The branch bar's copy buttons, which the top bar left without a home.
   // ⌘-click goes one step further than copying: reveal the worktree, open the PR.
   const branch = $derived(resolveContextIdentity(snap).branch);
-  const activeTab = $derived(snap?.tabs.find((t) => t.is_active) ?? snap?.tabs[snap?.active_tab ?? 0]);
+  // A story passes its own snapshot; the page reads the tabs adapter.
+  const activeTab = $derived(
+    snapshotOverride !== undefined
+      ? snapshotOverride?.tabs.find((t) => t.is_active)
+      : (tabsResource.activeTab ?? undefined),
+  );
   // A remote PR tab has no checkout, so there is no path to offer.
   const worktree = $derived(resolveTabRoot(snap, activeTab) || null);
   const prUrl = $derived(resolveActivePrUrl(snap));
@@ -135,7 +143,7 @@
     title="Choose what goes into the export"
     onclick={() => app.setMainView("export-review")}
   >Export…</button>
-  {#if snap?.arena_enabled !== false}
+  {#if sessionResource.arenaEnabled}
     <button type="button" class={qa} title="Open the AI review arena" onclick={() => arena.openLauncher()}>
       <span class="{ic} bg-question/14 text-question" aria-hidden="true">⚔</span>
       Arena

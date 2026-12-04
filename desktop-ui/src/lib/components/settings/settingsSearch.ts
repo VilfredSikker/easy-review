@@ -1,4 +1,4 @@
-import type { AiProviderInfo, ConfigHubField, ProjectSnapshot, SettingsTab } from "$lib/types";
+import type { AiProviderInfo, ConfigHubField, ProjectView, SettingsTab } from "$lib/pageTypes";
 import { groupInboxFields } from "./inboxGroups";
 import { tierLabel, type RiskFileRow, type RiskRuleRow } from "./riskRules";
 import {
@@ -37,7 +37,6 @@ export const WATCHED_DESCRIPTIONS: DescriptionOverrides = {
 };
 
 export const COMMAND_KEYS = [
-  "commands.summary",
   "commands.test",
   "commands.lint",
   "commands.typecheck",
@@ -49,12 +48,11 @@ export const COMMAND_DESCRIPTIONS: DescriptionOverrides = {
   "summary.push_to_pr": "Write the review summary into the PR description.",
 };
 
-export const AGENT_KEYS = ["agent.command", "agent.args", "agent.effort"] as const;
+export const AGENT_KEYS = ["agent.command", "agent.args"] as const;
 
 export const AGENT_DESCRIPTIONS: DescriptionOverrides = {
   "agent.command": "The CLI that runs review agents.",
   "agent.args": "Arguments passed to it. {prompt} is replaced by the task.",
-  "agent.effort": "Effort the agent CLI is asked for, separate from the default model's.",
 };
 
 export const CONCURRENCY_KEYS = [
@@ -104,7 +102,7 @@ export const GENERAL_ROWS = {
   uninstall: {
     label: "Uninstall Easy Review",
     description:
-      "Removes config, review data, legacy cache and installed apps. Your repos are untouched; only Easy Review's own files are deleted.",
+      "Removes config, review data, caches and installed apps. Your repos are untouched; only Easy Review's own files are deleted.",
     keywords: ["Show what will be removed"],
   },
 } satisfies Record<string, RowCopy>;
@@ -177,9 +175,6 @@ export function riskKeywords(rules: RiskRuleRow[], files: RiskFileRow[]): string
 
 export const PROJECT_ROWS = {
   location: { label: "Location" },
-  autoTriage: { label: "Auto-triage", description: "Triage new and updated open PRs while the app is open." },
-  runTriage: { label: "Run triage", description: "Which PRs start a triage run." },
-  ownPrs: { label: "Include my own PRs", description: "Also triage PRs you opened." },
   sizeLimit: {
     label: "Size limit",
     description: "Skip triage when the filtered diff is larger than this. Empty means no limit.",
@@ -191,11 +186,9 @@ export const PROJECT_ROWS = {
 } satisfies Record<string, RowCopy>;
 
 /** The rows ProjectSettingsCard shows for `project`, under the same conditions. */
-export function projectRows(project: ProjectSnapshot): RowCopy[] {
+export function projectRows(project: ProjectView): RowCopy[] {
   const rows: RowCopy[] = [PROJECT_ROWS.location];
   if (project.remote) {
-    rows.push(PROJECT_ROWS.autoTriage);
-    if (project.auto_triage) rows.push(PROJECT_ROWS.runTriage, PROJECT_ROWS.ownPrs);
     rows.push(PROJECT_ROWS.sizeLimit);
   }
   rows.push({ ...PROJECT_ROWS.ignore, keywords: project.review_ignore_globs ?? [] });
@@ -210,7 +203,7 @@ export interface SearchInputs {
   terminal: ConfigHubField[];
   providers?: AiProviderInfo[];
   /** The project the Projects tab opens on. */
-  project?: ProjectSnapshot | null;
+  project?: ProjectView | null;
   riskRules?: RiskRuleRow[];
   riskFiles?: RiskFileRow[];
   riskDefault?: string;

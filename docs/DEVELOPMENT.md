@@ -46,7 +46,7 @@ Defined in [`.cargo/config.toml`](../.cargo/config.toml). Each alias runs [`carg
 | `cargo tui-build` | `scripts/er-tui.sh build -p er-tui` | Dev build of terminal `er` → `target/tui/` |
 | `cargo tui-release` | `scripts/er-tui.sh build --release -p er-tui` | Release build → `target/tui/release/er` |
 | `cargo tui-install` | `scripts/er-tui.sh install --path crates/er-tui` | Install `er` to `~/.cargo/bin` |
-| `cargo tui-test` | `scripts/er-tui.sh test -p er-engine -p er-tui` | Fast tests (no desktop) |
+| `cargo tui-test` | `scripts/er-tui.sh test -p er-engine -p er-tui -p er-store` | Fast tests (no desktop) |
 | `cargo tui-run` | `scripts/er-tui.sh run -p er-tui` | Run TUI from repo root |
 | `cargo tui …` | `scripts/er-tui.sh …` | Passthrough to scoped cargo |
 | `cargo er-dev` | `scripts/tauri-dev.sh` | Desktop dev (`target/desktop/`) |
@@ -67,7 +67,7 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 ```bash
 ./scripts/er-tui.sh build -p er-tui
-./scripts/er-tui.sh test -p er-engine -p er-tui
+./scripts/er-tui.sh test -p er-engine -p er-tui -p er-store
 ./scripts/er-tui.sh run -p er-tui -- --filter '*.rs'
 ./scripts/tauri-dev.sh --logs arena
 ./scripts/cargo-gc.sh              # manual reclaim; --force also drops target/desktop
@@ -360,6 +360,45 @@ cd desktop-ui && bun run lint:raw                    # every violation, baseline
 `cargo clippy -- -D warnings` fails on the budgeted lints, which are
 warnings by design; use `just clippy`.
 
+The gate also runs static rules over every crate source, each under its own
+code. `er::sidecar_fs` fails a direct filesystem call in a file that must use
+the store, `er::store_bytes` fails an `er-store` function that takes written
+bytes, `er::clock_copy` fails a second `now_epoch_ms` or `now_epoch_secs` (or the
+names they had) outside `er_core::clock`, `er::front_end_deps` fails er-tui, er-desktop or er-mcp when a
+normal or build dependency (any target table, renames resolved) names a workspace crate
+other than er-service and er-protocol (dev-dependencies are exempt), `er::headless_graph`
+fails when `notify` or `syntect` is reachable from er-service's normal dependencies, and the spawn rules fail a process spawn
+outside its home.
+`er::registry` fails a stored kind used but never registered, a registered kind
+nothing reads, or a text artifact read or written with no `register_text`; it
+has no allow list, so a kind it cannot see is fixed in the composition.
+`er::core_io` fails a filesystem, process, thread or channel path in
+`er-core`, a `glob::glob` walk, a `crate::arena` path outside the arena module,
+and a dependency outside that crate's allow-list. `er-protocol` has an
+allow-list of its own (`serde`, `ts-rs`), so the wire types stay a leaf crate.
+
+The TypeScript in `desktop-ui/src/lib/protocol/generated/` is generated from
+`er-protocol` by `just protocol-gen`; ESLint skips it and nobody edits it by
+hand. `just protocol-check` (part of `just ci`, and a CI job) exports into a
+temporary directory and fails on any difference. On a merge conflict in those
+files, regenerate them. No wire type carries ts-rs's `export` attribute: it
+would make `cargo test` write bindings into the tree, which a test in
+`er-protocol` and CI's clean-tree step after `cargo test` both catch.
+
+Writes that must be atomic go through `er_store::atomic::write_atomic`, whose
+temporary name carries the pid and a process-wide counter. A fixed
+`<file>.tmp` name lets two writers of one path consume each other's file:
+
+```bash
+just atomic-tmp-check   # fails on a fixed temporary name; comments and unique names are ignored
+```
+
+It matches `with_extension("…tmp")` and one-line `format!("…tmp")`. Comment lines
+and plain string literals — test expectations, fake scripts — do not match, but a
+test that builds a fixed name with `format!` is flagged like production code:
+build such an expectation from plain parts, or go through the helper. CI runs it
+in the Clippy job.
+
 Disable one site, with the reason, rather than growing a baseline:
 
 - Rust: `#[expect(clippy::lint, reason = "…")]`. It fails once the lint stops
@@ -412,6 +451,9 @@ curl -fsSL .../install.sh | bash -s -- --version v0.3.0
 - TUI work → `./scripts/er-tui.sh` (`target/tui`)
 - Desktop work → `./scripts/tauri-dev.sh` (`target/desktop`)
 - Reclaim disk → `./scripts/cargo-gc.sh` (prunes when `target/debug` exceeds ~8 GB or 80k files)
+- Iterate with `cargo check -p <crate>`: it type-checks without generating or linking binaries, so it is faster and writes far less. Run the tests once the change compiles.
+- Dev builds keep line tables only, and dependencies carry no debug info (`[profile.dev]` in [`Cargo.toml`](../Cargo.toml)). Backtraces still name file and line. To step through a dependency in a debugger, raise `debug` locally for that build.
+- Several agents on one machine share one `CARGO_TARGET_DIR`. Heavy checks already run one at a time through the machine-wide lock, so separate build folders only multiply the compiled dependencies.
 
 ## Repo utility scripts
 
@@ -427,6 +469,7 @@ Run from a **git repo** (or repo root for path-relative tools):
 | [`scripts/er-freshness-check.sh`](../scripts/er-freshness-check.sh) | Validate base branch + diff hash (used by skills) |
 | [`scripts/er-cleanup-reviews.sh`](../scripts/er-cleanup-reviews.sh) | Remove `.er/review.json`, checklist, summary, etc. |
 | [`scripts/er-cleanup-questions.sh`](../scripts/er-cleanup-questions.sh) | Remove `.er/questions.json` |
+| [`scripts/atomic-tmp-check.sh`](../scripts/atomic-tmp-check.sh) | Fail on a fixed atomic-write temporary name |
 
 Example:
 

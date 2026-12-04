@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { hunkForLines, quotedBody, quoteSourceLines, threadsByBlock } from "./documentAnchors";
 import { documentTextBlocks, type DocumentBlock } from "./documentPreview";
-import type { FileSnapshot, LineSnapshot, ThreadSnapshot } from "./types";
+import type { FileView, Line, ThreadView } from "./pageTypes";
 
 const SOURCE = [
   "# Design", //                                   1
@@ -47,15 +47,15 @@ describe("quoteSourceLines", () => {
   });
 });
 
-function line(new_num: number | null, kind: LineSnapshot["kind"]): LineSnapshot {
+function line(new_num: number | null, kind: Line["kind"]): Line {
   return { old_num: null, new_num, kind, text: "" };
 }
 
-function file(hunks: LineSnapshot[][]): FileSnapshot {
+function file(hunks: Line[][]): FileView {
   return {
     path: "README.md",
     hunks: hunks.map((lines) => ({ header: "", old_start: 0, old_count: 0, new_start: 0, new_count: 0, lines, threads: [] })),
-  } as unknown as FileSnapshot;
+  } as unknown as FileView;
 }
 
 describe("hunkForLines", () => {
@@ -88,8 +88,8 @@ describe("quotedBody", () => {
   });
 });
 
-function thread(id: string, lineNum: number, extra: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
-  return { id, file: "README.md", line: lineNum, side: "RIGHT", resolved: false, ...extra } as ThreadSnapshot;
+function thread(id: string, lineNum: number, extra: Partial<ThreadView> = {}): ThreadView {
+  return { id, file: "README.md", line: lineNum, side: "RIGHT", resolved: false, ...extra } as ThreadView;
 }
 
 describe("threadsByBlock", () => {

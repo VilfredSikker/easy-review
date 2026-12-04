@@ -1,32 +1,47 @@
 # ai/ — review sidecars
 
 Data model, loader, and persistence for the review sidecars. This module reads
-what an agent produced; it does not spawn one. Spawns live in
-`app/card_ai_spawn.rs` and `app/state/comments.rs`, and the prompt text they pass
-is compiled into `ai/prompts.rs` — nothing reads a prompt or skill file at
-runtime. `docs/adr/0023-self-contained-agent-prompts.md`.
+what an agent produced; it does not spawn one. Spawning lives in `er-agent`;
+`card_job.rs` and `agent_prompt.rs` build the prompts and specs they
+pass, and the prompt text is compiled into `ai/prompts.rs` — nothing reads a
+prompt or skill file at runtime. `docs/adr/0023-self-contained-agent-prompts.md`.
 
-Sidecars live in the tab's per-view bucket (`TabState::er_dir()`): the branch
+Sidecars live in the tab's per-view bucket (its `er_dir`): the branch
 bucket or `prs/pr-<N>/`. `docs/adr/0004-per-view-artifact-scoping.md`.
 
 ## Who writes which file
 
 **`er` writes these:** `questions.json` (things you want answered),
 `notes.json` (instructions to hand an agent), `github-comments.json` (the shared
-GitHub threads, two-way synced). The first two are private. The questions and
-notes AI actions are the exception — each rewrites its store in the bucket,
-leaving a `.prev.json` beside it.
+GitHub threads, two-way synced). The first two are private. `annotation_store.rs`
+is the only reader and writer of the three; every other module goes through it,
+and the questions and notes AI actions rewrite their store through it too,
+leaving a `.prev.json` beside it. An agent writes its updated copy into the
+job's staging directory, and the host commits it through the store, which adds
+the envelope (ADR 0063). `promote.rs` is the only conversion from a private
+annotation to a GitHub write.
 
 **AI-owned, read-only to `er` as a whole:** `review.json`, `order.json`,
-`summary.md`, `triage.json`, `professor.json`, `experts/*.json`, `tour.json`.
+`summary.md`, `triage.json`, `professor.json`, `experts/*.json`, `tour.json`,
+`validation.json`, `scoped/*.json`. The loader reads them through the store;
+`tour.json` is its `tour` kind and `summary.md` its plain-text `summary` kind.
+
+**Agent-emitted, host-stamped:** `validation.json` and the `scoped/` overlays
+(`scoped/general.json`, `scoped/professor.json`, `scoped/experts/<id>.json`).
+A scoped run writes only its lens's overlay; on success the host adds
+`scope_paths` and the base file's identity, and the loader applies the overlay
+only while that identity still matches. A successful full run of a lens clears
+them. `docs/adr/0059-validation-and-scoped-overlays.md`.
 
 **`checklist.json` is split by field.** Its *items* are AI-owned like the rest;
 its `checked` flags are the reviewer's own progress, written by the toggle in
-either front end (`App::toggle_checklist_item_at`). Nothing else in the file is
-theirs to write, and the agent that generates it never sets `checked`.
+either front end (`checklist_store::toggle_checked`).
+Nothing else in the file is theirs to write, and the agent that generates it
+never sets `checked`.
 
 **Agent-emitted, host-written:** `diagrams/*.json`. The diagram agent runs
-read-only and prints its JSON on stdout; the host parses and writes the file.
+read-only and prints its JSON on stdout; the host parses and writes the file
+through the store's enveloped `diagram` kind.
 Never hand that agent a write path — its prompt carries untrusted diff content,
 so `Write` there is a prompt-injection primitive. Read-only is enforced per CLI
 family (Claude allowlist, OpenCode permission env, Codex `--sandbox read-only`,
@@ -43,8 +58,11 @@ stores behind a `type` discriminator.
 ## The finding lifecycle is the one AI-owned write
 
 `finding_responses.rs` (validation replies) and `finding_cleanup.rs`
-(resolve/remove) write back to whichever of `review.json`, `professor.json`, or
-`experts/*.json` owns the finding. Both attach a reaction or drop the finding;
+(resolve/remove) write back to whichever of `review.json`, `professor.json`,
+`experts/*.json`, or the matching `scoped/` overlay owns the finding, through
+the store's `ArtifactStore`; a sidecar that cannot be read is skipped, never
+overwritten. Both attach a
+reaction or drop the finding;
 neither rewrites the finding's own text — a report that no longer says what the
 review claimed cannot be trusted as the AI's output. Disagree with a finding by
 removing it. Those two paths are not licence to add in-place editing.

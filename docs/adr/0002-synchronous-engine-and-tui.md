@@ -7,4 +7,9 @@ The trade-off was deliberate: the core's work is shelling out to git, parsing, a
 ## Consequences
 
 - Heavy Tauri commands are `async fn`s that wrap a blocking body in `run_blocking` (`tauri::async_runtime::spawn_blocking`), so the front end's concurrency and the engine's blocking calls meet at that boundary and nowhere else.
+- The TUI runs one threaded `ServiceHost` (ADR 0073): the workspace actors,
+  the settings actor and the run worker are plain threads, and the loop
+  drains their replies each tick and never waits on one. The TUI process is
+  threaded but has no runtime, and er-service, which both front ends share,
+  has no tokio either.
 - Neither the TUI nor a headless consumer can `await` an engine call; a change that wants `await` inside `er-engine` is a signal the work belongs in a front end instead.

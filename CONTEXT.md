@@ -42,6 +42,37 @@ _Avoid_: view mode, screen
 One independent review target, with its own diff, selection, and artifacts.
 _Avoid_: session, workspace, pane
 
+**Tab key**:
+A tab's identity for the life of the process, given when the tab is built and
+never saved. Two open tabs on the same target have different keys, and a
+restored tab gets a new one.
+_Avoid_: tab id, tab index
+
+**Workspace**:
+The state one actor owns for a single repo/worktree: the PR targets opened in
+it, which one is active, and the content of each tab loaded in it, by tab key.
+The actor is its only writer; readers get an immutable view published per
+revision.
+_Avoid_: tab (a tab is a review target), project, session
+
+**Resource**:
+A versioned piece of published state with one writer. The writer stamps a new
+version each time it replaces the content, and a reader that holds an older
+version refetches it.
+_Avoid_: snapshot, slice, model
+
+**Record**:
+State the backend holds and builds a resource or a wire type from, saved or
+in memory. The record and the type a reader receives keep different names,
+so code that maps one into the other reads plainly.
+_Avoid_: snapshot, state
+
+**Notice**:
+A message the backend tells the person once, such as a settings editor's
+soft warning. It has no resource to refetch, so it travels as its own event,
+and the frontend shows each one once.
+_Avoid_: notification (a native OS alert), toast (how a notice is shown)
+
 **Finding**:
 A remark an AI review produced about a specific place in the diff. Findings
 belong to the AI that wrote them; a person reads them and acts, and does not
@@ -128,7 +159,14 @@ _Avoid_: section, chapter, group
 A review run in which several reviewers work the same diff independently and
 their findings are then judged against each other. Chosen when a single pass is
 not trusted enough to act on.
-_Avoid_: panel, tribunal, multi-review
+_Avoid_: tribunal, multi-review
+
+**Panel**:
+The reviewer stage of an arena run: each reviewer is one agent job working the
+same diff, and its rounds cross-check the findings before the arbiter rules.
+The panel is a stage of the workflow, not another name for the whole arena. See
+[`docs/adr/0061`](./docs/adr/0061-panel-runs-reviewers-as-jobs.md).
+_Avoid_: review board, jury, tribunal
 
 **Triage**:
 A cheap first pass that classifies a diff and recommends where to look, without
@@ -155,6 +193,13 @@ and whose arbiter grades their findings. A run is bound to its starting diff
 hash. Deep requires cost confirmation and explicit result acceptance.
 _Avoid_: pipeline, auto-review, full review
 
+**Workflow record**:
+The durable `workflow.json` for a review bucket: one stage per planned piece of
+work with its status, the artifact it wrote, and the diff generation it ran
+against. It lets a crash leave the finished stages readable and the rest
+offered for a re-run. See [`docs/adr/0060`](./docs/adr/0060-workflow-record.md).
+_Avoid_: flow state, checkpoint, resume file
+
 **Depth**:
 The review spend chosen by triage: Quick, Standard, or Deep. It is distinct
 from a file's Tier.
@@ -178,8 +223,7 @@ _Avoid_: importance (the earlier name), priority, weight, blast radius
 **Tier**:
 How closely a file needs reading: `high`, `med`, `low`, or `ai`. A risk rule
 sets it; `ai` means no rule fixed one, and the review rates the file from what
-its change does. The older spellings `foundational`, `isolated` and `normal`
-read as `high`, `low` and `ai`.
+its change does.
 _Avoid_: level, rank, class, importance
 
 **Reach**:

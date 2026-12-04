@@ -1,4 +1,4 @@
-import type { InboxItemSnapshot, PrInfo, ProjectSnapshot, TabSummary } from "$lib/types";
+import type { InboxItemView, PrInfo, ProjectView, TabSummary } from "$lib/pageTypes";
 import {
   INBOX_CATEGORY_LABELS,
   INBOX_CATEGORY_ORDER,
@@ -15,8 +15,8 @@ import {
 export interface InboxThread {
   key: string;
   /** Oldest first, the order the detail timeline reads in. */
-  items: InboxItemSnapshot[];
-  latest: InboxItemSnapshot;
+  items: InboxItemView[];
+  latest: InboxItemView;
   projectId: string | null;
   prNumber: number | null;
   unreadIds: string[];
@@ -72,7 +72,7 @@ export function isQuotedCategory(category: InboxCategoryId): boolean {
   return QUOTED_CATEGORIES.has(category);
 }
 
-function threadKey(item: InboxItemSnapshot, projectId: string | null): string {
+function threadKey(item: InboxItemView, projectId: string | null): string {
   const t = item.target;
   const scope = projectId ?? t.remote?.toLowerCase() ?? t.repo_root ?? "";
   if (t.pr_number != null) return `pr:${scope}#${t.pr_number}`;
@@ -82,10 +82,10 @@ function threadKey(item: InboxItemSnapshot, projectId: string | null): string {
 
 /** Newest activity first. */
 export function groupInboxThreads(
-  items: InboxItemSnapshot[],
-  projects: ProjectSnapshot[],
+  items: InboxItemView[],
+  projects: ProjectView[],
 ): InboxThread[] {
-  const byKey = new Map<string, { projectId: string | null; items: InboxItemSnapshot[] }>();
+  const byKey = new Map<string, { projectId: string | null; items: InboxItemView[] }>();
   for (const item of items) {
     const projectId = inboxItemProjectId(item, projects);
     const key = threadKey(item, projectId);
@@ -179,18 +179,18 @@ export function withDaySeparators(
   });
 }
 
-function projectFor(thread: InboxThread, projects: ProjectSnapshot[]): ProjectSnapshot | undefined {
+function projectFor(thread: InboxThread, projects: ProjectView[]): ProjectView | undefined {
   if (thread.projectId) return projects.find((p) => p.id === thread.projectId);
   const remote = thread.latest.target.remote?.toLowerCase();
   return remote ? projects.find((p) => p.remote?.toLowerCase() === remote) : undefined;
 }
 
-function projectPrs(p: ProjectSnapshot): PrInfo[] {
+function projectPrs(p: ProjectView): PrInfo[] {
   return [...p.my_prs, ...p.prs_to_review, ...p.saved_prs, ...p.recent_prs, ...p.recently_merged];
 }
 
 /** The PR's own title when the sidebar lists it; otherwise the newest event's. */
-export function inboxThreadTitle(thread: InboxThread, projects: ProjectSnapshot[]): string {
+export function inboxThreadTitle(thread: InboxThread, projects: ProjectView[]): string {
   const project = projectFor(thread, projects);
   const pr = project && thread.prNumber != null
     ? projectPrs(project).find((p) => p.number === thread.prNumber)
@@ -198,14 +198,14 @@ export function inboxThreadTitle(thread: InboxThread, projects: ProjectSnapshot[
   return pr?.title || thread.latest.title;
 }
 
-export function inboxThreadRepo(thread: InboxThread, projects: ProjectSnapshot[]): string {
+export function inboxThreadRepo(thread: InboxThread, projects: ProjectView[]): string {
   const project = projectFor(thread, projects);
   if (project) return project.name;
   const remote = thread.latest.target.remote ?? "";
   return remote.split("/").filter(Boolean).pop() ?? "";
 }
 
-export function inboxThreadRef(thread: InboxThread, projects: ProjectSnapshot[]): string {
+export function inboxThreadRef(thread: InboxThread, projects: ProjectView[]): string {
   const repo = inboxThreadRepo(thread, projects);
   if (thread.prNumber != null) return `${repo} #${thread.prNumber}`.trim();
   return [repo, thread.latest.target.branch].filter(Boolean).join(" · ");
@@ -214,7 +214,7 @@ export function inboxThreadRef(thread: InboxThread, projects: ProjectSnapshot[])
 export type InboxRole = "author" | "reviewer";
 
 /** From the sidebar's PR lists first, then from what the events imply. */
-export function inboxThreadRole(thread: InboxThread, projects: ProjectSnapshot[]): InboxRole | null {
+export function inboxThreadRole(thread: InboxThread, projects: ProjectView[]): InboxRole | null {
   const project = projectFor(thread, projects);
   const n = thread.prNumber;
   if (project && n != null) {
@@ -230,7 +230,7 @@ export function inboxThreadRole(thread: InboxThread, projects: ProjectSnapshot[]
 export function findOpenTab(
   thread: InboxThread,
   tabs: TabSummary[],
-  projects: ProjectSnapshot[],
+  projects: ProjectView[],
 ): TabSummary | null {
   const project = projectFor(thread, projects);
   const remote = (thread.latest.target.remote ?? project?.remote ?? "").toLowerCase();

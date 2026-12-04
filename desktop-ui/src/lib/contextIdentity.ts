@@ -1,4 +1,5 @@
-import type { AppSnapshot, PrInfo, ProjectSnapshot } from "./types";
+import { detectedPrNumber, sidebarProjects } from "./sidebarReads";
+import type { PageView, PrInfo, ProjectView } from "./pageTypes";
 
 function firstNonEmpty(...vals: Array<string | null | undefined>): string {
   for (const v of vals) {
@@ -7,7 +8,7 @@ function firstNonEmpty(...vals: Array<string | null | undefined>): string {
   return "";
 }
 
-function prsInProject(project: ProjectSnapshot): PrInfo[] {
+function prsInProject(project: ProjectView): PrInfo[] {
   return [
     ...(project.saved_prs ?? []),
     ...(project.my_prs ?? []),
@@ -18,7 +19,7 @@ function prsInProject(project: ProjectSnapshot): PrInfo[] {
 }
 
 function findPrInProjects(
-  projects: ProjectSnapshot[] | undefined,
+  projects: ProjectView[] | undefined,
   prNumber: number,
   remoteSlug?: string | null,
 ): PrInfo | null {
@@ -51,7 +52,7 @@ export interface ContextTitle {
  *  the title falls through to GitHub status, the sidebar PR lists, then the
  *  tab label and branch, so the bar never renders empty on a loaded tab. */
 export function resolveContextTitle(
-  snapshot: AppSnapshot | null | undefined,
+  snapshot: PageView | null | undefined,
 ): ContextTitle {
   if (!snapshot) return { repo: "", prNumber: null, title: "" };
 
@@ -63,7 +64,7 @@ export function resolveContextTitle(
   const prNumber =
     tab?.pr_number ??
     snapshot.pr?.number ??
-    snapshot.detected_pr_number ??
+    detectedPrNumber(snapshot) ??
     snapshot.github?.number ??
     null;
   const repo = repoName(snapshot, tab?.remote);
@@ -71,7 +72,7 @@ export function resolveContextTitle(
   if (prNumber == null) {
     return { repo, prNumber, title: firstNonEmpty(tab?.label, snapshot.branch) };
   }
-  const listed = findPrInProjects(snapshot.projects, prNumber, tab?.remote);
+  const listed = findPrInProjects(sidebarProjects(snapshot), prNumber, tab?.remote);
   const title = firstNonEmpty(
     snapshot.pr?.title,
     snapshot.github?.title,
@@ -83,20 +84,20 @@ export function resolveContextTitle(
 }
 
 function repoName(
-  snapshot: AppSnapshot,
+  snapshot: PageView,
   tabRemote: string | null | undefined,
 ): string {
   const gh = snapshot.github;
   const slug = firstNonEmpty(tabRemote, gh ? `${gh.owner}/${gh.repo}` : "");
   if (slug) return slug.split("/").pop() ?? "";
-  return firstNonEmpty(snapshot.projects?.find((p) => p.is_active)?.name);
+  return firstNonEmpty(sidebarProjects(snapshot).find((p) => p.is_active)?.name);
 }
 
 /** Branch title + base ref for the context bar. Empty snapshot.branch/base
  *  is common on remote PR stubs; fall back to GitHub status, PR card, then
  *  the sidebar PR lists. */
 export function resolveContextIdentity(
-  snapshot: AppSnapshot | null | undefined,
+  snapshot: PageView | null | undefined,
 ): { branch: string; base: string } {
   if (!snapshot) return { branch: "", base: "" };
 
@@ -108,12 +109,12 @@ export function resolveContextIdentity(
   const prNumber =
     tab?.pr_number ??
     snapshot.pr?.number ??
-    snapshot.detected_pr_number ??
+    detectedPrNumber(snapshot) ??
     snapshot.github?.number ??
     null;
   const listed =
     prNumber != null
-      ? findPrInProjects(snapshot.projects, prNumber, tab?.remote)
+      ? findPrInProjects(sidebarProjects(snapshot), prNumber, tab?.remote)
       : null;
 
   return {

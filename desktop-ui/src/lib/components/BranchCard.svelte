@@ -1,6 +1,11 @@
 <script lang="ts">
-  import type { PrSnapshot, GithubStatusSnapshot } from "$lib/types";
+  import type { Pr, GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { prResource } from "$lib/stores/prResource.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { projectsResource } from "$lib/stores/projectsResource.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import PrMergeBox from "$lib/components/PrMergeBox.svelte";
@@ -26,7 +31,7 @@
   interface Props {
     branch: string;
     base: string;
-    pr: PrSnapshot | null;
+    pr: Pr | null;
     reviewed_count: number;
     total_count: number;
     additions: number;
@@ -35,7 +40,7 @@
     pr_number?: number | null;
     is_merged?: boolean;
     github_url?: string | null;
-    github?: GithubStatusSnapshot | null;
+    github?: GithubStatusRecord | null;
     /** False where the host already shows the merge box (the Overview aside). */
     mergeBox?: boolean;
   }
@@ -80,9 +85,9 @@
 
   // Comment / Approve / Request changes live in the Review popover, where the
   // pending line comments go out with the decision; this opens it.
-  const reviewEntry = $derived(reviewGate(resolveActivePrNumber(app.snapshot), github));
+  const reviewEntry = $derived(reviewGate(resolveActivePrNumber(pageView.current), github));
 
-  const watchStatus = $derived(app.snapshot?.watch_status ?? null);
+  const watchStatus = $derived(sessionResource.watchStatus);
   const isWatching = $derived(watchStatus?.active === true);
   const watchTitle = $derived(
     watchStatus?.active && watchStatus.branch && watchStatus.root_path
@@ -90,7 +95,9 @@
       : "Watching",
   );
   let manualRefreshing = $state(false);
-  const refreshing = $derived(manualRefreshing || (app.snapshot?.bg_loading?.gh_status ?? false));
+  const refreshing = $derived(
+    manualRefreshing || prResource.statusFetching(pageView.current?.local_branch ?? pageView.current?.branch),
+  );
 
   const checkStats = $derived(countChecks(github?.checks ?? []));
 
@@ -126,12 +133,12 @@
   }
 
   async function onOpenPr() {
-    if (effectiveGithubUrl) await app.cmd("open_url_in_browser", { url: effectiveGithubUrl });
+    if (effectiveGithubUrl) await openExternalUrl(effectiveGithubUrl);
   }
 
-  const activeProject = $derived(app.snapshot?.projects?.find((p) => p.is_active) ?? null);
+  const activeProject = $derived(projectsResource.projects.find((p) => p.is_active) ?? null);
   const effectivePrNumber = $derived(
-    pr_number ?? resolveActivePrNumber(app.snapshot),
+    pr_number ?? resolveActivePrNumber(pageView.current),
   );
   const isSaved = $derived(
     effectivePrNumber !== null &&
@@ -142,16 +149,9 @@
     if (!activeProject || effectivePrNumber === null) return;
     const title = github?.title ?? pr?.title ?? "";
     if (isSaved) {
-      void app.cmd("unsave_pr", {
-        projectId: activeProject.id,
-        prNumber: effectivePrNumber,
-      });
+      void projectsResource.unsavePr(activeProject.id, effectivePrNumber);
     } else {
-      void app.cmd("save_pr", {
-        projectId: activeProject.id,
-        prNumber: effectivePrNumber,
-        title,
-      });
+      void projectsResource.savePr(activeProject.id, effectivePrNumber, title);
     }
   }
 
@@ -166,7 +166,7 @@
   let stackMenuPos = $state({ top: 0, left: 0 });
   let stackFetching = $state(false);
 
-  const stack = $derived(app.snapshot?.stack ?? null);
+  const stack = $derived(pageView.current?.stack ?? null);
   const stackControlVisible = $derived(
     shouldShowStackControl(stack) || stackFetching || stackOpen,
   );
@@ -188,7 +188,7 @@
       await app.cmd("refresh_stack");
     } finally {
       stackFetching = false;
-      const result = app.snapshot?.stack;
+      const result = pageView.current?.stack;
       if (result?.unavailable && !result.retryable) stackOpen = false;
     }
   }
@@ -217,7 +217,7 @@
     const prNumber = selectablePrNumber(row);
     if (prNumber === null) return;
     // A remote PR tab has no local project; open the layer the same remote way.
-    const tab = app.snapshot?.tabs.find((t) => t.is_active);
+    const tab = tabsResource.activeTab;
     const [owner, repo] = tab?.kind === "remote_pr" ? (tab.remote ?? "").split("/") : [];
     if (owner && repo) {
       stackOpen = false;
@@ -575,7 +575,7 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-success"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           <span class="text-fg-2 text-[12px]">Checks successful</span>
           {#if github_url}
-            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => app.cmd("open_url_in_browser", { url: github_url })} aria-label="View checks on GitHub">
+            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => openExternalUrl(github_url)} aria-label="View checks on GitHub">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           {/if}
@@ -585,7 +585,7 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-warning"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
           <span class="text-fg-2 text-[12px]">Checks pending</span>
           {#if github_url}
-            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => app.cmd("open_url_in_browser", { url: github_url })} aria-label="View checks on GitHub">
+            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => openExternalUrl(github_url)} aria-label="View checks on GitHub">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           {/if}
@@ -595,7 +595,7 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-error"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>
           <span class="text-fg-2 text-[12px]">Checks failing</span>
           {#if github_url}
-            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => app.cmd("open_url_in_browser", { url: github_url })} aria-label="View checks on GitHub">
+            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => openExternalUrl(github_url)} aria-label="View checks on GitHub">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           {/if}

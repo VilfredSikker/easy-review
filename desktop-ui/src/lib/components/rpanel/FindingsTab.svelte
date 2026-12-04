@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
-  import type { AiSnapshot, Confidence, FlatFinding } from "$lib/types";
+  import { revealErFolder } from "$lib/tabCommands";
+  import { readReviewJson } from "$lib/stores/annotationReads";
+  import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import { confidenceGlyph } from "$lib/diffAnnotations";
@@ -35,7 +38,7 @@
   import ReviewFlowStrip from "./ReviewFlowStrip.svelte";
 
   interface Props {
-    ai: AiSnapshot | null;
+    ai: Ai | null;
     currentFile: string | null;
   }
 
@@ -103,10 +106,10 @@
       app.showToast("error", e instanceof Error ? e.message : String(e));
     }
   }
-  const flowActive = $derived(app.snapshot?.review_flow != null);
+  const flowActive = $derived(pageView.current?.review_flow != null);
 
-  const reviewScope = $derived(reviewScopeFromMode(app.snapshot?.mode));
-  const activeTab = $derived(app.snapshot?.tabs.find((tab) => tab.is_active));
+  const reviewScope = $derived(reviewScopeFromMode(pageView.current?.mode));
+  const activeTab = $derived(tabsResource.activeTab ?? undefined);
   const hasExpertFindings = $derived((ai?.findings ?? []).some((f) => f.expert_label != null));
   const canValidateGeneralReview = $derived(
     !!ai?.has_review_json && !!reviewScope && !!activeTab && activeTab.kind !== "remote_pr",
@@ -130,7 +133,7 @@
 
   async function copyFindingsJson() {
     try {
-      const raw = await invoke<string>("read_review_json", { revisionId: null });
+      const raw = await readReviewJson();
       const review = JSON.parse(raw) as {
         diff_hash?: string;
         diff_scope?: string;
@@ -150,7 +153,7 @@
       app.showToast("success", `Copied ${count} findings as JSON`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      app.showToast("error", msg.includes("review.json") ? "No review.json found" : msg);
+      app.showToast("error", msg.includes("No review") ? "No review found" : msg);
     }
   }
 
@@ -386,8 +389,8 @@
   <PanelActions
     actions={[
       { glyph: "✓", label: "Validate findings", title: validateHint, disabled: !canValidate, run: validate },
-      { glyph: "⧉", label: "Copy findings JSON", title: "Copy findings from review.json for an agent prompt", disabled: view.openCount === 0, run: copyFindingsJson },
-      { glyph: "▢", label: "Reveal review files", title: "Open the review files folder", run: () => void invoke("reveal_er_folder").catch(() => {}) },
+      { glyph: "⧉", label: "Copy findings JSON", title: "Copy the projected findings for an agent prompt", disabled: view.openCount === 0, run: copyFindingsJson },
+      { glyph: "▢", label: "Reveal review files", title: "Open the review files folder", run: () => void revealErFolder().catch(() => {}) },
       { glyph: "×", label: "Clear review", title: "Delete this view's review: its findings and summary", run: () => void clearReview() },
     ]}
   />

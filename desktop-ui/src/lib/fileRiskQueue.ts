@@ -1,5 +1,5 @@
-import type { FileRiskSnapshot, FileSnapshot, MatchedRiskRule, RiskTier } from "$lib/types";
-import { riskRows } from "$lib/components/rpanel/risksPanel";
+import type { FileRiskView, FileView, MatchedRiskRule, RiskTier } from "$lib/pageTypes";
+import { riskRows } from "$lib/risksPanel";
 
 /**
  * How the risk queue is ordered. Every signal here is available with no AI.
@@ -26,7 +26,7 @@ export type RiskQueueRow = {
   deletions: number;
   churn: number;
   reviewed: boolean;
-  status: FileSnapshot["status"];
+  status: FileView["status"];
   findingCount: number;
   commentCount: number;
 };
@@ -35,7 +35,7 @@ const TIER_ORDER: Record<RiskTier, number> = { high: 0, med: 1, low: 2, ai: 3 };
 
 /// Structural changes first: a file that appeared, moved or went away is where
 /// a reviewer's assumptions are most likely to be stale.
-const STATUS_ORDER: Record<FileSnapshot["status"], number> = {
+const STATUS_ORDER: Record<FileView["status"], number> = {
   added: 0,
   deleted: 1,
   renamed: 2,
@@ -54,14 +54,14 @@ const STATUS_ORDER: Record<FileSnapshot["status"], number> = {
  * because the diff moved on.
  */
 export function riskQueueRows(
-  risks: FileRiskSnapshot[],
-  files: FileSnapshot[],
+  risks: FileRiskView[],
+  files: FileView[],
   sort: RiskQueueSort,
 ): RiskQueueRow[] {
   const byPath = new Map(files.map((file) => [file.path, file]));
   const rows: RiskQueueRow[] = riskRows(files, risks).map((r) => {
     // riskRows yields exactly one row per input file.
-    const file = byPath.get(r.path) as FileSnapshot;
+    const file = byPath.get(r.path) as FileView;
     return {
       path: file.path,
       shown: r.shown,

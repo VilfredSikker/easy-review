@@ -1,9 +1,12 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { openSource as openFile, selectedSource } from "$lib/tabCommands";
+  import { devHeightProbeOn } from "$lib/dev/heightProbe";
   import { app, type DiffViewMode } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import { diffResource, loadHashedHunks } from "$lib/stores/diffResource.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
-  import { tabSnapshotCacheKey } from "$lib/tabSnapshotCache";
   import { diffSel } from "$lib/stores/diffSelection.svelte";
   import { diffScroll } from "$lib/stores/diffScroll.svelte";
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
@@ -84,7 +87,7 @@
   import { syntaxThemeById } from "$lib/syntaxThemes";
   import { profileLog, profileLogRateLimited } from "$lib/profileLog";
   import { buildTree, flattenForNav } from "$lib/treeFromPaths";
-  import type { AppSnapshot, FileSnapshot, LineSnapshot } from "$lib/types";
+  import type { PageView, FileView, Line } from "$lib/pageTypes";
   import { diffGutterPx, maxLineNumber } from "$lib/splitDiffLayout";
   import DiffToolbar from "./DiffToolbar.svelte";
   import {
@@ -139,13 +142,6 @@
     return true;
   }
 
-  function evictSpanKeysForPath(filePath: string): void {
-    const prefix = `${filePath}::`;
-    for (const key of _spansAppliedKeys) {
-      if (key.startsWith(prefix)) _spansAppliedKeys.delete(key);
-    }
-  }
-
   function syntaxHighlightingEnabled(): boolean {
     return true;
   }
@@ -155,20 +151,20 @@
   }
   const { viewModeOverride = null }: Props = $props();
 
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
   $effect(() => { diffPreview.sync(snapshot); });
   $effect(() => { imagePreview.sync(snapshot); });
   // Order files to match the tree (folders-first, alphabetical, single-child
   // folder chains collapsed). Reuses the memoized buildTree + flattenForNav
   // already used by keyboard nav (`j`/`k`), so tree and diff render in lockstep.
-  const orderedFiles = $derived.by<FileSnapshot[]>(() => {
+  const orderedFiles = $derived.by<FileView[]>(() => {
     const all = snapshot?.files ?? [];
     if (all.length === 0) return [];
     const byPath = new Map(all.map((f) => [f.path, f]));
     // Tour mode: order files by the tour's pillar sequence so each pillar's
     // files are contiguous (its header is injected before the first one).
     if (snapshot?.mode === "tour" && snapshot.tour?.pillars?.length) {
-      const out: FileSnapshot[] = [];
+      const out: FileView[] = [];
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set used only while this derived builds its list
       const seen = new Set<string>();
       const pushPath = (path: string) => {
@@ -191,7 +187,7 @@
       return out;
     }
     const orderedPaths = flattenForNav(buildTree(all));
-    const out: FileSnapshot[] = [];
+    const out: FileView[] = [];
     for (const p of orderedPaths) {
       const f = byPath.get(p);
       if (f) out.push(f);
@@ -211,7 +207,7 @@
   );
   /** A tour exists for the current view context (PR vs local branch). */
   const tourAvailable = $derived(
-    (snapshot?.features?.viewTour ?? true) && (snapshot?.tour?.available ?? false),
+    sessionResource.features.viewTour && (snapshot?.tour?.available ?? false),
   );
   /** False when new changes have landed since the tour was generated. */
   const tourFresh = $derived(snapshot?.tour?.fresh ?? true);
@@ -773,7 +769,7 @@
 
   function commitColorFor(
     filePath: string,
-    line: Pick<LineSnapshot, "kind" | "old_num" | "new_num"> | null,
+    line: Pick<Line, "kind" | "old_num" | "new_num"> | null,
   ): string | null {
     if (!markActive || !line) return null;
     const f = fileByPath.get(filePath);
@@ -864,7 +860,7 @@
 
   // Ticking a file collapses it through the reviewed transition below, so no
   // explicit collapse here.
-  function toggleTourFile(file: FileSnapshot) {
+  function toggleTourFile(file: FileView) {
     void app.cmd(file.reviewed ? "unmark_reviewed" : "mark_reviewed", { path: file.path });
   }
 
@@ -925,78 +921,15 @@
    *  holds the app mutex for one call). */
   const REQUEST_FILE_BATCH = 12;
 
-  // `request_file_content` returns only the requested files' `FileSnapshot`s
-  // (not the whole `AppSnapshot`), which we merge in place. This keeps the
-  // viewport-driven lazy round-trip cheap on large diffs — a fast-scroll burst
-  // that reveals several stubs is one call, not N full-snapshot serializations.
-  /** The view a lazy request was issued from. */
-  interface LazyRequestView {
-    tabKey: string | null;
-    tab: AppSnapshot["active_tab"] | undefined;
-    mode: AppSnapshot["mode"] | undefined;
-    base: AppSnapshot["base"] | undefined;
-    branch: AppSnapshot["branch"] | undefined;
-  }
-
-  function lazyRequestView(snap: AppSnapshot | null): LazyRequestView {
-    return {
-      tabKey: snap ? tabSnapshotCacheKey(snap) : null,
-      tab: snap?.active_tab,
-      mode: snap?.mode,
-      base: snap?.base,
-      branch: snap?.branch,
-    };
-  }
-
-  function viewChangedSince(req: LazyRequestView, snap: AppSnapshot): boolean {
-    return (
-      (req.tabKey !== null && tabSnapshotCacheKey(snap) !== req.tabKey) ||
-      snap.active_tab !== req.tab ||
-      snap.mode !== req.mode ||
-      snap.base !== req.base ||
-      snap.branch !== req.branch
-    );
-  }
-
-  function mergeLazyFile(snap: AppSnapshot, newFile: FileSnapshot): void {
-    const oldFile = snap.files.find((f) => f.source_index === newFile.source_index);
-    if (!oldFile) return;
-    const prevCacheKey = oldFile.cache_key;
-    oldFile.hunks = newFile.hunks;
-    oldFile.is_lazy_stub = newFile.is_lazy_stub;
-    oldFile.compacted = newFile.compacted;
-    oldFile.additions = newFile.additions;
-    oldFile.deletions = newFile.deletions;
-    oldFile.cache_key = newFile.cache_key;
-    // Keep delta_key in sync so later differential snapshots can omit
-    // this file's hunks against the content we just received.
-    oldFile.delta_key = newFile.delta_key;
-    // Parsed but still a stub → no hunks will ever come from this file; don't
-    // ask again until the context changes.
-    if (newFile.is_lazy_stub) _deadStubs.add(`${newFile.source_index}:${newFile.path}`);
-    // Only evict highlight spans when the hunks actually changed (cache_key
-    // changed) — skipping eviction on unchanged hunks avoids a redundant flush.
-    if (prevCacheKey !== newFile.cache_key) {
-      evictSpanKeysForPath(oldFile.path);
-    }
-  }
-
   async function requestLazyFiles(sourceIndices: number[]): Promise<void> {
-    if (app.pendingTabSwitch) return;
     const fresh = sourceIndices.filter((i) => !_requestingFiles.has(i));
     if (fresh.length === 0) return;
     for (const i of fresh) _requestingFiles.add(i);
-    const reqView = lazyRequestView(app.snapshot);
     try {
-      const loaded = await invoke<FileSnapshot[]>("request_file_content", {
-        sourceIndices: fresh,
-      });
-      if (!loaded || !app.snapshot) return;
-      if (app.pendingTabSwitch) return;
-      // Drop stale responses: the view changed while the round-trip was in flight.
-      if (viewChangedSince(reqView, app.snapshot)) return;
-      for (const newFile of loaded) mergeLazyFile(app.snapshot, newFile);
-      scheduleHighlightDrain();
+      // A file's hunks are fetched by the hash its row names.
+      if (await loadHashedHunks((pageView.current?.files ?? []).filter((f) => fresh.includes(f.source_index)))) {
+        scheduleHighlightDrain();
+      }
     } finally {
       for (const i of fresh) _requestingFiles.delete(i);
     }
@@ -1037,7 +970,6 @@
   }
 
   $effect(() => {
-    if (app.pendingTabSwitch) return;
     const pending: number[] = [];
     const seen = new Set<number>();
 
@@ -1086,7 +1018,7 @@
   const _highlightCompletedKeys = new Set<string>();
   const _highlightFailedKeys = new Set<string>();
   /* eslint-enable svelte/prefer-svelte-reactivity */
-  let _lastSnapshotRef: AppSnapshot | null = null;
+  let _lastSnapshotRef: PageView | null = null;
   let _visibleFilePaths = $state(new Set<string>());
   /** Bumped when client-side syntax spans land on live hunks (invalidates virtual row lookups). */
   let _syntaxRevision = $state(0);
@@ -1129,7 +1061,7 @@
 
   /** Apply spans when they change live lines; returns true when hunks were updated. */
   function tryApplyHighlightSpans(
-    snapFile: FileSnapshot,
+    snapFile: FileView,
     hunks: HunkHighlight[],
     spanKey: string,
   ): boolean {
@@ -1205,7 +1137,7 @@
   });
 
   /** A visible file with parsed hunks to highlight, or undefined. */
-  function highlightTarget(filePath: string): FileSnapshot | undefined {
+  function highlightTarget(filePath: string): FileView | undefined {
     const file = files.find((f) => f.path === filePath);
     if (!file || file.is_lazy_stub || file.hunks.length === 0) return undefined;
     return file;
@@ -1248,7 +1180,7 @@
       const file = highlightTarget(filePath);
       if (!file) continue;
       const spanKey = highlightCache.key(file.path, file.cache_key, syntaxTheme.id);
-      const snapFile = app.snapshot?.files?.find((f) => f.path === file.path);
+      const snapFile = pageView.current?.files?.find((f) => f.path === file.path);
       if (!snapFile) continue;
       if (shouldSkipHighlightApply(snapFile, _spansAppliedKeys.has(spanKey))) {
         skippedApply += 1;
@@ -1309,8 +1241,8 @@
             highlight_ms: Math.round(performance.now() - tHighlight),
             lines: hunks.reduce((n, h) => n + h.lines.length, 0),
           });
-          if (!app.snapshot) return;
-          const live = app.snapshot.files?.find((f) => f.path === file.path);
+          if (!pageView.current) return;
+          const live = pageView.current.files?.find((f) => f.path === file.path);
           if (!live || requestCacheKey !== live.cache_key) return;
           if (!hunksHaveColor(hunks)) {
             _highlightFailedKeys.add(spanKey);
@@ -1781,7 +1713,7 @@
     return line === null ? null : { line, side: diffSel.side };
   }
 
-  function splitSideLineNum(line: LineSnapshot | null | undefined): number | null {
+  function splitSideLineNum(line: Line | null | undefined): number | null {
     return line ? (line.new_num ?? line.old_num ?? null) : null;
   }
 
@@ -1978,7 +1910,7 @@
   let devRo: ResizeObserver | null = null;
   $effect(() => {
     if (!import.meta.env.DEV || !scrollEl) return;
-    if (globalThis.localStorage?.getItem("erDevHeightProbe") !== "1") return;
+    if (!devHeightProbeOn()) return;
     void vw.start;
     void vw.end;
     devRo?.disconnect();
@@ -2076,7 +2008,7 @@
     return annotationIndex.findingMap.get(findingId) ?? null;
   }
 
-  function getHunkLines(filePath: string, hunkIdx: number): LineSnapshot[] {
+  function getHunkLines(filePath: string, hunkIdx: number): Line[] {
     return files.find((f) => f.path === filePath)?.hunks[hunkIdx]?.lines ?? [];
   }
 </script>
@@ -2133,7 +2065,7 @@
         <button type="button"
           class="px-2 py-1 text-xs text-fg-3 hover:bg-hover rounded"
           onclick={async () => {
-            const res = await invoke<{ kind: string; target: string }>("open_source");
+            const res = await openFile("open_source", selectedSource(snapshot));
             if (res.kind === "needs_checkout") app.showToast("info", "Create editable worktree to open locally");
           }}
         >
@@ -2189,9 +2121,9 @@
   >
     {#if !snapshot}
       <div class="flex items-center justify-center h-full text-muted">Loading…</div>
-    {:else if files.length === 0 && snapshot.bg_loading?.tab_diff}
-      <!-- First diff load of a stub tab runs on a background thread — show a
-           loading state instead of flashing "No changes". -->
+    {:else if files.length === 0 && diffResource.held() === null}
+      <!-- Until the tab's diff(tab) arrives, show a loading state instead of
+           flashing "No changes". -->
       <div class="flex items-center justify-center h-full text-muted text-sm gap-2">
         <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent animate-pulse"></span>
         Loading diff…
@@ -2280,14 +2212,14 @@
             {:else if row.type === "document-preview"}
               {@const file = files.find((f) => f.path === row.filePath)}
               <div data-row-identity={row.identity} data-row-idx={rowIdx}>
-                {#if snapshot && file && !app.pendingTabSwitch}
+                {#if snapshot && file}
                   <DocumentPreviewRow {snapshot} {file} />
                 {/if}
               </div>
             {:else if row.type === "image-preview"}
               {@const file = files.find((f) => f.path === row.filePath)}
               <div data-row-identity={row.identity} data-row-idx={rowIdx} style="min-height:{row.height}px">
-                {#if snapshot && file && !app.pendingTabSwitch}
+                {#if snapshot && file}
                   <ImagePreviewRow {snapshot} {file} height={row.height} />
                 {/if}
               </div>

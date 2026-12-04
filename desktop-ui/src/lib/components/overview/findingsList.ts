@@ -1,4 +1,4 @@
-import type { AiSnapshot, Confidence, FlatFinding, ThreadSnapshot } from "$lib/types";
+import type { Ai, Confidence, FlatFinding, ThreadView } from "$lib/pageTypes";
 import { findingAgentLabels } from "$lib/aiReviewAgents";
 import { mergeFindingReplies } from "$lib/findingReplies";
 import { findingsPanelView, type FindingsPanelView } from "$lib/components/rpanel/findingsPanel";
@@ -17,7 +17,7 @@ export interface OverviewFindingsView extends FindingsPanelView {
  * filter here: the Overview is the summary, the right panel is the filter.
  */
 export function overviewFindingsView(
-  ai: Pick<AiSnapshot, "findings" | "resolved_findings"> | null,
+  ai: Pick<Ai, "findings" | "resolved_findings"> | null,
   minTrust: Confidence,
 ): OverviewFindingsView {
   const open = ai?.findings ?? [];
@@ -60,7 +60,7 @@ export function canPromote(
  * the same body the inline card's Promote opens with so both entry points
  * post the same thing.
  */
-export function promoteBody(finding: FlatFinding, thread: ThreadSnapshot | null): string {
+export function promoteBody(finding: FlatFinding, thread: ThreadView | null): string {
   const parts = [finding.message_markdown ? `${finding.title}\n\n${finding.message_markdown}` : finding.title];
   for (const r of mergeFindingReplies(finding, thread)) {
     if (r.body_markdown === "…thinking") continue;

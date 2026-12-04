@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadSnapshot } from "$lib/types";
+  import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { navigateToThread } from "$lib/dom";
   import { rightRail } from "$lib/stores/rightRail.svelte";
@@ -26,8 +26,8 @@
     displayName?: string;
     reviews?: readonly GhReviewSummary[];
     comments?: readonly GhCommentSummary[];
-    threads?: readonly ThreadSnapshot[] | null;
-    onJump?: (entry: ReviewerEntry, thread: ThreadSnapshot | null) => void;
+    threads?: readonly ThreadView[] | null;
+    onJump?: (entry: ReviewerEntry, thread: ThreadView | null) => void;
     onShowInPanel?: (reviewer: GhReviewerSummary) => void;
   }
 
@@ -72,7 +72,7 @@
     open = true;
   }
 
-  function threadFor(entry: ReviewerEntry): ThreadSnapshot | null {
+  function threadFor(entry: ReviewerEntry): ThreadView | null {
     return entry.threadId ? (threads ?? []).find((t) => t.id === entry.threadId) ?? null : null;
   }
 

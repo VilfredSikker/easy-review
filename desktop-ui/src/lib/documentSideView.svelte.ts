@@ -3,11 +3,11 @@ import type { CrossFileModel } from "./diffRenderModel";
 import { documentBlocks, type DocumentBlock } from "./documentPreview";
 import { sideBlockSpans, type SideBlockSpan } from "./documentSideLayout";
 import { diffPreview } from "./stores/diffPreview.svelte";
-import type { AppSnapshot, FileSnapshot } from "./types";
+import type { PageView, FileView } from "./pageTypes";
 
 interface SideViewSource {
-  snapshot: AppSnapshot | null;
-  files: FileSnapshot[];
+  snapshot: PageView | null;
+  files: FileView[];
   model: CrossFileModel;
   sidePaths: ReadonlySet<string>;
 }
@@ -53,7 +53,7 @@ export class DocumentSideView {
     });
   }
 
-  private blocksFor(file: FileSnapshot): DocumentBlock[] | null {
+  private blocksFor(file: FileView): DocumentBlock[] | null {
     const key = file.preview_key;
     if (!key) return null;
     const state = diffPreview.state(key);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot, ArenaRunSummary } from "$lib/types/arena";
+  import type { ArenaRunView, ArenaRunSummary } from "$lib/types/arena";
   import {
     endedRunNotice,
     importableFindings,
@@ -27,7 +27,7 @@
 
   interface Props {
     open: boolean;
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     layoutMode?: ArenaLayoutMode;
     onClose: () => void;
     onLayoutMode?: (mode: ArenaLayoutMode) => void;

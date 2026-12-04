@@ -1,26 +1,40 @@
-pub mod arena_commands;
-pub mod auto_triage;
+/// The desktop's side of the app owner, which lives in er-service: the
+/// startup steps that read `DesktopState`, and the tests of that wiring.
+pub mod app_owner {
+    pub mod startup;
+    #[cfg(test)]
+    mod tests {
+        mod wiring;
+    }
+}
+pub mod arena_service;
 pub mod browser_proxy;
 pub mod browser_webview;
-pub mod commands;
-pub mod config_commands;
+pub mod comment_tick;
 pub mod dev_log;
+pub mod direct;
 pub mod export;
+pub mod flow_service;
 pub mod frame_script;
-pub mod gh_pr_actions;
-pub mod gh_status_cache;
 pub mod github_image;
-pub mod inbox;
+pub mod line_commits_cache;
 pub mod main_webview_policy;
 pub mod native_notify;
-mod persist;
-pub mod pr_cache;
-pub mod pr_open_cache;
+pub mod os_launch;
 pub mod profile_log;
-pub mod projects;
-pub mod remote_pr_open_cache;
-pub mod snapshot;
+pub mod resources;
+pub mod revision_watcher;
+pub mod runs;
+pub mod service;
+pub mod state;
+pub mod status_loop;
+pub mod store_registry;
 pub mod tabs;
+pub mod task_hooks;
 pub mod terminal;
-pub mod triage_update;
+pub mod view_state;
+pub mod watcher;
 pub mod window_placement;
+
+#[cfg(test)]
+mod tests;

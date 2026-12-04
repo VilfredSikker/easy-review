@@ -9,7 +9,7 @@
     reviewerProgress,
     runOrdinals,
   } from "$lib/arena/arenaView";
-  import type { ArenaProgressState, ArenaRunSnapshot, Reviewer } from "$lib/types/arena";
+  import type { ArenaProgressState, ArenaRunView, Reviewer } from "$lib/types/arena";
 
   interface Props {
     open: boolean;
@@ -17,7 +17,7 @@
     config: ArenaStartConfig | null;
     liveRuns?: LiveRunEntry[];
     liveRunStates?: Record<string, LiveRunState>;
-    snapshot: ArenaRunSnapshot | null;
+    snapshot: ArenaRunView | null;
     progress: ArenaProgressState | null;
     startedAt: number | null;
     onMinimize: () => void;

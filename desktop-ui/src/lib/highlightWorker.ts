@@ -1,7 +1,7 @@
 import { createBundledHighlighter } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import type { HighlighterGeneric, ThemeInput } from "shiki";
-import type { SpanSnapshot } from "./types";
+import type { SpanView } from "./pageTypes";
 
 const DEFAULT_THEME = "one-dark-pro";
 
@@ -66,7 +66,7 @@ export type HighlightWorkerRequest =
 
 export type HighlightWorkerResponse =
   | { kind: "init"; id: number }
-  | { kind: "highlight"; id: number; spans: SpanSnapshot[][] };
+  | { kind: "highlight"; id: number; spans: SpanView[][] };
 
 let highlighter: WorkerHighlighter | null = null;
 const loadedThemes = new Set<string>();
@@ -140,7 +140,7 @@ function tokenizeLinesStateless(
   lines: string[],
   lang: BundledLangId,
   themeName: string,
-): SpanSnapshot[][] {
+): SpanView[][] {
   return lines.map((line) => {
     if (line.length === 0) return [];
     const { tokens } = hl.codeToTokens(line, {
@@ -175,7 +175,7 @@ self.onmessage = (event: MessageEvent<HighlightWorkerRequest>) => {
 
       const { id, lang, themeName, themeJson, lines } = msg;
       if (!lang || lines.length === 0) {
-        const empty = lines.map(() => [] as SpanSnapshot[]);
+        const empty = lines.map(() => [] as SpanView[]);
         self.postMessage({ kind: "highlight", id, spans: empty } satisfies HighlightWorkerResponse);
         return;
       }
@@ -184,7 +184,7 @@ self.onmessage = (event: MessageEvent<HighlightWorkerRequest>) => {
       const resolvedTheme = await ensureTheme(hl, themeName, themeJson);
       const langReady = await ensureLang(hl, lang);
       if (!langReady || !loadedLangs.has(lang as BundledLangId)) {
-        const empty = lines.map(() => [] as SpanSnapshot[]);
+        const empty = lines.map(() => [] as SpanView[]);
         self.postMessage({ kind: "highlight", id, spans: empty } satisfies HighlightWorkerResponse);
         return;
       }
@@ -196,7 +196,7 @@ self.onmessage = (event: MessageEvent<HighlightWorkerRequest>) => {
       if (msg.kind === "init") {
         self.postMessage({ kind: "init", id: msg.id } satisfies HighlightWorkerResponse);
       } else {
-        const empty = msg.lines.map(() => [] as SpanSnapshot[]);
+        const empty = msg.lines.map(() => [] as SpanView[]);
         self.postMessage({
           kind: "highlight",
           id: msg.id,

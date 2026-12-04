@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AiProviderInfo, ConfigHubField, ProjectSnapshot } from "$lib/types";
+import type { AiProviderInfo, ConfigHubField, ProjectView } from "$lib/pageTypes";
 import type { RiskRuleRow } from "./riskRules";
 import { AI_ROWS, GENERAL_ROWS, PROJECT_ROWS, buildSearchIndex, tabMatchCounts, type SearchInputs } from "./settingsSearch";
 
@@ -57,8 +57,8 @@ const provider = {
   models: [{ id: "m", label: "M", is_selected: true }],
 } as unknown as AiProviderInfo;
 
-const project = (over: Partial<ProjectSnapshot>): ProjectSnapshot =>
-  ({ id: "x", name: "easy-review", root_path: "/r", remote: null, is_active: true, ...over }) as ProjectSnapshot;
+const project = (over: Partial<ProjectView>): ProjectView =>
+  ({ id: "x", name: "easy-review", root_path: "/r", remote: null, is_active: true, ...over }) as ProjectView;
 
 const rule = {
   source: "user",
@@ -108,8 +108,10 @@ describe("settings search index", () => {
     expect(counts("ignore in ai reviews", { project: project({}) }).projects).toBe(0);
     expect(counts("size limit", { project: project({}) }).projects).toBe(0);
     expect(counts("size limit", { project: project({ remote: "o/r" }) }).projects).toBe(1);
+    // The retired auto-triage controls are no longer rows on any project.
+    expect(counts("auto-triage", { project: project({ remote: "o/r" }) }).projects).toBe(0);
     expect(counts("run triage", { project: project({ remote: "o/r" }) }).projects).toBe(0);
-    expect(counts("run triage", { project: project({ remote: "o/r", auto_triage: true }) }).projects).toBe(1);
+    expect(counts("include my own prs", { project: project({ remote: "o/r" }) }).projects).toBe(0);
     expect(counts("*.lock", { project: project({ review_ignore_globs: ["*.lock"] }) }).projects).toBe(1);
   });
 

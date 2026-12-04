@@ -76,7 +76,7 @@ Options, cheapest first:
 
 ### 4. Storage and sync (medium)
 
-Managed storage root is `$ER_STORAGE_ROOT`, or the platform app-data directory plus `easy-review`. A PR's artifacts live in `<storage_root>/repos/<owner-repo>/prs/pr-<N>/`; the repo `.er/` is debug-only (`ER_REPO_LOCAL=1`), and the one-time migration out of it never ran (ADR 0003).
+Managed storage root is `$ER_STORAGE_ROOT` as given, or the platform app-data directory plus `easy-review/v1`. A PR's artifacts live in `<storage_root>/repos/<owner-repo>-<8 hex>/prs/pr-<N>/` (take the folder from `pr_resolve`'s `bucket_path`); nothing is read from a repo `.er/` (ADR 0003).
 
 Mobile needs:
 
@@ -108,7 +108,7 @@ Mobile has no always-on process:
 - Commit composer, staging, watch mode, export-to-agent
 - Multi-worktree tabs, tracked branches, local-agent inbox
 
-Worth keeping if the API supports it: submit review (approve / comment) and push comments.
+Worth keeping if the API supports it: submit a review decision (approve / comment) and post comments as they are created.
 
 ---
 

@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/er-engine", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-crap", "crates/er-lint-gate"]
+members = ["crates/er-agent", "crates/er-core", "crates/er-engine", "crates/er-service", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-crap", "crates/er-lint-gate", "crates/er-git", "crates/er-github", "crates/er-store", "crates/er-protocol"]
 
 [workspace.package]
 version = "0.6.5"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.98"
 license = "MIT"
 repository = "https://github.com/VilfredSikker/easy-review"
 
@@ -13,6 +13,7 @@ repository = "https://github.com/VilfredSikker/easy-review"
 # shared deps — pin once, reuse across crates
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+schemars = "1"
 anyhow = "1"
 sha2 = "0.10"
 sha1 = "0.10"
@@ -21,6 +22,10 @@ toml = "1"
 dirs = "6"
 notify = "8"
 notify-debouncer-mini = "0.7"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Exact: the TypeScript it generates is committed, so an update is a
+# deliberate `just protocol-gen`, never a side effect of `cargo update`.
+ts-rs = "=12.0.1"
 
 # Lint is a gate, in two tiers (docs/adr/0038-lint-is-a-ratcheted-gate.md).
 # `just clippy` runs it through er-lint-gate, which fails on any diagnostic
@@ -108,6 +113,78 @@ budgeted = [
 # An inherent impl is flagged when its methods fall into more than max-groups
 # groups that never use each other, each spanning min-group-lines or more.
 impl-cohesion = { max-groups = 1, min-group-lines = 40 }
+
+# Direct `std::fs` access in these files is an error: they read and write
+# through `er_store::ArtifactStore`. The list only grows as modules migrate.
+# A file off the list may still write directly on purpose: the store owns only
+# the sidecars it keeps, and other files are not its to write.
+sidecar-fs-deny = [
+  "crates/er-engine/src/ai/annotation_store.rs",
+  "crates/er-engine/src/ai/arbiter.rs",
+  "crates/er-engine/src/ai/promote.rs",
+  "crates/er-engine/src/ai/checklist_store.rs",
+  "crates/er-engine/src/ai/loader.rs",
+  "crates/er-engine/src/ai/diagrams.rs",
+  "crates/er-engine/src/ai/triage.rs",
+  "crates/er-engine/src/ai/professor.rs",
+  "crates/er-engine/src/ai/experts.rs",
+  "crates/er-engine/src/ai/finding_cleanup.rs",
+  "crates/er-engine/src/ai/finding_responses.rs",
+  "crates/er-engine/src/ai/scoped_overlay.rs",
+  "crates/er-engine/src/ai/validation.rs",
+  "crates/er-engine/src/ai/workflow_record.rs",
+  "crates/er-engine/src/ai/panel_run.rs",
+  "crates/er-engine/src/ai/review_cleanup.rs",
+  "crates/er-engine/src/ai/annotation_cleanup.rs",
+  "crates/er-engine/src/sidecar_upload.rs",
+  "crates/er-service/src/headless/diagram_upload.rs",
+  "crates/er-engine/src/arena/seeded.rs",
+  "crates/er-engine/src/projects_pins.rs",
+  "crates/er-engine/src/release_update.rs",
+  "crates/er-service/src/ui_annotations.rs",
+  "crates/er-service/src/app_records/projects.rs",
+  "crates/er-service/src/app_records/inbox.rs",
+  "crates/er-service/src/app_records/pr_cache.rs",
+  "crates/er-service/src/app_records/gh_status_cache.rs",
+  "crates/er-service/src/finding_writes.rs",
+  "crates/er-desktop/src/tabs.rs",
+  "crates/er-git/src/snapshot.rs",
+]
+
+# A hand-built GitHub comment intent is an error outside these files; every
+# other module goes through `ai::promote`. The list is shrink-only: an entry
+# with no findings fails as stale.
+comment-boundary = { allow = [
+  "crates/er-engine/src/github_post_session.rs",
+  "crates/er-engine/src/github_post.rs",
+  "crates/er-github/src/review.rs",
+] }
+
+# A program spawn outside the agent runtime: every `Command::new` in a crate's
+# `src/` is an error unless its file is on one of these lists. OS handoffs are
+# whole files, one per crate, at exactly crates/<crate>/src/os_launch.rs; the
+# list is permanent and is not shrink-checked. There is no allow list: an
+# agent spawn outside er-agent is an error.
+agent-spawn-os-launch = [
+  "crates/er-engine/src/os_launch.rs",
+  "crates/er-desktop/src/os_launch.rs",
+  "crates/er-tui/src/os_launch.rs",
+]
+
+# `Command::new("git")` outside the crate that owns git: call the Git trait.
+# There is no allow-list; every spawn outside the home crate is an error.
+[workspace.metadata.lint-gate.spawn.git]
+home = "crates/er-git"
+
+# `Command::new("gh")` outside the crate that owns GitHub: call the GitHub trait.
+[workspace.metadata.lint-gate.spawn.gh]
+home = "crates/er-github"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = 3
