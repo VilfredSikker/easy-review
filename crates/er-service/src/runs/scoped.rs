@@ -4,7 +4,9 @@
 
 use er_protocol::ErError;
 
-use super::{admit, review_inputs, review_raw, review_scope, spawn_reviewer, target, RunTab};
+use super::{
+    admit, bucket_dir, review_inputs, review_raw, review_scope, spawn_reviewer, target, RunTab,
+};
 use crate::tasks::refused;
 
 /// A scoped review request with at least one reviewer. A front end builds
@@ -49,7 +51,7 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     let scope = review_scope(content, &scope)?;
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    std::fs::create_dir_all(&er_dir)
+    bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
     let raw = review_raw(&run.hooks.ports, content, &scope)?;
     if raw.trim().is_empty() {
@@ -107,18 +109,17 @@ fn scoped_diff(
     let mut scope_paths = paths;
     scope_paths.sort();
     scope_paths.dedup();
-    let er_path = std::path::Path::new(er_dir);
     let diff_body = if scoped_files {
         let filtered = er_engine::git::filter_raw_diff_by_paths(&raw, &scope_paths);
         if filtered.trim().is_empty() {
             return Err("No diff for selected files".to_string());
         }
         let manifest = scope_paths.join("\n");
-        std::fs::write(er_path.join("review-files.txt"), format!("{manifest}\n"))
+        super::write_bucket_scratch(er_dir, "review-files.txt", &format!("{manifest}\n"))
             .map_err(|e| format!("Failed to write review-files.txt: {e}"))?;
         // The agent writes only its lens's overlay; the host stamps the
         // scope and the base identity on exit.
-        std::fs::create_dir_all(er_path.join("scoped/experts"))
+        bucket_dir(er_dir, Some(std::path::Path::new("scoped/experts")))
             .map_err(|e| format!("Failed to create scoped output directory: {e}"))?;
         filtered
     } else {
@@ -219,11 +220,22 @@ fn scope_stamps(
                 scope_paths: scope_paths.to_vec(),
                 base_diff_hash: base.0,
                 base_created_at: base.1,
-                previous_overlay: std::fs::read(er_path.join(&overlay_path)).ok(),
+                previous_overlay: previous_overlay(&store, &scope, &er_path.join(&overlay_path)),
             },
         );
     }
     stamps
+}
+
+fn previous_overlay(
+    store: &er_store::ArtifactStore,
+    scope: &er_store::Scope,
+    path: &std::path::Path,
+) -> Option<Vec<u8>> {
+    match store.read_file_below(scope, path, u64::MAX) {
+        Ok(er_store::Loaded::Found(stored)) => Some(stored.value),
+        _ => None,
+    }
 }
 
 /// The `(diff_hash, created_at)` of a lens's full file, empty when absent.

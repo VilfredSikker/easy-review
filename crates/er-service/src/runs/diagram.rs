@@ -5,7 +5,7 @@
 use er_engine::ai::prompts;
 use er_protocol::ErError;
 
-use super::{admit, filtered, launch, review_raw, target, RunTab};
+use super::{admit, bucket_dir, filtered, launch, review_raw, target, RunTab};
 use crate::tasks::{self, refused};
 
 /// A diagram request whose kind and prompt were checked. A front end builds
@@ -42,7 +42,7 @@ pub fn diagram(run: &RunTab<'_>, ask: DiagramAsk) -> Result<(), ErError> {
     let content = run.content;
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    std::fs::create_dir_all(format!("{er_dir}/diagrams"))
+    bucket_dir(&er_dir, Some(std::path::Path::new("diagrams")))
         .map_err(|e| refused(format!("Failed to create diagrams directory: {e}")))?;
     let raw = filtered(review_raw(&run.hooks.ports, content, "branch")?, content);
     if raw.trim().is_empty() {

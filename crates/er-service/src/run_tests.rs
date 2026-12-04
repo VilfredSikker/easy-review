@@ -295,6 +295,44 @@ fn a_triage_run_queues_the_triage_lens() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn a_scoped_run_writes_its_file_list_and_overlay_directory() -> anyhow::Result<()> {
+    let mut seen = (None, false);
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (_, content) = loaded(&host, repo)?;
+        let hooks = host.task_hooks();
+        let run = crate::runs::RunTab {
+            host: host.tasks(),
+            hooks: &hooks,
+            content: &content,
+        };
+        let ask = crate::runs::scoped::ScopedAsk::new(
+            "branch".to_string(),
+            vec!["src/a.rs".to_string()],
+            vec!["general".to_string()],
+            None,
+        )
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+        let ran = crate::runs::scoped::scoped(&run, ask);
+        let bucket = std::path::Path::new(&content.context.er_dir);
+        seen = (
+            std::fs::read_to_string(bucket.join("review-files.txt")).ok(),
+            bucket.join("scoped/experts").is_dir(),
+        );
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        ran.map_err(|error| anyhow::anyhow!(error.message))
+    })?;
+    assert_eq!(seen.0.as_deref(), Some("src/a.rs\n"));
+    assert!(seen.1, "no scoped/experts directory in the bucket");
+    Ok(())
+}
+
 /// Professor refuses History, and both lenses refuse a remote tab, each
 /// with its message and with no task queued.
 #[test]
