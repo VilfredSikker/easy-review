@@ -567,7 +567,7 @@ fn launch(
     let limits = er_engine::jobs::JobLimits {
         slot_cap: launch.config.ai_hub.effective_max_concurrent_reviews(),
         ceiling: launch.config.ai_hub.effective_max_concurrent_agents(),
-        retry: er_engine::jobs::RetryPolicy::none(),
+        retry: er_agent::job::RetryPolicy::none(),
     };
     let name = launch.command_name;
     let started = format!("{name} started ({})", launch.target.display_label());

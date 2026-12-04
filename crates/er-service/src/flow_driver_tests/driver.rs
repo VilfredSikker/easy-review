@@ -372,7 +372,7 @@ fn partial_finder_failure_ignores_unplanned_same_hash_expert_output() {
     flow_in(dir.path(), &config, |harness, dirs| {
         harness.start("branch").unwrap();
         let hash = harness.flow(&dirs.bucket).diff_hash.clone();
-        er_engine::test_support::write_sidecar_json_slot::<er_engine::ai::experts::ExpertReview>(
+        er_engine::test_support::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
             Path::new(&dirs.bucket),
             er_store::ExpertId::new("architecture").unwrap(),
             serde_json::json!({"version":1,"expert_id":"architecture","diff_hash":hash,"files":{}}),
@@ -865,7 +865,7 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
             run.config.reviewers[0].agent_kind.as_deref(),
             Some("general")
         );
-        assert_eq!(run.findings[0].verdict, er_engine::arena::Verdict::Kept);
+        assert_eq!(run.findings[0].verdict, er_core::arena::model::Verdict::Kept);
         assert_eq!(flow.successful_finder_providers, ["fake"]);
         assert_eq!(flow.successful_arbiter_provider.as_deref(), Some("fake"));
         assert_eq!(flow.providers_used, ["fake"]);
