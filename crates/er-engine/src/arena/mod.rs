@@ -6,20 +6,15 @@
 mod accepted_rows;
 mod agents;
 mod control;
-mod identity;
 pub(crate) mod jobs;
-mod merge;
 mod model;
 mod orchestrator;
 mod panel;
 mod progress;
 mod projections;
-mod provenance;
 mod runs;
-mod schema;
 mod seeded;
 mod storage;
-mod voting;
 
 #[cfg(test)]
 pub(crate) use jobs::ARENA_TEST_ENV_LOCK;
@@ -27,7 +22,12 @@ pub(crate) use jobs::ARENA_TEST_ENV_LOCK;
 pub use accepted_rows::{accepted_finding_rows, mark_accepted};
 pub use agents::{agent_meta, list_arena_agent_kinds, AgentMeta};
 pub use control::{ArenaRunControl, ArenaRunControls, LiveElsewhere};
-pub use identity::finding_id;
+pub use er_core::arena::identity::finding_id;
+pub use er_core::arena::provenance::{normalized_raisers_for, providers_for};
+pub use er_core::arena::schema::{
+    validate_round1_output, validate_round2_output, validate_round3_output, Round1Output,
+    Round2Output, Round3Output,
+};
 pub use jobs::fake_arena_call_count;
 pub use model::{ARENA_ARBITER_ROUND, *};
 pub use orchestrator::{
@@ -44,15 +44,10 @@ pub use projections::{
     build_arbiter_view, build_funnel, build_matrix, build_snapshot, build_snapshot_with_config,
     build_snapshot_with_panel, ArenaRunSnapshot, PanelSummary,
 };
-pub use provenance::{normalized_raisers_for, providers_for};
 pub use runs::{
     accept_findings, bucket_for_run, bucket_for_run_in, check_bucket_admission,
     hold_bucket_admission, list_summaries, override_finding, run_snapshot,
     run_snapshot_with_status,
-};
-pub use schema::{
-    validate_round1_output, validate_round2_output, validate_round3_output, Round1Output,
-    Round2Output, Round3Output,
 };
 // `seeded` is reached by `orchestrator` through `super::seeded::`, and nothing
 // outside the arena uses it, so it stays unexported rather than widening the

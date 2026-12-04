@@ -19,15 +19,17 @@ use super::orchestrator::{
     record_reviewer_failure, Round1ParallelOutcome, Round2ParallelOutcome, SupervisorCtx,
 };
 use super::progress::ProgressEvent;
-use super::schema::{validate_round1_output, validate_round2_output, Round1Output, Round2Output};
 use super::storage::{save_round_output, ArenaPaths};
-use super::voting::quorum_from_findings;
 use crate::ai::panel_run::{self, PanelReviewer, PanelRun};
 use crate::ai::prompts::{
     build_arena_round1_prompt_agent, build_arena_round2_prompt, with_reviewed_ref_note,
 };
 use crate::config::ErConfig;
 use anyhow::Result;
+use er_core::arena::schema::{
+    validate_round1_output, validate_round2_output, Round1Output, Round2Output,
+};
+use er_core::arena::voting::quorum_from_findings;
 use er_store::Artifact;
 use serde_json::Value;
 use std::collections::BTreeMap;

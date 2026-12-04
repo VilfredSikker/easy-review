@@ -726,7 +726,7 @@
   },
   "crates/er-engine/src/ai/review_cleanup.rs": {
     "comment": {
-      "count": 30
+      "count": 26
     }
   },
   "crates/er-engine/src/ai/review_flow.rs": {
@@ -2422,11 +2422,6 @@
   "desktop-ui/src/lib/commandPaletteView.ts": {
     "comment": {
       "count": 24
-    }
-  },
-  "desktop-ui/src/lib/commentAutoPull.ts": {
-    "comment": {
-      "count": 8
     }
   },
   "desktop-ui/src/lib/commentVisibility.test.ts": {
