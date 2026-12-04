@@ -865,7 +865,10 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
             run.config.reviewers[0].agent_kind.as_deref(),
             Some("general")
         );
-        assert_eq!(run.findings[0].verdict, er_core::arena::model::Verdict::Kept);
+        assert_eq!(
+            run.findings[0].verdict,
+            er_core::arena::model::Verdict::Kept
+        );
         assert_eq!(flow.successful_finder_providers, ["fake"]);
         assert_eq!(flow.successful_arbiter_provider.as_deref(), Some("fake"));
         assert_eq!(flow.providers_used, ["fake"]);
