@@ -27,7 +27,7 @@ pub(crate) fn fetch_github_status(
         let b = s.spawn(|| er_github::gh_pr_status_remote(owner, repo, number));
         let c = s.spawn(|| er_github::gh_pr_checks_remote(owner, repo, number).unwrap_or_default());
         // Cached per repo, so this is usually no subprocess at all.
-        let r = s.spawn(|| er_engine::gh_pr_actions::cached_repo_merge_settings(owner, repo));
+        let r = s.spawn(|| er_github::actions::cached_repo_merge_settings(owner, repo));
         (
             b.join().ok(),
             c.join().unwrap_or_default(),
@@ -132,7 +132,7 @@ fn head_branch_exists_after_close(
     owner: &str,
     repo: &str,
     overview: &er_github::PrOverviewFull,
-    repo_merge: Option<&er_engine::gh_pr_actions::RepoMergeSettings>,
+    repo_merge: Option<&er_github::actions::RepoMergeSettings>,
 ) -> Option<bool> {
     if overview.state == "OPEN" || overview.head_ref_name.is_empty() || overview.is_cross_repository
     {
@@ -141,7 +141,7 @@ fn head_branch_exists_after_close(
     // GitHub deletes the branch a moment after the merge on such repos.
     let deleting_itself =
         overview.state == "MERGED" && repo_merge.is_some_and(|s| s.delete_branch_on_merge);
-    er_engine::gh_pr_actions::cached_remote_branch_exists(
+    er_github::actions::cached_remote_branch_exists(
         owner,
         repo,
         &overview.head_ref_name,
@@ -158,7 +158,7 @@ fn merge_queue_status(
     number: u64,
     overview: &er_github::PrOverviewFull,
 ) -> (bool, bool) {
-    use er_engine::gh_pr_actions::{cached_base_has_merge_queue, gh_pr_in_merge_queue};
+    use er_github::actions::{cached_base_has_merge_queue, gh_pr_in_merge_queue};
     let has_queue = overview.state == "OPEN"
         && cached_base_has_merge_queue(owner, repo, &overview.base_ref_name) == Some(true);
     let queued = has_queue && gh_pr_in_merge_queue(owner, repo, number).unwrap_or(false);
@@ -177,7 +177,7 @@ fn can_bypass_rules(
     overview.state == "OPEN"
         && !base_has_merge_queue
         && overview.merge_state_status.as_deref() == Some("BLOCKED")
-        && er_engine::gh_pr_actions::cached_viewer_can_bypass(
+        && er_github::actions::cached_viewer_can_bypass(
             owner,
             repo,
             &overview.base_ref_name,

@@ -274,7 +274,7 @@ fn run_branch_triage_once(
         repo_root,
         (!remote.is_empty()).then_some(remote),
     );
-    let branch_slug = er_engine::storage::slug_branch(branch);
+    let branch_slug = er_core::slug::slug_branch(branch);
     let er_dir =
         er_engine::storage::resolve_managed_root_for_view_bucket(&slug, &branch_slug, "branch")
             .er_dir();

@@ -210,8 +210,8 @@ pub struct RepoMergeRecord {
     pub viewer_permission: Option<String>,
 }
 
-impl From<er_engine::gh_pr_actions::RepoMergeSettings> for RepoMergeRecord {
-    fn from(s: er_engine::gh_pr_actions::RepoMergeSettings) -> Self {
+impl From<er_github::actions::RepoMergeSettings> for RepoMergeRecord {
+    fn from(s: er_github::actions::RepoMergeSettings) -> Self {
         Self {
             merge_commit_allowed: s.merge_commit_allowed,
             squash_merge_allowed: s.squash_merge_allowed,

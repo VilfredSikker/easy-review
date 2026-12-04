@@ -119,7 +119,7 @@ pub mod dir_browse {
 }
 
 pub mod filter {
-    pub use er_engine::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
+    pub use er_core::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
 }
 
 pub mod first_launch {
@@ -269,7 +269,7 @@ pub mod view_file {
 }
 
 pub mod visible_files {
-    pub use er_engine::visible_files::{filtered_reviewed_count, FileListView};
+    pub use er_core::visible_files::{filtered_reviewed_count, FileListView};
 }
 
 #[cfg(feature = "watch")]
