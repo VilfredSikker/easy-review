@@ -49,6 +49,16 @@
       "count": 2
     }
   },
+  "crates/er-core/src/file_kinds.rs": {
+    "comment": {
+      "count": 12
+    }
+  },
+  "crates/er-core/src/filter.rs": {
+    "comment": {
+      "count": 119
+    }
+  },
   "crates/er-core/src/panel.rs": {
     "comment": {
       "count": 8
@@ -72,6 +82,11 @@
   "crates/er-core/src/validation.rs": {
     "comment": {
       "count": 5
+    }
+  },
+  "crates/er-core/src/visible_files.rs": {
+    "comment": {
+      "count": 13
     }
   },
   "crates/er-crap/src/cli.rs": {
@@ -841,7 +856,7 @@
   },
   "crates/er-engine/src/config/file_kinds.rs": {
     "comment": {
-      "count": 29
+      "count": 17
     }
   },
   "crates/er-engine/src/config/flow_models.rs": {
@@ -927,11 +942,6 @@
   "crates/er-engine/src/file_rows.rs": {
     "comment": {
       "count": 10
-    }
-  },
-  "crates/er-engine/src/filter.rs": {
-    "comment": {
-      "count": 119
     }
   },
   "crates/er-engine/src/first_launch.rs": {
@@ -1187,11 +1197,6 @@
   "crates/er-service/src/uninstall.rs": {
     "comment": {
       "count": 59
-    }
-  },
-  "crates/er-engine/src/visible_files.rs": {
-    "comment": {
-      "count": 13
     }
   },
   "crates/er-engine/src/watch/mod.rs": {

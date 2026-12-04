@@ -52,23 +52,64 @@ fn run(prune: bool) -> anyhow::Result<bool> {
             println!("  {file}: listed in {LIST_FILE} but gone");
         }
     }
-    if !drain.unlisted.is_empty() {
+    let failures = failures(&drain, prune);
+    if !failures.is_empty() {
         println!();
-        println!(
-            "er-engine-drain: FAILED — er-engine is drained and gains no new file (ADR 0098)."
-        );
-        println!("Put the code where ADR 0098's destination rule sends it.");
-        return Ok(false);
-    }
-    if !prune && !drain.stale.is_empty() {
-        println!();
-        println!(
-            "er-engine-drain: FAILED — engine files were removed; run `just engine-drain-prune`."
-        );
+        for line in failures {
+            println!("{line}");
+        }
         return Ok(false);
     }
     if !prune {
         println!("er-engine-drain: ok ({} engine files)", drain.pruned.len());
     }
     Ok(true)
+}
+
+fn failures(drain: &engine_drain::Drain, prune: bool) -> Vec<&'static str> {
+    let mut lines = Vec::new();
+    if !drain.unlisted.is_empty() {
+        lines.push(
+            "er-engine-drain: FAILED — er-engine is drained and gains no new file (ADR 0098).",
+        );
+        lines.push("Put the code where ADR 0098's destination rule sends it.");
+    }
+    if !prune && !drain.stale.is_empty() {
+        lines.push(
+            "er-engine-drain: FAILED — engine files were removed; run `just engine-drain-prune`.",
+        );
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drain(unlisted: &[&str], stale: &[&str]) -> engine_drain::Drain {
+        engine_drain::Drain {
+            unlisted: unlisted.iter().map(|s| s.to_string()).collect(),
+            stale: stale.iter().map(|s| s.to_string()).collect(),
+            pruned: Default::default(),
+        }
+    }
+
+    #[test]
+    fn names_both_failures_when_new_and_stale_files_coexist() {
+        let lines = failures(&drain(&["new.rs"], &["gone.rs"]), false).join("\n");
+        assert!(lines.contains("gains no new file"));
+        assert!(lines.contains("engine-drain-prune"));
+    }
+
+    #[test]
+    fn names_only_the_stale_failure_alone() {
+        let lines = failures(&drain(&[], &["gone.rs"]), false).join("\n");
+        assert!(!lines.contains("gains no new file"));
+        assert!(lines.contains("engine-drain-prune"));
+    }
+
+    #[test]
+    fn prune_never_reports_stale() {
+        assert!(failures(&drain(&[], &["gone.rs"]), true).is_empty());
+    }
 }

@@ -23,7 +23,7 @@ pub mod diff_load;
 pub mod dir_browse;
 pub mod env_path;
 pub mod file_rows;
-pub mod filter;
+pub use er_core::filter;
 pub mod first_launch;
 pub mod shell_command;
 pub use er_github::actions as gh_pr_actions;
@@ -67,7 +67,7 @@ pub mod tab_key;
 pub use tab_key::TabKey;
 pub mod tabs_record;
 pub mod task_target;
-pub mod visible_files;
+pub use er_core::visible_files;
 #[cfg(feature = "watch")]
 pub mod watch;
 pub mod workflow_recovery;
