@@ -1,9 +1,9 @@
 //! What a card ask sends the AI and where its answer lands, built from a
 //! tab's published content.
 
+use er_core::diff::DiffFile;
 use er_engine::ai::{AiState, CommentType, PrivateAnnotation};
 use er_engine::card_ai_context::{build_card_ai_system_context, CardAiContextParams};
-use er_engine::git::DiffFile;
 use er_engine::ports::Ports;
 
 use crate::content::TabContent;

@@ -14,15 +14,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use er_core::diff::{DiffFile, DiffFileHeader};
 use er_engine::ai::{self, AiState};
 use er_engine::annotations::WrittenPayload;
 use er_engine::gh_stack::{StackInfo, StackSource};
-use er_engine::git::{CommitInfo, DiffFile, DiffFileHeader};
-use er_engine::github::PrOverviewData;
 use er_engine::history::ScrollerCommit;
 use er_engine::preview_key::{PreviewKeyInputs, PreviewStamps};
 use er_engine::tab_identity::{DiffMode, ResolvedTab};
 use er_engine::TabKey;
+use er_git::CommitInfo;
+use er_github::PrOverviewData;
 
 use crate::ai_extras::AiExtras;
 use crate::freshness::Freshness;
@@ -281,7 +282,7 @@ impl TabContent {
         let mut files = self.diff.files.clone();
         if let Some(slot) = files.iter_mut().find(|slot| slot.path == file.path) {
             let mut context = self.diff.context.clone();
-            if lines == er_engine::git::DEFAULT_CONTEXT_LINES {
+            if lines == er_core::diff::DEFAULT_CONTEXT_LINES {
                 context.remove(&file.path);
             } else {
                 context.insert(file.path.clone(), lines);

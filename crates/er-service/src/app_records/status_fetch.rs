@@ -24,10 +24,8 @@ pub(crate) fn fetch_github_status(
     // The independent lookups run concurrently. The branch and merge-queue
     // lookups after this need the PR state, so they wait for the bundle.
     let (bundle_res, checks, repo_merge) = std::thread::scope(|s| {
-        let b = s.spawn(|| er_engine::github::gh_pr_status_remote(owner, repo, number));
-        let c = s.spawn(|| {
-            er_engine::github::gh_pr_checks_remote(owner, repo, number).unwrap_or_default()
-        });
+        let b = s.spawn(|| er_github::gh_pr_status_remote(owner, repo, number));
+        let c = s.spawn(|| er_github::gh_pr_checks_remote(owner, repo, number).unwrap_or_default());
         // Cached per repo, so this is usually no subprocess at all.
         let r = s.spawn(|| er_engine::gh_pr_actions::cached_repo_merge_settings(owner, repo));
         (
@@ -133,7 +131,7 @@ pub(crate) fn fetch_github_status(
 fn head_branch_exists_after_close(
     owner: &str,
     repo: &str,
-    overview: &er_engine::github::PrOverviewFull,
+    overview: &er_github::PrOverviewFull,
     repo_merge: Option<&er_engine::gh_pr_actions::RepoMergeSettings>,
 ) -> Option<bool> {
     if overview.state == "OPEN" || overview.head_ref_name.is_empty() || overview.is_cross_repository
@@ -158,7 +156,7 @@ fn merge_queue_status(
     owner: &str,
     repo: &str,
     number: u64,
-    overview: &er_engine::github::PrOverviewFull,
+    overview: &er_github::PrOverviewFull,
 ) -> (bool, bool) {
     use er_engine::gh_pr_actions::{cached_base_has_merge_queue, gh_pr_in_merge_queue};
     let has_queue = overview.state == "OPEN"
@@ -173,7 +171,7 @@ fn can_bypass_rules(
     owner: &str,
     repo: &str,
     number: u64,
-    overview: &er_engine::github::PrOverviewFull,
+    overview: &er_github::PrOverviewFull,
     base_has_merge_queue: bool,
 ) -> bool {
     overview.state == "OPEN"
@@ -190,10 +188,10 @@ fn can_bypass_rules(
 /// The reviewer list for a PR. The author is left out: their reviews are
 /// replies on their own PR, not reviews of it.
 pub fn github_reviewers(
-    overview: &er_engine::github::PrOverviewFull,
-    reviews: &[er_engine::github::PrReview],
+    overview: &er_github::PrOverviewFull,
+    reviews: &[er_github::PrReview],
 ) -> Vec<GhReviewerSummary> {
-    er_engine::github::pr_reviewers(&overview.author, &overview.review_requests, reviews)
+    er_github::pr_reviewers(&overview.author, &overview.review_requests, reviews)
         .into_iter()
         .map(|r| GhReviewerSummary {
             reviewer: r.reviewer,

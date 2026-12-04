@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::Duration;
 
+use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
 use er_engine::config::{
     adopt_config_from, apply_config_field, config_hub_view, config_pair_load_banner,
     config_pair_load_failed, hub_edits, normalize_effort, risk_rules_view, save_config_pair_to,
@@ -29,7 +30,6 @@ use er_engine::config::{
     ProviderUpsert, ReviewModelGroups, RiskFilesView, RiskRuleTable, RiskRulesView,
 };
 use er_engine::model_discovery::{overlay_discovered_models, DiscoveredModel};
-use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
 
 use crate::actor::WorkspaceDeps;
 use crate::guard::ActorThread;

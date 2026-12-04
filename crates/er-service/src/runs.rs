@@ -478,7 +478,7 @@ pub fn filtered(raw: String, content: &TabContent) -> String {
     if ignore.is_empty() {
         raw
     } else {
-        er_engine::git::filter_raw_diff_exclude_globs(&raw, &ignore)
+        er_core::diff::filter_raw_diff_exclude_globs(&raw, &ignore)
     }
 }
 

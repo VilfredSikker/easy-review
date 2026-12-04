@@ -606,7 +606,7 @@ fn provider_admission_fails_before_preparing_or_leasing_bucket() {
 fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
     let hash = er_engine::ai::prepared_diff::ensure_review_inputs_from_config(
         bucket,
-        &er_engine::git::filter_raw_diff_exclude_globs(RAW, &[]),
+        &er_core::diff::filter_raw_diff_exclude_globs(RAW, &[]),
         "repo",
         None,
     )

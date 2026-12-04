@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use er_engine::github::GitHub;
+use er_github::GitHub;
 
 use super::{lock, AppOwner};
 use crate::app_records::sidebar::{GithubStatusRecord, PrInfo};

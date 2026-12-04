@@ -159,7 +159,7 @@ fn the_auto_unmark_keeps_a_toggle_saved_since_the_load_read() -> anyhow::Result<
         let mut read_by_the_load = session_store::load_reviewed(&store, &scope)?;
         toggle_reviewed(&deps(), &context(&bucket), "src/b.rs")
             .map_err(|error| anyhow::anyhow!("toggle: {error}"))?;
-        let files = er_engine::git::parse_diff(RAW);
+        let files = er_core::diff::parse_diff(RAW);
         let (cleared, _) = crate::effect::clear_moved_marks(
             &mut read_by_the_load,
             RAW,
@@ -200,7 +200,7 @@ fn the_auto_unmark_keeps_a_mark_made_on_a_newer_diff() -> anyhow::Result<()> {
         let newer = RAW.replace("+b-new", "+b-newer");
         toggle_reviewed(&deps_on(&newer), &context(&bucket), "src/b.rs")
             .map_err(|error| anyhow::anyhow!("toggle: {error}"))?;
-        let files = er_engine::git::parse_diff(RAW);
+        let files = er_core::diff::parse_diff(RAW);
         crate::effect::clear_moved_marks(&mut read_by_the_load, RAW, &files, true, &store, &scope);
         let saved = marks(&bucket)?;
         assert!(
@@ -228,7 +228,7 @@ fn an_auto_unmark_that_clears_nothing_takes_no_lock() -> anyhow::Result<()> {
         let lock = std::path::Path::new(&bucket).join(".lock");
         std::fs::remove_file(&lock)?;
         let mut read_by_the_load = session_store::load_reviewed(&store, &scope)?;
-        let files = er_engine::git::parse_diff(RAW);
+        let files = er_core::diff::parse_diff(RAW);
         let (cleared, _) = crate::effect::clear_moved_marks(
             &mut read_by_the_load,
             RAW,

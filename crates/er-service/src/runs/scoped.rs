@@ -110,7 +110,7 @@ fn scoped_diff(
     scope_paths.sort();
     scope_paths.dedup();
     let diff_body = if scoped_files {
-        let filtered = er_engine::git::filter_raw_diff_by_paths(&raw, &scope_paths);
+        let filtered = er_core::diff::filter_raw_diff_by_paths(&raw, &scope_paths);
         if filtered.trim().is_empty() {
             return Err("No diff for selected files".to_string());
         }
@@ -127,7 +127,7 @@ fn scoped_diff(
         if ignore.is_empty() {
             raw
         } else {
-            er_engine::git::filter_raw_diff_exclude_globs(&raw, &ignore)
+            er_core::diff::filter_raw_diff_exclude_globs(&raw, &ignore)
         }
     };
     Ok((scoped_files, scope_paths, diff_body))

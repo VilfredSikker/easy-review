@@ -127,15 +127,18 @@ pub mod first_launch {
 }
 
 pub mod git {
-    pub use er_engine::git::{
-        auto_context, next_context_step, prev_context_step, shows_whole_file, BlameEnd,
-        BlameRequest, BlameSpan, CommitInfo, DiffFile, DiffHunk, DiffLine, FileStatus, GitError,
-        LineAttribution, LineType, ProdDiffStats, WatchedFile, Worktree, DEFAULT_CONTEXT_LINES,
+    pub use er_core::diff::{
+        auto_context, next_context_step, prev_context_step, shows_whole_file, DiffFile, DiffHunk,
+        DiffLine, LineType, ProdDiffStats, DEFAULT_CONTEXT_LINES,
+    };
+    pub use er_git::{
+        BlameEnd, BlameRequest, BlameSpan, CommitInfo, FileStatus, GitError, LineAttribution,
+        WatchedFile, Worktree,
     };
 }
 
 pub mod github {
-    pub use er_engine::github::{
+    pub use er_github::{
         is_github_pr_url, is_pinned_pr_base, parse_github_pr_url, BranchPrProbe, GitHub,
         PendingReview, PrOverviewData, PrRef, RepoSlug, ReviewerStatus,
     };
@@ -169,7 +172,7 @@ pub mod os_launch {
     /// Opens PR `number` in the browser through `github`, on a thread of its
     /// own, so the key that asked never waits on starting `gh` (ADR 0073).
     pub fn open_pr(
-        github: Arc<dyn er_engine::github::GitHub>,
+        github: Arc<dyn er_github::GitHub>,
         root: &str,
         number: u64,
         slug: Option<String>,

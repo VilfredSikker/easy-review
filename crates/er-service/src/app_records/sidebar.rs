@@ -82,8 +82,8 @@ pub struct CheckSummary {
     pub description: Option<String>,
 }
 
-impl From<er_engine::github::CheckRun> for CheckSummary {
-    fn from(c: er_engine::github::CheckRun) -> Self {
+impl From<er_github::CheckRun> for CheckSummary {
+    fn from(c: er_github::CheckRun) -> Self {
         let duration_secs = c.duration_secs();
         Self {
             name: c.name,
@@ -99,7 +99,7 @@ impl From<er_engine::github::CheckRun> for CheckSummary {
 }
 
 /// One person (or team) on the PR's reviewer list: a pending request, a
-/// submitted review, or both. Folded by `er_engine::github::pr_reviewers`.
+/// submitted review, or both. Folded by `er_github::pr_reviewers`.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GhReviewerSummary {
     pub reviewer: String,

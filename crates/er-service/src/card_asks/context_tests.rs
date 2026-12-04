@@ -55,8 +55,8 @@ fn lazy_raw() -> String {
     raw
 }
 
-fn logged(hash: &str) -> er_engine::git::CommitInfo {
-    er_engine::git::CommitInfo {
+fn logged(hash: &str) -> er_git::CommitInfo {
+    er_git::CommitInfo {
         hash: hash.to_string(),
         short_hash: hash.to_string(),
         subject: format!("subject {hash}"),

@@ -38,7 +38,7 @@ fn raw_diff(
     tab.scope = arena::scope_git_mode(scope).to_string();
     let raw = crate::annotations::fetch_raw_with(ports, &tab)?;
     Ok(match files {
-        Some(paths) if !paths.is_empty() => er_engine::git::filter_raw_diff_by_paths(&raw, paths),
+        Some(paths) if !paths.is_empty() => er_core::diff::filter_raw_diff_by_paths(&raw, paths),
         _ => raw,
     })
 }

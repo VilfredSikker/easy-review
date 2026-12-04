@@ -800,9 +800,9 @@ fn the_closed_keys_stay_bounded_after_ten_thousand_closes() {
 /// the file commands name.
 #[test]
 fn the_diff_resource_keeps_the_mtime_order() {
-    let file = |path: &str| er_engine::git::DiffFile {
+    let file = |path: &str| er_core::diff::DiffFile {
         path: path.to_string(),
-        status: er_engine::git::FileStatus::Modified,
+        status: er_git::FileStatus::Modified,
         hunks: Vec::new(),
         adds: 1,
         dels: 1,

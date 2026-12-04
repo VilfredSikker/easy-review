@@ -2,7 +2,7 @@
 //! built from the projects record and the PR cache. Each write goes through
 //! the owner's own writers, which publish after.
 
-use er_engine::git::Git;
+use er_git::Git;
 
 use super::{lock, AppOwner};
 use crate::app_records::auto_triage::{self, AutoTriageContext, AutoTriageRequest};
