@@ -32,12 +32,14 @@ pub mod agent_prompt {
 }
 
 pub mod ai {
+    pub use er_core::annotations::AI_ACTION_ELABORATE;
+    pub use er_core::experts::EXPERTS;
+    pub use er_core::review::{Confidence, ErFileReview, Finding, InlineLayers, RiskLevel};
     pub use er_engine::ai::{
         count_eligible_github_comments, find_finding_thread_root, list_ai_reviewers, min_trust_for,
         project_visible_findings, strip_diff_links, triage_is_fresh, verdict_primary_str, AiState,
-        CommentRef, CommentType, Confidence, ErFileReview, Finding, HintType, InlineLayers,
-        PanelContent, ReachLevel, ReviewFocus, RiskLevel, TriageReach, UiAnnotation,
-        AI_ACTION_ELABORATE, EXPERTS,
+        CommentRef, CommentType, HintType, PanelContent, ReachLevel, ReviewFocus, TriageReach,
+        UiAnnotation,
     };
 
     pub mod annotation_store {
@@ -50,9 +52,10 @@ pub mod ai {
 }
 
 pub mod arena {
+    pub use er_core::arena::model::{ArenaRunSummary, ArenaScope, ReviewerRef, Verdict};
     pub use er_engine::arena::{
         AgentGroupStart, ArenaBatchStartParams, ArenaDiffPreview, ArenaRunSnapshot,
-        ArenaRunSummary, ArenaScope, ArenaStartParams, ReviewerRef, Verdict,
+        ArenaStartParams,
     };
 }
 
@@ -61,15 +64,20 @@ pub mod checkout {
 }
 
 pub mod config {
+    pub use er_agent::argv::{effort_display_label, AUTO_EFFORT};
+    pub use er_core::file_kinds::FileKindRepoConfig;
+    pub use er_core::risk_rules::RiskRules;
     pub use er_engine::config::{
-        config_hub_items_for_scope, effort_display_label, managed_config_path, resolve_effort,
-        AiHubConfig, AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FeatureFlags,
-        FileKindRepoConfig, InboxConfig, RiskRules, SettingsScope, WatchedConfig, AUTO_EFFORT,
+        config_hub_items_for_scope, managed_config_path, resolve_effort, AiHubConfig,
+        AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FeatureFlags, InboxConfig,
+        SettingsScope, WatchedConfig,
     };
 }
 
 pub mod copy_text {
-    use er_engine::ai::{annotation_store, ErQuestions, ErReview};
+    use er_core::annotations::ErQuestions;
+    use er_core::review::ErReview;
+    use er_engine::ai::annotation_store;
     use er_store::{Artifact, Loaded};
 
     pub use er_engine::copy_text::{context, full_file, hunk, line, path, Built, Copied, Cursor};
@@ -119,7 +127,7 @@ pub mod dir_browse {
 }
 
 pub mod filter {
-    pub use er_engine::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
+    pub use er_core::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
 }
 
 pub mod first_launch {
@@ -127,15 +135,18 @@ pub mod first_launch {
 }
 
 pub mod git {
-    pub use er_engine::git::{
-        auto_context, next_context_step, prev_context_step, shows_whole_file, BlameEnd,
-        BlameRequest, BlameSpan, CommitInfo, DiffFile, DiffHunk, DiffLine, FileStatus, GitError,
-        LineAttribution, LineType, ProdDiffStats, WatchedFile, Worktree, DEFAULT_CONTEXT_LINES,
+    pub use er_core::diff::{
+        auto_context, next_context_step, prev_context_step, shows_whole_file, DiffFile, DiffHunk,
+        DiffLine, LineType, ProdDiffStats, DEFAULT_CONTEXT_LINES,
+    };
+    pub use er_git::{
+        BlameEnd, BlameRequest, BlameSpan, CommitInfo, FileStatus, GitError, LineAttribution,
+        WatchedFile, Worktree,
     };
 }
 
 pub mod github {
-    pub use er_engine::github::{
+    pub use er_github::{
         is_github_pr_url, is_pinned_pr_base, parse_github_pr_url, BranchPrProbe, GitHub,
         PendingReview, PrOverviewData, PrRef, RepoSlug, ReviewerStatus,
     };
@@ -169,7 +180,7 @@ pub mod os_launch {
     /// Opens PR `number` in the browser through `github`, on a thread of its
     /// own, so the key that asked never waits on starting `gh` (ADR 0073).
     pub fn open_pr(
-        github: Arc<dyn er_engine::github::GitHub>,
+        github: Arc<dyn er_github::GitHub>,
         root: &str,
         number: u64,
         slug: Option<String>,
@@ -266,7 +277,7 @@ pub mod view_file {
 }
 
 pub mod visible_files {
-    pub use er_engine::visible_files::{filtered_reviewed_count, FileListView};
+    pub use er_core::visible_files::{filtered_reviewed_count, FileListView};
 }
 
 #[cfg(feature = "watch")]

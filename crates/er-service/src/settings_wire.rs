@@ -3,12 +3,12 @@
 //! The wire types mirror the engine's field for field, so the `settings`
 //! resource answers the engine's shape.
 
+use crate::uninstall::{UninstallOptions, UninstallPreview};
+use er_core::risk_rules::{RiskRuleSource, RiskTier};
 use er_engine::config::{
     AiModelInfo, AiProviderInfo, ConfigFieldValue, ConfigHubFieldDto, DisplayConfig, FeatureFlags,
-    ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, RiskRuleDto, RiskRuleSource,
-    RiskTier,
+    ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, RiskRuleDto,
 };
-use crate::uninstall::{UninstallOptions, UninstallPreview};
 use er_protocol as wire;
 
 use crate::settings::{SettingsCommand, SettingsView};

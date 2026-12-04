@@ -8,9 +8,10 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use er_core::arena::model::ArenaScope;
 use er_engine::ai::review_flow::{FlowState, FlowTaskStage, FlowTaskStatus};
 use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::arena::{ArenaProgressState, ArenaScope};
+use er_engine::arena::ArenaProgressState;
 use er_engine::config::{
     AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
 };

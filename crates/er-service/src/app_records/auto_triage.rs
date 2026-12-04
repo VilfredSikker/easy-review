@@ -7,7 +7,8 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use er_engine::ai::{prompts, ReviewerKind};
+use er_core::experts::ReviewerKind;
+use er_engine::ai::prompts;
 use er_engine::task_target::BackgroundTaskTarget;
 
 use crate::tasks::{TaskHooks, TaskHost};
@@ -89,20 +90,20 @@ fn remote_owner_repo(remote: &str) -> Result<(String, String), String> {
 }
 
 fn fetch_pr_diff(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     repo_root: &str,
     remote: &str,
     pr_number: u64,
 ) -> Result<String, String> {
     if !repo_root.is_empty() {
-        return er_engine::github::gh_pr_diff(git, pr_number, repo_root).map_err(|e| e.to_string());
+        return er_github::gh_pr_diff(git, pr_number, repo_root).map_err(|e| e.to_string());
     }
     let (owner, repo) = remote_owner_repo(remote)?;
-    er_engine::github::gh_pr_diff_remote(git, &owner, &repo, pr_number).map_err(|e| e.to_string())
+    er_github::gh_pr_diff_remote(git, &owner, &repo, pr_number).map_err(|e| e.to_string())
 }
 
 fn resolve_er_dir(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     remote: &str,
     repo_root: &str,
     pr_number: u64,
@@ -148,7 +149,7 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
     let mut raw_diff = fetch_pr_diff(&*ports.git, &req.repo_root, &req.remote, req.pr_number)?;
     if !req.review_ignore_globs.is_empty() {
         raw_diff =
-            er_engine::git::filter_raw_diff_exclude_globs(&raw_diff, &req.review_ignore_globs);
+            er_core::diff::filter_raw_diff_exclude_globs(&raw_diff, &req.review_ignore_globs);
     }
     if req.auto_triage_max_diff_kb > 0
         && raw_diff.len() > (req.auto_triage_max_diff_kb as usize) * 1024
@@ -263,7 +264,7 @@ fn run_branch_triage_once(
         .diff_raw_range(&base_branch, branch, repo_root)
         .map_err(|e| e.to_string())?;
     if !review_ignore_globs.is_empty() {
-        raw_diff = er_engine::git::filter_raw_diff_exclude_globs(&raw_diff, review_ignore_globs);
+        raw_diff = er_core::diff::filter_raw_diff_exclude_globs(&raw_diff, review_ignore_globs);
     }
     if raw_diff.trim().is_empty() {
         return Err("Nothing to triage on this branch".to_string());
@@ -274,7 +275,7 @@ fn run_branch_triage_once(
         repo_root,
         (!remote.is_empty()).then_some(remote),
     );
-    let branch_slug = er_engine::storage::slug_branch(branch);
+    let branch_slug = er_core::slug::slug_branch(branch);
     let er_dir =
         er_engine::storage::resolve_managed_root_for_view_bucket(&slug, &branch_slug, "branch")
             .er_dir();

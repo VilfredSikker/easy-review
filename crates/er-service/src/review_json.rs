@@ -2,7 +2,8 @@
 //! section its workspace loaded, so the copy matches the display and no
 //! front end reads the bucket itself.
 
-use er_engine::ai::{project_visible_findings, ErFileReview};
+use er_core::review::ErFileReview;
+use er_engine::ai::project_visible_findings;
 
 use crate::content::TabContent;
 

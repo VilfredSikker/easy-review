@@ -116,7 +116,7 @@ fn seeded_bucket() -> anyhow::Result<(tempfile::TempDir, String)> {
     let dir = tempfile::tempdir()?;
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket)?;
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(
+    er_engine::test_support::write_sidecar_json::<er_core::annotations::ErGithubComments>(
         &bucket,
         serde_json::json!({
             "version": 1,
@@ -149,7 +149,7 @@ fn comments_path(bucket: &str) -> anyhow::Result<String> {
     let store = er_engine::store_registry::store();
     let scope = er_store::Scope::dir(bucket)?;
     Ok(
-        er_engine::ai::annotation_store::path_of::<er_engine::ai::ErGithubComments>(
+        er_engine::ai::annotation_store::path_of::<er_core::annotations::ErGithubComments>(
             &store, &scope,
         )?
         .to_string_lossy()

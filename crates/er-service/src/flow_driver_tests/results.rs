@@ -6,8 +6,9 @@
 use std::path::Path;
 use std::process::Command;
 
+use er_core::arena::model::{ArenaRun, ArenaRunKind, RunStatus};
 use er_engine::ai::review_flow::{FlowState, ReviewFlow};
-use er_engine::arena::{load_run, save_run, ArenaPaths, ArenaRun, ArenaRunKind, RunStatus};
+use er_engine::arena::{load_run, save_run, ArenaPaths};
 use er_engine::config::ErConfig;
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{filtered_review_diff, ReviewFlowHost, ReviewFlowResults};
@@ -98,7 +99,7 @@ fn fixture(repo: TempDir) -> Fixture {
         managed_local: true,
     };
     let run_id = "flow-run".to_string();
-    let hash = er_engine::ai::compute_diff_hash(&fresh_diff(&target));
+    let hash = er_core::hash::compute_diff_hash(&fresh_diff(&target));
     let run: ArenaRun = serde_json::from_value(json!({
         "id": run_id,
         "branch_ref": "feature",
@@ -348,7 +349,7 @@ fn review_artifacts_do_not_change_diff_without_global_git_ignores() {
 
         let raw = fresh_diff(&fixture.target);
         let run = load_run(&fixture.paths()).unwrap();
-        assert_eq!(er_engine::ai::compute_diff_hash(&raw), run.diff_hash);
+        assert_eq!(er_core::hash::compute_diff_hash(&raw), run.diff_hash);
         assert!(!raw.contains(".er/"));
     });
 }
@@ -435,18 +436,18 @@ fn seed_old_overlay(fixture: &Fixture) -> Vec<u8> {
     })).unwrap());
     run.findings[0].raised_by = vec!["deep-finder".into()];
     save_run(&paths, &run).unwrap();
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ArbiterReview>(
+    er_engine::test_support::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
         Path::new(&fixture.er_dir),
         json!({
             "version": 1, "diff_hash": run.diff_hash, "run_id": "old-quick",
             "verdicts": [
-                {"id": er_engine::ai::finding_key("file.txt", Some(2), "Kept finding"), "file":"file.txt", "verdict":"dropped", "raised_by":["security"], "providers":["old-provider"]},
-                {"id": er_engine::ai::finding_key("file.txt", Some(1), "Unrelated finding"), "file":"file.txt", "verdict":"dropped"}
+                {"id": er_core::identity::finding_key("file.txt", Some(2), "Kept finding"), "file":"file.txt", "verdict":"dropped", "raised_by":["security"], "providers":["old-provider"]},
+                {"id": er_core::identity::finding_key("file.txt", Some(1), "Unrelated finding"), "file":"file.txt", "verdict":"dropped"}
             ]
         }),
     );
     let bytes = std::fs::read(Path::new(&fixture.er_dir).join("arbiter.json")).unwrap();
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(&fixture.er_dir),
         json!({
             "version":1,"diff_hash":run.diff_hash,"files":{"file.txt":{"risk":"medium","findings":[
@@ -498,7 +499,7 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
         later.run_id = "later-verification".into();
         later.verdicts.push(
             serde_json::from_value(json!({
-                "id":er_engine::ai::finding_key("file.txt", Some(2), "Kept finding"),"verdict":"dropped"
+                "id":er_core::identity::finding_key("file.txt", Some(2), "Kept finding"),"verdict":"dropped"
             }))
             .unwrap(),
         );
@@ -572,7 +573,7 @@ fn run_save_failure_restores_superseded_overlay_byte_for_byte() {
 fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
     with_fixture(|fixture| {
         let review_path = Path::new(&fixture.er_dir).join("review.json");
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&fixture.er_dir),
             json!({"version":1,"diff_hash":"old-generation","files":{"legacy.rs":{"risk":"medium","findings":[{"id":"legacy","severity":"medium","title":"Old generation finding"}]}}}),
         );
@@ -616,7 +617,7 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
 fn acceptance_does_not_restamp_the_general_review() {
     with_fixture(|fixture| {
         let review_path = Path::new(&fixture.er_dir).join("review.json");
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&fixture.er_dir),
             json!({
                 "version": 1,

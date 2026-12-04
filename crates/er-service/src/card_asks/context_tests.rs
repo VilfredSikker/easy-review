@@ -55,8 +55,8 @@ fn lazy_raw() -> String {
     raw
 }
 
-fn logged(hash: &str) -> er_engine::git::CommitInfo {
-    er_engine::git::CommitInfo {
+fn logged(hash: &str) -> er_git::CommitInfo {
+    er_git::CommitInfo {
         hash: hash.to_string(),
         short_hash: hash.to_string(),
         subject: format!("subject {hash}"),
@@ -362,11 +362,11 @@ fn git(repo: &Path, args: &[&str]) {
 }
 
 fn write_review(bucket: &Path, raw: &str) {
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
         bucket,
         serde_json::json!({
             "version": 1,
-            "diff_hash": er_engine::ai::compute_diff_hash(raw),
+            "diff_hash": er_core::hash::compute_diff_hash(raw),
             "files": {
                 "gen/f300.rs": {
                     "risk": "low",

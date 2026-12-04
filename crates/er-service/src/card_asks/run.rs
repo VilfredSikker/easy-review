@@ -13,7 +13,8 @@
 
 use std::sync::Arc;
 
-use er_engine::ai::{CommentType, AI_ACTION_ASK, AI_ACTION_ELABORATE};
+use er_core::annotations::{AI_ACTION_ASK, AI_ACTION_ELABORATE};
+use er_engine::ai::CommentType;
 use er_engine::card_job::{plan_card_ai_invocation, run_card_ai_subprocess, CardAiInvocation};
 use er_engine::config::ErConfig;
 use er_engine::ports::Ports;

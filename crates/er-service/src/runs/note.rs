@@ -165,13 +165,13 @@ fn send_note_blocked(
 /// The prompt that sends note `note_id` and its replies from `notes` to the
 /// agent, and the toast that names its context.
 fn note_prompt(
-    notes: Option<&er_engine::ai::ErNotes>,
+    notes: Option<&er_core::annotations::ErNotes>,
     note_id: &str,
     repo_root: &str,
     base_branch: &str,
     current_branch: &str,
 ) -> Result<(String, String), String> {
-    let notes: &[er_engine::ai::PrivateAnnotation] =
+    let notes: &[er_core::annotations::PrivateAnnotation] =
         notes.map(|ns| ns.notes.as_slice()).unwrap_or(&[]);
     let note = notes
         .iter()

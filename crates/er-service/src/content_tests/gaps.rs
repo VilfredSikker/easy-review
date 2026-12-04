@@ -74,8 +74,8 @@ fn a_load_takes_the_preview_stamps_its_keys_read() -> anyhow::Result<()> {
     })
 }
 
-fn overview(title: &str) -> er_engine::github::PrOverviewData {
-    er_engine::github::PrOverviewData {
+fn overview(title: &str) -> er_github::PrOverviewData {
+    er_github::PrOverviewData {
         number: 7,
         title: title.to_string(),
         body: String::new(),
@@ -89,8 +89,8 @@ fn overview(title: &str) -> er_engine::github::PrOverviewData {
     }
 }
 
-fn commit(hash: &str) -> er_engine::git::CommitInfo {
-    er_engine::git::CommitInfo {
+fn commit(hash: &str) -> er_git::CommitInfo {
+    er_git::CommitInfo {
         hash: hash.to_string(),
         short_hash: hash.to_string(),
         subject: String::new(),
@@ -423,7 +423,7 @@ fn a_load_applies_over_a_reload_but_not_over_a_write() -> Result<(), PatchRefuse
     let (since, _) = state.apply_patch(loaded(Some(since)))?;
     assert!(state.view().tabs[&key].pr.stack.is_some());
 
-    let payload = WrittenPayload::Questions(er_engine::ai::ErQuestions {
+    let payload = WrittenPayload::Questions(er_core::annotations::ErQuestions {
         version: 1,
         diff_hash: String::new(),
         questions: Vec::new(),
@@ -476,13 +476,12 @@ fn an_expanded_file_stays_expanded_across_a_refresh() -> anyhow::Result<()> {
         let handle = actor_over(git);
         let key = TabKey::next();
         load(&handle, key, repo)?;
-        let lock_file =
-            |handle: &WorkspaceHandle| -> anyhow::Result<Arc<er_engine::git::DiffFile>> {
-                let content = content_of(&handle.view(), key)?;
-                let file = content.diff.files.iter().find(|f| f.path == "Cargo.lock");
-                file.cloned()
-                    .ok_or_else(|| anyhow::anyhow!("no Cargo.lock"))
-            };
+        let lock_file = |handle: &WorkspaceHandle| -> anyhow::Result<Arc<er_core::diff::DiffFile>> {
+            let content = content_of(&handle.view(), key)?;
+            let file = content.diff.files.iter().find(|f| f.path == "Cargo.lock");
+            file.cloned()
+                .ok_or_else(|| anyhow::anyhow!("no Cargo.lock"))
+        };
         assert!(
             lock_file(&handle)?.compacted,
             "the lock file was not compacted"
@@ -508,7 +507,7 @@ fn an_expanded_file_stays_expanded_across_a_refresh() -> anyhow::Result<()> {
 
 /// A review an outside writer leaves in the tab's bucket.
 fn write_review(er_dir: &str, diff_hash: &str) {
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(er_dir),
         serde_json::json!({
             "version": 1,

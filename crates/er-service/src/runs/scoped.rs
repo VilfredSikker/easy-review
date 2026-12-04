@@ -110,7 +110,7 @@ fn scoped_diff(
     scope_paths.sort();
     scope_paths.dedup();
     let diff_body = if scoped_files {
-        let filtered = er_engine::git::filter_raw_diff_by_paths(&raw, &scope_paths);
+        let filtered = er_core::diff::filter_raw_diff_by_paths(&raw, &scope_paths);
         if filtered.trim().is_empty() {
             return Err("No diff for selected files".to_string());
         }
@@ -127,7 +127,7 @@ fn scoped_diff(
         if ignore.is_empty() {
             raw
         } else {
-            er_engine::git::filter_raw_diff_exclude_globs(&raw, &ignore)
+            er_core::diff::filter_raw_diff_exclude_globs(&raw, &ignore)
         }
     };
     Ok((scoped_files, scope_paths, diff_body))
@@ -163,7 +163,7 @@ fn scope_stamps(
     scope_paths: &[String],
     reviewer_kinds: &[String],
 ) -> std::collections::HashMap<String, er_engine::ai::ScopedRunStamp> {
-    use er_engine::ai::ReviewerKind;
+    use er_core::experts::ReviewerKind;
 
     let er_path = std::path::Path::new(er_dir);
     let store = er_engine::store_registry::store();
@@ -172,14 +172,14 @@ fn scope_stamps(
     };
     let mut stamps = std::collections::HashMap::new();
     for kind in reviewer_kinds {
-        let Some(parsed) = er_engine::ai::parse_reviewer_kind(kind) else {
+        let Some(parsed) = er_core::experts::parse_reviewer_kind(kind) else {
             continue;
         };
         let (command_name, base) = match &parsed {
             ReviewerKind::Triage => continue,
             ReviewerKind::General => (
                 "review".to_string(),
-                base_identity(&store, &scope, (), |review: &er_engine::ai::ErReview| {
+                base_identity(&store, &scope, (), |review: &er_core::review::ErReview| {
                     (&review.diff_hash, &review.created_at)
                 }),
             ),
@@ -189,7 +189,7 @@ fn scope_stamps(
                     &store,
                     &scope,
                     (),
-                    |review: &er_engine::ai::ProfessorReview| {
+                    |review: &er_core::professor::ProfessorReview| {
                         (&review.diff_hash, &review.created_at)
                     },
                 ),
@@ -204,7 +204,7 @@ fn scope_stamps(
                         &store,
                         &scope,
                         slot,
-                        |review: &er_engine::ai::ExpertReview| {
+                        |review: &er_core::experts::ExpertReview| {
                             (&review.diff_hash, &review.created_at)
                         },
                     ),
@@ -260,7 +260,7 @@ fn base_identity<T: er_store::Artifact>(
 /// Starts one scoped reviewer through `spawn`, which takes its kind, its
 /// target, its prompt and its stamp.
 type SpawnReviewer<'a> = dyn FnMut(
-        &er_engine::ai::ReviewerKind,
+        &er_core::experts::ReviewerKind,
         er_engine::task_target::BackgroundTaskTarget,
         String,
         Option<er_engine::ai::ScopedRunStamp>,
@@ -275,7 +275,8 @@ fn spawn_scoped_reviewers(
     diff_hash: &str,
     stamps: &std::collections::HashMap<String, er_engine::ai::ScopedRunStamp>,
 ) -> Result<(Vec<String>, Vec<String>), String> {
-    use er_engine::ai::{prompts, ReviewerKind};
+    use er_core::experts::ReviewerKind;
+    use er_engine::ai::prompts;
 
     let scope = target.scope.as_str();
     let er_dir = target.er_dir.as_str();
@@ -284,7 +285,7 @@ fn spawn_scoped_reviewers(
     let mut skipped = Vec::new();
 
     for kind in reviewer_kinds {
-        let parsed = er_engine::ai::parse_reviewer_kind(kind)
+        let parsed = er_core::experts::parse_reviewer_kind(kind)
             .ok_or_else(|| format!("Unknown reviewer: {kind}"))?;
         let label = er_engine::ai::list_ai_reviewers()
             .into_iter()
