@@ -1,5 +1,7 @@
 # Diagram agents emit JSON on stdout and the host writes the file
 
+_Area: agents-jobs._
+
 A diagram agent runs read-only and emits the diagram JSON on stdout. When
 host-write is set, the host alone parses that output and atomically writes
 `diagrams/<id>.json` (`persist_diagram_from_agent_stdout` in `ai/diagrams.rs`).

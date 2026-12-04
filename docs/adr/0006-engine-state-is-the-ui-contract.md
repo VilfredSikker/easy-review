@@ -1,5 +1,7 @@
 # The engine state model is the contract between the TUI and the desktop app
 
+_Area: service-state._
+
 _Superseded by ADR 0068._
 
 The engine no longer holds a front-end state model: the App left in 1.0.0 (P77), both front ends read the sections the service publishes (ADR 0071), and view state with one owner lives in its front end (ADR 0068). The rest records the decision as it stood.
