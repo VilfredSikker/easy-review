@@ -232,7 +232,7 @@ fn previous_overlay(
     scope: &er_store::Scope,
     path: &std::path::Path,
 ) -> Option<Vec<u8>> {
-    match store.read_file_below(scope, path, er_store::MAX_ARTIFACT_BYTES) {
+    match store.read_file_below(scope, path, u64::MAX) {
         Ok(er_store::Loaded::Found(stored)) => Some(stored.value),
         _ => None,
     }
