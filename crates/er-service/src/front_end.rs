@@ -164,7 +164,7 @@ pub mod navigation {
 pub mod os_launch {
     use std::sync::Arc;
 
-    pub use er_engine::os_launch::{copy_to_clipboard, open_editor};
+    pub use crate::os_launch::{copy_to_clipboard, open_editor};
 
     /// Opens PR `number` in the browser through `github`, on a thread of its
     /// own, so the key that asked never waits on starting `gh` (ADR 0073).
@@ -234,7 +234,7 @@ pub mod task_target {
 }
 
 pub mod uninstall {
-    pub use er_engine::uninstall::{
+    pub use crate::uninstall::{
         execute, existing_targets, plan, schedule_deferred_removal, UninstallOptions,
         UninstallResult,
     };

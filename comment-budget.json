@@ -1019,7 +1019,7 @@
       "count": 47
     }
   },
-  "crates/er-engine/src/os_launch.rs": {
+  "crates/er-service/src/os_launch.rs": {
     "comment": {
       "count": 12
     }
@@ -1184,7 +1184,7 @@
       "count": 49
     }
   },
-  "crates/er-engine/src/uninstall.rs": {
+  "crates/er-service/src/uninstall.rs": {
     "comment": {
       "count": 59
     }

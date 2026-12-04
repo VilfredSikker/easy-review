@@ -44,7 +44,6 @@ pub mod jobs;
 mod legacy_projects;
 pub mod model_discovery;
 pub mod navigation;
-pub mod os_launch;
 pub mod paths;
 pub mod ports;
 pub mod pr_open_cache;
@@ -68,7 +67,6 @@ pub mod tab_key;
 pub use tab_key::TabKey;
 pub mod tabs_record;
 pub mod task_target;
-pub mod uninstall;
 pub mod visible_files;
 #[cfg(feature = "watch")]
 pub mod watch;

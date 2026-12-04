@@ -166,7 +166,7 @@ comment-boundary = { allow = [
 # list is permanent and is not shrink-checked. There is no allow list: an
 # agent spawn outside er-agent is an error.
 agent-spawn-os-launch = [
-  "crates/er-engine/src/os_launch.rs",
+  "crates/er-service/src/os_launch.rs",
   "crates/er-desktop/src/os_launch.rs",
   "crates/er-tui/src/os_launch.rs",
 ]

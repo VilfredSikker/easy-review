@@ -29,7 +29,7 @@ use er_engine::config::{
     ProviderUpsert, ReviewModelGroups, RiskFilesView, RiskRuleTable, RiskRulesView,
 };
 use er_engine::model_discovery::{overlay_discovered_models, DiscoveredModel};
-use er_engine::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
+use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
 
 use crate::actor::WorkspaceDeps;
 use crate::guard::ActorThread;
@@ -641,14 +641,14 @@ fn handle_command(
         }
         SettingsCommand::PreviewUninstall { options } => {
             return spawn_effect(tx, reply, move || {
-                Ok(Outcome::UninstallPreviewed(er_engine::uninstall::preview(
+                Ok(Outcome::UninstallPreviewed(crate::uninstall::preview(
                     &options,
                 )))
             });
         }
         SettingsCommand::RunUninstall { options } => {
             return spawn_effect(tx, reply, move || {
-                er_engine::uninstall::run(&options)
+                crate::uninstall::run(&options)
                     .map(Outcome::Uninstalled)
                     .map_err(WorkspaceError::Failed)
             });

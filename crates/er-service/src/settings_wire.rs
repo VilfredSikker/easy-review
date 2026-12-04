@@ -8,7 +8,7 @@ use er_engine::config::{
     ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, RiskRuleDto, RiskRuleSource,
     RiskTier,
 };
-use er_engine::uninstall::{UninstallOptions, UninstallPreview};
+use crate::uninstall::{UninstallOptions, UninstallPreview};
 use er_protocol as wire;
 
 use crate::settings::{SettingsCommand, SettingsView};
