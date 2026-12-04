@@ -54,13 +54,17 @@ fn run(prune: bool) -> anyhow::Result<bool> {
     }
     if !drain.unlisted.is_empty() {
         println!();
-        println!("er-engine-drain: FAILED — er-engine is drained and gains no new file (ADR 0098).");
+        println!(
+            "er-engine-drain: FAILED — er-engine is drained and gains no new file (ADR 0098)."
+        );
         println!("Put the code where ADR 0098's destination rule sends it.");
         return Ok(false);
     }
     if !prune && !drain.stale.is_empty() {
         println!();
-        println!("er-engine-drain: FAILED — engine files were removed; run `just engine-drain-prune`.");
+        println!(
+            "er-engine-drain: FAILED — engine files were removed; run `just engine-drain-prune`."
+        );
         return Ok(false);
     }
     if !prune {

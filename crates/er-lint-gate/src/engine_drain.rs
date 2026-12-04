@@ -28,7 +28,11 @@ pub fn parse(list: &str) -> BTreeSet<String> {
 }
 
 pub fn render(list: &BTreeSet<String>) -> String {
-    list.iter().map(|path| format!("{path}\n")).collect()
+    list.iter().fold(String::new(), |mut out, path| {
+        out.push_str(path);
+        out.push('\n');
+        out
+    })
 }
 
 pub fn evaluate(listed: &BTreeSet<String>, present: &BTreeSet<String>) -> Drain {
@@ -126,7 +130,11 @@ mod tests {
     #[test]
     fn a_file_outside_the_engine_or_not_rust_is_not_counted() {
         let tmp = tree(
-            &[KEPT, "crates/er-core/src/new.rs", "crates/er-engine/src/ai/CLAUDE.md"],
+            &[
+                KEPT,
+                "crates/er-core/src/new.rs",
+                "crates/er-engine/src/ai/CLAUDE.md",
+            ],
             &[KEPT],
         );
         let drain = check(tmp.path()).unwrap();
