@@ -446,11 +446,11 @@ pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::
     }
 }
 
-pub(crate) fn write_bucket_scratch(er_dir: &str, file: &str, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_bucket_scratch(er_dir: &str, file: &str, text: &str) -> std::io::Result<()> {
     let store = er_engine::store_registry::store();
     let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
     let file = er_store::RelPath::new(file).map_err(std::io::Error::other)?;
-    store.write_scratch(&scope, &file, bytes)
+    store.write_scratch(&scope, &file, text)
 }
 
 fn below_bucket<'a>(er_dir: &str, dir: &'a str) -> &'a std::path::Path {

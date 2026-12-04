@@ -19,7 +19,7 @@ impl ArtifactStore {
         std::fs::create_dir_all(path)
     }
 
-    pub fn write_scratch(&self, scope: &Scope, file: &RelPath, bytes: &[u8]) -> io::Result<()> {
+    pub fn write_scratch(&self, scope: &Scope, file: &RelPath, text: &str) -> io::Result<()> {
         if !crate::ignore_patterns()
             .iter()
             .any(|pattern| pattern.matches_ignore(file.as_path()))
@@ -33,7 +33,7 @@ impl ArtifactStore {
             .lock_scope(scope, DEFAULT_LOCK_TIMEOUT)
             .map_err(into_io)?;
         let path = checked_below(guard.scope_dir(), file.as_path()).map_err(into_io)?;
-        crate::atomic::write_atomic(&path, bytes)
+        crate::atomic::write_atomic(&path, text.as_bytes())
     }
 
     fn bucket_below_root(&self, scope: &Scope) -> Result<PathBuf, StoreError> {
@@ -92,18 +92,21 @@ mod tests {
     }
 
     fn layout() -> Layout {
-        let temp = TempDir::new().unwrap();
-        let base = std::fs::canonicalize(temp.path()).unwrap();
-        let (root, outside) = (base.join("root"), base.join("outside"));
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::create_dir_all(&outside).unwrap();
-        let bucket = root.join("repos/r/prs/pr-1");
-        Layout {
-            _temp: temp,
-            root,
-            bucket,
-            outside,
-        }
+        let staged = || -> std::io::Result<Layout> {
+            let temp = TempDir::new()?;
+            let base = std::fs::canonicalize(temp.path())?;
+            let (root, outside) = (base.join("root"), base.join("outside"));
+            std::fs::create_dir_all(&root)?;
+            std::fs::create_dir_all(&outside)?;
+            let bucket = root.join("repos/r/prs/pr-1");
+            Ok(Layout {
+                _temp: temp,
+                root,
+                bucket,
+                outside,
+            })
+        };
+        staged().unwrap_or_else(|error| panic!("test layout: {error}"))
     }
 
     #[test]
@@ -158,18 +161,18 @@ mod tests {
         symlink(&at.outside, at.bucket.join("linked")).unwrap();
 
         store
-            .write_scratch(&scope(&at.bucket), &rel("review-files.txt"), b"a.rs\n")
+            .write_scratch(&scope(&at.bucket), &rel("review-files.txt"), "a.rs\n")
             .unwrap();
         assert_eq!(
             std::fs::read_to_string(at.bucket.join("review-files.txt")).unwrap(),
             "a.rs\n"
         );
         assert!(store
-            .write_scratch(&scope(&at.bucket), &rel("linked/review-files.txt"), b"x")
+            .write_scratch(&scope(&at.bucket), &rel("linked/review-files.txt"), "x")
             .is_err());
         assert!(!at.outside.join("review-files.txt").exists());
         assert!(store
-            .write_scratch(&scope(&at.outside), &rel("review-files.txt"), b"x")
+            .write_scratch(&scope(&at.outside), &rel("review-files.txt"), "x")
             .is_err());
         assert!(!at.outside.join("review-files.txt").exists());
     }
@@ -182,7 +185,7 @@ mod tests {
 
         for name in ["review.json", "experts/security.json", "diagrams/flow.json"] {
             assert!(store
-                .write_scratch(&scope(&at.bucket), &rel(name), b"{}")
+                .write_scratch(&scope(&at.bucket), &rel(name), "{}")
                 .is_err());
             assert!(!at.bucket.join(name).exists());
         }

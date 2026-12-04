@@ -115,12 +115,8 @@ fn scoped_diff(
             return Err("No diff for selected files".to_string());
         }
         let manifest = scope_paths.join("\n");
-        super::write_bucket_scratch(
-            er_dir,
-            "review-files.txt",
-            format!("{manifest}\n").as_bytes(),
-        )
-        .map_err(|e| format!("Failed to write review-files.txt: {e}"))?;
+        super::write_bucket_scratch(er_dir, "review-files.txt", &format!("{manifest}\n"))
+            .map_err(|e| format!("Failed to write review-files.txt: {e}"))?;
         // The agent writes only its lens's overlay; the host stamps the
         // scope and the base identity on exit.
         bucket_dir(er_dir, Some(std::path::Path::new("scoped/experts")))
