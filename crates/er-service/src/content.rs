@@ -354,7 +354,7 @@ pub struct DiffMeta {
     /// The key the repo's `[file_kinds]` and risk tables live under, and its
     /// committed risk table, read when the diff loaded.
     pub rules_key: String,
-    pub risk_artifact: Option<er_engine::config::RiskRuleTable>,
+    pub risk_artifact: Option<er_core::risk_rules::RiskRuleTable>,
     /// The commit scroller's rows, read with the diff in every view.
     pub commits: Vec<ScrollerCommit>,
     /// Staged shows the last commit instead of an empty index: set by a

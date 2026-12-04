@@ -281,7 +281,7 @@ fn lens_run(request: RunRequest) -> anyhow::Result<(Vec<String>, bool)> {
 #[test]
 fn a_professor_run_queues_the_professor_lens() -> anyhow::Result<()> {
     let (kinds, prepared) = lens_run(RunRequest::Professor)?;
-    assert_eq!(kinds, [er_engine::ai::professor_task_kind()]);
+    assert_eq!(kinds, [er_core::professor::professor_task_kind()]);
     assert!(prepared, "no prepared diff in the bucket");
     Ok(())
 }
@@ -427,7 +427,7 @@ fn a_validation_tells_its_start_before_the_launch() -> anyhow::Result<()> {
         let agent = Agent::in_dir(dir);
         let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
         let (_, content) = loaded(&host, repo)?;
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&content.context.er_dir),
             serde_json::json!({"version": 1, "diff_hash": "h", "files": {}}),
         );

@@ -5,8 +5,9 @@
 //! effects post first and remove the source only once GitHub holds the comment,
 //! so a failure keeps the source and the next attempt adopts the post.
 
+use er_core::annotations::PrivateAnnotation;
 use er_core::diff::{parse_diff, DiffFile};
-use er_engine::ai::{self, PrivateAnnotation};
+use er_engine::ai::{self};
 use er_engine::annotations::WrittenPayload;
 use er_engine::github_post::{
     execute_comment_post, new_client_id, resolve_post_target_with, GhCommentPoster,

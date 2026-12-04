@@ -423,7 +423,7 @@ fn a_load_applies_over_a_reload_but_not_over_a_write() -> Result<(), PatchRefuse
     let (since, _) = state.apply_patch(loaded(Some(since)))?;
     assert!(state.view().tabs[&key].pr.stack.is_some());
 
-    let payload = WrittenPayload::Questions(er_engine::ai::ErQuestions {
+    let payload = WrittenPayload::Questions(er_core::annotations::ErQuestions {
         version: 1,
         diff_hash: String::new(),
         questions: Vec::new(),
@@ -507,7 +507,7 @@ fn an_expanded_file_stays_expanded_across_a_refresh() -> anyhow::Result<()> {
 
 /// A review an outside writer leaves in the tab's bucket.
 fn write_review(er_dir: &str, diff_hash: &str) {
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(er_dir),
         serde_json::json!({
             "version": 1,

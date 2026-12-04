@@ -8,12 +8,12 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use er_core::annotations::{ErNotes, ErQuestions, PrivateAnnotation};
 use er_core::clock::now_rfc3339;
+use er_core::hash::compute_diff_hash;
+use er_core::review::{Finding, RiskLevel};
 use er_engine::ai::annotation_store;
-use er_engine::ai::{
-    append_finding_response, compute_diff_hash, load_ai_state, ErNotes, ErQuestions, Finding,
-    PrivateAnnotation, RiskLevel,
-};
+use er_engine::ai::{append_finding_response, load_ai_state};
 use er_engine::annotations::{LineAnchor, WrittenPayload};
 
 /// Slim finding row for MCP / API consumers (merged review + experts + professor).
@@ -32,7 +32,7 @@ pub struct PrFindingItem {
     pub confidence: String,
     pub resolved: bool,
     pub outside_diff: bool,
-    pub responses: Vec<er_engine::ai::AiResponse>,
+    pub responses: Vec<er_core::review::AiResponse>,
     /// `review`, `professor`, or `expert:<id>`.
     pub source: String,
 }
@@ -86,7 +86,7 @@ fn pr_diff_hash(er_dir: &str) -> String {
         }
     }
     if let Some(review) =
-        er_engine::store_registry::read_found::<er_engine::ai::ErReview>(er_dir, ())
+        er_engine::store_registry::read_found::<er_core::review::ErReview>(er_dir, ())
     {
         if !review.diff_hash.is_empty() {
             return review.diff_hash;
@@ -127,18 +127,18 @@ const fn severity_label(level: RiskLevel) -> &'static str {
 /// Reads the finding's `lens`. `category` holds a defect kind, not the
 /// producer, so it is the wrong field for this.
 fn finding_source(lens: &str) -> String {
-    if lens == er_engine::ai::PROFESSOR_ID {
+    if lens == er_core::professor::PROFESSOR_ID {
         "professor".to_string()
     } else if lens.starts_with("expert:") {
         lens.to_string()
-    } else if er_engine::ai::expert_by_id(lens).is_some() {
+    } else if er_core::experts::expert_by_id(lens).is_some() {
         format!("expert:{lens}")
     } else {
         "review".to_string()
     }
 }
 
-fn collect_findings(review: &er_engine::ai::ErReview) -> Vec<PrFindingItem> {
+fn collect_findings(review: &er_core::review::ErReview) -> Vec<PrFindingItem> {
     let mut out = Vec::new();
     for (file, fr) in &review.files {
         for f in &fr.findings {
@@ -712,7 +712,7 @@ pub(crate) fn resolve_thread_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use er_engine::ai::{Confidence, ErFileReview, ErReview, Finding};
+    use er_core::review::{Confidence, ErFileReview, ErReview, Finding};
     use er_engine::test_support::write_sidecar;
     use std::collections::HashMap;
 

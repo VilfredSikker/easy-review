@@ -140,7 +140,7 @@ fn a_loaded_tab_publishes_its_diff_and_context() -> anyhow::Result<()> {
         let content = content_of(&handle.view(), key)?;
         let paths: Vec<&str> = content.diff.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, vec!["src/a.rs", "src/b.rs"]);
-        let hash = er_engine::ai::compute_diff_hash(RAW);
+        let hash = er_core::hash::compute_diff_hash(RAW);
         assert_eq!(content.diff.meta.diff_hash, hash);
         assert_eq!(content.context.diff_hash, hash);
         assert_eq!(content.context.branch_diff_hash, hash);
@@ -320,7 +320,7 @@ fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()>
         let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
         let store = er_engine::store_registry::store();
         let scope = er_store::Scope::dir(&er_dir)?;
-        let b_hash = er_engine::ai::compute_per_file_hash(RAW, "src/b.rs").unwrap_or_default();
+        let b_hash = er_core::hash::compute_per_file_hash(RAW, "src/b.rs").unwrap_or_default();
         let marks = [
             ("src/a.rs", "an older hash".to_string()),
             ("src/b.rs", b_hash.clone()),

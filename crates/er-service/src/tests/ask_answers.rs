@@ -82,7 +82,7 @@ fn show_another_repo(handle: &WorkspaceHandle) -> anyhow::Result<()> {
 }
 
 fn write_finding(bucket: &std::path::Path) {
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
         bucket,
         serde_json::json!({
             "version": 1,
@@ -264,7 +264,7 @@ fn comments_bucket(bucket: &std::path::Path) -> anyhow::Result<String> {
     Ok(dir.to_string_lossy().into_owned())
 }
 
-fn github_rows(dir: &str) -> anyhow::Result<Option<er_engine::ai::ErGithubComments>> {
+fn github_rows(dir: &str) -> anyhow::Result<Option<er_core::annotations::ErGithubComments>> {
     let store = er_engine::store_registry::store();
     let scope = er_store::Scope::dir(dir)?;
     Ok(

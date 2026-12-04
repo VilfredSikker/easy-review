@@ -222,7 +222,7 @@ fn an_auto_unmark_that_clears_nothing_takes_no_lock() -> anyhow::Result<()> {
     er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let store = er_engine::store_registry::store();
         let scope = Scope::dir(&bucket)?;
-        let hash = er_engine::ai::compute_per_file_hash(RAW, "src/a.rs").unwrap_or_default();
+        let hash = er_core::hash::compute_per_file_hash(RAW, "src/a.rs").unwrap_or_default();
         let held = HashMap::from([("src/a.rs".to_string(), hash)]);
         session_store::save_reviewed(&store, &scope, &held)?;
         let lock = std::path::Path::new(&bucket).join(".lock");

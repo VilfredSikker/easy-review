@@ -293,7 +293,7 @@ fn review_the_shown_tour(stale_own: bool) -> anyhow::Result<()> {
         let slug = er_engine::storage::repo_storage_slug("acme", "widgets");
         let pr_bucket = er_engine::storage::pr_bucket_dir(&slug, 9);
         std::fs::create_dir_all(&pr_bucket)?;
-        let fresh = er_engine::ai::compute_diff_hash(RAW);
+        let fresh = er_core::hash::compute_diff_hash(RAW);
         write_sidecar_json::<ErTour>(&pr_bucket, tour_naming("src/a.rs", &fresh));
         let github = FakeGitHub::default().with_pr_diff(Ok(RAW.to_string()));
         let handle = spawn(WorkspaceDeps::new(Ports {

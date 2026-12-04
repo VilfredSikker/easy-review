@@ -23,11 +23,12 @@ use std::thread;
 use std::time::Duration;
 
 use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
+use er_core::risk_rules::RiskRuleTable;
 use er_engine::config::{
     adopt_config_from, apply_config_field, config_hub_view, config_pair_load_banner,
     config_pair_load_failed, hub_edits, normalize_effort, risk_rules_view, save_config_pair_to,
     AiSelection, ConfigFieldValue, ConfigHubView, ConfigLoadError, ErConfig, ModelUpsert,
-    ProviderUpsert, ReviewModelGroups, RiskFilesView, RiskRuleTable, RiskRulesView,
+    ProviderUpsert, ReviewModelGroups, RiskFilesView, RiskRulesView,
 };
 use er_engine::model_discovery::{overlay_discovered_models, DiscoveredModel};
 

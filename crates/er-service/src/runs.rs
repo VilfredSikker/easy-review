@@ -6,7 +6,8 @@ pub mod diagram;
 pub mod note;
 pub mod scoped;
 
-use er_engine::ai::{prompts, ReviewerKind, ScopedRunStamp};
+use er_core::experts::ReviewerKind;
+use er_engine::ai::{prompts, ScopedRunStamp};
 use std::sync::Arc;
 
 use er_engine::config::{AiSelection, ErConfig};
@@ -125,7 +126,7 @@ pub fn importance(run: &RunTab<'_>) -> Result<(), ErError> {
 }
 
 pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErError> {
-    if er_engine::ai::expert_by_id(expert_id).is_none() {
+    if er_core::experts::expert_by_id(expert_id).is_none() {
         return Err(refused(format!("Unknown expert: {expert_id}")));
     }
     let content = run.content;
@@ -353,15 +354,15 @@ pub(crate) fn spawn_reviewer(
         ),
         ReviewerKind::General => ("review".to_string(), "review".to_string(), stamp),
         ReviewerKind::Professor => (
-            er_engine::ai::professor_task_kind(),
+            er_core::professor::professor_task_kind(),
             "professor".to_string(),
             stamp,
         ),
         ReviewerKind::Expert(id) => {
-            let def =
-                er_engine::ai::expert_by_id(id).ok_or_else(|| format!("unknown expert: {id}"))?;
+            let def = er_core::experts::expert_by_id(id)
+                .ok_or_else(|| format!("unknown expert: {id}"))?;
             (
-                er_engine::ai::expert_task_kind(id),
+                er_core::experts::expert_task_kind(id),
                 format!("expert-{}", def.id),
                 stamp,
             )
@@ -534,7 +535,7 @@ pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, St
 
 /// From the loaded sidecar, else read from `comments_dir`.
 fn github_comment_count(
-    loaded: Option<&er_engine::ai::ErGithubComments>,
+    loaded: Option<&er_core::annotations::ErGithubComments>,
     comments_dir: &str,
 ) -> usize {
     if let Some(gc) = loaded {

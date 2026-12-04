@@ -7,7 +7,8 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use er_engine::ai::{prompts, ReviewerKind};
+use er_core::experts::ReviewerKind;
+use er_engine::ai::prompts;
 use er_engine::task_target::BackgroundTaskTarget;
 
 use crate::tasks::{TaskHooks, TaskHost};

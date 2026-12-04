@@ -16,12 +16,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use er_agent::agent_run::AgentRunHandle;
+use er_agent::job::JobProgress;
 use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
 use er_engine::agent_prompt::AgentPromptRun;
 use er_engine::ai::ScopedRunStamp;
 use er_engine::config::{AiSelection, ErConfig};
 use er_engine::job_staging::JobStaging;
-use er_engine::jobs::{AgentRunHandle, JobProgress};
 use er_engine::ports::Ports;
 use er_engine::stage_job::{staging_for, HostWriteDiagram, StageJob, StageJobRequest};
 use er_engine::task_target::BackgroundTaskTarget;
