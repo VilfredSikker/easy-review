@@ -34,7 +34,7 @@ pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     if raw.trim().is_empty() {
         return Err(refused("Nothing to review"));
     }
-    std::fs::create_dir_all(&er_dir)
+    bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
     let diff_hash = review_inputs(
         &run.hooks.ports,
@@ -65,7 +65,7 @@ pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
     // No admission check: a tour prepares its own diff and writes only
     // `tour.json`, so it can run beside a review flow.
     let diff_dir = er_engine::ai::prepared_diff::tour_input_dir(&er_dir);
-    std::fs::create_dir_all(&diff_dir)
+    bucket_dir(&er_dir, Some(below_bucket(&er_dir, &diff_dir)))
         .map_err(|e| refused(format!("Failed to create tour managed directory: {e}")))?;
     let raw = filtered(review_raw(&run.hooks.ports, content, "branch")?, content);
     if raw.trim().is_empty() {
@@ -132,7 +132,7 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
     let scope = review_scope(content, scope)?;
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    std::fs::create_dir_all(&er_dir)
+    bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
     let raw = review_raw(&run.hooks.ports, content, &scope)?;
     if raw.trim().is_empty() {
@@ -207,7 +207,7 @@ fn prepared_view(run: &RunTab<'_>) -> Result<(String, String), ErError> {
     let content = run.content;
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    std::fs::create_dir_all(&er_dir)
+    bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
     let scope = content.tab.mode.fetch_scope();
     let raw = filtered(review_raw(&run.hooks.ports, content, scope)?, content);
@@ -432,6 +432,30 @@ pub(crate) fn target(content: &TabContent, er_dir: String, scope: String) -> Bac
 
 pub(crate) fn review_scope(content: &TabContent, scope: &str) -> Result<String, ErError> {
     resolve_review_scope_in(scope, content.tab.mode).map_err(refused)
+}
+
+pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::io::Result<()> {
+    let store = er_engine::store_registry::store();
+    let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
+    match below {
+        None => store.create_bucket_dir(&scope),
+        Some(dir) => {
+            let dir = er_store::RelPath::new(dir).map_err(std::io::Error::other)?;
+            store.create_scratch_dir(&scope, &dir)
+        }
+    }
+}
+
+pub(crate) fn write_bucket_scratch(er_dir: &str, file: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let store = er_engine::store_registry::store();
+    let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
+    let file = er_store::RelPath::new(file).map_err(std::io::Error::other)?;
+    store.write_scratch(&scope, &file, bytes)
+}
+
+fn below_bucket<'a>(er_dir: &str, dir: &'a str) -> &'a std::path::Path {
+    let dir = std::path::Path::new(dir);
+    dir.strip_prefix(er_dir).unwrap_or(dir)
 }
 
 pub(crate) fn admit(er_dir: &str) -> Result<(), ErError> {

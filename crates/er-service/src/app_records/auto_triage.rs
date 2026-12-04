@@ -167,7 +167,7 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
     }
 
     let er_dir = resolve_er_dir(&*ports.git, &req.remote, &req.repo_root, req.pr_number)?;
-    std::fs::create_dir_all(&er_dir).map_err(|e| format!("mkdir {er_dir}: {e}"))?;
+    crate::runs::bucket_dir(&er_dir, None).map_err(|e| format!("mkdir {er_dir}: {e}"))?;
     // A remote-only project has no clone to name the repo, so key off `owner/repo`.
     let rules_key = if req.repo_root.is_empty() {
         er_engine::storage::rules_key(&*ports.git, "", Some(&req.remote))
@@ -281,7 +281,7 @@ fn run_branch_triage_once(
     if er_dir.is_empty() {
         return Err("Failed to resolve branch storage".to_string());
     }
-    std::fs::create_dir_all(&er_dir).map_err(|e| format!("mkdir {er_dir}: {e}"))?;
+    crate::runs::bucket_dir(&er_dir, None).map_err(|e| format!("mkdir {er_dir}: {e}"))?;
     let review_md = er_engine::ai::review_md::collect(
         ports,
         &er_engine::ai::review_md::ReviewMdSource::Git {
