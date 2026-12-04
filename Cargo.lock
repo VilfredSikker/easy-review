@@ -1430,7 +1430,6 @@ dependencies = [
  "anyhow",
  "er-core",
  "glob",
- "libc",
  "serde",
  "tempfile",
 ]
