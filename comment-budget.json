@@ -1259,11 +1259,6 @@
       "count": 10
     }
   },
-  "crates/er-git/src/status.rs": {
-    "comment": {
-      "count": 10
-    }
-  },
   "crates/er-mcp/src/server.rs": {
     "comment": {
       "count": 22
