@@ -88,7 +88,7 @@ const GITHUB: [&str; 20] = [
 
 /// er-engine's own writers of a store artifact, a sidecar, a job's inputs or
 /// the app's records, and the runs that write as they go.
-const ENGINE: [&str; 110] = [
+const ENGINE: [&str; 109] = [
     "save_tabs",
     "save_persisted_pr_open_cache",
     "prune_pr_open_cache",
@@ -137,7 +137,6 @@ const ENGINE: [&str; 110] = [
     "cleanup_questions_and_notes",
     "cleanup_note_replies",
     "cleanup_question_answers",
-    "cleanup_reviews",
     "cleanup_triage",
     "cleanup_review_artifacts",
     "clear_full_run_artifacts",

@@ -2419,11 +2419,6 @@
       "count": 24
     }
   },
-  "desktop-ui/src/lib/commentAutoPull.ts": {
-    "comment": {
-      "count": 8
-    }
-  },
   "desktop-ui/src/lib/commentVisibility.test.ts": {
     "comment": {
       "count": 5

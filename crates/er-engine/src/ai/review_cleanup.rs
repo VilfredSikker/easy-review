@@ -2,14 +2,6 @@
 //! with the checklist, order and summary they produced. Both front ends and
 //! the workspace call these, so they take only the bucket.
 
-/// Delete AI review sidecar files.
-///
-/// A busy bucket returns the lock error instead of reporting the review gone
-/// while its files stay behind.
-pub fn cleanup_reviews(er_dir: &str) -> Result<(), er_store::StoreError> {
-    cleanup_sidecars(er_dir, false)
-}
-
 /// Delete triage sidecar only. A busy bucket returns the lock error.
 pub fn cleanup_triage(er_dir: &str) -> Result<(), er_store::StoreError> {
     let store = crate::store_registry::store();

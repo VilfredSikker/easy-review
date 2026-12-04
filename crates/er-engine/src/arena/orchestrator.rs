@@ -1,12 +1,10 @@
 use super::agents::agent_meta;
 use super::control::{new_run_id, start_arena_supervisor, ArenaRunControl, ArenaRunControls};
-use super::merge::findings_from_round1;
 use super::model::*;
 use super::progress::ProgressEvent;
 use super::storage::{
     load_run, save_arbiter_output, save_diff_patch, save_round_output, save_run, ArenaPaths,
 };
-use super::voting::{apply_round3_verdicts, record_arbiter_ballots, severity_from_cross_check};
 use crate::ai::compute_diff_hash;
 use crate::ai::flow_providers::FlowProvider;
 use crate::ai::prompts::{
@@ -15,6 +13,10 @@ use crate::ai::prompts::{
 };
 use crate::config::ErConfig;
 use anyhow::{Context, Result};
+use er_core::arena::merge::findings_from_round1;
+use er_core::arena::voting::{
+    apply_round3_verdicts, record_arbiter_ballots, severity_from_cross_check,
+};
 use serde::Serialize;
 use serde_json::json;
 use std::path::Path;
@@ -857,12 +859,12 @@ fn arbiter_review_from_run(
                     _ => None,
                 },
                 rationale: f.rationale.clone(),
-                raised_by: super::provenance::normalized_raisers_for(
+                raised_by: er_core::arena::provenance::normalized_raisers_for(
                     f,
                     &run.reviewers,
                     run.config.agent_kind.as_deref(),
                 ),
-                providers: super::provenance::providers_for(f, &run.reviewers),
+                providers: er_core::arena::provenance::providers_for(f, &run.reviewers),
             })
         })() else {
             continue;
@@ -1032,7 +1034,7 @@ pub(super) fn record_reviewer_failure(
 }
 
 pub(super) struct Round1ParallelOutcome {
-    pub(super) ok: Vec<(String, super::schema::Round1Output)>,
+    pub(super) ok: Vec<(String, er_core::arena::schema::Round1Output)>,
     pub(super) failed: Vec<(String, String)>,
     pub(super) cancelled: bool,
 }
@@ -1065,7 +1067,7 @@ fn run_round1_parallel(
     let cancel = control.cancel_flag();
     let limits = super::jobs::arena_limits(&config);
     let bridge = super::jobs::CancelBridge::start(Arc::clone(&cancel));
-    let ok: Arc<Mutex<Vec<(String, super::schema::Round1Output)>>> =
+    let ok: Arc<Mutex<Vec<(String, er_core::arena::schema::Round1Output)>>> =
         Arc::new(Mutex::new(Vec::new()));
     let failed: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
     let cancelled: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
@@ -1152,7 +1154,7 @@ fn run_round1_parallel(
                     &bridge,
                     "arena_child",
                 ) {
-                    Ok(v) => match super::schema::validate_round1_output(&v) {
+                    Ok(v) => match er_core::arena::schema::validate_round1_output(&v) {
                         Ok(out) => {
                             let _ = save_round_output(&paths, 1, &reviewer.id, &v);
                             // Announced here rather than after the join, so the UI
@@ -1209,7 +1211,7 @@ fn run_round1_parallel(
 }
 
 pub(super) struct Round2ParallelOutcome {
-    pub(super) ok: Vec<(String, super::schema::Round2Output)>,
+    pub(super) ok: Vec<(String, er_core::arena::schema::Round2Output)>,
     pub(super) failed: Vec<(String, String)>,
     pub(super) cancelled: bool,
 }
@@ -1246,7 +1248,7 @@ fn run_round2_parallel(
     let cancel = control.cancel_flag();
     let limits = super::jobs::arena_limits(&config);
     let bridge = super::jobs::CancelBridge::start(Arc::clone(&cancel));
-    let ok: Arc<Mutex<Vec<(String, super::schema::Round2Output)>>> =
+    let ok: Arc<Mutex<Vec<(String, er_core::arena::schema::Round2Output)>>> =
         Arc::new(Mutex::new(Vec::new()));
     let failed: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
     let cancelled: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
@@ -1330,7 +1332,7 @@ fn run_round2_parallel(
                     &bridge,
                     "arena_child",
                 ) {
-                    Ok(v) => match super::schema::validate_round2_output(&v) {
+                    Ok(v) => match er_core::arena::schema::validate_round2_output(&v) {
                         Ok(out) => {
                             let _ = save_round_output(&paths, round, &reviewer.id, &v);
                             // Announced as it completes — see round 1.
@@ -1779,7 +1781,7 @@ fn run_arbiter(
             ),
         ],
     );
-    let r3 = match super::schema::validate_round3_output(&v) {
+    let r3 = match er_core::arena::schema::validate_round3_output(&v) {
         Ok(output) => output,
         Err(e) => {
             emit(
@@ -2027,7 +2029,7 @@ mod tests {
                     assert_eq!(visible[0].1.raised_by, vec!["general", "security"]);
                     assert_eq!(
                         visible[0].1.providers,
-                        super::super::provenance::providers_for(&run.findings[0], &run.reviewers)
+                        er_core::arena::provenance::providers_for(&run.findings[0], &run.reviewers)
                     );
                 } else {
                     assert!(

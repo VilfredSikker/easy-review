@@ -21,7 +21,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
     // stays empty. `agent_kind` is a task kind (`expert:security`, `professor`,
     // …), not a lens, so it is normalized rather than copied into the flat
     // vocabulary.
-    let raised_by = super::provenance::normalized_raisers_for(
+    let raised_by = er_core::arena::provenance::normalized_raisers_for(
         f,
         &run.reviewers,
         run.config.agent_kind.as_deref(),
@@ -30,7 +30,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         .first()
         .cloned()
         .unwrap_or_else(|| GENERAL_LENS.to_string());
-    let providers = super::provenance::providers_for(f, &run.reviewers);
+    let providers = er_core::arena::provenance::providers_for(f, &run.reviewers);
     let confidence = Confidence::from_score(f.confidence);
     Finding {
         id: format!("arena-{}-{}", run.id, f.id),
