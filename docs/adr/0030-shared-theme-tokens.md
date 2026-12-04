@@ -1,5 +1,7 @@
 # Themes are semantic tokens shared by both front ends
 
+_Area: front-ends._
+
 One token set per theme drives the TUI and the desktop app: `crates/er-tui/src/ui/themes.rs` defines the palettes and `desktop-ui/src/lib/themes.ts` mirrors them, each front end resolving the same names — through `ui/styles.rs` in Rust, through CSS custom properties on the document root in the webview. A theme supplies only anchors (canvas, surface, panel, border, text ladder, accents); borders, diff backgrounds, and interactive states are alpha-composited over the canvas. So a new theme is a data edit that touches no rendering code, and the two front ends cannot drift into looking like different products.
 
 ## Consequences

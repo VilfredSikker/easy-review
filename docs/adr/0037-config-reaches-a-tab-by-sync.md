@@ -1,5 +1,7 @@
 # A tab carries the config it filters by
 
+_Area: service-state._
+
 ## Context
 
 Two features resolve a file's verdict from something the reviewer declares rather
@@ -25,13 +27,13 @@ A tab carries the config it resolves against, copied on the way in.
   `ErConfig::risk_rules`, and `TabState.file_kinds` its `FileKindRepoConfig`, by
   the same path. P03 (1.0.0) removed the `[importance.<repo>]` table and its
   `TabState.importance` field; the rules now live in `[risk.<repo>]`.
-- `App::push_tab` filled it when a tab opened, keyed by `storage::rules_key`: the
+- `App::push_tab` (removed with the App, see below) filled it when a tab opened, keyed by `storage::rules_key`: the
   name a clone's origin gives the repo. A remote-only tab has no clone, so its
   key comes from the PR's repo name, which is the name a clone would get.
 - Every path that installs a tab copies the tables, and every config change
-  refreshed them on every open tab (`App::sync_repo_rules_to_tabs`). A tab that
+  refreshed them on every open tab (`App::sync_repo_rules_to_tabs`, removed with the App). A tab that
   skips both shows counts and filters from someone else's rules, or none.
-- `watched_config` is copied onto tabs the same way, so this follows a shape the
+- `watched_config` (removed with the App) is copied onto tabs the same way, so this follows a shape the
   engine already uses. It differs in which tabs get it: watched config is pushed
   to the active tab when that tab's settings change, while the rule tables go to
   every tab, because a filter in a background tab still has to agree with the

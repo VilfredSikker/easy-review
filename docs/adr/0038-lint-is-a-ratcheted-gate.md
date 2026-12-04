@@ -1,5 +1,7 @@
 # Lint is a ratcheted gate, in two tiers
 
+_Area: tooling._
+
 Lint had to become a gate without a big-bang cleanup. A global `--max-warnings N` lets one file's cleanup pay for another file's mess, and it never tightens. So both halves of the repo count violations per file and per rule against a committed baseline. A count may not rise, and a count that falls fails the gate until the baseline is pruned, so a fix cannot leave slack for the next change to spend.
 
 Two tiers, on both sides:
