@@ -21,6 +21,7 @@ Leaf first. A module moves when the crate it goes to can hold what it depends on
 ## Choices that would surprise a reader
 
 - **A moved item keeps an engine re-export.** Engine callers do not change in the step that moves the code; the re-export goes when its last caller has moved.
+- **A move carries its comment budget.** The file's `comment-budget.json` entry moves with it at the same count, a split divides it, and the total may not rise. A move does no comment cleanup, so a reviewer can read it as a move.
 - **The gate counts files, not items or imports.** A rename or a split inside the engine reads as a new file and fails. Code that grows inside a file already on the list is not caught; review catches it. An import-count budget was considered and waits until er-service's re-export hops are repointed, so that its starting number counts real dependencies.
 - **There is no accept mode.** Adding a line to the list is a hand edit that a reviewer sees.
 - **The list is one path per line, in byte order.** Steps that delete different engine files edit different lines. A merge conflict in the list is settled by running the prune, not by picking a side.

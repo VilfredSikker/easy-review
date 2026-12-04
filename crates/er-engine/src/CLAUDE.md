@@ -13,7 +13,7 @@ A fix to code that is still here stays in its file.
 ## Moving code out
 
 - Keep an engine re-export, so engine callers do not change in the same step.
-- The file's `comment-budget.json` entry moves with it at the same count, a split divides it, and the total may not rise (ADR 0076). A move does no comment cleanup.
+- The file's `comment-budget.json` entry moves with it at the same count, a split divides it, and the total may not rise (ADR 0098). A move does no comment cleanup.
 - Run `just engine-drain-prune` and commit the list. On a merge conflict in the list, run the prune instead of picking a side.
 
 ## Tab content has one meaning per field
@@ -27,6 +27,6 @@ Always-on modules must not depend on a feature-gated one; a headless build break
 ## Rules that outlive a refactor
 
 - GitHub access shells out to the `gh` CLI. No HTTP client, no token, in config or in code. `docs/adr/0026-gh-cli-not-http-api.md`.
-- Agent subprocess spawns are capped by a FIFO queue plus the process-wide `agent_slots` semaphore. Only the paths that acquire a slot are capped; a new spawn path is uncapped unless it acquires one. `docs/adr/0021-agent-concurrency.md`.
+- Agent runs go through er-agent's `JobRunner`, which takes a slot from the process-wide pool for each attempt. A raw `Command::new` outside er-agent and the `os_launch.rs` files fails `er::agent_spawn`. `docs/adr/0021-agent-concurrency.md`.
 
 Submodule detail lives next to the code: `ai/CLAUDE.md`, `git/CLAUDE.md`, `watch/CLAUDE.md`.
