@@ -1,11 +1,12 @@
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::StoreError;
 use crate::key::{RelPath, Scope};
-use crate::lock::DEFAULT_LOCK_TIMEOUT;
 use crate::recovery::checked_below;
 use crate::store::ArtifactStore;
+
+const SCRATCH_FILES: [&str; 1] = ["review-files.txt"];
 
 impl ArtifactStore {
     pub fn create_bucket_dir(&self, scope: &Scope) -> io::Result<()> {
@@ -20,19 +21,16 @@ impl ArtifactStore {
     }
 
     pub fn write_scratch(&self, scope: &Scope, file: &RelPath, text: &str) -> io::Result<()> {
-        if !crate::ignore_patterns()
+        if !SCRATCH_FILES
             .iter()
-            .any(|pattern| pattern.matches_ignore(file.as_path()))
+            .any(|name| file.as_path() == Path::new(name))
         {
             return Err(into_io(StoreError::InvalidPath {
                 value: file.as_path().display().to_string(),
             }));
         }
-        self.bucket_below_root(scope).map_err(into_io)?;
-        let guard = self
-            .lock_scope(scope, DEFAULT_LOCK_TIMEOUT)
-            .map_err(into_io)?;
-        let path = checked_below(guard.scope_dir(), file.as_path()).map_err(into_io)?;
+        let bucket = self.bucket_below_root(scope).map_err(into_io)?;
+        let path = checked_below(&bucket, file.as_path()).map_err(into_io)?;
         crate::atomic::write_atomic(&path, text.as_bytes())
     }
 
@@ -167,14 +165,57 @@ mod tests {
             std::fs::read_to_string(at.bucket.join("review-files.txt")).unwrap(),
             "a.rs\n"
         );
+        std::fs::remove_file(at.bucket.join("review-files.txt")).unwrap();
+        symlink(
+            at.outside.join("review-files.txt"),
+            at.bucket.join("review-files.txt"),
+        )
+        .unwrap();
         assert!(store
-            .write_scratch(&scope(&at.bucket), &rel("linked/review-files.txt"), "x")
+            .write_scratch(&scope(&at.bucket), &rel("review-files.txt"), "x")
             .is_err());
         assert!(!at.outside.join("review-files.txt").exists());
         assert!(store
             .write_scratch(&scope(&at.outside), &rel("review-files.txt"), "x")
             .is_err());
         assert!(!at.outside.join("review-files.txt").exists());
+    }
+
+    #[test]
+    fn scratch_never_takes_a_lock_file_or_a_file_other_code_owns() {
+        let at = layout();
+        let store = ArtifactStore::new(&at.root);
+        store.create_bucket_dir(&scope(&at.bucket)).unwrap();
+
+        for name in [
+            ".lock",
+            ".lease",
+            "ui-annotations.json",
+            "finding-promotions.json",
+            "browser-annotations.json",
+            "snapshots/x",
+            "flow-backups/x",
+            "arena/x",
+            "linked/review-files.txt",
+        ] {
+            let path = at.bucket.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "held").unwrap();
+            assert!(store
+                .write_scratch(&scope(&at.bucket), &rel(name), "x")
+                .is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "held");
+        }
+    }
+
+    #[test]
+    fn every_scratch_name_stays_outside_the_registry_scan() {
+        let ignored = crate::ignore_patterns();
+        for name in super::SCRATCH_FILES {
+            assert!(ignored
+                .iter()
+                .any(|pattern| pattern.matches_ignore(Path::new(name))));
+        }
     }
 
     #[test]
