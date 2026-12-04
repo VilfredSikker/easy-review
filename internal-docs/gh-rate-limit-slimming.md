@@ -140,7 +140,7 @@ the single path:
   4-way concurrent fan-out hitting the same endpoint).
 - **Exponential backoff on rate-limit** — detect stderr `API rate limit exceeded` / `secondary rate
   limit`; back off 60s, doubling, capped 10 min; surface a `RateLimitError` for a UI indicator.
-- **Call counter behind `ER_DEBUG=1`** — one log line per call (argv, hit/miss, elapsed) to `er_debug.log` in the system temp directory (`/tmp` on Linux, `$TMPDIR` on macOS).
+- **Call counter behind `ER_DEBUG=1`** — one log line per call (argv, hit/miss, elapsed) to a debug log.
 
 Per-loop TTL fixes (1–3) remain complementary — they stop calls reaching `run_gh`; the cache is the
 backstop. Migrate one function at a time, starting with the 4 fan-out callers and the 5 headRefOid pre-steps.
