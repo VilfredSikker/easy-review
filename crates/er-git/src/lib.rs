@@ -11,7 +11,7 @@ pub use cli::{CliGit, Git};
 pub use error::GitError;
 pub use fake::FakeGit;
 
-pub const DEFAULT_CONTEXT_LINES: usize = 10;
+pub use er_core::diff::DEFAULT_CONTEXT_LINES;
 
 pub use blame::{BlameEnd, BlameRequest, BlameSpan, LineAttribution};
 pub use snapshot::read_watched_snapshot_diff;
