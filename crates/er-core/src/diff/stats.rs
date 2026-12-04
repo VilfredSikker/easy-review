@@ -1,7 +1,7 @@
 //! Aggregate add/delete line counts by [`FileKind`](super::file_kind::FileKind).
 
 use super::file_kind::{classify_path, FileKind};
-use super::DiffFileHeader;
+use super::parse::DiffFileHeader;
 use std::collections::BTreeMap;
 
 /// Per-kind and total line change stats for a diff.

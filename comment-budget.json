@@ -24,6 +24,26 @@
       "count": 4
     }
   },
+  "crates/er-core/src/diff/context.rs": {
+    "comment": {
+      "count": 23
+    }
+  },
+  "crates/er-core/src/diff/file_kind.rs": {
+    "comment": {
+      "count": 20
+    }
+  },
+  "crates/er-core/src/diff/parse.rs": {
+    "comment": {
+      "count": 142
+    }
+  },
+  "crates/er-core/src/diff/stats.rs": {
+    "comment": {
+      "count": 12
+    }
+  },
   "crates/er-core/src/experts.rs": {
     "comment": {
       "count": 2
@@ -924,29 +944,9 @@
       "count": 113
     }
   },
-  "crates/er-engine/src/git/context.rs": {
-    "comment": {
-      "count": 13
-    }
-  },
   "crates/er-engine/src/git/diff.rs": {
     "comment": {
-      "count": 146
-    }
-  },
-  "crates/er-engine/src/git/diff_stats.rs": {
-    "comment": {
-      "count": 12
-    }
-  },
-  "crates/er-engine/src/git/file_kind.rs": {
-    "comment": {
-      "count": 20
-    }
-  },
-  "crates/er-engine/src/git/mod.rs": {
-    "comment": {
-      "count": 10
+      "count": 4
     }
   },
   "crates/er-engine/src/github.rs": {
