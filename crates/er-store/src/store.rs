@@ -1209,4 +1209,23 @@ mod tests {
             "{read:?}"
         );
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_below_with_no_cap_reads_past_the_artifact_limit() {
+        let (tmp, given, _) = linked_bucket();
+        let store = ArtifactStore::new(tmp.path());
+        let scope = Scope::dir(&given).unwrap();
+        let path = given.join("shots/big.bin");
+        let length = MAX_ARTIFACT_BYTES + 1;
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(length)
+            .unwrap();
+        let read = store.read_file_below(&scope, &path, u64::MAX);
+        assert!(
+            matches!(read, Ok(Loaded::Found(Stored { ref value, .. })) if value.len() as u64 == length),
+            "read past the artifact limit failed"
+        );
+    }
 }

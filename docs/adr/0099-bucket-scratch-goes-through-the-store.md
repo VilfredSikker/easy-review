@@ -13,3 +13,5 @@ er-service used to make bucket directories and write `review-files.txt` with raw
 
 - An empty bucket path is refused, as `Scope::dir` refuses it. Only the tour run can reach these methods with one, because every other caller passes `admit` or its own empty check first. The old `create_dir_all` made `tour-input` relative to the process's working directory; the store writes only below its root, so it cannot keep that.
 - A previous scoped overlay that is a link reads as absent. The old read followed the link; the store's read walks the path through `checked_below`, which refuses links, and the read has no size cap, as before.
+- A scratch write through a link now fails where `std::fs::write` followed it, because the write walks the path through `checked_below`.
+- An empty `er_dir` is refused for the same reason as an empty bucket path: the store writes only below its root.
