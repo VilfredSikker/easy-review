@@ -25,9 +25,9 @@ target dirs. Cargo aliases, per-crate dev loops, desktop dev, and signing live i
 - **The TUI needs a real terminal.** `er` renders through crossterm/ratatui, so a
   headless or piped invocation fails. Run it in a pty — a tmux session is the
   usual answer.
-- **`ER_DEBUG=1 er` rewrites `er_debug.log` in the system temp directory (`/tmp` on Linux, `$TMPDIR` on macOS) on every git diff call.** The
-  file holds only the most recent call's command, exit code, and stderr, so
-  copy it out before the next refresh. (`crates/er-git/src/status.rs`)
+- **`ER_DEBUG=1 er` keeps each agent run's full transcript in `debug-agent.log`
+  in the er dir.** It no longer writes a log for git diff calls.
+  (`crates/er-engine/src/stage_job.rs`)
 
 ## GitHub repo metadata
 
