@@ -1,6 +1,8 @@
-use crate::ai::{ErReview, RiskLevel};
-use crate::config::{FileKindRepoConfig, RiskRules, RiskTier};
-use crate::git::{classify_path, DiffFile, FileKind, FileStatus};
+use crate::diff::{classify_path, DiffFile, FileKind};
+use crate::file_kinds::FileKindRepoConfig;
+use crate::review::{ErReview, RiskLevel};
+use crate::risk_rules::{RiskRules, RiskTier};
+use crate::status::FileStatus;
 use glob::{MatchOptions, Pattern};
 
 // ── Types ──
@@ -458,7 +460,7 @@ const fn matches_status(kind: StatusKind, file_status: &FileStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::DiffFile;
+    use crate::diff::DiffFile;
 
     fn make_file(path: &str, status: FileStatus, adds: usize, dels: usize) -> DiffFile {
         DiffFile {
@@ -981,7 +983,20 @@ mod tests {
 
     // ── Importance filter tests ──
 
-    use crate::config::test_support::risk_rules;
+    use crate::risk_rules::{RiskRule, RiskRuleTable};
+
+    fn risk_rules(entries: &[(&str, &str)], default: Option<&str>) -> RiskRules {
+        RiskRules {
+            project: RiskRuleTable {
+                default: default.map(str::to_string),
+                rules: entries
+                    .iter()
+                    .map(|(key, tier)| ((*key).to_string(), RiskRule::from(*tier)))
+                    .collect(),
+            },
+            user: RiskRuleTable::default(),
+        }
+    }
 
     fn review_with_risk(path: &str, risk: RiskLevel) -> ErReview {
         use std::collections::HashMap;
@@ -997,7 +1012,7 @@ mod tests {
         };
         review.files.insert(
             path.to_string(),
-            crate::ai::ErFileReview {
+            crate::review::ErFileReview {
                 risk,
                 risk_reason: String::new(),
                 summary: String::new(),
