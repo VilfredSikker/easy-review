@@ -4,6 +4,11 @@
       "count": 1
     }
   },
+  "crates/er-agent/src/argv.rs": {
+    "comment": {
+      "count": 98
+    }
+  },
   "crates/er-core/src/accepted_findings.rs": {
     "comment": {
       "count": 6
@@ -841,7 +846,7 @@
   },
   "crates/er-engine/src/config/mod.rs": {
     "comment": {
-      "count": 396
+      "count": 298
     }
   },
   "crates/er-engine/src/config/provider_view.rs": {
