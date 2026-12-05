@@ -1,83 +1,15 @@
 pub use er_agent::prompts::expert_summary_focus;
 pub use er_core::experts::{
-    backfill_finding_lenses, expert_by_id, expert_hash_accepted, expert_id_for_id_prefix,
-    expert_label_for_id, expert_task_kind, lens_for_producer_id, parse_reviewer_kind, ExpertDef,
-    ExpertFileReview, ExpertReview, FindingCaps, ReviewerKind, EXPERTS,
+    agent_label_for_id, backfill_finding_lenses, expert_by_id, expert_hash_accepted,
+    expert_id_for_id_prefix, expert_label_for_id, expert_task_kind, lens_for_producer_id,
+    list_ai_reviewers, list_expert_info, parse_reviewer_kind, ExpertDef, ExpertFileReview,
+    ExpertInfo, ExpertReview, FindingCaps, ReviewerInfo, ReviewerKind, EXPERTS,
 };
 
 #[cfg(test)]
 use super::review::{ErReview, Finding, GENERAL_LENS};
 #[cfg(test)]
 use std::collections::HashMap;
-
-/// Display label for a producer: an expert id, `professor`, or `triage`. Fed a
-/// finding's `lens` and a background task's kind — the two places a producer id
-/// is recorded. Never a finding's `category`, which names a kind of defect.
-pub fn agent_label_for_id(id: &str) -> &'static str {
-    if id == super::triage::TRIAGE_ID {
-        return super::triage::TRIAGE_LABEL;
-    }
-    if id == super::professor::PROFESSOR_ID {
-        return super::professor::PROFESSOR_LABEL;
-    }
-    if let Some(def) = expert_by_id(id) {
-        return def.label;
-    }
-    "General"
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ReviewerInfo {
-    pub kind: String,
-    pub label: String,
-    pub description: String,
-}
-
-pub fn list_ai_reviewers() -> Vec<ReviewerInfo> {
-    let mut out = vec![
-        ReviewerInfo {
-            kind: super::triage::TRIAGE_ID.to_string(),
-            label: super::triage::TRIAGE_LABEL.to_string(),
-            description: "Fast branch scan — first impression and review routing".to_string(),
-        },
-        ReviewerInfo {
-            kind: "general".to_string(),
-            label: "General".to_string(),
-            description: "Risk, order, checklist, and summary".to_string(),
-        },
-    ];
-    for e in EXPERTS {
-        out.push(ReviewerInfo {
-            kind: format!("expert:{}", e.id),
-            label: e.label.to_string(),
-            description: e.description.to_string(),
-        });
-    }
-    out.push(ReviewerInfo {
-        kind: super::professor::PROFESSOR_ID.to_string(),
-        label: super::professor::PROFESSOR_LABEL.to_string(),
-        description: "Learn the implementation — key mechanisms in this diff".to_string(),
-    });
-    out
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ExpertInfo {
-    pub id: String,
-    pub label: String,
-    pub description: String,
-}
-
-pub fn list_expert_info() -> Vec<ExpertInfo> {
-    EXPERTS
-        .iter()
-        .map(|e| ExpertInfo {
-            id: e.id.to_string(),
-            label: e.label.to_string(),
-            description: e.description.to_string(),
-        })
-        .collect()
-}
 
 /// Load all `.er/experts/*.json` sidecars, sorted by expert id.
 ///
@@ -254,13 +186,6 @@ mod tests {
     }
 
     #[test]
-    fn agent_label_maps_general_expert_professor() {
-        assert_eq!(agent_label_for_id("security"), "Security");
-        assert_eq!(agent_label_for_id("professor"), "Professor");
-        assert_eq!(agent_label_for_id("logic"), "General");
-    }
-
-    #[test]
     fn parse_reviewer_kind_accepts_all_kinds() {
         assert_eq!(parse_reviewer_kind("general"), Some(ReviewerKind::General));
         assert_eq!(
@@ -273,14 +198,5 @@ mod tests {
         );
         assert_eq!(parse_reviewer_kind("triage"), Some(ReviewerKind::Triage));
         assert!(parse_reviewer_kind("expert:unknown").is_none());
-    }
-
-    #[test]
-    fn list_ai_reviewers_includes_general_and_professor() {
-        let list = list_ai_reviewers();
-        assert!(list.iter().any(|r| r.kind == "general"));
-        assert!(list.iter().any(|r| r.kind == "professor"));
-        assert!(list.first().is_some_and(|r| r.kind == "triage"));
-        assert_eq!(list.len(), EXPERTS.len() + 3);
     }
 }
