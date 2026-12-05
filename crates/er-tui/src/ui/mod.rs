@@ -15,7 +15,6 @@ use highlight::Highlighter;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::Frame;
 
-/// Render the entire UI
 pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
     themes::set_theme_by_name(screen.chrome.theme);
     let top_height = status_bar::top_bar_height(screen, f.area().width);
@@ -35,20 +34,17 @@ pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(top),    // top bar (dynamic rows)
-            Constraint::Min(1),         // main content
-            Constraint::Length(bottom), // bottom bar (dynamic rows)
+            Constraint::Length(top),
+            Constraint::Min(1),
+            Constraint::Length(bottom),
         ])
         .split(f.area());
 
-    // Top bar
     status_bar::render_top_bar(f, outer[0], screen);
 
-    // Main content — layout depends on mode and panel state
     let tab = &screen.tab;
 
     if tab.panel.is_some() && outer[1].width >= (tab.file_tree_width + tab.panel_width + 20) {
-        // 3-col layout: file_tree + diff + panel
         let main_area = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([
@@ -61,7 +57,6 @@ pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
         diff_view::render(f, main_area[1], screen, hl);
         panel::render(f, main_area[2], screen);
     } else {
-        // 2-col layout: file_tree + diff
         let main_area = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Length(tab.file_tree_width), Constraint::Min(1)])
@@ -74,7 +69,6 @@ pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
         }
     }
 
-    // Bottom status bar
     status_bar::render_bottom_bar(f, outer[2], screen);
 
     // Watch notification overlay. A config load failure keeps its own banner
@@ -85,7 +79,6 @@ pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
         status_bar::render_config_error_banner(f, f.area(), error);
     }
 
-    // Popup overlay (worktree picker, directory browser, config hub)
     if let Some(ref overlay_data) = screen.chrome.overlay {
         match overlay_data {
             OverlayData::ConfigHub {

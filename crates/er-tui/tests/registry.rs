@@ -1,5 +1,3 @@
-//! The TUI consumes the shared composition; it has no kinds of its own.
-
 use std::path::Path;
 
 #[test]

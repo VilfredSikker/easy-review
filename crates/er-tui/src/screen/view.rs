@@ -1,18 +1,14 @@
-//! The view types the renderers read.
-
 use er_service::front_end::config::{ConfigItem, SettingsScope};
 use er_service::front_end::git::Worktree;
 use er_service::front_end::review_flow_driver::ReviewFlowResults;
 use std::collections::HashSet;
 
-/// Which side of the split diff has focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitSide {
     Old,
     New,
 }
 
-/// One pillar of the guided tour.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TourPillar {
     pub id: String,
@@ -29,7 +25,6 @@ pub enum AgentLogSource {
     Status,
 }
 
-/// One line of agent output.
 #[derive(Debug, Clone)]
 pub struct AgentLogEntry {
     pub timestamp: std::time::Instant,
@@ -38,7 +33,6 @@ pub struct AgentLogEntry {
     pub text: String,
 }
 
-/// Whether the user is navigating or typing, and into what.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputMode<'a> {
     Normal,
@@ -49,29 +43,20 @@ pub enum InputMode<'a> {
     Commit,
     RemoteUrl,
     BaseBranch,
-    /// The pending review's summary, which the review hub asks for.
     ReviewSummary,
 }
 
-/// The action a y/n prompt is asking about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmAction<'a> {
     DeleteComment,
-    DeleteWatchedFile {
-        path: &'a str,
-    },
+    DeleteWatchedFile { path: &'a str },
     Push,
-    CleanupQuestions {
-        count: usize,
-    },
-    CleanupReviews {
-        count: usize,
-    },
+    CleanupQuestions { count: usize },
+    CleanupReviews { count: usize },
     RunAgentReview,
     RunAgentQuestions,
     RunAgentNotes,
     ApprovePR,
-    /// A comment of the pending review.
     RemoveReviewComment,
 }
 
@@ -127,7 +112,6 @@ pub struct DirEntry {
     pub is_git_repo: bool,
 }
 
-/// The config hub's inline edit.
 #[derive(Debug, Clone, Copy)]
 pub struct ConfigEditState<'a> {
     pub item_index: usize,

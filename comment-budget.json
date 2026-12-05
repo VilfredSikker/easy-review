@@ -1826,7 +1826,7 @@
   },
   "crates/er-tui/src/golden.rs": {
     "comment": {
-      "count": 13
+      "count": 10
     }
   },
   "crates/er-tui/src/input/keys/confirm.rs": {
@@ -1836,7 +1836,7 @@
   },
   "crates/er-tui/src/input/keys/mod.rs": {
     "comment": {
-      "count": 44
+      "count": 28
     }
   },
   "crates/er-tui/src/input/keys/normal.rs": {
@@ -1846,7 +1846,7 @@
   },
   "crates/er-tui/src/input/keys/overlay.rs": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "crates/er-tui/src/input/keys/text.rs": {
@@ -1854,34 +1854,29 @@
       "count": 2
     }
   },
-  "crates/er-tui/src/input/mod.rs": {
-    "comment": {
-      "count": 1
-    }
-  },
   "crates/er-tui/src/main.rs": {
     "comment": {
-      "count": 23
+      "count": 17
     }
   },
   "crates/er-tui/src/os_launch.rs": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "crates/er-tui/src/screen/mod.rs": {
     "comment": {
-      "count": 29
+      "count": 19
     }
   },
   "crates/er-tui/src/screen/view.rs": {
     "comment": {
-      "count": 14
+      "count": 5
     }
   },
   "crates/er-tui/src/screen/watched.rs": {
     "comment": {
-      "count": 8
+      "count": 4
     }
   },
   "crates/er-tui/src/service/agent_log.rs": {
@@ -2191,62 +2186,57 @@
   },
   "crates/er-tui/src/ui/diff_view.rs": {
     "comment": {
-      "count": 238
+      "count": 135
     }
   },
   "crates/er-tui/src/ui/file_tree.rs": {
     "comment": {
-      "count": 68
+      "count": 15
     }
   },
   "crates/er-tui/src/ui/highlight.rs": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "crates/er-tui/src/ui/mod.rs": {
     "comment": {
-      "count": 14
+      "count": 4
     }
   },
   "crates/er-tui/src/ui/overlay.rs": {
     "comment": {
-      "count": 15
+      "count": 8
     }
   },
   "crates/er-tui/src/ui/panel.rs": {
     "comment": {
-      "count": 79
+      "count": 47
     }
   },
   "crates/er-tui/src/ui/settings.rs": {
     "comment": {
-      "count": 6
+      "count": 1
     }
   },
   "crates/er-tui/src/ui/status_bar.rs": {
     "comment": {
-      "count": 82
-    }
-  },
-  "crates/er-tui/src/ui/styles.rs": {
-    "comment": {
-      "count": 17
+      "count": 26
     }
   },
   "crates/er-tui/src/ui/themes.rs": {
     "comment": {
-      "count": 57
+      "count": 43
     }
   },
   "crates/er-tui/src/ui/utils.rs": {
     "comment": {
-      "count": 19
+      "count": 6
     }
   },
   "crates/er-tui/src/update.rs": {
     "comment": {
-      "count": 6
+      "count": 4
     }
   },
   "crates/er-tui/tests/manifest.rs": {
@@ -2254,14 +2244,9 @@
       "count": 3
     }
   },
-  "crates/er-tui/tests/registry.rs": {
-    "comment": {
-      "count": 1
-    }
-  },
   "crates/er-tui/tests/writes.rs": {
     "comment": {
-      "count": 37
+      "count": 31
     }
   },
   "desktop-ui/src/App.svelte": {
