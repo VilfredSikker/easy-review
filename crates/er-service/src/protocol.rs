@@ -283,6 +283,7 @@ pub enum Command {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
+        expected_head: String,
     },
 
     /// Post a PR-wide comment. A resend with the same `client_id` finds the
@@ -303,6 +304,7 @@ pub enum Command {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
+        expected_head: String,
     },
     /// Run one of the PR card's branch actions on `pr`. `cached` is the
     /// status the card showed, which a branch delete or restore reads the

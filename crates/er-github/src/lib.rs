@@ -121,6 +121,7 @@ pub trait GitHub: Send + Sync {
         owner: &str,
         repo: &str,
         pr: u64,
+        expected_head: &str,
         event: &str,
         body: &str,
     ) -> Result<usize, GhError>;
@@ -133,16 +134,22 @@ pub trait GitHub: Send + Sync {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         repo_root: &str,
         event: &str,
         body: &str,
     ) -> Result<(), GhError>;
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the review inputs travel together and match the wrapper's signature"
+    )]
     fn submit_review_remote(
         &self,
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         event: &str,
         body: &str,
@@ -284,12 +291,6 @@ pub trait GitHub: Send + Sync {
         repo_root: &str,
     ) -> Result<(), GhError>;
     fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError>;
-    fn approve(
-        &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
-    ) -> Result<(), GhError>;
     fn fetch_pr_comment_bundle(
         &self,
         owner: &str,

@@ -546,6 +546,7 @@ pub enum Command {
         tab: TabKey,
         mode: String,
         summary: String,
+        expected_head: String,
     },
     AddPendingReviewComment {
         tab: TabKey,
@@ -560,6 +561,7 @@ pub enum Command {
         tab: TabKey,
         mode: String,
         summary: String,
+        expected_head: String,
     },
     RunGithubPrAction {
         tab: TabKey,
