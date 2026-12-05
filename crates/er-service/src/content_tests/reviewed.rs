@@ -14,7 +14,7 @@ fn section<T>(arc: &mut Arc<T>) -> &mut T {
 /// `src/b.rs` and one on a file the diff no longer holds.
 fn marked() -> crate::content::TabContent {
     let mut loaded = loaded_tab("/repo");
-    loaded.diff.files = er_engine::git::parse_diff(RAW);
+    loaded.diff.files = er_core::diff::parse_diff(RAW);
     loaded.marks = HashMap::from([
         ("src/b.rs".to_string(), "h".to_string()),
         ("gone.rs".to_string(), "h".to_string()),
@@ -151,7 +151,7 @@ fn a_load_that_cleared_marks_drops_an_older_toggle_behind_it() -> anyhow::Result
         map.insert("src/b.rs".to_string(), "h".to_string());
         1
     })?;
-    let files = er_engine::git::parse_diff(RAW);
+    let files = er_core::diff::parse_diff(RAW);
     let (cleared, marks_seq) =
         crate::effect::clear_moved_marks(&mut read_by_the_load, RAW, &files, true, &store, &scope);
     assert_eq!(cleared, 1, "the stale mark was not cleared");
@@ -196,7 +196,7 @@ fn a_refused_load_still_orders_the_marks_its_clear_saved() -> anyhow::Result<()>
         map.insert("src/b.rs".to_string(), "h".to_string());
         1
     })?;
-    let files = er_engine::git::parse_diff(RAW);
+    let files = er_core::diff::parse_diff(RAW);
     let (_, marks_seq) =
         crate::effect::clear_moved_marks(&mut read_by_the_load, RAW, &files, true, &store, &scope);
     assert!(marks_seq.is_some(), "the clear saved nothing");
@@ -293,7 +293,7 @@ fn review_the_shown_tour(stale_own: bool) -> anyhow::Result<()> {
         let slug = er_engine::storage::repo_storage_slug("acme", "widgets");
         let pr_bucket = er_engine::storage::pr_bucket_dir(&slug, 9);
         std::fs::create_dir_all(&pr_bucket)?;
-        let fresh = er_engine::ai::compute_diff_hash(RAW);
+        let fresh = er_core::hash::compute_diff_hash(RAW);
         write_sidecar_json::<ErTour>(&pr_bucket, tour_naming("src/a.rs", &fresh));
         let github = FakeGitHub::default().with_pr_diff(Ok(RAW.to_string()));
         let handle = spawn(WorkspaceDeps::new(Ports {

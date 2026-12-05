@@ -147,6 +147,10 @@ sidecar-fs-deny = [
   "crates/er-service/src/app_records/pr_cache.rs",
   "crates/er-service/src/app_records/gh_status_cache.rs",
   "crates/er-service/src/finding_writes.rs",
+  "crates/er-service/src/runs.rs",
+  "crates/er-service/src/runs/scoped.rs",
+  "crates/er-service/src/runs/diagram.rs",
+  "crates/er-service/src/app_records/auto_triage.rs",
   "crates/er-desktop/src/tabs.rs",
   "crates/er-git/src/snapshot.rs",
 ]
@@ -166,7 +170,7 @@ comment-boundary = { allow = [
 # list is permanent and is not shrink-checked. There is no allow list: an
 # agent spawn outside er-agent is an error.
 agent-spawn-os-launch = [
-  "crates/er-engine/src/os_launch.rs",
+  "crates/er-service/src/os_launch.rs",
   "crates/er-desktop/src/os_launch.rs",
   "crates/er-tui/src/os_launch.rs",
 ]

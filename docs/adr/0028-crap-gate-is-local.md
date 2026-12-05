@@ -1,5 +1,7 @@
 # The complexity gate runs locally, not in CI
 
+_Area: tooling._
+
 The CRAP metric (`crates/er-crap`) derives half its score from coverage, so a threshold only means something once the suite measures the code under it. CI's `crap` job therefore invokes the tool with `--summary` and never passes `--fail-above`: it reports, and every pull request stays green. The failing gate is the local `just crap` recipe, which passes `--fail-above` and fails where the person who can lower the number is already looking at the function.
 
 ## Consequences

@@ -7,6 +7,7 @@ pub mod comment_boundary;
 pub mod comments;
 pub mod core_io;
 pub mod diagnostics;
+pub mod engine_drain;
 pub mod front_end_deps;
 pub mod headless_graph;
 pub mod ratchet;

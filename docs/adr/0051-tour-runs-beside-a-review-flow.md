@@ -1,5 +1,7 @@
 # A Tour runs beside a review flow
 
+_Area: findings._
+
 A review flow holds a bucket lease from triage until its owned work drains (ADR 0044), and every ordinary action on that bucket is refused meanwhile. The Tour was refused too, which meant a Deep run waiting on cost confirmation blocked "Generate tour" with "A review flow is already using this review bucket", although nothing was running. The Tour is exempt from the lease, in both directions.
 
 The lease exists because a flow pins one prepared diff (`diff-tmp`, `diff-annotated`) and every stage reads it by hash. The Tour was refused because it prepared its diff into the same two files, and a Tour whose diff hashes differently would rewrite them under a running reviewer. The TUI's Tour path does not apply the review-ignore filter a flow applies before hashing, so the two can differ. Nothing else was shared: the Tour writes only `tour.json`, which no flow stage reads.

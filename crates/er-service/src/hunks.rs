@@ -2,8 +2,8 @@
 //! lines (ADR 0013). Threads are not part of them, so a comment moves the
 //! tab's annotations and never a file's hash.
 
+use er_core::diff::{DiffFile, LineType};
 use er_engine::file_rows::{file_lines_key, stub_key};
-use er_engine::git::{DiffFile, LineType};
 use er_protocol as wire;
 
 use crate::content::TabContent;

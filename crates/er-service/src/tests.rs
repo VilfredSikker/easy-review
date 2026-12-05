@@ -357,7 +357,7 @@ diff --git a/src/b.rs b/src/b.rs
     fn a_service_reply_re_anchors_and_an_mcp_reply_copies_its_parent() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
         er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
-            er_engine::test_support::write_sidecar_json::<er_engine::ai::ErQuestions>(
+            er_engine::test_support::write_sidecar_json::<er_core::annotations::ErQuestions>(
                 std::path::Path::new(&bucket),
                 serde_json::json!({
                     "version": 1,
@@ -389,7 +389,7 @@ diff --git a/src/b.rs b/src/b.rs
             )?;
             let store = er_engine::store_registry::store();
             let scope = er_store::Scope::dir(&bucket)?;
-            let questions = || -> anyhow::Result<er_engine::ai::ErQuestions> {
+            let questions = || -> anyhow::Result<er_core::annotations::ErQuestions> {
                 match er_engine::ai::annotation_store::load_questions(&store, &scope)? {
                     er_store::Loaded::Found(stored) => Ok(stored.value),
                     _ => anyhow::bail!("questions were not written"),
@@ -397,7 +397,7 @@ diff --git a/src/b.rs b/src/b.rs
             };
             assert_eq!(
                 questions()?.diff_hash,
-                er_engine::ai::compute_diff_hash(RAW),
+                er_core::hash::compute_diff_hash(RAW),
                 "the effect stores the file against the diff it fetched"
             );
             let prepared = "diff --git a/src/a.rs b/src/a.rs\n+prepared\n";
@@ -408,7 +408,7 @@ diff --git a/src/b.rs b/src/b.rs
             let stored = questions()?;
             assert_eq!(
                 stored.diff_hash,
-                er_engine::ai::compute_diff_hash(prepared),
+                er_core::hash::compute_diff_hash(prepared),
                 "MCP stores the file against the prepared diff-tmp"
             );
             let row = |id: &str| {
@@ -474,7 +474,7 @@ diff --git a/src/b.rs b/src/b.rs
             let scope = er_store::Scope::dir(&bucket_text)?;
             let map = er_engine::session_store::load_reviewed(&store, &scope)?;
             let expected =
-                er_engine::ai::compute_per_file_hash(RAW, "src/b.rs").expect("b.rs is in the diff");
+                er_core::hash::compute_per_file_hash(RAW, "src/b.rs").expect("b.rs is in the diff");
             assert_eq!(map.get("src/b.rs"), Some(&expected));
             assert!(!map.contains_key("src/a.rs"), "only the named path flips");
 
@@ -1056,7 +1056,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn reply_to_finding_starts_a_thread_rooted_at_the_finding() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             &dir.path().join("bucket"),
             serde_json::json!({
                 "version": 1,
@@ -1164,7 +1164,7 @@ diff --git a/src/b.rs b/src/b.rs
             .with_post_line_comment(Ok(line_post(id)))
     }
 
-    fn github_rows(bucket: &str) -> anyhow::Result<er_engine::ai::ErGithubComments> {
+    fn github_rows(bucket: &str) -> anyhow::Result<er_core::annotations::ErGithubComments> {
         let store = er_engine::store_registry::store();
         let scope = er_store::Scope::dir(bucket)?;
         let er_store::Loaded::Found(stored) =
@@ -1230,7 +1230,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn reply_to_github_thread_posts_a_reply_under_its_parent() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(
+        er_engine::test_support::write_sidecar_json::<er_core::annotations::ErGithubComments>(
             &dir.path().join("bucket"),
             serde_json::json!({
                 "version": 1,
@@ -1342,7 +1342,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn promote_finding_to_comment_posts_and_removes_the_finding() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             &dir.path().join("bucket"),
             serde_json::json!({
                 "version": 1,

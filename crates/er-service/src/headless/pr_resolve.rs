@@ -5,9 +5,11 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-use er_engine::github::{owner_repo_storage_slug, parse_github_pr_url, parse_remote_url};
+use er_engine::github::owner_repo_storage_slug;
+
 use er_engine::ports::Ports;
 use er_engine::storage;
+use er_github::{parse_github_pr_url, parse_remote_url};
 
 /// Easy Review project entry used when resolving `owner/repo` or active project.
 #[derive(Debug, Clone)]
@@ -329,7 +331,7 @@ fn parse_repo_slug_pair(s: &str) -> Option<(String, String)> {
     if s.contains(':') {
         return None;
     }
-    er_engine::github::RepoSlug::parse(s).map(|slug| (slug.owner, slug.repo))
+    er_github::RepoSlug::parse(s).map(|slug| (slug.owner, slug.repo))
 }
 
 fn parse_repo_number(s: &str) -> Option<(String, String, u64)> {

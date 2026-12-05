@@ -1,9 +1,26 @@
 //! The context-line steps and the automatic pick, shared by the service and
 //! the TUI so both choose the same count.
 
-use super::{
-    DiffFile, FileStatus, CONTEXT_STEPS, DEFAULT_CONTEXT_LINES, FULL_CONTEXT, SIZE_LADDER,
-};
+use super::DiffFile;
+use crate::status::FileStatus;
+
+pub const DEFAULT_CONTEXT_LINES: usize = 10;
+
+/// Sentinel value passed as `--unified=N` to mean "show the entire file".
+/// Git accepts arbitrarily large values; any value larger than the file's
+/// line count yields the full file as a single hunk.
+pub const FULL_CONTEXT: usize = 99999;
+
+/// `+`/`-` ladder for per-file context expansion. First entry is the default;
+/// last entry is `FULL_CONTEXT`. Pressing `+` walks forward, `-` walks back.
+pub const CONTEXT_STEPS: &[usize] = &[DEFAULT_CONTEXT_LINES, 20, 40, 80, FULL_CONTEXT];
+
+/// Auto-expand size ladder: `(max_diff_lines, context_value)`. A file whose
+///
+/// total diff line count is `<= max_diff_lines` is auto-expanded to the
+/// matching `context_value`. Files larger than the last tier fall back to
+/// `DEFAULT_CONTEXT_LINES`. Ordered small → large.
+pub const SIZE_LADDER: &[(usize, usize)] = &[(60, FULL_CONTEXT), (180, 80), (500, 40), (1500, 20)];
 
 /// The step `+` takes from `current`, none at full context.
 pub fn next_context_step(current: usize) -> Option<usize> {

@@ -1,5 +1,7 @@
 # Values passed to git and gh are data, never options, code or a visible secret
 
+_Area: git-github._
+
 `er` builds `git` and `gh` command lines from values it does not control: branch names and SHAs that came back from GitHub, review bodies the user typed, repository names, the user's auth token. Each of those can be turned into something else if it is passed carelessly: a dash-prefixed value parses as an option, a predictable path can be pre-created by another user, an argument is visible in the process list, and a token copied into an error ends up in a log. So every such value is shaped before it reaches a subprocess so that it can only ever be read as data.
 
 ## Choices that would surprise a reader

@@ -1,5 +1,7 @@
 # A stub tab's first diff load is deferred off the app lock
 
+_Area: desktop-protocol._
+
 _Superseded by ADR 0072._
 
 Opening or activating a tab that has never loaded a diff returns the stub immediately, with `loading.tab_diff` set, and hands the real refresh to a worker thread (`kick_deferred_tab_refresh`). The loaded diff reaches the frontend through the ordinary revision-event poll, as a later poll — never as that command's own result.

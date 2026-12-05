@@ -1,5 +1,9 @@
 # Findings are a load-time projection, not a mutation
 
+_Area: findings._
+
+_Amended by ADR 0066: providers come from the accepted-findings artifact alone, no longer from a read of `arena/<run>/run.json`._
+
 ## Context
 
 `load_ai_state` built the findings a user sees by mutating the parsed

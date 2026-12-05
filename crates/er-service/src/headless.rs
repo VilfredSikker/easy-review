@@ -10,15 +10,14 @@ pub mod pr_review_feedback;
 pub mod review_queue;
 pub mod sidecar_summary;
 
-pub use er_engine::git::ProdDiffStats;
-pub use er_engine::github::{
-    gh_pr_prod_diff_stats, parse_github_pr_url, with_gh_sentence, RepoSlug,
-};
+pub use er_core::diff::ProdDiffStats;
+pub use er_engine::github::gh_pr_prod_diff_stats;
 pub use er_engine::ports::Ports;
 pub use er_engine::sidecar_upload::{
     artifact_specs_for_dir, prepare_review_kit, upload_pr_artifacts, SidecarKind,
     UploadArtifactsRequest,
 };
+pub use er_github::{parse_github_pr_url, with_gh_sentence, RepoSlug};
 
 use er_github::ThreadAddressingSummary;
 use review_queue::QueuePr;

@@ -1,5 +1,7 @@
 # Code carries no comments
 
+_Area: tooling._
+
 Inline comments had the same failure as the docs, without a check to catch it:
 they restated the code, cited history a reader cannot resolve, or explained a
 shortcut instead of fixing it, and an agent copying nearby code copied the

@@ -1,5 +1,9 @@
 # Agent tasks live in er-service
 
+_Area: agents-jobs._
+
+_Amends ADR 0021._
+
 ## Context
 
 Phase 5 moved the desktop's agent runs off the App, but onto the desktop:
@@ -23,9 +27,7 @@ one app-wide host and sends `TasksChanged` on each row change and
 worker thread of its own, so a caller gets a receiver at once.
 
 What only the desktop has stays in er-desktop, behind the hooks: the
-notices, the inbox and the risk-rules reload after an importance run; and
-the runs only it has: the diagram, the scoped review and a note sent to the
-agent.
+notices, the inbox and the risk-rules reload after an importance run.
 
 ## Considered Options
 

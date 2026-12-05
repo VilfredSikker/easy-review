@@ -8,12 +8,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use er_core::arena::model::{ArenaRunKind, ArenaRunSummary, ArenaScope, ReviewerRef, RunStatus};
 use er_engine::ai::workflow_record::ArenaWorkflow;
 use er_engine::ai::WorkflowHolder;
 use er_engine::arena::{
     self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,
-    ArenaRunInputs, ArenaRunKind, ArenaRunSnapshot, ArenaRunSummary, ArenaScope, ReviewerRef,
-    RunStatus, SeededStartParams,
+    ArenaRunInputs, ArenaRunSnapshot, SeededStartParams,
 };
 use er_engine::ports::Ports;
 use er_store::Scope;
@@ -38,7 +38,7 @@ fn raw_diff(
     tab.scope = arena::scope_git_mode(scope).to_string();
     let raw = crate::annotations::fetch_raw_with(ports, &tab)?;
     Ok(match files {
-        Some(paths) if !paths.is_empty() => er_engine::git::filter_raw_diff_by_paths(&raw, paths),
+        Some(paths) if !paths.is_empty() => er_core::diff::filter_raw_diff_by_paths(&raw, paths),
         _ => raw,
     })
 }
@@ -57,7 +57,7 @@ fn standalone_workflow(er_dir: &str, raw_diff: &str) -> Result<ArenaWorkflow, Wo
     let holder = guard.holder();
     Ok(ArenaWorkflow {
         scope,
-        diff_hash: er_engine::ai::compute_diff_hash(raw_diff),
+        diff_hash: er_core::hash::compute_diff_hash(raw_diff),
         started_at: er_core::clock::now_rfc3339(),
         holder: WorkflowHolder {
             pid: holder.pid,
@@ -139,7 +139,7 @@ pub fn estimate_batch(
 }
 
 /// A run is flow-owned when its record says so, whichever host started it.
-pub(crate) fn is_flow_run(run: &er_engine::arena::ArenaRun) -> bool {
+pub(crate) fn is_flow_run(run: &er_core::arena::model::ArenaRun) -> bool {
     run.config.run_kind == ArenaRunKind::ReviewFlow
 }
 
@@ -310,7 +310,7 @@ fn validate_findings(
     // The hash the review's sidecars carry, which a verdict must match, so it
     // is read rather than recomputed.
     let diff_hash = er_engine::ai::prepared_diff::diff_tmp_hash(&er_dir)
-        .unwrap_or_else(|| er_engine::ai::compute_diff_hash(&raw));
+        .unwrap_or_else(|| er_core::hash::compute_diff_hash(&raw));
     let workflow = standalone_workflow(&er_dir, &raw)?;
     let params = SeededStartParams {
         er_dir,

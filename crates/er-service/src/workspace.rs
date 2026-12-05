@@ -10,8 +10,9 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+use er_core::arena::model::RunStatus;
 use er_engine::ai::review_flow::ReviewFlow;
-use er_engine::arena::{ArenaProgressState, RunStatus};
+use er_engine::arena::ArenaProgressState;
 use er_engine::task_target::BackgroundTaskTarget;
 use er_engine::TabKey;
 

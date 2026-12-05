@@ -242,6 +242,18 @@ comment-gate-prune:
 comment-gate-accept:
     cargo run -q -p er-lint-gate --bin er-comment-gate -- --accept
 
+# er-engine is drained and gains no new file: fail on a .rs file under
+# crates/er-engine/src that er-engine-files.txt does not list, or a listed one
+# that is gone (ADR 0098).
+[group('lint')]
+engine-drain:
+    cargo run -q -p er-lint-gate --bin er-engine-drain
+
+# Drop removed engine files from er-engine-files.txt. Never adds one.
+[group('lint')]
+engine-drain-prune:
+    cargo run -q -p er-lint-gate --bin er-engine-drain -- --prune
+
 # Comment lines per file, most first: where /delete-comments should go next.
 [group('lint')]
 comment-report:
@@ -269,7 +281,7 @@ atomic-tmp-check:
 # All static checks: rustfmt, clippy, the frontend type-check and lint gate,
 # and the citation checks (docs, inline comments, atomic temp names).
 [group('lint')]
-lint: fmt-check clippy check-ui lint-ui docs-check comments-check comment-gate atomic-tmp-check
+lint: fmt-check clippy check-ui lint-ui docs-check comments-check comment-gate engine-drain atomic-tmp-check
 
 # ───────────────────────────────── aggregates ────────────────────────────────────
 
@@ -277,7 +289,7 @@ lint: fmt-check clippy check-ui lint-ui docs-check comments-check comment-gate a
 # clippy and frontend lint gates, tests, docs, inline comments, atomic temp
 # names, the protocol bindings, headless engine builds.
 [group('ci')]
-ci: fmt-check clippy lint-ui docs-check comments-check comment-gate atomic-tmp-check protocol-check test build-engine-headless build-service-headless check-desktop
+ci: fmt-check clippy lint-ui docs-check comments-check comment-gate engine-drain atomic-tmp-check protocol-check test build-engine-headless build-service-headless check-desktop
 
 # Build the headless engine the way CI does (no UI features, then +highlight).
 [group('ci')]

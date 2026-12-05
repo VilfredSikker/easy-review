@@ -5,7 +5,8 @@
 
 use std::collections::HashSet;
 
-use er_engine::ai::{self, AiState, CommentRef, ErTour, Finding, RiskLevel};
+use er_core::review::{Finding, RiskLevel};
+use er_engine::ai::{self, AiState, CommentRef, ErTour};
 use er_engine::file_rows::{finding_is_escalated, severity_str};
 use er_engine::tab_identity::DiffMode;
 use er_protocol as wire;

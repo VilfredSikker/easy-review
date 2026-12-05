@@ -1,5 +1,7 @@
 # The catalog owns the preset models
 
+_Area: agents-jobs._
+
 The models `er` ships live in `ai_hub_catalog.toml`. A user's config stores only what the catalog cannot rebuild: the user's own models, presets the user edited in Settings (marked `edited`), deletions of presets, and the default pick. Each load builds every unedited preset fresh from the catalog, and `save_config` never writes one back.
 
 Before this, the first load copied every preset into the saved config, and from then on the copy won: the merge only added models that were missing. Each release's catalog changes stopped at that copy. Prices and labels stayed at the values of the release that first saved them, retired models stayed listed until someone added them to a hand-kept retirement table, and the model list kept the order presets were first merged in. In the desktop's ⌘K picker that put Haiku above Fable and Opus. Settings and ⌘K read the same in-memory hub, so both showed the copy, not the catalog.

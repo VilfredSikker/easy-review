@@ -22,14 +22,15 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::Duration;
 
+use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
+use er_core::risk_rules::RiskRuleTable;
 use er_engine::config::{
     adopt_config_from, apply_config_field, config_hub_view, config_pair_load_banner,
     config_pair_load_failed, hub_edits, normalize_effort, risk_rules_view, save_config_pair_to,
     AiSelection, ConfigFieldValue, ConfigHubView, ConfigLoadError, ErConfig, ModelUpsert,
-    ProviderUpsert, ReviewModelGroups, RiskFilesView, RiskRuleTable, RiskRulesView,
+    ProviderUpsert, ReviewModelGroups, RiskFilesView, RiskRulesView,
 };
 use er_engine::model_discovery::{overlay_discovered_models, DiscoveredModel};
-use er_engine::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
 
 use crate::actor::WorkspaceDeps;
 use crate::guard::ActorThread;
@@ -641,14 +642,14 @@ fn handle_command(
         }
         SettingsCommand::PreviewUninstall { options } => {
             return spawn_effect(tx, reply, move || {
-                Ok(Outcome::UninstallPreviewed(er_engine::uninstall::preview(
+                Ok(Outcome::UninstallPreviewed(crate::uninstall::preview(
                     &options,
                 )))
             });
         }
         SettingsCommand::RunUninstall { options } => {
             return spawn_effect(tx, reply, move || {
-                er_engine::uninstall::run(&options)
+                crate::uninstall::run(&options)
                     .map(Outcome::Uninstalled)
                     .map_err(WorkspaceError::Failed)
             });

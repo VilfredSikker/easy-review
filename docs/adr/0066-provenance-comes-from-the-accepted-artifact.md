@@ -1,5 +1,9 @@
 # Provenance comes from the accepted-findings artifact
 
+_Area: findings._
+
+_Amends ADRs 0058 and 0065._
+
 ## Context
 
 P34a moved accepted findings into their own artifact, but the projection still

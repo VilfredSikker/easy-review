@@ -14,7 +14,7 @@ use crate::app_records::sidebar::{BranchInfo, MetaCache, ProjectMeta, WorktreeRe
 /// Refresh the per-project metadata cache by shelling out to git for each
 /// known project. MUST NOT hold `AppState.app` — runs on a background thread.
 pub(crate) fn refresh_meta_cache(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     active_root: &str,
     cache: &MetaCache,
     on_change: &ChangeHook,
@@ -28,7 +28,7 @@ pub(crate) fn refresh_meta_cache(
 /// up immediately without paying for `git branch / worktree list / base
 /// detection` on every other registered project first.
 pub(crate) fn refresh_meta_cache_for_project(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     project_id: &str,
     cache: &MetaCache,
     on_change: &ChangeHook,
@@ -53,7 +53,7 @@ fn meta_cache_fingerprint(cache: &MetaCache) -> u64 {
 }
 
 fn refresh_meta_cache_filtered(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     active_root: &str,
     cache: &MetaCache,
     only_project_id: Option<&str>,
@@ -225,10 +225,10 @@ fn worktrees_meta_cached(
 
 /// The worktree list, plus the cache key its contents fingerprint to.
 fn worktrees_list_and_key(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     repo_root: &str,
     base_branch: &str,
-) -> (Vec<er_engine::git::Worktree>, WorktreesMetaKey) {
+) -> (Vec<er_git::Worktree>, WorktreesMetaKey) {
     let wts = git.list_worktrees(repo_root).unwrap_or_default();
 
     let fingerprint = {
@@ -267,9 +267,9 @@ fn worktrees_list_and_key(
 /// rows, rather than asked once per row. A per-worktree loop over these is N
 /// identical subprocesses for one answer.
 fn compute_worktrees_meta(
-    github: &dyn er_engine::github::GitHub,
-    git: &dyn er_engine::git::Git,
-    wts: &[er_engine::git::Worktree],
+    github: &dyn er_github::GitHub,
+    git: &dyn er_git::Git,
+    wts: &[er_git::Worktree],
     repo_root: &str,
     base_branch: &str,
 ) -> WorktreeMetaMap {
@@ -289,8 +289,8 @@ fn compute_worktrees_meta(
 }
 
 pub fn build_worktrees(
-    github: &dyn er_engine::github::GitHub,
-    git: &dyn er_engine::git::Git,
+    github: &dyn er_github::GitHub,
+    git: &dyn er_git::Git,
     repo_root: &str,
     base_branch: &str,
     current_root: &str,
@@ -328,7 +328,7 @@ pub fn build_worktrees(
 /// answer cannot be established, which callers read as "nothing is merged",
 /// matching the per-branch form's `.unwrap_or(false)`.
 fn merged_into_base(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     repo_root: &str,
     base_branch: &str,
 ) -> std::collections::HashSet<String> {
@@ -362,7 +362,7 @@ const MAX_WORKTREES_FOR_MERGED_CHECK: usize = 10;
 /// established (no base branch, git failed) — callers treat all three alike, so
 /// they only need `contains`.
 fn merged_branches(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     repo_root: &str,
     base_branch: &str,
     worktree_count: usize,
@@ -374,13 +374,13 @@ fn merged_branches(
 }
 
 fn build_tracked_branches(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     repo_root: &str,
     base_branch: &str,
     current_branch: &str,
     tracked: &[String],
     dismissed: &[String],
-    worktrees: &[er_engine::git::Worktree],
+    worktrees: &[er_git::Worktree],
 ) -> Vec<BranchInfo> {
     let Ok(text) = git.for_each_ref(
         repo_root,
@@ -461,14 +461,14 @@ fn build_tracked_branches(
     reason = "one argument per branch-list input"
 )]
 fn build_auto_branches(
-    git: &dyn er_engine::git::Git,
+    git: &dyn er_git::Git,
     repo_root: &str,
     base_branch: &str,
     current_branch: &str,
     tracked: &[String],
     dismissed: &[String],
     limit: usize,
-    worktrees: &[er_engine::git::Worktree],
+    worktrees: &[er_git::Worktree],
 ) -> Vec<BranchInfo> {
     let Ok(text) = git.for_each_ref(
         repo_root,
@@ -529,11 +529,11 @@ fn build_auto_branches(
     result
 }
 
-fn detect_current_branch(git: &dyn er_engine::git::Git, repo_root: &str) -> String {
+fn detect_current_branch(git: &dyn er_git::Git, repo_root: &str) -> String {
     git.current_branch(repo_root).unwrap_or_default()
 }
 
-fn detect_base_branch(git: &dyn er_engine::git::Git, repo_root: &str) -> String {
+fn detect_base_branch(git: &dyn er_git::Git, repo_root: &str) -> String {
     // Cheap fallback: try common defaults
     for candidate in ["main", "master", "develop", "dev"] {
         let spec = format!("refs/heads/{candidate}");
@@ -551,7 +551,7 @@ fn detect_base_branch(git: &dyn er_engine::git::Git, repo_root: &str) -> String 
 ///
 /// Branch config is repository-wide, so this answers for every worktree at once
 /// and belongs outside any per-worktree loop.
-fn pr_branch_merges(git: &dyn er_engine::git::Git, repo_root: &str) -> HashMap<String, String> {
+fn pr_branch_merges(git: &dyn er_git::Git, repo_root: &str) -> HashMap<String, String> {
     let Ok(stdout) = git.config_get_regexp(repo_root, r"^branch\..*\.merge$") else {
         return HashMap::new();
     };

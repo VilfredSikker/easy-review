@@ -1,5 +1,7 @@
 # The settings table is the schema, and app-scoped state has one owner
 
+_Area: service-state._
+
 ## Context
 
 The Settings page renders from a hand-declared table of rows
@@ -63,7 +65,7 @@ table is not covered by the fixture. A client that wants a machine-readable
 schema for validation would need a derive added beside the table; the wire
 rows would not change. Side effects the App ran after a config write
 (refreshing watched files, resyncing the AI selection) left with it. The
-palette's `set_ai_model`, `set_ai_selection` and `set_ai_effort` save through
+palette's `set_ai_selection` and `set_ai_effort` save through
 the actor too. A write is published before its save lands, so a reader can
 see an edit the file then refuses; the actor rolls it back when the refusal
 arrives, and the view matches the disk again.
