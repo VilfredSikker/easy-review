@@ -2,6 +2,8 @@
 
 _Area: service-state._
 
+_Amended by ADR 0102: prompts and agent runtime move to er-agent._
+
 er-engine is not in the target crate graph: `architecture.json` places it in the Transitional layer, and its code moves to er-core, the adapters and er-service. Its guide used to say that anything a second front end could reuse belongs in the engine, which sent every piece of shared code into the crate being emptied. Since front ends reach shared code through er-service (ADR 0067), "reusable" no longer means "engine". So the engine takes no new file. Its `.rs` files are a committed list, `er-engine-files.txt`, and `just engine-drain` fails on a file the list does not name and on a listed file that is gone. `just engine-drain-prune` brings the list current by removing gone files; it never adds one.
 
 ## Where code leaving the engine goes

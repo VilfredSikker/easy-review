@@ -2,6 +2,8 @@
 
 _Area: service-state._
 
+_Amends ADR 0098._
+
 ## Context
 
 er-engine is Transitional in `architecture.json` (ADR 0098). Its last third (`ai`, `storage`, `store_registry`, `ports`, `config`, `review_flow_driver`) is held together by the store handle and the kinds the registry names. A module that moves up to er-service while it still uses the engine turns its internal paths into service-to-engine references.
