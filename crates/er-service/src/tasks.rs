@@ -481,7 +481,7 @@ fn hear_from_queue(tasks: &mut [Task], id: &str) {
 pub fn dispatch(host: &TaskHost, hooks: &TaskHooks) {
     let cap = cap(hooks);
     loop {
-        if host.running_count() >= cap || er_engine::jobs::active_agent_slots() >= cap {
+        if host.running_count() >= cap || er_agent::jobs::active_agent_slots() >= cap {
             return;
         }
         let next = {
@@ -545,7 +545,7 @@ fn launch(
         &hooks.ports.github,
     )
     .map_err(|e| e.to_string())?;
-    let limits = er_engine::jobs::JobLimits {
+    let limits = er_agent::jobs::JobLimits {
         slot_cap: launch.config.ai_hub.effective_max_concurrent_reviews(),
         ceiling: launch.config.ai_hub.effective_max_concurrent_agents(),
         retry: er_agent::job::RetryPolicy::none(),
@@ -573,7 +573,7 @@ fn launch(
     // Unnamed, like every thread that reaches the storage root.
     std::thread::Builder::new()
         .spawn(move || {
-            let result = job.run(&er_engine::jobs::LocalJobSink, limits, run, Some(progress));
+            let result = job.run(&er_agent::jobs::LocalJobSink, limits, run, Some(progress));
             let _ = drain.join();
             finish(
                 &worker_host,

@@ -9,10 +9,10 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 use er_agent::job::{JobError, JobProgress};
+use er_agent::jobs::{JobId, JobResult, JobSubmission};
 use er_core::arena::model::{ArenaScope, ReviewerRef, Verdict};
 use er_engine::arena::{ArenaBatchStartParams, ArenaDiffPreview, ArenaStartParams};
 use er_engine::config::ErConfig;
-use er_engine::jobs::{JobId, JobResult, JobSubmission};
 use er_engine::review_flow_driver::ReviewFlowInputs;
 use er_engine::tab_identity::DiffMode;
 use er_engine::tabs_record::TabDescriptor;

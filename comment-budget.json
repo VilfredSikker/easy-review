@@ -4,6 +4,16 @@
       "count": 88
     }
   },
+  "crates/er-agent/src/card_job.rs": {
+    "comment": {
+      "count": 48
+    }
+  },
+  "crates/er-agent/src/jobs.rs": {
+    "comment": {
+      "count": 23
+    }
+  },
   "crates/er-core/src/accepted_findings.rs": {
     "comment": {
       "count": 6
@@ -764,11 +774,6 @@
       "count": 8
     }
   },
-  "crates/er-engine/src/card_job.rs": {
-    "comment": {
-      "count": 48
-    }
-  },
   "crates/er-engine/src/checkout.rs": {
     "comment": {
       "count": 5
@@ -917,11 +922,6 @@
   "crates/er-engine/src/job_staging.rs": {
     "comment": {
       "count": 33
-    }
-  },
-  "crates/er-engine/src/jobs.rs": {
-    "comment": {
-      "count": 23
     }
   },
   "crates/er-engine/src/legacy_projects.rs": {

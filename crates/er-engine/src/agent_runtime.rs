@@ -334,7 +334,7 @@ mod tests {
         })
         .unwrap_or_default();
 
-        let card = crate::card_job::plan_card_ai_invocation(
+        let card = er_agent::card_job::plan_card_ai_invocation(
             config,
             Some(provider),
             Some(model),
@@ -1139,5 +1139,24 @@ mod tests {
             baseline.validate(dir.to_str().unwrap()).unwrap();
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    fn plan_ensures_opencode_auto_for_hub_provider() {
+        let mut config = ErConfig::default();
+        crate::config::supplement_ai_hub(&mut config.ai_hub);
+        let inv = er_agent::card_job::plan_card_ai_invocation(
+            &config,
+            Some("opencode"),
+            Some("default"),
+            None,
+            "/repo".into(),
+        );
+        assert!(inv.args.iter().any(|a| a == "--auto"));
+        assert!(!inv.args.iter().any(|a| a.contains("--add-dir")));
+        assert_eq!(inv.env.len(), 1);
+        let parsed: serde_json::Value = serde_json::from_str(&inv.env[0].1).unwrap();
+        assert_eq!(parsed["bash"]["*"], "deny");
+        assert_eq!(parsed["bash"]["grep *"], "allow");
     }
 }

@@ -1,8 +1,9 @@
-use crate::config::{agent_command_uses_stream_json, ErConfig};
-use er_agent::agent_slots::Workload;
-use er_agent::decode::OutputProtocol;
-use er_agent::job::{JobError, JobKind, JobProgress, JobReply, JobRunner, JobSpec, OutputContract};
-use er_agent::provider::ProviderSpec;
+use crate::agent_slots::Workload;
+use crate::argv::agent_command_uses_stream_json;
+use crate::decode::OutputProtocol;
+use crate::job::{JobError, JobKind, JobProgress, JobReply, JobRunner, JobSpec, OutputContract};
+use crate::provider::ProviderSpec;
+use er_core::config::ErConfig;
 use std::sync::Arc;
 
 /// A card AI reply: the text the user sees in the thread, or the "Pending"
@@ -91,7 +92,7 @@ pub fn plan_card_ai_invocation(
             config.agent.command.clone(),
             config.agent.args.clone(),
             work_dir,
-            crate::config::CliFamily::detect(&config.agent.command),
+            crate::argv::CliFamily::detect(&config.agent.command),
             crate::agent_runtime::OutputProtocol::Plain,
             Vec::new(),
         ),
@@ -105,7 +106,7 @@ pub fn plan_card_ai_invocation(
 
     CardAiInvocation {
         command,
-        is_claude_compatible: family == crate::config::CliFamily::Claude,
+        is_claude_compatible: family == crate::argv::CliFamily::Claude,
         uses_stream_json,
         args,
         work_dir,
@@ -159,17 +160,6 @@ pub fn build_card_ai_argv(inv: &CardAiInvocation, system: &str, user: &str) -> V
     args
 }
 
-fn fake_claude() -> Option<String> {
-    #[cfg(feature = "test-support")]
-    {
-        crate::test_support::var("ER_FAKE_CLAUDE")
-    }
-    #[cfg(not(feature = "test-support"))]
-    {
-        std::env::var("ER_FAKE_CLAUDE").ok()
-    }
-}
-
 /// Run card AI as a job; honors `ER_FAKE_CLAUDE` for tests.
 ///
 /// The reply returns on the `result` line while the CLI may still be running.
@@ -181,8 +171,9 @@ pub fn run_card_ai_subprocess(
     user: &str,
     model_override: Option<&str>,
     progress: Option<ProgressSink>,
+    fake: Option<String>,
 ) -> CardReply {
-    if let Some(fake) = fake_claude() {
+    if let Some(fake) = fake {
         return CardReply(match fake.as_str() {
             "fail" => "Pending — invoke via CLI (error: ER_FAKE_CLAUDE=fail)".to_string(),
             "ok" => "mocked ok".to_string(),
@@ -257,11 +248,11 @@ pub fn run_card_ai_subprocess(
         )),
         Err(JobError::TimedOut(limit)) => CardReply(format!(
             "Pending — invoke via CLI ({})",
-            er_agent::agent_run::timed_out(limit)
+            crate::agent_run::timed_out(limit)
         )),
         Err(JobError::Cancelled) => CardReply(format!(
             "Pending — invoke via CLI ({})",
-            er_agent::agent_run::cancelled()
+            crate::agent_run::cancelled()
         )),
         Err(JobError::Spawn(error)) => CardReply(format!(
             "Pending — invoke via CLI (failed to spawn {}: {error})",
@@ -414,7 +405,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_card_reply_drains_progress_while_the_child_runs() {
-        let _serial = er_agent::agent_slots::test_serial();
+        let _serial = crate::agent_slots::test_serial();
         let script = r#"i=0; while [ $i -lt 200 ]; do echo '{"type":"assistant","message":{"content":[{"type":"text","text":"tick"}}]}}'; i=$((i+1)); done; echo '{"type":"result","result":"fast reply"}'"#;
         let inv = fake_claude(script);
         let lines = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -424,7 +415,7 @@ mod tests {
         });
 
         let started = std::time::Instant::now();
-        let reply = run_card_ai_subprocess(&inv, "", "", None, Some(sink));
+        let reply = run_card_ai_subprocess(&inv, "", "", None, Some(sink), None);
         let elapsed = started.elapsed();
 
         assert_eq!(reply.as_str(), "fast reply");
@@ -439,9 +430,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_nonzero_exit_keeps_the_pending_message() {
-        let _serial = er_agent::agent_slots::test_serial();
+        let _serial = crate::agent_slots::test_serial();
         let inv = fake_claude("echo boom >&2; exit 3");
-        let reply = run_card_ai_subprocess(&inv, "", "", None, None);
+        let reply = run_card_ai_subprocess(&inv, "", "", None, None, None);
         assert_eq!(
             reply.as_str(),
             "Pending — invoke via CLI (sh exited 3: boom)"
@@ -482,33 +473,14 @@ mod tests {
     }
 
     #[test]
-    fn plan_ensures_opencode_auto_for_hub_provider() {
-        let mut config = ErConfig::default();
-        crate::config::supplement_ai_hub(&mut config.ai_hub);
-        let inv = plan_card_ai_invocation(
-            &config,
-            Some("opencode"),
-            Some("default"),
-            None,
-            "/repo".into(),
-        );
-        assert!(inv.args.iter().any(|a| a == "--auto"));
-        assert!(!inv.args.iter().any(|a| a.contains("--add-dir")));
-        assert_eq!(inv.env.len(), 1);
-        let parsed: serde_json::Value = serde_json::from_str(&inv.env[0].1).unwrap();
-        assert_eq!(parsed["bash"]["*"], "deny");
-        assert_eq!(parsed["bash"]["grep *"], "allow");
-    }
-
-    #[test]
     fn plan_injects_reasoning_effort_for_codex() {
         let mut config = ErConfig::default();
         config.ai_hub.default_effort = Some("high".into());
         config.ai_hub.providers.insert(
             "codex".into(),
-            crate::config::AiProviderConfig {
+            er_core::config::AiProviderConfig {
                 command: "codex".into(),
-                models: vec![crate::config::AiModelConfig {
+                models: vec![er_core::config::AiModelConfig {
                     id: "gpt-5.6-sol".into(),
                     args: vec!["--model".into(), "gpt-5.6-sol".into()],
                     effort_levels: vec!["low", "medium", "high", "xhigh", "max"]
@@ -544,7 +516,7 @@ mod tests {
         let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
         assert_eq!(
             inv.timeout,
-            std::time::Duration::from_secs(crate::config::DEFAULT_AGENT_TIMEOUT_SECS)
+            std::time::Duration::from_secs(er_core::config::DEFAULT_AGENT_TIMEOUT_SECS)
         );
 
         config.ai_hub.agent_timeout_secs = 120;
@@ -559,14 +531,14 @@ mod tests {
         config.ai_hub.default_model = Some("gpt-5.6-luna".into());
         config.ai_hub.providers.insert(
             "codex".into(),
-            crate::config::AiProviderConfig {
+            er_core::config::AiProviderConfig {
                 models: vec![
-                    crate::config::AiModelConfig {
+                    er_core::config::AiModelConfig {
                         id: "gpt-5.6-luna".into(),
                         args: vec!["--model".into(), "gpt-5.6-luna".into()],
                         ..Default::default()
                     },
-                    crate::config::AiModelConfig {
+                    er_core::config::AiModelConfig {
                         id: "gpt-5.3-codex-spark".into(),
                         args: vec!["--model".into(), "gpt-5.3-codex-spark".into()],
                         ..Default::default()

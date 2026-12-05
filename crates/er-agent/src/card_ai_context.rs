@@ -1,5 +1,5 @@
-use crate::ai::prompts::CARD_AI_READ_BUDGET_LINE;
-use crate::git::{filter_raw_diff_by_paths, DiffFile, DiffHunk};
+use crate::prompts::CARD_AI_READ_BUDGET_LINE;
+use er_core::diff::{filter_raw_diff_by_paths, DiffFile, DiffHunk};
 
 const MAX_CONTEXT_BYTES: usize = 16 * 1024;
 const MAX_DIFF_EXCERPT_BYTES: usize = 12 * 1024;
@@ -120,7 +120,8 @@ fn truncate_to_byte_cap(s: &mut String, max: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::{DiffFile, DiffHunk, DiffLine, FileStatus, LineType};
+    use er_core::diff::{DiffFile, DiffHunk, DiffLine, LineType};
+    use er_core::status::FileStatus;
 
     fn sample_hunk() -> DiffHunk {
         DiffHunk {
