@@ -12,15 +12,15 @@
 
 pub mod watched;
 
+pub use crate::store_registry::FrontEnd;
 pub use er_engine::env_path::init_cli_path;
 pub use er_engine::ports::Ports;
-pub use er_engine::store_registry::FrontEnd;
 pub use er_engine::TabKey;
 pub use er_git::Git;
 
 /// The debug-startup audit of the store, as `front_end` runs it.
 pub fn store_audit(front_end: FrontEnd) {
-    er_engine::store_registry::startup_audit(front_end, &er_engine::store_registry::registry());
+    crate::store_registry::startup_audit(front_end, &crate::store_registry::registry());
 }
 
 pub mod agent_log {
@@ -228,8 +228,7 @@ pub mod review_flow_driver {
 /// The desktop audits its own composition: the shared kinds and its app
 /// records.
 pub mod store_registry {
-    pub use er_engine::store_registry::{registry, startup_audit};
-    pub use er_store::Registry;
+    pub use crate::store_registry::{registry, startup_audit, Registry};
 }
 
 pub mod tab_identity {
