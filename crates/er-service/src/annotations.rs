@@ -108,7 +108,6 @@ pub(crate) fn fetch_raw_with(
             .map_err(|error| failed("fetch the diff", error));
     }
     let inputs = BranchScopeFetchInputs {
-        ports: ports.clone(),
         repo_root: ctx.repo_root.clone(),
         base_branch: ctx.base_branch.clone(),
         local_branch_view: ctx.local_branch_view.clone(),
@@ -117,7 +116,8 @@ pub(crate) fn fetch_raw_with(
         checkout_root: ctx.checkout_root.clone(),
         remote_repo: ctx.remote_repo.clone(),
     };
-    fetch_branch_scope_raw(&ctx.scope, &inputs).map_err(|error| failed("fetch the diff", error))
+    fetch_branch_scope_raw(&*ports.git, &*ports.github, &ctx.scope, &inputs)
+        .map_err(|error| failed("fetch the diff", error))
 }
 
 fn kind_to_comment_type(kind: AnnotationKind) -> CommentType {

@@ -406,8 +406,14 @@ pub(crate) fn load_tab(
         && tab.local_branch_view.is_none()
         && shows_last_commit(git, &tab);
     let fetch = |scope: &str| {
-        diff_load::fetch_raw_with_preview_head(ports, &id, scope, committed_unpushed)
-            .map_err(|error| failed("fetch the diff", error))
+        diff_load::fetch_raw_with_preview_head(
+            &*ports.git,
+            &*ports.github,
+            &id,
+            scope,
+            committed_unpushed,
+        )
+        .map_err(|error| failed("fetch the diff", error))
     };
     let branch_view = tab.local_branch_view.is_some();
     // A branch view takes its working tree's diffs only when the branch is
@@ -842,7 +848,7 @@ pub(crate) fn parse_files(
                 return Some((index, file));
             }
             let parsed = diff_load::parse_lazy_file(
-                ports,
+                &*ports.git,
                 &id,
                 &mut one,
                 &diff.meta.headers,

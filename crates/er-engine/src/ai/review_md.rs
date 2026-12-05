@@ -64,7 +64,8 @@ fn read_text(bytes: Vec<u8>) -> Option<String> {
 /// or it could not be read. A failed read means "absent": a review never
 /// fails over this file.
 pub fn collect(
-    ports: &crate::ports::Ports,
+    git: &dyn er_git::Git,
+    github: &dyn er_github::GitHub,
     source: &ReviewMdSource,
     raw_diff: &str,
 ) -> Option<String> {
@@ -79,16 +80,14 @@ pub fn collect(
                 .map(|h| h.path)
                 .collect();
             let candidates = candidate_paths(&changed);
-            let present = ports
-                .git
+            let present = git
                 .paths_present_at(repo_root, base_ref, &candidates)
                 .ok()?;
             let files = candidates
                 .into_iter()
                 .filter(|c| present.contains(c))
                 .filter_map(|path| {
-                    let bytes = ports
-                        .git
+                    let bytes = git
                         .read_blob(repo_root, &format!("{base_ref}:{path}"), MAX_FILE_BYTES)
                         .ok()?;
                     Some((path, read_text(bytes)?))
@@ -100,8 +99,7 @@ pub fn collect(
             repo_slug,
             base_ref,
         } => {
-            let bytes = ports
-                .github
+            let bytes = github
                 .file_at_ref(repo_slug, "REVIEW.md", base_ref, MAX_FILE_BYTES)
                 .ok()?;
             let files = read_text(bytes)
@@ -219,7 +217,8 @@ mod tests {
         commit_all(dir.path());
         write(dir.path(), "REVIEW.md", "working rules");
         let out = collect(
-            &crate::ports::Ports::cli(),
+            &*crate::ports::Ports::cli().git,
+            &*crate::ports::Ports::cli().github,
             &src(dir.path()),
             &diff_for("a.rs"),
         )
@@ -239,7 +238,13 @@ mod tests {
         let ports = crate::ports::Ports::with_git(fake.clone());
         let dir = repo();
 
-        let out = collect(&ports, &src(dir.path()), &diff_for("a.rs")).unwrap();
+        let out = collect(
+            &*ports.git,
+            &*ports.github,
+            &src(dir.path()),
+            &diff_for("a.rs"),
+        )
+        .unwrap();
 
         assert!(out.contains("handle rules"), "{out}");
         let calls = fake.calls();
@@ -261,7 +266,8 @@ mod tests {
         write(dir.path(), "web/REVIEW.md", "web rules");
         commit_all(dir.path());
         let out = collect(
-            &crate::ports::Ports::cli(),
+            &*crate::ports::Ports::cli().git,
+            &*crate::ports::Ports::cli().github,
             &src(dir.path()),
             &diff_for("svc/x.rs"),
         )
@@ -277,7 +283,8 @@ mod tests {
         commit_all(dir.path());
         assert_eq!(
             collect(
-                &crate::ports::Ports::cli(),
+                &*crate::ports::Ports::cli().git,
+                &*crate::ports::Ports::cli().github,
                 &src(dir.path()),
                 &diff_for("a.rs")
             ),
@@ -295,7 +302,12 @@ mod tests {
             base_ref: "nope".into(),
         };
         assert_eq!(
-            collect(&crate::ports::Ports::cli(), &source, &diff_for("a.rs")),
+            collect(
+                &*crate::ports::Ports::cli().git,
+                &*crate::ports::Ports::cli().github,
+                &source,
+                &diff_for("a.rs")
+            ),
             None
         );
     }
@@ -326,7 +338,8 @@ mod tests {
         }
         commit_all(dir.path());
         let out = collect(
-            &crate::ports::Ports::cli(),
+            &*crate::ports::Ports::cli().git,
+            &*crate::ports::Ports::cli().github,
             &src(dir.path()),
             &diff_for("a/b/c/d.rs"),
         )

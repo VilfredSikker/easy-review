@@ -340,7 +340,9 @@ fn an_unhashed_diff_is_fetched_again() {
         ));
 
         std::fs::write(repo.join("tracked.rs"), "three\n").unwrap_or_else(|e| panic!("{e}"));
-        let fresh = er_engine::diff_load::fetch_raw(&ports, &id, "unstaged", false).ok();
+        let fresh =
+            er_engine::diff_load::fetch_raw(&*ports.git, &*ports.github, &id, "unstaged", false)
+                .ok();
         assert!(
             fresh.as_deref().is_some_and(|raw| raw.contains("+three")),
             "{fresh:?}"

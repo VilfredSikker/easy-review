@@ -4,12 +4,12 @@
 //! it on a worker thread; the service runs it in an effect; `TabState` runs it
 //! for a synchronous refresh. All three share this one implementation.
 
-use crate::ports::Ports;
+use er_git::Git;
+use er_github::GitHub;
 
 /// Inputs needed to fetch a branch-scope raw diff without holding `&TabState`.
 #[derive(Debug, Clone)]
 pub struct BranchScopeFetchInputs {
-    pub ports: Ports,
     pub repo_root: String,
     pub base_branch: String,
     pub local_branch_view: Option<String>,
@@ -39,6 +39,8 @@ impl BranchScopeFetchInputs {
 /// Handles both local PR tabs (working-tree diff when checked out, `gh pr diff`
 /// / `git diff base...ref` otherwise) and remote PR tabs (`gh pr diff --repo`).
 pub fn fetch_branch_scope_raw(
+    git: &dyn Git,
+    github: &dyn GitHub,
     scope: &str,
     inputs: &BranchScopeFetchInputs,
 ) -> anyhow::Result<String> {
@@ -48,44 +50,30 @@ pub fn fetch_branch_scope_raw(
         // working tree, not `gh pr diff`.
         return if let Some(checkout_root) = inputs.checkout_root.as_deref() {
             match scope {
-                "unstaged" | "staged" => inputs
-                    .ports
-                    .git
+                "unstaged" | "staged" => git
                     .diff_raw(scope, &inputs.base_branch, checkout_root, None)
                     .map_err(anyhow::Error::from),
-                _ => inputs
-                    .ports
-                    .git
+                _ => git
                     .diff_checkout_against_base(checkout_root, &inputs.base_branch)
                     .map_err(anyhow::Error::from),
             }
         } else if let Some(head_ref) = inputs.pr_head_ref.as_deref() {
             if let Some(pr_number) = inputs.pr_number {
-                inputs
-                    .ports
-                    .github
-                    .pr_diff(&*inputs.ports.git, pr_number, &inputs.repo_root)
+                github
+                    .pr_diff(git, pr_number, &inputs.repo_root)
                     .map_err(anyhow::Error::from)
             } else {
-                inputs
-                    .ports
-                    .git
-                    .diff_against_branch(&inputs.repo_root, &inputs.base_branch, head_ref)
+                git.diff_against_branch(&inputs.repo_root, &inputs.base_branch, head_ref)
                     .map_err(anyhow::Error::from)
             }
         } else if let Some(pr_number) = inputs.pr_number {
             // Local PR tab whose refs haven't landed yet: fetch the PR-parity
             // diff directly instead of the local clone's branch diff.
-            inputs
-                .ports
-                .github
-                .pr_diff(&*inputs.ports.git, pr_number, &inputs.repo_root)
+            github
+                .pr_diff(git, pr_number, &inputs.repo_root)
                 .map_err(anyhow::Error::from)
         } else {
-            inputs
-                .ports
-                .git
-                .diff_against_branch(&inputs.repo_root, &inputs.base_branch, branch)
+            git.diff_against_branch(&inputs.repo_root, &inputs.base_branch, branch)
                 .map_err(anyhow::Error::from)
         };
     }
@@ -96,10 +84,8 @@ pub fn fetch_branch_scope_raw(
             let owner = parts[0];
             let repo = parts[1];
             if let Some(pr_number) = inputs.pr_number {
-                return inputs
-                    .ports
-                    .github
-                    .pr_diff_remote(&*inputs.ports.git, owner, repo, pr_number)
+                return github
+                    .pr_diff_remote(git, owner, repo, pr_number)
                     .map_err(anyhow::Error::from);
             }
         }

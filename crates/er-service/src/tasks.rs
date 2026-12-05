@@ -561,7 +561,8 @@ fn launch(
             config: &launch.config,
             selection: &launch.selection,
         },
-        &hooks.ports,
+        &hooks.ports.git,
+        &hooks.ports.github,
     )
     .map_err(|e| e.to_string())?;
     let limits = er_engine::jobs::JobLimits {

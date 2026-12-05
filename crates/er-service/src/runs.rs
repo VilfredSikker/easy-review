@@ -261,7 +261,7 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         er_engine::ai::prepared_diff::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
     let ports = &run.hooks.ports;
     let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
-    let review_md = er_engine::ai::review_md::collect(ports, &source, &raw);
+    let review_md = er_engine::ai::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
     er_engine::ai::review_md::write_review_md(&er_dir, review_md.as_deref()).map_err(refused)?;
     let target = target(content, er_dir.clone(), scope.clone());
     // Told before the launch, so a validation that fails at once tells its
@@ -327,7 +327,8 @@ pub(crate) fn agent(
             remote_repo: content.tab.remote_repo.clone(),
             config: &config,
             selection: selection(&config),
-            ports: &run.hooks.ports,
+            git: run.hooks.ports.git.clone(),
+            github: run.hooks.ports.github.clone(),
             log_tx,
         })
     })
@@ -493,7 +494,7 @@ pub fn review_inputs(
 ) -> Result<String, ErError> {
     let rules = crate::flow_view::review_rules(content, config);
     let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
-    let review_md = er_engine::ai::review_md::collect(ports, &source, raw);
+    let review_md = er_engine::ai::review_md::collect(&*ports.git, &*ports.github, &source, raw);
     er_engine::ai::prepared_diff::ensure_review_inputs(
         er_dir,
         raw,
