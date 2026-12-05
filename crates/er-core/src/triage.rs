@@ -1,6 +1,8 @@
 use crate::artifact::Artifact;
 use crate::review::{lenient_risk_level, RiskLevel};
 
+pub const CHANGE_FACTS_FILE: &str = "change-facts.md";
+
 #[derive(
     Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]

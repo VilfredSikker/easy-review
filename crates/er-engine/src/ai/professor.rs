@@ -5,8 +5,7 @@ pub use er_core::professor::{
     PROFESSOR_ID, PROFESSOR_ID_PREFIX, PROFESSOR_LABEL,
 };
 
-/// What the `summary` field in professor.json should cover (prompt + skills).
-pub const PROFESSOR_SUMMARY_FOCUS: &str = "what this diff implements for a skilled developer: purpose, architecture, data flow, and 1–2 non-obvious mechanisms (teaching tone, not a bug list)";
+pub use er_agent::prompts::PROFESSOR_SUMMARY_FOCUS;
 
 pub fn load_professor_review(er_dir: &str) -> Option<ProfessorReview> {
     crate::store_registry::read_found::<ProfessorReview>(er_dir, ())

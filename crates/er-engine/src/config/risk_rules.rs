@@ -73,12 +73,7 @@ pub struct RiskRuleProposal {
     pub report: String,
 }
 
-/// Professor learning agent for local-managed app/TUI runs.
-/// Markers around the rules table in the agent's reply. The harness parses what
-/// is between them and writes the config itself: an agent that can write files
-/// can write anywhere, and this prompt carries a whole codebase.
-pub const IMPORTANCE_JSON_BEGIN: &str = "===IMPORTANCE_JSON_BEGIN===";
-pub const IMPORTANCE_JSON_END: &str = "===IMPORTANCE_JSON_END===";
+pub use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 
 impl RiskRuleProposal {
     /// Pull the proposal out of an agent's reply, if it printed one.
