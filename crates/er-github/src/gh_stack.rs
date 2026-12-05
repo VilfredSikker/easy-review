@@ -8,7 +8,7 @@
 //! This module is always-on (no `ui` feature) and holds no UI types: it parses
 //! the extension's JSON into a [`Stack`] and turns it into plain
 //! [`StackRow`]s that the TUI maps onto hub items. The `gh` invocation itself
-//! lives in [`crate::github`] with the rest of the CLI wrappers.
+//! lives in the `GitHub` port with the rest of the CLI wrappers.
 
 use anyhow::{anyhow, Result};
 
@@ -187,10 +187,10 @@ impl StackSource {
 ///
 /// Compatibility wrapper for the front ends; removed when they take the handle.
 pub fn load_from(source: &StackSource) -> StackInfo {
-    load_from_with(&*crate::github::default_handle(), source)
+    load_from_with(&*crate::default_handle(), source)
 }
 
-pub fn load_from_with(github: &dyn er_github::GitHub, source: &StackSource) -> StackInfo {
+pub fn load_from_with(github: &dyn crate::GitHub, source: &StackSource) -> StackInfo {
     match source {
         StackSource::Checkout(root) => load_with(github, root),
         StackSource::PrChain { repo, head } => match github.open_pr_refs_json(repo) {
@@ -302,7 +302,7 @@ pub fn stack_from_pr_chain(prs: &[ChainPr], head: &str) -> Option<Stack> {
 /// on a worker thread. Never fails — a missing extension or a branch outside
 /// any stack becomes [`StackInfo::Unavailable`], and anything else
 /// [`StackInfo::Failed`].
-pub fn load_with(github: &dyn er_github::GitHub, repo_root: &str) -> StackInfo {
+pub fn load_with(github: &dyn crate::GitHub, repo_root: &str) -> StackInfo {
     match github.stack_view_json(repo_root) {
         Ok(json) => match parse_view_json(&json) {
             Ok(stack) => StackInfo::Stack(stack),

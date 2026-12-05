@@ -2,7 +2,7 @@
 //! worktrees. The desktop's watcher and the workspace's load resolve a tab's
 //! checkout root by the same rule.
 
-use crate::git::Git;
+use crate::Git;
 
 pub fn resolve_head_checkout(git: &dyn Git, repo_root: &str, branch: &str) -> Option<String> {
     if branch.is_empty() {

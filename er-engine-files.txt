@@ -52,7 +52,6 @@ crates/er-engine/src/arena/seeded.rs
 crates/er-engine/src/arena/storage.rs
 crates/er-engine/src/card_ai_context.rs
 crates/er-engine/src/card_job.rs
-crates/er-engine/src/checkout.rs
 crates/er-engine/src/config/agents.rs
 crates/er-engine/src/config/desktop_settings.rs
 crates/er-engine/src/config/file_kinds.rs
@@ -75,8 +74,6 @@ crates/er-engine/src/env_path.rs
 crates/er-engine/src/env_var.rs
 crates/er-engine/src/file_rows.rs
 crates/er-engine/src/first_launch.rs
-crates/er-engine/src/gh_stack.rs
-crates/er-engine/src/git/diff.rs
 crates/er-engine/src/git/mod.rs
 crates/er-engine/src/github.rs
 crates/er-engine/src/github_post.rs

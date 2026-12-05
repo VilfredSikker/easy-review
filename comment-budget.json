@@ -769,11 +769,6 @@
       "count": 48
     }
   },
-  "crates/er-engine/src/checkout.rs": {
-    "comment": {
-      "count": 5
-    }
-  },
   "crates/er-engine/src/config/agents.rs": {
     "comment": {
       "count": 29
@@ -864,19 +859,9 @@
       "count": 24
     }
   },
-  "crates/er-engine/src/gh_stack.rs": {
-    "comment": {
-      "count": 92
-    }
-  },
-  "crates/er-engine/src/git/diff.rs": {
-    "comment": {
-      "count": 2
-    }
-  },
   "crates/er-engine/src/github.rs": {
     "comment": {
-      "count": 16
+      "count": 5
     }
   },
   "crates/er-engine/src/github_post.rs": {
@@ -1154,9 +1139,24 @@
       "count": 25
     }
   },
+  "crates/er-git/src/checkout.rs": {
+    "comment": {
+      "count": 5
+    }
+  },
+  "crates/er-git/src/diff.rs": {
+    "comment": {
+      "count": 2
+    }
+  },
   "crates/er-git/src/snapshot.rs": {
     "comment": {
       "count": 8
+    }
+  },
+  "crates/er-github/src/gh_stack.rs": {
+    "comment": {
+      "count": 92
     }
   },
   "crates/er-mcp/src/server.rs": {
