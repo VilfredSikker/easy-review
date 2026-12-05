@@ -38,3 +38,18 @@ code against the tree, and checks the user-facing guide only for dead links.
 - **The supersession check tests itself on every run.** It guards a pair of
   lines nobody re-reads together, so each run plants a disagreement in each
   direction and fails if the check misses one.
+- **An amendment must agree at both ends, and tests itself the same way.** An
+  older ADR's `_Amended by ADR NNNN: …_` line and the later ADR's
+  `_Amends ADR …_` line must name each other, for the reason a supersession
+  must (ADR 0100), and each run plants a disagreement in each direction first.
+- **Every ADR has exactly one Area line, naming a known area.** The index groups
+  by area, so an ADR with none, two, or a misspelled one would drop out of it or
+  land in a group nobody looks for. The known names live in
+  `scripts/adr-index.sh`, so the check and the index cannot disagree.
+- **Every `ADR NNNN` in code resolves.** Code carries a bare `// ADR NNNN` in
+  place of a comment (ADR 0076), so a wrong number sends the reader to the wrong
+  reason. The check covers `crates`, `desktop-ui/src`, `scripts` and `tools`.
+- **The ADR index is regenerated on every run and must match.**
+  `docs/adr/README.md` is the generated inventory ADR 0100 allows; a stale copy
+  lists statuses that no longer hold, so docs-check regenerates it and fails on
+  any difference.
