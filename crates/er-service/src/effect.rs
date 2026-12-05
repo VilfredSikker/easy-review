@@ -15,7 +15,10 @@ use er_engine::paths::unresolved_root;
 use er_engine::preview_key::{capture_stamps, StampSource};
 use er_engine::session_store;
 use er_engine::store_registry;
-use er_engine::tab_identity::{resolve_descriptor, DiffMode, ResolvedTab};
+use er_engine::tab_identity::{
+    cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
+    tour_bucket_er_dir, DiffMode, ResolvedTab,
+};
 use er_engine::tabs_record::TabDescriptor;
 
 use crate::actor::WorkspaceDeps;
@@ -114,8 +117,7 @@ fn label(parts: &PrParts) -> String {
 /// managed root, else the unresolved root of its repo. A load stores it as
 /// `TabContext::er_dir`.
 pub fn tab_bucket(git: &dyn er_git::Git, tab: &ResolvedTab) -> String {
-    tab.identity()
-        .managed_root(git)
+    managed_root(&tab.identity(), git)
         .unwrap_or_else(|| unresolved_root(&tab.repo_root, git))
         .er_dir()
 }
@@ -348,7 +350,7 @@ pub(crate) fn load_tab(
 
     let id = tab.identity();
     let er_dir = tab_bucket(git, &tab);
-    let comments_dir = id.pr_bucket_er_dir(git).unwrap_or_else(|| er_dir.clone());
+    let comments_dir = pr_bucket_er_dir(&id, git).unwrap_or_else(|| er_dir.clone());
     let remote_only = id
         .is_remote()
         .then_some(tab.remote_repo.as_deref())
@@ -680,7 +682,7 @@ fn stamped_dirs(
     id: &er_engine::tab_identity::TabIdentity<'_>,
     git: &dyn er_git::Git,
 ) -> Vec<String> {
-    let tours = [id.tour_bucket_er_dir(git), id.cross_tour_bucket_er_dir(git)];
+    let tours = [tour_bucket_er_dir(id, git), cross_tour_bucket_er_dir(id, git)];
     let mut dirs = vec![er_dir.to_string()];
     for dir in [Some(comments_dir.to_string())]
         .into_iter()

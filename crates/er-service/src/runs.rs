@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use er_engine::config::{AiSelection, ErConfig};
 use er_engine::ports::Ports;
-use er_engine::tab_identity::DiffMode;
+use er_engine::tab_identity::{tour_bucket_er_dir, DiffMode};
 use er_engine::task_target::BackgroundTaskTarget;
 use er_protocol::ErError;
 
@@ -58,8 +58,7 @@ pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
 pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
     let content = run.content;
     let id = content.tab.identity();
-    let er_dir = id
-        .tour_bucket_er_dir(&*run.hooks.ports.git)
+    let er_dir = tour_bucket_er_dir(&id, &*run.hooks.ports.git)
         .unwrap_or_else(|| content.context.er_dir.clone());
     // No admission check: a tour prepares its own diff and writes only
     // `tour.json`, so it can run beside a review flow.
