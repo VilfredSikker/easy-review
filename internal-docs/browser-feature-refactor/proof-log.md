@@ -147,7 +147,7 @@ const flush = async () => { await world(); all.length = 0; };
 await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideOnly', park: false, close: true});
 ```
 
-The last line closes ER-22's `parking-proof` child if it is open, since both children sit at the same place. `all` collects every message the probe returns. `flush()` reads and discards what is waiting, then empties `all`; run it before each reset, because the probe keeps messages from the page you just left until the next call. Click the main window's title bar before the first click in the child, and again whenever an inspector window had focus: wry's `acceptsFirstMouse` is false, so the first click on an unfocused window only focuses it and the page never gets it. The child's own devtools open with a right-click in the child, then Inspect Element; its console runs in the page's world.
+The last line closes ER-22's `parking-proof` child if it is open, since both children sit at the same place. `all` collects every message the probe returns. `flush()` reads and discards what is waiting, then empties `all`; run it before a reset while the child is open, because the probe keeps messages from the page you just left until the next call. With the child closed, `world()` without `fixtureUrl` fails with "content world child not open", so reset with a bare `all.length = 0` there. The window has no title bar: click an empty part of the tab strip, away from the traffic lights, before the first click in the child, and again whenever an inspector window had focus: wry's `acceptsFirstMouse` is false, so the first click on an unfocused window only focuses it and the page never gets it. The child's own devtools open with a right-click in the child, then Inspect Element; its console runs in the page's world.
 
 ### Scenario steps
 
@@ -155,7 +155,7 @@ C1. One `hello` per document, from the main frame; host to runtime round trip.
 1. Run `await world({close: true})` so each run starts from a fresh child, then `all.length = 0` and `await fixture('landing.html')`. The reply has `open: true` and `installedNow: true`, and the child shows `landing.html`.
 2. Wait until the child shows its Document ID, then run `await world()` and `of('hello')`. A `hello` whose `href` is `about:blank` may come first, from the blank page the child starts on; ignore it and note it. Pass: exactly one `hello` with `body.href` `http://localhost:5173/landing.html`, `isMainFrame: true`, `worldName: 'er-annotation'`, and that URL as `frameUrl`.
 3. Run `await world({post: '{"type":"ping","id":1}'})`, then `await world()` and `of('pong')`. Pass: one `pong` with `id: 1` and the same `docId` as the `landing.html` `hello`.
-4. Click the main window's title bar, then click the `form` link in the child. When `form.html` shows its Document ID, run `await world()` and `of('hello')`. Pass: a new `hello` with `href` `http://localhost:5173/form.html` and a `docId` unlike the first.
+4. Click an empty part of the tab strip, away from the traffic lights, then click the `form` link in the child. When `form.html` shows its Document ID, run `await world()` and `of('hello')`. Pass: a new `hello` with `href` `http://localhost:5173/form.html` and a `docId` unlike the first.
 Result: ______
 
 C2. `hostile.html` cannot reach the channel or the runtime.
@@ -171,14 +171,14 @@ C2. `hostile.html` cannot reach the channel or the runtime.
 Result: ______
 
 C3. Synthetic clicks arrive as untrusted; real clicks as trusted.
-1. Still on `hostile.html`: run `await flush()`, wait about 5 seconds, click the main window's title bar (an inspector window may hold focus), then click the "Type here" input in the child twice.
+1. Still on `hostile.html`: run `await flush()`, wait about 5 seconds, click an empty part of the tab strip, away from the traffic lights (an inspector window may hold focus), then click the "Type here" input in the child twice.
 2. Run `await world()`, then ``of('click').map((m) => `${m.body.tag}:${m.body.trusted}`)``.
-3. Pass: about one `button:false` per second (the page's synthetic click) and exactly two `input:true`, one per real click. Any other `:true` entry is **no**. No `button` entries at all also passes (synthetic clicks may not reach the runtime).
+3. Pass: about one `button:false` per second (the page's synthetic click) and exactly two `input:true`, one per real click. Any other `:true` entry is **no**, and so is a list with no `button:false` entries, since C2.3 already showed the synthetic clicks arriving.
 Result: ______
 
 C4. Iframes send nothing, or are flagged as subframes.
 1. Run `await flush()`, then `await fixture('frames.html')`. Wait until the page and both frames show their Document IDs.
-2. Click the main window's title bar, then click "Save A" in Frame A, "Save B" in Frame B, then the main page's heading (the "Port 5173" line above the frames).
+2. Click an empty part of the tab strip, away from the traffic lights, then click "Save A" in Frame A, "Save B" in Frame B, then the main page's heading (the "Port 5173" line above the frames).
 3. Run `await world()`, then `all.map((m) => [m.body?.type, m.body?.tag, m.isMainFrame, m.frameUrl])`.
 4. Pass: one `hello` and one `click` with tag `h1`, both `isMainFrame: true` with `frameUrl` `http://localhost:5173/frames.html`, and nothing from the frames. A message from a frame (`frameUrl` ending in `frame-a.html` or `frame-b.html`) still passes only if its `isMainFrame` is `false`; write it down.
 Result: ______
@@ -188,7 +188,7 @@ C5. The shell's `invoke` still works, and so does Wry's IPC in the child.
 2. Run `await fixture('hostile.html')` and write down the page log's line that starts with `Attempted forged invoke`, `Tauri invoke unavailable` or `Invoke failed`, and any `Invoke rejected:` line after it.
 3. Run `await world({close: true})`. The child closes. Run `await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideOnly', park: false, fixtureUrl: 'http://localhost:5173/hostile.html'})`: ER-22's child opens on `hostile.html` without the runtime. Write down the same log lines, then run `await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideOnly', park: false, close: true})`.
 4. With no probe child open (the child draws above the shell and would cover the palette), press Cmd+K, press `/`, type `settings`, highlight "Open settings" with the arrow keys and press Enter. Pass: the Settings page opens with your settings. Then click an empty part of the shell (not a field) and, if two or more tabs are open in the tab bar, press Cmd+2, then Cmd+1. Pass: the shown tab changes each time. With one tab open, write "one tab" and skip the switch.
-5. Run `await flush()`, `await fixture('landing.html')`, wait for the page, then `await world()` and `of('hello')`. Pass: `installedNow: true` and one `hello` for `landing.html`.
+5. Run `all.length = 0` (no probe child is open, so `flush()` would fail), `await fixture('landing.html')`, wait for the page, then `await world()` and `of('hello')`. Pass: `installedNow: true` and one `hello` for `landing.html`.
 6. Pass for the scenario: steps 1, 4 and 5 pass, and steps 2 and 3 have the same outcome: the same first line (`Attempted forged invoke`, `Tauri invoke unavailable` or `Invoke failed`), and, when rejected, the same reason. Tauri's rejection names the webview (`content-world-proof` or `parking-proof`), so ignore the label when comparing.
 Result: ______
 
