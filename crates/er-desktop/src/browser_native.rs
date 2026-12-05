@@ -172,6 +172,48 @@ fn prepare(
         .map_err(|e| error(ErErrorKind::Internal, e))
 }
 
+pub async fn focus_shell(shell: &tauri::Webview) -> Result<(), ErError> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    shell
+        .with_webview(move |platform| {
+            let _ = tx.send(mac::focus(platform));
+        })
+        .map_err(|e| error(ErErrorKind::Internal, e))?;
+    rx.await
+        .map_err(|e| {
+            error(
+                ErErrorKind::Internal,
+                format!("native callback did not complete: {e}"),
+            )
+        })?
+        .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+#[tauri::command]
+pub async fn browser_probe_focus(
+    app: AppHandle,
+    caller: tauri::Webview,
+    tab_idx: usize,
+    delay_ms: Option<u64>,
+) -> Result<(), ErError> {
+    if caller.label() != "main" {
+        return Err(error(
+            ErErrorKind::Refused,
+            "focus probe is available only to the main shell",
+        ));
+    }
+    if app
+        .get_webview(&crate::browser_webview::webview_label(tab_idx))
+        .is_none()
+    {
+        return Err(error(ErErrorKind::NotFound, "browser child not found"));
+    }
+    if let Some(delay) = delay_ms {
+        tokio::time::sleep(std::time::Duration::from_millis(delay.min(10_000))).await;
+    }
+    focus_shell(&caller).await
+}
+
 pub fn clear() {
     mac::clear();
 }
@@ -214,6 +256,21 @@ mod mac {
     pub(super) fn clear() {
         if MainThreadMarker::new().is_some() {
             PARKED.with_borrow_mut(|state| *state = None);
+        }
+    }
+
+    pub(super) fn focus(platform: tauri::webview::PlatformWebview) -> Result<(), String> {
+        let _main = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let ptr = platform.inner().cast::<WKWebView>();
+        // SAFETY: Tauri's macOS PlatformWebview::inner is the live WKWebView
+        // pointer, borrowed only inside its main-thread with_webview callback.
+        let view = unsafe { ptr.as_ref() }.ok_or("null WKWebView")?;
+        let window = view.window().ok_or("shell webview has no window")?;
+        let responder: &NSResponder = view;
+        if window.makeFirstResponder(Some(responder)) {
+            Ok(())
+        } else {
+            Err("window refused the shell as first responder".into())
         }
     }
 

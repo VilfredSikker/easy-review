@@ -123,13 +123,87 @@ Result: pending
 
 Observations: pending
 
-## T04 editor surface
+## T04 focus
 
-Environment: macOS version, Tauri 2.x.y, wry x.y.z, Mac model
+Environment: macOS ______, Mac model ______, display scale ______, Tauri 2.12.5, wry 0.57.1, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-web-kit 0.3.2 (from `Cargo.lock`). Date ______.
 
-Result: pending
+Question: after a click on the page, can the shell move keyboard focus to a shell text field under the page, so keystrokes reach that field and the page's key listeners get none?
 
-Observations: pending
+Result: pending. Observations: pending.
+
+The probe is `browser_probe_focus` in `crates/er-desktop/src/browser_native.rs`. It exists in debug builds on macOS only; a release build has no such command. It calls `focus_shell` on the main webview, which asks the window to make that webview first responder, and the page's `WKWebView` is asked to resign by that call. The address bar input stands in for the strip; no strip UI exists.
+
+`browser_probe_focus` takes `tabIdx` and an optional `delayMs` (at most 10000). The delay only gives you time to click the page after the console call, because typing in the console takes keyboard focus away from the page. The focus move itself has no timer or retry. `focusProbe` below runs the command, then blurs and refocuses the address bar through the DOM.
+
+### Run (repository root, macOS)
+
+```bash
+bun tests/fixtures/browser/serve.ts
+# In another terminal:
+./scripts/tauri-dev.sh
+```
+
+1. In the app, open a review and click the "Toggle browser" button in the view bar (or press Cmd+B). Stay on the first review tab (index 0).
+2. Click the browser address bar, type `http://localhost:5173/hostile.html`, press Enter. The page loads in the child.
+3. Open the main shell's devtools console and paste:
+
+```javascript
+const invoke = (cmd, args) => __TAURI_INTERNALS__.invoke(cmd, args);
+const bar = () => document.querySelector('input[placeholder="http://localhost:5173"]');
+const keys = [];
+bar().addEventListener('keydown', (e) => keys.push(e.key === ' ' ? 'Space' : e.key));
+const focusProbe = async (ms) => { await invoke('browser_probe_focus', {tabIdx: 0, delayMs: ms}); bar().blur(); bar().focus(); return document.activeElement === bar(); };
+```
+
+`keys` records every keydown the address bar sees. Run `keys.length = 0` to clear it between scenarios.
+
+### Scenario steps
+
+Keys typed into the console go to the devtools window, so each scenario runs a console line first, then clicks the page within its delay, then waits for the console to print `true`. Keep your hands off the keyboard between the click and the printed `true`, except where a step says to type. To rerun a console line, click the console and press Up, then Enter.
+
+Hostile page note: `hostile.html` logs a synthetic click and a synthetic `keydown: Enter, trusted=false` every second. Ignore `trusted=false` lines. A `trusted=true` line is a real key reaching the page.
+
+(a) Keys go to the shell field, not the page.
+1. On `hostile.html`: run `keys.length = 0`, then `await focusProbe(8000)`. Within 8 seconds click the "Type here" input in the page. Wait for `true`.
+2. Type `abc`.
+3. Run `keys.join('')`. Pass: `abc`, and `#log` in the page has no `trusted=true` line for `a`, `b` or `c`.
+4. Go to `form.html` through the address bar (`http://localhost:5173/form.html`, Enter). Click the Text field and type `old`. Run `keys.length = 0`, then `await focusProbe(8000)`. Within 8 seconds click the Text field again. Wait for `true`, type `abc`.
+5. Pass: `keys.join('')` is `abc` and the page's Text field still reads `old`.
+Result: ______
+
+(b) Escape reaches the shell field's handler.
+1. On `form.html`: run `keys.length = 0`, then `await focusProbe(8000)`. Within 8 seconds click the Text field. Wait for `true`.
+2. Press Escape.
+3. Run `keys`. Pass: `['Escape']`.
+Result: ______
+
+(c) Space types a space in the field.
+1. Run `keys.length = 0`, then `await focusProbe(8000)`. Within 8 seconds click the Text field. Wait for `true`.
+2. Type `a`, press Space, type `b`. Do not press Enter.
+3. Run `keys.join(',')` and `bar().value`. Pass: `a,Space,b`, `bar().value.includes('a b')` is `true`, and the page's Text field still reads `old`.
+Result: ______
+
+(d) Clicking the page again sends keys to the page.
+1. Straight after (c): run `keys.length = 0` in the console, click the page's Text field, then type `xyz`.
+2. Run `keys.join(',')`. Pass: the page's Text field contains `xyz`, and `keys` has no `x`, `y` or `z`.
+Result: ______
+
+(e) 20 alternations, no lost or doubled keys.
+1. Clear the page's Text field (select its text, delete it). Run `keys.length = 0`.
+2. Do this 20 times: run `await focusProbe(5000)`; within 5 seconds click the Text field and type `p`; wait for `true`; type `s`.
+3. Pass: the page's Text field is exactly 20 `p`, `keys.filter((k) => k === 's').length` is 20, and `keys.filter((k) => k === 'p').length` is 0. Any other count is **no**.
+Result: ______
+
+(f) A parked page: the shell field keeps focus. Uses ER-22's park mechanism with the variant that won (`HideAndResign` if none has yet).
+1. On `form.html`, click the page's Text field. Run `await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideAndResign', park: true})`. The page disappears.
+2. Run `keys.length = 0`, then `await focusProbe(0)`: it prints `true`. Type `abc`, wait 10 seconds without touching anything, type `def`.
+3. Run `keys.join('')`. Pass: `abcdef`.
+4. Run `await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideAndResign', park: false})`. Pass: no error, and the page's Text field has no `abc` or `def`.
+Result: ______
+
+A scenario that passes only after a timer, a retry, a second probe call or a manual click on the shell field is **no**. Repeat each passing scenario at least twice before writing **yes**. Do not guess: write **unknown** and say why. A **no** means the strip cannot be shell HTML on its own: stop and take it to the owner (fallback: option A's surface proof).
+
+Decision: ______
 
 ## T05 navigation, capture, data store
 
