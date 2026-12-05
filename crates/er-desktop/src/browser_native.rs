@@ -3,6 +3,27 @@ use tauri::AppHandle;
 use tauri::Manager;
 
 const FIXTURE_LABEL: &str = "parking-proof";
+const WORLD_LABEL: &str = "content-world-proof";
+const WORLD_NAME: &str = "er-annotation";
+const HANDLER_NAME: &str = "erAnnotation";
+const INBOX_CAP: usize = 200;
+
+const PROBE_RUNTIME: &str = r#"(() => {
+  const post = (message) => window.webkit.messageHandlers.erAnnotation.postMessage(JSON.stringify(message));
+  const docId = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
+  window.__erRuntime = {
+    receive(message) {
+      if (message && message.type === 'ping') post({type: 'pong', docId, id: message.id ?? null});
+    },
+  };
+  document.addEventListener('click', (event) => post({
+    type: 'click',
+    trusted: event.isTrusted,
+    tag: event.target && event.target.tagName ? event.target.tagName.toLowerCase() : null,
+    pageGlobal: typeof window.__er_injected,
+  }), true);
+  post({type: 'hello', href: location.href, docId});
+})();"#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
@@ -214,6 +235,211 @@ pub async fn browser_probe_focus(
     focus_shell(&caller).await
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeMessage {
+    label: String,
+    body: serde_json::Value,
+    is_main_frame: bool,
+    frame_url: Option<String>,
+    world_name: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldReport {
+    label: String,
+    open: bool,
+    installed_now: bool,
+    messages: Vec<RuntimeMessage>,
+    dropped: usize,
+}
+
+struct Inbox {
+    messages: std::collections::VecDeque<RuntimeMessage>,
+    dropped: usize,
+}
+
+static INBOX: std::sync::Mutex<Inbox> = std::sync::Mutex::new(Inbox {
+    messages: std::collections::VecDeque::new(),
+    dropped: 0,
+});
+
+fn inbox() -> std::sync::MutexGuard<'static, Inbox> {
+    INBOX.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn on_runtime_message(
+    label: &str,
+    body_json: Option<&str>,
+    is_main_frame: bool,
+    frame_url: Option<&str>,
+    world_name: Option<&str>,
+) {
+    if crate::dev_log::enabled(crate::dev_log::GROUP_APP) {
+        log::info!(
+            target: "er.browser",
+            "er-desktop runtime_message label={label} main_frame={is_main_frame} frame_url={} world={} body={}",
+            frame_url.unwrap_or("-"),
+            world_name.unwrap_or("-"),
+            body_json.unwrap_or("<not a string>"),
+        );
+    }
+    let body = match body_json {
+        Some(text) => serde_json::from_str(text)
+            .unwrap_or_else(|_| serde_json::Value::String(text.into())),
+        None => serde_json::Value::Null,
+    };
+    let mut inbox = inbox();
+    if inbox.messages.len() >= INBOX_CAP {
+        inbox.messages.pop_front();
+        inbox.dropped += 1;
+    }
+    inbox.messages.push_back(RuntimeMessage {
+        label: label.into(),
+        body,
+        is_main_frame,
+        frame_url: frame_url.map(Into::into),
+        world_name: world_name.map(Into::into),
+    });
+}
+
+fn drain_inbox() -> (Vec<RuntimeMessage>, usize) {
+    let mut inbox = inbox();
+    let dropped = std::mem::take(&mut inbox.dropped);
+    (inbox.messages.drain(..).collect(), dropped)
+}
+
+fn runtime_call(json: &str) -> Result<String, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| format!("message is not JSON: {e}"))?;
+    let encoded = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+    Ok(format!("window.__erRuntime.receive({encoded});"))
+}
+
+pub async fn install_runtime(view: &tauri::Webview, script: &str) -> Result<bool, ErError> {
+    let label = view.label().to_string();
+    let script = script.to_string();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    view.with_webview(move |platform| {
+        let _ = tx.send(mac::install(platform, &label, &script));
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))?;
+    rx.await
+        .map_err(|e| {
+            error(
+                ErErrorKind::Internal,
+                format!("native callback did not complete: {e}"),
+            )
+        })?
+        .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+pub async fn post_to_runtime(view: &tauri::Webview, json: &str) -> Result<(), ErError> {
+    let call = runtime_call(json).map_err(|e| error(ErErrorKind::Invalid, e))?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    view.with_webview(move |platform| {
+        let _ = tx.send(mac::post(platform, &call));
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))?;
+    rx.await
+        .map_err(|e| {
+            error(
+                ErErrorKind::Internal,
+                format!("native callback did not complete: {e}"),
+            )
+        })?
+        .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+fn world_child(
+    app: &AppHandle,
+    create: bool,
+    close: bool,
+) -> Result<Option<tauri::Webview>, ErError> {
+    if close {
+        if let Some(view) = app.get_webview(WORLD_LABEL) {
+            view.close().map_err(|e| error(ErErrorKind::Internal, e))?;
+        }
+        mac::forget_runtime(WORLD_LABEL);
+        return Ok(None);
+    }
+    if let Some(view) = app.get_webview(WORLD_LABEL) {
+        return Ok(Some(view));
+    }
+    mac::forget_runtime(WORLD_LABEL);
+    if !create {
+        return Err(error(
+            ErErrorKind::NotFound,
+            "content world child not open; pass fixtureUrl to create it",
+        ));
+    }
+    let window = app
+        .get_window("main")
+        .ok_or_else(|| error(ErErrorKind::NotFound, "main window not found"))?;
+    let blank = tauri::Url::parse("about:blank").map_err(|e| error(ErErrorKind::Internal, e))?;
+    let builder =
+        tauri::webview::WebviewBuilder::new(WORLD_LABEL, tauri::WebviewUrl::External(blank))
+            .devtools(true);
+    window
+        .add_child(
+            builder,
+            tauri::LogicalPosition::new(240.0, 120.0),
+            tauri::LogicalSize::new(600.0, 400.0),
+        )
+        .map(Some)
+        .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+#[tauri::command]
+pub async fn browser_probe_world(
+    app: AppHandle,
+    caller: tauri::Webview,
+    fixture_url: Option<String>,
+    post: Option<String>,
+    close: Option<bool>,
+) -> Result<WorldReport, ErError> {
+    if caller.label() != "main" {
+        return Err(error(
+            ErErrorKind::Refused,
+            "content world probe is available only to the main shell",
+        ));
+    }
+    let url = fixture_url
+        .as_deref()
+        .map(self::fixture_url)
+        .transpose()
+        .map_err(|e| error(ErErrorKind::Invalid, e))?;
+    let close = close.unwrap_or(false);
+    let create = url.is_some();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let app_on_main = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(world_child(&app_on_main, create, close));
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))?;
+    let view = rx.await.map_err(|e| error(ErErrorKind::Internal, e))??;
+    let mut installed_now = false;
+    if let Some(view) = view.as_ref() {
+        installed_now = install_runtime(view, PROBE_RUNTIME).await?;
+        if let Some(url) = url {
+            view.navigate(url)
+                .map_err(|e| error(ErErrorKind::Internal, e))?;
+        }
+        if let Some(json) = post.as_deref() {
+            post_to_runtime(view, json).await?;
+        }
+    }
+    let (messages, dropped) = drain_inbox();
+    Ok(WorldReport {
+        label: WORLD_LABEL.into(),
+        open: view.is_some(),
+        installed_now,
+        messages,
+        dropped,
+    })
+}
+
 pub fn clear() {
     mac::clear();
 }
@@ -221,12 +447,172 @@ pub fn clear() {
 mod mac {
     use std::cell::RefCell;
 
-    use objc2::{rc::Retained, MainThreadMarker, Message};
+    use objc2::rc::Retained;
+    use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
     use objc2_app_kit::{NSResponder, NSView, NSWindow, NSWindowOrderingMode};
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
-    use objc2_web_kit::WKWebView;
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+    use objc2_web_kit::{
+        WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKUserContentController,
+        WKUserScript, WKUserScriptInjectionTime, WKWebView,
+    };
 
-    use super::{Observation, Variant};
+    use super::{Observation, Variant, HANDLER_NAME, WORLD_NAME};
+
+    struct HandlerIvars {
+        label: String,
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements and the class adds no Drop impl.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = HandlerIvars]
+        struct RuntimeHandler;
+
+        // SAFETY: NSObjectProtocol adds no requirements beyond NSObject's.
+        unsafe impl NSObjectProtocol for RuntimeHandler {}
+
+        // SAFETY: the method matches the protocol's selector and argument types.
+        unsafe impl WKScriptMessageHandler for RuntimeHandler {
+            #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+            fn did_receive(&self, _controller: &WKUserContentController, message: &WKScriptMessage) {
+                receive(&self.ivars().label, message);
+            }
+        }
+    );
+
+    impl RuntimeHandler {
+        fn new(mtm: MainThreadMarker, label: &str) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(HandlerIvars {
+                label: label.into(),
+            });
+            // SAFETY: NSObject's init takes no arguments and returns the initialized receiver.
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
+    struct Runtime {
+        label: String,
+        controller: Retained<WKUserContentController>,
+        _world: Retained<WKContentWorld>,
+        _handler: Retained<RuntimeHandler>,
+    }
+
+    thread_local! {
+        static RUNTIMES: RefCell<Vec<Runtime>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn receive(label: &str, message: &WKScriptMessage) {
+        // SAFETY: WebKit passes a live message to this main-thread delegate call; these getters only read it.
+        let (body, frame, world) = unsafe { (message.body(), message.frameInfo(), message.world()) };
+        // SAFETY: frame is retained above and read on the main thread.
+        let (is_main_frame, request) = unsafe { (frame.isMainFrame(), frame.request()) };
+        let frame_url = request
+            .URL()
+            .and_then(|url| url.absoluteString())
+            .map(|url| url.to_string());
+        // SAFETY: world is retained above and read on the main thread.
+        let world_name = unsafe { world.name() }.map(|name| name.to_string());
+        let body_json = body.downcast::<NSString>().ok().map(|text| text.to_string());
+        super::on_runtime_message(
+            label,
+            body_json.as_deref(),
+            is_main_frame,
+            frame_url.as_deref(),
+            world_name.as_deref(),
+        );
+    }
+
+    fn webview(platform: &tauri::webview::PlatformWebview) -> Result<&WKWebView, String> {
+        let ptr = platform.inner().cast::<WKWebView>();
+        // SAFETY: Tauri's macOS PlatformWebview::inner is the live WKWebView pointer, borrowed only inside its main-thread with_webview callback.
+        unsafe { ptr.as_ref() }.ok_or_else(|| "null WKWebView".into())
+    }
+
+    fn controller_of(view: &WKWebView) -> Retained<WKUserContentController> {
+        // SAFETY: view is live on the main thread; both getters return retained objects.
+        unsafe { view.configuration().userContentController() }
+    }
+
+    fn installed(controller: &WKUserContentController) -> bool {
+        RUNTIMES.with_borrow(|runtimes| {
+            runtimes
+                .iter()
+                .any(|runtime| std::ptr::eq(&*runtime.controller, controller))
+        })
+    }
+
+    pub(super) fn install(
+        platform: tauri::webview::PlatformWebview,
+        label: &str,
+        script: &str,
+    ) -> Result<bool, String> {
+        let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let view = webview(&platform)?;
+        let controller = controller_of(view);
+        if installed(&controller) {
+            return Ok(false);
+        }
+        // SAFETY: called on the main thread with a valid name.
+        let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
+        // SAFETY: a fresh allocation is initialized once with valid arguments on the main thread.
+        let user_script = unsafe {
+            WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+                WKUserScript::alloc(mtm),
+                &NSString::from_str(script),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+                &world,
+            )
+        };
+        let handler = RuntimeHandler::new(mtm, label);
+        // SAFETY: installed() showed this controller has no erAnnotation handler yet, so adding one cannot raise.
+        unsafe {
+            controller.addUserScript(&user_script);
+            controller.addScriptMessageHandler_contentWorld_name(
+                ProtocolObject::from_ref(&*handler),
+                &world,
+                &NSString::from_str(HANDLER_NAME),
+            );
+        }
+        RUNTIMES.with_borrow_mut(|runtimes| {
+            runtimes.retain(|runtime| runtime.label != label);
+            runtimes.push(Runtime {
+                label: label.into(),
+                controller,
+                _world: world,
+                _handler: handler,
+            });
+        });
+        Ok(true)
+    }
+
+    pub(super) fn post(platform: tauri::webview::PlatformWebview, call: &str) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let view = webview(&platform)?;
+        if !installed(&controller_of(view)) {
+            return Err("runtime is not installed in this webview".into());
+        }
+        // SAFETY: called on the main thread with a valid name.
+        let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
+        // SAFETY: view is live on the main thread; a nil frame targets the main frame and no completion block is passed.
+        unsafe {
+            view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(call),
+                None,
+                &world,
+                None,
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn forget_runtime(label: &str) {
+        if MainThreadMarker::new().is_some() {
+            RUNTIMES.with_borrow_mut(|runtimes| runtimes.retain(|runtime| runtime.label != label));
+        }
+    }
 
     struct Parked {
         label: String,
@@ -256,6 +642,7 @@ mod mac {
     pub(super) fn clear() {
         if MainThreadMarker::new().is_some() {
             PARKED.with_borrow_mut(|state| *state = None);
+            RUNTIMES.with_borrow_mut(Vec::clear);
         }
     }
 

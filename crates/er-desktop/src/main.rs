@@ -901,6 +901,8 @@ fn main() {
             browser_native::browser_probe_park,
             #[cfg(all(debug_assertions, target_os = "macos"))]
             browser_native::browser_probe_focus,
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            browser_native::browser_probe_world,
             browser_webview::browser_hide,
             browser_webview::browser_suspend_for_overlay,
             browser_webview::browser_set_bounds,
