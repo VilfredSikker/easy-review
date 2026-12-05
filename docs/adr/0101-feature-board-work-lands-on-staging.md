@@ -24,7 +24,7 @@ Four PRs have targeted `staging` so far: #636, #864, #883 and #918. None of them
 
 - A PR into `staging` runs only the jobs for the areas it changed, as a PR into `release/*` does (`.github/workflows/ci.yml`, `pull_request` branches). Before 80beea788 added `staging` to that list, these PRs had no checks.
 - A push to `staging` runs nothing: the `push` branch list leaves it out, while a push to `main` or `release/*` runs every job.
-- A PR from `staging` into `main` also runs the CRAP report job, which is limited to a PR into `main` whose head is `release/*` or `staging`. aec56103b calls that PR the release PR. Since none has been opened, this job has not yet run for `staging`.
+- A PR from `staging` into `main` also ran the CRAP report job, which was limited to a PR into `main` whose head is `release/*` or `staging`. aec56103b calls that PR the release PR. The job was removed for 1.0.0 (ADR 0104), and no such PR has been opened, so it never ran for `staging`.
 
 ## Consequences
 
