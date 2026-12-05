@@ -1900,3 +1900,42 @@ fn a_repo_with_no_pr_template_answers_none() {
     assert_eq!(github.cached_pr_template("o", "r", "main"), None);
     assert_eq!(runner.calls().len(), 5, "the absent answer is cached");
 }
+
+#[test]
+fn a_transient_error_reading_the_pr_template_is_not_cached() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/contents/.github/pull_request_template.md?ref=main",
+        ],
+        Ok(ScriptedRunner::output(1, "", "gh: Not Found (HTTP 404)")),
+    );
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/contents/.github/PULL_REQUEST_TEMPLATE.md?ref=main",
+        ],
+        Ok(ScriptedRunner::output(1, "", "gh: Bad Gateway (HTTP 502)")),
+    );
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/contents/.github/pull_request_template.md?ref=main",
+        ],
+        Ok(ScriptedRunner::output(0, "## The Problem\n", "")),
+    );
+    let github = CliGitHub::new(runner.clone());
+    assert_eq!(github.cached_pr_template("o", "r", "main"), None);
+    assert_eq!(
+        github.cached_pr_template("o", "r", "main").as_deref(),
+        Some("## The Problem\n"),
+        "the failed read left nothing cached"
+    );
+}
