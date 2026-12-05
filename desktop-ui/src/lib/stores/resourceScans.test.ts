@@ -57,7 +57,6 @@ describe("resource source scans", () => {
     ).toEqual([]);
   });
 
-  // The chrome fields the session adapter reads.
   const CHROME_FIELDS =
     "theme|features|display|arena_enabled|config_load_error|active_ai_label|active_ai_provider_label|active_ai_model_label|active_ai_effort|app_version|watch_active|watch_status|panels|notification";
   const sources = () =>
@@ -119,8 +118,6 @@ describe("resource source scans", () => {
       ]),
     );
   });
-  // The tab rows and the browser state, which the tabs adapter and the browser
-  // view read.
   it("the page reads the tabs and the browser through their adapters, not the snapshot", () => {
     const field = /\b(snapshot|snap)\??\.(tabs|active_tab|browser)\b/;
     // The adapters, the app store, the page-view plumbing, and the helpers
@@ -179,9 +176,7 @@ describe("resource source scans", () => {
     ]) {
       expect(block(f, ctor)).not.toMatch(/pageView/);
     }
-    // The strip's rows come from the resource alone.
     expect(block("tabsResource.svelte.ts", "TabsAdapter")).not.toMatch(/rows:|legacySnapshot/);
-    // Every dot, the active branch view's too, reads diff(tab), never a stale mark of its own.
     expect(block("tabsResource.svelte.ts", "TabsAdapter")).not.toMatch(/diff_stale/);
   });
 

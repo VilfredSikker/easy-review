@@ -15,7 +15,6 @@ use super::content_routes;
 use super::send::Routed;
 use crate::state::DesktopState;
 
-/// Applies `command` when it is a browser annotation write.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let (tab, view, write) = match command {
         Command::AddUiAnnotation {
@@ -70,9 +69,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     )
 }
 
-/// Sends `write` to the workspace of `wire`'s content, when it still shows
-/// `view`, and answers `ui_annotations(tab)` at the version the write
-/// published.
 fn written(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,

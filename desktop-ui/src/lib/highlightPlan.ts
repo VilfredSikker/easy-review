@@ -11,7 +11,6 @@ interface HighlightSide {
   refs: LineRef[];
 }
 
-/** Build new-file and old-file stitch buffers (skip opposite-side lines). */
 export function buildHighlightSides(file: FileView): {
   newSide: HighlightSide;
   oldSide: HighlightSide;
@@ -39,7 +38,6 @@ export function buildHighlightSides(file: FileView): {
   return { newSide, oldSide };
 }
 
-/** Map per-side highlight output back onto diff hunk line indices. */
 export function spansToHunksFromSides(
   file: FileView,
   newSide: HighlightSide,
@@ -74,12 +72,10 @@ export function spansToHunksFromSides(
   }));
 }
 
-/** True when span snapshots include at least one token color. */
 export function hasColoredSyntaxSpans(spans: SpanView[] | undefined): boolean {
   return spans?.some((s) => s.color) ?? false;
 }
 
-/** True when a line has no usable syntax colors (for re-apply after poll). */
 export function lineNeedsSyntaxSpans(line: Line): boolean {
   if (line.kind === "fold") return false;
   return !hasColoredSyntaxSpans(line.spans);
@@ -94,7 +90,6 @@ export function fileNeedsSyntaxSpans(file: FileView): boolean {
   return false;
 }
 
-/** True when at least one non-fold line has a colored syntax span. */
 export function fileHasColoredSpans(file: FileView): boolean {
   for (const hunk of file.hunks) {
     for (const line of hunk.lines) {
@@ -114,7 +109,6 @@ export function fileHasDeletions(file: FileView): boolean {
   return false;
 }
 
-/** Shallow equality for syntax span arrays (text + color per token). */
 export function syntaxSpansEqual(
   a: SpanView[] | undefined,
   b: SpanView[] | undefined,
@@ -127,9 +121,6 @@ export function syntaxSpansEqual(
   return true;
 }
 
-/**
- * True when cached hunks would add colored spans to at least one line that lacks them.
- */
 export function cacheWouldImproveFile(file: FileView, hunks: HunkHighlight[]): boolean {
   for (const hh of hunks) {
     const hunk = file.hunks[hh.hunk_index];
@@ -146,10 +137,6 @@ export function cacheWouldImproveFile(file: FileView, hunks: HunkHighlight[]): b
   return false;
 }
 
-/**
- * Apply highlight hunks to a live file only when at least one line gains new colored spans.
- * Returns false without mutating `file.hunks` when nothing would change.
- */
 export function applyHunkSpansIfChanged(file: FileView, hunks: HunkHighlight[]): boolean {
   const spansByHunkIdx = new Map<number, SpanView[][]>();
   for (const hh of hunks) spansByHunkIdx.set(hh.hunk_index, hh.lines);

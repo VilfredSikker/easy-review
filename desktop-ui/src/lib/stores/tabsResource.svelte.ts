@@ -7,7 +7,6 @@ import { pageView } from "./pageView.svelte";
 import { resources } from "./resourceStore";
 import { TabsAdapter } from "./tabsAdapter";
 
-/** The open tabs, from the `tabs` resource. */
 export const tabsResource = new TabsAdapter({
   store: resources,
   stale: (row, isActive) => tabIsStale(resources, row, isActive),
@@ -19,10 +18,8 @@ nameShownTab(() => tabsResource.activeKey);
 app.routeCmds((command, args) => tabsResource.route(command, args));
 routePrefetches((command, args) => tabsResource.route(command, args) ?? Promise.resolve());
 
-// The page's view starts from the tab strip, once it has arrived.
 pageView.readTabs(() => (tabsResource.loaded ? { tabs: tabsResource.tabs, active_tab: tabsResource.active } : null));
 
-/** The active tab's review browser, from its `view` resource. */
 export const browserView = new BrowserViewAdapter({
   store: resources,
   activeKey: () => tabsResource.activeKey,

@@ -12,7 +12,6 @@
     projectAllowed: boolean;
     submitLabel: string;
     busy?: boolean;
-    /** Returns why the draft was refused, or null once it landed. */
     onsubmit: (draft: RiskRuleDraft) => Promise<string | null>;
     oncancel?: () => void;
   }

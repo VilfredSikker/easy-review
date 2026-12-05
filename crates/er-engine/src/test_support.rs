@@ -21,13 +21,10 @@ enum Previous {
     Value(Option<String>),
 }
 
-/// Run `f` with `name` set to `value` on this thread.
 pub fn with_var<R>(name: &str, value: impl Into<String>, f: impl FnOnce() -> R) -> R {
     with_override(name, Some(value.into()), f)
 }
 
-/// Run `f` with `name` unset on this thread, even when the process environment
-/// has a value.
 pub fn with_var_unset<R>(name: &str, f: impl FnOnce() -> R) -> R {
     with_override(name, None, f)
 }
@@ -69,7 +66,6 @@ fn with_override<R>(name: &str, value: Option<String>, f: impl FnOnce() -> R) ->
     f()
 }
 
-/// The variable's value: this thread's override when present, else the process environment.
 pub fn var(name: &str) -> Option<String> {
     match explicit_var(name) {
         Some(value) => value,
@@ -129,10 +125,8 @@ pub fn staged_script(script: &str, bucket: &str) -> String {
 /// provider that writes a sidecar starts with this.
 pub const STAGING_PREAMBLE: &str = r#"out="${ER_JOB_STAGING:?}"; [ -f "$out/diff-tmp" ] || printf 'test diff\n' > "$out/diff-tmp"; h=$(sha256sum "$out/diff-tmp" 2>/dev/null || shasum -a 256 "$out/diff-tmp"); h=${h%% *}"#;
 
-/// Shell snippet: write a complete, hash-matching review sidecar set.
 pub const WRITE_REVIEW_SIDECARS: &str = r#"printf '{"version":1,"diff_hash":"%s","files":{}}' "$h" > "$out/review.json"; printf '{"version":1,"diff_hash":"%s","order":[],"groups":{}}' "$h" > "$out/order.json"; printf '{"version":1,"diff_hash":"%s","items":[]}' "$h" > "$out/checklist.json"; printf 'summary\n' > "$out/summary.md""#;
 
-/// Shell snippet: write a complete, hash-matching triage sidecar.
 pub const WRITE_TRIAGE_SIDECAR: &str = r#"printf '{"version":1,"diff_hash":"%s","verdict":{"primary":"arena","experts":[]}}' "$h" > "$out/triage.json""#;
 
 pub fn write_executable_script(path: &Path, body: &str) -> std::io::Result<()> {
@@ -167,8 +161,6 @@ pub fn write_executable_script(path: &Path, body: &str) -> std::io::Result<()> {
     std::fs::write(path, body)
 }
 
-// ── Store fixtures ──
-
 /// Write one bucket artifact the way the host does, for a test fixture.
 ///
 /// The write goes through `er_store` with the bucket as its scope, so a
@@ -179,7 +171,6 @@ pub fn write_sidecar<T: er_store::Artifact<Slot = ()>>(dir: &Path, value: &T) {
     write_sidecar_slot(dir, (), value);
 }
 
-/// [`write_sidecar`] for a kind with a slot, such as `experts/<id>.json`.
 pub fn write_sidecar_slot<T: er_store::Artifact>(dir: &Path, slot: T::Slot, value: &T) {
     let store = er_store::ArtifactStore::new(dir);
     let scope = match er_store::Scope::dir(dir) {
@@ -204,7 +195,6 @@ pub fn write_sidecar_json<T: er_store::Artifact<Slot = ()>>(
     write_sidecar(dir, &typed_fixture::<T>(payload));
 }
 
-/// [`write_sidecar_slot`] for a fixture still held as `json!`.
 pub fn write_sidecar_json_slot<T: er_store::Artifact>(
     dir: &Path,
     slot: T::Slot,
@@ -225,7 +215,6 @@ pub fn read_sidecar<T: er_store::Artifact<Slot = ()>>(dir: &Path) -> T {
     read_sidecar_slot(dir, ())
 }
 
-/// [`read_sidecar`] for a kind with a slot.
 pub fn read_sidecar_slot<T: er_store::Artifact>(dir: &Path, slot: T::Slot) -> T {
     let store = er_store::ArtifactStore::new(dir);
     let scope = match er_store::Scope::dir(dir) {

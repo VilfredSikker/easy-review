@@ -103,7 +103,6 @@ impl PromotedComment {
     }
 }
 
-/// The anchor a promoted note gets from the current diff.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PromotionAnchor {
     pub line_content: String,
@@ -113,12 +112,10 @@ pub struct PromotionAnchor {
     pub hunk_header: String,
 }
 
-/// Why a private annotation cannot become a GitHub comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromoteError {
     /// Anchored to a document line outside the diff (ADR 0041).
     DocumentAnchor,
-    /// No diff line to anchor a GitHub comment to.
     NoLine,
 }
 
@@ -209,7 +206,6 @@ pub fn promote_to_note(
     }
 }
 
-/// Turn an AI finding into the comment the GitHub post path carries.
 pub fn promote_finding(
     file: &str,
     finding: &Finding,
@@ -234,8 +230,6 @@ pub fn promote_finding(
     })
 }
 
-/// Compose a markdown body: the root text, then each reply quoted under its
-/// author.
 fn build_promoted_body(root_text: &str, replies: &[(String, String)]) -> String {
     let mut out = root_text.trim().to_string();
     for (author, body) in replies {

@@ -4,7 +4,6 @@ import { mergeFindingReplies } from "$lib/findingReplies";
 import { findingsPanelView, type FindingsPanelView } from "$lib/components/rpanel/findingsPanel";
 
 export interface OverviewFindingsView extends FindingsPanelView {
-  /** Lenses that raised an open finding, in first-seen order. */
   lenses: string[];
   /** Distinct providers behind the open findings (ADR 0044/0045: raisers, never the arbiter). */
   reviewerCount: number;
@@ -31,14 +30,12 @@ export function overviewFindingsView(
   return { ...view, lenses, reviewerCount: providers.size };
 }
 
-/** "General · Data · 2 reviewers"; the reviewer count only once there is more than one. */
 export function lensCaption(lenses: readonly string[], reviewerCount: number): string {
   const parts = [...lenses];
   if (reviewerCount > 1) parts.push(`${reviewerCount} reviewers`);
   return parts.join(" · ");
 }
 
-/** The word after the title: the grade, or "resolved" once the user fixed it. */
 export function confidenceWord(finding: Pick<FlatFinding, "resolved" | "confidence">): string {
   return finding.resolved ? "resolved" : finding.confidence;
 }

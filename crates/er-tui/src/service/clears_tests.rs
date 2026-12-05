@@ -28,7 +28,6 @@ const DRAFTS: [&str; 4] = [
     "notes.prev.json",
 ];
 
-/// A question and a note with their backups, and a review of one file.
 fn seed_drafts(dir: &str, hash: &str) {
     let path = Path::new(dir);
     std::fs::create_dir_all(path).unwrap_or_else(|e| panic!("{e}"));
@@ -56,8 +55,6 @@ fn seed_drafts(dir: &str, hash: &str) {
     );
 }
 
-/// The review, the professor and expert results, a scoped overlay and the
-/// triage, as raw files.
 fn seed_reviews(dir: &str, _hash: &str) {
     let path = Path::new(dir);
     std::fs::create_dir_all(path.join("experts")).unwrap_or_else(|e| panic!("{e}"));
@@ -86,9 +83,6 @@ fn notice(shell: &Shell) -> Option<&str> {
     shell.view().notification.as_deref()
 }
 
-/// `z` and `Z`, cancelled and then confirmed, draw their prompts and
-/// notices, and leave both buckets without the drafts or the
-/// review.
 #[test]
 fn z_and_shift_z_ask_and_clear_like_the_app() {
     let _golden = super::parity::guard();
@@ -146,8 +140,6 @@ pub(super) fn take_lease(dir: &str) -> er_store::LeaseGuard {
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// While a review flow holds the bucket's lease, each clear command is
-/// refused and leaves its files, and `z` says why on the status line.
 #[test]
 fn a_clear_is_refused_while_a_flow_holds_the_bucket() {
     let repo = fixture(1);
@@ -194,10 +186,6 @@ fn a_clear_is_refused_while_a_flow_holds_the_bucket() {
     });
 }
 
-/// Presses `code`, then `y`, with the bucket's write lock held. While the
-/// clear waits on the lock it holds the bucket's admission, so an admission
-/// check made then is refused and names the clear; once the wait runs out
-/// the clear is refused and the status line says `said`.
 fn clear_while_busy(shell: &mut Shell, code: char, said: &str) {
     let dir = er_dir(shell);
     let scope = er_store::Scope::dir(&dir).unwrap_or_else(|e| panic!("{e}"));
@@ -230,9 +218,6 @@ fn clear_while_busy(shell: &mut Shell, code: char, said: &str) {
     assert!(shown.starts_with(said), "{shown}");
 }
 
-/// `z` and `Z` on a busy bucket each hold the bucket's admission through the
-/// clear, are refused once the lock wait runs out, keep their files, and
-/// say so.
 #[test]
 fn a_busy_bucket_refuses_the_clear_and_says_so() {
     let repo = fixture(1);
@@ -274,8 +259,6 @@ fn the_keys_open_no_clear_prompt_on_a_remote_tab() {
     });
 }
 
-/// The AI hub's two Cleanup rows open their own clears' prompts, with their
-/// counts, and the frame draws the prompt.
 #[test]
 fn the_hub_cleanup_rows_ask_before_their_clears() {
     let repo = fixture(1);

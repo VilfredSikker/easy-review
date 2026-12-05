@@ -13,14 +13,10 @@ use crossterm::event::KeyEvent;
 use er_service::front_end::config::SettingsScope;
 use er_service::front_end::tab_identity::DiffMode;
 
-/// What a key asks for. A key its mode binds to nothing, or whose guard
-/// fails, is `Noop`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TuiAction {
     Noop,
     Normal(NormalAction),
-    /// Normal mode with the AI summary panel focused: it takes every key the
-    /// global keys leave.
     AiSummary(AiSummaryAction),
     History(HistoryAction),
     Tour(TourAction),
@@ -32,9 +28,7 @@ pub enum TuiAction {
     BaseBranch(Edit),
     ReviewSummary(Edit),
     Comment(CommentAction),
-    /// A y/n prompt's answer other than yes.
     Confirm(ConfirmKey),
-    /// A y/n prompt's yes: the write it asked about.
     Write(Write),
 }
 
@@ -229,7 +223,6 @@ pub enum Write {
     RemoveReviewComment,
 }
 
-/// A key in a one-line text field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edit {
     Insert(char),
@@ -274,7 +267,6 @@ mod tests {
     use crossterm::event::{KeyCode, KeyModifiers};
     use std::collections::{BTreeMap, HashSet};
 
-    /// Printable ASCII and the special keys, each bare, with Shift and with Ctrl.
     fn probe_keys() -> Vec<KeyEvent> {
         let specials = [
             KeyCode::Enter,
@@ -307,7 +299,6 @@ mod tests {
             .collect()
     }
 
-    /// `C-q`, `S-Enter`, `Space`: how a key is written in the tables below.
     fn key_name(key: KeyEvent) -> String {
         let code = match key.code {
             KeyCode::Char(' ') => "Space".to_owned(),
@@ -362,7 +353,6 @@ mod tests {
         assert!(wrong.is_empty(), "{context}:\n{}", wrong.join("\n"));
     }
 
-    /// A one-line field's table: `wrap` names the action around each edit.
     fn typing(wrap: &dyn Fn(&str) -> String) -> String {
         let mut table = format!(
             "*Enter => {}\n*Esc => {}\n*Backspace => {}\n",
@@ -409,7 +399,6 @@ mod tests {
         *{ => Normal(ResizePanel(-4))
         *} => Normal(ResizePanel(4))";
 
-    /// The shared keys every diff mode has, History and Tour included.
     const SHARED: &str = "
         */ => Normal(StartSearch)
         *f => Normal(StartFilter)
@@ -434,7 +423,6 @@ mod tests {
         *+ *= => Normal(ExpandContext)
         *- => Normal(CollapseContext)";
 
-    /// The shared keys History and Tour leave out.
     const DIFF_ONLY: &str = "
         s => Normal(ToggleStaged)
         *! => Normal(ToggleUnreviewedOnly)
@@ -540,7 +528,6 @@ mod tests {
         );
     }
 
-    /// The guards that send one key to another action.
     #[test]
     fn guards_pick_the_action_from_the_screen() {
         let scene = crate::service::golden_tests::section_scene();
@@ -592,7 +579,6 @@ mod tests {
         screen.tab.focused_finding_id = Some("f1");
         check(&screen, KeyCode::Enter, A::JumpToFocusedFinding);
 
-        // A file with findings: j and k step through them.
         let mut reviewed = crate::service::golden_tests::section_scene();
         let path = reviewed.content.diff.files[0].path.clone();
         reviewed.ai(|ai| {
@@ -736,7 +722,6 @@ mod tests {
             assert_table(name, &screen, &[&typing(&|edit| format!("{name}({edit})"))]);
         }
 
-        // Every key the comment composer does not bind goes to its text area.
         screen.chrome.input_mode = InputMode::Comment;
         let mut comment = String::from(
             "
@@ -803,7 +788,6 @@ mod tests {
             assert_table(write, &screen, &[&table]);
         }
 
-        // An open overlay takes the key before the input mode.
         screen.chrome.overlay = Some(OverlayData::ModalHub {
             kind: view::HubKind::Git,
             title: None,
@@ -825,7 +809,6 @@ mod tests {
     #[test]
     fn the_key_table_names_no_app_and_makes_no_write() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/input/keys");
-        // Whole tokens: `fs` matches `std::fs`, `fs::write` and `use std::{fs}`.
         let tokens = ["App", "TabState", "fs"];
         let words = ["er_engine::app", "ports.", "remove_file", "gh_", "cleanup_"];
         let is_ident =

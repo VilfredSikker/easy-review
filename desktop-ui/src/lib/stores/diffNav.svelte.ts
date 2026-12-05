@@ -22,7 +22,6 @@ export interface DiffNavigator {
   getFiles(): FileView[];
   /** The file under the reading line, which `r` marks; null over a pillar header. */
   getVisibleFilePath?(): string | null;
-  /** The Tour pillar being read; null outside the Tour. */
   getActivePillarId?(): string | null;
 }
 
@@ -50,7 +49,6 @@ class DiffNavStore {
     this.nav = null;
   }
 
-  /** After collapsing a file, scroll to the next file's header (or own header if last). */
   async scrollAfterCollapse(collapsedPath: string): Promise<void> {
     await this.nav?.scrollAfterCollapse(collapsedPath);
   }
@@ -77,7 +75,6 @@ class DiffNavStore {
     }
   }
 
-  /** Scrolls a Tour pillar's header to the top. False when it is not drawn. */
   scrollToPillar(pillarId: string): boolean {
     const model = this.nav?.getModel();
     const row = model?.pillarStartRow.get(pillarId);
@@ -87,7 +84,6 @@ class DiffNavStore {
     return true;
   }
 
-  /** `]` in the Tour: the pillar after the one being read. */
   scrollToNextPillar(): boolean {
     const model = this.nav?.getModel();
     if (!this.nav || !model) return false;
@@ -96,7 +92,6 @@ class DiffNavStore {
     return next !== null && this.scrollToPillar(next);
   }
 
-  /** Paths in the order the column draws them (pillar order in the Tour). */
   drawnFilePaths(): string[] {
     return this.nav?.getFiles().map((f) => f.path) ?? [];
   }
@@ -155,7 +150,6 @@ class DiffNavStore {
     // Offset into the row coordinate space (same adjustment FlatDiffView uses).
     const rowTop = Math.max(0, scrollTopPx - STICKY_HEADER_PX);
     if (direction === "next") {
-      // Find first hunk whose top is strictly below the current view top.
       for (const rowIdx of hunkRows) {
         const top = model.cumulativeOffsets[rowIdx] ?? 0;
         if (top > rowTop + 4) {
@@ -164,9 +158,7 @@ class DiffNavStore {
           return;
         }
       }
-      // Already past last hunk — stay (or wrap to first).
     } else {
-      // Find last hunk whose top is strictly above the current view top.
       let targetRowIdx: number | null = null;
       for (const rowIdx of hunkRows) {
         const top = model.cumulativeOffsets[rowIdx] ?? 0;

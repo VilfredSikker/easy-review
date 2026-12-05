@@ -1,7 +1,3 @@
-//! `pr(tab)` and `pr_status`: a stack lookup lands in the
-//! PR section and moves `pr(tab)`, a stored status moves `pr_status` at the
-//! owner's next publish, and the status loop picks its PR from the registry.
-
 use std::sync::Arc;
 
 use er_protocol::{
@@ -28,8 +24,6 @@ fn stack_json() -> String {
     .to_string()
 }
 
-/// A working tab on a repo whose GitHub answers `gh stack view` with a
-/// two-layer stack, opened as the active tab.
 fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_engine::TabKey)) {
     with_storage(|dir| {
         let git: Arc<dyn er_git::Git> = Arc::new(fake_git());
@@ -57,9 +51,6 @@ fn pr(state: &DesktopState, key: er_engine::TabKey) -> (u64, TabPr) {
     }
 }
 
-/// A stack refresh lands in the PR section: the `Ack` names `pr(tab)` at a
-/// version above the one before, and `pr(tab)` at that version carries the
-/// stack.
 #[test]
 fn a_stack_refresh_moves_pr_tab_and_carries_the_stack() {
     with_stacked_tab(|state, key| {
@@ -105,8 +96,6 @@ pub(super) fn status(title: &str) -> GithubStatusRecord {
     .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// A status the owner stores reaches `pr_status` at a new version and in
-/// the snapshot's shape; the same status stored again moves nothing.
 #[test]
 fn a_stored_status_moves_pr_status_at_the_next_publish() {
     with_storage(|dir| {
@@ -165,8 +154,6 @@ fn pr_info(number: u64, head_ref: &str, state: &str) -> PrInfo {
     .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The status loop picks the active tab's PR from the registry, its content
-/// and the PR cache.
 #[test]
 fn the_status_loop_picks_the_active_pr() {
     with_stacked_tab(|state, _| {
@@ -201,11 +188,6 @@ fn status_of(state: &DesktopState, remote: &str, number: u64) -> (u64, PrStatus)
     }
 }
 
-/// A status fetch shows on its `pr_status` while it runs, moves the version
-/// when it starts and again when it ends, and the relay watches the key
-/// before any status is stored. The fetch's begin and end are the ones the
-/// status loop and the status kick use, so no `gh` runs here: a read while
-/// the fetch runs starts none.
 #[test]
 fn a_status_fetch_shows_on_its_pr_status_while_it_runs() {
     with_storage(|dir| {
@@ -234,16 +216,12 @@ fn a_status_fetch_shows_on_its_pr_status_while_it_runs() {
         let watched = watched.get(&crate::resources::Watched::Sidebar(wire.clone()));
         assert_eq!(watched, Some(&started));
         drop(fetch);
-        // A read of a status none stored starts a fetch, so the end is read
-        // from its version and the in-flight set.
         let ended = version();
         assert!(ended > started, "{ended} after {started}");
         assert!(!state.app_owner.status_fetching(&key));
     });
 }
 
-/// A first status fetch that stores nothing (no network, a 404) still
-/// pushes its end, so the branch card's spinner stops.
 #[test]
 fn the_end_of_a_first_fetch_that_stored_nothing_is_pushed() {
     with_storage(|dir| {
@@ -265,14 +243,11 @@ fn the_end_of_a_first_fetch_that_stored_nothing_is_pushed() {
         let ended = crate::resources::relay::moved(&mut last, crate::resources::watched(&state));
         let pushed = ended.iter().find(|(k, _)| *k == wire);
         assert!(pushed.is_some(), "end not pushed: {ended:?}");
-        // What the page fetches for the pushed version says the fetch ended.
         let fetching = state.app_owner.status_fetching(&key);
         assert!(!fetching);
     });
 }
 
-/// A refresh or fetch that panics still ends: the guard's drop clears the
-/// flag, so the next refresh is not refused forever.
 #[test]
 fn a_guard_dropped_in_a_panic_ends_its_refresh_and_fetch() {
     with_storage(|dir| {
@@ -291,7 +266,6 @@ fn a_guard_dropped_in_a_panic_ends_its_refresh_and_fetch() {
     });
 }
 
-/// Every source file under `src`, outside the tests, with its path.
 pub(super) fn sources() -> Vec<(String, String)> {
     fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
         let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{dir:?}: {e}"));
@@ -315,10 +289,6 @@ pub(super) fn sources() -> Vec<(String, String)> {
     out
 }
 
-/// Every PR-list refresh and status fetch starts through its begin helper,
-/// whose guard ends it: nothing outside `state.rs` writes the flags or the
-/// in-flight set, and each kick, loop and fetch site names the helper.
-/// Reads the source, so no `gh` runs.
 #[test]
 fn every_refresh_and_status_fetch_goes_through_its_guard() {
     let sources = sources();
@@ -337,7 +307,6 @@ fn every_refresh_and_status_fetch_goes_through_its_guard() {
                 let swaps = code.contains(&format!("&mut flags{flag}"));
                 assert!(!swaps, "{path}:{} sets {flag} itself", i + 1);
             }
-            // The set may be named only where a state is built.
             let named = code.contains("gh_status_in_flight");
             let builds =
                 code.contains("gh_status_in_flight:") || code.contains("let gh_status_in_flight");
@@ -387,9 +356,6 @@ fn jobs_of(state: &DesktopState) -> (u64, er_protocol::Jobs) {
     }
 }
 
-/// A PR-list refresh shows in `jobs` while it runs, and moves `jobs` when it
-/// starts and again when it ends. The begin and end are the ones the refresh
-/// kick and the startup sweep use, so no `gh` runs here.
 #[test]
 fn a_pr_list_refresh_shows_in_jobs_while_it_runs() {
     with_storage(|dir| {
@@ -412,8 +378,6 @@ fn a_pr_list_refresh_shows_in_jobs_while_it_runs() {
     });
 }
 
-/// A status fetch of one PR moves that PR's `pr_status` version on its start
-/// and its end and leaves every other PR's version where it was.
 #[test]
 fn a_status_fetch_leaves_another_prs_version_alone() {
     with_storage(|dir| {
@@ -428,7 +392,6 @@ fn a_status_fetch_leaves_another_prs_version_alone() {
                 .0
         };
         let key = ("acme".to_string(), "widgets".to_string(), 9);
-        // PR 10 has fetched before, so it has a count to wrongly move.
         drop(
             state
                 .app_owner
@@ -446,9 +409,6 @@ fn a_status_fetch_leaves_another_prs_version_alone() {
     });
 }
 
-/// The relay watches each stored `pr_status` at its stored version plus its
-/// own PR's fetch count: a fetch of one PR is pushed for that PR, at its
-/// start and its end, and for no other.
 #[test]
 fn the_relay_pushes_a_fetch_for_its_own_stored_status_only() {
     with_storage(|dir| {

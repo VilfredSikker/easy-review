@@ -16,8 +16,6 @@ fn not_found(finding_id: &str) -> WorkspaceError {
     WorkspaceError::Failed(format!("Finding not found: {finding_id}"))
 }
 
-/// Removes a finding from the review, the threads linked to it in both
-/// buckets, and its promotion entry.
 pub(crate) fn dismiss_finding(ctx: &TabContext, finding_id: &str) -> Result<(), WorkspaceError> {
     let removed = ai::remove_finding_from_sidecars(&ctx.er_dir, finding_id)
         .map_err(|error| failed("Failed to remove finding", error))?;
@@ -34,7 +32,7 @@ pub(crate) fn dismiss_finding(ctx: &TabContext, finding_id: &str) -> Result<(), 
     Ok(())
 }
 
-/// Marks a finding resolved, or reopens it (ADR 0047).
+// ADR 0047
 pub(crate) fn set_finding_resolved(
     ctx: &TabContext,
     finding_id: &str,
@@ -49,7 +47,6 @@ pub(crate) fn set_finding_resolved(
     }
 }
 
-/// Deletes the threads linked to a finding; the finding stays.
 pub(crate) fn remove_finding_thread(
     ctx: &TabContext,
     finding_id: &str,
@@ -69,7 +66,6 @@ pub(crate) fn update_finding_response(
         .map_err(|error| failed("Failed to update the response", error))
 }
 
-/// Appends an ask's answer to a finding's responses.
 pub(crate) fn append_finding_response(
     ctx: &TabContext,
     finding_id: &str,
@@ -175,8 +171,6 @@ mod tests {
         }
     }
 
-    /// A diagram delete removes that diagram's file and no other; a missing
-    /// diagram is no error and creates no bucket.
     #[test]
     fn a_diagram_delete_removes_only_its_file() {
         let dir = tempfile::tempdir().unwrap();

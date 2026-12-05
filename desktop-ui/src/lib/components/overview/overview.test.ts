@@ -203,7 +203,6 @@ describe("overview jumps", () => {
   const card = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", name), "utf8");
   const SHOW_DIFF = 'reviewPage.show("diff");';
 
-  /** The body of one function, from its declaration to the next one. */
   function fnBody(src: string, decl: string): string {
     const start = src.indexOf(decl);
     expect(start).toBeGreaterThan(-1);

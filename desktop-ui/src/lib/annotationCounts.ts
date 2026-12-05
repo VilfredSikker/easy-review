@@ -1,6 +1,5 @@
 import type { FlatFinding, ThreadView } from "./pageTypes";
 
-/** Per-kind annotation totals for the display menu and the Comments filter. */
 export interface AnnotationCounts {
   comments: number;
   questions: number;

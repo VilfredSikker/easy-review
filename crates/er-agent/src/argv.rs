@@ -47,7 +47,6 @@ impl CliFamily {
 /// Known family ids accepted by `family = "..."` in provider config.
 pub const KNOWN_FAMILY_IDS: &[&str] = &["claude", "codex", "cursor", "opencode"];
 
-/// CLI commands that emit Claude/Cursor-style `stream-json` on stdout.
 pub fn agent_command_uses_stream_json(command: &str) -> bool {
     matches!(agent_command_stem(command), "claude" | "agent")
 }
@@ -64,22 +63,18 @@ pub fn agent_command_stem(command: &str) -> &str {
         .unwrap_or(base)
 }
 
-/// True when the provider command is the Claude CLI (supports `--effort`).
 pub fn agent_command_is_claude(command: &str) -> bool {
     agent_command_stem(command) == "claude"
 }
 
-/// True when the provider command is the Codex CLI (supports `-c model_reasoning_effort=...`).
 pub fn agent_command_is_codex(command: &str) -> bool {
     agent_command_stem(command) == "codex"
 }
 
-/// True when the provider command is Cursor Agent (supports `--add-dir`).
 pub fn agent_command_is_cursor(command: &str) -> bool {
     agent_command_stem(command) == "agent"
 }
 
-/// True when the provider command is OpenCode (`opencode run`).
 pub fn agent_command_is_opencode(command: &str) -> bool {
     agent_command_stem(command) == "opencode"
 }
@@ -192,7 +187,6 @@ pub fn apply_opencode_readonly_storage_spawn(
     opencode_readonly_storage_permission_env(storage_dir)
 }
 
-/// OpenCode permission: deny all edits; allow reading only `storage_dir`.
 pub fn opencode_readonly_storage_permission_env(
     storage_dir: Option<&str>,
 ) -> Option<(String, String)> {
@@ -408,7 +402,6 @@ pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 pub const AUTO_EFFORT: &str = "Auto";
 
-/// Title-case a catalog effort id for picker labels (`xhigh` → `XHigh`).
 pub fn effort_display_label(level: &str) -> String {
     if level.eq_ignore_ascii_case("xhigh") {
         return "XHigh".to_string();
@@ -420,7 +413,6 @@ pub fn effort_display_label(level: &str) -> String {
     }
 }
 
-/// Append `--effort <level>` when not already present.
 pub fn inject_claude_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
@@ -432,7 +424,6 @@ pub fn inject_claude_effort(args: &mut Vec<String>, effort: Option<&str>) {
     args.push(level.to_string());
 }
 
-/// Append Codex's per-invocation reasoning override when not already present.
 pub fn inject_codex_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
@@ -447,7 +438,6 @@ pub fn inject_codex_effort(args: &mut Vec<String>, effort: Option<&str>) {
     args.push(format!("model_reasoning_effort={level}"));
 }
 
-/// Append OpenCode `--variant <level>` before `{prompt}` when not already present.
 pub fn inject_opencode_effort(args: &mut Vec<String>, effort: Option<&str>) {
     let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) else {
         return;

@@ -18,7 +18,6 @@ use super::diff::{listed, published, Published};
 use super::send::Routed;
 use crate::state::DesktopState;
 
-/// `wire`'s marks at the version their sections were published at.
 pub fn reviewed(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -35,8 +34,6 @@ pub fn reviewed(
     Ok((version, Resource::Reviewed(reviewed)))
 }
 
-/// The version `reviewed(key)` answers at, for the relay. Zero while nothing
-/// loaded or failed.
 pub fn published_version(desktop: &DesktopState, entry: &TabEntry) -> u64 {
     match published(desktop, entry) {
         Published::Content(content) => reviewed_version(&content),
@@ -45,7 +42,6 @@ pub fn published_version(desktop: &DesktopState, entry: &TabEntry) -> u64 {
     }
 }
 
-/// Applies `command` when it is a reviewed write.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let (tab, view, build): (_, _, Box<dyn FnOnce(_) -> _>) = match command {
         Command::ToggleReviewed { tab, path } => (

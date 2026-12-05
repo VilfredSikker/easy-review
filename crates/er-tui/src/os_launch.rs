@@ -7,7 +7,6 @@
 use std::path::Path;
 use std::process::{Command, ExitStatus};
 
-/// Extract a `.tar.gz` archive into `into`.
 pub fn extract_tar_gz(archive: &Path, into: &Path) -> std::io::Result<ExitStatus> {
     Command::new("tar")
         .arg("-xzf")

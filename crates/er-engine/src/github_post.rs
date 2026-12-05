@@ -18,17 +18,14 @@ use anyhow::Result;
 
 use crate::github;
 
-/// Where a comment is posted: one PR in one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrPostTarget {
     pub owner: String,
     pub repo: String,
     pub pr: u64,
-    /// `Some(repo_root)` for a local checkout; `None` for a remote PR tab.
     pub repo_root: Option<String>,
 }
 
-/// What kind of GitHub comment a create is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitHubPostTarget {
     Line {
@@ -53,7 +50,6 @@ pub struct GitHubPostRequest {
     pub body: String,
 }
 
-/// A comment as the reconcile list returns it, across both listers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedGitHubComment {
     pub id: u64,
@@ -69,7 +65,6 @@ pub struct ListedGitHubComment {
     pub in_reply_to_id: Option<u64>,
 }
 
-/// What one `post` attempt did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitHubPostOutcome {
     Posted {
@@ -77,13 +72,14 @@ pub enum GitHubPostOutcome {
         created_at: String,
         author: String,
     },
-    /// The POST ran; GitHub may or may not hold the comment.
-    UnknownOutcome { error: String },
-    /// Nothing was sent.
-    NotPosted { error: String },
+    UnknownOutcome {
+        error: String,
+    },
+    NotPosted {
+        error: String,
+    },
 }
 
-/// How a comment reaches GitHub. Tests implement this to drive the phases.
 pub trait GitHubCommentPoster: Send + Sync {
     fn post(&self, request: &GitHubPostRequest) -> GitHubPostOutcome;
     /// Uncached; the reconcile list, never the 60 s bundle cache.
@@ -92,7 +88,6 @@ pub trait GitHubCommentPoster: Send + Sync {
     fn viewer_login(&self, request: &GitHubPostRequest) -> Result<String>;
 }
 
-/// The real poster: every call goes through the app's GitHub handle.
 pub struct GhCommentPoster {
     github: std::sync::Arc<dyn er_github::GitHub>,
 }
@@ -103,22 +98,16 @@ impl GhCommentPoster {
     }
 }
 
-/// One create attempt remembered across retries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingGitHubPost {
     /// `now_rfc3339()` at the first begin; never moved by a retry.
     pub started_at: String,
-    /// Epoch seconds before which a retry must not list or post.
     pub not_before_epoch: u64,
-    /// Ids already in the store at the first begin; never adopted.
     pub known_ids: HashSet<u64>,
-    /// Every body attempted under this client id, trimmed for comparison.
     pub bodies: Vec<String>,
-    /// The latest attempt, for diagnostics and the target match.
     pub request: GitHubPostRequest,
 }
 
-/// The result of reconciling, or of posting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitHubPostExecution {
     Post(GitHubPostOutcome),
@@ -128,7 +117,6 @@ pub enum GitHubPostExecution {
     },
 }
 
-/// What a successful create produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostedGitHubComment {
     pub github_id: u64,
@@ -141,7 +129,6 @@ pub struct PostedGitHubComment {
     pub kept_earlier_body: bool,
 }
 
-/// A create's failure, already worded for a front end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitHubPostError {
     NotPosted(String),
@@ -171,7 +158,6 @@ impl std::fmt::Display for GitHubPostError {
     }
 }
 
-/// The single message for a refused standalone line comment.
 pub const PENDING_REVIEW_BLOCKS_COMMENT: &str =
     "You have a pending review — add this to it or submit the review first";
 
@@ -216,7 +202,6 @@ fn in_flight() -> &'static Mutex<HashSet<String>> {
     IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-/// Claim `client_id` for one attempt.
 pub fn claim_in_flight(client_id: &str) -> Result<InFlightGuard, GitHubPostError> {
     let mut guard = in_flight().lock().map_err(|_| GitHubPostError::InFlight)?;
     if !guard.insert(client_id.to_string()) {
@@ -309,7 +294,6 @@ pub fn match_pending_post(
     Ok(best.map(|(_, comment)| comment))
 }
 
-/// Reconcile an earlier unknown outcome, then post unless it already landed.
 pub fn execute_comment_post(
     poster: &dyn GitHubCommentPoster,
     request: &GitHubPostRequest,
@@ -368,7 +352,6 @@ pub fn resolve_post_target(
     resolve_post_target_with(&*crate::github::default_handle(), git, ctx)
 }
 
-/// [`resolve_post_target`] through a caller-supplied GitHub handle.
 pub fn resolve_post_target_with(
     github: &dyn er_github::GitHub,
     git: &dyn er_git::Git,

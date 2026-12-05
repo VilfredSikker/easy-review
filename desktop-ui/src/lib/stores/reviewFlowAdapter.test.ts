@@ -26,7 +26,6 @@ const JOBS_HELD: Resource = {
   triage: [],
 };
 
-/** An adapter over a backend that records what it was asked. */
 function adapter() {
   const sent: Command[] = [];
   const fetched: ResourceKey[] = [];

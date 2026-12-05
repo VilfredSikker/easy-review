@@ -141,8 +141,6 @@ pub fn delete(content: &TabContent, id: String) -> Command {
     }
 }
 
-/// The post in flight landed: the draft clears. Answers the notice, or where
-/// a review comment went.
 pub fn landed(state: &mut TabViewState) -> Option<&'static str> {
     state.sent.take()?;
     state.draft.textarea = TextArea::default();
@@ -172,8 +170,6 @@ pub fn sync(content: &TabContent) -> Command {
     }
 }
 
-/// What a landed pull says, and, once the PR section was read again after
-/// it, that the PR status was refreshed.
 pub fn synced(github_count: usize, local_count: usize, refreshed: bool) -> String {
     let notice = format!("GitHub sync: {github_count} from GitHub, {local_count} local kept");
     if refreshed {
@@ -189,7 +185,6 @@ pub fn known_after_refusal(message: &str) -> Option<PrKnown> {
     (message == NO_PR_FOR_COMMENT).then_some(PrKnown::Absent)
 }
 
-/// The approval the y/n prompt confirmed.
 pub fn approve(content: &TabContent) -> Command {
     Command::SubmitGithubPrDecision {
         context: content.context.clone(),

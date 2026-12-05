@@ -44,7 +44,6 @@ describe("settings fields", () => {
   });
 
   it("leaves on General every field no hand-built layout shows", () => {
-    // A new key inside a claimed section, and a whole new section, both survive.
     expect(unclaimedSections(general).map((s) => [s.title, s.fields.map((f) => f.key)])).toEqual([
       ["Agent", ["features.brand_new"]],
       ["Later section", ["later.flag"]],
@@ -64,7 +63,6 @@ describe("steppers", () => {
     expect(stepOption(opts, "2", 1)).toBe("3");
     expect(stepOption(opts, "3", 1)).toBeNull();
     expect(stepOption(opts, "1", -1)).toBeNull();
-    // A value outside the list snaps to the first option rather than sticking.
     expect(stepOption(opts, "9", 1)).toBe("1");
   });
 });

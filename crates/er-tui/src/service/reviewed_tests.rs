@@ -30,13 +30,10 @@ fn er_dir(shell: &Shell) -> String {
     content.context.er_dir.clone()
 }
 
-/// Ticks until every command the keys sent has answered.
 fn settle_replies(shell: &mut Shell) {
     settle(shell, |shell| shell.in_flight() == 0);
 }
 
-/// Presses `code`, the last step's message gone first, and compares the
-/// frames once its replies have landed.
 fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(key(code));
@@ -45,7 +42,6 @@ fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     assert_frame(&format!("{code:?}"), &frame);
 }
 
-/// A shell on the fixture, its first tab loaded.
 fn both_on(flag_repo: &tempfile::TempDir, config_dir: &std::path::Path) -> Shell {
     let args = Args {
         paths: vec![path_of(flag_repo)],
@@ -56,7 +52,6 @@ fn both_on(flag_repo: &tempfile::TempDir, config_dir: &std::path::Path) -> Shell
     shell
 }
 
-/// A mark pressed after a tab switch lands on the tab it was pressed on.
 #[test]
 fn a_mark_lands_on_the_tab_it_was_pressed_on() {
     let (first, second) = (fixture(1), fixture(1));
@@ -89,8 +84,6 @@ fn a_mark_lands_on_the_tab_it_was_pressed_on() {
     });
 }
 
-/// No TUI module builds the reviewed resource but the cache, and none
-/// counts reviewed files from the marks itself.
 #[test]
 fn the_reviewed_count_comes_from_the_builder() {
     for (name, text) in &service_sources() {
@@ -114,7 +107,6 @@ fn the_reviewed_count_comes_from_the_builder() {
     }
 }
 
-/// Frames with nothing new reuse the count; a toggle builds it once more.
 #[test]
 fn the_builder_runs_once_per_reviewed_version() {
     let repo = fixture(3);
@@ -142,8 +134,6 @@ fn the_builder_runs_once_per_reviewed_version() {
     });
 }
 
-/// Mark, unmark and the jump write the marks and draw the frames their
-/// goldens hold, the reviewed count included.
 #[test]
 fn marks_and_the_jump_match_the_app() {
     let _golden = super::parity::guard();
@@ -169,7 +159,6 @@ fn marks_and_the_jump_match_the_app() {
     });
 }
 
-/// A mark under unreviewed-only moves the selection to the next visible file.
 #[test]
 fn a_mark_under_unreviewed_only_advances_like_the_app() {
     let _golden = super::parity::guard();
@@ -184,7 +173,6 @@ fn a_mark_under_unreviewed_only_advances_like_the_app() {
     });
 }
 
-/// A fixture whose diff holds a lock file the default patterns compact.
 fn with_lock() -> tempfile::TempDir {
     let repo = fixture(1);
     let lock = "dep = 1\n".repeat(30);
@@ -194,7 +182,6 @@ fn with_lock() -> tempfile::TempDir {
     repo
 }
 
-/// Enter on a compacted file expands it through the service.
 #[test]
 fn enter_expands_a_compacted_file_like_the_app() {
     let _golden = super::parity::guard();

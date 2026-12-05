@@ -11,10 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// Wakes the host after a live arena write.
 pub type ArenaNotify = Arc<dyn Fn() + Send + Sync>;
 
-/// One progress event from a running supervisor or panel.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ProgressEvent {
@@ -49,7 +47,6 @@ pub enum ProgressEvent {
     },
 }
 
-/// What a run's live progress currently is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArenaProgress {
     pub round: u8,
@@ -58,7 +55,6 @@ pub struct ArenaProgress {
     pub phase: String,
     pub thinking: BTreeSet<String>,
     pub done: BTreeSet<String>,
-    /// Reviewer failures this round, with their reasons.
     pub failed: BTreeMap<String, String>,
     /// Every reviewer done, by round. The sets above are the current round
     /// only; this history is what a subscriber that polls late reads, so a
@@ -135,7 +131,6 @@ impl ArenaProgress {
     }
 }
 
-/// Latest reviewer activity for the running UI.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArenaProgressState {
     pub round: u8,

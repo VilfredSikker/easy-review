@@ -1,6 +1,3 @@
-//! The app registry: tab commands by key, one writer per app record, and the
-//! open caches warmed through the ports.
-
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -43,7 +40,6 @@ fn registry(github: FakeGitHub) -> (Arc<AppRegistry>, Arc<FakeGitHub>) {
     (Arc::new(AppRegistry::new(ports)), github)
 }
 
-/// Polls `ready` until it holds or the deadline passes.
 fn wait_for(mut ready: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline {
@@ -146,8 +142,6 @@ fn a_tab_command_with_no_such_key_or_the_last_tab_is_refused() -> anyhow::Result
     })
 }
 
-/// A replace puts the new tab at the old one's index under a new key, makes
-/// it active, and saves it there.
 #[test]
 fn a_replace_takes_the_old_tabs_place_under_a_new_key() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -479,8 +473,6 @@ fn the_local_cache_warms_through_the_ports_and_prunes() -> anyhow::Result<()> {
     })
 }
 
-/// A wire key resolves only by a lookup in the published list: a number the
-/// list never held, and a closed tab's, both answer `NotFound`.
 #[test]
 fn a_wire_key_the_registry_does_not_list_is_not_found() -> anyhow::Result<()> {
     use crate::app_registry::{resolve_tab_key, tabs_resource, wire_tab_key};
@@ -514,8 +506,6 @@ fn a_wire_key_the_registry_does_not_list_is_not_found() -> anyhow::Result<()> {
     })
 }
 
-/// Each row carries the strip's label and kind and the descriptor fields the
-/// page reads, from the descriptor alone.
 #[test]
 fn the_tabs_resource_carries_labels_kinds_and_descriptor_fields() -> anyhow::Result<()> {
     use crate::app_registry::{tabs_resource, wire_tab_key};
@@ -579,7 +569,6 @@ fn the_tabs_resource_carries_labels_kinds_and_descriptor_fields() -> anyhow::Res
     })
 }
 
-/// Each workspace error reaches the frontend as a kind it can branch on.
 #[test]
 fn a_workspace_error_maps_to_its_wire_kind() {
     use crate::handle::WorkspaceError;
@@ -600,8 +589,6 @@ fn a_workspace_error_maps_to_its_wire_kind() {
     }
 }
 
-/// One PR is the same whatever tab kind holds it: a remote tab and a local
-/// one naming acme/widgets#7 match, in any case, and another number does not.
 #[test]
 fn same_pr_matches_one_pr_across_tab_kinds() {
     let pr = |kind, owner: &str, number| TabDescriptor {

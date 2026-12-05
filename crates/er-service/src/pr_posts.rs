@@ -138,7 +138,6 @@ pub fn review_write_message(error: WorkspaceError) -> String {
     }
 }
 
-/// A failed review write, with the likely causes of an unprocessable one.
 pub fn with_review_hints(raw: String, unprocessable: bool) -> String {
     if !unprocessable {
         return format!("GitHub review submission failed: {raw}");

@@ -29,7 +29,6 @@ export function quoteSourceLines(source: string, range: LineRange, quote: string
   const quoteWords = words(quote);
   if (quoteWords.length === 0) return range;
   const lines = source.split("\n");
-  // One normalized string over the range, with the line each character came from.
   let haystack = "";
   const lineAt: number[] = [];
   for (let line = range.start; line <= Math.min(range.end, lines.length); line++) {
@@ -83,7 +82,6 @@ export function hunkForLines(file: FileView, range: LineRange): number | null {
   return null;
 }
 
-/** Fold a highlight into the quote line that opens a saved question or note. */
 export function quotedBody(quote: string, body: string): string {
   const flat = quote.replace(/\s+/g, " ").trim();
   const clipped = flat.length > 200 ? `${flat.slice(0, 199)}…` : flat;

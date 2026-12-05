@@ -73,12 +73,10 @@ pub fn read_found<T: Artifact>(er_dir: &str, slot: T::Slot) -> Option<T> {
     }
 }
 
-/// The artifact store rooted at managed storage.
 pub fn store() -> ArtifactStore {
     ArtifactStore::new(crate::storage::storage_root())
 }
 
-/// The key for a single-file, app-scoped record.
 pub fn app_key<T: Artifact<Slot = ()>>() -> Result<ArtifactKey<T>, StoreError> {
     ArtifactKey::new(Scope::App, ())
 }
@@ -105,14 +103,12 @@ pub enum FrontEnd {
     Mcp,
 }
 
-/// One file under a managed scope directory that no kind accounts for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnaccountedFile {
     pub scope: PathBuf,
     pub file: PathBuf,
 }
 
-/// The result of one audit walk.
 #[derive(Debug, Default)]
 pub struct AuditReport {
     pub unaccounted: Vec<UnaccountedFile>,
@@ -199,7 +195,6 @@ fn child_dirs(path: &std::path::Path, errors: &mut Vec<String>) -> Vec<PathBuf> 
     }
 }
 
-/// One repo's scopes: the repo dir, its view buckets and its PR buckets.
 fn collect_repo_dirs(
     repo: &std::path::Path,
     base_ignores: &[er_store::Pattern],
@@ -315,8 +310,6 @@ mod tests {
         }
     }
 
-    /// The two new artifact families resolve by their published patterns,
-    /// including the scoped expert slot.
     #[test]
     fn registry_accepts_the_validation_and_scoped_kinds() {
         let registry = registry();
@@ -491,8 +484,6 @@ mod tests {
         );
     }
 
-    /// A path that exists but cannot be read is a reportable failure, not an
-    /// empty audit.
     #[test]
     fn an_unreadable_audit_dir_is_reported() {
         let _serial = audit_test_lock();

@@ -36,7 +36,6 @@ function wireSettings(theme: string): Settings {
 const themeOf = (hub: { settings: { general: { kind: string; value?: unknown }[] } } | null) =>
   hub?.settings.general.find((f) => f.kind === "cycle")?.value;
 
-/** A backend that serves both builds' commands and records each call. */
 function fakeBackend() {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let version = 1;

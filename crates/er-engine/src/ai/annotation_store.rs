@@ -17,15 +17,12 @@ use er_store::{
 
 use crate::ai::{ErGithubComments, ErNotes, ErQuestions};
 
-/// The payload a successful update wrote, plus whether the previous file was
-/// present but unreadable (not `NewerVersion`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Updated<T> {
     pub value: T,
     pub was_unreadable: bool,
 }
 
-/// Register the three annotation kinds.
 pub fn register(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<ErQuestions>()?;
     registry.register::<ErNotes>()?;
@@ -61,7 +58,6 @@ pub fn load_github_comments(
     store.read(&key(scope)?)
 }
 
-/// Read, apply and write `questions.json` under one scope-lock hold.
 pub fn update_questions<E, F>(
     store: &ArtifactStore,
     scope: &Scope,
@@ -77,7 +73,6 @@ where
     })
 }
 
-/// Read, apply and write `notes.json` under one scope-lock hold.
 pub fn update_notes<E, F>(
     store: &ArtifactStore,
     scope: &Scope,
@@ -112,7 +107,6 @@ where
     })
 }
 
-/// Delete the whole file for a singleton kind.
 pub fn delete<T: Artifact<Slot = ()>>(
     store: &ArtifactStore,
     scope: &Scope,
@@ -120,7 +114,6 @@ pub fn delete<T: Artifact<Slot = ()>>(
     store.delete(&key::<T>(scope)?)
 }
 
-/// The path a singleton kind resolves to, for mtime bookkeeping.
 pub fn path_of<T: Artifact<Slot = ()>>(
     store: &ArtifactStore,
     scope: &Scope,

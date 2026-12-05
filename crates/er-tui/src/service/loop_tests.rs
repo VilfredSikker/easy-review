@@ -22,7 +22,6 @@ use super::tests::{
 };
 use crate::ui::highlight::Highlighter;
 
-/// How long one key may take to handle, tick and draw.
 const FRAME_BOUND: Duration = Duration::from_millis(500);
 
 fn storage() -> tempfile::TempDir {
@@ -42,7 +41,6 @@ fn content(shell: &Shell) -> Arc<TabContent> {
         .unwrap_or_else(|| panic!("no content"))
 }
 
-/// The active tab's file, hunk and draft client id, as the view holds them.
 fn position(shell: &Shell) -> (usize, usize, Option<String>) {
     let key = shell
         .host()
@@ -71,8 +69,6 @@ fn quit(shell: &mut Shell) {
     assert!(shell.should_quit);
 }
 
-/// A mark made outside the loop publishes a view; that event alone asks for
-/// the draw, with no key, no reply and no timer, and the frame shows it.
 #[test]
 fn an_actor_event_wakes_the_loop_for_a_redraw() {
     let repo = fixture(2);
@@ -121,8 +117,6 @@ fn an_actor_event_wakes_the_loop_for_a_redraw() {
     });
 }
 
-/// Each second the loop has every loaded tab read its sidecars again, so a
-/// question written outside the process reaches the AI section.
 #[test]
 fn the_reload_tick_takes_an_outside_write() {
     let repo = fixture(1);
@@ -157,9 +151,6 @@ fn the_reload_tick_takes_an_outside_write() {
     });
 }
 
-/// The session is saved from the view on quit, beside the diff it was taken
-/// on; a new start on that diff restores the position, and a start on a
-/// changed diff does not.
 #[test]
 fn a_session_restores_on_the_same_diff_only() {
     let repo = fixture(3);
@@ -259,7 +250,6 @@ fn a_restored_draft_keeps_its_client_id() {
 pub(super) struct Gate {
     closed: Mutex<bool>,
     opened: Condvar,
-    /// Makes `diff_raw` panic, as a dying effect worker does.
     pub(super) panics: std::sync::atomic::AtomicBool,
 }
 
@@ -277,7 +267,6 @@ impl Gate {
     }
 }
 
-/// The real git, behind the gate.
 pub(super) struct GatedGit(pub(super) Arc<Gate>);
 
 macro_rules! pass_through {
@@ -360,7 +349,6 @@ impl Git for GatedGit {
     }
 }
 
-/// Handles a key, ticks and draws one frame; answers how long that took.
 fn frame_after(shell: &mut Shell, hl: &mut Highlighter, event: KeyEvent) -> Duration {
     let started = Instant::now();
     shell.handle_key(event);
@@ -369,10 +357,6 @@ fn frame_after(shell: &mut Shell, hl: &mut Highlighter, event: KeyEvent) -> Dura
     started.elapsed()
 }
 
-/// While a tab's load is held on the git port, every key still handles,
-/// ticks and draws within one frame: the switch to that tab says it is
-/// loading, and the other tab keeps moving. Once the port opens, the held
-/// load lands.
 #[test]
 fn no_key_waits_while_an_effect_is_held() {
     let (first, second) = (fixture(3), fixture(1));
@@ -423,8 +407,6 @@ fn no_key_waits_while_an_effect_is_held() {
     });
 }
 
-/// A refusal holds the status line until it has been drawn for its dwell:
-/// an ordinary notice told in the meantime waits, then shows.
 #[test]
 fn a_refusal_holds_until_it_has_been_drawn() {
     let repo = fixture(1);
@@ -454,8 +436,6 @@ fn a_refusal_holds_until_it_has_been_drawn() {
     });
 }
 
-/// A long notice that waits behind a held refusal keeps its long dwell, and
-/// the refusal keeps its own short one.
 #[test]
 fn a_long_notice_behind_a_refusal_keeps_its_own_dwell() {
     let repo = fixture(1);
@@ -487,7 +467,6 @@ fn a_long_notice_behind_a_refusal_keeps_its_own_dwell() {
     });
 }
 
-/// A key press ends a refusal's hold and shows the notice that waited behind it.
 #[test]
 fn a_key_press_shows_the_notice_a_refusal_held_back() {
     let repo = fixture(2);
@@ -517,7 +496,6 @@ fn a_key_press_shows_the_notice_a_refusal_held_back() {
     });
 }
 
-/// A key's own notice replaces a held refusal, and the notice waiting behind it.
 #[test]
 fn a_key_notice_replaces_a_held_refusal_at_once() {
     let repo = fixture(2);

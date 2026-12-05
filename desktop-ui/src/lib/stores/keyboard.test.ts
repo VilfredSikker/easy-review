@@ -42,7 +42,6 @@ const baseSnapshot = {
     { path: "b.ts", source_index: 1, reviewed: true, hunks: [] },
   ],
 };
-// a.ts, b.ts and c.ts at the root, lib/x.ts under a folder the tests collapse.
 const collapsedFiles = ["a.ts", "b.ts", "c.ts", "lib/x.ts"].map((path, source_index) => ({
   path,
   source_index,
@@ -58,7 +57,6 @@ mock.module("./pageView.svelte", () => ({
     readTabs: () => {},
   },
 }));
-// The tab strip: the second of two tabs is active.
 mock.module("./tabsResource.svelte", () => ({
   tabsResource: {
     tabs: [
@@ -226,7 +224,6 @@ interface KeyInit {
   inTerminal?: boolean;
 }
 
-/** Dispatch one keydown; returns the calls it made and whether it prevented default. */
 function press(init: KeyInit): { calls: string[]; prevented: boolean } {
   calls.length = 0;
   let prevented = false;

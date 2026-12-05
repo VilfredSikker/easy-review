@@ -1,6 +1,3 @@
-//! The chrome keys (P75.3): the Help hub, the two layout widths and the
-//! split diff's focus side.
-
 use crate::input::keys::OverlayAction;
 use crate::screen::view::{HubItem, SplitSide};
 

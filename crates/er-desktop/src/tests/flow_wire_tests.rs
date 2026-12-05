@@ -1,7 +1,3 @@
-//! The review flows on `er_send` and `jobs`: a control names the tab and
-//! the bucket the page painted and runs on that tab's actor, and the flows
-//! reach the page through `jobs`.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -30,7 +26,6 @@ fn jobs(state: &DesktopState) -> (u64, Vec<ReviewFlowJob>) {
     }
 }
 
-/// The bucket `diff(tab)` paints for the tab, which the page sends back.
 fn painted_bucket(state: &DesktopState, tab: TabKey) -> String {
     let key = ResourceKey::Diff {
         tab: er_service::wire_tab_key(tab),
@@ -47,7 +42,6 @@ fn painted_bucket(state: &DesktopState, tab: TabKey) -> String {
     }
 }
 
-/// Starts a review of the branch view on `tab` through `er_send`.
 fn start(state: &DesktopState, tab: TabKey, er_dir: String) -> Result<Ack, ErError> {
     let command = Command::ReviewFlow {
         tab: er_service::wire_tab_key(tab),
@@ -59,9 +53,6 @@ fn start(state: &DesktopState, tab: TabKey, er_dir: String) -> Result<Ack, ErErr
     send(state, "flow start", command)
 }
 
-/// The registry moved to B while the page shows A: an `er_send` start keyed
-/// to A, on the bucket `diff(tab)` painted for A, runs on A's actor, and
-/// `jobs` lists the flow in that bucket.
 #[test]
 fn an_er_send_flow_start_runs_on_the_tab_it_names() {
     with_storage(|dir| {
@@ -97,8 +88,6 @@ fn an_er_send_flow_start_runs_on_the_tab_it_names() {
     });
 }
 
-/// A flow's start moves `jobs`, which lists the flow as the snapshot the
-/// page draws, and the relay names `jobs`.
 #[test]
 fn a_review_flow_moves_jobs_and_the_relay_names_it() {
     with_storage(|dir| {
@@ -132,8 +121,6 @@ fn a_review_flow_moves_jobs_and_the_relay_names_it() {
     });
 }
 
-/// Two lists that differ only in a flow's tasks, its state the same, move
-/// the count; the same list read again does not.
 #[test]
 fn live_jobs_counts_a_change_of_a_flow_alone() {
     let flow = |task: &str| ReviewFlowJob {
@@ -151,7 +138,6 @@ fn live_jobs_counts_a_change_of_a_flow_alone() {
     );
 }
 
-/// The flow wire names no `AppState` or `.app.lock(` outside its tests.
 #[test]
 fn the_flow_wire_names_no_app() {
     let source = include_str!("../resources/flows.rs");
@@ -161,8 +147,6 @@ fn the_flow_wire_names_no_app() {
     }
 }
 
-/// Each action names its own control, and acceptance carries its run and
-/// findings.
 #[test]
 fn each_flow_action_names_its_own_control() {
     use crate::flow_service::Control;
@@ -200,8 +184,6 @@ fn each_flow_action_names_its_own_control() {
     }
 }
 
-/// Two fake providers whose jobs run: triage picks Deep, and each reviewer
-/// and the arbiter answer at once with no findings.
 fn deep_config() -> String {
     let script = [
         "case \"$1\" in".to_owned(),
@@ -228,9 +210,6 @@ fn deep_config() -> String {
     )
 }
 
-/// Waits until the flow in `er_dir` on `tab`'s actor is `done`; a Deep
-/// flow runs triage, two reviewers over its rounds and an arbiter as real
-/// processes.
 fn flow_until(
     state: &DesktopState,
     tab: &TabDescriptor,
@@ -251,7 +230,6 @@ fn flow_until(
     }
 }
 
-/// Gives a finished run one kept finding, so acceptance has one to take.
 fn add_kept_finding(er_dir: &str, run_id: &str) {
     let paths = er_engine::arena::ArenaPaths::for_run(Path::new(er_dir), run_id);
     let mut run = er_engine::arena::load_run(&paths).unwrap_or_else(|e| panic!("{e:#}"));
@@ -265,10 +243,6 @@ fn add_kept_finding(er_dir: &str, run_id: &str) {
     er_engine::arena::save_run(&paths, &run).unwrap_or_else(|e| panic!("{e:#}"));
 }
 
-/// A Deep flow started and confirmed through `er_send` on tab A reaches its
-/// arena run; `review_flow_run`, keyed to tab B, answers that run from A's
-/// actor; and an acceptance through `er_send` answers its count in
-/// `Ack.created`.
 #[test]
 fn a_deep_flow_run_is_read_on_er_fetch_from_another_tab_and_accepted_on_er_send() {
     with_storage(|dir| {

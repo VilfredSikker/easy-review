@@ -49,8 +49,6 @@ fn files_in(dir: &Path) -> Vec<String> {
     names
 }
 
-/// A settings write from the TUI moves the settings actor's revision and
-/// lands in the actor's own files.
 #[test]
 fn a_settings_write_goes_through_the_settings_actor() {
     let repo = fixture(1);
@@ -79,9 +77,6 @@ fn a_settings_write_goes_through_the_settings_actor() {
     });
 }
 
-/// A save the file refuses answers both as an event and as a reply; the
-/// status line shows it once, and once it clears the banner says saving is
-/// off.
 #[test]
 fn a_refused_save_shows_once_and_raises_the_banner() {
     let repo = fixture(1);
@@ -104,7 +99,6 @@ fn a_refused_save_shows_once_and_raises_the_banner() {
         settle(&mut shell, |shell| {
             failure(shell).is_some_and(|message| shell.settings().times_shown(&message) > 0)
         });
-        // Both the event and the reply have landed by now.
         let deadline = Instant::now() + Duration::from_millis(300);
         while Instant::now() < deadline {
             shell.tick(Instant::now());
@@ -123,8 +117,6 @@ fn a_refused_save_shows_once_and_raises_the_banner() {
     });
 }
 
-/// Sends a theme write the broken file refuses, waits for its event and its
-/// reply, and answers the failure.
 fn refused_write(shell: &mut Shell) -> String {
     let before = revision(shell);
     shell.send_settings(SettingsCommand::ApplyConfigPatch {
@@ -141,8 +133,6 @@ fn refused_write(shell: &mut Shell) -> String {
     view.last_error.clone().unwrap_or_default()
 }
 
-/// One refused command shows once, though it answers as an event and as a
-/// reply; the same refusal from a second command shows again.
 #[test]
 fn a_repeated_failure_shows_once_per_command() {
     let repo = fixture(1);
@@ -157,7 +147,6 @@ fn a_repeated_failure_shows_once_per_command() {
         settle(&mut shell, loaded);
         std::fs::write(config_dir.path().join("config.toml"), "not = = toml")
             .unwrap_or_else(|e| panic!("{e}"));
-        // The first refusal finds the file broken; later ones name the mark.
         refused_write(&mut shell);
         let message = refused_write(&mut shell);
         assert_eq!(shell.settings().times_shown(&message), 1, "{message}");
@@ -166,8 +155,6 @@ fn a_repeated_failure_shows_once_per_command() {
     });
 }
 
-/// A failed first load's reply, kept for the tab's error, takes its event's
-/// place, so a later reply-only failure with the same text still shows.
 #[test]
 fn a_kept_load_reply_pairs_with_its_own_event() {
     let repo = fixture(1);
@@ -194,8 +181,6 @@ fn a_kept_load_reply_pairs_with_its_own_event() {
     });
 }
 
-/// A config that fails to load shows its full message once at start, then
-/// keeps the file's banner up.
 #[test]
 fn a_failed_load_draws_the_apps_notice_and_banner() {
     let _golden = super::parity::guard();
@@ -229,7 +214,6 @@ fn a_failed_load_draws_the_apps_notice_and_banner() {
     });
 }
 
-/// A theme set through the settings actor redraws the frame in it.
 #[test]
 fn the_theme_follows_the_settings_view() {
     let _golden = super::parity::guard();
@@ -256,7 +240,6 @@ fn the_theme_follows_the_settings_view() {
     });
 }
 
-/// A saved AI pick shows on the mode row's label.
 #[test]
 fn the_saved_selection_follows_the_view() {
     let _golden = super::parity::guard();
@@ -281,9 +264,6 @@ fn the_saved_selection_follows_the_view() {
     });
 }
 
-/// A refusal the loop words its own way claims its raw event twin, in
-/// either order, so the raw text never lands over the worded notice on a
-/// later tick: the cause of the clears test's second refusal text.
 #[test]
 fn a_worded_reply_claims_its_raw_event() {
     use super::settings::{SettingsBridge, Side};

@@ -104,7 +104,6 @@
   import type { DocumentViewMode } from "$lib/documentPreviewCache";
   import DocumentSideColumn from "./DocumentSideColumn.svelte";
 
-  /** Prevents highlight $effect from re-applying spans in a reactive loop. */
   /* eslint-disable svelte/prefer-svelte-reactivity -- span/stub memo bookkeeping that is non-reactive on purpose; making it reactive would bring back the effect loops it exists to prevent */
   const _spansAppliedKeys = new Set<string>();
   /** Source indices that came back still-lazy after a parse attempt (no parseable
@@ -176,7 +175,6 @@
       };
       for (const p of snapshot.tour.pillars) {
         for (const tf of p.files) {
-          // Primary file, then its co-located related files directly after it.
           pushPath(tf.path);
           for (const r of tf.related ?? []) pushPath(r.path);
         }
@@ -205,19 +203,15 @@
   const toolbarNote = $derived(
     commitNote(snapshot?.commits ?? [], snapshot?.selected_commit_sha, app.markLines),
   );
-  /** A tour exists for the current view context (PR vs local branch). */
   const tourAvailable = $derived(
     sessionResource.features.viewTour && (snapshot?.tour?.available ?? false),
   );
-  /** False when new changes have landed since the tour was generated. */
   const tourFresh = $derived(snapshot?.tour?.fresh ?? true);
 
   const snapshotKey = $derived(
     snapshot ? `${snapshot.active_tab}:${snapshot.mode}:${snapshot.base}:${snapshot.branch}` : mode,
   );
 
-  /// The findings the diff draws, with the resolved ones merged back in only
-  /// when the toggle asks for them. See `findingsForDiff`.
   const aiForDiff = $derived.by(() => {
     const ai = snapshot?.ai;
     if (!ai) return { threads: [], findings: [] };
@@ -238,7 +232,6 @@
   );
   const threadMap = $derived(annotationIndex.threadMap);
 
-  // ── 50/50 layout: panel geometry, word wrap, in-panel horizontal scroll ───
   // The .band is always viewport-width (no min-width:max-content), so split
   // panels are a fixed 50/50. Long lines either word-wrap (app.wrapLines, the
   // default) or pan horizontally inside their own panel via --dx-l/--dx-r.
@@ -252,7 +245,6 @@
   /** Measured .hscroll (band) width (px). 0 until the observer fires. */
   let bandWidthPx = $state(0);
 
-  /** Width of one code cell's text area (px) for the current view mode. */
   const codeCellWidthPx = $derived(cellWidthPx(bandWidthPx, GUTTER_PX, viewMode === "split"));
 
   /** Column capacity of a code cell — the render model's wrap input. Null when
@@ -276,7 +268,6 @@
     });
   });
 
-  // ── Cross-file model ───────────────────────────────────────────────────────
   const previewPaths = $derived.by(() => {
     diffPreview.revision;
     return snapshot ? diffPreview.paths(snapshot) : new Set<string>();
@@ -285,13 +276,11 @@
     diffPreview.revision;
     return snapshot ? diffPreview.sidePaths(snapshot) : new Set<string>();
   });
-  /** Wrap capacity of the raw half of a side-by-side document. */
   const sideWrapCols = $derived.by(() => {
     if (!wrapEnabled || bandWidthPx <= 0) return null;
     return wrapColsForWidth(Math.max(0, bandWidthPx / 2 - GUTTER_PX - CELL_HPAD_PX), charWPx);
   });
   const tourActive = $derived(snapshot?.mode === "tour");
-  /** The tour's pillars; none outside the Tour, so no header rows are built. */
   const tourPillars = $derived(tourActive ? (snapshot?.tour?.pillars ?? []) : []);
   const pillarHeaders = $derived(pillarHeaderSpecs(tourPillars, files));
   const baseCrossFileModel = $derived(
@@ -331,11 +320,9 @@
     untrack(() => refHighlight.clear());
   });
 
-  // ── D10 measured-height overlay ───────────────────────────────────────────
   let overlayHeights = $state(new Map<string, number>());
   let overlaySerial = $state(0);
 
-  /** Svelte action: report a node's rendered height (ResizeObserver). */
   function measureHeight(node: HTMLElement, onHeight: (px: number) => void) {
     let cb = onHeight;
     const ro = new ResizeObserver(() => cb(node.offsetHeight));
@@ -347,7 +334,6 @@
     };
   }
 
-  // Evict stale overlay entries when the model changes to prevent unbounded growth.
   $effect(() => {
     const validIds = new Set(crossFileModel.rows.map((r) => r.identity));
     if (overlayHeights.size === 0) return;
@@ -440,7 +426,6 @@
     }
   }
 
-  // ── Composer anchor row ───────────────────────────────────────────────────
   // The comment composer renders in flow directly below the last selected line's
   // row, so the lines being commented on stay visible and the rows after them
   // are pushed down instead of being covered.
@@ -468,7 +453,6 @@
       : (crossFileModel.rows[composerAnchorRowIdx]?.identity ?? null),
   );
 
-  /** Rendered height of the in-flow composer (ResizeObserver, integer px). */
   let composerMeasuredPx = $state(0);
   function onComposerHeight(px: number) {
     if (px === composerMeasuredPx) return;
@@ -490,9 +474,6 @@
       : 0,
   );
 
-  // ── Effective geometry (model + overlay) ──────────────────────────────────
-  // baseGeometry = model row heights + measured overlay heights (threads,
-  // findings, Tour pillar headers), before the extras below.
   const baseGeometry = $derived.by<EffectiveGeometry>(() => {
     overlaySerial; // reactive on overlay changes
     const model = crossFileModel;
@@ -549,7 +530,6 @@
     };
   });
 
-  // ── Scroll + viewport ─────────────────────────────────────────────────────
   let scrollEl: HTMLDivElement | null = $state(null);
   let hscrollEl: HTMLDivElement | null = $state(null);
   let scrollTopPx = $state(0);
@@ -583,7 +563,6 @@
     scrollSaveTimer = setTimeout(() => {
       diffScroll.setScrollTop(curKey, top);
     }, 150);
-    // Idle-debounce tree-follow: write currentFilePath only after 200ms scroll silence.
     if (treeFollowTimer) clearTimeout(treeFollowTimer);
     treeFollowTimer = setTimeout(() => {
       const idx = rowIndexAtOffset(effectiveGeometry, top);
@@ -638,7 +617,6 @@
     return { left, right };
   });
 
-  /** Horizontal overflow per panel: widest line vs the cell's text area. */
   const maxPanLPx = $derived(
     charWPx > 0 ? Math.max(0, Math.ceil(panelMaxCols.left * charWPx - codeCellWidthPx)) : 0,
   );
@@ -648,7 +626,6 @@
       : 0,
   );
 
-  // Reset pan when the diff context, view mode, or wrap setting changes.
   $effect(() => {
     void snapshotKey;
     void viewMode;
@@ -659,7 +636,6 @@
     if (hbarREl) hbarREl.scrollLeft = 0;
   });
 
-  // Clamp when the scrollable range shrinks (resize, collapse, refresh).
   $effect(() => {
     if (panLPx > maxPanLPx) panLPx = maxPanLPx;
     if (panRPx > maxPanRPx) panRPx = maxPanRPx;
@@ -705,7 +681,6 @@
     if (w > 0) charWPx = w;
   }
 
-  // Track the band (.hscroll) width — panel geometry derives from it.
   $effect(() => {
     const el = hscrollEl;
     if (!el) return;
@@ -717,7 +692,6 @@
     return () => ro.disconnect();
   });
 
-  // ── Virtual window ────────────────────────────────────────────────────────
   const OVERSCAN = 15;
   /**
    * Pixel band rendered beyond the viewport in each direction. Row-count overscan
@@ -743,7 +717,6 @@
   );
   const windowedRows = $derived(crossFileModel.rows.slice(vw.start, vw.end));
 
-  // ── Mark lines: per-line commit attribution for the files in the window ──
   const commits = $derived(snapshot?.commits ?? []);
   const markActive = $derived(markLinesActive(app.markLines, snapshot?.selected_commit_sha, tourActive));
   const commitSlotBySha = $derived(commitSlots(commits));
@@ -775,7 +748,6 @@
     const f = fileByPath.get(filePath);
     return f ? lineCommitColor(lineCommitStore.get(f.path, f.cache_key), commitSlotBySha, line) : null;
   }
-  // Rendered side-by-side blocks overlapping the rendered rows, at their row top.
   const sideBlocksInWindow = $derived.by(() => {
     const offsets = effectiveGeometry.cumulativeOffsets;
     const top = offsets[vw.start] ?? 0;
@@ -800,7 +772,6 @@
   }
 
 
-  // ── Visible file (for sticky header) ─────────────────────────────────────
   /** Null over a Tour pillar header, which belongs to no file. */
   const visibleFilePath = $derived(
     filePathAtContentTop(effectiveGeometry, crossFileModel.rows, scrollTopLivePx) || null,
@@ -814,7 +785,6 @@
     return row?.type === "file-header" ? row : null;
   });
 
-  // Hide sticky overlay when the real file-header row is in the top band of the row viewport.
   const stickyHeaderHidden = $derived.by(() => {
     if (!visibleFilePath) return false;
     const startRow = crossFileModel.fileStartRow.get(visibleFilePath);
@@ -828,7 +798,6 @@
     !stickyHeaderHidden && visibleFileHeaderRow !== null,
   );
 
-  // ── Tour: pillar rail and pillar-header rows ─────────────────────────────
   /** How far below the top of the rows a header must scroll before its pillar
    *  counts as the one being read; matches the prototype's reading line. */
   const PILLAR_READING_LINE_PX = 60;
@@ -891,7 +860,6 @@
     _prevReviewedTour = cur;
   });
 
-  // ── Selection validation ─────────────────────────────────────────────────
   let selectionContextKey: string | null = $state(null);
 
   $effect(() => {
@@ -914,7 +882,6 @@
     selectionContextKey = currentContextKey;
   });
 
-  // ── Lazy-load effect ──────────────────────────────────────────────────────
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- in-flight request bookkeeping that is non-reactive on purpose; making it reactive would bring back the effect loops it exists to prevent
   const _requestingFiles = new Set<number>();
   /** Max distinct lazy files fetched per round-trip (bounds how long the backend
@@ -973,10 +940,8 @@
     const pending: number[] = [];
     const seen = new Set<number>();
 
-    // 1) Stubs already inside the rendered window.
     collectLazyStubsInRows(vw.start, vw.end, pending, seen);
 
-    // 2) Forward look-ahead band, sized by recent scroll speed and direction.
     const delta = rowScrollTopPx - _prefetchLastTop;
     _prefetchLastTop = rowScrollTopPx;
     if (pending.length < REQUEST_FILE_BATCH && delta !== 0) {
@@ -1006,7 +971,6 @@
     if (pending.length > 0) void requestLazyFiles(pending);
   });
 
-  // ── Highlight effect (Shiki web worker) ───────────────────────────────────
   const syntaxTheme = $derived(syntaxThemeById(app.currentSyntaxTheme));
   // Reactive pulse used only to drain the bounded highlight queue after worker
   // completions or lazy-file loads. Normal viewport/file changes remain direct deps.
@@ -1059,7 +1023,6 @@
     return false;
   }
 
-  /** Apply spans when they change live lines; returns true when hunks were updated. */
   function tryApplyHighlightSpans(
     snapFile: FileView,
     hunks: HunkHighlight[],
@@ -1136,14 +1099,12 @@
     }
   });
 
-  /** A visible file with parsed hunks to highlight, or undefined. */
   function highlightTarget(filePath: string): FileView | undefined {
     const file = files.find((f) => f.path === filePath);
     if (!file || file.is_lazy_stub || file.hunks.length === 0) return undefined;
     return file;
   }
 
-  // Drop per-key highlight state when files leave the snapshot, cache_key changes, or theme changes.
   $effect(() => {
     const list = snapshot?.files ?? [];
     const valid = new Set(
@@ -1302,7 +1263,6 @@
     }
   });
 
-  // ── Composer position ─────────────────────────────────────────────────────
   /** True when the anchor row is inside the rendered window, so the composer can
    *  take its place in the row flow. Scrolled far enough away it falls back to
    *  the absolutely-positioned card (kept mounted, never loses the draft). */
@@ -1323,7 +1283,6 @@
     return end - composerReservePx + STICKY_HEADER_PX;
   });
 
-  /** Top of the anchor row itself — what the one-shot scroll keeps in view. */
   const composerAnchorTopPx = $derived.by(() => {
     const anchor = composerAnchorRowIdx;
     if (anchor === null) return undefined;
@@ -1336,7 +1295,6 @@
     viewMode === "split" && diffSel.side !== null && !sidePaths.has(diffSel.file ?? "") ? diffSel.side : null,
   );
 
-  // ── Composer scroll: one-shot into view on open; free scroll afterward ───
   let composerAutoScrolledKey = $state<string | null>(null);
 
   const composerVisible = $derived.by(() => {
@@ -1388,7 +1346,6 @@
     diffNav.pendingScrollPx = nextTop;
   }
 
-  // ── Reference-highlight usages: overview ruler + Cmd+click popover ───────
   // Collected over ALL model rows (not just the viewport): the
   // ruler shows where every match lives in the scrollable content, and the
   // popover lists them. Only computed while a highlight is active.
@@ -1465,7 +1422,6 @@
     return usageContext(usageSourcesAll, u, contextLines);
   }
 
-  /** First matched line at a ruler mark's row, with its surrounding context. */
   function previewForMarkRow(
     rowIdx: number,
   ): { usage: UsageLine; lines: UsageContextLine[] } | null {
@@ -1563,7 +1519,6 @@
     if (indices.length) untrack(() => { void requestLazyFiles(indices); });
   });
 
-  // ── Cmd+F search navigation ───────────────────────────────────────────────
   // Flat list of match row indices, one entry per range (a line with three
   // matches contributes three stops). Only materialized while the bar is open.
   const searchResult = $derived.by((): MatchResult => {
@@ -1583,7 +1538,6 @@
     return out;
   });
 
-  /** Enter/arrows: step through matches with wrap-around and flash the row. */
   function navigateSearch(dir: 1 | -1): void {
     const matches = searchMatches;
     if (matches.length === 0) return;
@@ -1598,7 +1552,6 @@
     void jumpToUsageLine(matches[next]);
   }
 
-  // Clamp the active index when the match list shrinks (query edits, diff refresh).
   $effect(() => {
     const len = searchMatches.length;
     if (refHighlight.searchActiveIdx >= len) {
@@ -1638,7 +1591,6 @@
     if (file?.is_lazy_stub) await requestLazyFiles([file.source_index]);
   }
 
-  // ── Register FlatNavigator with diffNav ───────────────────────────────────
   $effect(() => {
     diffNav.register({
       scrollToRow: (rowIdx, align) => {
@@ -1668,7 +1620,6 @@
     return () => diffNav.unregister();
   });
 
-  // ── Drag-select: frozen geometry + rAF-coalesced window tracking ─────────
   let dragGeometry: EffectiveGeometry | null = $state(null);
   let pendingDragEvent: MouseEvent | null = null;
   let dragRafId: number | null = null;
@@ -1880,7 +1831,6 @@
     dragGeometry = null;
   }
 
-  // ── Measured row heights → effectiveGeometry overlay ─────────────────────
   let heightRo: ResizeObserver | null = null;
   $effect(() => {
     if (!scrollEl) return;
@@ -1906,7 +1856,6 @@
     return () => heightRo?.disconnect();
   });
 
-  // ── DEV height validator ─────────────────────────────────────────────────
   let devRo: ResizeObserver | null = null;
   $effect(() => {
     if (!import.meta.env.DEV || !scrollEl) return;
@@ -1977,7 +1926,6 @@
     };
   });
 
-  // ── Row data helpers ──────────────────────────────────────────────────────
   function getUnifiedLine(row: Extract<CrossFileFlatRow, { type: "content-unified" }>) {
     _syntaxRevision;
     const file = files.find((f) => f.path === row.filePath);
@@ -2014,7 +1962,6 @@
 </script>
 
 <div class="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-  <!-- Top bar -->
   {#if treeHidden || orderedFiles.length > 0}
     <div class="h-10 px-4 border-b border-hairline bg-ink-870 flex items-center gap-3 shrink-0 text-muted">
       {#if treeHidden}
@@ -2030,7 +1977,6 @@
       <span class="mono text-xs text-fg-3">{orderedFiles.length} {orderedFiles.length === 1 ? "file" : "files"}</span>
       <div class="ml-auto flex items-center gap-1">
         {#if tourAvailable && !tourFresh}
-          <!-- New changes landed since the tour was generated — offer a re-run. -->
           <button type="button"
             class="flex items-center gap-1 h-[22px] px-2 mr-1 rounded text-[11px] font-medium border border-risk-med/40 text-risk-med hover:bg-risk-med/10 transition-colors shrink-0"
             onclick={() => { app.showToast("info", "Regenerating tour…"); void app.cmd("generate_tour"); }}
@@ -2140,7 +2086,6 @@
         </div>
       {/if}
     {:else}
-      <!-- Sticky file path overlay: hides when real file-header is in viewport top band. -->
       <StickyFileHeader
         row={visibleFileHeaderRow}
         hidden={stickyHeaderHidden}
@@ -2378,7 +2323,6 @@
 </div>
 
 <style>
-  /* Narrow windows stack the Tour rail above the column. */
   @media (max-width: 880px) {
     .tour-split {
       flex-direction: column;

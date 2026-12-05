@@ -130,7 +130,6 @@ impl Artifact for ReviewedFiles {
     type Slot = ();
 }
 
-/// Register the session and reviewed kinds.
 pub fn register(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<SessionState>()?;
     registry.register::<ReviewedFiles>()?;
@@ -141,7 +140,6 @@ pub(crate) fn key<T: Artifact<Slot = ()>>(scope: &Scope) -> Result<ArtifactKey<T
     ArtifactKey::<T>::new(scope.clone(), ())
 }
 
-/// The stored session, or `None` when it is absent or unreadable.
 pub fn load_session(store: &ArtifactStore, scope: &Scope) -> Option<SessionState> {
     match store.read(&key::<SessionState>(scope).ok()?).ok()? {
         Loaded::Found(stored) => Some(stored.value),
@@ -157,7 +155,6 @@ pub fn save_session(
     store.write(&key(scope)?, session)
 }
 
-/// The reviewed marks. An absent or unreadable file is an empty map.
 pub fn load_reviewed(
     store: &ArtifactStore,
     scope: &Scope,
@@ -312,7 +309,6 @@ mod tests {
         .unwrap();
         assert!(load_session(&store, &scope).is_none());
     }
-    /// Every other field has a serde default.
     fn a_session(fields: serde_json::Value) -> SessionState {
         serde_json::from_value(fields).unwrap()
     }

@@ -9,8 +9,6 @@
   import { reviewRing } from "$lib/runningPill";
   import RunningPill from "./RunningPill.svelte";
 
-  /** Review window top bar: breadcrumb with base and line counters, Live, the
-   *  running-AI pill and the reviewed ring. */
   const snapshot = $derived(pageView.current);
   const activeTab = $derived(tabsResource.activeTab ?? undefined);
   const crumb = $derived(resolveContextTitle(snapshot));

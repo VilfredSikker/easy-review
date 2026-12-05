@@ -82,7 +82,6 @@
   }
 </script>
 
-<!-- ── Generate ──────────────────────────────────────────────────────────── -->
 <Card>
   <p class="text-[11px] font-semibold text-fg mb-1">Diagrams</p>
   <p class="text-[10px] text-muted leading-relaxed mb-3">
@@ -121,7 +120,6 @@
       </button>
     {/each}
 
-    <!-- Custom prompt -->
     {#if customOpen}
       <div class="rounded-lg border border-border bg-surface p-2.5 space-y-2">
         <textarea
@@ -168,7 +166,6 @@
   </div>
 </Card>
 
-<!-- ── Generated diagrams ────────────────────────────────────────────────── -->
 {#if diagrams.length > 0}
   <div class="space-y-3">
     {#each diagrams as d (d.id)}
@@ -197,7 +194,6 @@
               <p class="text-[10px] text-fg-3 mt-1 italic leading-snug break-words">"{d.prompt}"</p>
             {/if}
           </div>
-          <!-- Row actions -->
           <div class="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
@@ -239,7 +235,6 @@
           </div>
         </div>
 
-        <!-- Click to expand -->
         <button
           type="button"
           onclick={() => { expandedId = d.id; }}
@@ -253,7 +248,6 @@
   </div>
 {/if}
 
-<!-- ── Expanded diagram modal ────────────────────────────────────────────── -->
 <ModalShell
   open={expandedDiagram !== null}
   ariaLabel={expandedDiagram?.title ?? "Diagram"}

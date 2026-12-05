@@ -1,7 +1,3 @@
-//! The sidebar's cached rows: the branch and PR rows the metadata and PR
-//! caches hold, and the GitHub status each PR's merge box reads. The owner
-//! builds the wire resources from these.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -241,8 +237,6 @@ pub struct WorktreeRecord {
 
 pub type GhUser = Arc<Mutex<Option<String>>>;
 
-/// Cache key: (owner, repo, pr_number). Stores the most recent `GithubStatusRecord`
-/// the background poller fetched.
 pub type GhStatusCache = Arc<Mutex<HashMap<(String, String, u64), GithubStatusRecord>>>;
 
 #[derive(Clone, Default)]

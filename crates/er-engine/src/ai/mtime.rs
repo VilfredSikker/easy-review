@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// The sidecars a bucket's AI state is read from.
 const SIDECARS: [&str; 10] = [
     "review.json",
     "order.json",
@@ -20,8 +19,6 @@ const SIDECARS: [&str; 10] = [
     "professor.json",
 ];
 
-/// Each sidecar of `er_dir` that exists, with its mtime: the files above and
-/// every entry of the per-expert and diagram directories.
 pub fn er_mtimes(er_dir: &str) -> Vec<(PathBuf, SystemTime)> {
     let er_dir = Path::new(er_dir);
     let mtime = |path: PathBuf| {

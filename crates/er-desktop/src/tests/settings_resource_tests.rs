@@ -1,6 +1,3 @@
-//! The `settings` resource and the settings writes through
-//! `er_send`: one writer, the rollback's version, the push, the notices.
-
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -35,7 +32,6 @@ fn theme(value: &str) -> Command {
     }
 }
 
-/// Effects that reach nothing outside the owner but `notify`.
 fn effects(notify: &dyn Fn(NoticeLevel, String)) -> Effects<'_> {
     Effects {
         notify,
@@ -71,9 +67,7 @@ fn theme_row(settings: &Settings) -> Option<String> {
         })
 }
 
-/// A settings write through `er_send` has one writer, the settings actor
-/// (ADR 0069): the resource and the file carry it at the version its `Ack`
-/// names.
+// ADR 0069
 #[test]
 fn a_settings_write_through_er_send_has_the_actor_as_its_one_writer() {
     with_storage(|dir| {
@@ -126,7 +120,6 @@ fn a_refused_save_rolls_back_at_a_higher_version() {
     });
 }
 
-/// The `importance_*` fields are gone from the settings resource.
 #[test]
 fn the_settings_resource_has_no_importance_keys() {
     fn keys(value: &serde_json::Value, out: &mut Vec<String>) {
@@ -157,8 +150,6 @@ fn the_settings_resource_has_no_importance_keys() {
     });
 }
 
-/// A settings write moves `settings` on the wire, once something has read
-/// it: the settings actor's publishes wake the relay.
 #[test]
 fn a_settings_write_reaches_the_wire() {
     with_storage(|dir| {
@@ -190,10 +181,6 @@ fn a_settings_write_reaches_the_wire() {
     });
 }
 
-/// A risk read goes through `er_send` and `er_fetch`:
-/// the load names the rules key it resolved, and `risk(key)` answers the
-/// rules with the load's paths counted and resolved. A key no load named is
-/// not found.
 #[test]
 fn a_risk_read_is_a_load_then_a_fetch_without_the_app() {
     with_storage(|dir| {
@@ -260,8 +247,6 @@ fn a_risk_read_is_a_load_then_a_fetch_without_the_app() {
     });
 }
 
-/// An editor's soft warning reaches the person as one notice, since the
-/// `Ack` carries only versions.
 #[test]
 fn an_editor_warning_arrives_as_a_notice() {
     with_storage(|dir| {

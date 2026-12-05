@@ -8,7 +8,6 @@ function activeTabIdx(tabIdx?: number): number {
   return tabIdx ?? tabsResource.active;
 }
 
-/** Subscribe to messages from the review-browser content script. */
 export async function listenBrowserMessages(
   handler: (payload: Record<string, unknown>) => void,
 ): Promise<UnlistenFn> {

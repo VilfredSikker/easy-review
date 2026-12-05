@@ -55,13 +55,11 @@ function file(path: string): FileView {
   return { ...fileRow(path), hunks: [], delta_key: "", hunks_omitted: false } as unknown as FileView;
 }
 
-/** A page slice: a History view's selected commit. */
 function snapshot(overrides: Partial<DiffSlice> = {}): DiffSlice {
   const files = [file("history/commit.rs")];
   return { ...tabDiff({ total_count: 1 }), files, mode: "history", ...overrides } as unknown as DiffSlice;
 }
 
-/** A backend whose `er_fetch` answers each diff key from `answers`, in order. */
 function backend(answers: { version: number; value: Resource }[]) {
   const calls: string[] = [];
   const sent: unknown[] = [];

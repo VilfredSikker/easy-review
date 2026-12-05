@@ -12,7 +12,6 @@
 
 use anyhow::{anyhow, Result};
 
-/// One layer of a stack: a branch plus its PR, when it has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StackEntry {
     pub branch: String,
@@ -27,7 +26,6 @@ pub struct StackEntry {
 }
 
 impl StackEntry {
-    /// Whether this layer has a PR that can be opened.
     pub fn is_openable(&self) -> bool {
         self.pr_number.is_some() && self.pr_url.as_deref().is_some_and(|u| !u.is_empty())
     }
@@ -40,7 +38,6 @@ impl StackEntry {
         }
     }
 
-    /// Human description of the layer's state, e.g. `open · current`.
     pub fn state_label(&self) -> String {
         let status = self.status_label();
         if self.is_current {
@@ -100,14 +97,11 @@ pub struct Stack {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StackInfo {
     Stack(Stack),
-    /// No stack to show; the string is a user-facing reason.
     Unavailable(String),
-    /// The lookup failed unexpectedly; the string is a user-facing reason.
     Failed(String),
 }
 
 impl StackInfo {
-    /// Rows for the hub's stack section, top-of-stack first.
     pub fn rows(&self) -> Vec<StackRow> {
         match self {
             Self::Unavailable(reason) | Self::Failed(reason) => vec![StackRow {
@@ -161,19 +155,15 @@ impl Stack {
 /// stay testable without a terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StackRow {
-    /// Branch name.
     pub label: String,
     /// `#42`, empty when the layer has no PR yet.
     pub hint: String,
-    /// State description, e.g. `open · current`.
     pub description: String,
-    /// Whether the row can be selected (it has a PR to open).
     pub enabled: bool,
     pub pr_number: Option<u64>,
     pub pr_url: Option<String>,
 }
 
-/// Where a tab's stack can be read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StackSource {
     /// The viewed branch is checked out here: ask `gh stack view`, which owns
@@ -181,16 +171,10 @@ pub enum StackSource {
     Checkout(String),
     /// No checkout to run `gh stack view` in (a remote PR, or a PR view whose
     /// head isn't checked out): rebuild the chain from the repo's open PRs.
-    PrChain {
-        /// `owner/repo`.
-        repo: String,
-        /// Head branch of the tab's PR.
-        head: String,
-    },
+    PrChain { repo: String, head: String },
 }
 
 impl StackSource {
-    /// Short description for logs.
     pub fn describe(&self) -> String {
         match self {
             Self::Checkout(root) => format!("gh stack view in {root}"),
@@ -206,7 +190,6 @@ pub fn load_from(source: &StackSource) -> StackInfo {
     load_from_with(&*crate::github::default_handle(), source)
 }
 
-/// [`load_from`] through a caller-supplied GitHub handle.
 pub fn load_from_with(github: &dyn er_github::GitHub, source: &StackSource) -> StackInfo {
     match source {
         StackSource::Checkout(root) => load_with(github, root),
@@ -223,7 +206,6 @@ pub fn load_from_with(github: &dyn er_github::GitHub, source: &StackSource) -> S
     }
 }
 
-/// One open PR's refs, the input to [`stack_from_pr_chain`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct ChainPr {
     pub number: u64,
@@ -235,7 +217,6 @@ pub struct ChainPr {
     pub base: String,
 }
 
-/// Parse `gh pr list --json number,url,headRefName,baseRefName`.
 pub fn parse_pr_refs_json(json: &str) -> Result<Vec<ChainPr>> {
     serde_json::from_str(json).map_err(|e| anyhow!("invalid PR list JSON: {e}"))
 }
@@ -347,7 +328,6 @@ fn is_expected_unavailable(raw: &str) -> bool {
     raw.contains("is not part of a stack") || raw.contains("gh extension install")
 }
 
-/// Collapse a multi-line `gh` diagnostic into one short hub description.
 fn compact_reason(raw: &str) -> String {
     // The extension prints a multi-line "run `gh extension install …`" hint; the
     // install command is the useful part and is far too long for a hub row.
@@ -422,8 +402,6 @@ pub fn parse_view_json(json: &str) -> Result<Stack> {
         entries,
     })
 }
-
-// ── Wire types ──
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -516,7 +494,6 @@ mod tests {
     fn orders_top_of_stack_first() {
         let stack = parse_view_json(&fixture()).unwrap();
         let branches: Vec<&str> = stack.entries.iter().map(|e| e.branch.as_str()).collect();
-        // Wire order is trunk-first (auth → api → ui); the stack reads ui-first.
         assert_eq!(branches, vec!["feat/ui", "feat/api", "feat/auth"]);
     }
 
@@ -716,8 +693,6 @@ mod tests {
         }
     }
 
-    /// The reported stack: #1506 on main, then #1507, #1511, #1512 on top,
-    /// plus an unrelated main-based PR and a release PR from main.
     fn discovery_prs() -> Vec<ChainPr> {
         vec![
             chain_pr(1573, "data-export", "main"),

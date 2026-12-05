@@ -23,7 +23,6 @@ use crate::github_post::{
 };
 use er_core::clock::now_rfc3339;
 
-/// A comment the user just created, ready to become a GitHub request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewGitHubComment {
     Line {
@@ -64,12 +63,10 @@ impl NewGitHubComment {
         }
     }
 
-    /// A reply intent.
     pub fn reply(parent_id: String, body: String) -> Self {
         Self::Reply { parent_id, body }
     }
 
-    /// A PR-wide comment intent.
     pub fn general(body: String) -> Self {
         Self::General { body }
     }
@@ -88,7 +85,6 @@ impl From<crate::ai::promote::PromotedComment> for NewGitHubComment {
     }
 }
 
-/// Where a posted comment belongs in `github-comments.json`.
 #[derive(Debug, Clone, Default)]
 pub struct PostedGitHubCommentLocation {
     pub file: String,
@@ -120,31 +116,22 @@ pub struct GitHubPostTicket {
     _in_flight: InFlightGuard,
 }
 
-/// What recording a create changed outside the retry map.
 #[derive(Debug)]
 pub struct PostRecord {
     pub posted: PostedGitHubComment,
     /// The sidecar contents after the write; `None` for a general comment,
     /// which is not recorded.
     pub comments: Option<ai::ErGithubComments>,
-    /// The sidecar path to mark as written; `None` for a general comment.
     pub comments_path: Option<PathBuf>,
 }
 
-/// The inputs one begin needs, captured by the caller before the `gh` call.
 #[derive(Debug)]
 pub struct PostBegin<'a> {
-    /// The caller's active tab identity, read at begin time.
     pub active: CommentPostContext,
-    /// The identity captured before the PR target was resolved.
     pub ctx: CommentPostContext,
     pub pr: PrPostTarget,
-    /// The loaded GitHub comments, for the reply parent and the known ids.
     pub comments: Option<&'a ai::ErGithubComments>,
-    /// The diff file the line anchor is read from; `None` for a reply or a
-    /// general comment, or when the file is no longer in the view.
     pub diff_file: Option<&'a DiffFile>,
-    /// Bucket the comment sidecar is written into.
     pub comments_dir: &'a str,
     pub branch_diff_hash: String,
     pub diff_hash: String,
@@ -153,7 +140,6 @@ pub struct PostBegin<'a> {
     pub client_id: String,
 }
 
-/// The retry state a caller keeps across creates.
 #[derive(Debug, Default)]
 pub struct PostSession {
     pending: HashMap<String, PendingGitHubPost>,
@@ -184,7 +170,6 @@ impl PostSession {
         );
     }
 
-    /// Capture everything a create needs before the `gh` call. No subprocess.
     pub fn begin(
         &mut self,
         intent: NewGitHubComment,
@@ -524,8 +509,6 @@ impl PostSession {
     }
 }
 
-/// The ids already in the bucket's comment sidecar, falling back to the
-/// loaded payload when the file cannot be read.
 pub fn known_github_ids(
     comments: Option<&ai::ErGithubComments>,
     comments_dir: &str,

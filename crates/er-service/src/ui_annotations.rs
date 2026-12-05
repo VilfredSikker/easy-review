@@ -16,7 +16,6 @@ use crate::annotations::Written;
 use crate::content::ContentPatch;
 use crate::handle::WorkspaceError;
 
-/// A browser annotation as the page submits it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewUiAnnotation {
     pub url: String,
@@ -30,7 +29,6 @@ pub struct NewUiAnnotation {
     pub id: Option<String>,
 }
 
-/// Whether an annotation's anchor still matched, and its new box.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct AnchorUpdate {
     pub id: String,
@@ -39,23 +37,12 @@ pub struct AnchorUpdate {
     pub new_box: Option<[f64; 4]>,
 }
 
-/// One browser annotation write.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiAnnotationWrite {
     Add(Box<NewUiAnnotation>),
-    /// A PNG data URL saved as `id`'s screenshot.
-    Screenshot {
-        id: String,
-        data_url: String,
-    },
-    Delete {
-        id: String,
-    },
-    /// The annotations on `page_url`, or every one with none, and their
-    /// screenshots.
-    Clear {
-        page_url: Option<String>,
-    },
+    Screenshot { id: String, data_url: String },
+    Delete { id: String },
+    Clear { page_url: Option<String> },
     Anchors(Vec<AnchorUpdate>),
 }
 
@@ -75,14 +62,12 @@ pub fn ui_annotations_version(content: &crate::content::TabContent) -> u64 {
     content.ui.revision.max(content.mode_revision)
 }
 
-/// The rows a load or a write read, with the sequence they hold.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct UiRows {
     pub rows: Vec<UiAnnotation>,
     pub seq: u64,
 }
 
-/// The last sequence a browser annotation write took, process-wide.
 static UI_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// One write lock per bucket, shared by the actors built from one
@@ -91,7 +76,6 @@ static UI_SEQ: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct BucketLocks(Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>);
 
 impl BucketLocks {
-    /// Runs `f` while holding `er_dir`'s lock.
     pub(crate) fn holding<T>(&self, er_dir: &str, f: impl FnOnce() -> T) -> T {
         let lock = {
             let mut locks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -111,8 +95,6 @@ pub(crate) fn read(deps: &WorkspaceDeps, er_dir: &str) -> UiRows {
     })
 }
 
-/// Runs `write` in `er_dir` under its lock. Answers the id or path it
-/// created, and the rows to publish.
 pub(crate) fn write(
     deps: &WorkspaceDeps,
     er_dir: &str,
@@ -148,8 +130,6 @@ fn written(dir: &str, write: UiAnnotationWrite) -> Result<Option<String>, String
     }
 }
 
-/// Adds `new` to the annotations file in `dir`, its screenshot beside it.
-/// Answers the row's id.
 fn write_ui_annotation(dir: &str, new: NewUiAnnotation) -> Result<String, String> {
     let NewUiAnnotation {
         url,
@@ -220,8 +200,6 @@ fn valid_id(id: &str) -> bool {
     id.starts_with("ui-") && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// Removes the annotations on `page_url`, or every one with none, and their
-/// screenshots.
 fn clear_ui_annotations_in(dir: &str, page_url: Option<&str>) -> Result<(), String> {
     let anns = load_ui_annotations(dir);
     let (removed, kept): (Vec<_>, Vec<_>) = anns
@@ -261,8 +239,6 @@ fn remove_screenshots(dir: &str, paths: &[&str]) {
     }
 }
 
-/// Saves `bytes` as `id`'s screenshot in `dir` and points its row at it.
-/// Answers the path, and whether a row took it.
 fn save_annotation_screenshot_in(
     dir: &str,
     id: &str,
@@ -327,7 +303,6 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
 /// both sides so a saved screenshot always reads.
 pub const MAX_SCREENSHOT_BYTES: u64 = 32_000_000;
 
-/// Why `bytes` is too large to save as a screenshot, if it is.
 fn too_large(bytes: &[u8]) -> Option<String> {
     let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     (length > MAX_SCREENSHOT_BYTES).then(|| {
@@ -335,8 +310,6 @@ fn too_large(bytes: &[u8]) -> Option<String> {
     })
 }
 
-/// Atomically save PNG bytes to `<comments_dir>/screenshots/<id>.png` with
-/// the store's writer. Returns the absolute path written.
 fn save_screenshot_bytes(comments_dir: &str, id: &str, bytes: &[u8]) -> std::io::Result<String> {
     if !valid_id(id) {
         return Err(std::io::Error::other("invalid annotation id"));
@@ -397,7 +370,6 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
-/// Applies a list of anchor updates to the annotations file in `dir`.
 fn apply_anchor_updates(dir: &str, updates: &[AnchorUpdate]) -> std::io::Result<()> {
     let mut anns = load_ui_annotations(dir);
     for upd in updates {

@@ -165,7 +165,6 @@ export function inboxDay(ms: number, now: number = Date.now()): InboxDay {
   return ms >= start.getTime() ? "Yesterday" : "Earlier";
 }
 
-/** Rows with a day label on the first row of each day. */
 export function withDaySeparators(
   threads: InboxThread[],
   now: number = Date.now(),
@@ -251,7 +250,6 @@ export function findOpenTab(
   );
 }
 
-/** The thread to show: the chosen one while it is visible, else the first. */
 export function selectedInboxThread(threads: InboxThread[], key: string | null): InboxThread | null {
   return threads.find((t) => t.key === key) ?? threads[0] ?? null;
 }

@@ -1,6 +1,3 @@
-//! The tab commands run through the agent launcher: questions, notes, the
-//! summary and the named `[commands]` entries.
-
 use er_engine::ai::prompts;
 use er_engine::tab_identity::DiffMode;
 use er_protocol::ErError;
@@ -21,7 +18,6 @@ pub fn summary(run: &RunTab<'_>) -> Result<(), ErError> {
     tab_command(run, TabCommand::Summary)
 }
 
-/// Its agent reads the bucket's sidecars and the diff itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabCommand {
     Questions,
@@ -50,7 +46,6 @@ fn tab_command(run: &RunTab<'_>, command: TabCommand) -> Result<(), ErError> {
     agent(run, target, command.name(), &prompt)
 }
 
-/// A remote tab names its PR, a local tab its git view.
 pub fn tab_command_prompt(content: &TabContent, command: TabCommand) -> Result<String, ErError> {
     let tab = &content.tab;
     let output_dir = &content.context.er_dir;

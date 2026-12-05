@@ -13,13 +13,11 @@ use tui_textarea::TextArea;
 
 use super::tui_view::{Draft, TabViewState};
 
-/// The session saved in the tab's bucket. A remote tab has none.
 pub fn load(content: &TabContent) -> Option<SessionState> {
     let er_dir = er_dir(content)?;
     load_view_file(er_dir)
 }
 
-/// Saves `state` as the tab's session. A remote tab saves nothing.
 pub fn save(content: &TabContent, state: &TabViewState) -> anyhow::Result<()> {
     let Some(er_dir) = er_dir(content) else {
         return Ok(());
@@ -31,7 +29,6 @@ fn er_dir(content: &TabContent) -> Option<&str> {
     (!content.context.is_remote).then_some(&*content.context.er_dir)
 }
 
-/// The session for `state` on `content`'s diff.
 pub fn capture(content: &TabContent, state: &TabViewState) -> SessionState {
     let draft = &state.draft;
     SessionState {
@@ -69,15 +66,12 @@ pub fn capture(content: &TabContent, state: &TabViewState) -> SessionState {
     }
 }
 
-/// A session waiting for the switch to its view.
 pub struct Restore {
     pub mode: DiffMode,
     pub session: SessionState,
-    /// Whether the switch has gone out.
     pub sent: bool,
 }
 
-/// The saved mode's mapping: a PR diff, Hidden and Tour come back in Branch.
 fn saved_mode(session: &SessionState) -> DiffMode {
     match session.diff_mode.as_str() {
         "unstaged" => DiffMode::Unstaged,
@@ -125,7 +119,6 @@ pub fn restore_in_mode(state: &mut TabViewState, session: SessionState, content:
     restore_filter(state, session, content);
 }
 
-/// A session whose view could not be shown keeps its filter and toggles.
 pub fn restore_in_view(state: &mut TabViewState, session: SessionState, content: &TabContent) {
     restore_filter(state, session, content);
 }

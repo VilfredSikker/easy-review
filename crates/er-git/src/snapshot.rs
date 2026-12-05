@@ -40,7 +40,7 @@ pub fn read_watched_snapshot_diff(
 
     let raw = String::from_utf8_lossy(&output.stdout).to_string();
     if raw.is_empty() {
-        return Ok(Some(String::new())); // No changes since snapshot
+        return Ok(Some(String::new()));
     }
 
     Ok(Some(raw))
@@ -50,7 +50,6 @@ pub fn read_watched_snapshot_diff(
 mod tests {
     use super::*;
 
-    /// With no snapshot yet the read answers `None` and saves none.
     #[test]
     fn a_snapshot_read_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();

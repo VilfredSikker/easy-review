@@ -74,9 +74,6 @@ async function loadStub(file: FileView | undefined): Promise<void> {
   if (await loadHashedHunks([file])) await tick();
 }
 
-/**
- * Navigate to a finding, switching files first if needed.
- */
 export async function navigateToFinding(finding: FlatFinding): Promise<void> {
   const snap = pageView.current;
   if (!snap) return;

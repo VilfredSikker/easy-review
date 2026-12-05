@@ -89,9 +89,6 @@ pub struct ReviewFlowContext {
     draining: bool,
 }
 
-/// Every review flow one host runs, keyed by the exact review bucket path:
-/// the visible projection, its captured execution context, and the original
-/// target of each flow-owned arena run.
 #[derive(Default)]
 pub struct ReviewFlows {
     pub(crate) flows: HashMap<String, ReviewFlow>,
@@ -103,14 +100,10 @@ pub struct ReviewFlows {
 }
 
 impl ReviewFlows {
-    /// Start a flow against the host's view. `scope` must identify that
-    /// exact view; branch, staged and unstaged diffs are supported.
     pub fn start_review_flow(&mut self, host: &mut dyn ReviewFlowHost, scope: &str) -> Result<()> {
         self.start_review_flow_inner(host, scope, None)
     }
 
-    /// Re-run an interrupted workflow by its [`rerun_plan`]: resume its
-    /// unfinished stages, or start a new flow.
     pub fn rerun_review_flow(&mut self, host: &mut dyn ReviewFlowHost, er_dir: &str) -> Result<()> {
         let store = crate::store_registry::store();
         let scope = er_store::Scope::dir(er_dir)?;
@@ -1172,12 +1165,10 @@ impl ReviewFlows {
             .get(&(er_dir.to_owned(), run_id.to_owned()))
     }
 
-    /// Every bucket with a flow, for a host that publishes them all.
     pub fn buckets(&self) -> impl Iterator<Item = &str> {
         self.flows.keys().map(String::as_str)
     }
 
-    /// The captured target of each flow-owned run in `er_dir`, by run id.
     pub fn run_targets_in(&self, er_dir: &str) -> Vec<(String, BackgroundTaskTarget)> {
         self.run_targets
             .iter()
@@ -1203,7 +1194,6 @@ impl ReviewFlows {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    /// The flow for one bucket, the same answer as `review_flow_for`.
     pub fn get(&self, er_dir: &str) -> Option<&ReviewFlow> {
         self.flows.get(er_dir)
     }
@@ -1448,8 +1438,6 @@ mod tests {
         });
     }
 
-    /// The captured context a started flow plans from, holding the
-    /// bucket's lease as a host would.
     fn context_for(bucket: &str, config: ErConfig) -> (ReviewFlowContext, er_store::LeaseGuard) {
         let scope = er_store::Scope::dir(bucket).unwrap();
         let guard = crate::store_registry::store()
@@ -1494,10 +1482,6 @@ mod tests {
         (context, guard)
     }
 
-    /// Each depth plans its finders from its own model tier, and the
-    /// arbiter comes from the advanced pool, on a provider the finders did
-    /// not use when the pool has one. The captured-model half runs on the
-    /// service host (er-service `flow_driver_tests::views`).
     #[test]
     fn flow_depths_use_their_model_tiers_and_advanced_arbiter_pool() {
         let dir = TestDir::new("model-tiers");

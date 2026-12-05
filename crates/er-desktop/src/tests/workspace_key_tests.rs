@@ -1,6 +1,3 @@
-//! Every view of one tab names the same workspace actor: the descriptor an
-//! open sends, and the content the actor loads for it.
-
 use std::sync::Arc;
 
 use er_engine::tab_identity::workspace_key;
@@ -71,8 +68,6 @@ fn track_remote(root: &str) {
     er_service::app_records::projects::invalidate_load_cache();
 }
 
-/// Opens `sent` as the open routes do, and answers the key the content's
-/// tab and context name, after checking it sits on the actor of that key.
 fn loaded_key(state: &DesktopState, sent: TabDescriptor) -> String {
     let opened = on_a_thread(state, "open", move |state| {
         content_routes::open(state, sent, false).map(drop)
@@ -81,8 +76,6 @@ fn loaded_key(state: &DesktopState, sent: TabDescriptor) -> String {
     active_content_key(state)
 }
 
-/// The key the active tab's content names in its tab and its context, after
-/// checking the content sits on the actor of that key.
 fn active_content_key(state: &DesktopState) -> String {
     let view = state.service.registry().tabs_view();
     let entry = view.active_entry().expect("the opened tab is active");
@@ -104,9 +97,6 @@ fn active_content_key(state: &DesktopState) -> String {
     key
 }
 
-/// Each kind of tab: the open's descriptor and the loaded content agree on
-/// one key, and a remote PR keys
-/// on its remote whether or not a project tracks it.
 #[test]
 fn every_view_of_a_tab_names_one_workspace() {
     with_storage(|dir| {
@@ -153,8 +143,6 @@ fn every_view_of_a_tab_names_one_workspace() {
             assert_eq!(loaded_key(&state, sent), expected, "{kind}: content");
         }
 
-        // A tracked remote still opens as a remote tab, on the remote's actor:
-        // the open's descriptor and its loaded content name the remote's key.
         track_remote(&root);
         let opened = on_a_thread(&state, "open_remote_pr", |state| {
             service_open_remote_pr(state, "acme".into(), "widgets".into(), 7, None).map(drop)
@@ -176,9 +164,6 @@ fn every_view_of_a_tab_names_one_workspace() {
     });
 }
 
-/// A remote-only PR tab, opened through its open route, takes a reviewed
-/// write: the write carries the content's context to the remote's actor,
-/// whose target was opened with no local root.
 #[test]
 fn a_remote_pr_tab_toggles_reviewed() {
     with_storage(|dir| {

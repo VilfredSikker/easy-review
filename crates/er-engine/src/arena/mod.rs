@@ -1,8 +1,3 @@
-//! AI Review Arena — multi-round reviewer debate, storage, and snapshot contract.
-//!
-//! Orchestration (rounds 1–3) lands in later slices; this module provides the data spine
-//! and projection helpers consumed by desktop `arena_get` / the Svelte overlay.
-
 mod accepted_rows;
 mod agents;
 mod control;

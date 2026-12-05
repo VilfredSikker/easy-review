@@ -1,5 +1,3 @@
-//! Pure state machine and triage routing for an automated review flow.
-
 use super::experts::expert_by_id;
 use super::triage::{TriageReview, TriageVerdictPrimary};
 use serde::{Deserialize, Serialize};
@@ -32,7 +30,6 @@ pub enum FlowTaskStatus {
     Skipped,
 }
 
-/// One retained, model-specific step in the captured flow plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowTaskProgress {
     /// Stable logical ID. Background IDs are kept separately because they are
@@ -89,13 +86,10 @@ pub struct ReviewFlow {
     /// Professor triage routes through the ordinary Quick general review and
     /// keeps the older tutorial follow-up suggestion available to the UI.
     pub professor_follow_up_suggested: bool,
-    /// Providers whose finder tasks completed successfully.
     pub successful_finder_providers: Vec<String>,
-    /// Provider that completed arbitration for a successful verification.
     pub successful_arbiter_provider: Option<String>,
     /// Sorted unique providers used by a successful verification.
     pub providers_used: Vec<String>,
-    /// Captured, retained work plan and per-task progress for UI projection.
     pub tasks: Vec<FlowTaskProgress>,
     pub state: FlowState,
     successful_finders: HashSet<String>,
@@ -118,8 +112,6 @@ pub enum FlowEvent {
     },
     Confirmed,
     Declined,
-    /// The user turned a pending Deep plan into a Standard one: the same
-    /// lenses run as ordinary finders, without triaging again.
     StandardChosen,
     DeepStarted {
         run_id: String,
@@ -285,7 +277,6 @@ fn take_pending(pending: &mut Vec<String>, lens: &str) -> bool {
     }
 }
 
-/// Map a triage verdict to a stable, deduplicated review plan.
 pub fn plan_for_triage(triage: &TriageReview) -> Option<(FlowDepth, Vec<String>)> {
     let flagged = triage.sensitive.is_flagged();
     let (depth, needs_experts) = match triage.verdict.primary {

@@ -12,9 +12,7 @@
     comments?: readonly GhCommentSummary[];
     owner?: string;
     repo?: string;
-    /** The PR on screen, so a link back to it is not listed. */
     number?: number;
-    /** Override what a row's button does; the defaults reach the app's own flows. */
     onAction?: (action: PrLinkAction, link: PrLink, e: MouseEvent) => void;
   }
 

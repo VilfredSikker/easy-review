@@ -19,8 +19,6 @@ use super::tests::{
 use super::threads_tests::{active_key, args, both_on, er_dir, settle_replies, state, step};
 use crate::ui::highlight::Highlighter;
 
-/// A foundation pillar with `f000` and its related test `f001`, a second
-/// pillar naming `f002` and `f000` again, and `f003` named by none.
 fn write_tour(dir: &str, hash: &str) {
     let dir = Path::new(dir);
     std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
@@ -39,7 +37,6 @@ fn write_tour(dir: &str, hash: &str) {
     );
 }
 
-/// Seeds the tour in the bucket, and waits for the reload tick.
 fn seed_tour(shell: &mut Shell) {
     let before = shell
         .active_content()
@@ -48,7 +45,6 @@ fn seed_tour(shell: &mut Shell) {
     wait_for_tour(shell);
 }
 
-/// Ticks the reload until the AI section shows a tour.
 fn wait_for_tour(shell: &mut Shell) {
     let shown = |shell: &Shell| {
         shell
@@ -66,8 +62,6 @@ fn wait_for_tour(shell: &mut Shell) {
     super::tests::let_the_reload_notice_go(shell);
 }
 
-/// A shell with the tour seeded, on a line of the diff and then in Tour
-/// mode, the frames checked.
 fn in_tour(flag_repo: &tempfile::TempDir, storage: &Path, hl: &mut Highlighter) -> Shell {
     let mut shell = both_on(flag_repo, storage);
     seed_tour(&mut shell);
@@ -96,9 +90,6 @@ fn assert_same_marks(shell: &Shell, expected: &[&str]) {
     assert_eq!(paths, expected);
 }
 
-/// The Tour key shows the builder's pillars, the related test nested and
-/// the unnamed file under "Other changes", and the pillar, file, line and
-/// scroll keys move as their parity goldens hold.
 #[test]
 fn the_tour_draws_and_moves_like_the_app() {
     let _golden = super::parity::guard();
@@ -131,8 +122,6 @@ fn the_tour_draws_and_moves_like_the_app() {
     });
 }
 
-/// The tour's horizontal scroll keys and its page keys match their parity
-/// goldens.
 #[test]
 fn the_tour_scroll_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -157,8 +146,6 @@ fn the_tour_scroll_keys_draw_like_the_app() {
     });
 }
 
-/// Space toggles the tour's selected file and `n` moves on: the marks saved
-/// match.
 #[test]
 fn the_tour_toggle_marks_like_the_app() {
     let _golden = super::parity::guard();
@@ -174,8 +161,6 @@ fn the_tour_toggle_marks_like_the_app() {
     });
 }
 
-/// `b` reviews every file of the pillar, its related test included, and
-/// says so.
 #[test]
 fn a_pillar_review_marks_like_the_app() {
     let _golden = super::parity::guard();
@@ -193,7 +178,6 @@ fn a_pillar_review_marks_like_the_app() {
     });
 }
 
-/// Twenty frames with nothing new build the tour's rows no more.
 #[test]
 fn frames_with_nothing_new_build_the_tour_once() {
     let _golden = super::parity::guard();

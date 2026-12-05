@@ -18,8 +18,6 @@ pub(crate) const IMPORTED_MARKER: &str = ".legacy-projects-imported";
 /// once per process instead of on every load.
 static FAILED_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// The config directory the pre-1.0 build kept projects under, when overridden
-/// for this thread (tests) or by the environment.
 fn config_dir_override() -> Option<String> {
     #[cfg(any(test, feature = "test-support"))]
     {
@@ -31,7 +29,6 @@ fn config_dir_override() -> Option<String> {
     }
 }
 
-/// The pre-1.0 project list: `<config_dir>/er/projects.json`.
 fn legacy_projects_path() -> Option<PathBuf> {
     if let Some(dir) = config_dir_override().filter(|dir| !dir.is_empty()) {
         return Some(PathBuf::from(dir).join("er").join("projects.json"));
@@ -49,7 +46,6 @@ fn legacy_projects_path() -> Option<PathBuf> {
     }
 }
 
-/// Remember a failed read or parse so the warning appears once.
 fn remember_failure(path: &Path) {
     if let Ok(mut failed) = FAILED_PATH.lock() {
         *failed = Some(path.to_path_buf());

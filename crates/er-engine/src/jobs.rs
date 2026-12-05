@@ -17,7 +17,6 @@ use er_agent::agent_timing::AgentRunTimer;
 use er_agent::job::{JobError, JobOutput, JobRun, JobRunner, JobSpec};
 pub use er_agent::job::{JobProgress, RetryPolicy};
 
-/// How many agent slots the process's one pool has handed out now.
 pub fn active_agent_slots() -> usize {
     er_agent::agent_slots::active_count()
 }
@@ -57,7 +56,6 @@ impl JobLimits {
     }
 }
 
-/// One job, with everything the host owns about it.
 #[derive(Clone, Debug)]
 pub struct JobSubmission {
     pub spec: JobSpec,
@@ -66,13 +64,11 @@ pub struct JobSubmission {
     /// watches its flag while queued for a slot and while running.
     pub handle: Arc<AgentRunHandle>,
     pub progress: Option<SyncSender<JobProgress>>,
-    /// The timing line's label.
     pub label: String,
 }
 
 pub type JobResult = Result<JobOutput, JobError>;
 
-/// What `submit` hands back: the job's id and where its result arrives.
 pub struct JobTicket {
     pub id: JobId,
     result: Receiver<JobResult>,
@@ -95,15 +91,12 @@ impl JobTicket {
     }
 }
 
-/// Where agent jobs go.
 pub trait JobSink: Send + Sync {
     /// Submit one job. A sink may run it before returning; the caller learns
     /// the outcome from the ticket either way.
     fn submit(&self, job: JobSubmission) -> JobTicket;
 }
 
-/// Runs one job on the calling thread through the shared runner, recording its
-/// timing line. Every sink ends here.
 pub fn run_job(job: JobSubmission) -> JobResult {
     let JobSubmission {
         spec,

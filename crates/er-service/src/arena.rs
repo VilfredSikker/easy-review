@@ -27,7 +27,6 @@ fn failed(context: &str, error: impl std::fmt::Display) -> WorkspaceError {
     WorkspaceError::Failed(format!("{context}: {error:#}"))
 }
 
-/// The arena's diff: the tab's diff in the run's scope, narrowed to `files`.
 fn raw_diff(
     ports: &Ports,
     arena: &ArenaContext,
@@ -86,7 +85,6 @@ fn bucket_for(
     arena::bucket_for_run(controls, &arena.buckets, &arena.tab.er_dir, run_id)
 }
 
-/// One run's plan, as [`estimate`] prices it.
 pub struct Estimate<'a> {
     pub scope: ArenaScope,
     pub files: Option<&'a [String]>,
@@ -114,8 +112,6 @@ pub fn estimate(
     .map_err(|error| failed("estimate the run", error))
 }
 
-/// What a batch would cost, one run per agent group, as [`estimate`] reads
-/// the diff.
 pub fn estimate_batch(
     ports: &Ports,
     arena: &ArenaContext,
@@ -138,7 +134,6 @@ pub fn estimate_batch(
     })
 }
 
-/// A run is flow-owned when its record says so, whichever host started it.
 pub(crate) fn is_flow_run(run: &er_core::arena::model::ArenaRun) -> bool {
     run.config.run_kind == ArenaRunKind::ReviewFlow
 }
@@ -169,8 +164,6 @@ pub fn read_runs(arena: &ArenaContext) -> Result<Vec<ArenaRunSummary>, Workspace
         .map_err(|error| failed("list the runs", error))
 }
 
-/// A live run's progress from the published view; empty for a run this actor
-/// is not running.
 pub fn read_progress(view: &WorkspaceView, run_id: &str) -> ArenaProgressState {
     view.arena_run(run_id)
         .map(|run| run.progress.clone())
@@ -298,7 +291,6 @@ pub(crate) fn run(
     }
 }
 
-/// Dedupe the tab's expert findings and rule on them with one arbiter job.
 fn validate_findings(
     deps: &WorkspaceDeps,
     controls: &ArenaRunControls,

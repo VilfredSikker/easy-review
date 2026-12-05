@@ -10,36 +10,29 @@ use er_service::{Command, ReviewEvent, TabContent, TabContext};
 use crate::input::keys::{Edit, OverlayAction};
 use crate::screen::view::HubItem;
 
-/// What a hub row does when chosen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Pick {
     Header,
-    /// Asks to remove the comment with this node id.
     Remove(String),
     Decision,
     Summary,
     Submit,
 }
 
-/// One tab's review hub, open while the overlay or its summary input shows.
 pub struct ReviewHub {
     pub key: TabKey,
     pub workspace: String,
-    /// The bucket the tab's PR comments live in, which names its PR.
     comments_dir: String,
     review: Option<PendingReview>,
     event: ReviewEvent,
     pub summary: String,
-    /// The summary as it was before the input opened, for Esc.
     summary_before: String,
     pub rows: Vec<HubItem>,
     picks: Vec<Pick>,
     pub selected: usize,
-    /// The comment the remove prompt asks about.
     pub removing: Option<String>,
 }
 
-/// What a key on the hub asks the loop to do.
 pub enum HubStep {
     Stay,
     Close,
@@ -69,7 +62,6 @@ fn first_line(text: &str, max: usize) -> String {
 }
 
 impl ReviewHub {
-    /// The hub on `content`'s tab, before its first read lands.
     pub fn open(key: TabKey, workspace: &str, content: &TabContent) -> Self {
         let mut hub = Self {
             key,
@@ -92,15 +84,11 @@ impl ReviewHub {
         self.review.is_some()
     }
 
-    /// A read-back landed: the list is GitHub's, the selection stays on its
-    /// row where it can.
     pub fn load(&mut self, review: PendingReview) {
         self.review = Some(review);
         self.build();
     }
 
-    /// Whether `context`'s change is this hub's PR: the same workspace and
-    /// the same comments bucket.
     pub fn watches(&self, context: &TabContext) -> bool {
         context.workspace_key() == self.workspace && context.comments_dir == self.comments_dir
     }
@@ -153,7 +141,6 @@ impl ReviewHub {
         }
     }
 
-    /// Moves the selection past the headers, staying put at either end.
     fn step(&mut self, forward: bool) {
         let mut at = self.selected;
         loop {
@@ -169,7 +156,6 @@ impl ReviewHub {
         }
     }
 
-    /// Runs one key on the hub.
     pub fn act(&mut self, action: OverlayAction) -> HubStep {
         match action {
             OverlayAction::Next => self.step(true),
@@ -200,8 +186,6 @@ impl ReviewHub {
         HubStep::Stay
     }
 
-    /// Runs one key in the summary input; answers whether it closed. Esc
-    /// puts the summary back as it was.
     pub fn summary_key(&mut self, edit: Edit) -> bool {
         match edit {
             Edit::Insert(c) => self.summary.push(c),

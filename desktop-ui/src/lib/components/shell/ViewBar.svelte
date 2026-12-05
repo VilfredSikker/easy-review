@@ -25,8 +25,6 @@
   import ReviewSubmitPopover from "./ReviewSubmitPopover.svelte";
   import { diffSync } from "./diffSync.svelte";
 
-  /** The row under the top bar: which review page is open, where the diff
-   *  comes from, how it is drawn, the panel toggles, and Review. */
   const snapshot = $derived(pageView.current);
   const activeTab = $derived(tabsResource.activeTab ?? undefined);
 

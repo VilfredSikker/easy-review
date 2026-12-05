@@ -120,7 +120,6 @@ impl Artifact for WorkflowRecord {
 }
 
 impl WorkflowRecord {
-    /// A new record whose stages mirror the flow's planned task rows.
     pub fn new(
         kind: Option<WorkflowKind>,
         diff_hash: &str,
@@ -144,14 +143,12 @@ impl WorkflowRecord {
         self.stages.iter().find(|stage| stage.id == id)
     }
 
-    /// Whether any stage was still running when the record was last written.
     pub fn has_running_stage(&self) -> bool {
         self.stages
             .iter()
             .any(|stage| stage.status == StageStatus::Running)
     }
 
-    /// Whether a load should offer to re-run unfinished stages.
     pub fn offers_rerun(&self) -> bool {
         self.outcome != Some(WorkflowOutcome::Cancelled)
             && self
@@ -180,7 +177,6 @@ impl WorkflowRecord {
         }
     }
 
-    /// The stages a re-run must produce again, in plan order.
     pub fn plan_resume(&self, current_diff_hash: &str) -> ResumePlan {
         if self.diff_hash != current_diff_hash {
             return ResumePlan {
@@ -226,14 +222,10 @@ impl WorkflowRecord {
     }
 }
 
-/// What a re-run of a workflow needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResumePlan {
-    /// The diff generation changed, so nothing can be reused.
     pub restart: bool,
-    /// Stages the re-run produces again, in plan order.
     pub rerun: Vec<StageRecord>,
-    /// Stages whose output is reused.
     pub kept: Vec<StageRecord>,
 }
 
@@ -242,7 +234,6 @@ impl ResumePlan {
         self.rerun.iter().map(|stage| stage.id.as_str()).collect()
     }
 
-    /// Lenses whose finding stage must run again (`finding:<lens>` rows).
     pub fn lenses(&self) -> Vec<String> {
         self.rerun
             .iter()
@@ -324,7 +315,6 @@ pub fn load(store: &ArtifactStore, scope: &Scope) -> anyhow::Result<Option<Workf
     }
 }
 
-/// Write a new record, replacing the bucket's previous one.
 pub fn save(store: &ArtifactStore, scope: &Scope, record: &WorkflowRecord) -> anyhow::Result<()> {
     let key = ArtifactKey::<WorkflowRecord>::new(scope.clone(), ())?;
     store.write_durable(&key, record)?;
@@ -368,7 +358,6 @@ pub fn update(
     }
 }
 
-/// Try to take the bucket's workflow lease without waiting.
 pub fn try_lease(
     store: &ArtifactStore,
     scope: &Scope,
@@ -465,8 +454,6 @@ pub fn begin_arena_run(
     }
 }
 
-/// Close one run's stages, panel then arbiter; when every stage is terminal,
-/// set the record's outcome and clear the holder.
 pub fn end_arena_run(
     store: &ArtifactStore,
     workflow: &ArenaWorkflow,
@@ -617,7 +604,6 @@ mod tests {
         assert_eq!(rows[1].status, StageStatus::Pending);
         assert_eq!(rows[1].output, "arena:run-1");
 
-        // Every in-memory status maps to exactly one durable status.
         let mapped = [
             (FlowTaskStatus::Waiting, StageStatus::Pending),
             (FlowTaskStatus::Queued, StageStatus::Running),

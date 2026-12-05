@@ -158,7 +158,6 @@ impl Artifact for InboxFile {
     type Slot = ();
 }
 
-/// Register this record's kind beside the engine's kinds.
 pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
     registry.register::<InboxFile>()
 }
@@ -229,7 +228,6 @@ impl InboxState {
         self.items.retain(|i| i.read_at_ms.is_none());
     }
 
-    /// Drop named items that are already read. Unread items stay even if listed.
     pub fn clear_read_items(&mut self, ids: &[String]) {
         if ids.is_empty() {
             return;
@@ -288,7 +286,6 @@ pub struct PrTransitionCtx<'a> {
     pub repo_root: Option<String>,
 }
 
-/// GitHub notification fields the inbox mapper needs.
 #[derive(Debug, Clone)]
 pub struct InboxNotification {
     pub id: String,

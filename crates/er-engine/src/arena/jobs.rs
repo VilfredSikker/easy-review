@@ -25,16 +25,13 @@ use std::time::Duration;
 const RETRIES: u32 = 2;
 const RETRY_STEP: Duration = Duration::from_millis(500);
 
-/// How often the cancel bridge checks the run flag.
 const CANCEL_POLL: Duration = Duration::from_millis(20);
 
-/// Why one reviewer's job did not produce a value.
 pub(super) enum JobFailure {
     Cancelled,
     Failed(String),
 }
 
-/// Build the job one reviewer or the arbiter runs.
 pub(crate) fn arena_job(
     config: &ErConfig,
     provider_id: &str,
@@ -80,8 +77,6 @@ pub(super) fn arena_limits(config: &ErConfig) -> JobLimits {
     }
 }
 
-/// Run one arena job through the host's sink, honouring the run's cancel flag
-/// and returning the JSON the round's schema validates.
 pub(super) fn run_arena_job(
     jobs: &dyn JobSink,
     limits: JobLimits,
@@ -118,7 +113,6 @@ pub(super) fn run_arena_job(
     }
 }
 
-/// Kills every job registered with it when the run's cancel flag turns on.
 #[derive(Clone)]
 pub(super) struct CancelBridge(Arc<BridgeInner>);
 

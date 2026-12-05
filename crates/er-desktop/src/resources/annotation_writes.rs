@@ -19,7 +19,6 @@ use crate::state::DesktopState;
 
 const DOCUMENT_CHANGED: &str = "The document changed before the comment was saved";
 
-/// Applies `command` when it is an annotation write.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let service = |build: Box<dyn FnOnce(er_service::TabContext) -> er_service::Command>| {
         Box::new(move |content: &TabContent| Ok(build(content.context.clone())))
@@ -338,9 +337,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     Routed::Applied(write(desktop, tab, Some(&view), build).map(|(ack, _)| ack))
 }
 
-/// Resolves `wire` in the registry and sends the write to that tab, then
-/// answers `annotations(tab)` at the version the write published, and the id
-/// of what it created.
 fn write(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -363,7 +359,6 @@ fn write(
     Ok((ack, key))
 }
 
-/// The id of the row a create wrote; none for an edit.
 fn created(reply: Reply) -> Option<String> {
     match reply {
         Reply::AnnotationWritten { id }
@@ -512,7 +507,6 @@ fn refused(message: String) -> ErError {
     }
 }
 
-/// Remove all question/github threads linked to a finding (`finding_ref`), keeping the finding.
 fn finding_linked_thread_ids(
     ai: &er_service::front_end::ai::AiState,
     finding_id: &str,

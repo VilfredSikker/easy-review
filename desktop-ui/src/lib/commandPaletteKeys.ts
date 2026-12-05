@@ -1,4 +1,3 @@
-/** True when the command palette search field is the keydown target. */
 export function isPaletteSearchFocused(target: EventTarget | null): boolean {
   if (!target || typeof target !== "object") return false;
   const dataset = (target as { dataset?: { paletteSearch?: string } }).dataset;

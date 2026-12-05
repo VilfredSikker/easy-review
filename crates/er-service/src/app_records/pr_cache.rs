@@ -33,12 +33,10 @@ impl Artifact for PersistedPrCacheFile {
     type Slot = ();
 }
 
-/// Register this record's kind beside the engine's kinds.
 pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
     registry.register::<PersistedPrCacheFile>()
 }
 
-/// PRs per repo, and when each repo's list was last fetched.
 pub type PersistedPrCache = (HashMap<String, Vec<PrInfo>>, HashMap<String, u64>);
 
 pub fn load_persisted_pr_cache() -> Result<Option<PersistedPrCache>> {
@@ -126,8 +124,6 @@ pub(crate) fn patch_pr_head_oid(
     true
 }
 
-/// Puts one PR fetched on its own into its remote's list, replacing the
-/// cached row with its number, and persists.
 pub(crate) fn cache_pr(
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
@@ -147,7 +143,6 @@ pub(crate) fn cache_pr(
     save_persisted_pr_cache(cache, fetched_at);
 }
 
-/// Drops every cached remote whose slug is `remote`'s, and persists.
 pub(crate) fn forget_remote(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAtMap, remote: &str) {
     let target = projects::normalize_remote_slug(remote);
     if let Ok(mut cache) = cache.lock() {
@@ -159,8 +154,6 @@ pub(crate) fn forget_remote(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAtMap
     save_persisted_pr_cache(cache, fetched_at);
 }
 
-/// Whether the startup full PR sweep should run (any configured remote missing
-/// or older than [`PR_CACHE_STARTUP_MAX_AGE_MS`]).
 pub fn startup_full_refresh_due(fetched_at: &PrCacheFetchedAtMap) -> bool {
     let file = projects::load();
     let remotes = refreshable_remotes(&file);
@@ -177,7 +170,6 @@ pub fn startup_full_refresh_due(fetched_at: &PrCacheFetchedAtMap) -> bool {
         })
 }
 
-/// Return the remote slug for the currently-active project, if any.
 pub fn active_project_remote() -> Option<String> {
     let file = projects::load();
     let active_id = file.active_id.as_ref()?;
@@ -383,7 +375,6 @@ fn closed_fetch_needed(
         .any(|p| !open.iter().any(|o| o.number == p.number))
 }
 
-/// The closed entries from the previous cache, minus any PR that is open again.
 fn cached_closed(previous: Vec<PrInfo>, open: &[PrInfo]) -> Vec<PrInfo> {
     previous
         .into_iter()
@@ -513,7 +504,6 @@ fn parse_pr_list(stdout: &[u8]) -> Option<Vec<PrInfo>> {
     )
 }
 
-/// One PR of `remote`, fetched on its own.
 pub(crate) fn fetch_single_pr_for_remote(
     github: &dyn er_github::GitHub,
     remote: &str,
@@ -699,8 +689,6 @@ mod tests {
         );
     }
 
-    /// A `gh` call that panics fails its remote, as one that errors does;
-    /// the panic never reaches the refresh's join.
     #[test]
     fn a_gh_call_that_panics_answers_none() {
         assert_eq!(gh_call(|| Ok(b"[]".to_vec())), Some(b"[]".to_vec()));
@@ -720,8 +708,6 @@ mod tests {
 
     #[test]
     fn merge_keeps_old_open_prs_next_to_recent_closed_ones() {
-        // #1506 is far older than every closed PR, which is exactly the
-        // stack layer a single newest-100 window used to drop.
         let open = vec![make_pr(1506, "stack-bottom"), make_pr(1512, "stack-top")];
         let closed = vec![
             with_state(make_pr(1609, "merged"), "MERGED", "2026-09-30T08:00:00Z"),
@@ -781,7 +767,6 @@ mod tests {
             closed_fetch_needed(&previous, &open, Some(0), now + CLOSED_PR_MAX_AGE_MS),
             "a stale closed list is re-fetched"
         );
-        // #1 merged: it left the open list, so its new state is needed now.
         assert!(closed_fetch_needed(
             &previous,
             &[make_pr(2, "new")],
@@ -844,12 +829,9 @@ mod tests {
         let results = vec![("org/repo".to_string(), None)];
         merge_pr_results(&mut cache, results);
 
-        // stale data survives
         assert_eq!(cache["org/repo"].len(), 1);
         assert_eq!(cache["org/repo"][0].number, 10);
     }
-
-    // ── patch_pr_head_oid (30s probe writer) ──
 
     fn pr_cache_with(pr: PrInfo) -> PrCacheMap {
         Arc::new(Mutex::new(HashMap::from([(
@@ -896,7 +878,6 @@ mod tests {
 
     #[test]
     fn patch_pr_head_oid_noop_when_pr_missing() {
-        // Cache knows the remote but a different PR number.
         let cache = pr_cache_with(make_pr(99, "other"));
 
         let changed = patch_pr_head_oid(&cache, "org/repo", 42, "newsha");
@@ -925,8 +906,8 @@ mod tests {
         cache.insert("org/b".to_string(), vec![make_pr(2, "b")]);
 
         let results = vec![
-            ("org/a".to_string(), Some(vec![make_pr(3, "a-new")])), // success
-            ("org/b".to_string(), None),                            // failure
+            ("org/a".to_string(), Some(vec![make_pr(3, "a-new")])),
+            ("org/b".to_string(), None),
         ];
         merge_pr_results(&mut cache, results);
 

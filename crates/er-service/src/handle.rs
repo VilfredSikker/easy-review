@@ -21,14 +21,10 @@ use crate::workspace::WorkspaceView;
 /// hanging a UI command forever.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Why a command did not produce a reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkspaceError {
-    /// The actor thread is gone (panicked or shut down).
     Disconnected,
-    /// No reply within the caller's deadline.
     Timeout(Duration),
-    /// The effect failed; the message is the port's error.
     Failed(String),
     /// A GitHub call failed. The variant is the port's own classification
     /// (ADR 0055), so a caller matches it instead of reading text.
@@ -100,7 +96,6 @@ impl Effected {
     }
 }
 
-/// The actor's inbox.
 pub(crate) enum ActorMsg {
     Command {
         command: Command,
@@ -112,7 +107,6 @@ pub(crate) enum ActorMsg {
         key: TabKey,
         message: String,
     },
-    /// An off-actor effect finished; the actor applies it and answers.
     EffectDone {
         result: Result<Effected, WorkspaceError>,
         reply: ReplySender,
@@ -127,28 +121,20 @@ pub(crate) enum ActorMsg {
         job: JobId,
         line: JobProgress,
     },
-    /// A job's effect returned; the actor drops its stop handle and tells
-    /// subscribers.
     JobFinished {
         job: JobId,
         outcome: JobOutcome,
     },
-    /// A live arena run wrote progress; readers refresh.
     ArenaChanged,
-    /// A flow call finished; the actor publishes what it changed.
     FlowsChanged(crate::flows::FlowsUpdate),
-    /// A sidecar reload read the disk; the actor applies what moved.
     Reloaded(Box<crate::sidecar_reload::Reloaded>),
-    /// A flow stage finished; the flows advance.
     FlowTick,
     /// A task on the app's task host moved. A flow whose release waited on
     /// it can now let its lease go.
     TasksChanged,
-    /// A working-tree write ran, or its reload finished.
     Worktree(Box<crate::worktree::Step>),
 }
 
-/// A handle to one workspace actor.
 #[derive(Clone)]
 pub struct WorkspaceHandle {
     pub(crate) tx: Sender<ActorMsg>,
@@ -157,20 +143,16 @@ pub struct WorkspaceHandle {
 }
 
 impl WorkspaceHandle {
-    /// Sends a command and returns the reply channel immediately.
     pub fn send(&self, command: Command) -> Receiver<Result<Reply, WorkspaceError>> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.send_to(command, reply_tx);
         reply_rx
     }
 
-    /// Sends a command whose reply lands on `reply`.
     pub(crate) fn send_to(&self, command: Command, reply: Sender<Result<Reply, WorkspaceError>>) {
         let _ = self.tx.send(ActorMsg::Command { command, reply });
     }
 
-    /// Sends a command and waits up to [`REPLY_TIMEOUT`]. Callers that own a
-    /// tighter deadline use [`Self::send_and_wait_with`].
     pub fn send_and_wait(&self, command: Command) -> Result<Reply, WorkspaceError> {
         self.send_and_wait_with(command, REPLY_TIMEOUT)
     }

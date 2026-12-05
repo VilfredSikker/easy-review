@@ -105,7 +105,6 @@ impl Artifact for ProjectsFile {
     type Slot = ();
 }
 
-/// One entry in a project's `saved_prs` array (Desktop Saved sidebar).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PinnedPr {
     pub number: u64,
@@ -354,7 +353,6 @@ fn unique_remote_project_id(file: &ProjectsFile, remote: &str) -> String {
     unique_id
 }
 
-/// Find or create a Desktop project for `owner/repo`. Returns `(project_id, project_name)`.
 pub fn ensure_project_for_remote(owner: &str, repo: &str) -> Result<(String, String)> {
     let remote = valid_remote_slug(&format!("{owner}/{repo}"))
         .with_context(|| format!("invalid GitHub remote slug: {owner}/{repo}"))?;
@@ -378,7 +376,6 @@ pub fn ensure_project_for_remote(owner: &str, repo: &str) -> Result<(String, Str
     found.context("project was not created")
 }
 
-/// Resolve a project id for pinning: explicit id, else match by remote, else create.
 pub fn resolve_project_for_pin(
     project_id: Option<&str>,
     owner: &str,
@@ -435,7 +432,6 @@ pub fn pin_pr(project_id: &str, number: u64, title: &str) -> Result<PinnedPr> {
     Ok(entry)
 }
 
-/// Remove a PR from the project's `saved_prs`. Returns whether an entry was removed.
 pub fn unpin_pr(project_id: &str, number: u64) -> Result<bool> {
     let mut removed = false;
     update(|file| {
@@ -522,7 +518,6 @@ mod tests {
             assert_eq!(list.len(), 1);
             assert_eq!(list[0].number, 42);
 
-            // Upsert moves to front and updates title.
             pin_pr(&id, 7, "Other").unwrap();
             pin_pr(&id, 42, "Fix thing v2").unwrap();
             let list = list_pinned(&id).unwrap();
@@ -749,8 +744,6 @@ mod tests {
             assert!(review_ignore_globs_for_repo("", None).is_empty());
         });
     }
-
-    // ── the one-time pre-1.0 import (D15) ──
 
     fn with_legacy_env<F: FnOnce(&std::path::Path, &std::path::Path)>(f: F) {
         let store = tempfile::tempdir().unwrap();

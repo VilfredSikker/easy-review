@@ -64,23 +64,14 @@ use crate::input::keys::{
 };
 use crate::ui::highlight::Highlighter;
 
-/// How long a frame waits for a key before the loop runs its duties.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
-/// How long a status-line message stays up.
 const NOTIFICATION_DWELL: Duration = Duration::from_secs(3);
-/// How long a message worth a longer read stays up.
 const NOTIFICATION_DWELL_LONG: Duration = Duration::from_secs(5);
-/// How often each loaded tab's sidecars are read again, for writes made
-/// outside this process.
 const RELOAD_INTERVAL: Duration = Duration::from_secs(1);
-/// How long after the last key a tab's session is saved.
 const SESSION_SAVE_DELAY: Duration = Duration::from_secs(2);
 /// Resends of a reload refused as moved, as the service's worktree writes.
 const RELOAD_TRIES: u8 = 3;
 
-/// Opens the arguments' tabs on an in-process service and runs the loop
-/// until the user quits. `updates` answers a newer release's version once
-/// the update check finds one; the loop never waits for it.
 pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     let ports = er_service::front_end::Ports::cli();
     let start = startup::plan(args, &ports)?;
@@ -100,7 +91,6 @@ pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
-    // On exit: the error, then the line that reopens the tabs.
     if let Err(err) = result {
         eprintln!("Error: {err:?}");
     }
@@ -128,28 +118,23 @@ impl Landing {
     }
 }
 
-/// A held refusal: not yet drawn, or first drawn at.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hold {
     Unseen,
     DrawnAt(Instant),
 }
 
-/// The loop's state: the host, the view state, and the commands in flight.
 pub struct Shell {
     host: ServiceHost,
     events: Receiver<Event>,
     view: TuiView,
-    /// How each tab was opened, so a tab first shown later loads the same way.
     starts: HashMap<TabKey, StartTab>,
     pending: Vec<Pending>,
     settings: SettingsBridge,
     /// The stubs already sent to parse, per tab and diff revision, so a
     /// parse that fails is not sent again every tick.
     parses_sent: HashSet<(TabKey, u64, String)>,
-    /// Why a tab that has no content yet did not load.
     load_errors: HashMap<TabKey, String>,
-    /// What the start said about its flags, shown until a tab has content.
     start_notice: Option<String>,
     redraw: bool,
     notified_at: Option<Instant>,
@@ -160,74 +145,46 @@ pub struct Shell {
     /// long dwell once shown.
     holding: Option<Hold>,
     deferred: Option<(String, bool)>,
-    /// The sidecar reloads in flight, whose failures pair with their events.
     reloads: Vec<ReplyReceiver>,
     reloaded_at: Option<Instant>,
-    /// The tabs a key changed since their session was saved, and when the
-    /// save is due.
     unsaved: HashSet<TabKey>,
     save_due: Option<Instant>,
     reviewed: ReviewedCache,
     /// The watched files' reader, a worker thread that only reads.
     watched: Reader,
     watch: Watch,
-    /// The start's PR probe, the other one, until it answers; then its
-    /// answer, until the tab it probed has content.
     probe: Option<Probe>,
     probed: Option<(TabKey, BranchPrProbe)>,
     /// The GitHub port the PR probe and the browser open take, both off the
     /// loop; every other GitHub call is a service command.
     github: Arc<dyn er_service::front_end::github::GitHub>,
-    /// The PR the probe found for a working tab's branch, and that branch.
     branch_prs: HashMap<TabKey, (u64, String)>,
-    /// The tabs with a stack lookup on the way.
     stacks_reading: HashSet<TabKey>,
-    /// Each tab's worktrees, from the list its Open hub's last opening asked
-    /// for; none until that list lands.
     worktrees: HashMap<TabKey, Vec<er_service::front_end::git::Worktree>>,
-    /// The update check, until it answers.
     updates: Option<Receiver<String>>,
-    /// The clipboard and the editor.
     launch: Box<dyn Launch>,
-    /// What a test's copies and editor opens asked for.
     #[cfg(test)]
     pub recorder: handoff::Recorder,
-    /// The runs the host is planning.
     runs: Vec<RunReceiver>,
-    /// The bucket each tab that ran something showed, so a closed tab's log
-    /// goes.
     run_buckets: HashMap<TabKey, String>,
-    /// The terminal's width at the last draw, which the width keys hold
-    /// the diff's minimum against.
     terminal_width: u16,
-    /// The flow requests the host is building or the actor is running.
     flow_replies: Vec<(flows::Ask, ReplyReceiver)>,
-    /// The flow results being read, which open the results overlay.
     flow_reads: Vec<Receiver<Result<ReviewFlowResults, WorkspaceError>>>,
-    /// The buckets whose dead owners' flows were asked for.
     reconciled: HashSet<String>,
     pub should_quit: bool,
-    /// The refusal every reload gets in a test, and the reloads it refused.
     #[cfg(test)]
     pub refuse_reloads: Option<String>,
     #[cfg(test)]
     pub reload_sends: usize,
-    /// Every status-line message, in order, so a test sees one that a
-    /// later message replaced within the same tick.
     #[cfg(test)]
     pub told: Vec<String>,
-    /// The runs asked of the host in a test.
     #[cfg(test)]
     pub runs_started: usize,
-    /// The automatic context pick's threshold in a test, over the settings'.
     #[cfg(test)]
     pub auto_context: Option<usize>,
 }
 
 impl Shell {
-    /// Lists the start's tabs and loads the first. A flag with no service
-    /// route yet goes on the status line. `git` lists the watched files, and
-    /// `github` probes the first tab's branch and opens a PR in the browser.
     pub fn start(
         host: ServiceHost,
         events: Receiver<Event>,
@@ -239,7 +196,6 @@ impl Shell {
         let mut view = TuiView::default();
         view.settings = Some(host.settings().view());
         view.start_filter = keys.first().copied().zip(start.filter.clone());
-        // At start the first tab is probed unless a tab is a PR.
         let first = keys.first().copied().zip(start.tabs.first());
         let probe = first
             .filter(|_| start.tabs.iter().all(|t| t.tab.kind == TabKind::Working))
@@ -317,19 +273,16 @@ impl Shell {
         Ok(shell)
     }
 
-    /// Takes the update check's answer on a later tick.
     pub fn listen_for_update(&mut self, updates: Receiver<String>) {
         self.updates = Some(updates);
     }
 
-    /// Shows the first-launch notice, for longer.
     pub fn first_launch(&mut self, notice: Option<String>) {
         if let Some(notice) = notice {
             self.tell(notice, true);
         }
     }
 
-    /// The `er <args>` line that reopens the open tabs, when they need one.
     pub fn resume_hint(&self) -> Option<String> {
         let tabs = self.host.registry().tabs_view();
         let descriptors: Vec<_> = tabs
@@ -409,13 +362,11 @@ impl Shell {
         self.pending.len()
     }
 
-    /// The sidecar reloads whose replies have not landed.
     #[cfg(test)]
     pub fn reloads_in_flight(&self) -> usize {
         self.reloads.len()
     }
 
-    /// Takes the status-line message down.
     #[cfg(test)]
     pub fn clear_notification(&mut self) {
         self.view.notification = None;
@@ -428,7 +379,6 @@ impl Shell {
         self.runs.len()
     }
 
-    /// A write on `key` whose worker died before it answered.
     #[cfg(test)]
     pub fn lose_write(&mut self, key: TabKey, workspace: String, after: After) {
         let (_, replies) = std::sync::mpsc::channel();
@@ -441,13 +391,11 @@ impl Shell {
         });
     }
 
-    /// The active tab's content, once its load has published.
     #[cfg(test)]
     pub fn active_content(&self) -> Option<Arc<TabContent>> {
         self.active()?.2
     }
 
-    /// Whether a draw is due; asking clears it.
     pub fn take_redraw(&mut self) -> bool {
         std::mem::take(&mut self.redraw)
     }
@@ -472,7 +420,6 @@ impl Shell {
         }
     }
 
-    /// Shows the notice that waited behind a refusal.
     fn show_deferred(&mut self) {
         if let Some((message, long)) = self.deferred.take() {
             self.show(message);
@@ -500,8 +447,6 @@ impl Shell {
         self.redraw = true;
     }
 
-    /// Gives `key` an entry in each record kept per tab, as a probe, a PR
-    /// lookup, a stack read and a parse would.
     #[cfg(test)]
     pub fn hold_tab_records(&mut self, key: TabKey) {
         self.branch_prs.insert(key, (7, "feature".into()));
@@ -510,7 +455,6 @@ impl Shell {
         self.probed = Some((key, BranchPrProbe::Absent));
     }
 
-    /// The records per tab that still hold `key`.
     #[cfg(test)]
     pub fn tab_records_of(&self, key: TabKey) -> Vec<&'static str> {
         let held = [
@@ -531,20 +475,17 @@ impl Shell {
             .collect()
     }
 
-    /// Runs a failed reply through the same path a landed one takes.
     #[cfg(test)]
     pub fn land_failed_reply(&mut self, message: String) {
         self.failure(Side::Reply, message);
     }
 
-    /// Shows an actor's failure, once for its event and its reply together.
     fn failure(&mut self, side: Side, message: String) {
         if self.settings.admit_failure(side, &message) {
             self.refuse(message);
         }
     }
 
-    /// The automatic context pick's threshold; zero turns it off.
     fn auto_context(&self) -> usize {
         #[cfg(test)]
         if let Some(threshold) = self.auto_context {
@@ -554,12 +495,6 @@ impl Shell {
         view.config.display.auto_context_threshold
     }
 
-    /// The loop's duties, none of which waits: an event from an actor or the
-    /// registry asks for a draw, landed replies are applied, a selected stub
-    /// is sent to parse, the sidecars are read again each second, a session
-    /// is saved once its keys stop, and an old status-line message is
-    /// cleared. A message holds while the active tab loads, so its dwell runs
-    /// on frames that show the tab.
     pub fn tick(&mut self, now: Instant) {
         loop {
             match self.events.try_recv() {
@@ -632,7 +567,6 @@ impl Shell {
             self.settings.admit_message(&message);
             self.notify(message);
         }
-        // A reload that still fails says why for longer.
         if let Some(error) = still_failed {
             self.settings.admit_message(&error);
             self.tell(error, true);
@@ -669,8 +603,6 @@ impl Shell {
         }
     }
 
-    /// Asks the host to plan `request` on `key`'s tab. The reply lands on a
-    /// later tick; nothing here waits on it.
     fn start_run(&mut self, key: TabKey, request: RunRequest) {
         if let Some(content) = self
             .workspace_of(key)
@@ -678,7 +610,6 @@ impl Shell {
         {
             self.run_buckets.insert(key, content.context.er_dir.clone());
         }
-        // Said as asked; any later notice replaces it.
         if let Some(started) = ai_runs::started(&request) {
             self.notify(started);
         }
@@ -689,7 +620,6 @@ impl Shell {
         self.runs.push(self.host.run(key, request));
     }
 
-    /// A run the planner refused says why.
     fn drain_runs(&mut self) {
         let mut said = Vec::new();
         self.runs.retain(|replies| match replies.try_recv() {
@@ -709,7 +639,6 @@ impl Shell {
         }
     }
 
-    /// Asks the host for a Review row's request, or opens its overlay.
     fn flow_act(&mut self, key: TabKey, act: Act) {
         match act {
             Act::Progress(er_dir) => {
@@ -731,7 +660,6 @@ impl Shell {
         }
     }
 
-    /// The active tab's actor's flow on `er_dir`.
     fn live_flow(
         &self,
         er_dir: &str,
@@ -741,7 +669,6 @@ impl Shell {
         view.review_flow(er_dir).map(|live| live.flow.clone())
     }
 
-    /// The progress overlay follows the published flow.
     fn refresh_progress(&mut self) {
         let Some(Overlay::FlowProgress(progress)) = &self.view.overlay else {
             return;
@@ -753,7 +680,6 @@ impl Shell {
         }
     }
 
-    /// Says what each landed flow answer says, and opens the results read.
     fn drain_flows(&mut self) {
         let mut landed = Vec::new();
         self.flow_replies
@@ -820,9 +746,6 @@ impl Shell {
         }
     }
 
-    /// Asks the actor of every loaded tab to read its sidecars again. A
-    /// reload that read something publishes, and that event asks for the
-    /// draw; only a failed reply is looked at.
     fn reload_sidecars(&mut self) {
         let tabs = self.host.registry().tabs_view();
         for entry in &tabs.tabs {
@@ -836,7 +759,6 @@ impl Shell {
         }
     }
 
-    /// A reload that read an outside write on the active tab says so.
     fn drain_reloads(&mut self) {
         let mut failures = Vec::new();
         let mut refreshed = Vec::new();
@@ -867,8 +789,6 @@ impl Shell {
         }
     }
 
-    /// Saves the session of every tab a key changed. A failed save says so
-    /// on the status line.
     fn save_sessions(&mut self) {
         self.save_due = None;
         let tabs = self.host.registry().tabs_view();
@@ -890,7 +810,6 @@ impl Shell {
         }
     }
 
-    /// Saves the sessions before the loop ends, the active tab's included.
     fn quit(&mut self) {
         if let Some((key, _, Some(_))) = self.active() {
             self.unsaved.insert(key);
@@ -1156,7 +1075,6 @@ impl Shell {
         }
     }
 
-    /// The active tab's key, its workspace, and its content once loaded.
     fn active(&self) -> Option<(TabKey, String, Option<Arc<TabContent>>)> {
         let tabs = self.host.registry().tabs_view();
         let entry = tabs.active_entry()?;
@@ -1192,7 +1110,6 @@ impl Shell {
         };
         let before = self.view.tab(tab).map(|state| state.selected_file);
         self.execute(action, tab, &workspace, &content);
-        // A move to another file clears the selection.
         if let Some(state) = self.view.tab_mut_if_open(tab) {
             if Some(state.selected_file) != before {
                 state.selection_anchor = None;
@@ -1200,7 +1117,6 @@ impl Shell {
         }
     }
 
-    /// Runs `read` on this frame's screen for `key`'s tab.
     fn with_screen<R>(
         &mut self,
         key: TabKey,
@@ -1776,14 +1692,11 @@ impl Shell {
         }
     }
 
-    /// Whether `key`'s tab shows its watched files.
     fn watched_shown(&mut self, key: TabKey, content: &TabContent) -> bool {
         let config = self.host.settings().view().config.watched.clone();
         self.view.tab_mut(key, content).watched.is_shown(&config)
     }
 
-    /// Shows a filter or search key's message, and parses the file its snap
-    /// selected when that is a stub.
     fn filtered(&mut self, key: TabKey, workspace: &str, content: &TabContent, done: Done) {
         if let Some(notice) = done.notice {
             self.notify(notice);
@@ -1793,7 +1706,6 @@ impl Shell {
         }
     }
 
-    /// Sends a command for `key`'s tab; its reply lands on a later tick.
     fn post(&mut self, key: TabKey, workspace: &str, command: Command, after: After) {
         let kept = after.follows() || matches!(after, After::Context { .. });
         let retry = kept.then(|| (command.clone(), 0));
@@ -1807,7 +1719,6 @@ impl Shell {
         });
     }
 
-    /// Posts a command; a test may refuse every reload as moved here.
     fn send_reload(&mut self, workspace: &str, command: Command, after: After) -> ReplyReceiver {
         #[cfg(test)]
         if let Some(moved) = self
@@ -1824,8 +1735,6 @@ impl Shell {
         self.host.post(workspace, command)
     }
 
-    /// Runs a composer key on the tab's draft, and sends the write Submit
-    /// builds; the draft keeps its text until the reply lands.
     fn comment_key(
         &mut self,
         action: CommentAction,
@@ -1844,8 +1753,6 @@ impl Shell {
         }
     }
 
-    /// Runs an AI Summary key; Space sends the checklist toggle, and Enter
-    /// parses the file it selected when that is a stub.
     fn ai_summary_key(
         &mut self,
         action: AiSummaryAction,
@@ -1867,7 +1774,6 @@ impl Shell {
         }
     }
 
-    /// Runs what a thread key on the focused comment asks.
     fn focus(&mut self, focus: threads::Focus) {
         match focus {
             threads::Focus::Nothing | threads::Focus::Editor => {}
@@ -1879,8 +1785,6 @@ impl Shell {
         }
     }
 
-    /// A write landed on `key`'s tab: its draft clears, and the composer
-    /// closes if that tab is still the one composing.
     fn composed(&mut self, key: TabKey) {
         let active = self.active().map(|(active, ..)| active);
         let Some(message) = self.view.tab_mut_if_open(key).and_then(threads::landed) else {
@@ -1892,8 +1796,6 @@ impl Shell {
         self.notify(message);
     }
 
-    /// A GitHub post landed on `key`'s tab: its draft clears, and the
-    /// composer closes if that tab is still the one composing.
     fn posted(&mut self, key: TabKey) {
         let active = self.active().map(|(active, ..)| active);
         let Some(message) = self.view.tab_mut_if_open(key).and_then(github::landed) else {
@@ -1905,7 +1807,6 @@ impl Shell {
         self.notify(message.into());
     }
 
-    /// Opens the composer a GitHub start allowed, or says why it refused.
     fn compose(&mut self, started: Result<bool, String>) {
         match started {
             Ok(true) => self.view.input_mode = Mode::Comment,
@@ -1941,8 +1842,6 @@ impl Shell {
         self.notify(worded);
     }
 
-    /// The start's probe landed: once its tab has content, what it found
-    /// goes in the view, and a PR on another base says how to open it.
     fn sync_probe(&mut self) {
         if let Some(landed) = self.probe.as_ref().and_then(Probe::try_landed) {
             self.probe = None;
@@ -1991,8 +1890,6 @@ impl Shell {
         }
     }
 
-    /// Sends the selected file's reviewed toggle with the context of the
-    /// content this key was pressed on, and says what it did.
     fn toggle_reviewed(&mut self, key: TabKey, workspace: &str, content: &TabContent) {
         let state = self.view.tab_mut(key, content);
         let Some(file) = content.diff.files.get(state.selected_file) else {
@@ -2010,8 +1907,6 @@ impl Shell {
         self.notify(format!("{verb}: {}", file.path));
     }
 
-    /// A Tour key; Space and `b` send their reviewed write to the tab's
-    /// actor, and `b` says so at the press.
     fn tour_key(&mut self, action: TourAction, key: TabKey, workspace: &str, content: &TabContent) {
         let pillar = action == TourAction::ReviewPillar;
         let state = self.view.tab_mut(key, content);
@@ -2028,8 +1923,6 @@ impl Shell {
         }
     }
 
-    /// A mark landed under unreviewed-only: the selection moves off the file
-    /// the list now hides.
     fn advance(&mut self, key: TabKey, workspace: &str, position: usize) {
         let Some(content) = self.host.content(workspace, key) else {
             return;
@@ -2056,7 +1949,6 @@ impl Shell {
         }
     }
 
-    /// A commit landed: its input closes.
     fn committed(&mut self, key: TabKey) {
         if let Some(state) = self.view.tab_mut_if_open(key) {
             state.commit_input.clear();
@@ -2111,7 +2003,6 @@ impl Shell {
         }
     }
 
-    /// A refresh with auto-unmark; the selection stays on its file.
     fn refresh(&mut self, key: TabKey, workspace: &str, content: &TabContent, why: Refresh) {
         // A refresh leaves History alone: its notice, and no reload.
         if content.tab.mode == DiffMode::History {
@@ -2138,7 +2029,6 @@ impl Shell {
         self.post(key, workspace, command, After::Refreshed(why));
     }
 
-    /// A reload landed: the selection rule, and its notice.
     fn reloaded(&mut self, key: TabKey, workspace: &str, after: After, cleared: usize) {
         if matches!(after, After::Refreshed(Refresh::Watched { .. })) {
             self.watch.landed(key);
@@ -2168,7 +2058,6 @@ impl Shell {
         if matches!(after, After::Refreshed(_)) {
             state.watched.reread();
         }
-        // A switch to Hidden lists the watched files at once.
         if content.tab.mode == DiffMode::Hidden && matches!(after, After::ModeSwitched { .. }) {
             self.watched.rescan = true;
         }
@@ -2198,7 +2087,6 @@ impl Shell {
         }
     }
 
-    /// A History key; a commit move goes to the service.
     fn history_key(
         &mut self,
         action: HistoryAction,
@@ -2229,9 +2117,6 @@ impl Shell {
         });
     }
 
-    /// A commit load or page landed: a commit shown takes its press off the
-    /// queue, a tab moved meanwhile sends it again up to `RELOAD_TRIES`
-    /// times, any other refusal drops the rest, and the next press goes out.
     fn history_landed(
         &mut self,
         key: TabKey,
@@ -2270,7 +2155,6 @@ impl Shell {
         self.send_history(key, workspace, command);
     }
 
-    /// A reload was refused: its own waits let go, and a restore keeps its filter.
     fn reload_refused(&mut self, key: TabKey, after: After, error: &er_service::WorkspaceError) {
         if matches!(after, After::Refreshed(Refresh::Watched { .. })) {
             self.watch.landed(key);
@@ -2376,7 +2260,6 @@ impl Shell {
                 let failed = format!("Failed to open {} (#{})", pr.branch, pr.number);
                 self.open_pr(&pr.url, &failed);
             }
-            // The hub opens again on its loading row.
             OpenStep::RefreshStack => {
                 let reading = self.read_stack(key, workspace, content, true);
                 let known = self.worktrees.get(&key).map(Vec::len);
@@ -2386,8 +2269,6 @@ impl Shell {
         }
     }
 
-    /// Runs a key on the worktree picker or the folder browser; a pick opens
-    /// the folder as a tab, or selects the tab already on its root.
     fn folder_key(&mut self, action: OverlayAction) {
         let pick = match self.view.overlay.as_mut() {
             Some(Overlay::Worktrees(picker)) => picker.act(action),
@@ -2416,9 +2297,6 @@ impl Shell {
         }
     }
 
-    /// Posts `key`'s stack lookup unless one is on the way: on the Open hub's
-    /// first open while the PR section holds no stack, and on "Refresh
-    /// stack" (`again`). Answers whether a lookup is on the way.
     fn read_stack(
         &mut self,
         key: TabKey,
@@ -2454,8 +2332,6 @@ impl Shell {
         }
     }
 
-    /// Opens `url`'s PR as a tab, or selects the tab that holds it, with its
-    /// notices; a failure says `failed` and why.
     fn open_pr(&mut self, url: &str, failed: &str) {
         match open_pr::open(&self.host, url) {
             Ok(Opened::Selected(key)) => {
@@ -2473,9 +2349,6 @@ impl Shell {
         }
     }
 
-    /// A pull landed: the PR section is read again, and the notice waits for
-    /// that read. A working tab whose
-    /// branch PR the probe did not number says only what the pull did.
     fn refresh_pr(
         &mut self,
         key: TabKey,
@@ -2507,7 +2380,6 @@ impl Shell {
         self.post(key, workspace, command, after);
     }
 
-    /// The watcher follows the active tab and refreshes settled changes.
     fn sync_watch(&mut self, now: Instant) {
         let active = self.active();
         let shown = active
@@ -2557,8 +2429,6 @@ impl Shell {
         }
     }
 
-    /// Runs a key on the review hub. A remove asks first, the summary opens
-    /// its input, and a submit goes once.
     fn review_key(&mut self, action: OverlayAction) {
         let Some(hub) = self.view.review.as_mut() else {
             self.view.overlay = None;
@@ -2602,8 +2472,6 @@ impl Shell {
         self.post(key, &workspace, command, after);
     }
 
-    /// Another write changed the review the open hub shows: it reads again,
-    /// unless a read or a remove of its own is on the way.
     fn review_changed(&mut self, context: &er_service::TabContext) {
         let Some(hub) = self.view.review.as_ref().filter(|hub| hub.watches(context)) else {
             return;
@@ -2632,10 +2500,6 @@ impl Shell {
         }
     }
 
-    /// The active tab's watched files: landed reads are applied, the list is
-    /// read when due, and the selected file's snapshot diff when the
-    /// selection reached it or a write or rescan asked. A file with no
-    /// snapshot yet gets one through the service.
     fn sync_watched(&mut self, now: Instant) {
         while let Some(landed) = self.watched.try_landed() {
             self.redraw = true;
@@ -2677,7 +2541,6 @@ impl Shell {
             self.watched.forget_scans();
             state.watched.clear();
         }
-        // A switch to Hidden opens on its first watched file.
         let first = state.watched.selected.is_none() && !state.watched.files.is_empty();
         if tab.mode == DiffMode::Hidden && first {
             state.watched.selected = Some(0);
@@ -2697,8 +2560,6 @@ impl Shell {
         Some(entry.descriptor.workspace_key())
     }
 
-    /// Opens the config hub on the settings view, and asks the actor to
-    /// adopt a config file repaired since a failed load.
     fn open_config_hub(&mut self) {
         let settings = self.host.settings();
         self.settings.send(
@@ -2710,7 +2571,6 @@ impl Shell {
         self.view.overlay = Some(Overlay::ConfigHub(hub));
     }
 
-    /// Runs a key on the open overlay, against the latest settings view.
     fn overlay_key(&mut self, action: OverlayAction, key: TabKey, content: &TabContent) {
         let view = self.host.settings().view();
         let label = self.settings.ai_label(&view);
@@ -2824,7 +2684,6 @@ impl Shell {
         }
     }
 
-    /// Runs a key on the Copy hub or the export picker.
     fn copy_overlay_key(&mut self, action: OverlayAction, key: TabKey, content: &TabContent) {
         match self.view.overlay.as_mut() {
             Some(Overlay::Copy(hub)) => match hub.act(action) {
@@ -2855,15 +2714,12 @@ impl Shell {
         }
     }
 
-    /// Copies from `key`'s tab as it stands at the press.
     fn copy(&mut self, pick: copy::Pick, key: TabKey, content: &TabContent) {
         let state = self.view.tab_mut(key, content);
         let built = copy::build(pick, state, content);
         self.clipboard(built);
     }
 
-    /// Hands the text to the clipboard on the loop; a failure says so and the
-    /// loop goes on.
     fn clipboard(&mut self, built: er_service::front_end::copy_text::Built) {
         let message = match built {
             Ok(copied) => match self.launch.clipboard(&copied.text) {
@@ -2875,8 +2731,6 @@ impl Shell {
         self.notify(message);
     }
 
-    /// `e` with no comment of yours focused: the selected file opens in the
-    /// editor at the current hunk's first new line.
     fn edit_file(
         &mut self,
         content: &TabContent,
@@ -2898,9 +2752,6 @@ impl Shell {
         }
     }
 
-    /// Sends the active tab's selected file to parse when it is a stub: a
-    /// load, a reload or a tab switch can each leave one selected. Answers
-    /// whether the active tab has content.
     fn parse_selected_stub(&mut self) -> bool {
         let Some((key, workspace, Some(content))) = self.active() else {
             return false;
@@ -2912,8 +2763,6 @@ impl Shell {
         true
     }
 
-    /// A file the selection reached that is still a stub parses on the
-    /// service; the frame shows it once the parse publishes.
     fn parse_if_stub(&mut self, key: TabKey, workspace: &str, content: &TabContent, index: usize) {
         let Some(file) = content.diff.files.get(index) else {
             return;
@@ -2939,8 +2788,6 @@ impl Shell {
         });
     }
 
-    /// Selects the next or previous tab, wrapping, and loads it the first
-    /// time it is shown.
     fn step_tab(&mut self, forward: bool) {
         let tabs = self.host.registry().tabs_view();
         let count = tabs.tabs.len();
@@ -2969,9 +2816,6 @@ impl Shell {
         self.load_if_new(key);
     }
 
-    /// `x`: closes the active tab. The last tab stays; the tab that moves into
-    /// the closed one's place takes focus; the closed tab's content is dropped
-    /// on its actor.
     fn close_tab(&mut self, key: TabKey, workspace: &str) {
         let tabs = self.host.registry().tabs_view();
         if tabs.tabs.len() <= 1 {
@@ -3016,7 +2860,6 @@ impl Shell {
         self.notify(format!("Closed: {name}"));
     }
 
-    /// Loads `key`'s tab the first time it is shown.
     fn load_if_new(&mut self, key: TabKey) {
         let Some(workspace) = self.workspace_of(key) else {
             return;
@@ -3030,16 +2873,12 @@ impl Shell {
         }
     }
 
-    /// `key`'s name in the tab strip.
     fn label_of(&self, key: TabKey) -> String {
         let (names, _, keys) = self.tab_names();
         let at = keys.iter().position(|listed| *listed == key);
         at.and_then(|at| names.get(at).cloned()).unwrap_or_default()
     }
 
-    /// The tab strip's names, the active tab's place in it, and the keys.
-    /// A loaded tab is named by its content; one not loaded yet keeps the
-    /// registry's label until it is first shown.
     fn tab_names(&self) -> (Vec<String>, usize, Vec<TabKey>) {
         let tabs = self.host.registry().tabs_view();
         let rows = er_service::tabs_resource(&tabs);
@@ -3062,9 +2901,6 @@ impl Shell {
         (names, active, keys)
     }
 
-    /// Draws the active tab from its published content and its view state.
-    /// Until the content lands, the frame says why it is missing, then the
-    /// start's notice and the status line, each once.
     pub fn draw(&mut self, f: &mut ratatui::Frame, highlighter: &mut Highlighter) {
         self.terminal_width = f.area().width;
         if self.holding == Some(Hold::Unseen) {

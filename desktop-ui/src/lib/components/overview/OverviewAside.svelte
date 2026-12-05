@@ -24,7 +24,6 @@
   import OverviewSection from "./OverviewSection.svelte";
 
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
     snapshot?: PageView | null;
   }
 
@@ -59,7 +58,6 @@
     neutral: "bg-fg-3",
   };
 
-  // ── Branch & PR (the right panel's old Branch tab) ────────────────────────
   const identity = $derived(resolveContextIdentity(snap));
   const tabOwnsPr = $derived(activeRow?.pr_number != null);
   const isMerged = $derived(

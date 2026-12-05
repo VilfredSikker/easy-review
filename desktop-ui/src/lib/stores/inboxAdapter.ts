@@ -8,7 +8,6 @@ import type { ResourceStore } from "./resourceStore";
 
 export const INBOX_KEY: ResourceKey = { kind: "inbox" };
 
-/** One wire item in the shape the inbox helpers read. */
 export function inboxItemFromWire(item: InboxItem): InboxItemView {
   const target = item.target;
   return {
@@ -36,7 +35,6 @@ export function inboxItemFromWire(item: InboxItem): InboxItemView {
 interface InboxAdapterDeps {
   store: Pick<ResourceStore, "get" | "show" | "send" | "whenAt">;
   report: (command: string, e: ErError) => void;
-  /** Told how long a write took from the call until its `Ack`'s versions were held. */
   profile?: (command: string, ms: number) => void;
 }
 
@@ -61,12 +59,10 @@ export class InboxAdapter {
     return this.mapped.items;
   }
 
-  /** The unread items, as the server counts them. */
   get unreadCount(): number {
     return this.held()?.unreadCount ?? 0;
   }
 
-  /** When the PR sweep last ran; 0 before the first. */
   get lastRefreshMs(): number {
     return this.held()?.lastRefreshMs ?? 0;
   }
@@ -84,7 +80,6 @@ export class InboxAdapter {
     return this.write("refresh_notifications", { kind: "refresh_notifications" });
   }
 
-  /** Rejects with an `Error` carrying the reason when the system would not show one. */
   async testNotification(): Promise<void> {
     try {
       await this.deps.store.send({ kind: "test_native_notification" });
@@ -93,7 +88,6 @@ export class InboxAdapter {
     }
   }
 
-  /** Sends `command`; it resolves once each resource the `Ack` names is held at that version. */
   private async write(name: string, command: Command): Promise<void> {
     const started = performance.now();
     let ack;

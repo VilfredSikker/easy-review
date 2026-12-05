@@ -95,15 +95,13 @@ describe("diffContrast — behavior", () => {
   const graphite = themeByName("graphite");
 
   it("fixes the daylight comment-on-changed-add regression", () => {
-    // The reported case: one-light comment gray on the green changed-word box.
     const raw = "#A0A1A7";
-    expect(contrastRatio(raw, daylight.addChangedBg)).toBeLessThan(2); // was ~1.4:1
+    expect(contrastRatio(raw, daylight.addChangedBg)).toBeLessThan(2);
     const fixed = correctSyntaxColor(raw, daylight, "add", true)!;
     expect(contrastRatio(fixed, daylight.addChangedBg)).toBeGreaterThanOrEqual(MIN_DIFF_CONTRAST);
   });
 
   it("leaves already-legible colors untouched", () => {
-    // one-dark-pro type yellow already clears AA on graphite's add bg.
     const raw = "#e5c07b";
     expect(contrastRatio(raw, graphite.addBg)).toBeGreaterThanOrEqual(MIN_DIFF_CONTRAST);
     expect(correctSyntaxColor(raw, graphite, "add", false)).toBe(raw);
@@ -115,7 +113,6 @@ describe("diffContrast — behavior", () => {
   });
 
   it("preserves hue while darkening on light themes", () => {
-    // Function blue stays blue-dominant after darkening, not muddied to gray.
     const fixed = correctSyntaxColor("#4078F2", daylight, "add", true)!;
     const n = parseInt(fixed.slice(1), 16);
     const [r, g, b] = [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];

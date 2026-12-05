@@ -1,6 +1,5 @@
 import type { Ai, PageView } from "../pageTypes";
 
-/** Lays one store's fields over the view, after the stores before it. */
 export type ViewOverlay = (view: PageView) => PageView;
 
 const EMPTY_AI: Ai = {
@@ -34,7 +33,6 @@ const EMPTY_AI: Ai = {
   diagram_presets: [],
 };
 
-/** What the page shows before any store has laid its fields down. */
 function emptyView(tabs: Pick<PageView, "tabs" | "active_tab">): PageView {
   return {
     mode: "branch",
@@ -86,7 +84,6 @@ class PageViewStore {
     this.pinned = { view };
   }
 
-  /** Where the tab rows come from; null until they first arrive. */
   readTabs(tabs: () => Pick<PageView, "tabs" | "active_tab"> | null): void {
     this.tabs = tabs;
   }

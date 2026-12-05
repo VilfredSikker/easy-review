@@ -10,29 +10,24 @@ use super::tui_view::{Mode, PrKnown, TabViewState};
 use crate::input::keys::{Edit, OverlayAction};
 use crate::screen::view::HubItem;
 
-/// What a Git hub row does when chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitPick {
     Push,
     StageFile,
     StageAll,
     Refresh,
-    /// The GitHub rows (P68.1).
     PullComments,
     CommentOnPr,
     ApprovePr,
-    /// The review hub (P68.2).
     Review,
 }
 
-/// The Git hub: its rows, with their labels, hints and enabled states.
 pub struct GitHub {
     pub rows: Vec<HubItem>,
     picks: Vec<GitPick>,
     pub selected: usize,
 }
 
-/// What a key on the Git hub asks the loop to do.
 pub enum HubStep {
     Stay,
     Close,
@@ -52,7 +47,6 @@ fn row(label: &str, hint: &str, description: &str, enabled: bool) -> HubItem {
 }
 
 impl GitHub {
-    /// The hub as it opens on this tab.
     pub fn open(content: &TabContent, known: PrKnown) -> Self {
         let tab = &content.tab;
         let review = if known == PrKnown::Absent {
@@ -134,7 +128,6 @@ impl GitHub {
         }
     }
 
-    /// Runs one key on the hub: a disabled row says why and closes.
     pub fn act(&mut self, action: OverlayAction) -> HubStep {
         match action {
             OverlayAction::Next => {
@@ -159,8 +152,6 @@ impl GitHub {
     }
 }
 
-/// The write `s` sends for the selected file, by the view the tab shows, or
-/// why it sends none. No file selected sends nothing.
 pub fn stage_command(
     key: TabKey,
     content: &TabContent,
@@ -179,9 +170,6 @@ pub fn stage_command(
     }
 }
 
-/// Runs one key in the commit input. While a commit is in flight the text
-/// stays as sent; Enter answers the commit to send, and an empty message
-/// leaves the input as it is.
 pub fn commit_key(
     key: TabKey,
     state: &mut TabViewState,

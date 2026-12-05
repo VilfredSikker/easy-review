@@ -29,7 +29,6 @@ export function uiAnnotationsKey(tab: TabKey): ResourceKey {
   return { kind: "ui_annotations", tab };
 }
 
-/** The reply a thread shows while an ask-AI run writes one, as the snapshot draws it. */
 function thinkingReply(aiAction: string | null): ThreadMessage {
   const reply: ThreadMessage = { id: "", author: "ai", kind: "ai", timestamp: "", body_markdown: "…thinking" };
   return { ...reply, origin: "thread_reply", ...(aiAction ? { ai_action: aiAction as AiAction } : {}) };
@@ -69,7 +68,6 @@ export function joinJobs(ai: AiAnnotations, jobs: Jobs | null): Ai {
   };
 }
 
-/** The wire rows as the snapshot's, with the DOM context parsed back. */
 export function uiRows(rows: readonly WireUiAnnotation[]): UiAnnotation[] {
   return rows.map(({ dom_context_json, ...row }) => ({
     ...row,
@@ -79,20 +77,13 @@ export function uiRows(rows: readonly WireUiAnnotation[]): UiAnnotation[] {
 
 interface AnnotationsAdapterDeps {
   store: Pick<ResourceStore, "get">;
-  /** The registry's active tab, whose annotations the page shows. */
   activeKey: () => TabKey | null;
-  /** The writes the server has not acknowledged yet, drawn over the threads. */
   paints?: () => readonly PendingPaint[];
 }
 
-/**
- * The active tab's annotations: `annotations(tab)` joined with `jobs` and
- * `ui_annotations(tab)` in every view, since the workspace loads them all.
- */
 export class AnnotationsAdapter {
   constructor(private readonly deps: AnnotationsAdapterDeps) {}
 
-  /** The active tab's key, whose annotations the page reads; null before the tab strip arrives. */
   fetchedTab(): TabKey | null {
     return this.deps.activeKey();
   }
@@ -109,18 +100,15 @@ export class AnnotationsAdapter {
     return held?.kind === "jobs" ? held : null;
   }
 
-  /** `held`'s AI slice with the in-flight replies and the pending writes on it. */
   private ai(held: Annotations): Ai {
     return withPending(joinJobs(held.ai, this.jobs()), this.deps.paints?.() ?? []);
   }
 
-  /** The joined threads DiffView draws on its hunks; null while the snapshot serves them. */
   threads(): ThreadView[] | null {
     const held = this.held();
     return held ? this.ai(held).threads : null;
   }
 
-  /** `raw` with the resources' fields laid over it, when the page holds them. */
   overlay(raw: PageView): PageView {
     const held = this.held();
     if (!held) return raw;

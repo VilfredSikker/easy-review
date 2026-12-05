@@ -23,8 +23,6 @@ impl NoteAsk {
     }
 }
 
-/// Hands the note and its replies to the agent, the note read from the tab's
-/// AI section.
 pub fn send_note(run: &RunTab<'_>, ask: NoteAsk) -> Result<(), ErError> {
     let NoteAsk { note_id } = ask;
     let content = run.content;
@@ -69,7 +67,6 @@ pub fn send_note(run: &RunTab<'_>, ask: NoteAsk) -> Result<(), ErError> {
 /// agents editing one working tree would race over the same files.
 pub const SEND_NOTE_COMMAND: &str = "send-to-agent";
 
-/// What the Send-to-agent prompt says about the note and where it sits.
 struct SendNotePromptParams<'a> {
     repo_root: &'a str,
     base_branch: &'a str,
@@ -83,7 +80,6 @@ struct SendNotePromptParams<'a> {
     thread_body: &'a str,
 }
 
-/// "L8", "L8–9", or `None` for a file-level note.
 fn note_range_label(line_start: Option<usize>, line_end: Option<usize>) -> Option<String> {
     let a = line_start?;
     Some(match line_end {
@@ -137,8 +133,6 @@ Finish with a short markdown summary: the files you changed and what changed in 
     )
 }
 
-/// Why a note cannot go to the agent: a remote tab, or a branch checked out
-/// elsewhere or nowhere, so there is no working tree here to edit.
 fn send_note_blocked(
     is_remote: bool,
     checked_out: Option<&str>,
@@ -162,8 +156,6 @@ fn send_note_blocked(
     }
 }
 
-/// The prompt that sends note `note_id` and its replies from `notes` to the
-/// agent, and the toast that names its context.
 fn note_prompt(
     notes: Option<&er_core::annotations::ErNotes>,
     note_id: &str,

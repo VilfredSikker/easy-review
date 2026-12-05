@@ -1,5 +1,3 @@
-//! Persisted removal and resolution of findings, and removal of linked validation threads.
-
 use super::annotation_store;
 use super::experts::{expert_by_id, ExpertReview};
 use super::professor::{ProfessorReview, PROFESSOR_ID_PREFIX};
@@ -11,7 +9,6 @@ use std::collections::HashSet;
 #[cfg(test)]
 use std::path::Path;
 
-/// Root thread id (question or github comment) linked to a finding via `finding_ref`.
 pub fn find_finding_thread_root(ai: &AiState, finding_id: &str) -> Option<String> {
     if let Some(qs) = ai.questions.as_ref() {
         if let Some(q) = qs
@@ -69,27 +66,17 @@ fn retain_findings(findings: &mut Vec<Finding>, target_id: &str, id_prefix: Opti
     findings.len() < before
 }
 
-/// What an update closure decided about one sidecar.
 enum SidecarStop {
-    /// The file is absent or unreadable; leave it alone.
     Missing,
-    /// The file was read but the edit changed nothing.
     NotHere,
 }
 
-/// The result of one update-under-lock pass over a sidecar.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SidecarWrite {
-    /// The closure returned a changed value and the store wrote it.
     Written,
-    /// Nothing was written: absent, unreadable, newer, or no change.
     Skipped,
 }
 
-/// Read, apply and write one sidecar under a single lock hold.
-///
-/// `apply` reports whether it changed the value; a `false` or an unreadable file
-/// leaves the bytes untouched.
 pub(crate) fn sidecar_update<T, A>(
     store: &er_store::ArtifactStore,
     scope: &er_store::Scope,
@@ -129,11 +116,6 @@ where
     }
 }
 
-/// Apply `edit` to the findings of every sidecar that can own a finding —
-/// `review.json`, `professor.json` and `experts/*.json` — writing back each file
-/// the edit reports as changed. `edit` gets the id prefix the loader adds to that
-/// sidecar's ids, so it can match the merged id the UI holds.
-///
 /// Each file is read and written under one lock hold, and a file that cannot be
 /// read is skipped, never overwritten.
 fn edit_finding_sidecars<F>(er_dir: &str, mut edit: F) -> std::io::Result<bool>
@@ -188,7 +170,6 @@ where
     Ok(changed)
 }
 
-/// Remove a finding from `review.json`, `professor.json`, and `experts/*.json`. Returns true if any file changed.
 pub fn remove_finding_from_sidecars(er_dir: &str, finding_id: &str) -> std::io::Result<bool> {
     edit_finding_sidecars(er_dir, |findings, prefix| {
         retain_findings(findings, finding_id, prefix)

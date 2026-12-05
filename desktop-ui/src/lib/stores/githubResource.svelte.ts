@@ -9,12 +9,10 @@ import { tabsResource } from "./tabsResource.svelte";
 
 const client = resourceClient();
 
-/** The GitHub senders, through `er_send`. */
 export const githubWrites = new GithubWrites({ store: resources, activeKey: () => tabsResource.activeKey });
 
 app.routeCmds((command, args) => githubWrites.route(command, args));
 
-/** The active tab's key, which the pending review is read and written on; null before the tab strip arrives. */
 function sentTab(): TabKey | null {
   return tabsResource.activeKey;
 }
@@ -28,7 +26,6 @@ async function asText<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The viewer's pending review on the active tab's PR. */
 export async function getPendingReview(): Promise<PendingReview> {
   const tab = sentTab();
   if (tab === null) throw new Error("No GitHub PR detected for the active tab");
@@ -37,7 +34,6 @@ export async function getPendingReview(): Promise<PendingReview> {
   return entry.value as unknown as PendingReview;
 }
 
-/** Adds a line comment to the pending review and reads it back. */
 export async function addPendingReviewComment(target: ReviewLineTarget, text: string): Promise<PendingReview> {
   const tab = sentTab();
   if (tab === null) throw new Error("No GitHub PR detected for the active tab");
@@ -45,7 +41,6 @@ export async function addPendingReviewComment(target: ReviewLineTarget, text: st
   return getPendingReview();
 }
 
-/** Removes one comment from the pending review and reads it back. */
 export async function removePendingReviewComment(commentId: string): Promise<PendingReview> {
   const tab = sentTab();
   if (tab === null) throw new Error("No GitHub PR detected for the active tab");

@@ -6,8 +6,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A point/region annotation captured from the embedded browser view.
-/// Stored at `<comments_dir>/ui-annotations.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UiAnnotation {
     pub id: String,
@@ -32,7 +30,6 @@ pub struct UiAnnotation {
     /// Persisted: set when re-anchoring fails or the new box deviates too much.
     #[serde(default)]
     pub stale: bool,
-    /// Short description of the annotated element (tag + label/text), e.g. "button: Submit".
     #[serde(default)]
     pub element_context: Option<String>,
     /// Structured DOM context captured from the resolved element at annotation time.
@@ -57,7 +54,6 @@ fn default_author() -> String {
     "You".to_string()
 }
 
-/// Load annotations from `<comments_dir>/ui-annotations.json`. Missing file → empty.
 pub fn load_ui_annotations(comments_dir: &str) -> Vec<UiAnnotation> {
     let path = format!("{comments_dir}/ui-annotations.json");
     let Ok(content) = std::fs::read_to_string(&path) else {
@@ -68,7 +64,6 @@ pub fn load_ui_annotations(comments_dir: &str) -> Vec<UiAnnotation> {
         .unwrap_or_default()
 }
 
-/// Atomically write annotations to `<comments_dir>/ui-annotations.json`.
 pub fn save_ui_annotations(
     comments_dir: &str,
     annotations: &[UiAnnotation],

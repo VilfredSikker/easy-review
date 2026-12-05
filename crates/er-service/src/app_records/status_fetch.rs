@@ -1,7 +1,3 @@
-//! The GitHub status fetch: one PR's overview, checks, reviews and merge
-//! settings, gathered for its merge box and stored in the status cache by
-//! the owner.
-
 use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::sidebar::{
     CheckSummary, GhCommentSummary, GhReviewSummary, GhReviewerSummary, GithubStatusRecord,
@@ -26,7 +22,6 @@ pub(crate) fn fetch_github_status(
     let (bundle_res, checks, repo_merge) = std::thread::scope(|s| {
         let b = s.spawn(|| er_github::gh_pr_status_remote(owner, repo, number));
         let c = s.spawn(|| er_github::gh_pr_checks_remote(owner, repo, number).unwrap_or_default());
-        // Cached per repo, so this is usually no subprocess at all.
         let r = s.spawn(|| er_github::actions::cached_repo_merge_settings(owner, repo));
         (
             b.join().ok(),

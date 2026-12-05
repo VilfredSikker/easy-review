@@ -21,7 +21,6 @@ class FindingsVisibilityStore {
     this.minTrustOverride = level;
   }
 
-  // The gate in force for a review whose engine-resolved default is `fallback`.
   minTrust(fallback: Confidence): Confidence {
     return this.minTrustOverride ?? fallback;
   }

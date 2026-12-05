@@ -27,7 +27,6 @@ const RUNNING: Resource = {
   triage: [],
 };
 
-/** An adapter over a backend that records what it was asked and answers `created`. */
 function adapter(created: string | null = null) {
   const moved: string[] = [];
   const sent: Command[] = [];

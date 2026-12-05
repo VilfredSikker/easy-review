@@ -31,7 +31,6 @@ export function composerSubmission(data: Record<string, unknown>) {
   };
 }
 
-/** The element under the pointer, or null when the page found none. */
 export function hoverTarget(data: Record<string, unknown>) {
   const rect = objectField<PageRect>(data, "rect");
   if (!rect) return null;
@@ -55,7 +54,6 @@ export function reanchorUpdates(data: Record<string, unknown>) {
   }));
 }
 
-/** A click the page captured while annotate mode was on. */
 export function iframeClick(data: Record<string, unknown>) {
   return {
     x: Number(data.x) || 0,

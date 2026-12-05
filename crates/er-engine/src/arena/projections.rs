@@ -20,7 +20,6 @@ pub struct ArenaRunSnapshot {
     pub panel: Option<PanelSummary>,
 }
 
-/// The panel's measurement as a snapshot carries it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PanelSummary {
     pub rounds: u8,
@@ -33,7 +32,6 @@ pub struct PanelSummary {
 }
 
 impl PanelSummary {
-    /// The summary for a run's own record; another run's record is not it.
     pub fn for_run(record: &crate::ai::panel_run::PanelRun, run_id: &str) -> Option<Self> {
         if record.run_id != run_id {
             return None;
@@ -66,7 +64,6 @@ pub fn build_snapshot_with_config(config: &ErConfig, run: ArenaRun) -> ArenaRunS
     build_snapshot_with_panel(config, run, None)
 }
 
-/// The snapshot with the panel measurement a caller already loaded.
 pub fn build_snapshot_with_panel(
     config: &ErConfig,
     run: ArenaRun,
@@ -110,7 +107,6 @@ fn arbiter_ballot(f: &ArenaFinding) -> (Option<super::model::Vote>, String) {
     (None, String::new())
 }
 
-/// Collapse round logs → latest vote per reviewer (matrix layout).
 pub fn build_matrix(findings: &[ArenaFinding]) -> Vec<MatrixRow> {
     findings
         .iter()

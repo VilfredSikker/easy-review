@@ -7,7 +7,6 @@ import type { ResourceStore } from "./resourceStore";
 
 type Args = Record<string, unknown>;
 
-/** The GitHub senders `er_send` carries. */
 const ROUTED: ReadonlySet<string> = new Set([
   "pull_github_comments",
   "post_github_pr_comment",
@@ -21,7 +20,6 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-/** The composer's line target as the wire names it. */
 export function reviewLine(target: unknown): ReviewLine {
   const t = (target ?? {}) as Args;
   const lineEnd = t.lineNumEnd;
@@ -33,7 +31,6 @@ export function reviewLine(target: unknown): ReviewLine {
   };
 }
 
-/** The wire command for a GitHub sender on `tab`; null for any other command. */
 export function githubWrite(command: string, a: Args, tab: TabKey): Command | null {
   switch (command) {
     case "pull_github_comments":
@@ -55,7 +52,6 @@ export function githubWrite(command: string, a: Args, tab: TabKey): Command | nu
 
 interface GithubWritesDeps {
   store: Pick<ResourceStore, "send" | "whenAt">;
-  /** The registry's active tab, whose PR the page shows. */
   activeKey: () => TabKey | null;
 }
 

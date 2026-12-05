@@ -24,7 +24,6 @@ pub struct FileKindsConfig {
 }
 
 impl FileKindsConfig {
-    /// The overrides declared for `repo`, if there are any.
     pub fn repo(&self, repo: &str) -> Option<&FileKindRepoConfig> {
         self.items.get(repo)
     }

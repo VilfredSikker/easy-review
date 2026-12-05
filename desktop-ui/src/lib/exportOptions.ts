@@ -164,7 +164,6 @@ export function exportTabKey(snapshot: PageView | null | undefined): string {
   return JSON.stringify([tab.repo_root, tab.remote, tab.kind, tab.pr_number == null ? tab.branch : null, tab.pr_number]);
 }
 
-/** What a failed export says. The backend rejects with an `ErError`. */
 export function exportFailedText(e: unknown): string {
   return `Export failed: ${asErError(e).message}`;
 }
@@ -201,7 +200,6 @@ export function highlightMarkdown(md: string): string {
     .replace(/\*\*([^*\n]+)\*\*/g, "<b>**$1**</b>");
 }
 
-/** `name:line` for an item row, with long basenames cut so the label keeps room. */
 export function itemLocation(item: ExportItem): string {
   const name = item.file.split("/").pop() ?? item.file;
   const short = name.length > 16 ? `${name.slice(0, 14)}…` : name;

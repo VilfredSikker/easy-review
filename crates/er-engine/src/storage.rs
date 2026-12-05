@@ -15,7 +15,6 @@ use crate::ErRoot;
 
 pub use er_core::slug::{slug_branch, slugify};
 
-/// Directory the 1.0.0 data lives in, under the storage base.
 const ROOT_VERSION_DIR: &str = "v1";
 
 /// Run `f` with the storage root overridden on this thread.
@@ -50,7 +49,6 @@ pub fn with_test_storage_root<R>(root: impl Into<PathBuf>, f: impl FnOnce() -> R
 #[cfg(any(test, feature = "test-support"))]
 static PROCESS_STORAGE_ROOT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// Serializes process-wide test roots so two holders never overlap.
 #[cfg(any(test, feature = "test-support"))]
 static PROCESS_STORAGE_ROOT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -143,7 +141,6 @@ pub fn storage_root() -> PathBuf {
     storage_root_from(override_path.as_deref(), dirs::data_dir(), dirs::home_dir())
 }
 
-/// [`storage_base`] with its inputs passed in, so tests need no environment.
 pub fn storage_base_from(
     override_path: Option<&str>,
     data_dir: Option<PathBuf>,
@@ -161,7 +158,6 @@ pub fn storage_base_from(
         .join("easy-review")
 }
 
-/// [`storage_root`] with its inputs passed in, so tests need no environment.
 pub fn storage_root_from(
     override_path: Option<&str>,
     data_dir: Option<PathBuf>,
@@ -239,8 +235,6 @@ pub fn repo_storage_slug_from_root(git: &dyn er_git::Git, repo_root: &str) -> St
     named_slug(&raw, &readable_part(readable))
 }
 
-/// The folder name for a repo, preferring an explicit `owner/repo` over the
-/// clone's origin.
 pub fn repo_storage_slug_for(
     git: &dyn er_git::Git,
     repo_root: &str,
@@ -265,7 +259,6 @@ pub fn legacy_root_entries() -> Vec<PathBuf> {
     legacy_root_entries_in(&storage_base(), override_set)
 }
 
-/// [`legacy_root_entries`] with its inputs passed in, so tests need no environment.
 pub fn legacy_root_entries_in(base: &Path, override_set: bool) -> Vec<PathBuf> {
     if override_set {
         return Vec::new();
@@ -291,13 +284,11 @@ pub fn pr_placeholder_branch(pr_number: u64) -> String {
     format!("pr/{pr_number}")
 }
 
-/// True when `name` is a [`pr_placeholder_branch`] label rather than a real branch.
 pub fn is_pr_placeholder_branch(name: &str) -> bool {
     name.strip_prefix("pr/")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Directory for a specific branch under the managed storage root.
 pub fn branch_dir(repo_slug: &str, branch_slug: &str) -> PathBuf {
     storage_root()
         .join("repos")
@@ -821,8 +812,6 @@ mod tests {
         crate::test_support::with_var_unset("ER_STORAGE_ROOT", storage_root);
     }
 
-    /// The process root must not disarm the guard on a named libtest thread,
-    /// even while another test holds it.
     #[test]
     fn a_named_thread_ignores_the_process_root() {
         let tmp = TempDir::new().unwrap();
@@ -845,7 +834,6 @@ mod tests {
         });
     }
 
-    /// The unnamed workers production code spawns do see the process root.
     #[test]
     fn an_unnamed_thread_uses_the_process_root() {
         let tmp = TempDir::new().unwrap();

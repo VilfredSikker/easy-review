@@ -19,9 +19,7 @@
     onNew?: () => void;
     /** When false, render tabs only (Storybook). Default true in the desktop shell. */
     showToolbar?: boolean;
-    /** Callback to toggle right panel collapsed/expanded (44px rail vs full). */
     onToggleRightCollapse?: () => void;
-    /** Whether the right panel is currently collapsed to 44px rail. */
     rightCollapsed?: boolean;
     /** Tab idxs with AI work in flight; derived from the live snapshot when omitted (Storybook). */
     runningTabs?: ReadonlySet<number>;
@@ -123,7 +121,6 @@
     dropAt = null;
   }
 
-  // Mark the active tab as seen whenever it or its change_token changes.
   $effect(() => {
     const activeTab = tabs.find((t) => t.is_active);
     if (activeTab) {
@@ -246,7 +243,6 @@
     <div class="w-0.5 h-6 mb-1 bg-accent rounded-full shrink-0" aria-hidden="true"></div>
   {/if}
 
-  <!-- New tab dropdown -->
   <div class="relative shrink-0">
     <button type="button"
       class="wtab-new flex items-center justify-center"
@@ -275,7 +271,6 @@
       </div>
     {/if}
   </div>
-<!-- Close the inner tabs scroll container -->
 </div>
   <div class="flex-1 min-w-4 self-stretch" data-tauri-drag-region aria-hidden="true"></div>
   {#if showToolbar && onToggleRightCollapse}
@@ -286,7 +281,6 @@
         title={rightCollapsed ? "Expand right panel" : "Collapse right panel to rail"}
         aria-pressed={!rightCollapsed}
       >
-        <!-- Mirrored sidebar icon to indicate collapse direction -->
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transform: scaleX(-1)"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 8l4 4-4 4"/></svg>
       </button>
     </div>

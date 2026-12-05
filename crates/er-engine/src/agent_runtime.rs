@@ -1,5 +1,3 @@
-//! Shared provider/model invocation and artifact contracts for app-launched AI.
-
 use crate::ai::{
     ErChecklist, ErGithubComments, ErNotes, ErOrder, ErQuestions, ErReview, ErTour, ExpertReview,
     ProfessorReview, TriageReview, ValidationReview,
@@ -230,13 +228,10 @@ pub struct AgentInvocation {
     pub work_dir: String,
     pub family: CliFamily,
     pub output_protocol: OutputProtocol,
-    /// Extra process environment (e.g. OpenCode managed-storage permissions).
     pub env: Vec<(String, String)>,
 }
 
 impl AgentInvocation {
-    /// The runtime's view of this invocation. The engine resolves the program,
-    /// args, env and output protocol; the timeout comes from config.
     pub fn provider_spec(&self, timeout: std::time::Duration) -> er_agent::provider::ProviderSpec {
         er_agent::provider::ProviderSpec {
             program: self.command.clone(),
@@ -977,7 +972,6 @@ mod tests {
     #[test]
     fn codex_invocation_skips_effort_for_unsupported_model() {
         let mut config = codex_config();
-        // Catalog models may advertise effort; force an empty list for this case.
         if let Some(provider) = config.ai_hub.providers.get_mut("codex") {
             if let Some(model) = provider.models.iter_mut().find(|m| m.id == "gpt-5.6-terra") {
                 model.effort_levels.clear();
@@ -1179,7 +1173,6 @@ mod tests {
         crate::config::supplement_ai_hub(&mut config.ai_hub);
         assert_eq!(flag_counts(&config, "claude", "sonnet-5.5"), (1, 1));
 
-        // A flag the user already set is kept, not repeated.
         config
             .ai_hub
             .providers

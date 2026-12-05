@@ -101,7 +101,6 @@
 
   let drawerHeight = $state(280);
 
-  // --- Right panel resize -------------------------------------------------
   const RIGHT_PANEL_MIN = 280;
   const RIGHT_PANEL_MAX_FRAC = 0.6;
   const RIGHT_PANEL_DEFAULT = 340;
@@ -138,7 +137,6 @@
     const startW = rightPanelWidth;
 
     const onMove = (ev: MouseEvent) => {
-      // Dragging left (toward the diff) grows the panel.
       rightPanelWidth = clampRightPanelWidth(startW + (startX - ev.clientX));
     };
     const onUp = () => {
@@ -155,7 +153,6 @@
     window.addEventListener("mouseup", onUp);
   }
 
-  // --- Terminal drawer resize ---------------------------------------------
   // Drag the 4px handle along the drawer's top edge to resize. Height is
   // clamped to a sane range and persisted to localStorage on drag-end so it
   // survives app restarts.
@@ -177,7 +174,6 @@
     const startH = drawerHeight;
 
     const onMove = (ev: MouseEvent) => {
-      // Dragging up grows the drawer; dragging down shrinks it.
       drawerHeight = clampDrawerHeight(startH + (startY - ev.clientY));
     };
     const onUp = () => {

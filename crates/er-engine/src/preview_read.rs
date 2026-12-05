@@ -53,9 +53,7 @@ pub struct PreviewSource<'a> {
     /// A PR reviewed without a clone, which has no checkout to read.
     pub is_remote: bool,
     pub pr_number: Option<u64>,
-    /// A read-only view of a branch.
     pub branch_view: bool,
-    /// A tour entered from the PR diff.
     pub tour_is_pr: bool,
     pub github: Arc<dyn er_github::GitHub>,
 }
@@ -205,7 +203,6 @@ pub(crate) fn validate_path(path: &str) -> Result<()> {
     Ok(())
 }
 
-/// The old and new blob ids from a diff section's `index` line.
 pub(crate) fn index_oids(section: &str) -> Option<(&str, &str)> {
     section
         .lines()

@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::app_records::sidebar::GithubStatusRecord;
 
-/// Live GitHub status cache: keyed by `(owner, repo, pr number)`.
 type GithubStatusCache = HashMap<(String, String, u64), GithubStatusRecord>;
 
 /// Ticket for a status fetch, taken when the fetch starts. Tickets only grow;
@@ -58,7 +57,6 @@ impl Artifact for PersistedGhStatusFile {
     type Slot = ();
 }
 
-/// Register this record's kind beside the engine's kinds.
 pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
     registry.register::<PersistedGhStatusFile>()
 }
@@ -241,8 +239,6 @@ mod tests {
 
     #[test]
     fn a_fetch_that_started_earlier_cannot_overwrite_a_later_one() {
-        // A background fetch begins, then a PR action refreshes and stores the
-        // post-action state; the background fetch finishing last must not win.
         let cache = Mutex::new(GithubStatusCache::new());
         let key = ("race-owner".to_string(), "race-repo".to_string(), 1);
         let background = begin_fetch();
@@ -255,7 +251,6 @@ mod tests {
         assert!(!store_fetched(&cache, key.clone(), background, stale));
         assert_eq!(cache.lock().unwrap()[&key].state, "MERGED");
 
-        // A fetch started after that is stored as usual.
         let next = make_snapshot("race-owner", "race-repo", 1);
         assert!(store_fetched(&cache, key.clone(), begin_fetch(), next));
         assert_eq!(cache.lock().unwrap()[&key].state, "OPEN");
@@ -384,16 +379,14 @@ mod tests {
         );
     }
 
-    // ── status_is_fresh ──
-
     #[test]
     fn status_is_fresh_within_ttl() {
-        assert!(status_is_fresh(Some("1000"), 1050, 90)); // 50s old, ttl 90s
+        assert!(status_is_fresh(Some("1000"), 1050, 90));
     }
 
     #[test]
     fn status_is_fresh_stale_beyond_ttl() {
-        assert!(!status_is_fresh(Some("1000"), 1200, 90)); // 200s old, ttl 90s
+        assert!(!status_is_fresh(Some("1000"), 1200, 90));
     }
 
     #[test]
@@ -410,7 +403,6 @@ mod tests {
 
     #[test]
     fn status_is_fresh_exactly_at_ttl_boundary_is_stale() {
-        // age == ttl_secs exactly → `<` excludes it → stale, not fresh.
         assert!(!status_is_fresh(Some("1000"), 1090, 90));
     }
 

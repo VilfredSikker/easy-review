@@ -16,7 +16,6 @@ use super::send::Routed;
 use crate::arena_service::{self, ArenaTab, Plan};
 use crate::state::DesktopState;
 
-/// What `plan` would cost on `wire`'s diff.
 pub fn estimate(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -59,8 +58,6 @@ pub fn runs(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, R
     Ok((0, Resource::ArenaRuns(ArenaRuns { runs })))
 }
 
-/// One run, from the bucket of the actor running it, else from `wire`'s
-/// buckets, with its live status.
 pub fn run(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -75,7 +72,6 @@ pub fn run(
     Ok((0, Resource::ArenaRun(ArenaRun { json })))
 }
 
-/// Applies `command` when it is an arena command.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let applied = match command {
         Command::ArenaStart {

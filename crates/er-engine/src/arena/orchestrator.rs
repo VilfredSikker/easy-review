@@ -27,12 +27,10 @@ use std::thread;
 pub const DEFAULT_COST_LIMIT_USD: f32 = 25.0;
 pub const MIN_QUORUM: usize = 2;
 
-/// Minimum successful reviewers required after round 1 (1 for solo runs, 2 for arena).
 pub fn min_survivors_required(reviewer_count: usize) -> usize {
     reviewer_count.clamp(1, MIN_QUORUM)
 }
 
-/// Effective round count for v1 (1–3).
 pub fn effective_arena_rounds(requested: Option<u8>) -> u8 {
     requested
         .unwrap_or(ARENA_ROUNDS_V1)
@@ -361,7 +359,6 @@ pub fn estimate_latency_sec(
     sec.max(5)
 }
 
-/// Cost/latency preview from an already-resolved raw diff.
 pub fn build_arena_diff_preview(
     config: &ErConfig,
     raw_diff: &str,
@@ -413,7 +410,6 @@ pub fn reconcile_stale_runs_excluding(
     Ok(())
 }
 
-/// The checkout and diff a run reviews, shared by every run in a batch.
 #[derive(Debug, Clone)]
 pub struct ArenaRunInputs {
     pub repo_root: String,
@@ -649,7 +645,6 @@ fn start_arena_run_with_kind(
     Ok(run_id)
 }
 
-/// Where a seeded run reads from and what it covers.
 pub struct SeededStartParams {
     /// The active view bucket's sidecar directory — expert files in, run out.
     pub er_dir: String,
@@ -663,16 +658,12 @@ pub struct SeededStartParams {
     /// The branch diff, saved so the arbiter can read the hunks its findings
     /// point at. Empty means it grades on the findings alone.
     pub raw_diff: String,
-    /// Overrides the hub default arbiter when the caller picked one.
     pub arbiter: Option<ReviewerRef>,
-    /// Include the general review's producer findings.
     pub include_general: bool,
     /// Restrict default-flow runs to successful current-run lenses. `None`
     /// keeps the Advanced action's historical all-experts behavior.
     pub source_lenses: Option<Vec<String>>,
-    /// Captured provider/model selection for each lens selected by the flow.
     pub lens_providers: std::collections::BTreeMap<String, ReviewerRef>,
-    /// See [`ArenaRunInputs::reviewed_ref_note`].
     pub reviewed_ref_note: Option<String>,
 }
 
@@ -906,7 +897,6 @@ fn append_seeded_alias_verdicts(
     }
 }
 
-/// Start one arena/single run per agent group (parallel supervisors).
 pub fn start_arena_batch(
     controls: &ArenaRunControls,
     config: ErConfig,
@@ -1242,8 +1232,6 @@ fn run_round2_parallel(
     let repo_root = repo_root.to_string();
     let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
     let patch_path = patch_path.to_string();
-    // One copy of the round findings payload, shared across all reviewer
-    // threads.
     let findings_json = Arc::new(findings_json.to_string());
     let cancel = control.cancel_flag();
     let limits = super::jobs::arena_limits(&config);
@@ -1335,7 +1323,6 @@ fn run_round2_parallel(
                     Ok(v) => match er_core::arena::schema::validate_round2_output(&v) {
                         Ok(out) => {
                             let _ = save_round_output(&paths, round, &reviewer.id, &v);
-                            // Announced as it completes — see round 1.
                             control.emit(&ProgressEvent::ReviewerDone {
                                 reviewer_id: reviewer.id.clone(),
                                 round,
@@ -1427,7 +1414,6 @@ fn run_supervisor(
         };
     }
 
-    // Round 1
     cancelled!();
     control.set_status(RunStatus::Running { round: 1 });
     run.status = RunStatus::Running { round: 1 };
@@ -1561,7 +1547,6 @@ fn run_supervisor(
         for (id, reason) in cross_out.failed {
             mark_reviewer_failed(&mut run, &id, &reason);
         }
-        // `ReviewerDone` is emitted by each worker as it finishes — see round 1.
         let cross_ok = cross_out.ok;
         severity_from_cross_check(&mut run.findings, &cross_ok, round);
         save_run(paths, &run)?;
@@ -1574,7 +1559,6 @@ fn run_supervisor(
         panel.record(&run)?;
     }
 
-    // Arbiter phase (after all reviewer cross-check rounds)
     if matches!(
         run_arbiter(ctx, &mut run, run_effort.as_deref())?,
         ArbiterOutcome::Cancelled
@@ -1639,14 +1623,12 @@ impl Drop for CloseWorkflowOnExit {
 /// rounds, and the arbiter call (shared by the normal path and the seeded one)
 /// take it whole instead of as a ten-argument signature.
 pub(super) struct SupervisorCtx<'a> {
-    /// The run's live control: stop flag, status and progress.
     pub(super) control: &'a Arc<ArenaRunControl>,
     pub(super) config: &'a ErConfig,
     pub(super) repo_root: &'a str,
     /// The bucket the run's sidecars belong to, for records stored at bucket
     /// scope rather than in the run directory.
     pub(super) er_dir: &'a str,
-    /// See [`ArenaRunInputs::reviewed_ref_note`].
     pub(super) reviewed_ref_note: Option<&'a str>,
     pub(super) paths: &'a ArenaPaths,
 }

@@ -1,12 +1,7 @@
 {
-  "crates/er-agent/src/agent_slots.rs": {
-    "comment": {
-      "count": 1
-    }
-  },
   "crates/er-agent/src/argv.rs": {
     "comment": {
-      "count": 98
+      "count": 88
     }
   },
   "crates/er-core/src/accepted_findings.rs": {
@@ -26,27 +21,27 @@
   },
   "crates/er-core/src/commit.rs": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "crates/er-core/src/diff/context.rs": {
     "comment": {
-      "count": 23
+      "count": 13
     }
   },
   "crates/er-core/src/diff/file_kind.rs": {
     "comment": {
-      "count": 20
+      "count": 4
     }
   },
   "crates/er-core/src/diff/parse.rs": {
     "comment": {
-      "count": 142
+      "count": 45
     }
   },
   "crates/er-core/src/diff/stats.rs": {
     "comment": {
-      "count": 12
+      "count": 4
     }
   },
   "crates/er-core/src/experts.rs": {
@@ -61,7 +56,7 @@
   },
   "crates/er-core/src/filter.rs": {
     "comment": {
-      "count": 119
+      "count": 66
     }
   },
   "crates/er-core/src/panel.rs": {
@@ -91,7 +86,7 @@
   },
   "crates/er-core/src/visible_files.rs": {
     "comment": {
-      "count": 13
+      "count": 7
     }
   },
   "crates/er-crap/src/cli.rs": {
@@ -231,57 +226,57 @@
   },
   "crates/er-desktop/src/resources/ai_asks.rs": {
     "comment": {
-      "count": 24
+      "count": 11
     }
   },
   "crates/er-desktop/src/resources/annotation_writes.rs": {
     "comment": {
-      "count": 24
+      "count": 18
     }
   },
   "crates/er-desktop/src/resources/annotations.rs": {
     "comment": {
-      "count": 22
+      "count": 21
     }
   },
   "crates/er-desktop/src/resources/arena.rs": {
     "comment": {
-      "count": 15
+      "count": 11
     }
   },
   "crates/er-desktop/src/resources/commands.rs": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "crates/er-desktop/src/resources/content_routes.rs": {
     "comment": {
-      "count": 66
+      "count": 44
     }
   },
   "crates/er-desktop/src/resources/diff.rs": {
     "comment": {
-      "count": 39
+      "count": 29
     }
   },
   "crates/er-desktop/src/resources/flows.rs": {
     "comment": {
-      "count": 12
+      "count": 8
     }
   },
   "crates/er-desktop/src/resources/github_status_key.rs": {
     "comment": {
-      "count": 15
+      "count": 13
     }
   },
   "crates/er-desktop/src/resources/github_writes.rs": {
     "comment": {
-      "count": 28
+      "count": 21
     }
   },
   "crates/er-desktop/src/resources/host.rs": {
     "comment": {
-      "count": 64
+      "count": 53
     }
   },
   "crates/er-desktop/src/resources/hunks.rs": {
@@ -301,67 +296,67 @@
   },
   "crates/er-desktop/src/resources/notice.rs": {
     "comment": {
-      "count": 15
+      "count": 6
     }
   },
   "crates/er-desktop/src/resources/pr.rs": {
     "comment": {
-      "count": 28
+      "count": 15
     }
   },
   "crates/er-desktop/src/resources/pr_open_freshness.rs": {
     "comment": {
-      "count": 34
+      "count": 33
     }
   },
   "crates/er-desktop/src/resources/preview.rs": {
     "comment": {
-      "count": 11
+      "count": 7
     }
   },
   "crates/er-desktop/src/resources/relay.rs": {
     "comment": {
-      "count": 16
+      "count": 15
     }
   },
   "crates/er-desktop/src/resources/reviewed.rs": {
     "comment": {
-      "count": 13
+      "count": 9
     }
   },
   "crates/er-desktop/src/resources/runs.rs": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "crates/er-desktop/src/resources/send.rs": {
     "comment": {
-      "count": 30
+      "count": 23
     }
   },
   "crates/er-desktop/src/resources/session.rs": {
     "comment": {
-      "count": 13
+      "count": 11
     }
   },
   "crates/er-desktop/src/resources/tab_open.rs": {
     "comment": {
-      "count": 35
+      "count": 23
     }
   },
   "crates/er-desktop/src/resources/tabs.rs": {
     "comment": {
-      "count": 18
+      "count": 6
     }
   },
   "crates/er-desktop/src/resources/tick.rs": {
     "comment": {
-      "count": 33
+      "count": 29
     }
   },
   "crates/er-desktop/src/resources/ui_annotation_writes.rs": {
     "comment": {
-      "count": 9
+      "count": 5
     }
   },
   "crates/er-desktop/src/revision_watcher.rs": {
@@ -421,147 +416,97 @@
   },
   "crates/er-desktop/src/tests/ai_ask_tests.rs": {
     "comment": {
-      "count": 34
-    }
-  },
-  "crates/er-desktop/src/tests/annotation_write_tests.rs": {
-    "comment": {
-      "count": 26
-    }
-  },
-  "crates/er-desktop/src/tests/annotations_resource_tests.rs": {
-    "comment": {
-      "count": 27
+      "count": 5
     }
   },
   "crates/er-desktop/src/tests/arena_resource_tests.rs": {
     "comment": {
-      "count": 39
-    }
-  },
-  "crates/er-desktop/src/tests/arena_wire_tests.rs": {
-    "comment": {
-      "count": 20
-    }
-  },
-  "crates/er-desktop/src/tests/content_route_tests.rs": {
-    "comment": {
-      "count": 18
-    }
-  },
-  "crates/er-desktop/src/tests/diff_command_tests.rs": {
-    "comment": {
-      "count": 7
+      "count": 2
     }
   },
   "crates/er-desktop/src/tests/diff_resource_tests.rs": {
     "comment": {
-      "count": 16
-    }
-  },
-  "crates/er-desktop/src/tests/direct_tests.rs": {
-    "comment": {
-      "count": 8
+      "count": 5
     }
   },
   "crates/er-desktop/src/tests/finding_write_tests.rs": {
     "comment": {
-      "count": 23
-    }
-  },
-  "crates/er-desktop/src/tests/flow_resource_tests.rs": {
-    "comment": {
-      "count": 40
-    }
-  },
-  "crates/er-desktop/src/tests/flow_wire_tests.rs": {
-    "comment": {
-      "count": 25
+      "count": 2
     }
   },
   "crates/er-desktop/src/tests/github_sender_tests.rs": {
     "comment": {
-      "count": 23
+      "count": 2
     }
   },
   "crates/er-desktop/src/tests/hunks_tests.rs": {
     "comment": {
-      "count": 28
+      "count": 4
     }
   },
   "crates/er-desktop/src/tests/mod.rs": {
     "comment": {
-      "count": 9
+      "count": 5
     }
   },
   "crates/er-desktop/src/tests/pr_resource_tests.rs": {
     "comment": {
-      "count": 43
+      "count": 4
     }
   },
   "crates/er-desktop/src/tests/preview_tests.rs": {
     "comment": {
-      "count": 22
+      "count": 3
     }
   },
   "crates/er-desktop/src/tests/resource_tests.rs": {
     "comment": {
-      "count": 53
+      "count": 6
     }
   },
   "crates/er-desktop/src/tests/reviewed_resource_tests.rs": {
     "comment": {
-      "count": 23
-    }
-  },
-  "crates/er-desktop/src/tests/session_resource_tests.rs": {
-    "comment": {
-      "count": 18
+      "count": 6
     }
   },
   "crates/er-desktop/src/tests/settings_resource_tests.rs": {
     "comment": {
-      "count": 21
+      "count": 6
     }
   },
   "crates/er-desktop/src/tests/sidebar_inbox_tests.rs": {
     "comment": {
-      "count": 43
+      "count": 2
     }
   },
   "crates/er-desktop/src/tests/sidebar_pr_tests.rs": {
     "comment": {
-      "count": 23
+      "count": 2
     }
   },
   "crates/er-desktop/src/tests/sidebar_tests.rs": {
     "comment": {
-      "count": 40
-    }
-  },
-  "crates/er-desktop/src/tests/sync_command_tests.rs": {
-    "comment": {
-      "count": 7
+      "count": 2
     }
   },
   "crates/er-desktop/src/tests/tab_key_tests.rs": {
     "comment": {
-      "count": 32
+      "count": 2
     }
   },
   "crates/er-desktop/src/tests/tab_load_tests.rs": {
     "comment": {
-      "count": 18
+      "count": 4
     }
   },
   "crates/er-desktop/src/tests/tab_resource_tests.rs": {
     "comment": {
-      "count": 28
+      "count": 4
     }
   },
   "crates/er-desktop/src/tests/task_tests.rs": {
     "comment": {
-      "count": 84
+      "count": 14
     }
   },
   "crates/er-desktop/src/tests/the_split_files_are_gone.rs": {
@@ -571,17 +516,12 @@
   },
   "crates/er-desktop/src/tests/ui_annotation_write_tests.rs": {
     "comment": {
-      "count": 20
-    }
-  },
-  "crates/er-desktop/src/tests/watcher_tests.rs": {
-    "comment": {
-      "count": 30
+      "count": 4
     }
   },
   "crates/er-desktop/src/tests/workspace_key_tests.rs": {
     "comment": {
-      "count": 18
+      "count": 4
     }
   },
   "crates/er-desktop/src/view_state.rs": {
@@ -601,87 +541,87 @@
   },
   "crates/er-engine/src/agent_log.rs": {
     "comment": {
-      "count": 17
+      "count": 12
     }
   },
   "crates/er-engine/src/agent_prompt.rs": {
     "comment": {
-      "count": 62
+      "count": 45
     }
   },
   "crates/er-engine/src/agent_runtime.rs": {
     "comment": {
-      "count": 37
+      "count": 31
     }
   },
   "crates/er-engine/src/ai/accepted_findings.rs": {
     "comment": {
-      "count": 14
+      "count": 10
     }
   },
   "crates/er-engine/src/ai/annotation_cleanup.rs": {
     "comment": {
-      "count": 13
+      "count": 3
     }
   },
   "crates/er-engine/src/ai/annotation_store.rs": {
     "comment": {
-      "count": 24
+      "count": 17
     }
   },
   "crates/er-engine/src/ai/arbiter.rs": {
     "comment": {
-      "count": 42
+      "count": 40
     }
   },
   "crates/er-engine/src/ai/change_facts.rs": {
     "comment": {
-      "count": 39
+      "count": 33
     }
   },
   "crates/er-engine/src/ai/checklist_store.rs": {
     "comment": {
-      "count": 17
+      "count": 11
     }
   },
   "crates/er-engine/src/ai/comments.rs": {
     "comment": {
-      "count": 24
+      "count": 9
     }
   },
   "crates/er-engine/src/ai/diagrams.rs": {
     "comment": {
-      "count": 56
+      "count": 51
     }
   },
   "crates/er-engine/src/ai/experts.rs": {
     "comment": {
-      "count": 20
+      "count": 14
     }
   },
   "crates/er-engine/src/ai/finding_cleanup.rs": {
     "comment": {
-      "count": 38
+      "count": 20
     }
   },
   "crates/er-engine/src/ai/finding_responses.rs": {
     "comment": {
-      "count": 50
+      "count": 24
     }
   },
   "crates/er-engine/src/ai/flow_providers.rs": {
     "comment": {
-      "count": 30
+      "count": 27
     }
   },
   "crates/er-engine/src/ai/loader.rs": {
     "comment": {
-      "count": 129
+      "count": 110
     }
   },
   "crates/er-engine/src/ai/mtime.rs": {
     "comment": {
-      "count": 7
+      "count": 4
     }
   },
   "crates/er-engine/src/ai/overlay_files.rs": {
@@ -691,92 +631,92 @@
   },
   "crates/er-engine/src/ai/panel_run.rs": {
     "comment": {
-      "count": 26
+      "count": 21
     }
   },
   "crates/er-engine/src/ai/prepared_diff.rs": {
     "comment": {
-      "count": 89
+      "count": 82
     }
   },
   "crates/er-engine/src/ai/professor.rs": {
     "comment": {
-      "count": 6
+      "count": 4
     }
   },
   "crates/er-engine/src/ai/promote.rs": {
     "comment": {
-      "count": 82
+      "count": 76
     }
   },
   "crates/er-engine/src/ai/promotions.rs": {
     "comment": {
-      "count": 9
+      "count": 5
     }
   },
   "crates/er-engine/src/ai/prompts.rs": {
     "comment": {
-      "count": 177
+      "count": 131
     }
   },
   "crates/er-engine/src/ai/review.rs": {
     "comment": {
-      "count": 337
+      "count": 180
     }
   },
   "crates/er-engine/src/ai/review_cleanup.rs": {
     "comment": {
-      "count": 26
+      "count": 16
     }
   },
   "crates/er-engine/src/ai/review_flow.rs": {
     "comment": {
-      "count": 20
+      "count": 12
     }
   },
   "crates/er-engine/src/ai/review_md.rs": {
     "comment": {
-      "count": 17
+      "count": 11
     }
   },
   "crates/er-engine/src/ai/scoped_overlay.rs": {
     "comment": {
-      "count": 90
+      "count": 75
     }
   },
   "crates/er-engine/src/ai/tab_ai.rs": {
     "comment": {
-      "count": 68
+      "count": 65
     }
   },
   "crates/er-engine/src/ai/tab_refresh.rs": {
     "comment": {
-      "count": 50
+      "count": 46
     }
   },
   "crates/er-engine/src/ai/triage.rs": {
     "comment": {
-      "count": 29
+      "count": 25
     }
   },
   "crates/er-engine/src/ai/ui_annotations.rs": {
     "comment": {
-      "count": 15
+      "count": 10
     }
   },
   "crates/er-engine/src/ai/workflow_record.rs": {
     "comment": {
-      "count": 71
+      "count": 57
     }
   },
   "crates/er-engine/src/annotations.rs": {
     "comment": {
-      "count": 41
+      "count": 24
     }
   },
   "crates/er-engine/src/arena/accepted_rows.rs": {
     "comment": {
-      "count": 16
+      "count": 14
     }
   },
   "crates/er-engine/src/arena/agents.rs": {
@@ -786,102 +726,97 @@
   },
   "crates/er-engine/src/arena/control.rs": {
     "comment": {
-      "count": 56
+      "count": 46
     }
   },
   "crates/er-engine/src/arena/jobs.rs": {
     "comment": {
-      "count": 30
+      "count": 24
     }
   },
   "crates/er-engine/src/arena/mod.rs": {
     "comment": {
-      "count": 7
+      "count": 3
     }
   },
   "crates/er-engine/src/arena/orchestrator.rs": {
     "comment": {
-      "count": 150
+      "count": 132
     }
   },
   "crates/er-engine/src/arena/panel.rs": {
     "comment": {
-      "count": 67
+      "count": 61
     }
   },
   "crates/er-engine/src/arena/progress.rs": {
     "comment": {
-      "count": 23
+      "count": 18
     }
   },
   "crates/er-engine/src/arena/projections.rs": {
     "comment": {
-      "count": 8
+      "count": 4
     }
   },
   "crates/er-engine/src/arena/runs.rs": {
     "comment": {
-      "count": 30
+      "count": 23
     }
   },
   "crates/er-engine/src/arena/seeded.rs": {
     "comment": {
-      "count": 98
+      "count": 90
     }
   },
   "crates/er-engine/src/arena/storage.rs": {
     "comment": {
-      "count": 9
-    }
-  },
-  "crates/er-engine/src/card_ai_context.rs": {
-    "comment": {
-      "count": 3
+      "count": 8
     }
   },
   "crates/er-engine/src/card_job.rs": {
     "comment": {
-      "count": 66
+      "count": 48
     }
   },
   "crates/er-engine/src/checkout.rs": {
     "comment": {
-      "count": 10
+      "count": 5
     }
   },
   "crates/er-engine/src/config/agents.rs": {
     "comment": {
-      "count": 38
+      "count": 29
     }
   },
   "crates/er-engine/src/config/desktop_settings.rs": {
     "comment": {
-      "count": 24
+      "count": 20
     }
   },
   "crates/er-engine/src/config/file_kinds.rs": {
     "comment": {
-      "count": 17
+      "count": 16
     }
   },
   "crates/er-engine/src/config/flow_models.rs": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "crates/er-engine/src/config/hub_edits.rs": {
     "comment": {
-      "count": 14
+      "count": 9
     }
   },
   "crates/er-engine/src/config/inbox.rs": {
     "comment": {
-      "count": 11
+      "count": 7
     }
   },
   "crates/er-engine/src/config/mod.rs": {
     "comment": {
-      "count": 298
+      "count": 238
     }
   },
   "crates/er-engine/src/config/provider_view.rs": {
@@ -891,132 +826,127 @@
   },
   "crates/er-engine/src/config/risk_rules.rs": {
     "comment": {
-      "count": 80
+      "count": 73
     }
   },
   "crates/er-engine/src/config/risk_settings.rs": {
     "comment": {
-      "count": 36
+      "count": 32
     }
   },
   "crates/er-engine/src/config/settings.rs": {
     "comment": {
-      "count": 3
+      "count": 1
     }
   },
   "crates/er-engine/src/config/settings_coverage.rs": {
     "comment": {
-      "count": 25
+      "count": 24
     }
   },
   "crates/er-engine/src/copy_text.rs": {
     "comment": {
-      "count": 11
+      "count": 3
     }
   },
   "crates/er-engine/src/dev_log.rs": {
     "comment": {
-      "count": 11
+      "count": 2
     }
   },
   "crates/er-engine/src/diff_fetch.rs": {
     "comment": {
-      "count": 18
+      "count": 13
     }
   },
   "crates/er-engine/src/diff_load.rs": {
     "comment": {
-      "count": 90
-    }
-  },
-  "crates/er-engine/src/dir_browse.rs": {
-    "comment": {
-      "count": 6
+      "count": 73
     }
   },
   "crates/er-engine/src/env_path.rs": {
     "comment": {
-      "count": 22
+      "count": 17
     }
   },
   "crates/er-engine/src/env_var.rs": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "crates/er-engine/src/file_rows.rs": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "crates/er-engine/src/first_launch.rs": {
     "comment": {
-      "count": 35
+      "count": 24
     }
   },
   "crates/er-engine/src/gh_stack.rs": {
     "comment": {
-      "count": 113
+      "count": 92
     }
   },
   "crates/er-engine/src/git/diff.rs": {
     "comment": {
-      "count": 4
+      "count": 2
     }
   },
   "crates/er-engine/src/github.rs": {
     "comment": {
-      "count": 23
+      "count": 16
     }
   },
   "crates/er-engine/src/github_post.rs": {
     "comment": {
-      "count": 68
+      "count": 47
     }
   },
   "crates/er-engine/src/github_post_session.rs": {
     "comment": {
-      "count": 47
+      "count": 30
     }
   },
   "crates/er-engine/src/help.rs": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "crates/er-engine/src/highlight.rs": {
     "comment": {
-      "count": 49
+      "count": 41
     }
   },
   "crates/er-engine/src/history.rs": {
     "comment": {
-      "count": 67
+      "count": 35
     }
   },
   "crates/er-engine/src/job_commit.rs": {
     "comment": {
-      "count": 39
+      "count": 32
     }
   },
   "crates/er-engine/src/job_merge.rs": {
     "comment": {
-      "count": 20
+      "count": 19
     }
   },
   "crates/er-engine/src/job_staging.rs": {
     "comment": {
-      "count": 35
+      "count": 33
     }
   },
   "crates/er-engine/src/jobs.rs": {
     "comment": {
-      "count": 30
+      "count": 23
     }
   },
   "crates/er-engine/src/legacy_projects.rs": {
     "comment": {
-      "count": 25
+      "count": 21
     }
   },
   "crates/er-engine/src/lib.rs": {
@@ -1026,52 +956,47 @@
   },
   "crates/er-engine/src/model_discovery.rs": {
     "comment": {
-      "count": 34
+      "count": 28
     }
   },
   "crates/er-engine/src/navigation.rs": {
     "comment": {
-      "count": 47
-    }
-  },
-  "crates/er-service/src/os_launch.rs": {
-    "comment": {
-      "count": 12
+      "count": 42
     }
   },
   "crates/er-engine/src/paths.rs": {
     "comment": {
-      "count": 18
+      "count": 12
     }
   },
   "crates/er-engine/src/ports.rs": {
     "comment": {
-      "count": 12
+      "count": 6
     }
   },
   "crates/er-engine/src/pr_open_cache.rs": {
     "comment": {
-      "count": 22
+      "count": 21
     }
   },
   "crates/er-engine/src/pr_open_entry.rs": {
     "comment": {
-      "count": 23
+      "count": 22
     }
   },
   "crates/er-engine/src/preview_key.rs": {
     "comment": {
-      "count": 23
+      "count": 17
     }
   },
   "crates/er-engine/src/preview_read.rs": {
     "comment": {
-      "count": 22
+      "count": 19
     }
   },
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
-      "count": 70
+      "count": 64
     }
   },
   "crates/er-engine/src/release_install.rs": {
@@ -1081,17 +1006,17 @@
   },
   "crates/er-engine/src/release_update.rs": {
     "comment": {
-      "count": 28
+      "count": 25
     }
   },
   "crates/er-engine/src/remote_pr_open_cache.rs": {
     "comment": {
-      "count": 40
+      "count": 39
     }
   },
   "crates/er-engine/src/review_export.rs": {
     "comment": {
-      "count": 88
+      "count": 72
     }
   },
   "crates/er-engine/src/review_flow_driver/deep.rs": {
@@ -1101,47 +1026,47 @@
   },
   "crates/er-engine/src/review_flow_driver/host.rs": {
     "comment": {
-      "count": 35
+      "count": 33
     }
   },
   "crates/er-engine/src/review_flow_driver/mod.rs": {
     "comment": {
-      "count": 72
+      "count": 56
     }
   },
   "crates/er-engine/src/review_flow_driver/output.rs": {
     "comment": {
-      "count": 26
+      "count": 21
     }
   },
   "crates/er-engine/src/review_flow_driver/progress.rs": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "crates/er-engine/src/review_flow_driver/record.rs": {
     "comment": {
-      "count": 13
+      "count": 9
     }
   },
   "crates/er-engine/src/review_flow_driver/results.rs": {
     "comment": {
-      "count": 20
+      "count": 16
     }
   },
   "crates/er-engine/src/review_flow_driver/standard.rs": {
     "comment": {
-      "count": 8
+      "count": 7
     }
   },
   "crates/er-engine/src/review_flow_driver/view.rs": {
     "comment": {
-      "count": 21
+      "count": 12
     }
   },
   "crates/er-engine/src/session_store.rs": {
     "comment": {
-      "count": 46
+      "count": 42
     }
   },
   "crates/er-engine/src/shell_command.rs": {
@@ -1151,32 +1076,32 @@
   },
   "crates/er-engine/src/sidecar_upload.rs": {
     "comment": {
-      "count": 64
+      "count": 41
     }
   },
   "crates/er-engine/src/stage_job.rs": {
     "comment": {
-      "count": 103
+      "count": 87
     }
   },
   "crates/er-engine/src/storage.rs": {
     "comment": {
-      "count": 103
+      "count": 91
     }
   },
   "crates/er-engine/src/store_registry.rs": {
     "comment": {
-      "count": 49
+      "count": 40
     }
   },
   "crates/er-engine/src/sync.rs": {
     "comment": {
-      "count": 114
+      "count": 79
     }
   },
   "crates/er-engine/src/tab_identity.rs": {
     "comment": {
-      "count": 110
+      "count": 97
     }
   },
   "crates/er-engine/src/tab_key.rs": {
@@ -1186,27 +1111,22 @@
   },
   "crates/er-engine/src/tabs_record.rs": {
     "comment": {
-      "count": 32
+      "count": 25
     }
   },
   "crates/er-engine/src/task_target.rs": {
     "comment": {
-      "count": 20
+      "count": 19
     }
   },
   "crates/er-engine/src/test_support.rs": {
     "comment": {
-      "count": 49
-    }
-  },
-  "crates/er-service/src/uninstall.rs": {
-    "comment": {
-      "count": 59
+      "count": 39
     }
   },
   "crates/er-engine/src/watch/mod.rs": {
     "comment": {
-      "count": 24
+      "count": 12
     }
   },
   "crates/er-engine/src/workflow_recovery.rs": {
@@ -1226,12 +1146,12 @@
   },
   "crates/er-engine/tests/arena_timing.rs": {
     "comment": {
-      "count": 48
+      "count": 45
     }
   },
   "crates/er-engine/tests/comment_bucket_repro.rs": {
     "comment": {
-      "count": 12
+      "count": 8
     }
   },
   "crates/er-engine/tests/core_type_identity.rs": {
@@ -1241,32 +1161,32 @@
   },
   "crates/er-engine/tests/findings_projection.rs": {
     "comment": {
-      "count": 14
+      "count": 5
     }
   },
   "crates/er-engine/tests/manifest.rs": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "crates/er-engine/tests/navigation_fixture.rs": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "crates/er-engine/tests/script_spawn.rs": {
     "comment": {
-      "count": 19
+      "count": 18
     }
   },
   "crates/er-engine/tests/seeded_arbiter.rs": {
     "comment": {
-      "count": 26
+      "count": 25
     }
   },
   "crates/er-git/src/snapshot.rs": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "crates/er-mcp/src/server.rs": {
@@ -1276,32 +1196,32 @@
   },
   "crates/er-mcp/tests/ports.rs": {
     "comment": {
-      "count": 25
+      "count": 21
     }
   },
   "crates/er-service/src/actor.rs": {
     "comment": {
-      "count": 116
+      "count": 97
     }
   },
   "crates/er-service/src/ai_extras.rs": {
     "comment": {
-      "count": 17
+      "count": 16
     }
   },
   "crates/er-service/src/ai_labels.rs": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "crates/er-service/src/annotations.rs": {
     "comment": {
-      "count": 38
+      "count": 32
     }
   },
   "crates/er-service/src/annotations_resource.rs": {
     "comment": {
-      "count": 27
+      "count": 23
     }
   },
   "crates/er-service/src/annotations_resource/tests.rs": {
@@ -1316,17 +1236,17 @@
   },
   "crates/er-service/src/app_records/app_owner.rs": {
     "comment": {
-      "count": 125
+      "count": 90
     }
   },
   "crates/er-service/src/app_records/app_owner/fetches.rs": {
     "comment": {
-      "count": 66
+      "count": 48
     }
   },
   "crates/er-service/src/app_records/app_owner/inbox_open.rs": {
     "comment": {
-      "count": 17
+      "count": 15
     }
   },
   "crates/er-service/src/app_records/app_owner/inbox_open/tests.rs": {
@@ -1336,82 +1256,77 @@
   },
   "crates/er-service/src/app_records/app_owner/inbox_sweep.rs": {
     "comment": {
-      "count": 27
+      "count": 12
     }
   },
   "crates/er-service/src/app_records/app_owner/inbox_sweep/tests.rs": {
     "comment": {
-      "count": 14
+      "count": 7
     }
   },
   "crates/er-service/src/app_records/app_owner/project_commands.rs": {
     "comment": {
-      "count": 25
-    }
-  },
-  "crates/er-service/src/app_records/app_owner/project_commands/tests.rs": {
-    "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "crates/er-service/src/app_records/app_owner/tests.rs": {
     "comment": {
-      "count": 43
+      "count": 37
     }
   },
   "crates/er-service/src/app_records/auto_triage.rs": {
     "comment": {
-      "count": 21
+      "count": 16
     }
   },
   "crates/er-service/src/app_records/gh_status_cache.rs": {
     "comment": {
-      "count": 66
+      "count": 57
     }
   },
   "crates/er-service/src/app_records/inbox.rs": {
     "comment": {
-      "count": 10
+      "count": 7
     }
   },
   "crates/er-service/src/app_records/meta_refresh.rs": {
     "comment": {
-      "count": 125
+      "count": 109
     }
   },
   "crates/er-service/src/app_records/pr_cache.rs": {
     "comment": {
-      "count": 66
+      "count": 46
     }
   },
   "crates/er-service/src/app_records/projects.rs": {
     "comment": {
-      "count": 151
+      "count": 129
     }
   },
   "crates/er-service/src/app_records/sidebar.rs": {
     "comment": {
-      "count": 53
+      "count": 48
     }
   },
   "crates/er-service/src/app_records/status_fetch.rs": {
     "comment": {
-      "count": 28
+      "count": 24
     }
   },
   "crates/er-service/src/app_records/tests.rs": {
     "comment": {
-      "count": 14
+      "count": 9
     }
   },
   "crates/er-service/src/app_registry.rs": {
     "comment": {
-      "count": 92
+      "count": 70
     }
   },
   "crates/er-service/src/arena.rs": {
     "comment": {
-      "count": 26
+      "count": 18
     }
   },
   "crates/er-service/src/ask_context.rs": {
@@ -1421,77 +1336,72 @@
   },
   "crates/er-service/src/card_asks.rs": {
     "comment": {
-      "count": 38
+      "count": 29
     }
   },
   "crates/er-service/src/card_asks/context.rs": {
     "comment": {
-      "count": 20
+      "count": 6
     }
   },
   "crates/er-service/src/card_asks/context_tests.rs": {
     "comment": {
-      "count": 25
+      "count": 11
     }
   },
   "crates/er-service/src/card_asks/run.rs": {
     "comment": {
-      "count": 44
+      "count": 26
     }
   },
   "crates/er-service/src/card_asks/tests.rs": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "crates/er-service/src/content.rs": {
     "comment": {
-      "count": 170
+      "count": 119
     }
   },
   "crates/er-service/src/content_tests.rs": {
     "comment": {
-      "count": 50
+      "count": 8
     }
   },
   "crates/er-service/src/content_tests/branch_pr.rs": {
     "comment": {
-      "count": 7
+      "count": 3
     }
   },
   "crates/er-service/src/content_tests/context.rs": {
     "comment": {
-      "count": 6
+      "count": 2
     }
   },
   "crates/er-service/src/content_tests/gaps.rs": {
     "comment": {
-      "count": 30
-    }
-  },
-  "crates/er-service/src/content_tests/hunks.rs": {
-    "comment": {
-      "count": 3
+      "count": 6
     }
   },
   "crates/er-service/src/content_tests/review_json.rs": {
     "comment": {
-      "count": 7
+      "count": 1
     }
   },
   "crates/er-service/src/content_tests/reviewed.rs": {
     "comment": {
-      "count": 25
+      "count": 3
     }
   },
   "crates/er-service/src/content_tests/stamps.rs": {
     "comment": {
-      "count": 9
+      "count": 4
     }
   },
   "crates/er-service/src/content_tests/worktree.rs": {
     "comment": {
-      "count": 28
+      "count": 6
     }
   },
   "crates/er-service/src/content_tests/worktrees.rs": {
@@ -1501,162 +1411,162 @@
   },
   "crates/er-service/src/diff_resource.rs": {
     "comment": {
-      "count": 20
+      "count": 15
     }
   },
   "crates/er-service/src/effect.rs": {
     "comment": {
-      "count": 93
+      "count": 83
     }
   },
   "crates/er-service/src/finding_writes.rs": {
     "comment": {
-      "count": 23
+      "count": 16
     }
   },
   "crates/er-service/src/flow_driver_tests/driver.rs": {
     "comment": {
-      "count": 50
-    }
-  },
-  "crates/er-service/src/flow_driver_tests/mod.rs": {
-    "comment": {
-      "count": 16
+      "count": 27
     }
   },
   "crates/er-service/src/flow_driver_tests/producers.rs": {
     "comment": {
-      "count": 19
+      "count": 9
     }
   },
   "crates/er-service/src/flow_driver_tests/record.rs": {
     "comment": {
-      "count": 17
+      "count": 8
     }
   },
   "crates/er-service/src/flow_driver_tests/results.rs": {
     "comment": {
-      "count": 33
+      "count": 14
     }
   },
   "crates/er-service/src/flow_driver_tests/views.rs": {
     "comment": {
-      "count": 16
+      "count": 8
     }
   },
   "crates/er-service/src/flow_tests.rs": {
     "comment": {
-      "count": 50
+      "count": 21
     }
   },
   "crates/er-service/src/flow_view.rs": {
     "comment": {
-      "count": 19
+      "count": 11
     }
   },
   "crates/er-service/src/flows.rs": {
     "comment": {
-      "count": 68
+      "count": 53
     }
   },
   "crates/er-service/src/freshness.rs": {
     "comment": {
-      "count": 17
+      "count": 8
     }
   },
   "crates/er-service/src/front_end.rs": {
     "comment": {
-      "count": 22
+      "count": 19
     }
   },
   "crates/er-service/src/front_end/watched.rs": {
     "comment": {
-      "count": 10
+      "count": 5
     }
   },
   "crates/er-service/src/github_comments.rs": {
     "comment": {
-      "count": 44
+      "count": 38
     }
   },
   "crates/er-service/src/github_sync.rs": {
     "comment": {
-      "count": 22
+      "count": 18
     }
   },
   "crates/er-service/src/guard.rs": {
     "comment": {
-      "count": 17
+      "count": 9
     }
   },
   "crates/er-service/src/handle.rs": {
     "comment": {
-      "count": 45
+      "count": 27
     }
   },
   "crates/er-service/src/headless.rs": {
     "comment": {
-      "count": 11
+      "count": 5
     }
   },
   "crates/er-service/src/headless/diagram_upload.rs": {
     "comment": {
-      "count": 26
+      "count": 21
     }
   },
   "crates/er-service/src/headless/pr_resolve.rs": {
     "comment": {
-      "count": 11
+      "count": 6
     }
   },
   "crates/er-service/src/headless/pr_review_feedback.rs": {
     "comment": {
-      "count": 55
+      "count": 32
     }
   },
   "crates/er-service/src/headless/review_queue.rs": {
     "comment": {
-      "count": 30
+      "count": 18
     }
   },
   "crates/er-service/src/headless/sidecar_summary.rs": {
     "comment": {
-      "count": 14
+      "count": 5
     }
   },
   "crates/er-service/src/history.rs": {
     "comment": {
-      "count": 22
+      "count": 12
     }
   },
   "crates/er-service/src/host.rs": {
     "comment": {
-      "count": 107
+      "count": 73
     }
   },
   "crates/er-service/src/hunks.rs": {
     "comment": {
-      "count": 15
+      "count": 10
     }
   },
   "crates/er-service/src/job_rows.rs": {
     "comment": {
-      "count": 8
+      "count": 6
     }
   },
   "crates/er-service/src/job_tests.rs": {
     "comment": {
-      "count": 14
+      "count": 8
     }
   },
   "crates/er-service/src/jobs.rs": {
     "comment": {
-      "count": 33
+      "count": 23
     }
   },
   "crates/er-service/src/lib.rs": {
     "comment": {
       "count": 14
+    }
+  },
+  "crates/er-service/src/os_launch.rs": {
+    "comment": {
+      "count": 8
     }
   },
   "crates/er-service/src/pending_review.rs": {
@@ -1666,7 +1576,7 @@
   },
   "crates/er-service/src/pr_actions.rs": {
     "comment": {
-      "count": 31
+      "count": 27
     }
   },
   "crates/er-service/src/pr_actions/tests.rs": {
@@ -1676,17 +1586,17 @@
   },
   "crates/er-service/src/pr_posts.rs": {
     "comment": {
-      "count": 14
+      "count": 13
     }
   },
   "crates/er-service/src/pr_resource.rs": {
     "comment": {
-      "count": 8
+      "count": 5
     }
   },
   "crates/er-service/src/protocol.rs": {
     "comment": {
-      "count": 266
+      "count": 169
     }
   },
   "crates/er-service/src/review_json.rs": {
@@ -1696,22 +1606,22 @@
   },
   "crates/er-service/src/reviewed_resource.rs": {
     "comment": {
-      "count": 12
+      "count": 10
     }
   },
   "crates/er-service/src/run_tests.rs": {
     "comment": {
-      "count": 28
+      "count": 8
     }
   },
   "crates/er-service/src/run_worker.rs": {
     "comment": {
-      "count": 24
+      "count": 11
     }
   },
   "crates/er-service/src/runs.rs": {
     "comment": {
-      "count": 28
+      "count": 14
     }
   },
   "crates/er-service/src/runs/diagram.rs": {
@@ -1721,117 +1631,112 @@
   },
   "crates/er-service/src/runs/note.rs": {
     "comment": {
-      "count": 27
+      "count": 19
     }
   },
   "crates/er-service/src/runs/scoped.rs": {
     "comment": {
-      "count": 23
+      "count": 13
     }
   },
   "crates/er-service/src/settings.rs": {
     "comment": {
-      "count": 96
+      "count": 67
     }
   },
   "crates/er-service/src/settings_tests.rs": {
     "comment": {
-      "count": 31
+      "count": 12
     }
   },
   "crates/er-service/src/settings_wire.rs": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "crates/er-service/src/sidecar_reload.rs": {
     "comment": {
-      "count": 22
+      "count": 19
     }
   },
   "crates/er-service/src/tab_commands.rs": {
     "comment": {
-      "count": 5
+      "count": 1
     }
   },
   "crates/er-service/src/tab_pr.rs": {
     "comment": {
-      "count": 34
+      "count": 21
     }
   },
   "crates/er-service/src/task_tests.rs": {
     "comment": {
-      "count": 24
+      "count": 5
     }
   },
   "crates/er-service/src/tasks.rs": {
     "comment": {
-      "count": 109
+      "count": 84
     }
   },
   "crates/er-service/src/test_support.rs": {
     "comment": {
-      "count": 19
+      "count": 12
     }
   },
   "crates/er-service/src/tests.rs": {
     "comment": {
-      "count": 35
+      "count": 28
     }
   },
   "crates/er-service/src/tests/app_registry.rs": {
     "comment": {
-      "count": 26
+      "count": 14
     }
   },
   "crates/er-service/src/tests/ask_answers.rs": {
     "comment": {
-      "count": 17
-    }
-  },
-  "crates/er-service/src/tests/comment_patches.rs": {
-    "comment": {
-      "count": 6
+      "count": 7
     }
   },
   "crates/er-service/src/tests/github_sync.rs": {
     "comment": {
-      "count": 15
+      "count": 7
     }
   },
   "crates/er-service/src/tests/pr_posts.rs": {
     "comment": {
-      "count": 21
-    }
-  },
-  "crates/er-service/src/tests/reviewed_writes.rs": {
-    "comment": {
-      "count": 11
+      "count": 18
     }
   },
   "crates/er-service/src/ui_annotations.rs": {
     "comment": {
-      "count": 60
+      "count": 39
     }
   },
   "crates/er-service/src/ui_annotations/tests.rs": {
     "comment": {
-      "count": 20
+      "count": 4
+    }
+  },
+  "crates/er-service/src/uninstall.rs": {
+    "comment": {
+      "count": 45
     }
   },
   "crates/er-service/src/workspace.rs": {
     "comment": {
-      "count": 73
+      "count": 55
     }
   },
   "crates/er-service/src/worktree.rs": {
     "comment": {
-      "count": 38
+      "count": 28
     }
   },
   "crates/er-service/tests/headless.rs": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "crates/er-service/tests/manifest.rs": {
@@ -1841,27 +1746,27 @@
   },
   "crates/er-service/tests/support/source_scan.rs": {
     "comment": {
-      "count": 12
+      "count": 3
     }
   },
   "crates/er-store/src/snapshot.rs": {
     "comment": {
-      "count": 22
+      "count": 17
     }
   },
   "crates/er-store/src/store.rs": {
     "comment": {
-      "count": 9
+      "count": 6
     }
   },
   "crates/er-store/src/tree.rs": {
     "comment": {
-      "count": 13
+      "count": 12
     }
   },
   "crates/er-tui/src/golden.rs": {
     "comment": {
-      "count": 13
+      "count": 10
     }
   },
   "crates/er-tui/src/input/keys/confirm.rs": {
@@ -1871,7 +1776,7 @@
   },
   "crates/er-tui/src/input/keys/mod.rs": {
     "comment": {
-      "count": 44
+      "count": 28
     }
   },
   "crates/er-tui/src/input/keys/normal.rs": {
@@ -1881,7 +1786,7 @@
   },
   "crates/er-tui/src/input/keys/overlay.rs": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "crates/er-tui/src/input/keys/text.rs": {
@@ -1889,109 +1794,104 @@
       "count": 2
     }
   },
-  "crates/er-tui/src/input/mod.rs": {
-    "comment": {
-      "count": 1
-    }
-  },
   "crates/er-tui/src/main.rs": {
     "comment": {
-      "count": 23
+      "count": 17
     }
   },
   "crates/er-tui/src/os_launch.rs": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "crates/er-tui/src/screen/mod.rs": {
     "comment": {
-      "count": 29
+      "count": 19
     }
   },
   "crates/er-tui/src/screen/view.rs": {
     "comment": {
-      "count": 14
+      "count": 5
     }
   },
   "crates/er-tui/src/screen/watched.rs": {
     "comment": {
-      "count": 8
+      "count": 4
     }
   },
   "crates/er-tui/src/service/agent_log.rs": {
     "comment": {
-      "count": 13
+      "count": 5
     }
   },
   "crates/er-tui/src/service/ai_picker.rs": {
     "comment": {
-      "count": 35
+      "count": 22
     }
   },
   "crates/er-tui/src/service/ai_runs.rs": {
     "comment": {
-      "count": 29
+      "count": 17
     }
   },
   "crates/er-tui/src/service/ai_runs_tests.rs": {
     "comment": {
-      "count": 58
+      "count": 38
     }
   },
   "crates/er-tui/src/service/chrome.rs": {
     "comment": {
-      "count": 16
+      "count": 14
     }
   },
   "crates/er-tui/src/service/chrome_tests.rs": {
     "comment": {
-      "count": 34
+      "count": 10
     }
   },
   "crates/er-tui/src/service/clears.rs": {
     "comment": {
-      "count": 13
+      "count": 10
     }
   },
   "crates/er-tui/src/service/clears_tests.rs": {
     "comment": {
-      "count": 33
+      "count": 16
     }
   },
   "crates/er-tui/src/service/config_hub.rs": {
     "comment": {
-      "count": 22
+      "count": 9
     }
   },
   "crates/er-tui/src/service/config_hub_tests.rs": {
     "comment": {
-      "count": 40
+      "count": 16
     }
   },
   "crates/er-tui/src/service/context.rs": {
     "comment": {
-      "count": 9
+      "count": 6
     }
   },
   "crates/er-tui/src/service/context_tests.rs": {
     "comment": {
-      "count": 7
+      "count": 2
     }
   },
   "crates/er-tui/src/service/copy.rs": {
     "comment": {
-      "count": 8
+      "count": 5
     }
   },
   "crates/er-tui/src/service/copy_tests.rs": {
     "comment": {
-      "count": 48
+      "count": 28
     }
   },
   "crates/er-tui/src/service/duties_tests.rs": {
     "comment": {
-      "count": 15
+      "count": 12
     }
   },
   "crates/er-tui/src/service/export.rs": {
@@ -2001,72 +1901,72 @@
   },
   "crates/er-tui/src/service/filter.rs": {
     "comment": {
-      "count": 11
+      "count": 10
     }
   },
   "crates/er-tui/src/service/filter_tests.rs": {
     "comment": {
-      "count": 20
+      "count": 4
     }
   },
   "crates/er-tui/src/service/findings.rs": {
     "comment": {
-      "count": 37
+      "count": 28
     }
   },
   "crates/er-tui/src/service/findings_tests.rs": {
     "comment": {
-      "count": 41
+      "count": 20
     }
   },
   "crates/er-tui/src/service/flows.rs": {
     "comment": {
-      "count": 25
+      "count": 15
     }
   },
   "crates/er-tui/src/service/flows_tests.rs": {
     "comment": {
-      "count": 39
+      "count": 22
     }
   },
   "crates/er-tui/src/service/github.rs": {
     "comment": {
-      "count": 27
+      "count": 22
     }
   },
   "crates/er-tui/src/service/github_tests.rs": {
     "comment": {
-      "count": 48
+      "count": 7
     }
   },
   "crates/er-tui/src/service/golden_tests.rs": {
     "comment": {
-      "count": 34
+      "count": 14
     }
   },
   "crates/er-tui/src/service/handoff.rs": {
     "comment": {
-      "count": 8
+      "count": 5
     }
   },
   "crates/er-tui/src/service/history.rs": {
     "comment": {
-      "count": 31
+      "count": 16
     }
   },
   "crates/er-tui/src/service/history_tests.rs": {
     "comment": {
-      "count": 38
+      "count": 10
     }
   },
   "crates/er-tui/src/service/layers.rs": {
     "comment": {
-      "count": 16
+      "count": 13
     }
   },
   "crates/er-tui/src/service/loop_tests.rs": {
     "comment": {
-      "count": 34
+      "count": 12
     }
   },
   "crates/er-tui/src/service/mod.rs": {
@@ -2076,212 +1976,207 @@
   },
   "crates/er-tui/src/service/modes.rs": {
     "comment": {
-      "count": 18
+      "count": 5
     }
   },
   "crates/er-tui/src/service/modes_tests.rs": {
     "comment": {
-      "count": 24
+      "count": 5
     }
   },
   "crates/er-tui/src/service/open.rs": {
     "comment": {
-      "count": 8
+      "count": 3
     }
   },
   "crates/er-tui/src/service/open_hub.rs": {
     "comment": {
-      "count": 18
+      "count": 3
     }
   },
   "crates/er-tui/src/service/open_pr.rs": {
     "comment": {
-      "count": 13
+      "count": 7
     }
   },
   "crates/er-tui/src/service/open_tests.rs": {
     "comment": {
-      "count": 36
+      "count": 11
     }
   },
   "crates/er-tui/src/service/parity.rs": {
     "comment": {
-      "count": 85
+      "count": 59
     }
   },
   "crates/er-tui/src/service/pr_probe.rs": {
     "comment": {
-      "count": 8
+      "count": 4
     }
   },
   "crates/er-tui/src/service/pr_stack_tests.rs": {
     "comment": {
-      "count": 26
+      "count": 8
     }
   },
   "crates/er-tui/src/service/review_hub.rs": {
     "comment": {
-      "count": 22
+      "count": 6
     }
   },
   "crates/er-tui/src/service/review_hub_tests.rs": {
     "comment": {
-      "count": 25
+      "count": 5
     }
   },
   "crates/er-tui/src/service/reviewed.rs": {
     "comment": {
-      "count": 5
+      "count": 3
     }
   },
   "crates/er-tui/src/service/reviewed_tests.rs": {
     "comment": {
-      "count": 17
+      "count": 4
     }
   },
   "crates/er-tui/src/service/session.rs": {
     "comment": {
-      "count": 26
+      "count": 19
     }
   },
   "crates/er-tui/src/service/settings.rs": {
     "comment": {
-      "count": 39
+      "count": 15
     }
   },
   "crates/er-tui/src/service/settings_tests.rs": {
     "comment": {
-      "count": 27
+      "count": 7
     }
   },
   "crates/er-tui/src/service/shell.rs": {
     "comment": {
-      "count": 218
+      "count": 54
     }
   },
   "crates/er-tui/src/service/startup.rs": {
     "comment": {
-      "count": 65
+      "count": 5
     }
   },
   "crates/er-tui/src/service/tests.rs": {
     "comment": {
-      "count": 74
+      "count": 41
     }
   },
   "crates/er-tui/src/service/thread_writes_tests.rs": {
     "comment": {
-      "count": 27
+      "count": 10
     }
   },
   "crates/er-tui/src/service/threads.rs": {
     "comment": {
-      "count": 47
+      "count": 14
     }
   },
   "crates/er-tui/src/service/threads_tests.rs": {
     "comment": {
-      "count": 40
+      "count": 14
     }
   },
   "crates/er-tui/src/service/tour.rs": {
     "comment": {
-      "count": 26
+      "count": 13
     }
   },
   "crates/er-tui/src/service/tour_tests.rs": {
     "comment": {
-      "count": 28
+      "count": 12
     }
   },
   "crates/er-tui/src/service/tui_view.rs": {
     "comment": {
-      "count": 117
+      "count": 35
     }
   },
   "crates/er-tui/src/service/watched.rs": {
     "comment": {
-      "count": 59
+      "count": 20
     }
   },
   "crates/er-tui/src/service/watched_tests.rs": {
     "comment": {
-      "count": 39
+      "count": 12
     }
   },
   "crates/er-tui/src/service/watcher.rs": {
     "comment": {
-      "count": 13
+      "count": 2
     }
   },
   "crates/er-tui/src/service/worktree.rs": {
     "comment": {
-      "count": 16
+      "count": 4
     }
   },
   "crates/er-tui/src/service/worktree_tests.rs": {
     "comment": {
-      "count": 18
+      "count": 4
     }
   },
   "crates/er-tui/src/ui/diff_view.rs": {
     "comment": {
-      "count": 238
+      "count": 135
     }
   },
   "crates/er-tui/src/ui/file_tree.rs": {
     "comment": {
-      "count": 68
+      "count": 15
     }
   },
   "crates/er-tui/src/ui/highlight.rs": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "crates/er-tui/src/ui/mod.rs": {
     "comment": {
-      "count": 14
+      "count": 4
     }
   },
   "crates/er-tui/src/ui/overlay.rs": {
     "comment": {
-      "count": 15
+      "count": 8
     }
   },
   "crates/er-tui/src/ui/panel.rs": {
     "comment": {
-      "count": 79
+      "count": 47
     }
   },
   "crates/er-tui/src/ui/settings.rs": {
     "comment": {
-      "count": 6
+      "count": 1
     }
   },
   "crates/er-tui/src/ui/status_bar.rs": {
     "comment": {
-      "count": 82
-    }
-  },
-  "crates/er-tui/src/ui/styles.rs": {
-    "comment": {
-      "count": 17
+      "count": 26
     }
   },
   "crates/er-tui/src/ui/themes.rs": {
     "comment": {
-      "count": 57
+      "count": 43
     }
   },
   "crates/er-tui/src/ui/utils.rs": {
     "comment": {
-      "count": 19
+      "count": 6
     }
   },
   "crates/er-tui/src/update.rs": {
     "comment": {
-      "count": 6
+      "count": 4
     }
   },
   "crates/er-tui/tests/manifest.rs": {
@@ -2289,59 +2184,49 @@
       "count": 3
     }
   },
-  "crates/er-tui/tests/registry.rs": {
-    "comment": {
-      "count": 1
-    }
-  },
   "crates/er-tui/tests/writes.rs": {
     "comment": {
-      "count": 37
+      "count": 31
     }
   },
   "desktop-ui/src/App.svelte": {
     "comment": {
-      "count": 43
+      "count": 39
     }
   },
   "desktop-ui/src/app.css": {
     "comment": {
-      "count": 74
+      "count": 69
     }
   },
   "desktop-ui/src/lib/activityTimeline.ts": {
     "comment": {
-      "count": 28
+      "count": 27
     }
   },
   "desktop-ui/src/lib/aiReviewAgents.ts": {
     "comment": {
-      "count": 14
-    }
-  },
-  "desktop-ui/src/lib/anchoredMenu.test.ts": {
-    "comment": {
-      "count": 2
+      "count": 7
     }
   },
   "desktop-ui/src/lib/anchoredMenu.ts": {
     "comment": {
-      "count": 8
+      "count": 7
     }
   },
   "desktop-ui/src/lib/annotationActions.ts": {
     "comment": {
-      "count": 28
+      "count": 25
     }
   },
   "desktop-ui/src/lib/annotationCounts.ts": {
     "comment": {
-      "count": 7
+      "count": 6
     }
   },
   "desktop-ui/src/lib/annotationDraftCache.ts": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/appUpdate.ts": {
@@ -2366,7 +2251,7 @@
   },
   "desktop-ui/src/lib/browserPayload.ts": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "desktop-ui/src/lib/checkCounts.ts": {
@@ -2376,12 +2261,12 @@
   },
   "desktop-ui/src/lib/checklist.test.ts": {
     "comment": {
-      "count": 6
+      "count": 2
     }
   },
   "desktop-ui/src/lib/checklist.ts": {
     "comment": {
-      "count": 15
+      "count": 12
     }
   },
   "desktop-ui/src/lib/clipboard.ts": {
@@ -2401,12 +2286,12 @@
   },
   "desktop-ui/src/lib/commandPaletteKeys.ts": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/commandPaletteMenus.ts": {
     "comment": {
-      "count": 18
+      "count": 14
     }
   },
   "desktop-ui/src/lib/commandPaletteModel.test.ts": {
@@ -2416,22 +2301,22 @@
   },
   "desktop-ui/src/lib/commandPaletteModel.ts": {
     "comment": {
-      "count": 13
+      "count": 9
     }
   },
   "desktop-ui/src/lib/commandPaletteView.ts": {
     "comment": {
-      "count": 24
+      "count": 17
     }
   },
   "desktop-ui/src/lib/commentVisibility.test.ts": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/commentVisibility.ts": {
     "comment": {
-      "count": 35
+      "count": 31
     }
   },
   "desktop-ui/src/lib/commitAfterPaint.ts": {
@@ -2441,37 +2326,27 @@
   },
   "desktop-ui/src/lib/commitColors.ts": {
     "comment": {
-      "count": 6
-    }
-  },
-  "desktop-ui/src/lib/components/AgentOutputCard.svelte": {
-    "comment": {
-      "count": 3
-    }
-  },
-  "desktop-ui/src/lib/components/AiReviewFilesModal.svelte": {
-    "comment": {
-      "count": 1
+      "count": 5
     }
   },
   "desktop-ui/src/lib/components/AnnotationComposer.svelte": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/AnnotationOverlay.svelte": {
     "comment": {
-      "count": 24
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/AppMark.svelte": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/components/BranchCard.svelte": {
     "comment": {
-      "count": 38
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/BrowserView.svelte": {
@@ -2496,12 +2371,7 @@
   },
   "desktop-ui/src/lib/components/CommandPalette.svelte": {
     "comment": {
-      "count": 42
-    }
-  },
-  "desktop-ui/src/lib/components/CommentsCard.svelte": {
-    "comment": {
-      "count": 1
+      "count": 29
     }
   },
   "desktop-ui/src/lib/components/CommitsSection.svelte": {
@@ -2511,7 +2381,7 @@
   },
   "desktop-ui/src/lib/components/DiagramsCard.svelte": {
     "comment": {
-      "count": 8
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/DiagramsCard.test.ts": {
@@ -2521,32 +2391,22 @@
   },
   "desktop-ui/src/lib/components/DiffComposer.svelte": {
     "comment": {
-      "count": 23
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/DiffSearchBar.svelte": {
     "comment": {
-      "count": 22
-    }
-  },
-  "desktop-ui/src/lib/components/DiffToolbar.svelte": {
-    "comment": {
-      "count": 1
+      "count": 20
     }
   },
   "desktop-ui/src/lib/components/DiffView.continuous.test.ts": {
     "comment": {
-      "count": 25
-    }
-  },
-  "desktop-ui/src/lib/components/DiffView.split.test.ts": {
-    "comment": {
-      "count": 2
+      "count": 24
     }
   },
   "desktop-ui/src/lib/components/DiffView.windowed.test.ts": {
     "comment": {
-      "count": 18
+      "count": 15
     }
   },
   "desktop-ui/src/lib/components/DocumentPreview.svelte": {
@@ -2556,7 +2416,7 @@
   },
   "desktop-ui/src/lib/components/DocumentPreviewBlocks.svelte": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/DocumentPreviewRow.svelte": {
@@ -2566,7 +2426,7 @@
   },
   "desktop-ui/src/lib/components/DocumentSideColumn.svelte": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/EditMessageModal.svelte": {
@@ -2576,7 +2436,7 @@
   },
   "desktop-ui/src/lib/components/EmptyState.svelte": {
     "comment": {
-      "count": 6
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/ExportReviewView.svelte": {
@@ -2601,12 +2461,12 @@
   },
   "desktop-ui/src/lib/components/FileTree.svelte": {
     "comment": {
-      "count": 30
+      "count": 23
     }
   },
   "desktop-ui/src/lib/components/FlatDiffView.svelte": {
     "comment": {
-      "count": 306
+      "count": 250
     }
   },
   "desktop-ui/src/lib/components/InboxPanel.svelte": {
@@ -2626,27 +2486,27 @@
   },
   "desktop-ui/src/lib/components/InlineFinding.svelte": {
     "comment": {
-      "count": 10
+      "count": 6
     }
   },
   "desktop-ui/src/lib/components/InlineThread.svelte": {
     "comment": {
-      "count": 23
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/LeftSidebar.svelte": {
     "comment": {
-      "count": 43
+      "count": 23
     }
   },
   "desktop-ui/src/lib/components/MermaidDiagram.svelte": {
     "comment": {
-      "count": 12
+      "count": 7
     }
   },
   "desktop-ui/src/lib/components/PrMergeBox.svelte": {
     "comment": {
-      "count": 15
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/PrMergeBox.test.ts": {
@@ -2661,27 +2521,22 @@
   },
   "desktop-ui/src/lib/components/PromoteModal.svelte": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/ReferenceRuler.svelte": {
     "comment": {
-      "count": 21
+      "count": 16
     }
   },
   "desktop-ui/src/lib/components/ReferenceUsagesPopover.svelte": {
     "comment": {
-      "count": 50
+      "count": 45
     }
   },
   "desktop-ui/src/lib/components/ReplyActionBar.svelte": {
     "comment": {
       "count": 2
-    }
-  },
-  "desktop-ui/src/lib/components/ReviewerPickerList.svelte": {
-    "comment": {
-      "count": 1
     }
   },
   "desktop-ui/src/lib/components/RightPanel.svelte": {
@@ -2696,7 +2551,7 @@
   },
   "desktop-ui/src/lib/components/RunningAgentPanel.svelte": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/ScopeSegment.svelte": {
@@ -2716,12 +2571,12 @@
   },
   "desktop-ui/src/lib/components/TabStrip.svelte": {
     "comment": {
-      "count": 25
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/Terminal.svelte": {
     "comment": {
-      "count": 5
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/Toast.svelte": {
@@ -2731,12 +2586,12 @@
   },
   "desktop-ui/src/lib/components/ToastCard.svelte": {
     "comment": {
-      "count": 16
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/TourEmptyState.svelte": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/TourRail.svelte": {
@@ -2759,14 +2614,9 @@
       "count": 6
     }
   },
-  "desktop-ui/src/lib/components/UiAnnotationsCard.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/arena/ArenaFindingDetail.svelte": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/arena/ArenaHistoryList.svelte": {
@@ -2781,20 +2631,10 @@
   },
   "desktop-ui/src/lib/components/arena/ArenaOverlay.svelte": {
     "comment": {
-      "count": 10
+      "count": 9
     }
   },
   "desktop-ui/src/lib/components/arena/ArenaPanelCard.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/arena/ArenaProcessBracket.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/arena/ArenaProcessMatrix.svelte": {
     "comment": {
       "count": 1
     }
@@ -2809,11 +2649,6 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/components/arena/ArenaVoteCell.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/components/arena/VerificationFindingDetail.svelte": {
     "comment": {
       "count": 4
@@ -2821,7 +2656,7 @@
   },
   "desktop-ui/src/lib/components/arena/VerificationView.svelte": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/components/diff-rows/DiffLineContent.svelte": {
@@ -2831,17 +2666,7 @@
   },
   "desktop-ui/src/lib/components/diff-rows/FileHeaderContent.svelte": {
     "comment": {
-      "count": 21
-    }
-  },
-  "desktop-ui/src/lib/components/diff-rows/FileHeaderRow.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/diff-rows/FindingRow.svelte": {
-    "comment": {
-      "count": 1
+      "count": 17
     }
   },
   "desktop-ui/src/lib/components/diff-rows/ImagePreviewRow.svelte": {
@@ -2861,22 +2686,17 @@
   },
   "desktop-ui/src/lib/components/diff-rows/SplitContentRow.svelte": {
     "comment": {
-      "count": 16
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/diff-rows/StickyFileHeader.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "desktop-ui/src/lib/components/diff-rows/ThreadRow.svelte": {
     "comment": {
       "count": 1
     }
   },
   "desktop-ui/src/lib/components/diff-rows/UnifiedRow.svelte": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/overview/ActivityBody.svelte": {
@@ -2886,37 +2706,37 @@
   },
   "desktop-ui/src/lib/components/overview/EmptyBucket.svelte": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/GithubMarkdown.svelte": {
     "comment": {
-      "count": 25
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewActivity.svelte": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewAside.svelte": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewDescription.svelte": {
     "comment": {
-      "count": 3
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewFindings.svelte": {
     "comment": {
-      "count": 6
+      "count": 4
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewLinks.svelte": {
     "comment": {
-      "count": 5
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewSection.svelte": {
@@ -2926,47 +2746,42 @@
   },
   "desktop-ui/src/lib/components/overview/OverviewTour.svelte": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewView.svelte": {
     "comment": {
-      "count": 15
+      "count": 14
     }
   },
   "desktop-ui/src/lib/components/overview/QuickActions.svelte": {
     "comment": {
-      "count": 5
-    }
-  },
-  "desktop-ui/src/lib/components/overview/ReviewerCommentsPopover.svelte": {
-    "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/emptyBucket.ts": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/overview/findingsList.ts": {
     "comment": {
-      "count": 20
+      "count": 17
     }
   },
   "desktop-ui/src/lib/components/overview/overview.test.ts": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/overview/overviewModel.ts": {
     "comment": {
-      "count": 47
+      "count": 34
     }
   },
   "desktop-ui/src/lib/components/overview/overviewNav.ts": {
     "comment": {
-      "count": 9
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/rpanel/CommentsTab.svelte": {
@@ -3001,17 +2816,17 @@
   },
   "desktop-ui/src/lib/components/rpanel/commentsAuthorFilter.svelte.ts": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/rpanel/commentsPanel.ts": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/rpanel/findingsPanel.ts": {
     "comment": {
-      "count": 26
+      "count": 19
     }
   },
   "desktop-ui/src/lib/components/rpanel/panelFilters.svelte.ts": {
@@ -3039,19 +2854,9 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/components/settings/FieldRows.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/settings/InboxSettings.svelte": {
     "comment": {
-      "count": 3
-    }
-  },
-  "desktop-ui/src/lib/components/settings/ProjectSettingsCard.svelte": {
-    "comment": {
-      "count": 1
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/settings/ProjectsSettings.svelte": {
@@ -3061,12 +2866,12 @@
   },
   "desktop-ui/src/lib/components/settings/ReviewModelGroupsEditor.svelte": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/settings/RiskRuleForm.svelte": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/components/settings/RiskRulesSection.svelte": {
@@ -3091,25 +2896,15 @@
   },
   "desktop-ui/src/lib/components/settings/SettingsRow.svelte": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "desktop-ui/src/lib/components/settings/SettingsSection.svelte": {
     "comment": {
-      "count": 7
-    }
-  },
-  "desktop-ui/src/lib/components/settings/SettingsTextField.svelte": {
-    "comment": {
-      "count": 1
+      "count": 5
     }
   },
   "desktop-ui/src/lib/components/settings/Stepper.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/settings/Switch.svelte": {
     "comment": {
       "count": 1
     }
@@ -3126,17 +2921,12 @@
   },
   "desktop-ui/src/lib/components/settings/inboxGroups.ts": {
     "comment": {
-      "count": 20
-    }
-  },
-  "desktop-ui/src/lib/components/settings/riskRules.test.ts": {
-    "comment": {
-      "count": 2
+      "count": 18
     }
   },
   "desktop-ui/src/lib/components/settings/riskRules.ts": {
     "comment": {
-      "count": 17
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/settings/settingsContext.ts": {
@@ -3144,24 +2934,19 @@
       "count": 14
     }
   },
-  "desktop-ui/src/lib/components/settings/settingsModel.test.ts": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/settings/settingsModel.ts": {
     "comment": {
-      "count": 21
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/settings/settingsSearch.test.ts": {
     "comment": {
-      "count": 4
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/settings/settingsSearch.ts": {
     "comment": {
-      "count": 20
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/shell/ConfigLoadBanner.svelte": {
@@ -3174,44 +2959,29 @@
       "count": 10
     }
   },
-  "desktop-ui/src/lib/components/shell/JobsPopover.svelte": {
-    "comment": {
-      "count": 4
-    }
-  },
   "desktop-ui/src/lib/components/shell/LocalBranchBanner.svelte": {
     "comment": {
       "count": 6
     }
   },
-  "desktop-ui/src/lib/components/shell/ReviewRunCard.svelte": {
-    "comment": {
-      "count": 3
-    }
-  },
   "desktop-ui/src/lib/components/shell/ReviewSubmitPopover.svelte": {
     "comment": {
-      "count": 7
+      "count": 2
     }
   },
   "desktop-ui/src/lib/components/shell/RunningPill.svelte": {
     "comment": {
-      "count": 7
-    }
-  },
-  "desktop-ui/src/lib/components/shell/StaleBanner.svelte": {
-    "comment": {
-      "count": 1
+      "count": 6
     }
   },
   "desktop-ui/src/lib/components/shell/TopBar.svelte": {
     "comment": {
-      "count": 5
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/shell/ViewBar.svelte": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/shell/diffSync.svelte.ts": {
@@ -3229,17 +2999,7 @@
       "count": 4
     }
   },
-  "desktop-ui/src/lib/components/ui/CardDeleteButton.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/ui/Disclosure.svelte": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "desktop-ui/src/lib/components/ui/Disclosure.test.ts": {
     "comment": {
       "count": 2
     }
@@ -3249,59 +3009,39 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/components/ui/Pill.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/ui/SectionLabel.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/composerPlacement.test.ts": {
-    "comment": {
-      "count": 18
-    }
-  },
   "desktop-ui/src/lib/composerPlacement.ts": {
     "comment": {
-      "count": 36
+      "count": 33
     }
   },
   "desktop-ui/src/lib/contextIdentity.ts": {
     "comment": {
-      "count": 9
-    }
-  },
-  "desktop-ui/src/lib/diffAnnotations.test.ts": {
-    "comment": {
-      "count": 18
+      "count": 8
     }
   },
   "desktop-ui/src/lib/diffAnnotations.ts": {
     "comment": {
-      "count": 49
+      "count": 44
     }
   },
   "desktop-ui/src/lib/diffContrast.test.ts": {
     "comment": {
-      "count": 11
+      "count": 7
     }
   },
   "desktop-ui/src/lib/diffContrast.ts": {
     "comment": {
-      "count": 41
+      "count": 36
     }
   },
   "desktop-ui/src/lib/diffRenderModel.test.ts": {
     "comment": {
-      "count": 34
+      "count": 8
     }
   },
   "desktop-ui/src/lib/diffRenderModel.ts": {
     "comment": {
-      "count": 101
+      "count": 77
     }
   },
   "desktop-ui/src/lib/diffToolbarModel.ts": {
@@ -3314,19 +3054,14 @@
       "count": 1
     }
   },
-  "desktop-ui/src/lib/documentAnchors.test.ts": {
-    "comment": {
-      "count": 7
-    }
-  },
   "desktop-ui/src/lib/documentAnchors.ts": {
     "comment": {
-      "count": 29
+      "count": 27
     }
   },
   "desktop-ui/src/lib/documentPreview.ts": {
     "comment": {
-      "count": 20
+      "count": 19
     }
   },
   "desktop-ui/src/lib/documentPreviewCache.ts": {
@@ -3334,14 +3069,9 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/documentSideLayout.test.ts": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/documentSideLayout.ts": {
     "comment": {
-      "count": 16
+      "count": 14
     }
   },
   "desktop-ui/src/lib/documentSideView.svelte.ts": {
@@ -3351,7 +3081,7 @@
   },
   "desktop-ui/src/lib/dom.ts": {
     "comment": {
-      "count": 23
+      "count": 20
     }
   },
   "desktop-ui/src/lib/dragSlop.ts": {
@@ -3366,17 +3096,17 @@
   },
   "desktop-ui/src/lib/exportOptions.ts": {
     "comment": {
-      "count": 37
+      "count": 35
     }
   },
   "desktop-ui/src/lib/extToLang.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/fileRiskQueue.test.ts": {
     "comment": {
-      "count": 4
+      "count": 2
     }
   },
   "desktop-ui/src/lib/fileRiskQueue.ts": {
@@ -3396,12 +3126,12 @@
   },
   "desktop-ui/src/lib/fileTreeModel.ts": {
     "comment": {
-      "count": 6
+      "count": 4
     }
   },
   "desktop-ui/src/lib/filterSuggestions.ts": {
     "comment": {
-      "count": 12
+      "count": 11
     }
   },
   "desktop-ui/src/lib/findingReplies.ts": {
@@ -3411,7 +3141,7 @@
   },
   "desktop-ui/src/lib/highlightCache.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/highlightClient.ts": {
@@ -3426,32 +3156,32 @@
   },
   "desktop-ui/src/lib/highlightPlan.ts": {
     "comment": {
-      "count": 18
+      "count": 5
     }
   },
   "desktop-ui/src/lib/highlightWorker.ts": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/hunkCache.ts": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "desktop-ui/src/lib/hunkLoader.ts": {
     "comment": {
-      "count": 11
+      "count": 10
     }
   },
   "desktop-ui/src/lib/imagePreview.ts": {
     "comment": {
-      "count": 22
+      "count": 21
     }
   },
   "desktop-ui/src/lib/immutableSet.ts": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "desktop-ui/src/lib/inboxCategories.test.ts": {
@@ -3469,14 +3199,9 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/inboxThreads.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/inboxThreads.ts": {
     "comment": {
-      "count": 27
+      "count": 25
     }
   },
   "desktop-ui/src/lib/ipcAllowlist.test.ts": {
@@ -3494,24 +3219,14 @@
       "count": 6
     }
   },
-  "desktop-ui/src/lib/lineWrap.test.ts": {
-    "comment": {
-      "count": 7
-    }
-  },
   "desktop-ui/src/lib/lineWrap.ts": {
     "comment": {
-      "count": 46
-    }
-  },
-  "desktop-ui/src/lib/listReorder.test.ts": {
-    "comment": {
-      "count": 2
+      "count": 42
     }
   },
   "desktop-ui/src/lib/listReorder.ts": {
     "comment": {
-      "count": 10
+      "count": 7
     }
   },
   "desktop-ui/src/lib/liveIndicator.ts": {
@@ -3866,7 +3581,7 @@
   },
   "desktop-ui/src/lib/stores/aiAsks.ts": {
     "comment": {
-      "count": 12
+      "count": 11
     }
   },
   "desktop-ui/src/lib/stores/aiReviewFilter.svelte.ts": {
@@ -3876,72 +3591,57 @@
   },
   "desktop-ui/src/lib/stores/annotationDrafts.svelte.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/annotationReads.ts": {
-    "comment": {
-      "count": 7
-    }
-  },
-  "desktop-ui/src/lib/stores/annotationWrites.test.ts": {
     "comment": {
       "count": 1
     }
   },
   "desktop-ui/src/lib/stores/annotationWrites.ts": {
     "comment": {
-      "count": 34
+      "count": 24
     }
   },
   "desktop-ui/src/lib/stores/annotationsAdapter.test.ts": {
     "comment": {
-      "count": 7
+      "count": 4
     }
   },
   "desktop-ui/src/lib/stores/annotationsAdapter.ts": {
     "comment": {
-      "count": 17
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/annotationsResource.svelte.ts": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "desktop-ui/src/lib/stores/app.svelte.ts": {
     "comment": {
-      "count": 46
+      "count": 21
     }
   },
   "desktop-ui/src/lib/stores/arena.svelte.ts": {
     "comment": {
-      "count": 48
-    }
-  },
-  "desktop-ui/src/lib/stores/arenaAdapter.test.ts": {
-    "comment": {
-      "count": 1
+      "count": 38
     }
   },
   "desktop-ui/src/lib/stores/arenaAdapter.ts": {
     "comment": {
-      "count": 18
+      "count": 3
     }
   },
   "desktop-ui/src/lib/stores/arenaResource.svelte.test.ts": {
     "comment": {
-      "count": 7
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/arenaResource.svelte.ts": {
     "comment": {
-      "count": 11
-    }
-  },
-  "desktop-ui/src/lib/stores/arenaResourceFixture.svelte.ts": {
-    "comment": {
-      "count": 1
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/browser.svelte.test.ts": {
@@ -3951,47 +3651,42 @@
   },
   "desktop-ui/src/lib/stores/browser.svelte.ts": {
     "comment": {
-      "count": 8
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/browserHost.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/browserUrl.ts": {
     "comment": {
-      "count": 31
+      "count": 28
     }
   },
   "desktop-ui/src/lib/stores/browserView.ts": {
     "comment": {
-      "count": 10
+      "count": 4
     }
   },
   "desktop-ui/src/lib/stores/commandPalette.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/diffAdapter.test.ts": {
     "comment": {
-      "count": 4
-    }
-  },
-  "desktop-ui/src/lib/stores/diffAdapter.ts": {
-    "comment": {
-      "count": 40
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/diffFileCollapse.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/diffNav.svelte.ts": {
     "comment": {
-      "count": 26
+      "count": 18
     }
   },
   "desktop-ui/src/lib/stores/diffNav.test.ts": {
@@ -4006,17 +3701,17 @@
   },
   "desktop-ui/src/lib/stores/diffResource.svelte.ts": {
     "comment": {
-      "count": 14
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/diffScroll.svelte.ts": {
     "comment": {
-      "count": 12
+      "count": 11
     }
   },
   "desktop-ui/src/lib/stores/diffSelection.svelte.ts": {
     "comment": {
-      "count": 33
+      "count": 18
     }
   },
   "desktop-ui/src/lib/stores/exportOptions.svelte.test.ts": {
@@ -4026,32 +3721,32 @@
   },
   "desktop-ui/src/lib/stores/exportOptions.svelte.ts": {
     "comment": {
-      "count": 14
+      "count": 11
     }
   },
   "desktop-ui/src/lib/stores/fileTreeCollapse.svelte.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/findingsVisibility.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/githubResource.svelte.ts": {
     "comment": {
-      "count": 6
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/githubWrites.ts": {
     "comment": {
-      "count": 9
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/hunksResource.svelte.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/imagePreview.svelte.ts": {
@@ -4061,22 +3756,17 @@
   },
   "desktop-ui/src/lib/stores/inboxAdapter.test.ts": {
     "comment": {
-      "count": 10
+      "count": 9
     }
   },
   "desktop-ui/src/lib/stores/inboxAdapter.ts": {
     "comment": {
-      "count": 14
-    }
-  },
-  "desktop-ui/src/lib/stores/inboxResource.svelte.ts": {
-    "comment": {
-      "count": 1
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/inboxScans.test.ts": {
     "comment": {
-      "count": 12
+      "count": 9
     }
   },
   "desktop-ui/src/lib/stores/inboxView.svelte.ts": {
@@ -4086,12 +3776,12 @@
   },
   "desktop-ui/src/lib/stores/keyboard.test.ts": {
     "comment": {
-      "count": 8
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/keyboard.ts": {
     "comment": {
-      "count": 39
+      "count": 35
     }
   },
   "desktop-ui/src/lib/stores/layoutPanelVisibility.ts": {
@@ -4104,29 +3794,14 @@
       "count": 4
     }
   },
-  "desktop-ui/src/lib/stores/lineCommits.svelte.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/stores/lineCommits.svelte.ts": {
     "comment": {
       "count": 17
     }
   },
-  "desktop-ui/src/lib/stores/loadingFlags.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/stores/noticeFeed.svelte.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/stores/overlay.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/stores/overviewCollapse.svelte.ts": {
@@ -4136,7 +3811,7 @@
   },
   "desktop-ui/src/lib/stores/pageView.svelte.ts": {
     "comment": {
-      "count": 9
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/panelMirror.ts": {
@@ -4146,22 +3821,17 @@
   },
   "desktop-ui/src/lib/stores/pendingReview.svelte.ts": {
     "comment": {
-      "count": 12
-    }
-  },
-  "desktop-ui/src/lib/stores/prAdapter.test.ts": {
-    "comment": {
-      "count": 1
+      "count": 10
     }
   },
   "desktop-ui/src/lib/stores/prAdapter.ts": {
     "comment": {
-      "count": 27
+      "count": 13
     }
   },
   "desktop-ui/src/lib/stores/prResource.svelte.ts": {
     "comment": {
-      "count": 4
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/prUrlModal.svelte.ts": {
@@ -4171,37 +3841,32 @@
   },
   "desktop-ui/src/lib/stores/projectsAdapter.test.ts": {
     "comment": {
-      "count": 9
+      "count": 7
     }
   },
   "desktop-ui/src/lib/stores/projectsAdapter.ts": {
     "comment": {
-      "count": 39
+      "count": 8
     }
   },
   "desktop-ui/src/lib/stores/projectsResource.svelte.ts": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "desktop-ui/src/lib/stores/projectsScans.test.ts": {
     "comment": {
-      "count": 6
-    }
-  },
-  "desktop-ui/src/lib/stores/prsAdapter.test.ts": {
-    "comment": {
-      "count": 1
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/prsAdapter.ts": {
     "comment": {
-      "count": 21
+      "count": 19
     }
   },
   "desktop-ui/src/lib/stores/quickExport.ts": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/railView.svelte.ts": {
@@ -4211,42 +3876,32 @@
   },
   "desktop-ui/src/lib/stores/referenceHighlight.svelte.ts": {
     "comment": {
-      "count": 59
+      "count": 54
     }
   },
   "desktop-ui/src/lib/stores/resourceScans.test.ts": {
     "comment": {
-      "count": 28
+      "count": 23
     }
   },
   "desktop-ui/src/lib/stores/resourceStore.test.ts": {
     "comment": {
-      "count": 8
+      "count": 3
     }
   },
   "desktop-ui/src/lib/stores/resourceStore.ts": {
     "comment": {
-      "count": 31
-    }
-  },
-  "desktop-ui/src/lib/stores/reviewFlowAdapter.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/stores/reviewFlowAdapter.ts": {
-    "comment": {
-      "count": 13
+      "count": 20
     }
   },
   "desktop-ui/src/lib/stores/reviewFlowResource.svelte.ts": {
     "comment": {
-      "count": 4
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/reviewPage.svelte.ts": {
     "comment": {
-      "count": 13
+      "count": 12
     }
   },
   "desktop-ui/src/lib/stores/reviewPageModel.test.ts": {
@@ -4256,22 +3911,22 @@
   },
   "desktop-ui/src/lib/stores/reviewPageModel.ts": {
     "comment": {
-      "count": 47
+      "count": 44
     }
   },
   "desktop-ui/src/lib/stores/reviewedAdapter.test.ts": {
     "comment": {
-      "count": 14
+      "count": 5
     }
   },
   "desktop-ui/src/lib/stores/reviewedAdapter.ts": {
     "comment": {
-      "count": 24
+      "count": 18
     }
   },
   "desktop-ui/src/lib/stores/reviewedResource.svelte.ts": {
     "comment": {
-      "count": 4
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/rightPanelTab.svelte.ts": {
@@ -4286,12 +3941,12 @@
   },
   "desktop-ui/src/lib/stores/riskAdapter.test.ts": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/riskAdapter.ts": {
     "comment": {
-      "count": 15
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/sectionOrder.svelte.ts": {
@@ -4299,14 +3954,9 @@
       "count": 4
     }
   },
-  "desktop-ui/src/lib/stores/selectionAdapter.test.ts": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/stores/selectionAdapter.ts": {
     "comment": {
-      "count": 13
+      "count": 10
     }
   },
   "desktop-ui/src/lib/stores/selectionRangeHint.ts": {
@@ -4316,37 +3966,27 @@
   },
   "desktop-ui/src/lib/stores/selectionResource.svelte.ts": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/sessionAdapter.test.ts": {
     "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/sessionAdapter.ts": {
     "comment": {
-      "count": 13
-    }
-  },
-  "desktop-ui/src/lib/stores/sessionResource.svelte.ts": {
-    "comment": {
-      "count": 1
+      "count": 7
     }
   },
   "desktop-ui/src/lib/stores/settingsAdapter.test.ts": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/stores/settingsAdapter.ts": {
     "comment": {
-      "count": 20
-    }
-  },
-  "desktop-ui/src/lib/stores/settingsResource.svelte.ts": {
-    "comment": {
-      "count": 2
+      "count": 13
     }
   },
   "desktop-ui/src/lib/stores/slowCommands.test.ts": {
@@ -4356,37 +3996,32 @@
   },
   "desktop-ui/src/lib/stores/tabSeen.svelte.ts": {
     "comment": {
-      "count": 14
+      "count": 9
     }
   },
   "desktop-ui/src/lib/stores/tabsAdapter.test.ts": {
     "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/tabsAdapter.ts": {
     "comment": {
-      "count": 30
+      "count": 9
     }
   },
   "desktop-ui/src/lib/stores/tabsResource.svelte.ts": {
     "comment": {
-      "count": 5
-    }
-  },
-  "desktop-ui/src/lib/stores/tasksAdapter.test.ts": {
-    "comment": {
-      "count": 1
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/tasksAdapter.ts": {
     "comment": {
-      "count": 42
+      "count": 12
     }
   },
   "desktop-ui/src/lib/stores/tasksResource.svelte.ts": {
     "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/terminal.svelte.ts": {
@@ -4394,14 +4029,9 @@
       "count": 8
     }
   },
-  "desktop-ui/src/lib/stores/terminalTabs.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/stores/viewPrefs.ts": {
     "comment": {
-      "count": 7
+      "count": 6
     }
   },
   "desktop-ui/src/lib/stores/worktreesAdapter.test.ts": {
@@ -4411,7 +4041,7 @@
   },
   "desktop-ui/src/lib/stores/worktreesAdapter.ts": {
     "comment": {
-      "count": 8
+      "count": 4
     }
   },
   "desktop-ui/src/lib/syntaxThemes.ts": {
@@ -4551,7 +4181,7 @@
   },
   "desktop-ui/src/main.ts": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "scripts/comments-check.sh": {

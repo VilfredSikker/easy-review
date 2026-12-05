@@ -26,7 +26,6 @@ export const reviewPage = {
     return currentReviewPage(app.mainView, pageView.current?.mode);
   },
 
-  /** Which review pages the shell keeps mounted, and which one is on screen. */
   get layers(): ReviewLayers {
     return reviewLayers(app.mainView, overviewVisited);
   },
