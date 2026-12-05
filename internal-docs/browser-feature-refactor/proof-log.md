@@ -333,10 +333,11 @@ const world = async (args = {}) => { const reply = await invoke('browser_probe_w
 const outlined = () => msgs.map((m) => m.body).filter((b) => b && b.type === 'outlined').at(-1);
 const snap = (label, zoom) => invoke('browser_probe_snapshot', zoom === undefined ? {label} : {label, zoom});
 const magenta = async (b64) => { const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode(); const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0); const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data; let box = null; for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) { const i = (y * canvas.width + x) * 4; if (px[i] > 200 && px[i + 1] < 100 && px[i + 2] > 200) box = box ? {left: Math.min(box.left, x), top: Math.min(box.top, y), right: Math.max(box.right, x), bottom: Math.max(box.bottom, y)} : {left: x, top: y, right: x, bottom: y}; } return box && {left: box.left, top: box.top, width: box.right - box.left + 1, height: box.bottom - box.top + 1}; };
-const expected = (o) => ({left: Math.round(o.box.left * o.devicePixelRatio), top: Math.round(o.box.top * o.devicePixelRatio), width: Math.round(o.box.width * o.devicePixelRatio), height: Math.round(o.box.height * o.devicePixelRatio)});
+const expected = (o, k) => ({left: Math.round(o.box.left * k), top: Math.round(o.box.top * k), width: Math.round(o.box.width * k), height: Math.round(o.box.height * k)});
 const parkProbe = (variant, park) => invoke('browser_probe_park', {tabIdx: 0, variant, park, fixtureUrl: at('/landing.html')});
 let shot = null;
 let o = null;
+let k = null;
 await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideOnly', park: false, close: true});
 await world({close: true});
 ```
@@ -405,16 +406,16 @@ Use a Retina display. Keep the window size fixed and do not scroll the child dur
 P1. Snapshot at 100 %.
 1. Run `await nav({close: true})`, then `await world({fixtureUrl: at('/landing.html')})` (`installedNow: true`) and wait for the page. Run `await snap('content-world-proof', 1)`.
 2. Run `msgs.length = 0`, `await world({post: '{"type":"outline","selector":"h1"}'})`, then `await world()` and `outlined()`. Pass: `found: true`, and the child shows a magenta frame around the `Port 5173` heading. If `outlined()` is `undefined`, run `await world()` and `outlined()` once more; collecting messages is not a retry.
-3. Run `shot = (await snap('content-world-proof')).image; o = outlined(); [shot.width, shot.height, o.innerWidth * o.devicePixelRatio, o.innerHeight * o.devicePixelRatio, shot.boundsWidth, shot.boundsHeight, shot.backingScale]`. Pass: the first two numbers equal the next two within 1 px. Write down all seven.
-4. Run `[await magenta(shot.pngBase64), expected(o)]`. Pass: `left`, `top`, `width` and `height` of the first object are each within 2 px of the second.
+3. Run `shot = (await snap('content-world-proof')).image; o = outlined(); k = shot.width / o.innerWidth; [shot.width, shot.height, o.innerWidth, o.innerHeight, k, shot.height / o.innerHeight, shot.backingScale, o.devicePixelRatio, shot.boundsWidth, shot.boundsHeight]`. The fifth and sixth numbers are the image's pixels per CSS pixel, across and down. Pass: they are within 0.01 of each other and of `shot.backingScale` times the zoom (1 here). Write down all ten; `devicePixelRatio` is recorded, not judged.
+4. Run `[await magenta(shot.pngBase64), expected(o, k)]`. Pass: `left`, `top`, `width` and `height` of the first object are each within 2 px of the second.
 5. Run `shot.path`, then in a terminal `open` that path. Pass: the image holds the page and its magenta frame only: no tab strip, traffic lights or other shell UI.
 Result: ______
 
 P2. Snapshot at 125 %.
 1. Run `await snap('content-world-proof', 1.25)`. The page in the child redraws larger.
 2. Repeat P1 steps 2 to 5. The runtime replaces the old frame with one around the heading at its new size.
-3. Run `await snap('content-world-proof', 1)`. Write down `o.devicePixelRatio` and `o.innerWidth` beside the seven numbers.
-4. Pass: as for P1.
+3. Run `await snap('content-world-proof', 1)`.
+4. Pass: as for P1, with the zoom at 1.25, so both scales are within 0.01 of `shot.backingScale * 1.25`.
 Result: ______
 
 P3. Snapshot while parked. There is no pass rule: record what happens for each variant.
@@ -428,7 +429,8 @@ Result: HideOnly ______ HideAndResign ______ Detach ______
 D1. Set a cookie.
 1. Close any probe child: `await nav({close: true})`.
 2. Open a review in the first tab (index 0). Click the "Toggle browser" button in the view bar (or press Cmd+B). Click the browser address bar, type `http://localhost:5173/set-cookie`, press Enter. Write down the UUID the page shows under the Document ID.
-3. Run `(await nav({tabIdx: 0})).state`. Pass: `persistentStore: true` and `defaultStore: true`. Write down `storeIdentity`.
+3. In the same address bar load `http://localhost:5173/read-cookie`. Pass: it shows the same UUID. Every visit to `/set-cookie` sets a new UUID, so the tab must end on `/read-cookie` before you quit, in case the relaunch reloads the tab's last page.
+4. Run `(await nav({tabIdx: 0})).state`. Pass: `persistentStore: true` and `defaultStore: true`. Write down `storeIdentity`.
 Result: ______
 
 D2. Relaunch.
