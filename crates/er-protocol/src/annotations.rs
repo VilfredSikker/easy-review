@@ -167,6 +167,14 @@ pub struct Triage {
     pub created_at: String,
     pub diff_hash: String,
     pub review_update: Option<TriageReviewUpdate>,
+    pub people_needed: PeopleNeeded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PeopleNeeded {
+    pub level: String,
+    pub reasons: Vec<String>,
+    pub paths_checked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

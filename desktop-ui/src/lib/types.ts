@@ -75,6 +75,7 @@ export type { Panel } from "./protocol/generated/Panel";
 export type { Panels } from "./protocol/generated/Panels";
 export type { PendingReview } from "./protocol/generated/PendingReview";
 export type { PendingReviewComment } from "./protocol/generated/PendingReviewComment";
+export type { PeopleNeeded } from "./protocol/generated/PeopleNeeded";
 export type { PrAction } from "./protocol/generated/PrAction";
 export type { PrCard } from "./protocol/generated/PrCard";
 export type { PrOpenHint } from "./protocol/generated/PrOpenHint";

@@ -3,7 +3,7 @@
 use er_protocol as wire;
 use serde_json::json;
 
-use super::triage_review_update;
+use super::{triage, triage_review_update};
 
 fn finding(file: &str, severity: &str, agent: &str) -> wire::Finding {
     let row = json!({
@@ -68,4 +68,34 @@ fn a_clean_review_says_done_at_the_file_risk_it_assigned() {
     let u = triage_review_update(true, "t", &[], [&[], &[], &other], &risks).unwrap();
     assert_eq!((u.approx_risk.as_str(), u.next.as_str()), ("med", "done"));
     assert_eq!(u.reviewed_by, ["Testing"]);
+}
+
+#[test]
+fn triage_carries_people_needed() {
+    let review: er_core::triage::TriageReview = serde_json::from_value(json!({
+        "version": 1, "diff_hash": "h",
+        "diff_stats": { "approx_risk": "low" },
+        "reach": { "level": "isolated" },
+        "sensitive": { "reasons": [{ "kind": "secret", "evidence": "src/keys.rs:3" }] },
+    }))
+    .unwrap();
+    let wire = triage(&review, "h");
+    assert_eq!(
+        wire.people_needed,
+        wire::PeopleNeeded {
+            level: "two".into(),
+            reasons: vec![
+                "low risk, isolated reach".into(),
+                "sensitive: secret".into(),
+                "no trusted-author list".into(),
+            ],
+            paths_checked: true,
+        }
+    );
+
+    let info: er_core::triage::TriageReview = serde_json::from_value(json!({
+        "version": 1, "diff_hash": "old", "diff_stats": { "approx_risk": "info" },
+    }))
+    .unwrap();
+    assert_eq!(triage(&info, "h").people_needed.level, "unknown");
 }
