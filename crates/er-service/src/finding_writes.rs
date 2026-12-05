@@ -3,6 +3,7 @@
 //! then reads its readers' AI state again, so the workspace stays the one
 //! writer of the AI section.
 
+use er_core::accepted_findings::AcceptedFindings;
 use er_engine::ai;
 
 use crate::handle::WorkspaceError;
@@ -64,6 +65,8 @@ pub(crate) fn dismiss_finding(ctx: &TabContext, finding_id: &str) -> Result<(), 
         removed |= ai::remove_finding_from_sidecars(&ctx.er_dir, id)
             .map_err(|error| failed("Failed to remove finding", error))?;
     }
+    removed |= edit_accepted(ctx, |accepted| accepted.remove_ids(&group))
+        .map_err(|error| failed("Failed to remove the accepted finding", error))?;
     if !removed {
         return Err(not_found(finding_id));
     }
@@ -88,10 +91,41 @@ pub(crate) fn set_finding_resolved(
 ) -> Result<(), WorkspaceError> {
     let found = ai::set_finding_resolved(&ctx.er_dir, finding_id, resolved)
         .map_err(|error| failed("Failed to update finding", error))?;
-    if found {
+    let resolved_at = er_core::clock::now_rfc3339();
+    let accepted = edit_accepted(ctx, |accepted| {
+        accepted.set_resolved(finding_id, resolved, &resolved_at)
+    })
+    .map_err(|error| failed("Failed to update the accepted finding", error))?;
+    if found || accepted {
         Ok(())
     } else {
         Err(not_found(finding_id))
+    }
+}
+
+// ADR 0105
+fn edit_accepted(
+    ctx: &TabContext,
+    edit: impl FnOnce(&mut AcceptedFindings) -> bool,
+) -> Result<bool, er_store::StoreError> {
+    let scope = er_store::Scope::dir(&ctx.er_dir)?;
+    let key = er_store::ArtifactKey::<AcceptedFindings>::new(scope, ())?;
+    let store = er_store::layout::store();
+    if !store.exists(&key) {
+        return Ok(false);
+    }
+    let outcome = store.update(&key, er_store::DEFAULT_LOCK_TIMEOUT, |current| {
+        let mut accepted = current.ok_or(())?;
+        if edit(&mut accepted) {
+            Ok(accepted)
+        } else {
+            Err(())
+        }
+    });
+    match outcome {
+        Ok(_) => Ok(true),
+        Err(er_store::UpdateError::Apply(())) => Ok(false),
+        Err(er_store::UpdateError::Store(error)) => Err(error),
     }
 }
 
@@ -279,6 +313,55 @@ mod tests {
             dismiss_finding(ctx, "general-row").unwrap();
 
             assert_eq!(review_ids(ctx), ["other"]);
+        });
+    }
+
+    fn seed_accepted(ctx: &TabContext, id: &str) {
+        er_engine::test_support::write_sidecar_json::<AcceptedFindings>(
+            std::path::Path::new(&ctx.er_dir),
+            serde_json::json!({
+                "version": 1,
+                "findings": [{
+                    "file": "src/a.rs", "run_finding_id": "k1", "run_id": "r", "run_diff_hash": "hash",
+                    "accepted_at": "t0",
+                    "finding": { "id": id, "severity": "high", "title": "accepted claim", "line_start": 3 }
+                }]
+            }),
+        );
+    }
+
+    fn accepted(ctx: &TabContext) -> Vec<(String, bool)> {
+        er_store::layout::read_found::<AcceptedFindings>(&ctx.er_dir, ())
+            .map(|artifact| {
+                artifact
+                    .findings
+                    .into_iter()
+                    .map(|row| (row.finding.id, row.finding.resolved))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn dismiss_removes_an_accepted_row() {
+        in_bucket(|ctx| {
+            seed_accepted(ctx, "arena-r-k1");
+
+            dismiss_finding(ctx, "arena-r-k1").unwrap();
+
+            assert!(accepted(ctx).is_empty());
+        });
+    }
+
+    #[test]
+    fn resolve_sets_an_accepted_row_resolved_and_reopen_clears_it() {
+        in_bucket(|ctx| {
+            seed_accepted(ctx, "arena-r-k1");
+
+            set_finding_resolved(ctx, "arena-r-k1", true).unwrap();
+            assert_eq!(accepted(ctx), [("arena-r-k1".to_string(), true)]);
+            set_finding_resolved(ctx, "arena-r-k1", false).unwrap();
+            assert_eq!(accepted(ctx), [("arena-r-k1".to_string(), false)]);
         });
     }
 
