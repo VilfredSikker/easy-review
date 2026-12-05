@@ -184,6 +184,8 @@ fn writes(key: TabKey, view: &PaintedView) -> Vec<(&'static str, Command, Check)
                 tab,
                 view: view(),
                 finding_id: finding_id(),
+                disposition: er_protocol::Disposition::Wrong,
+                reason: Some("Not reachable".into()),
             },
             |a| finding_ids(a) == (Vec::new(), Vec::new()),
         ),
