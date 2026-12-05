@@ -82,6 +82,35 @@ describe("summaryPills", () => {
     expect(pills[2]?.title).toBe("feature_flag reportsPage · src/+layout.svelte:182");
   });
 
+  it("puts the people needed pill first, with its reasons on hover", () => {
+    const pills = summaryPills(
+      makeTriage({
+        approx_risk: "medium",
+        reach: "broad",
+        files_changed: 3,
+        people_needed: {
+          level: "two",
+          reasons: ["medium risk", "no trusted-author list"],
+          paths_checked: true,
+        },
+      }),
+    );
+    expect(pills.map((p) => p.label)).toEqual(["2 people", "medium risk", "broad reach", "3 files"]);
+    expect(pills[0]).toEqual({
+      label: "2 people",
+      tone: "warning",
+      title: "People needed\nmedium risk\nno trusted-author list",
+    });
+  });
+
+  it("names each people needed level, unknown included", () => {
+    const pill = (level: string) =>
+      summaryPills(makeTriage({ people_needed: { level, reasons: [], paths_checked: true } }))[0];
+    expect(pill("none")).toMatchObject({ label: "no person", tone: "success" });
+    expect(pill("one")).toMatchObject({ label: "1 person", tone: "neutral" });
+    expect(pill("unknown")).toMatchObject({ label: "people unknown", tone: "neutral" });
+  });
+
   it("leaves out what the triage did not record", () => {
     expect(summaryPills(makeTriage())).toEqual([]);
     // Triage from before reach existed carries no reach block.

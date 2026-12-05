@@ -364,6 +364,11 @@ export const triageBroadGuarded: TriageView = {
   sensitive: [
     { kind: "authorization", evidence: "packages/db/pgschema/public/functions/reports/overview.sql", note: "SECURITY DEFINER data access" },
   ],
+  people_needed: {
+    level: "two",
+    reasons: ["medium risk", "no trusted-author list"],
+    paths_checked: true,
+  },
 };
 
 export const triageExpert: TriageView = {
