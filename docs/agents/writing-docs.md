@@ -130,7 +130,11 @@ It runs as part of `just lint` and `just ci`, and verifies:
 - every file and symbol cited by an agent-facing doc still resolves;
 - every relative markdown link resolves;
 - every `ADR NNNN` reference names an ADR that exists;
-- every link in `docs/guide/`, the landing page and `README.md` goes somewhere.
+- every link in `docs/guide/`, the landing page and `README.md` goes somewhere;
+- `Amends` and `Amended-by` marks agree at both ends;
+- each ADR has exactly one known area;
+- every ADR citation in code resolves to an existing ADR;
+- `docs/adr/README.md` matches the ADR headers.
 
 Run it after editing any doc. It is the mechanical half of this guide — it
 catches a citation that was true when written and quietly stopped being true,

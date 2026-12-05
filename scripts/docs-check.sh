@@ -308,7 +308,7 @@ echo "  $code_refs ADR citations in code checked"
 echo
 
 echo "ADR index:"
-if diff -u docs/adr/README.md <(scripts/adr-index.sh -) >/dev/null 2>&1; then
+if scripts/adr-index.sh - | diff -u docs/adr/README.md - >/dev/null 2>&1; then
   echo "  docs/adr/README.md matches the ADR headers"
 else
   note "docs/adr/README.md is stale; run scripts/adr-index.sh and commit the result"
