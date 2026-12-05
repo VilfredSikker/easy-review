@@ -374,10 +374,8 @@ mod tests {
 
     #[test]
     fn find_finding_thread_root_prefers_question_over_github() {
-        use super::super::comments::{
-            ErGithubComments, ErQuestions, GithubComment, PrivateAnnotation,
-        };
         use super::super::review::AiState;
+        use super::super::{ErGithubComments, ErQuestions, GithubComment, PrivateAnnotation};
 
         let mut ai = AiState::default();
         ai.questions = Some(ErQuestions {
