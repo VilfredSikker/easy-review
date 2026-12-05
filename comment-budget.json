@@ -579,19 +579,14 @@
       "count": 11
     }
   },
-  "crates/er-engine/src/ai/comments.rs": {
-    "comment": {
-      "count": 9
-    }
-  },
   "crates/er-engine/src/ai/diagrams.rs": {
     "comment": {
-      "count": 41
+      "count": 34
     }
   },
   "crates/er-engine/src/ai/experts.rs": {
     "comment": {
-      "count": 14
+      "count": 11
     }
   },
   "crates/er-engine/src/ai/finding_cleanup.rs": {
@@ -657,11 +652,6 @@
   "crates/er-engine/src/ai/review_cleanup.rs": {
     "comment": {
       "count": 16
-    }
-  },
-  "crates/er-engine/src/ai/review_flow.rs": {
-    "comment": {
-      "count": 12
     }
   },
   "crates/er-engine/src/ai/review_md.rs": {

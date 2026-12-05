@@ -3,11 +3,10 @@ use super::review::RiskLevel;
 
 pub use er_core::triage::{
     ReachLevel, TriageDiffStats, TriageGuard, TriagePriorityFile, TriageReach, TriageReview,
-    TriageSensitive, TriageSensitiveReason, TriageVerdict, TriageVerdictPrimary,
+    TriageSensitive, TriageSensitiveReason, TriageVerdict, TriageVerdictPrimary, TRIAGE_ID,
+    TRIAGE_LABEL,
 };
 
-pub const TRIAGE_ID: &str = "triage";
-pub const TRIAGE_LABEL: &str = "Triage";
 pub use er_agent::prompts::TRIAGE_SKILL;
 
 pub fn load_triage_review(er_dir: &str) -> Option<TriageReview> {
