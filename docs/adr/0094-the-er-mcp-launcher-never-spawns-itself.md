@@ -1,5 +1,7 @@
 # The er-mcp npm launcher never spawns itself
 
+_Area: tooling._
+
 The npm package `npm/er-mcp` is a launcher: it finds a real `er-mcp` binary
 (the platform package's, or one on the PATH) and spawns it once. The package
 declares both `easy-review-mcp` and `er-mcp` as bin names at the same script,

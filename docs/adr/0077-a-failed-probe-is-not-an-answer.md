@@ -1,5 +1,7 @@
 # A failed GitHub or git probe is never read as an answer
 
+_Area: git-github._
+
 Many `gh` and `git` calls are probes whose negative answer triggers something: "the branch is gone" offers Restore, "no pull request" changes what the tab offers, "no unresolved threads" claims the feedback is addressed. A probe that could not run (`gh` not installed, a timeout, a spawn failure, no network) says nothing about the question, so it must not take the negative answer's place. Where the probe only decorates a view, the failure degrades to the value that claims nothing; where the answer drives an action, it surfaces as an error.
 
 ## Choices that would surprise a reader

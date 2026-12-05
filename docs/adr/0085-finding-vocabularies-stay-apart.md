@@ -1,5 +1,7 @@
 # Producer, lens, category and risk names stay separate vocabularies
 
+_Area: findings._
+
 A finding is labelled from several overlapping word lists: the task kind that produced it, its lens (CONTEXT.md), its category, and a risk level. They share words (`professor`, `general`, `high`), which invites unifying them. They are kept apart because each is read by something that depends on its exact spelling or meaning.
 
 ## Choices that would surprise a reader

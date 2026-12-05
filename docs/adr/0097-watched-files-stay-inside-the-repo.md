@@ -1,5 +1,7 @@
 # Watched files are resolved by git and snapshotted atomically inside the repo
 
+_Area: git-github._
+
 A watched file is one git ignores that the reviewer asked to see anyway, diffed against a saved baseline. That makes three things matter: which files a pattern names, whether git really ignores them, and that the baseline is never half-written or written outside the repository (`crates/er-git/src/status.rs`).
 
 ## Choices that would surprise a reader

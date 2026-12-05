@@ -1,5 +1,7 @@
 # App-scoped records have one service-level owner
 
+_Area: service-state._
+
 ## Context
 
 ADR 0067 gives each repo or worktree its own Workspace actor. `tabs.json` and

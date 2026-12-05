@@ -1,5 +1,7 @@
 # Bucket directories and scratch files go through the store
 
+_Area: storage._
+
 er-service used to make bucket directories and write `review-files.txt` with raw `std::fs` calls. ADR 0098 sends disk access behind er-store, so the store now makes a bucket directory, a directory below a bucket, and a scratch file in a bucket (`crates/er-store/src/scratch.rs`). The er-service files that called `std::fs` are on `sidecar-fs-deny`, so a raw call there fails `just clippy`.
 
 ## Choices that would surprise a reader

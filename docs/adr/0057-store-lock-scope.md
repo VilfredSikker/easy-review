@@ -1,5 +1,7 @@
 # The store lock covers store writers
 
+_Area: storage._
+
 Every store write takes an OS advisory lock (the one exception is the scratch write in ADR 0099) on `<scope>/.lock`, and a workflow
 can hold a lease on `<scope>/.lease` across many writes. The lock binds `er`
 store writers only. Agents that rewrite artifacts in place and the er-import

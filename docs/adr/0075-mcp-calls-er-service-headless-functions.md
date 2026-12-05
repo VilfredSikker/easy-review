@@ -1,5 +1,7 @@
 # MCP calls er-service's headless functions
 
+_Area: service-state._
+
 ## Context
 
 er-mcp served its tools from five engine modules that no other crate used
