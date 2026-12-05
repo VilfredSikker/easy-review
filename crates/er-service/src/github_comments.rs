@@ -194,6 +194,59 @@ pub(crate) fn reply_to_github_thread(
     Ok((id, stored_comments(ctx)))
 }
 
+pub(crate) fn set_github_thread_resolved(
+    deps: &WorkspaceDeps,
+    ctx: &TabContext,
+    id: &str,
+    resolved: bool,
+) -> Written<String> {
+    let comments = comments_payload(ctx)
+        .ok_or_else(|| WorkspaceError::Failed("the comments file is missing".to_string()))?;
+    let row = comments
+        .comments
+        .iter()
+        .find(|comment| comment.id == id)
+        .ok_or_else(|| WorkspaceError::Failed(format!("Comment not found: {id}")))?;
+    let github_id = row.github_id.ok_or_else(|| {
+        WorkspaceError::Failed(
+            "This comment is not on GitHub, so its thread cannot be resolved there".to_string(),
+        )
+    })?;
+    let (owner, repo, number) = comments
+        .github
+        .as_ref()
+        .and_then(|pr| Some((pr.owner.as_str(), pr.repo.as_str(), pr.pr_number?)))
+        .ok_or_else(|| {
+            WorkspaceError::Failed(
+                "This comment's pull request is not recorded; pull comments first".to_string(),
+            )
+        })?;
+    let github = &deps.ports().github;
+    github
+        .set_review_thread_resolved(owner, repo, number, github_id, resolved)
+        .map_err(|error| {
+            let verb = if resolved { "resolve" } else { "unresolve" };
+            WorkspaceError::Failed(format!("Failed to {verb} the thread on GitHub: {error}"))
+        })?;
+    github.invalidate_comments();
+    crate::annotations::set_github_row_resolved(ctx, id, resolved)
+}
+
+pub(crate) fn resolve_thread(deps: &WorkspaceDeps, ctx: &TabContext, id: &str) -> Written<String> {
+    let posted = comments_payload(ctx).is_some_and(|comments| {
+        comments.github.is_some()
+            && comments
+                .comments
+                .iter()
+                .any(|comment| comment.id == id && comment.github_id.is_some())
+    });
+    if posted {
+        set_github_thread_resolved(deps, ctx, id, true)
+    } else {
+        crate::annotations::resolve_thread(ctx, id)
+    }
+}
+
 /// Deletes a posted comment's posted replies on GitHub, then the comment,
 /// then the thread's local rows. A refused delete removes no row, and since
 /// the root goes last a failure leaves it on GitHub with the thread whole. A

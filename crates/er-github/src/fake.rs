@@ -63,6 +63,7 @@ struct FakeState {
     update_review_comment: Option<Result<(), GhError>>,
     delete_comment: Option<Result<(), GhError>>,
     delete_comment_answers: std::collections::VecDeque<Result<(), GhError>>,
+    set_review_thread_resolved: Option<Result<(), GhError>>,
     edit_body: Option<Result<(), GhError>>,
     fetch_pr_comment_bundle: Option<Result<PrCommentBundle, GhError>>,
     pr_comment_bundle_cached: Option<Result<Arc<PrCommentBundle>, GhError>>,
@@ -382,6 +383,12 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_delete_comment_answers(self, answers: Vec<Result<(), GhError>>) -> Self {
         self.lock().delete_comment_answers = answers.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_set_review_thread_resolved(self, value: Result<(), GhError>) -> Self {
+        self.lock().set_review_thread_resolved = Some(value);
         self
     }
 
@@ -1146,6 +1153,22 @@ impl GitHub for FakeGitHub {
             "delete_comment(owner={owner:?}, repo={repo:?}, comment_id={comment_id:?}, repo_root={repo_root:?})"
         ))
         .take_delete_answer()
+    }
+
+    fn set_review_thread_resolved(
+        &self,
+        owner: &str,
+        repo: &str,
+        pr: u64,
+        comment_id: u64,
+        resolved: bool,
+    ) -> Result<(), GhError> {
+        self.record(format!(
+            "set_review_thread_resolved(owner={owner:?}, repo={repo:?}, pr={pr:?}, comment_id={comment_id:?}, resolved={resolved:?})"
+        ))
+        .set_review_thread_resolved
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("set_review_thread_resolved")))
     }
 
     fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {

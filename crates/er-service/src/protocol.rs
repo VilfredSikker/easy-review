@@ -237,6 +237,11 @@ pub enum Command {
         body: String,
         client_id: Option<String>,
     },
+    SetGithubThreadResolved {
+        context: TabContext,
+        id: String,
+        resolved: bool,
+    },
     /// Delete a posted comment and its posted replies on GitHub, then their
     /// local rows. A refused delete keeps every row.
     DeleteGithubComment {

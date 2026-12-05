@@ -646,8 +646,23 @@ fn handle_command(
             if !context_matches(state, &context) {
                 return refuse_stale(reply);
             }
+            let deps = deps.clone();
             spawn_effect(tx, reply, move || {
-                crate::annotations::resolve_thread(&context, &id)
+                crate::github_comments::resolve_thread(&deps, &context, &id)
+                    .map(|(path, patch)| Effected::patched(Reply::ThreadChanged { path }, patch))
+            });
+        }
+        Command::SetGithubThreadResolved {
+            context,
+            id,
+            resolved,
+        } => {
+            if !context_matches(state, &context) {
+                return refuse_stale(reply);
+            }
+            let deps = deps.clone();
+            spawn_effect(tx, reply, move || {
+                crate::github_comments::set_github_thread_resolved(&deps, &context, &id, resolved)
                     .map(|(path, patch)| Effected::patched(Reply::ThreadChanged { path }, patch))
             });
         }
