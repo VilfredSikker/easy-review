@@ -16,7 +16,7 @@ highlight = ["dep:syntect", "dep:two-face"]
 # Lets a dependent's tests scope the storage root to one thread instead of
 # mutating the process environment while parallel tests read it. Also turns on
 # the agent runtime's refusal of real provider CLIs.
-test-support = ["er-agent/test-support"]
+test-support = ["er-agent/test-support", "er-store/test-support"]
 
 [dependencies]
 er-agent = { path = "../er-agent" }
