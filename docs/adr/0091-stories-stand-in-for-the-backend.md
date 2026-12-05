@@ -1,5 +1,7 @@
 # Stories stand in for the backend and mirror the app's layout boxes
 
+_Area: front-ends._
+
 Storybook renders desktop components with no Tauri window and no backend, and outside the containers the app mounts them in. A component that calls `invoke` or `listen` on mount throws there, and one that relies on `sticky`, `absolute` or flex sizing renders wrongly without its real parent. So the harnesses and playgrounds under `desktop-ui/src/lib/stories/` pre-seed state, replace backend-bound children, and rebuild the parent box — and the order and shape of that set-up is load-bearing.
 
 ## Choices that would surprise a reader

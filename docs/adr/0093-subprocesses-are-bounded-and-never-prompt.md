@@ -1,5 +1,7 @@
 # gh and network git calls are time-bounded and cannot prompt
 
+_Area: git-github._
+
 `Command::output()` has no upper bound. A black-holed TCP connect, an unresponsive GitHub, or an ssh passphrase prompt read from `/dev/tty` leaves the caller blocked until the OS or a person gives up, and a caller that holds a lock while it waits freezes everything behind that lock instead of degrading one row. So every `gh` call, and every `git` call that can wait on the network, runs through `crates/er-git/src/proc.rs`, which kills the child once a timeout elapses and sets the environment switches that stop a tool from asking a question. A timeout returns `TimedOut`, so a slow call is told apart from a failed one and the callers' fallback branches become reachable.
 
 ## Choices that would surprise a reader

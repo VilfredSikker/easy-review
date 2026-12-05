@@ -1,5 +1,7 @@
 # docs-check holds agent docs to the tree, and guide pages to their links
 
+_Area: tooling._
+
 The docs audit found 39% of the checkable claims in the agent docs wrong, and
 the failures sat in citations and inventories, not in the reasoning.
 `scripts/docs-check.sh` therefore checks the docs an agent loads to work on the

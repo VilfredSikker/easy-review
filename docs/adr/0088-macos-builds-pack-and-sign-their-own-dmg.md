@@ -1,5 +1,7 @@
 # macOS desktop builds pack and sign their own DMG
 
+_Area: tooling._
+
 Tauri can bundle a DMG and sign the app, but on macOS its DMG step is
 unreliable and its output needs fixing after the bundle is built.
 `scripts/tauri-build.sh` (local builds) and `scripts/tauri-sign-release.sh`

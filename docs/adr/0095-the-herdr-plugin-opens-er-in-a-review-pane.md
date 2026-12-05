@@ -1,5 +1,7 @@
 # The Herdr plugin opens er in a Review pane
 
+_Area: tooling._
+
 `tools/herdr-easy-review` runs the TUI inside Herdr. Herdr starts a plugin's
 pane command in the plugin directory, not in the workspace, and an action is
 not a pane process, so every path that opens Easy Review goes through one pane

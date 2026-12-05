@@ -1,5 +1,7 @@
 # A PR diff is GitHub's Files changed view, fetched by commit
 
+_Area: git-github._
+
 A PR diff view has to show the change a reviewer would see on github.com, or comments and findings anchor to lines GitHub never shows. The obvious local reconstruction, diffing `origin/<base>` against the PR head ref, differs from GitHub in edge cases, and branch names are an unreliable handle on a PR: a head branch is deleted after merge, lives in a fork, or is force-pushed. So the diff comes from GitHub where possible, and anything fetched locally is fetched by commit into `er`'s own refs (`crates/er-github/src/diff.rs`, `crates/er-github/src/checkout.rs`). The working tree is never touched (ADR 0020).
 
 ## Choices that would surprise a reader

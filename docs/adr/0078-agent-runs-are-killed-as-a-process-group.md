@@ -1,5 +1,7 @@
 # Agent runs are killed as a process group, and only the worker records the outcome
 
+_Area: agents-jobs._
+
 Every AI spawn path needs a child that can be killed on demand, a cancel flag the worker polls so it never writes results for a run the user stopped, and a process group so killing the CLI also kills the grandchildren it started (MCP servers, ripgrep, git). `crates/er-agent/src/agent_run.rs` supplies those pieces; the caller owns the pipes and follows a fixed order: spawn, take the pipes, register the child, read the pipes, take the child back, `wait_for`, then check the cancel flag. The order exists because `Child` is not `Clone` and the registry lock must not be held across a blocking wait.
 
 ## Choices that would surprise a reader
