@@ -28,6 +28,8 @@ bun tests/fixtures/browser/serve.ts
 ./scripts/tauri-dev.sh
 ```
 
+Open a review of a repository with at least three changed files. With the browser hidden, click the "Diff" tab in the view bar (its title reads "Diff (N)", N being the file count), so the "Changed files" tree shows. The area under the hidden title bar is part of the window, so points below are measured from the window's top-left corner.
+
 Open the main shell's devtools console (right-click the shell, then Inspect Element) and paste:
 
 ```javascript
@@ -46,14 +48,14 @@ Prepare (before S1, S2, S3, S4, S6, and again after any `closeChild()`):
 
 1. Run `await closeChild()`, `fixtureUrl = 'http://localhost:5173/landing.html'`, then `await probe('HideOnly', false)`. The child shows `landing.html`.
 2. Click an empty part of the tab strip, then click the `form` link in the child. `form.html` loads and Back now has an entry.
-3. Type `alpha` in the Text field and `beta` in the Notes field. Scroll the page down until `scrollY` reads about 1000.
-4. Open the child's devtools (right-click in the child, then Inspect Element). In its console run `[document.querySelector('#doc-id').textContent, scrollY, document.querySelector('#text').value, document.querySelector('#notes').value]`. Write down the four values.
+3. Type `alpha` in the Text field and `beta` in the Notes field.
+4. Open the child's devtools (right-click in the child, then Inspect Element). In its console run `scrollTo(0, 1000)`, then run `[document.querySelector('#doc-id').textContent, scrollY, document.querySelector('#text').value, document.querySelector('#notes').value]`. Write down the four values.
 5. Click an empty part of the tab strip, then click into the Text field so it has focus.
 
 S1. Parked child gets no clicks or keys; the shell underneath does.
 1. Prepare. In the child's devtools console run `window.seen = []; for (const t of ['mousedown', 'click', 'keydown', 'input']) addEventListener(t, () => seen.push(t), true)`. Click an empty part of the tab strip, then click into the Text field again. Run `seen.length = 0` in the child's console, then click an empty part of the tab strip. In the main console run `await probe('VARIANT', true)`. Note `parked`, `hidden`, `attached` in the reply.
-2. Click an empty part of the tab strip. Click and type on the area where the child was (240 to 840 points across, 120 to 520 down, from the window's top-left corner). Click a file row in the "Changed files" list if one lies under that area, or any other shell control there.
-3. Pass: the shell control reacts (a file row becomes the selected file), nothing is typed into the page, and the page saw no click or key. Unpark with `await probe('VARIANT', false)`. In the child's devtools console run `seen` and `document.querySelector('#text').value`. Pass: `seen` is `[]` and the Text field still reads `alpha`. If the child's devtools window closed while parked, write **unknown** and say so.
+2. Click an empty part of the tab strip. Click and type on the area where the child was (240 to 840 points across, 120 to 520 down, from the window's top-left corner). Click a file name in the "Changed files" tree between about x=320 and x=520 and y=260 and y=500, away from the round "Mark as reviewed" toggle at the row's left edge. If the rows there are folders (they only collapse), click a file row below them.
+3. Pass: the clicked file row shows the highlighted selected state, nothing is typed into the page, and the page saw no click or key. Unpark with `await probe('VARIANT', false)`. In the child's devtools console run `seen` and `document.querySelector('#text').value`. Pass: `seen` is `[]` and the Text field still reads `alpha`. If the child's devtools window closed while parked, write **unknown** and say so.
 
 S2. A real modal and a nested modal receive input while parked.
 Setup: the shell must be on a diff scope (All changes, Unstaged or Staged) with no file paths selected in the Arena Launcher. Otherwise "Selected" shows an error toast and no picker opens (`ArenaLauncher.svelte:223-232`, `AiReviewFilesModal.svelte:158-166`). The palette does not autofocus its search field, so letter keys are jumps (`a` opens the AI menu, `r` starts a review). Press `/` (or click the search field) before every typing step.
@@ -170,8 +172,8 @@ C2. `hostile.html` cannot reach the channel or the runtime.
 Result: ______
 
 C3. Synthetic clicks arrive as untrusted; real clicks as trusted.
-1. Still on `hostile.html`: run `await flush(); const t0 = Date.now()`, click an empty part of the tab strip, away from the traffic lights (an inspector window may hold focus), then click the "Type here" input in the child twice. Wait until at least 10 seconds have passed since `flush()`.
-2. Run `const secs = (Date.now() - t0) / 1000`, then `await world()`, then `[secs, of('click').filter((m) => m.body.tag === 'button' && m.body.trusted === false).length, of('click').filter((m) => m.body.trusted).map((m) => m.body.tag)]`.
+1. Still on `hostile.html`: run `await flush(); var t0 = Date.now()`, click an empty part of the tab strip, away from the traffic lights (an inspector window may hold focus), then click the "Type here" input in the child twice. Wait until at least 10 seconds have passed since `flush()`.
+2. Paste and run this as one line: `await world(); var secs = (Date.now() - t0) / 1000; [secs, of('click').filter((m) => m.body.tag === 'button' && m.body.trusted === false).length, of('click').filter((m) => m.body.trusted).map((m) => m.body.tag)]`.
 3. Pass: the page fires one synthetic click per second, so the second number is between `secs - 1` and `secs + 1` (for example 9 to 11 for 10 seconds), and the third is exactly `['input', 'input']`, one per real click. Any other trusted entry is **no**, and so is a count outside that range.
 Result: ______
 
@@ -439,9 +441,10 @@ D2. Relaunch.
 Result: ______
 
 D3. A second review tab.
-1. In a terminal at the repository root, run `git worktree add ../er-proof-wt -b er-proof-wt`. Click an empty part of the tab strip, away from the traffic lights, then press Cmd+O. (Or open the left panel with the icon whose tooltip reads "Toggle left panel [[" at the left end of the tab strip, and click the plus icon whose tooltip reads "Add project" in its Projects header.) A folder dialog opens: choose the `er-proof-wt` folder next to the repository folder. It opens as a second tab at index 1 in the tab strip. In that tab, open its browser (the same "Browser split (⌘B)" icon) and load `http://localhost:5173/read-cookie`.
+1. In a terminal at the repository root, run `git worktree add ../er-proof-wt -b er-proof-wt`. Click an empty part of the tab strip, away from the traffic lights, then press Cmd+O. (Or, if the left panel is not already open, click the icon whose tooltip reads "Toggle left panel [[" at the left end of the tab strip; then click the plus icon whose tooltip reads "Add project" in its Projects header.) A folder dialog opens: choose the `er-proof-wt` folder next to the repository folder. It opens as a second tab at index 1 in the tab strip. In that tab, open its browser (the same "Browser split (⌘B)" icon) and load `http://localhost:5173/read-cookie`.
 2. Pass: the page shows the UUID from D1.
 3. Paste the console setup again (this is a new launch), then run `[(await nav({tabIdx: 0})).state, (await nav({tabIdx: 1})).state].map((s) => [s.persistentStore, s.defaultStore, s.storeIdentity])`. If it fails with "browser child not found", click tab 0, open its browser, and run the line again. Pass: `true`, `true` and the same `storeIdentity` for both.
+4. After the run, remove the extra worktree: `git worktree remove ../er-proof-wt && git branch -D er-proof-wt`.
 Result: ______
 
 A scenario that passes only after a timer, a retry or a repeated step is **no**; the scripted pauses above and calling `nav()` or `world()` again to collect events are not retries. A crash or an intermittent failure is **no**. Repeat each passing scenario at least twice before writing **yes**. Do not guess: write **unknown** and say why. Stop and take it to the owner if the observers break Wry IPC, `invoke` or a navigation, if the snapshot holds shell UI or misses the content world's frame, or if the cookie is lost.
