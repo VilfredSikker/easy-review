@@ -413,6 +413,42 @@ curl -fsSL .../install.sh | bash -s -- --version v0.3.0
 - Desktop work → `./scripts/tauri-dev.sh` (`target/desktop`)
 - Reclaim disk → `./scripts/cargo-gc.sh` (prunes when `target/debug` exceeds ~8 GB or 80k files)
 
+## Optional: kache compiler cache
+
+Every new worktree or clone builds `target/tui` and `target/desktop` from
+nothing. [kache](https://github.com/kunobi-ninja/kache) is a compiler cache
+that lets a new checkout reuse crates another checkout already compiled, so
+the first build in a fresh worktree is faster. That is the case it helps:
+the very first build on a machine is slower while the cache fills, and a warm
+checkout's edit-and-rebuild loop is about the same with or without it.
+
+It is a per-machine setup. The repo does not require it, and nothing here
+reads its config.
+
+```bash
+cargo install kache --locked
+mkdir -p ~/.config/kache
+printf '[cache]\nlocal_store = "%s/.cache/kache"\n' "$HOME" > ~/.config/kache/config.toml
+kache init --no-shell     # sets build.rustc-wrapper in ~/.cargo/config.toml, adds a login service
+kache doctor --probe
+```
+
+Things that matter here:
+
+- **Keep the store under `~/.cache`.** kache's default store,
+  `~/Library/Caches/kache`, is not writable from Claude Code's sandbox;
+  `~/.cache` is.
+- **Sandboxed builds cannot reach the kache daemon** (its socket is blocked).
+  They cache locally without it, and `kache doctor` reports the daemon as
+  informational only.
+- **Under the sandbox, debug links print
+  `dsymutil: error: couldn't create cache file … xcrun_db …`.** That is
+  `dsymutil` failing to write its temp cache; the build still succeeds.
+- **To rule kache out of a strange build or test failure**, rerun with
+  `KACHE_DISABLED=1`.
+- **Undo:** `kache daemon uninstall`, then remove the `rustc-wrapper` and
+  `[env]` lines `kache init` added to `~/.cargo/config.toml`.
+
 ## Repo utility scripts
 
 Run from a **git repo** (or repo root for path-relative tools):
