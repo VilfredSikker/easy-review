@@ -151,7 +151,7 @@ The last line closes ER-22's `parking-proof` child if it is open, since both chi
 ### Scenario steps
 
 C1. One `hello` per document, from the main frame; host to runtime round trip.
-1. Run `all.length = 0`, then `await fixture('landing.html')`. The reply has `open: true` and `installedNow: true`, and the child shows `landing.html`.
+1. Run `await world({close: true})` so each run starts from a fresh child, then `all.length = 0` and `await fixture('landing.html')`. The reply has `open: true` and `installedNow: true`, and the child shows `landing.html`.
 2. Wait until the child shows its Document ID, then run `await world()` and `of('hello')`. A `hello` whose `href` is `about:blank` may come first, from the blank page the child starts on; ignore it and note it. Pass: exactly one `hello` with `body.href` `http://localhost:5173/landing.html`, `isMainFrame: true`, `worldName: 'er-annotation'`, and that URL as `frameUrl`.
 3. Run `await world({post: '{"type":"ping","id":1}'})`, then `await world()` and `of('pong')`. Pass: one `pong` with `id: 1` and the same `docId` as the `landing.html` `hello`.
 4. Click the `form` link in the child. When `form.html` shows its Document ID, run `await world()` and `of('hello')`. Pass: a new `hello` with `href` `http://localhost:5173/form.html` and a `docId` unlike the first.
@@ -186,9 +186,9 @@ C5. The shell's `invoke` still works, and so does Wry's IPC in the child.
 1. With the child open (runtime installed), run `await invoke('er_versions', {keys: [{kind: 'settings'}]})` in the main console. Pass: it returns an array, no error.
 2. Run `await fixture('hostile.html')` and write down the page log's line that starts with `Attempted forged invoke`, `Tauri invoke unavailable` or `Invoke failed`, and any `Invoke rejected:` line after it.
 3. Run `await world({close: true})`. The child closes. Run `await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideOnly', park: false, fixtureUrl: 'http://localhost:5173/hostile.html'})`: ER-22's child opens on `hostile.html` without the runtime. Write down the same log lines, then run `await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideOnly', park: false, close: true})`.
-4. With no probe child open (the child draws above the shell and would cover the palette), press Cmd+K, press `/`, type `settings`, highlight "Open settings" with the arrow keys and press Enter. Pass: the Settings page opens with your settings.
+4. With no probe child open (the child draws above the shell and would cover the palette), press Cmd+K, press `/`, type `settings`, highlight "Open settings" with the arrow keys and press Enter. Pass: the Settings page opens with your settings. Then click an empty part of the shell (not a field) and, if two or more tabs are open in the tab bar, press Cmd+2, then Cmd+1. Pass: the shown tab changes each time. With one tab open, write "one tab" and skip the switch.
 5. Run `all.length = 0`, `await fixture('landing.html')`, wait for the page, then `await world()` and `of('hello')`. Pass: `installedNow: true` and one `hello` for `landing.html`.
-6. Pass for the scenario: steps 1, 4 and 5 pass, and the log lines in step 2 match step 3's word for word (the runtime did not change what Wry's IPC does in the child).
+6. Pass for the scenario: steps 1, 4 and 5 pass, and steps 2 and 3 have the same outcome: the same first line (`Attempted forged invoke`, `Tauri invoke unavailable` or `Invoke failed`), and, when rejected, the same reason. Tauri's rejection names the webview (`content-world-proof` or `parking-proof`), so ignore the label when comparing.
 Result: ______
 
 C6. 20 reloads give 20 `hello`s.
