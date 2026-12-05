@@ -3320,6 +3320,38 @@ mod build_split_rows_tests {
         assert_eq!(rows[1].right.as_ref().unwrap().line_idx, 3); // add1
     }
 
+    fn file_with(hunk: DiffHunk) -> er_engine::git::DiffFile {
+        er_engine::git::DiffFile {
+            path: "script".to_string(),
+            status: er_engine::git::FileStatus::Modified,
+            hunks: vec![hunk],
+            adds: 0,
+            dels: 0,
+            compacted: false,
+            raw_hunk_count: 1,
+            similarity: None,
+        }
+    }
+
+    #[test]
+    fn held_first_line_only_when_hunk_starts_at_line_one() {
+        let first = file_with(make_hunk(vec![make_line(
+            LineType::Context,
+            "#!/usr/bin/env python",
+            Some(1),
+            Some(1),
+        )]));
+        assert_eq!(held_first_line(&first), Some("#!/usr/bin/env python"));
+
+        let later = file_with(make_hunk(vec![make_line(
+            LineType::Context,
+            "print(1)",
+            Some(40),
+            Some(40),
+        )]));
+        assert_eq!(held_first_line(&later), None);
+    }
+
     #[test]
     fn build_split_rows_extra_adds_become_right_only() {
         let hunk = make_hunk(vec![
