@@ -1,8 +1,3 @@
-//! The inbox: `inbox` holds the items, unread count and last refresh, built
-//! on the server with the settings actor's prefs; the inbox commands go
-//! through `er_send` to the sidebar's owner; and the PR sweep and the setup
-//! hook read their prefs from the settings actor.
-
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -46,7 +41,6 @@ fn item(id: &str, kind: &str, created_at_ms: u64, read_at_ms: Option<u64>) -> In
     }
 }
 
-/// Three unread items and one read, newest first, last swept at 42.
 fn inbox_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
     let state = review_flow_test_state(dir);
     seed(&state, |inbox| {
@@ -65,7 +59,6 @@ fn inbox_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
     state
 }
 
-/// Writes the inbox through the sidebar's owner, which holds its only handle.
 fn seed(state: &DesktopState, write: impl FnOnce(&mut InboxState)) {
     let written = state.app_owner.seed_inbox(write);
     assert!(written.is_ok(), "{written:?}");
@@ -97,7 +90,6 @@ fn send(state: &DesktopState, command: Command) -> er_protocol::Ack {
     apply(state, command).unwrap()
 }
 
-/// Hides CI failures in the settings actor's config.
 fn hide_ci_in_settings(state: &DesktopState) {
     send(
         state,
@@ -108,7 +100,6 @@ fn hide_ci_in_settings(state: &DesktopState) {
     );
 }
 
-/// Polls `done` for up to five seconds, and answers whether it came true.
 fn wait_for(mut done: impl FnMut() -> bool) -> bool {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
@@ -125,8 +116,6 @@ fn unread(inbox: &Inbox) -> Vec<&str> {
     unread.map(|item| item.id.as_str()).collect()
 }
 
-/// A mark-read through `er_send` answers an `Ack` naming `inbox` at the
-/// version that holds the read, with no tick between, and saves the inbox.
 #[test]
 fn a_mark_read_moves_the_inbox_in_its_ack() {
     with_storage(|dir| {
@@ -152,10 +141,6 @@ fn a_mark_read_moves_the_inbox_in_its_ack() {
     });
 }
 
-/// Every inbox command reaches the owner and answers there: the reads and
-/// clears land in `inbox`, the refresh runs the PR sweep, which stamps the
-/// inbox's last refresh, and the test notification is refused in a process
-/// that cannot show one.
 #[test]
 fn every_inbox_command_reaches_the_sidebar_owner() {
     with_storage(|dir| {
@@ -169,7 +154,6 @@ fn every_inbox_command_reaches_the_sidebar_owner() {
         send(&state, Command::MarkInboxItemsRead { ids: ids.clone() });
         assert_eq!(unread(&fetch_inbox(&state).1), ["ci"]);
 
-        // Only read items leave; `ci` is unread and stays.
         let ids = vec!["merged".to_string(), "ci".to_string()];
         send(&state, Command::ClearInboxItems { ids });
         let ids: Vec<String> = fetch_inbox(&state)
@@ -203,8 +187,6 @@ fn every_inbox_command_reaches_the_sidebar_owner() {
     });
 }
 
-/// A kind the person hid is left out of `inbox`'s items and of its unread
-/// count, and the items keep their order.
 #[test]
 fn the_inbox_leaves_out_hidden_kinds() {
     with_storage(|dir| {
@@ -219,8 +201,6 @@ fn the_inbox_leaves_out_hidden_kinds() {
     });
 }
 
-/// Runs `read` on another thread, and answers what it returned, or none when
-/// it did not return in time.
 fn off_thread<T: Send + 'static>(
     state: &DesktopState,
     read: impl FnOnce(&DesktopState) -> T + Send + 'static,
@@ -233,7 +213,6 @@ fn off_thread<T: Send + 'static>(
     rx.recv_timeout(Duration::from_secs(5)).ok()
 }
 
-/// The PR sweep's inbox prefs come from the settings actor's view.
 #[test]
 fn the_sweep_reads_the_inbox_prefs_off_thread() {
     with_storage(|dir| {
@@ -245,8 +224,6 @@ fn the_sweep_reads_the_inbox_prefs_off_thread() {
     });
 }
 
-/// The setup hook flushes the pending native notifications with prefs from
-/// the settings actor.
 #[test]
 fn the_setup_flush_reads_its_prefs_off_thread() {
     with_storage(|dir| {
@@ -256,8 +233,6 @@ fn the_setup_flush_reads_its_prefs_off_thread() {
     });
 }
 
-/// An item that names a branch of the `widgets` project `register_project`
-/// records on `root`.
 fn branch_item(id: &str, root: &str) -> InboxItem {
     let mut item = item(id, "ci_failed", 9, None);
     item.target = InboxTarget {
@@ -271,8 +246,6 @@ fn branch_item(id: &str, root: &str) -> InboxItem {
     item
 }
 
-/// A project known only by its remote, as the sidebar adds one for a PR
-/// opened by URL.
 fn register_remote_only(id: &str, remote: &str) {
     let record = er_service::app_records::projects::ProjectRecord {
         id: id.to_string(),
@@ -289,8 +262,6 @@ fn register_remote_only(id: &str, remote: &str) {
     er_service::app_records::projects::invalidate_load_cache();
 }
 
-/// `tab_resource_tests`' state, which opens through fake ports, with the
-/// sidebar's owner reading its inbox prefs from that state's settings actor.
 fn open_state(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = tab_state(dir);
     state.app_owner = Arc::new(AppOwner::new(
@@ -304,12 +275,6 @@ fn open_state(dir: &ReviewFlowTestDir) -> DesktopState {
     state
 }
 
-/// An inbox open through `er_send` marks
-/// the item read and opens its target in a new tab beside the active one, and
-/// its `Ack` names `inbox` and `tabs`, with the new tab as created. A target
-/// no project holds is refused after the read lands. A prefetch answers at
-/// once and moves nothing, and the remote item's warms the registry's remote
-/// open cache. An open with `replace` takes the active tab's place.
 #[test]
 fn an_inbox_open_reads_the_item_and_opens_its_target_off_thread() {
     with_storage(|dir| {
@@ -330,7 +295,6 @@ fn an_inbox_open_reads_the_item_and_opens_its_target_off_thread() {
         });
         state.service.settings();
         state.app_owner.publish();
-        // A tab is active first, so an open that replaces it adds no tab.
         let working = content_routes::working_tab(dir_in(dir, "working"));
         let opened = on_a_thread(&state, "open", move |state| {
             content_routes::open(state, working, false)
@@ -379,8 +343,6 @@ fn an_inbox_open_reads_the_item_and_opens_its_target_off_thread() {
             "the read did not land"
         );
 
-        // `remote` names a project with no checkout, so its prefetch reaches
-        // the remote PR warm-up; the others warm nothing.
         assert!(registry
             .remote_pr_open_entry("acme", "gadgets", 7)
             .is_none());
@@ -418,10 +380,6 @@ fn an_inbox_open_reads_the_item_and_opens_its_target_off_thread() {
     });
 }
 
-/// The mark-read median on the resource path: `er_send`
-/// `mark_inbox_item_read` to its `Ack`, then `er_fetch` of what it names
-/// and the serialisation. The inbox holds one item; an untimed reset marks
-/// it unread before each run, so the version moves every time.
 #[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_mark_read_reports_its_median() {

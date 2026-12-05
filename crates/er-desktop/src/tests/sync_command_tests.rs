@@ -1,7 +1,3 @@
-//! The project syncs on `er_send`: `SyncPr` syncs every open tab of the PR
-//! and warms its open cache, `SyncBranch` every tab that shows the branch,
-//! and neither moves another tab's diff.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,8 +17,6 @@ const PROJECT: &str = "widgets";
 const REMOTE: &str = "acme/widgets";
 const WAIT: Duration = Duration::from_secs(10);
 
-/// The diff fixture's git, which also diffs a branch view, and a GitHub that
-/// answers the open cache's PR diff.
 fn ports() -> er_engine::ports::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(fake_git().with_diff_against_branch(Ok(raw_diff())));
     let github: Arc<dyn er_engine::github::GitHub> = Arc::new(
@@ -33,7 +27,6 @@ fn ports() -> er_engine::ports::Ports {
     er_engine::ports::Ports { git, github }
 }
 
-/// A state with the project saved and PR 7 in its PR list.
 fn project(dir: &ReviewFlowTestDir) -> (DesktopState, String) {
     let state = state_over(dir, ports());
     let root = dir.path().join("repo");
@@ -86,7 +79,6 @@ fn send(state: &DesktopState, command: Command) -> Ack {
         .unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-/// The tabs whose diff the `Ack` names.
 fn named(ack: &Ack) -> Vec<er_protocol::TabKey> {
     ack.changed
         .iter()

@@ -1,6 +1,3 @@
-//! The content routes: each returns within the harness's bound, and moves
-//! only the active tab's content, on that tab's actor.
-
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
@@ -13,8 +10,6 @@ use crate::resources::content_routes;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
-/// Over the lazy-parse size, with more files than a lazy diff parses up
-/// front, so every file starts as a stub.
 fn lazy_raw() -> String {
     use std::fmt::Write as _;
 
@@ -45,14 +40,12 @@ fn ports() -> er_engine::ports::Ports {
     er_engine::ports::Ports { git, github }
 }
 
-/// Two working tabs on two repos, so on two actors, the second one active.
 struct Fixture {
     state: DesktopState,
     first: (TabKey, TabDescriptor),
     active: (TabKey, TabDescriptor),
 }
 
-/// A desktop state whose service runs on `ports`.
 fn state_over(dir: &ReviewFlowTestDir, ports: er_engine::ports::Ports) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
@@ -104,7 +97,6 @@ fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
 
 type Route = fn(&DesktopState) -> Result<(), String>;
 
-/// Each routed command on the active tab, as its `er_send` mapping calls it.
 const ROUTES: [(&str, Route); 5] = [
     ("refresh_diff", |state| {
         content_routes::refresh_tab(state, active_key(state), false).map(drop)
@@ -141,8 +133,6 @@ const ROUTES: [(&str, Route); 5] = [
     }),
 ];
 
-/// The first tab's actor and content must not move while the routes act on
-/// the active tab; the active tab's must.
 #[test]
 fn each_content_route_moves_only_the_active_tab() {
     with_storage(|dir| {
@@ -186,7 +176,6 @@ fn each_content_route_moves_only_the_active_tab() {
     });
 }
 
-/// Closing a tab drops its content on its actor and leaves the other tab's.
 #[test]
 fn closing_a_tab_drops_its_content() {
     with_storage(|dir| {
@@ -210,8 +199,6 @@ fn closing_a_tab_drops_its_content() {
     });
 }
 
-/// A review an outside writer leaves in the active tab's bucket reaches its
-/// content through the backend tick's reload.
 #[test]
 fn the_backend_tick_brings_an_outside_write_into_the_active_content() {
     with_storage(|dir| {
@@ -245,8 +232,6 @@ fn the_backend_tick_brings_an_outside_write_into_the_active_content() {
     });
 }
 
-/// Every view loads on the active content, History, Conflicts and Hidden
-/// included.
 #[test]
 fn every_mode_reaches_the_active_content() {
     with_storage(|dir| {
@@ -281,7 +266,6 @@ fn every_mode_reaches_the_active_content() {
     });
 }
 
-/// A plain tab's git, which answers every ref and accepts every fetch.
 fn ports_with_refs() -> (Arc<er_git::FakeGit>, er_engine::ports::Ports) {
     let fake = Arc::new(
         er_git::FakeGit::default()
@@ -312,7 +296,6 @@ fn open_one(state: &DesktopState, tab: TabDescriptor) -> (TabKey, TabDescriptor)
     (entry.key, entry.descriptor.clone())
 }
 
-/// A sync of a branch view fetches `origin/<base>` again.
 #[test]
 fn a_branch_sync_fetches_the_base() {
     with_storage(|dir| {
@@ -338,8 +321,6 @@ fn a_branch_sync_fetches_the_base() {
     });
 }
 
-/// A sync of a PR tab adopts the PR list's head, which the stale pill
-/// compares, and names that PR for the status refresh.
 #[test]
 fn a_pr_sync_adopts_the_listed_head_and_names_its_status() {
     with_storage(|dir| {

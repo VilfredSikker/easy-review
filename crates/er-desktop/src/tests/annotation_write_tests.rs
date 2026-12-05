@@ -1,8 +1,3 @@
-//! The annotation writes on `er_send`: each names the tab the page painted
-//! and the view `annotations(tab)` named, and lands on that tab whichever
-//! one is active. A key the registry no longer lists is
-//! `NotFound`; a tab that shows another view since refuses the write.
-
 use std::path::Path;
 
 use er_engine::tab_identity::DiffMode;
@@ -56,8 +51,6 @@ fn question(key: TabKey, view: PaintedView, client_id: &str) -> Command {
     }
 }
 
-/// Opens a Working tab on a directory of its own and answers its key; the
-/// tab it opens is the active one.
 fn open(state: &DesktopState, dir: &Path, name: &str) -> TabKey {
     let root = dir.join(name);
     std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -68,9 +61,6 @@ fn open(state: &DesktopState, dir: &Path, name: &str) -> TabKey {
     active.unwrap_or_else(|| panic!("no active tab"))
 }
 
-/// The confirmed row is the one the page painted: the question takes the
-/// `client_id`, the `Ack` names it as created, and `annotations(tab)` holds
-/// it at the version the `Ack` names.
 #[test]
 fn a_question_is_confirmed_on_the_row_the_page_painted() {
     with_tab(|state, (key, _)| {
@@ -97,8 +87,6 @@ fn a_question_is_confirmed_on_the_row_the_page_painted() {
     });
 }
 
-/// The registry moved to B while the page still shows A: a write keyed to A
-/// with A's view lands on A, and B gets nothing.
 #[test]
 fn a_write_lands_on_the_tab_it_names_while_another_is_active() {
     with_storage(|dir| {
@@ -123,8 +111,6 @@ fn a_write_lands_on_the_tab_it_names_while_another_is_active() {
     });
 }
 
-/// A write keyed to a tab the registry no longer lists answers `NotFound`,
-/// and the tab that is open gets nothing.
 #[test]
 fn a_write_for_a_closed_tab_is_not_found() {
     with_storage(|dir| {
@@ -150,8 +136,6 @@ fn a_write_for_a_closed_tab_is_not_found() {
     });
 }
 
-/// A question painted while the tab showed Branch is refused once it shows
-/// Staged, and nothing is written; back on Branch the same write lands.
 #[test]
 fn a_write_painted_in_another_mode_of_the_tab_is_refused() {
     with_tab(|state, (key, _)| {
@@ -187,8 +171,6 @@ fn a_write_painted_in_another_mode_of_the_tab_is_refused() {
     });
 }
 
-/// A thread with an ask-AI reply still being written: deleting it drops the
-/// reply from `jobs` and names `jobs` in the `Ack`.
 #[test]
 fn deleting_a_thread_drops_its_pending_ai_reply_from_jobs() {
     with_tab(|state, (key, _)| {
@@ -234,7 +216,6 @@ fn deleting_a_thread_drops_its_pending_ai_reply_from_jobs() {
     });
 }
 
-/// A repo whose README has an unstaged edit, open in its Unstaged view.
 fn readme_tab(state: &DesktopState, root: &Path) -> (TabKey, TabDescriptor) {
     std::fs::create_dir_all(root).unwrap_or_else(|e| panic!("repo dir: {e}"));
     git(root, &["init", "-q", "-b", "main"]);
@@ -259,7 +240,6 @@ fn readme_tab(state: &DesktopState, root: &Path) -> (TabKey, TabDescriptor) {
     (key, tab)
 }
 
-/// README's preview key in the tab's content as it is now.
 fn readme_key(state: &DesktopState, key: TabKey) -> String {
     let tab = er_service::wire_tab_key(key);
     let context = match crate::resources::fetch(state, ResourceKey::Diff { tab }) {
@@ -289,10 +269,6 @@ fn readme_note(key: TabKey, preview_key: String) -> Command {
     }
 }
 
-/// A document thread is checked against the preview of the tab it names, in
-/// that tab's content: a key picked in text that has since changed is
-/// refused, and the current key is written to that tab while another is
-/// active.
 #[test]
 fn a_document_thread_is_checked_against_its_own_tabs_preview() {
     with_storage(|dir| {
@@ -326,9 +302,6 @@ fn a_document_thread_is_checked_against_its_own_tabs_preview() {
     });
 }
 
-/// A9's add question on the resource path: `er_send` `add_question` to its
-/// `Ack`, then `er_fetch` of what it names, serialised, over a 5,000-line
-/// diff.
 #[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_add_question_reports_its_median() {

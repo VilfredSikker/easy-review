@@ -1,7 +1,3 @@
-//! The GitHub senders: each reads its tab from the registry and its
-//! content; the comment tick picks its PR the same way; a reply on a GitHub
-//! thread follows the annotation writes' refusal rule.
-
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
@@ -34,8 +30,6 @@ fn github() -> Arc<er_engine::github::FakeGitHub> {
     )
 }
 
-/// A local PR tab on acme/widgets#7, loaded and active, with the PR cache
-/// listing it.
 fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_engine::github::FakeGitHub)) {
     with_storage(|dir| {
         let fake = github();
@@ -80,8 +74,6 @@ fn posts(github: &er_engine::github::FakeGitHub) -> usize {
         .count()
 }
 
-/// Through `er_send` the post names its tab; a key the registry no longer
-/// lists is `NotFound`.
 #[test]
 fn a_github_post_through_er_send_names_its_tab() {
     with_pr_tab(|state, key, github| {
@@ -106,9 +98,6 @@ fn a_github_post_through_er_send_names_its_tab() {
     });
 }
 
-/// A reply on a GitHub thread painted in another mode of the same tab is
-/// refused as an annotation write is, and one naming a key the registry no
-/// longer lists is `NotFound`; neither reaches the workspace.
 #[test]
 fn a_github_reply_painted_elsewhere_is_refused() {
     with_pr_tab(|state, key, _| {
@@ -138,8 +127,6 @@ fn a_github_reply_painted_elsewhere_is_refused() {
     });
 }
 
-/// A PR action built for another PR than the one the tab's card shows is
-/// refused before any `gh` call.
 #[test]
 fn a_pr_action_for_another_pr_is_refused() {
     with_pr_tab(|state, key, _| {
@@ -162,10 +149,6 @@ fn a_pr_action_for_another_pr_is_refused() {
     });
 }
 
-/// A PR action goes to the tab's workspace, which runs it through the port,
-/// and the owner then fetches the PR's status before the command answers,
-/// so the card shows the result of the click and not the state before it.
-/// The owner's status source stands in for `gh`.
 #[test]
 fn a_pr_action_shows_its_result_before_it_answers() {
     with_pr_tab(|state, key, github| {
@@ -215,9 +198,6 @@ fn no_desktop_module_runs_a_pr_action_itself() {
     }
 }
 
-/// One comment tick picks the active tab's PR from the
-/// registry, its content and the PR cache, and sends the sync to that tab's
-/// workspace.
 #[test]
 fn the_comment_tick_syncs_the_active_pr() {
     with_pr_tab(|state, _, github| {
@@ -234,8 +214,6 @@ fn the_comment_tick_syncs_the_active_pr() {
     });
 }
 
-/// An edit of a comment posted on GitHub goes there before its row
-/// changes: GitHub refusing it keeps the row.
 #[test]
 fn an_edit_of_a_posted_comment_reaches_github_first() {
     with_pr_tab(|state, key, github| {

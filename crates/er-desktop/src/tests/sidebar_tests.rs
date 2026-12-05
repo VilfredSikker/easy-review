@@ -1,7 +1,3 @@
-//! The sidebar wiring: the startup registration and the metadata interval
-//! read the registry, the tick warms and publishes from it, and the owner's
-//! publishes reach the wire.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -63,8 +59,6 @@ fn new_tab(state: &DesktopState, tab: TabDescriptor) {
     assert!(sent.is_ok(), "{sent:?}");
 }
 
-/// The registry lists two saved tabs on two repositories. Git is real, so
-/// registration resolves each root as the app does.
 fn registry_fixture(dir: &ReviewFlowTestDir) -> (DesktopState, BTreeSet<String>) {
     let mut state = review_flow_test_state(dir);
     state.ports = er_engine::ports::Ports {
@@ -91,7 +85,6 @@ fn registered_roots() -> BTreeSet<String> {
         .collect()
 }
 
-/// The registration registers the project of every tab the registry lists.
 #[test]
 fn the_startup_registration_registers_the_registry_tabs() {
     with_storage(|dir| {
@@ -103,8 +96,6 @@ fn the_startup_registration_registers_the_registry_tabs() {
     });
 }
 
-/// The interval follows the registry's active tab: a remote PR waits twice
-/// as long.
 #[test]
 fn the_meta_interval_reads_the_active_tab() {
     with_storage(|dir| {
@@ -137,8 +128,6 @@ fn service_git() -> er_git::FakeGit {
         .with_remote_url(Ok("https://github.com/acme/widgets.git".to_string()))
 }
 
-/// A loaded tab on `loaded`, active in the registry; the desktop's git
-/// records what the tick asks of it.
 fn loaded_fixture(dir: &ReviewFlowTestDir) -> (DesktopState, String, Arc<er_git::FakeGit>) {
     let desktop_git = er_git::FakeGit::default()
         .with_list_worktrees(Ok(Vec::new()))
@@ -146,7 +135,6 @@ fn loaded_fixture(dir: &ReviewFlowTestDir) -> (DesktopState, String, Arc<er_git:
     loaded_with(dir, desktop_git)
 }
 
-/// `loaded_fixture` with `desktop_git` as the desktop's git.
 fn loaded_with(
     dir: &ReviewFlowTestDir,
     desktop_git: er_git::FakeGit,
@@ -179,8 +167,6 @@ fn loaded_with(
     (state, root, desktop_git)
 }
 
-/// The tick warms the worktree list of the registry's active tab, with the
-/// base its loaded content holds.
 #[test]
 fn the_tick_warms_the_registry_active_tab() {
     with_storage(|dir| {
@@ -201,11 +187,6 @@ fn worktree(path: &str, branch: &str) -> er_git::Worktree {
     }
 }
 
-/// The tick serves the active tab's worktrees as `build_worktrees` lists
-/// them for the same root and base, less which one is current, and asks
-/// which branches are merged into the base the loaded tab holds. A PR's merge
-/// ref, a merged branch, a detached checkout and a worktree on a branch the
-/// project dismissed all stay, which `branches(project)` cannot show.
 #[test]
 fn the_tick_serves_the_active_tab_worktrees_as_build_worktrees_lists_them() {
     with_storage(|dir| {
@@ -336,7 +317,6 @@ fn save(projects: Vec<ProjectRecord>) {
     projects::invalidate_load_cache();
 }
 
-/// `main` checked out, `feature` in its own worktree, `old` merged.
 fn meta_git() -> er_git::FakeGit {
     er_git::FakeGit::default()
         .with_current_branch(Ok("main".into()))
@@ -367,8 +347,6 @@ fn branches_version(state: &DesktopState, project: &str) -> u64 {
     state.app_owner.branches(project).0
 }
 
-/// A PR-cache write the owner does not make reaches `branches(project)` at
-/// the next tick, which publishes.
 #[test]
 fn a_pr_cache_write_reaches_the_branches_within_one_tick() {
     with_storage(|dir| {
@@ -393,8 +371,6 @@ fn a_pr_cache_write_reaches_the_branches_within_one_tick() {
     });
 }
 
-/// An owner publish wakes the relay, which hands the moved sidebar keys on,
-/// and the host serves what was published.
 #[test]
 fn an_owner_publish_reaches_the_wire() {
     with_storage(|dir| {
@@ -432,8 +408,6 @@ fn an_owner_publish_reaches_the_wire() {
     });
 }
 
-/// The desktop's git for the project commands: `main` checked out, with
-/// `feature` and `spare` beside it, every branch present.
 fn command_git() -> er_git::FakeGit {
     er_git::FakeGit::default()
         .with_show_ref_verify(Ok(true))
@@ -445,7 +419,6 @@ fn command_git() -> er_git::FakeGit {
         .with_branch_merged(Ok(String::new()))
 }
 
-/// The registered projects `a` and `b`, published, with the command git.
 fn command_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     state.ports = er_engine::ports::Ports {
@@ -469,8 +442,6 @@ fn project_ids(state: &DesktopState) -> Vec<String> {
     projects.projects.into_iter().map(|p| p.id).collect()
 }
 
-/// A project command through `er_send` answers the versions it moved, so
-/// the frontend refetches them before the push.
 #[test]
 fn a_project_command_answers_the_versions_it_moved() {
     with_storage(|dir| {
@@ -503,8 +474,6 @@ fn a_project_command_answers_the_versions_it_moved() {
     });
 }
 
-/// A project command bumps the desktop revision through the host's events,
-/// so the tick follows it with no bump of the command's own.
 #[test]
 fn a_project_command_bumps_the_desktop_revision_through_the_host() {
     with_storage(|dir| {
@@ -531,8 +500,6 @@ fn a_project_command_bumps_the_desktop_revision_through_the_host() {
     });
 }
 
-/// `er_send`'s body hands a project command to the sidebar's owner and
-/// leaves the settings actor unstarted.
 #[test]
 fn er_send_routes_a_project_command_to_the_sidebar_owner() {
     with_storage(|dir| {
@@ -564,8 +531,6 @@ fn er_send_routes_a_project_command_to_the_sidebar_owner() {
     });
 }
 
-/// Tracking a branch refreshes its project's metadata before the answer,
-/// so the `Ack` names that project's branches and they list the branch.
 #[test]
 fn tracking_a_branch_answers_its_branches() {
     with_storage(|dir| {
@@ -606,8 +571,6 @@ fn tracking_a_branch_answers_its_branches() {
     });
 }
 
-/// `available_branches(project)` is computed on read: the local branches
-/// neither checked out nor tracked, at version 0.
 #[test]
 fn the_available_branches_are_computed_on_read() {
     with_storage(|dir| {
@@ -633,8 +596,6 @@ fn the_available_branches_are_computed_on_read() {
     });
 }
 
-/// A command or read naming a project the record does not hold is not
-/// found; one the backend declines is refused.
 #[test]
 fn a_project_command_on_an_unknown_project_is_not_found() {
     with_storage(|dir| {
