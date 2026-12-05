@@ -1,10 +1,3 @@
-//! Golden pins for the findings projection.
-//!
-//! Cases 1–6 drive `load_ai_state` over a temp bucket. They pin what the front
-//! ends show today, so they must pass before and after the projection replaces
-//! the in-place merges, with no golden file changed between the two commits.
-//! Cases 7–8 call `build_findings_projection` directly; they land with the
-//! projection because the function does not exist before it.
 #![expect(
     clippy::expect_used,
     reason = "the whole file is test code; clippy exempts #[test] fns but not their helpers"
@@ -20,8 +13,6 @@ use er_engine::ai::{
 };
 use serde_json::{json, Value};
 
-/// Write a fixture in the store's envelope shape, with the kind the registry
-/// maps the file to.
 fn write_sidecar(dir: &Path, rel: &str, content: &str) {
     let kind = match rel {
         "review.json" => "review",

@@ -78,7 +78,6 @@ fn an_open_writer_makes_exec_fail_with_etxtbsy() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 
-    // The descriptor is open, so this exec must fail at once.
     let error = Command::new(&path)
         .status()
         .expect_err("exec must fail while the script is open for writing");

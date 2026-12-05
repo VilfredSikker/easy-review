@@ -1016,47 +1016,47 @@
   },
   "crates/er-engine/src/review_flow_driver/host.rs": {
     "comment": {
-      "count": 35
+      "count": 33
     }
   },
   "crates/er-engine/src/review_flow_driver/mod.rs": {
     "comment": {
-      "count": 72
+      "count": 56
     }
   },
   "crates/er-engine/src/review_flow_driver/output.rs": {
     "comment": {
-      "count": 26
+      "count": 21
     }
   },
   "crates/er-engine/src/review_flow_driver/progress.rs": {
     "comment": {
-      "count": 7
+      "count": 5
     }
   },
   "crates/er-engine/src/review_flow_driver/record.rs": {
     "comment": {
-      "count": 13
+      "count": 9
     }
   },
   "crates/er-engine/src/review_flow_driver/results.rs": {
     "comment": {
-      "count": 20
+      "count": 16
     }
   },
   "crates/er-engine/src/review_flow_driver/standard.rs": {
     "comment": {
-      "count": 8
+      "count": 7
     }
   },
   "crates/er-engine/src/review_flow_driver/view.rs": {
     "comment": {
-      "count": 21
+      "count": 12
     }
   },
   "crates/er-engine/src/session_store.rs": {
     "comment": {
-      "count": 46
+      "count": 42
     }
   },
   "crates/er-engine/src/shell_command.rs": {
@@ -1066,32 +1066,32 @@
   },
   "crates/er-engine/src/sidecar_upload.rs": {
     "comment": {
-      "count": 64
+      "count": 41
     }
   },
   "crates/er-engine/src/stage_job.rs": {
     "comment": {
-      "count": 103
+      "count": 87
     }
   },
   "crates/er-engine/src/storage.rs": {
     "comment": {
-      "count": 103
+      "count": 91
     }
   },
   "crates/er-engine/src/store_registry.rs": {
     "comment": {
-      "count": 49
+      "count": 40
     }
   },
   "crates/er-engine/src/sync.rs": {
     "comment": {
-      "count": 114
+      "count": 79
     }
   },
   "crates/er-engine/src/tab_identity.rs": {
     "comment": {
-      "count": 110
+      "count": 97
     }
   },
   "crates/er-engine/src/tab_key.rs": {
@@ -1101,32 +1101,32 @@
   },
   "crates/er-engine/src/tabs_record.rs": {
     "comment": {
-      "count": 32
+      "count": 25
     }
   },
   "crates/er-engine/src/task_target.rs": {
     "comment": {
-      "count": 20
+      "count": 19
     }
   },
   "crates/er-engine/src/test_support.rs": {
     "comment": {
-      "count": 49
+      "count": 39
     }
   },
   "crates/er-engine/src/uninstall.rs": {
     "comment": {
-      "count": 59
+      "count": 45
     }
   },
   "crates/er-engine/src/visible_files.rs": {
     "comment": {
-      "count": 13
+      "count": 7
     }
   },
   "crates/er-engine/src/watch/mod.rs": {
     "comment": {
-      "count": 24
+      "count": 12
     }
   },
   "crates/er-engine/src/workflow_recovery.rs": {
@@ -1146,12 +1146,12 @@
   },
   "crates/er-engine/tests/arena_timing.rs": {
     "comment": {
-      "count": 48
+      "count": 45
     }
   },
   "crates/er-engine/tests/comment_bucket_repro.rs": {
     "comment": {
-      "count": 12
+      "count": 8
     }
   },
   "crates/er-engine/tests/core_type_identity.rs": {
@@ -1161,27 +1161,27 @@
   },
   "crates/er-engine/tests/findings_projection.rs": {
     "comment": {
-      "count": 14
+      "count": 5
     }
   },
   "crates/er-engine/tests/manifest.rs": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "crates/er-engine/tests/navigation_fixture.rs": {
     "comment": {
-      "count": 4
+      "count": 3
     }
   },
   "crates/er-engine/tests/script_spawn.rs": {
     "comment": {
-      "count": 19
+      "count": 18
     }
   },
   "crates/er-engine/tests/seeded_arbiter.rs": {
     "comment": {
-      "count": 26
+      "count": 25
     }
   },
   "crates/er-git/src/snapshot.rs": {

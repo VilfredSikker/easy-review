@@ -12,12 +12,9 @@ use crate::ports::Ports;
 use crate::tab_identity::{DiffMode, TabIdentity};
 use crate::task_target::BackgroundTaskTarget;
 
-/// A tab a flow can review, as its host holds it.
 pub trait ReviewedTab {
     fn identity(&self) -> TabIdentity<'_>;
-    /// The bucket the tab's private sidecars live in, in the mode it shows.
     fn er_dir(&self) -> String;
-    /// The unfiltered diff a review of `scope` reads.
     fn raw_diff(&self, scope: &str) -> Result<String>;
     fn owned_rules(&self) -> OwnedRepoRules;
     fn review_md_source(&self) -> ReviewMdSource;
@@ -45,7 +42,6 @@ pub fn cached_diff_matches_scope(id: &TabIdentity<'_>, scope: &str) -> bool {
     }
 }
 
-/// The checkout that has the viewed branch, where a review's providers run.
 fn checkout_root<'a>(id: &TabIdentity<'a>) -> Option<&'a str> {
     if id.is_remote() {
         return None;
@@ -56,13 +52,11 @@ fn checkout_root<'a>(id: &TabIdentity<'a>) -> Option<&'a str> {
     Some(id.repo_root)
 }
 
-/// `raw` without the files the project's review-ignore globs name.
 pub fn filtered_review_diff(raw: &str, repo_root: &str, remote_repo: Option<&str>) -> String {
     let globs = crate::projects_pins::review_ignore_globs_for_repo(repo_root, remote_repo);
     crate::git::filter_raw_diff_exclude_globs(raw, &globs)
 }
 
-/// The view to review for `scope`, or why it cannot be reviewed.
 pub fn review_flow_inputs(tab: &dyn ReviewedTab, scope: &str) -> Result<ReviewFlowInputs> {
     let id = tab.identity();
     let arena_scope = match (scope, id.mode) {
@@ -120,8 +114,6 @@ pub fn review_flow_inputs(tab: &dyn ReviewedTab, scope: &str) -> Result<ReviewFl
     })
 }
 
-/// Whether a tab showing `id` on `er_dir` shows `target`, the view a flow
-/// captured, so acceptance can read that view's diff again.
 pub fn shows_target(id: &TabIdentity<'_>, er_dir: &str, target: &BackgroundTaskTarget) -> bool {
     let scope_matches = match target.scope.as_str() {
         "branch" => matches!(
@@ -142,7 +134,6 @@ pub fn shows_target(id: &TabIdentity<'_>, er_dir: &str, target: &BackgroundTaskT
         && scope_matches
 }
 
-/// Where a tab's base-branch `REVIEW.md` files are read from.
 pub fn review_md_source(ports: &Ports, id: &TabIdentity<'_>) -> ReviewMdSource {
     if id.base_branch.is_empty() {
         return ReviewMdSource::None;

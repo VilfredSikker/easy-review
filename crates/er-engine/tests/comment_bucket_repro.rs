@@ -55,7 +55,6 @@ fn local_comments_survive_late_pr_number_assignment() {
     );
 
     er_engine::storage::with_test_storage_root(base.path(), || {
-        // Two comments written BEFORE the PR number is known.
         write_comments(
             &branch,
             &[
@@ -64,7 +63,6 @@ fn local_comments_survive_late_pr_number_assignment() {
             ],
         );
 
-        // The PR number becomes known and the AI state reloads.
         let adopted = adopt_pr_bucket_comments(stored(&branch), &pr_dir, &branch_dir);
         let after = bodies(adopted.as_ref());
         assert_eq!(
@@ -81,8 +79,6 @@ fn local_comments_survive_late_pr_number_assignment() {
         );
         assert!(stored(&branch).is_none(), "the orphan file is removed");
 
-        // A comment the branch bucket gains later accumulates with the
-        // migrated ones.
         write_comments(&branch, &[local_comment("c3", "comment three")]);
         let adopted = adopt_pr_bucket_comments(stored(&branch), &pr_dir, &branch_dir);
         assert_eq!(

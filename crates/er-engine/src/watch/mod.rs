@@ -5,21 +5,16 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// Events emitted by the file watcher
 #[derive(Debug, Clone)]
 pub enum WatchEvent {
-    /// One or more files changed — time to refresh diffs
     FilesChanged(Vec<String>),
 }
 
-/// A debounced file watcher that monitors a git working tree
 pub struct FileWatcher {
     _watcher: notify_debouncer_mini::Debouncer<RecommendedWatcher>,
 }
 
 impl FileWatcher {
-    /// Start watching a directory. Changed file events are sent to the provided sender.
-    /// Events are debounced by `debounce_ms` milliseconds.
     pub fn new(root: &Path, debounce_ms: u64, tx: mpsc::Sender<WatchEvent>) -> Result<Self> {
         let mut debouncer = new_debouncer(
             Duration::from_millis(debounce_ms),
@@ -67,16 +62,11 @@ impl FileWatcher {
     }
 }
 
-/// A debounced watcher over the managed store root.
-///
-/// It reports registered store files as [`er_store::StoreEvent`]s. Nothing
-/// consumes the channel yet; mtime polling stays until phase 4.
 pub struct StoreWatcher {
     _watcher: notify_debouncer_mini::Debouncer<RecommendedWatcher>,
 }
 
 impl StoreWatcher {
-    /// Start watching a store root. Registered changes are sent on `tx`.
     pub fn new(
         root: &Path,
         registry: er_store::Registry,
@@ -186,8 +176,6 @@ mod store_watcher_tests {
         let (tx, rx) = mpsc::channel();
         let _watcher = StoreWatcher::new(root.path(), registry, ignore, 100, tx).unwrap();
 
-        // The bucket does not exist yet; its files are written before inotify
-        // arms the new directory.
         store
             .write_text(&scope, &RelPath::new("notes.txt").unwrap(), "hi")
             .unwrap();
