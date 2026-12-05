@@ -62,6 +62,7 @@ pub struct GithubStatus {
     pub title: String,
     pub body: String,
     pub body_gaps: Vec<String>,
+    pub failed_checks: Vec<FailedCheck>,
     pub author: String,
     pub head_ref: String,
     pub base_ref: String,
@@ -217,4 +218,11 @@ pub struct RepoMerge {
     pub delete_branch_on_merge: bool,
     pub auto_merge_allowed: bool,
     pub viewer_permission: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct FailedCheck {
+    pub name: String,
+    pub summary: String,
+    pub url: Option<String>,
 }

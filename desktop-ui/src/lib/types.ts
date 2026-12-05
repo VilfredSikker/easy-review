@@ -42,6 +42,7 @@ export type { DisplayConfig } from "./protocol/generated/DisplayConfig";
 export type { ErError } from "./protocol/generated/ErError";
 export type { ErErrorKind } from "./protocol/generated/ErErrorKind";
 export type { ExportOptions } from "./protocol/generated/ExportOptions";
+export type { FailedCheck } from "./protocol/generated/FailedCheck";
 export type { FeatureFlags } from "./protocol/generated/FeatureFlags";
 export type { FileHunks } from "./protocol/generated/FileHunks";
 export type { FilePreview } from "./protocol/generated/FilePreview";
