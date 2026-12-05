@@ -167,7 +167,7 @@ Hostile page note: `hostile.html` logs a synthetic click and a synthetic `keydow
 1. On `hostile.html`: run `keys.length = 0`, then `await focusProbe(8000)`. Within 8 seconds click the "Type here" input in the page. Wait for `true`.
 2. Type `abc`.
 3. Run `keys.join('')`. Pass: `abc`, and `#log` in the page has no `trusted=true` line for `a`, `b` or `c`.
-4. Go to `form.html` through the address bar (`http://localhost:5173/form.html`, Enter). Click the Text field and type `old`. Run `keys.length = 0`, then `await focusProbe(8000)`. Within 8 seconds click the Text field again. Wait for `true`, type `abc`.
+4. Go to `form.html` through the address bar: click it, select all (Cmd+A), type `http://localhost:5173/form.html`, Enter. Click the Text field and type `old`. Run `keys.length = 0`, then `await focusProbe(8000)`. Within 8 seconds click the Text field again. Wait for `true`, type `abc`.
 5. Pass: `keys.join('')` is `abc` and the page's Text field still reads `old`.
 Result: ______
 
@@ -194,7 +194,7 @@ Result: ______
 3. Pass: the page's Text field is exactly 20 `p`, `keys.filter((k) => k === 's').length` is 20, and `keys.filter((k) => k === 'p').length` is 0. Any other count is **no**.
 Result: ______
 
-(f) A parked page: the shell field keeps focus. Uses ER-22's park mechanism with the variant that won (`HideAndResign` if none has yet).
+(f) A parked page: the shell field keeps focus. Uses ER-22's park mechanism with the variant that won (`HideAndResign` if none has yet). Substitute that variant in both the park and the unpark call; unpark with a different variant errors.
 1. On `form.html`, click the page's Text field. Run `await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideAndResign', park: true})`. The page disappears.
 2. Run `keys.length = 0`, then `await focusProbe(0)`: it prints `true`. Type `abc`, wait 10 seconds without touching anything, type `def`.
 3. Run `keys.join('')`. Pass: `abcdef`.
