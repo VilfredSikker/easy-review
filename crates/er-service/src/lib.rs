@@ -54,6 +54,7 @@ pub mod runs;
 mod settings;
 mod settings_wire;
 mod sidecar_reload;
+pub mod store_registry;
 pub mod tab_commands;
 mod tab_pr;
 pub mod tasks;

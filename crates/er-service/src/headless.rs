@@ -24,9 +24,9 @@ use review_queue::QueuePr;
 
 /// The debug-startup audit of the store, as MCP runs it.
 pub fn store_audit() {
-    er_engine::store_registry::startup_audit(
-        er_engine::store_registry::FrontEnd::Mcp,
-        &er_engine::store_registry::registry(),
+    crate::store_registry::startup_audit(
+        crate::store_registry::FrontEnd::Mcp,
+        &crate::store_registry::registry(),
     );
 }
 

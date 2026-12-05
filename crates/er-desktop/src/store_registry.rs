@@ -37,7 +37,7 @@ mod tests {
     #[test]
     fn the_desktop_composition_adds_its_three_records() {
         let registry = registry();
-        for (file, kind) in er_engine::store_registry::expected_kinds() {
+        for (file, kind) in er_service::store_registry::expected_kinds() {
             assert_eq!(
                 registry.kind_for(std::path::Path::new(file)),
                 Some(*kind),
@@ -57,7 +57,7 @@ mod tests {
     /// must not claim them.
     #[test]
     fn the_shared_composition_does_not_claim_desktop_kinds() {
-        let shared = er_engine::store_registry::registry();
+        let shared = er_service::store_registry::registry();
         for (file, _) in DESKTOP_KINDS {
             assert_eq!(shared.kind_for(std::path::Path::new(file)), None, "{file}");
         }
