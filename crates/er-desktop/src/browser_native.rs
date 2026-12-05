@@ -841,4 +841,36 @@ mod tests {
             assert!(fixture_url(url).is_err(), "{url}");
         }
     }
+
+    #[test]
+    fn runtime_calls_embed_only_parsed_json() {
+        assert_eq!(
+            runtime_call(r#"{"type":"ping","id":1}"#).as_deref(),
+            Ok(r#"window.__erRuntime.receive({"id":1,"type":"ping"});"#)
+        );
+        assert!(runtime_call("1); alert(1").is_err());
+        assert!(runtime_call("").is_err());
+    }
+
+    #[test]
+    fn inbox_keeps_the_newest_messages_and_counts_the_dropped() {
+        drain_inbox();
+        for index in 0..INBOX_CAP + 3 {
+            on_runtime_message(
+                WORLD_LABEL,
+                Some(&format!(r#"{{"index":{index}}}"#)),
+                true,
+                Some("http://localhost:5173/landing.html"),
+                Some(WORLD_NAME),
+            );
+        }
+        on_runtime_message(WORLD_LABEL, None, false, None, None);
+        let (messages, dropped) = drain_inbox();
+        assert_eq!(messages.len(), INBOX_CAP);
+        assert_eq!(dropped, 4);
+        assert_eq!(messages[0].body, serde_json::json!({"index": 4}));
+        assert_eq!(messages[INBOX_CAP - 1].body, serde_json::Value::Null);
+        assert!(!messages[INBOX_CAP - 1].is_main_frame);
+        assert_eq!(drain_inbox().0.len(), 0);
+    }
 }
