@@ -120,10 +120,10 @@ sign-release-desktop *ARGS:
 
 # ──────────────────────────────────── test ───────────────────────────────────────
 
-# Test the TUI + engine (scoped to target/tui — fast, no Tauri build).
+# Test every workspace crate but the desktop and the er-lint-gate tool (target/tui — no Tauri build).
 [group('test')]
 test:
-    ./scripts/er-tui.sh test -p er-engine -p er-tui -p er-git -p er-github -p er-store -p er-protocol
+    ./scripts/er-tui.sh test -p er-core -p er-agent -p er-engine -p er-service -p er-tui -p er-git -p er-github -p er-store -p er-protocol -p er-mcp
 
 # Test the desktop (Tauri) backend.
 [group('test')]
