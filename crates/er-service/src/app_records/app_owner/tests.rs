@@ -594,3 +594,13 @@ fn a_status_fetch_moves_only_its_own_revision() {
         assert_eq!(owner.status_fetched().len(), 2);
     });
 }
+
+#[test]
+fn a_stored_status_carries_its_template_gaps_to_the_wire() {
+    let mut record = status_of(7, "Widgets");
+    record.body_gaps = vec!["The Problem".into(), "How we fix".into()];
+    assert_eq!(
+        super::github_status(&record, None).body_gaps,
+        vec!["The Problem", "How we fix"]
+    );
+}
