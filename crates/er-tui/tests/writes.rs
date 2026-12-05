@@ -200,7 +200,7 @@ const ENGINE: [&str; 109] = [
     "prepare_diagram_kit",
 ];
 
-/// The installer's writes, which only the `INSTALLER` files make.
+/// The installer's writes, made in the `INSTALLER` files; the record save only in `update.rs`.
 const INSTALL: [&str; 2] = ["save_cached_release", "replace_executable"];
 
 const INSTALLER: [&str; 2] = ["update.rs", "release_install.rs"];
@@ -436,6 +436,7 @@ fn no_tui_module_writes_for_itself() {
         for needle in needles {
             let allowed = match *needle {
                 "save_view_file(" => name == "service/session.rs",
+                "save_cached_release" => name == "update.rs",
                 _ if FILES.contains(needle) || INSTALL.contains(needle) => {
                     INSTALLER.contains(&name.as_str())
                 }
