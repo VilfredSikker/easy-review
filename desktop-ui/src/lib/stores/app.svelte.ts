@@ -124,7 +124,7 @@ class AppStore {
   commentVisibility = $state<CommentVisibility>(loadCommentVisibility());
   /** Drop reviewed files from the diff column. Presentation only: the engine's
    *  unreviewed filter would rebuild `files` on every checkmark, which the
-   *  reviewed-revision path exists to avoid (ADR 0016). */
+   *  reviewed-revision path exists to avoid (ADR 0072). */
   hideReviewed = $state<boolean>(loadFlag(HIDE_REVIEWED_KEY, false));
   /** Line-number gutters in the diff. */
   lineNumbers = $state<boolean>(loadFlag(LINE_NUMBERS_KEY, true));

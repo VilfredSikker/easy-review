@@ -155,7 +155,7 @@ Estimated relative effort (rough): GitHub API layer 35% · mobile diff/comment U
 - [ ] Decide native vs cross-platform, and thin GitHub client vs hosted engine API
 - [ ] Decide the AI strategy: read-only sidecars vs cloud-run review vs on-device model API
 - [ ] Design the GitHub REST/GraphQL module that replaces the `gh` subprocesses — see [github-sync-architecture.md](./github-sync-architecture.md) (deferred design reference) and ADR 0026
-- [ ] Spec the snapshot and revision-event contract as the mobile API, drawn from the engine's state model (ADR 0006, ADR 0011)
+- [ ] Spec the snapshot and revision-event contract as the mobile API, drawn from the engine's state model (ADR 0006, replaced by ADR 0068; ADR 0011, replaced by ADR 0072)
 - [ ] Spec the touch diff UI: virtualized hunks, lazy files, inline threads and findings
 - [ ] Define per-PR sandbox paths, and optional cross-device sync for questions, comments and review output
 - [ ] Record v1 exclusions: watch, branches, editor, browser, terminal, commit
