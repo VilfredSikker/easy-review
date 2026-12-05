@@ -1,5 +1,7 @@
 # The panel runs every reviewer as a job
 
+_Area: agents-jobs._
+
 ## Context
 
 The arena's reviewer rounds were a second AI platform beside the review flow:

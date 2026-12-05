@@ -1,13 +1,15 @@
 # The Workspace publishes tab content as Arc-shared sections
 
+_Area: service-state._
+
 ## Context
 
 ADR 0067 makes the Workspace actor the one writer of a repo's state, and
 readers get an immutable view per revision. Until now the view carried the PR
 targets, the arena runs and the review flows, but no open tab's content: the
 files, the reviewed marks and the AI state lived only in the desktop's
-`TabState`. The flag-on desktop cannot build a snapshot from the service until
-the service holds them.
+`TabState`. The desktop's snapshot, then behind a flag and gone since ADR 0072,
+could not be built from the service until the service held them.
 
 The actor publishes a new view on every arena tick, and a publish clones the
 whole view. A diff of thousands of files, and the AI state assembled over it,

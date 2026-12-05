@@ -1,5 +1,7 @@
 # Recovery writes snapshots instead of caller bytes
 
+_Area: storage._
+
 ## Context
 
 Moving the review-flow sidecars onto the artifact store left one gap: an

@@ -1,5 +1,9 @@
 # GitHub comments post when created
 
+_Area: comments._
+
+_Amends ADRs 0007 and 0026._
+
 Creating a GitHub comment, thread or reply posts it to the pull request immediately, and `github-comments.json` records it only after GitHub returns it. There is no "unpushed local GitHub comment" state: a create that does not reach GitHub leaves nothing behind but the draft. This reverses the assumption behind the bulk push paths (removed in P06): a GitHub comment is not a local artifact waiting to be sent.
 
 ## Deciding a retry
@@ -22,5 +26,5 @@ GitHub allows one pending review per reviewer per PR. A standalone line comment 
 - **A pull fetched before a post can rebuild the sidecar without the new entry.** The pull writes `github-comments.json` after fetching outside the lock; a post that lands in between is on GitHub but absent from the sidecar until the next pull rebuilds it. Do not close this with a lock around the write. A generation counter on the PR-comment bundle cache stops a fetch that raced an invalidation from re-caching stale data for 60 seconds.
 - **Drafts are restored whole.** `SessionState` carries the reply target, finding reference, edit id, side, end line and client id, so a restored finding reply is still a private finding reply and never posts as a public line comment.
 - **Promote removes its source only on success.** A refusal or unknown outcome keeps the question, note or finding, so the next send is the same create (the client id is derived from the source id) and reconciles instead of posting twice.
-- **A tab known to have no PR refuses the GitHub composer.** The TUI's `c` and "Comment on PR" check `pr_absent`, which the startup probe or a failed sync records; no `gh` call runs on a key press. A tab whose PR is still unknown opens the composer and reports the failure on submit. The composer never silently becomes a question: a reviewer who pressed `c` meant a public comment.
+- **A tab known to have no PR refuses the GitHub composer.** The TUI's `c` and "Comment on PR" check `PrKnown::Absent` (`crates/er-tui/src/service/tui_view.rs`), which the startup probe or a failed sync records; no `gh` call runs on a key press. A tab whose PR is still unknown opens the composer and reports the failure on submit. The composer never silently becomes a question: a reviewer who pressed `c` meant a public comment.
 - **An adopted edit stays in the composer.** When a retry adopts an earlier attempt whose body differs from the current text, the comment that landed is recorded, the composer keeps the edited text, and it says the edit was not posted. The client id is cleared, so sending again is a deliberate new comment rather than another reconcile.
