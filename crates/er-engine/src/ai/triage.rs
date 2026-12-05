@@ -10,7 +10,7 @@ pub use er_core::triage::{
 
 pub const TRIAGE_ID: &str = "triage";
 pub const TRIAGE_LABEL: &str = "Triage";
-pub const TRIAGE_SKILL: &str = "er-triage";
+pub use er_agent::prompts::TRIAGE_SKILL;
 
 pub fn load_triage_review(er_dir: &str) -> Option<TriageReview> {
     crate::store_registry::read_found::<TriageReview>(er_dir, ())

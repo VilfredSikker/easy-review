@@ -17,14 +17,10 @@ use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-pub const DIAGRAM_KIND_MENTAL_MODEL: &str = "mental-model";
-pub const DIAGRAM_KIND_SUBSYSTEMS: &str = "subsystems";
-pub const DIAGRAM_KIND_FLOWS: &str = "flows";
-pub const DIAGRAM_KIND_CUSTOM: &str = "custom";
-
-/// Delimiters the agent must wrap its JSON payload with (host-owned write).
-pub const DIAGRAM_JSON_BEGIN: &str = "---DIAGRAM_JSON---";
-pub const DIAGRAM_JSON_END: &str = "---END_DIAGRAM_JSON---";
+pub use er_core::diagram::{
+    DIAGRAM_JSON_BEGIN, DIAGRAM_JSON_END, DIAGRAM_KIND_CUSTOM, DIAGRAM_KIND_FLOWS,
+    DIAGRAM_KIND_MENTAL_MODEL, DIAGRAM_KIND_SUBSYSTEMS,
+};
 
 pub use er_core::diagram::ErDiagram;
 

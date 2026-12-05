@@ -2,6 +2,13 @@ use crate::artifact::Artifact;
 use crate::slot::DiagramId;
 use serde::{Deserialize, Serialize};
 
+pub const DIAGRAM_KIND_MENTAL_MODEL: &str = "mental-model";
+pub const DIAGRAM_KIND_SUBSYSTEMS: &str = "subsystems";
+pub const DIAGRAM_KIND_FLOWS: &str = "flows";
+pub const DIAGRAM_KIND_CUSTOM: &str = "custom";
+pub const DIAGRAM_JSON_BEGIN: &str = "---DIAGRAM_JSON---";
+pub const DIAGRAM_JSON_END: &str = "---END_DIAGRAM_JSON---";
+
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[schemars(description = "One AI-generated mermaid diagram of a diff.")]
 pub struct ErDiagram {
