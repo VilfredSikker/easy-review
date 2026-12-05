@@ -682,7 +682,10 @@ fn stamped_dirs(
     id: &er_engine::tab_identity::TabIdentity<'_>,
     git: &dyn er_git::Git,
 ) -> Vec<String> {
-    let tours = [tour_bucket_er_dir(id, git), cross_tour_bucket_er_dir(id, git)];
+    let tours = [
+        tour_bucket_er_dir(id, git),
+        cross_tour_bucket_er_dir(id, git),
+    ];
     let mut dirs = vec![er_dir.to_string()];
     for dir in [Some(comments_dir.to_string())]
         .into_iter()

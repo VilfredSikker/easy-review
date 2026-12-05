@@ -904,11 +904,6 @@
       "count": 28
     }
   },
-  "crates/er-engine/src/navigation.rs": {
-    "comment": {
-      "count": 42
-    }
-  },
   "crates/er-engine/src/ports.rs": {
     "comment": {
       "count": 6
@@ -1031,7 +1026,7 @@
   },
   "crates/er-engine/src/tab_identity.rs": {
     "comment": {
-      "count": 97
+      "count": 43
     }
   },
   "crates/er-engine/src/tab_key.rs": {
@@ -1042,11 +1037,6 @@
   "crates/er-engine/src/tabs_record.rs": {
     "comment": {
       "count": 25
-    }
-  },
-  "crates/er-engine/src/task_target.rs": {
-    "comment": {
-      "count": 19
     }
   },
   "crates/er-engine/src/test_support.rs": {

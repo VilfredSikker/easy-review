@@ -41,8 +41,8 @@ pub fn assemble_tab_ai(
             identity.review_bucket(),
             ReviewBucket::Branch | ReviewBucket::Pr
         ) {
-            let gh_dir = pr_bucket_er_dir(identity, load.git)
-                .unwrap_or_else(|| load.er_dir.to_string());
+            let gh_dir =
+                pr_bucket_er_dir(identity, load.git).unwrap_or_else(|| load.er_dir.to_string());
             if gh_dir != load.er_dir {
                 // `load_ai_state(er_dir)` may have loaded github comments from the
                 // active (branch) bucket — these are orphans written while this tab

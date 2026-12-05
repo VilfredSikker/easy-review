@@ -1,4 +1,3 @@
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BackgroundTaskTarget {
     pub repo_root: String,
