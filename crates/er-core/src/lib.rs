@@ -16,6 +16,7 @@ pub mod hash;
 pub mod identity;
 pub mod panel;
 pub mod path_rules;
+pub mod people_needed;
 pub mod pr_template;
 pub mod professor;
 pub mod projection;
