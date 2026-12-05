@@ -1,5 +1,5 @@
-use super::experts::expert_by_id;
-use super::triage::{TriageReview, TriageVerdictPrimary};
+use crate::experts::expert_by_id;
+use crate::triage::{TriageReview, TriageVerdictPrimary};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -32,8 +32,6 @@ pub enum FlowTaskStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowTaskProgress {
-    /// Stable logical ID. Background IDs are kept separately because they are
-    /// runtime IDs and may not exist for arena reviewers.
     pub id: String,
     pub stage: FlowTaskStage,
     pub lens: Option<String>,
@@ -66,8 +64,6 @@ pub enum FlowState {
         reason: String,
     },
     Cancelled,
-    /// A durable record whose owner died before the run finished. Nothing is
-    /// running; the stages below `unfinished` did not complete.
     Interrupted {
         unfinished: usize,
     },
@@ -83,12 +79,9 @@ pub struct ReviewFlow {
     pub arena_run_id: Option<String>,
     pub estimated_cost: Option<f64>,
     pub estimated_latency_seconds: Option<f64>,
-    /// Professor triage routes through the ordinary Quick general review and
-    /// keeps the older tutorial follow-up suggestion available to the UI.
     pub professor_follow_up_suggested: bool,
     pub successful_finder_providers: Vec<String>,
     pub successful_arbiter_provider: Option<String>,
-    /// Sorted unique providers used by a successful verification.
     pub providers_used: Vec<String>,
     pub tasks: Vec<FlowTaskProgress>,
     pub state: FlowState,
@@ -125,8 +118,6 @@ pub enum FlowEvent {
     VerifyFailed {
         reason: String,
     },
-    /// A driver or arena-start failure that cannot be represented by the
-    /// stage-specific failure events above.
     DriverFailed {
         reason: String,
     },
@@ -165,8 +156,6 @@ impl ReviewFlow {
         )
     }
 
-    /// Apply one event. Events that are late, duplicated, or invalid for the
-    /// current state are ignored without changing any field.
     pub fn apply(&mut self, event: FlowEvent) {
         match event {
             FlowEvent::TriageSucceeded { plan } if self.state == FlowState::Triaging => {
@@ -202,7 +191,6 @@ impl ReviewFlow {
                     && self.depth == Some(FlowDepth::Deep) =>
             {
                 self.depth = Some(FlowDepth::Standard);
-                // The estimate priced the Deep arena, not these finders.
                 self.estimated_cost = None;
                 self.estimated_latency_seconds = None;
                 self.pending_finders.clone_from(&self.lenses);
@@ -316,7 +304,7 @@ pub fn plan_for_triage(triage: &TriageReview) -> Option<(FlowDepth, Vec<String>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::triage::{TriageVerdict, TriageVerdictPrimary};
+    use crate::triage::{TriageVerdict, TriageVerdictPrimary};
 
     fn flow() -> ReviewFlow {
         ReviewFlow::new("hash")
@@ -352,7 +340,7 @@ mod tests {
         triage
             .sensitive
             .reasons
-            .push(crate::ai::triage::TriageSensitiveReason {
+            .push(crate::triage::TriageSensitiveReason {
                 kind: "auth".into(),
                 evidence: "src/auth.rs:4".into(),
                 note: String::new(),

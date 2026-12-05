@@ -1,5 +1,6 @@
-use super::professor::{PROFESSOR_ID, PROFESSOR_ID_PREFIX};
+use super::professor::{PROFESSOR_ID, PROFESSOR_ID_PREFIX, PROFESSOR_LABEL};
 use super::review::{ErReview, Finding, GENERAL_LENS};
+use super::triage::{TRIAGE_ID, TRIAGE_LABEL};
 use crate::artifact::Artifact;
 use crate::slot::ExpertId;
 use std::collections::HashMap;
@@ -211,4 +212,91 @@ pub fn expert_hash_accepted(
 
 pub fn expert_task_kind(expert_id: &str) -> String {
     format!("expert:{expert_id}")
+}
+
+pub fn agent_label_for_id(id: &str) -> &'static str {
+    if id == TRIAGE_ID {
+        return TRIAGE_LABEL;
+    }
+    if id == PROFESSOR_ID {
+        return PROFESSOR_LABEL;
+    }
+    if let Some(def) = expert_by_id(id) {
+        return def.label;
+    }
+    "General"
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ReviewerInfo {
+    pub kind: String,
+    pub label: String,
+    pub description: String,
+}
+
+pub fn list_ai_reviewers() -> Vec<ReviewerInfo> {
+    let mut out = vec![
+        ReviewerInfo {
+            kind: TRIAGE_ID.to_string(),
+            label: TRIAGE_LABEL.to_string(),
+            description: "Fast branch scan — first impression and review routing".to_string(),
+        },
+        ReviewerInfo {
+            kind: "general".to_string(),
+            label: "General".to_string(),
+            description: "Risk, order, checklist, and summary".to_string(),
+        },
+    ];
+    for e in EXPERTS {
+        out.push(ReviewerInfo {
+            kind: format!("expert:{}", e.id),
+            label: e.label.to_string(),
+            description: e.description.to_string(),
+        });
+    }
+    out.push(ReviewerInfo {
+        kind: PROFESSOR_ID.to_string(),
+        label: PROFESSOR_LABEL.to_string(),
+        description: "Learn the implementation — key mechanisms in this diff".to_string(),
+    });
+    out
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ExpertInfo {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+}
+
+pub fn list_expert_info() -> Vec<ExpertInfo> {
+    EXPERTS
+        .iter()
+        .map(|e| ExpertInfo {
+            id: e.id.to_string(),
+            label: e.label.to_string(),
+            description: e.description.to_string(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_label_maps_general_expert_professor() {
+        assert_eq!(agent_label_for_id("security"), "Security");
+        assert_eq!(agent_label_for_id("professor"), "Professor");
+        assert_eq!(agent_label_for_id("logic"), "General");
+    }
+
+    #[test]
+    fn list_ai_reviewers_includes_general_and_professor() {
+        let list = list_ai_reviewers();
+        assert!(list.iter().any(|r| r.kind == "general"));
+        assert!(list.iter().any(|r| r.kind == "professor"));
+        assert!(list.first().is_some_and(|r| r.kind == "triage"));
+        assert_eq!(list.len(), EXPERTS.len() + 3);
+    }
 }

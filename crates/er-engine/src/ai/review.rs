@@ -140,7 +140,8 @@ fn split_diff_link(after: &str) -> Option<(&str, &str)> {
     (plain_target && !text.contains('[')).then_some((text, rest))
 }
 
-use super::comments::{CommentRef, ErGithubComments, ErNotes, ErQuestions, HintType};
+use super::comments::{CommentRef, HintType};
+use super::{ErGithubComments, ErNotes, ErQuestions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewFocus {
@@ -1110,7 +1111,7 @@ impl AiState {
     reason = "tests build fixtures by mutating a default one field at a time"
 )]
 mod tests {
-    use super::super::comments::{GithubComment, PrivateAnnotation};
+    use super::super::{GithubComment, PrivateAnnotation};
     use super::*;
     use crate::git::LineType;
     use std::collections::HashMap;

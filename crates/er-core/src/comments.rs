@@ -1,3 +1,5 @@
+use crate::annotations::{ErGithubComments, GithubComment, PrivateAnnotation};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommentType {
     Question,
@@ -13,9 +15,6 @@ pub enum HintType {
     Finding,
 }
 
-/// Notes reuse the [`PrivateAnnotation`] struct (their fields are identical); the
-/// `Note` variant exists so callers can distinguish a note from a question for
-/// icons, colors, and snapshot `kind` tagging.
 #[derive(Debug, Clone)]
 pub enum CommentRef<'a> {
     Question(&'a PrivateAnnotation),
@@ -72,8 +71,6 @@ impl CommentRef<'_> {
         }
     }
 
-    /// Whether this comment is a GitHub comment that came from the PR. Local
-    /// comments are private AI follow-ups and never appear on GitHub.
     pub fn is_on_github(&self) -> bool {
         match self {
             CommentRef::Question(_) | CommentRef::Note(_) => false,
@@ -137,7 +134,6 @@ impl CommentRef<'_> {
         }
     }
 
-    /// GitHub review side. `LEFT` means `line_start` is an old-side number.
     pub const fn side(&self) -> Option<&str> {
         match self {
             CommentRef::GithubComment(c) => Some(c.side.as_str()),
@@ -162,17 +158,10 @@ impl CommentRef<'_> {
     pub fn can_delete(&self) -> bool {
         match self {
             CommentRef::Question(_) | CommentRef::Note(_) => true,
-            // Local comments are stored with author "You" — ownership is inferred from
-            // that display name, not from the GitHub identity.
             CommentRef::GithubComment(c) => c.source != "github" || c.author == "You",
         }
     }
 }
-
-pub use er_core::annotations::{
-    ErGithubComments, ErNotes, ErQuestions, GitHubSyncState, GithubComment, PrivateAnnotation,
-    AI_ACTION_ASK, AI_ACTION_ELABORATE,
-};
 
 pub const fn github_comment_eligible_for_batch_validate(c: &GithubComment) -> bool {
     !c.resolved && !c.outdated && c.in_reply_to.is_none() && c.line_start.is_some()
@@ -188,6 +177,7 @@ pub fn count_eligible_github_comments(gc: &ErGithubComments) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annotations::ErNotes;
 
     fn sample_question() -> PrivateAnnotation {
         PrivateAnnotation {
@@ -301,7 +291,6 @@ mod tests {
 
     #[test]
     fn github_comments_json_with_a_synced_field_still_loads() {
-        // Old sidecars carry `synced`; serde ignores the unknown field.
         let c: GithubComment = serde_json::from_str(
             r#"{"id":"c","file":"a.rs","hunk_index":0,"line_start":1,"comment":"x","synced":true}"#,
         )

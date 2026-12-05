@@ -2,7 +2,7 @@ pub mod annotation_cleanup;
 pub mod annotation_store;
 pub mod change_facts;
 pub mod checklist_store;
-pub mod comments;
+pub use er_core::comments;
 pub mod diagrams;
 pub mod experts;
 pub mod finding_cleanup;
@@ -21,7 +21,7 @@ pub use er_agent::prompts;
 mod relocate;
 mod review;
 pub mod review_cleanup;
-pub mod review_flow;
+pub use er_core::review_flow;
 pub mod review_md;
 pub mod scoped_overlay;
 pub mod tab_ai;
@@ -37,6 +37,10 @@ pub mod identity;
 pub use arbiter::*;
 pub use comments::*;
 pub use diagrams::*;
+pub use er_core::annotations::{
+    ErGithubComments, ErNotes, ErQuestions, GitHubSyncState, GithubComment, PrivateAnnotation,
+    AI_ACTION_ASK, AI_ACTION_ELABORATE,
+};
 pub use experts::*;
 pub use finding_cleanup::*;
 pub use finding_responses::*;
