@@ -94,3 +94,47 @@ pub fn parse_origin_remote(git: &dyn Git, repo_root: &str) -> Option<(String, St
     let url = git.remote_url(repo_root, "origin").ok()?;
     RepoSlug::parse_remote(&url).map(|slug| (slug.owner, slug.repo))
 }
+
+const PR_TEMPLATE_PATHS: [&str; 5] = [
+    ".github/pull_request_template.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    "PULL_REQUEST_TEMPLATE.md",
+    "docs/pull_request_template.md",
+    "docs/PULL_REQUEST_TEMPLATE.md",
+];
+
+const PR_TEMPLATE_MAX_BYTES: usize = 32 * 1024;
+
+fn pr_template_key(owner: &str, repo: &str, git_ref: &str) -> String {
+    format!("{owner}/{repo}#").to_ascii_lowercase() + git_ref
+}
+
+impl CliGitHub {
+    fn fetch_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String> {
+        let slug = format!("{owner}/{repo}");
+        PR_TEMPLATE_PATHS.iter().find_map(|path| {
+            self.file_at_ref(&slug, path, git_ref, PR_TEMPLATE_MAX_BYTES)
+                .ok()
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        })
+    }
+
+    pub(crate) fn cached_pr_template(
+        &self,
+        owner: &str,
+        repo: &str,
+        git_ref: &str,
+    ) -> Option<String> {
+        self.cache()
+            .pr_template
+            .get_or_fetch(pr_template_key(owner, repo, git_ref), || {
+                Ok::<_, GhError>(self.fetch_pr_template(owner, repo, git_ref))
+            })
+            .ok()
+            .flatten()
+    }
+}
+
+pub fn cached_pr_template(owner: &str, repo: &str, git_ref: &str) -> Option<String> {
+    default_handle().cached_pr_template(owner, repo, git_ref)
+}
