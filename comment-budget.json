@@ -1034,11 +1034,6 @@
       "count": 47
     }
   },
-  "crates/er-engine/src/paths.rs": {
-    "comment": {
-      "count": 18
-    }
-  },
   "crates/er-engine/src/ports.rs": {
     "comment": {
       "count": 12
@@ -1156,12 +1151,12 @@
   },
   "crates/er-engine/src/storage.rs": {
     "comment": {
-      "count": 62
+      "count": 24
     }
   },
   "crates/er-engine/src/store_registry.rs": {
     "comment": {
-      "count": 49
+      "count": 38
     }
   },
   "crates/er-engine/src/sync.rs": {

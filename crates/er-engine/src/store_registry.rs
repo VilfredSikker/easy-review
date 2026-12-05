@@ -6,7 +6,8 @@
 
 use std::path::PathBuf;
 
-use er_store::{Artifact, ArtifactKey, ArtifactStore, Loaded, Registry, Scope, StoreError};
+pub use er_store::layout::{app_key, app_modified, app_path, read_found, store};
+use er_store::Registry;
 
 /// The engine's registered artifact kinds.
 ///
@@ -55,46 +56,6 @@ fn register_ai_kinds(registry: &mut Registry) -> Result<(), er_store::StoreError
     registry.register::<crate::config::RiskRulesArtifact>()?;
     registry.register_text("summary", "summary.md")?;
     Ok(())
-}
-
-/// Read one artifact from a bucket directory by slot.
-///
-/// Absent and unreadable both read as `None`: a sidecar an agent wrote badly is
-/// skipped, never a load failure.
-pub fn read_found<T: Artifact>(er_dir: &str, slot: T::Slot) -> Option<T> {
-    if er_dir.is_empty() {
-        return None;
-    }
-    let scope = Scope::dir(er_dir).ok()?;
-    let key = ArtifactKey::<T>::new(scope, slot).ok()?;
-    match store().read(&key).ok()? {
-        Loaded::Found(stored) => Some(stored.value),
-        _ => None,
-    }
-}
-
-/// The artifact store rooted at managed storage.
-pub fn store() -> ArtifactStore {
-    ArtifactStore::new(crate::storage::storage_root())
-}
-
-/// The key for a single-file, app-scoped record.
-pub fn app_key<T: Artifact<Slot = ()>>() -> Result<ArtifactKey<T>, StoreError> {
-    ArtifactKey::new(Scope::App, ())
-}
-
-/// Path of a single-file app record. `None` only when the kind's constant file
-/// template is invalid, which the register test above rejects.
-pub fn app_path<T: Artifact<Slot = ()>>() -> Option<PathBuf> {
-    app_key::<T>().ok().map(|key| store().path(&key))
-}
-
-/// Last-modified time of an app record, for callers that watch it. This is the
-/// one filesystem read the store's own module allows: the record itself is
-/// still read through [`ArtifactStore::read`].
-pub fn app_modified<T: Artifact<Slot = ()>>() -> Option<std::time::SystemTime> {
-    let path = app_path::<T>()?;
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 /// Which front end is auditing. Only the desktop can account for `app`.
