@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
-use er_engine::jobs::JobSink;
+use er_agent::jobs::JobSink;
 use er_engine::ports::Ports;
 
 use er_engine::tab_identity::DiffMode;

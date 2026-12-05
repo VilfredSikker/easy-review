@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use anyhow::{anyhow, bail, Context, Result};
+use er_agent::jobs::{JobLimits, JobSink};
 use er_core::arena::model::RunStatus;
 use er_core::workflow::WorkflowHolder;
 use er_engine::ai::review_flow::{FlowTaskStatus, ReviewFlow};
@@ -28,7 +29,6 @@ use er_engine::arena::{
     self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
 };
 use er_engine::config::{AiSelection, ErConfig};
-use er_engine::jobs::{JobLimits, JobSink};
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{
     flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,

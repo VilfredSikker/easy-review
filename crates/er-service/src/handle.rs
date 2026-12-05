@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use er_agent::job::JobProgress;
-use er_engine::jobs::JobId;
+use er_agent::jobs::JobId;
 use er_engine::TabKey;
 
 use crate::content::ContentPatch;

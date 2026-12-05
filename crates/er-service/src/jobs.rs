@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::thread;
 
 use er_agent::agent_run::AgentRunHandle;
+use er_agent::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
 use er_engine::arena::ArenaRunControls;
-use er_engine::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
 
 use crate::actor::WorkspaceDeps;
 use crate::guard;
@@ -173,7 +173,7 @@ fn spawn_job(
                 let _ = forward.send(ActorMsg::JobProgress { job, line });
             }
         });
-        let output = er_engine::jobs::run_job(submission);
+        let output = er_agent::jobs::run_job(submission);
         let _ = forwarder.join();
         let outcome = JobOutcome::of(&output);
         let _ = result.send(output);

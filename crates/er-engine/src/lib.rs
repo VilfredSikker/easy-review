@@ -5,8 +5,6 @@
 pub use er_git::checkout;
 pub mod ai;
 pub mod arena;
-pub mod card_ai_context;
-pub mod card_job;
 pub mod config;
 pub mod copy_text;
 pub use config::{
@@ -36,7 +34,7 @@ pub mod history;
 pub mod job_commit;
 mod job_merge;
 pub mod job_staging;
-pub mod jobs;
+pub use er_agent::jobs;
 mod legacy_projects;
 pub mod model_discovery;
 pub mod navigation;
