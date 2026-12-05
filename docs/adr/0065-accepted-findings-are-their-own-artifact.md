@@ -1,5 +1,11 @@
 # Accepted findings are their own artifact
 
+_Area: findings._
+
+_Amends ADR 0024._
+
+_Amended by ADR 0066: providers come from the accepted-findings artifact alone, no longer from a read of `arena/<run>/run.json`._
+
 ## Context
 
 ADR 0024 had acceptance merge a run's kept findings into `review.json` and

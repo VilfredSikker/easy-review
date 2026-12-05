@@ -1,5 +1,7 @@
 # Every stored kind is enveloped
 
+_Area: storage._
+
 ## Context
 
 The store carried two modes into the 1.0.0 work. Agent-written kinds were

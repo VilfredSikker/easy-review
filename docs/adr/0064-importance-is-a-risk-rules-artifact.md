@@ -1,5 +1,9 @@
 # Importance is a repo-scoped RiskRules artifact
 
+_Area: findings._
+
+_Amends ADR 0048._
+
 ## Context
 
 ADR 0048 had the importance job merge its table into `[risk.<repo>]` in

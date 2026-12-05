@@ -1,5 +1,9 @@
 # The Workspace actor and the crate graph
 
+_Area: service-state._
+
+_Amends ADR 0015._
+
 ## Context
 
 The desktop's open commands resolve a PR, fetch its state through `gh`, and
