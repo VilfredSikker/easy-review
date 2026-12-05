@@ -57,11 +57,12 @@ S1. Parked child gets no clicks or keys; the shell underneath does.
 3. Pass: the shell control reacts, nothing is typed into the page, and the page shows no click. Unpark with `await probe('VARIANT', false)` and look for typed text or a click in the child.
 
 S2. A real modal and a nested modal receive input while parked.
+Setup: the shell must be on a diff scope (All changes, Unstaged or Staged) with no file paths selected in the Arena Launcher. Otherwise "Selected" shows an error toast and no picker opens (`ArenaLauncher.svelte:223-232`, `AiReviewFilesModal.svelte:158-166`). The palette does not autofocus its search field, so letter keys are jumps (`a` opens the AI menu, `r` starts a review). Press `/` (or click the search field) before every typing step.
 1. Prepare. Run `await probe('VARIANT', true)`.
-2. Single modal: press Cmd+K (Ctrl+K off macOS) to open the command palette, a `ModalShell` modal. Type a few characters, move the selection with the arrow keys, click a row, then press Escape.
-3. Nested modal: press Cmd+K, type `arena`, press Enter on "Open AI review arena". The Arena Launcher opens. Click the "Selected" scope button: the launcher stays open and the file picker (`AiReviewFilesModal`) opens on top. Click a file row, press Escape to close the picker, then press Escape or click the close button to close the launcher.
+2. Single modal: press Cmd+K (Ctrl+K off macOS) to open the command palette, a `ModalShell` modal. Press `/` to focus search and type `rev`: the list filters. Press the Down and Up arrow keys: the selection moves. Press Escape: the query clears and the palette stays open. Click the "Actions" row (clicking a search result would run it and close the palette): its submenu opens. Press Escape: it goes back to the root list. Press Escape again: the palette closes.
+3. Nested modal: press Cmd+K, press `/`, type `arena`, make sure "Open AI review arena" is highlighted (arrow keys), press Enter. The palette closes and the Arena Launcher opens. Click the "Selected" scope button: the launcher stays open and the file picker (`AiReviewFilesModal`) opens on top. Click a file row, press Escape to close the picker, then press Escape or click the close button to close the launcher.
 4. Run `await probe('VARIANT', false)`.
-5. Pass: in both cases each modal took every click, key and Escape, and the child received none.
+5. Pass: each modal took every click, key and Escape it was given, and the child received none.
 
 S3. Unpark keeps the document.
 1. Prepare. Run `await probe('VARIANT', true)`, wait 10 seconds, then `await probe('VARIANT', false)`.
