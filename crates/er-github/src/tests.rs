@@ -1841,3 +1841,62 @@ fn metadata_and_commit_wrappers_keep_their_old_sentence() {
             .to_string();
     assert_eq!(shas, "Failed to get PR #7 commit SHAs: boom");
 }
+
+#[test]
+fn pr_template_takes_the_first_present_path_and_caches_it() {
+    let runner = Arc::new(ScriptedRunner::new());
+    for path in [
+        "repos/o/r/contents/.github/pull_request_template.md?ref=main",
+        "repos/o/r/contents/.github/PULL_REQUEST_TEMPLATE.md?ref=main",
+    ] {
+        runner.script(
+            &["gh", "api", "--include", path],
+            Ok(ScriptedRunner::output(1, "", "gh: Not Found (HTTP 404)")),
+        );
+    }
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/contents/PULL_REQUEST_TEMPLATE.md?ref=main",
+        ],
+        Ok(ScriptedRunner::output(0, "## The Problem\n", "")),
+    );
+    let github = CliGitHub::new(runner.clone());
+    assert_eq!(
+        github.cached_pr_template("o", "r", "main").as_deref(),
+        Some("## The Problem\n")
+    );
+    assert_eq!(
+        github.cached_pr_template("o", "r", "main").as_deref(),
+        Some("## The Problem\n")
+    );
+    assert_eq!(runner.calls().len(), 3, "the second read is cached");
+}
+
+#[test]
+fn a_repo_with_no_pr_template_answers_none() {
+    let runner = Arc::new(ScriptedRunner::new());
+    for path in [
+        ".github/pull_request_template.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        "PULL_REQUEST_TEMPLATE.md",
+        "docs/pull_request_template.md",
+        "docs/PULL_REQUEST_TEMPLATE.md",
+    ] {
+        runner.script(
+            &[
+                "gh",
+                "api",
+                "--include",
+                &format!("repos/o/r/contents/{path}?ref=main"),
+            ],
+            Ok(ScriptedRunner::output(1, "", "gh: Not Found (HTTP 404)")),
+        );
+    }
+    let github = CliGitHub::new(runner.clone());
+    assert_eq!(github.cached_pr_template("o", "r", "main"), None);
+    assert_eq!(github.cached_pr_template("o", "r", "main"), None);
+    assert_eq!(runner.calls().len(), 5, "the absent answer is cached");
+}

@@ -73,6 +73,10 @@ pub(crate) fn fetch_github_status(
 
     let check_summaries: Vec<CheckSummary> = checks.into_iter().map(CheckSummary::from).collect();
     let reviewers = github_reviewers(&overview, &reviews);
+    let body_gaps = er_core::pr_template::missing_template_headings(
+        &overview.body,
+        er_github::cached_pr_template(owner, repo, &overview.base_ref_name).as_deref(),
+    );
 
     // ISO-8601-ish timestamp using only std. Format: seconds since epoch as
     // string — frontend renders as "x sec ago". Avoids pulling in chrono.
@@ -90,6 +94,7 @@ pub(crate) fn fetch_github_status(
         is_draft: overview.is_draft,
         title: overview.title,
         body: overview.body,
+        body_gaps,
         author: overview.author,
         head_ref: overview.head_ref_name,
         base_ref: overview.base_ref_name,

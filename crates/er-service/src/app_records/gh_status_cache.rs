@@ -177,6 +177,7 @@ mod tests {
             is_draft: false,
             title: format!("PR #{number}"),
             body: "## Summary\ntest PR".to_string(),
+            body_gaps: Vec::new(),
             author: "alice".to_string(),
             head_ref: "feature-branch".to_string(),
             base_ref: "main".to_string(),

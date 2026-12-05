@@ -644,6 +644,7 @@ pub fn github_status(status: &GithubStatusRecord, me: Option<&str>) -> GithubSta
         is_draft: status.is_draft,
         title: status.title.clone(),
         body: status.body.clone(),
+        body_gaps: status.body_gaps.clone(),
         author: status.author.clone(),
         head_ref: status.head_ref.clone(),
         base_ref: status.base_ref.clone(),

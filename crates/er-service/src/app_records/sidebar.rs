@@ -133,6 +133,8 @@ pub struct GithubStatusRecord {
     pub is_draft: bool,
     pub title: String,
     pub body: String,
+    #[serde(default)]
+    pub body_gaps: Vec<String>,
     pub author: String,
     pub head_ref: String,
     pub base_ref: String,
