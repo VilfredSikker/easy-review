@@ -27,14 +27,22 @@ the previous frame's cells for rows below a `Paragraph`'s last line, so a short
 line vector bleeds stale content. Dropping the padding, or going back to
 `Paragraph::scroll()` for vertical scroll, brings that back.
 
-**Highlight cache.** `er_engine::highlight::Highlighter` keys its LRU cache by
+**Highlight cache.** `ui::syntax::Highlighter` keys its LRU cache by
 line content + filename + syntect theme name, 10,000 entries, evicting a
 quarter. Content, not position — that is what makes scrolling and frame-to-frame
 re-render hit; a key by line index turns it into a miss. The theme name is part
 of the key, so switching themes refills it. Desktop highlights in Shiki instead
 (`docs/adr/0014-client-side-highlighting.md`).
 
-The TUI adapter converts the engine's `#RRGGBB` spans to ratatui `Color` and
+**The first-line sniff is memoised per filename.** When neither the filename
+nor the extension names a syntax, syntect's `find_syntax_for_file` reads the
+file's first line, and caches nothing itself. Without the `file_sniff` memo
+(the empty result included) an unknown file is read once per highlighted line.
+Svelte, Vue and Astro files highlight as TypeScript: syntect's `extends` does
+not reach the script scopes inside the HTML syntax, and the script is what a
+reviewer reads.
+
+The TUI adapter converts the syntax highlighter's `#RRGGBB` spans to ratatui `Color` and
 layers each on a base style that already carries the diff row background, so
 only the foreground is overridden. A highlight span that sets its own style
 drops the add/del row tint.

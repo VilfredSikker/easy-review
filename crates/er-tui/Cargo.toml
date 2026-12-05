@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 # The engine's types and the TUI's own effects come through the service's
 # `front_end` module, so this manifest names no other workspace crate.
-er-service = { path = "../er-service", features = ["watch", "highlight"] }
+er-service = { path = "../er-service", features = ["watch"] }
 # The builders' wire types.
 er-protocol = { path = "../er-protocol" }
 
@@ -25,6 +25,10 @@ crossterm = "0.29"
 clap = { version = "4", features = ["derive"] }
 
 tui-textarea-2 = { version = "0.13", default-features = false, features = ["crossterm"] }
+
+# Syntax highlighting of the diff view
+syntect = "5"
+two-face = "0.5.1"
 
 # Shared (needed for types crossing the boundary, e.g. serde derives, anyhow::Result)
 serde.workspace = true

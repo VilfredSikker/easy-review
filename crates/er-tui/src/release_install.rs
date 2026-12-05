@@ -1,15 +1,6 @@
-//! Install a downloaded `er` binary in place of the running one.
-//!
-//! The update *record* lives in the store (see [`crate::release_update`]); this
-//! module is only the file swap, which is why it is not on the sidecar guard
-//! list.
-
 use anyhow::{anyhow, Context, Result};
 use std::path::Path;
 
-/// Atomically replace `target` with `new_bin`. The copy is staged next to the
-/// target so the final rename never crosses a filesystem; a running process
-/// keeps its old inode and picks up the new binary on its next launch.
 pub fn replace_executable(target: &Path, new_bin: &Path) -> Result<()> {
     let dir = target
         .parent()
@@ -25,7 +16,6 @@ pub fn replace_executable(target: &Path, new_bin: &Path) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(staged.path(), std::fs::Permissions::from_mode(0o755))?;
     }
-    // Flushed before the rename, or a crash right after it can leave an empty `er`.
     staged.as_file().sync_all()?;
     staged
         .persist(target)

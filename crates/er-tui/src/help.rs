@@ -1,6 +1,3 @@
-//! The Help hub's rows: each key and what it does, under section headers.
-//! Both front-end paths draw the hub from this one list.
-
 pub const ROWS: [(&str, &str, bool); 62] = [
     ("── Navigation ──", "", true),
     ("j / k", "Previous / next file", false),
