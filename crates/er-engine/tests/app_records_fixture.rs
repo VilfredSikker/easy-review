@@ -1,6 +1,7 @@
-//! Records written before the app record kinds moved to er-core still read
-//! back and save with the same payload. The files under
-//! `fixtures/app_records/` are the stored format as the engine wrote it.
+#![expect(
+    clippy::unwrap_used,
+    reason = "integration-test scaffolding: a failed setup step should abort the test"
+)]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -22,30 +23,30 @@ fn fixture(name: &str) -> String {
 
 fn app_dir() -> PathBuf {
     app_path::<TabsFile>()
-        .expect("tabs path")
+        .unwrap()
         .parent()
-        .expect("app dir")
+        .unwrap()
         .to_path_buf()
 }
 
 fn install(name: &str) -> PathBuf {
     let dir = app_dir();
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
-    std::fs::write(&path, fixture(name)).expect("write fixture");
+    std::fs::write(&path, fixture(name)).unwrap();
     path
 }
 
 fn record(path: &Path) -> Value {
-    serde_json::from_slice(&std::fs::read(path).expect("read record")).expect("record json")
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
 fn payload_of(name: &str) -> Value {
-    serde_json::from_str::<Value>(&fixture(name)).expect("fixture json")["payload"].clone()
+    serde_json::from_str::<Value>(&fixture(name)).unwrap()["payload"].clone()
 }
 
 fn scoped(f: impl FnOnce()) {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = tempfile::tempdir().unwrap();
     er_engine::storage::with_test_storage_root(dir.path(), f);
 }
 
@@ -61,7 +62,7 @@ fn the_projects_record_reads_and_saves_with_the_same_payload() {
         assert_eq!(project.auto_triage_max_diff_kb, 512);
         assert_eq!(project.extra["auto_triage"], Value::Bool(true));
 
-        projects_pins::update(|_: &mut ProjectsFile| Ok(true)).expect("update");
+        projects_pins::update(|_: &mut ProjectsFile| Ok(true)).unwrap();
         assert_eq!(record(&path)["payload"], payload_of("projects.json"));
     });
 }
@@ -70,12 +71,12 @@ fn the_projects_record_reads_and_saves_with_the_same_payload() {
 fn the_tabs_record_reads_and_saves_with_the_same_payload() {
     scoped(|| {
         let path = install("tabs.json");
-        let file = load_tabs().expect("the fixture loads");
+        let file = load_tabs().unwrap();
         assert_eq!(file.active_idx, 2);
         assert_eq!(file.tabs[3].kind, TabKind::LocalPr);
         assert_eq!(file.tabs[2].extra["browser_layout"], "split");
 
-        save_tabs(&file.tabs, file.active_idx).expect("save");
+        save_tabs(&file.tabs, file.active_idx).unwrap();
         assert_eq!(record(&path)["payload"], payload_of("tabs.json"));
     });
 }
@@ -84,16 +85,14 @@ fn the_tabs_record_reads_and_saves_with_the_same_payload() {
 fn the_pr_open_cache_reads_and_saves_with_the_same_payload() {
     scoped(|| {
         let path = install("pr-open-cache.json");
-        let cache = load_persisted_pr_open_cache()
-            .expect("load")
-            .expect("the fixture loads");
+        let cache = load_persisted_pr_open_cache().unwrap().unwrap();
         assert_eq!(cache.len(), 1);
-        let entry = cache.values().next().expect("one entry");
+        let entry = cache.values().next().unwrap();
         assert_eq!(entry.freshness.head_oid, "abc123");
         assert_eq!(entry.last_touched, 7);
-        let data = entry.pr_data.as_ref().expect("overview");
+        let data = entry.pr_data.as_ref().unwrap();
         assert_eq!(data.checks[1].conclusion, None);
-        assert_eq!(entry.pr_commits.as_ref().expect("commits")[0].adds, 10);
+        assert_eq!(entry.pr_commits.as_ref().unwrap()[0].adds, 10);
 
         save_persisted_pr_open_cache(&std::sync::Arc::new(std::sync::Mutex::new(cache)));
         assert_eq!(record(&path)["payload"], payload_of("pr-open-cache.json"));
@@ -104,14 +103,13 @@ fn the_pr_open_cache_reads_and_saves_with_the_same_payload() {
 fn the_update_check_reads_and_saves_the_same_release() {
     scoped(|| {
         let path = install("update-check.json");
-        let release = load_cached_release(Duration::from_secs(u64::MAX / 2))
-            .expect("the fixture loads");
+        let release = load_cached_release(Duration::from_secs(u64::MAX / 2)).unwrap();
         assert_eq!(release.tag, "v1.2.3");
 
-        save_cached_release(&release).expect("save");
+        save_cached_release(&release).unwrap();
         let saved = record(&path)["payload"].clone();
         assert_eq!(saved["release"], payload_of("update-check.json")["release"]);
-        let mut keys: Vec<&String> = saved.as_object().expect("object").keys().collect();
+        let mut keys: Vec<&String> = saved.as_object().unwrap().keys().collect();
         keys.sort();
         assert_eq!(keys, ["checked_at_unix", "release"]);
     });
