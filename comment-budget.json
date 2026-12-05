@@ -1154,11 +1154,6 @@
       "count": 24
     }
   },
-  "crates/er-engine/src/store_registry.rs": {
-    "comment": {
-      "count": 38
-    }
-  },
   "crates/er-engine/src/sync.rs": {
     "comment": {
       "count": 114
