@@ -3,7 +3,7 @@ use crate::screen::view::{HubItem, SplitSide};
 
 use super::tui_view::TabViewState;
 
-/// The Help hub: the engine's rows, none of which runs anything.
+/// The Help hub: its rows, none of which runs anything.
 pub struct HelpHub {
     pub rows: Vec<HubItem>,
     pub selected: usize,
@@ -12,7 +12,7 @@ pub struct HelpHub {
 impl HelpHub {
     /// Opens on the first row, a header.
     pub fn open() -> Self {
-        let rows = er_service::front_end::help::ROWS
+        let rows = crate::help::ROWS
             .iter()
             .map(|&(label, description, is_header)| HubItem {
                 label: label.into(),

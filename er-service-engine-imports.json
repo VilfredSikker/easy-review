@@ -23,7 +23,7 @@
   "crates/er-service/src/flow_view.rs": 10,
   "crates/er-service/src/flows.rs": 16,
   "crates/er-service/src/freshness.rs": 1,
-  "crates/er-service/src/front_end.rs": 38,
+  "crates/er-service/src/front_end.rs": 34,
   "crates/er-service/src/github_comments.rs": 5,
   "crates/er-service/src/github_sync.rs": 5,
   "crates/er-service/src/handle.rs": 1,

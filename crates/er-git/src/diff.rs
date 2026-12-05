@@ -1,8 +1,9 @@
-use super::{parse_diff, DiffFile};
+use crate::Git;
+use er_core::diff::{parse_diff, DiffFile};
 
 pub fn expand_compacted_file(
     file: &mut DiffFile,
-    git: &dyn er_git::Git,
+    git: &dyn Git,
     repo_root: &str,
     mode: &str,
     base: &str,
@@ -24,7 +25,7 @@ pub fn expand_compacted_file(
 /// Replaces hunks, adds, and dels. Does not touch the `compacted` flag.
 pub fn refetch_file_with_context(
     file: &mut DiffFile,
-    git: &dyn er_git::Git,
+    git: &dyn Git,
     repo_root: &str,
     mode: &str,
     base: &str,
@@ -59,7 +60,7 @@ mod tests {
         file.hunks.clear();
         file.compacted = true;
         let fake =
-            std::sync::Arc::new(er_git::FakeGit::default().with_diff_raw_file(Ok(raw.to_string())));
+            std::sync::Arc::new(crate::FakeGit::default().with_diff_raw_file(Ok(raw.to_string())));
 
         expand_compacted_file(&mut file, &*fake, "/repo", "branch", "main", None).unwrap();
 
@@ -80,7 +81,7 @@ mod tests {
         let raw = "diff --git a/f.rs b/f.rs\n--- a/f.rs\n+++ b/f.rs\n@@ -1 +1 @@\n-old\n+new\n";
         let mut file = parse_diff(raw).remove(0);
         let fake =
-            std::sync::Arc::new(er_git::FakeGit::default().with_diff_raw_file(Ok(raw.to_string())));
+            std::sync::Arc::new(crate::FakeGit::default().with_diff_raw_file(Ok(raw.to_string())));
 
         refetch_file_with_context(&mut file, &*fake, "/repo", "branch", "main", 40, None).unwrap();
 

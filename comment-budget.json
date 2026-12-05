@@ -4,16 +4,6 @@
       "count": 88
     }
   },
-  "crates/er-agent/src/card_job.rs": {
-    "comment": {
-      "count": 48
-    }
-  },
-  "crates/er-agent/src/jobs.rs": {
-    "comment": {
-      "count": 23
-    }
-  },
   "crates/er-core/src/accepted_findings.rs": {
     "comment": {
       "count": 6
@@ -774,9 +764,9 @@
       "count": 8
     }
   },
-  "crates/er-engine/src/checkout.rs": {
+  "crates/er-engine/src/card_job.rs": {
     "comment": {
-      "count": 5
+      "count": 48
     }
   },
   "crates/er-engine/src/config/agents.rs": {
@@ -869,19 +859,9 @@
       "count": 24
     }
   },
-  "crates/er-engine/src/gh_stack.rs": {
-    "comment": {
-      "count": 92
-    }
-  },
-  "crates/er-engine/src/git/diff.rs": {
-    "comment": {
-      "count": 2
-    }
-  },
   "crates/er-engine/src/github.rs": {
     "comment": {
-      "count": 16
+      "count": 5
     }
   },
   "crates/er-engine/src/github_post.rs": {
@@ -892,16 +872,6 @@
   "crates/er-engine/src/github_post_session.rs": {
     "comment": {
       "count": 30
-    }
-  },
-  "crates/er-engine/src/help.rs": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "crates/er-engine/src/highlight.rs": {
-    "comment": {
-      "count": 41
     }
   },
   "crates/er-engine/src/history.rs": {
@@ -922,6 +892,11 @@
   "crates/er-engine/src/job_staging.rs": {
     "comment": {
       "count": 33
+    }
+  },
+  "crates/er-engine/src/jobs.rs": {
+    "comment": {
+      "count": 23
     }
   },
   "crates/er-engine/src/legacy_projects.rs": {
@@ -972,11 +947,6 @@
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
       "count": 64
-    }
-  },
-  "crates/er-engine/src/release_install.rs": {
-    "comment": {
-      "count": 9
     }
   },
   "crates/er-engine/src/release_update.rs": {
@@ -1154,9 +1124,24 @@
       "count": 25
     }
   },
+  "crates/er-git/src/checkout.rs": {
+    "comment": {
+      "count": 5
+    }
+  },
+  "crates/er-git/src/diff.rs": {
+    "comment": {
+      "count": 2
+    }
+  },
   "crates/er-git/src/snapshot.rs": {
     "comment": {
       "count": 8
+    }
+  },
+  "crates/er-github/src/gh_stack.rs": {
+    "comment": {
+      "count": 92
     }
   },
   "crates/er-mcp/src/server.rs": {
@@ -2106,7 +2091,7 @@
   },
   "crates/er-tui/src/ui/highlight.rs": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "crates/er-tui/src/ui/mod.rs": {

@@ -2,9 +2,9 @@
 // so a print to stdout paints over the TUI. Report through dev_log or a Result.
 #![deny(clippy::print_stdout)]
 
+pub use er_git::checkout;
 pub mod ai;
 pub mod arena;
-pub mod checkout;
 pub mod config;
 pub mod copy_text;
 pub use config::{
@@ -18,7 +18,6 @@ pub mod annotations;
 pub mod dev_log;
 pub mod diff_fetch;
 pub mod diff_load;
-pub mod dir_browse;
 pub mod env_path;
 pub mod file_rows;
 pub use er_core::filter;
@@ -26,14 +25,11 @@ pub mod first_launch;
 pub mod shell_command;
 pub use er_github::actions as gh_pr_actions;
 mod env_var;
-pub mod gh_stack;
+pub use er_github::gh_stack;
 pub mod git;
 pub mod github;
 pub mod github_post;
 pub mod github_post_session;
-pub mod help;
-#[cfg(feature = "highlight")]
-pub mod highlight;
 pub mod history;
 pub mod job_commit;
 mod job_merge;
@@ -49,7 +45,6 @@ pub mod pr_open_entry;
 pub mod preview_key;
 pub mod preview_read;
 pub mod projects_pins;
-pub mod release_install;
 pub mod release_update;
 pub mod remote_pr_open_cache;
 pub mod review_export;
