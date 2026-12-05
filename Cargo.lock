@@ -1517,6 +1517,7 @@ version = "0.6.5"
 dependencies = [
  "dirs 6.0.0",
  "er-core",
+ "log",
  "schemars 1.2.3",
  "serde",
  "serde_json",
