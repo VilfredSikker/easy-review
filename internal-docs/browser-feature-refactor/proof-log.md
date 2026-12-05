@@ -288,10 +288,164 @@ A scenario that passes only after a timer, a retry, a second probe call or a man
 
 Decision: ______
 
-## T05 navigation, capture, data store
+## T05 navigation, snapshot, data store
 
-Environment: macOS version, Tauri 2.x.y, wry x.y.z, Mac model
+Environment: macOS ______, Mac model ______, display scale ______, Tauri 2.12.5, wry 0.57.1, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-web-kit 0.3.2 (from `Cargo.lock`). Date ______.
 
-Result: pending
+Questions:
 
-Observations: pending
+1. Can the backend observe navigation (URL, loading, title, failure, Back and Forward availability) without replacing Wry's delegates?
+2. Can it snapshot exactly the page, with an outline drawn by the content world runtime, at the right pixel scale?
+3. Do cookies persist across a restart and across review tabs?
+
+Result: pending. Observations: pending.
+
+The probes are `browser_probe_nav` and `browser_probe_snapshot` in `crates/er-desktop/src/browser_native.rs`. They exist in debug builds on macOS only; a release build has no such commands.
+
+`browser_probe_nav` takes `url`, `action` (`back`, `forward` or `stop`), `close` and `tabIdx`. Its first call with `url` creates one dedicated `navigation-proof` child in the main window at `about:blank`, registers key-value observers on its `WKWebView` for `URL`, `title`, `loading`, `canGoBack`, `canGoForward` and `estimatedProgress`, then navigates to `url`. Wry's navigation and UI delegates are left alone. The child is built with Tauri's `on_page_load`, `on_navigation`, `on_new_window` (which denies every popup) and `on_document_title_changed`. `url` may be any `http` URL on `localhost` or `127.0.0.1`, on any port. Every call returns the events recorded since the previous call, plus `dropped` (must be 0), and the child's `state`: URL, title, loading, Back and Forward availability, the back and forward list lengths, and whether its `WKWebsiteDataStore` is persistent and is the default store. With `tabIdx` it only reads the `state` of that review tab's browser child.
+
+Each event has `atMs` (milliseconds on a clock that starts with the probe's first use), `source` and `name`: `kvo` with the property as `name` and its new value; `pageLoad` with `started` or `finished` and the URL; `navigation` with `request` and the URL; `newWindow` with `denied` and the URL; `title` with `changed` and the title. Rust also logs each one in the `tauri-dev.sh` terminal as `er-desktop nav_event ...` (leave `ER_LOG` unset, or include `app`).
+
+`browser_probe_snapshot` takes `label` (`content-world-proof`, `parking-proof`, `navigation-proof` or `review-browser-N`) and `zoom`. With `zoom` it only sets that child's page zoom (0.5 to 3) and returns `image: null`. Without it, it snapshots the child's visible bounds as a PNG, writes it to a temp file, and returns the image's pixel `width` and `height`, the child's `boundsWidth` and `boundsHeight` in points, the window's `backingScale`, the file `path` and the PNG as `pngBase64`. A snapshot WebKit has not delivered within 10 seconds fails with a `Timeout` error.
+
+The ER-23 runtime in `content-world-proof` now also takes `{"type":"outline","selector":"h1"}`: it draws a 2 px magenta frame 2 px outside the element, replacing any earlier frame, and posts `outlined` with the frame's `box` in CSS pixels, `innerWidth`, `innerHeight` and `devicePixelRatio`.
+
+### Run (repository root, macOS)
+
+```bash
+bun tests/fixtures/browser/serve.ts
+# In another terminal:
+./scripts/tauri-dev.sh
+```
+
+Run T05 in a fresh app launch: the console lines below reuse names from T03 and T04. Open the main shell's devtools console (right-click the shell, Inspect Element) and paste:
+
+```javascript
+const invoke = (cmd, args) => __TAURI_INTERNALS__.invoke(cmd, args);
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const at = (path, port = 5173) => `http://localhost:${port}${path}`;
+const log = [];
+const nav = async (args = {}) => { const reply = await invoke('browser_probe_nav', args); log.push(...reply.events); return reply; };
+const steps = () => log.filter((e) => e.name !== 'estimatedProgress').map((e) => `${e.atMs} ${e.source} ${e.name} ${JSON.stringify(e.value)}`);
+const reset = async () => { await nav(); log.length = 0; };
+const msgs = [];
+const world = async (args = {}) => { const reply = await invoke('browser_probe_world', args); msgs.push(...reply.messages); return reply; };
+const outlined = () => msgs.map((m) => m.body).filter((b) => b && b.type === 'outlined').at(-1);
+const snap = (label, zoom) => invoke('browser_probe_snapshot', zoom === undefined ? {label} : {label, zoom});
+const magenta = async (b64) => { const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode(); const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0); const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data; let box = null; for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) { const i = (y * canvas.width + x) * 4; if (px[i] > 200 && px[i + 1] < 100 && px[i + 2] > 200) box = box ? {left: Math.min(box.left, x), top: Math.min(box.top, y), right: Math.max(box.right, x), bottom: Math.max(box.bottom, y)} : {left: x, top: y, right: x, bottom: y}; } return box && {left: box.left, top: box.top, width: box.right - box.left + 1, height: box.bottom - box.top + 1}; };
+const expected = (o) => ({left: Math.round(o.box.left * o.devicePixelRatio), top: Math.round(o.box.top * o.devicePixelRatio), width: Math.round(o.box.width * o.devicePixelRatio), height: Math.round(o.box.height * o.devicePixelRatio)});
+const parkProbe = (variant, park) => invoke('browser_probe_park', {tabIdx: 0, variant, park, fixtureUrl: at('/landing.html')});
+let shot = null;
+let o = null;
+await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideOnly', park: false, close: true});
+await world({close: true});
+```
+
+The last two lines close ER-22's and ER-23's children if they are open, since every probe child sits at the same place. `log` collects every navigation event; `steps()` lists them without the many `estimatedProgress` lines (read `log` for those). `reset()` reads and discards what is waiting, then empties `log`; it needs the navigation child open, so after `nav({close: true})` reset with a bare `log.length = 0`. "Wait for the page" means the child shows that page's Document ID. The window has no title bar: click an empty part of the tab strip, away from the traffic lights, before the first click in a child, and again whenever an inspector window had focus, since the first click on an unfocused window only focuses it.
+
+### Scenario steps: navigation (question 1)
+
+For each scenario, write down the `steps()` lines and the `state` it asks for under Observations.
+
+N1. Redirect chain.
+1. Run `await nav({close: true})`, `log.length = 0`, then `await nav({url: at('/landing.html')})`. The reply has `open: true` and `observedNow: true`. Wait for the page.
+2. Run `await reset()`, then `await nav({url: at('/redirect/chain')})`. Wait until the child shows `landing.html` with a new Document ID.
+3. Run `await nav()`, `steps()` and `(await nav()).state`.
+4. Pass: the last `kvo URL` is `"http://localhost:5173/landing.html"`, the last `kvo loading` is `false`, `state.url` is the same URL and `state.loading` is `false`, and the list holds `navigation request` and `pageLoad started` and `finished` events next to the `kvo` ones (Wry's delegates still run). Write down whether `/redirect/chain` and `/redirect/path` appear as `kvo URL` or `navigation request` values.
+Result: ______
+
+N2. Cross-origin redirect.
+1. Run `await reset()`, then `await nav({url: at('/redirect/origin')})`. Wait until the child shows `Port 5173 · http://127.0.0.1:5173`.
+2. Run `await nav()`, `steps()` and `(await nav()).state`.
+3. Pass: the last `kvo URL` and `state.url` are `http://127.0.0.1:5173/landing.html`, and `state.loading` is `false`.
+Result: ______
+
+N3. Same-document navigation on `spa.html`.
+1. Run `await nav({url: at('/spa.html')})` and wait for the page. Write down the Document ID. Run `await reset()`.
+2. Click an empty part of the tab strip, away from the traffic lights, then click Push, Replace and Hash in the child, in that order.
+3. Run `await nav()`, `steps()` and `(await nav()).state`.
+4. Pass: `kvo URL` events end in `?route=a`, then `?route=b`, then `?route=b#/route-b`; the Document ID is unchanged; there is no `kvo loading` with `true` and no `pageLoad started`. Write down any `navigation request` lines.
+Result: ______
+
+N4. Failure: an HTTP 404 and a refused port.
+1. In a terminal run `lsof -i :5999`: it must print nothing (nothing listens on port 5999).
+2. Run `await nav({url: at('/landing.html')})`, wait for the page, run `await reset()`, then `await nav({url: at('/status/404')})`. Wait until the child shows `Fixture status 404`. Run `await nav()`, `steps()` and `(await nav()).state`.
+3. Run `await reset()`, then `await nav({url: 'http://localhost:5999/'})`, then `await pause(5000)`. Run `await nav()`, `steps()` and `(await nav()).state`, and write down what the child shows.
+4. Compare both with N1's sequence and write down every signal that differs: a missing or extra `pageLoad finished`, the final `kvo URL` and `state.url`, `title`, `loading`, `canGoBack`, `backCount`.
+5. Pass: at least one of those signals tells the refused port from a finished load, without reading the page. If none does, Q1 is **partial**: record it. A 404 is a finished HTTP load; record whether any signal marks it.
+Result: ______
+
+N5. Back and Forward availability after three loads.
+1. Run `await nav({close: true})`, `log.length = 0`, then `await nav({url: at('/landing.html')})` and wait for the page, `await nav({url: at('/form.html')})` and wait, `await nav({url: at('/spa.html')})` and wait.
+2. Run `(await nav()).state`. Pass: `url` is `spa.html`, `canGoBack: true`, `canGoForward: false`, `forwardCount: 0`. Write down `backCount` (2, or 3 if the starting `about:blank` counts).
+3. Run `await reset()`, then `(await nav({action: 'back'})).went`: `true`. Wait for `form.html`. Run `(await nav()).state` and `steps()`. Pass: `url` is `form.html`, `canGoBack: true`, `canGoForward: true`, `forwardCount: 1`, and `steps()` has a `kvo canGoForward true`.
+4. Run `await reset()`, `(await nav({action: 'back'})).went`, wait for `landing.html`, then `(await nav()).state`. Pass: `url` is `landing.html`, `canGoForward: true`, `forwardCount: 2`, and `canGoBack` is `true` exactly when `backCount` is above 0.
+5. Run `await reset()`, `(await nav({action: 'forward'})).went`, wait for `form.html`, `(await nav({action: 'forward'})).went`, wait for `spa.html`, then `(await nav()).state` and `steps()`. Pass: `url` is `spa.html`, `canGoForward: false`, `forwardCount: 0`, and `steps()` has a `kvo canGoForward false`.
+Result: ______
+
+N6. Stop during a slow load.
+1. Run `await nav({url: at('/landing.html')})`, wait for the page, and write down the Document ID. Run `await reset()`.
+2. Run `await nav({url: at('/slow?ms=5000')}); await pause(1000); await nav({action: 'stop'});` as one line.
+3. Run `await pause(6000)`, then `(await nav()).state` and `steps()`.
+4. Pass: after the 6 seconds the child still shows `landing.html` with the same Document ID, `state.loading` is `false`, and the last `kvo loading` is `false`. Write down `state.url` and whether any `kvo URL` named `/slow`.
+Result: ______
+
+N7. A port change is a real navigation.
+1. Run `await nav({url: at('/landing.html')})`, wait for the page, and write down the Document ID. Run `await reset()`.
+2. Run `await nav({url: at('/landing.html', 3000)})`. Wait until the child shows `Port 3000`.
+3. Run `await nav()` and `steps()`.
+4. Pass: `navigation request`, `pageLoad started` and `pageLoad finished` for `http://localhost:3000/landing.html`, a `kvo URL` with that URL, and a new Document ID.
+5. Optional, for `on_new_window`: run `await reset()`, then `await nav({url: at('/popup.html')})` and wait for the page. Click an empty part of the tab strip, away from the traffic lights, then click Open popup and Open new tab in the child. Wait until the child's timer line no longer reads "Timer scheduled", then run `await nav()` and `steps()`. Write down the `newWindow denied` lines, the child's "Timer popup" line, and whether any window opened.
+Result: ______
+
+### Scenario steps: snapshot (question 2)
+
+Use a Retina display. Keep the window size fixed and do not scroll the child during a scenario. Do not use Cmd+= or Cmd+-; set the child's zoom with `snap`.
+
+P1. Snapshot at 100 %.
+1. Run `await nav({close: true})`, then `await world({fixtureUrl: at('/landing.html')})` (`installedNow: true`) and wait for the page. Run `await snap('content-world-proof', 1)`.
+2. Run `msgs.length = 0`, `await world({post: '{"type":"outline","selector":"h1"}'})`, then `await world()` and `outlined()`. Pass: `found: true`, and the child shows a magenta frame around the `Port 5173` heading. If `outlined()` is `undefined`, run `await world()` and `outlined()` once more; collecting messages is not a retry.
+3. Run `shot = (await snap('content-world-proof')).image; o = outlined(); [shot.width, shot.height, o.innerWidth * o.devicePixelRatio, o.innerHeight * o.devicePixelRatio, shot.boundsWidth, shot.boundsHeight, shot.backingScale]`. Pass: the first two numbers equal the next two within 1 px. Write down all seven.
+4. Run `[await magenta(shot.pngBase64), expected(o)]`. Pass: `left`, `top`, `width` and `height` of the first object are each within 2 px of the second.
+5. Run `shot.path`, then in a terminal `open` that path. Pass: the image holds the page and its magenta frame only: no tab strip, traffic lights or other shell UI.
+Result: ______
+
+P2. Snapshot at 125 %.
+1. Run `await snap('content-world-proof', 1.25)`. The page in the child redraws larger.
+2. Repeat P1 steps 2 to 5. The runtime replaces the old frame with one around the heading at its new size.
+3. Run `await snap('content-world-proof', 1)`. Write down `o.devicePixelRatio` and `o.innerWidth` beside the seven numbers.
+4. Pass: as for P1.
+Result: ______
+
+P3. Snapshot while parked. There is no pass rule: record what happens for each variant.
+1. Run `await world({close: true})`, then `await parkProbe('HideOnly', false)`. ER-22's `parking-proof` child opens on `landing.html`. Wait for the page.
+2. For each VARIANT of `HideOnly`, `HideAndResign` and `Detach`, in turn: run `await parkProbe('VARIANT', true)`, then `await snap('parking-proof').then((r) => [r.image.width, r.image.height, r.image.boundsWidth, r.image.boundsHeight, r.image.path], (e) => e)`, then `await parkProbe('VARIANT', false)`. Open any path in a terminal with `open`. Write down the numbers and what the image shows (the page, blank, or a 1 by 1 image), or the error. A `Timeout` error means WebKit never delivered the snapshot.
+3. Run `await invoke('browser_probe_park', {tabIdx: 0, variant: 'HideOnly', park: false, close: true})`.
+Result: HideOnly ______ HideAndResign ______ Detach ______
+
+### Scenario steps: data store (question 3)
+
+D1. Set a cookie.
+1. Close any probe child: `await nav({close: true})`.
+2. Open a review in the first tab (index 0). Click the "Toggle browser" button in the view bar (or press Cmd+B). Click the browser address bar, type `http://localhost:5173/set-cookie`, press Enter. Write down the UUID the page shows under the Document ID.
+3. Run `(await nav({tabIdx: 0})).state`. Pass: `persistentStore: true` and `defaultStore: true`. Write down `storeIdentity`.
+Result: ______
+
+D2. Relaunch.
+1. Quit the app with Cmd+Q. Do not stop it with Ctrl-C in the terminal: a killed process may not have written its cookies to disk.
+2. Relaunch with `./scripts/tauri-dev.sh`. Open the same review in tab index 0, open its browser, and load `http://localhost:5173/read-cookie` through the address bar.
+3. Pass: the page shows the UUID from D1, not `none`.
+Result: ______
+
+D3. A second review tab.
+1. Open a second review tab, for example another worktree from the worktree picker, so it sits at index 1. Open its browser and load `http://localhost:5173/read-cookie`.
+2. Pass: the page shows the UUID from D1.
+3. Paste the console setup again (this is a new launch), then run `[(await nav({tabIdx: 0})).state, (await nav({tabIdx: 1})).state].map((s) => [s.persistentStore, s.defaultStore, s.storeIdentity])`. If it fails with "browser child not found", click tab 0, open its browser, and run the line again. Pass: `true`, `true` and the same `storeIdentity` for both.
+Result: ______
+
+A scenario that passes only after a timer, a retry or a repeated step is **no**; the scripted pauses above and calling `nav()` or `world()` again to collect events are not retries. A crash or an intermittent failure is **no**. Repeat each passing scenario at least twice before writing **yes**. Do not guess: write **unknown** and say why. Stop and take it to the owner if the observers break Wry IPC, `invoke` or a navigation, if the snapshot holds shell UI or misses the content world's frame, or if the cookie is lost.
+
+Decision:
+- Q1 navigation: ______ (yes needs N1 to N7 to pass with a failure signal named in N4; partial when N4 finds none).
+- Q2 snapshot: ______ (yes needs P1 and P2 to pass; P3 is recorded, not judged).
+- Q3 data store: ______ (yes needs D1 to D3 to pass).
