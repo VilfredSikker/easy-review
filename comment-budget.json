@@ -4,6 +4,16 @@
       "count": 88
     }
   },
+  "crates/er-agent/src/card_job.rs": {
+    "comment": {
+      "count": 48
+    }
+  },
+  "crates/er-agent/src/jobs.rs": {
+    "comment": {
+      "count": 23
+    }
+  },
   "crates/er-core/src/accepted_findings.rs": {
     "comment": {
       "count": 6
