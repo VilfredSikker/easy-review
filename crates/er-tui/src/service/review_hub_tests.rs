@@ -80,6 +80,10 @@ fn to_row(shell: &mut Shell, label: &str) {
     panic!("no row {label}: {:?}", labels(shell));
 }
 
+fn pin_head(github: &FakeGitHub, repo: &tempfile::TempDir) {
+    github.script_pr_head_oid(Ok(super::github_tests::head_of(repo.path())));
+}
+
 fn submits(github: &FakeGitHub) -> Vec<String> {
     calls(github, "pending_review_submit")
 }
@@ -89,6 +93,7 @@ fn a_draft_review_is_submitted_with_its_decision() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two());
+    pin_head(&github, &repo);
     er_engine::storage::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);
@@ -124,6 +129,7 @@ fn request_changes_goes_with_its_summary() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two());
+    pin_head(&github, &repo);
     er_engine::storage::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         let mut hl = Highlighter::new();
@@ -305,6 +311,7 @@ fn a_review_draft_survives_the_session() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two());
+    pin_head(&github, &repo);
     er_engine::storage::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         for _ in 0..4 {
@@ -328,6 +335,7 @@ fn a_lost_submit_answers_as_a_refusal() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two());
+    pin_head(&github, &repo);
     er_engine::storage::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);

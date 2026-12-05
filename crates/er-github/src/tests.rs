@@ -1768,15 +1768,6 @@ fn wrapper_prefix_update_pr_body() {
 }
 
 #[test]
-fn wrapper_prefix_approve() {
-    let handle = scripted_timeout();
-    let error = crate::with_test_handle(handle, || gh_pr_approve("/tmp", None, None))
-        .unwrap_err()
-        .to_string();
-    assert_eq!(error, prefixed("gh pr approve failed"));
-}
-
-#[test]
 fn diff_wrappers_keep_their_old_sentence() {
     let local = crate::with_test_handle(scripted_failure(), || {
         gh_pr_diff(&er_git::CliGit, 7, "/tmp")

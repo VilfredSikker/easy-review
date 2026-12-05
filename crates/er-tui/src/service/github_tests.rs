@@ -249,6 +249,7 @@ fn approve_sends_one_approve_decision() {
             .with_overview_no_checks(Ok(Some(overview("someone"))))
             .with_submit_review(Ok(()));
         let (_dirs, mut shell, github) = pr_tab(script, storage.path());
+        github.script_pr_head_oid(Ok(reviewed_head_of(&shell)));
         for _ in 0..2 {
             git_hub_row(&mut shell, APPROVE_ROW);
             assert_eq!(shell.view().input_mode, Mode::Confirm(Ask::ApprovePr));
@@ -663,5 +664,62 @@ fn a_comment_whose_pr_lookup_fails_keeps_its_text() {
         let shown = notice(&shell);
         assert!(shown.contains("not posted"), "{shown:?}");
         assert!(calls(&github, "post_line_comment").is_empty());
+    });
+}
+
+pub(super) fn head_of(dir: &Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+fn reviewed_head_of(shell: &Shell) -> String {
+    shell
+        .active_content()
+        .and_then(|content| content.pr.head_oid.clone())
+        .unwrap_or_else(|| panic!("the PR tab holds no head"))
+}
+
+#[test]
+fn approve_is_pinned_to_the_head_the_tab_was_built_from() {
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        let script = FakeGitHub::default()
+            .with_viewer_login(Ok("me".into()))
+            .with_overview_no_checks(Ok(Some(overview("someone"))))
+            .with_submit_review(Ok(()));
+        let (_dirs, mut shell, github) = pr_tab(script, storage.path());
+        let reviewed = reviewed_head_of(&shell);
+        github.script_pr_head_oid(Ok(reviewed.clone()));
+        git_hub_row(&mut shell, APPROVE_ROW);
+        shell.handle_key(key(KeyCode::Char('y')));
+        settle_replies(&mut shell);
+        let submitted = calls(&github, "submit_review");
+        assert_eq!(submitted.len(), 1, "{submitted:?}");
+        assert!(
+            submitted[0].contains(&format!("commit_id={reviewed:?}")),
+            "{submitted:?}"
+        );
+    });
+}
+
+#[test]
+fn approving_after_the_pr_head_moved_is_refused() {
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        let script = FakeGitHub::default()
+            .with_viewer_login(Ok("me".into()))
+            .with_overview_no_checks(Ok(Some(overview("someone"))))
+            .with_submit_review(Ok(()));
+        let (_dirs, mut shell, github) = pr_tab(script, storage.path());
+        github.script_pr_head_oid(Ok("f".repeat(40)));
+        git_hub_row(&mut shell, APPROVE_ROW);
+        shell.handle_key(key(KeyCode::Char('y')));
+        settle_replies(&mut shell);
+        assert!(notice(&shell).contains("head moved"), "{}", notice(&shell));
+        assert!(calls(&github, "submit_review").is_empty());
     });
 }

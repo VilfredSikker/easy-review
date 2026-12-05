@@ -262,10 +262,11 @@ impl GitHub for CliGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        expected_head: &str,
         event: &str,
         body: &str,
     ) -> Result<usize, GhError> {
-        CliGitHub::pending_review_submit(self, owner, repo, pr, event, body)
+        CliGitHub::pending_review_submit(self, owner, repo, pr, expected_head, event, body)
     }
 
     fn submit_review(
@@ -273,24 +274,32 @@ impl GitHub for CliGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         repo_root: &str,
         event: &str,
         body: &str,
     ) -> Result<(), GhError> {
-        CliGitHub::submit_review(self, owner, repo, pr, comments, repo_root, event, body)
+        CliGitHub::submit_review(
+            self, owner, repo, pr, commit_id, comments, repo_root, event, body,
+        )
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the review inputs travel together and match the wrapper's signature"
+    )]
     fn submit_review_remote(
         &self,
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         event: &str,
         body: &str,
     ) -> Result<(), GhError> {
-        CliGitHub::submit_review_remote(self, owner, repo, pr, comments, event, body)
+        CliGitHub::submit_review_remote(self, owner, repo, pr, commit_id, comments, event, body)
     }
 
     fn pr_head_oid_remote(&self, owner: &str, repo: &str, pr: u64) -> Result<String, GhError> {
@@ -469,15 +478,6 @@ impl GitHub for CliGitHub {
 
     fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
         CliGitHub::edit_body(self, repo_root, body)
-    }
-
-    fn approve(
-        &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
-    ) -> Result<(), GhError> {
-        CliGitHub::approve(self, repo_root, remote_repo, pr_number)
     }
 
     fn fetch_pr_comment_bundle(
@@ -903,7 +903,7 @@ mod tests {
             Ok(ScriptedRunner::output(0, "", "")),
         );
         let count = github(&runner)
-            .pending_review_submit("o", "r", 7, "COMMENT", "body")
+            .pending_review_submit("o", "r", 7, "reviewed1", "COMMENT", "body")
             .unwrap();
         assert_eq!(count, 2);
         let calls = runner.calls();

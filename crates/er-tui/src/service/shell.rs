@@ -1193,7 +1193,7 @@ impl Shell {
                     .as_mut()
                     .and_then(|hub| hub.removing.take());
                 if let Some(id) = id {
-                    self.review_write(After::ReviewEdit, |_, content| {
+                    self.review_write(After::ReviewEdit, |_, content, _| {
                         review_hub::remove(content, id)
                     });
                 }
@@ -1270,7 +1270,8 @@ impl Shell {
             TuiAction::Write(Write::ApprovePr) => {
                 self.view.input_mode = Mode::Normal;
                 if !self.writing(key, After::Approved) {
-                    let command = github::approve(content);
+                    let head = self.reviewed_head(content);
+                    let command = github::approve(content, head);
                     self.post(key, workspace, command, After::Approved);
                 }
                 return;
@@ -2446,7 +2447,9 @@ impl Shell {
                 self.view.input_mode = Mode::ReviewSummary;
             }
             review_hub::HubStep::Submit => {
-                self.review_write(After::ReviewSubmit, |hub, content| hub.submit(content));
+                self.review_write(After::ReviewSubmit, |hub, content, head| {
+                    hub.submit(content, head)
+                });
             }
         }
     }
@@ -2456,7 +2459,7 @@ impl Shell {
     fn review_write(
         &mut self,
         after: After,
-        command: impl FnOnce(&ReviewHub, &TabContent) -> Command,
+        command: impl FnOnce(&ReviewHub, &TabContent, String) -> Command,
     ) {
         let Some(hub) = self.view.review.as_ref() else {
             return;
@@ -2468,8 +2471,21 @@ impl Shell {
         let Some(content) = self.host.content(&workspace, key) else {
             return;
         };
-        let command = command(hub, &content);
+        let head = self.reviewed_head(&content);
+        let command = command(hub, &content, head);
         self.post(key, &workspace, command, after);
+    }
+
+    fn reviewed_head(&self, content: &TabContent) -> String {
+        if let Some(head) = content.pr.head_oid.clone().filter(|head| !head.is_empty()) {
+            return head;
+        }
+        let rev = content.tab.local_branch_view.as_deref().unwrap_or("HEAD");
+        let git = &self.host.ports().git;
+        git.rev_parse_verify(&content.tab.repo_root, rev)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     }
 
     fn review_changed(&mut self, context: &er_service::TabContext) {

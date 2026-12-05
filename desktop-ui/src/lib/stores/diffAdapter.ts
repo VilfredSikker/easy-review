@@ -28,6 +28,7 @@ export type DiffSlice = Pick<
   | "staged_stat"
   | "diff_stale"
   | "pr_diff_head_oid"
+  | "built_from_head_oid"
   | "local_branch_divergence"
   | "commits"
   | "selected_commit_sha"
@@ -54,6 +55,7 @@ const EMPTY: DiffSlice = {
   staged_stat: { files: 0, additions: 0, deletions: 0 },
   diff_stale: undefined,
   pr_diff_head_oid: null,
+  built_from_head_oid: null,
   local_branch_divergence: undefined,
   commits: [],
   selected_commit_sha: null,
@@ -150,6 +152,7 @@ export function sliceFromResource(diff: TabDiff, pr: PrHead | null): DiffSlice {
     staged_stat: diff.staged_stat,
     diff_stale: diff.built_from_head_oid ? prStaleness : baseStale(diff.base, diff.base_behind),
     pr_diff_head_oid: diff.pr_diff_head_oid,
+    built_from_head_oid: diff.built_from_head_oid,
     local_branch_divergence: divergence && {
       pr_head_oid: divergence.pr_head_oid,
       ...(divergence.ahead === null ? {} : { ahead: divergence.ahead }),

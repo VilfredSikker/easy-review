@@ -949,9 +949,10 @@ fn handle_command(
             context,
             event,
             summary,
+            expected_head,
         } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::pending_review::submit(deps, context, event, &summary)
+                crate::pending_review::submit(deps, context, event, &summary, &expected_head)
             });
         }
         Command::PostGithubPrComment {
@@ -976,9 +977,10 @@ fn handle_command(
             context,
             event,
             summary,
+            expected_head,
         } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::pr_posts::submit_decision(deps, context, event, &summary)
+                crate::pr_posts::submit_decision(deps, context, event, &summary, &expected_head)
             });
         }
         Command::RunGithubPrAction { pr, action, cached } => {
