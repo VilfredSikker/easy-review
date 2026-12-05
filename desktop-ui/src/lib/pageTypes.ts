@@ -788,6 +788,7 @@ export interface PageView {
    * remote PR views; absent on a local-branch view.
    */
   pr_diff_head_oid?: string | null;
+  built_from_head_oid?: string | null;
   /**
    * Local PR tab in the local branch view of a live checkout.
    */

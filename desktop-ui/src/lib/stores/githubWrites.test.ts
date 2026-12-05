@@ -32,16 +32,18 @@ describe("the GitHub senders", () => {
     await github.route("pull_github_comments", { force: true });
     await github.route("post_github_pr_comment", { body: "ship it" });
     await github.route("post_github_line_comment", { target, text: "here" });
-    await github.route("submit_pending_review", { mode: "APPROVE", summary: "ok" });
+    await github.route("submit_pending_review", { mode: "APPROVE", summary: "ok", expectedHead: "abc123" });
+    await github.route("submit_github_pr_decision", { mode: "COMMENT", summary: "fine", expectedHead: "abc123" });
     await github.route("run_github_pr_action", { pr, action });
     expect(sent).toEqual([
       { kind: "pull_github_comments", tab: TAB, force: true },
       { kind: "post_github_pr_comment", tab: TAB, body: "ship it" },
       { kind: "post_github_line_comment", tab: TAB, target, body: "here" },
-      { kind: "submit_pending_review", tab: TAB, mode: "APPROVE", summary: "ok" },
+      { kind: "submit_pending_review", tab: TAB, mode: "APPROVE", summary: "ok", expectedHead: "abc123" },
+      { kind: "submit_github_pr_decision", tab: TAB, mode: "COMMENT", summary: "fine", expectedHead: "abc123" },
       { kind: "run_github_pr_action", tab: TAB, pr, action },
     ] as Command[]);
-    expect(held).toHaveLength(5);
+    expect(held).toHaveLength(6);
   });
 
   it("leave other commands to their own routes", () => {

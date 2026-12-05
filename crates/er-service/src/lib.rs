@@ -92,7 +92,7 @@ pub use handle::{WorkspaceError, WorkspaceHandle, REPLY_TIMEOUT};
 pub use host::{ReplyReceiver, ServiceHost};
 pub use hunks::{file_hunks, read_hunks, HunkRead};
 pub use job_rows::{job_rows, run_status, JobRows};
-pub use pending_review::{read_pending_review, OWN_PR_APPROVAL_REFUSED};
+pub use pending_review::{read_pending_review, NO_REVIEWED_HEAD, OWN_PR_APPROVAL_REFUSED};
 pub use pr_posts::{review_write_message, with_review_hints};
 pub use pr_resource::{pr_resource, pr_version};
 pub use protocol::{
