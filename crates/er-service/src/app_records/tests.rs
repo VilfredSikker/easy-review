@@ -172,7 +172,7 @@ fn recently_merged_keeps_more_than_the_first_page_newest_first() {
 
 #[test]
 fn check_summary_carries_timing_and_duration() {
-    let run = er_engine::github::CheckRun {
+    let run = er_github::CheckRun {
         name: "ci".into(),
         status: "COMPLETED".into(),
         conclusion: "SUCCESS".into(),

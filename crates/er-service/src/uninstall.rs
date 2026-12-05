@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::storage;
+use er_engine::storage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UninstallKind {
@@ -102,7 +102,7 @@ impl UninstallReport {
 
 pub fn config_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Some(dir) = crate::config::global_config_dir() {
+    if let Some(dir) = er_engine::config::global_config_dir() {
         out.push(dir);
     }
     // Also cover the platform config dir when it differs from XDG/HOME resolution
@@ -666,8 +666,8 @@ mod tests {
     #[test]
     fn data_target_is_the_storage_base_so_old_and_v1_data_both_go() {
         let tmp = tempfile::TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
-            let base = crate::storage::storage_base();
+        er_engine::storage::with_test_storage_root(tmp.path(), || {
+            let base = er_engine::storage::storage_base();
 
             let targets = plan(&UninstallOptions {
                 remove_config: false,
@@ -688,8 +688,8 @@ mod tests {
         // target covers both generations of data.
         let data_dir = PathBuf::from("/data");
         assert_eq!(
-            crate::storage::storage_root_from(None, Some(data_dir.clone()), None),
-            crate::storage::storage_base_from(None, Some(data_dir), None).join("v1")
+            er_engine::storage::storage_root_from(None, Some(data_dir.clone()), None),
+            er_engine::storage::storage_base_from(None, Some(data_dir), None).join("v1")
         );
     }
 

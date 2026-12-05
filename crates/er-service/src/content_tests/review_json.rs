@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use er_engine::ai::{self, ErFileReview};
+use er_core::review::ErFileReview;
+use er_engine::ai::{self};
 use er_engine::test_support::write_sidecar_json;
 use serde_json::json;
 

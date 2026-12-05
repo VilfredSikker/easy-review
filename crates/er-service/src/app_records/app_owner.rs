@@ -42,8 +42,8 @@ use crate::app_records::sidebar::{
     self, BranchInfo, GhStatusCache, GhUser, GithubStatusRecord, MetaCache, PrInfo, ProjectMeta,
     WorktreeRecord,
 };
-use er_engine::git::Git;
-use er_engine::github::GitHub;
+use er_git::Git;
+use er_github::GitHub;
 
 mod fetches;
 mod inbox_open;
@@ -264,18 +264,14 @@ impl AppOwner {
         changed
     }
 
-    pub fn refresh_prs(&self, github: Arc<dyn er_engine::github::GitHub>) -> Vec<String> {
+    pub fn refresh_prs(&self, github: Arc<dyn er_github::GitHub>) -> Vec<String> {
         let hook = self.change_hook();
         let failed = pr_cache::refresh_pr_cache(github, &self.pr_cache, &self.pr_fetched_at, hook);
         self.publish();
         failed
     }
 
-    pub fn refresh_remote_prs(
-        &self,
-        github: Arc<dyn er_engine::github::GitHub>,
-        remote: &str,
-    ) -> bool {
+    pub fn refresh_remote_prs(&self, github: Arc<dyn er_github::GitHub>, remote: &str) -> bool {
         let fetched = pr_cache::refresh_pr_cache_for_remote(
             github,
             remote,

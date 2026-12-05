@@ -165,6 +165,7 @@ jobs:
       # platform-gated code differs, so the stale check stays local.
       - run: cargo run -q -p er-lint-gate -- --no-stale
       - run: cargo run -q -p er-lint-gate --bin er-comment-gate
+      - run: cargo run -q -p er-lint-gate --bin er-engine-drain
 
   fmt:
     name: Format

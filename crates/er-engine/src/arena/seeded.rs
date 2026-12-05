@@ -7,7 +7,6 @@
 //! confidence and a verdict per finding — which is one call however many experts
 //! contributed.
 
-use super::merge::{propose_merge_candidates, raise_severity, severity_rank};
 use super::model::{
     ArenaConfig, ArenaFinding, ArenaRun, ArenaRunKind, ArenaScope, Ballot, CostEstimate,
     ReviewerRef, RoundLog, RunStatus, Verdict, Vote,
@@ -17,6 +16,7 @@ use crate::ai::finding_key;
 use crate::ai::{expert_by_id, expert_hash_accepted, load_expert_reviews, ErReview, Finding};
 use crate::config::ErConfig;
 use anyhow::Result;
+use er_core::arena::merge::{propose_merge_candidates, raise_severity, severity_rank};
 use std::collections::{BTreeMap, HashMap};
 
 /// Collapse the expert findings under `er_dir` into one finding per issue.

@@ -135,7 +135,6 @@ describe("resource source scans", () => {
       join("lib", "annotationDraftCache.ts"),
       join("lib", "documentPreviewCache.ts"),
       join("lib", "imagePreview.ts"),
-      join("lib", "commentAutoPull.ts"),
       join("lib", "riskRequests.ts"),
       join("lib", "exportOptions.ts"),
       join("lib", "components", "overview", "overviewModel.ts"),

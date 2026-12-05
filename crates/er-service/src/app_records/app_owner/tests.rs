@@ -428,8 +428,8 @@ fn a_pr_list_refresh_reports_to_the_change_hook() {
             let names: Vec<&str> = fields.iter().map(|(name, _)| *name).collect();
             lock(&hears).push(format!("{kind}: {}", names.join(" ")));
         });
-        let github = |json: &[u8]| -> Arc<dyn er_engine::github::GitHub> {
-            Arc::new(er_engine::github::FakeGitHub::default().with_pr_list_json(Ok(json.to_vec())))
+        let github = |json: &[u8]| -> Arc<dyn er_github::GitHub> {
+            Arc::new(er_github::FakeGitHub::default().with_pr_list_json(Ok(json.to_vec())))
         };
 
         assert!(owner.refresh_prs(github(b"[]")).is_empty());

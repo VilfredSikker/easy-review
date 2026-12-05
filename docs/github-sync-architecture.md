@@ -150,7 +150,7 @@ Diff parsing stays in er-engine: server-side, or WASM/FFI on device ([mobile-por
 
 | Phase | Deliverable | Status |
 |-------|-------------|--------|
-| **0** | Idle CPU: revision decoupling, push, content/chrome split | Landed (ADR 0011, ADR 0016) |
+| **0** | Idle CPU: revision decoupling, push, content/chrome split | Landed (ADR 0011 and ADR 0016, both replaced by ADR 0072) |
 | **1** | HTTP transport behind a feature flag | Not started |
 | **2** | Per-domain cache generations | Not started |
 | **3** | Webhook receiver + `er_*` cache tables | Not started |

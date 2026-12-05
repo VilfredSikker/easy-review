@@ -300,8 +300,8 @@ impl AppOwner {
         drop(inbox);
 
         for (remote, owner, pr_number, repo_name, pr_title, head_ref) in ci_work {
-            let checks = er_engine::github::gh_pr_checks_remote(&owner, &repo_name, pr_number)
-                .unwrap_or_default();
+            let checks =
+                er_github::gh_pr_checks_remote(&owner, &repo_name, pr_number).unwrap_or_default();
             let (state_name, failing_checks) = normalize_check_state(&checks);
             let ci_key = format!("{remote}#{pr_number}");
             let mut inbox = lock(&self.inbox);
@@ -391,7 +391,7 @@ impl AppOwner {
         now: u64,
         prefs: &InboxConfig,
     ) -> bool {
-        let notes = match er_engine::github::gh_list_participating_notifications() {
+        let notes = match er_github::gh_list_participating_notifications() {
             Ok(n) => n,
             Err(e) => {
                 log::error!("[inbox] GitHub notifications unavailable: {e}");
@@ -424,9 +424,7 @@ impl AppOwner {
                     reason: gh_note.reason,
                     title: gh_note.subject.title,
                     remote,
-                    pr_number: er_engine::github::pr_number_from_notification_url(
-                        &gh_note.subject.url,
-                    ),
+                    pr_number: er_github::pr_number_from_notification_url(&gh_note.subject.url),
                     subject_type: gh_note.subject.subject_type,
                 };
                 let ctx = NotificationInboxCtx {
@@ -481,7 +479,7 @@ fn refresh_failed_item(remote: &str, now: u64, project: Option<&ProjectRecord>) 
     }
 }
 
-fn normalize_check_state(checks: &[er_engine::github::CheckRun]) -> (String, Vec<String>) {
+fn normalize_check_state(checks: &[er_github::CheckRun]) -> (String, Vec<String>) {
     if checks.is_empty() {
         return ("unknown".to_string(), Vec::new());
     }

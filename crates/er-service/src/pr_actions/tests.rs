@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use er_engine::github::FakeGitHub;
 use er_engine::ports::Ports;
+use er_github::FakeGitHub;
 
 use super::*;
 use crate::protocol::Command;

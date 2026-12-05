@@ -2,13 +2,13 @@
 //! snapshot diff and the content. Each only reads; a snapshot save or a
 //! delete is a workspace command.
 
-pub use er_engine::git::WatchedFile;
+pub use er_git::WatchedFile;
 
 use er_git::Git;
 
 pub enum SnapshotDiff {
     Unchanged,
-    Changed(Option<er_engine::git::DiffFile>),
+    Changed(Option<er_core::diff::DiffFile>),
     Created,
     /// The diff could not be read; the view shows the file's content.
     Unreadable,
@@ -28,7 +28,7 @@ pub fn scan(git: &dyn Git, root: &str, patterns: &[String]) -> (Vec<WatchedFile>
 pub fn snapshot_diff(root: &str, path: &str, snapshots: &str) -> SnapshotDiff {
     match er_git::read_watched_snapshot_diff(root, path, snapshots) {
         Ok(Some(raw)) if raw.is_empty() => SnapshotDiff::Unchanged,
-        Ok(Some(raw)) => SnapshotDiff::Changed(er_engine::git::parse_diff(&raw).into_iter().next()),
+        Ok(Some(raw)) => SnapshotDiff::Changed(er_core::diff::parse_diff(&raw).into_iter().next()),
         Ok(None) => SnapshotDiff::Created,
         Err(_) => SnapshotDiff::Unreadable,
     }

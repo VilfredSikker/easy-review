@@ -8,7 +8,7 @@ const MAX_PR_HISTORY: usize = 50;
 /// Normalize a GitHub remote reference (URL or `owner/repo`) to a lowercase
 /// `owner/repo` slug. Does not validate the shape — see [`valid_remote_slug`].
 pub fn normalize_remote_slug(remote: &str) -> String {
-    er_engine::github::RepoSlug::parse(remote)
+    er_github::RepoSlug::parse(remote)
         .map(|slug| slug.key())
         .unwrap_or_else(|| remote_slug_as_written(remote).to_ascii_lowercase())
 }
@@ -16,7 +16,7 @@ pub fn normalize_remote_slug(remote: &str) -> String {
 /// [`normalize_remote_slug`] without the lowercasing. Caches keyed by the
 /// spelling the sidebar passes need this form to hit.
 pub fn remote_slug_as_written(remote: &str) -> String {
-    er_engine::github::RepoSlug::parse(remote)
+    er_github::RepoSlug::parse(remote)
         .map(|slug| slug.to_string())
         .unwrap_or_else(|| remote.trim().to_string())
 }
@@ -24,13 +24,13 @@ pub fn remote_slug_as_written(remote: &str) -> String {
 /// Split a project remote into `(owner, repo)` keeping its spelling, which is
 /// what the sidebar passes and so what the remote open cache is keyed by.
 pub fn remote_owner_repo(remote: &str) -> Option<(String, String)> {
-    er_engine::github::RepoSlug::parse(remote).map(|slug| (slug.owner, slug.repo))
+    er_github::RepoSlug::parse(remote).map(|slug| (slug.owner, slug.repo))
 }
 
 /// Like [`normalize_remote_slug`], but returns `None` unless the result is a
 /// well-formed `owner/repo` slug.
 fn valid_remote_slug(remote: &str) -> Option<String> {
-    er_engine::github::RepoSlug::parse(remote).map(|slug| slug.key())
+    er_github::RepoSlug::parse(remote).map(|slug| slug.key())
 }
 
 fn remote_project_id(remote: &str) -> String {
@@ -352,7 +352,7 @@ fn sanitize_id(name: &str) -> String {
     }
 }
 
-fn current_branch(git: &dyn er_engine::git::Git, root_path: &str) -> Option<String> {
+fn current_branch(git: &dyn er_git::Git, root_path: &str) -> Option<String> {
     let s = git.current_branch_show(root_path).ok()?;
     if s.is_empty() {
         None
@@ -367,7 +367,7 @@ fn current_branch(git: &dyn er_engine::git::Git, root_path: &str) -> Option<Stri
 /// reduce to a GitHub slug. One `gh repo view` costs ~590ms of network on top
 /// of a ~50ms process spawn, so a sidebar refresh must not reach this in the
 /// common case.
-fn query_remote(github: &dyn er_engine::github::GitHub, root_path: &str) -> Option<String> {
+fn query_remote(github: &dyn er_github::GitHub, root_path: &str) -> Option<String> {
     // Bounded by the handle's timeout, because `build_worktrees` reaches this:
     // an unresponsive GitHub must return `None` rather than stall the
     // sidebar's refresh.
@@ -392,7 +392,7 @@ fn query_remote(github: &dyn er_engine::github::GitHub, root_path: &str) -> Opti
 /// weight: `gh` fails on a non-GitHub remote, so callers expect `None` there,
 /// and a local-path origin would otherwise reduce to something like `Users/me`.
 pub fn slug_from_remote_url(url: &str) -> Option<String> {
-    er_engine::github::RepoSlug::parse_github_com(url).map(|slug| slug.to_string())
+    er_github::RepoSlug::parse_github_com(url).map(|slug| slug.to_string())
 }
 
 /// The repository's own remote URL, read from git config with no network call.
@@ -400,7 +400,7 @@ pub fn slug_from_remote_url(url: &str) -> Option<String> {
 /// One `git config --get-regexp` returns every remote, so `origin` can be
 /// preferred over `upstream` without a second subprocess. Preference order
 /// mirrors what `gh` resolves by default.
-fn local_remote_url(git: &dyn er_engine::git::Git, root_path: &str) -> Option<String> {
+fn local_remote_url(git: &dyn er_git::Git, root_path: &str) -> Option<String> {
     // `--local` so this reads the repository's own remotes rather than whatever
     // the user's global config happens to hold.
     let stdout = git
@@ -440,8 +440,8 @@ fn local_remote_url(git: &dyn er_engine::git::Git, root_path: &str) -> Option<St
 /// trip. `gh` runs only when there is no remote or the URL does not reduce to
 /// a slug, so offline use and unparseable remotes keep the previous behaviour.
 pub fn resolve_repo_remote(
-    github: &dyn er_engine::github::GitHub,
-    git: &dyn er_engine::git::Git,
+    github: &dyn er_github::GitHub,
+    git: &dyn er_git::Git,
     root_path: &str,
 ) -> Option<String> {
     if let Some(slug) = local_remote_url(git, root_path).and_then(|u| slug_from_remote_url(&u)) {
@@ -540,8 +540,8 @@ fn sync_project_refs_in_file(file: &mut ProjectsFile, refs: &[TabProjectRef]) ->
 }
 
 pub(crate) fn sync_projects_from_refs(
-    github: &dyn er_engine::github::GitHub,
-    git: &dyn er_engine::git::Git,
+    github: &dyn er_github::GitHub,
+    git: &dyn er_git::Git,
     refs: &[TabProjectRef],
 ) {
     use std::collections::HashSet;
@@ -581,14 +581,14 @@ fn needs_remote_query(file: &ProjectsFile, root_path: &str) -> bool {
 /// picked, and `git remote` resolves from anywhere inside a repo, so a row
 /// named after a crate directory would take the real repo's remote and collect
 /// its PRs and inbox items under an id no other code could resolve.
-fn project_root_for(git: &dyn er_engine::git::Git, path: &str) -> Option<String> {
+fn project_root_for(git: &dyn er_git::Git, path: &str) -> Option<String> {
     let root = git.repo_root_at(path).ok()?;
     Some(root).filter(|r| !r.is_empty())
 }
 
 pub(crate) fn auto_register(
-    github: &dyn er_engine::github::GitHub,
-    git: &dyn er_engine::git::Git,
+    github: &dyn er_github::GitHub,
+    git: &dyn er_git::Git,
     root_path: &str,
 ) -> Option<ProjectRecord> {
     let root_path = project_root_for(git, root_path)?;

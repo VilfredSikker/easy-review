@@ -183,7 +183,7 @@ pub fn active_project_remote() -> Option<String> {
 /// Refresh a single remote and merge into the cache. Used at startup so the
 /// active project's PR list is hot before the full multi-remote sweep runs.
 pub(crate) fn refresh_pr_cache_for_remote(
-    github: Arc<dyn er_engine::github::GitHub>,
+    github: Arc<dyn er_github::GitHub>,
     remote: &str,
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
@@ -228,7 +228,7 @@ fn refreshable_remotes(file: &projects::ProjectsFile) -> Vec<String> {
 /// Refresh PRs for every project with a remote. Fetches all remotes in parallel,
 /// one thread each. Preserves stale cache entries for remotes that fail.
 pub(crate) fn refresh_pr_cache(
-    github: Arc<dyn er_engine::github::GitHub>,
+    github: Arc<dyn er_github::GitHub>,
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
     on_change: &ChangeHook,
@@ -320,7 +320,7 @@ static CLOSED_FETCHED_AT: std::sync::LazyLock<Mutex<HashMap<String, u64>>> =
 /// `gh` call. When the closed call is skipped or fails, the cached closed
 /// entries are kept, so only a failed open call fails the refresh.
 pub fn fetch_prs_for_remote(
-    github: Arc<dyn er_engine::github::GitHub>,
+    github: Arc<dyn er_github::GitHub>,
     remote: &str,
     cache: &PrCacheMap,
 ) -> Option<Vec<PrInfo>> {
@@ -404,7 +404,7 @@ fn merge_open_and_closed(open: Vec<PrInfo>, closed: Vec<PrInfo>) -> Vec<PrInfo> 
 const PR_LIST_FIELDS: &str = "number,title,headRefName,baseRefName,headRefOid,updatedAt,state,isDraft,author,assignees,reviewRequests,reviewDecision,mergedAt,latestReviews";
 
 fn run_pr_list(
-    github: &dyn er_engine::github::GitHub,
+    github: &dyn er_github::GitHub,
     remote: &str,
     state: &str,
     limit: usize,
@@ -415,7 +415,7 @@ fn run_pr_list(
 
 /// One `gh` call's output. A call that panics answers None, as a failed
 /// call does, so its remote counts as failed and the inbox hears of it.
-fn gh_call(call: impl FnOnce() -> Result<Vec<u8>, er_engine::github::GhError>) -> Option<Vec<u8>> {
+fn gh_call(call: impl FnOnce() -> Result<Vec<u8>, er_github::GhError>) -> Option<Vec<u8>> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
         .ok()?
         .ok()
@@ -505,7 +505,7 @@ fn parse_pr_list(stdout: &[u8]) -> Option<Vec<PrInfo>> {
 }
 
 pub(crate) fn fetch_single_pr_for_remote(
-    github: &dyn er_engine::github::GitHub,
+    github: &dyn er_github::GitHub,
     remote: &str,
     pr_number: u64,
 ) -> Result<PrInfo, String> {
@@ -604,8 +604,8 @@ mod tests {
 
     #[test]
     fn fetch_single_pr_for_remote_parses_the_handle_output() {
-        let github = er_engine::github::FakeGitHub::default()
-            .with_pr_view_json(Ok(github_pr_json().to_vec()));
+        let github =
+            er_github::FakeGitHub::default().with_pr_view_json(Ok(github_pr_json().to_vec()));
 
         let pr = fetch_single_pr_for_remote(&github, "o/r", 7).unwrap();
 
@@ -634,11 +634,10 @@ mod tests {
 
     #[test]
     fn fetch_single_pr_for_remote_prefixes_a_gh_error() {
-        let github = er_engine::github::FakeGitHub::default().with_pr_view_json(Err(
-            er_engine::github::GhError::NotFound {
+        let github =
+            er_github::FakeGitHub::default().with_pr_view_json(Err(er_github::GhError::NotFound {
                 message: "nope".into(),
-            },
-        ));
+            }));
 
         let error = fetch_single_pr_for_remote(&github, "o/r", 7).unwrap_err();
 
@@ -676,7 +675,7 @@ mod tests {
     fn run_pr_list_parses_a_scripted_list() {
         let json = br#"[{"number":1506,"title":"Stack bottom","headRefName":"a","baseRefName":"main","headRefOid":"abc","updatedAt":"2026-09-10T12:30:43Z","state":"OPEN","isDraft":false,"author":{"login":"will"},"assignees":[],"reviewRequests":[],"reviewDecision":null,"mergedAt":null,"latestReviews":[{"author":{"login":"bo"},"state":"APPROVED"}]}]"#;
         let github =
-            Arc::new(er_engine::github::FakeGitHub::default().with_pr_list_json(Ok(json.to_vec())));
+            Arc::new(er_github::FakeGitHub::default().with_pr_list_json(Ok(json.to_vec())));
 
         let prs = run_pr_list(&*github, "o/r", "open", 30).expect("a scripted list");
 
@@ -698,13 +697,11 @@ mod tests {
 
     #[test]
     fn run_pr_list_returns_none_when_the_handle_errors() {
-        let github = Arc::new(
-            er_engine::github::FakeGitHub::default().with_pr_list_json(Err(
-                er_engine::github::GhError::NotFound {
-                    message: "nope".into(),
-                },
-            )),
-        );
+        let github = Arc::new(er_github::FakeGitHub::default().with_pr_list_json(Err(
+            er_github::GhError::NotFound {
+                message: "nope".into(),
+            },
+        )));
 
         assert!(run_pr_list(&*github, "o/r", "closed", 10).is_none());
     }

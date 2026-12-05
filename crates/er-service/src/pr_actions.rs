@@ -4,8 +4,8 @@
 //! `gh`. Every call names the repository, a merge pins the head the page
 //! showed, and fork PRs keep their branch (ADR 0040).
 
-use er_engine::gh_pr_actions::{MergeMethod, PrAction};
-use er_engine::github::{GhError, GitHub};
+use er_github::actions::{MergeMethod, PrAction};
+use er_github::{GhError, GitHub};
 use serde::Deserialize;
 
 use crate::actor::WorkspaceDeps;

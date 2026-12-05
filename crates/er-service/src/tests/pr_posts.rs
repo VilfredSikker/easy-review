@@ -168,7 +168,7 @@ fn posted_thread() -> anyhow::Result<(tempfile::TempDir, String)> {
             "github_id": github_id, "in_reply_to": parent, "side": "RIGHT"
         })
     };
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(
+    er_engine::test_support::write_sidecar_json::<er_core::annotations::ErGithubComments>(
         &bucket,
         serde_json::json!({
             "version": 1, "diff_hash": "",
@@ -292,10 +292,13 @@ fn edits(github: &FakeGitHub) -> usize {
 /// Gives `gh-12` another author, as a pull would record someone else's reply.
 fn authored(bucket: &str, author: &str) {
     let dir = std::path::Path::new(bucket);
-    let mut stored = er_engine::test_support::read_sidecar::<er_engine::ai::ErGithubComments>(dir);
+    let mut stored =
+        er_engine::test_support::read_sidecar::<er_core::annotations::ErGithubComments>(dir);
     stored.comments[1].author = author.to_string();
     let value = serde_json::to_value(&stored).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(dir, value);
+    er_engine::test_support::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+        dir, value,
+    );
 }
 
 /// An edit of a posted comment reaches GitHub before its row changes, and
@@ -370,12 +373,14 @@ fn an_edit_is_routed_by_its_id_and_the_stored_row() -> anyhow::Result<()> {
         // A comment never posted, in the same PR's bucket: edited locally.
         let path = std::path::Path::new(&bucket);
         let mut stored =
-            er_engine::test_support::read_sidecar::<er_engine::ai::ErGithubComments>(path);
+            er_engine::test_support::read_sidecar::<er_core::annotations::ErGithubComments>(path);
         let mut local = stored.comments[0].clone();
         (local.id, local.github_id) = ("c-9".to_string(), None);
         stored.comments.push(local);
         let value = serde_json::to_value(&stored)?;
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(path, value);
+        er_engine::test_support::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+            path, value,
+        );
         let edit = crate::edit_message(pr_tab(&bucket), "c-9".into(), "kept here".into());
         let reply = actor(&github).send_and_wait_with(edit, WAIT);
         assert!(reply.is_ok(), "{reply:?}");

@@ -17,7 +17,6 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::thread::{self, ScopedJoinHandle};
 
-use er_engine::github::GhError;
 use er_engine::ports::Ports;
 use er_engine::pr_open_cache::{
     load_persisted_pr_open_cache, prune_pr_open_cache, save_persisted_pr_open_cache,
@@ -33,6 +32,7 @@ use er_engine::remote_pr_open_cache::{
 use er_engine::tab_identity::ResolvedTab;
 use er_engine::tabs_record::{load_tabs, save_tabs, TabDescriptor};
 use er_engine::TabKey;
+use er_github::GhError;
 
 use crate::content::TabContent;
 use crate::guard;
@@ -537,7 +537,7 @@ fn fetch_local(
     ports: &Ports,
     key: &PrOpenCacheKey,
     freshness: &PrOpenFreshness,
-) -> Result<(String, Vec<er_engine::git::CommitInfo>), WorkspaceError> {
+) -> Result<(String, Vec<er_git::CommitInfo>), WorkspaceError> {
     guard::assert_off_actor();
     let (git, github) = (&*ports.git, &*ports.github);
     let (root, number) = (key.repo_root.as_str(), key.pr_number);
@@ -545,11 +545,11 @@ fn fetch_local(
     thread::scope(|s| {
         let diff = s.spawn(|| github.pr_diff(git, number, root));
         let base = s.spawn(|| {
-            er_engine::github::ensure_base_ref_available(git, root, &freshness.base_branch).map_err(
-                |e| GhError::Local {
+            er_github::ensure_base_ref_available(git, root, &freshness.base_branch).map_err(|e| {
+                GhError::Local {
                     message: e.to_string(),
-                },
-            )
+                }
+            })
         });
         let commits = s.spawn(|| github.pr_commits(root, number, PR_COMMIT_CACHE_LIMIT));
         let raw_diff = joined(diff)?;
@@ -715,8 +715,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[derive(Clone, Debug, Default)]
 pub struct CachedPr {
-    pub overview: Option<er_engine::github::PrOverviewData>,
-    pub commits: Option<Vec<er_engine::git::CommitInfo>>,
+    pub overview: Option<er_github::PrOverviewData>,
+    pub commits: Option<Vec<er_git::CommitInfo>>,
     pub head_oid: Option<String>,
 }
 

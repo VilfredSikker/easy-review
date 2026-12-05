@@ -94,10 +94,10 @@ pub fn card_action_prompt(thread_id: &str, ai_action: &str) -> Option<&'static s
         return None;
     }
     match (ai_action, is_note) {
-        (er_engine::ai::AI_ACTION_ELABORATE, false) => Some(ELABORATE_QUESTION_AI_PROMPT),
-        (er_engine::ai::AI_ACTION_ELABORATE, true) => Some(ELABORATE_NOTE_AI_PROMPT),
-        (er_engine::ai::AI_ACTION_ASK, false) => Some(ANSWER_QUESTION_AI_PROMPT),
-        (er_engine::ai::AI_ACTION_ASK, true) => Some(ANSWER_NOTE_AI_PROMPT),
+        (er_core::annotations::AI_ACTION_ELABORATE, false) => Some(ELABORATE_QUESTION_AI_PROMPT),
+        (er_core::annotations::AI_ACTION_ELABORATE, true) => Some(ELABORATE_NOTE_AI_PROMPT),
+        (er_core::annotations::AI_ACTION_ASK, false) => Some(ANSWER_QUESTION_AI_PROMPT),
+        (er_core::annotations::AI_ACTION_ASK, true) => Some(ANSWER_NOTE_AI_PROMPT),
         _ => None,
     }
 }

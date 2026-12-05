@@ -1,5 +1,7 @@
 # A snapshot-returning helper says something about the next poll, not only this one
 
+_Area: desktop-protocol._
+
 _Superseded by ADR 0072._
 
 Two helpers build a command's reply, and the difference is invisible in the reply itself. `snap_from_confirmed` sets the `last_sent_*` revision markers to the current values, so the next poll compares equal and answers `poll_skip` — right when the frontend already holds exactly this content. `snap_from_command` deliberately leaves those markers misaligned (`wrapping_add(1)`), forcing the next poll to emit a full content snapshot — right when the command changed something the frontend has not seen.

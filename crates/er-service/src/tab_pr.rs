@@ -6,10 +6,10 @@
 //! GitHub cannot describe still shows its diff.
 
 use er_engine::gh_stack::StackSource;
-use er_engine::git::CommitInfo;
-use er_engine::github::PrOverviewData;
 use er_engine::pr_open_entry::PR_COMMIT_CACHE_LIMIT;
 use er_engine::tab_identity::ResolvedTab;
+use er_git::CommitInfo;
+use er_github::PrOverviewData;
 
 use crate::actor::WorkspaceDeps;
 use crate::app_registry::CachedPr;
@@ -188,7 +188,7 @@ fn local_head(deps: &WorkspaceDeps, tab: &ResolvedTab, number: u64) -> Option<St
         return None;
     }
     let ref_name = format!("refs/er/pr/{number}/head");
-    er_engine::github::rev_parse_oid(&*deps.ports().git, &tab.repo_root, &ref_name)
+    er_github::rev_parse_oid(&*deps.ports().git, &tab.repo_root, &ref_name)
 }
 
 #[cfg(test)]

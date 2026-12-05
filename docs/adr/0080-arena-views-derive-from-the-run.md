@@ -1,5 +1,7 @@
 # The desktop's arena views derive their display from the run record
 
+_Area: desktop-protocol._
+
 The arena engine records findings, ballots and verdicts; it does not record the labels, brackets, funnel counts or progress the desktop shows. Rather than widen the wire for each view, `desktop-ui/src/lib/arena/arenaView.ts`, `desktop-ui/src/lib/arena/verificationView.ts` and `desktop-ui/src/lib/arena/projections.ts` derive them from the run snapshot, so every view of one run agrees and older runs keep rendering. Several of those derivations read as bugs or arbitrary choices without the reason.
 
 ## Choices that would surprise a reader

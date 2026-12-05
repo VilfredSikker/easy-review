@@ -21,11 +21,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use anyhow::{anyhow, bail, Context, Result};
+use er_core::arena::model::RunStatus;
 use er_engine::ai::review_flow::{FlowTaskStatus, ReviewFlow};
 use er_engine::ai::WorkflowHolder;
 use er_engine::arena::{
-    self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, RunStatus,
-    SeededStartParams,
+    self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
 };
 use er_engine::config::{AiSelection, ErConfig};
 use er_engine::jobs::{JobLimits, JobSink};

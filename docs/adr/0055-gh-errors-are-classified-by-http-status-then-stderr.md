@@ -1,5 +1,7 @@
 # `gh` errors are classified by HTTP status first, then stderr
 
+_Area: git-github._
+
 `gh` is spawned (ADR 0026), and callers used to match stderr text to tell a 404 from a 403 from a rate limit. `er-github` now classifies once, in `classify.rs`: with `gh api --include` the HTTP status line and headers are read directly; without it, or when no response block carries a status, a stderr table runs. `GhError` names the outcomes (not found, forbidden, rate limited with a reset time, too large, conflict, unprocessable, network, not installed, timeout, unauthenticated).
 
 ## The rule order

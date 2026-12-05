@@ -1,7 +1,8 @@
 # git/ — diff parsing and the er-git shims
 
-`diff.rs`, `diff_stats.rs` and `file_kind.rs` parse `git diff` text and spawn
-nothing. The git subprocess code lives in `crates/er-git` behind the `Git` trait
+The diff parser, `file_kind`, the stats and the context steps live in
+`crates/er-core/src/diff/` and spawn nothing; `diff.rs` here keeps the two
+functions that take `&dyn Git`. The git subprocess code lives in `crates/er-git` behind the `Git` trait
 (`crates/er-git/CLAUDE.md`, `docs/adr/0054-git-is-a-port.md`); the re-exports
 here keep `er_engine::git::…` resolving for callers the later migration PRs have
 not moved yet.
@@ -18,4 +19,4 @@ A hunk's `lines` describe the diff, not the file: `Fold(n)` is synthetic,
 inserted by the in-process context fold, carrying no line numbers and standing
 for `n` context lines the fold removed.
 
-Parser tests live in `diff.rs`.
+Parser tests live in `crates/er-core/src/diff/parse.rs`.

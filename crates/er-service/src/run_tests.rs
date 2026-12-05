@@ -266,7 +266,7 @@ fn lens_run(request: RunRequest) -> anyhow::Result<(Vec<String>, bool)> {
 #[test]
 fn a_professor_run_queues_the_professor_lens() -> anyhow::Result<()> {
     let (kinds, prepared) = lens_run(RunRequest::Professor)?;
-    assert_eq!(kinds, [er_engine::ai::professor_task_kind()]);
+    assert_eq!(kinds, [er_core::professor::professor_task_kind()]);
     assert!(prepared, "no prepared diff in the bucket");
     Ok(())
 }
@@ -276,6 +276,44 @@ fn a_triage_run_queues_the_triage_lens() -> anyhow::Result<()> {
     let (kinds, prepared) = lens_run(RunRequest::Triage)?;
     assert_eq!(kinds, [er_engine::ai::triage_task_kind()]);
     assert!(prepared, "no prepared diff in the bucket");
+    Ok(())
+}
+
+#[test]
+fn a_scoped_run_writes_its_file_list_and_overlay_directory() -> anyhow::Result<()> {
+    let mut seen = (None, false);
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (_, content) = loaded(&host, repo)?;
+        let hooks = host.task_hooks();
+        let run = crate::runs::RunTab {
+            host: host.tasks(),
+            hooks: &hooks,
+            content: &content,
+        };
+        let ask = crate::runs::scoped::ScopedAsk::new(
+            "branch".to_string(),
+            vec!["src/a.rs".to_string()],
+            vec!["general".to_string()],
+            None,
+        )
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+        let ran = crate::runs::scoped::scoped(&run, ask);
+        let bucket = std::path::Path::new(&content.context.er_dir);
+        seen = (
+            std::fs::read_to_string(bucket.join("review-files.txt")).ok(),
+            bucket.join("scoped/experts").is_dir(),
+        );
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        ran.map_err(|error| anyhow::anyhow!(error.message))
+    })?;
+    assert_eq!(seen.0.as_deref(), Some("src/a.rs\n"));
+    assert!(seen.1, "no scoped/experts directory in the bucket");
     Ok(())
 }
 
@@ -368,7 +406,7 @@ fn a_validation_tells_its_start_before_the_launch() -> anyhow::Result<()> {
         let agent = Agent::in_dir(dir);
         let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
         let (_, content) = loaded(&host, repo)?;
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&content.context.er_dir),
             serde_json::json!({"version": 1, "diff_hash": "h", "files": {}}),
         );

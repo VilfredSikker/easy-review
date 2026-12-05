@@ -1,5 +1,7 @@
 # Dev tooling works around its hosts
 
+_Area: tooling._
+
 The development loops run on hosts that misbehave in specific ways: a Tauri
 webview that drops style updates, ports held by stale servers, worktrees that
 share `node_modules`, and cloud containers on overlayfs. Each workaround below

@@ -193,7 +193,7 @@ fn a_promoted_finding_leaves_the_review_in_the_tab() -> anyhow::Result<()> {
         .with_post_line_comment(Ok(created(88)));
     with_loaded_tab(github, |handle, key| {
         let loaded = content(handle, key)?;
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&loaded.context.er_dir),
             serde_json::json!({
                 "version": 1,

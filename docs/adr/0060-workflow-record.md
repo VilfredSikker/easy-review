@@ -1,5 +1,9 @@
 # A durable workflow record owns flow state
 
+_Area: agents-jobs._
+
+_Amends ADR 0044._
+
 ## Context
 
 The review flow kept its state in memory: the planned tasks, their progress, the

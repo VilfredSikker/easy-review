@@ -1,5 +1,9 @@
 # The Workspace actor and the crate graph
 
+_Area: service-state._
+
+_Amends ADR 0015._
+
 ## Context
 
 The desktop's open commands resolve a PR, fetch its state through `gh`, and
@@ -100,6 +104,6 @@ lifetime; there is no eviction yet.
 
 - **er-core is pure.** It reads no file, spawns no process, starts no thread and depends only on an allow-list, because it is the domain and artifact contract the engine, the store and the front ends share; I/O belongs in the crates around it. The `er::core_io` gate enforces this.
 - **One wall clock.** `crates/er-core/src/clock.rs` is the one place a crate reads `SystemTime::now()` for a stored or compared timestamp, so the integer width and the pre-epoch fallback are decided once. A clock set before 1970 reads as 0: a caller cannot act on that fault, so an error would only add unhandleable paths. The `er::clock_copy` gate fails a second helper.
-- **er-agent owns the process lifecycle and nothing about what to run.** Spawning, slots and timing live there; provider resolution, prompts and artifact output stay in the engine. er-agent never depends on er-engine, so the engine can re-export its modules without a cycle, and `ProviderSpec` lives in er-agent for the same reason.
+- **er-agent owns the process lifecycle and nothing about what to run.** Spawning, slots and timing live there; provider resolution, prompts and artifact output stay in the engine (ADR 0098 narrows this: an agent's argv and run staging now belong to er-agent). er-agent never depends on er-engine, so the engine can re-export its modules without a cycle, and `ProviderSpec` lives in er-agent for the same reason.
 - **`er::front_end_deps` reads `cargo metadata --no-deps`, not the manifests' text.** Cargo already folds `[target.*]` tables, renamed keys and `workspace = true` entries into one list, so a renamed dependency is judged by the package it names. Normal and build dependencies count in every target table. The rule has no allow list and no budget.
 - **`er::headless_graph` passes when `cargo tree -i` says the package did not match.** It asks whether `notify` (the watcher) or `syntect` (the highlighter) is reachable from er-service's normal dependencies, and "did not match any packages" is the passing answer.

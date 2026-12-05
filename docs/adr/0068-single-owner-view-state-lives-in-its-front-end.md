@@ -1,5 +1,7 @@
 # Single-owner view state lives in its front end
 
+_Area: service-state._
+
 _Supersedes ADR 0006._
 
 ## Context

@@ -1,6 +1,10 @@
 # The desktop protocol is versioned resources
 
+_Area: desktop-protocol._
+
 _Supersedes ADRs 0011, 0012, 0016, 0017, 0018, 0032, 0033 and 0034._
+
+_Amends ADRs 0013, 0014, 0019 and 0052._
 
 ## Context
 

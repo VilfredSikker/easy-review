@@ -222,6 +222,99 @@ done < <(supersession_problems docs/adr)
 [ "$sups" -eq 0 ] && echo "  every superseded mark matches its superseding ADR's list"
 echo
 
+amendment_problems() {
+  local dir="$1" f n
+  local marks lists
+  marks="$(mktemp "${TMPDIR:-/tmp}/docs-check.XXXXXX")"
+  lists="$(mktemp "${TMPDIR:-/tmp}/docs-check.XXXXXX")"
+  for f in "$dir"/[0-9][0-9][0-9][0-9]-*.md; do
+    [ -f "$f" ] || continue
+    n="$(basename "$f" | cut -c1-4)"
+    grep -oE '^_Amended by ADR 0[0-9]{3}' "$f" | grep -oE '0[0-9]{3}$' \
+      | sed "s/^/$n /" >>"$marks"
+    awk '/^_Amends /{on=1} on{print} on&&/_$/{exit}' "$f" | grep -oE '0[0-9]{3}' \
+      | sed "s/$/ $n/" >>"$lists"
+  done
+  sort -u -o "$marks" "$marks"
+  sort -u -o "$lists" "$lists"
+  comm -23 "$marks" "$lists" | while read -r old new; do
+    echo "ADR $old is marked amended by ADR $new, but ADR $new's amends line does not list it"
+  done
+  comm -13 "$marks" "$lists" | while read -r old new; do
+    echo "ADR $new's amends line lists ADR $old, but ADR $old has no 'Amended by ADR $new' mark"
+  done
+  rm -f "$marks" "$lists"
+}
+
+amendment_self_test() {
+  local t rc=0
+  t="$(mktemp -d "${TMPDIR:-/tmp}/docs-check.XXXXXX")"
+  mkdir "$t/agree" "$t/unlisted" "$t/unmarked"
+  printf '# a\n\n_Amended by ADR 0002: one rule changed._\n' >"$t/agree/0001-a.md"
+  printf '# b\n\n_Amends ADRs 0001 and\n0003._\n' >"$t/agree/0002-b.md"
+  printf '# c\n\n_Amended by ADR 0002: another rule changed._\n' >"$t/agree/0003-c.md"
+  cp "$t/agree/"* "$t/unlisted/"
+  cp "$t/agree/"* "$t/unmarked/"
+  printf '# b\n\n_Amends ADR 0003._\n' >"$t/unlisted/0002-b.md"
+  printf '# c\n' >"$t/unmarked/0003-c.md"
+  [ -z "$(amendment_problems "$t/agree")" ] || rc=1
+  amendment_problems "$t/unlisted" | grep -q "ADR 0001 is marked amended by ADR 0002" || rc=1
+  amendment_problems "$t/unmarked" | grep -q "lists ADR 0003, but ADR 0003 has no" || rc=1
+  rm -rf "$t"
+  return "$rc"
+}
+
+echo "Amendments:"
+amendment_self_test || note "the amendment check missed a planted disagreement in its self-test"
+amends=0
+while IFS= read -r p; do
+  [ -n "$p" ] || continue
+  amends=$((amends + 1))
+  note "$p"
+done < <(amendment_problems docs/adr)
+[ "$amends" -eq 0 ] && echo "  every amended mark matches its amending ADR's list"
+echo
+
+echo "ADR areas:"
+known_areas="$(scripts/adr-index.sh --areas)"
+area_bad=0
+for f in docs/adr/[0-9][0-9][0-9][0-9]-*.md; do
+  [ -f "$f" ] || continue
+  count="$(grep -cE '^_Area: ' "$f" || true)"
+  if [ "$count" -ne 1 ]; then
+    area_bad=$((area_bad + 1))
+    note "$f has $count Area lines; it needs exactly one"
+    continue
+  fi
+  area="$(sed -n 's/^_Area: \(.*\)\._$/\1/p' "$f")"
+  case " $known_areas " in
+    *" $area "*) ;;
+    *) area_bad=$((area_bad + 1)); note "$f has an unknown area '$area'; known: $known_areas" ;;
+  esac
+done
+[ "$area_bad" -eq 0 ] && echo "  every ADR has one known area"
+echo
+
+echo "ADR citations in code:"
+code_refs=0
+while IFS= read -r hit; do
+  [ -n "$hit" ] || continue
+  code_refs=$((code_refs + 1))
+  n="$(printf '%s' "$hit" | grep -oE '[0-9]{4}$')"
+  ls docs/adr/"$n"-*.md >/dev/null 2>&1 || note "${hit%%:*} cites ADR $n — no such ADR"
+done < <(grep -rnoE 'ADR [0-9]{4}' crates desktop-ui/src scripts tools \
+           --exclude-dir=node_modules --exclude-dir=target 2>/dev/null | sed -E 's/:[0-9]+:/:/' | sort -u)
+echo "  $code_refs ADR citations in code checked"
+echo
+
+echo "ADR index:"
+if scripts/adr-index.sh - | diff -u docs/adr/README.md - >/dev/null 2>&1; then
+  echo "  docs/adr/README.md matches the ADR headers"
+else
+  note "docs/adr/README.md is stale; run scripts/adr-index.sh and commit the result"
+fi
+echo
+
 if [ "$fail" -ne 0 ]; then
   echo "docs-check: FAILED — fix the citations above."
   echo "See docs/agents/writing-docs.md. A citation that no longer resolves is a"

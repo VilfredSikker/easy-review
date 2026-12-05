@@ -1,5 +1,7 @@
 # PR status reads the way github.com shows it
 
+_Area: git-github._
+
 The PR overview, reviewer list and commit list are read through `gh`, whose JSON is not always the shape GitHub's own pages present: reviews arrive as a raw history, commits in the opposite order, unset times as a sentinel, and some fields are missing from `gh pr view` entirely. A reviewer comparing `er` with the PR page must see the same state, so these reads are folded into what github.com displays rather than passed through (`crates/er-github/src/overview.rs`, `crates/er-github/src/commits.rs`).
 
 ## Choices that would surprise a reader

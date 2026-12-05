@@ -7,7 +7,7 @@
 //! unknown outcome; a line comment and one sent with none take a fresh id, so
 //! such a resend can post a second copy.
 
-use er_engine::git::{parse_diff, DiffFile};
+use er_core::diff::{parse_diff, DiffFile};
 use er_engine::github_post::PrPostTarget;
 use er_engine::github_post_session::NewGitHubComment;
 
@@ -131,7 +131,7 @@ pub(crate) fn submit_decision(
 pub fn review_write_message(error: WorkspaceError) -> String {
     match error {
         WorkspaceError::Github(gh) => {
-            let unprocessable = matches!(gh, er_engine::github::GhError::Unprocessable { .. });
+            let unprocessable = matches!(gh, er_github::GhError::Unprocessable { .. });
             with_review_hints(gh.to_string(), unprocessable)
         }
         other => other.to_string(),

@@ -7,10 +7,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
 use er_engine::ai::tab_ai::{assemble_tab_ai, TabAiLoad};
 use er_engine::ai::{self, tab_refresh};
 use er_engine::diff_load::{self, PrRefreshInputs};
-use er_engine::git::{CompactionConfig, DiffFile, DiffFileHeader};
 use er_engine::paths::ErRoot;
 use er_engine::preview_key::{capture_stamps, StampSource};
 use er_engine::session_store;
@@ -220,11 +220,10 @@ fn shows_last_commit(git: &dyn er_git::Git, tab: &ResolvedTab) -> bool {
 fn fetch_branch_base(git: &dyn er_git::Git, tab: &mut ResolvedTab) {
     let base = tab.base_branch.clone();
     let base_short = base.strip_prefix("origin/").unwrap_or(&base);
-    if er_engine::github::is_pinned_pr_base(base_short) {
+    if er_github::is_pinned_pr_base(base_short) {
         return;
     }
-    if let Ok(resolved) = er_engine::github::fetch_base_branch_ref(git, &tab.repo_root, base_short)
-    {
+    if let Ok(resolved) = er_github::fetch_base_branch_ref(git, &tab.repo_root, base_short) {
         tab.base_branch = resolved;
     }
 }
@@ -252,14 +251,14 @@ pub(crate) fn resolve_base(
         let short = base.strip_prefix("origin/").unwrap_or(base);
         return [format!("origin/{short}"), short.to_string()]
             .into_iter()
-            .find(|candidate| er_engine::github::ref_exists_locally(git, &tab.repo_root, candidate))
+            .find(|candidate| er_github::ref_exists_locally(git, &tab.repo_root, candidate))
             .ok_or_else(|| {
                 WorkspaceError::Failed(format!(
                     "No local ref for '{base}' — fetch the branch first"
                 ))
             });
     }
-    er_engine::github::ensure_base_ref_available(git, &tab.repo_root, base)
+    er_github::ensure_base_ref_available(git, &tab.repo_root, base)
         .map_err(|error| failed("resolve the base", error))
 }
 
@@ -862,7 +861,7 @@ fn expand_file(
             .iter()
             .find(|header| header.path == file.path)
             .ok_or_else(|| anyhow::anyhow!("{} is not in the diff", file.path))?;
-        let parsed = er_engine::git::parse_file_at_offset(raw, header);
+        let parsed = er_core::diff::parse_file_at_offset(raw, header);
         file.hunks = parsed.hunks;
         file.adds = parsed.adds;
         file.dels = parsed.dels;

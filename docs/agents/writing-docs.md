@@ -81,6 +81,18 @@ a title, one to three sentences of context/decision/why, and optional
 new. Most of ours are ten lines. A padded ADR is worse than a short one because
 it buries the reason.
 
+**Every ADR starts with a header block** directly under its title (ADR 0100):
+
+- One line, `_Area: <name>._`, where the name is one of `storage`, `git-github`,
+  `comments`, `findings`, `agents-jobs`, `service-state`, `desktop-protocol`,
+  `front-ends`, `tooling`. Pick the single area the ADR changes most.
+- Then status lines, only where the ADR is no longer fully in force:
+  `_Superseded by ADR NNNN._` and `_Supersedes ADRs …_` for a full replacement;
+  `_Amended by ADR NNNN: <what changed>._` on the older ADR and
+  `_Amends ADR NNNN._` on the later one when only part of a decision changed.
+  Write both ends. No status line means in force.
+- `docs/adr/README.md` is generated from these blocks; never edit it by hand.
+
 **The reason is the point.** If you cannot state why the decision was made, say
 so in the ADR rather than inventing a plausible-sounding rationale — an
 unsourced "why" is worse than a recorded gap, because it makes a bad decision
@@ -118,7 +130,11 @@ It runs as part of `just lint` and `just ci`, and verifies:
 - every file and symbol cited by an agent-facing doc still resolves;
 - every relative markdown link resolves;
 - every `ADR NNNN` reference names an ADR that exists;
-- every link in `docs/guide/`, the landing page and `README.md` goes somewhere.
+- every link in `docs/guide/`, the landing page and `README.md` goes somewhere;
+- `Amends` and `Amended-by` marks agree at both ends;
+- each ADR has exactly one known area;
+- every ADR citation in code resolves to an existing ADR;
+- `docs/adr/README.md` matches the ADR headers.
 
 Run it after editing any doc. It is the mechanical half of this guide — it
 catches a citation that was true when written and quietly stopped being true,

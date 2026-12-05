@@ -1,5 +1,9 @@
 # Three separate comment stores, private by default
 
+_Area: comments._
+
+_Amended by ADR 0053: a GitHub comment posts when created, so no local GitHub comment waits to be pushed._
+
 A review produces three kinds of annotation that look alike but have different audiences, so each lives in its own file: `questions.json` for things you want answered, `notes.json` for instructions to an agent, and `github-comments.json` for the shared, two-way-synced GitHub review threads. Questions and notes are private, and no push path can reach them: separate files make privacy a property of which file the data is in, so a private review note cannot reach a pull request even when someone later adds a new push path or forgets a filter. `ai/annotation_store.rs` is the only reader and writer of the three files; every other module goes through it. Promote-to-comment (`ai::promote::promote_to_github`, reached through the `promote_to_comment` command) is the single deliberate crossing from private to shared, and it is always an explicit act by the reviewer.
 
 ## Considered Options

@@ -1,5 +1,5 @@
 use super::file_kind::{classify_path, FileKind};
-use super::DiffFileHeader;
+use super::parse::DiffFileHeader;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

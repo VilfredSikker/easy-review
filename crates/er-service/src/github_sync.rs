@@ -4,9 +4,9 @@
 //! on the actor thread. A sync's sidecar write happens in `apply`, never in
 //! the effect, so the actor is the one writer of the pulled comments.
 
+use er_core::diff::parse_diff;
 use er_engine::ai;
 use er_engine::annotations::WrittenPayload;
-use er_engine::git::parse_diff;
 use er_engine::github_post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
 use er_engine::store_registry;
 use er_engine::sync::{

@@ -1,5 +1,7 @@
 # A desktop command names what the page painted
 
+_Area: desktop-protocol._
+
 The desktop page paints from resources it fetched, and the backend can move on before a click arrives: the active tab changes, the tab switches view bucket, the diff is filtered or re-parsed. A command therefore names the thing as the page saw it, in the backend's own terms, and the backend refuses or drops what no longer matches rather than applying it to whatever is current. ADR 0072 sets out the resources; ADR 0040 applies the same rule to PR card actions and the merge's head pin.
 
 ## Choices that would surprise a reader

@@ -3,8 +3,8 @@
 //! checkout ahead of its PR's head. Counting never fetches, so a commit not
 //! yet in the local object store leaves its count unknown.
 
-use er_engine::git::Git;
 use er_engine::tab_identity::{DiffMode, ResolvedTab};
+use er_git::Git;
 
 /// What origin reported last, as the desktop's probes post it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub(crate) fn measure(
         .as_deref()
         .filter(|_| !remote && tab.pr_number.is_none() && tab.mode == DiffMode::Branch)
         .and_then(|latest| {
-            let used = er_engine::github::rev_parse_oid(git, &tab.repo_root, &tab.base_branch)?;
+            let used = er_github::rev_parse_oid(git, &tab.repo_root, &tab.base_branch)?;
             (!latest.is_empty() && used != latest).then(|| BaseBehind {
                 commits_behind: count(git, &tab.repo_root, &used, latest),
                 built_from_oid: used,
@@ -72,7 +72,7 @@ pub(crate) fn measure(
             } else {
                 git.diff_shortstat(root, false).0
             };
-            let ahead = er_engine::github::rev_parse_oid(git, root, "HEAD")
+            let ahead = er_github::rev_parse_oid(git, root, "HEAD")
                 .and_then(|head| count(git, root, pr_head, &head));
             Some(Divergence {
                 pr_head_oid: pr_head.to_string(),

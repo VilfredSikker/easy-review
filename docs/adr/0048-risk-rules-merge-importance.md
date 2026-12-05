@@ -1,6 +1,10 @@
 # Importance and risk are one declared rule system
 
+_Area: findings._
+
 _Amends ADR 0036._
+
+_Amended by ADR 0064: the merge-into-config step is superseded; its rule system, its precedence within a table and its per-repo keying stand._
 
 A reviewer had two rankings that answered the same question — what to read
 closely — in two vocabularies: declared importance (`foundational`, `normal`,

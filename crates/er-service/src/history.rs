@@ -4,10 +4,11 @@
 
 use std::sync::Arc;
 
+use er_core::diff::parse_diff_headers;
 use er_engine::diff_load::{self, ParsedDiff};
-use er_engine::git::{self, CommitInfo};
 use er_engine::history::{self, HistorySource};
 use er_engine::tab_identity::{DiffMode, ResolvedTab};
+use er_git::{CommitInfo, Git};
 
 use crate::actor::WorkspaceDeps;
 use crate::content::HistorySection;
@@ -66,7 +67,7 @@ pub(crate) struct OwnDiff {
 /// the merge changeset; Hidden lists nothing, since the desktop shows no
 /// watched files.
 pub(crate) fn load(
-    git: &dyn git::Git,
+    git: &dyn Git,
     tab: &ResolvedTab,
     input: &HistoryInput,
     pr_commits: &[CommitInfo],
@@ -97,7 +98,7 @@ pub(crate) fn load(
     };
     OwnDiff {
         parsed: ParsedDiff {
-            headers: git::parse_diff_headers(&raw),
+            headers: parse_diff_headers(&raw),
             files,
             lazy: false,
         },
@@ -109,7 +110,7 @@ pub(crate) fn load(
 }
 
 fn section(
-    git: &dyn git::Git,
+    git: &dyn Git,
     tab: &ResolvedTab,
     input: &HistoryInput,
     pr_commits: &[CommitInfo],
@@ -156,7 +157,7 @@ pub(crate) fn more(
 }
 
 pub(crate) fn scroller(
-    git: &dyn git::Git,
+    git: &dyn Git,
     tab: &ResolvedTab,
     held: Option<&HistorySection>,
     pr_commits: &[CommitInfo],

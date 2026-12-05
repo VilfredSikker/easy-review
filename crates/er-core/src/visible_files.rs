@@ -4,10 +4,11 @@
 
 use std::collections::HashMap;
 
-use crate::ai::ErReview;
-use crate::config::{FileKindRepoConfig, RiskRules};
+use crate::diff::DiffFile;
+use crate::file_kinds::FileKindRepoConfig;
 use crate::filter::{apply_filter_with_kinds, FilterRule};
-use crate::git::DiffFile;
+use crate::review::ErReview;
+use crate::risk_rules::RiskRules;
 
 pub struct FileListView<'a> {
     pub rules: &'a [FilterRule],
@@ -73,7 +74,7 @@ pub fn filtered_reviewed_count<'f>(
 mod tests {
     use super::*;
     use crate::filter::parse_filter_expr;
-    use crate::git::FileStatus;
+    use crate::status::FileStatus;
 
     fn file(path: &str) -> DiffFile {
         DiffFile {

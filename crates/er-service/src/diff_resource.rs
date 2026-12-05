@@ -4,14 +4,17 @@
 
 use std::time::SystemTime;
 
-use er_engine::config::{ErConfig, FileKindRepoConfig, RiskRuleSource, RiskRules};
+use er_core::diff::{DiffFile, FileKind, ProdDiffStats};
+use er_core::file_kinds::FileKindRepoConfig;
+use er_core::filter::{parse_filter_expr, FILTER_PRESETS};
+use er_core::risk_rules::{RiskRuleSource, RiskRules};
+use er_core::visible_files::{visible_files, FileListView};
+use er_engine::config::ErConfig;
 use er_engine::file_rows::{active_finding_count, mode_str, severity_str, status_str};
-use er_engine::filter::{parse_filter_expr, FILTER_PRESETS};
-use er_engine::git::{DiffFile, FileKind, FileStatus, ProdDiffStats};
 use er_engine::history::ScrollerCommit;
 use er_engine::preview_key;
 use er_engine::tab_identity::DiffMode;
-use er_engine::visible_files::{visible_files, FileListView};
+use er_git::FileStatus;
 use er_protocol as wire;
 
 use crate::content::TabContent;
@@ -108,7 +111,7 @@ pub fn diff_resource(content: &TabContent, inputs: &DiffInputs<'_>) -> wire::Tab
         overview.map_or("", |o| o.head_branch.as_str()),
     ]);
     // A base pinned under `refs/er/` is a deleted branch's commit, no name to show.
-    let tab_base = if er_engine::github::is_pinned_pr_base(&tab.base_branch) {
+    let tab_base = if er_github::is_pinned_pr_base(&tab.base_branch) {
         ""
     } else {
         tab.base_branch.as_str()
@@ -290,7 +293,7 @@ fn first_non_empty<const N: usize>(values: [&str; N]) -> String {
         .to_string()
 }
 
-fn kind_stat(stats: &er_engine::git::DiffKindStats) -> wire::ScopeStat {
+fn kind_stat(stats: &er_core::diff::DiffKindStats) -> wire::ScopeStat {
     wire::ScopeStat {
         files: count(stats.files),
         additions: count(stats.additions),

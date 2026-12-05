@@ -14,7 +14,8 @@ use er_agent::agent_slots::{self, Workload};
 use er_agent::decode::OutputProtocol;
 use er_agent::job::{JobKind, JobOutput, JobProgress, JobSpec, OutputContract, RetryPolicy};
 use er_agent::provider::ProviderSpec;
-use er_engine::arena::{ArenaPaths, ArenaScope, ArenaStartParams, ReviewerRef, RunStatus};
+use er_core::arena::model::{ArenaScope, ReviewerRef, RunStatus};
+use er_engine::arena::{ArenaPaths, ArenaStartParams};
 use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
 use er_engine::jobs::{JobId, JobLimits, JobSink, JobSubmission, JobTicket};
 use er_engine::ports::Ports;
@@ -327,7 +328,7 @@ fn a_workspace_load_spawns_nothing() {
     er_engine::storage::with_process_test_storage_root(dir.path(), || {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/arena/run-fixture-001/run.json");
-        let mut run: er_engine::arena::ArenaRun =
+        let mut run: er_core::arena::model::ArenaRun =
             serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
         run.status = RunStatus::Running { round: 1 };
         let paths = ArenaPaths::for_run(&bucket_path, &run.id);

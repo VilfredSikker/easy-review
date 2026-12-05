@@ -1,7 +1,7 @@
 use super::*;
 
-fn overview(title: &str) -> er_engine::github::PrOverviewData {
-    er_engine::github::PrOverviewData {
+fn overview(title: &str) -> er_github::PrOverviewData {
+    er_github::PrOverviewData {
         number: 7,
         title: title.to_string(),
         body: String::new(),

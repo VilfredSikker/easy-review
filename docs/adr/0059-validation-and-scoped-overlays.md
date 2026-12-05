@@ -1,5 +1,9 @@
 # Validation and scoped re-reviews are their own artifacts
 
+_Area: findings._
+
+_Amends ADR 0047._
+
 ## Context
 
 A scoped re-review re-checks a subset of files and must not speak for the rest

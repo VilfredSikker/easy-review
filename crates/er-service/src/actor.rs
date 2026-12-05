@@ -380,7 +380,7 @@ fn mode_input(content: &TabContent, mode: DiffMode, pr_number: Option<u64>) -> L
 /// showing: both name the same workspace key.
 ///
 /// A command for another workspace is a stale view: the user switched tabs
-/// between the paint and the write (ADR 0017). An actor with no opened target
+/// between the paint and the write (ADR 0081). An actor with no opened target
 /// accepts any tab, since annotations do not require the workspace view.
 fn context_matches(state: &WorkspaceState, context: &TabContext) -> bool {
     let view = state.view();

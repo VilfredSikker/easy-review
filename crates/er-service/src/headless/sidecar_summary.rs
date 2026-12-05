@@ -1,6 +1,5 @@
-use er_engine::ai::{
-    load_tour_sidecar, load_triage_review, ErReview, ErTour, RiskLevel, TriageReview,
-};
+use er_core::review::{ErReview, RiskLevel};
+use er_engine::ai::{load_tour_sidecar, load_triage_review, ErTour, TriageReview};
 use er_engine::github::owner_repo_storage_slug;
 use er_engine::sidecar_upload::SidecarKind;
 use er_engine::storage::{pr_bucket_dir, storage_root};
@@ -341,7 +340,7 @@ mod tests {
             let mut files = HashMap::new();
             files.insert(
                 "src/a.rs".into(),
-                er_engine::ai::ErFileReview {
+                er_core::review::ErFileReview {
                     risk: RiskLevel::High,
                     risk_reason: "".into(),
                     summary: "".into(),

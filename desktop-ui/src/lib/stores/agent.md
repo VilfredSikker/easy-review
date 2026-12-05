@@ -11,7 +11,7 @@
 
 ## Pending writes
 
-- An add or a reply paints a pending row under the id it sends as `clientId`, so the confirming row lands on the same id and is not drawn twice (`withPending`). This is ADR 0017's `client_id` rule, which ADR 0072 keeps.
+- An add or a reply paints a pending row under the id it sends as `clientId`, so the confirming row lands on the same id and is not drawn twice (`withPending`). This is ADR 0072's `client_id` rule.
 - A promote sends no `clientId`: it hides the question and paints the note under a local id, and that paint goes by the rule below like any other.
 - The paint is dropped once every version the `Ack` names is held (`whenAt`), or when the send fails. A refused write takes its paint back with no rollback code; dropping it any earlier flashes the row out until the refetch lands.
 - A reviewed checkmark is pending the same way, until its `Ack`'s versions are held.

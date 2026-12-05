@@ -1,6 +1,10 @@
 # GitHub access shells out to the `gh` CLI
 
-Every GitHub operation — resolving a PR URL, checking out a PR branch, pulling review comments, pushing local comments back, replying, deleting — spawns `gh` from `crates/er-engine/src/github.rs`. The engine has no HTTP client and no GitHub token, in config or in code. Reusing the authentication the user already configured with `gh auth login` deletes a whole subsystem: nothing to store, scope, refresh, or leak, and no re-auth UI to build. `gh` stays optional for the tool as a whole; PR features are the only thing that needs it, and they fail with an explicit "run `gh auth login`" rather than a 401.
+_Area: git-github._
+
+_Amended by ADR 0053: a GitHub comment is not a local artifact waiting to be sent._
+
+Every GitHub operation — resolving a PR URL, checking out a PR branch, pulling review comments, pushing local comments back, replying, deleting — spawns `gh` from `crates/er-github/src/runner.rs`. The engine has no HTTP client and no GitHub token, in config or in code. Reusing the authentication the user already configured with `gh auth login` deletes a whole subsystem: nothing to store, scope, refresh, or leak, and no re-auth UI to build. `gh` stays optional for the tool as a whole; PR features are the only thing that needs it, and they fail with an explicit "run `gh auth login`" rather than a 401.
 
 ## Considered Options
 

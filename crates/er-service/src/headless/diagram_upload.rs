@@ -12,12 +12,13 @@
 //! authors the diagram JSON; [`upload_diagram`] validates and stores it.
 
 use anyhow::{bail, Context, Result};
+use er_core::hash::compute_diff_hash;
 use er_engine::ai::diagrams::{
     diagram_output_file, diagram_sidecar_path, is_safe_diagram_id, is_valid_diagram_kind,
     persist_diagram_json, DIAGRAM_KIND_CUSTOM,
 };
 use er_engine::ai::prompts::build_diagram_prompt_mcp;
-use er_engine::ai::{compute_diff_hash, load_diagrams, prepared_diff::diff_tmp_hash, ErDiagram};
+use er_engine::ai::{load_diagrams, prepared_diff::diff_tmp_hash, ErDiagram};
 use er_engine::github::owner_repo_storage_slug;
 use er_engine::ports::Ports;
 use er_engine::sidecar_upload::prepare_pr_diff_tmp;

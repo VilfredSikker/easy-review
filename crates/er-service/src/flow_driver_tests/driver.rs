@@ -1,11 +1,11 @@
 use std::path::Path;
 use std::time::Duration;
 
+use er_core::arena::model::{ArenaScope, RunStatus};
 use er_engine::ai::review_flow::{FlowDepth, FlowState, FlowTaskStatus};
 use er_engine::ai::review_md::ReviewMdSource;
 use er_engine::ai::workflow_record::{self, WorkflowOutcome};
 use er_engine::ai::{StageKind, StageRecord, StageStatus, WorkflowKind, WorkflowRecord};
-use er_engine::arena::{ArenaScope, RunStatus};
 use er_engine::config::{
     AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
 };
@@ -238,7 +238,7 @@ fn successful_finder_output_replaces_same_hash_archived_output_only_after_valida
             None,
         )
         .unwrap();
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&dirs.bucket),
             serde_json::json!({"version":1,"diff_hash":hash,"files":{"old.rs":{"risk":"low"}}}),
         );
@@ -359,7 +359,7 @@ fn partial_finder_failure_ignores_unplanned_same_hash_expert_output() {
     flow_in(dir.path(), &config, |harness, dirs| {
         harness.start("branch").unwrap();
         let hash = harness.flow(&dirs.bucket).diff_hash.clone();
-        er_engine::test_support::write_sidecar_json_slot::<er_engine::ai::experts::ExpertReview>(
+        er_engine::test_support::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
             Path::new(&dirs.bucket),
             er_store::ExpertId::new("architecture").unwrap(),
             serde_json::json!({"version":1,"expert_id":"architecture","diff_hash":hash,"files":{}}),
@@ -586,7 +586,7 @@ fn provider_admission_fails_before_preparing_or_leasing_bucket() {
 fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
     let hash = er_engine::ai::prepared_diff::ensure_review_inputs_from_config(
         bucket,
-        &er_engine::git::filter_raw_diff_exclude_globs(RAW, &[]),
+        &er_core::diff::filter_raw_diff_exclude_globs(RAW, &[]),
         "repo",
         None,
     )
@@ -715,7 +715,7 @@ fn a_run_interrupted_during_verification_reruns_only_that_stage() {
             .unwrap()
             .diff_hash;
         // The kept finder's output, which verification reads.
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&dirs.bucket),
             serde_json::json!({
                 "version": 1,
@@ -777,7 +777,7 @@ fn a_run_interrupted_during_verification_reruns_only_that_stage() {
 
 #[test]
 fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
-    let finding_id = er_engine::ai::finding_key("src/lib.rs", Some(1), "unchecked input");
+    let finding_id = er_core::identity::finding_key("src/lib.rs", Some(1), "unchecked input");
     let _arena = FakeArena::install(&serde_json::json!({
         "verdicts": [{
             "finding_id": finding_id,
@@ -803,7 +803,7 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
     );
     let config = with_script(script);
     flow_in(dir.path(), &config, |harness, dirs| {
-        let hash = er_engine::ai::compute_diff_hash(RAW);
+        let hash = er_core::hash::compute_diff_hash(RAW);
         let before_calls = er_engine::arena::fake_arena_call_count();
 
         harness.start("branch").unwrap();
@@ -841,11 +841,14 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
             run.config.reviewers[0].agent_kind.as_deref(),
             Some("general")
         );
-        assert_eq!(run.findings[0].verdict, er_engine::arena::Verdict::Kept);
+        assert_eq!(
+            run.findings[0].verdict,
+            er_core::arena::model::Verdict::Kept
+        );
         assert_eq!(flow.successful_finder_providers, ["fake"]);
         assert_eq!(flow.successful_arbiter_provider.as_deref(), Some("fake"));
         assert_eq!(flow.providers_used, ["fake"]);
-        let arbiter: er_engine::ai::ArbiterReview =
+        let arbiter: er_core::arbiter::ArbiterReview =
             serde_json::from_slice(&std::fs::read(bucket.join("arbiter.json")).unwrap()).unwrap();
         assert_eq!(
             arbiter.diff_hash, hash,
@@ -860,10 +863,10 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
         // producer's omitted default fields, so parse both sides and compare
         // their canonical form: the findings and hash must survive the
         // verifier untouched.
-        let before: er_engine::ai::ErReview =
+        let before: er_core::review::ErReview =
             serde_json::from_slice(&std::fs::read(bucket.join("review.before-arbiter")).unwrap())
                 .unwrap();
-        let stored = er_store::envelope::parse::<er_engine::ai::ErReview>(
+        let stored = er_store::envelope::parse::<er_core::review::ErReview>(
             serde_json::from_slice(&std::fs::read(bucket.join("review.json")).unwrap()).unwrap(),
         );
         let after = match stored {

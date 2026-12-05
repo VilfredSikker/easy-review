@@ -1,5 +1,7 @@
 # The store format
 
+_Area: storage._
+
 The first `er-store` shape is fixed for 1.0.0: the envelope and the version
 rule. Later PRs add kinds; the wrapper and the version rules stay stable until
 2.0.

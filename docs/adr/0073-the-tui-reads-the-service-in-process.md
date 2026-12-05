@@ -1,5 +1,7 @@
 # The TUI reads the service in-process
 
+_Area: front-ends._
+
 ## Context
 
 Phase 5b moved the TUI off the App and onto the Workspace actors (ADR 0067).

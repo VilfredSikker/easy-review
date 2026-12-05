@@ -68,7 +68,7 @@ fn a_count_back_at_the_default_leaves_the_map() -> anyhow::Result<()> {
         load(&handle, key, repo)?;
         set(&handle, key, 20)?;
         assert_eq!(a_lines(&handle, key)?.1, Some(20));
-        set(&handle, key, er_engine::git::DEFAULT_CONTEXT_LINES)?;
+        set(&handle, key, er_core::diff::DEFAULT_CONTEXT_LINES)?;
         let content = content_of(&handle.view(), key)?;
         assert!(
             content.diff.context.is_empty(),
@@ -91,7 +91,7 @@ fn a_count_is_refused_for_a_remote_tab_and_in_history() {
     let remote: fn(&mut ResolvedTab) = |tab| tab.remote_repo = Some("o/r".to_string());
     for (name, edit) in [("History", history), ("a remote tab", remote)] {
         let mut loaded = loaded_tab("/repo");
-        loaded.diff.files = er_engine::git::parse_diff(RAW);
+        loaded.diff.files = er_core::diff::parse_diff(RAW);
         edit(&mut loaded.tab);
         let content = crate::TabContent::from_loaded(TabKey::next(), *loaded, 1);
         let fetched = crate::effect::refetch_context(&deps, &content, "src/a.rs", 20);

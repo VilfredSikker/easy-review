@@ -1,12 +1,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use er_agent::agent_run::AgentRunHandle;
+use er_core::arena::model::RunStatus;
 use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
 use er_engine::agent_prompt::AgentPromptRun;
 use er_engine::ai::review_flow::ReviewFlow;
-use er_engine::arena::RunStatus;
 use er_engine::config::ErConfig;
-use er_engine::jobs::AgentRunHandle;
 use er_engine::ports::Ports;
 use er_engine::task_target::BackgroundTaskTarget;
 

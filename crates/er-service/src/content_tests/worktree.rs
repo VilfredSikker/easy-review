@@ -83,7 +83,7 @@ fn paths(handle: &WorkspaceHandle, key: TabKey) -> Vec<String> {
 }
 
 fn unmerged(content: &crate::TabContent) -> bool {
-    let unmerged = er_engine::git::FileStatus::Unmerged;
+    let unmerged = er_git::FileStatus::Unmerged;
     content
         .diff
         .files
