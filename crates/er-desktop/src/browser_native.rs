@@ -1,9 +1,7 @@
 use er_protocol::{ErError, ErErrorKind};
 use tauri::AppHandle;
-#[cfg(target_os = "macos")]
 use tauri::Manager;
 
-#[cfg(target_os = "macos")]
 const FIXTURE_LABEL: &str = "parking-proof";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +41,6 @@ fn error(kind: ErErrorKind, message: impl std::fmt::Display) -> ErError {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
 fn fixture_url(value: &str) -> Result<tauri::Url, String> {
     let url = tauri::Url::parse(value).map_err(|e| e.to_string())?;
     if url.scheme() != "http"
@@ -57,13 +54,6 @@ fn fixture_url(value: &str) -> Result<tauri::Url, String> {
     Ok(url)
 }
 
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(
-        clippy::unused_async,
-        reason = "macOS awaits main-thread completion; unsupported platforms retain the async command boundary"
-    )
-)]
 #[tauri::command]
 pub async fn browser_probe_park(
     app: AppHandle,
@@ -83,38 +73,30 @@ pub async fn browser_probe_park(
     let variant: Variant = variant
         .parse()
         .map_err(|e| error(ErErrorKind::Invalid, e))?;
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, tab_idx, variant, park, fixture_url, close);
-        Err(error(ErErrorKind::Unsupported, "unsupported"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let url = fixture_url
-            .as_deref()
-            .map(self::fixture_url)
-            .transpose()
-            .map_err(|e| error(ErErrorKind::Invalid, e))?;
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let app_on_main = app.clone();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(prepare(&app_on_main, tab_idx, url, close.unwrap_or(false)));
-        })
-        .map_err(|e| error(ErErrorKind::Internal, e))?;
-        let Some(view) = rx.await.map_err(|e| error(ErErrorKind::Internal, e))?? else {
-            return Ok(Observation {
-                label: FIXTURE_LABEL.into(),
-                native_identity: String::new(),
-                parked: false,
-                hidden: true,
-                attached: false,
-            });
-        };
-        if park {
-            self::park(&view, variant).await
-        } else {
-            unpark(&view, variant).await
-        }
+    let url = fixture_url
+        .as_deref()
+        .map(self::fixture_url)
+        .transpose()
+        .map_err(|e| error(ErErrorKind::Invalid, e))?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let app_on_main = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(prepare(&app_on_main, tab_idx, url, close.unwrap_or(false)));
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))?;
+    let Some(view) = rx.await.map_err(|e| error(ErErrorKind::Internal, e))?? else {
+        return Ok(Observation {
+            label: FIXTURE_LABEL.into(),
+            native_identity: String::new(),
+            parked: false,
+            hidden: true,
+            attached: false,
+        });
+    };
+    if park {
+        self::park(&view, variant).await
+    } else {
+        unpark(&view, variant).await
     }
 }
 
@@ -126,43 +108,27 @@ pub async fn unpark(view: &tauri::Webview, variant: Variant) -> Result<Observati
     change(view, variant, false).await
 }
 
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(
-        clippy::unused_async,
-        reason = "macOS awaits native callback completion; unsupported platforms retain the same async adapter API"
-    )
-)]
 async fn change(
     view: &tauri::Webview,
     variant: Variant,
     park: bool,
 ) -> Result<Observation, ErError> {
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (view, variant, park);
-        Err(error(ErErrorKind::Unsupported, "unsupported"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let label = view.label().to_string();
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        view.with_webview(move |platform| {
-            let _ = tx.send(mac::apply(platform, &label, variant, park));
-        })
-        .map_err(|e| error(ErErrorKind::Internal, e))?;
-        rx.await
-            .map_err(|e| {
-                error(
-                    ErErrorKind::Internal,
-                    format!("native callback did not complete: {e}"),
-                )
-            })?
-            .map_err(|e| error(ErErrorKind::Internal, e))
-    }
+    let label = view.label().to_string();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    view.with_webview(move |platform| {
+        let _ = tx.send(mac::apply(platform, &label, variant, park));
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))?;
+    rx.await
+        .map_err(|e| {
+            error(
+                ErErrorKind::Internal,
+                format!("native callback did not complete: {e}"),
+            )
+        })?
+        .map_err(|e| error(ErErrorKind::Internal, e))
 }
 
-#[cfg(target_os = "macos")]
 fn prepare(
     app: &AppHandle,
     tab_idx: usize,
@@ -206,12 +172,10 @@ fn prepare(
         .map_err(|e| error(ErErrorKind::Internal, e))
 }
 
-#[cfg(target_os = "macos")]
 pub fn clear() {
     mac::clear();
 }
 
-#[cfg(target_os = "macos")]
 mod mac {
     use std::cell::RefCell;
 
@@ -413,6 +377,8 @@ mod tests {
             "http://localhost:5174/",
             "http://evil.test:3000/",
             "http://user@localhost:5173/",
+            "http://:secret@localhost:5173/",
+            "http://localhost/",
         ] {
             assert!(fixture_url(url).is_err(), "{url}");
         }

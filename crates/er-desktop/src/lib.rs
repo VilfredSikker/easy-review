@@ -8,7 +8,7 @@ pub mod app_owner {
     }
 }
 pub mod arena_service;
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, target_os = "macos"))]
 pub mod browser_native;
 pub mod browser_proxy;
 pub mod browser_webview;

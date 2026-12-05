@@ -58,18 +58,19 @@ S1. Parked child gets no clicks or keys; the shell underneath does.
 
 S2. A real modal and a nested modal receive input while parked.
 1. Prepare. Run `await probe('VARIANT', true)`.
-2. Open Settings in the shell, then open any modal inside it. Click, type and press Escape in each.
-3. Close all modals. Run `await probe('VARIANT', false)`.
-4. Pass: each modal took every click, key and Escape, and the child received none.
+2. Single modal: press Cmd+K (Ctrl+K off macOS) to open the command palette, a `ModalShell` modal. Type a few characters, move the selection with the arrow keys, click a row, then press Escape.
+3. Nested modal: press Cmd+K, type `arena`, press Enter on "Open AI review arena". The Arena Launcher opens. Click the "Selected" scope button: the launcher stays open and the file picker (`AiReviewFilesModal`) opens on top. Click a file row, press Escape to close the picker, then press Escape or click the close button to close the launcher.
+4. Run `await probe('VARIANT', false)`.
+5. Pass: in both cases each modal took every click, key and Escape, and the child received none.
 
 S3. Unpark keeps the document.
 1. Prepare. Run `await probe('VARIANT', true)`, wait 10 seconds, then `await probe('VARIANT', false)`.
-2. Compare `#doc-id`, Text and Notes values, scroll position against the notes from Prepare.
-3. Click Back in the child's history (or run `history.back()` in the child devtools). Pass: `#doc-id`, text and scroll are unchanged after unpark, and Back goes to `landing.html`.
+2. Compare `#doc-id`, Text and Notes values, scroll position against the notes from Prepare. Do this before step 3: going Back loads `landing.html`, which generates a new `#doc-id`.
+3. Click Back in the child's history (or run `history.back()` in the child devtools). Pass: `#doc-id`, text and scroll were unchanged after unpark (step 2), and Back goes to `landing.html`.
 
 S4. 50 quick cycles.
 1. Prepare. Paste `for (let i = 0; i < 50; i++) { await probe('VARIANT', true); await probe('VARIANT', false); }`.
-2. Pass: no crash, `nativeIdentity` unchanged, no error, the main window keeps focus where you left it, and the child still takes clicks and typing. Then repeat S3 steps 2 and 3.
+2. Pass: no crash, `nativeIdentity` unchanged, no error, the main window keeps focus where you left it, and the child still takes clicks and typing. Then repeat S3 steps 2 and 3, in that order.
 
 S5. The page's native dialog.
 1. Run `await closeChild()`. Run `fixtureUrl = 'http://localhost:5173/dialog.html'` and run `await probe('HideOnly', false)`.
