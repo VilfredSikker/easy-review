@@ -22,6 +22,7 @@ pub mod relocate;
 pub mod review;
 pub mod risk_rules;
 pub mod scoped;
+pub mod session;
 pub mod slot;
 pub mod slug;
 pub mod status;
