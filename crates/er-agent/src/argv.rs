@@ -1,3 +1,6 @@
+use er_core::config::AiProviderConfig;
+use std::collections::HashSet;
+
 /// Known agent CLI families. Controls arg injection, effort flags, and storage access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CliFamily {
@@ -478,6 +481,65 @@ pub fn inject_provider_effort(
         CliFamily::OpenCode => inject_opencode_effort(args, effort),
         _ => {}
     }
+}
+
+pub trait ProviderFamily {
+    fn cli_family(&self) -> CliFamily;
+    fn uses_stream_json_log(&self) -> bool;
+}
+
+impl ProviderFamily for AiProviderConfig {
+    fn cli_family(&self) -> CliFamily {
+        self.family
+            .as_deref()
+            .and_then(CliFamily::from_id)
+            .unwrap_or_else(|| CliFamily::detect(&self.command))
+    }
+
+    fn uses_stream_json_log(&self) -> bool {
+        matches!(self.cli_family(), CliFamily::Claude | CliFamily::Cursor)
+    }
+}
+
+pub fn validate_provider_config(id: &str, p: &AiProviderConfig) -> Result<Vec<String>, String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err("Provider id must not be empty".into());
+    }
+    if id.chars().any(char::is_whitespace) {
+        return Err(format!("Provider id '{id}' must not contain whitespace"));
+    }
+    if p.command.trim().is_empty() {
+        return Err("Provider command must not be empty".into());
+    }
+    if let Some(family) = p.family.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if CliFamily::from_id(family).is_none() {
+            return Err(format!(
+                "Unknown family '{family}' (expected one of: {})",
+                KNOWN_FAMILY_IDS.join(", ")
+            ));
+        }
+    }
+    if !p.models_command.is_empty() && p.models_command[0].trim().is_empty() {
+        return Err("models_command first element must not be empty".into());
+    }
+    let mut seen = HashSet::new();
+    for model in &p.models {
+        if model.id.trim().is_empty() {
+            return Err("Model id must not be empty".into());
+        }
+        if !seen.insert(model.id.clone()) {
+            return Err(format!("Duplicate model id '{}'", model.id));
+        }
+    }
+    let mut warnings = Vec::new();
+    if !p.args.iter().any(|a| a.contains("{prompt}")) {
+        warnings.push(
+            "args do not contain {prompt} — the prompt will be appended as a trailing argument"
+                .into(),
+        );
+    }
+    Ok(warnings)
 }
 
 #[cfg(test)]

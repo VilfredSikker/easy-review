@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use er_core::arena::model::{ArenaRunKind, ArenaRunSummary, ArenaScope, ReviewerRef, RunStatus};
+use er_core::workflow::WorkflowHolder;
 use er_engine::ai::workflow_record::ArenaWorkflow;
-use er_engine::ai::WorkflowHolder;
 use er_engine::arena::{
     self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,
     ArenaRunInputs, ArenaRunSnapshot, SeededStartParams,

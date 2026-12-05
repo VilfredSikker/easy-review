@@ -621,7 +621,7 @@
   },
   "crates/er-engine/src/ai/accepted_findings.rs": {
     "comment": {
-      "count": 14
+      "count": 12
     }
   },
   "crates/er-engine/src/ai/annotation_cleanup.rs": {
@@ -656,7 +656,7 @@
   },
   "crates/er-engine/src/ai/diagrams.rs": {
     "comment": {
-      "count": 56
+      "count": 47
     }
   },
   "crates/er-engine/src/ai/experts.rs": {
@@ -696,7 +696,7 @@
   },
   "crates/er-engine/src/ai/panel_run.rs": {
     "comment": {
-      "count": 26
+      "count": 13
     }
   },
   "crates/er-engine/src/ai/prepared_diff.rs": {
@@ -726,7 +726,7 @@
   },
   "crates/er-engine/src/ai/review.rs": {
     "comment": {
-      "count": 337
+      "count": 291
     }
   },
   "crates/er-engine/src/ai/review_cleanup.rs": {
@@ -746,7 +746,7 @@
   },
   "crates/er-engine/src/ai/scoped_overlay.rs": {
     "comment": {
-      "count": 90
+      "count": 87
     }
   },
   "crates/er-engine/src/ai/tab_ai.rs": {
@@ -761,7 +761,7 @@
   },
   "crates/er-engine/src/ai/triage.rs": {
     "comment": {
-      "count": 29
+      "count": 8
     }
   },
   "crates/er-engine/src/ai/ui_annotations.rs": {
@@ -771,7 +771,7 @@
   },
   "crates/er-engine/src/ai/workflow_record.rs": {
     "comment": {
-      "count": 71
+      "count": 29
     }
   },
   "crates/er-engine/src/annotations.rs": {
@@ -866,12 +866,7 @@
   },
   "crates/er-engine/src/config/file_kinds.rs": {
     "comment": {
-      "count": 17
-    }
-  },
-  "crates/er-engine/src/config/flow_models.rs": {
-    "comment": {
-      "count": 2
+      "count": 16
     }
   },
   "crates/er-engine/src/config/hub_edits.rs": {
@@ -881,12 +876,12 @@
   },
   "crates/er-engine/src/config/inbox.rs": {
     "comment": {
-      "count": 11
+      "count": 2
     }
   },
   "crates/er-engine/src/config/mod.rs": {
     "comment": {
-      "count": 298
+      "count": 153
     }
   },
   "crates/er-engine/src/config/provider_view.rs": {
@@ -896,7 +891,7 @@
   },
   "crates/er-engine/src/config/risk_rules.rs": {
     "comment": {
-      "count": 80
+      "count": 65
     }
   },
   "crates/er-engine/src/config/risk_settings.rs": {
