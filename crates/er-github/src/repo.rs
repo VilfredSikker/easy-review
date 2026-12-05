@@ -106,7 +106,7 @@ const PR_TEMPLATE_PATHS: [&str; 5] = [
 const PR_TEMPLATE_MAX_BYTES: usize = 32 * 1024;
 
 fn pr_template_key(owner: &str, repo: &str, git_ref: &str) -> String {
-    format!("{owner}/{repo}#{git_ref}").to_ascii_lowercase()
+    format!("{owner}/{repo}#").to_ascii_lowercase() + git_ref
 }
 
 impl CliGitHub {
