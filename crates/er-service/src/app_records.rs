@@ -7,7 +7,6 @@ pub mod app_owner;
 pub mod auto_triage;
 pub mod gh_status_cache;
 pub mod inbox;
-pub mod kinds;
 pub mod meta_refresh;
 pub mod pr_cache;
 pub mod projects;
