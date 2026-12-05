@@ -19,7 +19,6 @@ pub fn reviewed_version(content: &TabContent) -> u64 {
         .max(content.mode_revision)
 }
 
-/// `content`'s marks among its diff's files, counted on the server.
 pub fn reviewed_resource(content: &TabContent) -> wire::TabReviewed {
     let marks = &content.reviewed.marks;
     let mut paths: Vec<String> = content
@@ -38,7 +37,6 @@ pub fn reviewed_resource(content: &TabContent) -> wire::TabReviewed {
     }
 }
 
-/// The view `content` shows, as a page paints it.
 pub fn content_view(content: &TabContent) -> wire::PaintedView {
     let tab = &content.tab;
     wire::PaintedView {

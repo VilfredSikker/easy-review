@@ -17,12 +17,9 @@ use er_engine::TabKey;
 
 use crate::content::{self, ContentPatch, PatchRefused, TabContent};
 
-/// One PR the workspace has open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceTarget {
-    /// The local project root, empty when the caller had no local project.
     pub repo_root: String,
-    /// `owner/repo`, empty when the caller could not resolve a remote.
     pub remote: String,
     pub pr_number: Option<u64>,
     /// The head branch, when the caller knew it. The open commands do not.
@@ -35,25 +32,20 @@ pub struct WorkspaceTarget {
 }
 
 impl WorkspaceTarget {
-    /// The actor this target was opened on.
     pub fn workspace_key(&self) -> String {
         er_engine::tab_identity::workspace_key(Some(&self.repo_root), &self.remote)
     }
 }
 
-/// The whole read side of one workspace, published per revision.
 #[derive(Clone, Default)]
 pub struct WorkspaceView {
     pub revision: u64,
     pub targets: Vec<WorkspaceTarget>,
-    /// Index into `targets` of the target the user last opened.
     pub active: Option<usize>,
-    /// The last effect failure, cleared by the next successful open.
     pub last_error: Option<String>,
     /// The arena runs this actor started, by run id order. Run records stay
     /// on disk; this section carries what only the live run knows.
     pub arena_runs: Vec<LiveArenaRun>,
-    /// The review flows this actor runs or recovered, by bucket.
     pub review_flows: Vec<LiveReviewFlow>,
     /// Each loaded tab's content, by the key its caller gave. A publish
     /// copies these pointers; the sections behind them are shared.
@@ -63,7 +55,6 @@ pub struct WorkspaceView {
     pub load_errors: BTreeMap<TabKey, LoadError>,
 }
 
-/// A failed first load, at the revision that recorded it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadError {
     pub revision: u64,
@@ -116,7 +107,6 @@ impl fmt::Debug for WorkspaceView {
 }
 
 impl WorkspaceView {
-    /// The content loaded under `key`.
     pub fn tab(&self, key: TabKey) -> Option<&Arc<TabContent>> {
         self.tabs.get(&key)
     }
@@ -130,7 +120,6 @@ impl WorkspaceView {
     }
 }
 
-/// One review flow as the view shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveReviewFlow {
     pub er_dir: String,
@@ -145,12 +134,9 @@ pub struct LiveReviewFlow {
     pub rerun_stages: Vec<String>,
 }
 
-/// One arena run's live state, copied from its control when the actor
-/// publishes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveArenaRun {
     pub run_id: String,
-    /// The bucket the run writes to.
     pub er_dir: String,
     pub status: RunStatus,
     pub progress: ArenaProgressState,
@@ -167,14 +153,12 @@ pub(crate) struct WorkspaceState {
     /// the app registry's list, so only the loads in flight need the set.
     closed: HashSet<TabKey>,
     closed_order: VecDeque<TabKey>,
-    /// The sequence of the last reviewed patch applied, per bucket.
     marks_seq: HashMap<String, u64>,
     /// The last watched-file write sent, which the next one waits for. Only
     /// the actor swaps it, so the lock is never contended.
     watched_write: Mutex<Option<JoinHandle<()>>>,
 }
 
-/// How many closed keys the workspace remembers for the loads still in flight.
 pub(crate) const CLOSED_KEPT: usize = 256;
 
 impl WorkspaceState {
@@ -189,8 +173,6 @@ impl WorkspaceState {
         }
     }
 
-    /// Records the newest watched-file write and answers the one sent
-    /// before it.
     pub(crate) fn chain_watched_write(
         &self,
         next: Option<JoinHandle<()>>,

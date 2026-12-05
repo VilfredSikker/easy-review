@@ -15,23 +15,15 @@ use crate::actor::WorkspaceDeps;
 use crate::app_registry::CachedPr;
 use crate::content::{LoadedPr, PrSection};
 
-/// What a load knows about the PR beside the tab.
 pub(crate) struct PrLoad<'a> {
-    /// The section the tab held before this load.
     pub prev: Option<&'a PrSection>,
-    /// Read the overview and commits again, as a sync does.
     pub force: bool,
-    /// The commits and head a PR ref fetch in this load brought back.
     pub fetched_commits: Option<Vec<CommitInfo>>,
     pub fetched_head: Option<String>,
-    /// The PR head the diff fetch was taken at.
     pub preview_head_oid: Option<&'a str>,
-    /// A head the caller has confirmed, which wins over every other source.
     pub adopt_head_oid: Option<String>,
 }
 
-/// Whether `read` still describes `tab`: the tab reads its stack from the
-/// same place, for the same branch.
 pub(crate) fn still_reads(
     tab: &ResolvedTab,
     overview: Option<&PrOverviewData>,
@@ -40,7 +32,6 @@ pub(crate) fn still_reads(
     stack_source(tab, overview).as_ref() == Some(&read.source) && read.branch == viewed_branch(tab)
 }
 
-/// The branch the tab views.
 pub(crate) fn viewed_branch(tab: &ResolvedTab) -> String {
     tab.local_branch_view
         .clone()
@@ -101,9 +92,7 @@ pub(crate) fn read_stack(
     er_engine::gh_stack::load_from_with(&*deps.ports().github, source)
 }
 
-/// The PR section of a load of `tab`.
 pub(crate) fn load_pr(deps: &WorkspaceDeps, tab: &ResolvedTab, load: PrLoad<'_>) -> LoadedPr {
-    // A working tab's branch PR is carried when the load applies.
     let Some(number) = tab.pr_number else {
         return LoadedPr::default();
     };
@@ -158,7 +147,6 @@ pub(crate) fn load_pr(deps: &WorkspaceDeps, tab: &ResolvedTab, load: PrLoad<'_>)
     }
 }
 
-/// `(owner, repo)` of a tab with no clone, which GitHub is asked by slug.
 fn remote_parts(tab: &ResolvedTab) -> Option<(&str, &str)> {
     if !tab.identity().is_remote() {
         return None;
@@ -195,7 +183,6 @@ fn fetch_commits(
     .unwrap_or_default()
 }
 
-/// The head of a local PR's fetched ref, when it was fetched before.
 fn local_head(deps: &WorkspaceDeps, tab: &ResolvedTab, number: u64) -> Option<String> {
     if tab.identity().is_remote() {
         return None;

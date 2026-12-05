@@ -1,5 +1,3 @@
-//! `pr(tab)`: a loaded tab's PR card and stack, built from its PR section.
-
 use er_engine::gh_stack::StackInfo;
 use er_protocol::{PrCard, Stack, StackLayer, TabPr};
 
@@ -11,8 +9,6 @@ pub fn pr_version(content: &TabContent) -> u64 {
     content.pr.revision
 }
 
-/// `content`'s PR card and stack, as the snapshot's `pr` and `stack` show
-/// them.
 pub fn pr_resource(content: &TabContent) -> TabPr {
     let pr = content.pr.overview.as_ref().map(|pr| PrCard {
         number: pr.number,

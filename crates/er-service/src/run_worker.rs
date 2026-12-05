@@ -1,4 +1,4 @@
-//! The thread a host plans runs and builds flow commands on (ADR 0074).
+// ADR 0074
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -32,7 +32,6 @@ pub enum RunRequest {
 
 pub type RunReceiver = Receiver<Result<(), ErError>>;
 
-/// The host builds the context or the acceptance diff the command carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FlowRequest {
     /// `scope` resolved as a review resolves it on the tab's view.
@@ -88,8 +87,6 @@ pub fn catching_panics() -> bool {
     CATCHING.get()
 }
 
-/// Runs `during` on the calling thread while a planning job is held on a
-/// worker under its catch, and answers what `during` returned.
 #[cfg(any(test, feature = "test-support"))]
 pub fn while_planning<R>(during: impl FnOnce() -> R) -> R {
     let (started_tx, started) = mpsc::channel();
@@ -106,8 +103,6 @@ pub fn while_planning<R>(during: impl FnOnce() -> R) -> R {
     result
 }
 
-/// Runs `job` on a planning worker as a plan runs, panic catch included, and
-/// answers what it returned, or the error a caught panic answers.
 #[cfg(any(test, feature = "test-support"))]
 pub fn on_planning_worker<T: Send + 'static>(
     job: impl FnOnce() -> T + Send + 'static,
@@ -120,7 +115,6 @@ pub fn on_planning_worker<T: Send + 'static>(
         .unwrap_or_else(|_| Err("the planning worker never answered".into()))
 }
 
-/// One thread, started on first use, that runs each job in turn.
 pub(crate) struct Worker(Sender<Job>);
 
 impl Worker {
@@ -290,7 +284,6 @@ fn flow_command(inputs: &FlowInputs, request: FlowRequest) -> Result<FlowCommand
     })
 }
 
-/// Runs `read` on the worker and answers its result once.
 pub(crate) fn read<T: Send + 'static>(
     worker: &Worker,
     read: impl FnOnce() -> Result<T, WorkspaceError> + Send + 'static,
@@ -313,8 +306,6 @@ pub(crate) fn refused_now(message: &str) -> RunReceiver {
 mod tests {
     use super::*;
 
-    /// A job that panics answers its caller with the panic's text, and the
-    /// next job still runs.
     #[test]
     fn a_panicking_plan_leaves_the_worker_up() -> anyhow::Result<()> {
         let worker = Worker::start();
@@ -337,9 +328,6 @@ mod tests {
         Ok(())
     }
 
-    /// A job runs under the flag a front end's panic hook reads, and the
-    /// flag is off on other threads, the caller's among them while the job
-    /// is held, and once the job ends.
     #[test]
     fn a_planning_job_runs_under_the_catch_flag() {
         assert!(!catching_panics());

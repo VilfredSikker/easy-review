@@ -1,7 +1,3 @@
-//! The task host: a stop reaches the runner, a bucket's log keeps its last
-//! lines after its tasks leave the list, and the job rows list the tasks,
-//! the arena runs and the review flows.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -43,7 +39,6 @@ fn target(bucket: &str) -> BackgroundTaskTarget {
     }
 }
 
-/// Hooks with the default config that tell nothing.
 fn quiet_hooks() -> TaskHooks {
     let config = Arc::new(ErConfig::default());
     TaskHooks {
@@ -54,16 +49,12 @@ fn quiet_hooks() -> TaskHooks {
     }
 }
 
-/// Runs `test` on a bucket under a test storage root: a launcher task
-/// probes its bucket's admission (#764).
 fn in_storage<R>(test: impl FnOnce(&str) -> R) -> R {
     let root = tempfile::tempdir().unwrap();
     let bucket = root.path().join("bucket").to_string_lossy().into_owned();
     er_engine::storage::with_test_storage_root(root.path(), || test(&bucket))
 }
 
-/// A launcher task on `bucket` whose agent printed `lines` lines and
-/// succeeded.
 fn printed(host: &TaskHost, bucket: &str, lines: usize) -> anyhow::Result<String> {
     printed_with(host, &quiet_hooks(), bucket, lines)
 }
@@ -93,8 +84,6 @@ fn printed_with(
     .map_err(anyhow::Error::msg)
 }
 
-/// The stop a front end sends reaches the runner: the agent's process is
-/// gone and the task ends failed.
 #[test]
 fn a_stop_reaches_the_runner() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -149,8 +138,6 @@ fn a_stop_reaches_the_runner() -> anyhow::Result<()> {
     })
 }
 
-/// A bucket keeps its last lines across its tasks, and keeps them after the
-/// task that wrote them has left the list.
 #[test]
 fn a_bucket_log_keeps_its_last_lines_after_the_task_leaves() -> anyhow::Result<()> {
     in_storage(|bucket| {
@@ -183,8 +170,6 @@ fn a_bucket_log_keeps_its_last_lines_after_the_task_leaves() -> anyhow::Result<(
     })
 }
 
-/// The rows hold the host's tasks, and every view's arena runs and review
-/// flows, each part sorted by its key.
 #[test]
 fn the_job_rows_list_tasks_runs_and_flows() -> anyhow::Result<()> {
     in_storage(|bucket| {
@@ -240,9 +225,6 @@ fn the_job_rows_list_tasks_runs_and_flows() -> anyhow::Result<()> {
     })
 }
 
-/// The host's row changes reach the events sender as `TasksChanged` with a
-/// rising revision, and a task's finish message as `TaskNotice`, even when
-/// the task host started before the sender was set.
 #[test]
 fn the_task_events_reach_the_sender() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -282,8 +264,6 @@ fn the_task_events_reach_the_sender() -> anyhow::Result<()> {
     })
 }
 
-/// A task host the deps carry is the service host's own: its tasks are
-/// listed, and its row changes reach the host's events.
 #[test]
 fn a_service_host_keeps_the_task_host_its_deps_carry() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
