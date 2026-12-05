@@ -73,7 +73,6 @@ index 3333333..4444444 100644
  A terminal diff reviewer.
 ";
 
-/// A review of `src/auth.rs` with two findings and a question on line 3.
 pub(crate) fn seed_review(ai: &mut er_engine::ai::AiState) {
     ai.review = Some(
         serde_json::from_value(serde_json::json!({
@@ -96,7 +95,6 @@ pub(crate) fn seed_review(ai: &mut er_engine::ai::AiState) {
     );
 }
 
-/// Configures one provider with two models, the first with effort levels.
 pub(crate) fn providers_with_efforts(config: &mut er_engine::config::ErConfig) -> (String, String) {
     use er_engine::config::{AiModelConfig, AiProviderConfig};
     let model = |id: &str, efforts: &[&str]| AiModelConfig {
@@ -120,7 +118,6 @@ pub(crate) fn providers_with_efforts(config: &mut er_engine::config::ErConfig) -
     ("claude".into(), "opus".into())
 }
 
-/// A `web` package with test and lint commands.
 pub(crate) fn package_web(config: &mut er_engine::config::ErConfig) {
     config.packages.items.insert(
         "web".into(),

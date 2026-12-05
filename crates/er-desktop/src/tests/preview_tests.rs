@@ -1,8 +1,3 @@
-//! The previews and the path list: a document or image preview is read from
-//! the tab's content, and refused once the view moved, before the read or
-//! during it; the path list is every file the diff holds, History's the files
-//! of its commit.
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -28,7 +23,6 @@ fn context(state: &DesktopState, key: er_engine::TabKey) -> String {
     }
 }
 
-/// The active tab's entry in the registry, which a preview reads.
 fn active(state: &DesktopState) -> er_service::TabEntry {
     let view = state.service.registry().tabs_view();
     view.active_entry()
@@ -44,7 +38,6 @@ fn preview(state: &DesktopState, context: String) -> Result<String, String> {
     })
 }
 
-/// A repo whose README has an unstaged edit.
 fn repo(root: &Path) {
     std::fs::create_dir_all(root).unwrap_or_else(|e| panic!("repo dir: {e}"));
     git(root, &["init", "-q", "-b", "main"]);
@@ -54,8 +47,6 @@ fn repo(root: &Path) {
     std::fs::write(root.join("README.md"), "# two\n").unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// The preview answers from the active tab's content;
-/// after the file changes and the tab refreshes, the old context is refused.
 #[test]
 fn a_document_preview_reads_the_content_and_refuses_a_moved_view() {
     with_storage(|dir| {
@@ -91,8 +82,6 @@ fn a_document_preview_reads_the_content_and_refuses_a_moved_view() {
     });
 }
 
-/// History is loaded on the service, so its preview reads the selected
-/// commit's file from the content, as the other views do.
 #[test]
 fn a_history_preview_reads_the_commit_from_the_content() {
     with_storage(|dir| {
@@ -117,7 +106,6 @@ fn a_history_preview_reads_the_commit_from_the_content() {
         };
         assert!(state.service.send_and_wait(&actor_key(&tab), load).is_ok());
 
-        // The commit's text, not the working tree's.
         assert_eq!(
             preview(&state, context(&state, key)),
             Ok("# two\n".to_string())
@@ -128,7 +116,6 @@ fn a_history_preview_reads_the_commit_from_the_content() {
 const COMMIT_DIFF: &str =
     "diff --git a/src/c.rs b/src/c.rs\n--- a/src/c.rs\n+++ b/src/c.rs\n@@ -1 +1 @@\n-a\n+b\n";
 
-/// A git whose History lists one commit, which touches `src/c.rs`.
 fn history_ports() -> er_engine::ports::Ports {
     let commit = er_engine::git::CommitInfo {
         hash: "c1".into(),
@@ -154,8 +141,6 @@ fn history_ports() -> er_engine::ports::Ports {
     er_engine::ports::Ports { git, github }
 }
 
-/// The list holds every file whatever the filter keeps, and History lists
-/// the files of its commit, read from the content as every other view is.
 #[test]
 fn the_path_list_is_every_file_and_history_lists_its_commit() {
     with_storage(|dir| {
@@ -217,8 +202,6 @@ fn image(state: &DesktopState, context: String) -> Result<Sides, String> {
     })
 }
 
-/// A repo whose image has an unstaged edit, loaded in Unstaged as the
-/// registry's active tab.
 fn image_tab(state: &DesktopState, root: &Path) -> (er_engine::TabKey, TabDescriptor) {
     std::fs::create_dir_all(root).unwrap_or_else(|e| panic!("repo dir: {e}"));
     git(root, &["init", "-q", "-b", "main"]);
@@ -243,9 +226,6 @@ fn image_tab(state: &DesktopState, root: &Path) -> (er_engine::TabKey, TabDescri
     (key, tab)
 }
 
-/// Both sides answer from the active tab's content, by the read and by the
-/// resource; after the image changes and the tab refreshes, the old context
-/// is refused.
 #[test]
 fn an_image_preview_reads_the_content_and_refuses_a_moved_view() {
     with_storage(|dir| {

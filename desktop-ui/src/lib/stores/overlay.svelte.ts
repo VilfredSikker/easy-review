@@ -18,7 +18,6 @@ class OverlayStore {
     return this.#depth > 0;
   }
 
-  /** Call the returned function when the overlay closes. */
   acquire(): () => void {
     const first = this.#depth === 0;
     this.#depth += 1;
@@ -43,7 +42,6 @@ class OverlayStore {
     return this.#modalStack[this.#modalStack.length - 1]?.id === id;
   }
 
-  /** Invoke the top modal's onClose. Returns true if a modal was dismissed. */
   dismissTopModal(): boolean {
     const top = this.#modalStack[this.#modalStack.length - 1];
     if (!top) return false;

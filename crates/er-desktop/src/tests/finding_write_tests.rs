@@ -1,8 +1,3 @@
-//! The finding, checklist and review-artifact writes on `er_send`: each
-//! runs as a workspace command, writes the tab's view
-//! bucket and moves `annotations(tab)`. A review delete waits for no review
-//! flow, and both deletes refuse a view the tab left.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -20,9 +15,6 @@ use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::card_asks::PendingAiReply;
 
-/// A review with a finding that has a response and a linked GitHub thread,
-/// a checklist, triage and a diagram, in `key`'s buckets, read into its AI
-/// section.
 fn seed(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> String {
     let content = state.service.tab_content(key, tab).expect("the loaded tab");
     let (er_dir, comments_dir) = (&content.context.er_dir, &content.context.comments_dir);
@@ -53,7 +45,6 @@ fn seed(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> String {
     er_dir.clone()
 }
 
-/// Triage and a diagram in `dir`, the two the deletes remove.
 fn seed_artifacts(dir: &Path) {
     write_sidecar_json::<TriageReview>(
         dir,
@@ -199,8 +190,6 @@ fn writes(key: TabKey, view: &PaintedView) -> Vec<(&'static str, Command, Check)
     ]
 }
 
-/// Each write answers through its workspace command,
-/// moves `annotations(tab)`, and leaves its change there.
 #[test]
 fn each_finding_checklist_and_artifact_write_answers() {
     with_tab(|state, (key, tab)| {
@@ -221,8 +210,6 @@ fn each_finding_checklist_and_artifact_write_answers() {
     });
 }
 
-/// A resolve moves `annotations(tab)` once: the next tick reads the
-/// bucket's own write back as nothing new.
 #[test]
 fn a_finding_resolve_moves_the_annotations_once_across_the_next_tick() {
     with_tab(|state, (key, tab)| {
@@ -245,8 +232,6 @@ fn a_finding_resolve_moves_the_annotations_once_across_the_next_tick() {
     });
 }
 
-/// A review delete is refused while a review flow holds the bucket, and
-/// the review stays; once the flow lets go, it is deleted.
 #[test]
 fn a_review_delete_waits_for_no_review_flow() {
     with_tab(|state, (key, tab)| {
@@ -284,8 +269,6 @@ fn a_review_delete_waits_for_no_review_flow() {
     });
 }
 
-/// A diagram or triage delete painted while the tab showed Branch is refused
-/// once it shows Staged, and the bucket it shows keeps both.
 #[test]
 fn a_delete_painted_in_another_mode_of_the_tab_is_refused() {
     with_tab(|state, (key, tab)| {
@@ -341,8 +324,6 @@ fn a_delete_painted_in_another_mode_of_the_tab_is_refused() {
     });
 }
 
-/// Removing a finding's thread while an ask-AI reply is written for it drops
-/// that reply from `jobs`, and the `Ack` names `jobs`.
 #[test]
 fn removing_a_finding_thread_drops_its_pending_ai_reply_from_jobs() {
     with_tab(|state, (key, tab)| {
@@ -377,7 +358,6 @@ fn removing_a_finding_thread_drops_its_pending_ai_reply_from_jobs() {
     });
 }
 
-/// The stored checklist item's flag at index 0 of `er_dir`.
 fn stored_first_item_checked(er_dir: &str) -> bool {
     let store = er_engine::store_registry::store();
     let scope = er_store::Scope::dir(er_dir).unwrap_or_else(|e| panic!("{e}"));
@@ -387,8 +367,6 @@ fn stored_first_item_checked(er_dir: &str) -> bool {
     }
 }
 
-/// Two toggles of one checklist item, sent together before either lands,
-/// flip it twice: each round leaves the item as it found it.
 #[test]
 fn two_checklist_toggles_sent_together_flip_the_item_twice() {
     with_tab(|state, (key, tab)| {

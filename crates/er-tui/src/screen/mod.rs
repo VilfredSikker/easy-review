@@ -19,7 +19,6 @@ pub struct Screen<'a> {
     pub data: SectionData<'a>,
 }
 
-/// Everything around the active tab's content.
 pub struct Chrome<'a> {
     pub tab_names: Vec<String>,
     pub active_tab: usize,
@@ -38,8 +37,6 @@ pub struct Chrome<'a> {
     pub split_diff: bool,
 }
 
-/// The active tab's view fields: what it shows, and what is selected, focused
-/// or typed in it.
 pub struct TabView<'a> {
     pub mode: DiffMode,
     pub name: String,
@@ -107,7 +104,6 @@ pub struct TabView<'a> {
     pub watched_content: Option<&'a WatchedContent>,
 }
 
-/// History mode's commit list and the selected commit's diff.
 pub struct HistoryView<'a> {
     pub commits: &'a [CommitInfo],
     /// The commits the search leaves, with their index in `commits`.
@@ -121,7 +117,6 @@ pub struct HistoryView<'a> {
     pub h_scroll: u16,
 }
 
-/// Tour mode's pillars and the diff regrouped by pillar.
 pub struct TourView<'a> {
     pub pillars: &'a [view::TourPillar],
     pub selected_pillar: usize,
@@ -153,9 +148,7 @@ pub struct SectionData<'a> {
     /// The tour's pillars and files, from the service's tour builder, in
     /// Tour only.
     pub tour: Option<TourView<'a>>,
-    /// The tab's bucket log, from the service's task host.
     pub agent_log: &'a [view::AgentLogEntry],
-    /// The commands running on the tab's bucket.
     pub running_commands: Vec<&'a str>,
 }
 
@@ -170,7 +163,6 @@ mod tests {
     use super::*;
     use ratatui::{backend::TestBackend, Terminal};
 
-    /// The service path draws the reviewed count it was given.
     #[test]
     fn sections_draw_their_reviewed_count() {
         let scene = crate::service::golden_tests::section_scene();
@@ -201,8 +193,6 @@ mod tests {
         assert!(top.contains("1/2 reviewed"), "{top}");
     }
 
-    /// The service path draws the AI Summary panel from the AI state it was
-    /// given.
     #[test]
     fn sections_draw_the_ai_summary_panel() {
         let mut scene = crate::service::golden_tests::section_scene();

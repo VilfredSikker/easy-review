@@ -16,7 +16,6 @@ use crate::handle::WorkspaceError;
 use crate::protocol::{Command, Event, OpenTarget, Reply};
 use crate::{spawn, WorkspaceHandle};
 
-/// A fake whose `pr_state` answers with `state`, or fails with its message.
 fn github(state: Result<&str, &str>) -> Arc<FakeGitHub> {
     let answer = match state {
         Ok(value) => Ok(value.to_string()),
@@ -159,8 +158,6 @@ fn a_command_without_a_reply_times_out_within_its_own_deadline() -> anyhow::Resu
     Ok(())
 }
 
-/// `Hold` keeps the actor thread, so a command sent after it is never
-/// answered and its caller's own timeout fires.
 #[test]
 fn a_held_actor_answers_nothing_after_the_hold() {
     let handle = actor(github(Ok("OPEN")));
@@ -268,8 +265,6 @@ fn median_duration(
     Ok(samples[runs / 2])
 }
 
-/// The annotation commands: the diff is fetched through the port, the target
-/// is the command's, and the painted id survives the write.
 mod annotations {
     use std::sync::Arc;
     use std::time::Duration;
@@ -1119,8 +1114,6 @@ diff --git a/src/b.rs b/src/b.rs
         })
     }
 
-    // ── GitHub comment creates and promotes (P41.2) ──
-
     fn pr_context(bucket: &str) -> TabContext {
         TabContext {
             is_remote: true,
@@ -1136,7 +1129,6 @@ diff --git a/src/b.rs b/src/b.rs
         posting_actor_shared(raw, &Arc::new(github))
     }
 
-    /// Keeps the fake, so a test can read the calls the effects made.
     fn posting_actor_shared(raw: &str, github: &Arc<FakeGitHub>) -> WorkspaceHandle {
         let git: Arc<dyn er_git::Git> =
             Arc::new(FakeGit::default().with_diff_against_branch(Ok(raw.to_string())));

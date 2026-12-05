@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 pub use crate::run_worker::{on_planning_worker, while_planning};
 
-/// The files a gated agent reads and writes.
 pub struct Agent {
     pub pid: PathBuf,
     pub first: PathBuf,
@@ -48,14 +47,10 @@ impl Agent {
         provider(cap, &script)
     }
 
-    /// Writes [`Self::config`] into the settings directory and answers its
-    /// path.
     pub fn write_config(&self, cap: usize) -> PathBuf {
         self.write(&self.config(cap))
     }
 
-    /// Like [`Self::write_config`], for an agent that runs `script` with
-    /// the prompt as `$1`.
     pub fn write_script_config(&self, script: &str) -> PathBuf {
         self.write(&provider(50, script))
     }
@@ -68,7 +63,6 @@ impl Agent {
     }
 }
 
-/// The fake provider's config, running `script` with the prompt as `$1`.
 fn provider(cap: usize, script: &str) -> String {
     format!(
         r#"
@@ -111,7 +105,6 @@ pub fn enqueue(
     crate::tasks::enqueue(host, hooks, launch)
 }
 
-/// [`crate::tasks`]'s `hold_agent`, for another crate's task tests.
 pub fn hold_agent(
     host: &crate::TaskHost,
     hooks: &crate::TaskHooks,

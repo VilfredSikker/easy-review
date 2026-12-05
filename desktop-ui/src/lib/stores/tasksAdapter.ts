@@ -10,7 +10,6 @@ import type { ResourceStore } from "./resourceStore";
 
 type Args = Record<string, unknown>;
 
-/** Runs `fn` every `ms` until the returned stop is called. */
 export type Every = (fn: () => void, ms: number) => () => void;
 
 const every: Every = (fn, ms) => {
@@ -30,7 +29,6 @@ function list(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
-/** A scoped run of `reviewers` on `tab`. */
 function scoped(tab: TabKey, a: Args, paths: string[], reviewers: string[]): Command {
   return {
     kind: "run_scoped_review",
@@ -42,7 +40,6 @@ function scoped(tab: TabKey, a: Args, paths: string[], reviewers: string[]): Com
   };
 }
 
-/** The wire command for a run on `tab`, or for a sidebar triage, which names no tab; null for any other command. */
 export function runCommand(command: string, a: Args, tab: TabKey | null): Command | null {
   if (command === "run_pr_triage") {
     return { kind: "run_pr_triage", projectId: text(a.projectId), prNumber: Number(a.prNumber) };
@@ -79,7 +76,6 @@ export function runCommand(command: string, a: Args, tab: TabKey | null): Comman
   }
 }
 
-/** The wire command for a task command; null for any other command. */
 export function taskCommand(command: string, a: Args): Command | null {
   switch (command) {
     case "cancel_queued_review":
@@ -106,7 +102,6 @@ function onPaintedTab(task: TaskJob, view: PageView): boolean {
   );
 }
 
-/** A `jobs` task row as the page's task shape. */
 function asSnapshot(task: TaskJob): BackgroundTask {
   return { ...task, recent_log: [] };
 }
@@ -114,40 +109,26 @@ function asSnapshot(task: TaskJob): BackgroundTask {
 interface TasksAdapterDeps {
   store: Pick<ResourceStore, "get" | "send" | "whenAt">;
   client: Pick<ResourceClient, "fetch">;
-  /** The registry's active tab, the one the page shows. */
   activeKey: () => TabKey | null;
-  /** Each host task's output lines as last read, by task id. */
   logs: Map<string, AgentLogEntry[]>;
 }
 
-/** The most lines the active tab's agent log shows. */
 const LOG_LINES = 200;
 
-/**
- * The background tasks. `jobs` lists the task host's tasks, a task is
- * stopped through `er_send`, and its output is read through `task_log`.
- */
 export class TasksAdapter {
-  /** The status each host task had when its log was last read. */
   private readonly readAt = new Map<string, string>();
 
   constructor(private readonly deps: TasksAdapterDeps) {}
 
-  /** The task rows `jobs` lists; null before it answers. */
   private rows(): TaskJob[] | null {
     const held = this.deps.store.get(JOBS)?.value;
     return held?.kind === "jobs" ? held.tasks : null;
   }
 
-  /** The tasks `jobs` lists; null before it answers. */
   tasks(): BackgroundTask[] | null {
     return this.rows()?.map(asSnapshot) ?? null;
   }
 
-  /**
-   * `raw` with the tasks from `jobs`, and the tasks on the painted bucket as
-   * the tab's agent commands and in its agent log, one command per kind.
-   */
   overlay(raw: PageView): PageView {
     const rows = this.rows();
     if (rows === null) return raw;
@@ -167,11 +148,6 @@ export class TasksAdapter {
     };
   }
 
-  /**
-   * Reads again the log of each host task on the tab `view` paints that
-   * runs, or that finished since its log was last read, into `logs`, and
-   * drops the logs of tasks `jobs` no longer lists.
-   */
   async refreshLogs(view: PageView | null): Promise<void> {
     const rows = this.rows();
     if (rows === null) return;
@@ -190,11 +166,6 @@ export class TasksAdapter {
     );
   }
 
-  /**
-   * A run goes through `er_send` keyed to the active tab, and so does a
-   * stop; null for anything else. A run on a tab with no tab open is
-   * refused, since no backend command runs it.
-   */
   route(command: string, args: Args = {}): Promise<void> | null {
     const tab = this.deps.activeKey();
     const run = runCommand(command, args, tab);
@@ -208,7 +179,6 @@ export class TasksAdapter {
     return wire === null ? null : this.send(wire);
   }
 
-  /** A task's output lines, oldest first. */
   async log(id: string): Promise<AgentLogEntry[]> {
     const [entry] = await this.deps.client.fetch([{ kind: "task_log", id }]);
     const value: Resource | undefined = entry?.value;

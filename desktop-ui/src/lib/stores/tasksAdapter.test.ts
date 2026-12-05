@@ -35,7 +35,6 @@ function adapter(
   const toasts: string[] = [];
   const fetched: ResourceKey[] = [];
   const awaited: string[] = [];
-  // A toast the adapter could reach, as the start toast it once showed did.
   const shown = { toast: (message: string) => toasts.push(message) };
   const tasks = new TasksAdapter({
     ...shown,

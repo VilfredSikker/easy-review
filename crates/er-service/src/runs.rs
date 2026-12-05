@@ -19,7 +19,6 @@ use er_protocol::ErError;
 use crate::content::TabContent;
 use crate::tasks::{self, refused, Launch, TaskHooks, TaskHost};
 
-/// A run on one tab's content, queued on `host`.
 pub struct RunTab<'a> {
     pub host: &'a TaskHost,
     pub hooks: &'a TaskHooks,
@@ -56,7 +55,6 @@ pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     queue(run, "review", "review", target, prompt, None)
 }
 
-/// Writes into the tour bucket of the view the tab shows.
 pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
     let content = run.content;
     let id = content.tab.identity();
@@ -163,7 +161,6 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
     .map_err(refused)
 }
 
-/// The professor lens on the view the tab shows: local only, in Branch, Unstaged or Staged.
 pub fn professor(run: &RunTab<'_>) -> Result<(), ErError> {
     let mode = run.content.tab.mode;
     if run.content.context.is_remote {
@@ -188,7 +185,6 @@ pub fn professor(run: &RunTab<'_>) -> Result<(), ErError> {
     lens(run, &ReviewerKind::Professor, er_dir, prompt)
 }
 
-/// The triage lens on the view the tab shows; local only.
 pub fn triage(run: &RunTab<'_>) -> Result<(), ErError> {
     if run.content.context.is_remote {
         return Err(refused(
@@ -202,8 +198,6 @@ pub fn triage(run: &RunTab<'_>) -> Result<(), ErError> {
     lens(run, &ReviewerKind::Triage, er_dir, prompt)
 }
 
-/// The tab's view, filtered and prepared in its bucket for a lens; answers the
-/// bucket and the diff's hash.
 fn prepared_view(run: &RunTab<'_>) -> Result<(String, String), ErError> {
     let content = run.content;
     let er_dir = content.context.er_dir.clone();
@@ -291,7 +285,6 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     Ok(())
 }
 
-/// The saved selection (A18), resolved over the configured providers.
 pub fn selection(config: &ErConfig) -> AiSelection {
     let hub = &config.ai_hub;
     let saved = hub.resolve_default_selection(&config.agent);
@@ -314,7 +307,6 @@ pub fn selection(config: &ErConfig) -> AiSelection {
     }
 }
 
-/// Starts tab command `name` through the agent launcher, held on the host.
 pub(crate) fn agent(
     run: &RunTab<'_>,
     target: BackgroundTaskTarget,
@@ -398,7 +390,6 @@ fn queue(
         .map_err(refused)
 }
 
-/// A launch on the settings view's config and saved selection (A18).
 pub(crate) fn launch(
     config: Arc<ErConfig>,
     kind: &str,
@@ -421,7 +412,6 @@ pub(crate) fn launch(
     }
 }
 
-/// The target a run on `content`'s tab files under.
 pub(crate) fn target(content: &TabContent, er_dir: String, scope: String) -> BackgroundTaskTarget {
     let tab = &content.tab;
     BackgroundTaskTarget {
@@ -479,7 +469,6 @@ pub(crate) fn review_raw(
     crate::flow_view::review_raw_diff(ports, content, scope).map_err(|e| refused(e.to_string()))
 }
 
-/// `raw` without the files the project's review-ignore globs name.
 pub fn filtered(raw: String, content: &TabContent) -> String {
     let id = content.tab.identity();
     let ignore =
@@ -491,7 +480,6 @@ pub fn filtered(raw: String, content: &TabContent) -> String {
     }
 }
 
-/// Writes the prepared diff, the change facts and `REVIEW.md` into `er_dir`.
 pub fn review_inputs(
     ports: &Ports,
     content: &TabContent,
@@ -511,7 +499,6 @@ pub fn review_inputs(
     .map_err(refused)
 }
 
-/// The git scope a review of `scope` reads on a tab showing `mode`.
 pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, String> {
     let resolved = if scope == "current" {
         match mode {
@@ -560,7 +547,6 @@ fn validation_inputs(
     (review, validation)
 }
 
-/// From the loaded sidecar, else read from `comments_dir`.
 fn github_comment_count(
     loaded: Option<&er_core::annotations::ErGithubComments>,
     comments_dir: &str,

@@ -68,8 +68,6 @@ pub fn bucket_for_run(
     )
 }
 
-/// [`bucket_for_run`] for a reader that holds the live run's bucket, if any,
-/// instead of the controls.
 pub fn bucket_for_run_in(
     live: Option<&str>,
     buckets: &[String],
@@ -143,7 +141,6 @@ pub fn accept_findings(
     Ok(rows.len())
 }
 
-/// Record a human verdict on one finding and save the run.
 pub fn override_finding(
     er_dir: &Path,
     run_id: &str,
@@ -169,8 +166,6 @@ pub fn override_finding(
     Ok(updated)
 }
 
-/// The bucket's run summaries on `branch_ref` (every branch when `None`),
-/// newest first.
 pub fn list_summaries(er_dir: &Path, branch_ref: Option<&str>) -> Result<Vec<ArenaRunSummary>> {
     let mut out = Vec::new();
     for id in list_run_ids(er_dir)? {
@@ -200,8 +195,6 @@ pub fn run_snapshot(
     run_snapshot_with_status(config, live, er_dir, run_id, is_flow_run)
 }
 
-/// [`run_snapshot`] for a reader that holds the live status, if any, instead
-/// of the controls.
 pub fn run_snapshot_with_status(
     config: &ErConfig,
     live: Option<RunStatus>,

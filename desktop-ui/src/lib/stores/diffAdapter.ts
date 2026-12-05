@@ -10,7 +10,6 @@ import type { PageView, DiffStale, FileView, ThreadView } from "$lib/pageTypes";
 import { joinedHunks, threadsOn } from "$lib/threadJoin";
 import type { ResourceStore } from "./resourceStore";
 
-/** The view's fields that `diff(tab)` lays down. */
 export type DiffSlice = Pick<
   PageView,
   | "files"
@@ -60,24 +59,15 @@ const EMPTY: DiffSlice = {
   selected_commit_sha: null,
 };
 
-/** A file row as the list shows it, before its hunks are fetched by hash. */
 export function fileFromRow(row: FileRow): FileView {
   return { ...row, status: row.status as FileView["status"], hunks: [] } as FileView;
 }
 
-/** Where a file's hunks and threads come from. */
 export interface HunkSource {
-  /** The hunks the page holds under a hash. */
   get: (hash: string) => Hunk[] | undefined;
-  /** The tab's threads, which the hunks are joined with by path and line. */
   threads: () => readonly ThreadView[];
 }
 
-/**
- * The view with `slice` in place of its fields. Each file draws
- * the hunks its hash names, with the threads that sit on them; a file whose
- * hunks the page does not hold yet is a stub, which the view fetches.
- */
 export function overlaySnapshot(raw: PageView, slice: DiffSlice, hunks?: HunkSource): PageView {
   const threads = hunks?.threads() ?? [];
   const files = slice.files.map((row) => {
@@ -89,7 +79,6 @@ export function overlaySnapshot(raw: PageView, slice: DiffSlice, hunks?: HunkSou
   return { ...raw, ...slice, files };
 }
 
-/** The PR stale mark: the diff was built from one head while the PR list names another. */
 export function prStale(builtFrom: string | null, latest: string | null): DiffStale | undefined {
   if (!builtFrom || !latest || builtFrom === latest) return undefined;
   return {
@@ -100,7 +89,6 @@ export function prStale(builtFrom: string | null, latest: string | null): DiffSt
   };
 }
 
-/** A branch view's stale mark: origin's tip of its base moved past the commit the diff was built from. */
 export function baseStale(base: string, behind: BaseBehind | null): DiffStale | undefined {
   if (!behind) return undefined;
   const name = base.replace(/^origin\//, "");
@@ -113,7 +101,6 @@ export function baseStale(base: string, behind: BaseBehind | null): DiffStale | 
   };
 }
 
-/** The PR list's row for a PR, from the `prs(remote)` resource the page holds. */
 export function prListRow(
   store: Pick<ResourceStore, "get">,
   remote: string | null,
@@ -125,11 +112,6 @@ export function prListRow(
   return held.rows.find((row) => row.number === number) ?? null;
 }
 
-/**
- * Whether a tab's diff is behind. A PR diff compares the head it was built
- * from with its `prs(remote)` row. A branch view's base mark is the active
- * tab's only, from its `diff(tab)`'s `base_behind`.
- */
 export function tabIsStale(
   store: Pick<ResourceStore, "get">,
   tab: { key: TabKey; pr_number: number | null; remote: string | null },
@@ -142,14 +124,12 @@ export function tabIsStale(
   return prStale(builtFrom, latest) !== undefined;
 }
 
-/** The PR list's head and refs for the active tab's PR, when the list holds it. */
 export interface PrHead {
   head_oid: string;
   head_ref: string;
   base_ref: string;
 }
 
-/** `diff(tab)` as the slice the page reads. */
 export function sliceFromResource(diff: TabDiff, pr: PrHead | null): DiffSlice {
   const prStaleness = prStale(diff.built_from_head_oid, pr?.head_oid || null);
   const divergence = diff.local_branch_divergence;
@@ -182,10 +162,6 @@ export function sliceFromResource(diff: TabDiff, pr: PrHead | null): DiffSlice {
 
 type Args = Record<string, unknown>;
 
-/**
- * The wire command for one of the diff commands `app.cmd` was asked for, on
- * `tab`; undefined for any other command.
- */
 export function wireDiffCommand(command: string, a: Args, tab: TabKey): Command | undefined {
   switch (command) {
     case "set_mode": {
@@ -211,7 +187,6 @@ export function wireDiffCommand(command: string, a: Args, tab: TabKey): Command 
     case "sync_branch":
       return { kind: "sync_branch", projectId: String(a.projectId), branch: String(a.branch) };
     case "toggle_compacted":
-      // The wire names the file and the direction.
       if (typeof a.path !== "string") return undefined;
       return { kind: "set_file_compacted", tab, path: a.path, compacted: Boolean(a.compacted) };
     default:
@@ -221,17 +196,12 @@ export function wireDiffCommand(command: string, a: Args, tab: TabKey): Command 
 
 interface DiffAdapterDeps {
   store: Pick<ResourceStore, "get" | "send" | "whenAt">;
-  /** The registry's active tab, whose diff the page shows. */
   activeKey: () => TabKey | null;
-  /** The wire key of the strip's row at `idx`. */
   keyAt: (idx: number) => TabKey | null;
-  /** The PR list's row for the active tab's PR. */
   prHead: () => PrHead | null;
-  /** The hunks by hash and the threads they are joined with. */
   hunks?: HunkSource;
 }
 
-/** The active tab's file list, mode, base, staleness and commits, from `diff(tab)`. */
 export class DiffAdapter {
   constructor(private readonly deps: DiffAdapterDeps) {}
 
@@ -241,14 +211,12 @@ export class DiffAdapter {
     return sliceFromResource(held, this.deps.prHead());
   }
 
-  /** `raw` with this adapter's fields laid over it. */
   overlay(raw: PageView): PageView {
     const held = this.held();
     if (!held) return raw;
     return overlaySnapshot(raw, sliceFromResource(held, this.deps.prHead()), this.deps.hunks);
   }
 
-  /** The active tab's diff as the resource holds it; null before the first fetch. */
   held(): TabDiff | null {
     const key = this.deps.activeKey();
     if (key === null) return null;
@@ -256,12 +224,10 @@ export class DiffAdapter {
     return value?.kind === "diff" ? value : null;
   }
 
-  /** Whether the page draws the active tab's hunks by hash: its diff is held. */
   hashed(): boolean {
     return this.held() !== null;
   }
 
-  /** Why the active tab's last load failed; null while it loaded or loads. */
   get loadError(): string | null {
     return this.held()?.load_error ?? null;
   }
@@ -270,7 +236,6 @@ export class DiffAdapter {
     return this.read().files;
   }
 
-  /** Sends a wire command and resolves once every key its `Ack` names is held at that version. */
   async send(command: Command): Promise<void> {
     let ack;
     try {
@@ -281,11 +246,6 @@ export class DiffAdapter {
     await Promise.all(ack.changed.map(({ key, version }) => this.deps.store.whenAt(key, version)));
   }
 
-  /**
-   * A diff command goes through `er_send` on the active tab and resolves
-   * once every key its `Ack` names is held; null for any other command. A
-   * click painted on a tab that is no longer active does nothing.
-   */
   route(command: string, args: Args = {}): Promise<void> | null {
     const active = this.deps.activeKey();
     if (active === null) return null;

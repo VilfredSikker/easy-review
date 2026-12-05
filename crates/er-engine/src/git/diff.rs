@@ -1,7 +1,5 @@
 use super::{parse_diff, DiffFile};
 
-/// Expand a previously compacted file by re-parsing its diff from git.
-/// Uses `git diff -- <path>` for just that one file.
 pub fn expand_compacted_file(
     file: &mut DiffFile,
     git: &dyn er_git::Git,

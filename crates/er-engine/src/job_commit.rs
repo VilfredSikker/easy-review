@@ -72,7 +72,6 @@ pub fn update_inputs(contract: ArtifactContract) -> &'static [&'static str] {
     }
 }
 
-/// Capture the pre-run state a contract's files must change from.
 pub fn capture_contract(
     contract: ArtifactContract,
     staging: &str,
@@ -85,7 +84,6 @@ pub fn capture_contract(
         .with_context(|| "capture the pre-run baseline".to_string())
 }
 
-/// Capture the pre-run state a background task kind's files must change from.
 pub fn capture_baseline(
     task_kind: &str,
     scoped: bool,
@@ -104,8 +102,6 @@ pub struct CommitReport {
     pub dropped: Vec<String>,
 }
 
-/// Validate the staged files against a background task kind's contract and
-/// commit them.
 pub fn commit_staged(
     task_kind: &str,
     staging: &str,
@@ -125,7 +121,6 @@ pub fn commit_error(label: &str, error: anyhow::Error) -> anyhow::Error {
     anyhow::anyhow!("{label} failed to commit its output: {error:#}")
 }
 
-/// Validate the staged files against `contract` and commit them.
 pub fn commit_contract(
     contract: ArtifactContract,
     staging: &str,
@@ -341,7 +336,6 @@ fn commit_merged<T: crate::job_merge::MergeById<Slot = ()>>(
     Ok((store.path(&key).to_string_lossy().into_owned(), dropped))
 }
 
-/// Where the launch-time copy of an update-kind file lives in staging.
 fn base_path(staging: &str, name: &str) -> std::path::PathBuf {
     std::path::Path::new(staging).join(".base").join(name)
 }
@@ -416,7 +410,6 @@ fn commit_staged_overlay(
     Ok(vec![written])
 }
 
-/// Persist a validated diagram through the store, returning its path.
 pub fn commit_diagram(
     diagram: &crate::ai::ErDiagram,
     id: &str,

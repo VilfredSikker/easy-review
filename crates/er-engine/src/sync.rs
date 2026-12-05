@@ -17,10 +17,6 @@ use crate::github;
 use crate::github::PrOverviewData;
 use crate::github::ReviewThreadState;
 
-// ── Two-phase background comment sync ─────────────────────────────────────────
-
-/// Data copied from the tab before the sync runs.
-/// Contains everything needed to perform a comment sync without the tab.
 pub struct CommentSyncContext {
     pub owner: String,
     pub repo_name: String,
@@ -36,11 +32,9 @@ pub struct CommentSyncContext {
     pub files: Vec<git::DiffFile>,
     /// pr_number from the tab field (may differ from pr_number in local mode)
     pub pr_number_for_overview: Option<u64>,
-    /// The GitHub handle the sync reads through; a fake in tests.
     pub github: std::sync::Arc<dyn er_github::GitHub>,
 }
 
-/// Pre-processed results ready to apply to the tab's state.
 pub struct CommentSyncResult {
     pub gc: ai::ErGithubComments,
     pub pr_data: Option<PrOverviewData>,
@@ -263,8 +257,6 @@ pub fn fetch_comment_sync_data(ctx: &CommentSyncContext) -> Result<CommentSyncRe
     fetch_comment_sync_data_with(ctx, false)
 }
 
-/// Like [`fetch_comment_sync_data`], but serves comments/threads from the
-/// hover-prefetch cache when it is warm.
 pub fn fetch_comment_sync_data_cached(ctx: &CommentSyncContext) -> Result<CommentSyncResult> {
     fetch_comment_sync_data_with(ctx, true)
 }
@@ -277,7 +269,6 @@ fn fetch_comment_sync_data_with(
     apply_comment_sync(&crate::store_registry::store(), ctx, fetched)
 }
 
-/// What one comment sync read from GitHub, before anything is written.
 pub struct FetchedCommentSync {
     pub gh_comments: Vec<github::GitHubComment>,
     pub thread_state: std::collections::HashMap<u64, ReviewThreadState>,
@@ -344,8 +335,6 @@ pub fn fetch_comment_sync(
     })
 }
 
-/// The write half of a comment sync: merge the fetched pull into the comments
-/// file and count what it holds.
 pub fn apply_comment_sync(
     store: &er_store::ArtifactStore,
     ctx: &CommentSyncContext,
@@ -372,7 +361,6 @@ pub fn apply_comment_sync(
     })
 }
 
-/// Resolve anchor location for a GitHub comment against our local diff files.
 pub fn resolve_anchor(
     resolved_line: Option<usize>,
     file_path: &str,
@@ -481,7 +469,6 @@ pub fn find_local_line_for_diff_hunk(
     diff_hunk: &str,
     file: &git::DiffFile,
 ) -> Option<(usize, usize)> {
-    // Parse diff_hunk lines: first line is the @@ header, rest are +/-/space content lines.
     let hunk_lines: Vec<&str> = diff_hunk.lines().collect();
     let content_lines: Vec<&str> = hunk_lines.iter().skip(1).copied().collect();
     if content_lines.is_empty() {
@@ -507,7 +494,6 @@ pub fn find_local_line_for_diff_hunk(
         return None;
     }
 
-    // Use a window of up to 4 lines ending at the target line (last line in the hunk).
     let window_size = new_side_stripped.len().min(4);
     let window: Vec<&str> = new_side_stripped[new_side_stripped.len() - window_size..].to_vec();
 
@@ -536,7 +522,6 @@ pub fn find_local_line_for_diff_hunk(
                 let (_, local_new_num) = new_side_lines[i + window_size - 1];
                 if let Some(line_num) = local_new_num {
                     if unique_match.is_some() {
-                        // Ambiguous — two locations match the window; refuse to guess.
                         return None;
                     }
                     unique_match = Some((hunk_idx, line_num));
@@ -581,8 +566,6 @@ pub mod write_recorder {
     }
 }
 
-/// Resolve (owner, repo, pr_number) for a local-mode tab, preferring an
-/// explicit PR number over branch detection.
 pub fn local_pr_target(
     git: &dyn er_git::Git,
     repo_root: &str,
@@ -629,8 +612,6 @@ mod tests {
         assert!(!merged_outdated_state(state, false));
     }
 
-    // ── extract_anchor_from_diff_hunk ─────────────────────────────────────────
-
     #[test]
     fn extract_anchor_single_line_has_no_context() {
         let hunk = "@@ -1,1 +1,1 @@\n only";
@@ -643,7 +624,6 @@ mod tests {
     fn extract_anchor_filters_deleted_lines() {
         let hunk = "@@ -1,4 +1,3 @@\n keep1\n-removed\n keep2\n+added3";
         let (content, before) = extract_anchor_from_diff_hunk(hunk);
-        // Last new-side line is the target; deleted lines never appear on the new side.
         assert_eq!(content, "added3");
         assert_eq!(before, vec!["keep1".to_string(), "keep2".to_string()]);
     }
@@ -653,14 +633,11 @@ mod tests {
         let hunk = "@@ -1,5 +1,5 @@\n a\n b\n c\n d\n e";
         let (content, before) = extract_anchor_from_diff_hunk(hunk);
         assert_eq!(content, "e");
-        // Only the three lines immediately before the target are kept.
         assert_eq!(
             before,
             vec!["b".to_string(), "c".to_string(), "d".to_string()]
         );
     }
-
-    // ── find_local_line_for_diff_hunk ─────────────────────────────────────────
 
     fn parse_one(raw: &str) -> git::DiffFile {
         let mut files = git::parse_diff(raw);
@@ -682,7 +659,6 @@ mod tests {
              \x20epsilon\n",
         );
         let diff_hunk = "@@ -1,2 +1,3 @@\n alpha\n beta\n+gamma";
-        // gamma is the new-side line 3 in our local diff.
         assert_eq!(
             find_local_line_for_diff_hunk(diff_hunk, &file),
             Some((0, 3))
@@ -703,7 +679,6 @@ mod tests {
     fn find_local_line_all_deleted_window_is_none() {
         let file =
             parse_one("diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,1 @@\n+x\n");
-        // diff_hunk has only deleted lines → empty new side → cannot anchor.
         let diff_hunk = "@@ -1,2 +0,0 @@\n-gone1\n-gone2";
         assert_eq!(find_local_line_for_diff_hunk(diff_hunk, &file), None);
     }
@@ -719,7 +694,6 @@ mod tests {
              \x20middle\n\
              \x20repeat\n",
         );
-        // Single-line window "repeat" appears twice → refuse to guess.
         let diff_hunk = "@@ -1,1 +1,1 @@\n repeat";
         assert_eq!(find_local_line_for_diff_hunk(diff_hunk, &file), None);
     }
@@ -736,7 +710,6 @@ mod tests {
              +newline\n\
              \x20keep2\n",
         );
-        // The window [keep1, newline, keep2] matches the new side, ignoring deletions.
         let diff_hunk = "@@ -1,4 +1,3 @@\n keep1\n-removed\n+newline\n keep2";
         assert_eq!(
             find_local_line_for_diff_hunk(diff_hunk, &file),
@@ -759,14 +732,11 @@ mod tests {
              \x20b3\n",
         );
         let diff_hunk = "@@ -10,1 +10,2 @@\n b1\n+b2";
-        // Match is in the second hunk (index 1), new line 11.
         assert_eq!(
             find_local_line_for_diff_hunk(diff_hunk, &file),
             Some((1, 11))
         );
     }
-
-    // ── resolve_anchor ────────────────────────────────────────────────────────
 
     fn empty_anchor() -> (
         Option<usize>,
@@ -830,7 +800,6 @@ mod tests {
              \x20ctxE\n",
         );
         let files = vec![file];
-        // ctxC is new line 4; old line 3.
         let (hunk_idx, lc, before, after, old_ln, header) =
             resolve_anchor(Some(4), "a.rs", &files, None);
         assert_eq!(hunk_idx, Some(0));
@@ -844,9 +813,6 @@ mod tests {
         assert_eq!(header, "@@ -1,5 +1,6 @@");
     }
 
-    /// Build a single-hunk file whose middle context lines are folded away
-    /// (new line numbers 12–16 have no `DiffLine`), so a comment anchored there
-    /// cannot find an exact line and must fall back.
     fn folded_file() -> Vec<git::DiffFile> {
         let mut raw = String::from(
             "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,25 +1,26 @@\n+line1\n",
@@ -855,7 +821,6 @@ mod tests {
             raw.push_str(&format!(" line{n}\n"));
         }
         let files = git::parse_diff(&raw);
-        // Sanity: the 25-line context run should have folded (no new line 14).
         let has_line_14 = files[0]
             .hunks
             .iter()
@@ -868,7 +833,6 @@ mod tests {
     #[test]
     fn resolve_anchor_falls_back_to_nearest_line_without_diff_hunk() {
         let files = folded_file();
-        // Line 13 is inside the folded region; nearest present new line is 11 ("line11").
         let (hunk_idx, lc, before, after, old_ln, header) =
             resolve_anchor(Some(13), "f.txt", &files, None);
         assert_eq!(hunk_idx, Some(0));
@@ -886,12 +850,10 @@ mod tests {
         let (hunk_idx, lc, before, after, old_ln, header) =
             resolve_anchor(Some(13), "f.txt", &files, Some(diff_hunk));
         assert_eq!(hunk_idx, Some(0));
-        // Content + context come from the supplied diff_hunk, not the local lines.
         assert_eq!(lc, "baz");
         assert_eq!(before, vec!["foo".to_string(), "bar".to_string()]);
         assert!(after.is_empty());
         assert_eq!(old_ln, None);
-        // Header is still the local hunk's header.
         assert_eq!(header, "@@ -1,25 +1,26 @@");
     }
 
@@ -1145,7 +1107,6 @@ mod tests {
                 github: None,
                 comments: vec![stored_comment("c-local", "local", None)],
             };
-            // The guard is already held, so write under it instead of taking it again.
             let key = er_store::ArtifactKey::<ai::ErGithubComments>::new(scope, ()).unwrap();
             store.write_locked(&guard, &key, &with_reply).unwrap();
             drop(guard);

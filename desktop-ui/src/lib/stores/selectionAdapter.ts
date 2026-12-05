@@ -9,7 +9,6 @@ interface SelectionAdapterDeps {
   activeKey: () => TabKey | null;
   /** Whether the page draws the active tab from `diff(tab)`; until it does the view's own selection stays. */
   drawsFromDiff: () => boolean;
-  /** The snapshot the page shows, with the diff and the marks laid over it. */
   shown: () => PageView | null;
 }
 
@@ -33,7 +32,6 @@ export class SelectionAdapter {
     return this.deps.activeKey();
   }
 
-  /** `snap` with the page's selection laid over it. */
   overlay(snap: PageView): PageView {
     const tab = this.owns();
     if (tab === null) return snap;
@@ -42,7 +40,6 @@ export class SelectionAdapter {
     return { ...snap, selected_file: Math.max(0, pos), current_hunk: pos === -1 ? 0 : (picked?.hunk ?? 0) };
   }
 
-  /** A selection or a move, run in the page; null before `diff(tab)` is held, or for any other command. */
   route(command: string, args: Args = {}): Promise<void> | null {
     const tab = this.owns();
     const snap = this.deps.shown();

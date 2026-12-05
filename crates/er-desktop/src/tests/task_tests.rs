@@ -1,8 +1,3 @@
-//! The desktop's task host: `jobs` lists each task's row
-//! and moves with its status and never with an output line, which
-//! `task_log` reads; a stop reaches the runner; a queued task can be
-//! removed.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,12 +36,10 @@ fn release(state: &DesktopState, agent: &Agent) {
     });
 }
 
-/// A state whose tasks run the gated agent, under `cap` running reviews.
 fn tasking(dir: &ReviewFlowTestDir, cap: usize) -> (DesktopState, Agent) {
     tasking_on(dir, cap, local_ports())
 }
 
-/// `tasking` on the git `ports` give.
 fn tasking_on(
     dir: &ReviewFlowTestDir,
     cap: usize,
@@ -79,8 +72,6 @@ fn log(state: &DesktopState, id: &str) -> Vec<String> {
     }
 }
 
-/// A task of `kind` on a bucket under `dir`, run with the settings view's
-/// config and saved pick, queued on a thread. Answers its id.
 fn queued(state: &DesktopState, dir: &Path, kind: &str) -> String {
     let launch = launch(state, dir, kind, "feature");
     super::on_a_thread(state, "the enqueue", move |state| {
@@ -89,7 +80,6 @@ fn queued(state: &DesktopState, dir: &Path, kind: &str) -> String {
     .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// A task of `kind` on `branch`, on a bucket under `dir`.
 fn launch(state: &DesktopState, dir: &Path, kind: &str, branch: &str) -> er_service::Launch {
     let config = crate::arena_service::config(state);
     let (provider_id, model_id, effort) = er_service::card_asks::run::selection(&config);
@@ -135,8 +125,6 @@ fn pid_alive(pid: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// An output line lands in `task_log` and leaves `jobs`' version alone;
-/// the task finishing moves it.
 #[test]
 fn an_output_line_moves_no_jobs_version() {
     with_storage(|dir| {
@@ -160,8 +148,6 @@ fn an_output_line_moves_no_jobs_version() {
     });
 }
 
-/// `CancelRunningTask` reaches the runner, as P43's `CancelJob` does: the
-/// agent's process is gone and the task ends failed.
 #[test]
 fn a_stop_reaches_the_runner() {
     with_storage(|dir| {
@@ -198,8 +184,6 @@ fn a_stop_reaches_the_runner() {
     });
 }
 
-/// Under a cap of one, a second task waits queued, and removing it drops its
-/// row from `jobs`.
 #[test]
 fn a_queued_task_is_removed_from_jobs() {
     with_storage(|dir| {
@@ -277,9 +261,7 @@ fn a_finished_importance_run_refilters_the_loaded_tabs_on_its_repo() {
     });
 }
 
-/// An ask stays off the task host (ADR 0074). One made while a review runs
-/// under a cap of one and a tour waits adds no task row and moves
-/// no queued row; its reply is pending in `jobs`' card set instead.
+// ADR 0074
 #[test]
 fn an_ask_stays_off_the_task_host() {
     with_storage(|dir| {
@@ -310,7 +292,6 @@ fn an_ask_stays_off_the_task_host() {
     });
 }
 
-/// The host and its commands name no `AppState` or `app.lock`.
 #[test]
 fn the_task_host_names_no_app() {
     for (name, text) in [
@@ -328,9 +309,6 @@ fn the_task_host_names_no_app() {
     }
 }
 
-/// A review run through `er_send` reads the tab's
-/// content: the diff it prepares in the tab's bucket is the diff the content
-/// holds, and `jobs` lists its task under that bucket and scope.
 #[test]
 fn a_review_run_prepares_the_content_diff() {
     with_storage(|dir| {
@@ -360,7 +338,6 @@ fn a_review_run_prepares_the_content_diff() {
     });
 }
 
-/// The tour and a scoped triage each start.
 #[test]
 fn the_run_commands_start() {
     with_storage(|dir| {
@@ -383,9 +360,6 @@ fn the_run_commands_start() {
     });
 }
 
-/// Each run command on `er_send` starts its own run:
-/// `jobs` lists a row of the command's kind, and a scoped run keeps its
-/// reviewers and paths.
 #[test]
 fn each_run_command_through_er_send_lists_its_kind_in_jobs() {
     with_storage(|dir| {
@@ -435,8 +409,6 @@ fn each_run_command_through_er_send_lists_its_kind_in_jobs() {
     });
 }
 
-/// A scoped run through `er_send` tells the person once, with its own
-/// message; its tasks send no started notice of their own.
 #[test]
 fn a_scoped_run_sends_one_notice() {
     with_storage(|dir| {
@@ -468,9 +440,6 @@ fn a_scoped_run_sends_one_notice() {
     });
 }
 
-/// A scoped reviewer that waits for a slot tells the person once, when it
-/// starts from the queue; at accept time the scoped message is the run's one
-/// notice.
 #[test]
 fn a_queued_scoped_reviewer_tells_its_start_once() {
     with_storage(|dir| {
@@ -521,7 +490,6 @@ fn a_queued_scoped_reviewer_tells_its_start_once() {
     });
 }
 
-/// The run module names no `AppState` or `app.lock`.
 #[test]
 fn the_runs_name_no_app() {
     let text = include_str!("../runs.rs");
@@ -530,9 +498,6 @@ fn the_runs_name_no_app() {
     }
 }
 
-/// A bad diagram kind, an empty reviewer pick and a thread that is not a
-/// note are each refused before the tab is looked up, so the refusal is the
-/// same when the tab does not resolve.
 #[test]
 fn the_runs_refuse_a_bad_request_before_the_tab_resolves() {
     with_storage(|dir| {
@@ -577,9 +542,7 @@ fn the_runs_refuse_a_bad_request_before_the_tab_resolves() {
     });
 }
 
-/// The diagram, the scoped review and the send-note are planned in
-/// er-service (ADR 0074): no desktop module prepares their diff, writes their
-/// bucket files or builds their prompts, and the run modules touch no file.
+// ADR 0074
 #[test]
 fn no_desktop_module_plans_a_desktop_run() {
     fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
@@ -632,8 +595,6 @@ fn no_desktop_module_plans_a_desktop_run() {
     }
 }
 
-/// A lens already queued or running on the tab's bucket is skipped, so a
-/// second click starts no second agent on the same sidecar.
 #[test]
 fn a_second_run_of_a_running_lens_is_refused() {
     with_storage(|dir| {
@@ -658,16 +619,12 @@ fn a_second_run_of_a_running_lens_is_refused() {
     });
 }
 
-/// A sidebar triage request moves `jobs` as it is taken and as it ends, so
-/// the spinner that reads `jobs.triage` shows it, and `jobs` lists each
-/// request held.
 #[test]
 fn a_triage_request_shows_in_jobs() {
     with_storage(|dir| {
         let (state, _agent) = tasking(dir, 50);
         let before = version(&state);
         let ctx = crate::resources::runs::triage_ctx(&state);
-        // No clone, so the request ends at once.
         er_service::app_records::auto_triage::dispatch_branch_triage(
             &ctx,
             "p",
@@ -688,8 +645,6 @@ fn a_triage_request_shows_in_jobs() {
     });
 }
 
-/// A sidebar branch triage queues its run on the task host: `jobs` lists a
-/// triage task for the branch.
 #[test]
 fn a_sidebar_triage_queues_on_the_host() {
     with_storage(|dir| {
@@ -730,8 +685,6 @@ fn a_sidebar_triage_queues_on_the_host() {
     });
 }
 
-/// A sidebar triage tells the person once, with the sidebar's own message;
-/// its task sends no started notice of its own.
 #[test]
 fn a_sidebar_triage_sends_one_notice() {
     with_storage(|dir| {
@@ -766,8 +719,6 @@ fn a_sidebar_triage_sends_one_notice() {
     });
 }
 
-/// The tick runs neither `poll_background_tasks` nor
-/// `process_ai_task_inbox`.
 #[test]
 fn the_tick_is_off_the_app() {
     let tick = include_str!("../resources/tick.rs");
@@ -776,8 +727,6 @@ fn the_tick_is_off_the_app() {
     }
 }
 
-/// A note on the tab's first file, written through its actor; answers its id
-/// once the content holds it.
 fn note(
     state: &DesktopState,
     (key, tab): &(TabKey, er_engine::tabs_record::TabDescriptor),
@@ -819,9 +768,6 @@ fn note(
     }
 }
 
-/// A note sent to the agent through
-/// `er_send` is read from the tab's AI section and runs on the task host,
-/// which lists it and reads its output lines.
 #[test]
 fn a_note_goes_to_the_agent_from_the_ai_section() {
     with_storage(|dir| {
@@ -856,9 +802,6 @@ fn a_note_goes_to_the_agent_from_the_ai_section() {
     });
 }
 
-/// A plain local tab on a detached HEAD reads no branch, so its branch
-/// resolves no checkout; it is still the main checkout, and a note goes to
-/// the agent there.
 #[test]
 fn a_note_goes_to_the_agent_on_a_detached_head() {
     with_storage(|dir| {
@@ -899,8 +842,6 @@ fn a_note_goes_to_the_agent_on_a_detached_head() {
     });
 }
 
-/// A validation through `er_send` starts its agent on
-/// the task host when the bucket holds a review.
 #[test]
 fn a_validation_starts_on_the_host() {
     with_storage(|dir| {
@@ -930,8 +871,6 @@ fn a_validation_starts_on_the_host() {
     });
 }
 
-/// Two enqueues of the same task at once queue one and refuse the other:
-/// the busy check and the push are one step.
 #[test]
 fn two_clicks_at_once_queue_one_task() {
     with_storage(|dir| {
@@ -962,8 +901,6 @@ fn two_clicks_at_once_queue_one_task() {
     });
 }
 
-/// Agent launches a test counts, each held running by its kept result
-/// sender.
 #[derive(Default)]
 struct Launches {
     count: std::sync::atomic::AtomicUsize,
@@ -975,7 +912,6 @@ impl Launches {
         self.count.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// A launch that takes a moment and leaves its task running.
     fn launch(&self) -> anyhow::Result<er_engine::agent_prompt::AgentPromptRun> {
         self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(2));
@@ -991,8 +927,6 @@ impl Launches {
     }
 }
 
-/// Sends `validate` on `target` once the gate opens; answers whether the
-/// host took it.
 fn send_at_gate(
     state: &DesktopState,
     gate: &std::sync::Barrier,
@@ -1003,8 +937,6 @@ fn send_at_gate(
     crate::task_hooks::hold_agent(state, target, "validate", |_| launches.launch()).is_ok()
 }
 
-/// Two sends of the same tab command on one bucket at once start one
-/// agent: the busy check, the launch and the record are one step.
 #[test]
 fn two_sends_at_once_start_one_agent() {
     with_storage(|dir| {
@@ -1040,7 +972,6 @@ fn two_sends_at_once_start_one_agent() {
     });
 }
 
-/// The tick runs no task duty: no log drain, command check or task poll.
 #[test]
 fn the_tick_leaves_the_app() {
     let tick = include_str!("../resources/tick.rs");

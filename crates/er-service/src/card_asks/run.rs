@@ -30,8 +30,6 @@ use crate::content::TabContent;
 use crate::handle::WorkspaceError;
 use crate::protocol::{AnnotationTarget, Command, Reply, TabContext};
 
-/// The tab an ask is made on: its key, the actor that holds it, and the
-/// content it was read from.
 #[derive(Clone)]
 pub struct AskedTab {
     pub key: TabKey,
@@ -40,10 +38,8 @@ pub struct AskedTab {
     pub content: Arc<TabContent>,
 }
 
-/// Sends a command to the actor that holds a workspace.
 pub type SendHook = Arc<dyn Fn(&str, Command) -> Result<Reply, WorkspaceError> + Send + Sync>;
 
-/// A tab's published content now.
 pub type ContentHook = Arc<dyn Fn(TabKey, &TabDescriptor) -> Option<Arc<TabContent>> + Send + Sync>;
 
 /// What a front end does for an ask. Taken per call, so er-service holds no
@@ -55,14 +51,11 @@ pub struct AskHooks {
     pub config: Arc<ErConfig>,
     pub send: SendHook,
     pub content: ContentHook,
-    /// Tells the person.
     pub notify: Arc<dyn Fn(String) + Send + Sync>,
     /// Runs after an answer lands, with the asking tab's repo root.
     pub landed: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
-/// Asks about a thread with `prompt`, or with the thread kind's own prompt
-/// when it is empty.
 pub fn ask(
     hooks: &AskHooks,
     replies: &AiReplyJobs,
@@ -78,7 +71,6 @@ pub fn ask(
     ask_thread(hooks, replies, tab, thread_id, prompt, Some(AI_ACTION_ASK))
 }
 
-/// Has the AI rewrite a question or note as a self-contained one.
 pub fn elaborate(
     hooks: &AskHooks,
     replies: &AiReplyJobs,
@@ -97,8 +89,6 @@ pub fn elaborate(
     )
 }
 
-/// Has the AI check a finding, or the finding a thread was opened on, or
-/// else the thread itself.
 pub fn validate(
     hooks: &AskHooks,
     replies: &AiReplyJobs,
@@ -168,13 +158,11 @@ pub fn parsed_for_finding(hooks: &AskHooks, tab: &AskedTab, finding_id: &str) ->
     (hooks.content)(tab.key, &tab.descriptor).unwrap_or(content)
 }
 
-/// The provider, model and effort an ask runs: the saved selection.
 pub fn selection(config: &ErConfig) -> (Option<String>, Option<String>, Option<String>) {
     let selection = crate::runs::selection(config);
     (selection.provider_id, selection.model_id, selection.effort)
 }
 
-/// Where an ask's answer goes.
 enum Answer {
     Thread {
         target: AnswerTarget,
@@ -200,8 +188,6 @@ impl Answer {
     }
 }
 
-/// One ask, as it starts: the tab it was made on and the actor that holds
-/// it, that tab's context then, what it sends and where the answer goes.
 struct Asked {
     key: TabKey,
     workspace: String,
@@ -212,8 +198,6 @@ struct Asked {
     prompt: String,
 }
 
-/// Asks about the thread `thread_id` on `tab`, its answer a reply in the
-/// thread.
 pub fn ask_thread(
     hooks: &AskHooks,
     replies: &AiReplyJobs,
@@ -255,8 +239,6 @@ fn ask_finding(
     Ok(())
 }
 
-/// Marks the reply pending, then runs the provider on a thread of its own
-/// and lands its answer.
 fn start(
     hooks: &AskHooks,
     replies: &AiReplyJobs,

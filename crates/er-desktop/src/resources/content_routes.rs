@@ -17,7 +17,6 @@ use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::app_records::projects;
 
-/// The app registry's active tab.
 struct Active {
     key: TabKey,
     tab: TabDescriptor,
@@ -36,7 +35,6 @@ fn unexpected(reply: &Reply) -> String {
     format!("The workspace answered with an unexpected reply: {reply:?}")
 }
 
-/// Sends `command` to the actor that holds `tab`'s content.
 fn send(state: &DesktopState, tab: &TabDescriptor, command: Command) -> Result<Reply, String> {
     state
         .service
@@ -44,7 +42,6 @@ fn send(state: &DesktopState, tab: &TabDescriptor, command: Command) -> Result<R
         .map_err(|error| error.to_string())
 }
 
-/// Answers how many reviewed marks a load or refresh cleared.
 fn cleared(reply: Reply) -> Result<usize, String> {
     match reply {
         Reply::ContentLoaded {
@@ -74,14 +71,12 @@ fn load(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> Result<usize,
     }
 }
 
-/// The active tab and its content, loaded on its first use.
 fn active_content(state: &DesktopState) -> Result<(Active, Arc<TabContent>), String> {
     let active = active(state)?;
     let content = content_of(state, &active)?;
     Ok((active, content))
 }
 
-/// The tab the registry lists under `key`.
 fn listed(state: &DesktopState, key: TabKey) -> Result<Active, String> {
     let view = state.service.registry().tabs_view();
     let entry = view
@@ -95,7 +90,6 @@ fn listed(state: &DesktopState, key: TabKey) -> Result<Active, String> {
     })
 }
 
-/// `entry`'s content, loaded on its first use.
 fn content_of(state: &DesktopState, entry: &Active) -> Result<Arc<TabContent>, String> {
     if let Some(content) = state.service.tab_content(entry.key, &entry.tab) {
         return Ok(content);
@@ -107,9 +101,6 @@ fn content_of(state: &DesktopState, entry: &Active) -> Result<Arc<TabContent>, S
         .ok_or_else(|| "The tab's content did not load".to_string())
 }
 
-/// Opens `tab` in the registry, then loads its content under the key the
-/// registry gave it. With `replace` it takes the active tab's place, whose
-/// content is dropped. A PR that is already open is selected instead.
 pub(crate) fn open(state: &DesktopState, tab: TabDescriptor, replace: bool) -> Result<(), String> {
     let current = state.service.registry().tabs_view();
     if let Some(open) = current
@@ -170,12 +161,10 @@ fn drop_content(state: &DesktopState, entry: &TabEntry) -> Result<(), String> {
     Ok(())
 }
 
-/// A plain tab on `repo_root`.
 pub(crate) fn working_tab(repo_root: String) -> TabDescriptor {
     tab_of(TabKind::Working, repo_root)
 }
 
-/// A branch view of `branch` in the project's checkout.
 pub(crate) fn branch_tab(project_id: &str, branch: String) -> Result<TabDescriptor, String> {
     let file = projects::load();
     let project = file
@@ -189,8 +178,6 @@ pub(crate) fn branch_tab(project_id: &str, branch: String) -> Result<TabDescript
     })
 }
 
-/// The tab a PR open shows: a local PR review when the caller resolved a
-/// project, a remote PR otherwise.
 pub(crate) fn pr_tab(target: &OpenTarget) -> Result<TabDescriptor, String> {
     let (owner, repo, number) = match target {
         OpenTarget::PrUrl { url, .. } => {
@@ -272,10 +259,8 @@ pub(crate) fn refresh_tab(state: &DesktopState, key: TabKey, force: bool) -> Res
     cleared(send(state, &active.tab, command)?)
 }
 
-/// What a sync leaves to the caller's background refreshes.
 pub(crate) struct Synced {
     pub reviewed_cleared: usize,
-    /// The synced tab's root, whose branch metadata the caller refreshes.
     pub repo_root: String,
     /// The PR whose GitHub status the caller refreshes. The merge box compares
     /// that status with the synced head, so a stale one blocks the merge.
@@ -362,7 +347,6 @@ pub(crate) fn set_tab_mode(
     Ok(())
 }
 
-/// Shows commit `sha` of `key`'s History, under History's feature gate.
 pub(crate) fn select_tab_commit(
     state: &DesktopState,
     key: TabKey,
@@ -379,7 +363,6 @@ pub(crate) fn select_tab_commit(
     Ok(())
 }
 
-/// Shows `key` in the view its History was entered from.
 pub(crate) fn exit_tab_history(state: &DesktopState, key: TabKey) -> Result<(), String> {
     let entry = listed(state, key)?;
     content_of(state, &entry)?;
@@ -387,7 +370,6 @@ pub(crate) fn exit_tab_history(state: &DesktopState, key: TabKey) -> Result<(), 
     Ok(())
 }
 
-/// Diffs `key` against `base` and keeps it as the tab's saved base.
 pub(crate) fn change_tab_base(state: &DesktopState, key: TabKey, base: &str) -> Result<(), String> {
     let entry = listed(state, key)?;
     content_of(state, &entry)?;
@@ -465,8 +447,6 @@ pub(crate) fn write_on_key(
     Ok((reply, tab))
 }
 
-/// `key`'s content, loaded on its first use, when it still shows `view`; and
-/// the tab it belongs to.
 pub(crate) fn keyed_content(
     state: &DesktopState,
     key: TabKey,
@@ -480,8 +460,6 @@ pub(crate) fn keyed_content(
     Ok((content, entry.tab))
 }
 
-/// The refusal for an annotation whose tab is no longer the registry's
-/// active one.
 pub(crate) const MOVED: &str = "The active view changed; the annotation was not written";
 
 fn feature_allows_mode_str(

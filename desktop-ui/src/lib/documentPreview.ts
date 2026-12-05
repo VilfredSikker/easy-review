@@ -84,7 +84,6 @@ export function documentMarkdownSegments(text: string): DocumentSegment[] {
   return segments;
 }
 
-/** One top-level markdown block and the 1-based source lines it came from. */
 export interface DocumentBlock {
   startLine: number;
   endLine: number;

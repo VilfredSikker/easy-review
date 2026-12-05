@@ -45,7 +45,6 @@ pub fn command(clear: Clear, content: &TabContent) -> Command {
     }
 }
 
-/// The notice once the clear lands.
 pub const fn landed(clear: Clear) -> &'static str {
     match clear {
         Clear::QuestionsAndNotes => "Questions & notes cleared",
@@ -53,8 +52,6 @@ pub const fn landed(clear: Clear) -> &'static str {
     }
 }
 
-/// What a refused clear says: a review flow holds the bucket, or the bucket
-/// is busy.
 pub fn refused(clear: Clear, error: &str) -> String {
     match clear {
         Clear::QuestionsAndNotes => format!("Questions & notes clear skipped: {error}"),

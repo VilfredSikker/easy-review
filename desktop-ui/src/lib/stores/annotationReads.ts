@@ -17,10 +17,6 @@ async function fetchOne(key: ResourceKey): Promise<Resource> {
   }
 }
 
-/**
- * The active tab's review as the reviewer sees it, as JSON. The fetch answers
- * none for a tab with no review; that rejects, as the old command does.
- */
 export async function readReviewJson(): Promise<string> {
   const tab = annotationsResource.fetchedTab();
   if (tab === null) throw new Error("No review.json found");
@@ -29,7 +25,6 @@ export async function readReviewJson(): Promise<string> {
   throw new Error("No review.json found");
 }
 
-/** The active tab's review revisions: at most the current one. */
 export async function listReviewRevisions(): Promise<ReviewRevision[]> {
   const tab = annotationsResource.fetchedTab();
   if (tab === null) return [];
@@ -37,7 +32,6 @@ export async function listReviewRevisions(): Promise<ReviewRevision[]> {
   return value.kind === "review_revisions" ? value.revisions : [];
 }
 
-/** A saved annotation screenshot in the active tab's bucket as a `data:` URL. */
 export async function readAnnotationScreenshot(path: string): Promise<string> {
   const tab = annotationsResource.fetchedTab();
   if (tab === null) throw new Error("No tab to read the screenshot from");

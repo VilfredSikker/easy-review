@@ -1,7 +1,3 @@
-//! The tab's view-bucket reads and `jobs`. A local PR tab
-//! in its branch view reads two buckets, the branch's and the PR's, so each
-//! test there first checks that the two differ.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,8 +42,6 @@ fn content(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> Arc<Ta
         .unwrap_or_else(|| panic!("no content under {key:?}"))
 }
 
-/// A local PR tab shown in its branch view and loaded. Its view bucket is
-/// the branch's and its GitHub-comment bucket the PR's.
 pub(super) fn branch_view_of_a_pr(
     dir: &ReviewFlowTestDir,
 ) -> (DesktopState, (TabKey, TabDescriptor)) {
@@ -90,8 +84,6 @@ fn stamp_ahead(path: &Path) {
     assert!(stamped.is_ok(), "stamp {}: {stamped:?}", path.display());
 }
 
-/// A comment an outside writer leaves in the PR bucket reaches the branch
-/// view's AI section through the backend tick, with no frontend call.
 #[test]
 fn an_outside_comment_in_the_pr_bucket_reaches_a_branch_view_through_the_tick() {
     with_storage(|dir| {
@@ -122,9 +114,6 @@ fn an_outside_comment_in_the_pr_bucket_reaches_a_branch_view_through_the_tick() 
     });
 }
 
-/// An arena accept writes `accepted-findings.json` and the run's `run.json`
-/// and answers no patch, so the tick alone brings the accepted rows to the
-/// AI section.
 #[test]
 fn an_arena_accept_reaches_the_ai_section_through_the_tick() {
     with_storage(|dir| {
@@ -164,8 +153,6 @@ fn ui_annotation(id: &str) -> er_engine::ai::UiAnnotation {
     .unwrap_or_else(|e| panic!("annotation: {e}"))
 }
 
-/// The browser annotations and the review reads answer the tab's view
-/// bucket, never its GitHub-comment bucket.
 #[test]
 fn the_view_bucket_reads_answer_the_branch_view_and_never_the_pr_bucket() {
     with_storage(|dir| {
@@ -178,8 +165,6 @@ fn the_view_bucket_reads_answer_the_branch_view_and_never_the_pr_bucket() {
         ];
         assert!(saved.iter().all(Result::is_ok), "{saved:?}");
         let wire = er_service::wire_tab_key(tab.0);
-        // The rows come from the tab's published content, so a file seeded
-        // after the load is read by the next one.
         let refresh = er_protocol::Command::RefreshDiff {
             tab: wire,
             sync: false,
@@ -207,8 +192,6 @@ fn the_view_bucket_reads_answer_the_branch_view_and_never_the_pr_bucket() {
     });
 }
 
-/// Every write to the pending replies moves `jobs` and only `jobs`, and
-/// the resource lists what is in flight.
 #[test]
 fn every_pending_reply_write_moves_jobs_and_nothing_else() {
     with_storage(|dir| {
@@ -244,7 +227,6 @@ fn every_pending_reply_write_moves_jobs_and_nothing_else() {
     });
 }
 
-/// A loaded working tab on `repo`, over `raw`.
 fn working(dir: &ReviewFlowTestDir, raw: String) -> (DesktopState, (TabKey, TabDescriptor)) {
     let git: Arc<dyn er_git::Git> = Arc::new(fake_git().with_diff_raw(Ok(raw)));
     let github: Arc<dyn er_engine::github::GitHub> =
@@ -271,7 +253,6 @@ fn annotations_version(state: &DesktopState, (key, _): &(TabKey, TabDescriptor))
     }
 }
 
-/// One service question moves `annotations(tab)` once; the next tick reads it as nothing new.
 #[test]
 fn a_service_question_moves_the_annotations_once_across_the_next_tick() {
     with_storage(|dir| {
@@ -311,7 +292,6 @@ fn a_service_question_moves_the_annotations_once_across_the_next_tick() {
     });
 }
 
-/// A question an outside writer leaves in the bucket moves `annotations(tab)` through the tick.
 #[test]
 fn an_outside_question_moves_the_annotations_through_the_tick() {
     with_storage(|dir| {
@@ -349,7 +329,6 @@ fn annotations(
     }
 }
 
-/// An outside promotion reaches the finding through the tick's reload of `finding-promotions.json`.
 #[test]
 fn an_outside_promotion_reaches_the_finding_through_the_tick() {
     with_storage(|dir| {
@@ -395,7 +374,6 @@ fn an_outside_promotion_reaches_the_finding_through_the_tick() {
     });
 }
 
-/// A parse publishes the tab's diff and moves no `annotations(tab)`.
 #[test]
 fn a_lazy_parse_moves_no_annotations_version() {
     use std::fmt::Write as _;
@@ -438,10 +416,6 @@ fn a_lazy_parse_moves_no_annotations_version() {
     });
 }
 
-/// A browser annotation write that lands after `ui_annotations(tab)`
-/// answered moves the version past that answer, so the relay pushes the tab
-/// again and the next fetch brings the write. The rows and the version come
-/// from one published content, so no read pairs old rows with a new version.
 #[test]
 fn a_ui_annotation_write_after_the_read_is_pushed_again() {
     with_storage(|dir| {
@@ -495,8 +469,6 @@ fn a_ui_annotation_write_after_the_read_is_pushed_again() {
     });
 }
 
-/// `review_json` answers none for a listed tab nothing loaded and for a
-/// bucket with no review, so a batched fetch that holds it still answers.
 #[test]
 fn review_json_answers_none_for_a_tab_nothing_loaded_and_a_bucket_with_no_review() {
     with_storage(|dir| {

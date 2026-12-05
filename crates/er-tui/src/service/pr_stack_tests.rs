@@ -34,8 +34,6 @@ fn no_comments() -> PrCommentBundle {
     }
 }
 
-/// Presses `code` and checks the frame against its golden once the replies
-/// have landed.
 pub(super) fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(key(code));
@@ -44,9 +42,6 @@ pub(super) fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     assert_frame(&format!("{code:?}"), &frame);
 }
 
-/// On a working tab whose branch has PR #7, the PR panel draws the PR
-/// section the probe's number filled; after `G` the section is read again, and
-/// the panel and the notice match.
 #[test]
 fn the_pr_panel_reads_the_pr_section_and_a_pull_refreshes_it() {
     let _golden = super::parity::guard();
@@ -89,7 +84,6 @@ fn the_pr_panel_reads_the_pr_section_and_a_pull_refreshes_it() {
     });
 }
 
-/// `gh stack view` with two layers above `main`, or three once `top` is set.
 pub(super) fn stack_json(top: bool) -> String {
     let layer = |name: &str, number: u64| {
         let url = format!("https://github.com/acme/widgets/pull/{number}");
@@ -103,8 +97,6 @@ pub(super) fn stack_json(top: bool) -> String {
         .to_string()
 }
 
-/// The Stack section's rows, from its header through "Refresh stack",
-/// against the golden.
 fn assert_stack_parity(shell: &mut Shell, hl: &mut Highlighter, step: &str) {
     let flag = shell_frame(shell, hl);
     let flag_rows = rows(&flag);
@@ -134,9 +126,6 @@ pub(super) fn select_row(shell: &mut Shell, label: &str) {
     hub.selected = at;
 }
 
-/// The Stack rows read the PR section's stack: the hub opens on the loading
-/// row and fills once `RefreshStack` lands; "Refresh stack" reads it again,
-/// and the rows follow the section once its revision moves.
 #[test]
 fn the_stack_rows_follow_the_pr_section() {
     let _golden = super::parity::guard();
@@ -165,8 +154,6 @@ fn the_stack_rows_follow_the_pr_section() {
     });
 }
 
-/// Whether the remote tab for `number` asked GitHub for anything, which
-/// only its load does.
 fn remote_load_ran(github: &FakeGitHub, number: u64) -> bool {
     let (pr, num) = (format!("pr={number}"), format!("number={number}"));
     github.calls().iter().any(|call| {
@@ -181,9 +168,6 @@ fn open_hub_row(shell: &mut Shell, label: &str) {
     shell.handle_key(key(KeyCode::Enter));
 }
 
-/// "Open remote PR" and a stack row open a PR as a tab the registry lists
-/// and the service loads; a bad URL says why and opens nothing, and a PR
-/// already open is selected, not listed again.
 #[test]
 fn a_pr_opens_as_a_listed_tab_that_loads_and_only_once() {
     let repo = fixture(1);
@@ -248,8 +232,6 @@ fn the_stack_and_the_overview_are_read_only_on_the_service() {
     }
 }
 
-/// A `--pr` tab names its repo, so opening the same PR from the Open hub
-/// focuses it: one tab, two actors never write the one PR bucket.
 #[test]
 fn opening_the_pr_a_pr_tab_holds_focuses_that_tab() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));

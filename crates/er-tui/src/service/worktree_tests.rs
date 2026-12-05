@@ -19,8 +19,6 @@ use super::tests::{
 use super::tui_view::Mode;
 use crate::ui::highlight::Highlighter;
 
-/// Shows the active tab in `mode` through the service, as P71's mode keys
-/// will.
 fn to_mode(shell: &mut Shell, mode: DiffMode) {
     let tabs = shell.host().registry().tabs_view();
     let entry = tabs.active_entry().unwrap_or_else(|| panic!("no tab"));
@@ -45,7 +43,6 @@ fn notice(shell: &Shell) -> String {
     shell.view().notification.clone().unwrap_or_default()
 }
 
-/// Lets the last step's message expire.
 fn expire(shell: &mut Shell) {
     // Drawn first, as the loop draws each frame: a refusal holds until then.
     shell_frame(shell, &mut Highlighter::new());
@@ -63,8 +60,6 @@ fn porcelain(dir: &Path) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// Two changed files, both edited again in the working tree, with an
-/// identity a commit through the port can use.
 fn edited_fixture() -> tempfile::TempDir {
     let repo = fixture(2);
     for (name, value) in [
@@ -82,9 +77,6 @@ fn edited_fixture() -> tempfile::TempDir {
     repo
 }
 
-/// A push or a commit the port refuses shows the port's message on the
-/// status line, and a refused commit keeps its text in the input. The repo
-/// has no remote and nothing staged, so git refuses both.
 #[test]
 fn a_refused_push_shows_the_ports_message() {
     let repo = fixture(1);
@@ -117,7 +109,6 @@ fn a_refused_push_shows_the_ports_message() {
         for code in [KeyCode::Char('c'), KeyCode::Char('m'), KeyCode::Enter] {
             shell.handle_key(key(code));
         }
-        // In flight, the input takes no edits.
         shell.handle_key(key(KeyCode::Char('x')));
         assert_eq!(
             typed(&shell).as_deref(),
@@ -136,8 +127,6 @@ fn a_refused_push_shows_the_ports_message() {
     });
 }
 
-/// `s` in Unstaged stages the selected file: the index and the frame match
-/// the goldens.
 #[test]
 fn a_stage_writes_and_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -160,8 +149,6 @@ fn a_stage_writes_and_draws_like_the_app() {
     });
 }
 
-/// The commit input, then the committed view with its notice, draw as their
-/// parity goldens hold.
 #[test]
 fn a_commit_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -192,7 +179,6 @@ fn a_commit_draws_like_the_app() {
     });
 }
 
-/// The Git hub lists its rows, with push off outside Staged.
 #[test]
 fn the_git_hub_draws_like_the_app() {
     let _golden = super::parity::guard();

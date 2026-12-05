@@ -4,13 +4,9 @@ export interface CommentVisibility {
   hideAll: boolean;
   hideResolved: boolean;
   hideOutdated: boolean;
-  /** Hide GitHub comment threads (kind === "comment"). */
   hideComments: boolean;
-  /** Hide AI findings. */
   hideFindings: boolean;
-  /** Hide personal question threads (kind === "question"). */
   hideQuestions: boolean;
-  /** Hide private note threads (kind === "note"). */
   hideNotes: boolean;
 }
 

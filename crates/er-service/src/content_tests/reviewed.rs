@@ -1,6 +1,3 @@
-//! `reviewed(tab)` counts the marks on the diff's files on the server, moves
-//! with every section it reads, and carries the view a write compares.
-
 use std::path::Path;
 
 use super::*;
@@ -10,8 +7,6 @@ fn section<T>(arc: &mut Arc<T>) -> &mut T {
     Arc::get_mut(arc).unwrap_or_else(|| panic!("a fresh section is shared"))
 }
 
-/// A Branch tab whose diff holds `src/a.rs` and `src/b.rs`, with a mark on
-/// `src/b.rs` and one on a file the diff no longer holds.
 fn marked() -> crate::content::TabContent {
     let mut loaded = loaded_tab("/repo");
     loaded.diff.files = er_core::diff::parse_diff(RAW);
@@ -96,8 +91,6 @@ fn a_painted_view_matches_only_the_view_the_content_shows() {
     }
 }
 
-/// Two reviewed writes that publish in the other order than they saved in:
-/// the view ends on the newer marks.
 #[test]
 fn a_reviewed_write_finishing_late_drops_behind_the_newer_one() -> anyhow::Result<()> {
     use crate::annotations::{marks_patch, update_marks};
@@ -135,8 +128,6 @@ fn a_reviewed_write_finishing_late_drops_behind_the_newer_one() -> anyhow::Resul
     Ok(())
 }
 
-/// A load whose clear saved after a toggle saved: the load publishes first,
-/// and the toggle's older marks, landing after it, are dropped.
 #[test]
 fn a_load_that_cleared_marks_drops_an_older_toggle_behind_it() -> anyhow::Result<()> {
     use crate::annotations::{marks_patch, update_marks};
@@ -177,11 +168,6 @@ fn a_load_that_cleared_marks_drops_an_older_toggle_behind_it() -> anyhow::Result
     Ok(())
 }
 
-/// The load that cleared marks is refused because its tab moved, and its
-/// retry reads the cleared marks with nothing left to clear. The refused
-/// load's saved marks still land with their sequence, so the toggle that
-/// saved before the clear, landing last, is dropped. A sibling tab on the
-/// bucket takes the saved marks as well.
 #[test]
 fn a_refused_load_still_orders_the_marks_its_clear_saved() -> anyhow::Result<()> {
     use crate::annotations::{marks_patch, update_marks};
@@ -251,17 +237,11 @@ fn a_refused_load_still_orders_the_marks_its_clear_saved() -> anyhow::Result<()>
     Ok(())
 }
 
-/// A Branch tour reads the PR bucket's tour when its own bucket has none
-/// (`resolve_view_tour`). Reviewing a pillar marks the paths of the tour
-/// the tab shows.
 #[test]
 fn a_pillar_review_marks_the_tour_the_tab_shows_from_the_other_bucket() -> anyhow::Result<()> {
     review_the_shown_tour(false)
 }
 
-/// The same when the tab's own bucket holds a stale tour whose pillar names
-/// another file: the fresh tour from the PR bucket is the one shown, and the
-/// one reviewed.
 #[test]
 fn a_pillar_review_marks_the_shown_tour_over_a_stale_one_in_its_own_bucket() -> anyhow::Result<()> {
     review_the_shown_tour(true)
@@ -275,9 +255,6 @@ fn tour_naming(path: &str, hash: &str) -> serde_json::Value {
     })
 }
 
-/// A tab entering the Tour from Branch with PR 9, the PR bucket holding a
-/// fresh tour whose `p-1` names `src/a.rs`; `stale_own` puts a stale one
-/// naming `src/b.rs` in the tab's own bucket. `p-1` reviewed marks `src/a.rs`.
 fn review_the_shown_tour(stale_own: bool) -> anyhow::Result<()> {
     use er_engine::ai::ErTour;
     use er_engine::test_support::write_sidecar_json;

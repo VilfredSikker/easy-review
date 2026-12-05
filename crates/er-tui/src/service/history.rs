@@ -17,7 +17,6 @@ use super::modes::Follow;
 use crate::input::keys::HistoryAction;
 use crate::screen::HistoryView;
 
-/// One tab's place in History.
 #[derive(Default)]
 pub struct HistoryPos {
     /// The commit and source the position below belongs to; a load that
@@ -31,7 +30,6 @@ pub struct HistoryPos {
     /// The `k` (true) and `j` presses not yet shown, oldest first; the front
     /// one leaves when its commit lands.
     pub queued: VecDeque<bool>,
-    /// Whether a commit load or a page is in flight.
     pub in_flight: bool,
     /// How many times in a row the front press was refused as moved.
     pub moved_tries: u8,
@@ -41,8 +39,6 @@ pub struct HistoryPos {
 }
 
 impl HistoryPos {
-    /// A load showed another commit, or History listed from another source:
-    /// the position goes back to the top.
     pub fn follow(&mut self, content: &TabContent) {
         let Some(history) = content.history.as_deref() else {
             return;
@@ -66,8 +62,6 @@ impl HistoryPos {
     }
 }
 
-/// Runs a History key; answers the command
-/// a commit move sends.
 pub fn key(
     pos: &mut HistoryPos,
     key: TabKey,
@@ -95,10 +89,6 @@ pub fn key(
     None
 }
 
-/// The next press's command once nothing is in flight: the commit after or
-/// before the one shown, else History's next page for a `k` past the last
-/// commit. A press with nowhere to go is dropped, and leaving History drops
-/// them all.
 pub fn pump(pos: &mut HistoryPos, key: TabKey, content: &TabContent) -> Option<Command> {
     if content.tab.mode != DiffMode::History {
         pos.queued.clear();
@@ -141,7 +131,6 @@ fn lines(file: &DiffFile, hunk: usize) -> usize {
     file.hunks.get(hunk).map_or(0, |hunk| hunk.lines.len())
 }
 
-/// Down: the next line, on into the next hunk, then the next file.
 fn next_line(pos: &mut HistoryPos, files: &[Arc<DiffFile>]) {
     let Some(file) = files.get(pos.selected_file) else {
         return;
@@ -165,8 +154,6 @@ fn next_line(pos: &mut HistoryPos, files: &[Arc<DiffFile>]) {
     pos.diff_scroll = scroll_to(files, pos.selected_file, Some(&*pos));
 }
 
-/// Up: the previous line, back into the previous hunk, then the last line of
-/// the previous file.
 fn prev_line(pos: &mut HistoryPos, files: &[Arc<DiffFile>]) {
     let Some(file) = files.get(pos.selected_file) else {
         return;
@@ -222,8 +209,6 @@ fn scroll_to(files: &[Arc<DiffFile>], file: usize, cursor: Option<&HistoryPos>) 
     }
 }
 
-/// The view History draws while the tab shows it: the service's commits,
-/// those the search leaves, and the selected commit's files.
 pub fn view<'a>(
     pos: &HistoryPos,
     content: &'a TabContent,

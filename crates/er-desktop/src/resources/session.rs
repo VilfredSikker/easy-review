@@ -18,7 +18,6 @@ pub fn session_version(desktop: &DesktopState, settings: Option<&SettingsView>) 
     settings.map_or(0, |view| view.revision) + desktop.session.revision()
 }
 
-/// `session` built from the settings view and the desktop's own state.
 pub fn session(desktop: &DesktopState, settings: &SettingsView) -> (u64, Session) {
     let version = session_version(desktop, Some(settings));
     let watch = desktop
@@ -58,7 +57,6 @@ pub fn session(desktop: &DesktopState, settings: &SettingsView) -> (u64, Session
     (version, session)
 }
 
-/// The desktop's mirror of the page's panels, at its toggle count.
 pub fn panels(desktop: &DesktopState) -> (u64, Panels) {
     let (revision, open) = desktop
         .view

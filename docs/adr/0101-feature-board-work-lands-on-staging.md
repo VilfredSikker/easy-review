@@ -4,6 +4,8 @@ _Area: tooling._
 
 _Amends ADR 0027._
 
+_Amended by ADR 0103: until 1.0.0 ships, everything (bug fixes included) targets staging, and multi-PR work reaches it through a goal branch instead of per-task PRs._
+
 The Feature Board sends its tasks to a `staging` branch (FB-159, PR #575). Commit 80beea788 adds that the board merges them there once CI is green. PR #575's description says `staging` was cut from `main` the day it was written, 2026-11-16, and had no commits of its own yet. `staging` is meant to reach `main` through one release PR, which CI treats as it treats a `release/*` PR into `main` (aec56103b). No PR from `staging` into `main` has been opened so far, so that last step has not happened yet. This adds a third target to ADR 0027, which names only `main` for bug fixes and the current `release/v*` for everything else.
 
 It also departs from the "Branching & release" section of the root `CLAUDE.md`, which still sends everything that is not a bug fix to the current release branch and does not mention `staging`.

@@ -83,7 +83,6 @@ mod tests {
         RelPath::new(path).unwrap_or_else(|error| panic!("test path {path}: {error}"))
     }
 
-    /// A bucket and a directory beside it that a link in the bucket points at.
     fn bucket_and_outside() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
         let staged = || -> std::io::Result<_> {
             let root = TempDir::new()?;

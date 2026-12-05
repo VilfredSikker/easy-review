@@ -35,11 +35,8 @@ export interface ToastMessage {
   id: number;
   kind: "success" | "error" | "info" | "warn" | "progress";
   message: string;
-  /** Auto-dismiss delay this toast was shown with; absent when it persists. */
   durationMs?: number;
-  /** If true, the toast will not auto-dismiss (errors always persist). */
   persist?: boolean;
-  /** Optional action button shown in the toast footer. */
   action?: { label: string; onClick: () => void };
 }
 
@@ -113,27 +110,18 @@ class AppStore {
   toasts = $state<ToastMessage[]>([]);
   showEmptyState = $state(false);
   logs = $state<LogEntry[]>([]);
-  /** Unified or side-by-side diff rendering. Persisted to localStorage. */
   diffViewMode = $state<DiffViewMode>(loadDiffViewMode());
-  /** Tighter line-height in the diff view. Persisted to localStorage. */
   compactLines = $state<boolean>(loadCompactLines());
-  /** Word-wrap long diff lines inside the fixed-width panels (unified and
-   *  split). When off, long lines pan horizontally inside each panel.
-   *  Persisted to localStorage. */
   wrapLines = $state<boolean>(loadWrapLines());
   commentVisibility = $state<CommentVisibility>(loadCommentVisibility());
   /** Drop reviewed files from the diff column. Presentation only: the engine's
    *  unreviewed filter would rebuild `files` on every checkmark, which the
    *  reviewed-revision path exists to avoid (ADR 0072). */
   hideReviewed = $state<boolean>(loadFlag(HIDE_REVIEWED_KEY, false));
-  /** Line-number gutters in the diff. */
   lineNumbers = $state<boolean>(loadFlag(LINE_NUMBERS_KEY, true));
-  /** Color each changed line by the commit that introduced it. */
   markLines = $state<boolean>(loadFlag(MARK_LINES_KEY, false));
-  /** Shiki syntax theme id — picker UI wires here later. */
   currentSyntaxTheme = $state(DEFAULT_SYNTAX_THEME_ID);
   mainView = $state<MainViewMode>("diff");
-  /** The main view the Inbox was opened from; leaving the Inbox returns there. */
   private viewBeforeInbox: MainViewMode | null = null;
   /** Where the next Settings mount should land; the page takes it and clears it. */
   settingsTarget = $state<SettingsTarget | null>(null);
@@ -144,7 +132,6 @@ class AppStore {
   private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private toastId = 0;
 
-  /** Cycle unified → split → unified. Persists the choice. */
   toggleDiffViewMode() {
     this.diffViewMode = this.diffViewMode === "unified" ? "split" : "unified";
     if (typeof localStorage !== "undefined") {
@@ -222,7 +209,6 @@ class AppStore {
     opts?: { persist?: boolean; action?: ToastMessage["action"] },
   ) {
     const id = ++this.toastId;
-    // Errors always persist; warn persists if not explicitly overridden.
     const persist = opts?.persist ?? (kind === "error");
     this.toasts = [...this.toasts, {
       id,
@@ -242,7 +228,6 @@ class AppStore {
     }
   }
 
-  /** Pause the auto-dismiss timer for a toast (called on mouseenter). */
   pauseToast(id: number) {
     const timer = this.toastTimers.get(id);
     if (timer !== undefined) {
@@ -251,9 +236,8 @@ class AppStore {
     }
   }
 
-  /** Restart the auto-dismiss timer for a toast (called on mouseleave). */
   resumeToast(id: number, durationMs: number) {
-    if (this.toastTimers.has(id)) return; // already running
+    if (this.toastTimers.has(id)) return;
     const toast = this.toasts.find((t) => t.id === id);
     if (!toast || toast.persist) return;
     const timer = setTimeout(() => {
@@ -300,23 +284,16 @@ class AppStore {
     this.mainView = inboxReturnView(this.viewBeforeInbox, reviewPage.available("overview"));
   }
 
-  /** The Inbox nav rows: open it, or close it when it is already open. */
   toggleInbox() {
     if (this.mainView === "inbox") this.closeInbox();
     else this.setMainView("inbox");
   }
 
-  /** Open Settings, optionally at a tab or a named section ("risk-rules"). */
   openSettings(to?: SettingsTab | SettingsSectionId) {
     this.settingsTarget = resolveSettingsTarget(to);
     this.mainView = "settings";
   }
 
-  /**
-   * Follows the page's view to a new tab or mode: restores the review page
-   * that tab was left on, resets the AI filter, and keeps the preview and
-   * draft caches to the open tabs.
-   */
   followView(view: PageView | null): void {
     const next = this.reviewPages.follow(reviewPageTabKey(view), this.mainView, reviewPage.available("overview"));
     if (next) this.mainView = next;
@@ -346,7 +323,6 @@ class AppStore {
 
   private readonly cmdRoutes: CmdRoute[] = [];
 
-  /** Hands `cmd` a route; the first route that takes a command runs it. */
   routeCmds(route: CmdRoute): void {
     this.cmdRoutes.push(route);
   }

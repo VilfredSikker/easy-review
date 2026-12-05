@@ -106,7 +106,6 @@ pub fn load(store: &ArtifactStore, scope: &Scope) -> anyhow::Result<Option<Workf
     }
 }
 
-/// Write a new record, replacing the bucket's previous one.
 pub fn save(store: &ArtifactStore, scope: &Scope, record: &WorkflowRecord) -> anyhow::Result<()> {
     let key = ArtifactKey::<WorkflowRecord>::new(scope.clone(), ())?;
     store.write_durable(&key, record)?;
@@ -150,7 +149,6 @@ pub fn update(
     }
 }
 
-/// Try to take the bucket's workflow lease without waiting.
 pub fn try_lease(
     store: &ArtifactStore,
     scope: &Scope,
@@ -247,8 +245,6 @@ pub fn begin_arena_run(
     }
 }
 
-/// Close one run's stages, panel then arbiter; when every stage is terminal,
-/// set the record's outcome and clear the holder.
 pub fn end_arena_run(
     store: &ArtifactStore,
     workflow: &ArenaWorkflow,
@@ -399,7 +395,6 @@ mod tests {
         assert_eq!(rows[1].status, StageStatus::Pending);
         assert_eq!(rows[1].output, "arena:run-1");
 
-        // Every in-memory status maps to exactly one durable status.
         let mapped = [
             (FlowTaskStatus::Waiting, StageStatus::Pending),
             (FlowTaskStatus::Queued, StageStatus::Running),

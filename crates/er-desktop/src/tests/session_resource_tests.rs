@@ -1,6 +1,3 @@
-//! The `session` and `panels` resources, the AI picks through `er_send`, the
-//! update check and the panel mirror.
-
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -28,16 +25,12 @@ fn model(id: &str) -> AiModelConfig {
     AiModelConfig {
         id: id.into(),
         label: Some(format!("{id} label")),
-        // The provider prints its arguments, so the reply names the model.
         args: vec![format!("mark-{id}")],
         effort_levels: vec!["low".into(), "high".into()],
         ..Default::default()
     }
 }
 
-/// A provider that answers with its own arguments, two models it tells
-/// apart, and a listing command; saved as the managed config pair, which the
-/// settings actor owns and the ask runs read.
 fn echo_state(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let path = er_engine::config::managed_config_path();
@@ -122,8 +115,6 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-/// The picker's providers and the session labels answer the pick just
-/// saved: both read the settings actor's default selection.
 #[test]
 fn the_picker_answers_the_saved_pick_on_a_thread() {
     with_storage(|dir| {
@@ -166,8 +157,6 @@ fn the_picker_answers_the_saved_pick_on_a_thread() {
     });
 }
 
-/// The wire's pick carries no persist flag, and every pick is saved by the
-/// settings actor: it is in `agents.toml` once the `Ack` arrives.
 #[test]
 fn a_pick_through_er_send_is_saved() {
     with_storage(|dir| {
@@ -186,8 +175,6 @@ fn a_pick_through_er_send_is_saved() {
     });
 }
 
-/// A watcher write that changes the status moves `session`, so the page's
-/// watch badge follows the push; one that changes nothing does not.
 #[test]
 fn a_watch_status_change_moves_session() {
     with_storage(|dir| {
@@ -211,8 +198,6 @@ fn a_watch_status_change_moves_session() {
     });
 }
 
-/// The mirror of a toggle moves `panels`, and its `Ack` names the version
-/// that holds it.
 #[test]
 fn a_panel_toggle_moves_panels() {
     with_storage(|dir| {
@@ -238,8 +223,6 @@ fn a_panel_toggle_moves_panels() {
     });
 }
 
-/// The update check answers at once and its result lands in `session` at a
-/// higher version.
 #[test]
 fn an_update_check_lands_in_session() {
     with_storage(|dir| {
@@ -273,8 +256,6 @@ fn an_update_check_lands_in_session() {
     });
 }
 
-/// A model listing that worked says how many models the provider has; the
-/// `Ack` carries no count.
 #[test]
 fn a_model_refresh_names_the_count() {
     with_storage(|dir| {

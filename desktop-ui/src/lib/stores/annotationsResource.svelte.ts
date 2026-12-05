@@ -6,17 +6,14 @@ import { pageView } from "./pageView.svelte";
 import { resources } from "./resourceStore";
 import { tabsResource } from "./tabsResource.svelte";
 
-/** The annotation writes, through `er_send`. */
 export const annotationWrites = new AnnotationWrites({
   store: resources,
   activeKey: () => tabsResource.activeKey,
   shownAi: () => pageView.current?.ai ?? null,
 });
 
-/** The card asks, through `er_send`. */
 export const aiAsks = new AiAsks({ store: resources, activeKey: () => tabsResource.activeKey });
 
-/** The active tab's annotations, from `annotations(tab)`, `ui_annotations(tab)` and `jobs`. */
 export const annotationsResource = new AnnotationsAdapter({
   store: resources,
   activeKey: () => tabsResource.activeKey,

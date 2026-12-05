@@ -30,28 +30,23 @@ use er_protocol::{ErError, ErErrorKind, TaskJob, TaskLogLine};
 
 /// How long a finished task stays listed, so its pill can show the outcome.
 const FINISHED_WINDOW_MS: u64 = 8_000;
-/// Output lines one task keeps.
 const LOG_LINES: usize = 500;
 /// Output lines one bucket keeps across its tasks, as a TUI tab's log does.
 pub const BUCKET_LOG_LINES: usize = 5_000;
-/// Lines a job may get ahead of its log drain before the runner drops some.
 const PROGRESS_CAPACITY: usize = 256;
 /// A tour's task kind. A tour reads its own prepared diff and writes only
 /// `tour.json`, which no review-flow stage reads or writes, so it is the one
 /// task that runs beside a flow.
 pub const TOUR_TASK_KIND: &str = "tour";
 
-/// The app's background tasks. A clone shares them.
 #[derive(Clone, Default)]
 pub struct TaskHost {
     tasks: Arc<Mutex<Vec<Task>>>,
-    /// Each bucket's lines, kept after its tasks leave the list.
     logs: Arc<Mutex<HashMap<String, VecDeque<AgentLogEntry>>>>,
     /// Moves on every row change and never for an output line.
     pub clock: TaskClock,
 }
 
-/// A count of the host's row changes, and who to wake on each.
 #[derive(Clone, Default)]
 pub struct TaskClock {
     revision: Arc<AtomicU64>,
@@ -81,7 +76,6 @@ impl TaskClock {
 #[derive(Clone)]
 pub struct TaskHooks {
     pub ports: Ports,
-    /// The settings view's config, which the cap is read from.
     pub config: Arc<dyn Fn() -> Arc<ErConfig> + Send + Sync>,
     /// Tells the person; `true` for a message that should stay up longer.
     pub notify: Arc<dyn Fn(String, bool) + Send + Sync>,
@@ -89,7 +83,6 @@ pub struct TaskHooks {
     pub finished: Arc<dyn Fn(Finished<'_>) + Send + Sync>,
 }
 
-/// A task that just finished.
 pub struct Finished<'a> {
     pub row: &'a TaskJob,
     pub target: &'a BackgroundTaskTarget,
@@ -100,9 +93,7 @@ pub struct Finished<'a> {
 struct Task {
     row: TaskJob,
     log: VecDeque<TaskLogLine>,
-    /// Set while it runs, for a stop.
     run: Option<Arc<AgentRunHandle>>,
-    /// Set while it waits for a slot.
     queued: Option<Queued>,
     target: BackgroundTaskTarget,
     /// A tab command the agent launcher started (validate, a note sent to
@@ -134,7 +125,6 @@ pub struct Launch {
 }
 
 impl TaskHost {
-    /// A host that calls `wake` with the new revision on every row change.
     pub fn new(wake: impl Fn(u64) + Send + Sync + 'static) -> Self {
         Self {
             clock: TaskClock {
@@ -168,13 +158,10 @@ impl TaskHost {
         })
     }
 
-    /// Every listed task's row, oldest first.
     pub fn rows(&self) -> Vec<TaskJob> {
         self.lock().iter().map(|task| task.row.clone()).collect()
     }
 
-    /// The output lines of a listed task, oldest first; none once it left
-    /// the list.
     pub fn log(&self, id: &str) -> Vec<TaskLogLine> {
         self.lock()
             .iter()
@@ -183,7 +170,6 @@ impl TaskHost {
             .unwrap_or_default()
     }
 
-    /// Removes a task that has not started. Answers whether one was.
     pub fn cancel_queued(&self, id: &str) -> bool {
         let removed = {
             let mut tasks = self.lock();
@@ -221,7 +207,6 @@ impl TaskHost {
             .unwrap_or_default()
     }
 
-    /// Forgets `er_dir`'s log, as a closed tab's goes.
     pub fn drop_bucket_log(&self, er_dir: &str) {
         lock(&self.logs).remove(er_dir);
     }
@@ -265,7 +250,6 @@ pub fn reload_risk_rules(
     loaded.map(drop)
 }
 
-/// Whether `row` is an importance run that committed its table.
 pub fn committed_importance(row: &TaskJob) -> bool {
     row.kind == er_engine::ai::prompts::IMPORTANCE_TASK_KIND && row.status == "done"
 }
@@ -281,7 +265,6 @@ pub fn refused(message: impl Into<String>) -> ErError {
     }
 }
 
-/// The settings view's cap on running review agents.
 fn cap(hooks: &TaskHooks) -> usize {
     (hooks.config)().ai_hub.effective_max_concurrent_reviews()
 }
@@ -485,7 +468,6 @@ fn admit(kind: &str, er_dir: &str) -> Result<(), String> {
     er_engine::arena::check_bucket_admission(er_dir).map_err(|e| e.to_string())
 }
 
-/// Lets the queued task `id` tell the person when it starts.
 fn hear_from_queue(tasks: &mut [Task], id: &str) {
     if let Some(queued) = tasks
         .iter_mut()
@@ -496,8 +478,6 @@ fn hear_from_queue(tasks: &mut [Task], id: &str) {
     }
 }
 
-/// Starts queued tasks, oldest first, while fewer than the cap run here and
-/// the slot pool has a free slot.
 pub fn dispatch(host: &TaskHost, hooks: &TaskHooks) {
     let cap = cap(hooks);
     loop {
@@ -607,8 +587,6 @@ fn launch(
     Ok(())
 }
 
-/// Records a task's outcome, tells the person once and hands it to the
-/// front end's `finished` hook.
 pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), String>) {
     let finished = {
         let mut tasks = host.lock();
@@ -648,8 +626,6 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
     });
 }
 
-/// Drops the tasks finished longer ago than the window and starts what the
-/// queue can. The front end's tick runs it.
 pub fn poll(host: &TaskHost, hooks: &TaskHooks) {
     retire(
         host,
@@ -743,7 +719,6 @@ fn log_line(name: &str, event: JobProgress, is_stream_json: bool) -> Option<Task
     })
 }
 
-/// A launcher log entry as a task's line.
 fn agent_line(entry: AgentLogEntry) -> TaskLogLine {
     let source = match entry.source {
         AgentLogSource::Stdout => "stdout",

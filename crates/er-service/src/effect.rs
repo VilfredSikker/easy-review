@@ -32,8 +32,6 @@ use crate::protocol::{OpenTarget, TabContext};
 use crate::tab_pr::{load_pr, PrLoad};
 use crate::workspace::WorkspaceTarget;
 
-/// Resolves what to open: parse the target, ask GitHub for the PR state, and
-/// return the typed target the actor applies.
 pub(crate) fn resolve_target(
     deps: &WorkspaceDeps,
     target: &OpenTarget,
@@ -175,7 +173,6 @@ pub(crate) fn first_load(
     })
 }
 
-/// What a tab load starts from.
 pub(crate) struct LoadInput {
     pub tab: ResolvedTab,
     /// Clear reviewed marks whose file moved. A mode switch keeps them: the
@@ -193,14 +190,10 @@ pub(crate) struct LoadInput {
     /// and a reload keeps its staleness.
     pub prev_ai: Option<Arc<AiSection>>,
     pub prev_branch_diff_hash: String,
-    /// The compacted files the user expanded, which the load parses in full.
     pub expanded: BTreeSet<String>,
-    /// The context-line counts the load fetches their files with again.
     pub context: HashMap<String, usize>,
-    /// The PR section the tab held, carried unless `refresh_pr` is set.
     pub prev_pr: Option<Arc<PrSection>>,
     pub refresh_pr: bool,
-    /// A PR head the caller confirmed, adopted as the diff's head.
     pub adopt_head_oid: Option<String>,
     /// What the desktop's probes last posted, measured again against the
     /// loaded diff.
@@ -214,8 +207,6 @@ pub(crate) struct LoadInput {
     pub committed_unpushed: bool,
 }
 
-/// Whether Staged keeps showing the last commit: nothing new is staged, and
-/// `HEAD~1` can be read.
 fn shows_last_commit(git: &dyn er_git::Git, tab: &ResolvedTab) -> bool {
     let staged = git.diff_raw("staged", &tab.base_branch, &tab.repo_root, None);
     staged.is_ok_and(|raw| raw.is_empty())
@@ -798,7 +789,6 @@ fn fetch_context(
     )
 }
 
-/// `path` of `content`'s diff fetched again with `lines` of context.
 pub(crate) fn refetch_context(
     deps: &WorkspaceDeps,
     content: &TabContent,

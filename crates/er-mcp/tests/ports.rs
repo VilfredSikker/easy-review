@@ -195,7 +195,6 @@ fn mcp_writes_no_projects_record_itself() {
     }
 }
 
-/// The names of the `fn`s declared in the block that opens at `header`.
 fn trait_methods(code: &str, header: &str) -> Vec<String> {
     let at = code.find(header).unwrap_or_else(|| panic!("no {header}"));
     let open = at + code.get(at..).and_then(|rest| rest.find('{')).unwrap_or(0);
@@ -223,13 +222,10 @@ fn port_methods() -> Vec<String> {
     names
 }
 
-/// A name that writes: the verbs the store and the annotation store use.
 const WRITE_VERBS: [&str; 7] = [
     "write", "update", "delete", "remove", "restore", "archive", "create",
 ];
 
-/// Every store writer: the `pub fn`s of er-store and of the engine's
-/// annotation store whose name starts with a write verb.
 fn store_writers() -> Vec<String> {
     let mut files = rust_files(&crates().join("er-store/src"));
     files.push(crates().join("er-engine/src/ai/annotation_store.rs"));

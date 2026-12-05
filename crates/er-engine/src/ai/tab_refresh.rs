@@ -67,7 +67,6 @@ pub fn relocate_all_comments(
         }
     }
 
-    // Build rename map: old path → new path
     let rename_map: std::collections::HashMap<String, String> = files
         .iter()
         .filter_map(|f| {
@@ -104,7 +103,6 @@ pub fn relocate_all_comments(
         RelocateLookup::Ready(idx)
     };
 
-    // Process questions
     let questions_changed = if let Some(ref mut qs) = state.questions {
         let mut changed = false;
         for q in &mut qs.questions {
@@ -166,7 +164,6 @@ pub fn relocate_all_comments(
         false
     };
 
-    // Process notes (same anchoring model as questions)
     let notes_changed = if let Some(ref mut ns) = state.notes {
         let mut changed = false;
         for n in &mut ns.notes {
@@ -431,7 +428,6 @@ pub fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: 
     }
 }
 
-/// Compute which files have changed since the review, populating stale_files
 pub fn compute_stale_files(state: &mut AiState, branch_raw_diff: &str) {
     if let Some(ref review) = state.review {
         if review.file_hashes.is_empty() {

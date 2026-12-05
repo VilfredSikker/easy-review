@@ -26,7 +26,6 @@ function wireRow(key: number, label: string, overrides: Partial<TabRow> = {}): T
   };
 }
 
-/** The backend's registry calls the second tab active. */
 const wireTabs = { tabs: [wireRow(11, "a"), wireRow(12, "b")], active: 12 };
 
 function backend(value: unknown = { kind: "tabs", ...wireTabs }) {
@@ -125,7 +124,6 @@ describe("TabsAdapter.route", () => {
     { key: { kind: "view", tab: 12 }, version: 2 },
   ];
 
-  /** A store whose `whenAt` holds each wait until the test releases it, or answers at once with `held`. */
   function sender(held = false) {
     const sent: Command[] = [];
     const waited: [ResourceKey, number][] = [];
@@ -147,7 +145,6 @@ describe("TabsAdapter.route", () => {
 
   const hint = { baseRef: "main", headRef: "feature", headOid: "abc123", updatedAt: "2026-01-02T03:04:05Z" };
 
-  /** Every command `wireCommand` maps, the arguments its callers pass, and the wire command it sends. */
   const ROUTED: [string, Record<string, unknown>, Command][] = [
     ["new_tab", {}, { kind: "new_tab" }],
     ["select_tab", { idx: 1 }, { kind: "select_tab", key: 12 }],

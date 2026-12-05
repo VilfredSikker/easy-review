@@ -8,7 +8,6 @@
 
 use std::path::Path;
 
-/// The marker a first-launch notice leaves behind, so it shows once.
 const LEGACY_ROOT_MARKER: &str = ".legacy-root-noticed";
 /// The retired `[commands].summary` key was announced. Separate from the
 /// legacy-root marker, so a machine that already saw that notice still hears
@@ -36,8 +35,6 @@ pub fn notice() -> Option<String> {
     notice_in(&base, &root)
 }
 
-/// [`notice`] without the import, for a given base and root. Writes the
-/// marker of each part it answers.
 pub fn notice_in(base: &Path, root: &Path) -> Option<String> {
     // With the override set, base and root are the same directory and
     // there is no previous version's data.
@@ -50,7 +47,6 @@ pub fn notice_in(base: &Path, root: &Path) -> Option<String> {
         let entries = crate::storage::legacy_root_entries_in(base, false);
         let projects_imported = root.join(crate::legacy_projects::IMPORTED_MARKER).exists();
         if let Some(message) = legacy_root_notice(base, &entries, projects_imported) {
-            // A failed write means the notice shows again next launch.
             mark_notice_once(root, LEGACY_ROOT_MARKER);
             messages.push(message);
         }
@@ -75,11 +71,6 @@ pub fn notice_in(base: &Path, root: &Path) -> Option<String> {
     (!messages.is_empty()).then(|| messages.join(" "))
 }
 
-/// The one-time notice that the previous version's data was left behind.
-///
-/// `None` when there is nothing from a previous version. The old settings path
-/// is named only when a `config.toml` is among the entries; the project list is
-/// named when the one-time import ran.
 fn legacy_root_notice(
     base: &Path,
     entries: &[std::path::PathBuf],
@@ -107,7 +98,6 @@ fn legacy_root_notice(
     ))
 }
 
-/// The notice that `[commands].summary` is no longer read.
 fn retired_summary_notice(config_path: &Path) -> Option<String> {
     if !crate::config::retired_summary_command_set(config_path) {
         return None;
@@ -118,7 +108,6 @@ fn retired_summary_notice(config_path: &Path) -> Option<String> {
     ))
 }
 
-/// The notice that the per-project `auto_triage` flag is no longer read.
 fn retired_auto_triage_notice(projects_path: &Path) -> Option<String> {
     if !crate::projects_pins::retired_auto_triage_set() {
         return None;

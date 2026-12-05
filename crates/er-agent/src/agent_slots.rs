@@ -177,7 +177,6 @@ impl Default for SlotPool {
     }
 }
 
-/// Block until a slot in the process-wide pool is free or `cancel` is set.
 pub(crate) fn acquire(
     workload: Workload,
     cap: usize,

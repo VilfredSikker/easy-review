@@ -54,12 +54,10 @@ class ExportOptionsStore {
   // read from it because the snapshot does not list every exported item.
   private rendered = $state<{ key: string; body: string } | null>(null);
   private readonly renderKey = $derived(JSON.stringify([exportTabKey(pageView.current), this.current]));
-  /** Null until the current options have been rendered once. */
   readonly itemCount: number | null = $derived(
     this.rendered?.key === this.renderKey ? countExportedItems(this.rendered.body) : null,
   );
 
-  /** Renders the export with the current choices and remembers it for the count. */
   async render(): Promise<string> {
     const key = this.renderKey;
     const body = await exportReview(this.current);
@@ -89,7 +87,6 @@ class ExportOptionsStore {
     this.excludedByTab = { ...this.excludedByTab, [key]: new Set(next) };
   }
 
-  /** Copies the export with the current choices, from anywhere in the app. */
   async quickCopy(): Promise<void> {
     try {
       const body = await this.render();

@@ -71,7 +71,6 @@ fn the_config_hub_view_carries_the_live_rows() -> anyhow::Result<()> {
     })
 }
 
-/// A write through the service lands in the file its section lives in.
 #[test]
 fn a_settings_write_lands_in_the_right_file() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -89,8 +88,6 @@ fn a_settings_write_lands_in_the_right_file() -> anyhow::Result<()> {
     })
 }
 
-/// A risk view's version rises once per change to its rules, and a read or
-/// a re-read with nothing changed keeps it.
 #[test]
 fn the_risk_view_versions_once_per_change() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -132,8 +129,6 @@ fn the_risk_view_versions_once_per_change() -> anyhow::Result<()> {
     })
 }
 
-/// The paths a load resolves are part of the risk view: new paths raise its
-/// version and are resolved in it, the same paths again keep it.
 #[test]
 fn a_risk_load_with_new_paths_raises_the_version() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -166,7 +161,6 @@ fn a_risk_load_with_new_paths_raises_the_version() -> anyhow::Result<()> {
     })
 }
 
-/// An edit the config refuses publishes nothing and saves nothing.
 #[test]
 fn a_refused_edit_changes_nothing() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -220,7 +214,6 @@ fn recover_from_a_file_broken_mid_session(
     Ok(())
 }
 
-/// A config.toml that breaks mid-session is reloaded once repaired.
 #[test]
 fn a_config_file_broken_mid_session_recovers_on_reopen() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -235,7 +228,6 @@ fn a_config_file_broken_mid_session_recovers_on_reopen() -> anyhow::Result<()> {
     })
 }
 
-/// An agents.toml that breaks mid-session is reloaded once repaired.
 #[test]
 fn an_agents_file_broken_mid_session_recovers_on_reopen() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -265,8 +257,6 @@ fn theme_row(handle: &SettingsHandle) -> Option<String> {
         })
 }
 
-/// A save the file refuses leaves the published view equal to the disk: the
-/// refused edit is undone, and the failure is shown.
 #[test]
 fn a_refused_save_leaves_the_view_as_saved() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -292,8 +282,6 @@ fn themed(theme: &str) -> er_engine::config::ErConfig {
     config
 }
 
-/// A write still in flight when a rollback dropped it reports an error once it
-/// runs, even after a later save reached the disk.
 #[test]
 fn a_write_in_flight_during_a_rollback_reports_an_error() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -319,9 +307,6 @@ fn a_write_in_flight_during_a_rollback_reports_an_error() -> anyhow::Result<()> 
     })
 }
 
-/// A failed load publishes the failed file's banner beside the full message;
-/// a save that finds the file broken later shows the generic banner, and a
-/// repaired reload clears it.
 #[test]
 fn the_load_banner_follows_the_load_and_a_refused_save() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -353,8 +338,6 @@ fn the_load_banner_follows_the_load_and_a_refused_save() -> anyhow::Result<()> {
     })
 }
 
-/// A save refused because only `agents.toml` broke names that file in the
-/// banner, not `config.toml`.
 #[test]
 fn a_refused_save_names_the_file_that_broke() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -372,8 +355,6 @@ fn a_refused_save_names_the_file_that_broke() -> anyhow::Result<()> {
     })
 }
 
-/// The actor starts with each provider's cached discovered models, and runs
-/// no discovery to get them.
 #[test]
 fn the_actor_starts_with_the_cached_models() -> anyhow::Result<()> {
     in_temp_storage(|dir| {

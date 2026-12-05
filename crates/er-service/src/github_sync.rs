@@ -20,7 +20,6 @@ use crate::content::ContentPatch;
 use crate::handle::WorkspaceError;
 use crate::protocol::{Event, PrRef, Reply, SyncSource, TabContext};
 
-/// What an effect read from GitHub, for the actor to apply.
 pub(crate) enum Fetched {
     CommentSync(Box<FetchedSync>),
     /// The viewer's pending review. `changed` when the effect wrote to it
@@ -43,7 +42,6 @@ pub(crate) enum Fetched {
     },
 }
 
-/// One sync's fetched data and everything its write needs.
 pub(crate) struct FetchedSync {
     context: TabContext,
     sync: CommentSyncContext,
@@ -52,8 +50,6 @@ pub(crate) struct FetchedSync {
     store: ArtifactStore,
 }
 
-/// The reply to send, the event to publish when the workspace changed, and
-/// what changed in the tabs' content.
 pub(crate) struct Applied {
     pub(crate) reply: Reply,
     pub(crate) event: Option<Event>,

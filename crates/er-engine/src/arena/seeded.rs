@@ -162,18 +162,14 @@ pub fn contributing_lenses(findings: &[ArenaFinding]) -> Vec<String> {
     lenses.into_iter().map(str::to_string).collect()
 }
 
-/// What a seeded run needs that cannot be read off the findings.
 pub struct SeededRunParams {
     pub id: String,
     pub diff_hash: String,
     pub base_branch: String,
     pub branch_ref: String,
     pub scope: ArenaScope,
-    /// The model that will do the ruling.
     pub arbiter: ReviewerRef,
-    /// Captured provider/model assignment for each contributing lens.
     pub lens_providers: BTreeMap<String, ReviewerRef>,
-    /// Require a captured assignment for every contributing lens.
     pub strict_provenance: bool,
 }
 
@@ -347,7 +343,6 @@ fn collapse_groups(findings: Vec<ArenaFinding>) -> Vec<ArenaFinding> {
     out
 }
 
-/// Union-find root with path halving.
 fn root(parent: &mut [usize], mut x: usize) -> usize {
     while parent[x] != x {
         parent[x] = parent[parent[x]];
@@ -411,7 +406,6 @@ mod tests {
 
     const HASH: &str = "diff-hash";
 
-    /// One expert sidecar, one finding per `(path, title, line)`.
     fn write_expert(er_dir: &Path, expert_id: &str, entries: &[(&str, &str, usize)]) {
         let mut by_file: BTreeMap<&str, Vec<serde_json::Value>> = BTreeMap::new();
         for (path, title, line) in entries {
@@ -769,7 +763,6 @@ mod tests {
                 "reliability",
                 &[("src/a.rs", "unvalidated input in cache key.", 12)],
             );
-            // Raise the second one to high without changing its identity.
             let mut reliability: crate::ai::ExpertReview = crate::test_support::read_sidecar_slot(
                 dir.path(),
                 er_store::ExpertId::new("reliability").unwrap(),
@@ -865,7 +858,6 @@ mod tests {
         });
     }
 
-    /// The same claim at the same anchor from two experts is still one row.
     #[test]
     fn the_same_claim_at_the_same_anchor_still_merges() {
         let dir = tempdir().unwrap();

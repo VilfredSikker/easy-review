@@ -17,7 +17,6 @@ pub struct Done {
     pub selected: Option<usize>,
 }
 
-/// Runs a Normal-mode filter or search key; `None` when `action` is not one.
 pub fn normal(
     view: &mut TuiView,
     key: TabKey,

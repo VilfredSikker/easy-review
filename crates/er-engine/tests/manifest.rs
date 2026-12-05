@@ -8,7 +8,6 @@ fn manifest() -> anyhow::Result<Value> {
     Ok(toml::from_str(&std::fs::read_to_string(path)?)?)
 }
 
-/// Every dependency table, the `[target.*]` ones included.
 fn dependency_tables(manifest: &Value) -> Vec<&toml::Table> {
     let kinds = ["dependencies", "dev-dependencies", "build-dependencies"];
     let mut roots = vec![manifest];

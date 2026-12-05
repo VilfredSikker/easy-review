@@ -27,7 +27,6 @@ use er_engine::storage::resolve_managed_root_for_pr_bucket;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Bucket + diff + prompt for one diagram kind (no agent spawn).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedDiagramKit {
     pub owner: String,
@@ -45,7 +44,6 @@ pub struct PreparedDiagramKit {
     pub instructions: String,
 }
 
-/// Fetch the PR diff into managed storage and return a prompt for one diagram kind.
 pub fn prepare_diagram_kit(
     ports: &Ports,
     owner: &str,
@@ -127,7 +125,6 @@ fn resolve_er_dir(owner: &str, repo: &str, pr: u64) -> String {
     resolve_managed_root_for_pr_bucket(&slug, pr).er_dir()
 }
 
-/// One diagram file to upload into a PR bucket.
 #[derive(Debug, Clone, Copy)]
 pub struct DiagramUpload<'a> {
     pub kind: &'a str,
@@ -138,8 +135,6 @@ pub struct DiagramUpload<'a> {
     pub refresh_diff: bool,
 }
 
-/// Resolve the PR bucket (optionally refresh `diff-tmp`), validate the
-/// diagram JSON against the current diff hash, and atomically write it.
 pub fn upload_diagram(
     ports: &Ports,
     owner: &str,

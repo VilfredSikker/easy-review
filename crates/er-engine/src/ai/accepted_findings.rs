@@ -11,7 +11,6 @@ use er_store::{ArtifactKey, ArtifactSnapshot, ArtifactStore, Loaded, Scope, DEFA
 
 pub use er_core::accepted_findings::{AcceptedFinding, AcceptedFindings};
 
-/// The write acceptance performed, kept so a failed run save can undo it.
 pub struct AcceptedWrite {
     key: ArtifactKey<AcceptedFindings>,
     original: Option<ArtifactSnapshot<AcceptedFindings>>,
@@ -19,8 +18,6 @@ pub struct AcceptedWrite {
 }
 
 impl AcceptedWrite {
-    /// Put the artifact back, refusing to overwrite a file that changed since
-    /// the acceptance wrote it.
     pub fn rollback(&self, store: &ArtifactStore) -> Result<()> {
         match &self.original {
             Some(original) => {

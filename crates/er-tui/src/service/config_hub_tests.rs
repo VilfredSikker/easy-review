@@ -51,7 +51,6 @@ fn typed(text: &str) -> Vec<KeyCode> {
     text.chars().map(KeyCode::Char).collect()
 }
 
-/// Sends a patch and waits until the actor has applied it.
 fn patch(shell: &mut Shell, key: &str, value: ConfigFieldValue) {
     let before = revision(shell);
     shell.send_settings(SettingsCommand::ApplyConfigPatch {
@@ -61,7 +60,6 @@ fn patch(shell: &mut Shell, key: &str, value: ConfigFieldValue) {
     settle(shell, |shell| revision(shell) > before);
 }
 
-/// The open picker's row labels, and the selected one's.
 fn picker(shell: &Shell) -> Option<(Vec<String>, String)> {
     match &shell.view().overlay {
         Some(Overlay::Picker(picker)) => {
@@ -73,7 +71,6 @@ fn picker(shell: &Shell) -> Option<(Vec<String>, String)> {
     }
 }
 
-/// Moves down the open picker to the row labelled `label`.
 fn select(shell: &mut Shell, label: &str) {
     for _ in 0..40 {
         if picker(shell).is_some_and(|(_, at)| at == label) {
@@ -84,8 +81,6 @@ fn select(shell: &mut Shell, label: &str) {
     panic!("no {label:?} row in {:?}", picker(shell));
 }
 
-/// Opens the provider picker through the AI hub's live row, and
-/// moves to `provider_id`'s row.
 fn open_provider(shell: &mut Shell, provider_id: &str) {
     shell.handle_key(key(KeyCode::Char('a')));
     select(shell, "Change agent/model");
@@ -96,7 +91,6 @@ fn open_provider(shell: &mut Shell, provider_id: &str) {
     select(shell, &label);
 }
 
-/// Ticks until `ready` holds or a few seconds pass; the caller asserts.
 fn settle_quietly(shell: &mut Shell, ready: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !ready() && Instant::now() < deadline {
@@ -144,9 +138,6 @@ fn a_hub_edit_goes_through_the_settings_actor() {
     });
 }
 
-/// The same hub keys (an edit, a toggle, a cycle, a watched path added and
-/// removed) leave the files their goldens hold, and the open hub draws the
-/// same.
 #[test]
 fn hub_keys_match_the_apps() {
     let _golden = super::parity::guard();
@@ -204,8 +195,6 @@ fn hub_keys_match_the_apps() {
     });
 }
 
-/// A Provider cycle in the hub saves the default selection, and the mode
-/// row's label and the hub follow the settings view.
 #[test]
 fn a_cycled_provider_saves_and_labels_like_the_app() {
     let _golden = super::parity::guard();
@@ -233,7 +222,6 @@ fn a_cycled_provider_saves_and_labels_like_the_app() {
         settle_quietly(&mut shell, || read(&agents).contains(saved));
         assert!(read(&agents).contains(saved), "{}", read(&agents));
         assert_frame("cycle", &shell_frame(&mut shell, &mut hl));
-        // Then the Model and Effort rows below it, one key each.
         for step in ["model", "effort"] {
             let before = read(&agents);
             for code in [J, KeyCode::Enter] {
@@ -251,8 +239,6 @@ fn a_cycled_provider_saves_and_labels_like_the_app() {
     });
 }
 
-/// A pick in the picker saves the default selection through the settings
-/// actor, and the status line names it.
 #[test]
 fn a_pick_saves_through_the_settings_actor() {
     let repo = fixture(1);
@@ -287,9 +273,6 @@ fn a_pick_saves_through_the_settings_actor() {
     });
 }
 
-/// Opening a provider's models refreshes them through the settings actor,
-/// and the open picker lists the discovered model with no further key; its
-/// Refresh row runs the listing again.
 #[test]
 fn a_model_refresh_shows_in_the_open_picker() {
     let repo = fixture(1);
@@ -338,9 +321,6 @@ fn a_model_refresh_shows_in_the_open_picker() {
     });
 }
 
-/// The hub's tab keys, a cancelled edit with its cursor keys, Left on a
-/// cycle row and the close key leave the frame and the files their goldens
-/// hold.
 #[test]
 fn tab_cancel_back_and_close_keys_match_the_apps() {
     let _golden = super::parity::guard();
@@ -392,7 +372,6 @@ fn tab_cancel_back_and_close_keys_match_the_apps() {
     });
 }
 
-/// The open picker's kind.
 fn picker_kind(shell: &Shell) -> Option<crate::screen::view::HubKind> {
     match shell.view().overlay.as_ref() {
         Some(Overlay::Picker(picker)) => Some(picker.kind()),
@@ -400,7 +379,6 @@ fn picker_kind(shell: &Shell) -> Option<crate::screen::view::HubKind> {
     }
 }
 
-/// Backspace and Esc on the effort list go back to the model list; Esc on the model list closes it.
 #[test]
 fn the_effort_list_goes_back_to_the_models() {
     use crate::screen::view::HubKind;
@@ -447,8 +425,6 @@ fn the_effort_list_goes_back_to_the_models() {
     });
 }
 
-/// A setting's inline edit inserts, deletes and moves over a multibyte
-/// char whole.
 #[test]
 fn a_setting_edit_steps_over_multibyte_chars() {
     use crate::input::keys::{Edit, OverlayAction};

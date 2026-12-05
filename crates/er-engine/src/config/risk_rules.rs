@@ -76,7 +76,6 @@ pub struct RiskRuleProposal {
 pub use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 
 impl RiskRuleProposal {
-    /// Pull the proposal out of an agent's reply, if it printed one.
     pub fn from_reply(reply: &str) -> Option<Self> {
         let (_, rest) = reply.split_once(IMPORTANCE_JSON_BEGIN)?;
         let (body, _) = rest.split_once(IMPORTANCE_JSON_END)?;
@@ -247,7 +246,6 @@ mod tests {
 
     #[test]
     fn resolution_takes_the_most_specific_rule_within_a_table() {
-        // Every level answers differently, and each row is claimed by one.
         let rules = project(&[
             ("crates/er-engine/src/app/filter.rs", "med"),
             ("crates/er-engine/src/**", "high"),
@@ -370,7 +368,6 @@ mod tests {
         assert_eq!(rules.tier_of("src/lib.rs"), RiskTier::Low);
         assert_eq!(rules.tier_of("Cargo.lock"), RiskTier::Low);
 
-        // Another repo gets only the user's rules.
         let other = config.risk_rules("other");
         assert!(other.project.is_empty());
         assert_eq!(other.tier_of("Cargo.lock"), RiskTier::Low);
@@ -478,8 +475,6 @@ mod tests {
             None
         );
     }
-
-    // ── proposals ──
 
     fn marked(json: &str) -> String {
         format!(
@@ -619,8 +614,6 @@ mod tests {
             "an unset config default keeps the artifact's"
         );
     }
-
-    // ── edits ──
 
     fn edit(source: RiskRuleSource, pattern: &str, tier: Option<&str>) -> RiskRuleEdit {
         RiskRuleEdit {

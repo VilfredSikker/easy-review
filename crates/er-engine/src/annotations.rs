@@ -26,7 +26,6 @@ pub struct LineAnchor {
     pub hunk_header: String,
 }
 
-/// Where an annotation written without the composer's input mode is placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommentTarget {
     pub file: String,
@@ -36,7 +35,6 @@ pub struct CommentTarget {
     pub line_num_end: Option<usize>,
 }
 
-/// Who a submit is written as. An AI reply carries the action that wrote it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReplyAttribution {
     pub author: Option<String>,
@@ -55,7 +53,6 @@ pub fn take_comment_id(client_id: Option<String>, prefix: &str) -> String {
     }
 }
 
-/// Inclusive end line for a multi-line anchor; `None` when single-line or invalid.
 pub const fn normalize_line_end(
     line_start: Option<usize>,
     line_end: Option<usize>,
@@ -148,8 +145,6 @@ pub fn line_anchor_at(
     }
 }
 
-/// Anchor on 1-based `line` of a whole document, with the same three lines of
-/// context a hunk anchor keeps. `None` when the line is past the end.
 pub fn document_line_anchor(source: &str, line: usize) -> Option<LineAnchor> {
     let lines: Vec<&str> = source.lines().collect();
     let idx = line.checked_sub(1).filter(|&i| i < lines.len())?;
@@ -164,7 +159,6 @@ pub fn document_line_anchor(source: &str, line: usize) -> Option<LineAnchor> {
     })
 }
 
-/// Everything one annotation write needs, with the diff data already resolved.
 pub struct AnnotationInput<'a> {
     pub kind: CommentType,
     pub file: &'a str,
@@ -179,17 +173,13 @@ pub struct AnnotationInput<'a> {
     pub attribution: ReplyAttribution,
     pub branch_diff_hash: &'a str,
     pub diff_hash: &'a str,
-    /// The target file's parsed diff, when the caller has it.
     pub file_data: Option<&'a DiffFile>,
     pub document_anchor: Option<LineAnchor>,
-    /// The parent thread's document anchor, when this is a reply to one.
     pub parent_document_anchor: Option<LineAnchor>,
     pub er_dir: &'a str,
-    /// The PR bucket for GitHub comments; unused for questions and notes.
     pub comments_dir: &'a str,
 }
 
-/// The stored payload after one write, for the caller to adopt in memory.
 #[derive(Clone)]
 pub enum WrittenPayload {
     Questions(ai::ErQuestions),
@@ -198,8 +188,6 @@ pub enum WrittenPayload {
 }
 
 impl WrittenPayload {
-    /// Put the stored sidecar in place of the loaded one and rebuild the
-    /// comment index over it.
     pub fn adopt(self, state: &mut ai::AiState) {
         match self {
             Self::Questions(questions) => state.questions = Some(questions),
@@ -218,8 +206,6 @@ pub struct WrittenAnnotation {
     pub payload: WrittenPayload,
 }
 
-/// Resolve the anchor a question or note submit stores: an explicit document
-/// anchor wins, then the parent thread's, then the diff line.
 pub fn resolve_anchor(input: &AnnotationInput<'_>) -> (Option<usize>, LineAnchor) {
     let explicit = input
         .document_anchor
@@ -234,7 +220,6 @@ pub fn resolve_anchor(input: &AnnotationInput<'_>) -> (Option<usize>, LineAnchor
     }
 }
 
-/// Write one annotation to its store and return the payload the caller adopts.
 pub fn write_annotation(
     store: &ArtifactStore,
     input: &AnnotationInput<'_>,
@@ -388,8 +373,6 @@ pub fn write_annotation(
     }
 }
 
-/// Apply one reviewed mark to the map: insert with the file's current hash, or
-/// remove. Returns whether the map changed.
 pub fn apply_reviewed(
     reviewed: &mut HashMap<String, String>,
     path: &str,

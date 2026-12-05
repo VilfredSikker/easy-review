@@ -1,6 +1,3 @@
-//! Desktop inbox preferences: which event kinds appear in the sidebar, and
-//! which fire OS notifications.
-
 use super::desktop_settings::ConfigHubFieldDto;
 use super::ErConfig;
 pub use er_core::config::{InboxConfig, InboxKindMeta, InboxKindToggles, INBOX_KIND_CATALOG};

@@ -8,12 +8,10 @@ use er_service::front_end::git::Worktree;
 use crate::input::keys::OverlayAction;
 use crate::screen::view::DirEntry;
 
-/// What a picker or browser key asks of the loop.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Pick {
     Stay,
     Close,
-    /// Open this folder as a tab, or select the tab already on it.
     Open(String),
 }
 
@@ -47,7 +45,6 @@ pub struct Directory {
 }
 
 impl Directory {
-    /// The browser on the parent of the tab's repo root.
     pub fn open(repo_root: &str) -> Self {
         let parent = std::path::Path::new(repo_root).parent();
         let start = parent.map_or_else(|| "/".to_string(), |p| p.to_string_lossy().to_string());
@@ -70,8 +67,6 @@ impl Directory {
         }
     }
 
-    /// Enter opens a repo or descends into a folder, and closes on a file;
-    /// Backspace goes up a level.
     pub fn act(&mut self, action: OverlayAction) -> Pick {
         match action {
             OverlayAction::Next if self.selected + 1 < self.entries.len() => self.selected += 1,

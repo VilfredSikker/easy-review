@@ -11,14 +11,12 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-/// The file name next to `config.toml`.
 pub const AGENTS_FILE: &str = "agents.toml";
 
 /// The migration backup's reason, so the copy does not look like a parse
 /// failure to anyone who finds it.
 const MIGRATION_BACKUP_REASON: &str = "pre-agents-split";
 
-/// The two sections that live in `agents.toml`, in their serde shapes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AgentsConfig {
     #[serde(default)]
@@ -27,7 +25,6 @@ pub struct AgentsConfig {
     pub ai_hub: AiHubConfig,
 }
 
-/// `config.toml`'s sibling file.
 pub fn agents_path(config_path: &Path) -> PathBuf {
     config_path.with_file_name(AGENTS_FILE)
 }
@@ -52,7 +49,6 @@ pub(super) fn clear_agents_load_failure(path: &Path) {
     }
 }
 
-/// Whether the agents file has a recorded failed load.
 pub fn agents_load_failed(path: &Path) -> bool {
     failed_agents_loads()
         .lock()
@@ -95,7 +91,6 @@ fn read_agents_state(path: &Path, adopt: bool) -> AgentsState {
     }
 }
 
-/// Load `agents.toml`, defaulting on absence and reporting a bad file.
 pub fn load_agents_from(path: &Path) -> (AgentsConfig, Option<ConfigLoadError>) {
     match read_agents_state(path, true) {
         AgentsState::Present(agents) => (*agents, None),
@@ -284,7 +279,6 @@ fn migrate(config_path: &Path, mut table: toml::Table) -> Result<AgentsConfig, C
     Ok(agents)
 }
 
-/// Remove leftovers from `config.toml` once `agents.toml` holds them.
 fn strip_leftovers(config_path: &Path, mut table: toml::Table) -> anyhow::Result<()> {
     take_sections(&mut table);
     let content = toml::to_string_pretty(&toml::Value::Table(table))?;
@@ -318,13 +312,11 @@ thread_local! {
     static TRUNCATE_AGENTS_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Simulate a crash after the agents write and before the config rewrite.
 #[cfg(test)]
 pub fn stop_after_agents_write_for_test() {
     STOP_AFTER_AGENTS_WRITE.with(|flag| flag.set(true));
 }
 
-/// Make the next agents write a truncated prefix, so the read-back fails.
 #[cfg(test)]
 pub fn truncate_next_agents_write_for_test() {
     TRUNCATE_AGENTS_WRITE.with(|flag| flag.set(true));
@@ -526,7 +518,6 @@ theme = "paper"
             assert!(load(&path).1.is_some());
             std::fs::write(&path, "not = [valid").unwrap();
             assert!(load(&path).1.is_some());
-            // A migration backup through the same helper, with a third payload.
             std::fs::write(&path, "[agent]\ncommand = \"x\"\n").unwrap();
             let (_, error) = load(&path);
             assert!(error.is_none(), "{error:?}");

@@ -1,8 +1,3 @@
-//! The tab commands and the opens through `er_send`: each
-//! answers, names `tabs` at the registry's new
-//! revision, and leaves the registry as the strip asked. The browser commands
-//! write the registry's active tab, and a close prunes the closed tab's view.
-
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -52,8 +47,6 @@ fn ports() -> er_engine::ports::Ports {
     er_engine::ports::Ports { git, github }
 }
 
-/// What GitHub answers for a PR with no checkout, so a remote warm-up fills
-/// the registry's remote open cache.
 fn remote_overview() -> er_engine::github::PrOverviewData {
     er_engine::github::PrOverviewData {
         number: 7,
@@ -88,7 +81,6 @@ pub(super) fn dir_in(dir: &ReviewFlowTestDir, name: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// A project on `root` that tracks the remote.
 pub(super) fn register_project(root: &str) {
     let record = er_service::app_records::projects::ProjectRecord {
         id: "widgets".to_string(),
@@ -105,7 +97,6 @@ pub(super) fn register_project(root: &str) {
     er_service::app_records::projects::invalidate_load_cache();
 }
 
-/// The webview steps a browser command asked for, by tab key and position.
 #[derive(Default)]
 struct Webviews {
     steps: Mutex<Vec<(&'static str, TabKey, usize)>>,
@@ -135,7 +126,6 @@ impl TabWebviews for Webviews {
     }
 }
 
-/// Sends `command` through `er_send`'s body on a thread.
 pub(super) fn send_on_a_thread(
     state: &DesktopState,
     command: Command,
@@ -154,7 +144,6 @@ pub(super) fn send_on_a_thread(
     })
 }
 
-/// Sends `command` and checks its `Ack` names `tabs` at the new revision.
 fn send_tab_command(state: &DesktopState, command: Command) -> er_service::TabsView {
     let what = format!("{command:?}");
     let ack = send_on_a_thread(state, command, None).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -177,7 +166,6 @@ fn wire(key: TabKey) -> er_protocol::TabKey {
     wire_tab_key(key)
 }
 
-/// The kinds and labels the registry lists, in strip order.
 fn strip(state: &DesktopState) -> Vec<(TabKind, String)> {
     let view = state.service.registry().tabs_view();
     er_service::tabs_resource(&view)
@@ -187,8 +175,6 @@ fn strip(state: &DesktopState) -> Vec<(TabKind, String)> {
         .collect()
 }
 
-/// Every tab command and open answers through `er_send`, and the registry
-/// holds what the strip asked for.
 #[test]
 fn every_tab_command_and_open_answers_through_er_send() {
     with_storage(|dir| {
@@ -285,7 +271,6 @@ fn every_tab_command_and_open_answers_through_er_send() {
             ]
         );
 
-        // The prefetches answer at once and move nothing.
         for prefetch in [
             Command::PrefetchPrOpen {
                 project_id: project(),
@@ -310,7 +295,6 @@ fn every_tab_command_and_open_answers_through_er_send() {
     });
 }
 
-/// Two working tabs, the second active in the registry.
 fn two_tabs(state: &DesktopState, dir: &ReviewFlowTestDir) -> (TabKey, TabKey) {
     for name in ["one", "two"] {
         let tab = content_routes::working_tab(dir_in(dir, name));
@@ -333,8 +317,6 @@ fn browser_of(state: &DesktopState, key: TabKey) -> crate::view_state::TabBrowse
         .unwrap_or_default()
 }
 
-/// The browser commands write the registry's active tab, drive its webview
-/// at its position, and answer its `view` version.
 #[test]
 fn the_browser_commands_write_the_registry_active_tab() {
     with_storage(|dir| {
@@ -389,9 +371,6 @@ fn the_browser_commands_write_the_registry_active_tab() {
     });
 }
 
-/// `cycle_tab_browser_layout` through `er_send` moves the registry's active
-/// tab one layout on, shows its webview, and answers its
-/// `view` version.
 #[test]
 fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
     with_storage(|dir| {
@@ -470,8 +449,6 @@ fn no_body_the_tab_arm_calls_reaches_the_app() {
     }
 }
 
-/// A close's `TabsChanged` drops the closed tab's browser state over the
-/// registry's list, and keeps the other tab's.
 #[test]
 fn a_close_prunes_the_closed_tabs_view() {
     with_storage(|dir| {
@@ -509,8 +486,6 @@ fn a_close_prunes_the_closed_tabs_view() {
     });
 }
 
-/// The open-target median on the resource path: `er_send` `new_tab` to its
-/// `Ack`, then `er_fetch` of `tabs` and its serialisation.
 #[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_open_target_reports_its_median() {

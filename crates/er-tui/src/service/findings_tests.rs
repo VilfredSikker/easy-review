@@ -41,8 +41,6 @@ fn write_review(dir: &str, hash: &str, files: serde_json::Value) {
     );
 }
 
-/// A review over the first three files at three risks, a summary, and a
-/// checklist of three rows; `checked` is the first row's flag.
 fn seed_summary(dir: &str, hash: &str, checked: bool) {
     write_review(
         dir,
@@ -73,7 +71,6 @@ fn seed_summary(dir: &str, hash: &str, checked: bool) {
     );
 }
 
-/// Findings on the first file's two hunks, and one on the second file.
 fn seed_findings(dir: &str, hash: &str) {
     write_review(
         dir,
@@ -88,8 +85,6 @@ fn seed_findings(dir: &str, hash: &str) {
     );
 }
 
-/// One finding below the Gate once T raises it to Tentative, beside two
-/// that stay.
 fn seed_gated(dir: &str, hash: &str) {
     write_review(
         dir,
@@ -135,9 +130,6 @@ fn checked_flags(dir: &str) -> Vec<bool> {
         .collect()
 }
 
-/// The AI Summary panel draws from the published AI state; its cursor, its
-/// columns, Space on each column, the scrolls and Enter act as their parity
-/// goldens hold, and the checklist on disk matches.
 #[test]
 fn the_ai_summary_panel_draws_and_acts_like_the_app() {
     let _golden = super::parity::guard();
@@ -175,8 +167,6 @@ fn the_ai_summary_panel_draws_and_acts_like_the_app() {
     });
 }
 
-/// Ctrl+j/k across two files, one a stub until the jump parses it, the File
-/// panel's j/k, Enter and Esc focus and draw as their parity goldens hold.
 #[test]
 fn the_finding_focus_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -219,7 +209,6 @@ fn the_finding_focus_draws_like_the_app() {
     });
 }
 
-/// The finding focus a key left.
 fn focused(shell: &Shell) -> Option<String> {
     state(shell, active_key(shell)).focused_finding_id.clone()
 }
@@ -318,9 +307,6 @@ fn a_finding_reply_writes_a_root_and_the_reply() {
     });
 }
 
-/// A checklist toggle lands on the tab it was pressed on, and its notice
-/// reads the row as it stood at the press, though another tab is active
-/// when the reply lands.
 #[test]
 fn a_checklist_toggle_lands_on_its_tab_with_the_notice_of_the_press() {
     let (first, second) = (fixture(3), fixture(3));
@@ -394,15 +380,12 @@ fn findings_keep_the_checklist_write_and_the_gate_rule_out_of_the_tui() {
     }
 }
 
-/// Opens a finding reply on the second finding and types its body.
 fn compose_finding_reply(shell: &mut Shell) {
     shell.handle_key(ctrl('k'));
     shell.handle_key(key(KeyCode::Char('r')));
     type_text(shell, "Looks wrong");
 }
 
-/// Enter pressed again while a finding reply is in flight sends nothing
-/// more: one root and one reply land.
 #[test]
 fn enter_while_a_finding_reply_is_in_flight_writes_one_thread() {
     let repo = fixture(1);
@@ -425,8 +408,6 @@ fn enter_while_a_finding_reply_is_in_flight_writes_one_thread() {
     });
 }
 
-/// A finding reply the service refuses keeps the composer, its text and
-/// its painted id, and frees the composer for the next Enter.
 #[test]
 fn a_refused_finding_reply_keeps_its_text_and_id() {
     let repo = fixture(1);
@@ -462,8 +443,6 @@ fn a_refused_finding_reply_keeps_its_text_and_id() {
     });
 }
 
-/// Enter in the AI Summary panel onto a file still a stub selects it, and
-/// once it parses the diff draws at its finding.
 #[test]
 fn the_summary_jump_onto_a_stub_draws_like_the_app() {
     let _golden = super::parity::guard();

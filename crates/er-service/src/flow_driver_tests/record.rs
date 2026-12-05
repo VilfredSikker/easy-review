@@ -1,6 +1,3 @@
-//! Load-time recovery of a bucket's workflow record: a dead owner's running
-//! stage is marked interrupted and offered for a re-run, and nothing starts.
-
 use er_engine::ai::review_flow::{FlowState, FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
 use er_engine::ai::workflow_record;
 use er_engine::ai::{StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome, WorkflowRecord};
@@ -34,7 +31,6 @@ fn task(id: &str, stage: FlowTaskStage, status: FlowTaskStatus) -> FlowTaskProgr
     }
 }
 
-/// Triage done and the security finder running when the owner died.
 fn running_finder() -> Vec<FlowTaskProgress> {
     vec![
         task("triage", FlowTaskStage::Triage, FlowTaskStatus::Done),
@@ -73,8 +69,6 @@ fn stored(er_dir: &str) -> WorkflowRecord {
         .unwrap()
 }
 
-/// Takes the bucket's lease through the host, writes the record under it,
-/// then lets the lease go: the owner is gone.
 fn record_of_a_dead_owner(
     harness: &Harness,
     er_dir: &str,
@@ -121,8 +115,6 @@ fn load_marks_a_dead_owners_running_stage_interrupted_and_spawns_nothing() {
     });
 }
 
-/// A user cancel whose finders were still draining when the process died
-/// is not an invitation to finish the run.
 #[test]
 fn a_user_cancel_is_not_offered_on_load() {
     let root = tempfile::tempdir().unwrap();
@@ -153,8 +145,6 @@ fn a_user_cancel_is_not_offered_on_load() {
     });
 }
 
-/// A Quick or Standard record whose only unfinished stage is triage has
-/// nothing the resume can continue; the load must not offer `r`.
 #[test]
 fn a_triage_only_record_is_not_offered_on_load() {
     let root = tempfile::tempdir().unwrap();

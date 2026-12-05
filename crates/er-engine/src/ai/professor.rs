@@ -1,5 +1,3 @@
-//! Professor learning agent — `.er/professor.json` sidecar and merge into review.
-
 pub use er_core::professor::{
     merge_professor_into_review, professor_task_kind, ProfessorFileReview, ProfessorReview,
     PROFESSOR_ID, PROFESSOR_ID_PREFIX, PROFESSOR_LABEL,

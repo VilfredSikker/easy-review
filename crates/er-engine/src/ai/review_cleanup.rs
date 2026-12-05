@@ -2,7 +2,6 @@
 //! with the checklist, order and summary they produced. Both front ends and
 //! the workspace call these, so they take only the bucket.
 
-/// Delete triage sidecar only. A busy bucket returns the lock error.
 pub fn cleanup_triage(er_dir: &str) -> Result<(), er_store::StoreError> {
     let store = crate::store_registry::store();
     let scope = er_store::Scope::dir(er_dir)?;
@@ -13,7 +12,6 @@ pub fn cleanup_triage(er_dir: &str) -> Result<(), er_store::StoreError> {
     Ok(())
 }
 
-/// Delete all AI review artifacts (general, expert, professor). Leaves triage intact.
 pub fn cleanup_review_artifacts(er_dir: &str) -> Result<(), er_store::StoreError> {
     cleanup_sidecars(er_dir, true)
 }
@@ -127,9 +125,6 @@ fn delete_review_artifacts(scope: &er_store::Scope, guard: &er_store::ScopeGuard
 mod tests {
     use super::*;
 
-    /// A bucket whose `experts` and `scoped/experts` are links to directories
-    /// outside it: the full cleanup removes the links and every file outside
-    /// survives, the ones named like expert results included.
     #[test]
     fn a_linked_expert_directory_is_unlinked_and_never_walked() {
         let dir = tempfile::tempdir().unwrap();
@@ -162,8 +157,6 @@ mod tests {
         });
     }
 
-    /// The full cleanup removes the snapshots no kind names in `experts` and
-    /// the whole `scoped` directory, and leaves a file that is not JSON.
     #[test]
     fn the_full_cleanup_removes_the_leftover_snapshots_and_the_scoped_directory() {
         let dir = tempfile::tempdir().unwrap();
@@ -188,9 +181,6 @@ mod tests {
         });
     }
 
-    /// A bucket whose `scoped` is itself a link to a directory outside it:
-    /// the scoped expert listing never reads through it, and the file there
-    /// survives.
     #[test]
     fn a_linked_scoped_directory_is_unlinked_and_never_walked() {
         let dir = tempfile::tempdir().unwrap();

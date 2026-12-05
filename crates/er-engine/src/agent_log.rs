@@ -23,8 +23,6 @@ pub struct AgentLogEntry {
     pub text: String,
 }
 
-/// What one agent stdout line adds to the agent log: the parsed stream-json
-/// event, or the trimmed raw line for other formats. `None` when that is empty.
 pub fn stdout_log_text(line: &str, is_stream_json: bool) -> Option<String> {
     let display = if is_stream_json {
         parse_stream_json_line(line)
@@ -34,8 +32,6 @@ pub fn stdout_log_text(line: &str, is_stream_json: bool) -> Option<String> {
     display.filter(|text| !text.is_empty())
 }
 
-/// Forward one runner progress event to the agent log, dropping stdout lines
-/// the stream-json parser finds empty.
 pub(crate) fn log_job_progress(
     event: JobProgress,
     is_stream_json: bool,
@@ -116,7 +112,6 @@ fn render_tool_use(name: &str, input: Option<&serde_json::Value>) -> String {
 }
 
 pub(crate) fn shorten_path(path: &str) -> String {
-    // Show last 2 components for readability
     let parts: Vec<&str> = path.rsplit('/').take(2).collect();
     if parts.len() == 2 {
         format!("{}/{}", parts[1], parts[0])

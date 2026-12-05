@@ -6,7 +6,6 @@ use er_service::TabContent;
 
 use super::tui_view::TabViewState;
 
-/// The layer a toggle key flips.
 #[derive(Clone, Copy)]
 pub enum Layer {
     Comments,
@@ -17,7 +16,6 @@ pub enum Layer {
     Dropped,
 }
 
-/// Flips `layer`; answers what the status line says.
 pub fn toggle(state: &mut TabViewState, layer: Layer) -> &'static str {
     let layers = &mut state.layers;
     match layer {
@@ -93,7 +91,6 @@ pub fn cycle_gate(state: &mut TabViewState, content: &TabContent) -> String {
     format!("Confidence: {level} — {graded}")
 }
 
-/// A layer row of the AI hub.
 #[derive(Clone, Copy)]
 pub enum HubRow {
     Layer(Layer),

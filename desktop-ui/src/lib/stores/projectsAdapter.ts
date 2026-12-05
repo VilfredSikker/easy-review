@@ -13,14 +13,12 @@ import { resourceKeyId, type ResourceStore } from "./resourceStore";
 
 export const PROJECTS_KEY: ResourceKey = { kind: "projects" };
 
-/** The review settings one edit changes; the rest stay as they are. */
 export type ReviewSettingsChange = Partial<ProjectReviewSettingsPatch>;
 
 export function branchesKey(project: string): ResourceKey {
   return { kind: "branches", project };
 }
 
-/** A GitHub remote as a lower-case `owner/repo`, whichever form it was written in. */
 export function remoteKey(remote: string | null | undefined): string | null {
   const trimmed = remote?.trim().replace(/\.git$/i, "").replace(/\/+$/, "");
   if (!trimmed) return null;
@@ -28,10 +26,6 @@ export function remoteKey(remote: string | null | undefined): string | null {
   return (url ? `${url[1]}/${url[2]}` : trimmed).toLowerCase();
 }
 
-/**
- * Whether the active tab shows `project`: a local project by its checkout
- * root, one known only by its remote by that remote.
- */
 export function isActiveProject(project: Project, active: TabSummary | null): boolean {
   if (!active) return false;
   if (!project.remoteOnly) return project.rootPath === active.repo_root;
@@ -39,10 +33,6 @@ export function isActiveProject(project: Project, active: TabSummary | null): bo
   return remote !== null && remote === remoteKey(project.remote);
 }
 
-/**
- * The branch rows with `is_current` derived: the branch the active tab views
- * for the project it shows, and the checkout's branch for every other one.
- */
 export function branchRows(
   branches: Branches,
   active: TabSummary | null,
@@ -60,11 +50,6 @@ export function branchRows(
   return { local: branches.localBranches.map(row), auto: branches.autoBranches.map(row) };
 }
 
-/**
- * The resource's rows in its order: each project's branches from its
- * `branches` resource and its PR lists from its remote's `prs`, each empty
- * until that resource arrives. `nowMs` ages the PR lists.
- */
 export function projectsFromResource(
   wire: readonly Project[],
   branches: (project: string) => Branches | undefined,
@@ -93,26 +78,18 @@ export function projectsFromResource(
   });
 }
 
-/** How long a write waits for the resources its `Ack` names to be fetched. */
 const ACK_FETCH_WAIT_MS = 2_000;
 
 interface ProjectsAdapterDeps {
   store: Pick<ResourceStore, "get" | "show" | "send">;
   client: Pick<ResourceClient, "fetch">;
-  /** The active row of the tab strip. */
   activeTab: () => TabSummary | null;
   report: (command: string, e: ErError) => void;
-  /** The clock the PR lists are aged by. */
   now?: () => number;
-  /** Told how long a write took from the call until its `Ack`'s versions were held. */
   profile?: (command: string, ms: number) => void;
   sleep?: (ms: number) => Promise<void>;
 }
 
-/**
- * The sidebar's projects, read from the `projects` and `branches` resources,
- * and the project commands, sent through `er_send`.
- */
 export class ProjectsAdapter {
   private readonly branchHolds = new Map<string, () => void>();
   private readonly prHolds = new Map<string, () => void>();
@@ -121,7 +98,6 @@ export class ProjectsAdapter {
     deps.store.show(PROJECTS_KEY);
   }
 
-  /** Empty until the `projects` resource first arrives. */
   get projects(): ProjectView[] {
     const held = this.deps.store.get(PROJECTS_KEY)?.value;
     if (held?.kind !== "projects") return [];
@@ -133,25 +109,21 @@ export class ProjectsAdapter {
     return projectsFromResource(held.projects, branches, (remote) => this.prs(remote), this.deps.activeTab(), now);
   }
 
-  /** Whether the `projects` resource has arrived. */
   get loaded(): boolean {
     return this.deps.store.get(PROJECTS_KEY)?.value?.kind === "projects";
   }
 
-  /** The ids the `projects` resource lists; empty until it arrives. */
   get projectIds(): string[] {
     const held = this.deps.store.get(PROJECTS_KEY)?.value;
     return held?.kind === "projects" ? held.projects.map((p) => p.id) : [];
   }
 
-  /** Each remote the listed projects name, once, as the PR cache keys it. */
   get remotes(): string[] {
     const held = this.deps.store.get(PROJECTS_KEY)?.value;
     if (held?.kind !== "projects") return [];
     return [...new Set(held.projects.flatMap((p) => (p.remote ? [p.remote] : [])))];
   }
 
-  /** The `prs` values held, in the order the projects name their remotes. */
   get heldPrs(): Prs[] {
     return this.remotes.flatMap((remote) => {
       const value = this.prs(remote);
@@ -159,12 +131,10 @@ export class ProjectsAdapter {
     });
   }
 
-  /** Shows the PR lists of exactly these remotes, releasing the rest. */
   showPrs(remotes: readonly string[]): void {
     showExactly(this.prHolds, remotes, (remote) => this.deps.store.show(prsKey(remote)));
   }
 
-  /** Shows the branches of exactly these projects, releasing the rest. */
   showBranches(ids: readonly string[]): void {
     showExactly(this.branchHolds, ids, (id) => this.deps.store.show(branchesKey(id)));
   }
@@ -281,7 +251,6 @@ export class ProjectsAdapter {
   }
 }
 
-/** Holds exactly `wanted` in `holds`, releasing the rest and showing what is new. */
 function showExactly(holds: Map<string, () => void>, wanted: readonly string[], show: (id: string) => () => void): void {
   const keep = new Set(wanted);
   for (const [id, release] of holds) {

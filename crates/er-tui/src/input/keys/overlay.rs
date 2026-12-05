@@ -26,7 +26,6 @@ pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {
             ReviewFlowResultsKeyAction::Close => O::Close,
             ReviewFlowResultsKeyAction::Ignore => return TuiAction::Noop,
         },
-        // Multiselect; Enter copies the export to the clipboard.
         OverlayData::ExportPicker { .. } => match key.code {
             KeyCode::Char('j') | KeyCode::Down => O::Next,
             KeyCode::Char('k') | KeyCode::Up => O::Prev,

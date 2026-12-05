@@ -78,8 +78,6 @@ pub fn repo_storage_slug_from_root(git: &dyn er_git::Git, repo_root: &str) -> St
     named_slug(&raw, &readable_part(readable))
 }
 
-/// The folder name for a repo, preferring an explicit `owner/repo` over the
-/// clone's origin.
 pub fn repo_storage_slug_for(
     git: &dyn er_git::Git,
     repo_root: &str,

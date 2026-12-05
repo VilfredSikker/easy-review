@@ -13,8 +13,6 @@ use super::tui_view::{is_stub, Mode, TabViewState};
 use crate::input::keys::CommentAction;
 use crate::screen::view::SplitSide;
 
-/// The diff file the composer and the hints act on: none while a watched
-/// file is selected.
 fn selected<'c>(state: &TabViewState, content: &'c TabContent) -> Option<&'c DiffFile> {
     content
         .diff
@@ -24,10 +22,6 @@ fn selected<'c>(state: &TabViewState, content: &'c TabContent) -> Option<&'c Dif
         .map(|file| &**file)
 }
 
-/// Opens the composer on the cursor's line of the selected file. A draft whose
-/// write is in flight stays. Answers whether it opened.
-/// `split` is the split diff's focused side when the split diff shows: the
-/// draft takes that side's line number, and the old side writes `LEFT`.
 pub fn start(
     state: &mut TabViewState,
     content: &TabContent,
@@ -59,23 +53,14 @@ pub fn start(
     true
 }
 
-/// What a thread key on the focused comment asks of the loop.
 pub enum Focus {
-    /// No comment the key acts on: nothing happens.
     Nothing,
-    /// The composer opened on a reply or an edit.
     Opened,
-    /// A delete waits on the y/n prompt.
     AskDelete,
-    /// `e` with no comment of yours focused: the file opens in the editor.
     Editor,
-    /// The key does not act here, and says why.
     Refused(&'static str),
 }
 
-/// The focused question, note or comment, unless a write of the draft is in
-/// flight. A comment posted on GitHub takes the same keys: its writes go to
-/// GitHub first.
 fn focused<'c>(state: &TabViewState, content: &'c TabContent) -> Result<CommentRef<'c>, Focus> {
     let id = state.focused_comment_id.as_deref().ok_or(Focus::Nothing)?;
     let comment = content.ai.state.find_comment(id).ok_or(Focus::Nothing)?;
@@ -85,8 +70,6 @@ fn focused<'c>(state: &TabViewState, content: &'c TabContent) -> Result<CommentR
     Ok(comment)
 }
 
-/// `r`: a reply draft under the focused top-level comment, placed and typed
-/// as its parent.
 pub fn start_reply(state: &mut TabViewState, content: &TabContent) -> Focus {
     let comment = match focused(state, content) {
         Ok(comment) if comment.can_reply() => comment,
@@ -107,8 +90,6 @@ pub fn start_reply(state: &mut TabViewState, content: &TabContent) -> Focus {
     Focus::Opened
 }
 
-/// `e`: an edit draft of your own focused top-level comment, prefilled with
-/// its text. Anything else opens the editor.
 pub fn start_edit(state: &mut TabViewState, content: &TabContent) -> Focus {
     let own = state
         .focused_comment_id
@@ -139,7 +120,6 @@ pub fn start_edit(state: &mut TabViewState, content: &TabContent) -> Focus {
     Focus::Opened
 }
 
-/// `x`: the focused comment waits on the y/n prompt, if it may be deleted.
 pub fn ask_delete(state: &mut TabViewState, content: &TabContent) -> Focus {
     match focused(state, content) {
         Ok(comment) if comment.can_delete() => {
@@ -151,7 +131,6 @@ pub fn ask_delete(state: &mut TabViewState, content: &TabContent) -> Focus {
     }
 }
 
-/// The diff line under the cursor of the selected file.
 fn cursor_line<'f>(state: &TabViewState, file: &'f DiffFile) -> Option<&'f DiffLine> {
     file.hunks
         .get(state.current_hunk)
@@ -159,7 +138,6 @@ fn cursor_line<'f>(state: &TabViewState, file: &'f DiffFile) -> Option<&'f DiffL
         .and_then(|(hunk, line)| hunk.lines.get(line))
 }
 
-/// What a composer key asks of the loop.
 pub enum Composed {
     Stay,
     Send(Box<Command>),
@@ -167,9 +145,6 @@ pub enum Composed {
     Posted(Box<Command>),
 }
 
-/// Runs a composer key on the active tab's draft. Submit builds the create
-/// and keeps the text until its reply lands; while it is in flight the
-/// draft takes no edit.
 pub fn key(
     state: &mut TabViewState,
     mode: &mut Mode,
@@ -184,8 +159,6 @@ pub fn key(
             draft.textarea.input(key);
         }
         CommentAction::ToggleType if !sending && draft.can_toggle_kind() => {
-            // On this path a GitHub comment on a line may instead join the
-            // pending review (D3), the fourth kind.
             (draft.kind, draft.review) = match (draft.kind, draft.review) {
                 (CommentType::Question, _) => (CommentType::Note, false),
                 (CommentType::Note, _) => (CommentType::GitHubComment, false),
@@ -312,8 +285,6 @@ fn submit(state: &mut TabViewState, mode: &mut Mode, content: &TabContent) -> Co
     }))
 }
 
-/// The write in flight landed: the draft clears. Answers what the status
-/// line says.
 pub fn landed(state: &mut TabViewState) -> Option<String> {
     let notice = state.sent.take()?;
     let draft = &mut state.draft;
@@ -332,9 +303,6 @@ fn truncate(text: &str, max: usize) -> String {
     format!("{kept}…")
 }
 
-/// Moves the focus to the next or previous question, note or comment, in
-/// the order the AI state gives, wrapping, and selects its file and hunk.
-/// Answers the file it newly selected.
 pub fn jump_hint(state: &mut TabViewState, content: &TabContent, forward: bool) -> Option<usize> {
     let hints: Vec<_> = content
         .ai
@@ -390,7 +358,6 @@ pub fn jump_hint(state: &mut TabViewState, content: &TabContent, forward: bool) 
     newly
 }
 
-/// A hint's file that was a stub has parsed: the diff scrolls to its hunk.
 pub fn scroll_if_parsed(state: &mut TabViewState, content: &TabContent) {
     let file = content.diff.files.get(state.selected_file);
     if state.scroll_on_parse && file.is_some_and(|file| !is_stub(file)) {

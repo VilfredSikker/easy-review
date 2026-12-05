@@ -35,7 +35,6 @@ impl Artifact for PersistedPrOpenFile {
     type Slot = ();
 }
 
-/// Register this record's kind beside the engine's kinds.
 pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
     registry.register::<PersistedPrOpenFile>()
 }

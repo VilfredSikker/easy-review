@@ -62,12 +62,10 @@ describe("estimateHeight", () => {
   });
 
   it("uses 22px header + 21px/line for a single hunk", () => {
-    // 1 hunk × (22 + 10 lines × 21) = 22 + 210 = 232
     expect(estimateHeight(makeFile([hunk(10)]))).toBe(232);
   });
 
   it("sums across multiple hunks", () => {
-    // (22 + 3*21) + (22 + 5*21) + (22 + 1*21) = 85 + 127 + 43 = 255
     expect(estimateHeight(makeFile([hunk(3), hunk(5), hunk(1)]))).toBe(255);
   });
 
@@ -78,7 +76,6 @@ describe("estimateHeight", () => {
   it("scales linearly — doubling lines roughly doubles height", () => {
     const small = estimateHeight(makeFile([hunk(50)]));
     const big = estimateHeight(makeFile([hunk(100)]));
-    // small = 22 + 1050 = 1072; big = 22 + 2100 = 2122 — within ~5% of 2x.
     expect(big).toBeGreaterThan(small * 1.9);
     expect(big).toBeLessThan(small * 2.1);
   });

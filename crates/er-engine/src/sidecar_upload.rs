@@ -19,10 +19,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Placeholder substituted for the managed PR bucket in standalone specs.
 pub const OUTPUT_DIR_PLACEHOLDER: &str = "<OUTPUT_DIR>";
 
-/// Which Easy Review sidecar set to prepare or upload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SidecarKind {
@@ -41,13 +39,11 @@ impl SidecarKind {
     }
 }
 
-/// One artifact kind ready for a client agent to produce.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedArtifactSpec {
     pub kind: SidecarKind,
     /// Absolute paths the client must produce (then pass to upload).
     pub required_files: Vec<String>,
-    /// Relative names inside the PR bucket.
     pub required_relative: Vec<String>,
     /// Full Easy Review prompt for this kind (same as Desktop prepared-diff).
     /// Cleared in `prepare_review` MCP responses when `artifact_specs` carries prompts.
@@ -55,7 +51,6 @@ pub struct PreparedArtifactSpec {
     pub prompt: String,
 }
 
-/// Bucket + diff + prompts for client-side review (no agent spawn).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedReviewKit {
     pub owner: String,
@@ -76,7 +71,6 @@ pub struct PreparedReviewKit {
     pub review_md_path: Option<String>,
 }
 
-/// Files to write for one kind (`relative_name` → content).
 #[derive(Debug, Clone)]
 pub struct UploadArtifactsRequest {
     pub owner: String,
@@ -156,14 +150,12 @@ pub(crate) fn check_version(label: &str, found: u32, expected: u32) -> Result<()
     Ok(())
 }
 
-/// A file the upload's required-file check already confirmed is present.
 fn required_file<'a>(files: &'a BTreeMap<String, String>, name: &str) -> Result<&'a String> {
     files
         .get(name)
         .with_context(|| format!("missing required file '{name}'"))
 }
 
-/// The parsed payloads of one upload, validated but not yet written.
 enum UploadBundle {
     Triage(crate::ai::TriageReview),
     Tour(crate::ai::ErTour),
@@ -293,7 +285,6 @@ fn resolve_er_dir(owner: &str, repo: &str, pr: u64) -> String {
     resolve_managed_root_for_pr_bucket(&slug, pr).er_dir()
 }
 
-/// Resolve managed PR bucket and write `diff-tmp` for a remote PR.
 pub fn prepare_pr_diff_tmp(
     git: &dyn Git,
     github: &dyn GitHub,
@@ -327,7 +318,6 @@ pub fn prepare_pr_diff_tmp(
     Ok((er_dir, diff_path))
 }
 
-/// Fetch PR diff into managed storage and return prompts for the client agent.
 pub fn prepare_review_kit(
     git: &dyn Git,
     github: &dyn GitHub,
@@ -421,7 +411,6 @@ fn kit_instructions(diff_hash: &str, review_md_path: Option<&str>) -> String {
     text
 }
 
-/// Validate and atomically write sidecars into an existing PR bucket.
 pub fn upload_artifacts_to_dir(
     er_dir: &str,
     kind: SidecarKind,
@@ -479,7 +468,6 @@ pub fn upload_artifacts_to_dir(
     })
 }
 
-/// Resolve the PR bucket (optionally refresh `diff-tmp`) and upload artifacts.
 pub fn upload_pr_artifacts(
     git: &dyn Git,
     github: &dyn GitHub,
@@ -499,23 +487,19 @@ pub fn upload_pr_artifacts(
     upload_artifacts_to_dir(&er_dir, req.kind, &req.files)
 }
 
-/// One sidecar kind's prompt, required files, JSON Schema, and examples.
 #[derive(Debug, Clone, Serialize)]
 pub struct ArtifactSpec {
     pub kind: SidecarKind,
-    /// Relative filenames that `upload_artifacts` requires for this kind.
     pub required_files: Vec<&'static str>,
     /// JSON Schema (draft-07 style) keyed by relative filename.
     /// `summary.md` is plain markdown — schema is a short description object.
     pub schemas: Value,
-    /// Minimal valid examples keyed by relative filename.
     pub examples: Value,
     /// Same prepared-diff prompt Desktop uses (`diff-tmp` already written).
     pub prompt: String,
     pub notes: Vec<&'static str>,
 }
 
-/// Bundle returned to MCP clients.
 #[derive(Debug, Clone, Serialize)]
 pub struct ArtifactSpecsResponse {
     /// Embed this exact SHA-256 hex of `diff-tmp` as every JSON `diff_hash`.
@@ -524,7 +508,6 @@ pub struct ArtifactSpecsResponse {
     pub specs: Vec<ArtifactSpec>,
 }
 
-/// A draft-07 schema generated from the payload type the store validates.
 fn titled_schema<T: schemars::JsonSchema>(title: &str) -> Value {
     let mut schema = schemars::generate::SchemaSettings::draft07()
         .into_generator()
@@ -759,7 +742,6 @@ fn spec_for(kind: SidecarKind, output_dir: &str, base: &str, head: &str) -> Arti
     }
 }
 
-/// Specs for the given kinds (templates use [`OUTPUT_DIR_PLACEHOLDER`]).
 pub fn artifact_specs(kinds: &[SidecarKind]) -> ArtifactSpecsResponse {
     artifact_specs_for_dir(
         kinds,
@@ -769,7 +751,6 @@ pub fn artifact_specs(kinds: &[SidecarKind]) -> ArtifactSpecsResponse {
     )
 }
 
-/// Specs with prompts pointing at a real managed bucket (for `prepare_review`).
 pub fn artifact_specs_for_dir(
     kinds: &[SidecarKind],
     output_dir: &str,
@@ -1081,8 +1062,6 @@ mod tests {
         });
     }
 
-    // ── Specs from the derived schemas ──
-
     #[test]
     fn all_kinds_have_schemas_and_prompts() {
         let resp = artifact_specs(&[SidecarKind::Triage, SidecarKind::Review, SidecarKind::Tour]);
@@ -1280,8 +1259,6 @@ mod tests {
         ),
     ];
 
-    /// Flatten a schema into dotted property paths, following `$ref`s and the
-    /// collection shapes schemars emits (items, additionalProperties, anyOf).
     fn schema_paths(schema: &Value) -> std::collections::BTreeSet<String> {
         fn resolve<'a>(root: &'a Value, node: &'a Value) -> &'a Value {
             if let Some(reference) = node.get("$ref").and_then(Value::as_str) {
@@ -1399,8 +1376,6 @@ mod tests {
             }
         }
     }
-
-    // ── Store commits ──
 
     fn bucket(number: u64) -> String {
         resolve_managed_root_for_pr_bucket(

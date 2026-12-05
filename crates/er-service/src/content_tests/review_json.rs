@@ -1,6 +1,3 @@
-//! `review_json(tab)` from the loaded AI section answers what the desktop
-//! used to read from the bucket on each fetch.
-
 use std::path::Path;
 
 use er_core::review::ErFileReview;
@@ -11,7 +8,6 @@ use serde_json::json;
 use super::*;
 use crate::review_json_resource;
 
-/// The projection the desktop built from the bucket before the service did.
 fn read_from_bucket(er_dir: &str, branch_diff_hash: &str) -> Option<String> {
     let overlay = ai::arbiter_overlay_stamp(er_dir);
     let state = ai::load_ai_state_with_arbiter(er_dir, branch_diff_hash, None, overlay.as_deref());
@@ -37,9 +33,6 @@ fn read_from_bucket(er_dir: &str, branch_diff_hash: &str) -> Option<String> {
     serde_json::to_string_pretty(&visible).ok()
 }
 
-/// Two producers' rows for one claim, which a kept arbiter verdict collapses,
-/// a scoped overlay over `src/a.rs`, and a validation that drops `src/b.rs`'s
-/// finding.
 fn write_review(er_dir: &Path, hash: &str) {
     let row = |id: &str, lens: &str| {
         json!({ "id": id, "severity": "high", "title": "same claim", "line_start": 2,

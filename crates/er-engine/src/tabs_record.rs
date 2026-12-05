@@ -77,12 +77,10 @@ impl Artifact for TabsFile {
     type Slot = ();
 }
 
-/// Register this record's kind beside the engine's kinds.
 pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
     registry.register::<TabsFile>()
 }
 
-/// Persist tab descriptors as the app's tabs record.
 pub fn save_tabs(tabs: &[TabDescriptor], active_idx: usize) -> Result<()> {
     let key = crate::store_registry::app_key::<TabsFile>()?;
     let file = TabsFile {
@@ -107,11 +105,6 @@ pub fn load_tabs() -> Option<TabsFile> {
 mod tests {
     use super::*;
 
-    /// Round-trip a few descriptors through `save_tabs` / `load_tabs`.
-    ///
-    /// We can't easily redirect `tabs_path()` for tests without adding a
-    /// `dirs` shim, so we exercise the serde plumbing directly via a temp
-    /// file — proves the wire format is stable.
     #[test]
     fn round_trip_serializes_and_deserializes() {
         let tabs = vec![

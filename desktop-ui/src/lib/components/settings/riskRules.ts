@@ -1,8 +1,4 @@
-/**
- * The risk rule table's rows and the `risk.rule` patch this page writes
- * (ADR 0048). The rows are the shared `get_risk_rules`/`get_risk_files` types.
- */
-
+// ADR 0048
 import type { RiskFileView, RiskRuleView, RiskRuleSource, RiskTier } from "$lib/pageTypes";
 
 export type { RiskRuleSource, RiskTier };
@@ -44,7 +40,6 @@ export function draftProblem(draft: RiskRuleDraft, repo: string, rules: RiskRule
   return null;
 }
 
-/** The `risk.rule` patch value for setting (or renaming, with `replaces`) a rule. */
 export function setRuleEdit(draft: RiskRuleDraft, repo: string, replaces?: string): string {
   const label = draft.label.trim();
   return JSON.stringify({
@@ -57,12 +52,10 @@ export function setRuleEdit(draft: RiskRuleDraft, repo: string, replaces?: strin
   });
 }
 
-/** The `risk.rule` patch value that removes a rule: an edit with no tier. */
 export function removeRuleEdit(rule: Pick<RiskRuleRow, "source" | "pattern">, repo: string): string {
   return JSON.stringify({ source: rule.source, repo, pattern: rule.pattern });
 }
 
-/** Whether the snapshot after a write holds the rule the draft asked for. */
 export function ruleLanded(rules: RiskRuleRow[], draft: RiskRuleDraft): boolean {
   const pattern = draft.pattern.trim();
   return rules.some((r) => r.source === draft.source && r.pattern === pattern && r.tier === draft.tier);

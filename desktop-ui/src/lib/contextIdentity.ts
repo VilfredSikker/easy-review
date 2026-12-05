@@ -40,7 +40,6 @@ function findPrInProjects(
 }
 
 export interface ContextTitle {
-  /** Repo name for the leading breadcrumb segment; empty when unknown. */
   repo: string;
   prNumber: number | null;
   /** PR title, or the tab label / branch when the view is not a PR. */

@@ -16,7 +16,6 @@ use er_engine::task_target::BackgroundTaskTarget;
 use crate::content::TabContent;
 use crate::protocol::FlowContext;
 
-/// A tab's content as the flow rules read it.
 struct ContentTab<'a> {
     ports: &'a Ports,
     content: &'a TabContent,
@@ -82,8 +81,6 @@ pub fn review_raw_diff(ports: &Ports, content: &TabContent, scope: &str) -> Resu
     )
 }
 
-/// The view a flow on `content`'s tab reviews for `scope`, or why it cannot
-/// be reviewed.
 pub fn review_flow_inputs(
     ports: &Ports,
     content: &TabContent,
@@ -98,9 +95,6 @@ pub fn review_flow_inputs(
     review_flow_driver::review_flow_inputs(&tab, scope)
 }
 
-/// What a flow command on `content`'s tab carries: the settings view's
-/// config and the saved selection's effort (A18), and the view `scope` names
-/// when the command reviews one.
 pub fn flow_context(
     ports: &Ports,
     content: &TabContent,
@@ -124,8 +118,6 @@ pub fn flow_context(
     }
 }
 
-/// The filtered diff the first of `contents` that shows `target` has now,
-/// fetched fresh, which acceptance checks a run against.
 pub fn current_review_diff<'a>(
     ports: &Ports,
     contents: impl IntoIterator<Item = &'a TabContent>,

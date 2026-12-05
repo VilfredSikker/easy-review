@@ -14,7 +14,6 @@ type Args = Record<string, unknown>;
 
 interface ReviewedAdapterDeps {
   store: Pick<ResourceStore, "get" | "send" | "whenAt">;
-  /** The registry's active tab, the one the page paints. */
   activeKey: () => TabKey | null;
   /** Whether `diff(tab)` is held for the active key, so the rows the page draws are that tab's, in every mode. */
   rowsHeld: () => boolean;
@@ -41,7 +40,6 @@ export class ReviewedAdapter {
 
   constructor(private readonly deps: ReviewedAdapterDeps) {}
 
-  /** The active tab's marks as the resource holds them; null before the first fetch. */
   held(): TabReviewed | null {
     const key = this.deps.activeKey();
     if (key === null) return null;
@@ -49,7 +47,6 @@ export class ReviewedAdapter {
     return value?.kind === "reviewed" ? value : null;
   }
 
-  /** `snap` with the marks, the count and the pending checkmarks laid over it. */
   overlay(snap: PageView): PageView {
     const tab = this.deps.activeKey();
     const held = this.held();
@@ -84,14 +81,12 @@ export class ReviewedAdapter {
     }
   }
 
-  /** Whether `path` shows reviewed on the active tab, its pending mark first. */
   private shows(tab: TabKey, path: string): boolean {
     const pending = this.pending.get(pendingId(tab, path));
     if (pending) return pending.reviewed;
     return this.held()?.paths.includes(path) ?? false;
   }
 
-  /** Paints the checkmark, sends the write, and drops the paint once the `Ack`'s versions are held or the write is refused. */
   private async mark(tab: TabKey, path: string, wanted: boolean | null): Promise<void> {
     if (!path) return;
     if (!this.held()) throw new Error("The reviewed marks have not loaded yet");
@@ -116,7 +111,6 @@ export class ReviewedAdapter {
     return this.send({ kind: "bulk_review_pillar", tab, view, pillarId, reviewed });
   }
 
-  /** Sends a wire command and resolves once every key its `Ack` names is held at that version. */
   private async send(command: Command): Promise<void> {
     let ack;
     try {

@@ -16,7 +16,6 @@ pub struct AiExtras {
     pub other_bucket: Option<OtherBucketFacts>,
 }
 
-/// What a local PR tab's other view holds, read from that view's bucket.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OtherBucketFacts {
     /// `pr` or `branch`.

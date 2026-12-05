@@ -16,7 +16,6 @@ interface HunkLoaderDeps {
   fetch: (keys: ResourceKey[]) => Promise<Versioned<Resource>[]>;
   /** Asks for `diff(tab)` again, when a hash the page held named nothing. */
   refetchDiff: (tab: TabKey) => void;
-  /** Called after the cache gained hunks. */
   changed: () => void;
   report?: (e: ErError) => void;
 }

@@ -11,7 +11,6 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// How long a model-cache entry stays "fresh" before background refresh.
 pub const MODEL_CACHE_TTL: Duration = Duration::from_hours(24);
 
 const CACHE_VERSION: u32 = 1;
@@ -21,7 +20,6 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct DiscoveredModel {
     pub id: String,
     pub label: String,
-    /// Effort levels the CLI advertises; empty when its listing carries none.
     #[serde(default)]
     pub effort_levels: Vec<String>,
 }
@@ -215,7 +213,6 @@ pub fn load_cache(provider_id: &str) -> Option<ModelCache> {
     serde_json::from_str(&content).ok()
 }
 
-/// Cache is invalid when the stored command differs from the provider's current command.
 pub fn cache_command_matches(cache: &ModelCache, command: &[String]) -> bool {
     cache.command == command
 }
@@ -236,7 +233,6 @@ pub fn save_cache(provider_id: &str, cache: &ModelCache) -> Result<()> {
     Ok(())
 }
 
-/// Fetch models for a provider command, update the cache, and return them.
 pub fn discover_and_cache(provider_id: &str, command: &[String]) -> Result<Vec<DiscoveredModel>> {
     let stdout = run_models_command(command)?;
     let models = parse_models_output(&stdout);
@@ -370,7 +366,6 @@ mod tests {
         let disc = provider.models.iter().find(|m| m.id == "gpt-5.2").unwrap();
         assert!(disc.discovered);
 
-        // Re-apply replaces prior discovered rows, does not duplicate.
         overlay_discovered_models(
             &mut provider,
             &[DiscoveredModel {
@@ -491,7 +486,6 @@ mod tests {
             assert!(!cache_is_fresh(&loaded));
             assert_eq!(loaded.models[0].id, "stale-m");
 
-            // Zero unix timestamp is never fresh.
             let no_unix = ModelCache {
                 fetched_at_unix: 0,
                 ..cache

@@ -31,9 +31,7 @@ use er_engine::arena::{
 };
 use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
 
-/// Simulated reviewer latency, in seconds, per round.
 const REVIEWER_SECS: u64 = 2;
-/// Simulated arbiter latency, in seconds.
 const ARBITER_SECS: u64 = 1;
 /// Three reviewers; with a single round the run must still finish in about one
 /// reviewer's latency, which is what proves the round is concurrent.
@@ -107,7 +105,6 @@ fn fake_ref() -> ReviewerRef {
     }
 }
 
-/// Run one arena to completion and return how long it took.
 fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> Duration {
     let repo_root = tmp.join(format!("repo-{label}"));
     let er_dir = tmp.join(format!("er-{label}"));

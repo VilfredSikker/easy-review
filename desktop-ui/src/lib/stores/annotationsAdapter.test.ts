@@ -47,7 +47,6 @@ function ai(): AiAnnotations {
 
 const THINKING = "…thinking";
 
-/** A page view that joins the in-flight replies itself. */
 function appSnapshot(mode = "branch"): PageView {
   const joined = ai() as unknown as Ai;
   const pending: ThreadMessage = { id: "", author: "ai", kind: "ai", timestamp: "", body_markdown: THINKING };
@@ -57,7 +56,6 @@ function appSnapshot(mode = "branch"): PageView {
   return { mode, ai: joined, tour: null, other_bucket: null, ui_annotations: [] } as unknown as PageView;
 }
 
-/** A store holding `values`, each under the key it answers. */
 function holding(values: [ResourceKey, Resource][]): { get: (key: ResourceKey) => Versioned<Resource> | undefined } {
   const held = new Map(values.map(([key, value]) => [resourceKeyId(key), { key, version: 1, value }]));
   return { get: (key) => held.get(resourceKeyId(key)) };
@@ -76,7 +74,6 @@ const inFlight: Resource = {
 };
 const annotations: Resource = { kind: "annotations", ai: ai(), tour: { available: false, fresh: false, scope: "branch", title: "", overviewMarkdown: "", pillars: [], createdAt: "", diffHash: "" }, other_bucket: null, view: { repo_root: "/repo", pr_number: null, branch: "", mode: "branch" } };
 
-/** `diff(tab)` showing `mode`; the adapter reads nothing else of it. */
 const diffIn = (mode: string): Resource => ({ kind: "diff", mode }) as unknown as Resource;
 
 function adapter(values: [ResourceKey, Resource][]): AnnotationsAdapter {

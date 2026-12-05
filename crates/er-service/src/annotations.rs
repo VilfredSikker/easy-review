@@ -33,7 +33,6 @@ fn sidecar(dir: &str, payload: WrittenPayload) -> ContentPatch {
     ContentPatch::stored_sidecar(dir, payload)
 }
 
-/// The last sequence a reviewed write took, process-wide.
 static MARKS_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// `session_store::update_reviewed`, with a sequence taken while the bucket's
@@ -52,14 +51,12 @@ pub(crate) fn update_marks(
     Ok(Marks { changed, map, seq })
 }
 
-/// What a reviewed write saved.
 pub(crate) struct Marks {
     pub changed: usize,
     pub map: HashMap<String, String>,
     pub seq: u64,
 }
 
-/// The saved marks when a write changed them; nothing otherwise.
 pub(crate) fn marks_patch(ctx: &TabContext, marks: Marks) -> Written<usize> {
     let patch = if marks.changed > 0 {
         ContentPatch::Reviewed {
@@ -91,7 +88,6 @@ pub(crate) fn fetch_raw(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<String
     fetch_raw_with(deps.ports(), ctx)
 }
 
-/// [`fetch_raw`] over the ports alone, for a reader off the actor.
 pub(crate) fn fetch_raw_with(
     ports: &er_engine::ports::Ports,
     ctx: &TabContext,
@@ -137,7 +133,6 @@ fn branch_diff_hash(ctx: &TabContext, raw: &str) -> String {
     ai::compute_diff_hash(raw)
 }
 
-/// The parent thread's document anchor, when a reply hangs off one.
 fn parent_document_anchor(
     store: &er_store::ArtifactStore,
     ctx: &TabContext,
@@ -365,7 +360,6 @@ pub(crate) fn add_document_thread(
     )
 }
 
-/// The placement and kind of a thread a reply targets.
 fn thread_placement(
     state: &ai::AiState,
     parent_id: &str,

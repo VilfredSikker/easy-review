@@ -13,16 +13,13 @@ use er_service::{annotations_version, tour_resource, Command, TabContent};
 use crate::input::keys::TourAction;
 use crate::screen::{view, TourView};
 
-/// One tab's tour rows and its place in them.
 #[derive(Default)]
 pub struct TourPos {
-    /// The builder's version and the diff's revision the rows were built at.
     built: Option<(u64, u64)>,
     /// The load the position belongs to (each load stamps `mode_revision`);
     /// an entry or a refresh starts it again.
     entered: Option<u64>,
     pillars: Vec<view::TourPillar>,
-    /// Each row's file, by its index in the tab's diff.
     files: Vec<usize>,
     related: Vec<bool>,
     ranges: Vec<(usize, usize)>,
@@ -108,8 +105,6 @@ fn rows<'a>(pos: &TourPos, content: &'a TabContent) -> Vec<&'a DiffFile> {
         .collect()
 }
 
-/// Runs a Tour key; answers the reviewed write
-/// Space and `b` send.
 pub fn key(pos: &mut TourPos, content: &TabContent, action: TourAction) -> Option<Command> {
     use TourAction as T;
     let files = rows(pos, content);
@@ -178,7 +173,6 @@ fn lines(file: &DiffFile, hunk: usize) -> usize {
     file.hunks.get(hunk).map_or(0, |hunk| hunk.lines.len())
 }
 
-/// Down: the next line, on into the next hunk, then the next file.
 fn next_line(pos: &mut TourPos, files: &[&DiffFile]) {
     let Some(file) = files.get(pos.selected_file) else {
         return;
@@ -203,8 +197,6 @@ fn next_line(pos: &mut TourPos, files: &[&DiffFile]) {
     scroll_to(pos, files, true);
 }
 
-/// Up: the previous line, back into the previous hunk, then the last line of
-/// the previous file.
 fn prev_line(pos: &mut TourPos, files: &[&DiffFile]) {
     let Some(file) = files.get(pos.selected_file) else {
         return;
@@ -247,8 +239,6 @@ fn height(file: &DiffFile) -> usize {
         .sum::<usize>()
 }
 
-/// Scrolls to the selected file's header, or with `cursor` to its line; a
-/// place the files do not hold leaves the scroll.
 fn scroll_to(pos: &mut TourPos, files: &[&DiffFile], cursor: bool) {
     let mut offset: usize = 0;
     for (idx, file) in files.iter().enumerate() {
@@ -268,7 +258,6 @@ fn scroll_to(pos: &mut TourPos, files: &[&DiffFile], cursor: bool) {
     }
 }
 
-/// A free scroll; the pillar follows the row at the top.
 fn scroll(pos: &mut TourPos, files: &[&DiffFile], to: u16) {
     pos.diff_scroll = to;
     if let Some(pillar) = pillar_at_scroll(pos, files) {
@@ -276,7 +265,6 @@ fn scroll(pos: &mut TourPos, files: &[&DiffFile], to: u16) {
     }
 }
 
-/// The pillar whose files hold the row at the top of the scroll, or the last.
 fn pillar_at_scroll(pos: &TourPos, files: &[&DiffFile]) -> Option<usize> {
     let target = usize::from(pos.diff_scroll);
     let mut row = 0;
@@ -289,7 +277,6 @@ fn pillar_at_scroll(pos: &TourPos, files: &[&DiffFile]) -> Option<usize> {
     pos.ranges.len().checked_sub(1)
 }
 
-/// The view Tour draws while the tab shows it and has a tour.
 pub fn view<'a>(pos: &'a TourPos, content: &'a TabContent) -> Option<TourView<'a>> {
     if content.tab.mode != DiffMode::Tour || content.ai.state.tour.is_none() {
         return None;

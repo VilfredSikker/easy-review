@@ -6,7 +6,6 @@ import { pageView } from "./pageView.svelte";
 import { SelectionAdapter } from "./selectionAdapter";
 import { tabsResource } from "./tabsResource.svelte";
 
-/** The active tab's selected file and hunk, which the page owns. */
 export const selection = new SelectionAdapter({
   activeKey: () => tabsResource.activeKey,
   drawsFromDiff: () => diffResource.hashed(),

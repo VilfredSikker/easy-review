@@ -93,7 +93,6 @@
 <svelte:window onkeydown={dismiss} />
 
 <div class={rootClass}>
-  <!-- Minimal top bar -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <header
     class="titlebar-drag h-11 px-4 border-b border-hairline bg-ink-870 flex items-center gap-2 shrink-0"
@@ -115,7 +114,6 @@
   </header>
 
   <div class="flex flex-1 min-h-0">
-    <!-- Left sidebar with hints -->
     <aside class="w-60 shrink-0 bg-surface border-r border-hairline p-3">
       <div class="text-[11px] uppercase tracking-wider text-muted px-2 mb-2">Recents</div>
       <div class="text-xs text-muted px-2 py-1.5">No reviews yet</div>
@@ -159,7 +157,6 @@
       </button>
     </aside>
 
-    <!-- Main welcome -->
     <main class="flex-1 flex items-center justify-center p-8 overflow-y-auto">
       <div class="max-w-2xl w-full">
         <div class="mb-10">
@@ -196,7 +193,6 @@
           </button>
         </div>
 
-        <!-- Paste field -->
         <div class="rounded-xl border border-border bg-surface p-3 flex items-center gap-3 mb-8 min-w-0">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0 text-muted"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/></svg>
           <input
@@ -219,7 +215,6 @@
           </button>
         </div>
 
-        <!-- Open a specific branch in a known project -->
         {#if projects.length > 0}
           <div class="rounded-xl border border-border bg-surface p-4 mb-8">
             <div class="flex items-center gap-3 mb-3">

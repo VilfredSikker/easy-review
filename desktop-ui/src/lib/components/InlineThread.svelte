@@ -295,7 +295,6 @@
   style="--kc: {kindChip.color}; box-shadow: inset 3px 0 0 var(--kc);"
   class="{variant === 'panel' ? '' : 'my-3'} grid gap-1.5 rounded-[9px] px-3 py-2.5 font-sans border border-border bg-card scroll-mt-16 min-w-0 max-w-full {thread.stale || thread.resolved ? 'opacity-60' : ''}"
 >
-  <!-- Header -->
   <div class="flex items-center gap-2 flex-wrap text-xs">
     <span
       class="text-[10.5px] font-semibold px-1.5 leading-[17px] rounded"
@@ -332,12 +331,10 @@
     </span>
   </div>
 
-  <!-- Root message -->
   <div class="annotation-body-scroll">
     <MarkdownText text={thread.root.body_markdown} className="text-sm text-fg-2 leading-[1.55]" />
   </div>
 
-  <!-- Replies -->
   {#each thread.replies as reply, i (i)}
     <div
       class="group/row grid grid-cols-[18px_minmax(0,1fr)] gap-2 pt-2 border-t border-hairline {reply.kind === 'ai' ? '-mx-3 px-3 pb-0.5' : ''}"
@@ -405,7 +402,6 @@
     {#if draft.replyError}<p class="text-[11px] text-del-fg">{draft.replyError}</p>{/if}
   {/if}
 
-  <!-- Actions -->
   <div class="flex items-center gap-0.5 flex-wrap -mx-1.5 text-xs">
     {#if thread.resolved}
       <span class="px-1.5 text-fg-3">Resolved</span>

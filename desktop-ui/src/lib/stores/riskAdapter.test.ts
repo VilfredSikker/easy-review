@@ -18,7 +18,6 @@ function risk(paths: string[]): Risk {
   };
 }
 
-/** A backend that answers both builds' risk calls and records each one. */
 function fakeBackend() {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let version = 0;

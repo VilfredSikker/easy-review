@@ -58,7 +58,6 @@ pub use fetches::{PrListRefresh, StatusFetch, StatusKey};
 pub use inbox_open::InboxOpenTarget;
 pub use inbox_sweep::{Notifier, SweepBumps};
 
-/// What the resource host reads from the sidebar's owner.
 pub trait SidebarOwner: Send + Sync {
     /// The projects at the version last stamped; empty at version 0 before
     /// the first publish.
@@ -79,7 +78,6 @@ pub trait SidebarOwner: Send + Sync {
     /// One PR's GitHub status at its version, by `owner/repo` and number; a
     /// PR the status cache holds nothing for reads none at version 0.
     fn pr_status(&self, remote: &str, number: u64) -> (u64, PrStatus);
-    /// Every key the owner has published, with its version.
     fn versions(&self) -> Vec<(ResourceKey, u64)>;
 }
 
@@ -88,7 +86,6 @@ pub struct AppOwner {
     pr_cache: PrCacheMap,
     pr_fetched_at: PrCacheFetchedAtMap,
     gh_user: GhUser,
-    /// The worktree list of each open tab's root, as the tick last listed it.
     worktrees: Mutex<BTreeMap<String, Worktrees>>,
     inbox: InboxHandle,
     /// Where the inbox's kind filter comes from, once the host sets it with
@@ -107,11 +104,9 @@ pub struct AppOwner {
     /// Hears each PR-list fetch and sweep and each metadata refresh, with
     /// its kind and fields.
     change_hook: OnceLock<Box<ChangeHook>>,
-    /// Shows the native notifications the owner decides on.
     notifier: OnceLock<Box<Notifier>>,
 }
 
-/// What [`AppOwner::set_change_hook`] takes: a kind and its fields.
 pub type ChangeHook = dyn Fn(&str, &[(&str, String)]) + Send + Sync;
 
 #[derive(Default)]
@@ -136,8 +131,6 @@ struct Stamped<T> {
 }
 
 impl AppOwner {
-    /// The owner over the desktop's metadata cache, PR cache and GitHub
-    /// login, holding `inbox` behind its own lock.
     pub fn new(
         meta: MetaCache,
         pr_cache: PrCacheMap,
@@ -197,14 +190,11 @@ impl AppOwner {
         let _ = self.inbox_prefs.set(Box::new(prefs));
     }
 
-    /// Holds the statuses saved before the app last quit, then publishes.
     pub fn restore_statuses(&self, statuses: HashMap<(String, String, u64), GithubStatusRecord>) {
         *lock(&self.gh_status) = statuses;
         self.publish();
     }
 
-    /// Marks the item `id` read, then publishes and saves. Answers what it
-    /// targets; none for an id the inbox does not hold.
     pub fn read_inbox_item(
         &self,
         id: &str,
@@ -219,33 +209,27 @@ impl AppOwner {
         Ok(target)
     }
 
-    /// Marks every item read, then publishes and saves.
     pub fn mark_all_inbox_read(&self, now_ms: u64) -> Result<(), String> {
         self.write_inbox(|inbox| inbox.mark_all_read(now_ms))
     }
 
-    /// Marks the items `ids` read, then publishes and saves.
     pub fn mark_inbox_items_read(&self, ids: &[String], now_ms: u64) -> Result<(), String> {
         self.write_inbox(|inbox| inbox.mark_items_read(ids, now_ms))
     }
 
-    /// Drops every read item, then publishes and saves.
     pub fn clear_read_inbox(&self) -> Result<(), String> {
         self.write_inbox(InboxState::clear_read)
     }
 
-    /// Drops the read items among `ids`, then publishes and saves.
     pub fn clear_read_inbox_items(&self, ids: &[String]) -> Result<(), String> {
         self.write_inbox(|inbox| inbox.clear_read_items(ids))
     }
 
-    /// Sets up the inbox for a dependent's test, then publishes and saves.
     #[cfg(any(test, feature = "test-support"))]
     pub fn seed_inbox(&self, write: impl FnOnce(&mut InboxState)) -> Result<(), String> {
         self.write_inbox(write)
     }
 
-    /// Applies one write to the inbox and publishes, then saves the inbox.
     fn write_inbox(&self, write: impl FnOnce(&mut InboxState)) -> Result<(), String> {
         {
             let mut inbox = self.inbox.lock().map_err(|e| e.to_string())?;
@@ -265,7 +249,6 @@ impl AppOwner {
         moved
     }
 
-    /// Refreshes one project's metadata, then publishes.
     pub fn refresh_project_meta(&self, git: &dyn Git, project_id: &str) -> bool {
         let hook = self.change_hook();
         let moved = meta_refresh::refresh_meta_cache_for_project(git, project_id, &self.meta, hook);
@@ -273,8 +256,6 @@ impl AppOwner {
         moved
     }
 
-    /// Sets one cached PR's head commit, as the head probe found it, then
-    /// publishes. Answers whether the commit changed.
     pub fn patch_pr_head_oid(&self, remote: &str, number: u64, head_oid: &str) -> bool {
         let changed = pr_cache::patch_pr_head_oid(&self.pr_cache, remote, number, head_oid);
         if changed {
@@ -283,8 +264,6 @@ impl AppOwner {
         changed
     }
 
-    /// Fetches the PRs of every project remote with a checkout, then
-    /// publishes. Answers the remotes whose fetch failed.
     pub fn refresh_prs(&self, github: Arc<dyn er_github::GitHub>) -> Vec<String> {
         let hook = self.change_hook();
         let failed = pr_cache::refresh_pr_cache(github, &self.pr_cache, &self.pr_fetched_at, hook);
@@ -292,7 +271,6 @@ impl AppOwner {
         failed
     }
 
-    /// Fetches one remote's PRs, then publishes. Answers whether it fetched.
     pub fn refresh_remote_prs(&self, github: Arc<dyn er_github::GitHub>, remote: &str) -> bool {
         let fetched = pr_cache::refresh_pr_cache_for_remote(
             github,
@@ -305,19 +283,16 @@ impl AppOwner {
         fetched
     }
 
-    /// Caches one PR fetched on its own, then publishes.
     pub fn cache_pr(&self, remote: &str, pr: PrInfo) {
         pr_cache::cache_pr(&self.pr_cache, &self.pr_fetched_at, remote, pr);
         self.publish();
     }
 
-    /// Drops every cached remote with `remote`'s slug, then publishes.
     pub fn forget_remote_prs(&self, remote: &str) {
         pr_cache::forget_remote(&self.pr_cache, &self.pr_fetched_at, remote);
         self.publish();
     }
 
-    /// Replaces the PR cache with the persisted one, then publishes.
     pub fn restore_prs(&self, restored: pr_cache::PersistedPrCache) {
         let (prs, fetched_at) = restored;
         *lock(&self.pr_cache) = prs;
@@ -334,8 +309,6 @@ impl AppOwner {
         held.insert(root.to_string(), worktrees);
     }
 
-    /// Builds every sidebar resource from its sources and stamps a new
-    /// version on each one whose value changed. Answers the keys it moved.
     pub fn publish(&self) -> Vec<ResourceChanged> {
         let changed = {
             // Held while building, so two publishes cannot stamp out of order.
@@ -388,7 +361,6 @@ impl AppOwner {
 /// store's scope lock, then publishes, so the owner is the record's one
 /// writer in its process.
 impl AppOwner {
-    /// Registers the repository holding `path`; see [`projects::auto_register`].
     pub fn auto_register(
         &self,
         github: &dyn GitHub,
@@ -398,7 +370,6 @@ impl AppOwner {
         self.wrote(projects::auto_register(github, git, path))
     }
 
-    /// Registers every root and remote `refs` names.
     pub fn sync_projects_from_refs(
         &self,
         github: &dyn GitHub,
@@ -467,7 +438,6 @@ impl AppOwner {
         self.wrote(projects::unsave_pr(project, number))
     }
 
-    /// Publishes after a write and answers what the write answered.
     fn wrote<T>(&self, answer: T) -> T {
         self.publish();
         answer
@@ -624,8 +594,6 @@ impl Published {
 }
 
 impl Published {
-    /// Replaces each status that differs from the one held, under a new
-    /// version, and drops the PRs the cache no longer holds.
     fn replace_statuses(
         &mut self,
         built: BTreeMap<(String, u64), PrStatus>,
@@ -665,7 +633,6 @@ fn build_statuses(
         .collect()
 }
 
-/// The wire twin of a cached status.
 pub fn github_status(status: &GithubStatusRecord, me: Option<&str>) -> GithubStatus {
     let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
     GithubStatus {
@@ -754,8 +721,6 @@ pub fn github_status(status: &GithubStatusRecord, me: Option<&str>) -> GithubSta
     }
 }
 
-/// `replace` for one keyed family: every built value that differs from the
-/// one held takes the next version.
 fn replace_keyed<T: PartialEq>(
     stamp: &mut u64,
     held: &mut BTreeMap<String, Stamped<T>>,

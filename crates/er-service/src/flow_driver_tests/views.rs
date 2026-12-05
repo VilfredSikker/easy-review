@@ -1,8 +1,3 @@
-//! What a flow reviews and where its providers run: the view rules
-//! (`review_flow_inputs`) keep the reviewed target apart from the checkout
-//! that holds it, and every stage the service host launches runs in that
-//! checkout.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -20,7 +15,6 @@ use super::driver::{dirs, fake_config, with_script, with_second_provider, RAW};
 use super::Harness;
 use crate::protocol::FlowContext;
 
-/// A tab as the view rules read it.
 struct Tab {
     repo_root: String,
     current_branch: String,
@@ -95,7 +89,6 @@ fn git(root: &Path, args: &[&str]) {
     );
 }
 
-/// Starts the flow on `view`, confirms a Deep plan, and runs it to its end.
 fn run_flow(harness: &Harness, config: &ErConfig, view: ReviewFlowInputs, deep: bool) {
     let bucket = view.target.er_dir.clone();
     harness.set_context(config, view);
@@ -288,8 +281,6 @@ fn view_without_checkout_still_rejects_working_tree_scopes() {
     });
 }
 
-/// A started flow's rows keep the model their stage captured; a later
-/// settings change relabels nothing.
 #[test]
 fn a_started_flow_keeps_its_captured_triage_model() {
     let _serial = er_agent::agent_slots::test_serial();

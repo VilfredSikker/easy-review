@@ -1,5 +1,3 @@
-//! "Run standard instead": turn a pending Deep plan into a Standard one.
-
 use super::progress;
 use super::{ReviewFlowHost, ReviewFlows};
 use crate::ai::flow_providers::resolve_review_models;

@@ -1,5 +1,3 @@
-//! Host wiring between the review flow and its durable workflow record.
-
 use super::ReviewFlows;
 use crate::ai::review_flow::{FlowDepth, ReviewFlow};
 use crate::ai::workflow_record::{
@@ -47,8 +45,6 @@ impl ReviewFlows {
         workflow_record::save(&store, &scope, &record)
     }
 
-    /// Mirror the flow's plan into the record. Writes only when a row or the
-    /// depth changed, so the driver's poll stays cheap.
     pub(super) fn sync_workflow_record(er_dir: &str, flow: &ReviewFlow) {
         let store = crate::store_registry::store();
         let Ok(scope) = Scope::dir(er_dir) else {
@@ -239,7 +235,6 @@ mod tests {
         assert_eq!(record.stages[0].status, StageStatus::Interrupted);
         record.outcome = Some(WorkflowOutcome::Cancelled);
         assert!(!record.offers_rerun());
-        // An interrupted run without a user cancel is offered again.
         record.outcome = Some(WorkflowOutcome::Interrupted);
         assert!(record.offers_rerun());
         assert!(!record.has_running_stage());

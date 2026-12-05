@@ -3,7 +3,6 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { Browser } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
-/** What the browser pane shows before a tab's browser state was ever written. */
 export const NO_BROWSER: Browser = {
   url: "",
   layout: "hidden",
@@ -18,7 +17,6 @@ export function viewKey(tab: TabKey): ResourceKey {
 
 interface BrowserViewDeps {
   store: Pick<ResourceStore, "get" | "show">;
-  /** The active tab's wire key, from the tabs adapter. */
   activeKey: () => TabKey | null;
   /**
    * Runs a show or a release after the read that asked for it, since a read
@@ -27,10 +25,6 @@ interface BrowserViewDeps {
   later?: (run: () => void) => void;
 }
 
-/**
- * The active tab's review browser, read from that tab's `view` resource. The
- * read shows the active tab's key and releases the one it showed before.
- */
 export class BrowserViewAdapter {
   private shownTab: TabKey | null = null;
   private release: (() => void) | null = null;

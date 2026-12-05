@@ -1,7 +1,3 @@
-//! The card asks: each reads the tab's content and the settings view, shows
-//! its pending reply in `jobs`, and lands its answer in the bucket it
-//! captured.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -48,7 +44,6 @@ args = ["mark-second"]
     )
 }
 
-/// A state whose asks run the gated provider, and the gate.
 pub(super) fn asking(dir: &ReviewFlowTestDir) -> (DesktopState, PathBuf) {
     let gate = dir.path().join("gate");
     let path = dir.path().join("settings").join("config.toml");
@@ -70,7 +65,6 @@ fn wire(key: TabKey) -> er_protocol::TabKey {
     er_service::wire_tab_key(key)
 }
 
-/// A question on the tab's first file, written through its actor.
 pub(super) fn question(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> String {
     let _ = bucket(state, &(*key, tab.clone()));
     let content = state
@@ -110,7 +104,6 @@ pub(super) fn question(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor
     }
 }
 
-/// The replies on disk in `bucket` to `question`: author, action, text.
 pub(super) fn replies(bucket: &str, question: &str) -> Vec<(String, Option<String>, String)> {
     er_engine::ai::load_ai_state(bucket, "", None)
         .questions
@@ -146,9 +139,6 @@ pub(super) fn ask(state: &DesktopState, tab: TabKey, thread: &str) -> Ack {
     send(state, "ask_ai", command).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-/// An `er_send` ask shows its reply as pending in
-/// `jobs`, named by the `Ack`, until the answer lands; then the pending
-/// entry clears and the answer is the AI's reply in the thread.
 #[test]
 fn an_ask_shows_its_pending_reply_in_jobs_until_the_answer_lands() {
     with_storage(|dir| {
@@ -173,8 +163,6 @@ fn an_ask_shows_its_pending_reply_in_jobs_until_the_answer_lands() {
     });
 }
 
-/// A pick saved through `er_send` runs the next ask with its model: the
-/// selection comes from the settings view.
 #[test]
 fn a_saved_pick_runs_the_next_ask() {
     with_storage(|dir| {
@@ -204,8 +192,6 @@ fn a_saved_pick_runs_the_next_ask() {
     });
 }
 
-/// An ask on a thread and a validation of a finding each start, land their
-/// answers (a reply, a finding response) and clear their pending entries.
 #[test]
 fn an_ask_and_a_validation_land_their_answers() {
     with_storage(|dir| {
@@ -237,7 +223,6 @@ fn an_ask_and_a_validation_land_their_answers() {
     });
 }
 
-/// A finding in the tab's review, read into its content.
 pub(super) fn write_finding(
     state: &DesktopState,
     (key, tab): &(TabKey, TabDescriptor),
@@ -284,8 +269,6 @@ fn responses(bucket: &str) -> Vec<String> {
         .collect()
 }
 
-/// An AI-assisted finding reply creates the finding's thread through the
-/// workspace and shows the reply being written on it.
 #[test]
 fn an_ai_assisted_finding_reply_creates_the_thread() {
     with_storage(|dir| {
@@ -333,8 +316,6 @@ fn finding_thread(bucket: &str) -> Option<String> {
         .map(|c| c.id)
 }
 
-/// An ask whose tab closes before the answer still writes the answer into
-/// the bucket it asked from, and clears its pending entry.
 #[test]
 fn a_closed_tab_still_gets_its_answer_in_the_captured_bucket() {
     with_storage(|dir| {
@@ -364,8 +345,6 @@ fn a_closed_tab_still_gets_its_answer_in_the_captured_bucket() {
     });
 }
 
-/// An answer lands in the bucket its ask captured: here the registry's
-/// active tab moves to another tab with another bucket before it lands.
 #[test]
 fn a_late_answer_lands_in_the_asking_tab_after_the_focus_moves() {
     with_storage(|dir| {
@@ -385,9 +364,6 @@ fn a_late_answer_lands_in_the_asking_tab_after_the_focus_moves() {
     });
 }
 
-/// An answer lands in the bucket its ask captured: here the asking tab moves
-/// from the branch view to the unstaged one, whose bucket differs, before it
-/// lands.
 #[test]
 fn a_late_answer_lands_in_the_view_the_ask_was_made_on() {
     with_storage(|dir| {
@@ -419,8 +395,6 @@ fn a_late_answer_lands_in_the_view_the_ask_was_made_on() {
     });
 }
 
-/// Elaborate refuses a GitHub comment by its kind before it looks up the
-/// tab, so the refusal is the same when the tab does not resolve.
 #[test]
 fn elaborate_refuses_a_github_comment_before_the_tab_resolves() {
     with_storage(|dir| {
@@ -440,8 +414,6 @@ fn elaborate_refuses_a_github_comment_before_the_tab_resolves() {
     });
 }
 
-/// The asks name no `AppState` or `.app.lock(`: each reads the content and
-/// the settings view.
 #[test]
 fn the_ask_module_names_no_app() {
     for (name, source) in [
@@ -466,8 +438,7 @@ fn the_ask_module_names_no_app() {
     }
 }
 
-/// The card asks are planned and run in er-service (ADR 0074): no desktop
-/// module plans a card job or runs a provider itself.
+// ADR 0074
 #[test]
 fn no_desktop_module_plans_a_card_ask() {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
