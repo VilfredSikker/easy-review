@@ -3914,4 +3914,213 @@ mod tests {
         supplement_ai_hub(&mut hub);
         assert!(!hub.providers.contains_key("cursor"));
     }
+
+    const FULL_CONFIG_INPUT: &str = r#"
+[features]
+view_branch = false
+view_unstaged = false
+view_staged = false
+view_history = false
+view_conflicts = false
+view_hidden = false
+view_tour = false
+arena = false
+model_discovery = false
+
+[agent]
+command = "/usr/local/bin/codex"
+args = ["exec", "{prompt}"]
+model = "gpt-x"
+
+[summary]
+command = "summarize"
+args = ["--diff", "{diff}"]
+push_to_pr = true
+
+[display]
+tab_width = 2
+line_numbers = false
+wrap_lines = true
+split_diff = true
+auto_context_threshold = 0
+theme = "slate"
+
+[watched]
+paths = [".env.local", "gen/**"]
+diff_mode = "snapshot"
+
+[hints]
+navigation = false
+comments = false
+staging = false
+verbose = true
+
+[commands]
+test = "cargo test"
+lint = "cargo clippy"
+typecheck = "cargo check"
+security = "cargo audit"
+
+[ai_hub]
+flow_providers = ["custom"]
+default_provider = "custom"
+default_model = "m1"
+default_effort = "high"
+removed_catalog_providers = ["cursor"]
+max_concurrent_reviews = 5
+agent_timeout_secs = 120
+max_concurrent_arena_reviews = 2
+max_concurrent_agents = 9
+
+[ai_hub.review_models]
+fast = [{ provider_id = "custom", model_id = "m1" }]
+standard = [{ provider_id = "custom", model_id = "m1" }]
+advanced = [{ provider_id = "custom", model_id = "m2" }]
+
+[ai_hub.providers.custom]
+label = "Custom"
+command = "mytool"
+args = ["run", "{prompt}"]
+family = "opencode"
+models_command = ["mytool", "models"]
+removed_catalog_models = ["gone"]
+
+[[ai_hub.providers.custom.models]]
+id = "m1"
+label = "Model one"
+description = "The first"
+args = ["--model", "m1"]
+cost_per_1k_in = 0.5
+cost_per_1k_out = 1.25
+avg_latency_ms = 900
+effort_levels = ["low", "high"]
+edited = true
+
+[[ai_hub.providers.custom.models]]
+id = "m2"
+
+[packages.web]
+label = "Web"
+test = "npm test"
+lint = "npm run lint"
+
+[packages.api]
+typecheck = "tsc"
+security = "npm audit"
+
+[risk.er]
+default = "low"
+"db/**" = { tier = "high", label = "Migrations" }
+"src/main.rs" = "med"
+
+[user_risk]
+"**/*.lock" = "low"
+
+[file_kinds.er]
+"e2e/**" = "test"
+"gen/**" = "generated"
+
+[inbox.show]
+ci_failed = false
+
+[inbox.notify]
+pr_merged = false
+"#;
+
+    #[test]
+    fn a_full_config_saves_to_the_same_bytes_and_round_trips() {
+        let mut config: ErConfig = toml::from_str(FULL_CONFIG_INPUT).unwrap();
+        config
+            .ai_hub
+            .providers
+            .get_mut("custom")
+            .unwrap()
+            .models
+            .push(AiModelConfig {
+                id: "found".into(),
+                discovered: true,
+                ..Default::default()
+            });
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("config.toml");
+        save_config_pair_to(&config_path, &config).unwrap();
+        let config_text = std::fs::read_to_string(&config_path).unwrap();
+        let agents_text = std::fs::read_to_string(agents_path(&config_path)).unwrap();
+        assert_eq!(config_text, FULL_CONFIG_GOLDEN);
+        assert_eq!(agents_text, FULL_AGENTS_GOLDEN);
+
+        let reread: ErConfig = toml::from_str(FULL_CONFIG_GOLDEN).unwrap();
+        assert_eq!(config_toml_string(&reread).unwrap(), FULL_CONFIG_GOLDEN);
+        let agents: AgentsConfig = toml::from_str(FULL_AGENTS_GOLDEN).unwrap();
+        assert_eq!(toml::to_string_pretty(&agents).unwrap(), FULL_AGENTS_GOLDEN);
+    }
+
+    const FULL_CONFIG_GOLDEN: &str = "[commands]\nlint = \"cargo clippy\"\nsecurity = \"cargo audit\"\ntest = \"cargo test\"\ntypecheck = \"cargo check\"\n\n[display]\nauto_context_threshold = 0\nline_numbers = false\nsplit_diff = true\ntab_width = 2\ntheme = \"slate\"\nwrap_lines = true\n\n[features]\narena = false\nmodel_discovery = false\nview_branch = false\nview_conflicts = false\nview_hidden = false\nview_history = false\nview_staged = false\nview_tour = false\nview_unstaged = false\n\n[file_kinds.er]\n\"e2e/**\" = \"test\"\n\"gen/**\" = \"generated\"\n\n[hints]\ncomments = false\nnavigation = false\nstaging = false\nverbose = true\n\n[inbox.notify]\nai_review_done = true\nai_review_failed = true\nai_triage_done = true\nai_triage_failed = true\nci_failed = true\ngithub_refresh_failed = true\nmention = true\npr_closed = true\npr_comment = true\npr_comment_reply = true\npr_merged = false\npr_review_approved = true\npr_review_changes_requested = true\npr_review_received = true\nreview_requested = true\n\n[inbox.show]\nai_review_done = true\nai_review_failed = true\nai_triage_done = true\nai_triage_failed = true\nci_failed = false\ngithub_refresh_failed = true\nmention = true\npr_closed = true\npr_comment = true\npr_comment_reply = true\npr_merged = true\npr_review_approved = true\npr_review_changes_requested = true\npr_review_received = true\nreview_requested = true\n\n[packages.api]\nsecurity = \"npm audit\"\ntypecheck = \"tsc\"\n\n[packages.web]\nlabel = \"Web\"\nlint = \"npm run lint\"\ntest = \"npm test\"\n\n[risk.er]\ndefault = \"low\"\n\"src/main.rs\" = \"med\"\n\n[risk.er.\"db/**\"]\nlabel = \"Migrations\"\ntier = \"high\"\n\n[summary]\nargs = [\n    \"--diff\",\n    \"{diff}\",\n]\ncommand = \"summarize\"\npush_to_pr = true\n\n[user_risk]\n\"**/*.lock\" = \"low\"\n\n[watched]\ndiff_mode = \"snapshot\"\npaths = [\n    \".env.local\",\n    \"gen/**\",\n]\n";
+    const FULL_AGENTS_GOLDEN: &str = r#"[agent]
+command = "/usr/local/bin/codex"
+args = [
+    "exec",
+    "{prompt}",
+]
+model = "gpt-x"
+
+[ai_hub]
+flow_providers = ["custom"]
+default_provider = "custom"
+default_model = "m1"
+default_effort = "high"
+removed_catalog_providers = ["cursor"]
+max_concurrent_reviews = 5
+agent_timeout_secs = 120
+max_concurrent_arena_reviews = 2
+max_concurrent_agents = 9
+
+[[ai_hub.review_models.fast]]
+provider_id = "custom"
+model_id = "m1"
+
+[[ai_hub.review_models.standard]]
+provider_id = "custom"
+model_id = "m1"
+
+[[ai_hub.review_models.advanced]]
+provider_id = "custom"
+model_id = "m2"
+
+[ai_hub.providers.custom]
+label = "Custom"
+command = "mytool"
+args = [
+    "run",
+    "{prompt}",
+]
+family = "opencode"
+models_command = [
+    "mytool",
+    "models",
+]
+removed_catalog_models = ["gone"]
+
+[[ai_hub.providers.custom.models]]
+id = "m1"
+label = "Model one"
+description = "The first"
+args = [
+    "--model",
+    "m1",
+]
+cost_per_1k_in = 0.5
+cost_per_1k_out = 1.25
+avg_latency_ms = 900
+effort_levels = [
+    "low",
+    "high",
+]
+edited = true
+
+[[ai_hub.providers.custom.models]]
+id = "m2"
+args = []
+effort_levels = []
+"#;
 }
