@@ -1,11 +1,14 @@
 # Option B: markers on the page, editor docked under it (recommended)
 
-Status: needs-triage — one of three options in README.md; the recommended one.
+Status: needs-triage
+
+One of three options in README.md; the recommended one.
 
 The page shows only what the page runtime draws: the outline and the numbered
 markers. Everything the reviewer types is shell HTML outside the page's
-rectangle. It follows Claude's browser pane and Chrome side panel, where you
-pick on the page and write in the panel beside it.
+rectangle. It is closest to Claude's desktop Browser pane, where you select an
+element on the page and the feedback goes to the chat beside it (what the
+selection attaches is not documented).
 
 ## How it looks
 
@@ -31,17 +34,25 @@ pick on the page and write in the panel beside it.
   that list.
 - **Taking control back.** As in option A. Escape in the editor keeps the
   draft and collapses the strip to its hint line; Escape again leaves annotate
-  mode. Hold Space uses the page. A modal parks the page; the strip is shell
+  mode. Hold Space uses the page only while the page has focus; with the note
+  field focused, Space types a space, and the reviewer clicks the page or
+  presses Escape first. A modal parks the page; the strip is shell
   HTML, so it needs no parking and keeps its text through the modal.
 - **Agent activity.** None on the page, as in option A.
 
 ## Trade-offs
 
-- **For.** It drops ER-24, the proof most likely to fail, and with it the
-  second native surface that every modal, tab switch and pane hide would
-  otherwise have to park and restore. The editor's text lives in the same kind
-  of shell field as the address bar, which already takes focus away from the
-  page today.
+- **For.** It drops the floating surface from ER-24, the proof most likely to
+  fail, and with it the second native surface that every modal, tab switch and
+  pane hide would otherwise have to park and restore. The editor's text lives
+  in the same kind of shell field as the address bar.
+- **Still to prove.** The address bar takes focus when the reviewer clicks it.
+  The strip has to take focus right after a click on the page, which leaves the
+  page's WKWebView as the window's first responder; a DOM `focus()` in the
+  shell may not move AppKit's keyboard routing. So one native check remains:
+  after a page click selects a target, keystrokes reach the strip and
+  `hostile.html`'s key listeners see none. ER-22's park step already resigns
+  the page as first responder, so the same call is the likely fix.
 - **For.** Drafts survive modals, tab switches and pane hide with no native
   work: the strip is ordinary Svelte state bound to the host draft.
 - **For.** It suits er's dense layout. In split layout a full-width strip
@@ -67,8 +78,8 @@ host-owned in both, so only the surface that renders it changes.
 | --- | --- |
 | ER-22 parking proof | As specced, macOS only (owner decision). Only the page has to be parked. |
 | ER-23 content world proof | As specced. |
-| ER-24 editor surface proof | **Dropped.** Close it as not needed, or keep it on the board unscheduled for a later floating editor. |
-| ER-25 navigation, snapshot, ADR | Depends on ER-22 and ER-23 only. The ADR records that the editor is shell HTML under the page and why. |
+| ER-24 editor surface proof | **Shrinks to one focus scenario**: after a page click selects a target, the shell strip takes keyboard focus and the page's key listeners receive nothing. Fold it into ER-22 (which already resigns the page as first responder) or keep ER-24 as a half-day check. The floating-surface prototype is dropped; keep it on the board unscheduled for a later floating editor. |
+| ER-25 navigation, snapshot, ADR | Still waits on the focus check. The ADR records that the editor is shell HTML under the page and why. |
 | ER-26 stable identity | Smaller: labels from `TabKey`, plus a generation; no persisted ID, no `tabs.json` migration (owner decision). |
 | ER-27 navigation state | As specced, plus the toolbar clean-up from option A. |
 | ER-28 message envelope | As specced. The runtime still reports the selected target and its geometry; the host no longer needs the anchor rectangle to place an editor, only to scroll a marker into view. |

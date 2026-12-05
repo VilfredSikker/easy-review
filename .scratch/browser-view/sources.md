@@ -1,6 +1,8 @@
 # Sources for the browser view comparison
 
-Status: needs-triage — supports README.md; read on 2026-12-05.
+Status: needs-triage
+
+Supports README.md. Pages read on 2026-12-05.
 
 Each line names a page that was fetched and read, and what it supports. Lines
 marked **[excerpt]** rest on search-result excerpts of a help article that now

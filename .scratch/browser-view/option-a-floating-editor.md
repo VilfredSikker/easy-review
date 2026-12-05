@@ -1,6 +1,8 @@
 # Option A: floating editor over the page
 
-Status: needs-triage — one of three options in README.md.
+Status: needs-triage
+
+One of three options in README.md.
 
 The spec on the `browser-implementation` branch, as written. It follows
 ChatGPT's in-app browser.

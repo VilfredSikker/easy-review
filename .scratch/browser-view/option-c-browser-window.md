@@ -1,6 +1,8 @@
 # Option C: the browser in its own window
 
-Status: needs-triage — one of three options in README.md; held in reserve.
+Status: needs-triage
+
+One of three options in README.md; held in reserve.
 
 The spec calls a dedicated browser window "a separate product decision, outside
 this implementation scope". It is written up here because it is the way out if
@@ -43,7 +45,7 @@ the window and the assistant sits in it.
 | --- | --- |
 | ER-22 parking proof | Narrower: tab switch and window hide only, macOS only. The main-window modal scenarios drop out. |
 | ER-23 content world proof | As specced. |
-| ER-24 editor surface proof | As specced if the editor floats (option A inside the window); dropped if it docks (option B inside the window). |
+| ER-24 editor surface proof | As specced if the editor floats (option A inside the window); shrinks to option B's focus check if it docks (option B inside the window). |
 | ER-25 navigation, snapshot, ADR | As specced. The ADR records the window decision. |
 | ER-26 stable identity | Smaller, as in A and B, plus the browser window's own label and its lifetime. |
 | ER-27 navigation state | Grows: the toolbar moves to the browser window's document, and state events go to that window. |

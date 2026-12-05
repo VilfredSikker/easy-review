@@ -1,6 +1,8 @@
 # Browser view: how it should look and behave
 
-Status: needs-triage — Vilfred picks one option before ER-26 starts.
+Status: needs-triage
+
+Vilfred picks one option before ER-26 starts.
 
 Research for the Browser refactor (ER-22 to ER-36, GitHub issues #580-#594).
 It compares how ChatGPT and Claude put a web page and an agent conversation in
@@ -31,14 +33,17 @@ they put over the page:
 | Where the page lives | Main column, split or fullscreen (today) | Main column, split or fullscreen (today) | Its own window |
 | Where the note editor lives | Native surface over the page, beside the target | Shell strip under the page, inside the browser column | Native surface over the page, in the browser window |
 | What sits over the page | Runtime outline and markers, plus the editor surface | Runtime outline and markers only | Runtime outline and markers, plus the editor surface |
-| ER-24 (editor surface proof) | Needed | Dropped | Needed |
+| ER-24 (editor surface proof) | Needed | Shrinks to one focus check | Needed |
 | ER-22 (parking proof) | Needed for modals, tab switch, pane hide | Needed for modals, tab switch, pane hide | Needed only for tab switch and window hide |
 | ER-31 (host editor) | As specced | Smaller; one acceptance line changes | As specced, plus drafts move to the backend |
-| Matches | ChatGPT's in-app browser (editor in a popup window over the page) | Claude's browser pane and Chrome side panel (select on the page, write in the panel) | Atlas (the browser is the window) |
+| Matches | ChatGPT's in-app browser (editor in a popup window over the page) | Claude's desktop Browser pane (select an element, feedback goes to the chat) | Atlas (the browser is the window) |
 | Diff and page side by side on one screen | Yes | Yes | Only if the reviewer tiles windows |
 
-**Recommendation: B.** It drops ER-24, the proof most likely to come back "no
-or only sometimes", and keeps every security property the spec wants: the
+**Recommendation: B.** It drops the floating-surface half of ER-24, the proof
+most likely to come back "no or only sometimes", and shrinks the rest to one
+focus check: after a click on the page selects a target, the strip under the
+page must take the keyboard, with the page's key listeners getting nothing. It
+keeps every security property the spec wants: the
 reviewer's text is typed into shell HTML the page cannot reach, the same
 guarantee ER-24 would buy, without a second native surface. It reuses
 the browser column and the Comments tab er already has. Its cost is eye travel:
@@ -84,8 +89,9 @@ agent conversation used on local dev servers.
   back one level, Hold Space uses the page for a moment, and any modal parks the
   page under a lease. All three options keep the spec's rules here.
 - **Annotation is where the products differ most.** ChatGPT floats the editor
-  over the page in a popup window. Claude has the person pick on the page and
-  write in the panel beside it. Option A follows ChatGPT, option B follows
+  over the page in a popup window. Claude's desktop Browser pane has the person
+  select an element and sends the feedback to the chat beside it (what the
+  selection attaches is not documented). Option A follows ChatGPT, option B follows
   Claude.
 - **Nothing ambient.** ChatGPT adds an `<in-app-browser-context>` block to every
   prompt while the browser is open. er should not: sending is a reviewer action,
@@ -107,7 +113,12 @@ the next worker should follow this list where the two disagree.
    (`review-browser-{n}`). Closing that gap, and adding the generation, is what
    is left of ER-26. Labels become `review-browser-<TabKey>`, which is unique
    for the process. The registry ER-28 needs maps a label back to its `TabKey`
-   and current generation, and allocates no second ID.
+   and current generation, and allocates no second ID. One catch:
+   `crates/er-desktop/capabilities/browser-remote.json` lists the labels one by
+   one from `review-browser-0`. `TabKey` values only grow during a session, so
+   that list has to become a pattern, or Windows and Linux pages (which keep
+   Tauri IPC under ER-30) lose IPC after a few tabs. ER-26 already names this
+   as a risk.
 2. **Parking and leases are macOS only for v1 (ER-22, ER-29).** Windows and
    Linux keep today's teardown on modal and report that pages are not preserved.
 3. **`ui-annotations.json` is migrated, not replaced (ER-32).** The spec's
