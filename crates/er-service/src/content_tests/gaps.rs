@@ -344,7 +344,7 @@ fn a_switch_into_history_reads_the_history_bucket() -> anyhow::Result<()> {
         let history_dir = shown
             .identity()
             .managed_root(&*git)
-            .unwrap_or_else(|| er_engine::paths::ErRoot::unresolved(repo, &*git))
+            .unwrap_or_else(|| er_engine::paths::unresolved_root(repo, &*git))
             .er_dir();
         assert_ne!(history_dir, branch.context.er_dir);
         write_review(&history_dir, &branch.context.branch_diff_hash);

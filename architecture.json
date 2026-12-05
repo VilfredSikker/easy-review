@@ -15,7 +15,6 @@
       "description": "Svelte front end on the er-protocol wire types." },
     { "id": "er-desktop", "group": "desktop", "layer": "Backend", "paths": ["crates/er-desktop/**"],
       "description": "Tauri adapter between the UI and er-service." },
-    { "id": "er-crap", "layer": "Front ends", "kind": "tool", "paths": ["crates/er-crap/**"] },
     { "id": "er-lint-gate", "layer": "Front ends", "kind": "tool", "paths": ["crates/er-lint-gate/**"] },
     { "id": "repo-tooling", "name": "repo tooling", "layer": "Front ends", "kind": "tool",
       "paths": ["docs/**", "npm/**", "tools/**", "tests/**", "scripts/**", ".claude/**"] },

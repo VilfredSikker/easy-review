@@ -24,7 +24,6 @@ crates/er-engine/src/ai/professor.rs
 crates/er-engine/src/ai/projection.rs
 crates/er-engine/src/ai/promote.rs
 crates/er-engine/src/ai/promotions.rs
-crates/er-engine/src/ai/prompts.rs
 crates/er-engine/src/ai/relocate.rs
 crates/er-engine/src/ai/review.rs
 crates/er-engine/src/ai/review_cleanup.rs

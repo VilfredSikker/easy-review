@@ -1331,7 +1331,9 @@ name = "er-agent"
 version = "0.6.5"
 dependencies = [
  "anyhow",
+ "er-core",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
 ]
 
@@ -1346,19 +1348,6 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.10.9",
-]
-
-[[package]]
-name = "er-crap"
-version = "0.6.5"
-dependencies = [
- "anyhow",
- "clap",
- "proc-macro2",
- "serde",
- "serde_json",
- "syn 3.0.9",
- "tempfile",
 ]
 
 [[package]]
@@ -1513,7 +1502,9 @@ dependencies = [
 name = "er-store"
 version = "0.6.5"
 dependencies = [
+ "dirs 6.0.0",
  "er-core",
+ "log",
  "schemars 1.2.3",
  "serde",
  "serde_json",

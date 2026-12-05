@@ -34,7 +34,7 @@ impl ReviewFlows {
     ) -> anyhow::Result<()> {
         let store = crate::store_registry::store();
         let scope = Scope::dir(er_dir)?;
-        let record = WorkflowRecord::new(
+        let record = workflow_record::new_record(
             kind,
             diff_hash,
             er_core::clock::now_rfc3339(),
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_record_offers_no_rerun() {
-        let record = WorkflowRecord::new(
+        let record = workflow_record::new_record(
             Some(WorkflowKind::Deep),
             "hash",
             "t0".to_string(),

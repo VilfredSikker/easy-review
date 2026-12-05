@@ -7,7 +7,7 @@ pub mod note;
 pub mod scoped;
 
 use er_core::experts::ReviewerKind;
-use er_engine::ai::{prompts, ScopedRunStamp};
+use er_engine::ai::{apply_scoped_review, prompts, ScopedRunStamp};
 use std::sync::Arc;
 
 use er_engine::config::{AiSelection, ErConfig};
@@ -255,7 +255,7 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         er_engine::ai::prepared_diff::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
     let ports = &run.hooks.ports;
     let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
-    let review_md = er_engine::ai::review_md::collect(ports, &source, &raw);
+    let review_md = er_engine::ai::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
     er_engine::ai::review_md::write_review_md(&er_dir, review_md.as_deref()).map_err(refused)?;
     let target = target(content, er_dir.clone(), scope.clone());
     // Told before the launch, so a validation that fails at once tells its
@@ -267,7 +267,14 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     };
     (run.hooks.notify)(message, false);
     if has_review {
-        let prompt = prompts::build_validate_prompt_prepared_diff(&scope, &er_dir, &diff_hash);
+        let (review, validation) = validation_inputs(&er_dir);
+        let prompt = prompts::build_validate_prompt_prepared_diff(
+            &scope,
+            &er_dir,
+            &diff_hash,
+            review.as_ref(),
+            validation.as_ref(),
+        );
         agent(run, target.clone(), "validate", &prompt)?;
     }
     if comment_count > 0 {
@@ -319,7 +326,8 @@ pub(crate) fn agent(
             remote_repo: content.tab.remote_repo.clone(),
             config: &config,
             selection: selection(&config),
-            ports: &run.hooks.ports,
+            git: run.hooks.ports.git.clone(),
+            github: run.hooks.ports.github.clone(),
             log_tx,
         })
     })
@@ -481,7 +489,7 @@ pub fn review_inputs(
 ) -> Result<String, ErError> {
     let rules = crate::flow_view::review_rules(content, config);
     let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
-    let review_md = er_engine::ai::review_md::collect(ports, &source, raw);
+    let review_md = er_engine::ai::review_md::collect(&*ports.git, &*ports.github, &source, raw);
     er_engine::ai::prepared_diff::ensure_review_inputs(
         er_dir,
         raw,
@@ -520,6 +528,25 @@ pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, St
     Ok(resolved)
 }
 
+fn validation_inputs(
+    er_dir: &str,
+) -> (
+    Option<er_core::review::ErReview>,
+    Option<er_core::validation::ValidationReview>,
+) {
+    let Some(base) = er_store::layout::read_found::<er_core::review::ErReview>(er_dir, ()) else {
+        return (None, None);
+    };
+    let mut review = Some(base);
+    if let Some(overlay) = er_store::layout::read_found::<er_core::scoped::ScopedReview>(er_dir, ())
+    {
+        apply_scoped_review(&mut review, &overlay);
+    }
+    let validation =
+        er_store::layout::read_found::<er_core::validation::ValidationReview>(er_dir, ());
+    (review, validation)
+}
+
 fn github_comment_count(
     loaded: Option<&er_core::annotations::ErGithubComments>,
     comments_dir: &str,
@@ -548,6 +575,84 @@ mod tests {
         assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
         assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
         assert_eq!(resolve_review_scope_in("pr", mode).unwrap(), "branch");
+    }
+
+    #[test]
+    fn validate_prompt_lists_scoped_findings() {
+        const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
+        let dir = tempfile::tempdir().unwrap();
+        er_engine::storage::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "created_at": "t0",
+                    "files": {
+                        "src/a.rs": { "risk": "medium", "findings": [
+                            { "id": "a1", "severity": "medium", "title": "Old A", "line_start": 1 }
+                        ] },
+                        "src/b.rs": { "risk": "medium", "findings": [
+                            { "id": "b1", "severity": "medium", "title": "Already dropped",
+                              "line_start": 2, "confidence": "dropped" }
+                        ] }
+                    }
+                }),
+            );
+            er_engine::test_support::write_sidecar_json::<er_core::scoped::ScopedReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "created_at": "t1",
+                    "files": { "src/a.rs": { "risk": "medium", "findings": [
+                        { "id": "n1", "severity": "medium", "title": "New A", "line_start": 5 }
+                    ] } },
+                    "scope_paths": ["src/a.rs"],
+                    "base_diff_hash": HASH,
+                    "base_created_at": "t0",
+                    "host_stamped": true
+                }),
+            );
+            let old_key = er_core::identity::finding_key("src/a.rs", Some(1), "Old A");
+            let new_key = er_core::identity::finding_key("src/a.rs", Some(5), "New A");
+            er_engine::test_support::write_sidecar_json::<er_core::validation::ValidationReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "review_created_at": "t0",
+                    "created_at": "t1",
+                    "outcomes": [{ "key": new_key, "file": "src/a.rs", "result": "persists" }]
+                }),
+            );
+
+            let er_dir = path.to_str().unwrap();
+            let (review, validation) = validation_inputs(er_dir);
+            let prompt = prompts::build_validate_prompt_prepared_diff(
+                "branch",
+                er_dir,
+                HASH,
+                review.as_ref(),
+                validation.as_ref(),
+            );
+
+            assert!(prompt.contains(&new_key), "{prompt}");
+            assert!(prompt.contains("New A"), "the scoped row is listed");
+            assert!(!prompt.contains(&old_key), "the replaced row is gone");
+            let dropped_key =
+                er_core::identity::finding_key("src/b.rs", Some(2), "Already dropped");
+            assert!(
+                !prompt.contains(&dropped_key) && !prompt.contains("Already dropped"),
+                "inactive rows are not validated"
+            );
+            assert!(prompt.contains("t0"), "the review generation is named");
+        });
+    }
+
+    #[test]
+    fn validate_inputs_are_empty_without_a_review() {
+        let dir = tempfile::tempdir().unwrap();
+        er_engine::storage::with_test_storage_root(dir.path(), || {
+            let (review, validation) = validation_inputs(dir.path().to_str().unwrap());
+            assert!(review.is_none());
+            assert!(validation.is_none());
+        });
     }
 
     #[test]

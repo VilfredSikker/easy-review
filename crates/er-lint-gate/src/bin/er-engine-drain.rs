@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::bail;
 use er_lint_gate::engine_drain::{self, LIST_FILE, SOURCE};
+use er_lint_gate::engine_imports::{self, BUDGET_FILE};
 
 fn main() {
     let prune = std::env::args().skip(1).any(|a| a == "--prune");
@@ -32,10 +33,16 @@ fn workspace_root() -> anyhow::Result<PathBuf> {
 
 fn run(prune: bool) -> anyhow::Result<bool> {
     let root = workspace_root()?;
+    let files_ok = run_files(&root, prune)?;
+    let imports_ok = run_imports(&root, prune)?;
+    Ok(files_ok && imports_ok)
+}
+
+fn run_files(root: &std::path::Path, prune: bool) -> anyhow::Result<bool> {
     let drain = if prune {
-        engine_drain::prune(&root)?
+        engine_drain::prune(root)?
     } else {
-        engine_drain::check(&root)?
+        engine_drain::check(root)?
     };
     if prune {
         println!(
@@ -64,6 +71,69 @@ fn run(prune: bool) -> anyhow::Result<bool> {
         println!("er-engine-drain: ok ({} engine files)", drain.pruned.len());
     }
     Ok(true)
+}
+
+fn run_imports(root: &std::path::Path, prune: bool) -> anyhow::Result<bool> {
+    let imports = if prune {
+        engine_imports::prune(root)?
+    } else {
+        engine_imports::check(root)?
+    };
+    let total: usize = imports.pruned.values().sum();
+    if prune {
+        println!(
+            "er-engine-drain: pruned {BUDGET_FILE} to {} files, {total} references",
+            imports.pruned.len()
+        );
+    }
+    let lines = import_lines(&imports, prune);
+    if !lines.is_empty() {
+        println!();
+        for line in lines {
+            println!("{line}");
+        }
+        return Ok(false);
+    }
+    if !prune {
+        println!(
+            "er-engine-drain: ok ({total} er_engine references in {} er-service files)",
+            imports.pruned.len()
+        );
+    }
+    Ok(true)
+}
+
+fn import_lines(imports: &engine_imports::Imports, prune: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (file, allowed, now) in &imports.over {
+        lines.push(format!(
+            "  {file}: {now} er_engine references, budget {allowed}"
+        ));
+    }
+    for (file, now) in &imports.unbudgeted {
+        lines.push(format!(
+            "  {file}: {now} er_engine references, not in {BUDGET_FILE}"
+        ));
+    }
+    if !prune {
+        for (file, allowed, now) in &imports.stale {
+            lines.push(format!(
+                "  {file}: {now} er_engine references, budget {allowed}"
+            ));
+        }
+    }
+    if !imports.over.is_empty() || !imports.unbudgeted.is_empty() {
+        lines.push(
+            "er-engine-drain: FAILED — er-service's production code may not reference er_engine more (ADR 0098).".into(),
+        );
+        lines.push("Put the code where ADR 0098's destination rule sends it.".into());
+    }
+    if !prune && !imports.stale.is_empty() {
+        lines.push(format!(
+            "er-engine-drain: FAILED — er_engine references fell; run `just engine-drain-prune` to shrink {BUDGET_FILE}."
+        ));
+    }
+    lines
 }
 
 fn failures(drain: &engine_drain::Drain, prune: bool) -> Vec<&'static str> {

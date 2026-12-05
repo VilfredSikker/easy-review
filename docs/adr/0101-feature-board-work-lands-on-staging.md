@@ -4,6 +4,8 @@ _Area: tooling._
 
 _Amends ADR 0027._
 
+_Amended by ADR 0103: until 1.0.0 ships, everything (bug fixes included) targets staging, and multi-PR work reaches it through a goal branch instead of per-task PRs._
+
 The Feature Board sends its tasks to a `staging` branch (FB-159, PR #575). Commit 80beea788 adds that the board merges them there once CI is green. PR #575's description says `staging` was cut from `main` the day it was written, 2026-11-16, and had no commits of its own yet. `staging` is meant to reach `main` through one release PR, which CI treats as it treats a `release/*` PR into `main` (aec56103b). No PR from `staging` into `main` has been opened so far, so that last step has not happened yet. This adds a third target to ADR 0027, which names only `main` for bug fixes and the current `release/v*` for everything else.
 
 It also departs from the "Branching & release" section of the root `CLAUDE.md`, which still sends everything that is not a bug fix to the current release branch and does not mention `staging`.
@@ -22,7 +24,7 @@ Four PRs have targeted `staging` so far: #636, #864, #883 and #918. None of them
 
 - A PR into `staging` runs only the jobs for the areas it changed, as a PR into `release/*` does (`.github/workflows/ci.yml`, `pull_request` branches). Before 80beea788 added `staging` to that list, these PRs had no checks.
 - A push to `staging` runs nothing: the `push` branch list leaves it out, while a push to `main` or `release/*` runs every job.
-- A PR from `staging` into `main` also runs the CRAP report job, which is limited to a PR into `main` whose head is `release/*` or `staging`. aec56103b calls that PR the release PR. Since none has been opened, this job has not yet run for `staging`.
+- A PR from `staging` into `main` also ran the CRAP report job, which was limited to a PR into `main` whose head is `release/*` or `staging`. aec56103b calls that PR the release PR. The job was removed for 1.0.0 (ADR 0104), and no such PR has been opened, so it never ran for `staging`.
 
 ## Consequences
 

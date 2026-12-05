@@ -53,7 +53,8 @@ fn write_record(
 ) {
     let store = er_engine::store_registry::store();
     let scope = Scope::dir(er_dir).unwrap();
-    let mut record = WorkflowRecord::new(kind, "hash", "t0".to_string(), holder, tasks, None);
+    let mut record =
+        workflow_record::new_record(kind, "hash", "t0".to_string(), holder, tasks, None);
     if outcome.is_some() {
         record.outcome = outcome;
         record.holder = None;
