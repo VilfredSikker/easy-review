@@ -1,7 +1,9 @@
 //! Compact summaries of managed triage / review / tour sidecars for MCP tooling.
 
 use er_core::review::{ErReview, RiskLevel};
-use er_engine::ai::{load_tour_sidecar, load_triage_review, ErTour, TriageReview};
+use er_core::tour::ErTour;
+use er_core::triage::TriageReview;
+use er_engine::ai::{load_tour_sidecar, load_triage_review};
 use er_engine::github::owner_repo_storage_slug;
 use er_engine::sidecar_upload::SidecarKind;
 use er_engine::storage::{pr_bucket_dir, storage_root};
@@ -300,7 +302,9 @@ fn summarize_pr_bucket(owner: &str, repo: &str, number: u64, bucket: &Path) -> P
 #[cfg(test)]
 mod tests {
     use super::*;
-    use er_engine::ai::{TriageDiffStats, TriagePriorityFile, TriageVerdict, TriageVerdictPrimary};
+    use er_core::triage::{
+        TriageDiffStats, TriagePriorityFile, TriageVerdict, TriageVerdictPrimary,
+    };
     use std::collections::HashMap;
 
     #[test]
@@ -374,7 +378,7 @@ mod tests {
                 created_at: "2026-01-01T00:00:00Z".into(),
                 title: "Tour: widgets".into(),
                 overview: "Start with core".into(),
-                pillars: vec![er_engine::ai::TourPillar {
+                pillars: vec![er_core::tour::TourPillar {
                     id: "p1".into(),
                     title: "Core".into(),
                     description: "main path".into(),
@@ -382,7 +386,7 @@ mod tests {
                     importance: 90,
                     summary: String::new(),
                     foundation: true,
-                    files: vec![er_engine::ai::TourFile {
+                    files: vec![er_core::tour::TourFile {
                         path: "src/a.rs".into(),
                         reason: "entry".into(),
                         finding_ids: vec![],
