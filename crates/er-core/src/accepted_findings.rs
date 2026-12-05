@@ -1,3 +1,4 @@
+use crate::artifact::Artifact;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -19,4 +20,40 @@ pub struct AcceptedFinding {
     #[serde(default)]
     pub providers: Vec<String>,
     pub finding: Finding,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AcceptedFindings {
+    pub version: u32,
+    #[serde(default)]
+    pub findings: Vec<AcceptedFinding>,
+}
+
+impl AcceptedFindings {
+    pub fn empty() -> Self {
+        Self {
+            version: Self::VERSION,
+            findings: Vec::new(),
+        }
+    }
+
+    pub fn extend(&mut self, rows: impl IntoIterator<Item = AcceptedFinding>) {
+        for row in rows {
+            match self
+                .findings
+                .iter()
+                .position(|existing| existing.finding.id == row.finding.id)
+            {
+                Some(index) => self.findings[index] = row,
+                None => self.findings.push(row),
+            }
+        }
+    }
+}
+
+impl Artifact for AcceptedFindings {
+    const KIND: &'static str = "accepted-findings";
+    const VERSION: u32 = 1;
+    const FILE: &'static str = "accepted-findings.json";
+    type Slot = ();
 }

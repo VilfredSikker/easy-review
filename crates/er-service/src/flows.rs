@@ -22,8 +22,8 @@ use std::thread;
 
 use anyhow::{anyhow, bail, Context, Result};
 use er_core::arena::model::RunStatus;
+use er_core::workflow::WorkflowHolder;
 use er_engine::ai::review_flow::{FlowTaskStatus, ReviewFlow};
-use er_engine::ai::WorkflowHolder;
 use er_engine::arena::{
     self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
 };
