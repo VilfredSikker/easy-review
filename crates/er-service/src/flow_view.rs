@@ -73,7 +73,13 @@ pub fn review_raw_diff(ports: &Ports, content: &TabContent, scope: &str) -> Resu
     {
         return Ok(meta.raw.clone());
     }
-    er_engine::diff_load::fetch_raw(ports, &id, scope, meta.committed_unpushed)
+    er_engine::diff_load::fetch_raw(
+        &*ports.git,
+        &*ports.github,
+        &id,
+        scope,
+        meta.committed_unpushed,
+    )
 }
 
 /// The view a flow on `content`'s tab reviews for `scope`, or why it cannot
@@ -135,8 +141,14 @@ pub fn current_review_diff<'a>(
             )
         })
         .context("The captured review target is no longer open; start a new Review")?;
-    let raw = er_engine::diff_load::fetch_raw(ports, &content.tab.identity(), &target.scope, false)
-        .context("fetch the current diff for review acceptance")?;
+    let raw = er_engine::diff_load::fetch_raw(
+        &*ports.git,
+        &*ports.github,
+        &content.tab.identity(),
+        &target.scope,
+        false,
+    )
+    .context("fetch the current diff for review acceptance")?;
     Ok(review_flow_driver::filtered_review_diff(
         &raw,
         &target.repo_root,

@@ -99,7 +99,8 @@ pub struct AgentPromptRequest<'a> {
     pub remote_repo: Option<String>,
     pub config: &'a crate::config::ErConfig,
     pub selection: crate::config::AiSelection,
-    pub ports: &'a crate::ports::Ports,
+    pub git: std::sync::Arc<dyn er_git::Git>,
+    pub github: std::sync::Arc<dyn er_github::GitHub>,
     pub log_tx: std::sync::mpsc::Sender<AgentLogEntry>,
 }
 
@@ -125,7 +126,8 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
         remote_repo,
         config,
         selection,
-        ports,
+        git,
+        github,
         log_tx,
     } = request;
 
@@ -232,8 +234,6 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
         None => prompt.to_string(),
     };
     let push_to_pr = name == "summary" && config.summary.push_to_pr;
-    let git_handle = ports.git.clone();
-    let github_handle = ports.github.clone();
 
     // Send status log entry before spawning
     let _ = log_tx.send(AgentLogEntry {
@@ -329,9 +329,9 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
             // PR's repo, run there so verification reads hit real files; otherwise fall
             // back to the artifact dir. Output dirs are absolute either way.
             let remote_checkout = if is_remote {
-                remote_repo.as_deref().and_then(|slug| {
-                    github_handle.local_checkout_for_repo(&*git_handle, &repo_root, slug)
-                })
+                remote_repo
+                    .as_deref()
+                    .and_then(|slug| github.local_checkout_for_repo(&*git, &repo_root, slug))
             } else {
                 None
             };
@@ -476,7 +476,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
             // The summary is a built-in job; a configured push still runs
             // once it succeeds.
             if push_to_pr {
-                push_summary_to_pr(&*github_handle, &er_dir_path, &repo_root)?;
+                push_summary_to_pr(&*github, &er_dir_path, &repo_root)?;
             }
 
             Ok(())

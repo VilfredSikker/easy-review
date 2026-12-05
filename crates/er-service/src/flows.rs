@@ -505,7 +505,8 @@ impl ReviewFlowHost for ServiceFlowHost {
                 config: &config,
                 selection: &selection,
             },
-            self.deps.ports(),
+            &self.deps.ports().git,
+            &self.deps.ports().github,
         )?;
         let limits = JobLimits {
             slot_cap: self.config.ai_hub.effective_max_concurrent_reviews(),

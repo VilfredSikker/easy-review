@@ -62,7 +62,15 @@ pub fn prepare_diagram_kit(
         bail!("kind=custom requires a non-empty prompt");
     }
 
-    let (er_dir, diff_tmp_path) = prepare_pr_diff_tmp(ports, owner, repo, pr, ignore_globs, None)?;
+    let (er_dir, diff_tmp_path) = prepare_pr_diff_tmp(
+        &*ports.git,
+        &*ports.github,
+        owner,
+        repo,
+        pr,
+        ignore_globs,
+        None,
+    )?;
     let diff = er_engine::ai::prepared_diff::read_diff_tmp(&er_dir)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let diff_hash = compute_diff_hash(&diff);
@@ -154,12 +162,12 @@ pub fn upload_diagram(
     validate_output_id(kind, id)?;
 
     let er_dir = if refresh_diff {
-        prepare_pr_diff_tmp(ports, owner, repo, pr, &[], None)?.0
+        prepare_pr_diff_tmp(&*ports.git, &*ports.github, owner, repo, pr, &[], None)?.0
     } else {
         let er_dir = resolve_er_dir(owner, repo, pr);
         let diff_path = Path::new(&er_dir).join("diff-tmp");
         if !diff_path.exists() {
-            prepare_pr_diff_tmp(ports, owner, repo, pr, &[], None)?.0
+            prepare_pr_diff_tmp(&*ports.git, &*ports.github, owner, repo, pr, &[], None)?.0
         } else {
             er_dir
         }

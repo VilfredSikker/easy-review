@@ -18,13 +18,14 @@ use anyhow::{Context, Result};
 use er_agent::agent_run::AgentRunHandle;
 use er_agent::job::{JobError, JobProgress, JobSpec, OutputContract};
 use er_agent::provider::ProviderSpec;
+use er_git::Git;
+use er_github::GitHub;
 use er_store::ArtifactStore;
 
 use crate::ai::ScopedRunStamp;
 use crate::config::{AiSelection, CliFamily, ErConfig};
 use crate::job_staging::JobStaging;
 use crate::jobs::{JobLimits, JobSink, JobSubmission};
-use crate::ports::Ports;
 use crate::task_target::BackgroundTaskTarget;
 
 /// The opt-in full agent transcript. Not a registered kind, so it is written
@@ -100,7 +101,8 @@ pub struct StageJob {
     timeout: std::time::Duration,
     rules_key: String,
     store: ArtifactStore,
-    ports: Ports,
+    git: Arc<dyn Git>,
+    github: Arc<dyn GitHub>,
 }
 
 impl StageJob {
@@ -109,7 +111,11 @@ impl StageJob {
     /// Also creates the bucket and captures the store, so it touches the disk:
     /// call it on the thread whose storage root the job belongs to, never on
     /// an actor thread.
-    pub fn prepare(request: StageJobRequest<'_>, ports: &Ports) -> Result<Self> {
+    pub fn prepare(
+        request: StageJobRequest<'_>,
+        git: &Arc<dyn Git>,
+        github: &Arc<dyn GitHub>,
+    ) -> Result<Self> {
         let StageJobRequest {
             kind,
             command_name,
@@ -125,7 +131,7 @@ impl StageJob {
         } = request;
         // Ranking is refused on remote-only tabs, so the key names the repo
         // here as it does in the prompt.
-        let rules_key = crate::storage::rules_key(&*ports.git, &target.repo_root, None);
+        let rules_key = crate::storage::rules_key(&**git, &target.repo_root, None);
         let (
             agent_cmd,
             mut config_args,
@@ -288,7 +294,8 @@ impl StageJob {
             // Captured here, not on the worker: a test storage root is
             // scoped to the launching thread.
             store: crate::store_registry::store(),
-            ports: ports.clone(),
+            git: Arc::clone(git),
+            github: Arc::clone(github),
         })
     }
 
@@ -335,7 +342,8 @@ impl StageJob {
             timeout,
             rules_key,
             store,
-            ports,
+            git,
+            github,
         } = self;
         let is_remote = remote_repo.is_some();
         // For local-branch views (cache-dir er_dir) treat like remote — cwd is
@@ -397,11 +405,9 @@ impl StageJob {
         // A remote PR whose repo *is* the local checkout runs there instead, so the
         // agent can verify against real code rather than hunting the filesystem.
         let remote_checkout = if execution_root.is_none() && is_remote {
-            remote_repo.as_deref().and_then(|slug| {
-                ports
-                    .github
-                    .local_checkout_for_repo(&*ports.git, &repo_root, slug)
-            })
+            remote_repo
+                .as_deref()
+                .and_then(|slug| github.local_checkout_for_repo(&*git, &repo_root, slug))
         } else {
             None
         };
@@ -1108,7 +1114,8 @@ mod tests {
                     config: &config,
                     selection: &AiSelection::default(),
                 },
-                &Ports::for_test(),
+                &crate::ports::Ports::for_test().git,
+                &crate::ports::Ports::for_test().github,
             )
             .unwrap();
             let sink = RecordingSink {
@@ -1174,7 +1181,8 @@ mod tests {
                     config: &config,
                     selection: &AiSelection::default(),
                 },
-                &Ports::for_test(),
+                &crate::ports::Ports::for_test().git,
+                &crate::ports::Ports::for_test().github,
             )
             .unwrap();
             let sink = RecordingSink {
