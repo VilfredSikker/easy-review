@@ -11,36 +11,31 @@ fn strip_comments(line: &str, in_comment: &mut bool) -> String {
     let mut rest = line;
     loop {
         if *in_comment {
-            match rest.find("-->") {
-                Some(end) => {
-                    rest = &rest[end + 3..];
-                    *in_comment = false;
-                }
-                None => return visible,
-            }
+            let Some((_, after)) = rest.split_once("-->") else {
+                return visible;
+            };
+            rest = after;
+            *in_comment = false;
         } else {
-            match rest.find("<!--") {
-                Some(start) => {
-                    visible.push_str(&rest[..start]);
-                    rest = &rest[start + 4..];
-                    *in_comment = true;
-                }
-                None => {
-                    visible.push_str(rest);
-                    return visible;
-                }
-            }
+            let Some((before, after)) = rest.split_once("<!--") else {
+                visible.push_str(rest);
+                return visible;
+            };
+            visible.push_str(before);
+            rest = after;
+            *in_comment = true;
         }
     }
 }
 
 fn heading_of(line: &str) -> Option<(usize, String)> {
     let trimmed = line.trim();
-    let level = trimmed.chars().take_while(|c| *c == '#').count();
+    let rest = trimmed.trim_start_matches('#');
+    let level = trimmed.len() - rest.len();
     if level == 0 || level > MAX_HEADING_LEVEL {
         return None;
     }
-    let rest = trimmed[level..].strip_prefix(' ')?;
+    let rest = rest.strip_prefix(' ')?;
     let text = rest.trim().trim_end_matches('#').trim();
     if text.is_empty() {
         return None;
