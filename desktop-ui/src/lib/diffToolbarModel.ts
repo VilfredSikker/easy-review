@@ -6,7 +6,7 @@ type DiffModeName = PageView["mode"];
  * The files the diff column draws. Hiding reviewed files is a presentation
  * filter over the snapshot, never the engine's unreviewed-only filter: that one
  * rebuilds `files` on every checkmark, which the reviewed-revision path exists
- * to avoid (ADR 0016). The Tour keeps its files, because its pillar layout is
+ * to avoid (ADR 0072). The Tour keeps its files, because its pillar layout is
  * built from the full list and a reviewed file there is already collapsed.
  */
 export function visibleDiffFiles<F extends Pick<FileView, "reviewed">>(
