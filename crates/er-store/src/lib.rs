@@ -4,6 +4,7 @@ pub mod envelope;
 pub mod error;
 pub mod event;
 pub mod key;
+pub mod layout;
 pub mod lock;
 pub mod recovery;
 pub mod registry;

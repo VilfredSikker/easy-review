@@ -165,7 +165,7 @@ pub fn storage_root() -> PathBuf {
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("<unnamed>");
         panic!(
-            "test resolved the real storage root (thread {name}); wrap it in er_engine::storage::with_test_storage_root"
+            "test resolved the real storage root (thread {name}); wrap it in er_store::root::with_test_storage_root"
         );
     }
     storage_root_from(override_path.as_deref(), dirs::data_dir(), dirs::home_dir())

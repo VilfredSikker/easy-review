@@ -11,7 +11,7 @@ use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
 use er_engine::ai::tab_ai::{assemble_tab_ai, TabAiLoad};
 use er_engine::ai::{self, tab_refresh};
 use er_engine::diff_load::{self, PrRefreshInputs};
-use er_engine::paths::ErRoot;
+use er_engine::paths::unresolved_root;
 use er_engine::preview_key::{capture_stamps, StampSource};
 use er_engine::session_store;
 use er_engine::store_registry;
@@ -118,7 +118,7 @@ fn label(parts: &PrParts) -> String {
 pub fn tab_bucket(git: &dyn er_git::Git, tab: &ResolvedTab) -> String {
     tab.identity()
         .managed_root(git)
-        .unwrap_or_else(|| ErRoot::unresolved(&tab.repo_root, git))
+        .unwrap_or_else(|| unresolved_root(&tab.repo_root, git))
         .er_dir()
 }
 
