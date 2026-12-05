@@ -7,7 +7,6 @@ import { resources } from "./resourceStore";
 import { TasksAdapter } from "./tasksAdapter";
 import { tabsResource } from "./tabsResource.svelte";
 
-/** The background tasks' runs, list, stops and logs, through `er_send`, `jobs` and `er_fetch`. */
 export const tasksAdapter = new TasksAdapter({
   store: resources,
   client: resourceClient(),
@@ -15,8 +14,6 @@ export const tasksAdapter = new TasksAdapter({
   logs: new SvelteMap(),
 });
 
-// The page lists the host's tasks from `jobs`, and the runs and stops go
-// through er_send keyed to the active tab.
 pageView.overlay((view) => tasksAdapter.overlay(view));
 app.routeCmds((command, args) => tasksAdapter.route(command, args));
 $effect.root(() => {

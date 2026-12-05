@@ -52,12 +52,10 @@ export function canonicalizeBrowserUrl(url: string): string {
   }
 }
 
-/** True when two URLs refer to the same page after canonicalization. */
 export function sameBrowserUrl(a: string, b: string): boolean {
   return canonicalizeBrowserUrl(a) === canonicalizeBrowserUrl(b);
 }
 
-/** Normalize hash-router paths for page identity (#/, #/foo → /foo). Ignores bare #frag anchors. */
 function normalizeHashPath(hash: string): string | null {
   if (!hash || hash === "#") return null;
   const m = hash.match(/^#\/(.*)$/);
@@ -84,7 +82,6 @@ export function pageKey(url: string): string {
   }
 }
 
-/** Legacy: match annotations stored with full URL including hash. */
 function legacyHashMatch(stored: string, current: string): boolean {
   try {
     const u = new URL(/^[a-z]+:\/\//i.test(current) ? current : `http://${current}`);

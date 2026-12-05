@@ -52,7 +52,6 @@ export function withPending(ai: Ai, paints: readonly PendingPaint[]): Ai {
 /** The id prefix each sidecar keeps; a client id with another prefix is replaced on the server. */
 const ID_PREFIX: Record<ThreadView["kind"], string> = { comment: "c", note: "n", question: "q" };
 
-/** The annotation writes `er_send` carries. */
 const ROUTED: ReadonlySet<string> = new Set([
   "add_question",
   "add_note",
@@ -101,7 +100,6 @@ function you(id: string, body: string): ThreadMessage {
   return { ...message, origin: "thread_reply", editable: true, deletable: true };
 }
 
-/** `id` when it carries the sidecar's prefix, else a fresh one that does. */
 function clientId(id: unknown, kind: ThreadView["kind"]): string {
   const prefix = ID_PREFIX[kind];
   const given = text(id);
@@ -124,7 +122,6 @@ interface Write {
 
 const NO_PAINT = { threads: [], replies: [], hidden: [] };
 
-/** A thread the page paints for a create, with `id` as its row id. */
 function paintedThread(kind: ThreadView["kind"], parsed: ParsedAddThread, id: string): ThreadView {
   return buildOptimisticThreadForKind(kind, parsed, "", parsed.file, { id }).thread;
 }
@@ -151,7 +148,6 @@ function replyToThread(a: Args, tab: TabKey, view: PaintedView, ai: Ai | null): 
   return { command, paint: { ...NO_PAINT, replies: [{ parentId, reply: you(id, body) }] } };
 }
 
-/** A question turned into a note: the question goes and the note shows until the server's row replaces it. */
 function promoteToNote(a: Args, tab: TabKey, view: PaintedView, ai: Ai | null): Write | null {
   const id = text(a.id);
   if (!id) return null;
@@ -171,7 +167,6 @@ function promoteToNote(a: Args, tab: TabKey, view: PaintedView, ai: Ai | null): 
   return { command, paint: { ...NO_PAINT, threads: [note], hidden: [id] } };
 }
 
-/** A reply to a finding: appended to its thread, or a new comment thread when it has none. */
 function replyToFinding(a: Args, tab: TabKey, view: PaintedView, ai: Ai | null): Write | null {
   const findingId = text(pick(a, "findingId", "finding_id"));
   const body = text(a.body)?.trim() ?? "";
@@ -202,7 +197,6 @@ function addComment(a: Args, tab: TabKey, view: PaintedView): Write | null {
   return { command: { kind: "add_comment", tab, view, target, body: parsed.text, side: text(a.side), clientId: text(a.id) } };
 }
 
-/** A thread on a previewed document line, checked against the preview key it was picked in. */
 function addDocumentThread(a: Args, tab: TabKey): Write | null {
   const line = num(pick(a, "lineNum", "line_num"));
   if (line === null) return null;
@@ -213,7 +207,6 @@ function addDocumentThread(a: Args, tab: TabKey): Write | null {
   return { command: { kind: "add_document_thread", tab, path, threadKind, line, lineEnd, body: text(a.text) ?? "", previewKey } };
 }
 
-/** The wire command for an annotation write on `tab`, painted in `view`, and what it paints until acknowledged. */
 export function annotationWrite(
   command: string,
   a: Args,
@@ -333,9 +326,7 @@ function uiWrite(command: string, a: Args, tab: TabKey, view: PaintedView): Writ
 
 interface AnnotationWritesDeps {
   store: Pick<ResourceStore, "get" | "send" | "whenAt">;
-  /** The registry's active tab, the one the page paints. */
   activeKey: () => TabKey | null;
-  /** The AI slice the page shows, where a write finds the thread or finding it names. */
   shownAi: () => Ai | null;
 }
 
@@ -352,7 +343,6 @@ export class AnnotationWrites {
 
   constructor(private readonly deps: AnnotationWritesDeps) {}
 
-  /** The paints of the writes not yet acknowledged, oldest first. */
   paints(): PendingPaint[] {
     return [...this.pending.values()];
   }

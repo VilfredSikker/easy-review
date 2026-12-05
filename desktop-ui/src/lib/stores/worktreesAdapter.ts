@@ -25,17 +25,14 @@ export function worktreesFromResource(wire: Worktrees, root: string): WorktreeRe
 
 interface WorktreesAdapterDeps {
   store: Pick<ResourceStore, "get" | "show">;
-  /** The active row of the tab strip. */
   activeTab: () => Pick<TabSummary, "repo_root"> | null;
 }
 
-/** The active tab's worktrees, read from `worktrees(root)` once that key is held. */
 export class WorktreesAdapter {
   private shown: { root: string; release: () => void } | null = null;
 
   constructor(private readonly deps: WorktreesAdapterDeps) {}
 
-  /** Shows the worktrees of the active tab's root, releasing the previous root's. */
   follow(): void {
     const root = this.root();
     if (this.shown?.root === root) return;
@@ -43,7 +40,6 @@ export class WorktreesAdapter {
     this.shown = root ? { root, release: this.deps.store.show(worktreesKey(root)) } : null;
   }
 
-  /** A tab with no checkout, a remote PR's, has none. */
   get worktrees(): WorktreeRecord[] {
     const root = this.root();
     if (!root) return [];

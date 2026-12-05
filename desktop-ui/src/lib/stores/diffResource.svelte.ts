@@ -19,7 +19,6 @@ function activePrHead(): PrHead | null {
   return row ? { head_oid: row.headOid, head_ref: row.headRef, base_ref: row.baseRef } : null;
 }
 
-/** The active tab's file list, mode, base and staleness, from `diff(tab)`. */
 export const diffResource = new DiffAdapter({
   store: resources,
   activeKey: () => tabsResource.activeKey,
@@ -32,10 +31,6 @@ export const diffResource = new DiffAdapter({
   },
 });
 
-/**
- * Fetches the active tab's hunks for `files` by the hashes their rows name,
- * once its diff is held; false before then.
- */
 export async function loadHashedHunks(files: readonly FileView[]): Promise<boolean> {
   const tab = tabsResource.activeKey;
   if (!diffResource.hashed() || tab === null) return false;
@@ -43,7 +38,6 @@ export async function loadHashedHunks(files: readonly FileView[]): Promise<boole
   return true;
 }
 
-/** A refused read, shown by its message alone, as the old commands' errors were. */
 class ReadRefused extends Error {
   override toString(): string {
     return this.message;
@@ -62,14 +56,12 @@ async function readOnce<K extends Resource["kind"]>(key: ResourceKey, kind: K): 
   return value as Extract<Resource, { kind: K }>;
 }
 
-/** Every path the active diff holds, from the content. */
 export async function readDiffPaths(): Promise<string[]> {
   const tab = tabsResource.activeKey;
   if (tab === null) return [];
   return (await readOnce({ kind: "diff_paths", tab }, "diff_paths")).paths;
 }
 
-/** Shows `key` while the effect that called this runs. */
 function showDiff(key: TabKey | null): (() => void) | undefined {
   return key === null ? undefined : resources.show(diffKey(key));
 }

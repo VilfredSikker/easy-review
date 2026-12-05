@@ -13,11 +13,9 @@ type Args = Record<string, unknown>;
 interface ReviewFlowAdapterDeps {
   store: Pick<ResourceStore, "get" | "send">;
   client: Pick<ResourceClient, "fetch">;
-  /** The registry's active tab, the one the page paints. */
   activeKey: () => TabKey | null;
 }
 
-/** The flow commands the page sends, by the Tauri command each replaces. */
 function action(command: string, args: Args): ReviewFlowAction | null {
   switch (command) {
     case "start_review_flow":
@@ -43,14 +41,9 @@ function action(command: string, args: Args): ReviewFlowAction | null {
   }
 }
 
-/**
- * The review flows' controls and reads: `er_send` keyed to the active tab
- * and the bucket it painted, with each flow read from `jobs`.
- */
 export class ReviewFlowAdapter {
   constructor(private readonly deps: ReviewFlowAdapterDeps) {}
 
-  /** The flow `jobs` holds for `erDir`; null for none. */
   flowFor(erDir: string | null | undefined): ReviewFlowRecord | null {
     if (!erDir) return null;
     const held = this.deps.store.get(JOBS)?.value;
@@ -59,15 +52,10 @@ export class ReviewFlowAdapter {
     return job ? (JSON.parse(job.json) as ReviewFlowRecord) : null;
   }
 
-  /** `raw` with the painted bucket's flow from `jobs`. */
   overlay(raw: PageView): PageView {
     return { ...raw, review_flow: this.flowFor(raw.review_bucket_er_dir) };
   }
 
-  /**
-   * A flow control goes through `er_send` keyed to the active tab and the
-   * bucket the page painted; null for any other command.
-   */
   route(command: string, args: Args = {}): Promise<void> | null {
     const flowAction = action(command, args);
     const tab = this.deps.activeKey();
@@ -76,7 +64,6 @@ export class ReviewFlowAdapter {
     return this.deps.store.send(sent).then(() => undefined);
   }
 
-  /** A flow's run, read from the bucket the flow captured. */
   async getRun(erDir: string, runId: string): Promise<ArenaRunView> {
     const tab = this.deps.activeKey();
     if (tab === null) throw new Error("No tab is open");

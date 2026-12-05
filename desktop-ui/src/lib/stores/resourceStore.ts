@@ -39,9 +39,7 @@ export class ResourceStore {
   private readonly shown = new Map<string, Shown>();
   private readonly held = new Map<string, number>();
   private readonly inFlight = new Set<string>();
-  /** The highest version announced for a key while its fetch was in flight. */
   private readonly announced = new Map<string, number>();
-  /** Who waits for a key to reach a version, by key. */
   private readonly waiters = new Map<string, { version: number; resolve: () => void }[]>();
   private unlisten: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -54,12 +52,10 @@ export class ResourceStore {
       console.warn(`[resources] ${e.kind}: ${e.message}`),
   ) {}
 
-  /** The key's content at the version held; undefined until the first fetch answers. */
   get(key: ResourceKey): Versioned<Resource> | undefined {
     return this.values.get(resourceKeyId(key));
   }
 
-  /** Shows a key until the returned release is called; the first holder fetches it. */
   show(key: ResourceKey): () => void {
     const id = resourceKeyId(key);
     const entry = this.shown.get(id);
@@ -77,7 +73,6 @@ export class ResourceStore {
     };
   }
 
-  /** Attaches the push listener, checks the versions once, then arms the safety net. */
   async start(): Promise<void> {
     if (this.running) return;
     this.running = true;
@@ -117,19 +112,16 @@ export class ResourceStore {
     });
   }
 
-  /** Sends a command and refetches what its `Ack` names, without waiting for the push. */
   async send(command: Command): Promise<Ack> {
     const ack = await this.client.send(command);
     this.applyChanges(ack.changed);
     return ack;
   }
 
-  /** Asks for `keys`' versions now and refetches those that moved, as the safety net does. */
   recheck(keys: readonly ResourceKey[]): void {
     void this.checkVersions(keys);
   }
 
-  /** Refetches each shown key whose announced version is above the one held. */
   applyChanges(changed: readonly ResourceChanged[]): void {
     const due: ResourceKey[] = [];
     for (const { key, version } of changed) {
@@ -157,7 +149,6 @@ export class ResourceStore {
     this.wake(id, Number.POSITIVE_INFINITY);
   }
 
-  /** Resolves the waiters on `id` whose version is at or below `version`. */
   private wake(id: string, version: number): void {
     const waiting = this.waiters.get(id);
     if (!waiting) return;
@@ -212,7 +203,6 @@ export class ResourceStore {
     this.wake(id, entry.version);
   }
 
-  /** Ends the fetches of `asked`, and fetches again any key announced past what came back. */
   private settle(asked: readonly ResourceKey[]): void {
     const again: ResourceChanged[] = [];
     for (const key of asked) {
@@ -226,5 +216,4 @@ export class ResourceStore {
   }
 }
 
-/** The app's store, over the Tauri commands. Started when the page mounts. */
 export const resources = new ResourceStore(resourceClient());

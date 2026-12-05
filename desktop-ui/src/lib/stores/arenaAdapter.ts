@@ -18,7 +18,6 @@ import type {
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
 
-/** A run to price or start, as the launcher sends it. */
 export interface ArenaRequest {
   scope: string;
   files?: string[];
@@ -38,7 +37,6 @@ export interface ArenaStartRequest extends ArenaRequest {
 interface ArenaAdapterDeps {
   store: Pick<ResourceStore, "get" | "send">;
   client: Pick<ResourceClient, "fetch">;
-  /** The registry's active tab, the one the page paints. */
   activeKey: () => TabKey | null;
   /** Called after a write that changes the active tab's run list, which nothing pushes. */
   runsMoved?: () => void;
@@ -63,7 +61,6 @@ function plan(req: ArenaRequest): ArenaPlan {
   };
 }
 
-/** A run's line as the arena types describe it. */
 export function summaryOf(row: ArenaRunRow): ArenaRunSummary {
   return {
     id: row.id,
@@ -93,10 +90,6 @@ function live(job: ArenaRunJob): boolean {
   return job.status === "queued" || (typeof job.status === "object" && "running" in job.status);
 }
 
-/**
- * The arena's commands and reads: `er_send` and `er_fetch` keyed to the
- * active tab, with progress and the live runs read from `jobs`.
- */
 export class ArenaAdapter {
   constructor(private readonly deps: ArenaAdapterDeps) {}
 
@@ -115,14 +108,12 @@ export class ArenaAdapter {
     return (await this.deps.store.send(command)).created;
   }
 
-  /** Sends a write that adds or removes a run, then has the run list read again. */
   private async sendMoving(command: Command): Promise<string | null> {
     const created = await this.send(command);
     this.deps.runsMoved?.();
     return created;
   }
 
-  /** The live runs `jobs` holds. */
   liveRuns(): ArenaRunJob[] {
     const held = this.deps.store.get(JOBS)?.value;
     return held?.kind === "jobs" ? held.arena_runs : [];
@@ -133,7 +124,6 @@ export class ArenaAdapter {
     return this.deps.store.get(JOBS)?.version ?? null;
   }
 
-  /** `raw` with the run lists from the resources. */
   overlay(raw: PageView, runs: ArenaRunSummary[]): PageView {
     return {
       ...raw,
@@ -149,7 +139,6 @@ export class ArenaAdapter {
     return value;
   }
 
-  /** Starts one run, or one per agent group; answers the run ids. */
   async start(req: ArenaStartRequest): Promise<string[]> {
     const created = await this.sendMoving({
       kind: "arena_start",
@@ -167,7 +156,6 @@ export class ArenaAdapter {
     return this.send({ kind: "arena_validate_findings", tab: this.tab() });
   }
 
-  /** Imports a run's findings; answers how many it took. */
   async acceptFindings(runId: string, findingIds?: string[]): Promise<number> {
     const created = await this.sendMoving({
       kind: "arena_accept_findings",
@@ -184,13 +172,11 @@ export class ArenaAdapter {
     return JSON.parse(value.json) as ArenaRunView;
   }
 
-  /** A live run's progress: from `jobs`, empty for a run nothing runs. */
   async progress(runId: string): Promise<ArenaProgressState> {
     const job = this.liveRuns().find((run) => run.run_id === runId);
     return job ? job.progress : { round: 0, total_rounds: 0, phase: "", thinking: [], done: [] };
   }
 
-  /** The active tab's runs on its branch, newest first. */
   async runs(): Promise<ArenaRunSummary[]> {
     const value = await this.fetch({ kind: "arena_runs", tab: this.tab() });
     return value?.kind === "arena_runs" ? value.runs.map(summaryOf) : [];
@@ -204,7 +190,6 @@ export class ArenaAdapter {
     await this.sendMoving({ kind: "arena_delete", tab: this.tab(), runId });
   }
 
-  /** Records the reviewer's verdict, then reads the run back. */
   async override(runId: string, findingId: string, verdict: string, note: string): Promise<ArenaRunView> {
     await this.send({ kind: "arena_override", tab: this.tab(), runId, findingId, verdict, note });
     return this.get(runId);

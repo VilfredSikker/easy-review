@@ -9,7 +9,6 @@ function createDraft() {
     showReply: false,
     /** Client id of a GitHub reply create, so a retry reconciles. */
     replyClientId: null as string | null,
-    /** The last reply failure, shown in the reply box. */
     replyError: null as string | null,
   });
   return draft;

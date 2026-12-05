@@ -13,7 +13,6 @@ type DiffMode = string;
 
 class DiffScrollStore {
   scrollTopByMode = $state<Record<DiffMode, number>>({});
-  /** File path at the top of the flat virtualizer viewport; null = unknown. */
   currentFilePath = $state<string | null>(null);
 
   setScrollTop(mode: DiffMode, top: number) {

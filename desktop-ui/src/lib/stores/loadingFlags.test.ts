@@ -12,7 +12,6 @@ import { prListRefreshing } from "./prsAdapter";
 const lib = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path: string) => readFileSync(join(lib, path), "utf8");
 
-/** A store holding `values` by key. */
 function store(values: [ResourceKey, Resource][]) {
   return {
     get: (key: ResourceKey) => {

@@ -37,7 +37,6 @@ export function registerBrowserAnnotationComposerDismiss(fn: (() => void) | null
   dismissBrowserAnnotationComposer = fn;
 }
 
-/** Close the in-page annotation composer (e.g. after deleting from the side panel). */
 export function dismissBrowserAnnotationComposerNow(): void {
   dismissBrowserAnnotationComposer?.();
 }
@@ -173,13 +172,11 @@ interface KeyContext {
   modalOpen: boolean;
 }
 
-/** One shortcut: acts and returns true when it owns the key, else false. */
 type Shortcut = (e: KeyboardEvent, ctx: KeyContext) => boolean;
 
 const withMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 const isLetter = (e: KeyboardEvent, lower: string) => e.key === lower || e.key === lower.toUpperCase();
 
-/** Stop after preventDefault; the shared tail of most shortcuts. */
 function handled(e: KeyboardEvent): true {
   e.preventDefault();
   return true;
@@ -329,7 +326,6 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
   },
 ];
 
-/** Single-key shortcuts, only outside fields and modals and without modifiers. */
 function handleBareKey(e: KeyboardEvent) {
   // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;

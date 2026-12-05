@@ -5,9 +5,7 @@ import type { RiskFileView, RiskRuleView, RiskTier } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 import { errorText } from "./settingsAdapter";
 
-/** One repo's risk rules with the caller's paths counted and resolved. */
 export interface RiskView {
-  /** The rules key a project rule edit names. */
   repo: string;
   default: RiskTier;
   rules: RiskRuleView[];
@@ -22,14 +20,8 @@ interface RiskAdapterDeps {
   store: Pick<ResourceStore, "get" | "show" | "send" | "whenAt">;
 }
 
-/**
- * The risk rules Settings and the Risks tab show: it sends `load_risk`,
- * whose `Ack` names the repo's rules key, and reads `risk(key)`. A failed
- * load rejects with its text.
- */
 export class RiskAdapter {
   private readonly shown = new Set<string>();
-  /** The `risk(key)` and version each target's last load read, by target. */
   private readonly read = new SvelteMap<string, { key: string; version: number }>();
 
   constructor(private readonly deps: RiskAdapterDeps) {}
@@ -42,7 +34,6 @@ export class RiskAdapter {
     }
   }
 
-  /** The rules alone, with the paths they claim counted: what the Risks tab lists. */
   async loadRules(target: RiskTarget, paths: string[]): Promise<RiskRuleView[]> {
     return (await this.load(target, paths)).rules;
   }

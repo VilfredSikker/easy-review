@@ -15,7 +15,6 @@ setInterval(() => (now = Date.now()), CLOCK_MS);
 
 const activeTab = () => tabsResource.tabs.find((tab) => tab.is_active) ?? null;
 
-/** The sidebar's projects, from the sidebar resources. */
 export const projectsResource = new ProjectsAdapter({
   store: resources,
   client: resourceClient(),
@@ -25,7 +24,6 @@ export const projectsResource = new ProjectsAdapter({
   profile: (command, ms) => profileLog("sidebar_write_painted", { command, ms: Math.round(ms) }),
 });
 
-/** The active tab's worktrees, from `worktrees(root)`. */
 export const worktreesResource = new WorktreesAdapter({
   store: resources,
   activeTab,
@@ -39,7 +37,6 @@ $effect.root(() => {
   $effect(() => worktreesResource.follow());
 });
 
-// The page's helpers read the sidebar from these adapters.
 readSidebarFrom({
   projects: () => projectsResource.projects,
   worktrees: () => worktreesResource.worktrees,
