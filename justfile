@@ -244,12 +244,14 @@ comment-gate-accept:
 
 # er-engine is drained and gains no new file: fail on a .rs file under
 # crates/er-engine/src that er-engine-files.txt does not list, or a listed one
-# that is gone (ADR 0098).
+# that is gone, and fail when er-service production code references er_engine
+# more than er-service-engine-imports.json allows (ADR 0098).
 [group('lint')]
 engine-drain:
     cargo run -q -p er-lint-gate --bin er-engine-drain
 
-# Drop removed engine files from er-engine-files.txt. Never adds one.
+# Drop removed engine files from er-engine-files.txt and shrink
+# er-service-engine-imports.json to the current counts. Never adds or raises.
 [group('lint')]
 engine-drain-prune:
     cargo run -q -p er-lint-gate --bin er-engine-drain -- --prune
@@ -318,28 +320,7 @@ check-desktop:
 verify: fmt clippy test
 
 # ──────────────────────────────── quality ──────────────────────────────────────
-# Code-quality tooling: CRAP metric (crates/er-crap) and mutation testing.
-# See docs/quality-checks.md for the metric definition and conventions.
-
-# CRAP tool tests (formula, complexity analyzer, LCOV parser, positive + negative gate fixtures).
-[group('quality')]
-crap-test:
-    cargo test -p er-crap
-
-# Compute the CRAP metric for er-engine + er-tui from real coverage and gate on the threshold.
-# Needs `cargo llvm-cov` (install: cargo binstall cargo-llvm-cov && rustup component add llvm-tools-preview).
-[group('quality')]
-crap:
-    @command -v cargo-llvm-cov >/dev/null || { echo "missing cargo-llvm-cov — install with: cargo binstall cargo-llvm-cov && rustup component add llvm-tools-preview"; exit 1; }
-    cargo llvm-cov -p er-engine -p er-tui --lcov --output-path lcov.info
-    cargo run -p er-crap -- --lcov lcov.info --path crates/er-engine --path crates/er-tui --fail-above
-
-# CRAP report without failing the gate (informational).
-[group('quality')]
-crap-report:
-    @command -v cargo-llvm-cov >/dev/null || { echo "missing cargo-llvm-cov — install with: cargo binstall cargo-llvm-cov && rustup component add llvm-tools-preview"; exit 1; }
-    cargo llvm-cov -p er-engine -p er-tui --lcov --output-path lcov.info
-    cargo run -p er-crap -- --lcov lcov.info --path crates/er-engine --path crates/er-tui
+# Code-quality tooling: on-demand mutation testing. See docs/quality-checks.md.
 
 # Mutation-test the engine on demand; stamps quality/mutants-last-run.txt (not scheduled — see docs/quality-checks.md).
 #

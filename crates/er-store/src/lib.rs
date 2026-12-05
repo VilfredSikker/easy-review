@@ -1,12 +1,15 @@
 pub mod artifact;
 pub mod atomic;
+pub mod audit;
 pub mod envelope;
 pub mod error;
 pub mod event;
 pub mod key;
+pub mod layout;
 pub mod lock;
 pub mod recovery;
 pub mod registry;
+pub mod root;
 pub mod scratch;
 pub mod snapshot;
 pub mod store;

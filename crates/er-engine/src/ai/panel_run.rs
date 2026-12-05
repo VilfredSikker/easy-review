@@ -7,58 +7,9 @@
 //! measurement costs nothing extra because the votes it reads were already
 //! parsed to grade the findings; no second arbiter call is made.
 
-use er_store::{Artifact, ArtifactKey, ArtifactStore, Scope};
-use serde::{Deserialize, Serialize};
+use er_store::{ArtifactKey, ArtifactStore, Scope};
 
-pub use er_core::panel::Agreement;
-
-/// One reviewer's part in the panel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct PanelReviewer {
-    /// The arena's reviewer id (`general::provider-model`).
-    pub id: String,
-    pub provider_id: String,
-    pub model_id: String,
-    /// Distinct findings the reviewer proposed in round 1.
-    pub round1_findings: usize,
-    /// Why round 1 failed, when it did.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub round1_error: Option<String>,
-    /// Ballots the reviewer cast in the first cross round.
-    pub round2_votes: usize,
-}
-
-/// The durable result of one panel run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct PanelRun {
-    pub version: u32,
-    /// The arena run whose reviewer stage this record describes.
-    pub run_id: String,
-    pub diff_hash: String,
-    pub started_at: String,
-    /// Rounds the panel actually ran.
-    pub rounds: u8,
-    pub reviewers: Vec<PanelReviewer>,
-    /// `quorum()` over the round-1 proposals.
-    pub round1_quorum: Agreement,
-    /// `quorum()` over the first cross round's ballots; `None` when the panel
-    /// ran a single round.
-    pub round2_quorum: Option<Agreement>,
-    /// Whether round two changed the quorum outcome. The field is required:
-    /// a record that lost it cannot answer the question it exists for.
-    pub quorum_changed: bool,
-}
-
-impl Artifact for PanelRun {
-    const KIND: &'static str = "panel-run";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "panel-run.json";
-    type Slot = ();
-
-    fn diff_hash(&self) -> Option<&str> {
-        Some(&self.diff_hash)
-    }
-}
+pub use er_core::panel::{Agreement, PanelReviewer, PanelRun};
 
 pub fn save(store: &ArtifactStore, scope: &Scope, record: &PanelRun) -> anyhow::Result<()> {
     let key = ArtifactKey::<PanelRun>::new(scope.clone(), ())?;

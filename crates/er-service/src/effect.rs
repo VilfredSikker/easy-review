@@ -11,7 +11,7 @@ use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
 use er_engine::ai::tab_ai::{assemble_tab_ai, TabAiLoad};
 use er_engine::ai::{self, tab_refresh};
 use er_engine::diff_load::{self, PrRefreshInputs};
-use er_engine::paths::ErRoot;
+use er_engine::paths::unresolved_root;
 use er_engine::preview_key::{capture_stamps, StampSource};
 use er_engine::session_store;
 use er_engine::store_registry;
@@ -116,7 +116,7 @@ fn label(parts: &PrParts) -> String {
 pub fn tab_bucket(git: &dyn er_git::Git, tab: &ResolvedTab) -> String {
     tab.identity()
         .managed_root(git)
-        .unwrap_or_else(|| ErRoot::unresolved(&tab.repo_root, git))
+        .unwrap_or_else(|| unresolved_root(&tab.repo_root, git))
         .er_dir()
 }
 
@@ -397,8 +397,14 @@ pub(crate) fn load_tab(
         && tab.local_branch_view.is_none()
         && shows_last_commit(git, &tab);
     let fetch = |scope: &str| {
-        diff_load::fetch_raw_with_preview_head(ports, &id, scope, committed_unpushed)
-            .map_err(|error| failed("fetch the diff", error))
+        diff_load::fetch_raw_with_preview_head(
+            &*ports.git,
+            &*ports.github,
+            &id,
+            scope,
+            committed_unpushed,
+        )
+        .map_err(|error| failed("fetch the diff", error))
     };
     let branch_view = tab.local_branch_view.is_some();
     // A branch view takes its working tree's diffs only when the branch is
@@ -832,7 +838,7 @@ pub(crate) fn parse_files(
                 return Some((index, file));
             }
             let parsed = diff_load::parse_lazy_file(
-                ports,
+                &*ports.git,
                 &id,
                 &mut one,
                 &diff.meta.headers,

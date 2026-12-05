@@ -53,7 +53,14 @@ fn fresh_diff(target: &BackgroundTaskTarget) -> String {
         pr_head_ref: None,
         checkout_root: Some(&target.repo_root),
     };
-    let raw = er_engine::diff_load::fetch_raw(&Ports::cli(), &id, "branch", false).unwrap();
+    let raw = er_engine::diff_load::fetch_raw(
+        &*Ports::cli().git,
+        &*Ports::cli().github,
+        &id,
+        "branch",
+        false,
+    )
+    .unwrap();
     filtered_review_diff(&raw, &target.repo_root, None)
 }
 

@@ -22,8 +22,8 @@ use std::thread;
 
 use anyhow::{anyhow, bail, Context, Result};
 use er_core::arena::model::RunStatus;
+use er_core::workflow::WorkflowHolder;
 use er_engine::ai::review_flow::{FlowTaskStatus, ReviewFlow};
-use er_engine::ai::WorkflowHolder;
 use er_engine::arena::{
     self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
 };
@@ -490,7 +490,8 @@ impl ReviewFlowHost for ServiceFlowHost {
                 config: &config,
                 selection: &selection,
             },
-            self.deps.ports(),
+            &self.deps.ports().git,
+            &self.deps.ports().github,
         )?;
         let limits = JobLimits {
             slot_cap: self.config.ai_hub.effective_max_concurrent_reviews(),

@@ -43,3 +43,46 @@ pub fn short_hash(raw: &str) -> String {
 pub fn named_slug(raw: &str, readable: &str) -> String {
     format!("{readable}-{}", short_hash(raw))
 }
+
+pub fn repo_storage_slug(owner: &str, repo: &str) -> String {
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let raw = format!("{owner}/{repo}").to_lowercase();
+    named_slug(&raw, &readable_part(&raw))
+}
+
+pub fn pr_placeholder_branch(pr_number: u64) -> String {
+    format!("pr/{pr_number}")
+}
+
+pub fn is_pr_placeholder_branch(name: &str) -> bool {
+    name.strip_prefix("pr/")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pr_placeholder_branch_round_trips_and_rejects_real_branches() {
+        assert_eq!(pr_placeholder_branch(1560), "pr/1560");
+        assert!(is_pr_placeholder_branch("pr/1560"));
+        assert!(!is_pr_placeholder_branch("pr/"));
+        assert!(!is_pr_placeholder_branch("pr/1560-fix"));
+        assert!(!is_pr_placeholder_branch("fix/superviewer-manager"));
+        assert!(!is_pr_placeholder_branch("unknown"));
+        assert!(!is_pr_placeholder_branch(""));
+    }
+
+    #[test]
+    fn different_owners_with_the_same_repo_name_get_different_folders() {
+        let slug = repo_storage_slug("acme", "widgets");
+        assert_eq!(slug, "acme-widgets-d782c874");
+        assert_eq!(slug.len(), "acme-widgets-".len() + 8);
+        assert_ne!(slug, repo_storage_slug("other", "widgets"));
+        assert_eq!(
+            repo_storage_slug("Acme", "My-Repo.git"),
+            "acme-my-repo-80b59845"
+        );
+    }
+}

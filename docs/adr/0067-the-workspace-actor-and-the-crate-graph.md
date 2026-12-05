@@ -2,6 +2,8 @@
 
 _Area: service-state._
 
+_Amended by ADR 0098: an agent's argv and run staging now belong to er-agent._
+
 _Amends ADR 0015._
 
 ## Context

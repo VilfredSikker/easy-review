@@ -4,6 +4,39 @@ use crate::artifact::Artifact;
 use crate::slot::ExpertId;
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FindingCaps {
+    pub per_file: u32,
+    pub total: u32,
+    pub is_expert: bool,
+}
+
+impl FindingCaps {
+    pub const fn general() -> Self {
+        Self {
+            per_file: 4,
+            total: 15,
+            is_expert: false,
+        }
+    }
+
+    pub const fn expert() -> Self {
+        Self {
+            per_file: 2,
+            total: 10,
+            is_expert: true,
+        }
+    }
+
+    pub const fn professor() -> Self {
+        Self {
+            per_file: 3,
+            total: 12,
+            is_expert: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ExpertDef {
     pub id: &'static str,
