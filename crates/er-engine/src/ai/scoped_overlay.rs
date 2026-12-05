@@ -11,16 +11,21 @@
 //! the projection/loader, never by the store (#401): an overlay is applied only
 //! while its captured base identity still matches.
 
-use super::experts::{expert_by_id, expert_id_for_id_prefix, ExpertFileReview, ExpertReview};
+use super::experts::{expert_id_for_id_prefix, ExpertFileReview, ExpertReview};
 use super::finding_responses::apply_to_findings;
 use super::identity::finding_key;
 use super::professor::{ProfessorFileReview, ProfessorReview, PROFESSOR_ID_PREFIX};
 use super::review::{ErFileReview, ErReview, Finding};
 use super::validation::ValidationReview;
+use er_store::kinds::scoped_overlay::{
+    expert_files_for_edit, professor_files_for_edit, review_files_for_edit, scope_set,
+    update_overlay_files, OverlayStop,
+};
 use er_store::{Artifact, ArtifactKey, ArtifactStore, ExpertId, Scope};
 use std::collections::{HashMap, HashSet};
 
 pub use er_core::scoped::{ScopedExpertReview, ScopedProfessorReview, ScopedReview};
+pub use er_store::kinds::scoped_overlay::edit_finding_overlays;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScopedRunStamp {
@@ -42,10 +47,6 @@ pub fn scoped_overlay_path(command_name: &str) -> Option<String> {
             .filter(|id| ExpertId::new(id).is_ok())
             .map(|id| format!("scoped/experts/{id}.json")),
     }
-}
-
-fn scope_set(paths: &[String]) -> HashSet<&str> {
-    paths.iter().map(String::as_str).collect()
 }
 
 /// An overlay applies only when the host completed the run, it names paths,
@@ -304,88 +305,11 @@ fn sorted_unique(mut paths: Vec<String>) -> Vec<String> {
     paths
 }
 
-fn review_files_for_edit(overlay: &mut ScopedReview) -> Vec<&mut Vec<Finding>> {
-    let scope = scope_set(&overlay.scope_paths);
-    overlay
-        .files
-        .iter_mut()
-        .filter(|(path, _)| scope.contains(path.as_str()))
-        .map(|(_, file)| &mut file.findings)
-        .collect()
-}
-
-fn professor_files_for_edit(overlay: &mut ScopedProfessorReview) -> Vec<&mut Vec<Finding>> {
-    let scope = scope_set(&overlay.scope_paths);
-    overlay
-        .files
-        .iter_mut()
-        .filter(|(path, _)| scope.contains(path.as_str()))
-        .map(|(_, file)| &mut file.findings)
-        .collect()
-}
-
-fn expert_files_for_edit(overlay: &mut ScopedExpertReview) -> Vec<&mut Vec<Finding>> {
-    let scope = scope_set(&overlay.scope_paths);
-    overlay
-        .files
-        .iter_mut()
-        .filter(|(path, _)| scope.contains(path.as_str()))
-        .map(|(_, file)| &mut file.findings)
-        .collect()
-}
-
-#[derive(Debug)]
-enum OverlayStop {
-    /// The file is absent, or exists but reads as `None`; never overwrite it.
-    Missing,
-    NoMatch,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StampWrite {
     Written,
     Unchanged,
     Absent,
-}
-
-/// Apply `apply` under the store lock and write the result.
-///
-/// A file that exists but cannot be read arrives as `None` here, so the update
-/// refuses instead of replacing bytes this build cannot see. `false` means the
-/// lens had no row to change or no readable overlay.
-fn update_overlay_files<T, F>(
-    store: &ArtifactStore,
-    key: &ArtifactKey<T>,
-    apply: F,
-) -> anyhow::Result<bool>
-where
-    T: Artifact,
-    F: FnOnce(&mut T) -> anyhow::Result<bool>,
-{
-    let mut failure = None;
-    let outcome = store.update(key, er_store::DEFAULT_LOCK_TIMEOUT, |current| {
-        let Some(mut overlay) = current else {
-            return Err(OverlayStop::Missing);
-        };
-        match apply(&mut overlay) {
-            Ok(true) => Ok(overlay),
-            Ok(false) => Err(OverlayStop::NoMatch),
-            Err(error) => {
-                failure = Some(error);
-                Err(OverlayStop::NoMatch)
-            }
-        }
-    });
-    match outcome {
-        Ok(_) => Ok(true),
-        Err(er_store::UpdateError::Apply(OverlayStop::NoMatch)) => match failure {
-            Some(error) => Err(error),
-            None => Ok(false),
-        },
-        Err(er_store::UpdateError::Apply(OverlayStop::Missing)) => Ok(false),
-        Err(er_store::UpdateError::Store(er_store::StoreError::NewerVersion { .. })) => Ok(false),
-        Err(er_store::UpdateError::Store(error)) => Err(error.into()),
-    }
 }
 
 pub fn with_finding_in_overlay<F>(
@@ -424,50 +348,6 @@ where
         let mut files = review_files_for_edit(overlay);
         apply_to_findings(&mut files, finding_id, None, f)
     })
-}
-
-/// Apply `edit` to every lens overlay, in general, professor, expert order.
-/// `edit` receives the same prefix the projection adds for that lens.
-pub fn edit_finding_overlays<F>(er_dir: &str, edit: &mut F) -> anyhow::Result<bool>
-where
-    F: FnMut(&mut Vec<Finding>, Option<&str>) -> bool,
-{
-    let store = crate::store_registry::store();
-    let scope = er_store::Scope::dir(er_dir)?;
-    let mut changed = false;
-
-    let review_key = ArtifactKey::<ScopedReview>::new(scope.clone(), ())?;
-    changed |= update_overlay_files(&store, &review_key, |overlay| {
-        let mut edited = false;
-        for findings in review_files_for_edit(overlay) {
-            edited |= edit(findings, None);
-        }
-        Ok(edited)
-    })?;
-
-    let professor_key = ArtifactKey::<ScopedProfessorReview>::new(scope.clone(), ())?;
-    changed |= update_overlay_files(&store, &professor_key, |overlay| {
-        let mut edited = false;
-        for findings in professor_files_for_edit(overlay) {
-            edited |= edit(findings, Some(PROFESSOR_ID_PREFIX));
-        }
-        Ok(edited)
-    })?;
-
-    for slot in store.list::<ScopedExpertReview>(&scope)? {
-        let key = ArtifactKey::<ScopedExpertReview>::new(scope.clone(), slot.clone())?;
-        let mut prefix = None;
-        changed |= update_overlay_files(&store, &key, |overlay| {
-            prefix = expert_by_id(&overlay.expert_id).map(|def| def.id_prefix);
-            let mut edited = false;
-            for findings in expert_files_for_edit(overlay) {
-                edited |= edit(findings, prefix);
-            }
-            Ok(edited)
-        })?;
-    }
-
-    Ok(changed)
 }
 
 pub fn stamp_scoped_overlay(

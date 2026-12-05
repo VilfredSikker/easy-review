@@ -1,17 +1,9 @@
-//! `.er/ui-annotations.json` — annotations captured from the embedded browser
-//! view.
-//!
-//! They stay plain files: no `ArtifactStore` kind, and #401's registry ignore
-//! list covers them, as it does `finding-promotions.json`.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UiAnnotation {
     pub id: String,
-    /// Path portion of the page URL (no query/hash), e.g. `/dashboard`.
     pub url: String,
-    /// CSS selector (best-effort tag + nth-child path). `None` for cross-origin.
     #[serde(default)]
     pub selector: Option<String>,
     pub box_x: f64,
@@ -27,13 +19,10 @@ pub struct UiAnnotation {
     pub author: String,
     #[serde(default)]
     pub screenshot_path: Option<String>,
-    /// Persisted: set when re-anchoring fails or the new box deviates too much.
     #[serde(default)]
     pub stale: bool,
     #[serde(default)]
     pub element_context: Option<String>,
-    /// Structured DOM context captured from the resolved element at annotation time.
-    /// This is intended for agent communication, not as a stable re-anchor.
     #[serde(default)]
     pub dom_context: Option<serde_json::Value>,
 }
@@ -74,7 +63,7 @@ pub fn save_ui_annotations(
         annotations: annotations.to_vec(),
     };
     let json = serde_json::to_string_pretty(&file).map_err(std::io::Error::other)?;
-    er_store::atomic::write_atomic(std::path::Path::new(&path), json.as_bytes())
+    crate::atomic::write_atomic(std::path::Path::new(&path), json.as_bytes())
 }
 
 #[cfg(test)]

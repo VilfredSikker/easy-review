@@ -1,5 +1,15 @@
 pub mod accepted_findings;
 pub mod annotation_store;
 pub mod arbiter;
+pub mod checklist_store;
+pub mod diagrams;
 pub mod experts;
+pub mod panel_run;
+pub mod professor;
 pub mod promotions;
+pub mod review;
+pub mod scoped_overlay;
+pub mod tab_refresh;
+pub mod triage;
+pub mod ui_annotations;
+pub mod workflow_record;
