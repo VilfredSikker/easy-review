@@ -1,7 +1,7 @@
 //! ADR 0098
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use syn::spanned::Spanned;
@@ -76,38 +76,122 @@ pub fn production_count(source: &str) -> anyhow::Result<usize> {
         .sum())
 }
 
-fn is_test_file(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
+fn is_test_name(name: &str) -> bool {
+    let stem = name.strip_suffix(".rs").unwrap_or(name);
+    stem == "tests" || stem.ends_with("_tests")
+}
+
+fn is_test_path(path: &Path) -> bool {
+    path.components()
+        .any(|part| part.as_os_str().to_str().is_some_and(is_test_name))
+}
+
+#[derive(Default)]
+struct TestModDecls {
+    declared: Vec<(Option<String>, String)>,
+}
+
+impl<'ast> Visit<'ast> for TestModDecls {
+    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+        if item.content.is_none() && is_cfg_test(&item.attrs) {
+            let explicit = item.attrs.iter().find_map(|attr| {
+                if !attr.path().is_ident("path") {
+                    return None;
+                }
+                match &attr.meta.require_name_value().ok()?.value {
+                    syn::Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(text),
+                        ..
+                    }) => Some(text.value()),
+                    _ => None,
+                }
+            });
+            self.declared.push((explicit, item.ident.to_string()));
+        } else if item.content.is_some() {
+            visit::visit_item_mod(self, item);
+        }
+    }
+}
+
+fn declared_test_modules(file: &Path, source: &str) -> Vec<PathBuf> {
+    let Ok(parsed) = syn::parse_file(source) else {
+        return Vec::new();
+    };
+    let mut decls = TestModDecls::default();
+    decls.visit_file(&parsed);
+    let Some(dir) = file.parent() else {
+        return Vec::new();
+    };
+    let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let nested = if matches!(stem, "lib" | "main" | "mod") {
+        dir.to_path_buf()
+    } else {
+        dir.join(stem)
+    };
+    let mut out = Vec::new();
+    for (explicit, name) in decls.declared {
+        match explicit {
+            Some(path) => out.push(dir.join(path)),
+            None => {
+                out.push(nested.join(format!("{name}.rs")));
+                out.push(nested.join(&name).join("mod.rs"));
+            }
+        }
+    }
+    out
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_dir() {
+            rust_files(&path, out)?;
+        } else if kind.is_file() && path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn is_under_test_module(path: &Path, test_roots: &[PathBuf]) -> bool {
+    test_roots.iter().any(|root| {
+        let children = if root.file_name().is_some_and(|name| name == "mod.rs") {
+            root.parent().map(Path::to_path_buf)
+        } else {
+            root.parent()
+                .zip(root.file_stem())
+                .map(|(dir, stem)| dir.join(stem))
+        };
+        path == root || children.is_some_and(|dir| path.starts_with(dir))
+    })
 }
 
 pub fn counts(root: &Path) -> anyhow::Result<Counts> {
-    fn walk(root: &Path, dir: &Path, out: &mut Counts) -> anyhow::Result<()> {
-        for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            let path = entry.path();
-            if kind.is_dir() {
-                walk(root, &path, out)?;
-            } else if kind.is_file()
-                && path.extension().is_some_and(|e| e == "rs")
-                && !is_test_file(&path)
-            {
-                let source = std::fs::read_to_string(&path)
-                    .with_context(|| format!("reading {}", path.display()))?;
-                let count = production_count(&source)
-                    .with_context(|| format!("counting {}", path.display()))?;
-                if count > 0 {
-                    let rel = path.strip_prefix(root)?;
-                    out.insert(rel.to_string_lossy().replace('\\', "/"), count);
-                }
-            }
-        }
-        Ok(())
+    let mut files = Vec::new();
+    rust_files(&root.join(SOURCE), &mut files)?;
+    files.sort();
+    let mut sources = Vec::new();
+    let mut test_roots = Vec::new();
+    for path in files {
+        let source = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        test_roots.extend(declared_test_modules(&path, &source));
+        sources.push((path, source));
     }
     let mut out = Counts::new();
-    walk(root, &root.join(SOURCE), &mut out)?;
+    for (path, source) in sources {
+        let rel = path.strip_prefix(root)?;
+        if is_test_path(rel.strip_prefix(SOURCE)?) || is_under_test_module(&path, &test_roots) {
+            continue;
+        }
+        let count =
+            production_count(&source).with_context(|| format!("counting {}", path.display()))?;
+        if count > 0 {
+            out.insert(rel.to_string_lossy().replace('\\', "/"), count);
+        }
+    }
     Ok(out)
 }
 
@@ -211,6 +295,47 @@ mod tests {
                 ),
             ],
             &[(A, 1)],
+        );
+        assert!(check(tmp.path()).unwrap().passes());
+    }
+
+    #[test]
+    fn files_under_test_directories_are_not_counted() {
+        let tmp = tree(
+            &[
+                (A, "use er_engine::a::B;\n"),
+                (
+                    "crates/er-service/src/tests/helpers.rs",
+                    "use er_engine::a::B;\n",
+                ),
+                (
+                    "crates/er-service/src/flow_driver_tests/deep/case.rs",
+                    "use er_engine::a::B;\n",
+                ),
+            ],
+            &[(A, 1)],
+        );
+        assert!(check(tmp.path()).unwrap().passes());
+    }
+
+    #[test]
+    fn a_cfg_test_path_module_is_not_counted() {
+        let tmp = tree(
+            &[
+                (
+                    A,
+                    "use er_engine::a::B;\n#[cfg(test)]\n#[path = \"support/cases.rs\"]\nmod cases;\n",
+                ),
+                (
+                    "crates/er-service/src/support/cases.rs",
+                    "use er_engine::a::B;\n",
+                ),
+                (
+                    "crates/er-service/src/support/other.rs",
+                    "use er_engine::a::B;\n",
+                ),
+            ],
+            &[(A, 1), ("crates/er-service/src/support/other.rs", 1)],
         );
         assert!(check(tmp.path()).unwrap().passes());
     }
