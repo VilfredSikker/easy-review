@@ -16,16 +16,64 @@ fn not_found(finding_id: &str) -> WorkspaceError {
     WorkspaceError::Failed(format!("Finding not found: {finding_id}"))
 }
 
+struct Located {
+    file: String,
+    finding: ai::Finding,
+    group: Vec<String>,
+}
+
+fn locate(ctx: &TabContext, finding_id: &str) -> Option<Located> {
+    let state = ai::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    let review = state.review?;
+    let (file, findings) = review.files.into_iter().find_map(|(file, review)| {
+        review
+            .findings
+            .iter()
+            .any(|finding| finding.id == finding_id)
+            .then_some((file, review.findings))
+    })?;
+    let key_of = |finding: &ai::Finding| {
+        er_core::identity::finding_key(&file, finding.line_start, &finding.title)
+    };
+    let finding = findings
+        .iter()
+        .find(|finding| finding.id == finding_id)?
+        .clone();
+    let key = key_of(&finding);
+    let group = if state.arbiter_graded_keys.contains(&key) {
+        findings
+            .iter()
+            .filter(|row| key_of(row) == key)
+            .map(|row| row.id.clone())
+            .collect()
+    } else {
+        vec![finding.id.clone()]
+    };
+    Some(Located {
+        file,
+        finding,
+        group,
+    })
+}
+
 pub(crate) fn dismiss_finding(ctx: &TabContext, finding_id: &str) -> Result<(), WorkspaceError> {
-    let removed = ai::remove_finding_from_sidecars(&ctx.er_dir, finding_id)
-        .map_err(|error| failed("Failed to remove finding", error))?;
+    let group = locate(ctx, finding_id)
+        .map_or_else(|| vec![finding_id.to_string()], |located| located.group);
+    let mut removed = false;
+    for id in &group {
+        removed |= ai::remove_finding_from_sidecars(&ctx.er_dir, id)
+            .map_err(|error| failed("Failed to remove finding", error))?;
+    }
     if !removed {
         return Err(not_found(finding_id));
     }
-    // The finding is gone either way; a thread left behind shows unlinked.
-    let _ = ai::delete_threads_linked_to_finding(&ctx.er_dir, &ctx.comments_dir, finding_id);
     let mut promotions = ai::load_finding_promotions(&ctx.er_dir);
-    if promotions.remove(finding_id).is_some() {
+    let mut promoted = false;
+    for id in &group {
+        let _ = ai::delete_threads_linked_to_finding(&ctx.er_dir, &ctx.comments_dir, id);
+        promoted |= promotions.remove(id).is_some();
+    }
+    if promoted {
         ai::save_finding_promotions(&ctx.er_dir, &promotions)
             .map_err(|error| failed("Failed to update finding promotions", error))?;
     }
@@ -169,6 +217,69 @@ mod tests {
             branch_diff_hash: String::new(),
             diff_hash: String::new(),
         }
+    }
+
+    fn in_bucket(test: impl FnOnce(&TabContext)) {
+        let dir = tempfile::tempdir().unwrap();
+        er_engine::storage::with_test_storage_root(dir.path(), || {
+            let bucket = dir.path().join("bucket");
+            std::fs::create_dir_all(&bucket).unwrap();
+            let mut ctx = context(&bucket);
+            ctx.diff_hash = "hash".to_string();
+            test(&ctx);
+        });
+    }
+
+    fn seed_review(ctx: &TabContext, findings: serde_json::Value) {
+        er_engine::test_support::write_sidecar_json::<ai::ErReview>(
+            std::path::Path::new(&ctx.er_dir),
+            serde_json::json!({
+                "version": 1, "diff_hash": "hash",
+                "files": { "src/a.rs": { "risk": "high", "findings": findings } }
+            }),
+        );
+    }
+
+    fn grade(ctx: &TabContext, line: usize, title: &str) {
+        let key = er_core::identity::finding_key("src/a.rs", Some(line), title);
+        er_engine::test_support::write_sidecar_json::<ai::ArbiterReview>(
+            std::path::Path::new(&ctx.er_dir),
+            serde_json::json!({
+                "version": 1, "diff_hash": "hash",
+                "verdicts": [{ "id": key, "file": "src/a.rs", "verdict": "kept", "confidence": "confirmed" }]
+            }),
+        );
+    }
+
+    fn review_ids(ctx: &TabContext) -> Vec<String> {
+        er_store::layout::read_found::<ai::ErReview>(&ctx.er_dir, ())
+            .map(|review| {
+                review
+                    .files
+                    .values()
+                    .flat_map(|file| file.findings.iter().map(|f| f.id.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn dismiss_removes_the_collapsed_siblings() {
+        in_bucket(|ctx| {
+            seed_review(
+                ctx,
+                serde_json::json!([
+                    { "id": "general-row", "severity": "high", "title": "same claim", "line_start": 9, "lens": "general" },
+                    { "id": "security-row", "severity": "high", "title": "Same  claim", "line_start": 9, "lens": "security" },
+                    { "id": "other", "severity": "low", "title": "other claim", "line_start": 4, "lens": "general" }
+                ]),
+            );
+            grade(ctx, 9, "same claim");
+
+            dismiss_finding(ctx, "general-row").unwrap();
+
+            assert_eq!(review_ids(ctx), ["other"]);
+        });
     }
 
     #[test]
