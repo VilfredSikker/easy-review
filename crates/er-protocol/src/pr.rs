@@ -61,6 +61,7 @@ pub struct GithubStatus {
     pub is_draft: bool,
     pub title: String,
     pub body: String,
+    pub body_gaps: Vec<String>,
     pub author: String,
     pub head_ref: String,
     pub base_ref: String,
