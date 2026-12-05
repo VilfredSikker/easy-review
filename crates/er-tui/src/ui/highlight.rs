@@ -16,11 +16,12 @@ impl Highlighter {
         &mut self,
         line: &'a str,
         filename: &str,
+        first_line: Option<&str>,
         base_style: Style,
     ) -> Vec<Span<'a>> {
         let theme = super::themes::current().syntect_theme.clone();
         self.0
-            .highlight_line(line, filename, &theme)
+            .highlight_line(line, filename, first_line, &theme)
             .into_iter()
             .map(|span| {
                 let color = parse_hex_color(&span.color);
@@ -64,6 +65,7 @@ mod tests {
         let spans = Highlighter::new().highlight_line(
             "fn main() { let x = 1; }",
             "main.rs",
+            None,
             Style::default(),
         );
         let mut colours: Vec<Option<Color>> = spans.iter().map(|span| span.style.fg).collect();
