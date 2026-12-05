@@ -1,5 +1,7 @@
 # er-core does no IO and owns the clock
 
+_Area: service-state._
+
 `crates/er-core` holds the domain types and the artifact contract. The lint
 gate keeps it pure, and keeps the one wall-clock helper in it, so these
 decisions are made once for every crate.

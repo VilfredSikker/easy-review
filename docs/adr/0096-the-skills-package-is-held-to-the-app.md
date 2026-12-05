@@ -1,5 +1,7 @@
 # The skills package is held to the app it describes
 
+_Area: tooling._
+
 The agent skills in `npm/skills` tell an agent where the app keeps its files
 and how to handle a review export. An agent follows them literally, so tests
 hold them to what the app actually writes, and the scripts they call treat

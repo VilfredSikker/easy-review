@@ -1,5 +1,7 @@
 # GitHub reads on the status loop are TTL-cached behind a generation guard
 
+_Area: git-github._
+
 The desktop's status loop asks about the open PR every 30 seconds, and every answer costs a `gh` process and, for API calls, rate-limit budget (ADR 0026). Most of what it asks changes rarely, so `CliGitHub` keeps per-key TTL caches (`crates/er-github/src/cache.rs`) for repository facts, PR comment bundles and branch state. A cache that can be invalidated while a fetch is in flight needs a rule for which answer wins, and `er`'s own writes have to show at once rather than after the TTL.
 
 ## Choices that would surprise a reader

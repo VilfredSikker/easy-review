@@ -1,5 +1,7 @@
 # Git's text output is read the way git actually prints it
 
+_Area: git-github._
+
 `er` shells out to git (ADR 0001), so its model of a commit, a blame or a base branch is only as good as its reading of git's text. Several of git's formats have quirks a straightforward parser gets wrong: fields that appear only once per commit, blank lines and missing sections, a `.git` that is sometimes a file. Each reader below follows what git prints, and asks git narrowly rather than enumerating (`crates/er-git/src/blame.rs`, `crates/er-git/src/status.rs`).
 
 ## Choices that would surprise a reader
