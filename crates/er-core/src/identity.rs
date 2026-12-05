@@ -15,6 +15,13 @@ pub fn finding_key(file: &str, line: Option<usize>, text: &str) -> String {
     format!("{digest:x}")
 }
 
+pub fn no_repeat_key(file: &str, text: &str) -> String {
+    let canonical = canonical_finding_text(text);
+    let payload = format!("{file}\0{canonical}");
+    let digest = Sha1::digest(payload.as_bytes());
+    format!("{digest:x}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,6 +43,22 @@ mod tests {
         let b = finding_key("src/a.rs", Some(10), "missing null check");
         assert_eq!(a, b);
         assert_eq!(a.len(), 40);
+    }
+
+    #[test]
+    fn no_repeat_key_ignores_the_line_and_normalises_text() {
+        assert_eq!(
+            no_repeat_key("src/a.rs", "  Missing   Null Check "),
+            no_repeat_key("src/a.rs", "missing null check")
+        );
+        assert_ne!(
+            no_repeat_key("src/a.rs", "missing null check"),
+            no_repeat_key("src/b.rs", "missing null check")
+        );
+        assert_ne!(
+            no_repeat_key("src/a.rs", "issue"),
+            finding_key("src/a.rs", None, "issue")
+        );
     }
 
     #[test]

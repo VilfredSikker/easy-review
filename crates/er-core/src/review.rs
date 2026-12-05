@@ -304,6 +304,22 @@ impl Finding {
         !self.resolved && !matches!(self.confidence, Confidence::Dropped)
     }
 
+    pub fn set_resolution(&mut self, resolved: bool, resolved_at: &str) -> bool {
+        if self.resolved == resolved {
+            return false;
+        }
+        self.resolved = resolved;
+        self.resolved_at = if resolved {
+            resolved_at.to_string()
+        } else {
+            String::new()
+        };
+        if !resolved {
+            self.resolved_note.clear();
+        }
+        true
+    }
+
     pub fn passes(&self, layers: &InlineLayers) -> bool {
         self.is_active() && self.confidence.trust_rank() <= layers.min_trust.trust_rank()
     }
