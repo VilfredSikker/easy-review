@@ -7,8 +7,12 @@ pub struct ErTour {
     pub diff_hash: String,
     #[serde(default)]
     pub created_at: String,
+    #[schemars(
+        description = "Short title for the whole tour, e.g. \"Tour: OAuth token refresh\"."
+    )]
     #[serde(default)]
     pub title: String,
+    #[schemars(description = "Markdown intro shown above the first pillar.")]
     #[serde(default)]
     pub overview: String,
     #[serde(default)]
@@ -30,34 +34,60 @@ impl Artifact for ErTour {
 pub struct TourPillar {
     pub id: String,
     pub title: String,
+    #[schemars(description = "Markdown description — the sticky header body for this pillar.")]
     #[serde(default)]
     pub description: String,
+    #[schemars(
+        description = "One-line pillar summary for the overview's pillar list. Absent in older\nversion-1 tours, which stay readable and fall back to `description`."
+    )]
     #[serde(default)]
     pub summary: String,
+    #[schemars(description = "Lower sorts earlier.")]
     #[serde(default)]
     pub order: u32,
+    #[schemars(
+        description = "0..=100 reviewer-attention weight; tie-break for ordering and a badge."
+    )]
     #[serde(default)]
     pub importance: u32,
+    #[schemars(description = "Foundational pillars sort before non-foundation at equal `order`.")]
     #[serde(default)]
     pub foundation: bool,
+    #[schemars(description = "Files in this pillar, in intended reading order.")]
     #[serde(default)]
     pub files: Vec<TourFile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TourFile {
+    #[schemars(description = "New-side path; matches `DiffFile.path`.")]
     pub path: String,
     #[serde(default)]
     pub reason: String,
+    #[schemars(
+        description = "Optional links to `review.json` finding ids surfaced for this file."
+    )]
     #[serde(default)]
     pub finding_ids: Vec<String>,
+    #[schemars(
+        description = "Co-located files that belong with this one (its tests, styles, stories,\nsnapshots). They render nested beneath the parent in the guide instead of\nas standalone rows, so a reviewer sees a file and its tests together."
+    )]
     #[serde(default)]
     pub related: Vec<TourRelatedFile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(
+    description = "A file co-located with a `TourFile` (a test, style, story, or snapshot for\nit). Rendered as an indented child row under its parent in the guide."
+)]
 pub struct TourRelatedFile {
+    #[schemars(
+        description = "New-side path; matches `DiffFile.path`. Only rendered when present in the\ncurrent diff."
+    )]
     pub path: String,
+    #[schemars(
+        description = "Relationship kind: `\"test\"`, `\"style\"`, `\"story\"`, `\"snapshot\"`, or\n`\"other\"`. Drives the small label shown next to the nested row."
+    )]
     #[serde(default)]
     pub kind: String,
     #[serde(default)]

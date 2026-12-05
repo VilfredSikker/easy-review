@@ -5,6 +5,7 @@ use crate::review::{lenient_risk_level, RiskLevel};
     Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "lowercase")]
+#[schemars(description = "Recommended next review step from triage.")]
 pub enum TriageVerdictPrimary {
     #[default]
     General,
@@ -15,6 +16,9 @@ pub enum TriageVerdictPrimary {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(
+    description = "`.er/triage.json` — first impression + routing verdict + priority files."
+)]
 pub struct TriageReview {
     pub version: u32,
     pub diff_hash: String,
@@ -30,8 +34,12 @@ pub struct TriageReview {
     pub verdict: TriageVerdict,
     #[serde(default)]
     pub priority_files: Vec<TriagePriorityFile>,
+    #[schemars(
+        description = "How much existing code the change touches, and what keeps new code off.\nAbsent in triage written before reach existed; see `TriageReach`."
+    )]
     #[serde(default, deserialize_with = "lenient_reach")]
     pub reach: TriageReach,
+    #[schemars(description = "Evidence-backed sensitivity signals used for security routing.")]
     #[serde(default, deserialize_with = "lenient_sensitive")]
     pub sensitive: TriageSensitive,
 }
@@ -114,11 +122,20 @@ pub struct TriagePriorityFile {
     schemars::JsonSchema,
 )]
 #[serde(rename_all = "lowercase")]
+#[schemars(description = "How far a change reaches into code that existed before it.")]
 pub enum ReachLevel {
+    #[schemars(description = "New code that nothing existing calls into, apart from wiring.")]
     Isolated,
+    #[schemars(description = "Edits existing code, but code few other places depend on.")]
     Contained,
+    #[schemars(
+        description = "Edits code much of the repo depends on: shared modules, schemas, routing."
+    )]
     Broad,
     #[default]
+    #[schemars(
+        description = "Not judged — triage from before reach existed, or a word that did not read."
+    )]
     Unknown,
 }
 
@@ -134,11 +151,17 @@ impl ReachLevel {
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(
+    description = "Triage's reach call. Engine facts (`change-facts.md`) feed it; the agent\njudges it. `docs/adr/0039-reach-is-judged-from-engine-facts.md`."
+)]
 pub struct TriageReach {
     #[serde(default, deserialize_with = "lenient_reach_level")]
     pub level: ReachLevel,
     #[serde(default)]
     pub reason: String,
+    #[schemars(
+        description = "Edits to existing code the new code is wired in through, as\n`path:line — what it does` (a route table, a DI registration)."
+    )]
     #[serde(default)]
     pub touch_points: Vec<String>,
     #[serde(default)]
@@ -146,11 +169,16 @@ pub struct TriageReach {
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(description = "A switch that keeps the new code off until someone turns it on.")]
 pub struct TriageGuard {
+    #[schemars(
+        description = "`feature_flag`, `permission`, `config`, `unrouted`, or another word."
+    )]
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
     pub name: String,
+    #[schemars(description = "`path:line` where the guard is checked.")]
     #[serde(default)]
     pub evidence: String,
 }

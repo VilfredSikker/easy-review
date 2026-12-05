@@ -3,15 +3,20 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(description = "What kind of workflow the record describes.")]
 pub enum WorkflowKind {
     Quick,
     Standard,
     Deep,
+    #[schemars(description = "A run started from the arena launcher rather than a review flow.")]
     Arena,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "One stage's durable status. `Running` covers queued work as well: the\nengine's in-memory task rows distinguish waiting from queued, but a crashed\nbucket only needs to know the stage never finished."
+)]
 pub enum StageStatus {
     Pending,
     Running,
@@ -22,33 +27,53 @@ pub enum StageStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(description = "The stage family, matching the flow's task stages.")]
 pub enum StageKind {
     Triage,
     Finding,
     Verifying,
+    #[schemars(
+        description = "The reviewer half of an arena run: every reviewer's jobs, round by\nround. A Deep flow names the same work as its `reviewer:` rows."
+    )]
     Panel,
+    #[schemars(description = "The caller that rules on the panel's findings.")]
     Arbiter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(description = "One durable stage row.")]
 pub struct StageRecord {
+    #[schemars(
+        description = "The flow's stable task id (`triage`, `finding:<lens>`,\n`reviewer:<id>:round:<n>`, `verifying:arbiter`), so the record and the\nin-memory progress rows cannot drift apart."
+    )]
     pub id: String,
     pub stage: StageKind,
     pub label: String,
     pub status: StageStatus,
+    #[schemars(
+        description = "The artifact the stage wrote, such as `triage`, `review`,\n`expert:<lens>` or `arena:<run_id>`."
+    )]
     #[serde(default)]
     pub output: String,
+    #[schemars(description = "The diff generation the stage ran against.")]
     pub diff_hash: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(description = "The process that owns a running record.")]
 pub struct WorkflowHolder {
     pub pid: u32,
+    #[schemars(
+        description = "Unique within the process, so a token from a released flow never\nmatches a later one."
+    )]
     pub label: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "How the workflow ended. `Cancelled` still leaves unfinished stages\n`Interrupted`; the outcome records that the user asked to stop, which\nsuppresses the load-time re-run offer."
+)]
 pub enum WorkflowOutcome {
     Complete,
     Failed,
@@ -59,8 +84,12 @@ pub enum WorkflowOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkflowRecord {
     pub version: u32,
+    #[schemars(
+        description = "None until triage chooses a depth; the arena launcher sets it at once."
+    )]
     #[serde(default)]
     pub kind: Option<WorkflowKind>,
+    #[schemars(description = "The diff generation the whole workflow is bound to.")]
     pub diff_hash: String,
     #[serde(default)]
     pub started_at: String,

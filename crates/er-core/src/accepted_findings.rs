@@ -23,6 +23,7 @@ pub struct AcceptedFinding {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[schemars(description = "The bucket's accepted findings, in acceptance order.")]
 pub struct AcceptedFindings {
     pub version: u32,
     #[serde(default)]

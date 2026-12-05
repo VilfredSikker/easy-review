@@ -23,10 +23,14 @@ pub struct ScopedReview {
     pub file_hashes: HashMap<String, String>,
     #[serde(default)]
     pub scope_paths: Vec<String>,
+    #[schemars(description = "The base file's `diff_hash` and `created_at` at run start.")]
     #[serde(default)]
     pub base_diff_hash: String,
     #[serde(default)]
     pub base_created_at: String,
+    #[schemars(
+        description = "A completed-run marker, set only by `stamp_scoped_overlay`. It tells a\nfinished run from a crash leftover; it is not a forgery guard."
+    )]
     #[serde(default)]
     pub host_stamped: bool,
 }
