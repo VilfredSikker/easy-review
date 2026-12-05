@@ -779,11 +779,6 @@
       "count": 24
     }
   },
-  "crates/er-engine/src/copy_text.rs": {
-    "comment": {
-      "count": 3
-    }
-  },
   "crates/er-engine/src/dev_log.rs": {
     "comment": {
       "count": 2
@@ -807,11 +802,6 @@
   "crates/er-engine/src/env_var.rs": {
     "comment": {
       "count": 5
-    }
-  },
-  "crates/er-engine/src/file_rows.rs": {
-    "comment": {
-      "count": 8
     }
   },
   "crates/er-engine/src/first_launch.rs": {
@@ -902,11 +892,6 @@
   "crates/er-engine/src/remote_pr_open_cache.rs": {
     "comment": {
       "count": 39
-    }
-  },
-  "crates/er-engine/src/review_export.rs": {
-    "comment": {
-      "count": 72
     }
   },
   "crates/er-engine/src/review_flow_driver/deep.rs": {
