@@ -172,7 +172,12 @@ impl ReviewFlows {
         // Acquire before touching any shared prepared-diff or output files.
         host.recover_arena_bucket(&target.er_dir)?;
         let lease = host.acquire_review_flow_lease(&target.er_dir)?;
-        let review_md = crate::ai::review_md::collect(host.ports(), &review_md_source, &raw_diff);
+        let review_md = crate::ai::review_md::collect(
+            &*host.ports().git,
+            &*host.ports().github,
+            &review_md_source,
+            &raw_diff,
+        );
         let diff_hash = match crate::ai::prepared_diff::ensure_review_inputs(
             &target.er_dir,
             &raw_diff,
@@ -1502,7 +1507,7 @@ mod tests {
                         .iter()
                         .map(|(provider_id, model_id, cost)| {
                             let provider = AiProviderConfig {
-                                command: "/bin/true".into(),
+                                command: "/bin/sh".into(),
                                 models: vec![AiModelConfig {
                                     id: (*model_id).into(),
                                     cost_per_1k_in: Some(*cost),

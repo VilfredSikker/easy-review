@@ -10,237 +10,28 @@ use super::review_flow::{FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
 use er_store::{
     Artifact, ArtifactKey, ArtifactStore, LeaseGuard, Loaded, Scope, StoreError, UpdateError,
 };
-use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-/// What kind of workflow the record describes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkflowKind {
-    Quick,
-    Standard,
-    Deep,
-    /// A run started from the arena launcher rather than a review flow.
-    Arena,
-}
+pub use er_core::workflow::{
+    ResumePlan, StageKind, StageRecord, StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome,
+    WorkflowRecord,
+};
 
-/// One stage's durable status. `Running` covers queued work as well: the
-/// engine's in-memory task rows distinguish waiting from queued, but a crashed
-/// bucket only needs to know the stage never finished.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum StageStatus {
-    Pending,
-    Running,
-    Complete,
-    Failed,
-    Interrupted,
-}
-
-/// The stage family, matching the flow's task stages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum StageKind {
-    Triage,
-    Finding,
-    Verifying,
-    /// The reviewer half of an arena run: every reviewer's jobs, round by
-    /// round. A Deep flow names the same work as its `reviewer:` rows.
-    Panel,
-    /// The caller that rules on the panel's findings.
-    Arbiter,
-}
-
-/// One durable stage row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct StageRecord {
-    /// The flow's stable task id (`triage`, `finding:<lens>`,
-    /// `reviewer:<id>:round:<n>`, `verifying:arbiter`), so the record and the
-    /// in-memory progress rows cannot drift apart.
-    pub id: String,
-    pub stage: StageKind,
-    pub label: String,
-    pub status: StageStatus,
-    /// The artifact the stage wrote, such as `triage`, `review`,
-    /// `expert:<lens>` or `arena:<run_id>`.
-    #[serde(default)]
-    pub output: String,
-    /// The diff generation the stage ran against.
-    pub diff_hash: String,
-}
-
-/// The process that owns a running record.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct WorkflowHolder {
-    pub pid: u32,
-    /// Unique within the process, so a token from a released flow never
-    /// matches a later one.
-    pub label: String,
-}
-
-/// How the workflow ended. `Cancelled` still leaves unfinished stages
-/// `Interrupted`; the outcome records that the user asked to stop, which
-/// suppresses the load-time re-run offer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkflowOutcome {
-    Complete,
-    Failed,
-    Cancelled,
-    Interrupted,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct WorkflowRecord {
-    pub version: u32,
-    /// None until triage chooses a depth; the arena launcher sets it at once.
-    #[serde(default)]
-    pub kind: Option<WorkflowKind>,
-    /// The diff generation the whole workflow is bound to.
-    pub diff_hash: String,
-    #[serde(default)]
-    pub started_at: String,
-    #[serde(default)]
-    pub outcome: Option<WorkflowOutcome>,
-    #[serde(default)]
-    pub holder: Option<WorkflowHolder>,
-    #[serde(default)]
-    pub stages: Vec<StageRecord>,
-}
-
-impl Artifact for WorkflowRecord {
-    const KIND: &'static str = "workflow";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "workflow.json";
-    type Slot = ();
-
-    fn diff_hash(&self) -> Option<&str> {
-        Some(&self.diff_hash)
-    }
-}
-
-impl WorkflowRecord {
-    pub fn new(
-        kind: Option<WorkflowKind>,
-        diff_hash: &str,
-        started_at: String,
-        holder: WorkflowHolder,
-        tasks: &[FlowTaskProgress],
-        arena_run_id: Option<&str>,
-    ) -> Self {
-        Self {
-            version: Self::VERSION,
-            kind,
-            diff_hash: diff_hash.to_string(),
-            started_at,
-            outcome: None,
-            holder: Some(holder),
-            stages: stages_from_tasks(tasks, arena_run_id, diff_hash),
-        }
-    }
-
-    pub fn stage(&self, id: &str) -> Option<&StageRecord> {
-        self.stages.iter().find(|stage| stage.id == id)
-    }
-
-    pub fn has_running_stage(&self) -> bool {
-        self.stages
-            .iter()
-            .any(|stage| stage.status == StageStatus::Running)
-    }
-
-    pub fn offers_rerun(&self) -> bool {
-        self.outcome != Some(WorkflowOutcome::Cancelled)
-            && self
-                .stages
-                .iter()
-                .any(|stage| matches!(stage.status, StageStatus::Interrupted | StageStatus::Failed))
-    }
-
-    /// Whether the record's unfinished stages can actually be continued.
-    ///
-    /// A Deep record restarts from triage, so any unfinished stage resumes.
-    /// Quick and Standard resume at finding or verification: a plan whose
-    /// only unfinished stage is triage has nothing to continue, and starting
-    /// a new flow runs triage anyway. Offering `r` for such a record would
-    /// promise a re-run the resume then refuses.
-    pub fn resumable(&self) -> bool {
-        if !self.offers_rerun() {
-            return false;
-        }
-        match self.kind {
-            Some(WorkflowKind::Quick | WorkflowKind::Standard) => self.stages.iter().any(|stage| {
-                stage.status != StageStatus::Complete
-                    && matches!(stage.stage, StageKind::Finding | StageKind::Verifying)
-            }),
-            _ => true,
-        }
-    }
-
-    pub fn plan_resume(&self, current_diff_hash: &str) -> ResumePlan {
-        if self.diff_hash != current_diff_hash {
-            return ResumePlan {
-                restart: true,
-                rerun: self.stages.clone(),
-                kept: Vec::new(),
-            };
-        }
-        // A finished producing stage is reusable only while its consumers did
-        // not also finish: verification and cross-voting read the findings.
-        let finding_reruns = self.stages.iter().any(|stage| {
-            stage.stage == StageKind::Finding && stage.status != StageStatus::Complete
-        });
-        let cross_reruns = self.stages.iter().any(|stage| {
-            stage.stage == StageKind::Verifying
-                && !stage.id.ends_with(":arbiter")
-                && stage.status != StageStatus::Complete
-        });
-        let rerun = |stage: &StageRecord| {
-            if stage.status != StageStatus::Complete {
-                return true;
-            }
-            if stage.stage == StageKind::Verifying && finding_reruns {
-                return true;
-            }
-            cross_reruns && stage.id.starts_with("reviewer:")
-        };
-        ResumePlan {
-            restart: false,
-            rerun: self
-                .stages
-                .iter()
-                .filter(|stage| rerun(stage))
-                .cloned()
-                .collect(),
-            kept: self
-                .stages
-                .iter()
-                .filter(|stage| !rerun(stage))
-                .cloned()
-                .collect(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResumePlan {
-    pub restart: bool,
-    pub rerun: Vec<StageRecord>,
-    pub kept: Vec<StageRecord>,
-}
-
-impl ResumePlan {
-    pub fn stage_ids(&self) -> Vec<&str> {
-        self.rerun.iter().map(|stage| stage.id.as_str()).collect()
-    }
-
-    pub fn lenses(&self) -> Vec<String> {
-        self.rerun
-            .iter()
-            .filter(|stage| stage.stage == StageKind::Finding && !stage.id.starts_with("reviewer:"))
-            .filter_map(|stage| stage.id.strip_prefix("finding:").map(str::to_string))
-            .collect()
-    }
+pub fn new_record(
+    kind: Option<WorkflowKind>,
+    diff_hash: &str,
+    started_at: String,
+    holder: WorkflowHolder,
+    tasks: &[FlowTaskProgress],
+    arena_run_id: Option<&str>,
+) -> WorkflowRecord {
+    WorkflowRecord::with_stages(
+        kind,
+        diff_hash,
+        started_at,
+        holder,
+        stages_from_tasks(tasks, arena_run_id, diff_hash),
+    )
 }
 
 /// Map the flow's task rows onto durable stage rows. `Skipped` rows never ran,
@@ -549,7 +340,7 @@ mod tests {
                 FlowTaskStatus::Waiting,
             ),
         ];
-        WorkflowRecord::new(
+        new_record(
             Some(WorkflowKind::Standard),
             "hash",
             "t0".to_string(),

@@ -10,9 +10,10 @@ use crate::ai::prompts::{
     build_triage_review_prompt_prepared_diff,
 };
 use crate::github::{owner_repo_storage_slug, with_gh_sentence};
-use crate::ports::Ports;
 use crate::storage::resolve_managed_root_for_pr_bucket;
 use anyhow::{bail, Context, Result};
+use er_git::Git;
+use er_github::GitHub;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -285,16 +286,16 @@ fn resolve_er_dir(owner: &str, repo: &str, pr: u64) -> String {
 }
 
 pub fn prepare_pr_diff_tmp(
-    ports: &Ports,
+    git: &dyn Git,
+    github: &dyn GitHub,
     owner: &str,
     repo: &str,
     pr: u64,
     ignore_globs: &[String],
     review_md: Option<&str>,
 ) -> Result<(String, String)> {
-    let mut raw = ports
-        .github
-        .pr_diff_remote(&*ports.git, owner, repo, pr)
+    let mut raw = github
+        .pr_diff_remote(git, owner, repo, pr)
         .map_err(|error| with_gh_sentence("Failed to get PR diff", error))?;
     if !ignore_globs.is_empty() {
         raw = crate::git::filter_raw_diff_exclude_globs(&raw, ignore_globs);
@@ -310,7 +311,7 @@ pub fn prepare_pr_diff_tmp(
     }
     // Rule tables are keyed the way `storage::slug_repo` names a clone of this
     // repo (the origin URL's basename), not by the owner/repo storage slug.
-    let key = crate::storage::rules_key(&*ports.git, "", Some(&format!("{owner}/{repo}")));
+    let key = crate::storage::rules_key(git, "", Some(&format!("{owner}/{repo}")));
     crate::ai::prepared_diff::ensure_review_inputs_from_config(&er_dir, &raw, &key, review_md)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let diff_path = format!("{er_dir}/diff-tmp");
@@ -318,7 +319,8 @@ pub fn prepare_pr_diff_tmp(
 }
 
 pub fn prepare_review_kit(
-    ports: &Ports,
+    git: &dyn Git,
+    github: &dyn GitHub,
     owner: &str,
     repo: &str,
     pr: u64,
@@ -329,20 +331,27 @@ pub fn prepare_review_kit(
         bail!("at least one artifact kind is required (triage, review, tour)");
     }
 
-    let (meta_base, meta_head) = ports
-        .github
+    let (meta_base, meta_head) = github
         .pr_metadata_remote(owner, repo, pr)
         .unwrap_or_else(|_| ("main".into(), format!("pr-{pr}")));
     let review_md = crate::ai::review_md::collect(
-        ports,
+        git,
+        github,
         &crate::ai::review_md::ReviewMdSource::Gh {
             repo_slug: format!("{owner}/{repo}"),
             base_ref: meta_base.clone(),
         },
         "",
     );
-    let (er_dir, diff_tmp_path) =
-        prepare_pr_diff_tmp(ports, owner, repo, pr, ignore_globs, review_md.as_deref())?;
+    let (er_dir, diff_tmp_path) = prepare_pr_diff_tmp(
+        git,
+        github,
+        owner,
+        repo,
+        pr,
+        ignore_globs,
+        review_md.as_deref(),
+    )?;
     let diff = crate::ai::prepared_diff::read_diff_tmp(&er_dir)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let diff_bytes = crate::ai::prepared_diff::diff_tmp_len(&er_dir);
@@ -460,16 +469,17 @@ pub fn upload_artifacts_to_dir(
 }
 
 pub fn upload_pr_artifacts(
-    ports: &Ports,
+    git: &dyn Git,
+    github: &dyn GitHub,
     req: UploadArtifactsRequest,
 ) -> Result<UploadArtifactsResult> {
     let er_dir = if req.refresh_diff {
-        prepare_pr_diff_tmp(ports, &req.owner, &req.repo, req.pr, &[], None)?.0
+        prepare_pr_diff_tmp(git, github, &req.owner, &req.repo, req.pr, &[], None)?.0
     } else {
         let er_dir = resolve_er_dir(&req.owner, &req.repo, req.pr);
         let diff_path = Path::new(&er_dir).join("diff-tmp");
         if !diff_path.exists() {
-            prepare_pr_diff_tmp(ports, &req.owner, &req.repo, req.pr, &[], None)?.0
+            prepare_pr_diff_tmp(git, github, &req.owner, &req.repo, req.pr, &[], None)?.0
         } else {
             er_dir
         }

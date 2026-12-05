@@ -2,6 +2,10 @@
 
 _Area: service-state._
 
+_Amended by ADR 0102: prompts and agent runtime move to er-agent._
+
+_Amends ADR 0067._
+
 er-engine is not in the target crate graph: `architecture.json` places it in the Transitional layer, and its code moves to er-core, the adapters and er-service. Its guide used to say that anything a second front end could reuse belongs in the engine, which sent every piece of shared code into the crate being emptied. Since front ends reach shared code through er-service (ADR 0067), "reusable" no longer means "engine". So the engine takes no new file. Its `.rs` files are a committed list, `er-engine-files.txt`, and `just engine-drain` fails on a file the list does not name and on a listed file that is gone. `just engine-drain-prune` brings the list current by removing gone files; it never adds one.
 
 ## Where code leaving the engine goes
@@ -24,7 +28,7 @@ Leaf first. A module moves when the crate it goes to can hold what it depends on
 
 - **A moved item keeps an engine re-export.** Engine callers do not change in the step that moves the code; the re-export goes when its last caller has moved.
 - **A move carries its comment budget.** The file's `comment-budget.json` entry moves with it at the same count, a split divides it, and the total may not rise. A move does no comment cleanup, so a reviewer can read it as a move.
-- **The gate counts files, not items or imports.** A rename or a split inside the engine reads as a new file and fails. Code that grows inside a file already on the list is not caught; review catches it. An import-count budget was considered and waits until er-service's re-export hops are repointed, so that its starting number counts real dependencies.
+- **The file list counts files; a second budget counts er-service's dependence.** A rename or a split inside the engine reads as a new file and fails. Code that grows inside a file already on the list is not caught by the list. `er-service-engine-imports.json` records, per er-service production file, how many `er_engine::` references it holds (tests uncounted, since their dev-dependency on the engine stays until the end). A count may not rise, a new file may not appear, and a fall fails until `just engine-drain-prune` shrinks the budget, so a lift that adds more references than it removes shows up as a failed check. Counts are text matches, so a glob import hides references the gate cannot see.
 - **There is no accept mode.** Adding a line to the list is a hand edit that a reviewer sees.
 - **The list is one path per line, in byte order.** Steps that delete different engine files edit different lines. A merge conflict in the list is settled by running the prune, not by picking a side.
 - **This narrows ADR 0067 on er-agent.** That ADR says er-agent owns nothing about what to run, and that provider resolution, prompts and artifact output stay in the engine. An agent's argv and its run staging now belong to er-agent. What a run is for, its prompt and how its output becomes artifacts still do not; they leave the engine by the rule above, like everything else.

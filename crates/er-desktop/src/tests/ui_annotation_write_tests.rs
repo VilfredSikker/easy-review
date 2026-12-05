@@ -220,8 +220,17 @@ fn each_browser_annotation_write_moves_ui_annotations() {
                 Box::new(|rows, ack| {
                     let saved = std::fs::canonicalize(shot_of("ui-3"))
                         .unwrap_or_else(|e| panic!("no screenshot in the view bucket: {e}"));
-                    let created = ack.created.as_deref().map(Path::new);
-                    assert_eq!(created, Some(saved.as_path()), "the Ack names another file");
+                    let created = ack
+                        .created
+                        .as_deref()
+                        .map(std::fs::canonicalize)
+                        .transpose()
+                        .unwrap_or_else(|e| panic!("the Ack names no file: {e}"));
+                    assert_eq!(
+                        created.as_deref(),
+                        Some(saved.as_path()),
+                        "the Ack names another file"
+                    );
                     assert_eq!(
                         row(rows, "ui-3").screenshot_path,
                         ack.created,

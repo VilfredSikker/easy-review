@@ -186,7 +186,12 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
             base_ref: format!("origin/{base_branch}"),
         }
     };
-    let review_md = er_engine::ai::review_md::collect(ports, &review_md_source, &raw_diff);
+    let review_md = er_engine::ai::review_md::collect(
+        &*ports.git,
+        &*ports.github,
+        &review_md_source,
+        &raw_diff,
+    );
     let diff_hash = er_engine::ai::prepared_diff::ensure_review_inputs_from_config(
         &er_dir,
         &raw_diff,
@@ -279,7 +284,8 @@ fn run_branch_triage_once(
     }
     crate::runs::bucket_dir(&er_dir, None).map_err(|e| format!("mkdir {er_dir}: {e}"))?;
     let review_md = er_engine::ai::review_md::collect(
-        ports,
+        &*ports.git,
+        &*ports.github,
         &er_engine::ai::review_md::ReviewMdSource::Git {
             repo_root: repo_root.to_string(),
             base_ref: base_branch.clone(),

@@ -1,76 +1,14 @@
+pub use er_agent::prompts::expert_summary_focus;
 pub use er_core::experts::{
     backfill_finding_lenses, expert_by_id, expert_hash_accepted, expert_id_for_id_prefix,
     expert_label_for_id, expert_task_kind, lens_for_producer_id, parse_reviewer_kind, ExpertDef,
-    ExpertFileReview, ExpertReview, ReviewerKind, EXPERTS,
+    ExpertFileReview, ExpertReview, FindingCaps, ReviewerKind, EXPERTS,
 };
 
 #[cfg(test)]
 use super::review::{ErReview, Finding, GENERAL_LENS};
 #[cfg(test)]
 use std::collections::HashMap;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FindingCaps {
-    pub per_file: u32,
-    pub total: u32,
-    pub is_expert: bool,
-}
-
-impl FindingCaps {
-    pub const fn general() -> Self {
-        Self {
-            per_file: 4,
-            total: 15,
-            is_expert: false,
-        }
-    }
-
-    pub const fn expert() -> Self {
-        Self {
-            per_file: 2,
-            total: 10,
-            is_expert: true,
-        }
-    }
-
-    pub const fn professor() -> Self {
-        Self {
-            per_file: 3,
-            total: 12,
-            is_expert: true,
-        }
-    }
-}
-
-pub fn expert_summary_focus(expert_id: &str) -> &'static str {
-    match expert_id {
-        "security" => {
-            "security posture of this diff: trust boundaries touched, authZ/authN, secrets, injection, and whether findings are blocking"
-        }
-        "performance" => {
-            "performance impact: hot paths, allocations, blocking I/O, and whether the diff adds overhead or removes waste"
-        }
-        "reliability" => {
-            "reliability: error handling, retries, timeouts, resource cleanup, and failure modes introduced or fixed"
-        }
-        "testing" => {
-            "test coverage and quality: what is exercised, missing negative cases, and assertion strength"
-        }
-        "api" => {
-            "API and contract impact: breaking changes, public surface changes, and semver implications"
-        }
-        "patterns" => {
-            "consistency with existing patterns in the codebase — where the diff matches or diverges from established usage"
-        }
-        "simplifying" => {
-            "readability and complexity: what is hard to follow, what should be simplified or documented, and review friction"
-        }
-        "mentorship" => {
-            "exemplary patterns worth fostering (positive-only): what this diff does well and why it is worth emulating"
-        }
-        _ => "findings from this expert lens in 2–3 short paragraphs",
-    }
-}
 
 /// Display label for a producer: an expert id, `professor`, or `triage`. Fed a
 /// finding's `lens` and a background task's kind — the two places a producer id

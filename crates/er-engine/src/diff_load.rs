@@ -8,9 +8,10 @@
 
 use crate::ai;
 use crate::git::{self, CompactionConfig, DiffFile, DiffFileHeader};
-use crate::ports::Ports;
 use crate::tab_identity::{DiffMode, TabIdentity};
 use anyhow::Result;
+use er_git::Git;
+use er_github::GitHub;
 use std::collections::{HashMap, HashSet};
 
 /// Above this many bytes a diff is parsed lazily: headers only, with small
@@ -166,7 +167,11 @@ pub fn orphaned_reviewed(reviewed: &HashMap<String, String>, active: &[DiffFile]
 /// Tour still use `gh pr diff` — PrDiff is the head-vs-base parity view by
 /// design, and Tour walks the branch/PR diff (its cached raw_diff is the
 /// parity diff).
-pub fn fetch_pr_diff(ports: &Ports, id: &TabIdentity<'_>) -> Option<Result<String>> {
+pub fn fetch_pr_diff(
+    git: &dyn Git,
+    github: &dyn GitHub,
+    id: &TabIdentity<'_>,
+) -> Option<Result<String>> {
     let pr_number = id.pr_number?;
     if id.checkout_root.is_some()
         && matches!(
@@ -185,9 +190,8 @@ pub fn fetch_pr_diff(ports: &Ports, id: &TabIdentity<'_>) -> Option<Result<Strin
             let parts: Vec<&str> = repo_slug.split('/').collect();
             if parts.len() == 2 {
                 return Some(
-                    ports
-                        .github
-                        .pr_diff_remote(&*ports.git, parts[0], parts[1], pr_number)
+                    github
+                        .pr_diff_remote(git, parts[0], parts[1], pr_number)
                         .map_err(anyhow::Error::from),
                 );
             }
@@ -200,9 +204,8 @@ pub fn fetch_pr_diff(ports: &Ports, id: &TabIdentity<'_>) -> Option<Result<Strin
         return None;
     }
     Some(
-        ports
-            .github
-            .pr_diff(&*ports.git, pr_number, id.repo_root)
+        github
+            .pr_diff(git, pr_number, id.repo_root)
             .map_err(anyhow::Error::from),
     )
 }
@@ -213,7 +216,8 @@ pub fn fetch_pr_diff(ports: &Ports, id: &TabIdentity<'_>) -> Option<Result<Strin
 /// `committed_unpushed` is the Staged view's "just committed" state, which
 /// shows the last commit while nothing new is staged.
 pub fn fetch_raw(
-    ports: &Ports,
+    git: &dyn Git,
+    github: &dyn GitHub,
     id: &TabIdentity<'_>,
     scope: &str,
     committed_unpushed: bool,
@@ -225,13 +229,12 @@ pub fn fetch_raw(
         return Ok(String::new());
     }
 
-    if let Some(result) = fetch_pr_diff(ports, id) {
+    if let Some(result) = fetch_pr_diff(git, github, id) {
         return result;
     }
 
     if let Some(branch) = id.local_branch_view {
         let inputs = crate::diff_fetch::BranchScopeFetchInputs {
-            ports: ports.clone(),
             repo_root: id.repo_root.to_string(),
             base_branch: id.base_branch.to_string(),
             local_branch_view: Some(branch.to_string()),
@@ -240,12 +243,11 @@ pub fn fetch_raw(
             checkout_root: id.checkout_root.map(str::to_string),
             remote_repo: id.remote_repo.map(str::to_string),
         };
-        return crate::diff_fetch::fetch_branch_scope_raw(scope, &inputs);
+        return crate::diff_fetch::fetch_branch_scope_raw(git, github, scope, &inputs);
     }
 
     if let Some(repo_slug) = id.remote_repo {
         let inputs = crate::diff_fetch::BranchScopeFetchInputs {
-            ports: ports.clone(),
             repo_root: id.repo_root.to_string(),
             base_branch: id.base_branch.to_string(),
             local_branch_view: None,
@@ -254,30 +256,25 @@ pub fn fetch_raw(
             checkout_root: None,
             remote_repo: Some(repo_slug.to_string()),
         };
-        return crate::diff_fetch::fetch_branch_scope_raw(scope, &inputs);
+        return crate::diff_fetch::fetch_branch_scope_raw(git, github, scope, &inputs);
     }
 
     if scope == "staged" && committed_unpushed {
-        let staged_raw =
-            ports
-                .git
-                .diff_raw("staged", id.base_branch, id.repo_root, id.pr_head_ref)?;
+        let staged_raw = git.diff_raw("staged", id.base_branch, id.repo_root, id.pr_head_ref)?;
         if !staged_raw.is_empty() {
             return Ok(staged_raw);
         }
-        match ports.git.diff_raw_range("HEAD~1", "HEAD", id.repo_root) {
+        match git.diff_raw_range("HEAD~1", "HEAD", id.repo_root) {
             Ok(raw) => return Ok(raw),
             Err(_) => return Ok(String::new()),
         }
     }
 
-    ports
-        .git
-        .diff_raw(scope, id.base_branch, id.repo_root, id.pr_head_ref)
+    git.diff_raw(scope, id.base_branch, id.repo_root, id.pr_head_ref)
         .map_err(anyhow::Error::from)
 }
 
-pub fn fetch_preview_head(ports: &Ports, id: &TabIdentity<'_>) -> Option<String> {
+pub fn fetch_preview_head(github: &dyn GitHub, id: &TabIdentity<'_>) -> Option<String> {
     if id.pr_number.is_some()
         && (id.is_remote()
             || id.mode == DiffMode::PrDiff
@@ -287,8 +284,7 @@ pub fn fetch_preview_head(ports: &Ports, id: &TabIdentity<'_>) -> Option<String>
         id.remote_repo
             .and_then(|slug| slug.split_once('/'))
             .and_then(|(owner, repo)| {
-                ports
-                    .github
+                github
                     .pr_head_oid_remote(owner, repo, id.pr_number.unwrap_or(0))
                     .ok()
             })
@@ -301,14 +297,15 @@ pub fn fetch_preview_head(ports: &Ports, id: &TabIdentity<'_>) -> Option<String>
 /// kept only when it did not move during the fetch, so a preview never reads
 /// files at a commit the diff was not taken from.
 pub fn fetch_raw_with_preview_head(
-    ports: &Ports,
+    git: &dyn Git,
+    github: &dyn GitHub,
     id: &TabIdentity<'_>,
     scope: &str,
     committed_unpushed: bool,
 ) -> Result<(String, Option<String>)> {
-    let head = fetch_preview_head(ports, id);
-    let raw = fetch_raw(ports, id, scope, committed_unpushed)?;
-    let confirmed_head = fetch_preview_head(ports, id);
+    let head = fetch_preview_head(github, id);
+    let raw = fetch_raw(git, github, id, scope, committed_unpushed)?;
+    let confirmed_head = fetch_preview_head(github, id);
     Ok((raw, if head == confirmed_head { head } else { None }))
 }
 
@@ -317,7 +314,7 @@ pub fn fetch_raw_with_preview_head(
 /// already parsed or compacted), and `true` once a parse was attempted, after
 /// which the caller rebuilds what depends on the file's hunks.
 pub fn parse_lazy_file(
-    ports: &Ports,
+    git: &dyn Git,
     id: &TabIdentity<'_>,
     files: &mut [DiffFile],
     headers: &[DiffFileHeader],
@@ -356,7 +353,7 @@ pub fn parse_lazy_file(
             .map(|file| file.path.clone())
     };
     if let Some(path) = fallback_path {
-        if let Ok(raw) = ports.git.diff_raw_file(
+        if let Ok(raw) = git.diff_raw_file(
             id.mode.git_mode(),
             id.base_branch,
             id.repo_root,
