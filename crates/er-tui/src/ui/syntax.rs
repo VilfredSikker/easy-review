@@ -16,10 +16,11 @@ struct CachedLine {
     access_gen: u64,
 }
 
-fn cache_key(line: &str, filename: &str, theme_name: &str) -> u64 {
+fn cache_key(line: &str, filename: &str, first_line: Option<&str>, theme_name: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     line.hash(&mut hasher);
     filename.hash(&mut hasher);
+    first_line.hash(&mut hasher);
     theme_name.hash(&mut hasher);
     hasher.finish()
 }
@@ -64,9 +65,10 @@ impl Highlighter {
         &mut self,
         line: &str,
         filename: &str,
+        first_line: Option<&str>,
         theme_name: &str,
     ) -> Vec<HighlightSpan> {
-        let key = cache_key(line, filename, theme_name);
+        let key = cache_key(line, filename, first_line, theme_name);
 
         if let Some(cached) = self.cache.get(&key) {
             return cached
@@ -108,7 +110,7 @@ impl Highlighter {
         .or(by_name)
         .or(by_ext);
 
-        if syntax.is_none() {
+        if let (None, Some(first)) = (syntax, first_line) {
             syntax = match self.file_sniff.get(filename) {
                 Some(name) => name
                     .as_deref()
@@ -116,9 +118,7 @@ impl Highlighter {
                 None => {
                     let name = self
                         .syntax_set
-                        .find_syntax_for_file(filename)
-                        .ok()
-                        .flatten()
+                        .find_syntax_by_first_line(first)
                         .map(|s| s.name.clone());
                     self.file_sniff.insert(filename.to_string(), name.clone());
                     name.as_deref()
@@ -222,6 +222,7 @@ mod tests {
         let spans = h.highlight_line(
             "import { foo } from './bar';",
             "something.unit.test.ts",
+            None,
             "OneHalfDark",
         );
         let mut colors: Vec<(String, String)> = Vec::new();
@@ -247,6 +248,7 @@ mod tests {
         let spans = h.highlight_line(
             "  import { foo } from './bar';",
             "Component.svelte",
+            None,
             "OneHalfDark",
         );
         println!("=== Component.svelte (import line) spans ===");
@@ -264,13 +266,11 @@ mod tests {
 
     #[test]
     fn first_line_sniff_is_memoised_per_filename() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("script_without_extension");
-        std::fs::write(&path, "#!/usr/bin/env python\n").unwrap();
-        let name = path.to_string_lossy().to_string();
+        let name = "script_without_extension";
+        let shebang = Some("#!/usr/bin/env python");
 
         let mut h = Highlighter::new();
-        let first = h.highlight_line("def foo():", &name, "OneHalfDark");
+        let first = h.highlight_line("def foo():", name, shebang, "OneHalfDark");
         assert!(
             first.len() > 1,
             "the first-line sniff should have resolved a real syntax, got {:?}",
@@ -278,13 +278,49 @@ mod tests {
         );
         assert_eq!(h.file_sniff.len(), 1, "one filename memoised");
 
-        std::fs::remove_file(&path).unwrap();
-        let second = h.highlight_line("class Bar:", &name, "OneHalfDark");
+        let second = h.highlight_line("class Bar:", name, Some("#!/bin/sh"), "OneHalfDark");
         assert!(
             second.len() > 1,
-            "the sniffed syntax must survive the file disappearing, i.e. be memoised; \
-             got {:?}",
+            "the sniffed syntax must be memoised per filename; got {:?}",
             second.iter().map(|s| &s.text).collect::<Vec<_>>()
+        );
+        assert_eq!(h.file_sniff.len(), 1, "still one filename memoised");
+    }
+
+    #[test]
+    fn first_line_sniff_reads_no_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let on_disk = dir.path().join("script_on_disk");
+        std::fs::write(&on_disk, "#!/usr/bin/env python\n").unwrap();
+        let on_disk = on_disk.to_string_lossy().to_string();
+
+        let mut h = Highlighter::new();
+        let without_first_line = h.highlight_line("def foo():", &on_disk, None, "OneHalfDark");
+        assert_eq!(
+            without_first_line.len(),
+            1,
+            "a shebang file on disk with no first line held is plain text, got {:?}",
+            without_first_line
+                .iter()
+                .map(|s| &s.text)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            h.file_sniff.is_empty(),
+            "nothing memoised without a first line"
+        );
+
+        let missing = "/nonexistent/er-test/script_without_extension";
+        let with_first_line = h.highlight_line(
+            "def foo():",
+            missing,
+            Some("#!/usr/bin/env python"),
+            "OneHalfDark",
+        );
+        assert!(
+            with_first_line.len() > 1,
+            "a path that does not exist resolves by the first line held, got {:?}",
+            with_first_line.iter().map(|s| &s.text).collect::<Vec<_>>()
         );
     }
 
@@ -303,6 +339,7 @@ mod tests {
         let spans = h.highlight_line(
             "import { describe } from 'vitest';",
             "experiment-template-resolution.unit.ts",
+            None,
             "OneHalfDark",
         );
         println!("=== .unit.ts spans ===");

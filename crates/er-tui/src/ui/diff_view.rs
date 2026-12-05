@@ -14,7 +14,7 @@ use crate::screen::{Screen, TabView};
 use er_service::front_end::ai::AiState;
 use er_service::front_end::ai::{CommentRef, CommentType, Finding, RiskLevel};
 use er_service::front_end::config::ErConfig;
-use er_service::front_end::git::{DiffHunk, DiffLine, LineType};
+use er_service::front_end::git::{DiffFile, DiffHunk, DiffLine, LineType};
 use er_service::front_end::tab_identity::DiffMode;
 
 /// Expand tab characters to spaces based on configured tab width.
@@ -671,7 +671,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
                     };
                     // highlight_line borrows `segment`, so we eagerly clone span text to 'static
                     let highlighted: Vec<Span<'static>> = hl
-                        .highlight_line(segment, &file.path, base_style)
+                        .highlight_line(segment, &file.path, held_first_line(file), base_style)
                         .into_iter()
                         .map(|s| Span::styled(s.content.into_owned(), s.style))
                         .collect();
@@ -692,7 +692,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
                         let content =
                             expand_tabs(&diff_line.content, screen.chrome.config.display.tab_width);
                         let highlighted: Vec<Span<'static>> = hl
-                            .highlight_line(&content, &file.path, base_style)
+                            .highlight_line(&content, &file.path, held_first_line(file), base_style)
                             .into_iter()
                             .map(|s| Span::styled(s.content.into_owned(), s.style))
                             .collect();
@@ -1112,6 +1112,7 @@ fn render_split_side(
     let split_wrap_width = (inner.width.saturating_sub(split_gutter_width)) as usize;
     let pane = SplitPane {
         path: &file.path,
+        first_line: held_first_line(file),
         side,
         window,
         wrap_lines,
@@ -1409,8 +1410,17 @@ fn render_split_side(
     }
 }
 
+fn held_first_line(file: &DiffFile) -> Option<&str> {
+    let line = file.hunks.first()?.lines.first()?;
+    if matches!(line.line_type, LineType::Fold(_)) {
+        return None;
+    }
+    (line.new_num == Some(1) || line.old_num == Some(1)).then_some(line.content.as_str())
+}
+
 struct SplitPane<'p> {
     path: &'p str,
+    first_line: Option<&'p str>,
     side: SplitSide,
     window: RenderWindow,
     wrap_lines: bool,
@@ -1486,7 +1496,7 @@ fn push_split_cell(
                 ]
             };
             let highlighted: Vec<Span<'static>> = hl
-                .highlight_line(segment, pane.path, base_style)
+                .highlight_line(segment, pane.path, pane.first_line, base_style)
                 .into_iter()
                 .map(|s| Span::styled(s.content.into_owned(), s.style))
                 .collect();
@@ -1503,7 +1513,7 @@ fn push_split_cell(
         } else {
             let content = expand_tabs(&diff_line.content, pane.tab_width);
             let highlighted: Vec<Span<'static>> = hl
-                .highlight_line(&content, pane.path, base_style)
+                .highlight_line(&content, pane.path, pane.first_line, base_style)
                 .into_iter()
                 .map(|s| Span::styled(s.content.into_owned(), s.style))
                 .collect();
@@ -1755,7 +1765,7 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
                     let content =
                         expand_tabs(&diff_line.content, screen.chrome.config.display.tab_width);
                     let highlighted: Vec<Span<'static>> = hl
-                        .highlight_line(&content, &file.path, base_style)
+                        .highlight_line(&content, &file.path, held_first_line(file), base_style)
                         .into_iter()
                         .map(|s| Span::styled(s.content.into_owned(), s.style))
                         .collect();
@@ -2129,7 +2139,7 @@ fn render_tour_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlig
                     let content =
                         expand_tabs(&diff_line.content, screen.chrome.config.display.tab_width);
                     let highlighted: Vec<Span<'static>> = hl
-                        .highlight_line(&content, &file.path, base_style)
+                        .highlight_line(&content, &file.path, held_first_line(file), base_style)
                         .into_iter()
                         .map(|s| Span::styled(s.content.into_owned(), s.style))
                         .collect();
