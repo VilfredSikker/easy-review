@@ -10,6 +10,7 @@ description = "Typed artifact store shared by the engine, TUI and desktop"
 test-support = []
 
 [dependencies]
+anyhow.workspace = true
 dirs.workspace = true
 er-core = { path = "../er-core" }
 log = "0.4"

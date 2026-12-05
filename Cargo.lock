@@ -1500,6 +1500,7 @@ dependencies = [
 name = "er-store"
 version = "0.6.5"
 dependencies = [
+ "anyhow",
  "dirs 6.0.0",
  "er-core",
  "log",
