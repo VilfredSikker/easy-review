@@ -84,6 +84,12 @@ pub fn legacy_root_entries_in(base: &Path, override_set: bool) -> Vec<PathBuf> {
     out
 }
 
+fn ensure_dir(path: &Path) {
+    if let Err(error) = std::fs::create_dir_all(path) {
+        log::warn!("could not create {}: {error}", path.display());
+    }
+}
+
 pub fn branch_dir(repo_slug: &str, branch_slug: &str) -> PathBuf {
     storage_root()
         .join("repos")
@@ -94,7 +100,7 @@ pub fn branch_dir(repo_slug: &str, branch_slug: &str) -> PathBuf {
 
 pub fn resolve_managed_root_from_slugs(repo_slug: &str, branch_slug: &str) -> ErRoot {
     let branch_path = branch_dir(repo_slug, branch_slug);
-    let _ = std::fs::create_dir_all(&branch_path);
+    ensure_dir(&branch_path);
     let path_str = branch_path.to_string_lossy().into_owned();
     ErRoot::Managed {
         agent_dir: path_str.clone(),
@@ -126,7 +132,7 @@ pub fn resolve_managed_root_for_view_bucket(
     bucket: &str,
 ) -> ErRoot {
     let dir = view_bucket_dir(repo_slug, branch_slug, bucket);
-    let _ = std::fs::create_dir_all(&dir);
+    ensure_dir(&dir);
     let path_str = dir.to_string_lossy().into_owned();
     ErRoot::Managed {
         agent_dir: path_str.clone(),
@@ -136,7 +142,7 @@ pub fn resolve_managed_root_for_view_bucket(
 
 pub fn resolve_managed_root_for_pr_bucket(owner_repo_slug: &str, pr_number: u64) -> ErRoot {
     let dir = pr_bucket_dir(owner_repo_slug, pr_number);
-    let _ = std::fs::create_dir_all(&dir);
+    ensure_dir(&dir);
     let path_str = dir.to_string_lossy().into_owned();
     ErRoot::Managed {
         agent_dir: path_str.clone(),
@@ -280,6 +286,82 @@ mod tests {
             let expected = view_bucket_dir("r", "b", "branch");
 
             assert_eq!(root.er_dir(), expected.to_string_lossy());
+        });
+    }
+
+    struct CaptureLogger;
+
+    static RECORDS: std::sync::Mutex<Vec<(std::thread::ThreadId, String)>> =
+        std::sync::Mutex::new(Vec::new());
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+
+    impl log::Log for CaptureLogger {
+        fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+            metadata.level() <= log::Level::Warn
+        }
+
+        fn log(&self, record: &log::Record<'_>) {
+            if !self.enabled(record.metadata()) {
+                return;
+            }
+            RECORDS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((std::thread::current().id(), record.args().to_string()));
+        }
+
+        fn flush(&self) {}
+    }
+
+    fn install_capture_logger() {
+        INSTALL.call_once(|| {
+            let logger: &'static CaptureLogger = Box::leak(Box::new(CaptureLogger));
+            if log::set_logger(logger).is_ok() {
+                log::set_max_level(log::LevelFilter::Warn);
+            }
+        });
+    }
+
+    fn warnings_on_this_thread() -> Vec<String> {
+        let thread = std::thread::current().id();
+        RECORDS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(logged, _)| *logged == thread)
+            .map(|(_, message)| message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_failed_mkdir_is_logged_with_the_path_and_the_resolved_root_is_unchanged() {
+        let tmp = TempDir::new().unwrap();
+        let blocker = tmp.path().join("blocker");
+        std::fs::write(&blocker, b"not a directory").unwrap();
+        install_capture_logger();
+
+        with_test_storage_root(blocker.join("root"), || {
+            let branch = resolve_managed_root_from_slugs("r", "b");
+            let view = resolve_managed_root_for_view_bucket("r", "b", "branch");
+            let pr = resolve_managed_root_for_pr_bucket("r", 7);
+
+            let expected = [
+                branch_dir("r", "b"),
+                view_bucket_dir("r", "b", "branch"),
+                pr_bucket_dir("r", 7),
+            ];
+            let actual = [branch.er_dir(), view.er_dir(), pr.er_dir()];
+            let warnings = warnings_on_this_thread();
+
+            assert_eq!(warnings.len(), expected.len(), "warnings: {warnings:?}");
+            for ((warning, expected), actual) in warnings.iter().zip(&expected).zip(&actual) {
+                let expected = expected.to_string_lossy().into_owned();
+                assert_eq!(actual, &expected);
+                assert!(
+                    warning.contains(&expected),
+                    "warning {warning:?} does not name {expected}"
+                );
+            }
         });
     }
 
