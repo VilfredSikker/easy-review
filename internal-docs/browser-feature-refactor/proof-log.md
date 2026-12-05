@@ -8,7 +8,7 @@ Environment: macOS ______, Mac model ______, display scale ______, Tauri 2.12.5,
 
 Result: pending. Observations: pending.
 
-The probe is `browser_probe_park` in `crates/er-desktop/src/browser_native.rs`. It exists in debug builds on macOS only. A release build has no such command. It keeps the existing WKWebView and reports its address as `nativeIdentity`. A matching address alone does not prove the document survived. `fixtureUrl` creates one dedicated `parking-proof` child in the main window, so the product's own modal teardown does not close it.
+The probe is `browser_probe_park` in `crates/er-desktop/src/browser_native.rs`. It is compiled in debug builds on macOS only (`cfg(all(debug_assertions, target_os = "macos"))`). A release build has no such command. It keeps the existing WKWebView and reports its address as `nativeIdentity`. A matching address alone does not prove the document survived. `fixtureUrl` creates one dedicated `parking-proof` child in the main window, so the product's own modal teardown does not close it.
 
 Variants:
 
@@ -19,18 +19,16 @@ Variants:
 ### Run (repository root, macOS)
 
 ```bash
-LOCK=~/.claude/scripts/locked.sh
-REPO=$(git rev-parse --show-toplevel)
-"$LOCK" "$REPO" env CARGO_TARGET_DIR=target/desktop cargo check --locked -p er-desktop
-"$LOCK" "$REPO" env CARGO_TARGET_DIR=target/desktop cargo test --locked -p er-desktop browser_native
-"$LOCK" "$REPO" env CARGO_TARGET_DIR=target/desktop cargo check --locked --release -p er-desktop
-"$LOCK" "$REPO" just clippy
+CARGO_TARGET_DIR=target/desktop cargo check --locked -p er-desktop
+CARGO_TARGET_DIR=target/desktop cargo test --locked -p er-desktop browser_native
+CARGO_TARGET_DIR=target/desktop cargo check --locked --release -p er-desktop
+just clippy
 bun tests/fixtures/browser/serve.ts
 # In another terminal:
 ./scripts/tauri-dev.sh
 ```
 
-In the main shell's devtools console:
+Open the main shell's devtools console (right-click the shell, then Inspect Element) and paste:
 
 ```javascript
 const invoke = (args) => __TAURI_INTERNALS__.invoke('browser_probe_park', args);
@@ -40,21 +38,22 @@ const closeChild = () => invoke({tabIdx: 0, variant: 'HideOnly', park: false, cl
 await probe('HideOnly', false);
 ```
 
-The first call creates the child. Later calls with the same `fixtureUrl` select it without navigating. Keep the window size fixed during a run. Run one variant at a time and write its name where the steps say VARIANT. Check that `nativeIdentity` stays the same in every reply.
+The first call creates the child. Later calls with the same `fixtureUrl` select it without navigating. Keep the window size fixed during a run. The window has no title bar: click an empty part of the tab strip, away from the traffic lights, before the first click or key in the shell, and again whenever a devtools window had focus. The first click on an unfocused window only focuses it. The child's own devtools open with a right-click in the child, then Inspect Element; its console runs in the page. Run one variant at a time and write its name where the steps say VARIANT. Check that `nativeIdentity` stays the same in every reply.
 
 ### Scenario steps
 
 Prepare (before S1, S2, S3, S4, S6, and again after any `closeChild()`):
 
 1. Run `await closeChild()`, `fixtureUrl = 'http://localhost:5173/landing.html'`, then `await probe('HideOnly', false)`. The child shows `landing.html`.
-2. In the child, click the `form` link. `form.html` loads and Back now has an entry.
-3. Type `alpha` in the Text field and `beta` in the Notes field. Scroll the page halfway. Write down `#doc-id`, the scroll position and the text.
-4. Click into the Text field so it has focus.
+2. Click an empty part of the tab strip, then click the `form` link in the child. `form.html` loads and Back now has an entry.
+3. Type `alpha` in the Text field and `beta` in the Notes field. Scroll the page down until `scrollY` reads about 1000.
+4. Open the child's devtools (right-click in the child, then Inspect Element). In its console run `[document.querySelector('#doc-id').textContent, scrollY, document.querySelector('#text').value, document.querySelector('#notes').value]`. Write down the four values.
+5. Click an empty part of the tab strip, then click into the Text field so it has focus.
 
 S1. Parked child gets no clicks or keys; the shell underneath does.
-1. Prepare. Run `await probe('VARIANT', true)`. Note `parked`, `hidden`, `attached` in the reply.
-2. Click and type on the area where the child was. Click a shell control under it.
-3. Pass: the shell control reacts, nothing is typed into the page, and the page shows no click. Unpark with `await probe('VARIANT', false)` and look for typed text or a click in the child.
+1. Prepare. In the child's devtools console run `window.seen = []; for (const t of ['mousedown', 'click', 'keydown', 'input']) addEventListener(t, () => seen.push(t), true)`. Click an empty part of the tab strip, then click into the Text field again. Run `seen.length = 0` in the child's console, then click an empty part of the tab strip. In the main console run `await probe('VARIANT', true)`. Note `parked`, `hidden`, `attached` in the reply.
+2. Click an empty part of the tab strip. Click and type on the area where the child was (240 to 840 points across, 120 to 520 down, from the window's top-left corner). Click a file row in the "Changed files" list if one lies under that area, or any other shell control there.
+3. Pass: the shell control reacts (a file row becomes the selected file), nothing is typed into the page, and the page saw no click or key. Unpark with `await probe('VARIANT', false)`. In the child's devtools console run `seen` and `document.querySelector('#text').value`. Pass: `seen` is `[]` and the Text field still reads `alpha`. If the child's devtools window closed while parked, write **unknown** and say so.
 
 S2. A real modal and a nested modal receive input while parked.
 Setup: the shell must be on a diff scope (All changes, Unstaged or Staged) with no file paths selected in the Arena Launcher. Otherwise "Selected" shows an error toast and no picker opens (`ArenaLauncher.svelte:223-232`, `AiReviewFilesModal.svelte:158-166`). The palette does not autofocus its search field, so letter keys are jumps (`a` opens the AI menu, `r` starts a review). Press `/` (or click the search field) before every typing step.
@@ -66,12 +65,12 @@ Setup: the shell must be on a diff scope (All changes, Unstaged or Staged) with 
 
 S3. Unpark keeps the document.
 1. Prepare. Run `await probe('VARIANT', true)`, wait 10 seconds, then `await probe('VARIANT', false)`.
-2. Compare `#doc-id`, Text and Notes values, scroll position against the notes from Prepare. Do this before step 3: going Back loads `landing.html`, which generates a new `#doc-id`.
-3. Click Back in the child's history (or run `history.back()` in the child devtools). Pass: `#doc-id`, text and scroll were unchanged after unpark (step 2), and Back goes to `landing.html`.
+2. In the child's devtools console (right-click in the child, then Inspect Element, if it is not open) run `[document.querySelector('#doc-id').textContent, scrollY, document.querySelector('#text').value, document.querySelector('#notes').value]`. Compare it with the four values from Prepare step 4. Do this before step 3: going Back loads `landing.html`, which generates a new `#doc-id`.
+3. In the child's devtools console run `history.back()`. Pass: `#doc-id`, text and scroll were unchanged after unpark (step 2), and Back goes to `landing.html`.
 
 S4. 50 quick cycles.
 1. Prepare. Paste `for (let i = 0; i < 50; i++) { await probe('VARIANT', true); await probe('VARIANT', false); }`.
-2. Pass: no crash, `nativeIdentity` unchanged, no error, the main window keeps focus where you left it, and the child still takes clicks and typing. Then repeat S3 steps 2 and 3, in that order.
+2. Pass: no crash, `nativeIdentity` unchanged and no error. Then click an empty part of the tab strip and press Cmd+K: the command palette opens on the first press. Press Escape. Click the child's Text field and type `x`: an `x` appears in it. Then repeat S3 steps 2 and 3, in that order.
 
 S5. The page's native dialog.
 1. Run `await closeChild()`. Run `fixtureUrl = 'http://localhost:5173/dialog.html'` and run `await probe('HideOnly', false)`.
@@ -123,7 +122,7 @@ Question: can a runtime run in a named `WKContentWorld` that shares the page's D
 
 Result: pending. Observations: pending.
 
-The probe is `browser_probe_world` in `crates/er-desktop/src/browser_native.rs`. It exists in debug builds on macOS only; a release build has no such command. On its first call with `fixtureUrl` it creates one dedicated `content-world-proof` child in the main window at `about:blank`, calls `install_runtime`, then navigates to the fixture. `install_runtime` adds a user script in the `er-annotation` world (document start, main frame only) and a message handler named `erAnnotation` in that world only; Wry's `ipc` handler in the page world is left alone. The runtime posts JSON strings: `hello` with `href` and a fresh `docId` per document, `click` with `trusted`, `tag` and `pageGlobal` (what `typeof window.__er_injected` is in the runtime's world), and `pong` in answer to a `ping` sent through `post_to_runtime`.
+The probe is `browser_probe_world` in `crates/er-desktop/src/browser_native.rs`. It is compiled in debug builds on macOS only (`cfg(all(debug_assertions, target_os = "macos"))`); a release build has no such command. On its first call with `fixtureUrl` it creates one dedicated `content-world-proof` child in the main window at `about:blank`, calls `install_runtime`, then navigates to the fixture. `install_runtime` adds a user script in the `er-annotation` world (document start, main frame only) and a message handler named `erAnnotation` in that world only; Wry's `ipc` handler in the page world is left alone. The runtime posts JSON strings: `hello` with `href` and a fresh `docId` per document, `click` with `trusted`, `tag` and `pageGlobal` (what `typeof window.__er_injected` is in the runtime's world), and `pong` in answer to a `ping` sent through `post_to_runtime`.
 
 Each message reaches Rust with the sending frame's `isMainFrame`, its URL and the world's name. Rust logs it in the `tauri-dev.sh` terminal as `er-desktop runtime_message label=content-world-proof ...` (leave `ER_LOG` unset, or include `app`) and keeps the last 200 for the probe to return. Every call returns the messages received since the previous call, plus `dropped`, the count that overflowed in between; `dropped` must be 0, so call `world()` at least every two minutes while `hostile.html` is open.
 
@@ -171,9 +170,9 @@ C2. `hostile.html` cannot reach the channel or the runtime.
 Result: ______
 
 C3. Synthetic clicks arrive as untrusted; real clicks as trusted.
-1. Still on `hostile.html`: run `await flush()`, wait about 5 seconds, click an empty part of the tab strip, away from the traffic lights (an inspector window may hold focus), then click the "Type here" input in the child twice.
-2. Run `await world()`, then ``of('click').map((m) => `${m.body.tag}:${m.body.trusted}`)``.
-3. Pass: about one `button:false` per second (the page's synthetic click) and exactly two `input:true`, one per real click. Any other `:true` entry is **no**, and so is a list with no `button:false` entries, since C2.3 already showed the synthetic clicks arriving.
+1. Still on `hostile.html`: run `await flush(); const t0 = Date.now()`, click an empty part of the tab strip, away from the traffic lights (an inspector window may hold focus), then click the "Type here" input in the child twice. Wait until at least 10 seconds have passed since `flush()`.
+2. Run `const secs = (Date.now() - t0) / 1000`, then `await world()`, then `[secs, of('click').filter((m) => m.body.tag === 'button' && m.body.trusted === false).length, of('click').filter((m) => m.body.trusted).map((m) => m.body.tag)]`.
+3. Pass: the page fires one synthetic click per second, so the second number is between `secs - 1` and `secs + 1` (for example 9 to 11 for 10 seconds), and the third is exactly `['input', 'input']`, one per real click. Any other trusted entry is **no**, and so is a count outside that range.
 Result: ______
 
 C4. Iframes send nothing, or are flagged as subframes.
@@ -214,7 +213,7 @@ Question: after a click on the page, can the shell move keyboard focus to a shel
 
 Result: pending. Observations: pending.
 
-The probe is `browser_probe_focus` in `crates/er-desktop/src/browser_native.rs`. It exists in debug builds on macOS only; a release build has no such command. It calls `focus_shell` on the main webview, which asks the window to make that webview first responder, and the page's `WKWebView` is asked to resign by that call. The address bar input stands in for the strip; no strip UI exists.
+The probe is `browser_probe_focus` in `crates/er-desktop/src/browser_native.rs`. It is compiled in debug builds on macOS only (`cfg(all(debug_assertions, target_os = "macos"))`); a release build has no such command. It calls `focus_shell` on the main webview, which asks the window to make that webview first responder, and the page's `WKWebView` is asked to resign by that call. The address bar input stands in for the strip; no strip UI exists.
 
 `browser_probe_focus` takes `tabIdx` and an optional `delayMs` (at most 10000). The delay only gives you time to click the page after the console call, because typing in the console takes keyboard focus away from the page. The focus move itself has no timer or retry. `focusProbe` below runs the command, then blurs and refocuses the address bar through the DOM.
 
@@ -226,9 +225,9 @@ bun tests/fixtures/browser/serve.ts
 ./scripts/tauri-dev.sh
 ```
 
-1. In the app, open a review and click the "Toggle browser" button in the view bar (or press Cmd+B). Stay on the first review tab (index 0).
+1. In the app, open a review and stay on the first review tab (index 0). The browser starts hidden. Click an empty part of the tab strip, away from the traffic lights (the window has no title bar, and the first click on an unfocused window only focuses it). Then click the split-pane icon in the view bar whose tooltip reads "Browser split (⌘B)", or press Cmd+B once. The browser opens beside the diff. A second Cmd+B goes to fullscreen and a third back to hidden. Clicking the icon while the browser is split hides it.
 2. Click the browser address bar, type `http://localhost:5173/hostile.html`, press Enter. The page loads in the child.
-3. Open the main shell's devtools console and paste:
+3. Open the main shell's devtools console (right-click the shell, then Inspect Element) and paste:
 
 ```javascript
 const invoke = (cmd, args) => __TAURI_INTERNALS__.invoke(cmd, args);
@@ -273,8 +272,8 @@ Result: ______
 
 (e) 20 alternations, no lost or doubled keys.
 1. Clear the page's Text field (select its text, delete it). Run `keys.length = 0`.
-2. Do this 20 times: run `await focusProbe(5000)`; within 5 seconds click the Text field and type `p`; wait for `true`; type `s`.
-3. Pass: the page's Text field is exactly 20 `p`, `keys.filter((k) => k === 's').length` is 20, and `keys.filter((k) => k === 'p').length` is 0. Any other count is **no**.
+2. Repeat this round 20 times: run `await focusProbe(5000)`; within 5 seconds click the Text field and type `p`; wait for the console to print `true`; type `s`. After each round, write a tick if it printed `true`, or a cross if it printed `false` or an error.
+3. Write the count of crosses. Pass: no crosses, the page's Text field is exactly 20 `p`, `keys.filter((k) => k === 's').length` is 20, and `keys.filter((k) => k === 'p').length` is 0. Any other count is **no**.
 Result: ______
 
 (f) A parked page: the shell field keeps focus. Uses ER-22's park mechanism with the variant that won (`HideAndResign` if none has yet). Substitute that variant in both the park and the unpark call; unpark with a different variant errors.
@@ -300,7 +299,7 @@ Questions:
 
 Result: pending. Observations: pending.
 
-The probes are `browser_probe_nav` and `browser_probe_snapshot` in `crates/er-desktop/src/browser_native.rs`. They exist in debug builds on macOS only; a release build has no such commands.
+The probes are `browser_probe_nav` and `browser_probe_snapshot` in `crates/er-desktop/src/browser_native.rs`. They are compiled in debug builds on macOS only (`cfg(all(debug_assertions, target_os = "macos"))`); a release build has no such commands.
 
 `browser_probe_nav` takes `url`, `action` (`back`, `forward` or `stop`), `close` and `tabIdx`. Its first call with `url` creates one dedicated `navigation-proof` child in the main window at `about:blank`, registers key-value observers on its `WKWebView` for `URL`, `title`, `loading`, `canGoBack`, `canGoForward` and `estimatedProgress`, then navigates to `url`. Wry's navigation and UI delegates are left alone. The child is built with Tauri's `on_page_load`, `on_navigation`, `on_new_window` (which denies every popup) and `on_document_title_changed`. `url` may be any `http` URL on `localhost` or `127.0.0.1`, on any port. Every call returns the events recorded since the previous call, plus `dropped` (must be 0), and the child's `state`: URL, title, loading, Back and Forward availability, the back and forward list lengths, and whether its `WKWebsiteDataStore` is persistent and is the default store. With `tabIdx` it only reads the `state` of that review tab's browser child.
 
@@ -428,7 +427,7 @@ Result: HideOnly ______ HideAndResign ______ Detach ______
 
 D1. Set a cookie.
 1. Close any probe child: `await nav({close: true})`.
-2. Open a review in the first tab (index 0). Click an empty part of the tab strip, away from the traffic lights (the inspector window is key after step 1, so Cmd+B would go to it, and the first click on the shell only focuses it). Then click the split-pane icon in the view bar whose tooltip reads "Browser split (⌘B)" (or press Cmd+B). Click the browser address bar, type `http://localhost:5173/set-cookie`, press Enter. Write down the UUID the page shows under the Document ID.
+2. Open a review in the first tab (index 0). Click an empty part of the tab strip, away from the traffic lights (the inspector window is key after step 1, so Cmd+B would go to it, and the first click on the shell only focuses it). The browser starts hidden. Then click the split-pane icon in the view bar whose tooltip reads "Browser split (⌘B)", or press Cmd+B once (a second press goes to fullscreen, a third back to hidden). Click the browser address bar, type `http://localhost:5173/set-cookie`, press Enter. Write down the UUID the page shows under the Document ID.
 3. In the same address bar load `http://localhost:5173/read-cookie`. Pass: it shows the same UUID. Every visit to `/set-cookie` sets a new UUID, so the tab must end on `/read-cookie` before you quit, in case the relaunch reloads the tab's last page.
 4. Run `(await nav({tabIdx: 0})).state`. Pass: `persistentStore: true` and `defaultStore: true`. Write down `storeIdentity`.
 Result: ______
@@ -440,7 +439,7 @@ D2. Relaunch.
 Result: ______
 
 D3. A second review tab.
-1. Open a second review tab, for example another worktree from the worktree picker, so it sits at index 1. Open its browser and load `http://localhost:5173/read-cookie`.
+1. In a terminal at the repository root, run `git worktree add ../er-proof-wt -b er-proof-wt`. Click an empty part of the tab strip, away from the traffic lights, then press Cmd+O. (Or open the left panel with the icon whose tooltip reads "Toggle left panel [[" at the left end of the tab strip, and click the plus icon whose tooltip reads "Add project" in its Projects header.) A folder dialog opens: choose the `er-proof-wt` folder next to the repository folder. It opens as a second tab at index 1 in the tab strip. In that tab, open its browser (the same "Browser split (⌘B)" icon) and load `http://localhost:5173/read-cookie`.
 2. Pass: the page shows the UUID from D1.
 3. Paste the console setup again (this is a new launch), then run `[(await nav({tabIdx: 0})).state, (await nav({tabIdx: 1})).state].map((s) => [s.persistentStore, s.defaultStore, s.storeIdentity])`. If it fails with "browser child not found", click tab 0, open its browser, and run the line again. Pass: `true`, `true` and the same `storeIdentity` for both.
 Result: ______
