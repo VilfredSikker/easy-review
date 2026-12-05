@@ -1406,10 +1406,8 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.10.9",
- "syntect",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
- "two-face",
 ]
 
 [[package]]
@@ -1528,9 +1526,11 @@ dependencies = [
  "ratatui",
  "serde",
  "serde_json",
+ "syntect",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
  "tui-textarea-2",
+ "two-face",
  "ureq",
 ]
 

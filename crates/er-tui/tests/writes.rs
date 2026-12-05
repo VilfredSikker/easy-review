@@ -1,15 +1,15 @@
 //! No TUI module calls a write named here (the store, the git and GitHub
 //! ports, er-github, er-engine's writers, `std::fs`): each write is a command
-//! the service runs (ADR 0073). Four are allowed, each in one file: the session
-//! save in `service/session.rs`; the downloaded archive and installed binary in
-//! `update.rs`; `first_launch::notice` in `service/shell.rs`, which imports
-//! legacy projects once per machine; and `uninstall::execute` in `main.rs`,
-//! which `er uninstall` runs with no service. Inline test modules are skipped,
-//! and the scan goes on after one. Code is matched joined into one line, so no
-//! line break, import group or receiver name hides a write, and a `use` that
-//! renames a name the needles hold is refused. One form is out of
-//! reach: a git push whose result a match arm or a closure returns, since a
-//! list's push looks the same there.
+//! the service runs (ADR 0073). Four are allowed: the session save in
+//! `service/session.rs`; the downloaded archive and installed binary in
+//! `update.rs` and `release_install.rs`; `first_launch::notice` in
+//! `service/shell.rs`, which imports legacy projects once per machine; and
+//! `uninstall::execute` in `main.rs`, which `er uninstall` runs with no
+//! service. Inline test modules are skipped, and the scan goes on after one.
+//! Code is matched joined into one line, so no line break, import group or
+//! receiver name hides a write, and a `use` that renames a name the needles
+//! hold is refused. One form is out of reach: a git push whose result a match
+//! arm or a closure returns, since a list's push looks the same there.
 
 use std::path::{Path, PathBuf};
 
@@ -200,8 +200,10 @@ const ENGINE: [&str; 109] = [
     "prepare_diagram_kit",
 ];
 
-/// The installer's writes, which only `update.rs` makes.
+/// The installer's writes, which only the `INSTALLER` files make.
 const INSTALL: [&str; 2] = ["save_cached_release", "replace_executable"];
+
+const INSTALLER: [&str; 2] = ["update.rs", "release_install.rs"];
 
 const FILES: [&str; 13] = [
     "fs::write",
@@ -434,7 +436,9 @@ fn no_tui_module_writes_for_itself() {
         for needle in needles {
             let allowed = match *needle {
                 "save_view_file(" => name == "service/session.rs",
-                _ if FILES.contains(needle) || INSTALL.contains(needle) => name == "update.rs",
+                _ if FILES.contains(needle) || INSTALL.contains(needle) => {
+                    INSTALLER.contains(&name.as_str())
+                }
                 // The legacy projects import runs once per machine, at start.
                 "first_launch::notice" => name == "service/shell.rs",
                 // `er uninstall` removes er's own files, with no service running.
@@ -451,7 +455,10 @@ fn no_tui_module_writes_for_itself() {
             });
             assert!(!called, "{name} calls {call}");
         }
-        assert!(name == "update.rs" || !uses_fs(code), "{name} imports fs");
+        assert!(
+            INSTALLER.contains(&name.as_str()) || !uses_fs(code),
+            "{name} imports fs"
+        );
         let all: Vec<&str> = (STORE.iter().chain(&GIT).chain(&GITHUB))
             .chain(&ENGINE)
             .chain(&FILES)

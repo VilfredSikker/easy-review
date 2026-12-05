@@ -70,7 +70,6 @@ crates/er-engine/src/copy_text.rs
 crates/er-engine/src/dev_log.rs
 crates/er-engine/src/diff_fetch.rs
 crates/er-engine/src/diff_load.rs
-crates/er-engine/src/dir_browse.rs
 crates/er-engine/src/env_path.rs
 crates/er-engine/src/env_var.rs
 crates/er-engine/src/file_rows.rs
@@ -81,8 +80,6 @@ crates/er-engine/src/git/mod.rs
 crates/er-engine/src/github.rs
 crates/er-engine/src/github_post.rs
 crates/er-engine/src/github_post_session.rs
-crates/er-engine/src/help.rs
-crates/er-engine/src/highlight.rs
 crates/er-engine/src/history.rs
 crates/er-engine/src/job_commit.rs
 crates/er-engine/src/job_merge.rs
@@ -99,7 +96,6 @@ crates/er-engine/src/pr_open_entry.rs
 crates/er-engine/src/preview_key.rs
 crates/er-engine/src/preview_read.rs
 crates/er-engine/src/projects_pins.rs
-crates/er-engine/src/release_install.rs
 crates/er-engine/src/release_update.rs
 crates/er-engine/src/remote_pr_open_cache.rs
 crates/er-engine/src/review_export.rs

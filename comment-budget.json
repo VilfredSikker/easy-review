@@ -889,16 +889,6 @@
       "count": 30
     }
   },
-  "crates/er-engine/src/help.rs": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "crates/er-engine/src/highlight.rs": {
-    "comment": {
-      "count": 41
-    }
-  },
   "crates/er-engine/src/history.rs": {
     "comment": {
       "count": 35
@@ -972,11 +962,6 @@
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
       "count": 64
-    }
-  },
-  "crates/er-engine/src/release_install.rs": {
-    "comment": {
-      "count": 9
     }
   },
   "crates/er-engine/src/release_update.rs": {
@@ -2106,7 +2091,7 @@
   },
   "crates/er-tui/src/ui/highlight.rs": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "crates/er-tui/src/ui/mod.rs": {

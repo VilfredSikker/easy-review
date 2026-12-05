@@ -7,7 +7,6 @@ use syntect::parsing::{SyntaxDefinition, SyntaxSet};
 #[derive(Debug, Clone)]
 pub struct HighlightSpan {
     pub text: String,
-    /// Foreground color as "#RRGGBB", or empty string for default color.
     pub color: String,
 }
 
@@ -28,21 +27,11 @@ fn cache_key(line: &str, filename: &str, theme_name: &str) -> u64 {
 const MAX_CACHE_SIZE: usize = 10_000;
 const EVICT_COUNT: usize = MAX_CACHE_SIZE / 4;
 
-/// Engine-side syntax highlighter. Outputs color-annotated spans without any
-/// dependency on a specific rendering library.
 pub struct Highlighter {
     syntax_set: SyntaxSet,
     theme_set: ThemeSet,
     cache: HashMap<u64, CachedLine>,
     gen: u64,
-    /// First-line sniff result per filename, as a resolved syntax name.
-    ///
-    /// `find_syntax_for_file` opens the file and reads its first line whenever
-    /// the filename and extension lookups miss, and caches nothing of its own —
-    /// `first_line_cache` inside syntect memoises the regex matching, not the
-    /// read. So an unrecognised file did one disk read per highlighted line.
-    /// The name is stored rather than the `&SyntaxReference` because that
-    /// borrows from `syntax_set` and would make this struct self-referential.
     file_sniff: HashMap<String, Option<String>>,
 }
 
@@ -52,9 +41,6 @@ impl Highlighter {
         let extra: ThemeSet = (&two_face::theme::extra()).into();
         theme_set.themes.extend(extra.themes);
 
-        // Extend two_face's set with Svelte (and any future custom syntaxes).
-        // into_builder() decompiles the frozen SyntaxSet back into a builder so
-        // we can add definitions before re-compiling with build().
         let mut builder = two_face::syntax::extra_newlines().into_builder();
         const SVELTE_SYNTAX: &str = include_str!("syntaxes/Svelte.sublime-syntax");
         if let Ok(def) = SyntaxDefinition::load_from_str(SVELTE_SYNTAX, true, None) {
@@ -93,25 +79,11 @@ impl Highlighter {
                 .collect();
         }
 
-        // Svelte/Vue/Astro: syntect's `extends` doesn't resolve the embedded
-        // TypeScript scopes from the bundled HTML syntax, so keywords inside
-        // <script> blocks render as default text. Pragmatic fallback:
-        // highlight the whole file as TypeScript — sacrifices template markup
-        // coloring for proper script highlighting, which is what code reviewers
-        // actually look at.
         let ext_lower = filename.rsplit('.').next().map(|s| s.to_ascii_lowercase());
-        // Force TypeScript for:
-        // - All .ts/.tsx/.cts/.mts files (Path::extension() returns just the
-        //   last segment, so foo.unit.ts → "ts", but be explicit here in case
-        //   the syntect default detection ever skips compound-extension files).
-        // - .svelte/.vue/.astro — syntect's `extends` doesn't resolve embedded
-        //   TS scopes from two_face's HTML syntax, so use TS for the whole file.
         let force_ts = matches!(
             ext_lower.as_deref(),
             Some("ts" | "tsx" | "cts" | "mts" | "svelte" | "vue" | "astro")
         );
-        // The two lookups `find_syntax_for_file` does before it reaches for the
-        // disk. Kept as hash lookups so the common case never touches the file.
         let path = std::path::Path::new(filename);
         let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         let raw_ext = path.extension().and_then(|x| x.to_str()).unwrap_or("");
@@ -136,10 +108,6 @@ impl Highlighter {
         .or(by_name)
         .or(by_ext);
 
-        // Only reached for a file none of the lookups know — the case that used
-        // to read the file once per highlighted line. Memoised per filename,
-        // and the empty result is memoised too so a file that sniffs to nothing
-        // is not re-read either.
         if syntax.is_none() {
             syntax = match self.file_sniff.get(filename) {
                 Some(name) => name
@@ -159,11 +127,6 @@ impl Highlighter {
             };
         }
 
-        // Kept below the sniff deliberately: `find_syntax_by_extension` is
-        // case-insensitive, so `by_name`/`by_ext` already answer everything
-        // `ext_lower` can except for a dotfile whose name-without-dot happens to
-        // be a registered extension. Reordering it changes no filenames we can
-        // construct, so it stays where it is rather than moving on principle.
         let syntax = syntax
             .or_else(|| {
                 ext_lower
@@ -315,10 +278,6 @@ mod tests {
         );
         assert_eq!(h.file_sniff.len(), 1, "one filename memoised");
 
-        // Take the file away. A second line cannot re-read it, so anything but
-        // the memoised syntax means the sniff ran again and fell through to
-        // plain text. Different line, same filename: the content cache misses,
-        // the filename memo is what carries the result.
         std::fs::remove_file(&path).unwrap();
         let second = h.highlight_line("class Bar:", &name, "OneHalfDark");
         assert!(

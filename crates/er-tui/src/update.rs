@@ -1,8 +1,8 @@
 //! Release check for the status-bar hint, and the `er update` self-install.
 //! The decisions live in `er_engine::release_update`; this module only fetches.
 
+use crate::release_install;
 use anyhow::{anyhow, bail, Context, Result};
-use er_service::front_end::release_install;
 use er_service::front_end::release_update::{self, LatestRelease};
 use std::io::Read;
 use std::time::Duration;

@@ -12,10 +12,9 @@ description = "Workspace actor and use cases for easy-review"
 # agent the task tests run, and the agent runtime's refusal of real provider
 # CLIs.
 test-support = ["er-agent/test-support"]
-# The front ends' own effects (`front_end::watch`, `front_end::highlight`).
-# Off by default, so the service's own graph stays headless.
+# The front ends' own effect (`front_end::watch`). Off by default, so the
+# service's own graph stays headless.
 watch = ["er-engine/watch"]
-highlight = ["er-engine/highlight"]
 
 [dependencies]
 # P40's actor reads these types; declared here so P40 is manifest-free.
