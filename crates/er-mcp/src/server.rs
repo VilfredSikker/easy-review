@@ -357,7 +357,7 @@ async fn enrich_production_lines(
             (
                 number,
                 tokio::task::spawn_blocking(move || {
-                    gh_pr_prod_diff_stats(&*ports.git, &*ports.github, &owner, &repo, number)
+                    gh_pr_prod_diff_stats(&ports, &owner, &repo, number)
                 }),
             )
         })
@@ -463,15 +463,7 @@ async fn prepare_kit_json(
 
     let ports = ports.clone();
     let kit = tokio::task::spawn_blocking(move || {
-        prepare_review_kit(
-            &*ports.git,
-            &*ports.github,
-            &owner,
-            &name,
-            number,
-            &kinds_vec,
-            &[],
-        )
+        prepare_review_kit(&ports, &owner, &name, number, &kinds_vec, &[])
     })
     .await
     .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -751,7 +743,7 @@ impl ErMcp {
                 let name_c = name.clone();
                 let ports = self.ports.clone();
                 let stats = tokio::task::spawn_blocking(move || {
-                    gh_pr_prod_diff_stats(&*ports.git, &*ports.github, &owner_c, &name_c, number)
+                    gh_pr_prod_diff_stats(&ports, &owner_c, &name_c, number)
                 })
                 .await
                 .ok()
@@ -789,7 +781,7 @@ impl ErMcp {
             let owner = owner.clone();
             let name = name.clone();
             let ports = self.ports.clone();
-            move || gh_pr_prod_diff_stats(&*ports.git, &*ports.github, &owner, &name, number)
+            move || gh_pr_prod_diff_stats(&ports, &owner, &name, number)
         })
         .await
         .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -872,8 +864,7 @@ impl ErMcp {
                 let ports = self.ports.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     upload_pr_artifacts(
-                        &*ports.git,
-                        &*ports.github,
+                        &ports,
                         UploadArtifactsRequest {
                             owner,
                             repo: name,
@@ -924,8 +915,7 @@ impl ErMcp {
         let ports = self.ports.clone();
         let result = tokio::task::spawn_blocking(move || {
             upload_pr_artifacts(
-                &*ports.git,
-                &*ports.github,
+                &ports,
                 UploadArtifactsRequest {
                     owner,
                     repo: name,
