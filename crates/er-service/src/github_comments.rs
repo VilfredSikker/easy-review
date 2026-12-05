@@ -232,8 +232,6 @@ pub(crate) fn set_github_thread_resolved(
     crate::annotations::set_github_row_resolved(ctx, id, resolved)
 }
 
-/// Resolves a thread, on GitHub first when its root is a posted comment. A
-/// question, a note or a comment never posted resolves locally.
 pub(crate) fn resolve_thread(deps: &WorkspaceDeps, ctx: &TabContext, id: &str) -> Written<String> {
     let posted = comments_payload(ctx).is_some_and(|comments| {
         comments.github.is_some()

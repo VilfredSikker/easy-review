@@ -237,8 +237,6 @@ pub enum Command {
         body: String,
         client_id: Option<String>,
     },
-    /// Resolve or unresolve the GitHub review thread holding a posted
-    /// comment, then mark its local row. A refusal keeps the row as it was.
     SetGithubThreadResolved {
         context: TabContext,
         id: String,
