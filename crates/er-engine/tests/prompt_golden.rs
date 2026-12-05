@@ -400,10 +400,7 @@ fn every_prompt_matches_its_golden() {
             .lines()
             .zip(expected.lines())
             .position(|(a, e)| a != e)
-            .map_or_else(
-                || actual.lines().count().min(expected.lines().count()),
-                |i| i,
-            );
+            .unwrap_or_else(|| actual.lines().count().min(expected.lines().count()));
         panic!(
             "prompts differ from {GOLDEN} at line {}\nactual:   {:?}\nexpected: {:?}",
             line + 1,
