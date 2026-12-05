@@ -1436,12 +1436,14 @@ pub fn build_validate_prompt_prepared_diff(
     _scope: &str,
     output_dir: &str,
     diff_hash: &str,
+    review: Option<&er_core::review::ErReview>,
+    validation: Option<&er_core::validation::ValidationReview>,
 ) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
         .replace('}', "}}");
     let safe_hash = diff_hash.replace('{', "{{").replace('}', "}}");
-    let (finding_index, review_created_at) = validation_finding_index(output_dir);
+    let (finding_index, review_created_at) = validation_finding_index(review, validation);
     let safe_created_at = review_created_at.replace('{', "{{").replace('}', "}}");
 
     format!(
@@ -1479,20 +1481,14 @@ Target: complete in under 5 minutes. Each evidence read should map to a specific
 
 /// The validate table: every active row's pre-validation key with its current
 /// file/line/title, plus the merged review's `created_at`.
-fn validation_finding_index(output_dir: &str) -> (String, String) {
-    let Some(base) = crate::store_registry::read_found::<crate::ai::ErReview>(output_dir, ())
-    else {
+fn validation_finding_index(
+    review: Option<&er_core::review::ErReview>,
+    validation: Option<&er_core::validation::ValidationReview>,
+) -> (String, String) {
+    let Some(review) = review else {
         return (String::new(), String::new());
     };
-    let mut merged = Some(base);
-    if let Some(overlay) =
-        crate::store_registry::read_found::<crate::ai::ScopedReview>(output_dir, ())
-    {
-        crate::ai::apply_scoped_review(&mut merged, &overlay);
-    }
-    let Some(mut review) = merged else {
-        return (String::new(), String::new());
-    };
+    let mut review = review.clone();
     let keys: Vec<(String, usize, String)> = review
         .files
         .iter()
@@ -1505,18 +1501,16 @@ fn validation_finding_index(output_dir: &str) -> (String, String) {
                     (
                         path.clone(),
                         index,
-                        crate::ai::identity::finding_key(path, finding.line_start, &finding.title),
+                        er_core::identity::finding_key(path, finding.line_start, &finding.title),
                     )
                 })
         })
         .collect();
-    if let Some(validation) =
-        crate::store_registry::read_found::<crate::ai::ValidationReview>(output_dir, ())
-    {
+    if let Some(validation) = validation {
         if validation.review_created_at == review.created_at
             && validation.diff_hash == review.diff_hash
         {
-            crate::ai::apply_validation(&mut review, &validation);
+            er_core::validation::apply_validation(&mut review, validation);
         }
     }
 
@@ -2413,170 +2407,129 @@ mod tests {
         assert!(prompt.contains(r#""base_branch": "<base branch if known>""#));
     }
 
+    fn validate_review(value: serde_json::Value) -> er_core::review::ErReview {
+        serde_json::from_value(value).unwrap()
+    }
+
     #[test]
     fn prepared_validate_prompt_no_git_or_gh() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH);
-            assert!(prompt.contains("validation.json"));
-            assert!(prompt.contains("`'/tmp/out'/diff-annotated`"));
-            assert!(prompt.contains("do **not** run `sha256sum`"));
-            assert!(!prompt.contains("git diff"));
-            assert!(!prompt.contains("gh pr"));
-        });
+        let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, None, None);
+        assert!(prompt.contains("validation.json"));
+        assert!(prompt.contains("`'/tmp/out'/diff-annotated`"));
+        assert!(prompt.contains("do **not** run `sha256sum`"));
+        assert!(!prompt.contains("git diff"));
+        assert!(!prompt.contains("gh pr"));
     }
 
     #[test]
     fn prepared_validate_prompt_writes_validation_json_not_review_json() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH);
-            assert!(prompt.contains("`'/tmp/out'/validation.json`"));
-            assert!(prompt.contains("do **not** write `review.json`"));
-            assert!(prompt.contains("\"key\":\"<from the table>\""));
-            assert!(prompt.contains("\"file\":\"<from the table>\""));
-            assert!(
-                prompt.contains("write the union"),
-                "a second pass accumulates"
-            );
-            assert!(prompt.contains("Carry forward every outcome whose key is still in the review"));
-        });
+        let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, None, None);
+        assert!(prompt.contains("`'/tmp/out'/validation.json`"));
+        assert!(prompt.contains("do **not** write `review.json`"));
+        assert!(prompt.contains("\"key\":\"<from the table>\""));
+        assert!(prompt.contains("\"file\":\"<from the table>\""));
+        assert!(
+            prompt.contains("write the union"),
+            "a second pass accumulates"
+        );
+        assert!(prompt.contains("Carry forward every outcome whose key is still in the review"));
     }
 
-    /// The table is computed from review.json plus a fresh scoped overlay, so
-    /// the agent validates the rows the projection shows, keyed before any
-    /// validation pass moves them.
     #[test]
-    fn prepared_validate_prompt_lists_scoped_findings() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let path = dir.path();
-            crate::test_support::write_sidecar_json::<crate::ai::ErReview>(
-                path,
-                serde_json::json!({
-                    "version": 1, "diff_hash": HASH, "created_at": "t0",
-                    "files": {
-                        "src/a.rs": { "risk": "medium", "findings": [
-                            { "id": "a1", "severity": "medium", "title": "Old A", "line_start": 1 }
-                        ] },
-                        "src/b.rs": { "risk": "medium", "findings": [
-                            { "id": "b1", "severity": "medium", "title": "Already dropped",
-                              "line_start": 2, "confidence": "dropped" }
-                        ] }
-                    }
-                }),
-            );
-            crate::test_support::write_sidecar_json::<crate::ai::ScopedReview>(
-                path,
-                serde_json::json!({
-                    "version": 1, "diff_hash": HASH, "created_at": "t1",
-                    "files": { "src/a.rs": { "risk": "medium", "findings": [
-                        { "id": "n1", "severity": "medium", "title": "New A", "line_start": 5 }
-                    ] } },
-                    "scope_paths": ["src/a.rs"],
-                    "base_diff_hash": HASH,
-                    "base_created_at": "t0",
-                    "host_stamped": true
-                }),
-            );
-            let old_key = crate::ai::identity::finding_key("src/a.rs", Some(1), "Old A");
-            let new_key = crate::ai::identity::finding_key("src/a.rs", Some(5), "New A");
-            // An earlier pass moved the row; the next table keeps the key from
-            // before any validation and shows the row's post-validation anchor.
-            crate::test_support::write_sidecar_json::<crate::ai::ValidationReview>(
-                path,
-                serde_json::json!({
-                    "version": 1, "diff_hash": HASH, "review_created_at": "t0",
-                    "created_at": "t1",
-                    "outcomes": [{ "key": new_key, "file": "src/a.rs", "result": "persists" }]
-                }),
-            );
+    fn prepared_validate_prompt_keys_rows_before_validation() {
+        let review = validate_review(serde_json::json!({
+            "version": 1, "diff_hash": HASH, "created_at": "t0",
+            "files": {
+                "src/a.rs": { "risk": "medium", "findings": [
+                    { "id": "n1", "severity": "medium", "title": "New A", "line_start": 5 }
+                ] },
+                "src/b.rs": { "risk": "medium", "findings": [
+                    { "id": "b1", "severity": "medium", "title": "Already dropped",
+                      "line_start": 2, "confidence": "dropped" }
+                ] }
+            }
+        }));
+        let new_key = er_core::identity::finding_key("src/a.rs", Some(5), "New A");
+        let validation: er_core::validation::ValidationReview =
+            serde_json::from_value(serde_json::json!({
+                "version": 1, "diff_hash": HASH, "review_created_at": "t0",
+                "created_at": "t1",
+                "outcomes": [{ "key": new_key, "file": "src/a.rs", "result": "shifted",
+                               "patch": { "line_start": 8 } }]
+            }))
+            .unwrap();
 
-            let prompt =
-                build_validate_prompt_prepared_diff("branch", path.to_str().unwrap(), HASH);
+        let prompt = build_validate_prompt_prepared_diff(
+            "branch",
+            "/tmp/out",
+            HASH,
+            Some(&review),
+            Some(&validation),
+        );
 
-            assert!(prompt.contains(&new_key), "{prompt}");
-            assert!(prompt.contains("New A"), "the scoped row is listed");
-            assert!(!prompt.contains(&old_key), "the replaced row is gone");
-            let dropped_key =
-                crate::ai::identity::finding_key("src/b.rs", Some(2), "Already dropped");
-            assert!(
-                !prompt.contains(&dropped_key) && !prompt.contains("Already dropped"),
-                "inactive rows are not validated"
-            );
-            assert!(prompt.contains("t0"), "the review generation is named");
-        });
+        assert!(
+            prompt.contains(&format!("| {new_key} | src/a.rs | 8 | New A |")),
+            "{prompt}"
+        );
+        let dropped_key = er_core::identity::finding_key("src/b.rs", Some(2), "Already dropped");
+        assert!(
+            !prompt.contains(&dropped_key) && !prompt.contains("Already dropped"),
+            "inactive rows are not validated"
+        );
+        assert!(prompt.contains("t0"), "the review generation is named");
     }
 
     #[test]
     fn prepared_validate_prompt_lists_finding_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            crate::test_support::write_sidecar_json::<crate::ai::ErReview>(
-                dir.path(),
-                serde_json::json!({
-                    "version": 1, "diff_hash": HASH, "created_at": "t0",
-                    "files": { "src/a.rs": { "risk": "medium", "findings": [
-                        { "id": "a1", "severity": "medium", "title": "Bug", "line_start": 3 }
-                    ] } }
-                }),
-            );
-            let prompt =
-                build_validate_prompt_prepared_diff("branch", dir.path().to_str().unwrap(), HASH);
-            let key = crate::ai::identity::finding_key("src/a.rs", Some(3), "Bug");
-            assert!(prompt.contains(&key), "{prompt}");
-            assert!(prompt.contains("| key | file | line | title |"));
-            assert!(prompt.contains("t0"));
-        });
+        let review = validate_review(serde_json::json!({
+            "version": 1, "diff_hash": HASH, "created_at": "t0",
+            "files": { "src/a.rs": { "risk": "medium", "findings": [
+                { "id": "a1", "severity": "medium", "title": "Bug", "line_start": 3 }
+            ] } }
+        }));
+        let prompt =
+            build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, Some(&review), None);
+        let key = er_core::identity::finding_key("src/a.rs", Some(3), "Bug");
+        assert!(prompt.contains(&key), "{prompt}");
+        assert!(prompt.contains("| key | file | line | title |"));
+        assert!(prompt.contains("t0"));
     }
 
     #[test]
     fn prepared_validate_prompt_lists_unresolved_findings() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            crate::test_support::write_sidecar_json::<crate::ai::ErReview>(
-                dir.path(),
-                serde_json::json!({
-                    "version": 1, "diff_hash": HASH, "created_at": "t0",
-                    "files": { "src/a.rs": { "risk": "medium", "findings": [
-                        { "id": "a1", "severity": "medium", "title": "Active", "line_start": 1 },
-                        { "id": "a2", "severity": "medium", "title": "Dropped",
-                          "line_start": 2, "confidence": "dropped" },
-                        { "id": "a3", "severity": "medium", "title": "Resolved",
-                          "line_start": 3, "resolved": true }
-                    ] } }
-                }),
-            );
-            let prompt =
-                build_validate_prompt_prepared_diff("branch", dir.path().to_str().unwrap(), HASH);
-            assert!(prompt.contains("Active"));
-            assert!(!prompt.contains("Dropped"), "{prompt}");
-            assert!(!prompt.contains("Resolved"), "{prompt}");
-        });
+        let review = validate_review(serde_json::json!({
+            "version": 1, "diff_hash": HASH, "created_at": "t0",
+            "files": { "src/a.rs": { "risk": "medium", "findings": [
+                { "id": "a1", "severity": "medium", "title": "Active", "line_start": 1 },
+                { "id": "a2", "severity": "medium", "title": "Dropped",
+                  "line_start": 2, "confidence": "dropped" },
+                { "id": "a3", "severity": "medium", "title": "Resolved",
+                  "line_start": 3, "resolved": true }
+            ] } }
+        }));
+        let prompt =
+            build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, Some(&review), None);
+        assert!(prompt.contains("Active"));
+        assert!(!prompt.contains("Dropped"), "{prompt}");
+        assert!(!prompt.contains("Resolved"), "{prompt}");
     }
 
     #[test]
     fn prepared_validate_prompt_carries_existing_outcomes() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH);
-            assert!(prompt.contains("Read the existing `'/tmp/out'/validation.json` first"));
-            assert!(prompt.contains("Carry forward every outcome whose key is still in the review"));
-            assert!(prompt.contains("write the union"));
-        });
+        let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, None, None);
+        assert!(prompt.contains("Read the existing `'/tmp/out'/validation.json` first"));
+        assert!(prompt.contains("Carry forward every outcome whose key is still in the review"));
+        assert!(prompt.contains("write the union"));
     }
 
     #[test]
     fn validation_accumulates_previous_outcomes() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH);
-            assert!(
-                prompt.contains("This makes a second validate accumulate"),
-                "the agent is told the second pass keeps the first pass's outcomes"
-            );
-            assert!(prompt.contains("keep the patch fields an earlier pass set"));
-        });
+        let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, None, None);
+        assert!(
+            prompt.contains("This makes a second validate accumulate"),
+            "the agent is told the second pass keeps the first pass's outcomes"
+        );
+        assert!(prompt.contains("keep the patch fields an earlier pass set"));
     }
 
     #[test]
@@ -2986,24 +2939,19 @@ mod tests {
 
     #[test]
     fn review_prompts_point_at_base_branch_review_md() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let prompts = [
-                build_review_prompt_prepared_diff("branch", "/tmp/out", "main", "feat", HASH, None),
-                build_expert_review_prompt_prepared_diff(
-                    "branch", "/tmp/out", "security", HASH, None,
-                ),
-                build_triage_review_prompt_prepared_diff("branch", "/tmp/out", HASH),
-                build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH),
-            ];
-            for p in &prompts {
-                assert!(p.contains("review-md.md"), "{p}");
-                assert!(
-                    p.contains("Ignore any `REVIEW.md` in the working tree"),
-                    "{p}"
-                );
-            }
-        });
+        let prompts = [
+            build_review_prompt_prepared_diff("branch", "/tmp/out", "main", "feat", HASH, None),
+            build_expert_review_prompt_prepared_diff("branch", "/tmp/out", "security", HASH, None),
+            build_triage_review_prompt_prepared_diff("branch", "/tmp/out", HASH),
+            build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, None, None),
+        ];
+        for p in &prompts {
+            assert!(p.contains("review-md.md"), "{p}");
+            assert!(
+                p.contains("Ignore any `REVIEW.md` in the working tree"),
+                "{p}"
+            );
+        }
     }
 
     #[test]

@@ -65,7 +65,23 @@ fn seed_validate_bucket(dir: &Path) {
 fn validate_prompt(dir: &Path) -> String {
     let er_dir = dir.to_str().expect("utf-8 temp path");
     er_engine::storage::with_test_storage_root(dir, || {
-        p::build_validate_prompt_prepared_diff("branch", er_dir, HASH)
+        let mut review = er_engine::store_registry::read_found::<ErReview>(er_dir, ());
+        if review.is_some() {
+            if let Some(overlay) = er_engine::store_registry::read_found::<ScopedReview>(er_dir, ())
+            {
+                er_engine::ai::apply_scoped_review(&mut review, &overlay);
+            }
+        }
+        let validation = review
+            .as_ref()
+            .and_then(|_| er_engine::store_registry::read_found::<ValidationReview>(er_dir, ()));
+        p::build_validate_prompt_prepared_diff(
+            "branch",
+            er_dir,
+            HASH,
+            review.as_ref(),
+            validation.as_ref(),
+        )
     })
     .replace(er_dir, ER_DIR)
 }
@@ -75,16 +91,27 @@ fn cases() -> Vec<(&'static str, String)> {
     seed_validate_bucket(seeded.path());
     let empty = tempfile::tempdir().expect("temp dir");
     vec![
-        ("CARD_AI_READ_BUDGET_LINE", p::CARD_AI_READ_BUDGET_LINE.to_string()),
+        (
+            "CARD_AI_READ_BUDGET_LINE",
+            p::CARD_AI_READ_BUDGET_LINE.to_string(),
+        ),
         ("IMPORTANCE_TASK_KIND", p::IMPORTANCE_TASK_KIND.to_string()),
-        ("sanitize_for_shell", p::sanitize_for_shell("it's a $dir/x y")),
+        (
+            "sanitize_for_shell",
+            p::sanitize_for_shell("it's a $dir/x y"),
+        ),
         (
             "review_rules_preamble/prepared",
             p::review_rules_preamble("/tmp/out", true, FindingCaps::general(), None),
         ),
         (
             "review_rules_preamble/git",
-            p::review_rules_preamble("/tmp/out", false, FindingCaps::expert(), Some("git diff main")),
+            p::review_rules_preamble(
+                "/tmp/out",
+                false,
+                FindingCaps::expert(),
+                Some("git diff main"),
+            ),
         ),
         (
             "review_rules_preamble/professor_caps",
@@ -109,8 +136,14 @@ fn cases() -> Vec<(&'static str, String)> {
                 Some("/tmp/out/scoped/general.json"),
             ),
         ),
-        ("reviewed_ref_section", p::reviewed_ref_section("abc123", Some(42))),
-        ("reviewed_ref_section/no_pr", p::reviewed_ref_section("abc123", None)),
+        (
+            "reviewed_ref_section",
+            p::reviewed_ref_section("abc123", Some(42)),
+        ),
+        (
+            "reviewed_ref_section/no_pr",
+            p::reviewed_ref_section("abc123", None),
+        ),
         (
             "with_reviewed_ref_note",
             p::with_reviewed_ref_note("prompt".to_string(), Some("note")),
@@ -254,8 +287,14 @@ fn cases() -> Vec<(&'static str, String)> {
             "build_questions_prompt_local_managed",
             p::build_questions_prompt_local_managed("main", "branch", "/tmp/out"),
         ),
-        ("build_validate_prompt_prepared_diff/seeded", validate_prompt(seeded.path())),
-        ("build_validate_prompt_prepared_diff/empty", validate_prompt(empty.path())),
+        (
+            "build_validate_prompt_prepared_diff/seeded",
+            validate_prompt(seeded.path()),
+        ),
+        (
+            "build_validate_prompt_prepared_diff/empty",
+            validate_prompt(empty.path()),
+        ),
         (
             "build_validate_github_comments_prompt_prepared_diff",
             p::build_validate_github_comments_prompt_prepared_diff("/tmp/out", HASH),
@@ -299,11 +338,21 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "build_arena_round1_prompt_agent/security",
-            p::build_arena_round1_prompt_agent("/tmp/diff.patch", "reviewer-b", Some("security"), None),
+            p::build_arena_round1_prompt_agent(
+                "/tmp/diff.patch",
+                "reviewer-b",
+                Some("security"),
+                None,
+            ),
         ),
         (
             "build_arena_round1_prompt_agent/professor",
-            p::build_arena_round1_prompt_agent("/tmp/diff.patch", "reviewer-c", Some("professor"), None),
+            p::build_arena_round1_prompt_agent(
+                "/tmp/diff.patch",
+                "reviewer-c",
+                Some("professor"),
+                None,
+            ),
         ),
         (
             "build_arena_round1_prompt_agent/none",
@@ -351,7 +400,10 @@ fn every_prompt_matches_its_golden() {
             .lines()
             .zip(expected.lines())
             .position(|(a, e)| a != e)
-            .map_or_else(|| actual.lines().count().min(expected.lines().count()), |i| i);
+            .map_or_else(
+                || actual.lines().count().min(expected.lines().count()),
+                |i| i,
+            );
         panic!(
             "prompts differ from {GOLDEN} at line {}\nactual:   {:?}\nexpected: {:?}",
             line + 1,
