@@ -87,7 +87,7 @@ acts, panel resizing, @-mentioning tabs.
   select visual elements in the preview and send feedback to Claude; Claude reads
   console logs.
 - https://claude.com/docs/third-party/claude-desktop/browser: site approval and
-  redaction of password, one-time-code, card and ID fields from screenshots and
+  redaction of password, one-time-code, card and ID fields (the page does not say which kinds of ID) from screenshots and
   page reads.
 - https://support.claude.com/en/articles/16607400-use-the-built-in-browser-in-claude-cowork:
   the Cowork browser opens in a side panel next to the task; links in the

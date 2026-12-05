@@ -35,7 +35,7 @@ they put over the page:
 | What sits over the page | Runtime outline and markers, plus the editor surface | Runtime outline and markers only | Runtime outline and markers, plus the editor surface |
 | ER-24 (editor surface proof) | Needed | Shrinks to one focus check | Needed |
 | ER-22 (parking proof) | Needed for modals, tab switch, pane hide | Needed for modals, tab switch, pane hide | Needed only for tab switch and window hide |
-| ER-31 (host editor) | As specced | Smaller; one acceptance line changes | As specced, plus drafts move to the backend |
+| ER-31 (host editor) | As specced | Smaller; one acceptance line changes | As specced; drafts already sit in the Rust store (`browser_drafts.rs`), so the extra cost is sending draft events to two windows |
 | Matches | ChatGPT's in-app browser (editor in a popup window over the page) | Claude's desktop Browser pane (select an element, feedback goes to the chat) | Atlas (the browser is the window) |
 | Diff and page side by side on one screen | Yes | Yes | Only if the reviewer tiles windows |
 
@@ -113,7 +113,7 @@ the next worker should follow this list where the two disagree.
    (`review-browser-{n}`). Closing that gap, and adding the generation, is what
    is left of ER-26. Labels become `review-browser-<TabKey>`, which is unique
    for the process. The registry ER-28 needs maps a label back to its `TabKey`
-   and current generation, and allocates no second ID. One catch:
+   and current generation, and allocates no second tab identifier. One catch:
    `crates/er-desktop/capabilities/browser-remote.json` lists the labels one by
    one from `review-browser-0`. `TabKey` values only grow during a session, so
    that list has to become a pattern, or Windows and Linux pages (which keep

@@ -36,8 +36,10 @@ the window and the assistant sits in it.
 - **Against.** Parking does not go away. The browser window still holds one
   native page per review tab and has to hide all but one, and modals opened
   inside the browser window (a confirm on Discard, say) still overlap the page.
-- **Against.** Drafts have to move into the backend, since the editor and the
-  list now live in different windows.
+- **Against.** The editor and the list now live in different windows, so draft
+  events have to reach both. ER-31 already keeps drafts in a Rust store
+  (`crates/er-desktop/src/browser_drafts.rs`), so nothing moves; the cost is
+  sending those events to two windows.
 
 ## How it changes ER-22 to ER-31
 
@@ -52,7 +54,7 @@ the window and the assistant sits in it.
 | ER-28 message envelope | Grows: subscribers live in two windows; routing has to target the right one. |
 | ER-29 presentation and leases | Smaller for modals, larger for windows: close, minimise, move between displays, and restoring placement. |
 | ER-30 page runtime | As specced. |
-| ER-31 host editor and drafts | Grows: drafts are held in the backend and pushed to both windows. |
+| ER-31 host editor and drafts | Grows slightly: drafts already live in the Rust store (`browser_drafts.rs`); the extra cost is sending draft events to two windows. |
 
 Pick C only if ER-22 answers "no". Then re-plan ER-26 to ER-31 against it
 before ER-26 starts, since three of those tasks grow.

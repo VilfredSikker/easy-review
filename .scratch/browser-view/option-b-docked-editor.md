@@ -56,12 +56,12 @@ selection attaches is not documented).
 - **For.** Drafts survive modals, tab switches and pane hide with no native
   work: the strip is ordinary Svelte state bound to the host draft.
 - **For.** It suits er's dense layout. In split layout a full-width strip
-  under a narrow page is easier to type in than a 270 px card over it.
+  under a narrow page is easier to type in than a floating card over it.
 - **Against.** Eye travel. The reviewer reads the marker on the page and types
   below it. The "new" marker shown in both places ties them together.
 - **Against.** Resizing the page when the strip opens changes the page's
   viewport height, which can reflow responsive layouts and move the target.
-  The runtime already reports geometry after layout (`AnchorUpdate`), and the
+  On request (`__er_reanchor`) the page runtime reports fresh boxes (`__er_reanchor_result`), which the host writes through `update_ui_annotation_anchors` as `AnchorUpdate` records. The
   capture handshake in ER-33 waits for the page to settle, so this costs a
   re-measure; a moved target does not produce a wrong image. If reflow turns out to be a problem,
   the strip can overlay the shell area below a fixed-height page instead.

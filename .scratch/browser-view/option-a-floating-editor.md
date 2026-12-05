@@ -42,7 +42,7 @@ ChatGPT's in-app browser.
   the four: a "no" stops ER-25, ER-31 and everything after. Each modal, tab
   switch and pane hide then has two native surfaces to park and restore, and
   the presentation owner (ER-29) has to order them.
-- **Against.** In split layout the pane is narrow; an editor of about 270 px
+- **Against.** In split layout the pane is narrow; a floating editor
   next to the target covers a large share of the page it is describing.
 
 ## How it changes ER-22 to ER-31
