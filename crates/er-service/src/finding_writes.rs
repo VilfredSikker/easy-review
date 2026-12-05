@@ -4,6 +4,7 @@
 //! writer of the AI section.
 
 use er_core::accepted_findings::AcceptedFindings;
+use er_core::dispositions::{self, Answer, DispositionKind, FindingDispositions, Stamp};
 use er_engine::ai;
 
 use crate::handle::WorkspaceError;
@@ -57,9 +58,20 @@ fn locate(ctx: &TabContext, finding_id: &str) -> Option<Located> {
     })
 }
 
-pub(crate) fn dismiss_finding(ctx: &TabContext, finding_id: &str) -> Result<(), WorkspaceError> {
-    let group = locate(ctx, finding_id)
-        .map_or_else(|| vec![finding_id.to_string()], |located| located.group);
+pub(crate) fn dismiss_finding(
+    ctx: &TabContext,
+    finding_id: &str,
+    disposition: DispositionKind,
+    reason: Option<&str>,
+) -> Result<(), WorkspaceError> {
+    if disposition.keeps_finding() {
+        return resolve(ctx, finding_id, true, reason);
+    }
+    let located = locate(ctx, finding_id);
+    let group = located.as_ref().map_or_else(
+        || vec![finding_id.to_string()],
+        |located| located.group.clone(),
+    );
     let mut removed = false;
     for id in &group {
         removed |= ai::remove_finding_from_sidecars(&ctx.er_dir, id)
@@ -70,6 +82,16 @@ pub(crate) fn dismiss_finding(ctx: &TabContext, finding_id: &str) -> Result<(), 
     if !removed {
         return Err(not_found(finding_id));
     }
+    let recorded = located.map_or(Ok(()), |located| {
+        record(
+            ctx,
+            &located,
+            Answer {
+                kind: disposition,
+                reason,
+            },
+        )
+    });
     let mut promotions = ai::load_finding_promotions(&ctx.er_dir);
     let mut promoted = false;
     for id in &group {
@@ -80,7 +102,7 @@ pub(crate) fn dismiss_finding(ctx: &TabContext, finding_id: &str) -> Result<(), 
         ai::save_finding_promotions(&ctx.er_dir, &promotions)
             .map_err(|error| failed("Failed to update finding promotions", error))?;
     }
-    Ok(())
+    recorded
 }
 
 // ADR 0047
@@ -89,6 +111,16 @@ pub(crate) fn set_finding_resolved(
     finding_id: &str,
     resolved: bool,
 ) -> Result<(), WorkspaceError> {
+    resolve(ctx, finding_id, resolved, None)
+}
+
+fn resolve(
+    ctx: &TabContext,
+    finding_id: &str,
+    resolved: bool,
+    reason: Option<&str>,
+) -> Result<(), WorkspaceError> {
+    let located = locate(ctx, finding_id);
     let found = ai::set_finding_resolved(&ctx.er_dir, finding_id, resolved)
         .map_err(|error| failed("Failed to update finding", error))?;
     let resolved_at = er_core::clock::now_rfc3339();
@@ -96,10 +128,73 @@ pub(crate) fn set_finding_resolved(
         accepted.set_resolved(finding_id, resolved, &resolved_at)
     })
     .map_err(|error| failed("Failed to update the accepted finding", error))?;
-    if found || accepted {
-        Ok(())
-    } else {
-        Err(not_found(finding_id))
+    if !(found || accepted) {
+        return Err(not_found(finding_id));
+    }
+    match located {
+        Some(located) if resolved => record(
+            ctx,
+            &located,
+            Answer {
+                kind: DispositionKind::Fixed,
+                reason,
+            },
+        ),
+        Some(located) => retract_fixed(ctx, &located),
+        None => Ok(()),
+    }
+}
+
+fn record(ctx: &TabContext, located: &Located, answer: Answer<'_>) -> Result<(), WorkspaceError> {
+    let recorded_at = er_core::clock::now_rfc3339();
+    let disposition = dispositions::from_finding(
+        &located.file,
+        &located.finding,
+        answer,
+        Stamp {
+            diff_hash: &ctx.diff_hash,
+            recorded_at: &recorded_at,
+        },
+    );
+    edit_dispositions(ctx, |held| {
+        held.upsert(disposition);
+        true
+    })
+}
+
+fn retract_fixed(ctx: &TabContext, located: &Located) -> Result<(), WorkspaceError> {
+    let key = er_core::identity::finding_key(
+        &located.file,
+        located.finding.line_start,
+        &located.finding.title,
+    );
+    let held = er_store::layout::read_found::<FindingDispositions>(&ctx.er_dir, ());
+    if !held.is_some_and(|held| held.holds_fixed(&key, &ctx.diff_hash)) {
+        return Ok(());
+    }
+    edit_dispositions(ctx, |held| held.retract_fixed(&key, &ctx.diff_hash))
+}
+
+fn edit_dispositions(
+    ctx: &TabContext,
+    edit: impl FnOnce(&mut FindingDispositions) -> bool,
+) -> Result<(), WorkspaceError> {
+    let record_failed = |error| failed("Failed to record how the finding was answered", error);
+    let scope = er_store::Scope::dir(&ctx.er_dir).map_err(record_failed)?;
+    let key =
+        er_store::ArtifactKey::<FindingDispositions>::new(scope, ()).map_err(record_failed)?;
+    let outcome =
+        er_store::layout::store().update(&key, er_store::DEFAULT_LOCK_TIMEOUT, |current| {
+            let mut held = current.unwrap_or_default();
+            if edit(&mut held) {
+                Ok(held)
+            } else {
+                Err(())
+            }
+        });
+    match outcome {
+        Ok(_) | Err(er_store::UpdateError::Apply(())) => Ok(()),
+        Err(er_store::UpdateError::Store(error)) => Err(record_failed(error)),
     }
 }
 
@@ -310,7 +405,7 @@ mod tests {
             );
             grade(ctx, 9, "same claim");
 
-            dismiss_finding(ctx, "general-row").unwrap();
+            dismiss_finding(ctx, "general-row", DispositionKind::Wrong, None).unwrap();
 
             assert_eq!(review_ids(ctx), ["other"]);
         });
@@ -347,7 +442,7 @@ mod tests {
         in_bucket(|ctx| {
             seed_accepted(ctx, "arena-r-k1");
 
-            dismiss_finding(ctx, "arena-r-k1").unwrap();
+            dismiss_finding(ctx, "arena-r-k1", DispositionKind::Intentional, None).unwrap();
 
             assert!(accepted(ctx).is_empty());
         });
@@ -362,6 +457,141 @@ mod tests {
             assert_eq!(accepted(ctx), [("arena-r-k1".to_string(), true)]);
             set_finding_resolved(ctx, "arena-r-k1", false).unwrap();
             assert_eq!(accepted(ctx), [("arena-r-k1".to_string(), false)]);
+        });
+    }
+
+    fn dispositions(ctx: &TabContext) -> Vec<er_core::dispositions::FindingDisposition> {
+        er_store::layout::read_found::<FindingDispositions>(&ctx.er_dir, ())
+            .map(|held| held.dispositions)
+            .unwrap_or_default()
+    }
+
+    fn dispositions_path(ctx: &TabContext) -> std::path::PathBuf {
+        std::path::Path::new(&ctx.er_dir).join("finding-dispositions.json")
+    }
+
+    fn seed_one(ctx: &TabContext) {
+        seed_review(
+            ctx,
+            serde_json::json!([{
+                "id": "f-1", "severity": "high", "title": "Missing check", "line_start": 7,
+                "lens": "security", "category": "correctness", "confidence": "confirmed"
+            }]),
+        );
+    }
+
+    #[test]
+    fn dismiss_records_after_removal() {
+        in_bucket(|ctx| {
+            seed_one(ctx);
+
+            dismiss_finding(ctx, "f-1", DispositionKind::Wrong, Some(" not reachable ")).unwrap();
+
+            assert!(review_ids(ctx).is_empty());
+            let held = dispositions(ctx);
+            assert_eq!(held.len(), 1);
+            let record = &held[0];
+            assert_eq!(record.kind, DispositionKind::Wrong);
+            assert_eq!(record.reason.as_deref(), Some("not reachable"));
+            assert!(!record.finding_kept);
+            assert_eq!(record.finding_id, "f-1");
+            assert_eq!(record.file, "src/a.rs");
+            assert_eq!(record.lens, "security");
+            assert_eq!(record.category, "correctness");
+            assert_eq!(record.title, "Missing check");
+            assert_eq!(record.severity, ai::RiskLevel::High);
+            assert_eq!(record.diff_hash, "hash");
+            assert_eq!(
+                record.key,
+                er_core::identity::finding_key("src/a.rs", Some(7), "Missing check")
+            );
+            assert_eq!(
+                record.repeat_key,
+                er_core::identity::no_repeat_key("src/a.rs", "Missing check")
+            );
+        });
+    }
+
+    #[test]
+    fn dismiss_unknown_id_writes_nothing() {
+        in_bucket(|ctx| {
+            seed_one(ctx);
+
+            assert!(dismiss_finding(ctx, "nope", DispositionKind::Wrong, None).is_err());
+
+            assert_eq!(review_ids(ctx), ["f-1"]);
+            assert!(!dispositions_path(ctx).exists());
+        });
+    }
+
+    #[test]
+    fn dismissing_the_same_finding_again_on_one_diff_replaces_its_record() {
+        in_bucket(|ctx| {
+            seed_one(ctx);
+            dismiss_finding(ctx, "f-1", DispositionKind::Wrong, None).unwrap();
+            seed_one(ctx);
+            dismiss_finding(ctx, "f-1", DispositionKind::DoesNotMatter, None).unwrap();
+
+            let kinds: Vec<_> = dispositions(ctx).iter().map(|d| d.kind).collect();
+            assert_eq!(kinds, [DispositionKind::DoesNotMatter]);
+        });
+    }
+
+    #[test]
+    fn a_failed_record_keeps_the_removal() {
+        in_bucket(|ctx| {
+            seed_one(ctx);
+            std::fs::create_dir_all(dispositions_path(ctx)).unwrap();
+
+            assert!(dismiss_finding(ctx, "f-1", DispositionKind::Wrong, None).is_err());
+
+            assert!(review_ids(ctx).is_empty());
+        });
+    }
+
+    #[test]
+    fn resolve_records_fixed_and_unresolve_retracts() {
+        in_bucket(|ctx| {
+            seed_one(ctx);
+            dismiss_finding(ctx, "f-1", DispositionKind::Fixed, Some("guarded")).unwrap();
+
+            assert_eq!(review_ids(ctx), ["f-1"]);
+            let held = dispositions(ctx);
+            assert_eq!(held.len(), 1);
+            assert_eq!(held[0].kind, DispositionKind::Fixed);
+            assert!(held[0].finding_kept);
+            assert_eq!(held[0].reason.as_deref(), Some("guarded"));
+
+            set_finding_resolved(ctx, "f-1", false).unwrap();
+            assert!(dispositions(ctx).is_empty());
+
+            set_finding_resolved(ctx, "f-1", true).unwrap();
+            let held = dispositions(ctx);
+            assert_eq!(held.len(), 1);
+            assert_eq!(held[0].reason, None);
+        });
+    }
+
+    #[test]
+    fn reopening_a_finding_never_answered_writes_nothing() {
+        in_bucket(|ctx| {
+            seed_one(ctx);
+
+            set_finding_resolved(ctx, "f-1", false).unwrap();
+
+            assert!(!dispositions_path(ctx).exists());
+        });
+    }
+
+    #[test]
+    fn review_cleanup_keeps_dispositions() {
+        in_bucket(|ctx| {
+            seed_one(ctx);
+            dismiss_finding(ctx, "f-1", DispositionKind::Wrong, None).unwrap();
+
+            delete_review_artifact(ctx, ReviewArtifact::Review).unwrap();
+
+            assert_eq!(dispositions(ctx).len(), 1);
         });
     }
 
