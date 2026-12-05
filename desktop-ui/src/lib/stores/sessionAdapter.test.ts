@@ -59,7 +59,6 @@ function wireSession(model: string, update: Session["update"]): Session {
   };
 }
 
-/** The chrome the page reads for the state the backend below serves. */
 const CHROME = {
   theme: "paper",
   features: FEATURES,
@@ -74,7 +73,6 @@ const CHROME = {
 
 const UPDATE = { current: "1.0.0", latest: "9.9.9", update_available: true, release_url: null };
 
-/** A backend that serves the resource commands and records each call. */
 function fakeBackend() {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let version = 1;
@@ -132,7 +130,6 @@ function adapter() {
   return { backend, store, session: new SessionAdapter({ store }) };
 }
 
-/** Every chrome field the page reads, as the adapter answers it. */
 function chrome(session: SessionAdapter) {
   return {
     theme: session.theme,

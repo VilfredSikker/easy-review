@@ -13,7 +13,6 @@ interface CacheEntry {
 /** Bump when highlight stitch / span-mapping logic changes (invalidates stale entries). */
 const HIGHLIGHT_CACHE_VERSION = "v4";
 
-/** LRU cache for file highlight results, keyed by "filePath::cacheKey::syntaxTheme". */
 class HighlightCache {
   private map = new Map<string, CacheEntry>();
   private generation = 0;

@@ -15,7 +15,6 @@ use er_service::front_end::TabKey;
 use crate::state::DesktopState;
 use er_service::app_records::{AppOwner, SidebarOwner};
 
-/// `key`'s content at the version its owner last published.
 pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resource>, ErError> {
     let (version, value) = match &key {
         ResourceKey::Tabs => tabs(desktop),
@@ -506,8 +505,6 @@ fn kick_pr_list_refresh(
     Ok(())
 }
 
-/// A refused project command or read; a project the record does not hold is
-/// not found.
 fn failed(project: &str, message: String) -> ErError {
     let missing = !project.is_empty()
         && !er_service::app_records::projects::load()
@@ -524,8 +521,6 @@ fn failed(project: &str, message: String) -> ErError {
     }
 }
 
-/// The sidebar's owner, read through the trait that outlives its move into
-/// the service.
 fn sidebar(desktop: &DesktopState) -> &dyn SidebarOwner {
     &*desktop.app_owner
 }
@@ -559,13 +554,10 @@ fn tabs(desktop: &DesktopState) -> (u64, Resource) {
     (version, Resource::Tabs(tabs))
 }
 
-/// `tabs`' version now, read as its fetch reads it.
 pub(super) fn tabs_version(desktop: &DesktopState) -> u64 {
     tabs(desktop).0
 }
 
-/// The `owner/repo` the clone at `root` names as its `origin`, as a local PR
-/// tab takes it. The GitHub port caches it per root.
 fn repo_slug(desktop: &DesktopState, root: &str) -> Option<String> {
     let ports = &desktop.ports;
     let (owner, repo) = ports.github.get_repo_info(&*ports.git, root).ok()?;
@@ -607,10 +599,8 @@ fn risk_not_loaded(key: &str) -> ErError {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Watched {
     Tabs,
-    /// A resource the sidebar's owner publishes, under its wire key.
     Sidebar(ResourceKey),
     Settings,
-    /// One rules key's risk view.
     Risk(String),
     Session,
     Panels,
@@ -628,7 +618,6 @@ pub enum Watched {
     /// A loaded tab's `annotations(tab)`: its AI section, reviewed marks
     /// and mode.
     Annotations(TabKey),
-    /// A loaded tab's browser annotations.
     UiAnnotations(TabKey),
     Jobs,
     /// A listed tab's `reviewed(tab)`: its marks, the file list they are

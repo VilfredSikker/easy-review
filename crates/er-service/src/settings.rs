@@ -37,21 +37,16 @@ use crate::guard::ActorThread;
 use crate::handle::{WorkspaceError, REPLY_TIMEOUT};
 use crate::protocol::Event;
 
-/// A settings write or read the actor runs. Every parameter travels with it.
 #[derive(Clone, Debug)]
 pub enum SettingsCommand {
-    /// Write one config field through `apply_config_field`, then save.
     ApplyConfigPatch {
         key: String,
         value: ConfigFieldValue,
     },
-    /// Save the current config as it is.
     SaveConfig,
     SetReviewFlowModels {
         groups: ReviewModelGroups,
     },
-    /// The palette's or AI Settings' default provider and model, resolved
-    /// against the actor's config. Answers `AiSelectionSaved`.
     SetDefaultAiSelection {
         provider_id: String,
         model_id: Option<String>,
@@ -81,7 +76,6 @@ pub enum SettingsCommand {
         provider_id: String,
         model_id: String,
     },
-    /// List what an uninstall would remove into the view.
     PreviewUninstall {
         options: UninstallOptions,
     },
@@ -99,14 +93,11 @@ pub enum SettingsCommand {
         /// the view resolves, so a read never needs the caller's diff.
         paths: Vec<String>,
     },
-    /// Settings reopened: adopt a config file repaired after a failed load.
     ReloadIfFailed,
 }
 
-/// The settings actor's answer to one command.
 #[derive(Clone, Debug)]
 pub enum SettingsReply {
-    /// The config changed (and, for a write, is saved) at `revision`.
     ConfigChanged {
         revision: u64,
         /// The editor's soft validation messages (e.g. a missing `{prompt}`).
@@ -124,7 +115,6 @@ pub enum SettingsReply {
     },
     UninstallPreviewed(UninstallPreview),
     Uninstalled(UninstallResult),
-    /// The repo's risk view is published under `key`.
     RiskRulesLoaded {
         key: String,
         version: u64,
@@ -136,7 +126,6 @@ pub enum SettingsReply {
 pub struct SettingsView {
     pub revision: u64,
     pub config: Arc<ErConfig>,
-    /// The Settings page's rows and provider lists, built from `config`.
     pub hub: ConfigHubView,
     /// Per-repo risk rules, by rules key. Each carries its own version, which
     /// rises only when that repo's rules change.
@@ -144,7 +133,6 @@ pub struct SettingsView {
     /// The last loaded paths of each rules key, resolved against its rules.
     /// It moves with its rules' version.
     pub risk_files: BTreeMap<String, RiskFilesView>,
-    /// The rules key each loaded `(repo_root, remote_repo)` resolved to.
     pub risk_keys: BTreeMap<(String, Option<String>), String>,
     pub uninstall_preview: Option<UninstallPreview>,
     /// Why the config file failed to load; saves refuse until it reloads.
@@ -153,12 +141,10 @@ pub struct SettingsView {
     /// failed file's banner from a load, or the generic one when a save
     /// finds a file broken mid-session.
     pub load_banner: Option<String>,
-    /// The last command failure, cleared by the next success.
     pub last_error: Option<String>,
 }
 
 impl SettingsView {
-    /// The risk view a caller holding only the repo's root and remote reads.
     pub fn risk_for(&self, repo_root: &str, remote_repo: Option<&str>) -> Option<&RiskRulesView> {
         let key = self
             .risk_keys
@@ -188,7 +174,6 @@ enum SettingsMsg {
     },
 }
 
-/// An effect's typed result, applied on the actor thread.
 enum Outcome {
     Saved {
         warnings: Vec<String>,
@@ -219,7 +204,6 @@ enum Outcome {
 }
 
 impl SettingsHandle {
-    /// Sends a command and returns the reply channel immediately.
     pub fn send(
         &self,
         command: SettingsCommand,
@@ -229,7 +213,6 @@ impl SettingsHandle {
         replies
     }
 
-    /// Sends a command and waits up to [`REPLY_TIMEOUT`].
     pub fn send_and_wait(&self, command: SettingsCommand) -> Result<SettingsReply, WorkspaceError> {
         self.send_and_wait_with(command, REPLY_TIMEOUT)
     }
@@ -247,7 +230,6 @@ impl SettingsHandle {
         }
     }
 
-    /// Subscribes to `ViewPublished` and `CommandFailed` from now on.
     pub fn subscribe(&self) -> Receiver<Event> {
         let (tx, rx) = mpsc::channel();
         if let Ok(mut subscribers) = self.subscribers.lock() {
@@ -333,7 +315,6 @@ pub(crate) struct SaveSlot {
     written: Mutex<Written>,
 }
 
-/// The config on disk and the generation that wrote it.
 struct Written {
     generation: u64,
     config: ErConfig,
@@ -359,8 +340,6 @@ impl SaveSlot {
         }
     }
 
-    /// Writes the latest staged config unless a newer one is already written,
-    /// then says whether `generation`'s write is on disk.
     pub(crate) fn write_latest(&self, path: &Path, generation: u64) -> Result<(), String> {
         let mut written = self
             .written
@@ -384,8 +363,6 @@ impl SaveSlot {
         Ok(())
     }
 
-    /// Drops every staged write through `through` and returns the config on
-    /// disk, replaced first by `reloaded` when the file was just re-read.
     pub(crate) fn reset(&self, through: u64, reloaded: Option<&ErConfig>) -> Option<ErConfig> {
         let mut written = self.written.lock().ok()?;
         if let Ok(mut latest) = self.latest.lock() {
@@ -404,7 +381,6 @@ struct SettingsState {
     config: ErConfig,
     config_path: PathBuf,
     revision: u64,
-    /// The committed risk table per rules key, as last read.
     artifacts: BTreeMap<String, Option<RiskRuleTable>>,
     risk: BTreeMap<String, RiskRulesView>,
     risk_paths: BTreeMap<String, Vec<String>>,
@@ -456,7 +432,6 @@ impl SettingsState {
         }
     }
 
-    /// Raises the revision and stages the current config as the next save.
     fn stage_save(&mut self) {
         self.revision += 1;
         self.saves.stage(self.revision, &self.config);
@@ -498,8 +473,6 @@ fn spawn_effect(
     });
 }
 
-/// Publishes the in-memory change, then saves it off-actor and answers when
-/// the save lands.
 fn write_and_save(
     state: &mut SettingsState,
     tx: &Sender<SettingsMsg>,
@@ -528,7 +501,6 @@ fn write_and_save(
     });
 }
 
-/// Runs a default-selection edit on a copy and saves it when it resolves.
 fn save_selection(
     state: &mut SettingsState,
     tx: &Sender<SettingsMsg>,
@@ -777,7 +749,6 @@ fn refresh_models(
     });
 }
 
-/// Applies an effect's result on the actor thread and answers the caller.
 fn apply(
     state: &mut SettingsState,
     outcome: Result<Outcome, WorkspaceError>,

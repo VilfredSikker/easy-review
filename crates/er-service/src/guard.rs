@@ -12,13 +12,10 @@ thread_local! {
     static ON_ACTOR: Cell<bool> = const { Cell::new(false) };
 }
 
-/// True on a thread running a workspace actor loop.
 pub fn on_actor_thread() -> bool {
     ON_ACTOR.with(Cell::get)
 }
 
-/// Marks the current thread as an actor thread for the guard's lifetime. The
-/// actor loop holds one for its whole run.
 pub(crate) struct ActorThread;
 
 impl ActorThread {
@@ -39,11 +36,6 @@ impl Drop for ActorThread {
 #[cfg(test)]
 pub(crate) static TRIPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Panics when called on an actor thread.
-///
-/// # Panics
-///
-/// Always, on an actor thread. Off an actor thread it returns.
 pub(crate) fn assert_off_actor() {
     if !on_actor_thread() {
         return;

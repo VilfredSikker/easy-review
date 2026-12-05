@@ -1,9 +1,5 @@
-//! A file's context-line count (P71.3): set off the actor, kept across a
-//! refresh in the same view and base, dropped by a switch.
-
 use super::*;
 
-/// `src/a.rs` fetched with more context: one wider hunk.
 const WIDE: &str = "\
 diff --git a/src/a.rs b/src/a.rs
 --- a/src/a.rs
@@ -64,7 +60,6 @@ fn a_context_count_holds_across_a_refresh_and_drops_on_a_switch() -> anyhow::Res
     })
 }
 
-/// Back at the default count, the path leaves the map.
 #[test]
 fn a_count_back_at_the_default_leaves_the_map() -> anyhow::Result<()> {
     with_root(|repo| {

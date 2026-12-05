@@ -1,6 +1,3 @@
-//! The app registry issues every tab key: one key names a tab in the
-//! registry, the loaded content and the desktop view state.
-
 use std::sync::Arc;
 
 use er_engine::tabs_record::{TabDescriptor, TabKind};
@@ -64,8 +61,6 @@ fn dir_in(dir: &ReviewFlowTestDir, name: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// One key names the active tab everywhere: the registry, the content on
-/// the tab's actor and its browser state, which a prune keeps.
 fn assert_one_key(state: &DesktopState, step: &str) -> TabKey {
     let view = state.service.registry().tabs_view();
     let active = view.active.expect("an active tab");
@@ -122,12 +117,9 @@ pub(super) fn kinds(dir: &ReviewFlowTestDir) -> Vec<(&'static str, TabDescriptor
     ]
 }
 
-/// Each kind of tab keeps one key through an open, a Cmd-T duplicate and a
-/// replace-open; the replaced tab's key leaves the registry.
 #[test]
 fn every_kind_keeps_one_key_through_open_duplicate_and_replace() {
     with_storage(|dir| {
-        // A remote PR's Cmd-T opens on the root of the project tracking it.
         register_project(&dir_in(dir, "repo"));
         let replacement = content_routes::working_tab(dir_in(dir, "replacement"));
         for (kind, tab) in kinds(dir) {
@@ -158,7 +150,6 @@ fn every_kind_keeps_one_key_through_open_duplicate_and_replace() {
     });
 }
 
-/// A project on `root` that tracks the remote.
 fn register_project(root: &str) {
     let record = er_service::app_records::projects::ProjectRecord {
         id: "widgets".to_string(),
@@ -175,7 +166,6 @@ fn register_project(root: &str) {
     er_service::app_records::projects::invalidate_load_cache();
 }
 
-/// A descriptor that no longer builds: a local PR with no PR number.
 fn broken_tab(dir: &ReviewFlowTestDir, name: &str) -> TabDescriptor {
     TabDescriptor {
         kind: TabKind::LocalPr,
@@ -184,9 +174,6 @@ fn broken_tab(dir: &ReviewFlowTestDir, name: &str) -> TabDescriptor {
     }
 }
 
-/// With every saved tab broken, the restore opens a Working tab on the
-/// launch root and closes the broken ones; the registry keeps its last tab,
-/// so the Working tab opens first.
 #[test]
 fn a_restore_with_every_tab_broken_leaves_a_working_tab_on_the_launch_root() {
     with_storage(|dir| {
@@ -220,8 +207,6 @@ fn a_restore_with_every_tab_broken_leaves_a_working_tab_on_the_launch_root() {
     });
 }
 
-/// The launch root is the registry's active tab after the restore, and a
-/// remote PR takes the fallback.
 #[test]
 fn the_launch_root_comes_from_the_registry() {
     with_storage(|dir| {
@@ -258,8 +243,6 @@ fn the_launch_root_comes_from_the_registry() {
     });
 }
 
-/// `main.rs` takes the launch root from the registry after the restore; no
-/// test runs `main`, so the source is what is checked.
 #[test]
 fn main_takes_the_launch_root_from_the_registry() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs");
@@ -284,8 +267,6 @@ fn main_takes_the_launch_root_from_the_registry() {
     );
 }
 
-/// Cmd-T on a remote PR tab opens a Working tab on the root of the project
-/// that tracks the PR's repo.
 #[test]
 fn cmd_t_on_a_remote_pr_tab_opens_a_working_tab_with_a_root() {
     with_storage(|dir| {
@@ -311,8 +292,6 @@ fn cmd_t_on_a_remote_pr_tab_opens_a_working_tab_with_a_root() {
     });
 }
 
-/// An open of a PR that is open as a local PR selects that tab when the
-/// same PR opens as a remote PR, and the other way round (A15).
 #[test]
 fn an_open_pr_is_selected_whatever_its_tab_kind() {
     for remote_first in [false, true] {
@@ -357,7 +336,6 @@ fn open_one_pr_as_both_kinds(dir: &ReviewFlowTestDir, remote_first: bool) {
     }
 }
 
-/// Two Working tabs on one repo are two tabs: two keys, two contents.
 #[test]
 fn two_working_tabs_on_one_repo_keep_two_keys_and_two_contents() {
     with_storage(|dir| {
@@ -380,8 +358,6 @@ fn two_working_tabs_on_one_repo_keep_two_keys_and_two_contents() {
     });
 }
 
-/// The restore: three saved tabs, one of which no longer resolves. The
-/// broken tab is closed in the registry.
 #[test]
 fn a_restore_follows_the_registry_and_closes_a_broken_tab() {
     with_storage(|dir| {
@@ -405,8 +381,6 @@ fn a_restore_follows_the_registry_and_closes_a_broken_tab() {
     });
 }
 
-/// A launch with no saved tabs opens a Working tab on the launch root, and
-/// one with no launch root opens none.
 #[test]
 fn a_restore_with_no_saved_tabs_opens_the_launch_root() {
     with_storage(|dir| {
@@ -431,8 +405,6 @@ fn a_restore_with_no_saved_tabs_opens_the_launch_root() {
     });
 }
 
-/// Opening a PR that is already open selects its tab instead of adding a
-/// second tab for it.
 #[test]
 fn opening_an_open_pr_selects_its_tab() {
     with_storage(|dir| {
@@ -463,8 +435,6 @@ fn opening_an_open_pr_selects_its_tab() {
     });
 }
 
-/// An annotation takes its context from the registry's active tab and its
-/// published content, loading it first when it never loaded.
 #[test]
 fn an_annotation_writes_through_the_registry_tab_content() {
     with_storage(|dir| {
@@ -491,7 +461,6 @@ fn an_annotation_writes_through_the_registry_tab_content() {
     });
 }
 
-/// Opens `tab` in the registry alone, with no load, and answers its key.
 fn open_unloaded(state: &DesktopState, tab: &TabDescriptor) -> TabKey {
     let opened = state
         .service

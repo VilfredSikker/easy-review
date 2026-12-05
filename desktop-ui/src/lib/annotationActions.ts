@@ -16,7 +16,6 @@ export interface OverflowItem {
 export interface ThreadActionInput {
   kind: ThreadView["kind"];
   resolved: boolean;
-  /** Already promoted to a GitHub comment. */
   promoted: boolean;
   /** Anchored on a document line outside the diff (ADR 0041). */
   documentAnchored: boolean;
@@ -38,13 +37,11 @@ const KIND_STYLE: Record<ThreadView["kind"], { label: string; color: string }> =
 /** Chip label and token for a kind (ADR 0030): question purple, comment blue, note amber. */
 export const kindStyle = (kind: ThreadView["kind"]) => KIND_STYLE[kind];
 
-/** "L12", "L12–15", or null for a file-level thread. */
 export function lineRangeLabel(line: number, lineEnd?: number | null): string | null {
   if (line <= 0) return null;
   return lineEnd && lineEnd > line ? `L${line}–${lineEnd}` : `L${line}`;
 }
 
-/** How a message's author reads on the card. */
 export function authorLabel(kind: "you" | "human" | "ai", author: string): string {
   if (kind === "you") return "You";
   return kind === "ai" ? "Claude" : author;

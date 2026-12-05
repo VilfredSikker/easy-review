@@ -53,7 +53,6 @@ impl ArenaPaths {
     }
 }
 
-/// Write `bytes` to `path` through the shared atomic writer.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     er_store::atomic::write_atomic(path, bytes).with_context(|| format!("write {}", path.display()))
 }

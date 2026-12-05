@@ -24,7 +24,6 @@ use super::tests::{
 use super::tui_view::Overlay;
 use crate::ui::highlight::Highlighter;
 
-/// A second worktree of `repo` on branch `other`, beside it.
 fn add_worktree(repo: &tempfile::TempDir) -> String {
     let path = format!("{}-other", path_of(repo));
     git(
@@ -62,9 +61,6 @@ fn open_modules_list_no_worktrees_and_read_no_directory() {
     }
 }
 
-/// The whole Open hub matches its parity golden: "Switch worktree" live once the
-/// list lands on a repo with a second worktree, and disabled on one with
-/// none; the Stack rows as P73 drew them.
 #[test]
 fn the_open_hub_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -107,8 +103,6 @@ fn worktree(path: &str, branch: &str) -> Worktree {
     }
 }
 
-/// With git's worktree list held, `o` still draws the hub at once, its
-/// "Switch worktree" row disabled; the row goes live once the list lands.
 #[test]
 fn the_worktree_list_never_holds_the_loop() {
     let repo = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -172,8 +166,6 @@ fn tab_count(shell: &Shell) -> usize {
     shell.host().registry().tabs_view().tabs.len()
 }
 
-/// "Switch worktree" opens the picked worktree as a working tab that loads;
-/// picking the tab's own worktree selects the tab already open.
 #[test]
 fn switch_worktree_opens_a_tab_or_selects_the_open_one() {
     let repo = fixture(1);
@@ -213,8 +205,6 @@ fn switch_worktree_opens_a_tab_or_selects_the_open_one() {
     });
 }
 
-/// A parent holding the tab's repo, a plain folder with a repo inside, a
-/// file and a hidden folder.
 fn browse_fixture() -> (tempfile::TempDir, tempfile::TempDir) {
     let parent = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let repo = fixture(1);
@@ -231,8 +221,6 @@ fn browse_fixture() -> (tempfile::TempDir, tempfile::TempDir) {
     (parent, repo)
 }
 
-/// The browser matches its parity golden on open, after Enter into a plain
-/// folder and after Backspace; Enter on a repo opens it as a tab.
 #[test]
 fn browse_folders_draws_like_the_app_and_opens_a_repo() {
     let _golden = super::parity::guard();
@@ -295,8 +283,6 @@ fn browse_step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     rooted_path(shell, own);
 }
 
-/// Writes the browsed directory under `/tmp`, or back to `own`, and answers
-/// the path it replaced.
 fn rooted_path(shell: &mut Shell, own: Option<String>) -> Option<String> {
     let Some(Overlay::Directory(browser)) = shell.view_mut().overlay.as_mut() else {
         return None;
@@ -306,7 +292,6 @@ fn rooted_path(shell: &mut Shell, own: Option<String>) -> Option<String> {
     Some(std::mem::replace(path, to))
 }
 
-/// The browser opens the port ran, once the open's own thread has run it.
 fn browser_opens(github: &FakeGitHub) -> Vec<String> {
     let deadline = Instant::now() + super::tests::WAIT;
     while Instant::now() < deadline {
@@ -319,7 +304,6 @@ fn browser_opens(github: &FakeGitHub) -> Vec<String> {
     panic!("the browser never opened");
 }
 
-/// A `gh` that records the thread each browser open starts on.
 #[derive(Default)]
 struct OpenThreads(Mutex<Vec<std::thread::ThreadId>>);
 
@@ -359,8 +343,6 @@ fn the_browser_opens_off_the_key_thread() {
     });
 }
 
-/// "Open PR in browser" names the tab's PR and repo; `b` on a stack row
-/// names the layer's PR and the repo of its URL.
 #[test]
 fn the_browser_rows_go_through_the_github_port() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -397,7 +379,6 @@ fn the_browser_rows_go_through_the_github_port() {
         assert_eq!(notice(&shell), "Opening feature-2 (#8) in browser...");
     });
 
-    // A remote PR tab names its repo.
     let raw = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n";
     let github = Arc::new(
         FakeGitHub::default()
@@ -427,8 +408,6 @@ fn the_browser_rows_go_through_the_github_port() {
     });
 }
 
-/// The hub's box, from the row holding `from` to its bottom border, inside
-/// the box's columns only, against the golden.
 fn assert_box_from(shell: &mut Shell, from: &str) {
     let mut hl = Highlighter::new();
     let flag = shell_frame(shell, &mut hl);
@@ -456,10 +435,6 @@ fn assert_box_from(shell: &mut Shell, from: &str) {
     super::parity::assert_frame(from, &cut);
 }
 
-/// The Current PR section: on a `--pr` tab it shows "Open PR in browser";
-/// on a working tab whose probe found a PR, whose PR section the service
-/// filled, it shows nothing, since the start leaves that tab's PR number
-/// unset.
 #[test]
 fn the_current_pr_rows_draw_like_the_app() {
     let _golden = super::parity::guard();

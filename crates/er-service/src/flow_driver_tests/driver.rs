@@ -1,8 +1,3 @@
-//! The stage sequence on the service host with a fake provider CLI: triage
-//! routes to Quick, Standard, Deep or a skip, finders run and verification
-//! waits for its run's final record; a cancel keeps the lease until the
-//! writer drains; a re-run resumes only the unfinished stages.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -22,7 +17,6 @@ use super::Harness;
 
 pub(super) const RAW: &str = "diff --git a/src/lib.rs b/src/lib.rs\nindex 1111111..2222222 100644\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n";
 
-/// A repo directory and a bucket under `dir`.
 pub(super) struct Dirs {
     pub(super) repo: String,
     pub(super) bucket: String,
@@ -39,7 +33,6 @@ pub(super) fn dirs(dir: &Path) -> Dirs {
     }
 }
 
-/// The branch view of a local tab on `repo`, reviewed in `repo` itself.
 pub(super) fn view(dirs: &Dirs) -> ReviewFlowInputs {
     ReviewFlowInputs {
         target: BackgroundTaskTarget {
@@ -75,7 +68,6 @@ pub(super) fn one_provider_review_models(provider_id: &str, model_id: &str) -> R
     }
 }
 
-/// One fake provider whose triage picks `triage_primary` and `experts`.
 pub(super) fn fake_config(bucket: &str, triage_primary: &str, experts: &[&str]) -> ErConfig {
     fake_config_with(
         bucket,
@@ -87,9 +79,6 @@ pub(super) fn fake_config(bucket: &str, triage_primary: &str, experts: &[&str]) 
     )
 }
 
-/// The provider answers triage with `triage_primary`, `experts`, the
-/// `sensitive` block and the diff hash `triage_hash_expr` evaluates to; the
-/// general finder runs `review_behavior`.
 pub(super) fn fake_config_with(
     bucket: &str,
     triage_primary: &str,
@@ -117,7 +106,6 @@ pub(super) fn fake_config_with(
     with_script(script)
 }
 
-/// One fake provider running `script` for every stage.
 pub(super) fn with_script(script: String) -> ErConfig {
     let provider = AiProviderConfig {
         command: "/bin/sh".into(),
@@ -142,7 +130,6 @@ pub(super) fn with_script(script: String) -> ErConfig {
     }
 }
 
-/// A second provider like the first, so Deep has two advanced reviewers.
 pub(super) fn with_second_provider(config: &mut ErConfig) {
     let second = config.ai_hub.providers["fake"].clone();
     config.ai_hub.providers.insert("fake-second".into(), second);
@@ -389,8 +376,6 @@ fn partial_finder_failure_ignores_unplanned_same_hash_expert_output() {
     });
 }
 
-/// A cancel while the finder runs keeps the bucket's lease until that
-/// writer drains, and the flow stays cancelled once its result lands.
 #[test]
 fn running_cancellation_keeps_lease_until_writer_drains() {
     let _serial = er_agent::agent_slots::test_serial();
@@ -424,7 +409,6 @@ fn running_cancellation_keeps_lease_until_writer_drains() {
             assert!(!admitted(&dirs.bucket), "the lease is held {when}");
         };
         held("right after the cancel");
-        // The next advance sees the finder still writing.
         harness.advance();
         held("after the next advance");
 
@@ -554,8 +538,6 @@ fn fake_cli_skip_does_not_launch_finder() {
     });
 }
 
-/// Arena manifests another process left half-written do not block a new
-/// flow, which leaves their inputs alone and holds the bucket while it runs.
 #[test]
 fn recovery_incomplete_historical_manifests_allow_public_review_start() {
     let _serial = er_agent::agent_slots::test_serial();
@@ -601,8 +583,6 @@ fn provider_admission_fails_before_preparing_or_leasing_bucket() {
     });
 }
 
-/// The record a Standard run left when its owner stopped, every stage at
-/// the diff the bucket holds now.
 fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
     let hash = er_engine::ai::prepared_diff::ensure_review_inputs_from_config(
         bucket,
@@ -775,7 +755,6 @@ fn a_run_interrupted_during_verification_reruns_only_that_stage() {
 
         harness.run_until_terminal(&dirs.bucket);
         let flow = harness.flow(&dirs.bucket);
-        // Verification ran on the kept finder's output with an arbiter.
         assert!(
             matches!(flow.state, FlowState::Done { .. }),
             "{:?}",
@@ -796,9 +775,6 @@ fn a_run_interrupted_during_verification_reruns_only_that_stage() {
     });
 }
 
-/// End-to-end Quick flow with a fake producer CLI and a fake arbiter: the
-/// prepared diff, the flow, the seeded run and the arbiter sidecar share one
-/// filtered hash, and the verifier leaves the producer's review unchanged.
 #[test]
 fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
     let finding_id = er_core::identity::finding_key("src/lib.rs", Some(1), "unchecked input");

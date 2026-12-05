@@ -14,10 +14,8 @@ use er_service::front_end::{Git, TabKey};
 
 use crate::screen::watched::{FileRead, WatchedContent, LARGE_FILE_BYTES};
 
-/// How often the active tab's watched files are listed again.
 const RESCAN_INTERVAL: Duration = Duration::from_secs(5);
 
-/// A read the worker runs.
 enum Request {
     Scan {
         key: TabKey,
@@ -30,12 +28,10 @@ enum Request {
         root: String,
         path: String,
         size: u64,
-        /// The snapshots directory in snapshot mode; `None` in content mode.
         snapshots: Option<String>,
     },
 }
 
-/// A read that landed.
 pub enum Landed {
     Scanned {
         key: TabKey,
@@ -50,23 +46,19 @@ pub enum Landed {
     },
 }
 
-/// The worker, and when the active tab's list was last asked for.
 pub struct Reader {
     requests: Sender<Request>,
     landed: Receiver<Landed>,
-    /// The tab, settings revision and time of the last scan.
     scanned: Option<(TabKey, u64, Instant)>,
     /// Raised when the tab or the settings revision moves, or the list is
     /// cleared, so a scan sent before lands as stale. The five-second rescan
     /// and the rescan after a write leave it: the worker answers in order,
     /// so a scan still in flight then is as current as the next one.
     generation: u64,
-    /// A write landed, so the list is read again on the next tick.
     pub rescan: bool,
 }
 
 impl Reader {
-    /// Starts the worker. It ends when the reader drops.
     pub fn spawn(git: Arc<dyn Git>) -> Self {
         let (requests, inbox) = mpsc::channel::<Request>();
         let (outbox, landed) = mpsc::channel();
@@ -98,9 +90,6 @@ impl Reader {
         }
     }
 
-    /// Whether `key`'s list is due: on its first frame, after a write, every
-    /// five seconds, and when the settings revision moves, so a hub edit to
-    /// the watched paths shows.
     pub fn scan_due(&mut self, key: TabKey, settings_revision: u64, now: Instant) -> bool {
         let moved = self
             .scanned
@@ -133,8 +122,6 @@ impl Reader {
         });
     }
 
-    /// Reads `file`: its diff against the snapshots under `er_dir` when one is
-    /// given, and its text when the view shows it.
     pub fn read(&self, key: TabKey, root: &str, file: &WatchedFile, er_dir: Option<&str>) {
         let _ = self.requests.send(Request::File {
             key,
@@ -190,18 +177,13 @@ fn text(root: &str, path: &str) -> WatchedContent {
     }
 }
 
-/// One tab's watched files.
 #[derive(Default)]
 pub struct TabWatched {
-    /// Whether the section shows; until `W`, it shows when the config lists
-    /// watched paths.
     pub shown: Option<bool>,
     pub files: Vec<WatchedFile>,
     pub not_ignored: Vec<String>,
     pub selected: Option<usize>,
-    /// The path a delete prompt asks about.
     pub deleting: Option<String>,
-    /// The last read of a file, and its path.
     last: Option<(String, FileRead)>,
     /// Paths whose delete was sent, with when, while a listing still shows
     /// the file as it was then. A read sent before the delete can land after
@@ -212,13 +194,10 @@ pub struct TabWatched {
 }
 
 impl TabWatched {
-    /// Whether the section shows: `W` sets it, as does a switch to Hidden,
-    /// and until then it follows the config.
     pub fn is_shown(&self, config: &WatchedConfig) -> bool {
         self.shown.unwrap_or(!config.paths.is_empty())
     }
 
-    /// The listed files, filtered by the search, with their index.
     pub fn visible(&self, shown: bool, search: &str) -> Vec<(usize, &WatchedFile)> {
         if !shown {
             return Vec::new();
@@ -235,7 +214,6 @@ impl TabWatched {
         self.selected.and_then(|idx| self.files.get(idx))
     }
 
-    /// The last read of the selected file.
     fn selected_read(&self) -> Option<&FileRead> {
         let path = &self.selected_file()?.path;
         match &self.last {
@@ -244,18 +222,14 @@ impl TabWatched {
         }
     }
 
-    /// The snapshot diff read for the selected file.
     pub fn snapshot(&self) -> Option<&SnapshotDiff> {
         self.selected_read()?.diff.as_ref()
     }
 
-    /// The text read for the selected file.
     pub fn content(&self) -> Option<&WatchedContent> {
         self.selected_read()?.content.as_ref()
     }
 
-    /// `W`: shows or hides the section. Answers the status line's message,
-    /// and whether the list must be read.
     pub fn toggle(&mut self, config: &WatchedConfig) -> (&'static str, bool) {
         if config.paths.is_empty() {
             return (
@@ -272,16 +246,11 @@ impl TabWatched {
         ("Watched files hidden", false)
     }
 
-    /// The list is gone: the section is hidden or the config lists no
-    /// paths.
     pub fn clear(&mut self) {
         self.files.clear();
         self.selected = None;
     }
 
-    /// A listing landed. The selection is clamped, and the selected file's
-    /// diff is read again. A listing that lands
-    /// after `W` hid the section is dropped.
     pub fn scanned(&mut self, files: Vec<WatchedFile>, not_ignored: Vec<String>) {
         if self.shown == Some(false) {
             return;
@@ -298,9 +267,6 @@ impl TabWatched {
         self.stale = true;
     }
 
-    /// A file read landed. Answers the path to save a snapshot of when
-    /// the file had none, which the frame shows as created until the save
-    /// lands and the diff is read again.
     pub fn read(&mut self, path: String, read: impl Into<FileRead>) -> Option<String> {
         let read = read.into();
         self.reading = false;
@@ -310,7 +276,6 @@ impl TabWatched {
         created
     }
 
-    /// A delete of `path` was sent: no first snapshot is saved for it.
     pub fn delete_sent(&mut self, path: String) {
         self.deleted.insert(path, SystemTime::now());
     }
@@ -322,14 +287,10 @@ impl TabWatched {
         self.deleted.clear();
     }
 
-    /// The selected file's diff is read again on the next tick.
     pub fn reread(&mut self) {
         self.stale = true;
     }
 
-    /// The file to read now: the selection reached a file this has not read
-    /// in the current mode, or something asked for it again. A rescan asks,
-    /// so a file edited on disk draws its new text.
     pub fn wants_read(&mut self, snapshot_mode: bool) -> Option<WatchedFile> {
         if self.reading {
             return None;

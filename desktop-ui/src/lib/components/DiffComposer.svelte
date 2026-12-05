@@ -47,10 +47,6 @@
     queueMicrotask(() => composerEl?.focus({ preventScroll: true }));
   });
 
-  /**
-   * Find which hunk the selected line range belongs to. Old-side selections
-   * need old ranges; new-side selections use new ranges.
-   */
   function findHunkIdx(): number {
     const snap = pageView.current;
     if (!snap || diffSel.file === null || diffSel.start === null) return 0;

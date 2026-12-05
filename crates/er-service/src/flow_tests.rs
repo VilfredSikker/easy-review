@@ -101,7 +101,6 @@ fn deep_config(bucket: &str, gate: &Path) -> ErConfig {
     }
 }
 
-/// The view the rules build for a local branch tab.
 fn view_of(repo: &str, bucket: &str) -> ReviewFlowInputs {
     ReviewFlowInputs {
         target: BackgroundTaskTarget {
@@ -136,14 +135,12 @@ fn context(config: &ErConfig, view: ReviewFlowInputs) -> FlowContext {
     }
 }
 
-/// Every event the actor sent, kept so a test can ask what arrived.
 struct Events {
     events: Receiver<Event>,
     seen: Vec<Event>,
 }
 
 impl Events {
-    /// Waits, on events only, until `done` holds for the published view.
     fn until(
         &mut self,
         handle: &WorkspaceHandle,
@@ -160,7 +157,6 @@ impl Events {
         }
     }
 
-    /// Waits for an event `matches` accepts, failing at the deadline.
     fn event(&mut self, what: &str, matches: impl Fn(&Event) -> bool) {
         let deadline = Instant::now() + DEADLINE;
         while !self.seen.iter().any(&matches) {
@@ -186,9 +182,6 @@ struct DeepRun {
     run_id: String,
 }
 
-/// Starts a Deep flow through the actor, confirms it, checks the arena run is
-/// live in the published view, then lets the reviewers answer and waits for
-/// the flow to finish.
 fn run_deep_flow(dir: &Path) -> DeepRun {
     let repo = dir.join("repo");
     let bucket_path = dir.join("bucket");
@@ -222,7 +215,6 @@ fn run_deep_flow(dir: &Path) -> DeepRun {
     events.until(&handle, "Deep triage asks for confirmation", |view| {
         flow_state(view, &bucket) == Some(FlowState::AwaitingConfirmation)
     });
-    // Only the triage stage has run so far.
     events.event("the triage stage ran as an actor job", |event| {
         matches!(event, Event::JobFinished { .. })
     });
@@ -267,10 +259,6 @@ fn run_deep_flow(dir: &Path) -> DeepRun {
     }
 }
 
-/// The whole Deep flow: triage runs as an actor job, the
-/// arena run shows live progress in the published view (the reader the
-/// desktop's arena page uses), and each record change reaches subscribers as
-/// an event with no poll. The published flow and target answer a run read.
 #[test]
 fn a_deep_flow_runs_on_the_actor_with_live_progress_and_events() {
     let _serial = er_agent::agent_slots::test_serial();
@@ -297,11 +285,6 @@ fn a_deep_flow_runs_on_the_actor_with_live_progress_and_events() {
     });
 }
 
-/// Acceptance checks the run against the fresh diff the command carries for
-/// the run's target: another target is refused before anything is read, a
-/// fresh diff that moved on is refused even while the view the flow started
-/// from still holds the old one, and the same diff gets past the match to the
-/// selection check.
 #[test]
 fn flow_acceptance_checks_the_fresh_diff_for_the_run_target() {
     let _serial = er_agent::agent_slots::test_serial();
@@ -338,7 +321,6 @@ fn flow_acceptance_checks_the_fresh_diff_for_the_run_target() {
     });
 }
 
-/// Counts submissions; a load must make none.
 #[derive(Default)]
 pub(crate) struct CountingSink {
     pub(crate) submitted: Mutex<usize>,
@@ -353,8 +335,6 @@ impl JobSink for CountingSink {
     }
 }
 
-/// A record of `kind` (`None` for one triage never classified), whose finding
-/// stage was running when its owner died.
 fn write_record(bucket: &Path, kind: Option<&str>, outcome: Option<&str>) {
     std::fs::create_dir_all(bucket).unwrap();
     let mut record = serde_json::json!({
@@ -380,10 +360,6 @@ fn write_record(bucket: &Path, kind: Option<&str>, outcome: Option<&str>) {
     std::fs::write(bucket.join(".diff-tmp.sha256"), "hash").unwrap();
 }
 
-/// A load over a dead owner's flow shows it interrupted, with the stages its
-/// re-run would run again, and keeps a cancelled flow cancelled. A Deep or
-/// kind-less record shows no stages: its re-run starts over. It submits no
-/// job: resuming is an explicit re-run.
 #[test]
 fn a_load_shows_interrupted_flows_and_starts_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -489,7 +465,6 @@ fn launches(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Polls `done` until it holds, failing after 30 s.
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while !done() {
@@ -507,10 +482,6 @@ fn finder_status(view: &WorkspaceView, bucket: &str, lens: &str) -> Option<FlowT
         .map(|task| task.status)
 }
 
-/// A cancel stops a finder still waiting for its agent slot: it never
-/// launches and its row ends Cancelled, while the finder already running
-/// drains and finishes as before. The bucket's lease is held until that one
-/// is done, then released.
 #[test]
 fn a_cancel_stops_a_finder_waiting_for_its_slot() {
     let _serial = er_agent::agent_slots::test_serial();

@@ -81,7 +81,6 @@ describe("a project's PR lists", () => {
   });
 });
 
-/** `detectedPrNumber`, case by case. */
 describe("the active branch's PR", () => {
   const local = { kind: "working" as const, pr_number: null };
 

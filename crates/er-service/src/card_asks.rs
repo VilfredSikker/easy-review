@@ -16,7 +16,6 @@ pub use run::{AskHooks, AskedTab};
 
 pub const DEFAULT_ASK_AI_PROMPT: &str = "Elaborate on this and answer any question directly.";
 
-/// Per-card validation: check whether a comment, question, or finding still holds.
 pub(crate) const VALIDATE_CARD_AI_PROMPT: &str = r#"Validate whether this review note is still accurate against the current code context provided.
 
 Use Read / grep / rg in the repository (see system context for repo_root and diff excerpt) before concluding. Up to ~10 reads for this finding; cite file:line evidence.
@@ -103,7 +102,6 @@ pub fn card_action_prompt(thread_id: &str, ai_action: &str) -> Option<&'static s
     }
 }
 
-/// The model a card ask runs: the one picked, else the agent's.
 pub(crate) fn card_model(picked: Option<String>, agent_model: String) -> Option<String> {
     picked.or_else(|| (!agent_model.trim().is_empty()).then_some(agent_model))
 }
@@ -117,7 +115,6 @@ pub(crate) fn card_progress() -> er_engine::card_job::ProgressSink {
     })
 }
 
-/// One provider run answering a thread or a finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PendingAiReply {
     pub started_at_ms: u64,
@@ -127,8 +124,6 @@ pub struct PendingAiReply {
     pub ai_action: Option<&'static str>,
 }
 
-/// Map of `thread_id -> PendingAiReply`, which a front end renders as a
-/// synthetic "…thinking" reply while the provider runs.
 pub type PendingAiReplies = Arc<Mutex<HashMap<String, PendingAiReply>>>;
 
 /// The in-flight card replies, by thread id or `finding:<id>`: what `jobs`
@@ -138,7 +133,6 @@ pub type PendingAiReplies = Arc<Mutex<HashMap<String, PendingAiReply>>>;
 pub struct AiReplyJobs {
     replies: PendingAiReplies,
     revision: Arc<AtomicU64>,
-    /// Called after each move, so a front end can push the change.
     moved: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
@@ -151,12 +145,10 @@ impl AiReplyJobs {
         }
     }
 
-    /// The map a front end joins into its threads and findings.
     pub fn replies(&self) -> &PendingAiReplies {
         &self.replies
     }
 
-    /// How many times the set has moved.
     pub fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
@@ -168,7 +160,6 @@ impl AiReplyJobs {
         self.bump();
     }
 
-    /// Removes each key that is pending; moves the revision when one was.
     pub fn remove<'a>(&self, keys: impl IntoIterator<Item = &'a str>) {
         let mut removed = false;
         if let Ok(mut replies) = self.replies.lock() {

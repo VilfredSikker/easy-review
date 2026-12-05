@@ -1,8 +1,4 @@
-//! `diff(tab)`: a fetch answers from the published content
-//! and never waits on the actor (ADR 0067), a listed key nothing loaded
-//! answers empty at version 0 and loads, and a failed first load is answered
-//! as an error that a refresh clears.
-
+// ADR 0067
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -37,7 +33,6 @@ pub(super) fn raw_diff() -> String {
     raw
 }
 
-/// A git on branch `feature` whose diff touches three files.
 pub(super) fn fake_git() -> er_git::FakeGit {
     er_git::FakeGit::default()
         .with_current_branch(Ok("feature".to_string()))
@@ -69,7 +64,6 @@ pub(super) fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
 }
 
-/// A working tab on `repo` in the registry, which nothing has loaded.
 pub(super) fn listed(
     state: &DesktopState,
     dir: &ReviewFlowTestDir,
@@ -131,7 +125,6 @@ fn diff_of(fetched: &Versioned<Resource>) -> &TabDiff {
     }
 }
 
-/// Holds `tab`'s actor: every later command to it queues behind this one.
 fn hold(state: &DesktopState, tab: &TabDescriptor) {
     let held = state
         .service
@@ -170,7 +163,6 @@ fn a_listed_tab_nothing_loaded_answers_empty_at_version_zero_while_its_actor_is_
         let state = state_over(dir, fake_ports());
         let (_, loaded) = opened(&state, dir, "one");
         hold(&state, &loaded);
-        // A second tab on the same repo, so on the held actor, never loaded.
         let tab = content_routes::working_tab(loaded.repo_root.clone());
         let added = state.service.registry().send(AppCommand::NewTab { tab });
         assert!(added.is_ok(), "{added:?}");
@@ -224,7 +216,14 @@ fn an_unlisted_key_is_not_found() {
 #[cfg(test)]
 fn git(dir: &std::path::Path, args: &[&str]) {
     let status = std::process::Command::new("git")
-        .args(["-c", "user.name=er", "-c", "user.email=er@example.com"])
+        .args([
+            "-c",
+            "user.name=er",
+            "-c",
+            "user.email=er@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(args)
         .current_dir(dir)
         .status()
@@ -237,7 +236,6 @@ fn a_failed_first_load_answers_its_error_and_a_refresh_loads_once_the_cause_is_g
     with_storage(|dir| {
         let ports = er_engine::ports::Ports::with_git(Arc::new(er_git::CliGit));
         let state = state_over(dir, ports);
-        // Not a repository yet, so the load cannot read its branch.
         let (key, tab) = listed(&state, dir, "later");
         let (first, _) = fetch_within_bound(&state, key);
         assert_eq!(first.version.0, 0);
@@ -268,8 +266,6 @@ fn a_failed_first_load_answers_its_error_and_a_refresh_loads_once_the_cause_is_g
     });
 }
 
-/// The rows classify by the tables of `widgets`, `fake_ports`' origin: its
-/// `[file_kinds]` and `[risk]` entries in the config and its committed table.
 #[test]
 fn the_rows_read_the_repo_rule_tables_and_a_settings_write_moves_the_diff() {
     with_storage(|dir| {

@@ -1,7 +1,3 @@
-//! The working-tree writes (P69): each runs the port off the actor, reloads
-//! the tab so the diff section's revision moves, and keeps the rule for
-//! showing the last commit in Staged.
-
 use std::path::Path;
 use std::process::Command as Git;
 use std::sync::Arc;
@@ -129,9 +125,6 @@ fn a_commit_runs_off_the_actor_thread() -> anyhow::Result<()> {
     })
 }
 
-/// Stage and unstage reload the tab in its own view, so the file leaves it
-/// and the diff section's revision moves. In Conflicts a stage resolves the
-/// path and the tab stays in Conflicts.
 #[test]
 fn a_stage_moves_the_diff_revision() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -166,7 +159,6 @@ fn a_stage_moves_the_diff_revision() -> anyhow::Result<()> {
             "the unstage did not reload"
         );
 
-        // A conflicted merge of `src/a.rs`.
         run_git(repo, &["checkout", "-q", "--", "."]);
         run_git(repo, &["checkout", "-q", "-b", "other"]);
         write(repo, "src/a.rs", "theirs\n");
@@ -197,8 +189,6 @@ fn a_stage_moves_the_diff_revision() -> anyhow::Result<()> {
     })
 }
 
-/// After a commit, Staged shows the last commit until a push; new staged
-/// changes and a mode switch clear it too.
 #[test]
 fn a_commit_shows_the_last_commit_until_push() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -242,7 +232,6 @@ fn a_commit_shows_the_last_commit_until_push() -> anyhow::Result<()> {
             "Staged still shows the commit"
         );
 
-        // New staged changes end the committed view.
         commit(&handle, "three\n");
         assert!(
             committed(&handle),
@@ -272,7 +261,6 @@ fn a_commit_shows_the_last_commit_until_push() -> anyhow::Result<()> {
     })
 }
 
-/// With no `HEAD~1` to read, Staged leaves the committed view.
 #[test]
 fn an_unreadable_parent_clears_the_committed_view() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -296,8 +284,6 @@ fn an_unreadable_parent_clears_the_committed_view() -> anyhow::Result<()> {
     })
 }
 
-/// A write that lands while another load moves the tab still answers with
-/// its notice, and the tab still shows its committed view.
 #[test]
 fn a_write_survives_a_reload_that_lands_meanwhile() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -333,8 +319,6 @@ fn a_write_survives_a_reload_that_lands_meanwhile() -> anyhow::Result<()> {
     })
 }
 
-/// A remote PR, and a branch view checked out nowhere, have no working tree:
-/// the write is refused before any port write.
 #[test]
 fn a_tab_with_no_working_tree_refuses_every_write() -> anyhow::Result<()> {
     let fake = Arc::new(er_git::FakeGit::default().with_is_merge_in_progress(false));
@@ -377,9 +361,6 @@ fn a_tab_with_no_working_tree_refuses_every_write() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A watched-file delete stays inside the repo: `..` and a symlinked
-/// directory that points outside are refused and the file stays, while a
-/// file in the repo is deleted.
 #[cfg(unix)]
 #[test]
 fn a_watched_delete_outside_the_root_is_refused() -> anyhow::Result<()> {
@@ -409,8 +390,6 @@ fn a_watched_delete_outside_the_root_is_refused() -> anyhow::Result<()> {
     })
 }
 
-/// A snapshot save lands below the tab's own snapshots directory through the
-/// store, and a path out of the repo is refused with er-git's old message.
 #[test]
 fn a_watched_snapshot_lands_in_the_tabs_snapshots_dir() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -437,8 +416,6 @@ fn a_watched_snapshot_lands_in_the_tabs_snapshots_dir() -> anyhow::Result<()> {
     })
 }
 
-/// A watched write waits for the one sent before it, so a first snapshot
-/// sent just before a delete of the same file runs first.
 #[test]
 fn a_watched_write_waits_for_the_one_sent_before_it() -> anyhow::Result<()> {
     with_root(|repo| {

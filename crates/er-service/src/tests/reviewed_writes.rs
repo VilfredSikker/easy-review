@@ -1,6 +1,3 @@
-//! Reviewed writes on one bucket keep each other's marks: each, the load's
-//! auto-unmark included, reads and saves under one hold of the scope lock.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
@@ -82,8 +79,6 @@ fn marks(bucket: &str) -> anyhow::Result<HashMap<String, String>> {
     Ok(session_store::load_reviewed(&store, &Scope::dir(bucket)?)?)
 }
 
-/// Two toggles on different files, started together from two threads, keep
-/// both marks, round after round.
 #[test]
 fn two_toggles_at_once_keep_both_marks() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -108,8 +103,6 @@ fn two_toggles_at_once_keep_both_marks() -> anyhow::Result<()> {
     })
 }
 
-/// A toggle whose read lands while another writer holds the scope lock to
-/// save waits for that save, and keeps the mark it saved.
 #[test]
 fn a_toggle_keeps_a_mark_saved_while_it_read() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -143,8 +136,6 @@ fn a_toggle_keeps_a_mark_saved_while_it_read() -> anyhow::Result<()> {
     })
 }
 
-/// A load's auto-unmark keeps a toggle saved after the load read the marks,
-/// on disk and in the marks the load publishes.
 #[test]
 fn the_auto_unmark_keeps_a_toggle_saved_since_the_load_read() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -183,8 +174,6 @@ fn the_auto_unmark_keeps_a_toggle_saved_since_the_load_read() -> anyhow::Result<
     })
 }
 
-/// A file edited after the load fetched its diff and marked since keeps its
-/// mark: the load judges only the marks it read.
 #[test]
 fn the_auto_unmark_keeps_a_mark_made_on_a_newer_diff() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -212,7 +201,6 @@ fn the_auto_unmark_keeps_a_mark_made_on_a_newer_diff() -> anyhow::Result<()> {
     })
 }
 
-/// A load whose marks all still hold takes no lock and saves nothing.
 #[test]
 fn an_auto_unmark_that_clears_nothing_takes_no_lock() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;

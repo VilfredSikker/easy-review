@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-/// A whole-file artifact the host merges by per-entry id.
 pub trait MergeById: er_store::Artifact + Clone {
     type Entry: Serialize + Clone;
 

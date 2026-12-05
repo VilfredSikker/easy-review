@@ -1,6 +1,3 @@
-//! The resource host: the relay, the `tabs` read path and the backend
-//! tick, each over a real service.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -49,8 +46,6 @@ fn ports() -> er_engine::ports::Ports {
     er_engine::ports::Ports { git, github }
 }
 
-/// A working tab on each of `repos`, each on its own actor and loaded, the
-/// last one active. The service wakes `wake` as the desktop's does.
 fn fixture(
     dir: &ReviewFlowTestDir,
     wake: Option<Sender<()>>,
@@ -143,9 +138,6 @@ fn stamp_ahead(path: &std::path::Path) {
         .unwrap_or_else(|e| panic!("stamp {}: {e}", path.display()));
 }
 
-/// A reviewed write moves that tab's reviewed section and nothing else, so
-/// the relay hands on that one key: no other section of either tab, and no
-/// `tabs` change.
 #[test]
 fn the_relay_hands_on_only_the_sections_that_moved() {
     with_storage(|dir| {
@@ -164,8 +156,6 @@ fn the_relay_hands_on_only_the_sections_that_moved() {
 
         let moved = bursts.recv_timeout(WAIT).expect("no burst after the write");
         let reviewed = content(&state, &tabs[1]).reviewed.revision;
-        // The tab's diff lists each file's reviewed mark, and its tour counts
-        // the reviewed files of each pillar, so both move too.
         let diff = resources::diff::published_version(&state, active, &tabs[1].1);
         let annotations = er_service::annotations_version(&content(&state, &tabs[1]));
         let entry = er_service::TabEntry {
@@ -193,8 +183,6 @@ fn the_relay_hands_on_only_the_sections_that_moved() {
     });
 }
 
-/// A tab command reaches the wire as one `tabs` change at the registry's new
-/// revision.
 #[test]
 fn a_tab_change_reaches_the_wire_as_one_tabs_change() {
     with_storage(|dir| {
@@ -223,9 +211,6 @@ fn a_tab_change_reaches_the_wire_as_one_tabs_change() {
     });
 }
 
-/// `tabs` is read from the registry's published list. No read command exists
-/// on the registry, so a scan of the read is what can fail: its command path
-/// applies tab commands inline on the caller's thread.
 #[test]
 fn the_tabs_read_comes_from_the_published_list() {
     let source = include_str!("../resources/host.rs");
@@ -265,7 +250,6 @@ fn the_tabs_read_comes_from_the_published_list() {
     });
 }
 
-/// The `tabs` row of `key`, fetched.
 fn tab_row(state: &DesktopState, key: TabKey) -> er_protocol::TabRow {
     let fetched = resources::fetch(state, ResourceKey::Tabs);
     let Ok(er_protocol::Versioned {
@@ -282,8 +266,6 @@ fn tab_row(state: &DesktopState, key: TabKey) -> er_protocol::TabRow {
         .unwrap_or_else(|| panic!("no row for {key:?}"))
 }
 
-/// A loaded Working tab's row names its checkout's branch, where its
-/// descriptor alone names the folder.
 #[test]
 fn a_working_tab_row_names_its_checkouts_branch() {
     with_storage(|dir| {
@@ -294,8 +276,6 @@ fn a_working_tab_row_names_its_checkouts_branch() {
     });
 }
 
-/// A loaded tab's row carries its diff's branch diff hash, which the strip's
-/// new-changes dot compares.
 #[test]
 fn a_tab_row_carries_its_diffs_change_token() {
     with_storage(|dir| {
@@ -306,8 +286,6 @@ fn a_tab_row_carries_its_diffs_change_token() {
     });
 }
 
-/// A local PR tab saved with no branch, loaded, over a clone whose `origin`
-/// names acme/widgets.
 fn local_pr_without_a_branch(dir: &ReviewFlowTestDir) -> (DesktopState, (TabKey, TabDescriptor)) {
     let github = er_engine::github::FakeGitHub::default()
         .with_pr_diff(Ok(raw_diff()))
@@ -339,8 +317,6 @@ fn local_pr_without_a_branch(dir: &ReviewFlowTestDir) -> (DesktopState, (TabKey,
     (state, entry)
 }
 
-/// A local PR saved with no branch is named by the head view its content
-/// resolves, where its descriptor alone names the folder.
 #[test]
 fn a_local_pr_row_without_a_branch_names_its_head_view() {
     with_storage(|dir| {
@@ -351,8 +327,6 @@ fn a_local_pr_row_without_a_branch_names_its_head_view() {
     });
 }
 
-/// A local PR's row carries the `owner/repo` its clone's `origin` names,
-/// which its stale mark and comment pull key on.
 #[test]
 fn a_local_pr_row_carries_its_clones_owner_and_repo() {
     with_storage(|dir| {
@@ -361,8 +335,6 @@ fn a_local_pr_row_carries_its_clones_owner_and_repo() {
     });
 }
 
-/// A load that changes what a row takes from its content moves `tabs` past
-/// the registry's revision with no tab command, so the page refetches it.
 #[test]
 fn a_loaded_rows_values_move_tabs_past_the_registry() {
     with_storage(|dir| {
@@ -374,8 +346,6 @@ fn a_loaded_rows_values_move_tabs_past_the_registry() {
     });
 }
 
-/// Every module of the host takes `DesktopState` and names no `AppState`,
-/// the tick included.
 #[test]
 fn no_resource_module_names_the_app() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/resources");
@@ -392,10 +362,6 @@ fn no_resource_module_names_the_app() {
     assert!(scanned >= 2, "scanned {scanned} modules");
 }
 
-/// The asks, runs and task host outside `resources/` name no
-/// `er_engine::app` either. They reach the launcher and log types through
-/// the engine's modules. The asks are planned in er-service's
-/// `card_asks`.
 #[test]
 fn no_flag_on_host_module_names_the_engine_app() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -415,8 +381,6 @@ fn no_flag_on_host_module_names_the_engine_app() {
     }
 }
 
-/// An outside write to the loaded tabs' bucket reaches each tab's content
-/// through one tick, the inactive tab's too, with no frontend call.
 #[test]
 fn the_tick_reloads_every_loaded_tab() {
     with_storage(|dir| {
@@ -436,9 +400,6 @@ fn the_tick_reloads_every_loaded_tab() {
     });
 }
 
-/// An outside question reaches the export after one tick:
-/// the export renders the tab's content, which the tick's `ReloadSidecars`
-/// reads again.
 #[test]
 fn an_outside_question_reaches_the_flag_on_export_after_one_tick() {
     with_storage(|dir| {
@@ -471,9 +432,6 @@ fn an_outside_question_reaches_the_flag_on_export_after_one_tick() {
     });
 }
 
-/// The tick's duties publish through their own resources, so a tick that
-/// brings an outside write into a tab's content bumps no desktop revision,
-/// and the tick never wakes itself.
 #[test]
 fn a_tick_bumps_no_desktop_revision() {
     with_storage(|dir| {
@@ -492,8 +450,6 @@ fn a_tick_bumps_no_desktop_revision() {
     });
 }
 
-/// A wake runs the tick at once: an outside write reaches the content long
-/// before the interval.
 #[test]
 fn a_wake_runs_the_tick_before_the_interval() {
     with_storage(|dir| {
@@ -510,8 +466,6 @@ fn a_wake_runs_the_tick_before_the_interval() {
     });
 }
 
-/// A desktop revision bump runs the tick through the watcher the app runs:
-/// an outside write reaches the content long before the interval.
 #[test]
 fn a_revision_bump_runs_the_tick_through_the_watcher() {
     with_storage(|dir| {
@@ -547,8 +501,6 @@ fn a_revision_bump_runs_the_tick_through_the_watcher() {
     });
 }
 
-/// The reload's cost per loaded tab when nothing moved: the actor's round
-/// trip and the stamp read. Run with `--ignored --nocapture`.
 #[test]
 #[ignore = "cost harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_tick_reload_reports_its_cost() {

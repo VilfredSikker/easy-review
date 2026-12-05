@@ -1,11 +1,3 @@
-//! The review-flow driver's behaviour on the service host: the stage
-//! sequence, leases and cancellation, re-runs, recovery on load, the results
-//! projection and guarded acceptance. Each test here drives `ReviewFlows`
-//! through a real [`ServiceFlowHost`], with no actor around it, so a test can
-//! reach the host's leases, stage tasks and arena controls. Stage jobs run on
-//! the stage's worker (`LocalJobSink`), the way the actor's sink runs them on
-//! an effect thread.
-
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
@@ -29,7 +21,6 @@ mod record;
 mod results;
 mod views;
 
-/// A flow runner on its own host, whose actor messages nobody reads.
 pub(super) struct Harness {
     runner: FlowRunner,
     actor: Receiver<ActorMsg>,
@@ -40,7 +31,6 @@ impl Harness {
         Self::with_deps(WorkspaceDeps::new(ports))
     }
 
-    /// A runner whose flows see `tasks`, the app's task host.
     pub(super) fn with_tasks(ports: Ports, tasks: crate::tasks::TaskHost) -> Self {
         Self::with_deps(WorkspaceDeps::new(ports).with_tasks(tasks))
     }
@@ -53,22 +43,18 @@ impl Harness {
         Self { runner, actor }
     }
 
-    /// The next message the runner sent its actor, if one is waiting.
     pub(super) fn actor_message(&self) -> Option<ActorMsg> {
         self.actor.try_recv().ok()
     }
 
-    /// The flows and their host, as an effect holds them.
     pub(super) fn flows(&self) -> MutexGuard<'_, Flows> {
         self.runner.lock()
     }
 
-    /// The load-time recovery of `buckets`.
     pub(super) fn reconcile(&self, buckets: &[String]) -> crate::protocol::Reply {
         self.runner.reconcile(buckets)
     }
 
-    /// The settings and the view the next command carries.
     pub(super) fn set_context(&self, config: &ErConfig, view: ReviewFlowInputs) {
         self.flows().host.take_context(FlowContext {
             config: Arc::new(config.clone()),
@@ -101,7 +87,6 @@ impl Harness {
         flows.cancel_review_flow(host, er_dir)
     }
 
-    /// One advance of every flow, as a stage worker's wake-up queues.
     pub(super) fn advance(&self) {
         let mut guard = self.flows();
         let Flows { flows, host } = &mut *guard;
@@ -120,7 +105,6 @@ impl Harness {
         self.flows().flows.review_flow_is_draining(er_dir)
     }
 
-    /// Advances until `done` holds for the flow, failing after `limit`.
     pub(super) fn advance_until(
         &self,
         er_dir: &str,
@@ -139,7 +123,6 @@ impl Harness {
         }
     }
 
-    /// Advances until no cancelled writer still runs in the bucket.
     pub(super) fn drain(&self, er_dir: &str) {
         let deadline = Instant::now() + Duration::from_secs(15);
         while self.is_draining(er_dir) {

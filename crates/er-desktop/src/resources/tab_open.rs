@@ -1,7 +1,3 @@
-//! The tab-open routes: each takes a target the page named, resolves the
-//! app records it needs (projects, the inbox) and opens or prefetches it
-//! through the registry and the workspace actors.
-
 use super::content_routes;
 use super::pr_open_freshness::{freshness_from_hint, open_hint, PrOpenHint};
 use crate::state::DesktopState;
@@ -59,7 +55,6 @@ pub(crate) fn service_open(
     // The open path answers with the opened target; the other replies belong
     // to the annotation commands.
     if let er_service::Reply::TargetOpened(_) = reply {}
-    // The PR becomes a registry tab whose content the actor loads.
     content_routes::open(state, tab, replace.unwrap_or(false))
 }
 
@@ -129,7 +124,6 @@ pub(crate) fn service_open_pr_review(
     )
 }
 
-/// Opens a Working tab on a picked folder, registering it as a project.
 pub(crate) fn service_open_folder(state: &DesktopState, path: String) -> Result<(), String> {
     let _ = state
         .app_owner
@@ -181,11 +175,8 @@ pub(crate) fn prefetch_remote_pr_open_impl(
         .map_err(|e| e.to_string())
 }
 
-/// What the open-cache prefetches take.
 type PrefetchState = DesktopState;
 
-/// Warms the open cache for the inbox item's PR; an item with no PR, or one
-/// gone from the inbox, warms nothing.
 pub(crate) fn prefetch_inbox_target(id: &str, state: &PrefetchState) -> Result<(), String> {
     let Some(target) = state.app_owner.inbox_target(id) else {
         return Ok(());
@@ -264,8 +255,6 @@ pub(crate) fn service_open_project_branch(
     Ok(())
 }
 
-/// Opens a Working tab on the project's root through the registry, as the
-/// other opens do.
 pub(crate) fn service_set_active_project(state: &DesktopState, id: &str) -> Result<(), String> {
     let root = state.app_owner.project_root(id)?;
     content_routes::open(state, content_routes::working_tab(root), false)?;
@@ -273,7 +262,6 @@ pub(crate) fn service_set_active_project(state: &DesktopState, id: &str) -> Resu
     Ok(())
 }
 
-/// A Working tab on the active tab's repo, read from the registry's view.
 pub(crate) fn service_new_tab(state: &DesktopState) -> Result<(), String> {
     let view = state.service.registry().tabs_view();
     let root = new_tab_root(&view, project_root_for_remote)
@@ -423,7 +411,6 @@ mod tests {
         });
     }
 
-    /// The open path resolves the project and sends to the actor.
     #[test]
     fn the_service_open_path_opens_through_the_actor() {
         let dir = ReviewFlowTestDir::new();

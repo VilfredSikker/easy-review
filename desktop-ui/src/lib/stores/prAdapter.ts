@@ -14,14 +14,11 @@ export function prStatusKey(target: StatusTarget): ResourceKey {
   return { kind: "pr_status", remote: target.remote, number: target.number };
 }
 
-/** The PR whose GitHub status a tab's card shows. */
 export interface StatusTarget {
-  /** `owner/repo`. */
   remote: string;
   number: number;
 }
 
-/** One remote's PR list, as `prs(remote)` holds it. */
 export interface HeldPrs {
   remote: string;
   prs: Prs;
@@ -67,10 +64,6 @@ export function statusTarget(
   return null;
 }
 
-/**
- * Whether the open PRs put `branch` in a stack, read from the PR cache: its PR is based on another open
- * PR's branch, or another open PR is based on it.
- */
 export function branchInPrStack(branch: string, restrict: string | null, held: readonly HeldPrs[]): boolean {
   if (!branch || TRUNK_BRANCHES.has(branch)) return false;
   return held
@@ -87,16 +80,12 @@ export function branchInPrStack(branch: string, restrict: string | null, held: r
 
 interface PrAdapterDeps {
   store: Pick<ResourceStore, "get" | "send" | "whenAt">;
-  /** The registry's active tab key and its row. */
   activeKey: () => TabKey | null;
   activeTab: () => TabSummary | null;
-  /** The `owner/repo` of the project whose checkout `root` is, when one is listed. */
   repoRemote: (root: string) => string | null;
-  /** The PR lists the page holds. */
   heldPrs: () => readonly HeldPrs[];
 }
 
-/** The PR card commands `er_send` carries. */
 const ROUTED: ReadonlySet<string> = new Set(["refresh_stack", "refresh_github_status"]);
 
 /**
@@ -118,13 +107,11 @@ export class PrAdapter {
     return tab?.remote ?? (tab ? this.deps.repoRemote(tab.repo_root) : null);
   }
 
-  /** The status key the active tab's card reads, for `branch`. */
   target(branch: string | null | undefined): StatusTarget | null {
     const tab = this.deps.activeTab();
     return statusTarget(tab, branch, tab ? this.deps.repoRemote(tab.repo_root) : null, this.deps.heldPrs());
   }
 
-  /** `raw` with the resources' PR fields laid over it, when the page holds them. */
   overlay(raw: PageView): PageView {
     const held = this.held();
     const next: PageView = { ...raw };
@@ -146,7 +133,6 @@ export class PrAdapter {
     return next;
   }
 
-  /** Whether the status the card shows for `branch` is being fetched. */
   statusFetching(branch: string | null | undefined): boolean {
     const target = this.target(branch);
     const status = target === null ? undefined : this.deps.store.get(prStatusKey(target))?.value;

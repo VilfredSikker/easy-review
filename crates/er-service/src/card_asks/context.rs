@@ -1,6 +1,3 @@
-//! What a card ask sends the AI and where its answer lands, built from a
-//! tab's published content.
-
 use er_core::annotations::PrivateAnnotation;
 use er_core::diff::DiffFile;
 use er_engine::ai::{AiState, CommentType};
@@ -9,7 +6,6 @@ use er_engine::ports::Ports;
 
 use crate::content::TabContent;
 
-/// What an ask reads from its tab.
 pub struct AskTab<'a> {
     pub repo_root: &'a str,
     pub base_branch: &'a str,
@@ -21,9 +17,6 @@ pub struct AskTab<'a> {
     pub ai: &'a AiState,
 }
 
-/// What an ask reads from a tab's content: the diff a review of its view
-/// reads, and the checkout, or a remote tab's bucket, as the provider's
-/// directory.
 pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a> {
     let tab = &content.tab;
     AskTab {
@@ -46,7 +39,6 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
     }
 }
 
-/// Where a thread ask's answer lands: a reply in the thread, on its line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnswerTarget {
     pub file: String,
@@ -55,7 +47,6 @@ pub struct AnswerTarget {
     pub kind: CommentType,
 }
 
-/// The prompt context of one ask.
 #[derive(Clone, Debug)]
 pub struct AskContext {
     pub repo_root: String,
@@ -92,7 +83,6 @@ impl AskContext {
         }
     }
 
-    /// The system prompt the provider runs with.
     pub fn system_prompt(&self) -> String {
         build_card_ai_system_context(&CardAiContextParams {
             repo_root: &self.repo_root,
@@ -115,8 +105,6 @@ fn nonblank(text: &str) -> Option<String> {
     (!text.trim().is_empty()).then(|| text.to_string())
 }
 
-/// The context of an ask about a question, note or local comment thread, and
-/// where its answer lands.
 pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, AnswerTarget), String> {
     let ai = tab.ai;
     if thread_id.starts_with("q-") || thread_id.starts_with("n-") {
@@ -230,7 +218,6 @@ pub fn finding_ask(tab: AskTab<'_>, finding_id: &str) -> Result<AskContext, Stri
     Ok(context)
 }
 
-/// The finding a thread was opened on, when it was.
 pub fn finding_id_for_thread(ai: &AiState, thread_id: &str) -> Option<String> {
     if thread_id.starts_with("q-") {
         ai.questions
@@ -250,7 +237,6 @@ pub fn finding_id_for_thread(ai: &AiState, thread_id: &str) -> Option<String> {
     }
 }
 
-/// A finding's file, hunk, line, title and description.
 pub fn lookup_finding_fields(
     ai: &AiState,
     finding_id: &str,
@@ -275,7 +261,6 @@ pub fn lookup_finding_fields(
     Err(format!("Finding not found: {finding_id}"))
 }
 
-/// The title and description of the finding a thread refers to.
 pub fn finding_fields_for_ref(
     ai: &AiState,
     finding_ref: Option<&str>,

@@ -93,7 +93,6 @@ pub trait ReviewFlowHost {
     fn notify(&mut self, message: &str);
     fn notify_long(&mut self, message: &str);
 
-    /// The view to review for `scope`, or why it cannot be reviewed.
     fn review_flow_inputs(&self, scope: &str) -> Result<ReviewFlowInputs>;
     /// The filtered diff the open view of `target` shows now, or why no open
     /// view shows it. Acceptance checks a run against it.
@@ -150,7 +149,6 @@ pub trait ReviewFlowHost {
 }
 
 impl dyn ReviewFlowHost + '_ {
-    /// Apply one event and tell the user when it moved the flow.
     pub(super) fn apply_flow_event_notifying(
         &mut self,
         flow: &mut ReviewFlow,

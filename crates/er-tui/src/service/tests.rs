@@ -25,8 +25,6 @@ pub(super) const WAIT: Duration = Duration::from_secs(20);
 const WIDTH: u16 = 120;
 const HEIGHT: u16 = 30;
 
-/// Every source under `src/`, as text, cut where its test module starts,
-/// each named by its path from `service/`.
 pub(super) fn sources() -> Vec<(String, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{e}")) {
@@ -61,15 +59,12 @@ pub(super) fn sources() -> Vec<(String, String)> {
         .collect()
 }
 
-/// The sources under `service/`.
 pub(super) fn service_sources() -> Vec<(String, String)> {
     let mut sources = sources();
     sources.retain(|(name, _)| !name.starts_with("../"));
     sources
 }
 
-/// The text with each inline test module (`#[cfg(test)] mod name { … }`) cut
-/// out; the code after one is kept.
 fn without_test_modules(text: &str) -> String {
     const ATTR: &str = "#[cfg(test)]";
     let mut out = String::new();
@@ -96,8 +91,6 @@ fn without_test_modules(text: &str) -> String {
     out
 }
 
-/// The index just past the `}` that closes the `{` at `open`, skipping
-/// comments and string, raw string and char literals.
 fn block_end(text: &str, open: usize) -> usize {
     let bytes = text.as_bytes();
     let find = |from: usize, what: &str| text.get(from..).and_then(|rest| rest.find(what));
@@ -259,7 +252,6 @@ const WATCHED_WRITE_NAMES: [&str; 10] = [
     "fs",
 ];
 
-/// A source's identifiers, outside `//` comments.
 fn code_tokens(text: &str) -> Vec<&str> {
     text.lines()
         .map(|line| line.split("//").next().unwrap_or_default())
@@ -296,8 +288,6 @@ const WATCHED_READS: [&str; 5] = [
     "WatchedFile",
 ];
 
-/// The names a flattened source takes from the service's watched module:
-/// each `watched::` path or group, and each method called on a `git` handle.
 fn watched_names<'a>(flat: &'a str) -> Vec<&'a str> {
     let ident = |rest: &'a str| -> &'a str {
         rest.split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -399,7 +389,6 @@ pub(super) fn fake_github() -> Arc<dyn er_github::GitHub> {
     Arc::new(er_github::FakeGitHub::default().with_ensure_installed(Ok(())))
 }
 
-/// The real git beside [`fake_github`].
 pub(super) fn test_ports() -> Ports {
     Ports {
         git: Ports::cli().git,
@@ -419,12 +408,10 @@ pub(super) fn shell_on(ports: Ports, start: &Start, config_dir: &Path) -> Shell 
     shell
 }
 
-/// Ticks the loop until `ready` holds.
 pub(super) fn settle(shell: &mut Shell, ready: impl Fn(&Shell) -> bool) {
     assert!(settle_within(shell, WAIT, ready), "the shell never settled");
 }
 
-/// Ticks the loop until `ready` holds or `wait` passes; answers which.
 pub(super) fn settle_within(
     shell: &mut Shell,
     wait: Duration,
@@ -482,8 +469,6 @@ pub(super) fn let_the_reload_notice_go(shell: &mut Shell) {
     }
 }
 
-/// Saves the active tab's session as another view would leave it: the
-/// shell's own, changed by `edit`.
 pub(super) fn save_session_of(
     shell: &Shell,
     edit: impl FnOnce(&mut er_engine::session_store::SessionState),
@@ -506,9 +491,6 @@ pub(super) fn loaded(shell: &Shell) -> bool {
     shell.active_content().is_some()
 }
 
-/// The start opens the arguments' tabs and loads the first; the files, the
-/// reviewed marks, the hunks and the status bar draw as their parity goldens
-/// hold, and so do the file, hunk, line and scroll moves.
 #[test]
 fn flag_on_frames_match_the_app_frames() {
     let _golden = super::parity::guard();
@@ -550,7 +532,6 @@ fn flag_on_frames_match_the_app_frames() {
             let step = format!("{code:?}");
             assert_frame(&step, &shell_frame(&mut shell, &mut hl));
         }
-        // An overlay the view holds draws as the golden's.
         shell.view_mut().overlay = Some(Overlay::ExportPicker {
             include_comments: true,
             include_findings: true,
@@ -562,7 +543,6 @@ fn flag_on_frames_match_the_app_frames() {
     });
 }
 
-/// A stub the selection reaches parses on the service, and draws its hunks.
 #[test]
 fn a_selected_stub_parses_and_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -582,19 +562,15 @@ fn a_selected_stub_parses_and_draws_like_the_app() {
                 .is_some_and(|content| super::tui_view::is_stub(&content.diff.files[idx]))
         };
         assert!(stub(&shell, 1), "the fixture loaded no stub");
-        // The first file is selected from the start, so it parses with no key.
         settle_within(&mut shell, Duration::from_secs(5), |shell| !stub(shell, 0));
         let mut hl = Highlighter::new();
         assert_frame("stub-start", &shell_frame(&mut shell, &mut hl));
         shell.handle_key(key(KeyCode::Char('k')));
-        // Without a parse the stub never fills; the frames then differ.
         settle_within(&mut shell, Duration::from_secs(5), |shell| !stub(shell, 1));
         assert_frame("stub", &shell_frame(&mut shell, &mut hl));
     });
 }
 
-/// The start lists every tab and loads the first, and a load for a key the
-/// registry does not list is refused.
 #[test]
 fn the_start_opens_listed_tabs_and_refuses_an_unlisted_load() {
     let repo = fixture(1);
@@ -661,8 +637,6 @@ fn the_start_opens_listed_tabs_and_refuses_an_unlisted_load() {
     });
 }
 
-/// `--pr` opens a local PR tab, and once its first load lands the service
-/// fetches the PR's head and base refs.
 #[test]
 fn a_pr_start_has_the_service_fetch_the_pr_refs() {
     let repo = fixture(1);
@@ -707,8 +681,6 @@ fn a_pr_start_has_the_service_fetch_the_pr_refs() {
     });
 }
 
-/// A tab whose first load fails says why in place of the diff, and a start
-/// notice stays up while the tab has drawn no content.
 #[test]
 fn a_failed_first_load_shows_its_error_and_the_notices() {
     let repo = fixture(1);
@@ -718,7 +690,6 @@ fn a_failed_first_load_shows_its_error_and_the_notices() {
         ..Args::default()
     };
     let mut start = plan(&args);
-    // No flag says anything at the start on this build; a notice stands in.
     start.notices.push("A start notice".into());
     std::fs::remove_dir_all(repo.path().join(".git")).unwrap_or_else(|e| panic!("{e}"));
     er_engine::storage::with_process_test_storage_root(storage.path(), || {
@@ -741,9 +712,6 @@ fn a_failed_first_load_shows_its_error_and_the_notices() {
     });
 }
 
-/// Tabs after the first load when first shown, and the tab keys run on a
-/// frame with no content: a failed tab can be left, and shown again it loads
-/// again.
 #[test]
 fn tab_keys_load_later_tabs_and_leave_a_failed_one() {
     let (first, second, broken) = (fixture(1), fixture(1), fixture(1));
@@ -806,7 +774,6 @@ fn tab_keys_load_later_tabs_and_leave_a_failed_one() {
     });
 }
 
-/// The service tests, as text.
 const TEST_SOURCES: [(&str, &str); 25] = [
     ("ai_runs_tests.rs", include_str!("ai_runs_tests.rs")),
     ("chrome_tests.rs", include_str!("chrome_tests.rs")),

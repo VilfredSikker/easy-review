@@ -15,7 +15,6 @@ function heldPrs(): HeldPrs[] {
   });
 }
 
-/** The active tab's PR card, stack and GitHub status, from `pr(tab)` and `pr_status`. */
 export const prResource = new PrAdapter({
   store: resources,
   activeKey: () => tabsResource.activeKey,
@@ -24,8 +23,6 @@ export const prResource = new PrAdapter({
   heldPrs,
 });
 
-// The card reads the active tab's `pr(tab)` and the status of the PR it
-// shows, and its two refreshes go through er_send.
 pageView.overlay((raw) => prResource.overlay(raw));
 app.routeCmds((command) => prResource.route(command));
 $effect.root(() => {

@@ -5,7 +5,6 @@ import { app } from "$lib/stores/app.svelte";
 import "$lib/stores/projectsResource.svelte";
 import { attachConsole, error as logError, warn as logWarn } from "@tauri-apps/plugin-log";
 
-// Route Rust log output to the browser devtools console.
 attachConsole().catch(() => {});
 
 function fmt(args: unknown[]): string {

@@ -11,7 +11,6 @@ use std::process::{Command, Stdio};
 
 use anyhow::Context;
 
-/// Copy `text` to the system clipboard.
 pub fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
     let (cmd, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") {
         ("pbcopy", vec![])
@@ -45,7 +44,6 @@ pub fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Open `file_path` at `line` in the user's editor.
 pub fn open_editor(repo_root: &str, file_path: &Path, line: usize) -> anyhow::Result<()> {
     let editor = std::env::var("EDITOR").unwrap_or_else(|_| "code".to_string());
     let mut cmd = Command::new(&editor);
@@ -64,7 +62,6 @@ pub fn open_editor(repo_root: &str, file_path: &Path, line: usize) -> anyhow::Re
     Ok(())
 }
 
-/// Start a detached shell script that outlives this process.
 #[cfg(unix)]
 pub fn spawn_deferred_removal_sh(script: &str) -> std::io::Result<()> {
     Command::new("sh")
@@ -74,7 +71,6 @@ pub fn spawn_deferred_removal_sh(script: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Start a detached PowerShell script that outlives this process.
 #[cfg(windows)]
 pub fn spawn_deferred_removal_powershell(script: &str) -> std::io::Result<()> {
     Command::new("powershell")

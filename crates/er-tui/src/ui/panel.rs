@@ -14,7 +14,6 @@ use er_service::front_end::ai::{
     CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel,
 };
 
-// PR check conclusion display helpers
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
     match bucket {
         Some("pass" | "success") => ("✓", styles::GREEN()),
@@ -34,7 +33,6 @@ fn review_state_style(state: &str) -> (&'static str, ratatui::style::Color) {
     }
 }
 
-/// Render the context panel (right side, when tab.panel is Some)
 pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
     let panel_content = match &screen.tab.panel {
         Some(c) => *c,
@@ -49,7 +47,6 @@ fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelConten
     let ai = screen.data.ai;
     let mut lines: Vec<Line> = Vec::new();
 
-    // Title bar: [File] [AI] [PR] — AI and PR only shown when available
     let has_ai = ai.has_data();
     let has_pr = screen.data.pr.is_some();
 
@@ -110,7 +107,6 @@ fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelConten
         Style::default().fg(styles::BORDER()),
     )]));
 
-    // Content area
     match content {
         PanelContent::FileDetail => render_file_detail(&mut lines, area, screen),
         PanelContent::PrOverview => render_pr_overview(&mut lines, area, screen),
@@ -148,8 +144,6 @@ fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelConten
     f.render_widget(paragraph, area);
 }
 
-// ── FileDetail ──
-
 fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Screen<'a>) {
     let tab = &screen.tab;
     let ai = screen.data.ai;
@@ -168,7 +162,6 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         return;
     };
 
-    // File path header
     let max_w = area.width.saturating_sub(3) as usize;
     let path_style = Style::default()
         .fg(styles::TEXT())
@@ -340,7 +333,6 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
             ));
         }
 
-        // Reply indicator
         let replies = ai.replies_to(comment.id());
         if !replies.is_empty() {
             header_spans.push(Span::styled(
@@ -363,7 +355,6 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
             )]));
         }
 
-        // Render replies
         for reply in &replies {
             let reply_author = reply.author();
             lines.push(Line::from(vec![
@@ -387,7 +378,6 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
     }
 }
 
-/// All findings for this file — sorted by severity, then location.
 fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, path: &str) {
     let tab = &screen.tab;
     let ai = screen.data.ai;
@@ -682,8 +672,6 @@ fn push_finding(
             ),
         }
     };
-    // Word-wrap the title line: first line gets icon + confidence prefix,
-    // continuation lines get indent to align under text
     let tag = finding_display_tag(finding);
     let title_text = if tag.is_empty() {
         finding.title.clone()
@@ -709,9 +697,7 @@ fn push_finding(
         }
     }
 
-    // Location line for inline findings (hunk/line-anchored)
     if finding.hunk_index.is_some() || finding.line_start.is_some() {
-        // Validate that the referenced hunk/line actually exists in the parsed diff.
         let diff_hunks = screen.data.file(tab.selected_file).map(|f| &f.hunks);
         let hunk_exists = finding
             .hunk_index
@@ -763,8 +749,6 @@ fn push_finding(
     lines.push(Line::from(""));
 }
 
-// ── AiSummary ──
-
 fn render_ai_summary<'a>(
     lines: &mut Vec<Line<'a>>,
     area: Rect,
@@ -775,7 +759,6 @@ fn render_ai_summary<'a>(
     let ai_stale = ai.is_stale;
     let stale_tag = if ai_stale { " [stale]" } else { "" };
 
-    // Overall summary
     lines.push(Line::from(vec![Span::styled(
         format!(" AI Review Summary{}", stale_tag),
         Style::default()
@@ -858,7 +841,6 @@ fn render_ai_summary<'a>(
 
     lines.push(Line::from(""));
 
-    // File risk overview
     let is_files_focused = tab.review_focus == ReviewFocus::Files;
     let files_header_style = if is_files_focused {
         Style::default()
@@ -959,7 +941,6 @@ fn render_ai_summary<'a>(
 
     lines.push(Line::from(""));
 
-    // Checklist
     let is_checklist_focused = tab.review_focus == ReviewFocus::Checklist;
     let checklist_header_style = if is_checklist_focused {
         Style::default()
@@ -1039,8 +1020,6 @@ fn render_ai_summary<'a>(
     }
 }
 
-// ── PrOverview ──
-
 fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Screen<'a>) {
     let ai = screen.data.ai;
     lines.push(Line::from(vec![Span::styled(
@@ -1064,7 +1043,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         return;
     };
 
-    // PR number + state
     let state_color = match pr.state.as_str() {
         "OPEN" => styles::GREEN(),
         "CLOSED" => styles::RED_TEXT(),
@@ -1115,7 +1093,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
     }
     lines.push(Line::from(""));
 
-    // Title (word-wrapped)
     for wrapped in word_wrap(&pr.title, max_w) {
         lines.push(Line::from(vec![Span::styled(
             format!(" {}", wrapped),
@@ -1126,7 +1103,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
     }
     lines.push(Line::from(""));
 
-    // Branch info — wrap long branch names
     let branch_text = format!("{} → {}", pr.head_branch, pr.base_branch);
     let wrapped_branch = word_wrap(&branch_text, max_w);
     for wrapped in &wrapped_branch {
@@ -1147,7 +1123,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
     }
     lines.push(Line::from(""));
 
-    // Body (full, scrollable via panel_scroll)
     if !pr.body.is_empty() {
         lines.push(Line::from(vec![Span::styled(
             " ─── Description ───",
@@ -1169,7 +1144,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         lines.push(Line::from(""));
     }
 
-    // CI checks
     if !pr.checks.is_empty() {
         lines.push(Line::from(vec![Span::styled(
             " ─── CI Checks ───",
@@ -1207,7 +1181,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         lines.push(Line::from(""));
     }
 
-    // Reviewers
     if !pr.reviewers.is_empty() {
         lines.push(Line::from(vec![Span::styled(
             " ─── Reviewers ───",
@@ -1240,7 +1213,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         lines.push(Line::from(""));
     }
 
-    // General PR comments (those with empty file field)
     let general_comments: Vec<_> = ai
         .github_comments
         .as_ref()
@@ -1287,10 +1259,8 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
 fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'a>) {
     use crate::screen::view::AgentLogSource;
 
-    let max_w = area.width.saturating_sub(4) as usize; // panel padding + border
+    let max_w = area.width.saturating_sub(4) as usize;
     let (agent_log, running_count) = (screen.data.agent_log, screen.data.running_commands.len());
-
-    // Header
 
     let mut header_spans = vec![Span::styled(
         "Agent Log",
@@ -1326,7 +1296,6 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
         return;
     }
 
-    // Calculate relative timestamps from first entry
     let first_ts = agent_log.first().map(|e| e.timestamp);
 
     for entry in agent_log {
@@ -1352,20 +1321,17 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
             AgentLogSource::Status => Style::default().fg(styles::CYAN()),
         };
 
-        // Prefix: "[  +0s] [review] " — calculate its width for wrapping
         let prefix = format!("[{:>6}] [{}] ", time_str, entry.command_name);
         let prefix_len = prefix.len();
         let text_width = max_w.saturating_sub(prefix_len);
 
         if text_width == 0 || entry.text.len() <= text_width {
-            // Fits on one line
             lines.push(Line::from(vec![
                 Span::styled(format!("[{:>6}] ", time_str), time_style),
                 Span::styled(format!("[{}] ", entry.command_name), name_style),
                 Span::styled(entry.text.clone(), text_style),
             ]));
         } else {
-            // Wrap long text — first line has prefix, continuation lines are indented
             let wrapped = word_wrap(&entry.text, text_width);
             for (i, segment) in wrapped.iter().enumerate() {
                 if i == 0 {
@@ -1375,7 +1341,6 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
                         Span::styled(segment.clone(), text_style),
                     ]));
                 } else {
-                    // Indent continuation to align with text start
                     lines.push(Line::from(vec![
                         Span::styled(" ".repeat(prefix_len), Style::default()),
                         Span::styled(segment.clone(), text_style),

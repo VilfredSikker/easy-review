@@ -9,7 +9,6 @@
     sourceId: string;
     initialBody: string;
     targetLineLabel: string;
-    /** The last promote failure, shown until the next attempt. */
     error?: string | null;
     onSubmit: (body: string) => void | Promise<void>;
     onClose: () => void;
@@ -32,7 +31,6 @@
   let textareaEl: HTMLTextAreaElement | null = $state(null);
   let lastSourceId = $state("");
 
-  // Re-sync body when the modal is reopened with a new source.
   $effect(() => {
     if (sourceId !== lastSourceId) {
       body = initialBody;
@@ -40,7 +38,6 @@
     }
   });
 
-  // Autofocus when opened.
   $effect(() => {
     if (open && textareaEl) {
       // Defer so the DOM is in place.

@@ -1,6 +1,3 @@
-//! The direct commands that read a tab: each names the tab
-//! by its key and reads that tab's published content.
-
 use er_protocol::ExportOptions;
 
 use super::annotations_resource_tests::branch_view_of_a_pr;
@@ -10,8 +7,6 @@ use super::on_a_thread;
 use crate::direct::os::{content_source, target, view_bucket, Editor, Target};
 use crate::direct::{export, line_commits};
 
-/// The open, reveal, line-commit and export commands each answer
-/// from the content of the tab their key names.
 #[test]
 fn the_keyed_direct_commands_answer() {
     with_tab(|state, (key, tab)| {
@@ -64,9 +59,6 @@ fn the_keyed_direct_commands_answer() {
     });
 }
 
-/// On a local PR tab's branch view, whose PR bucket is not its view bucket, an
-/// export to an empty path writes `export.md` in the view bucket and answers
-/// that path.
 #[test]
 fn an_export_to_no_path_lands_in_the_view_bucket() {
     with_storage(|dir| {
@@ -92,7 +84,6 @@ fn an_export_to_no_path_lands_in_the_view_bucket() {
     });
 }
 
-/// A key the registry does not list answers `NotFound`.
 #[test]
 fn a_key_nobody_lists_is_not_found() {
     with_tab(|state, _| {

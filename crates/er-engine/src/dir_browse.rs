@@ -1,8 +1,3 @@
-//! One directory's listing for a folder browser: hidden entries skipped,
-//! directories first, then by name, each directory marked when it holds a
-//! git repo.
-
-/// A directory entry for the filesystem browser
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirEntry {
     pub name: String,
@@ -10,13 +5,11 @@ pub struct DirEntry {
     pub is_git_repo: bool,
 }
 
-/// Read directory entries, sorted: directories first (with git repo marker), then files
 pub fn read_directory(path: &str) -> Vec<DirEntry> {
     let mut entries = Vec::new();
     if let Ok(read_dir) = std::fs::read_dir(path) {
         for entry in read_dir.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            // Skip hidden files/dirs (except .git check is internal)
             if name.starts_with('.') {
                 continue;
             }

@@ -38,7 +38,6 @@ export function aiAsk(command: string, a: Args, tab: TabKey, view: PaintedView |
 
 interface AiAsksDeps {
   store: Pick<ResourceStore, "get" | "send" | "whenAt">;
-  /** The registry's active tab, the one the page shows. */
   activeKey: () => TabKey | null;
 }
 

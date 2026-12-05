@@ -13,7 +13,6 @@ use er_service::front_end::ai::{Finding, RiskLevel};
 use er_service::front_end::git::FileStatus;
 use er_service::front_end::tab_identity::DiffMode;
 
-/// Format a SystemTime as a relative time string (e.g. "2m ago", "1h ago")
 fn format_relative_time(mtime: SystemTime) -> String {
     let elapsed = SystemTime::now().duration_since(mtime).unwrap_or_default();
     let secs = elapsed.as_secs();
@@ -77,18 +76,15 @@ fn finding_dot_spans(findings: &[&Finding], stale: bool) -> Vec<Span<'static>> {
     spans
 }
 
-/// Render the file tree panel (left side)
 pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
     let tab = &screen.tab;
     let ai = screen.data.ai;
 
-    // History mode: render commit list instead of file tree
     if tab.mode == DiffMode::History {
         render_commit_list(f, area, screen);
         return;
     }
 
-    // Tour mode: render pillar list instead of file tree
     if tab.mode == DiffMode::Tour {
         render_pillar_list(f, area, screen);
         return;
@@ -132,22 +128,20 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
 
     // Virtualized rendering: find which position the selected file is in the visible list,
     // then only render items in the viewport window
-    let viewport_height = area.height.saturating_sub(1) as usize; // -1 for border/title
-                                                                  // unwrap_or(0) falls back to position 0 when the selected file isn't in the
-                                                                  // visible (filtered) list, so the scroll centres on the first item.
+    let viewport_height = area.height.saturating_sub(1) as usize;
+    // unwrap_or(0) falls back to position 0 when the selected file isn't in the
+    // visible (filtered) list, so the scroll centres on the first item.
     let selected_pos = visible
         .iter()
         .position(|(i, _)| *i == tab.selected_file)
         .unwrap_or(0);
 
-    // Calculate file_scroll to keep selection visible
-    // We compute the scroll position based on the selected file's position in visible list
     let file_scroll = if visible.len() <= viewport_height || selected_pos < viewport_height / 2 {
-        0 // Everything fits or near the top
+        0
     } else if selected_pos > visible.len().saturating_sub(viewport_height / 2) {
-        visible.len().saturating_sub(viewport_height) // Near the bottom
+        visible.len().saturating_sub(viewport_height)
     } else {
-        selected_pos.saturating_sub(viewport_height / 2) // Center the selection
+        selected_pos.saturating_sub(viewport_height / 2)
     };
 
     let viewport_end = (file_scroll + viewport_height).min(visible.len());
@@ -158,7 +152,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
         .map(|(idx, file)| {
             let is_selected = tab.selected_watched_index.is_none() && *idx == tab.selected_file;
 
-            // Status symbol with color
             let is_conflicts_mode = tab.mode == DiffMode::Conflicts;
             let (symbol, symbol_style) = if is_conflicts_mode {
                 match &file.status {
@@ -184,7 +177,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
             };
             let finding_width = finding_dots_display_width(active_findings.len());
 
-            // Comment indicators (questions = yellow ◆N, notes = yellow ▪N, github = cyan ◆N)
             let question_count = ai.file_question_count(&file.path);
             let note_count = ai.file_note_count(&file.path);
             let gh_comment_count = ai.file_github_comment_count(&file.path);
@@ -227,14 +219,12 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
                 + n_indicator.chars().count()
                 + gh_indicator.chars().count();
 
-            // Adjust path width to account for finding dots, comment indicators, and time column
             let path = shorten_path(
                 &file.path,
                 (area.width as usize)
                     .saturating_sub(16 + finding_width + comment_width + time_width),
             );
 
-            // Stats: +adds -dels
             let stats = format!("+{} -{}", file.adds, file.dels);
 
             let is_reviewed = screen.data.reviewed.contains_key(&file.path);
@@ -250,7 +240,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
                 styles::surface_style()
             };
 
-            // Dim the symbol if reviewed (unless selected)
             let effective_symbol_style = if is_reviewed && !is_selected {
                 ratatui::style::Style::default().fg(styles::DIM())
             } else {
@@ -279,7 +268,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
 
             spans.extend(finding_dot_spans(&active_findings, file_stale));
 
-            // Comment indicators after path (with counts)
             if has_questions {
                 spans.push(Span::styled(
                     q_indicator,
@@ -298,7 +286,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
                     ratatui::style::Style::default().fg(styles::CYAN()),
                 ));
             }
-            // Show relative time when sorting by mtime
             if let Some(ref ts) = time_str {
                 spans.push(Span::styled(
                     format!("{:>7} ", ts),
@@ -316,9 +303,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
         })
         .collect();
 
-    // ── Watched files section ──
     if !visible_watched.is_empty() {
-        // Separator
         let sep_width = area.width.saturating_sub(2) as usize;
         let sep_label = " watched ";
         let dash_count = sep_width.saturating_sub(sep_label.len()) / 2;
@@ -336,7 +321,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
             .style(styles::surface_style()),
         );
 
-        // Watched files
         for (idx, watched) in visible_watched {
             let is_selected = tab.selected_watched_index == Some(*idx);
             let age = format_relative_time(watched.modified);
@@ -398,7 +382,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
     f.render_widget(list, area);
 }
 
-/// Render the commit list panel (left side, History mode)
 fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
     let history = screen.data.history.as_ref();
     let visible = history.map_or(&[][..], |h| &h.visible_commits[..]);
@@ -413,7 +396,6 @@ fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
         .saturating_sub(indicator_width + 1)
         .max(1);
 
-    // Calculate the visual height of each commit item (subject lines + author + separator)
     let item_heights: Vec<usize> = visible
         .iter()
         .map(|(_, commit)| {
@@ -424,20 +406,17 @@ fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
         })
         .collect();
 
-    // Find which visual index corresponds to the selected commit
     let selected_visual_idx = visible
         .iter()
         .position(|(i, _)| *i == selected_commit)
         .unwrap_or(0);
 
-    let available_height = area.height.saturating_sub(2) as usize; // account for border/title
+    let available_height = area.height.saturating_sub(2) as usize;
 
-    // Determine scroll_start: the first commit index to render, so selection stays in view
     let height_before_selected: usize = item_heights[..selected_visual_idx].iter().sum();
     let selected_height = item_heights.get(selected_visual_idx).copied().unwrap_or(3);
 
     let scroll_start = if height_before_selected + selected_height > available_height {
-        // Selection would fall below the viewport — scroll down
         let target = height_before_selected + selected_height - available_height;
         let mut accumulated = 0;
         let mut start = 0;
@@ -484,7 +463,6 @@ fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
             };
             let continuation_indent = " ".repeat(indicator_width);
 
-            // First wrapped line: indicator + subject text
             let first_line = Line::from(vec![
                 Span::styled(format!(" {} ", indicator), indicator_style),
                 Span::styled(
@@ -493,7 +471,6 @@ fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
                 ),
             ]);
 
-            // Additional wrapped lines (indented to align with subject)
             let continuation_lines: Vec<ListItem> = wrapped_lines
                 .iter()
                 .skip(1)
@@ -509,13 +486,11 @@ fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
                 })
                 .collect();
 
-            // Author line: indented, dimmed
             let author_line = Line::from(vec![Span::styled(
                 format!("   {}", commit.author),
                 ratatui::style::Style::default().fg(styles::DIM()),
             )]);
 
-            // Separator line
             let separator = Line::from(Span::styled(
                 horizontal_rule(area.width.saturating_sub(2) as usize),
                 ratatui::style::Style::default().fg(styles::BORDER()),
@@ -543,8 +518,6 @@ fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
     f.render_widget(list, area);
 }
 
-/// Render the tour pillar list (left panel in Tour mode). Each pillar shows its
-/// title, a foundation/importance badge, a reviewed/total count, and its files.
 fn render_pillar_list(f: &mut Frame, area: Rect, screen: &Screen) {
     let reviewed_marks = screen.data.reviewed;
     let Some(tour) = screen.data.tour.as_ref() else {
@@ -593,7 +566,6 @@ fn render_pillar_list(f: &mut Frame, area: Rect, screen: &Screen) {
             ratatui::style::Style::default().fg(styles::TEXT())
         };
 
-        // Badge: foundation marker + reviewed count.
         let badge = if all_reviewed {
             " ✓".to_string()
         } else {
@@ -627,7 +599,6 @@ fn render_pillar_list(f: &mut Frame, area: Rect, screen: &Screen) {
             items.push(ListItem::new(line).style(line_style));
         }
 
-        // File rows under the pillar.
         for (fi, fd) in files.iter().enumerate() {
             let abs_idx = start + fi;
             let is_file_selected = is_selected && abs_idx == tour.selected_file;
@@ -668,7 +639,6 @@ fn render_pillar_list(f: &mut Frame, area: Rect, screen: &Screen) {
             items.push(ListItem::new(line).style(row_style));
         }
 
-        // Separator
         items.push(
             ListItem::new(Line::from(Span::styled(
                 horizontal_rule(area.width.saturating_sub(2) as usize),
@@ -692,24 +662,20 @@ fn render_pillar_list(f: &mut Frame, area: Rect, screen: &Screen) {
     f.render_widget(list, area);
 }
 
-/// Shorten a file path to fit within max_width
 pub fn shorten_path(path: &str, max_width: usize) -> String {
     if path.len() <= max_width {
         return path.to_string();
     }
 
-    // Try to show just the filename
     let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
     if name.len() <= max_width {
         let remaining = max_width.saturating_sub(name.len() + 4);
         if remaining > 0 {
-            // Show partial directory
             let dir_part: String = dir.chars().take(remaining).collect();
             return format!("{}…/{}", dir_part, name);
         }
         return name.to_string();
     }
-    // Truncate the filename itself
     let truncated: String = name.chars().take(max_width.saturating_sub(1)).collect();
     format!("{}…", truncated)
 }
@@ -730,9 +696,6 @@ mod tests {
 
     #[test]
     fn long_path_filename_fits_directory_truncated() {
-        // len("src/very/long/nested/path/main.rs") = 34 > 20
-        // filename = "main.rs" (7), remaining = 20 - (7+4) = 9
-        // dir_part = first 9 chars of "src/very/long/nested/path" = "src/very/"
         assert_eq!(
             shorten_path("src/very/long/nested/path/main.rs", 20),
             "src/very/…/main.rs"
@@ -746,32 +709,21 @@ mod tests {
 
     #[test]
     fn filename_longer_than_max_width_truncated_with_ellipsis() {
-        // len("very_long_filename_here.rs") = 26 > 10
-        // name = "very_long_filename_here.rs" (no '/'), name.len() 26 > 10
-        // truncated = first 9 chars = "very_long", result = "very_long…"
         assert_eq!(shorten_path("very_long_filename_here.rs", 10), "very_long…");
     }
 
     #[test]
     fn max_width_zero_does_not_panic() {
-        // len("src/main.rs") = 11 > 0
-        // name = "main.rs" (7), 7 > 0, so truncate: take(0) = "", result = "…"
         assert_eq!(shorten_path("src/main.rs", 0), "…");
     }
 
     #[test]
     fn single_component_deep_path_fits_max_width() {
-        // len("a/b/c/d/e/f.rs") = 14 > 10
-        // filename = "f.rs" (4), remaining = 10 - (4+4) = 2
-        // dir_part = first 2 chars of "a/b/c/d/e" = "a/"
         assert_eq!(shorten_path("a/b/c/d/e/f.rs", 10), "a/…/f.rs");
     }
 
     #[test]
     fn exact_boundary_remaining_zero_returns_filename_only() {
-        // len("some/dir/main.rs") = 16 > 11
-        // filename = "main.rs" (7), remaining = 11 - (7+4) = 0
-        // remaining is not > 0, so returns filename only
         assert_eq!(shorten_path("some/dir/main.rs", 11), "main.rs");
     }
 

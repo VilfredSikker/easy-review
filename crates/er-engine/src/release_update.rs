@@ -160,7 +160,6 @@ pub(crate) fn register(
     registry.register::<CheckCache>()
 }
 
-/// The cached release, when one was checked within `ttl`.
 pub fn load_cached_release(ttl: Duration) -> Option<LatestRelease> {
     let key = crate::store_registry::app_key::<CheckCache>().ok()?;
     let cache = match crate::store_registry::store().read(&key).ok()? {
@@ -253,7 +252,6 @@ mod tests {
 
     #[test]
     fn sha256_verify_accepts_match_and_rejects_tampering() {
-        // sha256("hello")
         let hex = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
         verify_sha256(b"hello", hex).unwrap();
         verify_sha256(b"hello", &hex.to_ascii_uppercase()).unwrap();
@@ -312,7 +310,6 @@ mod tests {
             save_cached_release(&fresh).unwrap();
             assert_eq!(load_cached_release(CHECK_TTL), Some(fresh));
 
-            // Rewrite the stored check with an old timestamp: the TTL rejects it.
             let path = crate::store_registry::app_path::<CheckCache>().expect("record path");
             std::fs::write(
                 &path,

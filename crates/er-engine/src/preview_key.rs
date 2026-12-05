@@ -26,7 +26,6 @@ pub fn supports_preview(path: &str) -> bool {
         })
 }
 
-/// The MIME type an image file is rendered as, or `None` when it is not an image.
 pub fn image_mime(path: &str) -> Option<&'static str> {
     let extension = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
@@ -52,7 +51,6 @@ fn fingerprint(value: impl Hash) -> String {
     format!("{:016x}", h.finish())
 }
 
-/// What a diff's keys read beside the diff itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PreviewStamps {
     /// Each file's mtime in the checkout, the epoch when it cannot be read.
@@ -61,7 +59,6 @@ pub struct PreviewStamps {
     pub blob_ids: HashMap<String, String>,
 }
 
-/// Where the stamps of a diff are read from.
 pub struct StampSource<'a> {
     pub repo_root: &'a str,
     /// The working tree a checked-out branch view reads instead of the root.
@@ -75,7 +72,6 @@ pub struct StampSource<'a> {
     pub revision: Option<&'a str>,
 }
 
-/// Reads the stamps of `files` from the checkout and from git.
 pub fn capture_stamps<'f>(
     git: &dyn er_git::Git,
     files: impl IntoIterator<Item = &'f DiffFile>,
@@ -106,7 +102,6 @@ pub fn capture_stamps<'f>(
     stamps
 }
 
-/// What both keys read: the tab's view and its diff.
 pub struct PreviewKeyInputs<'a> {
     pub repo_root: &'a str,
     pub remote_repo: Option<&'a str>,
@@ -127,7 +122,6 @@ impl<'a> PreviewKeyInputs<'a> {
         self.mode == DiffMode::History
     }
 
-    /// The file's section of the raw diff.
     pub fn section(&self, path: &str) -> Option<&'a str> {
         let raw = self.raw?;
         let h = self.headers.iter().find(|h| h.path == path)?;

@@ -18,7 +18,6 @@ use super::send::Routed;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
-/// Applies `command` when it is a GitHub sender.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let applied = match command {
         Command::PullGithubComments { tab, force } => pull(desktop, tab, force),
@@ -102,7 +101,6 @@ fn run_pr_action(
     })
 }
 
-/// `wire`'s pending review, read now through its workspace's ports.
 pub fn pending_review(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -140,8 +138,6 @@ pub fn pending_review(
     Ok((0, Resource::PendingReview(Box::new(review))))
 }
 
-/// Sends one command built from `wire`'s content to its workspace, and
-/// answers the reply and the tab it went to.
 fn send(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -158,13 +154,11 @@ fn send(
     Ok((reply, key))
 }
 
-/// Why a send failed: the key or its content, or the workspace's answer.
 enum Sent {
     Listed(ErError),
     Workspace(WorkspaceError),
 }
 
-/// A failed send with the workspace's text as it is.
 fn plain(sent: Sent) -> ErError {
     worded(sent, |error| error.to_string())
 }
@@ -180,7 +174,6 @@ fn worded(sent: Sent, message: impl FnOnce(WorkspaceError) -> String) -> ErError
     }
 }
 
-/// A pull, answering `annotations(tab)` at the version the sync wrote.
 fn pull(desktop: &DesktopState, wire: er_protocol::TabKey, force: bool) -> Result<Ack, ErError> {
     let source = er_service::SyncSource::Manual { force };
     let (reply, key) = send(desktop, wire, |context| {

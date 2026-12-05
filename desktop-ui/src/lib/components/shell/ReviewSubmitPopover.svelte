@@ -15,13 +15,8 @@
   } from "$lib/reviewSubmit";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
 
-  /**
-   * The Review button's popover: who asked for this review, the pending line
-   * comments, an optional summary, and the one decision they are posted with.
-   */
   interface Props {
     prNumber: number;
-    /** The Review button, which the popover hangs under, right-aligned. */
     anchor: HTMLElement | null;
   }
   const { prNumber, anchor }: Props = $props();

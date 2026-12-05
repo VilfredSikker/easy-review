@@ -1,7 +1,3 @@
-//! The browser annotation writes on `er_send`: each names the tab and view
-//! the page painted, has the tab's workspace write `ui-annotations.json` and
-//! the screenshots in that tab's view bucket, and moves `ui_annotations(tab)`.
-
 use std::path::Path;
 use std::sync::Barrier;
 
@@ -19,7 +15,6 @@ use crate::resources::send::Routed;
 use crate::resources::ui_annotation_writes;
 use crate::state::DesktopState;
 
-/// A one-pixel PNG's bytes do not matter here; the data URL's shape does.
 const SHOT: &str = "data:image/png;base64,iVBORw0KGgo=";
 
 fn annotation(id: &str, url: &str) -> NewUiAnnotation {
@@ -44,7 +39,6 @@ fn add(key: TabKey, view: PaintedView, id: &str, url: &str) -> Command {
     }
 }
 
-/// A write's own effect, read from the rows the fetch answers and its `Ack`.
 type Check<'a> = Box<dyn Fn(&[UiAnnotation], &Ack) + 'a>;
 
 fn fetched(state: &DesktopState, key: TabKey) -> (u64, Vec<UiAnnotation>) {
@@ -78,8 +72,6 @@ fn ids_in(dir: &str) -> Vec<String> {
         .collect()
 }
 
-/// On a local PR tab in its branch view, whose PR bucket is not its view
-/// bucket, an annotation and its screenshots land in the view bucket.
 #[test]
 fn the_browser_annotation_writes_land_in_the_view_bucket_never_the_pr_bucket() {
     with_storage(|dir| {
@@ -127,8 +119,6 @@ fn the_browser_annotation_writes_land_in_the_view_bucket_never_the_pr_bucket() {
     });
 }
 
-/// A row's screenshot reads back through the tab, from the view bucket the
-/// row is in, on a tab whose PR bucket is another directory.
 #[test]
 fn a_rows_screenshot_reads_back_from_the_tabs_view_bucket() {
     with_storage(|dir| {
@@ -149,9 +139,6 @@ fn a_rows_screenshot_reads_back_from_the_tabs_view_bucket() {
     });
 }
 
-/// Each write answers, moves `ui_annotations(tab)` to
-/// the version its `Ack` names, and leaves the rows and files it should, as
-/// the `ui_annotations(tab)` fetch and the view bucket show them.
 #[test]
 fn each_browser_annotation_write_moves_ui_annotations() {
     with_tab(|state, (key, tab)| {
@@ -233,8 +220,17 @@ fn each_browser_annotation_write_moves_ui_annotations() {
                 Box::new(|rows, ack| {
                     let saved = std::fs::canonicalize(shot_of("ui-3"))
                         .unwrap_or_else(|e| panic!("no screenshot in the view bucket: {e}"));
-                    let created = ack.created.as_deref().map(Path::new);
-                    assert_eq!(created, Some(saved.as_path()), "the Ack names another file");
+                    let created = ack
+                        .created
+                        .as_deref()
+                        .map(std::fs::canonicalize)
+                        .transpose()
+                        .unwrap_or_else(|e| panic!("the Ack names no file: {e}"));
+                    assert_eq!(
+                        created.as_deref(),
+                        Some(saved.as_path()),
+                        "the Ack names another file"
+                    );
                     assert_eq!(
                         row(rows, "ui-3").screenshot_path,
                         ack.created,
@@ -348,8 +344,6 @@ fn browser_annotation_writes_sent_together_each_land() {
     });
 }
 
-/// An annotation painted while the tab showed Branch is refused once it
-/// shows Staged, and the bucket it shows gets no row.
 #[test]
 fn a_browser_annotation_painted_in_another_mode_is_refused() {
     with_tab(|state, (key, tab)| {
@@ -377,8 +371,7 @@ fn a_browser_annotation_painted_in_another_mode_is_refused() {
     });
 }
 
-/// The workspace is the one writer of `ui-annotations.json` (ADR 0067): no
-/// desktop module outside the tests reads or saves the file itself.
+// ADR 0067
 #[test]
 fn no_desktop_module_writes_ui_annotations() {
     fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {

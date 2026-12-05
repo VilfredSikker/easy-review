@@ -26,7 +26,6 @@ pub type Notifier = dyn Fn(&InboxItem) -> bool + Send + Sync;
 /// The desktop revision bumps a sweep owes, by their profile-log reason.
 pub type SweepBumps = Vec<&'static str>;
 
-/// One background task as the inbox files it.
 struct InboxTask<'a> {
     id: &'a str,
     kind: &'a str,
@@ -45,15 +44,12 @@ impl AppOwner {
         let _ = self.notifier.set(Box::new(notify));
     }
 
-    /// What one inbox item targets; none for an id the inbox does not hold.
     pub fn inbox_target(&self, id: &str) -> Option<InboxTarget> {
         let inbox = lock(&self.inbox);
         let item = inbox.items.iter().find(|item| item.id == id);
         item.map(|item| item.target.clone())
     }
 
-    /// Shows each held item that `prefs` notifies and the seen set does not
-    /// hold, such as the ones a sweep added before the notifier could show.
     pub fn flush_notifications(&self, prefs: &InboxConfig) {
         let pending: Vec<InboxItem> = lock(&self.inbox)
             .items
@@ -66,8 +62,6 @@ impl AppOwner {
         }
     }
 
-    /// Shows `item` once: only when `prefs` notifies its kind and the seen
-    /// set does not hold it, and marks it seen only when it was shown.
     fn notify(&self, prefs: &InboxConfig, item: &InboxItem) {
         if !prefs.notifies(&item.kind) {
             return;
@@ -84,8 +78,6 @@ impl AppOwner {
         }
     }
 
-    /// Files each finished task in the inbox, under its target's project,
-    /// then saves and publishes. Answers whether it filed any.
     pub fn file_tasks(&self, prefs: &InboxConfig, tasks: &[er_protocol::TaskJob]) -> bool {
         let rows = tasks.iter().map(|task| {
             let row = InboxTask {
@@ -182,9 +174,6 @@ impl AppOwner {
         filed
     }
 
-    /// Runs the inbox over the PR cache after a PR-list refresh, or files the
-    /// refresh's failure for `refresh_failed_remote`, then saves and
-    /// publishes. Answers the desktop revision bumps it owes.
     pub fn sweep_inbox(
         &self,
         prefs: &InboxConfig,
@@ -395,8 +384,6 @@ impl AppOwner {
         bumps
     }
 
-    /// Files the GitHub notifications of the projects' remotes. Answers
-    /// whether it added an item.
     fn ingest_github_notifications(
         &self,
         project_by_remote: &HashMap<String, ProjectRecord>,
@@ -470,8 +457,6 @@ impl AppOwner {
     }
 }
 
-/// The item a failed refresh of `remote` files, under `project` when one
-/// holds the remote.
 fn refresh_failed_item(remote: &str, now: u64, project: Option<&ProjectRecord>) -> InboxItem {
     InboxItem {
         id: format!("inbox-gh-refresh-failed-{remote}-{now}"),

@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use er_engine::storage;
 
-/// What kind of artifact an uninstall target represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UninstallKind {
     Config,
@@ -29,7 +28,6 @@ impl UninstallKind {
     }
 }
 
-/// One path that uninstall may remove.
 #[derive(Debug, Clone)]
 pub struct UninstallTarget {
     pub kind: UninstallKind,
@@ -43,7 +41,6 @@ impl UninstallTarget {
     }
 }
 
-/// Options controlling which uninstall categories are included.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UninstallOptions {
@@ -61,7 +58,6 @@ impl Default for UninstallOptions {
 }
 
 impl UninstallOptions {
-    /// Remove config, review data, cache, binaries, and desktop app when found.
     pub const fn full() -> Self {
         Self {
             remove_config: true,
@@ -73,7 +69,6 @@ impl UninstallOptions {
     }
 }
 
-/// Result of executing an uninstall plan.
 #[derive(Debug, Clone, Default)]
 pub struct UninstallReport {
     pub removed: Vec<PathBuf>,
@@ -105,7 +100,6 @@ impl UninstallReport {
     }
 }
 
-/// All known config directory locations (shared resolver + platform config dir).
 pub fn config_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(dir) = er_engine::config::global_config_dir() {
@@ -199,7 +193,6 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     targets
 }
 
-/// Targets that currently exist on disk.
 pub fn existing_targets(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     plan(opts)
         .into_iter()
@@ -224,7 +217,6 @@ fn path_exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-/// Discover installed `er` binaries in common locations (+ current exe when installed).
 pub fn discover_binaries() -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut candidates = Vec::new();
@@ -284,7 +276,6 @@ fn is_install_location(path: &Path) -> bool {
         || parent.ends_with("\\.cargo\\bin")
 }
 
-/// Discover desktop app bundles / install directories.
 pub fn discover_desktop_apps() -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut candidates = Vec::new();
@@ -492,7 +483,6 @@ fn shell_single_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// One target as the Settings uninstall dialog lists it.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UninstallTargetDto {
@@ -520,7 +510,6 @@ pub struct UninstallResult {
     pub should_quit: bool,
 }
 
-/// What an uninstall with `opts` would remove. Reads the filesystem.
 pub fn preview(opts: &UninstallOptions) -> UninstallPreview {
     let targets = plan(opts);
     let existing_count = targets.iter().filter(|t| t.exists).count();
@@ -638,7 +627,6 @@ mod tests {
         assert!(!looks_like_product_binary(Path::new(
             "/usr/local/bin/er-tui"
         )));
-        // Name check alone accepts cargo outputs; install_location gates those out.
         assert!(looks_like_product_binary(Path::new("/tmp/target/debug/er")));
         assert!(!is_install_location(Path::new("/tmp/target/debug/er")));
     }
@@ -671,7 +659,6 @@ mod tests {
         assert!(dirs.contains(&PathBuf::from("/xdg-cache/easy-review")));
         assert!(dirs.contains(&cache.join("easy-review")));
 
-        // A relative value must not become a target beside the working directory.
         let relative = launcher_cache_dirs_from(Some(Path::new("cache")));
         assert!(!relative.contains(&PathBuf::from("cache/easy-review")));
     }
@@ -727,7 +714,6 @@ mod tests {
             );
         }
 
-        // Gated on the cache flag: keeping caches must keep these too.
         let kept = plan(&UninstallOptions {
             remove_cache: false,
             ..UninstallOptions::default()

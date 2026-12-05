@@ -1,7 +1,3 @@
-//! The filter and search (P70.2): the keys, the history overlay, the
-//! filtered count, the repo's rule tables, `--filter` against a saved
-//! session, and the snap off a hidden watched file.
-
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
@@ -17,8 +13,6 @@ use super::tests::{
 use super::tui_view::TabViewState;
 use crate::ui::highlight::Highlighter;
 
-/// Presses `code`, the last step's message gone first, and checks the frame
-/// against its golden once the replies have landed.
 fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(key(code));
@@ -54,7 +48,6 @@ fn start(path: &str, storage: &std::path::Path, filter: Option<&str>) -> Shell {
     shell
 }
 
-/// A shell on a three-file fixture.
 fn both(storage: &std::path::Path, run: impl FnOnce(&mut Shell, &mut Highlighter)) {
     let flag_repo = fixture(3);
     er_engine::storage::with_process_test_storage_root(storage, || {
@@ -63,9 +56,6 @@ fn both(storage: &std::path::Path, run: impl FnOnce(&mut Shell, &mut Highlighter
     });
 }
 
-/// Typing a filter, picking a preset from the history overlay, opening it
-/// again with both filters listed, and clearing draw as their parity goldens
-/// hold, and leave the filter and history they hold.
 #[test]
 fn filter_keys_and_history_match_the_app() {
     let _golden = super::parity::guard();
@@ -83,8 +73,6 @@ fn filter_keys_and_history_match_the_app() {
     });
 }
 
-/// A search narrows the list as it is typed, Enter snaps to a file it
-/// keeps, and Esc drops it.
 #[test]
 fn search_keys_match_the_app() {
     let _golden = super::parity::guard();
@@ -103,8 +91,6 @@ fn search_keys_match_the_app() {
     });
 }
 
-/// A filter that hides a reviewed file draws the count among the files it
-/// keeps beside the count over every file.
 #[test]
 fn the_filtered_count_draws_like_the_app() {
     let _golden = super::parity::guard();
@@ -119,7 +105,6 @@ fn the_filtered_count_draws_like_the_app() {
     });
 }
 
-/// A `kind:` filter reads the repo's `[file_kinds]`.
 #[test]
 fn a_kind_filter_reads_the_repo_tables() {
     let _golden = super::parity::guard();
@@ -171,8 +156,6 @@ fn a_start_filter_yields_to_a_saved_one_like_the_app() {
     }
 }
 
-/// A search that hides the selected watched file selects the first diff
-/// file it keeps.
 #[test]
 fn a_search_that_hides_a_watched_file_snaps_like_the_app() {
     let _golden = super::parity::guard();

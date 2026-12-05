@@ -8,11 +8,6 @@ import { ResourceStore } from "./resourceStore";
 
 const TABS: ResourceKey = { kind: "tabs" };
 
-/**
- * A backend holding one `tabs` resource. It records every command invoked,
- * pushes only when a test says so, and attaches the listener when a test
- * lets it.
- */
 function fakeBackend() {
   let version = 1;
   let tabs = [1];

@@ -10,13 +10,10 @@ use std::collections::{HashMap, HashSet};
 use crate::git::{self, CommitInfo, DiffFile, Git};
 use crate::tab_identity::DiffMode;
 
-/// How many commits History lists at first, and how many each page adds.
 pub const HISTORY_PAGE: usize = 50;
 
-/// How many commits the commit scroller shows.
 pub const SCROLLER_LIMIT: usize = 10;
 
-/// What History reads from a tab to list and diff its commits.
 #[derive(Debug, Clone, Copy)]
 pub struct HistorySource<'a> {
     pub repo_root: &'a str,
@@ -24,23 +21,17 @@ pub struct HistorySource<'a> {
     pub base_branch: &'a str,
     pub pr_number: Option<u64>,
     pub local_branch_view: Option<&'a str>,
-    /// The fetched PR head ref a local PR tab diffs against.
     pub pr_head_ref: Option<&'a str>,
-    /// The working tree that has the viewed branch checked out, if any.
     pub checkout_root: Option<&'a str>,
     pub is_remote: bool,
-    /// The view History was entered from, which it returns to.
     pub return_mode: DiffMode,
 }
 
 impl<'a> HistorySource<'a> {
-    /// A local PR tab: a branch view of a PR's head.
     pub const fn is_pr_review_tab(&self) -> bool {
         self.pr_number.is_some() && self.local_branch_view.is_some()
     }
 
-    /// Root to run commit-log and diff git commands in: the branch's own
-    /// worktree when the tab views a checked-out local branch, else the repo.
     pub fn commit_log_root(&self) -> &'a str {
         self.checkout_root.unwrap_or(self.repo_root)
     }
@@ -68,8 +59,6 @@ impl<'a> HistorySource<'a> {
     }
 }
 
-/// The view History returns to when entered from `from`: the PR diff when
-/// it was entered from the PR diff, a Tour of it, or a remote PR.
 pub const fn return_mode(from: DiffMode, tour_is_pr: bool, is_remote: bool) -> DiffMode {
     let from_pr = matches!(from, DiffMode::PrDiff)
         || (matches!(from, DiffMode::Tour) && tour_is_pr)
@@ -99,22 +88,17 @@ pub fn history_commits(
     (more_commits(git, source, 0), false)
 }
 
-/// The next page of History's commits after the first `skip`.
 pub fn more_commits(git: &dyn Git, source: &HistorySource<'_>, skip: usize) -> Vec<CommitInfo> {
     let (head_ref, log_root) = source.log_source();
     git.log_range(source.base_branch, &head_ref, &log_root, HISTORY_PAGE, skip)
         .unwrap_or_default()
 }
 
-/// One commit's diff, parsed.
 #[derive(Debug, Default)]
 pub struct CommitDiff {
-    /// Empty when git could not diff the commit.
     pub raw: String,
     pub files: Vec<DiffFile>,
-    /// The PR head ref fetched to bring a missing commit in, if one was.
     pub fetched_head: Option<String>,
-    /// Why git could not diff the commit.
     pub error: Option<String>,
 }
 
@@ -194,8 +178,6 @@ pub const fn listed_by_github(source: &HistorySource<'_>, history_loaded: bool) 
     source.pr_number.is_some() && (!history_loaded || source.local_branch_view.is_some())
 }
 
-/// Object-DB diffstats for commits whose listing carried none, and the
-/// commits no remote holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommitMeta {
     pub stats: HashMap<String, (usize, usize, usize)>,
@@ -234,7 +216,6 @@ pub fn commit_meta(
     CommitMeta { stats, unpushed }
 }
 
-/// One row of the commit scroller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScrollerCommit {
     pub sha: String,
@@ -248,8 +229,6 @@ pub struct ScrollerCommit {
     pub unpushed: bool,
 }
 
-/// The scroller's rows: each commit with its diffstat and whether a remote
-/// holds it.
 pub fn scroller_rows(commits: Vec<CommitInfo>, meta: &CommitMeta) -> Vec<ScrollerCommit> {
     commits
         .into_iter()
@@ -338,8 +317,6 @@ mod tests {
         );
     }
 
-    /// From the branch view History logs `base..branch` in the branch's own
-    /// checkout; from the PR diff it lists the PR's commits, complete.
     #[test]
     fn history_lists_the_branch_log_or_the_prs_commits() {
         let git = FakeGit::default().with_log_range(Ok(vec![commit("b1", true)]));
@@ -361,8 +338,6 @@ mod tests {
         assert_eq!(git.calls().len(), 1, "the PR's list needs no git call");
     }
 
-    /// Paged from the PR diff, History logs the fetched PR head in the repo,
-    /// never the checkout.
     #[test]
     fn a_later_page_from_the_pr_diff_logs_the_pr_head() {
         let git = FakeGit::default().with_log_range(Ok(Vec::new()));
@@ -390,9 +365,6 @@ mod tests {
         assert_eq!(diff.fetched_head, None);
     }
 
-    /// A commit missing on a local PR tab fetches the PR head and diffs again;
-    /// a plain tab fetches nothing. Either way a diff that still fails is an
-    /// empty list with its error.
     #[test]
     fn a_missing_commit_on_a_local_pr_fetches_the_pr_head_first() {
         let git = FakeGit::default()
@@ -412,8 +384,6 @@ mod tests {
         assert_eq!(plain.calls().len(), 1);
     }
 
-    /// The scroller lists History's commits once loaded, a PR tab's from
-    /// GitHub, else the branch's log, and the recent HEAD log on the base.
     #[test]
     fn the_scroller_lists_ten_commits_from_the_first_source_that_has_them() {
         let many: Vec<CommitInfo> = (0..12).map(|n| commit(&format!("h{n}"), true)).collect();
@@ -443,8 +413,6 @@ mod tests {
         );
     }
 
-    /// A row reads its listed diffstat, else the object DB's, else none; a
-    /// commit GitHub lists is pushed, and the PR head counts as pushed.
     #[test]
     fn the_scroller_rows_read_the_diffstat_and_the_unpushed_set() {
         let git = FakeGit::default()

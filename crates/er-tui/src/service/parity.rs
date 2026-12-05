@@ -22,7 +22,6 @@ thread_local! {
     static ORDER: Cell<usize> = const { Cell::new(0) };
 }
 
-/// One mask: how many chars from `at` it covers, or 0.
 type Rule = fn(&[char], usize) -> usize;
 
 const RULES: [Rule; 4] = [temp_dir, arena_id, clock, elapsed];
@@ -170,9 +169,6 @@ fn age(chars: &[char], at: usize) -> usize {
     }
 }
 
-/// The row with each commit age replaced by `<age>`, in the age's own
-/// style, and the cells after it moved up, padded at the end to the row's
-/// width.
 fn collapse_ages(row: &[BufferCell]) -> Vec<BufferCell> {
     const TOKEN: [&str; 5] = ["<", "a", "g", "e", ">"];
     let chars: Vec<char> = row
@@ -243,7 +239,6 @@ fn starts(chars: &[char], at: usize, text: &str) -> bool {
     chars.get(at..at + want.len()) == Some(&want[..])
 }
 
-/// One row with every rule's matches masked.
 pub(super) fn mask(row: &str) -> String {
     let chars: Vec<char> = row.chars().collect();
     let mut out = String::with_capacity(row.len());
@@ -287,8 +282,6 @@ pub(super) fn stable_text(frame: &Buffer) -> String {
     crate::golden::rows_text(rows.iter().map(Vec::as_slice), mask)
 }
 
-/// The test modules whose checks are frozen, or single tests as
-/// `module::test`.
 const FROZEN: [&str; 23] = [
     "copy_tests",
     "open_tests",
@@ -315,16 +308,12 @@ const FROZEN: [&str; 23] = [
     "chrome_tests",
 ];
 
-/// Whether a test's checks are enforced: its module is in [`FROZEN`], or
-/// the test is, as `module::test`, while its module is split across parts.
 fn frozen(module: &str, name: &str) -> bool {
     FROZEN
         .iter()
         .any(|entry| *entry == module || entry.split_once("::") == Some((module, name)))
 }
 
-/// The running test's golden: what the file holds, and in update mode what
-/// this run has recorded so far.
 struct Golden {
     path: PathBuf,
     module: String,
@@ -348,7 +337,6 @@ thread_local! {
 /// steps stop running cannot pass on the checks before them.
 pub(super) struct Guard(());
 
-/// Starts a frozen test's checks; a frozen check without one fails.
 #[must_use = "the guard checks the golden when it drops"]
 pub(super) fn guard() -> Guard {
     let (module, name) = test_name();
@@ -381,7 +369,6 @@ impl Drop for Guard {
     }
 }
 
-/// The frame, masked, equals the golden's frame for this check.
 pub(super) fn assert_frame(step: &str, frame: &Buffer) {
     let order = next_order();
     let text = stable_text(frame);
@@ -389,8 +376,6 @@ pub(super) fn assert_frame(step: &str, frame: &Buffer) {
     check(order, "frame", step, &text);
 }
 
-/// The result, as masked pretty JSON, equals the golden's JSON for this
-/// check.
 pub(super) fn assert_json<T: serde::Serialize>(step: &str, result: &T) {
     // Through a `Value`, whose maps sort their keys, so a `HashMap` reads
     // the same on every run.
@@ -410,7 +395,6 @@ fn next_order() -> usize {
     })
 }
 
-/// The test's module and name, from the thread libtest names after it.
 fn test_name() -> (String, String) {
     let thread = std::thread::current();
     let test = thread.name().unwrap_or("unnamed");
@@ -483,8 +467,6 @@ impl Golden {
         }
     }
 
-    /// Adds the check and rewrites the file with every check so far, so the
-    /// file ends at the test's last check.
     fn record(&mut self, head: String, text: &str) {
         let lines = text.lines().map(str::to_string).collect();
         self.recorded.push(Entry { head, lines });
@@ -582,8 +564,6 @@ fn decode(path: &str, text: &str) -> Vec<Entry> {
     entries
 }
 
-/// Writes the frame under `ER_PARITY_DUMP`, named by the test, the check's
-/// order within the test and its step, so two runs can be diffed.
 fn dump(order: usize, step: &str, text: &str) {
     let Some(dir) = std::env::var_os("ER_PARITY_DUMP") else {
         return;
@@ -605,9 +585,6 @@ fn dump(order: usize, step: &str, text: &str) {
     std::fs::write(&file, text).unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// A step named by a key's `Debug` text, shortened: `KeyEvent { code:
-/// Up, modifiers: SHIFT, .. }` is `S-Up`, `Char('k')` is `k`, and a space
-/// is `Space`. Any other step is kept.
 pub(super) fn short_step(step: &str) -> String {
     let (code, modifiers) = match step.strip_prefix("KeyEvent { code: ") {
         Some(rest) => {
@@ -755,8 +732,6 @@ fn every_golden_directory_is_a_frozen_module() {
     }
 }
 
-/// A base that is not an earlier check, or a row past the base, names
-/// itself and its line.
 #[test]
 fn a_broken_reference_names_the_file_and_line() {
     let frame = "@@@ 01 frame a\n|x\n|y\n";
@@ -908,7 +883,6 @@ fn an_age_collapses_to_one_token_and_the_row_moves_up() {
             "{cell:?}"
         );
     }
-    // A diff row's own text, with a border after it, is kept as drawn.
     let mut row = Buffer::empty(ratatui::layout::Rect::new(0, 0, 40, 1));
     row.set_string(0, 0, "+ // fixed 3 days ago", Style::default());
     row.set_string(30, 0, "│", Style::default().fg(Color::Blue));

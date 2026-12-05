@@ -52,7 +52,6 @@ impl JobStaging {
         Ok(Self { root })
     }
 
-    /// The directory the prompt and `--add-dir` point at.
     pub fn path(&self) -> String {
         self.root.to_string_lossy().into_owned()
     }
@@ -68,7 +67,6 @@ impl JobStaging {
         prompt.replace(&from, &to).replace(er_dir, &self.path())
     }
 
-    /// Copy the inputs a prompt reads into staging, preserving relative paths.
     pub fn stage_inputs(&self, er_dir: &str) -> std::io::Result<()> {
         let er_dir = Path::new(er_dir);
         for name in DIFF_INPUTS {

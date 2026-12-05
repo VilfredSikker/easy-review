@@ -1,7 +1,3 @@
-//! The diff commands on `er_send`: each moves its tab's `diff(tab)` and
-//! answers that version; a filter is the desktop's
-//! own view state.
-
 use er_engine::tab_identity::DiffMode;
 use er_engine::tabs_record::TabDescriptor;
 use er_engine::TabKey;
@@ -56,8 +52,6 @@ pub(super) fn diff(state: &DesktopState, key: TabKey) -> (u64, TabDiff) {
     }
 }
 
-/// The `Ack` names the tab's diff at the version a fetch then answers, above
-/// the one before the command.
 fn assert_moved(state: &DesktopState, key: TabKey, before: u64, ack: &Ack) -> TabDiff {
     let (version, diff) = diff(state, key);
     assert!(version > before, "the diff stayed at {before}");
@@ -163,8 +157,6 @@ fn a_filter_lists_only_the_files_it_keeps_and_joins_the_recent_filters() {
     });
 }
 
-/// The filter is the desktop's own state: the module that answers and writes
-/// it names no `TabState`, `.app.lock` or `filter_input`.
 #[test]
 fn the_filter_never_reads_the_app_tab() {
     let source = include_str!("../resources/diff.rs");

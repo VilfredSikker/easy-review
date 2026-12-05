@@ -22,7 +22,6 @@ use er_engine::TabKey;
 use crate::freshness::RemoteTips;
 use crate::workspace::WorkspaceTarget;
 
-/// A command sent to the workspace actor.
 #[derive(Clone, Debug)]
 pub enum Command {
     /// Open a PR target. The actor resolves it off-actor and applies it.
@@ -48,16 +47,15 @@ pub enum Command {
     #[cfg(any(test, feature = "test-support"))]
     Hold,
 
-    // ── Annotation commands (P41.1) ──
-    /// Flip one path's reviewed mark against the stored map.
-    ToggleReviewed { context: TabContext, path: String },
-    /// Set one path's reviewed mark to an explicit state.
+    ToggleReviewed {
+        context: TabContext,
+        path: String,
+    },
     MarkReviewed {
         context: TabContext,
         path: String,
         reviewed: bool,
     },
-    /// Set every in-diff path of a tour pillar to an explicit state.
     BulkReviewPillar {
         context: TabContext,
         pillar_id: String,
@@ -73,7 +71,6 @@ pub enum Command {
         reply_to: Option<String>,
         finding_ref: Option<String>,
     },
-    /// Add a note.
     AddNote {
         context: TabContext,
         target: AnnotationTarget,
@@ -83,7 +80,6 @@ pub enum Command {
         reply_to: Option<String>,
         finding_ref: Option<String>,
     },
-    /// Anchor a question or note on a line of the document itself.
     AddDocumentThread {
         context: TabContext,
         file: String,
@@ -91,32 +87,31 @@ pub enum Command {
         line_end: Option<usize>,
         kind: AnnotationKind,
         body: String,
-        /// The previewed file text the line was picked in.
         source: String,
     },
-    /// Reply to a question, note or local GitHub comment.
     ReplyToThread {
         context: TabContext,
         parent_id: String,
         body: String,
         client_id: Option<String>,
     },
-    /// Replace one thread message's body.
     UpdateThreadMessage {
         context: TabContext,
         id: String,
         body: String,
     },
-    /// Delete one thread and its replies from its sidecar.
-    DeleteThread { context: TabContext, id: String },
-    /// A browser annotation write in the view bucket, `context.er_dir`.
+    DeleteThread {
+        context: TabContext,
+        id: String,
+    },
     WriteUiAnnotations {
         context: TabContext,
         write: crate::ui_annotations::UiAnnotationWrite,
     },
-    /// Mark one thread resolved.
-    ResolveThread { context: TabContext, id: String },
-    /// Promote a question to a private note.
+    ResolveThread {
+        context: TabContext,
+        id: String,
+    },
     PromoteToNote {
         context: TabContext,
         id: String,
@@ -137,7 +132,6 @@ pub enum Command {
         context: TabContext,
         finding_id: String,
     },
-    /// Mark a finding resolved, or reopen it.
     SetFindingResolved {
         context: TabContext,
         finding_id: String,
@@ -148,14 +142,12 @@ pub enum Command {
         context: TabContext,
         finding_id: String,
     },
-    /// Replace one of a finding's responses.
     UpdateFindingResponse {
         context: TabContext,
         finding_id: String,
         response_id: String,
         body: String,
     },
-    /// Delete one of a finding's responses.
     DeleteFindingResponse {
         context: TabContext,
         finding_id: String,
@@ -163,27 +155,33 @@ pub enum Command {
     },
     /// Flip the checklist item the tab's AI section holds at `index`. An
     /// index it no longer holds writes nothing.
-    ToggleChecklistItem { context: TabContext, index: usize },
+    ToggleChecklistItem {
+        context: TabContext,
+        index: usize,
+    },
     /// Delete the triage or the reviews from the bucket. Refused while a
     /// review flow holds it.
     DeleteReviewArtifact {
         context: TabContext,
         artifact: ReviewArtifact,
     },
-    /// Delete one diagram from the bucket.
-    DeleteDiagram { context: TabContext, id: String },
+    DeleteDiagram {
+        context: TabContext,
+        id: String,
+    },
 
-    // ── Draft clears (P72.3) ──
     // Each holds the bucket's admission while it deletes, so it is refused
     // while a review flow holds the bucket, and a busy bucket refuses it.
-    /// Delete the questions and notes, with their backups.
-    ClearQuestionsAndNotes { context: TabContext },
-    /// Remove Claude's answers from the questions and reopen what they answered.
-    ClearQuestionAnswers { context: TabContext },
-    /// Remove Claude's replies from the notes and reopen what they answered.
-    ClearNoteReplies { context: TabContext },
+    ClearQuestionsAndNotes {
+        context: TabContext,
+    },
+    ClearQuestionAnswers {
+        context: TabContext,
+    },
+    ClearNoteReplies {
+        context: TabContext,
+    },
 
-    // ── Ask-AI answers ──
     /// Write an ask's answer into the thread it asked about. `context` is
     /// the one the ask captured when it started on tab `key`, and the write
     /// goes to its buckets whatever the tab or the workspace shows when the
@@ -207,7 +205,6 @@ pub enum Command {
         body: String,
     },
 
-    // ── Job and arena commands ──
     /// Run one agent job on an effect thread. The actor keeps its stop handle
     /// until it finishes, so `CancelJob` can reach the runner; the outcome goes
     /// to `result` and out as `Event::JobFinished`.
@@ -216,18 +213,17 @@ pub enum Command {
         submission: JobSubmission,
         result: Sender<JobResult>,
     },
-    /// Stop a running job by killing the stop handle its runner watches.
-    CancelJob { job: JobId },
+    CancelJob {
+        job: JobId,
+    },
     /// Load-time recovery of the named buckets: stale arena runs and a dead
     /// owner's running workflow stages are marked. Nothing is started.
-    Reconcile { buckets: Vec<String> },
-    /// An arena action on the actor's live runs.
+    Reconcile {
+        buckets: Vec<String>,
+    },
     Arena(ArenaCommand),
-    /// A review-flow action on the actor's flows.
     Flow(FlowCommand),
 
-    // ── GitHub comment commands (P41.2) ──
-    /// Create a comment and post it to the tab's pull request.
     AddComment {
         context: TabContext,
         target: AnnotationTarget,
@@ -235,7 +231,6 @@ pub enum Command {
         side: Option<String>,
         client_id: Option<String>,
     },
-    /// Reply to a thread that is already on GitHub.
     ReplyToGithubThread {
         context: TabContext,
         parent_id: String,
@@ -244,7 +239,10 @@ pub enum Command {
     },
     /// Delete a posted comment and its posted replies on GitHub, then their
     /// local rows. A refused delete keeps every row.
-    DeleteGithubComment { context: TabContext, id: String },
+    DeleteGithubComment {
+        context: TabContext,
+        id: String,
+    },
     /// Edit a comment on GitHub, then its local row; a refused edit keeps
     /// the row. A comment not on GitHub is edited locally.
     UpdateGithubComment {
@@ -252,47 +250,41 @@ pub enum Command {
         id: String,
         body: String,
     },
-    /// Promote a question or note to a GitHub comment, then remove the source.
     PromoteToComment {
         context: TabContext,
         id: String,
         body: Option<String>,
     },
-    /// Promote a finding to a GitHub comment, then remove the finding.
     PromoteFindingToComment {
         context: TabContext,
         finding_id: String,
         body: Option<String>,
     },
 
-    // ── GitHub sync and the pending review ──
     /// Pull the tab's PR comments into its comments sidecar. The fetch runs
     /// off the actor; the actor writes the result.
     SyncGithubComments {
         context: TabContext,
         source: SyncSource,
     },
-    /// Read the viewer's pending review on the tab's PR.
-    GetPendingReview { context: TabContext },
-    /// Add one line comment to the viewer's pending review.
+    GetPendingReview {
+        context: TabContext,
+    },
     AddPendingReviewComment {
         context: TabContext,
         target: ReviewLineTarget,
         body: String,
     },
-    /// Remove one comment from the viewer's pending review.
     RemovePendingReviewComment {
         context: TabContext,
         comment_node_id: String,
     },
-    /// Submit the viewer's pending review with a decision.
     SubmitPendingReview {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
     },
 
-    // ── PR-level posts ──
     /// Post a PR-wide comment. A resend with the same `client_id` finds the
     /// comment an unknown outcome may have made, as a line comment's does.
     PostGithubPrComment {
@@ -307,7 +299,6 @@ pub enum Command {
         target: ReviewLineTarget,
         body: String,
     },
-    /// Submit a bare review decision with no inline comments.
     SubmitGithubPrDecision {
         context: TabContext,
         event: ReviewEvent,
@@ -322,7 +313,6 @@ pub enum Command {
         cached: Option<Box<crate::app_records::sidebar::GithubStatusRecord>>,
     },
 
-    // ── Tab content ──
     /// Load a tab's content under `key`, replacing what the key held. `mode`
     /// overrides the view the descriptor opens on. The caller owns the key;
     /// the actor never makes one.
@@ -343,7 +333,10 @@ pub enum Command {
     /// What the desktop's probes read from origin for a loaded tab: its
     /// base's tip and its PR's head. Measured against the tab off the actor;
     /// tips it already holds change nothing.
-    SetRemoteTips { key: TabKey, tips: RemoteTips },
+    SetRemoteTips {
+        key: TabKey,
+        tips: RemoteTips,
+    },
     /// Show a loaded tab in another mode. Its reviewed marks are kept.
     /// `pr_number` seeds a PR the front end detected onto a tab that has
     /// none, so entering the PR diff can fetch its refs.
@@ -355,16 +348,22 @@ pub enum Command {
     /// Show one commit of a loaded tab's History, entering History from the
     /// view the tab shows. A sha History does not list keeps the commit it
     /// shows. Refused for a remote PR, which has no clone to diff a commit in.
-    SelectCommit { key: TabKey, sha: String },
-    /// Show a loaded tab in the view its History was entered from. A tab not
-    /// in History answers at once.
-    ExitHistory { key: TabKey },
-    /// List History's next page of commits after those it holds, as `k` past
-    /// the last commit asks. A list already whole adds none.
-    LoadMoreHistory { key: TabKey },
+    SelectCommit {
+        key: TabKey,
+        sha: String,
+    },
+    ExitHistory {
+        key: TabKey,
+    },
+    LoadMoreHistory {
+        key: TabKey,
+    },
     /// Diff a loaded tab against `base`, resolved to a local ref, and reload.
     /// A PR with no clone has no base to change: its diff comes from GitHub.
-    ChangeBase { key: TabKey, base: String },
+    ChangeBase {
+        key: TabKey,
+        base: String,
+    },
     /// Parse the named lazy files of a loaded tab's diff. `expand` also
     /// parses a compacted file in full, and keeps it expanded across loads.
     ParseFiles {
@@ -374,7 +373,10 @@ pub enum Command {
     },
     /// Compact the named files of a loaded tab's diff again: their hunks leave
     /// the section, and the next loads parse them compacted.
-    CompactFiles { key: TabKey, paths: Vec<String> },
+    CompactFiles {
+        key: TabKey,
+        paths: Vec<String>,
+    },
     /// Fetch one file of a loaded tab's diff again with `lines` of context,
     /// as `+` and `-` ask. The count holds across reloads in the
     /// same view and base. Refused for a remote tab and in History.
@@ -385,40 +387,65 @@ pub enum Command {
     },
     /// Read a loaded tab's sidecars again when a writer outside the workspace
     /// moved them. A reload already running for the key answers at once.
-    ReloadSidecars { key: TabKey },
+    ReloadSidecars {
+        key: TabKey,
+    },
     /// Forget a closed tab's content. A key the actor never loaded answers
     /// at once and publishes nothing.
-    DropTab { key: TabKey },
+    DropTab {
+        key: TabKey,
+    },
     /// Read a loaded tab's `gh stack` again into its PR section. The lookup
     /// runs off the actor; a tab with nowhere to read a stack is refused.
-    RefreshStack { key: TabKey },
+    RefreshStack {
+        key: TabKey,
+    },
     /// Fill a working tab's PR section with the PR its branch has, which the
     /// front end's probe found, and leave the tab's `pr_number` unset, so it
     /// keeps its working-tree modes. The read runs off the actor; a PR tab is
     /// refused.
-    LoadBranchPr { key: TabKey, number: u64 },
+    LoadBranchPr {
+        key: TabKey,
+        number: u64,
+    },
 
-    // ── Working-tree commands (P69) ──
     /// Stage one path of a loaded tab's checkout, then reload the tab. In
     /// Conflicts this marks the path resolved.
-    StageFile { key: TabKey, path: String },
-    /// Unstage one path, then reload the tab.
-    UnstageFile { key: TabKey, path: String },
-    /// Stage every change in the checkout, then reload the tab.
-    StageAll { key: TabKey },
+    StageFile {
+        key: TabKey,
+        path: String,
+    },
+    UnstageFile {
+        key: TabKey,
+        path: String,
+    },
+    StageAll {
+        key: TabKey,
+    },
     /// Commit what is staged, then show the commit in Staged until a push or
     /// new staged changes.
-    Commit { key: TabKey, message: String },
-    /// Push the checkout's branch, then reload the tab.
-    Push { key: TabKey },
-    /// Save a watched file's snapshot, the baseline its diff reads against.
-    SaveWatchedSnapshot { key: TabKey, path: String },
+    Commit {
+        key: TabKey,
+        message: String,
+    },
+    Push {
+        key: TabKey,
+    },
+    SaveWatchedSnapshot {
+        key: TabKey,
+        path: String,
+    },
     /// Delete a watched file. A path that leaves the repo root, through `..`
     /// or a symlinked directory, is refused.
-    DeleteWatchedFile { key: TabKey, path: String },
+    DeleteWatchedFile {
+        key: TabKey,
+        path: String,
+    },
     /// List the worktrees of a loaded tab's repo. The read runs off the
     /// actor; it changes nothing.
-    ListWorktrees { key: TabKey },
+    ListWorktrees {
+        key: TabKey,
+    },
 }
 
 /// What started a comment sync, which decides how fresh the read must be.
@@ -450,7 +477,6 @@ pub enum ReviewEvent {
 }
 
 impl ReviewEvent {
-    /// Parses the desktop's mode string; `None` for anything else.
     pub fn parse(mode: &str) -> Option<Self> {
         match mode {
             "APPROVE" => Some(Self::Approve),
@@ -486,12 +512,10 @@ pub enum FlowCommand {
         context: FlowContext,
         scope: String,
     },
-    /// Re-run an interrupted flow from its workflow record.
     Rerun {
         context: FlowContext,
         er_dir: String,
     },
-    /// Start a Deep plan the user approved.
     Confirm {
         context: FlowContext,
         er_dir: String,
@@ -499,7 +523,6 @@ pub enum FlowCommand {
     Decline {
         er_dir: String,
     },
-    /// Run the lenses triage chose as Standard finders instead of Deep.
     RunStandard {
         context: FlowContext,
         er_dir: String,
@@ -539,7 +562,6 @@ pub struct FlowContext {
 #[derive(Clone, Debug)]
 pub struct AcceptanceDiff {
     pub target: BackgroundTaskTarget,
-    /// The fresh diff, or why no open tab shows the target.
     pub diff: Result<String, String>,
 }
 
@@ -570,7 +592,6 @@ pub enum ArenaCommand {
         arena: ArenaContext,
         params: ArenaBatchStartParams,
     },
-    /// Dedupe the tab's expert findings and rule on them with one arbiter job.
     ValidateFindings {
         arena: ArenaContext,
     },
@@ -579,7 +600,6 @@ pub enum ArenaCommand {
         run_id: String,
         finding_ids: Option<Vec<String>>,
     },
-    /// Delete a finished run's directory.
     Delete {
         arena: ArenaContext,
         run_id: String,
@@ -600,9 +620,7 @@ pub enum ArenaCommand {
 /// desktop before sending.
 #[derive(Clone, Debug)]
 pub struct ArenaContext {
-    /// The active tab: its bucket and the inputs its diff fetch needs.
     pub tab: TabContext,
-    /// The branch a run is filed under.
     pub branch_ref: String,
     pub config: Arc<ErConfig>,
     /// Every open tab's bucket, the active one first. A run id is looked up
@@ -613,16 +631,10 @@ pub struct ArenaContext {
     pub review_hash: String,
 }
 
-/// How a job ended, as subscribers see it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobOutcome {
-    /// The provider exited; `success` is its exit status.
-    Completed {
-        success: bool,
-    },
-    Failed {
-        message: String,
-    },
+    Completed { success: bool },
+    Failed { message: String },
     Cancelled,
     TimedOut,
 }
@@ -647,15 +659,12 @@ impl JobOutcome {
 /// front end's state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabContext {
-    /// Managed bucket the private sidecars live in.
     pub er_dir: String,
-    /// Bucket the GitHub comment sidecar lives in (the PR bucket for PR tabs).
     pub comments_dir: String,
     /// Whether the tab is a remote PR tab, as `resolve_post_target` expects.
     pub is_remote: bool,
     pub repo_root: String,
     pub base_branch: String,
-    /// `branch`, `staged` or `unstaged`.
     pub scope: String,
     pub remote_repo: Option<String>,
     pub pr_number: Option<u64>,
@@ -666,7 +675,6 @@ pub struct TabContext {
     /// it is empty; `PromoteToNote` and GitHub comments store it as given, so
     /// an empty value stays empty.
     pub branch_diff_hash: String,
-    /// The tab's parsed diff hash.
     pub diff_hash: String,
 }
 
@@ -679,7 +687,6 @@ impl TabContext {
     }
 }
 
-/// Where an annotation goes, as the desktop passes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnnotationTarget {
     pub file: String,
@@ -688,7 +695,6 @@ pub struct AnnotationTarget {
     pub line_num_end: Option<usize>,
 }
 
-/// What `DeleteReviewArtifact` deletes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReviewArtifact {
     Triage,
@@ -696,7 +702,6 @@ pub enum ReviewArtifact {
     Review,
 }
 
-/// Which private annotation a document anchor creates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnnotationKind {
     Question,
@@ -706,9 +711,10 @@ pub enum AnnotationKind {
 /// What to open. See the module docs for why the repo root is a parameter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenTarget {
-    /// A GitHub PR URL, e.g. from a link in the UI.
-    PrUrl { url: String, repo_root: String },
-    /// An owner/repo/number given directly.
+    PrUrl {
+        url: String,
+        repo_root: String,
+    },
     RemotePr {
         owner: String,
         repo: String,
@@ -745,28 +751,21 @@ pub enum Reply {
     AnnotationWritten {
         id: String,
     },
-    /// How many reviewed rows changed.
     ReviewedChanged {
         changed: usize,
     },
-    /// The sidecar a thread row was changed in.
     ThreadChanged {
         path: String,
     },
-    /// A browser annotation write landed; the id or screenshot path it
-    /// created.
     UiAnnotationsWritten {
         created: Option<String>,
     },
-    /// The note a question was promoted into.
     NotePromoted {
         id: String,
     },
-    /// The GitHub comment a question, note or finding was promoted into.
     CommentPromoted {
         id: String,
     },
-    /// The finding thread a reply landed in.
     FindingReplied {
         root_id: String,
         reply_id: String,
@@ -780,7 +779,6 @@ pub enum Reply {
     JobCancelled {
         job: JobId,
     },
-    /// The buckets whose workflow record can be re-run.
     Reconciled {
         resumable: Vec<String>,
     },
@@ -798,25 +796,20 @@ pub enum Reply {
     ArenaChanged {
         run_id: String,
     },
-    /// What the sidecar holds after a sync.
     CommentsSynced {
         github_count: usize,
         local_count: usize,
     },
-    /// The viewer's pending review, read after any write.
     PendingReview {
         pr: PrRef,
         review: er_github::PendingReview,
     },
-    /// The pending review, or a bare decision, was submitted.
     ReviewSubmitted {
         pr: PrRef,
     },
-    /// A PR-level comment was posted.
     CommentPosted {
         pr: PrRef,
     },
-    /// The bucket of the flow the command changed.
     FlowChanged {
         er_dir: String,
     },
@@ -825,7 +818,6 @@ pub enum Reply {
     },
     #[cfg(test)]
     Pong,
-    /// The app registry's tab list after a tab command, saved.
     Tabs(crate::app_registry::TabsView),
     /// A prefetch was taken; it warms its cache off the caller's thread.
     Acknowledged,
@@ -835,38 +827,30 @@ pub enum Reply {
         key: TabKey,
         reviewed_cleared: usize,
     },
-    /// How many of the named files a parse filled.
     FilesParsed {
         key: TabKey,
         parsed: usize,
     },
-    /// How many of the named files were compacted again.
     FilesCompacted {
         key: TabKey,
         compacted: usize,
     },
-    /// A file's context-line count was set.
     ContextSet {
         key: TabKey,
     },
-    /// A closed tab's content left the view.
     ContentDropped {
         key: TabKey,
     },
-    /// Whether a sidecar reload read anything new.
     SidecarsReloaded {
         key: TabKey,
         reloaded: bool,
     },
-    /// A stack lookup landed in the tab's PR section.
     StackRead {
         key: TabKey,
     },
-    /// A working tab's branch PR was read into its PR section.
     BranchPrLoaded {
         key: TabKey,
     },
-    /// The worktrees of a tab's repo, as git lists them.
     Worktrees {
         key: TabKey,
         worktrees: Vec<er_git::Worktree>,
@@ -876,8 +860,6 @@ pub enum Reply {
         key: TabKey,
         added: usize,
     },
-    /// A working-tree write landed and the tab reloaded; `notice` is what the
-    /// status line says.
     WorktreeWritten {
         key: TabKey,
         notice: String,
@@ -899,7 +881,6 @@ pub enum Event {
     CommandFailed {
         message: String,
     },
-    /// One output line from a running job.
     JobProgress {
         job: JobId,
         line: JobProgress,
@@ -908,17 +889,14 @@ pub enum Event {
         job: JobId,
         outcome: JobOutcome,
     },
-    /// A sync wrote the tab's comments sidecar.
     CommentsSynced {
         context: TabContext,
         github_count: usize,
         local_count: usize,
     },
-    /// The viewer's pending review on the tab's PR changed or was submitted.
     PendingReviewChanged {
         context: TabContext,
     },
-    /// A comment or a decision was posted to the tab's PR.
     CommentPosted {
         context: TabContext,
     },

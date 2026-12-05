@@ -12,7 +12,6 @@ use super::copy::Pick;
 use super::tui_view::Overlay;
 use crate::input::keys::{Edit, OverlayAction};
 
-/// What an overlay key asks of the loop.
 pub enum Step {
     Stay,
     Close,
@@ -24,17 +23,11 @@ pub enum Step {
     Pick(SettingsCommand),
     /// Replaces the overlay, and sends the command an opening asks for.
     Open(Box<Overlay>, Option<SettingsCommand>),
-    /// Closes the overlay and says why.
     Notify(String),
-    /// Closes the overlay and runs an AI hub layer row on the tab's view.
     Layer(super::layers::HubRow),
-    /// Closes the overlay and asks before a Cleanup row's clear.
     Clear(super::clears::Clear),
-    /// Closes the overlay and copies from the active tab.
     Copy(super::copy::Pick),
-    /// Closes the overlay and starts an AI hub or Verify run.
     Run(super::ai_runs::Start),
-    /// Closes the overlay and runs a Review row.
     Flow(super::flows::Act),
 }
 
@@ -46,7 +39,6 @@ pub struct ConfigHub {
     revision: u64,
 }
 
-/// A row's inline edit: the typed text and the cursor's byte offset.
 pub struct EditBuffer {
     pub item_index: usize,
     pub buffer: String,
@@ -67,8 +59,6 @@ impl ConfigHub {
         }
     }
 
-    /// Rebuilds the rows once the settings revision moves, keeping the
-    /// selection on a row.
     pub fn sync(&mut self, view: &SettingsView) {
         if view.revision == self.revision {
             return;
@@ -117,8 +107,6 @@ fn patch(key: &str, value: ConfigFieldValue) -> Step {
     })
 }
 
-/// The option after or before `current`, wrapping; an unknown value counts
-/// as the first.
 fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, forward: bool) -> Option<T> {
     let len = options.len();
     let at = options.iter().position(|o| o == current).unwrap_or(0);
@@ -126,7 +114,6 @@ fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, forward: bool) -> Opt
     options.get(to.checked_rem(len)?).cloned()
 }
 
-/// Runs one key on the open hub.
 pub fn act(hub: &mut ConfigHub, action: OverlayAction, view: &SettingsView) -> Step {
     use OverlayAction as O;
     let config = &view.config;

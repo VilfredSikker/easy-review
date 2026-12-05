@@ -27,14 +27,12 @@ use crate::service::actor_key;
 use crate::state::DesktopState;
 use crate::view_state::TabFilter;
 
-/// What a tab's workspace has published for it.
 pub(super) enum Published {
     Content(Arc<TabContent>),
     Failed { revision: u64, message: String },
     Nothing,
 }
 
-/// `wire`'s diff at the version its sections were published at.
 pub fn diff(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, Resource), ErError> {
     let entry = listed(desktop, wire)?;
     let (version, diff) = match published(desktop, &entry) {
@@ -60,8 +58,6 @@ pub fn version(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<u64,
     Ok(published_version(desktop, entry.key, &entry.descriptor))
 }
 
-/// The version `diff(key)` answers at, for the relay. Zero while nothing
-/// loaded or failed.
 pub fn published_version(
     desktop: &DesktopState,
     key: TabKey,
@@ -156,7 +152,6 @@ fn inputs<'a>(
     }
 }
 
-/// Applies `command` when it is a diff command.
 pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) -> Routed {
     let applied = match command {
         Command::SetDiffMode {
@@ -242,8 +237,6 @@ fn refresh(
     Ok(())
 }
 
-/// Reads the PR again, then syncs every open tab of it: a tab of the
-/// project's clone, or of the PR's repo with no clone.
 fn sync_pr(
     desktop: &DesktopState,
     project_id: &str,
@@ -308,8 +301,6 @@ fn remember_synced_diff(
     }
 }
 
-/// Syncs every open tab of the project's clone that shows `branch`: a view
-/// of the branch, or a plain tab on it.
 fn sync_branch(
     desktop: &DesktopState,
     project_id: &str,
@@ -374,7 +365,6 @@ fn descriptor_remote(tab: &er_service::front_end::tabs_record::TabDescriptor) ->
     ))
 }
 
-/// The `Ack` of a command that moved `keys`' diffs.
 fn moved(desktop: &DesktopState, keys: &[TabKey]) -> Ack {
     let view = desktop.service.registry().tabs_view();
     let changed = keys

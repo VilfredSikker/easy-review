@@ -13,7 +13,6 @@ export type QuickExportOpts = ExportOptions;
 
 const EXPORT_PAGE_DEFAULTS: QuickExportOpts = { includeChecklist: true };
 
-/** Copy the review export to the clipboard without opening the Export page. */
 export async function copyReviewExport(opts: QuickExportOpts = EXPORT_PAGE_DEFAULTS): Promise<void> {
   try {
     const body = await exportReview(opts);
@@ -31,7 +30,6 @@ export async function copyReviewExport(opts: QuickExportOpts = EXPORT_PAGE_DEFAU
   }
 }
 
-/** Write the review export, every option at its default, to the tab's `export.md`. */
 export async function exportReviewToFile(): Promise<void> {
   try {
     const path = await exportToAgent();

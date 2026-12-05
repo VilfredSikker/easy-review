@@ -70,16 +70,12 @@ fn ctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
 }
 
-/// A directory where the questions file goes, which refuses the write even
-/// for root.
 fn block_questions(dir: &str) -> std::path::PathBuf {
     let blocked = Path::new(dir).join("questions.json");
     std::fs::create_dir_all(&blocked).unwrap_or_else(|e| panic!("{e}"));
     blocked
 }
 
-/// A refused create keeps the composer open with its text and says why;
-/// sent again, it writes one row under the id painted on the first submit.
 #[test]
 fn a_refused_create_keeps_the_composer_and_retries_the_same_row() {
     let repo = fixture(1);
@@ -115,8 +111,6 @@ fn a_refused_create_keeps_the_composer_and_retries_the_same_row() {
     });
 }
 
-/// Ctrl+T after a refused question paints a note's id, so the note lands
-/// under the id the draft holds.
 #[test]
 fn a_new_kind_paints_a_new_id() {
     let repo = fixture(1);
@@ -142,8 +136,6 @@ fn a_new_kind_paints_a_new_id() {
     });
 }
 
-/// A create held on the git port lands on the tab it was written on, after
-/// a switch: that tab's draft clears, and the other tab's draft stays.
 #[test]
 fn a_create_lands_on_the_tab_it_was_written_on() {
     let (first, second) = (fixture(1), fixture(1));
@@ -188,7 +180,6 @@ fn a_create_lands_on_the_tab_it_was_written_on() {
     });
 }
 
-/// The shell on a gated git port, its first tab loaded.
 fn gated_shell(repo: &tempfile::TempDir, gate: &Arc<Gate>, config_dir: &Path) -> Shell {
     let ports = Ports {
         git: Arc::new(GatedGit(Arc::clone(gate))),
@@ -221,8 +212,6 @@ fn enter_while_a_create_is_in_flight_writes_one_row() {
     });
 }
 
-/// A create whose worker dies answers as a refusal: the composer keeps its
-/// text, says so, and takes the next Enter.
 #[test]
 fn a_create_that_never_answers_frees_the_composer() {
     let repo = fixture(1);
@@ -249,7 +238,6 @@ fn a_create_that_never_answers_frees_the_composer() {
     });
 }
 
-/// A row's fields, less the ones each write makes fresh.
 fn comparable(row: &PrivateAnnotation) -> serde_json::Value {
     let mut value = serde_json::to_value(row).unwrap_or_else(|e| panic!("{e}"));
     if let Some(map) = value.as_object_mut() {
@@ -259,8 +247,6 @@ fn comparable(row: &PrivateAnnotation) -> serde_json::Value {
     value
 }
 
-/// Presses `event`, the last message gone first, and checks the frame
-/// against its golden once the replies have landed.
 pub(super) fn step(shell: &mut Shell, hl: &mut Highlighter, event: KeyEvent) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(event);
@@ -283,15 +269,12 @@ pub(super) fn early_in_a_second() {
     }
 }
 
-/// A shell on the fixture, its first tab loaded.
 pub(super) fn both_on(flag_repo: &tempfile::TempDir, config_dir: &Path) -> Shell {
     let mut shell = shell(&args(vec![path_of(flag_repo)]), config_dir);
     settle(&mut shell, loaded);
     shell
 }
 
-/// The composer's keys, a pause and a resume, and the rows they write draw
-/// and store as their parity goldens hold.
 #[test]
 fn the_composer_draws_and_writes_like_the_app() {
     let _golden = super::parity::guard();
@@ -329,9 +312,6 @@ fn the_composer_draws_and_writes_like_the_app() {
     });
 }
 
-/// Seeds an open question, a resolved one with a reply, a note, and a
-/// review with an informational and a tentative finding; `graded` adds an
-/// arbiter's verdict, which moves the Gate's default.
 fn seed(dir: &str, hash: &str, graded: bool, note: &str) {
     let dir = Path::new(dir);
     std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
@@ -385,7 +365,6 @@ fn seed(dir: &str, hash: &str, graded: bool, note: &str) {
     }
 }
 
-/// Seeds the shell's bucket, and waits for its reload tick.
 pub(super) fn seed_notes(shell: &mut Shell, graded: bool, note: &str) {
     let before = shell
         .active_content()
@@ -417,8 +396,6 @@ pub(super) fn seed_notes(shell: &mut Shell, graded: bool, note: &str) {
     super::tests::let_the_reload_notice_go(shell);
 }
 
-/// The threads draw from the published AI state, and the File panel, the
-/// layer toggles and J and K act, as their parity goldens hold.
 #[test]
 fn threads_layers_and_hints_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -453,7 +430,6 @@ fn threads_layers_and_hints_draw_like_the_app() {
     });
 }
 
-/// The Gate follows a new arbiter grade on reload until T sets it by hand.
 #[test]
 fn the_gate_follows_the_review_like_the_app() {
     let _golden = super::parity::guard();
@@ -486,8 +462,6 @@ fn the_gate_follows_the_review_like_the_app() {
     });
 }
 
-/// K onto a question on a file still a stub scrolls to its hunk once the
-/// file parses.
 #[test]
 fn a_hint_on_a_stub_scrolls_once_it_parses() {
     let _golden = super::parity::guard();

@@ -69,8 +69,6 @@ pub fn spawn_background_check() -> std::sync::mpsc::Receiver<String> {
     rx
 }
 
-/// `er update`: download the latest release for this platform, verify it
-/// against the release's SHA256SUMS, and swap it in for the running binary.
 pub fn run() -> Result<()> {
     let current = env!("CARGO_PKG_VERSION");
     let exe = std::env::current_exe()?.canonicalize()?;

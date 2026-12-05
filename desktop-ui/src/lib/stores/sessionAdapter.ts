@@ -92,29 +92,24 @@ export class SessionAdapter {
     return this.watchStatus.active;
   }
 
-  /** The last update check's answer; null until one finished. */
   get update(): AppUpdate | null {
     return this.session()?.update ?? null;
   }
 
-  /** Asks whether a newer release exists; the answer shows in `update`. */
   async checkUpdate(): Promise<void> {
     await this.send({ kind: "check_app_update" });
   }
 
-  /** The providers with the current pick marked. */
   async providers(): Promise<AiProviderInfo[]> {
     await this.deps.store.whenAt(SETTINGS_KEY, 0);
     return (this.settings()?.providers ?? []) as AiProviderInfo[];
   }
 
-  /** The specialized reviewers the picker lists. */
   async reviewers(): Promise<ReviewerInfo[]> {
     await this.deps.store.whenAt(SESSION_KEY, 0);
     return this.session()?.reviewers ?? [];
   }
 
-  /** Saves the default provider and model; every pick saves. */
   async setAiSelection(providerId: string, modelId: string | null, effort?: string): Promise<void> {
     await this.send({ kind: "set_ai_selection", providerId, modelId, effort: effort ?? null });
   }
@@ -134,7 +129,6 @@ export class SessionAdapter {
     return held?.kind === "session" ? held : null;
   }
 
-  /** Sends `command` and waits until every key its `Ack` names is held at that version. */
   private async send(command: Command): Promise<void> {
     let ack;
     try {

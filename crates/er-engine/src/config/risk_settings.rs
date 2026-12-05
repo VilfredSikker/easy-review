@@ -9,7 +9,6 @@ use serde::Serialize;
 
 use super::{ErConfig, ResolvedRisk, RiskRuleSource, RiskRuleTable, RiskRules, RiskTier};
 
-/// One declared risk rule, for the Settings rule table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskRuleDto {
@@ -37,7 +36,6 @@ pub struct RiskFileDto {
     pub resolved: ResolvedRisk,
 }
 
-/// One repo's declared rules, as the rule table shows them.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskRulesView {
@@ -53,7 +51,6 @@ pub struct RiskRulesView {
     resolver: RiskRules,
 }
 
-/// The caller's changed paths, resolved against one [`RiskRulesView`].
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskFilesView {
@@ -101,7 +98,6 @@ pub fn risk_rules_view(
     }
 }
 
-/// Resolve the changed paths against `rules`.
 pub(super) fn risk_file_rows(rules: &RiskRules, changed_paths: &[String]) -> Vec<RiskFileDto> {
     if !rules.is_declared() {
         return Vec::new();

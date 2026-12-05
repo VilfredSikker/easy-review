@@ -33,8 +33,6 @@ pub struct ScopedRunStamp {
     pub previous_overlay: Option<Vec<u8>>,
 }
 
-/// `review` -> `scoped/general.json`, `professor` -> `scoped/professor.json`,
-/// `expert-<id>` -> `scoped/experts/<id>.json`; other names -> None.
 pub fn scoped_overlay_path(command_name: &str) -> Option<String> {
     match command_name {
         "review" => Some("scoped/general.json".to_string()),
@@ -336,23 +334,17 @@ fn expert_files_for_edit(overlay: &mut ScopedExpertReview) -> Vec<&mut Vec<Findi
         .collect()
 }
 
-/// Why one overlay update stopped without writing.
 #[derive(Debug)]
 enum OverlayStop {
     /// The file is absent, or exists but reads as `None`; never overwrite it.
     Missing,
-    /// The closure found nothing to change in this lens.
     NoMatch,
 }
 
-/// What one stamp did with the lens's overlay.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StampWrite {
-    /// A merged overlay was written under the lock.
     Written,
-    /// The agent left the file exactly as captured at spawn.
     Unchanged,
-    /// No readable agent overlay; there was nothing to stamp.
     Absent,
 }
 
@@ -396,8 +388,6 @@ where
     }
 }
 
-/// Apply `f` to the display finding in its lens overlay, when its file is in
-/// `scope_paths`. false when no overlay row matches.
 pub fn with_finding_in_overlay<F>(
     er_dir: &str,
     finding_id: &str,
@@ -480,9 +470,6 @@ where
     Ok(changed)
 }
 
-/// Merge the agent's output with the previous overlay, re-id new rows, write
-/// the stamps, and delete this lens's own `*.prev.json`. false when the agent
-/// wrote no overlay.
 pub fn stamp_scoped_overlay(
     store: &ArtifactStore,
     scope: &Scope,
@@ -1177,7 +1164,6 @@ mod tests {
         assert!(apply_scoped_expert(&mut experts, &expert_overlay));
         assert_eq!(experts[0].files["src/a.rs"].findings[0].title, "New S");
 
-        // An expert with no base file is created only when it also has no base.
         let fresh = ScopedExpertReview {
             base_diff_hash: String::new(),
             base_created_at: String::new(),
@@ -1301,7 +1287,6 @@ mod tests {
             assert_ne!(a_ids[0], a_ids[1], "duplicate rows must get unique ids");
             assert!(a_ids.iter().all(|id| id.starts_with("scoped-")));
 
-            // A second run for a different path keeps the first run's rows.
             let previous = std::fs::read(&path).unwrap();
             let second = scoped(
                 vec![("src/c.rs", vec![finding("", "Second C", 8)])],

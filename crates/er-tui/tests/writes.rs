@@ -233,8 +233,6 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Each source file's code outside its test module and comments, named by
-/// its path from `src/`.
 fn sources() -> Vec<(String, String)> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut paths = Vec::new();
@@ -285,8 +283,6 @@ fn without_test_modules(text: &str) -> String {
     out
 }
 
-/// The index just past the `}` that closes the `{` at `open`, skipping
-/// comments and string, raw string and char literals.
 fn block_end(text: &str, open: usize) -> usize {
     let bytes = text.as_bytes();
     let find = |from: usize, what: &str| text.get(from..).and_then(|rest| rest.find(what));
@@ -391,7 +387,6 @@ fn uses_a_push(flat: &str) -> bool {
     })
 }
 
-/// The `)` closing a call whose arguments start at `open`, past string and char literals.
 fn close_of(flat: &str, open: usize) -> Option<usize> {
     let bytes = flat.as_bytes();
     let (mut at, mut depth, mut quoted) = (open, 1, false);
@@ -411,7 +406,6 @@ fn close_of(flat: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// Where the path, field or call chain before the `.` at `dot` starts.
 fn receiver_start(flat: &str, dot: usize) -> usize {
     let bytes = flat.as_bytes();
     let (mut at, mut depth) = (dot, 0);

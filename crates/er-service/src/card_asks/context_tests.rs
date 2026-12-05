@@ -1,7 +1,3 @@
-//! The prompt context of an ask, read from a tab's published content
-//! (`ask_context`): the raw diff, the branches, the provider's directory, and
-//! for a finding its fields and its line content.
-
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -40,8 +36,6 @@ diff --git a/src/c.rs b/src/c.rs
 +c-new
 ";
 
-/// A diff over the lazy-parse size, so every file past the first starts as
-/// a stub.
 fn lazy_raw() -> String {
     let mut raw = HEAD.to_string();
     let filler = "x".repeat(120);
@@ -90,7 +84,6 @@ fn ports(raw: &str) -> Ports {
     Ports::with_git(git)
 }
 
-/// Runs `test` with a storage root every effect thread sees.
 fn with_storage(test: impl FnOnce(&Path)) {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
@@ -118,7 +111,6 @@ fn tab_of(kind: TabKind, repo: &str) -> TabDescriptor {
     }
 }
 
-/// A local branch view of `topic`, which no checkout has.
 fn branch_view(repo: &str) -> TabDescriptor {
     TabDescriptor {
         branch: Some("topic".to_string()),
@@ -126,7 +118,6 @@ fn branch_view(repo: &str) -> TabDescriptor {
     }
 }
 
-/// The tab loaded on an actor of its own, then switched to `mode`.
 fn content_tab(
     ports: &Ports,
     descriptor: &TabDescriptor,
@@ -166,8 +157,6 @@ fn content_tab(
     (handle, key, content)
 }
 
-/// An ask's hooks over one actor: commands go to it, content comes from its
-/// published view.
 fn hooks(handle: &WorkspaceHandle, ports: &Ports) -> AskHooks {
     let (sender, reader) = (handle.clone(), handle.clone());
     AskHooks {
@@ -182,7 +171,6 @@ fn hooks(handle: &WorkspaceHandle, ports: &Ports) -> AskHooks {
     }
 }
 
-/// The rows of an ask's context that every view sets.
 fn shown(tab: &AskTab<'_>) -> (String, String, String, String, Option<String>) {
     (
         tab.repo_root.to_string(),
@@ -239,8 +227,6 @@ fn a_history_ask_on_an_unchecked_out_branch_reads_no_diff() {
     });
 }
 
-/// A finding in a file the content holds as a stub: the ask parses the stub
-/// first, so it reads the finding's line content.
 #[test]
 fn a_finding_ask_on_a_stub_reads_its_line_content() {
     with_storage(|dir| {
@@ -264,7 +250,6 @@ fn a_finding_ask_on_a_stub_reads_its_line_content() {
                 .any(|f| f.path == path && f.hunks.is_empty()),
             "the finding's file is not a stub"
         );
-        // The page asks the content for the file it shows.
         let first = content.diff.files[0].path.clone();
         let parse = Command::ParseFiles {
             key,

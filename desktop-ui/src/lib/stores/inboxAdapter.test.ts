@@ -23,7 +23,6 @@ function wireItem(id: string, readAtMs: number | null): InboxItem {
   };
 }
 
-/** An inbox row as the page reads it. */
 function snapshotItem(id: string): InboxItemView {
   return { ...inboxItemFromWire(wireItem(id, null)), read_at_ms: null };
 }

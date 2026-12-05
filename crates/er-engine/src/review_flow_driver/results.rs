@@ -1,5 +1,3 @@
-//! Read-only projection and explicit acceptance for review-flow arena results.
-
 use super::{ReviewFlowHost, ReviewFlows};
 use crate::ai::accepted_findings::record_accepted;
 use crate::ai::review_flow::{FlowState, ReviewFlow};
@@ -129,7 +127,6 @@ impl AcceptedOverlay {
     }
 }
 
-/// Findings visible in the results overlay for one exact flow run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReviewFlowResults {
     pub er_dir: String,
@@ -138,7 +135,6 @@ pub struct ReviewFlowResults {
     pub findings: Vec<ReviewFlowResultFinding>,
 }
 
-/// A finding that survived flow arbitration and can be shown to the reviewer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReviewFlowResultFinding {
     pub id: String,
@@ -483,7 +479,6 @@ mod tests {
                 replacement,
             };
 
-            // Another writer replaces the file after the snapshot was taken.
             let external: crate::ai::ArbiterReview = serde_json::from_value(json!({
                 "version": 1, "diff_hash": "hash", "verdicts": []
             }))

@@ -132,7 +132,6 @@ fn render_worktree_picker(f: &mut Frame, area: Rect, worktrees: &[Worktree], sel
     let popup_width = 70u16.min(area.width.saturating_sub(6));
     let popup = centered_rect(popup_width, popup_height, area);
 
-    // Clear backdrop
     f.render_widget(Clear, popup);
 
     let items: Vec<ListItem> = worktrees
@@ -322,7 +321,6 @@ fn render_filter_history(
 
     let mut items: Vec<ListItem> = Vec::new();
 
-    // Presets section
     for (idx, preset) in FILTER_PRESETS.iter().enumerate().take(preset_count) {
         let is_sel = idx == selected;
         let marker = if is_sel { "▶ " } else { "  " };
@@ -356,7 +354,6 @@ fn render_filter_history(
         items.push(ListItem::new(line).style(style));
     }
 
-    // Separator + history section
     if !history.is_empty() {
         items.push(
             ListItem::new(Line::from(Span::styled(
@@ -409,7 +406,6 @@ fn render_filter_history(
     f.render_widget(list, popup);
 }
 
-// Use the shared centered_rect from utils (deduplicated from overlay + settings)
 use super::utils::{centered_rect, word_wrap};
 
 fn render_modal_hub(
@@ -451,7 +447,6 @@ fn render_modal_hub(
         .enumerate()
         .map(|(idx, item)| {
             if item.is_header {
-                // Section header: rendered as dimmed label
                 return ListItem::new(Line::from(Span::styled(
                     &item.label,
                     ratatui::style::Style::default()
@@ -477,7 +472,6 @@ fn render_modal_hub(
                 Span::styled(&item.label, label_style),
             ];
 
-            // For Help hub, show description inline after the label
             if is_help && !item.description.is_empty() {
                 // Pad label to align descriptions
                 let pad = 12usize.saturating_sub(item.label.len());
@@ -487,7 +481,6 @@ fn render_modal_hub(
                     ratatui::style::Style::default().fg(styles::DIM()),
                 ));
             } else {
-                // For action hubs, show hint right-aligned and description dimmed
                 if !item.hint.is_empty() {
                     spans.push(Span::styled(
                         format!("  [{}]", item.hint),

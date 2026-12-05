@@ -23,10 +23,8 @@ use crate::handle::{ActorMsg, ReplySender, WorkspaceError};
 use crate::protocol::{Event, Reply};
 use crate::workspace::{WorkspaceState, WorkspaceView};
 
-/// How many times a reload refused by a moved tab starts again.
 const RELOAD_TRIES: u8 = 3;
 
-/// One working-tree write, as its command names it.
 pub(crate) enum Write {
     Stage(String),
     Unstage(String),
@@ -35,7 +33,6 @@ pub(crate) enum Write {
     Push,
 }
 
-/// A write git has done, on its way to the tab's reload.
 pub(crate) struct Written {
     key: TabKey,
     notice: String,
@@ -45,9 +42,7 @@ pub(crate) struct Written {
     tries: u8,
 }
 
-/// What the effect threads hand back to the actor.
 pub(crate) enum Step {
-    /// Git wrote; reload over the content the write started from.
     Written(Written, Arc<TabContent>),
     Loaded {
         written: Written,
@@ -56,8 +51,6 @@ pub(crate) enum Step {
     },
 }
 
-/// Runs `write` on `key`'s checkout off the actor. A refused write answers
-/// with the port's message; a done one goes on to the reload.
 pub(crate) fn spawn(
     deps: &WorkspaceDeps,
     state: &WorkspaceState,
@@ -92,7 +85,6 @@ pub(crate) fn spawn(
     });
 }
 
-/// Applies one step on the actor thread.
 pub(crate) fn step(
     deps: &WorkspaceDeps,
     state: &mut WorkspaceState,
@@ -156,7 +148,6 @@ fn answer(written: Written) {
         .send(Ok(Reply::WorktreeWritten { key, notice }));
 }
 
-/// Reloads the tab from `base` off the actor, with the write's committed view.
 fn reload(deps: &WorkspaceDeps, tx: &Sender<ActorMsg>, written: Written, base: &TabContent) {
     let mut input = reload_input(base, base.tab.mode);
     if let Some(committed) = written.committed {
@@ -239,7 +230,6 @@ pub(crate) fn run(
     })
 }
 
-/// A write to a watched file, which git does not track.
 pub(crate) enum Watched {
     Snapshot(String),
     Delete(String),

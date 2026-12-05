@@ -103,7 +103,6 @@ fn refresh_meta_cache_filtered(
     let _ = active_root; // active_root is unused now that ProjectMeta drops worktrees.
     if let Ok(mut g) = cache.lock() {
         if only_project_id.is_some() {
-            // Partial update — merge into the existing cache.
             for (id, meta) in updates {
                 g.insert(id, meta);
             }
@@ -156,7 +155,6 @@ struct WorktreesMetaKey {
     fingerprint: u64,
 }
 
-/// Per-worktree PR metadata `(is_pr, pr_number, is_merged, remote)` keyed by worktree path.
 type WorktreeMetaMap = HashMap<String, (bool, Option<u64>, bool, Option<String>)>;
 
 /// Cached per-worktree PR metadata `(is_pr, pr_number, is_merged, remote)` keyed
@@ -183,7 +181,6 @@ type WorktreeMetaMap = HashMap<String, (bool, Option<u64>, bool, Option<String>)
 static WORKTREES_META_CACHE: Mutex<Vec<(WorktreesMetaKey, std::time::Instant, WorktreeMetaMap)>> =
     Mutex::new(Vec::new());
 
-/// Entries kept before the least recently used is dropped.
 const WORKTREES_META_CACHE_CAP: usize = 8;
 
 /// How long an entry may go unrefreshed before the next use rebuilds it.
@@ -223,7 +220,6 @@ fn worktrees_meta_cached(
     value
 }
 
-/// The worktree list, plus the cache key its contents fingerprint to.
 fn worktrees_list_and_key(
     git: &dyn er_git::Git,
     repo_root: &str,
@@ -393,7 +389,6 @@ fn build_tracked_branches(
 
     let merged = merged_branches(git, repo_root, base_branch, worktrees.len());
 
-    // Build the full list first, then filter to the curated set (tracked ∪ {current}).
     let all: Vec<BranchInfo> = text
         .lines()
         .filter_map(|line| {
@@ -534,7 +529,6 @@ fn detect_current_branch(git: &dyn er_git::Git, repo_root: &str) -> String {
 }
 
 fn detect_base_branch(git: &dyn er_git::Git, repo_root: &str) -> String {
-    // Cheap fallback: try common defaults
     for candidate in ["main", "master", "develop", "dev"] {
         let spec = format!("refs/heads/{candidate}");
         if git
@@ -610,10 +604,6 @@ mod tests {
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
-    // ── stale-pill gate for PR tabs ──
-
-    // ── pr_cache_fingerprint folds in head_oid ──
-
     #[test]
     fn worktrees_meta_cache_recomputes_only_on_key_change() {
         use std::cell::Cell;
@@ -633,12 +623,10 @@ mod tests {
             fingerprint: 0xDEAD_BEEF,
         };
 
-        // First call: cache miss → compute runs once, value flows through.
         let v1 = worktrees_meta_cached(key(), compute);
         assert_eq!(calls.get(), 1);
         assert_eq!(v1.get("/wt").cloned(), Some((true, Some(7), false, None)));
 
-        // Same key within TTL: cache hit → no recompute, same value.
         let v2 = worktrees_meta_cached(key(), compute);
         assert_eq!(
             calls.get(),
@@ -647,7 +635,6 @@ mod tests {
         );
         assert_eq!(v2.get("/wt").cloned(), Some((true, Some(7), false, None)));
 
-        // Changed fingerprint (worktree added/removed/switched): miss → recompute.
         let changed = WorktreesMetaKey {
             repo_root: "/repo".to_string(),
             base_branch: "main".to_string(),
@@ -688,7 +675,6 @@ mod tests {
         });
         assert_eq!(calls.get(), 2);
 
-        // Both keys must still hit: neither evicted the other.
         let _ = worktrees_meta_cached(key_for("main"), || {
             calls.set(calls.get() + 1);
             HashMap::new()
@@ -704,8 +690,6 @@ mod tests {
         );
     }
 
-    /// A repo with one branch merged back into `main` and one left open —
-    /// the two cases `merged_into_base` has to tell apart.
     fn init_repo_with_a_merged_and_an_open_branch() -> tempfile::TempDir {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
@@ -717,7 +701,6 @@ mod tests {
         run_git(root, &["add", "f.txt"]);
         run_git(root, &["commit", "-qm", "base"]);
 
-        // Merged back into main.
         run_git(root, &["checkout", "-q", "-b", "merged-branch"]);
         run_git(
             root,
@@ -729,7 +712,6 @@ mod tests {
             &["merge", "-q", "--no-ff", "-m", "merge", "merged-branch"],
         );
 
-        // Branched from main and left alone.
         run_git(root, &["checkout", "-q", "-b", "open-branch"]);
         run_git(root, &["commit", "-q", "--allow-empty", "-m", "open work"]);
         run_git(root, &["checkout", "-q", "main"]);

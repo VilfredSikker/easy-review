@@ -1,4 +1,3 @@
-/** A `jobs` version the arena resource's test moves by hand, as a rune. */
 let version = $state<number | null>(null);
 
 export const jobsFixture = {

@@ -50,7 +50,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         let er_dir = tmp.path().join("er");
         std::fs::create_dir_all(&er_dir).unwrap();
 
-        // Two experts raising the same issue: one row after the dedupe.
         write_expert(&er_dir, "security", "src/a.rs", "unchecked user input", 10);
         write_expert(
             &er_dir,

@@ -1,21 +1,10 @@
-//! Classify diff file paths into review-relevant buckets.
-//!
-//! Separates production churn from tests, Storybook, generated/lock files and
-//! docs, for the code-only line count and MCP queue tooling.
-
-/// Coarse file category for production-vs-noise diff accounting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
-    /// Application / library source a human should review carefully.
     Production,
-    /// Unit/integration/e2e tests and fixtures.
     Test,
-    /// Storybook / component gallery stories.
     Storybook,
-    /// Lockfiles, minified assets, codegen, snapshots, protobuf stubs, etc.
     Generated,
-    /// Markdown / docs / README-style paths.
     Docs,
 }
 
@@ -65,7 +54,6 @@ pub fn classify_path(path: &str) -> FileKind {
 }
 
 fn is_generated(path: &str, filename: &str) -> bool {
-    // Lockfiles / package manager noise
     matches!(
         filename,
         "package-lock.json"
@@ -80,11 +68,9 @@ fn is_generated(path: &str, filename: &str) -> bool {
             | "go.sum"
             | "flake.lock"
     ) || filename.ends_with(".lock")
-        // Minified / bundled
         || filename.ends_with(".min.js")
         || filename.ends_with(".min.css")
         || filename.ends_with(".min.mjs")
-        // Codegen / snapshots
         || filename.contains(".generated.")
         || filename.ends_with(".pb.go")
         || filename.ends_with(".g.dart")
@@ -98,7 +84,6 @@ fn is_generated(path: &str, filename: &str) -> bool {
         || path.starts_with("build/generated/")
 }
 
-/// True when `segment` is a path component (`seg/...` or `.../seg/...`).
 fn path_segment(path: &str, segment: &str) -> bool {
     path.starts_with(&format!("{segment}/")) || path.contains(&format!("/{segment}/"))
 }
@@ -112,7 +97,6 @@ fn is_storybook(path: &str, filename: &str) -> bool {
 }
 
 fn is_test(path: &str, filename: &str) -> bool {
-    // Directories
     path.contains("/__tests__/")
         || path.contains("/__mocks__/")
         || path.contains("/tests/")
@@ -124,7 +108,6 @@ fn is_test(path: &str, filename: &str) -> bool {
         || path.starts_with("tests/")
         || path.starts_with("test/")
         || path.starts_with("spec/")
-        // Filenames
         || filename.ends_with("_test.rs")
         || filename.ends_with("_test.go")
         || filename.ends_with("_test.py")

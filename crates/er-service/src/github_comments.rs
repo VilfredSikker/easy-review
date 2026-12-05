@@ -24,9 +24,7 @@ use crate::github_sync::post_context;
 use crate::handle::WorkspaceError;
 use crate::protocol::{AnnotationTarget, Command, TabContext};
 
-/// What one create left behind.
 pub(crate) struct PostedComment {
-    /// The stored row's id, or the client id when the comment has no row.
     id: String,
     /// The request, so a failed source removal can be reconciled on retry.
     pub(crate) request: GitHubPostRequest,
@@ -42,15 +40,12 @@ fn comments_payload(ctx: &TabContext) -> Option<ai::ErGithubComments> {
     }
 }
 
-/// The comments sidecar as a post left it, for the tabs that read it.
 fn stored_comments(ctx: &TabContext) -> ContentPatch {
     comments_payload(ctx).map_or(ContentPatch::Several(Vec::new()), |comments| {
         ContentPatch::stored_sidecar(&ctx.comments_dir, WrittenPayload::Comments(comments))
     })
 }
 
-/// The questions, notes and comments as stored, after a write that may have
-/// changed any of them.
 fn stored_threads(ctx: &TabContext) -> ContentPatch {
     let store = store_registry::store();
     let mut patches = vec![stored_comments(ctx)];
@@ -86,7 +81,6 @@ pub(crate) fn post(
     post_with(deps, ctx, intent, client_id, &files)
 }
 
-/// [`post`] against a diff the caller already parsed.
 pub(crate) fn post_with(
     deps: &WorkspaceDeps,
     ctx: &TabContext,

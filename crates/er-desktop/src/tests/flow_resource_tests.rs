@@ -1,8 +1,3 @@
-//! The review flows: a flow command names its tab and runs on
-//! that tab's actor, and its context comes from the
-//! tab's content and the settings actor's view. Startup recovery reads the
-//! registry's list before any tab has loaded.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -21,8 +16,6 @@ use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::ServiceHost;
 
-/// A provider on the path in every review-flow group, so a start resolves
-/// its models; its jobs go to the test's sink.
 const FLOW_CONFIG: &str = r#"
 [ai_hub]
 default_provider = "fake"
@@ -41,8 +34,6 @@ standard = [{ provider_id = "fake", model_id = "fake-1" }]
 advanced = [{ provider_id = "fake", model_id = "fake-1" }]
 "#;
 
-/// A state whose actors hand their jobs to `sink` and whose settings actor
-/// reads the flow config.
 pub(super) fn flow_state(
     dir: &ReviewFlowTestDir,
     ports: er_engine::ports::Ports,
@@ -52,8 +43,6 @@ pub(super) fn flow_state(
     state_with(dir, ports, deps, FLOW_CONFIG)
 }
 
-/// A state whose actors run on `deps` and whose settings actor reads
-/// `config`.
 pub(super) fn state_with(
     dir: &ReviewFlowTestDir,
     ports: er_engine::ports::Ports,
@@ -70,8 +59,6 @@ pub(super) fn state_with(
     state
 }
 
-/// A Deep flow's record whose finding stage was running when its owner
-/// died, so recovery shows it interrupted.
 fn write_interrupted_deep(bucket: &str) {
     let bucket = Path::new(bucket);
     std::fs::create_dir_all(bucket).unwrap_or_else(|e| panic!("bucket: {e}"));
@@ -108,8 +95,6 @@ fn recovered(
         .is_some_and(|view| view.review_flow(bucket).is_some())
 }
 
-/// Starts a review of the branch view on `tab`, painted on `er_dir`, on a
-/// thread.
 fn start(state: &DesktopState, tab: TabKey, er_dir: String) -> Result<(), ErError> {
     super::on_a_thread(state, "flow start", move |state| {
         let wire = er_service::wire_tab_key(tab);
@@ -118,9 +103,6 @@ fn start(state: &DesktopState, tab: TabKey, er_dir: String) -> Result<(), ErErro
     })
 }
 
-/// The registry moved to B while the page shows A: a start keyed to A
-/// runs on A's actor over A's bucket, and a start that
-/// names a bucket A's content no longer shows is refused.
 #[test]
 fn a_flow_start_runs_on_the_tab_it_names() {
     with_storage(|dir| {
@@ -153,8 +135,6 @@ fn a_flow_start_runs_on_the_tab_it_names() {
     });
 }
 
-/// A flow's context takes the effort `SetAiEffort`
-/// just saved through the settings actor, and the view of the tab it names.
 #[test]
 fn a_flow_context_takes_the_saved_effort() {
     with_storage(|dir| {
@@ -182,9 +162,6 @@ fn a_flow_context_takes_the_saved_effort() {
     });
 }
 
-/// Acceptance fetches the diff of the listed tab whose
-/// content shows the run's target; once that tab shows another view, no tab
-/// shows the target and acceptance is told it is no longer open.
 #[test]
 fn acceptance_fetches_the_diff_of_the_tab_that_shows_the_run_target() {
     with_storage(|dir| {
@@ -241,9 +218,6 @@ fn acceptance_fetches_the_diff_of_the_tab_that_shows_the_run_target() {
     });
 }
 
-/// A remote PR tab's flows run on its `remote:` actor, never on the actor
-/// of the directory its content roots at: startup recovery over the
-/// registry's list recovers its flow there.
 #[test]
 fn a_review_flow_on_a_remote_pr_tab_keys_through_tabs() {
     with_storage(|dir| {
@@ -277,8 +251,6 @@ fn a_review_flow_on_a_remote_pr_tab_keys_through_tabs() {
     });
 }
 
-/// At startup no tab has loaded: recovery still finds each listed tab's
-/// flow, in the bucket its descriptor resolves to.
 #[test]
 fn startup_recovery_recovers_each_listed_unloaded_tab() {
     with_storage(|dir| {
@@ -311,9 +283,6 @@ fn startup_recovery_recovers_each_listed_unloaded_tab() {
     });
 }
 
-/// A loaded tab that left the mode it was restored in shows its flows in its
-/// content's bucket: a flow on that bucket is found on its actor while
-/// another project's tab is active.
 #[test]
 fn a_flow_on_a_tab_moved_off_its_restore_mode_keys_by_its_content_bucket() {
     with_storage(|dir| {
@@ -346,9 +315,6 @@ fn a_flow_on_a_tab_moved_off_its_restore_mode_keys_by_its_content_bucket() {
     });
 }
 
-/// A run is read and accepted in the actor that runs its flow after the user
-/// switched to a tab of another project, whose actor has no such flow; and
-/// still once the flow's own tab is closed.
 #[test]
 fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
     with_storage(|dir| {
@@ -360,8 +326,6 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
         let active = || flow_service::entry(&state, None).unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(active().key, other.0);
 
-        // No actor has published the flow yet: the listed tab on the bucket
-        // names the actor.
         let key = flow_service::flow_key(&state, &flow_bucket, &active());
         assert_eq!(key, actor_key(&flow_tab.1));
 
@@ -371,7 +335,6 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
         wait_until("the recovered flow is published", || {
             recovered(&state, &flow_tab.1, &flow_bucket)
         });
-        // The other project's actor is up and holds no flow on the bucket.
         assert!(state
             .service
             .handle_for(&actor_key(&other.1))
@@ -379,7 +342,6 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
             .review_flow(&flow_bucket)
             .is_none());
 
-        // With the flow's tab closed, the published view still names it.
         let closed = state
             .service
             .registry()
@@ -391,9 +353,6 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
     });
 }
 
-/// `flow_service.rs` names no `AppState` or `.app.lock(` outside its tests:
-/// every command and read builds its context from the tab's content and the
-/// settings view.
 #[test]
 fn the_flow_module_names_no_app() {
     for (name, source) in [("flow_service.rs", include_str!("../flow_service.rs"))] {

@@ -28,7 +28,6 @@ const CARD = { number: 9, title: "Card", state: "OPEN", base: "main", head: "fea
 const STACK = { trunk: "main", layers: [], position: null, size: 0, unavailable: null, retryable: false, loading: false };
 const STATUS = { owner: "acme", repo: "widgets", number: 9, title: "From status" };
 
-/** A store whose `er_fetch` answers what `values` holds for each key, and whose `er_send` records the command. */
 function backend(values: Map<string, unknown>, ack: Ack = { changed: [], created: null }) {
   const sent: unknown[] = [];
   const run: Invoke = async <T,>(command: string, args: Record<string, unknown>): Promise<T> => {

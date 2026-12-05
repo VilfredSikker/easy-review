@@ -19,8 +19,6 @@ pub fn canonical_owner_repo_slug(git: &dyn er_git::Git, repo_root: &str) -> Opti
     Some(crate::storage::repo_storage_slug(&owner, &repo))
 }
 
-/// Production-vs-noise line stats for a remote PR (fetches `gh pr diff`
-/// through the ports).
 pub fn gh_pr_prod_diff_stats(
     git: &dyn er_git::Git,
     github: &dyn er_github::GitHub,
@@ -43,12 +41,8 @@ pub fn owner_repo_storage_slug(owner: &str, repo: &str) -> String {
 mod tests {
     use super::*;
 
-    // ── canonical_owner_repo_slug (pure slug logic, no git subprocess) ──
-
     #[test]
     fn canonical_slug_matches_for_ssh_and_https_urls() {
-        // Test the slug produced by the same logic canonical_owner_repo_slug uses,
-        // without needing a real git repo: parse URL → repo_storage_slug.
         let (ssh_owner, ssh_repo) = parse_remote_url("git@github.com:Acme/My-Repo.git").unwrap();
         let (https_owner, https_repo) =
             parse_remote_url("https://github.com/Acme/My-Repo.git").unwrap();
@@ -56,14 +50,12 @@ mod tests {
         let slug_ssh = crate::storage::repo_storage_slug(&ssh_owner, &ssh_repo);
         let slug_https = crate::storage::repo_storage_slug(&https_owner, &https_repo);
 
-        // Both forms must produce the same slug, and it is the hashed name.
         assert_eq!(slug_ssh, slug_https);
         assert_eq!(slug_ssh, "acme-my-repo-80b59845");
     }
 
     #[test]
     fn canonical_slug_is_case_insensitive() {
-        // "Acme/My-Repo" and "acme/my-repo" must resolve to the same directory.
         let slug_upper = crate::storage::repo_storage_slug("Acme", "My-Repo");
         let slug_lower = crate::storage::repo_storage_slug("acme", "my-repo");
         assert_eq!(slug_upper, slug_lower);

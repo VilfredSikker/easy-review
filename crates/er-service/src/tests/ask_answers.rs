@@ -1,6 +1,3 @@
-//! An ask's answers: written to the buckets the ask captured, whatever the
-//! workspace shows when they land.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -199,8 +196,6 @@ fn a_finding_answer_lands_in_the_captured_bucket_while_the_workspace_shows_anoth
     })
 }
 
-/// An AI-assisted finding reply finds or creates the finding's thread and
-/// writes no reply of its own: the ask answers in the thread later.
 #[test]
 fn an_ai_assisted_finding_reply_creates_the_thread_once_and_writes_no_reply() -> anyhow::Result<()>
 {
@@ -254,7 +249,6 @@ fn split_context(bucket: &str, comments_dir: &str) -> TabContext {
     }
 }
 
-/// The comments bucket next to `bucket`, under the same storage root.
 fn comments_bucket(bucket: &std::path::Path) -> anyhow::Result<String> {
     let dir = bucket
         .parent()
@@ -275,8 +269,6 @@ fn github_rows(dir: &str) -> anyhow::Result<Option<er_core::annotations::ErGithu
     )
 }
 
-/// The finding's thread root lives in the comments bucket, so a second
-/// AI-assisted ask on a tab whose two buckets differ reuses it.
 #[test]
 fn an_ai_assisted_finding_reply_reuses_the_thread_in_a_separate_comments_bucket(
 ) -> anyhow::Result<()> {
@@ -312,7 +304,6 @@ fn an_ai_assisted_finding_reply_reuses_the_thread_in_a_separate_comments_bucket(
     })
 }
 
-/// A plain finding reply on such a tab also replies under the one root.
 #[test]
 fn a_finding_reply_reuses_the_thread_in_a_separate_comments_bucket() -> anyhow::Result<()> {
     in_bucket(|bucket, path| {
@@ -343,8 +334,6 @@ fn a_finding_reply_reuses_the_thread_in_a_separate_comments_bucket() -> anyhow::
     })
 }
 
-/// A retry of a plain finding reply whose root landed and whose reply did
-/// not carries the root's id; it writes the reply alone, under its own id.
 #[test]
 fn a_finding_reply_retried_after_its_root_landed_writes_one_reply() -> anyhow::Result<()> {
     in_bucket(|bucket, path| {

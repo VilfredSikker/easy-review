@@ -88,7 +88,6 @@ async function ensureHighlighter(): Promise<WorkerHighlighter> {
   return initPromise;
 }
 
-/** Load the requested theme and return the name to tokenize with (falls back to the default). */
 async function ensureTheme(
   hl: WorkerHighlighter,
   themeName: string,

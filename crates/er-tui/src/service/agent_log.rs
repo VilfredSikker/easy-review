@@ -10,16 +10,12 @@ use er_service::TaskHost;
 
 use crate::screen::view;
 
-/// What the frame draws from the task host for one bucket.
 #[derive(Default)]
 pub struct Jobs {
     pub log: Vec<view::AgentLogEntry>,
-    /// The commands running on the bucket, by name.
     pub running: Vec<String>,
 }
 
-/// The bucket's log, read only when the Log panel shows it, and its
-/// running commands.
 pub fn read(tasks: &TaskHost, er_dir: &str, shows_log: bool) -> Jobs {
     let log = if shows_log {
         tasks.bucket_log(er_dir).into_iter().map(entry).collect()
@@ -50,10 +46,6 @@ fn running(tasks: &TaskHost, er_dir: &str) -> Vec<String> {
         .collect()
 }
 
-/// Forgets the log of each closed tab that ran something, unless an open
-/// tab still shows that bucket. `ran` maps each tab that ran something to
-/// its bucket, and the closed tabs leave it; `shown` is every open tab's
-/// bucket.
 pub fn forget_closed(
     tasks: &TaskHost,
     ran: &mut HashMap<TabKey, String>,

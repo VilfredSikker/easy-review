@@ -14,7 +14,6 @@ import type { ResourceStore } from "./resourceStore";
 
 export const SETTINGS_KEY: ResourceKey = { kind: "settings" };
 
-/** What the Settings page reads: the rows, the providers and the AI defaults. */
 export type SettingsHub = Omit<GetConfigHubResponse, "warnings">;
 
 interface SettingsAdapterDeps {
@@ -40,7 +39,6 @@ export class SettingsAdapter {
 
   constructor(private readonly deps: SettingsAdapterDeps) {}
 
-  /** The settings; null until the first answer. */
   read(): SettingsHub | null {
     const held = this.deps.store.get(SETTINGS_KEY)?.value;
     return held?.kind === "settings" ? held : null;
@@ -51,7 +49,6 @@ export class SettingsAdapter {
     await this.send({ kind: "reload_settings" });
   }
 
-  /** Writes one config field. */
   async patch(key: string, value: ConfigFieldValue): Promise<void> {
     await this.send({ kind: "apply_config_patch", key, value });
   }
@@ -60,7 +57,6 @@ export class SettingsAdapter {
     await this.send({ kind: "set_review_flow_models", groups });
   }
 
-  /** Answers the editor's soft warnings, which the form shows beside itself. */
   async upsertProvider(provider: ProviderUpsert): Promise<string[]> {
     await this.send({ kind: "upsert_ai_provider", provider });
     return [];
@@ -70,7 +66,6 @@ export class SettingsAdapter {
     await this.send({ kind: "delete_ai_provider", providerId });
   }
 
-  /** Answers the editor's soft warnings, which the form shows beside itself. */
   async upsertModel(providerId: string, model: ModelUpsert): Promise<string[]> {
     await this.send({ kind: "upsert_ai_model", providerId, model });
     return [];
@@ -80,7 +75,6 @@ export class SettingsAdapter {
     await this.send({ kind: "delete_ai_model", providerId, modelId });
   }
 
-  /** Lists one provider's models from its CLI; the outcome is shown to the person. */
   async refreshModels(providerId: string): Promise<void> {
     await this.send({ kind: "refresh_ai_models", providerId, force: true });
   }
@@ -91,7 +85,6 @@ export class SettingsAdapter {
     return held?.kind === "settings" ? held.uninstallPreview : null;
   }
 
-  /** Removes what `options` names; the app quits once it is done. */
   async runUninstall(options: UninstallOptions): Promise<void> {
     await this.send({ kind: "run_uninstall", options });
   }

@@ -11,10 +11,8 @@ const MAX_CANDIDATES: usize = 64;
 
 pub use er_agent::prompts::REVIEW_MD_PROMPT;
 
-/// Where the base ref's `REVIEW.md` files can be read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewMdSource {
-    /// A local clone that has `base_ref`.
     Git {
         repo_root: String,
         base_ref: String,
@@ -27,8 +25,6 @@ pub enum ReviewMdSource {
     None,
 }
 
-/// `REVIEW.md` at the root, then in every ancestor folder of each changed
-/// path, shallowest first, without duplicates, at most `MAX_CANDIDATES`.
 pub fn candidate_paths(changed: &[String]) -> Vec<String> {
     let mut out: Vec<String> = vec!["REVIEW.md".to_string()];
     for path in changed {
@@ -325,7 +321,6 @@ mod tests {
     #[test]
     fn collect_stops_at_the_total_cap() {
         let dir = repo();
-        // Under the per-file cap, over the total cap together.
         let big = "x".repeat(15 * 1024);
         for rel in [
             "REVIEW.md",

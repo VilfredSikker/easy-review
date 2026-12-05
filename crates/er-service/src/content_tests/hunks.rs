@@ -1,10 +1,6 @@
-//! A lazy stub is named by its section of the raw diff, so a stub rewritten
-//! after the page read its hash answers `Stale` instead of the new text.
-
 use super::*;
 use crate::hunks::{read_hunks, row_hash, HunkRead};
 
-/// More files than an eager parse takes, past the lazy size; `f1` reads `text`.
 fn lazy_raw(text: &str) -> String {
     use std::fmt::Write as _;
 

@@ -39,14 +39,12 @@ use crate::guard;
 use crate::handle::WorkspaceError;
 use crate::protocol::{Event, Reply};
 
-/// One open tab: its process-local key and the record it saves as.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabEntry {
     pub key: TabKey,
     pub descriptor: TabDescriptor,
 }
 
-/// The tab list as readers see it, published per revision.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TabsView {
     pub revision: u64,
@@ -55,8 +53,6 @@ pub struct TabsView {
 }
 
 impl TabsView {
-    /// The key of the tab at `idx`, for a front end that addresses tabs by
-    /// position.
     pub fn key_at(&self, idx: usize) -> Option<TabKey> {
         self.tabs.get(idx).map(|tab| tab.key)
     }
@@ -73,7 +69,6 @@ impl TabsView {
             .ok_or_else(|| WorkspaceError::Failed("no open tab has that key".into()))
     }
 
-    /// The saved record's active index.
     fn active_idx(&self) -> usize {
         self.active
             .and_then(|key| self.position(key).ok())
@@ -104,7 +99,6 @@ pub fn resolve_tab_key(
         })
 }
 
-/// The `tabs` resource: each tab's row in strip order, and the active key.
 pub fn tabs_resource(view: &TabsView) -> er_protocol::Tabs {
     er_protocol::Tabs {
         tabs: view.tabs.iter().map(tab_row).collect(),
@@ -237,7 +231,6 @@ fn tab_name(tab: &ResolvedTab) -> String {
 /// needs one.
 #[derive(Clone, Debug)]
 pub enum AppCommand {
-    /// Append a tab and make it active.
     NewTab {
         tab: TabDescriptor,
     },
@@ -258,26 +251,21 @@ pub enum AppCommand {
         key: TabKey,
         to_idx: usize,
     },
-    /// Save `base_ref` as the base the tab diffs against, under its key.
     SetBaseRef {
         key: TabKey,
         base_ref: String,
     },
-    /// Warm the local open cache for a project's PR.
     PrefetchOpenTarget {
         project_id: String,
         repo_root: String,
         pr_number: u64,
         freshness: PrOpenFreshness,
     },
-    /// Warm the in-memory cache for a PR with no local clone.
     PrefetchRemoteOpenTarget {
         owner: String,
         repo: String,
         number: u64,
     },
-    /// Keep only the local open entries whose `(project_id, pr_number)` is in
-    /// `keep`, and save the rest of the cache.
     PrunePrOpenCache {
         keep: HashSet<(String, u64)>,
     },
@@ -285,18 +273,15 @@ pub enum AppCommand {
 
 type OpenCache = Arc<Mutex<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>>;
 
-/// The registry. Shared as an `Arc`; the prefetch effects hold a clone.
 pub struct AppRegistry {
     ports: Ports,
     /// Whether the tab list and the open cache are read from and saved to
     /// their app records. A registry that does not persist starts empty.
     persists: bool,
-    /// Loaded from `tabs.json` on first use.
     tabs: OnceLock<Mutex<TabsView>>,
     view: RwLock<Arc<TabsView>>,
     subscribers: Mutex<Vec<Sender<Event>>>,
     tabs_save: Mutex<()>,
-    /// Loaded from `pr-open-cache.json` on first use.
     pr_open: OnceLock<OpenCache>,
     pr_open_in_flight: Mutex<HashSet<(String, u64)>>,
     pr_open_save: Mutex<()>,
@@ -368,7 +353,6 @@ impl AppRegistry {
         }
     }
 
-    /// The last published tab list. Loads `tabs.json` on the first call.
     pub fn tabs_view(&self) -> Arc<TabsView> {
         self.loaded_tabs();
         match self.view.read() {
@@ -377,14 +361,12 @@ impl AppRegistry {
         }
     }
 
-    /// Subscribes to `TabsChanged` and `CommandFailed` from now on.
     pub fn subscribe(&self) -> Receiver<Event> {
         let (tx, rx) = mpsc::channel();
         lock(&self.subscribers).push(tx);
         rx
     }
 
-    /// A warmed local entry, for the open path that consumes it.
     pub fn pr_open_entry(&self, key: &PrOpenCacheKey) -> Option<PrOpenCacheEntry> {
         lock(self.pr_open()).get(key).cloned()
     }
@@ -399,7 +381,6 @@ impl AppRegistry {
         get_remote_pr_open_entry(&self.remote, owner, repo, number)
     }
 
-    /// Keeps only the `(project_id, pr_number)` entries in `keep`, then saves.
     pub(crate) fn prune_pr_open_cache(&self, keep: &HashSet<(String, u64)>) {
         prune_pr_open_cache(&mut lock(self.pr_open()), keep);
         self.save_pr_open();
@@ -456,7 +437,6 @@ impl AppRegistry {
         save_tabs(&descriptors, active_idx).map_err(|e| WorkspaceError::Failed(e.to_string()))
     }
 
-    /// Publishes `view` unless a newer revision is already out.
     fn publish(&self, view: &TabsView) {
         let mut current = match self.view.write() {
             Ok(current) => current,
@@ -733,8 +713,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     }
 }
 
-/// What an open cache holds about a PR beside its diff. A local entry warmed
-/// by a prefetch may carry commits and no overview.
 #[derive(Clone, Debug, Default)]
 pub struct CachedPr {
     pub overview: Option<er_github::PrOverviewData>,

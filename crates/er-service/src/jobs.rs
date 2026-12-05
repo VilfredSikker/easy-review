@@ -23,7 +23,6 @@ use crate::handle::{ActorMsg, ReplySender, WorkspaceError};
 use crate::protocol::{Command, JobOutcome, Reply};
 use crate::workspace::LiveArenaRun;
 
-/// Lines a job may get ahead of its forwarder before the runner drops some.
 const PROGRESS_BUFFER: usize = 256;
 
 /// The actor's job sink: every submission becomes a `StartJob` on the
@@ -58,18 +57,14 @@ impl JobSink for ActorJobSink {
     }
 }
 
-/// The actor's running jobs and its live arena runs.
 pub(crate) struct JobHost {
     running: HashMap<JobId, Arc<AgentRunHandle>>,
     sink: Arc<dyn JobSink>,
     arena: ArenaRunControls,
-    /// Set while an arena wake-up is queued and not yet published.
     pending: Arc<AtomicBool>,
 }
 
 impl JobHost {
-    /// The arena runs submit to the deps' sink when a test injects one, and to
-    /// this actor otherwise. Their progress wakes the actor, which publishes.
     pub(crate) fn new(deps: &WorkspaceDeps, tx: &Sender<ActorMsg>) -> Self {
         let sink = deps
             .jobs()
@@ -97,7 +92,6 @@ impl JobHost {
         &self.arena
     }
 
-    /// The one sink every job of this workspace goes through.
     pub(crate) fn sink(&self) -> Arc<dyn JobSink> {
         Arc::clone(&self.sink)
     }
@@ -153,9 +147,6 @@ impl JobHost {
 pub(crate) static SPAWNED_ON: std::sync::Mutex<Vec<(JobId, Option<String>)>> =
     std::sync::Mutex::new(Vec::new());
 
-/// Runs one job on a fresh effect thread: forwards each output line to the
-/// actor and to the submitter's own progress sink, then answers the ticket and
-/// reports the finish after the last line.
 fn spawn_job(
     tx: &Sender<ActorMsg>,
     job: JobId,
@@ -198,7 +189,6 @@ fn spawn_job(
     }
 }
 
-/// Answers a cancel for a job the actor is not running.
 pub(crate) fn refuse_unknown(job: JobId, reply: ReplySender) {
     let _ = reply.send(Err(WorkspaceError::Failed(format!("{job} is not running"))));
 }

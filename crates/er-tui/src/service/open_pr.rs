@@ -14,14 +14,10 @@ use er_service::{AppCommand, Reply, ServiceHost};
 use super::startup::{self, StartTab};
 
 pub enum Opened {
-    /// The PR was open already; its tab is now the active one.
     Selected(TabKey),
-    /// A new remote PR tab, now active, still to load.
     Listed(TabKey, StartTab),
 }
 
-/// Lists `url`'s PR as the active tab, or selects the tab that holds it.
-/// A URL that is not a PR's answers "Invalid GitHub PR URL".
 pub fn open(host: &ServiceHost, url: &str) -> Result<Opened, String> {
     let pr = github::parse_github_pr_url(url).ok_or("Invalid GitHub PR URL")?;
     let start = startup::remote_pr(pr);
@@ -29,8 +25,6 @@ pub fn open(host: &ServiceHost, url: &str) -> Result<Opened, String> {
     list_or_select(host, &start, same)
 }
 
-/// Lists a working tab on `repo_root` as the active tab, or selects a tab
-/// already open on that root.
 pub fn open_folder(host: &ServiceHost, repo_root: &str) -> Result<Opened, String> {
     let start = startup::working(repo_root.to_string());
     list_or_select(host, &start, |tab| tab.repo_root == repo_root)

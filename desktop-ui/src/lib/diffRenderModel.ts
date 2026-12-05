@@ -27,8 +27,6 @@ export interface UnifiedPair {
   partner: Line | null;
 }
 
-// ---------------- Legacy per-file model ----------------
-
 export type FlatRow =
   | { type: "hunk-header"; hunkIdx: number; height: number }
   | { type: "content"; hunkIdx: number; rowIdx: number; height: number };
@@ -157,8 +155,6 @@ export function getFileRenderModel(file: FileView): FileRenderModel {
   _legacyCache.set(key, model);
   return model;
 }
-
-// ---------------- Flat cross-file row block ----------------
 
 export type CrossFileFlatRow =
   | {
@@ -371,7 +367,6 @@ export interface RenderModelInputs {
   previewPaths?: ReadonlySet<string>;
   /** Document files shown side by side: raw unified rows in the left half. */
   sidePaths?: ReadonlySet<string>;
-  /** Wrap capacity of that left half; null = no wrapping. */
   sideWrapCols?: number | null;
 }
 
@@ -393,7 +388,7 @@ const ANNOTATION_BODY_MAX_PX = 192;
 
 export function estimateThreadHeight(thread: ThreadView, bodyCols = 80): number {
   const cols = bodyCols > 0 ? bodyCols : 80;
-  let h = 48; // header
+  let h = 48;
   const messages: Array<{ body_markdown: string }> = [thread.root, ...thread.replies];
   for (const m of messages) {
     const body = m.body_markdown ?? "";
@@ -405,7 +400,7 @@ export function estimateThreadHeight(thread: ThreadView, bodyCols = 80): number 
   if (thread.promoted_to !== null && thread.promoted_to !== undefined) {
     h += 20;
   } else {
-    h += 32; // reply footer
+    h += 32;
   }
   return h;
 }
@@ -484,8 +479,6 @@ export function filesRenderFingerprint(files: FileView[]): string {
 const _blockCache = new Map<string, Map<string, FileBlock>>();
 const BLOCK_CACHE_PER_PATH = 3;
 
-/** Drop cached blocks for files no longer present (cache only grows while
- * the file list does). */
 function pruneBlockCache(files: FileView[]): void {
   if (_blockCache.size <= files.length) return;
   const live = new Set(files.map((f) => f.path));
@@ -494,7 +487,6 @@ function pruneBlockCache(files: FileView[]): void {
   }
 }
 
-/** One pass over a file's lines: widest line per side (fold labels excluded). */
 function computeMaxCols(file: FileView): MaxLineCols {
   let all = 0;
   let left = 0;
@@ -511,7 +503,6 @@ function computeMaxCols(file: FileView): MaxLineCols {
   return { all, left, right };
 }
 
-/** Content-row height honoring word wrap (single line when wrap is off). */
 function contentRowHeight(text: string, wrapCols: number | null): number {
   if (wrapCols === null) return LINE_HEIGHT;
   return wrappedLineCount(text, wrapCols) * LINE_HEIGHT;
@@ -549,8 +540,6 @@ function hashStr(s: string): number {
   return h;
 }
 
-/** The single row that stands in for a file with no renderable hunks, or null
- *  when the file's hunks render normally. */
 function stubRow(file: FileView, fileIndex: number): CrossFileFlatRow | null {
   if (file.is_lazy_stub === true) {
     return {
@@ -599,7 +588,6 @@ function headerIdentity(file: FileView) {
   };
 }
 
-/** Per-hunk state the row builders share, created once per hunk. */
 interface HunkBuild {
   rows: CrossFileFlatRow[];
   filePath: string;
@@ -630,7 +618,6 @@ function pushFindingRow(
   });
 }
 
-/** Thread rows, skipping any thread an earlier row of this file already placed. */
 function pushThreadRows(
   b: HunkBuild,
   threads: ThreadView[],
@@ -723,7 +710,6 @@ function pushSplitRow(b: HunkBuild, r: SplitRow, splitRowIdx: number): void {
     filePath: b.filePath,
     hunkIdx: b.hunkIdx,
     splitRowIdx,
-    // Sides wrap independently; the row is as tall as the taller side.
     height: Math.max(sideHeight(r.left, b.wrapCols), sideHeight(r.right, b.wrapCols)),
     identity: `cs:${b.filePath}:${b.hunkIdx}:${splitRowIdx}`,
   });
@@ -742,8 +728,6 @@ function pushSplitRow(b: HunkBuild, r: SplitRow, splitRowIdx: number): void {
   pushThreadRows(b, splitRowThreads(b.q, rightNew, leftOld), "inline-thread", "it");
 }
 
-/** Hunk-level findings (no line anchor), then line-anchored findings and
- *  threads whose line did not render inline. */
 function pushHunkFallbacks(b: HunkBuild, hunk: HunkView): void {
   const seenFindingIds = new Set<string>();
   for (const list of [
@@ -949,8 +933,6 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
   return block;
 }
 
-// ---------------- Cross-file model ----------------
-
 export interface CrossFileModel {
   identity: string;
   rows: CrossFileFlatRow[];
@@ -978,10 +960,8 @@ export interface CrossFileInputs {
   annotationIndex: AnnotationIndex;
   commentVisibility: CommentVisibility;
   snapshotKey: string;
-  /** See {@link RenderModelInputs.wrapCols}. */
   wrapCols?: number | null;
   previewPaths?: ReadonlySet<string>;
-  /** See {@link RenderModelInputs.sidePaths}. */
   sidePaths?: ReadonlySet<string>;
   sideWrapCols?: number | null;
   /** Tour only: one header row per pillar, placed above its anchor file. */
@@ -1027,7 +1007,6 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
 
   const cached = _crossFileLru.get(identity);
   if (cached) {
-    // Mark recently used by moving to end.
     _crossFileLru.delete(identity);
     _crossFileLru.set(identity, cached);
     return cached;
@@ -1135,7 +1114,6 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
   return model;
 }
 
-/** Groups headers by the file they sit above; an undrawn anchor goes last. */
 function placePillarHeaders(
   pillarHeaders: readonly PillarHeaderSpec[],
   files: readonly FileView[],
@@ -1193,11 +1171,9 @@ const COLLAPSED_CACHE_SIZE = 2;
 
 function collapsedCacheKey(modelIdentity: string, collapsedPaths: ReadonlySet<string>): string {
   if (collapsedPaths.size === 0) return `${modelIdentity}::`;
-  // Sort for deterministic key regardless of insertion order.
   return `${modelIdentity}::${[...collapsedPaths].sort().join("\x00")}`;
 }
 
-/** Hide diff body rows for collapsed files; keeps each file-header row. */
 export function applyCollapsedFiles(
   model: CrossFileModel,
   collapsedPaths: ReadonlySet<string>,
@@ -1287,7 +1263,6 @@ export function applyCollapsedFiles(
     maxColsByFile: model.maxColsByFile,
   };
 
-  // Store in bounded LRU cache (newest at end, evict oldest when full).
   _collapsedCache.push({ key: memoKey, result });
   if (_collapsedCache.length > COLLAPSED_CACHE_SIZE) _collapsedCache.shift();
 

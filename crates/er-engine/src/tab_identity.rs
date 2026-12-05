@@ -8,7 +8,6 @@
 
 use crate::paths::ErRoot;
 
-/// Which set of changes we're viewing
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffMode {
     Branch,
@@ -134,8 +133,6 @@ pub fn workspace_key(local_root: Option<&str>, remote: &str) -> String {
     }
 }
 
-/// What a saved tab resolves to before its first diff: the owned fields of a
-/// [`TabIdentity`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedTab {
     pub repo_root: String,
@@ -244,8 +241,6 @@ pub fn resolve_descriptor(
     })
 }
 
-/// The fields of one tab that decide its buckets and its diff fetch, borrowed
-/// from whoever owns the tab.
 #[derive(Debug, Clone, Copy)]
 pub struct TabIdentity<'a> {
     pub repo_root: &'a str,
@@ -263,7 +258,6 @@ pub struct TabIdentity<'a> {
 }
 
 impl<'a> TabIdentity<'a> {
-    /// Whether this tab is reviewing a remote-only PR (no local clone).
     pub const fn is_remote(&self) -> bool {
         self.remote_repo.is_some() && self.local_branch_view.is_none()
     }
@@ -371,8 +365,6 @@ impl<'a> TabIdentity<'a> {
         }
     }
 
-    /// The bucket the other tour context reads from: the branch bucket for a PR
-    /// context, else the PR bucket.
     pub fn cross_tour_bucket_er_dir(&self, git: &dyn er_git::Git) -> Option<String> {
         if self.tour_context_is_pr() {
             self.branch_bucket_er_dir(git)
@@ -415,7 +407,6 @@ impl<'a> TabIdentity<'a> {
             }
         }
 
-        // Local view buckets (branch/unstaged/staged/history)
         let branch = self.branch_ref();
         if branch.is_empty() || self.repo_root.is_empty() {
             return None;
@@ -583,8 +574,6 @@ mod tests {
             .identity()
             .persists_reviewed());
     }
-    /// A remote PR descriptor keys on its remote whatever root a restore
-    /// saved beside it; a local tab keys on its root, a local PR too.
     #[test]
     fn a_descriptor_keys_a_remote_pr_on_its_remote() {
         let remote = TabDescriptor {
@@ -608,8 +597,6 @@ mod tests {
         assert_eq!(descriptor(TabKind::Working).workspace_key(), "/repo");
     }
 
-    /// The identity of a remote tab resolved from its descriptor keys the same
-    /// actor as the descriptor; a local PR tab carrying its slug keys its root.
     #[test]
     fn an_identity_keys_the_same_actor_as_its_descriptor() -> anyhow::Result<()> {
         let remote = TabDescriptor {

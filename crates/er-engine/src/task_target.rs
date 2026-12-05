@@ -19,7 +19,6 @@ pub struct BackgroundTaskTarget {
 }
 
 impl BackgroundTaskTarget {
-    /// Stable string key for ID generation and HashMap lookups.
     pub fn key(&self) -> String {
         format!(
             "{}|{}|{}|{}|{}|{}",

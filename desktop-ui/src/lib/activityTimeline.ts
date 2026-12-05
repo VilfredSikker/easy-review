@@ -155,7 +155,6 @@ export function avatarToken(name: string): string {
   return AVATAR_TOKENS[h % AVATAR_TOKENS.length];
 }
 
-/** Up to two letters: "Sune Ørnemark" → "SØ", "maria-c" → "MC", "owner/backend" → "B". */
 export function initials(name: string): string {
   const local = name.includes("/") ? (name.split("/").pop() ?? name) : name;
   const parts = local.split(/[\s._-]+/u).filter(Boolean);

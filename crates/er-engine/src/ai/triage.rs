@@ -1,5 +1,3 @@
-//! Triage reviewer — fast branch scan in `.er/triage.json` (routing verdict, not findings).
-
 #[cfg(test)]
 use super::review::RiskLevel;
 
@@ -20,7 +18,6 @@ pub fn triage_is_fresh(triage: &TriageReview, current_diff_hash: &str) -> bool {
     triage.diff_hash == current_diff_hash
 }
 
-/// Background task kind for triage runs.
 pub fn triage_task_kind() -> String {
     TRIAGE_ID.to_string()
 }
@@ -133,8 +130,6 @@ mod tests {
         assert!(!triage_is_fresh(&triage, "other"));
     }
 
-    /// Both risk fields are typed now, so a model writing a word outside the
-    /// four levels degrades that one value instead of discarding the verdict.
     #[test]
     fn unrecognised_risk_degrades_to_info() {
         let json = r#"{

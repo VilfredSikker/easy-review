@@ -83,7 +83,6 @@ function prRow(number: number, o: Record<string, unknown> = {}) {
   };
 }
 
-/** `Acme/A`'s PR lists, as the server builds them; `saved` follows the pins sent. */
 function wirePrs(saved: number[]) {
   return {
     kind: "prs",
@@ -131,7 +130,6 @@ function backend() {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-/** What the old `patch_project_review_settings` answers. */
 const patchedSnapshot = { projects: [] } as unknown as PageView;
 
 function adapter(active: TabSummary | null = tab(), invokeFails: string | null = null) {

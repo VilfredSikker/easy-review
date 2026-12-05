@@ -14,11 +14,9 @@ use er_service::SettingsReply;
 
 use crate::state::DesktopState;
 
-/// What a command leaves for the caller beside its `Ack`.
 #[derive(Debug)]
 pub struct Applied {
     pub ack: Ack,
-    /// An uninstall's outcome, which decides whether the app quits.
     pub uninstalled: Option<UninstallResult>,
 }
 
@@ -27,7 +25,6 @@ pub enum Routed {
     Other(Command),
 }
 
-/// What a command reaches beyond its owner, handed in by the caller.
 pub struct Effects<'a> {
     /// What the person should read once (an editor's soft warning, a
     /// provider whose model listing failed), since an `Ack` carries only
@@ -37,11 +34,9 @@ pub struct Effects<'a> {
     /// on a thread of its own.
     pub check_update: fn() -> AppUpdate,
     pub webviews: &'a dyn crate::browser_webview::TabWebviews,
-    /// Asks for a folder to open; none when the pick is cancelled.
     pub pick_folder: &'a dyn Fn() -> Option<String>,
 }
 
-/// Applies `command` and waits for its owner's answer.
 pub fn apply(
     desktop: &DesktopState,
     command: Command,
@@ -218,8 +213,6 @@ pub fn apply(
     })
 }
 
-/// A command the settings actor does not own: the panel mirror and the update
-/// check are the desktop's own, and the rest go to the sidebar's owner.
 fn apply_elsewhere(
     desktop: &DesktopState,
     command: Command,
