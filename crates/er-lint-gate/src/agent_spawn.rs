@@ -14,7 +14,7 @@ pub const CODE: &str = "er::agent_spawn";
 
 pub const HOME: &str = "crates/er-agent";
 
-const TOOL_CRATES: [&str; 2] = ["crates/er-lint-gate", "crates/er-crap"];
+const TOOL_CRATES: [&str; 1] = ["crates/er-lint-gate"];
 
 const TEST_SUPPORT_FILES: [&str; 1] = ["crates/er-engine/src/test_support.rs"];
 
@@ -545,12 +545,8 @@ mod tests {
 
     #[test]
     fn a_tool_crate_spawn_is_exempt() {
-        for file in [
-            "crates/er-lint-gate/src/main.rs",
-            "crates/er-crap/src/main.rs",
-        ] {
-            assert!(evaluate(&by_file(file), &[], CODE).is_empty(), "{file}");
-        }
+        let file = "crates/er-lint-gate/src/main.rs";
+        assert!(evaluate(&by_file(file), &[], CODE).is_empty(), "{file}");
     }
 
     #[test]

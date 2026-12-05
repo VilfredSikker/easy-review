@@ -1351,19 +1351,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "er-crap"
-version = "0.6.5"
-dependencies = [
- "anyhow",
- "clap",
- "proc-macro2",
- "serde",
- "serde_json",
- "syn 3.0.9",
- "tempfile",
-]
-
-[[package]]
 name = "er-desktop"
 version = "0.6.5"
 dependencies = [

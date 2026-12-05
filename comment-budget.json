@@ -94,16 +94,6 @@
       "count": 7
     }
   },
-  "crates/er-crap/src/cli.rs": {
-    "comment": {
-      "count": 13
-    }
-  },
-  "crates/er-crap/src/report.rs": {
-    "comment": {
-      "count": 3
-    }
-  },
   "crates/er-desktop/src/app_owner/startup.rs": {
     "comment": {
       "count": 25
