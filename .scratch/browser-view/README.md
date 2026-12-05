@@ -35,7 +35,7 @@ they put over the page:
 | What sits over the page | Runtime outline and markers, plus the editor surface | Runtime outline and markers only | Runtime outline and markers, plus the editor surface |
 | ER-24 (editor surface proof) | Needed | Shrinks to one focus check | Needed |
 | ER-22 (parking proof) | Needed for modals, tab switch, pane hide | Needed for modals, tab switch, pane hide | Needed only for tab switch and window hide |
-| ER-31 (host editor) | As specced | Smaller; one acceptance line changes | As specced; drafts already sit in the Rust store (`browser_drafts.rs`), so the extra cost is sending draft events to two windows |
+| ER-31 (host editor) | As specced | Smaller; one acceptance line changes | As specced; ER-31's spec already moves drafts into a host-owned store in the app (its step 1), so C adds no new store, only sending draft events to two windows |
 | Matches | ChatGPT's in-app browser (editor in a popup window over the page) | Claude's desktop Browser pane (select an element, feedback goes to the chat) | Atlas (the browser is the window) |
 | Diff and page side by side on one screen | Yes | Yes | Only if the reviewer tiles windows |
 
