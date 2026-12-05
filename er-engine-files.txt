@@ -5,7 +5,6 @@ crates/er-engine/src/ai/annotation_cleanup.rs
 crates/er-engine/src/ai/annotation_store.rs
 crates/er-engine/src/ai/arbiter.rs
 crates/er-engine/src/ai/change_facts.rs
-crates/er-engine/src/ai/checklist_store.rs
 crates/er-engine/src/ai/diagrams.rs
 crates/er-engine/src/ai/experts.rs
 crates/er-engine/src/ai/finding_cleanup.rs
@@ -16,7 +15,6 @@ crates/er-engine/src/ai/loader.rs
 crates/er-engine/src/ai/mod.rs
 crates/er-engine/src/ai/mtime.rs
 crates/er-engine/src/ai/overlay_files.rs
-crates/er-engine/src/ai/panel_run.rs
 crates/er-engine/src/ai/prepared_diff.rs
 crates/er-engine/src/ai/professor.rs
 crates/er-engine/src/ai/projection.rs
@@ -29,9 +27,7 @@ crates/er-engine/src/ai/scoped_overlay.rs
 crates/er-engine/src/ai/tab_ai.rs
 crates/er-engine/src/ai/tab_refresh.rs
 crates/er-engine/src/ai/triage.rs
-crates/er-engine/src/ai/ui_annotations.rs
 crates/er-engine/src/ai/validation.rs
-crates/er-engine/src/ai/workflow_record.rs
 crates/er-engine/src/annotations.rs
 crates/er-engine/src/arena/accepted_rows.rs
 crates/er-engine/src/arena/agents.rs
