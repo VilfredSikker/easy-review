@@ -861,12 +861,7 @@
   },
   "crates/er-engine/src/config/file_kinds.rs": {
     "comment": {
-      "count": 17
-    }
-  },
-  "crates/er-engine/src/config/flow_models.rs": {
-    "comment": {
-      "count": 2
+      "count": 16
     }
   },
   "crates/er-engine/src/config/hub_edits.rs": {
@@ -876,12 +871,12 @@
   },
   "crates/er-engine/src/config/inbox.rs": {
     "comment": {
-      "count": 11
+      "count": 2
     }
   },
   "crates/er-engine/src/config/mod.rs": {
     "comment": {
-      "count": 298
+      "count": 153
     }
   },
   "crates/er-engine/src/config/provider_view.rs": {
@@ -891,7 +886,7 @@
   },
   "crates/er-engine/src/config/risk_rules.rs": {
     "comment": {
-      "count": 80
+      "count": 65
     }
   },
   "crates/er-engine/src/config/risk_settings.rs": {
