@@ -474,6 +474,17 @@ impl GitHub for CliGitHub {
         CliGitHub::delete_comment(self, owner, repo, comment_id, repo_root)
     }
 
+    fn set_review_thread_resolved(
+        &self,
+        owner: &str,
+        repo: &str,
+        pr: u64,
+        comment_id: u64,
+        resolved: bool,
+    ) -> Result<(), GhError> {
+        CliGitHub::set_review_thread_resolved(self, owner, repo, pr, comment_id, resolved)
+    }
+
     fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
         CliGitHub::edit_body(self, repo_root, body)
     }

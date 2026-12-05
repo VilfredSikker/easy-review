@@ -20,6 +20,7 @@ mod slug;
 mod test_support;
 #[cfg(test)]
 mod tests;
+mod threads;
 pub mod types;
 
 pub use actions::{
@@ -291,6 +292,14 @@ pub trait GitHub: Send + Sync {
         repo: &str,
         comment_id: u64,
         repo_root: &str,
+    ) -> Result<(), GhError>;
+    fn set_review_thread_resolved(
+        &self,
+        owner: &str,
+        repo: &str,
+        pr: u64,
+        comment_id: u64,
+        resolved: bool,
     ) -> Result<(), GhError>;
     fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError>;
     fn fetch_pr_comment_bundle(

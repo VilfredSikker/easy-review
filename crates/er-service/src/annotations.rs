@@ -588,7 +588,6 @@ pub(crate) fn delete_thread(ctx: &TabContext, id: &str) -> Written<String> {
 
 pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
     let store = store_registry::store();
-    let id_owned = id.to_string();
     for (kind, what) in [
         (ThreadKind::Question, "question"),
         (ThreadKind::Note, "note"),
@@ -611,6 +610,16 @@ pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
             return Ok((path.to_string_lossy().into_owned(), patch));
         }
     }
+    set_github_row_resolved(ctx, id, true)
+}
+
+pub(crate) fn set_github_row_resolved(
+    ctx: &TabContext,
+    id: &str,
+    resolved: bool,
+) -> Written<String> {
+    let store = store_registry::store();
+    let id_owned = id.to_string();
     let gc_scope = bucket_scope(&ctx.comments_dir)?;
     if let Ok(Loaded::Found(stored)) = ai::annotation_store::load_github_comments(&store, &gc_scope)
     {
@@ -620,7 +629,7 @@ pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
                 .value
                 .comments
                 .iter()
-                .any(|c| c.id == id && !c.resolved)
+                .any(|c| c.id == id && c.resolved != resolved)
             {
                 let updated = ai::annotation_store::update_github_comments(
                     &store,
@@ -629,7 +638,7 @@ pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
                         let mut comments =
                             current.ok_or_else(|| anyhow::anyhow!("the comments file vanished"))?;
                         if let Some(row) = comments.comments.iter_mut().find(|c| c.id == id_owned) {
-                            row.resolved = true;
+                            row.resolved = resolved;
                         }
                         Ok::<_, anyhow::Error>(comments)
                     },
