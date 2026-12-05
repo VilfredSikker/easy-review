@@ -10,72 +10,9 @@
 //! app registry saves it.
 
 use anyhow::Result;
-use er_store::{Artifact, Loaded};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use er_store::Loaded;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum TabKind {
-    Working,
-    LocalBranch,
-    RemotePr,
-    /// Local clone + fetched PR ref; never runs `gh pr checkout`.
-    LocalPr,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
-pub struct TabDescriptor {
-    pub kind: TabKind,
-    pub repo_root: String,
-    #[serde(default)]
-    pub branch: Option<String>,
-    #[serde(default)]
-    pub pr_owner: Option<String>,
-    #[serde(default)]
-    pub pr_repo: Option<String>,
-    #[serde(default)]
-    pub pr_number: Option<u64>,
-    /// For `LocalPr` tabs: the fetched local ref (`refs/er/pr/<n>/head`).
-    #[serde(default)]
-    pub pr_head_ref: Option<String>,
-    /// For `LocalPr` tabs: the resolved base ref used for the diff.
-    #[serde(default)]
-    pub base_ref: Option<String>,
-    /// Keys a front end keeps on the tab that the engine does not read, such as
-    /// the desktop's browser state (ADR 0068). They load and save untouched, so
-    /// a save from the service keeps them, and so does any key a newer build
-    /// added.
-    #[serde(flatten)]
-    pub extra: serde_json::Map<String, serde_json::Value>,
-}
-
-impl TabDescriptor {
-    /// The actor this tab's content lives on. A remote PR has no local root,
-    /// whatever directory a restore saved beside it.
-    pub fn workspace_key(&self) -> String {
-        let remote = match (&self.pr_owner, &self.pr_repo) {
-            (Some(owner), Some(repo)) => format!("{owner}/{repo}"),
-            _ => String::new(),
-        };
-        let root = (self.kind != TabKind::RemotePr).then_some(self.repo_root.as_str());
-        crate::tab_identity::workspace_key(root, &remote)
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
-pub struct TabsFile {
-    pub tabs: Vec<TabDescriptor>,
-    #[serde(default)]
-    pub active_idx: usize,
-}
-
-impl Artifact for TabsFile {
-    const KIND: &'static str = "tabs";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "tabs.json";
-    type Slot = ();
-}
+pub use er_core::tabs_record::{TabDescriptor, TabKind, TabsFile};
 
 pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
     registry.register::<TabsFile>()

@@ -876,12 +876,7 @@
   },
   "crates/er-engine/src/pr_open_cache.rs": {
     "comment": {
-      "count": 21
-    }
-  },
-  "crates/er-engine/src/pr_open_entry.rs": {
-    "comment": {
-      "count": 22
+      "count": 15
     }
   },
   "crates/er-engine/src/preview_key.rs": {
@@ -896,7 +891,7 @@
   },
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
-      "count": 64
+      "count": 52
     }
   },
   "crates/er-engine/src/release_update.rs": {
@@ -1001,7 +996,7 @@
   },
   "crates/er-engine/src/tabs_record.rs": {
     "comment": {
-      "count": 25
+      "count": 16
     }
   },
   "crates/er-engine/src/test_support.rs": {
