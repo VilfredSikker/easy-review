@@ -428,7 +428,7 @@ Result: HideOnly ______ HideAndResign ______ Detach ______
 
 D1. Set a cookie.
 1. Close any probe child: `await nav({close: true})`.
-2. Open a review in the first tab (index 0). Click the "Toggle browser" button in the view bar (or press Cmd+B). Click the browser address bar, type `http://localhost:5173/set-cookie`, press Enter. Write down the UUID the page shows under the Document ID.
+2. Open a review in the first tab (index 0). Click an empty part of the tab strip, away from the traffic lights (the inspector window is key after step 1, so Cmd+B would go to it, and the first click on the shell only focuses it). Then click the split-pane icon in the view bar whose tooltip reads "Browser split (⌘B)" (or press Cmd+B). Click the browser address bar, type `http://localhost:5173/set-cookie`, press Enter. Write down the UUID the page shows under the Document ID.
 3. In the same address bar load `http://localhost:5173/read-cookie`. Pass: it shows the same UUID. Every visit to `/set-cookie` sets a new UUID, so the tab must end on `/read-cookie` before you quit, in case the relaunch reloads the tab's last page.
 4. Run `(await nav({tabIdx: 0})).state`. Pass: `persistentStore: true` and `defaultStore: true`. Write down `storeIdentity`.
 Result: ______
