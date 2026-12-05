@@ -1,19 +1,11 @@
-//! The single reader for `order.json` and the reader/writer for
-//! `checklist.json`, on top of [`er_store::ArtifactStore`].
-//!
-//! The agent authors both files, but it hands them over as staged output
-//! rather than writing the store path: an unenveloped payload reads as
-//! unreadable, and only the store's own write adds the envelope. The host
-//! rewrites the `checked` flags through that same write.
-
 use std::path::PathBuf;
 
-use er_store::{
+use crate::{
     Artifact, ArtifactKey, ArtifactStore, Loaded, Registry, Scope, StoreError, UpdateError,
     DEFAULT_LOCK_TIMEOUT,
 };
 
-use crate::ai::{ErChecklist, ErOrder};
+use er_core::checklist::{ErChecklist, ErOrder};
 
 pub fn register(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<ErOrder>()?;
@@ -51,8 +43,6 @@ pub fn path_of(store: &ArtifactStore, scope: &Scope) -> Result<PathBuf, StoreErr
     Ok(store.path(&key::<ErChecklist>(scope)?))
 }
 
-/// Set one item's `checked` flag under the scope lock, rebuilding from the
-/// file so an agent's rewrite between load and toggle is kept.
 pub fn set_checked(
     store: &ArtifactStore,
     scope: &Scope,
@@ -62,8 +52,6 @@ pub fn set_checked(
     update_item(store, scope, item_id, |_| checked)
 }
 
-/// Flip one item's `checked` flag from the stored value, under the scope
-/// lock, so two toggles sent before either lands still flip it twice.
 pub fn toggle_checked(
     store: &ArtifactStore,
     scope: &Scope,
@@ -100,7 +88,7 @@ fn update_item(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::ChecklistItem;
+    use er_core::checklist::ChecklistItem;
     use tempfile::TempDir;
 
     fn store_and_scope(tmp: &TempDir) -> (ArtifactStore, Scope) {
@@ -137,7 +125,9 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let (store, scope) = store_and_scope(&tmp);
         let path = store.path(&key::<ErChecklist>(&scope).unwrap());
-        crate::test_support::write_sidecar(tmp.path(), &checklist());
+        store
+            .write(&key::<ErChecklist>(&scope).unwrap(), &checklist())
+            .unwrap();
 
         set_checked(&store, &scope, "c1", true).unwrap();
 
@@ -152,7 +142,7 @@ mod tests {
     #[test]
     fn an_agent_rewritten_checklist_loads_and_a_toggle_keeps_its_items() {
         let tmp = TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
+        crate::root::with_test_storage_root(tmp.path(), || {
             let (store, scope) = store_and_scope(&tmp);
             crate::test_support::write_sidecar_json::<ErChecklist>(
                 tmp.path(),
@@ -181,7 +171,7 @@ mod tests {
     #[test]
     fn toggling_an_item_the_agent_removed_returns_none_and_keeps_the_bytes() {
         let tmp = TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
+        crate::root::with_test_storage_root(tmp.path(), || {
             let (store, scope) = store_and_scope(&tmp);
             let path = store.path(&key::<ErChecklist>(&scope).unwrap());
             crate::test_support::write_sidecar_json::<ErChecklist>(
@@ -207,7 +197,9 @@ mod tests {
     fn a_toggle_flips_the_stored_flag() {
         let tmp = TempDir::new().unwrap();
         let (store, scope) = store_and_scope(&tmp);
-        crate::test_support::write_sidecar(tmp.path(), &checklist());
+        store
+            .write(&key::<ErChecklist>(&scope).unwrap(), &checklist())
+            .unwrap();
 
         assert_eq!(toggle_checked(&store, &scope, "c1").unwrap().1, Some(true));
         assert_eq!(toggle_checked(&store, &scope, "c1").unwrap().1, Some(false));

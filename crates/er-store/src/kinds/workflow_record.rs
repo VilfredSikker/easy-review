@@ -1,15 +1,7 @@
-//! `workflow.json`: the durable record of one bucket's review flow or run.
-//!
-//! The record is host-written and replaces the in-memory flow lease as the
-//! authority on what is running in a bucket and what a crashed run left
-//! unfinished. It stores each stage's status, the artifact the stage wrote and
-//! the diff generation it ran against; the store lease names the live owner.
-//! See ADR 0060.
-
-use super::review_flow::{FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
-use er_store::{
+use crate::{
     Artifact, ArtifactKey, ArtifactStore, LeaseGuard, Loaded, Scope, StoreError, UpdateError,
 };
+use er_core::review_flow::{FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
 use std::time::Duration;
 
 pub use er_core::workflow::{
@@ -34,8 +26,6 @@ pub fn new_record(
     )
 }
 
-/// Map the flow's task rows onto durable stage rows. `Skipped` rows never ran,
-/// so they are pending again for a resume.
 pub fn stages_from_tasks(
     tasks: &[FlowTaskProgress],
     arena_run_id: Option<&str>,
@@ -78,7 +68,7 @@ fn stage_output(task: &FlowTaskProgress, arena_run_id: Option<&str>) -> String {
         FlowTaskStage::Finding => match arena_run_id {
             Some(run_id) => format!("arena:{run_id}"),
             None => match task.lens.as_deref() {
-                Some(lens) if lens == super::review::GENERAL_LENS => "review".to_string(),
+                Some(lens) if lens == er_core::review::GENERAL_LENS => "review".to_string(),
                 Some(lens) => format!("expert:{lens}"),
                 None => String::new(),
             },
@@ -90,10 +80,6 @@ fn stage_output(task: &FlowTaskProgress, arena_run_id: Option<&str>) -> String {
     }
 }
 
-/// Read the record. `None` when the bucket has none.
-///
-/// A record this build cannot read is an error: the file is host-written, so
-/// an unreadable one is damage, not an agent's partial output.
 pub fn load(store: &ArtifactStore, scope: &Scope) -> anyhow::Result<Option<WorkflowRecord>> {
     let key = ArtifactKey::<WorkflowRecord>::new(scope.clone(), ())?;
     match store.read(&key)? {
@@ -112,8 +98,6 @@ pub fn save(store: &ArtifactStore, scope: &Scope, record: &WorkflowRecord) -> an
     Ok(())
 }
 
-/// One read-modify-write of the record under the store lock. `false` when the
-/// bucket has no record.
 pub fn update(
     store: &ArtifactStore,
     scope: &Scope,
@@ -123,7 +107,7 @@ pub fn update(
     let path = store.path(&key);
     let outcome = store.update_durable(
         &key,
-        er_store::DEFAULT_LOCK_TIMEOUT,
+        crate::DEFAULT_LOCK_TIMEOUT,
         |current| -> Result<WorkflowRecord, ()> {
             let Some(mut record) = current else {
                 return Err(());
@@ -135,8 +119,6 @@ pub fn update(
     match outcome {
         Ok(_) => Ok(true),
         Err(UpdateError::Apply(())) if store.exists(&key) => {
-            // The file exists but the update read it as unreadable; report why
-            // instead of treating it as absent.
             load(store, scope)?;
             Ok(false)
         }
@@ -161,8 +143,6 @@ pub fn try_lease(
     }
 }
 
-/// A standalone arena action's lease and record identity. Every run it starts
-/// shares the lease; the guard releases when the last supervisor drops it.
 #[derive(Clone)]
 pub struct ArenaWorkflow {
     pub scope: Scope,
@@ -172,9 +152,6 @@ pub struct ArenaWorkflow {
     pub guard: std::sync::Arc<LeaseGuard>,
 }
 
-/// One run's stages: the reviewer panel first, the arbiter after it. A run
-/// that never reaches a cross round never calls the arbiter, so it gets no
-/// arbiter stage.
 fn arena_stages(run_id: &str, diff_hash: &str, rounds: u8) -> Vec<StageRecord> {
     let mut stages = vec![StageRecord {
         id: format!("panel:{run_id}"),
@@ -197,8 +174,6 @@ fn arena_stages(run_id: &str, diff_hash: &str, rounds: u8) -> Vec<StageRecord> {
     stages
 }
 
-/// Append one run's stages to the bucket's arena record, replacing a record
-/// from a different diff generation.
 pub fn begin_arena_run(
     store: &ArtifactStore,
     workflow: &ArenaWorkflow,
@@ -217,7 +192,7 @@ pub fn begin_arena_run(
     };
     match store.update_durable(
         &key,
-        er_store::DEFAULT_LOCK_TIMEOUT,
+        crate::DEFAULT_LOCK_TIMEOUT,
         |current| -> Result<WorkflowRecord, ()> {
             let Some(mut record) = current else {
                 return Ok(fresh);
@@ -237,11 +212,11 @@ pub fn begin_arena_run(
         },
     ) {
         Ok(_) => Ok(()),
-        Err(er_store::UpdateError::Apply(())) => Err(anyhow::anyhow!(
+        Err(UpdateError::Apply(())) => Err(anyhow::anyhow!(
             "{} is unreadable",
             store.path(&key).display()
         )),
-        Err(er_store::UpdateError::Store(error)) => Err(error.into()),
+        Err(UpdateError::Store(error)) => Err(error.into()),
     }
 }
 
@@ -298,7 +273,7 @@ pub fn end_arena_run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::review_flow::{FlowTaskProgress, FlowTaskStatus};
+    use er_core::review_flow::{FlowTaskProgress, FlowTaskStatus};
 
     fn task(
         id: &str,
@@ -412,8 +387,8 @@ mod tests {
     #[test]
     fn record_round_trips_through_the_store() {
         let dir = dir();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let store = crate::store_registry::store();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let store = crate::layout::store();
             let scope = Scope::dir(dir.path().to_str().unwrap()).unwrap();
             assert!(load(&store, &scope).unwrap().is_none());
             let record = record();
@@ -435,8 +410,8 @@ mod tests {
     #[test]
     fn a_newer_record_is_refused_and_left_alone() {
         let dir = dir();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let store = crate::store_registry::store();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let store = crate::layout::store();
             let scope = Scope::dir(dir.path().to_str().unwrap()).unwrap();
             let newer: &[u8] = br#"{"version":99,"kind":"quick","diff_hash":"h","stages":[]}"#;
             std::fs::write(dir.path().join("workflow.json"), newer).unwrap();
@@ -589,14 +564,14 @@ mod tests {
         use std::sync::{Arc, Barrier};
 
         let dir = dir();
-        crate::storage::with_process_test_storage_root(dir.path(), || {
+        crate::root::with_process_test_storage_root(dir.path(), || {
             let scope = Scope::dir(dir.path().to_str().unwrap()).unwrap();
             let barrier = Arc::new(Barrier::new(2));
             let held = {
                 let barrier = Arc::clone(&barrier);
                 let scope = scope.clone();
                 std::thread::spawn(move || {
-                    let store = crate::store_registry::store();
+                    let store = crate::layout::store();
                     let guard = store
                         .lease(&scope, Duration::from_secs(5), "holder")
                         .unwrap();
@@ -606,7 +581,7 @@ mod tests {
                 })
             };
             barrier.wait();
-            let store = crate::store_registry::store();
+            let store = crate::layout::store();
             assert!(
                 try_lease(&store, &scope, "probe").unwrap().is_none(),
                 "a held lease reports as unavailable"

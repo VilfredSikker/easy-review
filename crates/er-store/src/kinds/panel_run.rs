@@ -1,13 +1,4 @@
-//! `panel-run.json`: what one panel run did, and whether round two changed it.
-//!
-//! The panel is the reviewer stage of a Deep run. Its reviewers are ordinary
-//! jobs, so the only durable trace of the stage is this record: the reviewers
-//! that ran, the votes each cast, and the free round-two measurement — whether
-//! the first cross round changed the set of claims two reviewers back. That
-//! measurement costs nothing extra because the votes it reads were already
-//! parsed to grade the findings; no second arbiter call is made.
-
-use er_store::{ArtifactKey, ArtifactStore, Scope};
+use crate::{ArtifactKey, ArtifactStore, Loaded, Scope};
 
 pub use er_core::panel::{Agreement, PanelReviewer, PanelRun};
 
@@ -20,7 +11,7 @@ pub fn save(store: &ArtifactStore, scope: &Scope, record: &PanelRun) -> anyhow::
 pub fn load(store: &ArtifactStore, scope: &Scope) -> Option<PanelRun> {
     let key = ArtifactKey::<PanelRun>::new(scope.clone(), ()).ok()?;
     match store.read(&key).ok()? {
-        er_store::Loaded::Found(stored) => Some(stored.value),
+        Loaded::Found(stored) => Some(stored.value),
         _ => None,
     }
 }
@@ -66,8 +57,8 @@ mod tests {
     #[test]
     fn panel_run_round_trips_through_the_store() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let store = crate::store_registry::store();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let store = crate::layout::store();
             let scope = Scope::dir(dir.path().to_str().unwrap()).unwrap();
             let record: PanelRun = serde_json::from_value(record_json()).unwrap();
             save(&store, &scope, &record).unwrap();
