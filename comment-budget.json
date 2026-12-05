@@ -634,11 +634,6 @@
       "count": 76
     }
   },
-  "crates/er-engine/src/ai/review.rs": {
-    "comment": {
-      "count": 135
-    }
-  },
   "crates/er-engine/src/ai/review_cleanup.rs": {
     "comment": {
       "count": 16
