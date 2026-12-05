@@ -28,7 +28,7 @@ bun tests/fixtures/browser/serve.ts
 ./scripts/tauri-dev.sh
 ```
 
-Open a review of a repository with at least three changed files. With the browser hidden, click the "Diff" tab in the view bar (its title reads "Diff (N)", N being the file count), so the "Changed files" tree shows. The area under the hidden title bar is part of the window, so points below are measured from the window's top-left corner.
+Open a review of a repository with at least three changed files. With the browser hidden, click the "Diff" tab in the view bar (it shows the label, the file count and the key hint 3; its tooltip reads "Diff (3)"), so the "Changed files" tree shows. Make sure the left panel is open: if it is closed, click the icon whose tooltip reads "Toggle left panel [[" at the left end of the tab strip. Make sure the "Changed files" tree is expanded, not a narrow rail. The area under the hidden title bar is part of the window, so points below are measured from the window's top-left corner.
 
 Open the main shell's devtools console (right-click the shell, then Inspect Element) and paste:
 
@@ -54,8 +54,8 @@ Prepare (before S1, S2, S3, S4, S6, and again after any `closeChild()`):
 
 S1. Parked child gets no clicks or keys; the shell underneath does.
 1. Prepare. In the child's devtools console run `window.seen = []; for (const t of ['mousedown', 'click', 'keydown', 'input']) addEventListener(t, () => seen.push(t), true)`. Click an empty part of the tab strip, then click into the Text field again. Run `seen.length = 0` in the child's console, then click an empty part of the tab strip. In the main console run `await probe('VARIANT', true)`. Note `parked`, `hidden`, `attached` in the reply.
-2. Click an empty part of the tab strip. Click and type on the area where the child was (240 to 840 points across, 120 to 520 down, from the window's top-left corner). Click a file name in the "Changed files" tree between about x=320 and x=520 and y=260 and y=500, away from the round "Mark as reviewed" toggle at the row's left edge. If the rows there are folders (they only collapse), click a file row below them.
-3. Pass: the clicked file row shows the highlighted selected state, nothing is typed into the page, and the page saw no click or key. Unpark with `await probe('VARIANT', false)`. In the child's devtools console run `seen` and `document.querySelector('#text').value`. Pass: `seen` is `[]` and the Text field still reads `alpha`. If the child's devtools window closed while parked, write **unknown** and say so.
+2. Click an empty part of the tab strip. Click and type on the area where the child was (240 to 840 points across, 120 to 520 down, from the window's top-left corner). Click a file name in the "Changed files" tree that lies inside that area (with the left panel open the tree runs from about x=284 to x=540; its first rows start around y=230 to 300), away from the small "Mark as reviewed" checkbox at the row's left edge. If the rows there are folders (they only collapse), click a file row below them; if no file row lies inside the area, use a review with more files.
+3. Pass: the clicked file row shows the selected state (highlighted background, accent left border, semibold name), nothing is typed into the page, and the page saw no click or key. Unpark with `await probe('VARIANT', false)`. In the child's devtools console run `seen` and `document.querySelector('#text').value`. Pass: `seen` is `[]` and the Text field still reads `alpha`. If the child's devtools window closed while parked, write **unknown** and say so.
 
 S2. A real modal and a nested modal receive input while parked.
 Setup: the shell must be on a diff scope (All changes, Unstaged or Staged) with no file paths selected in the Arena Launcher. Otherwise "Selected" shows an error toast and no picker opens (`ArenaLauncher.svelte:223-232`, `AiReviewFilesModal.svelte:158-166`). The palette does not autofocus its search field, so letter keys are jumps (`a` opens the AI menu, `r` starts a review). Press `/` (or click the search field) before every typing step.
@@ -136,7 +136,7 @@ bun tests/fixtures/browser/serve.ts
 ./scripts/tauri-dev.sh
 ```
 
-Open the main shell's devtools console (right-click the shell, Inspect Element) and paste:
+This is a fresh launch: if the app is still running from an earlier section, quit it with Cmd+Q and start it again as above, so the `const` names below are not already declared. Open the main shell's devtools console (right-click the shell, Inspect Element) and paste:
 
 ```javascript
 const invoke = (cmd, args) => __TAURI_INTERNALS__.invoke(cmd, args);
@@ -172,7 +172,7 @@ C2. `hostile.html` cannot reach the channel or the runtime.
 Result: ______
 
 C3. Synthetic clicks arrive as untrusted; real clicks as trusted.
-1. Still on `hostile.html`: run `await flush(); var t0 = Date.now()`, click an empty part of the tab strip, away from the traffic lights (an inspector window may hold focus), then click the "Type here" input in the child twice. Wait until at least 10 seconds have passed since `flush()`.
+1. Still on `hostile.html`: run `await flush(); var t0 = Date.now()`, click an empty part of the tab strip, away from the traffic lights (an inspector window may hold focus), then click the "Type here" input in the child twice. Wait until at least 10 seconds have passed since `flush()`. If step 2 later reports `t0` undefined, run steps 1 and 2 again with both lines pasted together.
 2. Paste and run this as one line: `await world(); var secs = (Date.now() - t0) / 1000; [secs, of('click').filter((m) => m.body.tag === 'button' && m.body.trusted === false).length, of('click').filter((m) => m.body.trusted).map((m) => m.body.tag)]`.
 3. Pass: the page fires one synthetic click per second, so the second number is between `secs - 1` and `secs + 1` (for example 9 to 11 for 10 seconds), and the third is exactly `['input', 'input']`, one per real click. Any other trusted entry is **no**, and so is a count outside that range.
 Result: ______
@@ -319,7 +319,7 @@ bun tests/fixtures/browser/serve.ts
 ./scripts/tauri-dev.sh
 ```
 
-Run T05 in a fresh app launch: the console lines below reuse names from T03 and T04. Open the main shell's devtools console (right-click the shell, Inspect Element) and paste:
+Run T05 in a fresh app launch: the console lines below reuse names from T03 and T04. This is a fresh launch: if the app is still running from an earlier section, quit it with Cmd+Q and start it again as above, so the `const` names below are not already declared. Open the main shell's devtools console (right-click the shell, Inspect Element) and paste:
 
 ```javascript
 const invoke = (cmd, args) => __TAURI_INTERNALS__.invoke(cmd, args);
