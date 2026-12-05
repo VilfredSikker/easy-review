@@ -23,6 +23,7 @@ pub fn registry() -> Registry {
     {
         er_engine::store_registry::register_engine_kinds(&mut registry)
             .expect("the engine kinds register once");
+        crate::app_records::kinds::register(&mut registry).expect("the app records register once");
     }
     registry
 }

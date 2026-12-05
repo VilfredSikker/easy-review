@@ -6,10 +6,6 @@ pub fn register_engine_kinds(registry: &mut Registry) -> Result<(), StoreError> 
     crate::ai::checklist_store::register(registry)?;
     register_ai_kinds(registry)?;
     crate::session_store::register(registry)?;
-    registry.register::<crate::projects_pins::ProjectsFile>()?;
-    crate::release_update::register(registry)?;
-    crate::tabs_record::register(registry)?;
-    crate::pr_open_cache::register(registry)?;
     Ok(())
 }
 

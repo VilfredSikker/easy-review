@@ -1,8 +1,8 @@
-//! The desktop's artifact registry: the engine's shared kinds plus the three
+//! The desktop's artifact registry: er-service's shared composition plus the three
 //! app records this front end alone writes.
 //!
-//! The three are desktop-only state (D20), so they stay out of `er-engine` and
-//! out of the TUI and MCP compositions. er-service holds them and their
+//! The three are desktop-only state (D20), so they stay out of the shared er-service
+//! composition the TUI and MCP use. er-service holds them and their
 //! registration; only this composition calls it.
 
 use er_service::front_end::store_registry::Registry;

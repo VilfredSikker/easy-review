@@ -84,6 +84,11 @@
       "count": 8
     }
   },
+  "crates/er-core/src/session.rs": {
+    "comment": {
+      "count": 27
+    }
+  },
   "crates/er-core/src/validation.rs": {
     "comment": {
       "count": 5
@@ -1041,7 +1046,7 @@
   },
   "crates/er-engine/src/pr_open_cache.rs": {
     "comment": {
-      "count": 22
+      "count": 21
     }
   },
   "crates/er-engine/src/pr_open_entry.rs": {
@@ -1131,7 +1136,7 @@
   },
   "crates/er-engine/src/session_store.rs": {
     "comment": {
-      "count": 46
+      "count": 19
     }
   },
   "crates/er-engine/src/shell_command.rs": {
@@ -1171,7 +1176,7 @@
   },
   "crates/er-engine/src/tabs_record.rs": {
     "comment": {
-      "count": 32
+      "count": 31
     }
   },
   "crates/er-engine/src/task_target.rs": {

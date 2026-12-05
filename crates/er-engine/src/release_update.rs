@@ -142,7 +142,7 @@ pub fn self_update_blocker(exe: &Path, os: &str, arch: &str) -> Option<String> {
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub(crate) struct CheckCache {
+pub struct CheckCache {
     checked_at_unix: u64,
     release: LatestRelease,
 }
@@ -152,12 +152,6 @@ impl Artifact for CheckCache {
     const VERSION: u32 = 1;
     const FILE: &'static str = "update-check.json";
     type Slot = ();
-}
-
-pub(crate) fn register(
-    registry: &mut er_store::Registry,
-) -> std::result::Result<(), er_store::StoreError> {
-    registry.register::<CheckCache>()
 }
 
 /// The cached release, when one was checked within `ttl`.

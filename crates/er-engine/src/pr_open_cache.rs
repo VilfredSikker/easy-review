@@ -11,7 +11,7 @@ use er_store::{Artifact, Loaded};
 const PR_OPEN_CACHE_MAX_PERSISTED_DIFF_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct PersistedPrOpenFile {
+pub struct PersistedPrOpenFile {
     entries: Vec<PersistedPrOpenEntry>,
 }
 
@@ -33,11 +33,6 @@ impl Artifact for PersistedPrOpenFile {
     const VERSION: u32 = 1;
     const FILE: &'static str = "pr-open-cache.json";
     type Slot = ();
-}
-
-/// Register this record's kind beside the engine's kinds.
-pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
-    registry.register::<PersistedPrOpenFile>()
 }
 
 /// A HashMap with a struct key can't serialize to JSON (object keys must be
