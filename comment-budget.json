@@ -646,7 +646,7 @@
   },
   "crates/er-engine/src/ai/review.rs": {
     "comment": {
-      "count": 143
+      "count": 8
     }
   },
   "crates/er-engine/src/ai/review_cleanup.rs": {
