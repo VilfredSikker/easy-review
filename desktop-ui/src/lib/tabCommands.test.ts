@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import type { PageView } from "$lib/pageTypes";
 
 const calls: [string, Record<string, unknown>][] = [];
+const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: (command: string, args: Record<string, unknown>) => {
     calls.push([command, args]);
     return Promise.resolve("");

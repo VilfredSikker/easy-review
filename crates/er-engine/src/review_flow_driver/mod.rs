@@ -1507,7 +1507,7 @@ mod tests {
                         .iter()
                         .map(|(provider_id, model_id, cost)| {
                             let provider = AiProviderConfig {
-                                command: "/bin/true".into(),
+                                command: "/bin/sh".into(),
                                 models: vec![AiModelConfig {
                                     id: (*model_id).into(),
                                     cost_per_1k_in: Some(*cost),
