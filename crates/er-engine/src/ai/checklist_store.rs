@@ -15,28 +15,6 @@ use er_store::{
 
 use crate::ai::{ErChecklist, ErOrder};
 
-impl Artifact for ErOrder {
-    const KIND: &'static str = "order";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "order.json";
-    type Slot = ();
-
-    fn diff_hash(&self) -> Option<&str> {
-        Some(&self.diff_hash)
-    }
-}
-
-impl Artifact for ErChecklist {
-    const KIND: &'static str = "checklist";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "checklist.json";
-    type Slot = ();
-
-    fn diff_hash(&self) -> Option<&str> {
-        Some(&self.diff_hash)
-    }
-}
-
 pub fn register(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<ErOrder>()?;
     registry.register::<ErChecklist>()?;

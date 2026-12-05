@@ -7,50 +7,9 @@
 //! and the review-row id the import path produced.
 
 use anyhow::{bail, Context, Result};
-use er_store::{
-    Artifact, ArtifactKey, ArtifactSnapshot, ArtifactStore, Loaded, Scope, DEFAULT_LOCK_TIMEOUT,
-};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use er_store::{ArtifactKey, ArtifactSnapshot, ArtifactStore, Loaded, Scope, DEFAULT_LOCK_TIMEOUT};
 
-pub use er_core::accepted_findings::AcceptedFinding;
-
-/// The bucket's accepted findings, in acceptance order.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct AcceptedFindings {
-    pub version: u32,
-    #[serde(default)]
-    pub findings: Vec<AcceptedFinding>,
-}
-
-impl AcceptedFindings {
-    pub fn empty() -> Self {
-        Self {
-            version: Self::VERSION,
-            findings: Vec::new(),
-        }
-    }
-
-    pub fn extend(&mut self, rows: impl IntoIterator<Item = AcceptedFinding>) {
-        for row in rows {
-            match self
-                .findings
-                .iter()
-                .position(|existing| existing.finding.id == row.finding.id)
-            {
-                Some(index) => self.findings[index] = row,
-                None => self.findings.push(row),
-            }
-        }
-    }
-}
-
-impl Artifact for AcceptedFindings {
-    const KIND: &'static str = "accepted-findings";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "accepted-findings.json";
-    type Slot = ();
-}
+pub use er_core::accepted_findings::{AcceptedFinding, AcceptedFindings};
 
 pub struct AcceptedWrite {
     key: ArtifactKey<AcceptedFindings>,

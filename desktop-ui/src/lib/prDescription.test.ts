@@ -3,7 +3,9 @@ import { describe, expect, it, mock } from "bun:test";
 // The guard falls back to window.open when the Tauri open command fails, as
 // it does with no backend. Other test files mock this module for the whole
 // process with an invoke that resolves, so pin the no-backend answer here.
+const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: () => Promise.reject(new Error("no Tauri backend in this test")),
 }));
 

@@ -5,169 +5,23 @@
 //! Version 1.0.0 keeps its data under `v1/` so a 0.6 install's files are left
 //! untouched and never half-read.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[cfg(test)]
 use er_core::slug::short_hash;
 use er_core::slug::{named_slug, readable_part};
 
-use crate::ErRoot;
-
-pub use er_core::slug::{slug_branch, slugify};
-
-const ROOT_VERSION_DIR: &str = "v1";
-
-/// Run `f` with the storage root overridden on this thread.
-///
-/// Tests that need an isolated root use this instead of setting
-/// `ER_STORAGE_ROOT`: `set_var` rewrites the process environment while
-/// parallel tests read it, which is a data race.
+pub use er_core::slug::{
+    is_pr_placeholder_branch, pr_placeholder_branch, repo_storage_slug, slug_branch, slugify,
+};
+pub use er_store::layout::{
+    branch_dir, legacy_root_entries, legacy_root_entries_in, pr_bucket_dir,
+    resolve_managed_root_for_pr_bucket, resolve_managed_root_for_view_bucket,
+    resolve_managed_root_from_slugs, view_bucket_dir,
+};
+pub use er_store::root::{storage_base, storage_base_from, storage_root, storage_root_from};
 #[cfg(any(test, feature = "test-support"))]
-pub fn with_test_storage_root<R>(root: impl Into<PathBuf>, f: impl FnOnce() -> R) -> R {
-    let root = root.into();
-    crate::test_support::with_var(
-        "ER_STORAGE_ROOT",
-        root.to_string_lossy().into_owned(),
-        || {
-            // A scoped storage root also scopes the pre-1.0 project import: a test
-            // must not read the developer's real project list.
-            crate::test_support::with_var(
-                "ER_LEGACY_CONFIG_DIR",
-                root.join("legacy-config").to_string_lossy().into_owned(),
-                f,
-            )
-        },
-    )
-}
-
-/// The process-wide test root, for storage reached from a spawned thread.
-///
-/// [`with_test_storage_root`] overrides only the calling thread. The arena
-/// supervisor writes sidecars from its own thread, so a test that drives it
-/// needs a root every thread can see. Only [`with_process_test_storage_root`]
-/// sets this, and it holds a lock for the test's duration.
-#[cfg(any(test, feature = "test-support"))]
-static PROCESS_STORAGE_ROOT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-#[cfg(any(test, feature = "test-support"))]
-static PROCESS_STORAGE_ROOT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Run `f` with the storage root overridden for the calling thread and for the
-/// process's unnamed threads.
-///
-/// For tests whose storage access happens on a spawned thread (the arena
-/// supervisor), where [`with_test_storage_root`] cannot reach. Production
-/// spawns unnamed threads; libtest names its test threads, so this root never
-/// disarms the guard for another test. Tests using this run one at a time: the
-/// lock is held for the whole body, so two roots never overlap.
-#[cfg(any(test, feature = "test-support"))]
-pub fn with_process_test_storage_root<R>(root: impl Into<PathBuf>, f: impl FnOnce() -> R) -> R {
-    struct Restore {
-        previous: Option<String>,
-    }
-
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            *PROCESS_STORAGE_ROOT
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = self.previous.take();
-        }
-    }
-
-    let root = root.into();
-    let _serial = PROCESS_STORAGE_ROOT_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    let previous = PROCESS_STORAGE_ROOT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .replace(root.to_string_lossy().into_owned());
-    let _restore = Restore { previous };
-    with_test_storage_root(root.as_path(), f)
-}
-
-fn storage_root_override() -> Option<String> {
-    #[cfg(any(test, feature = "test-support"))]
-    {
-        if let Some(value) = crate::test_support::explicit_var("ER_STORAGE_ROOT") {
-            return value;
-        }
-        // Only the unnamed workers production code spawns may borrow a
-        // process root; a named libtest thread must hit the guard.
-        if std::thread::current().name().is_none() {
-            if let Some(root) = PROCESS_STORAGE_ROOT
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone()
-            {
-                return Some(root);
-            }
-        }
-        std::env::var("ER_STORAGE_ROOT").ok()
-    }
-    #[cfg(not(any(test, feature = "test-support")))]
-    {
-        std::env::var("ER_STORAGE_ROOT").ok()
-    }
-}
-
-/// The storage base: the directory that holds `v1/` and any older data.
-///
-/// Overridden by `ER_STORAGE_ROOT` when set — used by tests to write under a
-/// temporary directory without touching the real user data dir.
-pub fn storage_base() -> PathBuf {
-    storage_base_from(
-        storage_root_override().as_deref(),
-        dirs::data_dir(),
-        dirs::home_dir(),
-    )
-}
-
-/// Root of all managed review storage: the base, plus `v1/` unless the
-/// override names the root directly.
-///
-/// `ER_STORAGE_ROOT` is used as given so every test that points it at a temp
-/// directory keeps that directory as the root.
-pub fn storage_root() -> PathBuf {
-    let override_path = storage_root_override();
-    #[cfg(any(test, feature = "test-support"))]
-    if override_path.as_deref().is_none_or(str::is_empty) {
-        let thread = std::thread::current();
-        let name = thread.name().unwrap_or("<unnamed>");
-        panic!(
-            "test resolved the real storage root (thread {name}); wrap it in er_engine::storage::with_test_storage_root"
-        );
-    }
-    storage_root_from(override_path.as_deref(), dirs::data_dir(), dirs::home_dir())
-}
-
-pub fn storage_base_from(
-    override_path: Option<&str>,
-    data_dir: Option<PathBuf>,
-    home: Option<PathBuf>,
-) -> PathBuf {
-    if let Some(path) = override_path.filter(|path| !path.is_empty()) {
-        return PathBuf::from(path);
-    }
-    data_dir
-        .unwrap_or_else(|| {
-            home.unwrap_or_else(|| PathBuf::from("."))
-                .join(".local")
-                .join("share")
-        })
-        .join("easy-review")
-}
-
-pub fn storage_root_from(
-    override_path: Option<&str>,
-    data_dir: Option<PathBuf>,
-    home: Option<PathBuf>,
-) -> PathBuf {
-    if let Some(path) = override_path.filter(|path| !path.is_empty()) {
-        return PathBuf::from(path);
-    }
-    storage_base_from(None, data_dir, home).join(ROOT_VERSION_DIR)
-}
+pub use er_store::root::{with_process_test_storage_root, with_test_storage_root};
 
 /// The key a repo's `[risk.<repo>]` / `[file_kinds]` tables live under.
 ///
@@ -207,17 +61,6 @@ pub fn slug_repo(git: &dyn er_git::Git, repo_root: &str) -> String {
         .unwrap_or_else(|| "repo".to_string())
 }
 
-/// The folder name for a repo, from its `owner/repo` identity.
-///
-/// `<readable>-<8 hex>`, where the hash covers the lowercased `owner/repo`
-/// with no host, so SSH, HTTPS and an SSH host alias of one remote resolve to
-/// the same folder. Two owners with the same repo name get different folders.
-pub fn repo_storage_slug(owner: &str, repo: &str) -> String {
-    let repo = repo.strip_suffix(".git").unwrap_or(repo);
-    let raw = format!("{owner}/{repo}").to_lowercase();
-    named_slug(&raw, &readable_part(&raw))
-}
-
 /// The folder name for a repo, read from its `origin` remote.
 ///
 /// Without a remote the canonical repo path is hashed, so two clones of
@@ -251,80 +94,6 @@ pub fn repo_storage_slug_for(
     }
 }
 
-/// Every child of the storage base that belongs to a previous version.
-///
-/// The override, when set, names the root directly, so there is no old data.
-pub fn legacy_root_entries() -> Vec<PathBuf> {
-    let override_set = storage_root_override().is_some_and(|value| !value.is_empty());
-    legacy_root_entries_in(&storage_base(), override_set)
-}
-
-pub fn legacy_root_entries_in(base: &Path, override_set: bool) -> Vec<PathBuf> {
-    if override_set {
-        return Vec::new();
-    }
-    let Ok(entries) = std::fs::read_dir(base) else {
-        return Vec::new();
-    };
-    let mut out: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.file_name().and_then(|name| name.to_str()) != Some(ROOT_VERSION_DIR))
-        .collect();
-    out.sort();
-    out
-}
-
-/// Label a PR tab carries while its head branch is still unknown (`pr/<N>`).
-///
-/// It stands in for the branch in the tab title and the branch-bucket slug,
-/// but it is not a branch: sidecar scope checks must treat it as "no branch"
-/// (see [`is_pr_placeholder_branch`]).
-pub fn pr_placeholder_branch(pr_number: u64) -> String {
-    format!("pr/{pr_number}")
-}
-
-pub fn is_pr_placeholder_branch(name: &str) -> bool {
-    name.strip_prefix("pr/")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
-pub fn branch_dir(repo_slug: &str, branch_slug: &str) -> PathBuf {
-    storage_root()
-        .join("repos")
-        .join(repo_slug)
-        .join("branches")
-        .join(branch_slug)
-}
-
-/// Resolve managed storage from already-slugged components.
-///
-/// A failed `create_dir_all` still returns the computed managed path; later
-/// writes fail visibly where they handle errors.
-pub fn resolve_managed_root_from_slugs(repo_slug: &str, branch_slug: &str) -> ErRoot {
-    let branch_path = branch_dir(repo_slug, branch_slug);
-    let _ = std::fs::create_dir_all(&branch_path);
-    let path_str = branch_path.to_string_lossy().into_owned();
-    ErRoot::Managed {
-        agent_dir: path_str.clone(),
-        session_dir: path_str,
-    }
-}
-
-/// Directory for a specific view bucket under the managed storage root.
-///
-/// Layout: `<storage_root>/repos/<repo_slug>/branches/<branch_slug>/view-buckets/<bucket>`
-/// Bucket is one of `"branch"`, `"unstaged"`, `"staged"`, or `"history"`.
-pub fn view_bucket_dir(repo_slug: &str, branch_slug: &str, bucket: &str) -> PathBuf {
-    storage_root()
-        .join("repos")
-        .join(repo_slug)
-        .join("branches")
-        .join(branch_slug)
-        .join("view-buckets")
-        .join(bucket)
-}
-
 /// Directory for the checked-out branch's local review bucket.
 ///
 /// This follows the same storage rules as a local `er` tab: the `branch` view
@@ -337,138 +106,10 @@ pub fn local_branch_bucket_dir(git: &dyn er_git::Git, repo_root: &str, branch: &
     )
 }
 
-/// Directory for a PR bucket under the managed storage root.
-///
-/// Layout: `<storage_root>/repos/<owner_repo_slug>/prs/pr-<N>`
-/// `owner_repo_slug` is the slugified `owner-repo` string (e.g. `"myorg-myrepo"`).
-pub fn pr_bucket_dir(owner_repo_slug: &str, pr_number: u64) -> PathBuf {
-    storage_root()
-        .join("repos")
-        .join(owner_repo_slug)
-        .join("prs")
-        .join(format!("pr-{pr_number}"))
-}
-
-/// Resolve managed storage for a local view bucket (branch/unstaged/staged/history).
-///
-/// Creates the directory if it does not exist. A failed `create_dir_all` still
-/// returns the computed managed path; later writes fail visibly where they
-/// handle errors.
-pub fn resolve_managed_root_for_view_bucket(
-    repo_slug: &str,
-    branch_slug: &str,
-    bucket: &str,
-) -> ErRoot {
-    let dir = view_bucket_dir(repo_slug, branch_slug, bucket);
-    let _ = std::fs::create_dir_all(&dir);
-    let path_str = dir.to_string_lossy().into_owned();
-    ErRoot::Managed {
-        agent_dir: path_str.clone(),
-        session_dir: path_str,
-    }
-}
-
-/// Resolve managed storage for a PR bucket.
-///
-/// Creates the directory if it does not exist. A failed `create_dir_all` still
-/// returns the computed managed path; later writes fail visibly where they
-/// handle errors.
-pub fn resolve_managed_root_for_pr_bucket(owner_repo_slug: &str, pr_number: u64) -> ErRoot {
-    let dir = pr_bucket_dir(owner_repo_slug, pr_number);
-    let _ = std::fs::create_dir_all(&dir);
-    let path_str = dir.to_string_lossy().into_owned();
-    ErRoot::Managed {
-        agent_dir: path_str.clone(),
-        session_dir: path_str,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::TempDir;
-
-    #[test]
-    fn pr_placeholder_branch_round_trips_and_rejects_real_branches() {
-        assert_eq!(pr_placeholder_branch(1560), "pr/1560");
-        assert!(is_pr_placeholder_branch("pr/1560"));
-        assert!(!is_pr_placeholder_branch("pr/"));
-        assert!(!is_pr_placeholder_branch("pr/1560-fix"));
-        assert!(!is_pr_placeholder_branch("fix/superviewer-manager"));
-        assert!(!is_pr_placeholder_branch("unknown"));
-        assert!(!is_pr_placeholder_branch(""));
-    }
-
-    #[test]
-    fn storage_root_is_the_v1_directory_under_the_base() {
-        assert_eq!(
-            storage_root_from(None, Some(PathBuf::from("/d")), None),
-            PathBuf::from("/d/easy-review/v1")
-        );
-        assert_eq!(
-            storage_base_from(None, Some(PathBuf::from("/d")), None),
-            PathBuf::from("/d/easy-review")
-        );
-    }
-
-    #[test]
-    fn an_explicit_storage_root_is_used_as_given() {
-        assert_eq!(
-            storage_root_from(Some("/tmp/x"), Some(PathBuf::from("/d")), None),
-            PathBuf::from("/tmp/x")
-        );
-        assert_eq!(
-            storage_base_from(Some("/tmp/x"), Some(PathBuf::from("/d")), None),
-            PathBuf::from("/tmp/x")
-        );
-    }
-
-    #[test]
-    fn an_empty_storage_root_override_is_ignored() {
-        assert_eq!(
-            storage_root_from(Some(""), Some(PathBuf::from("/d")), None),
-            PathBuf::from("/d/easy-review/v1")
-        );
-        assert_eq!(
-            storage_base_from(Some(""), Some(PathBuf::from("/d")), None),
-            PathBuf::from("/d/easy-review")
-        );
-    }
-
-    #[test]
-    fn legacy_entries_are_every_child_of_the_base_except_v1() {
-        let tmp = TempDir::new().unwrap();
-        std::fs::create_dir_all(tmp.path().join("repos")).unwrap();
-        std::fs::write(tmp.path().join("config.toml"), "x").unwrap();
-        std::fs::create_dir_all(tmp.path().join("v1")).unwrap();
-
-        let entries = legacy_root_entries_in(tmp.path(), false);
-        let names: Vec<String> = entries
-            .iter()
-            .map(|path| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap()
-                    .to_string()
-            })
-            .collect();
-
-        assert_eq!(names, ["config.toml", "repos"]);
-    }
-
-    #[test]
-    fn no_legacy_entries_when_the_base_is_missing_or_holds_only_v1_or_the_override_is_set() {
-        let missing = TempDir::new().unwrap().path().join("not-there");
-        assert!(legacy_root_entries_in(&missing, false).is_empty());
-
-        let only_v1 = TempDir::new().unwrap();
-        std::fs::create_dir_all(only_v1.path().join("v1")).unwrap();
-        assert!(legacy_root_entries_in(only_v1.path(), false).is_empty());
-
-        let with_data = TempDir::new().unwrap();
-        std::fs::create_dir_all(with_data.path().join("repos")).unwrap();
-        assert!(legacy_root_entries_in(with_data.path(), true).is_empty());
-    }
 
     #[test]
     fn slug_branch_replaces_slashes_and_hashes_the_raw_name() {
@@ -490,18 +131,6 @@ mod tests {
         let slug = slug_branch(&name);
         assert_eq!(slug.len(), 89, "{slug}");
         assert!(slug.ends_with(&short_hash(&name)), "{slug}");
-    }
-
-    #[test]
-    fn different_owners_with_the_same_repo_name_get_different_folders() {
-        let slug = repo_storage_slug("acme", "widgets");
-        assert_eq!(slug, "acme-widgets-d782c874");
-        assert_eq!(slug.len(), "acme-widgets-".len() + 8);
-        assert_ne!(slug, repo_storage_slug("other", "widgets"));
-        assert_eq!(
-            repo_storage_slug("Acme", "My-Repo.git"),
-            "acme-my-repo-80b59845"
-        );
     }
 
     #[test]
@@ -656,36 +285,6 @@ mod tests {
     }
 
     #[test]
-    fn resolve_managed_root_creates_branch_dir() {
-        let tmp = TempDir::new().unwrap();
-        with_test_storage_root(tmp.path(), || {
-            let root = resolve_managed_root_from_slugs("test-repo", "feature-branch");
-            let crate::ErRoot::Managed {
-                agent_dir,
-                session_dir,
-            } = root;
-            assert_eq!(agent_dir, session_dir);
-            assert!(agent_dir.contains("test-repo"));
-            assert!(agent_dir.contains("feature-branch"));
-        });
-    }
-
-    #[test]
-    fn view_bucket_dir_contains_expected_components() {
-        let tmp = TempDir::new().unwrap();
-        with_test_storage_root(tmp.path(), || {
-            let dir = view_bucket_dir("my-repo", "feature-branch", "unstaged");
-            let s = dir.to_string_lossy();
-            assert!(s.contains("my-repo"), "missing repo slug: {s}");
-            assert!(s.contains("feature-branch"), "missing branch slug: {s}");
-            assert!(
-                s.contains("view-buckets/unstaged"),
-                "missing bucket path: {s}"
-            );
-        });
-    }
-
-    #[test]
     fn local_branch_bucket_dir_uses_branch_view_bucket() {
         let tmp = TempDir::new().unwrap();
         with_test_storage_root(tmp.path(), || {
@@ -720,59 +319,6 @@ mod tests {
     }
 
     #[test]
-    fn pr_bucket_dir_contains_expected_components() {
-        let tmp = TempDir::new().unwrap();
-        with_test_storage_root(tmp.path(), || {
-            let dir = pr_bucket_dir("myorg-myrepo", 42);
-            let s = dir.to_string_lossy();
-            assert!(s.contains("myorg-myrepo"), "missing owner-repo slug: {s}");
-            assert!(s.contains("prs/pr-42"), "missing pr path: {s}");
-        });
-    }
-
-    #[test]
-    fn resolve_managed_root_for_view_bucket_creates_dir() {
-        let tmp = TempDir::new().unwrap();
-        with_test_storage_root(tmp.path(), || {
-            let root = resolve_managed_root_for_view_bucket("test-repo", "main", "branch");
-            let crate::ErRoot::Managed {
-                agent_dir,
-                session_dir,
-            } = root;
-            assert_eq!(agent_dir, session_dir);
-            assert!(
-                agent_dir.contains("view-buckets/branch"),
-                "unexpected path: {agent_dir}"
-            );
-            assert!(
-                agent_dir.contains("test-repo"),
-                "missing repo slug: {agent_dir}"
-            );
-        });
-    }
-
-    #[test]
-    fn resolve_managed_root_for_pr_bucket_creates_dir() {
-        let tmp = TempDir::new().unwrap();
-        with_test_storage_root(tmp.path(), || {
-            let root = resolve_managed_root_for_pr_bucket("myorg-myrepo", 7);
-            let crate::ErRoot::Managed {
-                agent_dir,
-                session_dir,
-            } = root;
-            assert_eq!(agent_dir, session_dir);
-            assert!(
-                agent_dir.contains("prs/pr-7"),
-                "unexpected path: {agent_dir}"
-            );
-            assert!(
-                agent_dir.contains("myorg-myrepo"),
-                "missing slug: {agent_dir}"
-            );
-        });
-    }
-
-    #[test]
     fn local_branch_buckets_are_always_managed() {
         let tmp = TempDir::new().unwrap();
         let dir = with_test_storage_root(tmp.path(), || {
@@ -789,119 +335,5 @@ mod tests {
             "not under the storage root: {s}"
         );
         assert!(s.ends_with("view-buckets/branch"), "unexpected path: {s}");
-    }
-
-    #[test]
-    fn a_failed_mkdir_still_names_the_managed_path() {
-        let tmp = TempDir::new().unwrap();
-        let blocker = tmp.path().join("blocker");
-        std::fs::write(&blocker, b"not a directory").unwrap();
-        with_test_storage_root(blocker.join("root"), || {
-            let root = resolve_managed_root_for_view_bucket("r", "b", "branch");
-            let expected = view_bucket_dir("r", "b", "branch");
-
-            assert_eq!(root.er_dir(), expected.to_string_lossy());
-        });
-    }
-
-    /// A test that forgets to scope its root must fail loudly instead of
-    /// writing into the developer's real storage.
-    #[test]
-    #[should_panic(expected = "test resolved the real storage root")]
-    fn resolving_the_real_root_in_a_test_is_a_panic() {
-        crate::test_support::with_var_unset("ER_STORAGE_ROOT", storage_root);
-    }
-
-    #[test]
-    fn a_named_thread_ignores_the_process_root() {
-        let tmp = TempDir::new().unwrap();
-        with_process_test_storage_root(tmp.path(), || {
-            let err = std::thread::Builder::new()
-                .name("named-worker".into())
-                .spawn(storage_root)
-                .unwrap()
-                .join()
-                .expect_err("a named thread must not borrow the process root");
-            let message = err
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| err.downcast_ref::<&str>().map(|text| text.to_string()))
-                .unwrap_or_default();
-            assert!(
-                message.contains("test resolved the real storage root"),
-                "{message}"
-            );
-        });
-    }
-
-    #[test]
-    fn an_unnamed_thread_uses_the_process_root() {
-        let tmp = TempDir::new().unwrap();
-        with_process_test_storage_root(tmp.path(), || {
-            let root = std::thread::spawn(storage_root).join().unwrap();
-            assert_eq!(root, tmp.path());
-        });
-    }
-}
-
-#[cfg(test)]
-mod store_scope_tests {
-    use super::{pr_bucket_dir, storage_root, view_bucket_dir, with_test_storage_root};
-    use er_store::{Artifact, ArtifactKey, ArtifactStore, BranchView, Scope, Slug};
-    use schemars::JsonSchema;
-    use serde::{Deserialize, Serialize};
-
-    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-    struct ScopeTestArtifact {
-        version: u32,
-        diff_hash: String,
-    }
-
-    impl Artifact for ScopeTestArtifact {
-        const KIND: &'static str = "scope-test";
-        const VERSION: u32 = 1;
-        const FILE: &'static str = "scope-test.json";
-        type Slot = ();
-    }
-
-    #[test]
-    fn store_scope_paths_equal_the_engine_bucket_dirs() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        with_test_storage_root(tmp.path(), || {
-            let store = ArtifactStore::new(storage_root());
-
-            let repo = Slug::new("my-repo").unwrap();
-            let branch = Slug::new("feature-x").unwrap();
-            for view in [
-                BranchView::Branch,
-                BranchView::Unstaged,
-                BranchView::Staged,
-                BranchView::History,
-            ] {
-                let key = ArtifactKey::<ScopeTestArtifact>::new(
-                    Scope::Branch {
-                        repo: repo.clone(),
-                        branch: branch.clone(),
-                        view,
-                    },
-                    (),
-                )
-                .unwrap();
-                assert_eq!(
-                    store.path(&key).parent().unwrap(),
-                    view_bucket_dir("my-repo", "feature-x", view.as_str()).as_path()
-                );
-            }
-
-            let pr = Scope::Pr {
-                repo: Slug::new("owner-repo").unwrap(),
-                number: 42,
-            };
-            let key = ArtifactKey::<ScopeTestArtifact>::new(pr, ()).unwrap();
-            assert_eq!(
-                store.path(&key).parent().unwrap(),
-                pr_bucket_dir("owner-repo", 42).as_path()
-            );
-        });
     }
 }

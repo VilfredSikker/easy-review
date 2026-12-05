@@ -8,12 +8,12 @@
 //! `docs/adr/0064-importance-is-a-risk-rules-artifact.md`.
 
 use super::path_rules;
-use er_store::{Artifact, ArtifactKey, ArtifactStore, Loaded, Scope, Slug};
+use er_store::{ArtifactKey, ArtifactStore, Loaded, Scope, Slug};
 use glob::Pattern;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::collections::BTreeMap;
 
+pub use er_core::config::{merged_table, RiskRulesArtifact};
 pub use er_core::risk_rules::{
     MatchedRiskRule, ResolvedRisk, RiskConfig, RiskRule, RiskRuleSource, RiskRuleTable, RiskRules,
     RiskTier,
@@ -40,62 +40,19 @@ fn validated(key: &str, rule: RiskRule) -> Option<RiskRule> {
     })
 }
 
-/// The importance job's committed rule table for one repo.
-///
-/// Scoped to `repos/<repo>`, so a repository holds one generated table across
-/// its branches and views. The user's `[risk.<repo>]` entries stay in
-/// `config.toml` and win over this table for any key they name.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct RiskRulesArtifact {
-    /// The repo key this table is for; a load whose key differs treats the
-    /// artifact as absent rather than applying it to the wrong repo.
-    pub repo: String,
-    pub table: RiskRuleTable,
-}
-
-impl Artifact for RiskRulesArtifact {
-    const KIND: &'static str = "risk-rules";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "risk-rules.json";
-    type Slot = ();
-}
-
-impl RiskRulesArtifact {
-    /// The artifact committed for `repo`, when it exists and names that repo.
-    pub fn load(repo: &str, store: &ArtifactStore) -> Option<Self> {
-        let scope = Scope::Repo {
-            repo: Slug::new(repo).ok()?,
-        };
-        let key = ArtifactKey::<Self>::new(scope, ()).ok()?;
-        match store.read(&key).ok()? {
-            Loaded::Found(stored) if stored.value.repo == repo => Some(stored.value),
-            _ => None,
-        }
+fn load_risk_rules_artifact(repo: &str, store: &ArtifactStore) -> Option<RiskRulesArtifact> {
+    let scope = Scope::Repo {
+        repo: Slug::new(repo).ok()?,
+    };
+    let key = ArtifactKey::<RiskRulesArtifact>::new(scope, ()).ok()?;
+    match store.read(&key).ok()? {
+        Loaded::Found(stored) if stored.value.repo == repo => Some(stored.value),
+        _ => None,
     }
 }
 
 pub fn load_risk_rules_table(repo: &str) -> Option<RiskRuleTable> {
-    RiskRulesArtifact::load(repo, &crate::store_registry::store()).map(|artifact| artifact.table)
-}
-
-/// The project table a repo resolves against: the committed artifact's rules,
-/// with the user's `[risk.<repo>]` entries layered on top.
-///
-/// The user's rule wins for a key it names, and its default wins when set; the
-/// artifact fills the gaps. `[user_risk]` is a separate table, still consulted
-/// after this one by [`RiskRules`].
-pub fn merged_table(
-    artifact: Option<RiskRuleTable>,
-    config: Option<RiskRuleTable>,
-) -> RiskRuleTable {
-    let mut merged = artifact.unwrap_or_default();
-    if let Some(config) = config {
-        if config.default.is_some() {
-            merged.default = config.default;
-        }
-        merged.rules.extend(config.rules);
-    }
-    merged
+    load_risk_rules_artifact(repo, &crate::store_registry::store()).map(|artifact| artifact.table)
 }
 
 /// A rule table an agent proposed, before the host commits it as an artifact.
@@ -116,11 +73,7 @@ pub struct RiskRuleProposal {
     pub report: String,
 }
 
-/// Markers around the rules table in the agent's reply. The harness parses what
-/// is between them and writes the config itself: an agent that can write files
-/// can write anywhere, and this prompt carries a whole codebase.
-pub const IMPORTANCE_JSON_BEGIN: &str = "===IMPORTANCE_JSON_BEGIN===";
-pub const IMPORTANCE_JSON_END: &str = "===IMPORTANCE_JSON_END===";
+pub use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 
 impl RiskRuleProposal {
     pub fn from_reply(reply: &str) -> Option<Self> {
@@ -616,7 +569,7 @@ mod tests {
             )
             .unwrap();
             assert!(store.path(&key).is_file(), "the artifact was not committed");
-            let loaded = RiskRulesArtifact::load("er", &store).expect("the artifact reads back");
+            let loaded = load_risk_rules_artifact("er", &store).expect("the artifact reads back");
             assert_eq!(loaded.repo, "er");
             assert_eq!(loaded.table.rules["src/**"].tier, "high");
         });
@@ -640,7 +593,7 @@ mod tests {
         )
         .unwrap();
         store.write_durable(&key, &artifact).unwrap();
-        assert!(RiskRulesArtifact::load("er", &store).is_none());
+        assert!(load_risk_rules_artifact("er", &store).is_none());
     }
 
     /// The user's config wins for a key it names, and its default wins when it

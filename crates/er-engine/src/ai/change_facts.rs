@@ -14,7 +14,7 @@ use crate::git::{DiffFileHeader, FileKind, FileStatus};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-pub const CHANGE_FACTS_FILE: &str = "change-facts.md";
+pub use er_core::triage::CHANGE_FACTS_FILE;
 
 /// Rows listed per section before the rest collapse into a count. Enough to
 /// show the touch surface of a large feature; past it the agent has the diff.

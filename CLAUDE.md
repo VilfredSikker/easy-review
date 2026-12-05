@@ -64,25 +64,23 @@ debugging.
 
 ## Branching & release
 
-- **Bug fixes** go to `main`.
-- **Everything else** is developed on, and merged into, the current release
-  branch. Resolve it rather than hardcoding it — a pinned version is the one
-  that just shipped by the time anyone reads it:
+- **Until 1.0.0 ships, everything goes to `staging`**, bug fixes included
+  (ADR 0103). `release/v1.0.0` is retired; do not target it.
+- **Work that spans many PRs** (a drain wave, a Feature Board project) goes
+  through a goal branch, `goal/<name>`: task PRs merge into it, and it
+  merges into `staging` in one PR, opened early so CI runs on every push.
+- **After 1.0.0**, bug fixes go to `main` and everything else to the current
+  release branch (ADR 0027). Resolve that branch rather than hardcoding it:
 
   ```bash
   git fetch origin --quiet   # remote refs go stale, and a failed fetch is silent
   git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/release/v*' \
-    | grep -v '^origin/release/v1\.0\.0$' | sort -V | tail -1
+    | sort -V | tail -1
   ```
 
-- **`release/v1.0.0` is the breaking-release epic**, run from
-  `docs/epics/1.0.0/` on that branch, which is why the resolver skips it.
-  Target it only when that epic's STATUS names your PR. Remove the `grep`
-  when 1.0.0 ships.
 - Release branches ship with release notes.
 
-This is intent, not an enforced gate — CI does not check the change type, and
-docs and release chores do land on `main`.
+This is intent, not an enforced gate: CI does not check where a PR points.
 
 ## Things that will bite
 

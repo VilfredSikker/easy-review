@@ -24,13 +24,17 @@ const state = {
 };
 let visiblePath: string | null = null;
 
+const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: async (cmd: string) => {
     calls.push(`invoke:${cmd}`);
     return { kind: "opened", target: "" };
   },
 }));
+const tauriWindow = await import("@tauri-apps/api/window");
 mock.module("@tauri-apps/api/window", () => ({
+  ...tauriWindow,
   getCurrentWindow: () => ({ close: log("window.close") }),
 }));
 const baseSnapshot = {

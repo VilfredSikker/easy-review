@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/er-agent", "crates/er-core", "crates/er-engine", "crates/er-service", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-crap", "crates/er-lint-gate", "crates/er-git", "crates/er-github", "crates/er-store", "crates/er-protocol"]
+members = ["crates/er-agent", "crates/er-core", "crates/er-engine", "crates/er-service", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-lint-gate", "crates/er-git", "crates/er-github", "crates/er-store", "crates/er-protocol"]
 
 [workspace.package]
 version = "0.6.5"
@@ -86,8 +86,8 @@ undocumented_unsafe_blocks = "deny"
 # let_underscore_must_use (`let _ = tx.send(..)` is the idiom for a receiver
 # that may be gone), str_to_string (churn), panic (its hits are test helpers),
 # print_stderr (the front ends and dev_log write to stderr on purpose), and
-# cognitive_complexity, because er-crap already owns complexity (ADR 0028)
-# and two measures that disagree would give two answers.
+# cognitive_complexity (nothing calibrates a threshold for it, so it would land
+# as an unread warning).
 
 # ── warn tier: budgeted per file in clippy-warning-budget.json ──────────────
 unwrap_used = "warn"
