@@ -611,7 +611,7 @@
   },
   "crates/er-engine/src/agent_runtime.rs": {
     "comment": {
-      "count": 37
+      "count": 22
     }
   },
   "crates/er-engine/src/ai/accepted_findings.rs": {
@@ -651,12 +651,12 @@
   },
   "crates/er-engine/src/ai/diagrams.rs": {
     "comment": {
-      "count": 47
+      "count": 46
     }
   },
   "crates/er-engine/src/ai/experts.rs": {
     "comment": {
-      "count": 20
+      "count": 18
     }
   },
   "crates/er-engine/src/ai/finding_cleanup.rs": {
@@ -701,7 +701,7 @@
   },
   "crates/er-engine/src/ai/professor.rs": {
     "comment": {
-      "count": 6
+      "count": 5
     }
   },
   "crates/er-engine/src/ai/promote.rs": {
@@ -712,11 +712,6 @@
   "crates/er-engine/src/ai/promotions.rs": {
     "comment": {
       "count": 9
-    }
-  },
-  "crates/er-engine/src/ai/prompts.rs": {
-    "comment": {
-      "count": 177
     }
   },
   "crates/er-engine/src/ai/review.rs": {
@@ -736,7 +731,7 @@
   },
   "crates/er-engine/src/ai/review_md.rs": {
     "comment": {
-      "count": 17
+      "count": 16
     }
   },
   "crates/er-engine/src/ai/scoped_overlay.rs": {
@@ -886,7 +881,7 @@
   },
   "crates/er-engine/src/config/risk_rules.rs": {
     "comment": {
-      "count": 65
+      "count": 61
     }
   },
   "crates/er-engine/src/config/risk_settings.rs": {
