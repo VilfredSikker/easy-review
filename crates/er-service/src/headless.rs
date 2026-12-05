@@ -11,11 +11,10 @@ pub mod review_queue;
 pub mod sidecar_summary;
 
 pub use er_core::diff::ProdDiffStats;
-pub use er_engine::github::gh_pr_prod_diff_stats;
 pub use er_engine::ports::Ports;
 pub use er_engine::sidecar_upload::{
-    artifact_specs_for_dir, prepare_review_kit, upload_pr_artifacts, SidecarKind,
-    UploadArtifactsRequest,
+    artifact_specs_for_dir, PreparedReviewKit, SidecarKind, UploadArtifactsRequest,
+    UploadArtifactsResult,
 };
 pub use er_github::{parse_github_pr_url, with_gh_sentence, RepoSlug};
 
@@ -28,6 +27,41 @@ pub fn store_audit() {
         crate::store_registry::FrontEnd::Mcp,
         &crate::store_registry::registry(),
     );
+}
+
+pub fn gh_pr_prod_diff_stats(
+    ports: &Ports,
+    owner: &str,
+    repo: &str,
+    number: u64,
+) -> anyhow::Result<ProdDiffStats> {
+    er_engine::github::gh_pr_prod_diff_stats(&*ports.git, &*ports.github, owner, repo, number)
+}
+
+pub fn prepare_review_kit(
+    ports: &Ports,
+    owner: &str,
+    repo: &str,
+    pr: u64,
+    kinds: &[SidecarKind],
+    ignore_globs: &[String],
+) -> anyhow::Result<PreparedReviewKit> {
+    er_engine::sidecar_upload::prepare_review_kit(
+        &*ports.git,
+        &*ports.github,
+        owner,
+        repo,
+        pr,
+        kinds,
+        ignore_globs,
+    )
+}
+
+pub fn upload_pr_artifacts(
+    ports: &Ports,
+    req: UploadArtifactsRequest,
+) -> anyhow::Result<UploadArtifactsResult> {
+    er_engine::sidecar_upload::upload_pr_artifacts(&*ports.git, &*ports.github, req)
 }
 
 /// A PR's title, or `None` when `gh` cannot give one.
