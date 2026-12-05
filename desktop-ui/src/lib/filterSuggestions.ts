@@ -33,7 +33,6 @@ export function moveHighlight(current: number, count: number, dir: 1 | -1): numb
   return (current + dir + count) % count;
 }
 
-/** Small-caps tag in the dropdown's first column. */
 export function suggestionLabel(s: Pick<FilterSuggestionView, "kind">): string {
   return s.kind === "history" ? "RECENT" : s.kind.toUpperCase();
 }

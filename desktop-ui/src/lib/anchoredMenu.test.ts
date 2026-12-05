@@ -10,8 +10,6 @@ describe("anchoredMenuPosition", () => {
   });
 
   it("stays inside the window when the button is near the left edge", () => {
-    // A narrow panel near the window's left edge: right-aligning would start
-    // the menu off-screen.
     expect(anchoredMenuPosition({ right: 120, bottom: 100 }, 1200).left).toBe(8);
   });
 

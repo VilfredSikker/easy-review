@@ -33,7 +33,6 @@ export interface ChecklistGroup {
   rows: { index: number; item: ChecklistItemView }[];
 }
 
-/** Group rows by category without reordering within a category. */
 export function groupChecklistItems(items: ChecklistItemView[]): ChecklistGroup[] {
   const byCategory = new Map<string, ChecklistGroup>();
   items.forEach((item, index) => {
@@ -54,13 +53,11 @@ export function groupChecklistItems(items: ChecklistItemView[]): ChecklistGroup[
   return [...byCategory.values()].sort((a, b) => rank(a.category) - rank(b.category));
 }
 
-/** "Schema", or the raw category when it is not one of the five. */
 export function checklistCategoryLabel(category: string): string {
   if (!category) return "Other";
   return CATEGORY_LABELS[category] ?? category;
 }
 
-/** "4/7" for the card header, or "0/0" for an empty checklist. */
 export function checklistProgress(items: ChecklistItemView[]): string {
   return `${items.filter((i) => i.checked).length}/${items.length}`;
 }

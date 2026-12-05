@@ -9,7 +9,6 @@ export interface AnnotationDraft {
   showReply: boolean;
   /** Client id of a GitHub reply create, so a retry reconciles. */
   replyClientId: string | null;
-  /** The last reply failure, shown in the reply box. */
   replyError: string | null;
 }
 

@@ -18,7 +18,6 @@ export function hunkBytes(hunks: readonly Hunk[]): number {
   return bytes;
 }
 
-/** Hunks by the hash `diff(tab)` names for them, least recently used first out. */
 export class HunkCache {
   /** Insertion order is use order: a read moves its entry to the end. */
   private readonly entries = new Map<string, { hunks: Hunk[]; bytes: number }>();
@@ -38,7 +37,6 @@ export class HunkCache {
     return this.entries.has(hash);
   }
 
-  /** Keeps `hunks` under `hash`, dropping the least recently used until the total fits. */
   put(hash: string, hunks: Hunk[]): void {
     const held = this.entries.get(hash);
     if (held) {

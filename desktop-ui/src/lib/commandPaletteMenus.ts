@@ -39,20 +39,16 @@ export interface CommandItem {
   description?: string;
   group: PaletteGroup;
   kbd?: string;
-  /** Action to run when the row is activated (leaf items). */
   run: () => void;
   /** Files rows show the basename and keep the full path for matching. */
   file?: { path: string; additions: number; deletions: number };
-  /** Sub-items shown in a second-level list when this item is activated. */
   submenuItems?: CommandItem[];
-  /** Render a custom submenu body instead of a list (currently: reviewer picker). */
   view?: "reviewers";
 }
 
 export interface PaletteRunners {
   /** Close, let the palette paint away, then run an IPC-heavy action. */
   dismissAndRun: (fn: () => unknown) => void;
-  /** Close and run instant local UI. */
   dismissLocal: (fn: () => void) => void;
 }
 
