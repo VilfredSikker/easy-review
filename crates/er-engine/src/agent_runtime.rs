@@ -4,7 +4,7 @@ use crate::ai::{
     ErChecklist, ErGithubComments, ErNotes, ErOrder, ErQuestions, ErReview, ErTour, ExpertReview,
     ProfessorReview, TriageReview, ValidationReview,
 };
-use crate::config::{inject_provider_effort, ErConfig};
+use crate::config::{inject_provider_effort, ErConfig, ProviderFamily};
 use anyhow::{Context, Result};
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
