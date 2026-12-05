@@ -1034,11 +1034,6 @@
       "count": 47
     }
   },
-  "crates/er-service/src/os_launch.rs": {
-    "comment": {
-      "count": 12
-    }
-  },
   "crates/er-engine/src/paths.rs": {
     "comment": {
       "count": 18
@@ -1161,7 +1156,7 @@
   },
   "crates/er-engine/src/storage.rs": {
     "comment": {
-      "count": 103
+      "count": 62
     }
   },
   "crates/er-engine/src/store_registry.rs": {
@@ -1196,12 +1191,7 @@
   },
   "crates/er-engine/src/test_support.rs": {
     "comment": {
-      "count": 49
-    }
-  },
-  "crates/er-service/src/uninstall.rs": {
-    "comment": {
-      "count": 59
+      "count": 43
     }
   },
   "crates/er-engine/src/watch/mod.rs": {
@@ -1659,6 +1649,11 @@
       "count": 14
     }
   },
+  "crates/er-service/src/os_launch.rs": {
+    "comment": {
+      "count": 12
+    }
+  },
   "crates/er-service/src/pending_review.rs": {
     "comment": {
       "count": 11
@@ -1817,6 +1812,11 @@
   "crates/er-service/src/ui_annotations/tests.rs": {
     "comment": {
       "count": 20
+    }
+  },
+  "crates/er-service/src/uninstall.rs": {
+    "comment": {
+      "count": 59
     }
   },
   "crates/er-service/src/workspace.rs": {

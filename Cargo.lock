@@ -1513,6 +1513,7 @@ dependencies = [
 name = "er-store"
 version = "0.6.5"
 dependencies = [
+ "dirs 6.0.0",
  "er-core",
  "schemars 1.2.3",
  "serde",
