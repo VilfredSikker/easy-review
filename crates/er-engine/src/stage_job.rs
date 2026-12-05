@@ -23,7 +23,7 @@ use er_github::GitHub;
 use er_store::ArtifactStore;
 
 use crate::ai::ScopedRunStamp;
-use crate::config::{AiSelection, CliFamily, ErConfig};
+use crate::config::{AiSelection, CliFamily, ErConfig, ProviderFamily};
 use crate::job_staging::JobStaging;
 use crate::jobs::{JobLimits, JobSink, JobSubmission};
 use crate::task_target::BackgroundTaskTarget;

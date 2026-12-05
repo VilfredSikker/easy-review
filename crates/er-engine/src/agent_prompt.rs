@@ -3,6 +3,7 @@
 //! a tab command the same way.
 
 use crate::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
+use crate::config::ProviderFamily;
 use crate::job_commit::commit_error;
 use crate::stage_job::{debug_agent_log_enabled, CLONE_DENY_RULE, DEBUG_LOG_FILE};
 use anyhow::{Context, Result};
