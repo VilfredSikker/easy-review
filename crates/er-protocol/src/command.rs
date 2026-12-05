@@ -193,6 +193,12 @@ pub enum Command {
         ids: Vec<String>,
     },
     RefreshNotifications,
+    RefreshPrStatus {
+        owner: String,
+        repo: String,
+        #[ts(type = "number")]
+        number: u64,
+    },
     TestNativeNotification,
     OpenInboxItem {
         id: String,

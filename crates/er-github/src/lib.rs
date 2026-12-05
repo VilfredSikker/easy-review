@@ -1,6 +1,7 @@
 pub mod actions;
 mod cache;
 mod checkout;
+mod checks;
 pub mod classify;
 mod cli;
 mod comments;
@@ -26,6 +27,7 @@ pub use actions::{
     cached_viewer_can_bypass, gh_pr_in_merge_queue, MergeMethod, PrAction, RepoMergeSettings,
 };
 pub use checkout::*;
+pub use checks::{gh_failed_checks, parse_failed_check_runs, FailedCheck};
 pub use classify::{classify, is_unknown_command, split_pages, GhHeaders, GhOutput};
 pub use cli::{Caches, CliGitHub};
 pub use comments::*;

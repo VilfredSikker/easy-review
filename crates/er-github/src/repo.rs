@@ -110,13 +110,21 @@ fn pr_template_key(owner: &str, repo: &str, git_ref: &str) -> String {
 }
 
 impl CliGitHub {
-    fn fetch_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String> {
+    fn fetch_pr_template(
+        &self,
+        owner: &str,
+        repo: &str,
+        git_ref: &str,
+    ) -> Result<Option<String>, GhError> {
         let slug = format!("{owner}/{repo}");
-        PR_TEMPLATE_PATHS.iter().find_map(|path| {
-            self.file_at_ref(&slug, path, git_ref, PR_TEMPLATE_MAX_BYTES)
-                .ok()
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        })
+        for path in PR_TEMPLATE_PATHS {
+            match self.file_at_ref(&slug, path, git_ref, PR_TEMPLATE_MAX_BYTES) {
+                Ok(bytes) => return Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+                Err(GhError::NotFound { .. } | GhError::TooLarge { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(None)
     }
 
     pub(crate) fn cached_pr_template(
@@ -128,7 +136,7 @@ impl CliGitHub {
         self.cache()
             .pr_template
             .get_or_fetch(pr_template_key(owner, repo, git_ref), || {
-                Ok::<_, GhError>(self.fetch_pr_template(owner, repo, git_ref))
+                self.fetch_pr_template(owner, repo, git_ref)
             })
             .ok()
             .flatten()

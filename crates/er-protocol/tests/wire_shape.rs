@@ -344,6 +344,14 @@ fn the_inbox_commands_are_tagged_by_kind() -> serde_json::Result<()> {
         &Command::PrefetchInboxItem { id: "i-1".into() },
         r#"{"kind":"prefetch_inbox_item","id":"i-1"}"#,
     )?;
+    assert_wire(
+        &Command::RefreshPrStatus {
+            owner: "acme".into(),
+            repo: "widgets".into(),
+            number: 7,
+        },
+        r#"{"kind":"refresh_pr_status","owner":"acme","repo":"widgets","number":7}"#,
+    )?;
     for (command, kind) in [
         (Command::MarkAllInboxRead, "mark_all_inbox_read"),
         (Command::ClearReadInboxItems, "clear_read_inbox_items"),

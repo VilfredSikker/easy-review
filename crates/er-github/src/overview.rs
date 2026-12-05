@@ -600,7 +600,11 @@ pub fn gh_pr_edit_body(repo_root: &str, body: &str) -> Result<()> {
 }
 
 pub fn check_run_is_failing(check: &CheckRun) -> bool {
-    let conclusion = check.conclusion.to_ascii_lowercase();
+    conclusion_is_failing(&check.conclusion)
+}
+
+pub(crate) fn conclusion_is_failing(conclusion: &str) -> bool {
+    let conclusion = conclusion.to_ascii_lowercase();
     matches!(
         conclusion.as_str(),
         "failure"
