@@ -285,10 +285,6 @@ impl GitHub for CliGitHub {
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the review inputs travel together and match the wrapper's signature"
-    )]
     fn submit_review_remote(
         &self,
         owner: &str,

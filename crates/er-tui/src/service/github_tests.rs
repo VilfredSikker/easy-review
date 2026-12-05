@@ -668,12 +668,13 @@ fn a_comment_whose_pr_lookup_fails_keeps_its_text() {
 }
 
 pub(super) fn head_of(dir: &Path) -> String {
-    let out = std::process::Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(dir)
-        .output()
-        .unwrap_or_else(|e| panic!("{e}"));
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
+    let root = dir.to_string_lossy();
+    Ports::cli()
+        .git
+        .rev_parse_verify(&root, "HEAD")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| panic!("no HEAD in {root}"))
 }
 
 fn reviewed_head_of(shell: &Shell) -> String {

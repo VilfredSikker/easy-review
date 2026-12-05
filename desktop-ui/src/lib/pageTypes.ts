@@ -788,7 +788,6 @@ export interface PageView {
    * remote PR views; absent on a local-branch view.
    */
   pr_diff_head_oid?: string | null;
-  /** Head commit the PR diff was built from: the commit a review is pinned to. */
   built_from_head_oid?: string | null;
   /**
    * Local PR tab in the local branch view of a live checkout.
