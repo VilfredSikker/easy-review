@@ -59,7 +59,6 @@ fn labels(shell: &Shell) -> Vec<String> {
         .collect()
 }
 
-/// Opens the review hub from the Git hub and waits for its read.
 fn open(shell: &mut Shell) {
     git_hub_row(shell, REVIEW_ROW);
     assert!(matches!(shell.view().overlay, Some(Overlay::Review)));
@@ -67,7 +66,6 @@ fn open(shell: &mut Shell) {
     assert!(hub(shell).loaded(), "the read never landed");
 }
 
-/// Moves the hub's selection to the row whose label starts with `label`.
 fn to_row(shell: &mut Shell, label: &str) {
     for _ in 0..10 {
         shell.handle_key(key(KeyCode::Up));
@@ -86,9 +84,6 @@ fn submits(github: &FakeGitHub) -> Vec<String> {
     calls(github, "pending_review_submit")
 }
 
-/// The draft's comments are listed from GitHub's read, and the submit
-/// sends the review with its decision, once while it is in flight, never a
-/// bare decision; the hub then closes.
 #[test]
 fn a_draft_review_is_submitted_with_its_decision() {
     let repo = fixture(1);
@@ -124,8 +119,6 @@ fn a_draft_review_is_submitted_with_its_decision() {
     });
 }
 
-/// Request changes goes as itself with the summary typed in the hub, and
-/// the hub draws the decision and the summary input.
 #[test]
 fn request_changes_goes_with_its_summary() {
     let repo = fixture(1);
@@ -160,8 +153,6 @@ fn request_changes_goes_with_its_summary() {
     });
 }
 
-/// A remove asks first, names the comment by its node id, and the hub
-/// lists what GitHub reads back.
 #[test]
 fn a_remove_names_the_comment_by_its_node_id() {
     let repo = fixture(1);
@@ -190,8 +181,6 @@ fn a_remove_names_the_comment_by_its_node_id() {
     });
 }
 
-/// A remove made elsewhere on the same PR, as another tab would make it,
-/// reaches the open hub through `PendingReviewChanged`.
 #[test]
 fn the_hub_reads_again_when_the_review_changes() {
     let repo = fixture(1);
@@ -215,8 +204,6 @@ fn the_hub_reads_again_when_the_review_changes() {
     });
 }
 
-/// Approving your own PR from the hub shows the refusal once, and the hub
-/// stays open with its summary.
 #[test]
 fn a_refused_submit_keeps_the_hub() {
     let repo = fixture(1);
@@ -250,9 +237,6 @@ fn ctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
 }
 
-/// The composer's fourth kind adds the line to the pending review, on the
-/// side the line is on, and posts no single comment; a refused add keeps
-/// the text.
 #[test]
 fn the_review_kind_adds_to_the_pending_review() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -316,8 +300,6 @@ fn the_review_kind_adds_to_the_pending_review() {
     });
 }
 
-/// A review draft goes to the session file as "review" and comes back as
-/// the review kind.
 #[test]
 fn a_review_draft_survives_the_session() {
     let repo = fixture(1);
@@ -341,8 +323,6 @@ fn a_review_draft_survives_the_session() {
     });
 }
 
-/// A submit whose worker died answers as a refusal: the hub stays, says
-/// so, and takes the next submit.
 #[test]
 fn a_lost_submit_answers_as_a_refusal() {
     let repo = fixture(1);

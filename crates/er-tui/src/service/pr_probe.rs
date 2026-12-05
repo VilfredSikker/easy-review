@@ -9,15 +9,12 @@ use std::sync::Arc;
 use er_service::front_end::github::{BranchPrProbe, GitHub};
 use er_service::front_end::TabKey;
 
-/// A probe in flight for one tab.
 pub struct Probe {
     key: TabKey,
     answer: Receiver<BranchPrProbe>,
 }
 
 impl Probe {
-    /// Starts the probe of `repo_root`'s branch. A failed probe answers
-    /// `Unknown`, which marks nothing.
     pub fn spawn(github: Arc<dyn GitHub>, key: TabKey, repo_root: String) -> Self {
         let (tx, answer) = channel();
         std::thread::spawn(move || {
@@ -29,7 +26,6 @@ impl Probe {
         Self { key, answer }
     }
 
-    /// The probe's answer, once it has one.
     pub fn try_landed(&self) -> Option<(TabKey, BranchPrProbe)> {
         let probe = self.answer.try_recv().ok()?;
         Some((self.key, probe))

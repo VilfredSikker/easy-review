@@ -39,26 +39,19 @@ use crate::screen::view::{
 };
 use crate::screen::{Chrome, Screen, SectionData, TabView};
 
-/// What the TUI's loop shows: per tab its view state, and app wide the
-/// input mode, the overlay and the status line.
 #[derive(Default)]
 pub struct TuiView {
     tabs: HashMap<TabKey, TabViewState>,
     pub input_mode: Mode,
     pub overlay: Option<Overlay>,
     pub notification: Option<String>,
-    /// A newer release, once the start's update check finds one.
     pub available_update: Option<String>,
     /// The settings the rule tables come from; a new tab reads them before
     /// its session restores a filter.
     pub settings: Option<Arc<SettingsView>>,
-    /// `--filter`, for the first tab's view state once it is made.
     pub start_filter: Option<(TabKey, String)>,
     pub base_input: String,
-    /// What the start's probe or a pull learned about a tab's PR.
     pr_known: HashMap<TabKey, PrKnown>,
-    /// The review hub, kept while its summary input or remove prompt hides
-    /// its overlay.
     pub review: Option<ReviewHub>,
 }
 
@@ -71,20 +64,16 @@ pub enum PrKnown {
     Unknown,
 }
 
-/// The overlays the TUI holds.
 pub enum Overlay {
     ConfigHub(ConfigHub),
-    /// The AI hub and its provider, model and effort pickers.
     Picker(Picker),
     GitHub(GitHub),
-    /// The review hub, which `TuiView::review` holds.
     Review,
     Open(OpenHub),
     Worktrees(super::open::Worktrees),
     Directory(super::open::Directory),
     FlowProgress(Box<Progress>),
     FlowResults(Box<Results>),
-    /// The filter presets, then the tab's recent filters.
     FilterHistory {
         history: Vec<String>,
         selected: usize,
@@ -101,7 +90,6 @@ pub enum Overlay {
 }
 
 impl Overlay {
-    /// Rebuilds a hub's rows from a newer settings view.
     pub fn sync(&mut self, view: &er_service::SettingsView, ai_label: &str) {
         match self {
             Self::ConfigHub(hub) => hub.sync(view),
@@ -213,7 +201,6 @@ impl Overlay {
     }
 }
 
-/// The input modes the TUI can be in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
@@ -221,19 +208,13 @@ pub enum Mode {
     Search,
     Filter,
     Commit,
-    /// The composer: the active tab's draft takes the keys.
     Comment,
-    /// The review hub's summary input.
     ReviewSummary,
     Confirm(Ask),
-    /// The compare-base input, opened from the Open hub.
     BaseBranch,
-    /// The remote PR URL input, opened from the Open hub; it shares the
-    /// base input's text.
     RemoteUrl,
 }
 
-/// What a y/n prompt asks before its write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     Push,
@@ -241,15 +222,8 @@ pub enum Ask {
     ApprovePr,
     DeleteComment,
     RemoveReviewComment,
-    /// `z`, with the count of drafts.
-    CleanupQuestions {
-        count: usize,
-    },
-    /// `Z`, with the count of reviewed files.
-    CleanupReviews {
-        count: usize,
-    },
-    /// Whether to clear a run's last output before running it again.
+    CleanupQuestions { count: usize },
+    CleanupReviews { count: usize },
     Rerun(super::ai_runs::Rerun),
 }
 
@@ -275,7 +249,6 @@ impl TuiView {
         state
     }
 
-    /// The view state of `key`'s tab, once it has drawn.
     pub fn tab_mut_if_open(&mut self, key: TabKey) -> Option<&mut TabViewState> {
         self.tabs.get_mut(&key)
     }
@@ -284,13 +257,11 @@ impl TuiView {
         self.tabs.get(&key)
     }
 
-    /// Drops a closed tab's view state.
     pub fn forget(&mut self, key: TabKey) {
         self.tabs.remove(&key);
         self.pr_known.remove(&key);
     }
 
-    /// What is known of `content`'s PR: a tab opened on one has it.
     pub fn pr_known(&self, key: TabKey, content: &TabContent) -> PrKnown {
         if content.tab.pr_number.is_some() {
             return PrKnown::Present;
@@ -303,7 +274,6 @@ impl TuiView {
     }
 }
 
-/// One tab's view state: what is selected, scrolled, shown and typed.
 pub struct TabViewState {
     pub selected_file: usize,
     pub current_hunk: usize,
@@ -319,46 +289,29 @@ pub struct TabViewState {
     pub panel: Option<PanelContent>,
     pub panel_focus: bool,
     pub panel_scroll: u16,
-    /// The layer toggles and the Gate.
     pub layers: InlineLayers,
     pub filter_expr: String,
-    /// `filter_expr`, parsed.
     pub filter: Vec<FilterRule>,
-    /// Recent filters, newest first.
     pub filter_history: Vec<String>,
-    /// The repo's rule tables, and the settings and diff revisions they were
-    /// read at.
     tables: (Option<(u64, u64)>, FileKindRepoConfig, RiskRules),
     pub search_query: String,
     pub show_unreviewed_only: bool,
     pub sort_by_mtime: bool,
     pub file_tree_width: u16,
     pub panel_width: u16,
-    /// The split diff's side the cursor is on.
     pub split_focus: SplitSide,
     pub draft: Draft,
-    /// The question, note or comment J and K last landed on.
     pub focused_comment_id: Option<String>,
-    /// The finding Ctrl+j/k or the File panel's j/k last landed on.
     pub focused_finding_id: Option<String>,
-    /// The AI Summary panel's column and the row under its cursor.
     pub review_focus: ReviewFocus,
     pub review_cursor: usize,
-    /// The AI revision the finding focus and the review cursor last checked.
     pub findings_followed: Option<u64>,
-    /// The stub a Ctrl+j/k landed on: once it parses, the cursor goes to the
-    /// finding's line.
     pub place_on_parse: Option<usize>,
     /// The AI revision the Gate last followed; a new one sets it again
     /// unless it was set by hand.
     pub gate_followed: Option<u64>,
-    /// The notice of the draft's write in flight; the composer takes no
-    /// edit until its reply lands.
     pub sent: Option<String>,
-    /// The comment the delete prompt asks about.
     pub deleting_comment: Option<String>,
-    /// A J or K landed on a stub: once it parses, the diff scrolls to the
-    /// hint's hunk.
     pub scroll_on_parse: bool,
     pub filter_input: String,
     pub commit_input: String,
@@ -366,9 +319,7 @@ pub struct TabViewState {
     /// Context-line counts sent and not yet shown, so a second `+` steps
     /// from the first.
     pub context_sent: HashMap<String, usize>,
-    /// Where the selection stood when a mode switch or base change went out.
     pub follow: Option<Follow>,
-    /// The same for a refresh, kept apart so one leaves a switch's alone.
     pub refresh_follow: Option<Follow>,
     pub restore: Option<Restore>,
     pub base_sent: Option<String>,
@@ -426,19 +377,16 @@ impl Default for TabViewState {
     }
 }
 
-/// The comment being written, and where it lands.
 pub struct Draft {
     pub textarea: TextArea<'static>,
     pub file: String,
     pub hunk: usize,
     pub line: Option<usize>,
     pub kind: CommentType,
-    /// A GitHub comment that joins the viewer's pending review (D3).
     pub review: bool,
     pub reply_to: Option<String>,
     pub finding_ref: Option<String>,
     pub edit_id: Option<String>,
-    /// The review side, `LEFT` or `RIGHT`.
     pub side: Option<String>,
     pub line_end: Option<usize>,
     /// The id a retried GitHub post carries, so it finds the comment it
@@ -467,7 +415,6 @@ impl Default for Draft {
 }
 
 impl Draft {
-    /// Whether Ctrl+T may change the kind: a new draft on a file.
     pub const fn can_toggle_kind(&self) -> bool {
         self.reply_to.is_none()
             && self.edit_id.is_none()
@@ -476,21 +423,17 @@ impl Draft {
     }
 }
 
-/// Where a jump to the next unreviewed file lands.
 pub enum Jump {
     NoFiles,
     AllReviewed,
     To(usize),
 }
 
-/// A file the diff lists by header only, whose hunks a parse fills.
 pub fn is_stub(file: &DiffFile) -> bool {
     file.hunks.is_empty() && !file.compacted && file.raw_hunk_count > 0
 }
 
 impl TabViewState {
-    /// Reads the repo's rule tables again when the settings or the diff
-    /// moved since they were read.
     fn sync_rules(&mut self, content: &TabContent, settings: Option<&SettingsView>) {
         let Some(settings) = settings else { return };
         let at = Some((settings.revision, content.diff.revision));
@@ -512,8 +455,6 @@ impl TabViewState {
         }
     }
 
-    /// The files the tree lists, with their index in the diff: the filter,
-    /// then the search, then unreviewed-only, in the service's order.
     pub fn visible<'f>(&self, content: &'f TabContent) -> Vec<(usize, &'f DiffFile)> {
         let search = self.search_query.to_lowercase();
         let view = self.list_view(content, &search);
@@ -527,9 +468,6 @@ impl TabViewState {
         filtered_reviewed_count(files, &self.list_view(content, ""))
     }
 
-    /// Applies a filter expression, keeps it at the top of the history (20
-    /// at most), and snaps; an empty one clears the filter. Answers the file
-    /// the snap selected.
     pub fn apply_filter(&mut self, content: &TabContent, expr: &str, shown: bool) -> Option<usize> {
         let expr = expr.trim();
         if expr.is_empty() {
@@ -553,7 +491,6 @@ impl TabViewState {
         self.visible(content).iter().map(|(idx, _)| *idx).collect()
     }
 
-    /// The selected file's place among the visible files, or the first.
     pub fn visible_position(&self, content: &TabContent) -> usize {
         let visible = self.visible_indices(content);
         visible
@@ -562,10 +499,6 @@ impl TabViewState {
             .unwrap_or(0)
     }
 
-    /// Selects the first visible file when the list hides the selected one:
-    /// a hidden watched file moves to the first
-    /// watched file shown, else to the first diff file. Answers the diff file
-    /// it selected.
     pub fn snap(&mut self, content: &TabContent, watched_shown: bool) -> Option<usize> {
         if let Some(at) = self.watched.selected {
             let watched = self.watched.visible(watched_shown, &self.search_query);
@@ -591,8 +524,6 @@ impl TabViewState {
         Some(first)
     }
 
-    /// Selects the visible file at `position`, or the last, once a mark hides
-    /// the selected file under unreviewed-only.
     pub fn advance_to(&mut self, content: &TabContent, position: usize) -> Option<usize> {
         let visible = self.visible_indices(content);
         let last = visible.len().checked_sub(1)?;
@@ -609,9 +540,6 @@ impl TabViewState {
         self.h_scroll = 0;
     }
 
-    /// Moves to the next or previous visible file, on through the watched
-    /// files when they show. Answers the diff file it selected, which may
-    /// still be a stub to parse.
     pub fn move_file(
         &mut self,
         content: &TabContent,
@@ -733,8 +661,6 @@ impl TabViewState {
         }
     }
 
-    /// Shift+arrow: anchors a selection at the cursor line, then moves the
-    /// cursor within the hunk.
     pub fn extend_selection(&mut self, file: Option<&DiffFile>, down: bool) {
         let path = file.map_or("", |file| file.path.as_str());
         if self
@@ -771,7 +697,6 @@ impl TabViewState {
         content.diff.files.get(at).map(|file| &**file)
     }
 
-    /// The selected line range in `file`'s current hunk, from shift+arrow.
     pub fn selected_range(
         &self,
         file: Option<&DiffFile>,
@@ -798,7 +723,6 @@ impl TabViewState {
         }
     }
 
-    /// Scrolls the diff by `rows` and puts the cursor on the line at the top.
     pub fn scroll(&mut self, file: Option<&DiffFile>, rows: i32) {
         self.diff_scroll = if rows < 0 {
             self.diff_scroll
@@ -828,8 +752,6 @@ impl TabViewState {
     }
 }
 
-/// What a frame reads beside the view state: the open tabs' names, the
-/// active tab's content, and the settings view's config, banner and label.
 pub struct Frame<'a> {
     pub tab_names: Vec<String>,
     pub active_tab: usize,
@@ -837,16 +759,11 @@ pub struct Frame<'a> {
     pub config: &'a ErConfig,
     pub config_load_error: Option<&'a str>,
     pub ai_selection_label: String,
-    /// Reviewed and total files, from the reviewed builder.
     pub reviewed_count: (usize, usize),
     pub watching: bool,
-    /// The tab's bucket log and its running commands, from the task host.
     pub jobs: &'a super::agent_log::Jobs,
 }
 
-/// The frame's read model, from the active tab's published content and its
-/// view state. Draws the section data, the threads, the findings, the AI
-/// Summary panel and the reviewed count.
 pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) -> Screen<'a> {
     let content = frame.content;
     let tab = &content.tab;
@@ -999,9 +916,6 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
     }
 }
 
-/// The tab's name: a branch view by its branch, a
-/// remote PR by its repo and number, else the checked-out branch, else the
-/// folder.
 pub fn tab_name(content: &TabContent) -> String {
     let tab = &content.tab;
     if let Some(branch) = &tab.local_branch_view {

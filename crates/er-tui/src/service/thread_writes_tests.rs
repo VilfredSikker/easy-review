@@ -52,8 +52,6 @@ fn rows(dir: &str) -> Vec<serde_json::Value> {
     rows
 }
 
-/// A question, a reply under it and the thread's delete, typed on both
-/// paths, store the same rows and draw the same frames.
 #[test]
 fn reply_and_delete_write_and_draw_like_the_app() {
     let _golden = super::parity::guard();
@@ -99,8 +97,6 @@ fn reply_and_delete_write_and_draw_like_the_app() {
     });
 }
 
-/// A second Enter while a reply is in flight sends nothing, so one reply
-/// lands: the service does not deduplicate on the painted id.
 #[test]
 fn a_reply_in_flight_is_sent_once() {
     let repo = fixture(2);
@@ -133,8 +129,6 @@ fn a_reply_in_flight_is_sent_once() {
     });
 }
 
-/// A reply whose worker dies answers as a refusal: the composer keeps its
-/// text, says so, and the next Enter writes the reply.
 #[test]
 fn a_reply_that_never_answers_frees_the_composer() {
     let repo = fixture(2);
@@ -171,8 +165,6 @@ fn a_reply_that_never_answers_frees_the_composer() {
     });
 }
 
-/// A delete whose worker dies answers as a refusal, so the status line
-/// says the write was lost.
 #[test]
 fn a_delete_that_never_answers_says_so() {
     let repo = fixture(1);
@@ -193,8 +185,6 @@ fn a_delete_that_never_answers_says_so() {
     });
 }
 
-/// `e` on your own question opens it prefilled; Enter changes its text in
-/// place, under the same id and on the same anchor (ruling 5 on #653).
 #[test]
 fn an_edit_changes_the_text_and_keeps_the_row_and_its_anchor() {
     let repo = fixture(2);
@@ -237,8 +227,6 @@ fn an_edit_changes_the_text_and_keeps_the_row_and_its_anchor() {
     });
 }
 
-/// A paused edit does not take over the next `q`: the question is a new
-/// row, and the edited one keeps its text.
 #[test]
 fn a_paused_edit_leaves_the_next_question_new() {
     let repo = fixture(2);
@@ -269,8 +257,6 @@ fn a_paused_edit_leaves_the_next_question_new() {
     });
 }
 
-/// A whitespace-only body goes to the service, which refuses it: the
-/// composer stays open with the text, and nothing is written (ruling 5).
 #[test]
 fn a_whitespace_body_is_refused_and_kept() {
     let repo = fixture(1);
@@ -295,7 +281,6 @@ fn a_whitespace_body_is_refused_and_kept() {
     });
 }
 
-/// Moves the open AI hub to `label`.
 pub(super) fn hub_to(shell: &mut Shell, label: &str) {
     let selected = |shell: &Shell| match &shell.view().overlay {
         Some(Overlay::Picker(picker)) => picker.rows[picker.selected].label.clone(),
@@ -310,8 +295,6 @@ pub(super) fn hub_to(shell: &mut Shell, label: &str) {
     assert_eq!(selected(shell), label);
 }
 
-/// Each layer row of the AI hub, chosen on both paths, draws the same
-/// frame and says the same thing, the Gate's row included.
 #[test]
 fn the_hub_layer_rows_act_like_the_app() {
     let _golden = super::parity::guard();
