@@ -1,6 +1,7 @@
 use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::sidebar::{
-    CheckSummary, GhCommentSummary, GhReviewSummary, GhReviewerSummary, GithubStatusRecord,
+    CheckSummary, FailedCheckSummary, GhCommentSummary, GhReviewSummary, GhReviewerSummary,
+    GithubStatusRecord,
 };
 
 /// Fetch all GitHub status data for a PR. Runs 2 gh calls in parallel: one
@@ -71,6 +72,7 @@ pub(crate) fn fetch_github_status(
         })
         .collect();
 
+    let failed_checks = failed_check_details(owner, repo, &overview.head_ref_oid, &checks);
     let check_summaries: Vec<CheckSummary> = checks.into_iter().map(CheckSummary::from).collect();
     let reviewers = github_reviewers(&overview, &reviews);
     let body_gaps = er_core::pr_template::missing_template_headings(
@@ -95,6 +97,7 @@ pub(crate) fn fetch_github_status(
         title: overview.title,
         body: overview.body,
         body_gaps,
+        failed_checks,
         author: overview.author,
         head_ref: overview.head_ref_name,
         base_ref: overview.base_ref_name,
@@ -122,6 +125,22 @@ pub(crate) fn fetch_github_status(
         reviewers,
         fetch_ticket: 0,
     })
+}
+
+fn failed_check_details(
+    owner: &str,
+    repo: &str,
+    head_oid: &str,
+    checks: &[er_github::CheckRun],
+) -> Vec<FailedCheckSummary> {
+    if head_oid.is_empty() || !checks.iter().any(er_github::check_run_is_failing) {
+        return Vec::new();
+    }
+    er_github::gh_failed_checks(owner, repo, head_oid)
+        .unwrap_or_default()
+        .into_iter()
+        .map(FailedCheckSummary::from)
+        .collect()
 }
 
 /// Delete/Restore branch only make sense once a same-repo PR is merged or
