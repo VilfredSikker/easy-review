@@ -1,10 +1,10 @@
 use anyhow::{Context, Result};
 
+use crate::overview::conclusion_is_failing;
 use crate::{default_handle, CliGitHub, GhError};
 
 const CHECK_RUNS_MAX_BYTES: usize = 2 * 1024 * 1024;
 const SUMMARY_MAX_CHARS: usize = 240;
-const FAILING_CONCLUSIONS: [&str; 4] = ["failure", "timed_out", "cancelled", "action_required"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedCheck {
@@ -21,7 +21,7 @@ pub fn parse_failed_check_runs(json: &str) -> Result<Vec<FailedCheck>> {
         .filter(|run| {
             run["conclusion"]
                 .as_str()
-                .is_some_and(|conclusion| FAILING_CONCLUSIONS.contains(&conclusion))
+                .is_some_and(conclusion_is_failing)
         })
         .map(|run| FailedCheck {
             name: run["name"].as_str().unwrap_or_default().to_string(),
