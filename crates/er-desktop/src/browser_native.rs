@@ -266,7 +266,9 @@ static INBOX: std::sync::Mutex<Inbox> = std::sync::Mutex::new(Inbox {
 });
 
 fn inbox() -> std::sync::MutexGuard<'static, Inbox> {
-    INBOX.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    INBOX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn on_runtime_message(
@@ -286,8 +288,9 @@ fn on_runtime_message(
         );
     }
     let body = match body_json {
-        Some(text) => serde_json::from_str(text)
-            .unwrap_or_else(|_| serde_json::Value::String(text.into())),
+        Some(text) => {
+            serde_json::from_str(text).unwrap_or_else(|_| serde_json::Value::String(text.into()))
+        }
         None => serde_json::Value::Null,
     };
     let mut inbox = inbox();
@@ -476,7 +479,11 @@ mod mac {
         // SAFETY: the method matches the protocol's selector and argument types.
         unsafe impl WKScriptMessageHandler for RuntimeHandler {
             #[unsafe(method(userContentController:didReceiveScriptMessage:))]
-            fn did_receive(&self, _controller: &WKUserContentController, message: &WKScriptMessage) {
+            fn did_receive(
+                &self,
+                _controller: &WKUserContentController,
+                message: &WKScriptMessage,
+            ) {
                 receive(&self.ivars().label, message);
             }
         }
@@ -505,7 +512,8 @@ mod mac {
 
     fn receive(label: &str, message: &WKScriptMessage) {
         // SAFETY: WebKit passes a live message to this main-thread delegate call; these getters only read it.
-        let (body, frame, world) = unsafe { (message.body(), message.frameInfo(), message.world()) };
+        let (body, frame, world) =
+            unsafe { (message.body(), message.frameInfo(), message.world()) };
         // SAFETY: frame is retained above and read on the main thread.
         let (is_main_frame, request) = unsafe { (frame.isMainFrame(), frame.request()) };
         let frame_url = request
@@ -514,7 +522,10 @@ mod mac {
             .map(|url| url.to_string());
         // SAFETY: world is retained above and read on the main thread.
         let world_name = unsafe { world.name() }.map(|name| name.to_string());
-        let body_json = body.downcast::<NSString>().ok().map(|text| text.to_string());
+        let body_json = body
+            .downcast::<NSString>()
+            .ok()
+            .map(|text| text.to_string());
         super::on_runtime_message(
             label,
             body_json.as_deref(),
@@ -537,9 +548,9 @@ mod mac {
 
     fn installed(controller: &WKUserContentController) -> bool {
         RUNTIMES.with_borrow(|runtimes| {
-            runtimes
-                .iter()
-                .any(|runtime| std::ptr::eq(&*runtime.controller, controller))
+            runtimes.iter().any(|runtime| {
+                Retained::as_ptr(&runtime.controller) == std::ptr::from_ref(controller)
+            })
         })
     }
 
@@ -588,7 +599,10 @@ mod mac {
         Ok(true)
     }
 
-    pub(super) fn post(platform: tauri::webview::PlatformWebview, call: &str) -> Result<(), String> {
+    pub(super) fn post(
+        platform: tauri::webview::PlatformWebview,
+        call: &str,
+    ) -> Result<(), String> {
         let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
         let view = webview(&platform)?;
         if !installed(&controller_of(view)) {
