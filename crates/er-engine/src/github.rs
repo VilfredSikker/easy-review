@@ -20,14 +20,14 @@ pub fn canonical_owner_repo_slug(git: &dyn er_git::Git, repo_root: &str) -> Opti
 }
 
 pub fn gh_pr_prod_diff_stats(
-    ports: &crate::ports::Ports,
+    git: &dyn er_git::Git,
+    github: &dyn er_github::GitHub,
     owner: &str,
     repo: &str,
     number: u64,
 ) -> anyhow::Result<crate::git::ProdDiffStats> {
-    let raw = ports
-        .github
-        .pr_diff_remote(&*ports.git, owner, repo, number)
+    let raw = github
+        .pr_diff_remote(git, owner, repo, number)
         .map_err(|error| with_gh_sentence("Failed to get PR diff", error))?;
     Ok(crate::git::ProdDiffStats::from_raw_diff(&raw))
 }

@@ -12,13 +12,14 @@
 //! authors the diagram JSON; [`upload_diagram`] validates and stores it.
 
 use anyhow::{bail, Context, Result};
+use er_core::diagram::ErDiagram;
 use er_core::hash::compute_diff_hash;
 use er_engine::ai::diagrams::{
     diagram_output_file, diagram_sidecar_path, is_safe_diagram_id, is_valid_diagram_kind,
     persist_diagram_json, DIAGRAM_KIND_CUSTOM,
 };
 use er_engine::ai::prompts::build_diagram_prompt_mcp;
-use er_engine::ai::{load_diagrams, prepared_diff::diff_tmp_hash, ErDiagram};
+use er_engine::ai::{load_diagrams, prepared_diff::diff_tmp_hash};
 use er_engine::github::owner_repo_storage_slug;
 use er_engine::ports::Ports;
 use er_engine::sidecar_upload::prepare_pr_diff_tmp;
@@ -60,7 +61,15 @@ pub fn prepare_diagram_kit(
         bail!("kind=custom requires a non-empty prompt");
     }
 
-    let (er_dir, diff_tmp_path) = prepare_pr_diff_tmp(ports, owner, repo, pr, ignore_globs, None)?;
+    let (er_dir, diff_tmp_path) = prepare_pr_diff_tmp(
+        &*ports.git,
+        &*ports.github,
+        owner,
+        repo,
+        pr,
+        ignore_globs,
+        None,
+    )?;
     let diff = er_engine::ai::prepared_diff::read_diff_tmp(&er_dir)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let diff_hash = compute_diff_hash(&diff);
@@ -149,12 +158,12 @@ pub fn upload_diagram(
     validate_output_id(kind, id)?;
 
     let er_dir = if refresh_diff {
-        prepare_pr_diff_tmp(ports, owner, repo, pr, &[], None)?.0
+        prepare_pr_diff_tmp(&*ports.git, &*ports.github, owner, repo, pr, &[], None)?.0
     } else {
         let er_dir = resolve_er_dir(owner, repo, pr);
         let diff_path = Path::new(&er_dir).join("diff-tmp");
         if !diff_path.exists() {
-            prepare_pr_diff_tmp(ports, owner, repo, pr, &[], None)?.0
+            prepare_pr_diff_tmp(&*ports.git, &*ports.github, owner, repo, pr, &[], None)?.0
         } else {
             er_dir
         }

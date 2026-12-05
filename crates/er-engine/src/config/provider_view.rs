@@ -4,7 +4,7 @@
 //! same rows from the same code.
 
 use super::settings::{settings_fields_grouped, SettingsFieldsGrouped};
-use super::{AiHubConfig, ErConfig, ReviewModelGroups, KNOWN_FAMILY_IDS};
+use super::{AiHubConfig, ErConfig, ProviderFamily, ReviewModelGroups, KNOWN_FAMILY_IDS};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AiProviderInfo {

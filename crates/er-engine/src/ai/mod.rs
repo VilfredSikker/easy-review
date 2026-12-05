@@ -17,7 +17,7 @@ pub mod professor;
 pub mod projection;
 pub mod promote;
 pub mod promotions;
-pub mod prompts;
+pub use er_agent::prompts;
 mod relocate;
 mod review;
 pub mod review_cleanup;
