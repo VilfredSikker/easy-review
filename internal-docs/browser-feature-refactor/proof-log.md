@@ -28,7 +28,7 @@ bun tests/fixtures/browser/serve.ts
 ./scripts/tauri-dev.sh
 ```
 
-Open a review of a repository with at least three changed files. With the browser hidden, click the "Diff" tab in the view bar (it shows the label, the file count and the key hint 3; its tooltip reads "Diff (3)"), so the "Changed files" tree shows. Make sure the left panel is open: if it is closed, click the icon whose tooltip reads "Toggle left panel [[" at the left end of the tab strip. Make sure the "Changed files" tree is expanded, not a narrow rail. The area under the hidden title bar is part of the window, so points below are measured from the window's top-left corner.
+Open a review of a repository with at least three changed files. With the browser hidden, click the "Diff" tab in the view bar (it shows the label, the file count and the key hint 3; its tooltip reads "Diff (3)"), so the "Changed files" tree shows. Make sure the left panel is open: if it is closed, click the icon whose tooltip reads "Toggle left panel [[" at the left end of the tab strip. Make sure the "Changed files" tree is expanded, not a narrow rail: if it is a rail, click its chevron button whose tooltip reads "Show file tree". The area under the hidden title bar is part of the window, so points below are measured from the window's top-left corner.
 
 Open the main shell's devtools console (right-click the shell, then Inspect Element) and paste:
 
@@ -227,7 +227,7 @@ bun tests/fixtures/browser/serve.ts
 ./scripts/tauri-dev.sh
 ```
 
-1. In the app, open a review and stay on the first review tab (index 0). The browser starts hidden. Click an empty part of the tab strip, away from the traffic lights (the window has no title bar, and the first click on an unfocused window only focuses it). Then click the split-pane icon in the view bar whose tooltip reads "Browser split (⌘B)", or press Cmd+B once. The browser opens beside the diff. A second Cmd+B goes to fullscreen and a third back to hidden. Clicking the icon while the browser is split hides it.
+1. Start from a fresh launch: if the app is still running from an earlier section, quit it with Cmd+Q and start it again as above, so the `const` names below are not already declared. In the app, open a review and stay on the first review tab (index 0). The browser starts hidden. Click an empty part of the tab strip, away from the traffic lights (the window has no title bar, and the first click on an unfocused window only focuses it). Then click the split-pane icon in the view bar whose tooltip reads "Browser split (⌘B)", or press Cmd+B once. The browser opens beside the diff. A second Cmd+B goes to fullscreen and a third back to hidden. Clicking the icon while the browser is split hides it.
 2. Click the browser address bar, type `http://localhost:5173/hostile.html`, press Enter. The page loads in the child.
 3. Open the main shell's devtools console (right-click the shell, then Inspect Element) and paste:
 
@@ -319,7 +319,7 @@ bun tests/fixtures/browser/serve.ts
 ./scripts/tauri-dev.sh
 ```
 
-Run T05 in a fresh app launch: the console lines below reuse names from T03 and T04. This is a fresh launch: if the app is still running from an earlier section, quit it with Cmd+Q and start it again as above, so the `const` names below are not already declared. Open the main shell's devtools console (right-click the shell, Inspect Element) and paste:
+Run T05 in a fresh app launch, since the console lines below reuse names from T03 and T04: if the app is still running from an earlier section, quit it with Cmd+Q and start it again as above, so the `const` names below are not already declared. Open the main shell's devtools console (right-click the shell, Inspect Element) and paste:
 
 ```javascript
 const invoke = (cmd, args) => __TAURI_INTERNALS__.invoke(cmd, args);
