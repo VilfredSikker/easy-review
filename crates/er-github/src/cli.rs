@@ -23,6 +23,7 @@ pub struct Caches {
     pub bypass: TtlCache<String, bool>,
     pub branch_exists: TtlCache<String, bool>,
     pub repo_settings: TtlCache<String, crate::actions::RepoMergeSettings>,
+    pub pr_template: TtlCache<String, Option<String>>,
 }
 
 impl Caches {
@@ -34,6 +35,7 @@ impl Caches {
             bypass: TtlCache::new(Duration::from_mins(15), None),
             branch_exists: TtlCache::new(Duration::from_mins(5), None),
             repo_settings: TtlCache::new(Duration::from_mins(15), None),
+            pr_template: TtlCache::new(Duration::from_mins(15), None),
         }
     }
 }
