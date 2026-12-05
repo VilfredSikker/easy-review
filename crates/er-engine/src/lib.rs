@@ -37,7 +37,7 @@ pub mod job_staging;
 pub use er_agent::jobs;
 mod legacy_projects;
 pub mod model_discovery;
-pub mod navigation;
+pub use er_core::navigation;
 pub mod paths;
 pub mod ports;
 pub mod pr_open_cache;
@@ -59,7 +59,7 @@ pub mod tab_identity;
 pub mod tab_key;
 pub use tab_key::TabKey;
 pub mod tabs_record;
-pub mod task_target;
+pub use er_core::task_target;
 pub use er_core::visible_files;
 #[cfg(feature = "watch")]
 pub mod watch;

@@ -80,7 +80,6 @@ crates/er-engine/src/job_staging.rs
 crates/er-engine/src/legacy_projects.rs
 crates/er-engine/src/lib.rs
 crates/er-engine/src/model_discovery.rs
-crates/er-engine/src/navigation.rs
 crates/er-engine/src/paths.rs
 crates/er-engine/src/ports.rs
 crates/er-engine/src/pr_open_cache.rs
@@ -110,7 +109,6 @@ crates/er-engine/src/sync.rs
 crates/er-engine/src/tab_identity.rs
 crates/er-engine/src/tab_key.rs
 crates/er-engine/src/tabs_record.rs
-crates/er-engine/src/task_target.rs
 crates/er-engine/src/test_support.rs
 crates/er-engine/src/watch/mod.rs
 crates/er-engine/src/workflow_recovery.rs
