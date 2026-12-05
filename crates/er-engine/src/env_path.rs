@@ -15,8 +15,6 @@ pub fn init_cli_path() {
     }
 }
 
-/// `PATH` with the missing CLI install locations prepended, or `None` when it
-/// already names every one that exists.
 fn augmented_path(current: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
     let current = Path::new(current);
     let mut prefix: Vec<PathBuf> = Vec::new();
@@ -64,14 +62,11 @@ fn path_is_on_path(path_env: &Path, candidate: &Path) -> bool {
     std::env::split_paths(path_env).any(|entry| entry == candidate)
 }
 
-/// Whether `command` names an executable file, using the process PATH.
 pub fn command_on_path(command: &str) -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
     command_on_path_in(command, &path)
 }
 
-/// Pure PATH lookup used by tests and callers that already captured an
-/// environment snapshot.
 pub fn command_on_path_in(command: &str, path_env: &std::ffi::OsStr) -> bool {
     command_on_path_for_platform(command, path_env, cfg!(windows))
 }

@@ -4,9 +4,6 @@
 
 use crate::git::Git;
 
-/// The working tree where `branch` is checked out: `repo_root` when its
-/// HEAD is on `branch`, else a linked worktree on it. None when it is
-/// checked out nowhere.
 pub fn resolve_head_checkout(git: &dyn Git, repo_root: &str, branch: &str) -> Option<String> {
     if branch.is_empty() {
         return None;
@@ -22,8 +19,6 @@ pub fn resolve_head_checkout(git: &dyn Git, repo_root: &str, branch: &str) -> Op
     Some(wt.path)
 }
 
-/// The branch a tab's checkout follows: its branch view, else the branch its
-/// checkout is on. None for a remote tab, which has no checkout.
 pub fn watched_branch(
     is_remote: bool,
     branch_view: Option<&str>,
