@@ -171,6 +171,24 @@ fn a_decision_is_posted_at_the_reviewed_commit() {
 }
 
 #[test]
+fn a_decision_posts_the_trimmed_reviewed_commit() {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_submit_review_remote(Ok(())),
+    );
+    let reply =
+        actor(&github).send_and_wait_with(decision_at(ReviewEvent::Comment, " abc123\n"), WAIT);
+    assert_eq!(reply, Ok(Reply::ReviewSubmitted { pr: acme_7() }));
+    let call = github
+        .calls()
+        .into_iter()
+        .find(|call| call.starts_with("submit_review_remote("))
+        .unwrap_or_default();
+    assert!(call.contains("commit_id=\"abc123\""), "{call}");
+}
+
+#[test]
 fn a_decision_is_refused_once_the_pr_head_moved() {
     for event in [
         ReviewEvent::Approve,

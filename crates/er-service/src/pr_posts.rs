@@ -110,6 +110,7 @@ pub(crate) fn submit_decision(
     summary: &str,
     expected_head: &str,
 ) -> Result<Fetched, WorkspaceError> {
+    let expected_head = expected_head.trim();
     let pr = pr_target(deps, &context)?;
     if event == ReviewEvent::Approve {
         refuse_own_pr(deps, &context, &pr)?;

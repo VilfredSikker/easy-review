@@ -12,7 +12,7 @@ use crate::protocol::{PrRef, ReviewEvent, ReviewLineTarget, TabContext};
 pub const OWN_PR_APPROVAL_REFUSED: &str = "GitHub does not allow approving your own pull request.";
 
 pub const NO_REVIEWED_HEAD: &str =
-    "The reviewed commit is unknown, so the review cannot be pinned to it. Reload the pull request.";
+    "The reviewed commit is unknown, so the review cannot be pinned to it. Open the pull request in a PR tab and try again.";
 
 fn read_back(
     deps: &WorkspaceDeps,
@@ -98,6 +98,7 @@ pub(crate) fn submit(
     summary: &str,
     expected_head: &str,
 ) -> Result<Fetched, WorkspaceError> {
+    let expected_head = expected_head.trim();
     let pr = pr_target(deps, &context)?;
     if event == ReviewEvent::Approve {
         refuse_own_pr(deps, &context, &pr)?;

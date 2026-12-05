@@ -1270,7 +1270,7 @@ impl Shell {
             TuiAction::Write(Write::ApprovePr) => {
                 self.view.input_mode = Mode::Normal;
                 if !self.writing(key, After::Approved) {
-                    let head = self.reviewed_head(content);
+                    let head = Self::reviewed_head(content);
                     let command = github::approve(content, head);
                     self.post(key, workspace, command, After::Approved);
                 }
@@ -2471,21 +2471,13 @@ impl Shell {
         let Some(content) = self.host.content(&workspace, key) else {
             return;
         };
-        let head = self.reviewed_head(&content);
+        let head = Self::reviewed_head(&content);
         let command = command(hub, &content, head);
         self.post(key, &workspace, command, after);
     }
 
-    fn reviewed_head(&self, content: &TabContent) -> String {
-        if let Some(head) = content.pr.head_oid.clone().filter(|head| !head.is_empty()) {
-            return head;
-        }
-        let rev = content.tab.local_branch_view.as_deref().unwrap_or("HEAD");
-        let git = &self.host.ports().git;
-        git.rev_parse_verify(&content.tab.repo_root, rev)
-            .ok()
-            .flatten()
-            .unwrap_or_default()
+    fn reviewed_head(content: &TabContent) -> String {
+        content.pr.head_oid.clone().unwrap_or_default()
     }
 
     fn review_changed(&mut self, context: &er_service::TabContext) {

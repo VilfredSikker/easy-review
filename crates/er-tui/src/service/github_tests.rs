@@ -677,7 +677,7 @@ pub(super) fn head_of(dir: &Path) -> String {
         .unwrap_or_else(|| panic!("no HEAD in {root}"))
 }
 
-fn reviewed_head_of(shell: &Shell) -> String {
+pub(super) fn reviewed_head_of(shell: &Shell) -> String {
     shell
         .active_content()
         .and_then(|content| content.pr.head_oid.clone())
