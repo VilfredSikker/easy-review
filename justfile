@@ -244,12 +244,14 @@ comment-gate-accept:
 
 # er-engine is drained and gains no new file: fail on a .rs file under
 # crates/er-engine/src that er-engine-files.txt does not list, or a listed one
-# that is gone (ADR 0098).
+# that is gone, and fail when er-service production code references er_engine
+# more than er-service-engine-imports.json allows (ADR 0098).
 [group('lint')]
 engine-drain:
     cargo run -q -p er-lint-gate --bin er-engine-drain
 
-# Drop removed engine files from er-engine-files.txt. Never adds one.
+# Drop removed engine files from er-engine-files.txt and shrink
+# er-service-engine-imports.json to the current counts. Never adds or raises.
 [group('lint')]
 engine-drain-prune:
     cargo run -q -p er-lint-gate --bin er-engine-drain -- --prune
