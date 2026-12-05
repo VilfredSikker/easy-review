@@ -5,6 +5,7 @@ pub mod envelope;
 pub mod error;
 pub mod event;
 pub mod key;
+pub mod kinds;
 pub mod layout;
 pub mod lock;
 pub mod recovery;
@@ -297,4 +298,27 @@ pub(crate) mod test_support {
     }
 
     pub(crate) use crate::ignore_patterns;
+
+    pub fn write_sidecar_json<T: Artifact<Slot = ()>>(
+        dir: &std::path::Path,
+        payload: serde_json::Value,
+    ) {
+        write_sidecar_json_slot::<T>(dir, (), payload);
+    }
+
+    pub fn write_sidecar_json_slot<T: Artifact>(
+        dir: &std::path::Path,
+        slot: T::Slot,
+        payload: serde_json::Value,
+    ) {
+        let value: T = serde_json::from_value(payload)
+            .unwrap_or_else(|error| panic!("test fixture payload: {error}"));
+        let scope =
+            crate::Scope::dir(dir).unwrap_or_else(|error| panic!("test fixture bucket: {error}"));
+        let key = crate::ArtifactKey::<T>::new(scope, slot)
+            .unwrap_or_else(|error| panic!("test fixture key: {error}"));
+        crate::ArtifactStore::new(dir)
+            .write(&key, &value)
+            .unwrap_or_else(|error| panic!("test fixture write: {error}"));
+    }
 }

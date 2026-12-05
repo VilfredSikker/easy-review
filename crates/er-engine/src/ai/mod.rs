@@ -16,8 +16,8 @@ pub mod prepared_diff;
 pub mod professor;
 pub mod projection;
 pub mod promote;
-pub mod promotions;
 pub use er_agent::prompts;
+pub use er_store::kinds::promotions;
 mod relocate;
 mod review;
 pub mod review_cleanup;
@@ -31,7 +31,7 @@ pub mod ui_annotations;
 pub mod validation;
 pub mod workflow_record;
 
-pub mod accepted_findings;
+pub use er_store::kinds::accepted_findings;
 pub mod arbiter;
 pub mod identity;
 pub use arbiter::*;

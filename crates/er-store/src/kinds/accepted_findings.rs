@@ -1,13 +1,6 @@
-//! Accepted arena findings are their own artifact.
-//!
-//! Acceptance used to merge a run's kept findings into `review.json`, which
-//! made the general review a target for arena writes and re-stamped its diff
-//! hash with the run's (ADR 0035, ADR 0065). An accepted row is host output:
-//! it keeps the run it came from, the providers where the run recorded them,
-//! and the review-row id the import path produced.
-
 use anyhow::{bail, Context, Result};
-use er_store::{ArtifactKey, ArtifactSnapshot, ArtifactStore, Loaded, Scope, DEFAULT_LOCK_TIMEOUT};
+
+use crate::{ArtifactKey, ArtifactSnapshot, ArtifactStore, Loaded, Scope, DEFAULT_LOCK_TIMEOUT};
 
 pub use er_core::accepted_findings::{AcceptedFinding, AcceptedFindings};
 
@@ -47,8 +40,6 @@ impl AcceptedWrite {
     }
 }
 
-/// Append the selected rows under one scope lock, returning the write so the
-/// caller can roll it back when saving the run's own record fails.
 pub fn record_accepted(
     store: &ArtifactStore,
     scope: &Scope,

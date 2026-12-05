@@ -559,11 +559,6 @@
       "count": 20
     }
   },
-  "crates/er-engine/src/ai/accepted_findings.rs": {
-    "comment": {
-      "count": 9
-    }
-  },
   "crates/er-engine/src/ai/annotation_cleanup.rs": {
     "comment": {
       "count": 3
@@ -571,12 +566,12 @@
   },
   "crates/er-engine/src/ai/annotation_store.rs": {
     "comment": {
-      "count": 17
+      "count": 4
     }
   },
   "crates/er-engine/src/ai/arbiter.rs": {
     "comment": {
-      "count": 40
+      "count": 35
     }
   },
   "crates/er-engine/src/ai/change_facts.rs": {
@@ -596,7 +591,7 @@
   },
   "crates/er-engine/src/ai/experts.rs": {
     "comment": {
-      "count": 11
+      "count": 7
     }
   },
   "crates/er-engine/src/ai/finding_cleanup.rs": {
@@ -647,11 +642,6 @@
   "crates/er-engine/src/ai/promote.rs": {
     "comment": {
       "count": 76
-    }
-  },
-  "crates/er-engine/src/ai/promotions.rs": {
-    "comment": {
-      "count": 5
     }
   },
   "crates/er-engine/src/ai/review.rs": {

@@ -1,9 +1,3 @@
-//! The bucket file that records which findings were promoted to comments.
-//!
-//! `finding-promotions.json` is a desktop marker, not a registered artifact:
-//! it says which findings the Promoted badge belongs to. Both the desktop and
-//! the service's promote effect read and write it, so the helpers live here.
-
 pub fn finding_promotions_path(er_dir: &str) -> String {
     format!("{er_dir}/finding-promotions.json")
 }
@@ -22,5 +16,5 @@ pub fn save_finding_promotions(
 ) -> std::io::Result<()> {
     let path = finding_promotions_path(er_dir);
     let json = serde_json::to_string_pretty(map).unwrap_or_else(|_| "{}".to_string());
-    er_store::atomic::write_atomic(std::path::Path::new(&path), json.as_bytes())
+    crate::atomic::write_atomic(std::path::Path::new(&path), json.as_bytes())
 }
