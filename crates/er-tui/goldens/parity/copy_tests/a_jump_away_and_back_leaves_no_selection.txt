@@ -86,12 +86,12 @@
 26|                               │  28   28 │ let line_27 = 27;
 27|                               │  29   29 │ let line_28 = 28;
 28|                               │  30   30 │ let line_29 = 29;
-29| j/k nav n/N hunks +/- context ␣ review / search r reply g git a ai o open v verify ? help ^q quit
-30|styles de51b64a3114c719
+29| j/k nav n/N hunks +/- context ␣ review / search r reply x dismiss g git a ai o open v verify ? help ^q quit
+30|styles 33ef6de1293f9154
 @@@ 04 frame C-j < 03
 02| FILES (2) · 2 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 06|                               │  ●  Finding f1  ◆ focused
-30|styles e92e22f338496565
+30|styles 9c4a789371e53638
 @@@ 05 json after the jumps
 |[
 |  "File: src/f000.rs\nBranch: feature (vs main)\nLine 4:\n\n @@ -1,14 +1,14 @@\n+let changed_3 = 3; // edited\n",

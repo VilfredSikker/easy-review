@@ -498,3 +498,91 @@ fn the_summary_jump_focuses_the_first_finding_the_gate_shows() {
         assert_eq!(focused(&shell).as_deref(), Some("kept"));
     });
 }
+
+fn review_findings(dir: &str) -> Vec<(String, bool)> {
+    read_sidecar::<ErReview>(Path::new(dir))
+        .files
+        .values()
+        .flat_map(|file| file.findings.iter())
+        .map(|finding| (finding.id.clone(), finding.resolved))
+        .collect()
+}
+
+fn disposition_kinds(dir: &str) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(Path::new(dir).join("finding-dispositions.json")) else {
+        return Vec::new();
+    };
+    let stored: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}"));
+    stored["payload"]["dispositions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| row["kind"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+struct Answered {
+    focused: String,
+    findings: Vec<(String, bool)>,
+    kinds: Vec<String>,
+    mode: Mode,
+}
+
+fn answer_focused_finding(answer: KeyCode) -> Answered {
+    let repo = fixture(1);
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        seed_shell(&mut shell, seed_findings);
+        shell.handle_key(ctrl('k'));
+        let focused = focused(&shell).unwrap_or_else(|| panic!("no finding focused"));
+        shell.handle_key(key(KeyCode::Char('x')));
+        assert_eq!(
+            shell.view().input_mode,
+            Mode::Confirm(super::tui_view::Ask::DismissFinding)
+        );
+        shell.handle_key(key(answer));
+        settle_replies(&mut shell);
+        let dir = er_dir(&shell);
+        Answered {
+            focused,
+            findings: review_findings(&dir),
+            kinds: disposition_kinds(&dir),
+            mode: shell.view().input_mode,
+        }
+    })
+}
+
+#[test]
+fn x_then_w_posts_a_wrong_dismiss() {
+    let answered = answer_focused_finding(KeyCode::Char('w'));
+    let findings = &answered.findings;
+    assert!(
+        findings.iter().all(|(id, _)| *id != answered.focused),
+        "{findings:?}"
+    );
+    assert_eq!(findings.len(), 2);
+    assert_eq!(answered.kinds, ["wrong"]);
+    assert_eq!(answered.mode, Mode::Normal);
+}
+
+#[test]
+fn x_then_f_resolves_the_finding_and_records_fixed() {
+    let answered = answer_focused_finding(KeyCode::Char('f'));
+    let findings = &answered.findings;
+    assert!(
+        findings.contains(&(answered.focused.clone(), true)),
+        "{findings:?}"
+    );
+    assert_eq!(answered.kinds, ["fixed"]);
+}
+
+#[test]
+fn esc_on_the_dismiss_prompt_writes_nothing() {
+    let answered = answer_focused_finding(KeyCode::Esc);
+    assert_eq!(answered.findings.len(), 3);
+    assert!(answered.findings.iter().all(|(_, resolved)| !resolved));
+    assert!(answered.kinds.is_empty());
+    assert_eq!(answered.mode, Mode::Normal);
+}

@@ -468,6 +468,7 @@ fn build_history_hints(screen: &Screen) -> Vec<Hint> {
             }
         } else if tab.focused_finding_id.is_some() {
             hints.push(Hint::new("r", " reply "));
+            hints.push(Hint::new("x", " dismiss "));
         }
     }
 
@@ -565,6 +566,7 @@ fn build_hints(screen: &Screen) -> Vec<Hint> {
                 }
             } else if tab.focused_finding_id.is_some() {
                 hints.push(Hint::new("r", " reply "));
+                hints.push(Hint::new("x", " dismiss "));
             }
         }
 
@@ -614,6 +616,7 @@ fn build_hints(screen: &Screen) -> Vec<Hint> {
                 }
             } else if tab.focused_finding_id.is_some() {
                 hints.push(Hint::new("r", " reply "));
+                hints.push(Hint::new("x", " dismiss "));
             }
         }
 
@@ -753,6 +756,7 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
         InputMode::Confirm(action) => {
             let prompt = match action {
                 ConfirmAction::DeleteComment { .. } => "Delete comment? (y/n)".to_string(),
+                ConfirmAction::DismissFinding => "Dismiss finding: (f) fixed (w) wrong (i) intentional (m) doesn't matter (Esc) cancel".to_string(),
                 ConfirmAction::DeleteWatchedFile { path } => {
                     format!("Delete {}? (y/n)", path)
                 }

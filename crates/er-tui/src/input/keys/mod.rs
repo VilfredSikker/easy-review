@@ -10,6 +10,7 @@ mod text;
 use crate::screen::view::InputMode;
 use crate::screen::Screen;
 use crossterm::event::KeyEvent;
+use er_service::front_end::ai::DispositionKind;
 use er_service::front_end::config::SettingsScope;
 use er_service::front_end::tab_identity::DiffMode;
 
@@ -49,6 +50,7 @@ pub enum NormalAction {
     PrevFinding,
     AskDeleteWatchedFile,
     AskDeleteComment,
+    AskDismissFinding,
     Reply,
     AskClearQuestions,
     AskClearReviews,
@@ -211,6 +213,7 @@ pub enum ConfirmKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Write {
     DeleteComment,
+    DismissFinding(DispositionKind),
     Push,
     ClearQuestionsAndNotes,
     DeleteWatchedFile,
@@ -547,8 +550,11 @@ mod tests {
         check(&screen, KeyCode::Char('x'), A::AskDeleteWatchedFile);
         screen.tab.mode = DiffMode::Staged;
         check(&screen, KeyCode::Char('c'), A::StartCommit);
+        screen.tab.focused_finding_id = Some("f1");
+        check(&screen, KeyCode::Char('x'), A::AskDismissFinding);
         screen.tab.focused_comment_id = Some("c1");
         check(&screen, KeyCode::Char('x'), A::AskDeleteComment);
+        screen.tab.focused_finding_id = None;
 
         screen.chrome.split_diff = true;
         check(&screen, KeyCode::Tab, A::ToggleSplitFocus);
@@ -787,6 +793,18 @@ mod tests {
             }
             assert_table(write, &screen, &[&table]);
         }
+
+        screen.chrome.input_mode = InputMode::Confirm(view::ConfirmAction::DismissFinding);
+        assert_table(
+            "DismissFinding",
+            &screen,
+            &["
+            *f => Write(DismissFinding(Fixed))
+            *w => Write(DismissFinding(Wrong))
+            *i => Write(DismissFinding(Intentional))
+            *m => Write(DismissFinding(DoesNotMatter))
+            *Esc => Confirm(Cancel)"],
+        );
 
         screen.chrome.overlay = Some(OverlayData::ModalHub {
             kind: view::HubKind::Git,
