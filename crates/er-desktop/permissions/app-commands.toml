@@ -26,6 +26,7 @@ commands.allow = [
   "terminal_close",
   "detect_dev_url",
   "browser_ensure",
+  "browser_probe_park",
   "browser_hide",
   "browser_suspend_for_overlay",
   "browser_set_bounds",

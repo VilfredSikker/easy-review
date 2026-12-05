@@ -8,6 +8,8 @@ pub mod app_owner {
     }
 }
 pub mod arena_service;
+#[cfg(debug_assertions)]
+pub mod browser_native;
 pub mod browser_proxy;
 pub mod browser_webview;
 pub mod comment_tick;
