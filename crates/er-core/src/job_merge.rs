@@ -1,17 +1,8 @@
-//! By-id three-way merge for the user-edited artifact kinds.
-//!
-//! An update-kind job is handed a copy of its file at launch (`base`) and
-//! rewrites the whole file (`theirs`). The user can edit the same file while
-//! the agent runs (`current`, read from the store under the commit's lock). For
-//! each id: if the agent changed it from base, take theirs, unless the user
-//! also changed it — the user wins and the dropped agent change is reported.
-//! Ids only the user holds survive untouched.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-pub trait MergeById: er_store::Artifact + Clone {
+pub trait MergeById: crate::artifact::Artifact + Clone {
     type Entry: Serialize + Clone;
 
     fn schema_version(&self) -> u32;
@@ -20,8 +11,8 @@ pub trait MergeById: er_store::Artifact + Clone {
     fn id(entry: &Self::Entry) -> &str;
 }
 
-impl MergeById for crate::ai::ErQuestions {
-    type Entry = crate::ai::PrivateAnnotation;
+impl MergeById for crate::annotations::ErQuestions {
+    type Entry = crate::annotations::PrivateAnnotation;
 
     fn schema_version(&self) -> u32 {
         self.version
@@ -40,8 +31,8 @@ impl MergeById for crate::ai::ErQuestions {
     }
 }
 
-impl MergeById for crate::ai::ErNotes {
-    type Entry = crate::ai::PrivateAnnotation;
+impl MergeById for crate::annotations::ErNotes {
+    type Entry = crate::annotations::PrivateAnnotation;
 
     fn schema_version(&self) -> u32 {
         self.version
@@ -60,8 +51,8 @@ impl MergeById for crate::ai::ErNotes {
     }
 }
 
-impl MergeById for crate::ai::ErGithubComments {
-    type Entry = crate::ai::GithubComment;
+impl MergeById for crate::annotations::ErGithubComments {
+    type Entry = crate::annotations::GithubComment;
 
     fn schema_version(&self) -> u32 {
         self.version
@@ -92,11 +83,6 @@ fn index<T: MergeById>(value: Option<&T>) -> BTreeMap<String, &T::Entry> {
         .unwrap_or_default()
 }
 
-/// Merge `theirs` over `current`, using `base` to attribute each change.
-///
-/// Returns the merged artifact (`theirs`' version and diff hash, since those
-/// were validated against the staged diff) and the ids whose agent change lost
-/// to a user edit.
 pub fn merge_by_id<T: MergeById>(
     base: Option<&T>,
     theirs: &T,
@@ -106,8 +92,6 @@ pub fn merge_by_id<T: MergeById>(
     let theirs_index = index(Some(theirs));
     let current_index = index(current);
 
-    // Start from the user's live copy, in its own order: every id they hold
-    // keeps its place unless the agent changed it and the user did not.
     let mut merged: Vec<T::Entry> = current
         .map(|value| value.entries().to_vec())
         .unwrap_or_default();
@@ -126,8 +110,6 @@ pub fn merge_by_id<T: MergeById>(
         }
         let current_entry = current_index.get(id);
         if changed(base_entry, current_entry) {
-            // Both sides touched this id. The user's copy stays; a deletion
-            // on both sides is agreement, not a dropped change.
             if !(current_entry.is_none() && theirs_entry.is_none()) {
                 dropped.push(id.to_string());
             }
@@ -158,8 +140,6 @@ fn changed<T: Serialize>(base: Option<&&T>, other: Option<&&T>) -> bool {
     }
 }
 
-/// Compare as the store would write them: the runtime-only fields are skipped
-/// by serde, so they cannot make two otherwise equal entries differ.
 fn same<T: Serialize>(left: &T, right: &T) -> bool {
     serde_json::to_value(left).ok() == serde_json::to_value(right).ok()
 }
@@ -169,7 +149,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn questions(entries: &[(&str, &str)]) -> crate::ai::ErQuestions {
+    fn questions(entries: &[(&str, &str)]) -> crate::annotations::ErQuestions {
         let questions: Vec<serde_json::Value> = entries
             .iter()
             .map(|(id, text)| {
@@ -191,7 +171,7 @@ mod tests {
         .unwrap()
     }
 
-    fn texts(value: &crate::ai::ErQuestions) -> Vec<(String, String)> {
+    fn texts(value: &crate::annotations::ErQuestions) -> Vec<(String, String)> {
         value
             .questions
             .iter()
@@ -278,6 +258,46 @@ mod tests {
     }
 
     #[test]
+    fn a_deletion_on_both_sides_is_not_a_dropped_change() {
+        let base = questions(&[("q1", "base")]);
+        let theirs = questions(&[]);
+        let current = questions(&[]);
+
+        let (merged, dropped) = merge_by_id(Some(&base), &theirs, Some(&current));
+
+        assert!(texts(&merged).is_empty());
+        assert!(dropped.is_empty());
+    }
+
+    #[test]
+    fn the_merge_keeps_the_agents_version_and_diff_hash() {
+        let base = questions(&[("q1", "base")]);
+        let mut theirs = questions(&[("q1", "agent")]);
+        theirs.diff_hash = "staged".into();
+        let mut current = questions(&[("q1", "base")]);
+        current.diff_hash = "live".into();
+        current.version = 7;
+
+        let (merged, _) = merge_by_id(Some(&base), &theirs, Some(&current));
+
+        assert_eq!(merged.diff_hash, "staged");
+        assert_eq!(merged.version, 1);
+    }
+
+    #[test]
+    fn a_runtime_only_field_does_not_count_as_a_change() {
+        let base = questions(&[("q1", "base")]);
+        let theirs = questions(&[("q1", "agent")]);
+        let mut current = questions(&[("q1", "base")]);
+        current.questions[0].stale = true;
+
+        let (merged, dropped) = merge_by_id(Some(&base), &theirs, Some(&current));
+
+        assert_eq!(texts(&merged), [("q1".into(), "agent".into())]);
+        assert!(dropped.is_empty());
+    }
+
+    #[test]
     fn github_comments_merge_by_comment_id() {
         let comment = |id: &str, text: &str| {
             json!({
@@ -289,7 +309,7 @@ mod tests {
                 "comment": text,
             })
         };
-        let value = |entries: &[(&str, &str)]| -> crate::ai::ErGithubComments {
+        let value = |entries: &[(&str, &str)]| -> crate::annotations::ErGithubComments {
             serde_json::from_value(json!({
                 "version": 1,
                 "diff_hash": "hash",

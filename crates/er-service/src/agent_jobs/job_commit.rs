@@ -1,18 +1,8 @@
-//! Host commit of a job's staged output.
-//!
-//! The agent writes into a [`super::job_staging::JobStaging`] directory. After
-//! the run the host validates the staged files (the same version, diff-hash and
-//! required-file rules the upload path uses), then commits them through
-//! `ArtifactStore` under one scope lock. A malformed output fails the job with
-//! a reason and leaves the stored artifacts untouched.
-
 use anyhow::{Context, Result};
 use er_store::{Artifact, ArtifactKey, ArtifactStore, Scope, DEFAULT_LOCK_TIMEOUT};
 
-use crate::agent_runtime::{ArtifactBaseline, ArtifactContract};
+use er_agent::agent_runtime::{ArtifactBaseline, ArtifactContract};
 
-/// The contract a background task kind must satisfy, or `None` for a kind that
-/// writes no sidecar (stdout, importance, diagrams).
 pub fn job_contract(task_kind: &str) -> ArtifactContract {
     match task_kind {
         "review" => ArtifactContract::Review,
@@ -28,11 +18,6 @@ pub fn job_contract(task_kind: &str) -> ArtifactContract {
     }
 }
 
-/// The contract a tab-local prompt job must satisfy.
-///
-/// Every tab command name is listed here on purpose: an unmapped name is an
-/// error, so a new sidecar-writing job cannot silently keep writing the
-/// bucket. `None` marks the kinds that write nothing the host commits.
 pub fn tab_job_contract(command_name: &str) -> Result<ArtifactContract> {
     Ok(match command_name {
         "review" => ArtifactContract::Review,
@@ -40,11 +25,9 @@ pub fn tab_job_contract(command_name: &str) -> Result<ArtifactContract> {
         "triage" => ArtifactContract::Triage,
         "summary" => ArtifactContract::Summary,
         "validate" => ArtifactContract::ValidateReview,
-        // User-edited kinds: the host merges their rewrite by id.
         "questions" => ArtifactContract::Questions,
         "notes" => ArtifactContract::Notes,
         "validate-comments" => ArtifactContract::ValidateComments,
-        // Stdout-only tab jobs: the startup-trim probe and send-to-agent.
         "send-to-agent" => ArtifactContract::None,
         other if other.starts_with("trim-") => ArtifactContract::None,
         other => match other.strip_prefix("expert-") {
@@ -54,8 +37,6 @@ pub fn tab_job_contract(command_name: &str) -> Result<ArtifactContract> {
     })
 }
 
-/// Files a staged job reads and rewrites in place, whose launch-time copy the
-/// update-kind merge needs as its base.
 pub fn update_inputs(contract: ArtifactContract) -> &'static [&'static str] {
     match contract {
         ArtifactContract::Questions => &["questions.json"],
@@ -95,7 +76,6 @@ pub fn capture_baseline(
     capture_contract(job_contract(task_kind), staging)
 }
 
-/// What one commit wrote, and which agent changes lost to user edits.
 #[derive(Debug, Default)]
 pub struct CommitReport {
     pub written: Vec<String>,
@@ -113,10 +93,6 @@ pub fn commit_staged(
         .map_err(|error| commit_error(task_kind, error))
 }
 
-/// Name the job in a commit failure, with the cause in the message.
-///
-/// The job's error reaches the UI as one string, and "failed to commit" alone
-/// hides which check refused the output.
 pub fn commit_error(label: &str, error: anyhow::Error) -> anyhow::Error {
     anyhow::anyhow!("{label} failed to commit its output: {error:#}")
 }
@@ -150,21 +126,21 @@ pub fn commit_contract(
     match contract {
         ArtifactContract::None => {}
         ArtifactContract::Review => {
-            let review = read_checked::<crate::ai::ErReview>(
+            let review = read_checked::<er_core::review::ErReview>(
                 staging,
                 "review.json",
                 expected_hash.as_deref(),
                 |v| v.version,
                 |v| &v.diff_hash,
             )?;
-            let order = read_checked::<crate::ai::ErOrder>(
+            let order = read_checked::<er_core::checklist::ErOrder>(
                 staging,
                 "order.json",
                 expected_hash.as_deref(),
                 |v| v.version,
                 |v| &v.diff_hash,
             )?;
-            let checklist = read_checked::<crate::ai::ErChecklist>(
+            let checklist = read_checked::<er_core::checklist::ErChecklist>(
                 staging,
                 "checklist.json",
                 expected_hash.as_deref(),
@@ -184,7 +160,7 @@ pub fn commit_contract(
             written.push(write_summary(store, &guard, &summary)?);
         }
         ArtifactContract::Expert { id } => {
-            let expert = read_checked::<crate::ai::ExpertReview>(
+            let expert = read_checked::<er_core::experts::ExpertReview>(
                 staging,
                 &format!("experts/{id}.json"),
                 expected_hash.as_deref(),
@@ -195,7 +171,7 @@ pub fn commit_contract(
             written.push(write_artifact(store, &guard, scope.clone(), slot, &expert)?);
         }
         ArtifactContract::Professor => {
-            let professor = read_checked::<crate::ai::ProfessorReview>(
+            let professor = read_checked::<er_core::professor::ProfessorReview>(
                 staging,
                 "professor.json",
                 expected_hash.as_deref(),
@@ -211,7 +187,7 @@ pub fn commit_contract(
             )?);
         }
         ArtifactContract::Triage => {
-            let triage = read_checked::<crate::ai::TriageReview>(
+            let triage = read_checked::<er_core::triage::TriageReview>(
                 staging,
                 "triage.json",
                 expected_hash.as_deref(),
@@ -221,7 +197,7 @@ pub fn commit_contract(
             written.push(write_artifact(store, &guard, scope.clone(), (), &triage)?);
         }
         ArtifactContract::Tour { filename } => {
-            let tour = read_checked::<crate::ai::ErTour>(
+            let tour = read_checked::<er_core::tour::ErTour>(
                 staging,
                 &filename,
                 expected_hash.as_deref(),
@@ -235,7 +211,7 @@ pub fn commit_contract(
             written.push(write_summary(store, &guard, &summary)?);
         }
         ArtifactContract::ValidateReview => {
-            let validation = read_checked::<crate::ai::ValidationReview>(
+            let validation = read_checked::<er_core::validation::ValidationReview>(
                 staging,
                 "validation.json",
                 expected_hash.as_deref(),
@@ -252,10 +228,8 @@ pub fn commit_contract(
             )?);
             written.push(write_summary(store, &guard, &summary)?);
         }
-        // Update kinds are user-edited while the job runs, so they merge by id
-        // instead of replacing the whole file.
         ArtifactContract::Questions => {
-            let (path, lost) = commit_merged::<crate::ai::ErQuestions>(
+            let (path, lost) = commit_merged::<er_core::annotations::ErQuestions>(
                 staging,
                 "questions.json",
                 expected_hash.as_deref(),
@@ -267,7 +241,7 @@ pub fn commit_contract(
             dropped.extend(lost);
         }
         ArtifactContract::Notes => {
-            let (path, lost) = commit_merged::<crate::ai::ErNotes>(
+            let (path, lost) = commit_merged::<er_core::annotations::ErNotes>(
                 staging,
                 "notes.json",
                 expected_hash.as_deref(),
@@ -279,7 +253,7 @@ pub fn commit_contract(
             dropped.extend(lost);
         }
         ArtifactContract::ValidateComments => {
-            let (path, lost) = commit_merged::<crate::ai::ErGithubComments>(
+            let (path, lost) = commit_merged::<er_core::annotations::ErGithubComments>(
                 staging,
                 "github-comments.json",
                 expected_hash.as_deref(),
@@ -289,8 +263,6 @@ pub fn commit_contract(
             )?;
             written.push(path);
             dropped.extend(lost);
-            // The validate pass appends its counts to the summary when one was
-            // staged; the summary is regenerated output, not a patch target.
             if std::path::Path::new(staging).join("summary.md").is_file() {
                 let summary = read_text(staging, "summary.md")?;
                 written.push(write_summary(store, &guard, &summary)?);
@@ -300,9 +272,7 @@ pub fn commit_contract(
     Ok(CommitReport { written, dropped })
 }
 
-/// Commit a user-edited kind by merging the agent's rewrite into the stored
-/// copy, one id at a time. The base is the launch-time copy kept in staging.
-fn commit_merged<T: crate::job_merge::MergeById<Slot = ()>>(
+fn commit_merged<T: er_core::job_merge::MergeById<Slot = ()>>(
     staging: &str,
     name: &str,
     expected_hash: Option<&str>,
@@ -329,7 +299,8 @@ fn commit_merged<T: crate::job_merge::MergeById<Slot = ()>>(
             anyhow::bail!("the stored {name} is unreadable ({reason:?}); refusing to replace it")
         }
     };
-    let (merged, dropped) = crate::job_merge::merge_by_id(base.as_ref(), &theirs, current.as_ref());
+    let (merged, dropped) =
+        er_core::job_merge::merge_by_id(base.as_ref(), &theirs, current.as_ref());
     store
         .write_locked(guard, &key, &merged)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -349,14 +320,13 @@ fn read_optional<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Resu
         .map(Some)
 }
 
-/// Validate and commit a scoped run's overlay. The caller stamps it afterwards.
 pub fn commit_staged_scoped(
     command_name: &str,
     staging: &str,
     er_dir: &str,
     store: &ArtifactStore,
 ) -> Result<Vec<String>> {
-    let Some(overlay) = crate::ai::scoped_overlay_path(command_name) else {
+    let Some(overlay) = er_store::kinds::scoped_stamp::scoped_overlay_path(command_name) else {
         return Ok(Vec::new());
     };
     commit_staged_overlay(command_name, &overlay, staging, er_dir, store)
@@ -385,13 +355,13 @@ fn commit_staged_overlay(
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let written = match command_name {
         "review" => {
-            let value: crate::ai::ScopedReview =
+            let value: er_core::scoped::ScopedReview =
                 serde_json::from_str(&text).context("invalid scoped review overlay")?;
             check_scoped_hash(&value, &diff_hash, "review")?;
             write_artifact(store, &guard, scope, (), &value)?
         }
         "professor" => {
-            let value: crate::ai::ScopedProfessorReview =
+            let value: er_core::scoped::ScopedProfessorReview =
                 serde_json::from_str(&text).context("invalid scoped professor overlay")?;
             check_scoped_hash(&value, &diff_hash, "professor")?;
             write_artifact(store, &guard, scope, (), &value)?
@@ -400,7 +370,7 @@ fn commit_staged_overlay(
             let id = command_name
                 .strip_prefix("expert-")
                 .context("scoped overlay for an unknown command")?;
-            let value: crate::ai::ScopedExpertReview =
+            let value: er_core::scoped::ScopedExpertReview =
                 serde_json::from_str(&text).context("invalid scoped expert overlay")?;
             check_scoped_hash(&value, &diff_hash, "expert")?;
             let slot = er_store::ExpertId::new(id).map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -411,7 +381,7 @@ fn commit_staged_overlay(
 }
 
 pub fn commit_diagram(
-    diagram: &crate::ai::ErDiagram,
+    diagram: &er_core::diagram::ErDiagram,
     id: &str,
     er_dir: &str,
     store: &ArtifactStore,
@@ -432,14 +402,14 @@ fn staged_diff_hash(staging: &str) -> Result<String> {
     let path = std::path::Path::new(staging).join("diff-tmp");
     let diff = std::fs::read_to_string(&path)
         .with_context(|| format!("read staged diff {}", path.display()))?;
-    Ok(crate::ai::compute_diff_hash(&diff))
+    Ok(er_core::hash::compute_diff_hash(&diff))
 }
 
 fn check_scoped_hash<T: Artifact>(value: &T, diff_hash: &str, label: &str) -> Result<()> {
     let found = value
         .diff_hash()
         .with_context(|| format!("scoped {label} overlay has no diff_hash"))?;
-    crate::sidecar_upload::check_diff_hash(&format!("scoped {label} overlay"), found, diff_hash)
+    super::sidecar_upload::check_diff_hash(&format!("scoped {label} overlay"), found, diff_hash)
 }
 
 fn read_text(dir: &str, name: &str) -> Result<String> {
@@ -452,8 +422,6 @@ fn read_json<T: serde::de::DeserializeOwned>(dir: &str, name: &str) -> Result<T>
     serde_json::from_str(&text).with_context(|| format!("parse staged output {name}"))
 }
 
-/// Parse a staged artifact and apply the same version and diff-hash checks the
-/// upload path applies to agent output.
 fn read_checked<T: Artifact>(
     dir: &str,
     name: &str,
@@ -462,9 +430,9 @@ fn read_checked<T: Artifact>(
     hash: impl FnOnce(&T) -> &str,
 ) -> Result<T> {
     let value: T = read_json(dir, name)?;
-    crate::sidecar_upload::check_version(name, version(&value), T::VERSION)?;
+    super::sidecar_upload::check_version(name, version(&value), T::VERSION)?;
     let expected = expected_hash.with_context(|| format!("{name} has no diff hash to check"))?;
-    crate::sidecar_upload::check_diff_hash(name, hash(&value), expected)?;
+    super::sidecar_upload::check_diff_hash(name, hash(&value), expected)?;
     Ok(value)
 }
 
@@ -504,4 +472,52 @@ fn write_summary(
         .join(path.as_path())
         .to_string_lossy()
         .into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_comments_replaces_the_summary_whole_because_it_is_regenerated_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bucket = tmp.path().join("bucket");
+        let staging = tmp.path().join("staging");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        let diff = "diff --git a/a.rs b/a.rs\n";
+        std::fs::write(staging.join("diff-tmp"), diff).unwrap();
+        std::fs::write(
+            staging.join("github-comments.json"),
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": er_core::hash::compute_diff_hash(diff),
+                "comments": [],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(staging.join("summary.md"), "regenerated\n").unwrap();
+        std::fs::write(
+            bucket.join("summary.md"),
+            "stored summary\nwith its own lines\n",
+        )
+        .unwrap();
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            commit_contract(
+                ArtifactContract::ValidateComments,
+                &staging.to_string_lossy(),
+                &bucket.to_string_lossy(),
+                None,
+                &er_store::layout::store(),
+            )
+            .unwrap();
+        });
+
+        assert_eq!(
+            std::fs::read_to_string(bucket.join("summary.md")).unwrap(),
+            "regenerated\n"
+        );
+    }
 }

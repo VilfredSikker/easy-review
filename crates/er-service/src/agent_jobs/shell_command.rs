@@ -1,11 +1,8 @@
-//! A named `[commands]` entry run as a shell job in the repo root. Always
-//! compiled, so every host runs one the same way.
-
-use crate::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
-use crate::agent_prompt::{record_submitted_tab_job, AgentPromptRun, BACKGROUND_PROGRESS_CAPACITY};
-use crate::ai::prompts::sanitize_for_shell;
+use super::agent_prompt::{record_submitted_tab_job, AgentPromptRun, BACKGROUND_PROGRESS_CAPACITY};
 use anyhow::{Context, Result};
+use er_agent::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
 use er_agent::job::{JobError, JobProgress, JobRun, JobRunner, JobSpec, OutputContract};
+use er_agent::prompts::sanitize_for_shell;
 use er_agent::provider::ProviderSpec;
 
 pub struct ShellCommandRequest<'a> {
@@ -15,11 +12,10 @@ pub struct ShellCommandRequest<'a> {
     pub base_branch: &'a str,
     pub branch: &'a str,
     pub er_dir: String,
-    pub config: &'a crate::config::ErConfig,
+    pub config: &'a er_core::config::ErConfig,
     pub log_tx: std::sync::mpsc::Sender<AgentLogEntry>,
 }
 
-/// Each placeholder is quoted for the shell; `{output}` is `summary.md`.
 #[expect(
     clippy::literal_string_with_formatting_args,
     reason = "{base}/{branch}/{repo}/{output} are template placeholders, not format args"
@@ -35,7 +31,6 @@ pub fn substitute(shell_cmd: &str, base: &str, branch: &str, repo: &str, er_dir:
         )
 }
 
-/// A job with an agent slot and a stop control: it may launch a provider CLI.
 pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPromptRun> {
     let ShellCommandRequest {
         name,
@@ -73,7 +68,7 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
                     program: "sh".to_string(),
                     args: vec!["-c".to_string(), cmd],
                     env: Vec::new(),
-                    protocol: crate::agent_runtime::OutputProtocol::Plain,
+                    protocol: er_agent::agent_runtime::OutputProtocol::Plain,
                     timeout: agent_timeout,
                 },
                 prompt: String::new(),
@@ -83,8 +78,6 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
             };
             record_submitted_tab_job(&spec.kind);
 
-            // Log lines are drained off the job thread, so a slow reader
-            // cannot hold the runner's pipe readers.
             let (progress_tx, progress_rx) =
                 std::sync::mpsc::sync_channel::<JobProgress>(BACKGROUND_PROGRESS_CAPACITY);
             let name_out = name_owned.clone();

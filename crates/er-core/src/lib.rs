@@ -22,6 +22,7 @@ pub mod findings;
 pub mod flow_providers;
 pub mod hash;
 pub mod identity;
+pub mod job_merge;
 pub mod model_discovery;
 pub mod navigation;
 pub mod panel;

@@ -9,7 +9,7 @@ use crate::{
     NewLineComment, PrCommentBundle, PrLookup, PrOverviewData, PrStatusBundle, ReviewThreadState,
 };
 use er_core::commit::CommitInfo;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 #[derive(Debug, Default)]
@@ -45,7 +45,7 @@ struct FakeState {
     submit_review: Option<Result<(), GhError>>,
     submit_review_remote: Option<Result<(), GhError>>,
     pr_head_oid_remote: Option<Result<String, GhError>>,
-    pr_head_oid_remote_answers: std::collections::VecDeque<Result<String, GhError>>,
+    pr_head_oid_remote_answers: VecDeque<Result<String, GhError>>,
     get_repo_info: Option<Result<(String, String), GhError>>,
     pr_comments: Option<Result<Vec<GitHubComment>, GhError>>,
     pr_comments_remote: Option<Result<Vec<GitHubComment>, GhError>>,
@@ -63,7 +63,7 @@ struct FakeState {
     reply_comment_remote: Option<Result<u64, GhError>>,
     update_review_comment: Option<Result<(), GhError>>,
     delete_comment: Option<Result<(), GhError>>,
-    delete_comment_answers: std::collections::VecDeque<Result<(), GhError>>,
+    delete_comment_answers: VecDeque<Result<(), GhError>>,
     edit_body: Option<Result<(), GhError>>,
     approve: Option<Result<(), GhError>>,
     fetch_pr_comment_bundle: Option<Result<PrCommentBundle, GhError>>,
