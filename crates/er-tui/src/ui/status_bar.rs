@@ -739,6 +739,7 @@ pub fn bottom_bar_height(screen: &Screen, width: u16) -> u16 {
         | InputMode::Commit
         | InputMode::RemoteUrl
         | InputMode::BaseBranch
+        | InputMode::DismissReason { .. }
         | InputMode::ReviewSummary => 1,
         InputMode::Normal => {
             let hints = build_hints(screen);
@@ -982,6 +983,40 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
                 Span::styled("  ", ratatui::style::Style::default()),
                 Span::styled("Enter", styles::key_hint_style()),
                 Span::styled(" set  ", ratatui::style::Style::default().fg(styles::DIM())),
+                Span::styled("Esc", styles::key_hint_style()),
+                Span::styled(
+                    " cancel",
+                    ratatui::style::Style::default().fg(styles::DIM()),
+                ),
+            ];
+            let bar = Paragraph::new(Line::from(spans)).style(panel_bg);
+            f.render_widget(bar, area);
+        }
+        InputMode::DismissReason { kind_label } => {
+            let spans = vec![
+                Span::styled(
+                    format!(" dismiss: {kind_label} "),
+                    ratatui::style::Style::default()
+                        .fg(styles::BG())
+                        .bg(styles::PURPLE())
+                        .add_modifier(ratatui::style::Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!(" {} ", screen.chrome.remote_url_input),
+                    ratatui::style::Style::default().fg(styles::TEXT()),
+                ),
+                Span::styled("█", ratatui::style::Style::default().fg(styles::PURPLE())),
+                Span::styled("  ", ratatui::style::Style::default()),
+                Span::styled(
+                    "reason (optional)",
+                    ratatui::style::Style::default().fg(styles::DIM()),
+                ),
+                Span::styled("  ", ratatui::style::Style::default()),
+                Span::styled("Enter", styles::key_hint_style()),
+                Span::styled(
+                    " dismiss  ",
+                    ratatui::style::Style::default().fg(styles::DIM()),
+                ),
                 Span::styled("Esc", styles::key_hint_style()),
                 Span::styled(
                     " cancel",

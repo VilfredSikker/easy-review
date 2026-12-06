@@ -13,6 +13,7 @@ use crossterm::execute;
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
+use er_service::front_end::ai::DispositionKind;
 use er_service::front_end::github::BranchPrProbe;
 use er_service::front_end::review_flow_driver::ReviewFlowResults;
 use er_service::front_end::tab_identity::DiffMode;
@@ -1241,6 +1242,9 @@ impl Shell {
             TuiAction::Overlay(action) => return self.overlay_key(action, key, content),
             TuiAction::BaseBranch(edit) => return self.base_key(edit, key, workspace, content),
             TuiAction::RemoteUrl(edit) => return self.remote_url_key(edit),
+            TuiAction::DismissReason(edit) => {
+                return self.dismiss_reason_key(edit, key, workspace, content)
+            }
             TuiAction::Search(edit) => {
                 let shown = self.watched_shown(key, content);
                 let done = filter::search(&mut self.view, key, content, shown, edit);
@@ -1282,19 +1286,7 @@ impl Shell {
                 return;
             }
             TuiAction::Write(Write::DismissFinding(disposition)) => {
-                self.view.input_mode = Mode::Normal;
-                let state = self.view.tab_mut(key, content);
-                if let Some(finding_id) = state.dismissing_finding.take() {
-                    let command = Command::DismissFinding {
-                        context: content.context.clone(),
-                        finding_id,
-                        disposition,
-                        reason: None,
-                    };
-                    let kept = disposition.keeps_finding();
-                    self.post(key, workspace, command, After::Dismissed { kept });
-                }
-                return;
+                return self.dismiss(key, workspace, content, disposition, None);
             }
             TuiAction::Write(Write::DeleteComment) => {
                 self.view.input_mode = Mode::Normal;
@@ -1344,6 +1336,11 @@ impl Shell {
                     _ => Rerun::Notes,
                 };
                 return self.start_run(key, rerun.request());
+            }
+            TuiAction::Confirm(ConfirmKey::DismissReason(disposition)) => {
+                self.view.base_input.clear();
+                self.view.input_mode = Mode::DismissReason(disposition);
+                return;
             }
             TuiAction::Confirm(ConfirmKey::Cancel) => {
                 if self.view.input_mode == Mode::Confirm(Ask::RemoveReviewComment) {
@@ -2210,6 +2207,51 @@ impl Shell {
             _ => error.to_string(),
         };
         self.notify(message);
+    }
+
+    fn dismiss_reason_key(
+        &mut self,
+        edit: Edit,
+        key: TabKey,
+        workspace: &str,
+        content: &TabContent,
+    ) {
+        let Mode::DismissReason(disposition) = self.view.input_mode else {
+            return;
+        };
+        match modes::reason_key(&mut self.view.base_input, edit) {
+            BaseStep::Stay => {}
+            BaseStep::Close => {
+                self.view.input_mode = Mode::Normal;
+                self.view.tab_mut(key, content).dismissing_finding = None;
+            }
+            BaseStep::Send(reason) => {
+                let reason = Some(reason).filter(|reason| !reason.is_empty());
+                self.dismiss(key, workspace, content, disposition, reason);
+            }
+        }
+    }
+
+    fn dismiss(
+        &mut self,
+        key: TabKey,
+        workspace: &str,
+        content: &TabContent,
+        disposition: DispositionKind,
+        reason: Option<String>,
+    ) {
+        self.view.input_mode = Mode::Normal;
+        let state = self.view.tab_mut(key, content);
+        if let Some(finding_id) = state.dismissing_finding.take() {
+            let command = Command::DismissFinding {
+                context: content.context.clone(),
+                finding_id,
+                disposition,
+                reason,
+            };
+            let kept = disposition.keeps_finding();
+            self.post(key, workspace, command, After::Dismissed { kept });
+        }
     }
 
     fn base_key(&mut self, edit: Edit, key: TabKey, workspace: &str, content: &TabContent) {

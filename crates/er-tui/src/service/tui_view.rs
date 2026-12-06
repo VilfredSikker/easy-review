@@ -9,7 +9,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use er_service::front_end::ai::{CommentType, InlineLayers, PanelContent, ReviewFocus};
+use er_service::front_end::ai::{
+    CommentType, DispositionKind, InlineLayers, PanelContent, ReviewFocus,
+};
 use er_service::front_end::config::{ErConfig, FileKindRepoConfig, RiskRules};
 use er_service::front_end::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
 use er_service::front_end::git::{DiffFile, DiffHunk, LineType, ProdDiffStats};
@@ -213,6 +215,7 @@ pub enum Mode {
     Confirm(Ask),
     BaseBranch,
     RemoteUrl,
+    DismissReason(DispositionKind),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -799,6 +802,9 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
                 }
                 Mode::BaseBranch => InputMode::BaseBranch,
                 Mode::RemoteUrl => InputMode::RemoteUrl,
+                Mode::DismissReason(kind) => InputMode::DismissReason {
+                    kind_label: super::findings::disposition_label(kind),
+                },
                 Mode::Confirm(Ask::Push) => InputMode::Confirm(ConfirmAction::Push),
                 Mode::Confirm(Ask::ApprovePr) => InputMode::Confirm(ConfirmAction::ApprovePR),
                 Mode::Confirm(Ask::DeleteComment) => {

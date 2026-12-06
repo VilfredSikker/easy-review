@@ -657,6 +657,11 @@ const CHROME: &[Fixture] = &[
         scene.view.input_mode = Mode::BaseBranch;
         scene.view.base_input = "develop".into();
     }),
+    fixture_of("input_dismiss_reason", 100, 10, |scene| {
+        scene.view.input_mode =
+            Mode::DismissReason(er_service::front_end::ai::DispositionKind::Intentional);
+        scene.view.base_input = "guarded upstream".into();
+    }),
 ];
 
 fn open_ai_hub(scene: &mut Scene) {

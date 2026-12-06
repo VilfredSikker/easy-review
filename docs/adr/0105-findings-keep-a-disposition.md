@@ -26,11 +26,12 @@ it.
 
 - **"Fixed it" resolves; the other three answers dismiss.** A fixed finding
   stays listed, dimmed, as ADR 0047 has it, and its record says the finding was
-  kept. Reopening it retracts every Fixed record with that finding's key and
-  id, whatever diff it was recorded on, so a record never claims a fix the
-  person took back. Wrong, intentional and doesn't matter remove the finding
-  as dismiss always has. Resolve and reopen act on the same collapsed group
-  dismiss removes, so no sibling row is left open behind a fixed one.
+  kept. Reopening it retracts every Fixed record that matches the key and the
+  ids of its collapsed group, whatever diff it was recorded on, so a record
+  never claims a fix the person took back. Wrong, intentional and doesn't
+  matter remove the finding as dismiss always has. Resolve and reopen act on
+  the same collapsed group dismiss removes, so no sibling row is left open
+  behind a fixed one.
 - **One record per finding key and diff hash.** Answering again on the same
   diff replaces the record; the same claim answered on a later diff appends
   one. The history of a claim across diffs is the point of the record.
@@ -53,6 +54,8 @@ it.
   whether that resolves or removes. The desktop's Resolve and Reopen buttons
   keep their own command, which records and retracts Fixed the same way.
   Neither front end writes the file, which keeps the TUI inside ADR 0073.
+  After wrong, intentional or doesn't matter the TUI asks for the optional
+  reason on one line; fixed resolves at once, with no reason.
 
 ## Consequences
 

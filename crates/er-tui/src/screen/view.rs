@@ -43,6 +43,7 @@ pub enum InputMode<'a> {
     Commit,
     RemoteUrl,
     BaseBranch,
+    DismissReason { kind_label: &'static str },
     ReviewSummary,
 }
 
