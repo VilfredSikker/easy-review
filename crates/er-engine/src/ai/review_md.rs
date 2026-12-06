@@ -3,6 +3,7 @@ pub use er_core::review_md::{
     candidate_paths, read_text, render_review_md, ReviewMdSource, MAX_FILE_BYTES, MAX_TOTAL_BYTES,
     REVIEW_MD_FILE,
 };
+pub use er_store::kinds::prepared_inputs::write_review_md;
 
 pub fn collect(
     git: &dyn er_git::Git,
@@ -50,20 +51,6 @@ pub fn collect(
         }
     };
     render_review_md(base_ref, &files)
-}
-
-/// Write `text` to `review-md.md`, or remove a file left by an earlier run
-/// when there is none, so an agent never reads rules the base no longer has.
-pub fn write_review_md(er_dir: &str, text: Option<&str>) -> Result<(), String> {
-    let dir = std::path::Path::new(er_dir);
-    match text {
-        Some(t) => super::prepared_diff::atomic_write(dir, REVIEW_MD_FILE, t),
-        None => match std::fs::remove_file(dir.join(REVIEW_MD_FILE)) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(format!("Failed to remove {REVIEW_MD_FILE}: {e}")),
-        },
-    }
 }
 
 #[cfg(test)]
@@ -220,17 +207,6 @@ mod tests {
             ),
             None
         );
-    }
-
-    #[test]
-    fn write_review_md_removes_a_stale_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let d = dir.path().to_str().unwrap();
-        write_review_md(d, Some("x")).unwrap();
-        assert!(dir.path().join(REVIEW_MD_FILE).exists());
-        write_review_md(d, None).unwrap();
-        assert!(!dir.path().join(REVIEW_MD_FILE).exists());
-        write_review_md(d, None).unwrap();
     }
 
     #[test]

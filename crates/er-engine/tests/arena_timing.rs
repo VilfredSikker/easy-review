@@ -181,11 +181,16 @@ fn arena_wall_clock_tracks_round_count_not_the_cap() {
     std::env::set_var("ER_AGENT_TIMING", "1");
     let tmp = tempfile::tempdir().expect("tempdir");
 
-    let one_round = run_arena("one-round", REVIEWERS, Some(1), tmp.path());
-    let two_rounds = run_arena("two-rounds", REVIEWERS, Some(2), tmp.path());
-    // More reviewers than the default cap: the surplus has to queue for a
-    // slot, so this round costs two reviewer latencies instead of one.
-    let above_cap = run_arena("above-cap", REVIEWERS + 2, Some(1), tmp.path());
+    let (one_round, two_rounds, above_cap) =
+        er_engine::storage::with_test_storage_root(tmp.path(), || {
+            (
+                run_arena("one-round", REVIEWERS, Some(1), tmp.path()),
+                run_arena("two-rounds", REVIEWERS, Some(2), tmp.path()),
+                // More reviewers than the default cap: the surplus has to queue for a
+                // slot, so this round costs two reviewer latencies instead of one.
+                run_arena("above-cap", REVIEWERS + 2, Some(1), tmp.path()),
+            )
+        });
 
     er_agent::agent_timing::emit_slot_summary("arena_harness");
 
