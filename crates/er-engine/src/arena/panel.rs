@@ -18,16 +18,16 @@ use super::model::{Reviewer, ReviewerRunStatus, RunStatus, Vote};
 use super::orchestrator::{
     record_reviewer_failure, Round1ParallelOutcome, Round2ParallelOutcome, SupervisorCtx,
 };
-use super::progress::ProgressEvent;
-use super::storage::{save_round_output, ArenaPaths};
 use crate::ai::panel_run::{self, PanelReviewer, PanelRun};
 use crate::ai::prompts::{arena_cross_prompt, arena_propose_prompt};
 use crate::config::ErConfig;
 use anyhow::Result;
+use er_core::arena::progress::ProgressEvent;
 use er_core::arena::schema::{
     validate_round1_output, validate_round2_output, Round1Output, Round2Output,
 };
 use er_core::arena::voting::quorum_from_findings;
+use er_store::arena_runs::{save_round_output, ArenaPaths};
 use er_store::Artifact;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -448,10 +448,10 @@ mod tests {
         ArenaConfig, ArenaRun, CostEstimate, ReviewerKind, ReviewerRef, ReviewerRunStatus,
     };
     use crate::arena::orchestrator::start_review_flow_run;
-    use crate::arena::storage::load_run;
     use crate::arena::ArenaRunControls;
     use crate::arena::{ArenaRunInputs, ArenaScope, ArenaStartParams};
     use crate::config::{AiHubConfig, AiModelConfig, AiProviderConfig};
+    use er_store::arena_runs::load_run;
     use std::ffi::OsString;
     use std::path::Path;
     use std::time::Duration;

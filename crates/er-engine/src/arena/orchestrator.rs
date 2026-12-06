@@ -1,18 +1,19 @@
-use super::agents::agent_meta;
 use super::control::{new_run_id, start_arena_supervisor, ArenaRunControl, ArenaRunControls};
 use super::model::*;
-use super::progress::ProgressEvent;
-use super::storage::{
-    load_run, save_arbiter_output, save_diff_patch, save_round_output, save_run, ArenaPaths,
-};
 use crate::ai::compute_diff_hash;
 use crate::ai::flow_providers::FlowProvider;
 use crate::ai::prompts::{arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt};
 use crate::config::ErConfig;
 use anyhow::{Context, Result};
+use er_core::arena::agents::agent_meta;
 use er_core::arena::merge::findings_from_round1;
+use er_core::arena::progress::ProgressEvent;
+use er_core::arena::projections::arbiter_display_label;
 use er_core::arena::voting::{
     apply_round3_verdicts, record_arbiter_ballots, severity_from_cross_check,
+};
+use er_store::arena_runs::{
+    load_run, save_arbiter_output, save_diff_patch, save_round_output, save_run, ArenaPaths,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -69,8 +70,6 @@ pub struct ArenaBatchStartParams {
     pub groups: Vec<AgentGroupStart>,
     pub effort: Option<String>,
 }
-
-pub const ARBITER_REVIEWER_ID: &str = "arbiter";
 
 pub fn default_arbiter_from_hub(hub: &crate::config::AiHubConfig) -> Option<ReviewerRef> {
     let mut best: Option<(f32, ReviewerRef)> = None;
@@ -275,14 +274,6 @@ pub fn resolve_arbiter(
         .context("no arbiter model available in ai_hub")
 }
 
-pub fn arbiter_display_label(hub: &crate::config::AiHubConfig, arbiter: &ReviewerRef) -> String {
-    hub.providers
-        .get(&arbiter.provider_id)
-        .and_then(|p| p.models.iter().find(|m| m.id == arbiter.model_id))
-        .and_then(|m| m.label.clone())
-        .unwrap_or_else(|| arbiter.model_id.clone())
-}
-
 pub const fn scope_git_mode(scope: ArenaScope) -> &'static str {
     match scope {
         ArenaScope::Branch => "branch",
@@ -391,12 +382,12 @@ pub fn reconcile_stale_runs_excluding(
     er_dir: &Path,
     is_registered: impl Fn(&str) -> bool,
 ) -> Result<()> {
-    for run_id in super::storage::list_run_ids(er_dir)? {
+    for run_id in er_store::arena_runs::list_run_ids(er_dir)? {
         if is_registered(&run_id) {
             continue;
         }
         let paths = ArenaPaths::for_run(er_dir, &run_id);
-        let Some(mut run) = super::storage::load_historical_run(&paths)? else {
+        let Some(mut run) = er_store::arena_runs::load_historical_run(&paths)? else {
             continue;
         };
         if matches!(run.status, RunStatus::Running { .. } | RunStatus::Queued) {
