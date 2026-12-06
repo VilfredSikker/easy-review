@@ -2,7 +2,7 @@
 
 _Area: comments._
 
-_Amended by ADR 0114: a document anchor is matched against the file text and can be relocated or lost; its network-fetch reason holds for text that is only on GitHub._
+_Amended by ADR 0114: a document anchor will be matched against the file text and can be relocated or lost._
 
 The desktop Preview shows a whole Markdown or text file, and a reviewer highlights passages in it to ask a question or leave a note. Most of what Preview shows is unchanged, so most highlights land on lines no hunk holds. Until now every anchor was a hunk line: the engine filled `line_content` and context from the hunk, and relocation searched hunks. An anchor on an unchanged line came out empty and was marked lost on the next relocation pass.
 
