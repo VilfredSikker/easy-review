@@ -97,6 +97,14 @@ arbiter pass replaces that grade with one from something that read the code, so
 the number means different things depending on whether that pass has run.
 _Avoid_: severity, priority, score
 
+**Pre-existing**:
+A flag on a finding saying the bug is real but the change did not introduce it,
+so it is drawn apart from the change's own findings. It records who wrote the
+bug, not how sure the reviewer is, and it never lowers a grade. Each producer
+may raise only a few per run, and a claim several reviewers raised is
+Pre-existing only when all of them said so.
+_Avoid_: legacy, old bug, outside diff
+
 **Gate**:
 The lowest Confidence a view will draw, and the ordering that compares the two
 (the code's `trust_rank`, where the lowest number is the most trusted). It
