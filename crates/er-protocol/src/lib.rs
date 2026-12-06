@@ -21,8 +21,8 @@ mod tabs;
 
 pub use annotations::{
     AiAnnotations, AnnotationScreenshot, Annotations, Checklist, ChecklistItem, Diagram,
-    DiagramPreset, FileRisk, Finding, FindingResponse, OtherBucket, PeopleNeeded, ReviewJson,
-    ReviewRevision, ReviewRevisions, Thread, ThreadMessage, Tour, TourFile, TourPillar,
+    DiagramPreset, FileRisk, Finding, FindingMark, FindingResponse, OtherBucket, PeopleNeeded,
+    ReviewJson, ReviewRevision, ReviewRevisions, Thread, ThreadMessage, Tour, TourFile, TourPillar,
     TourRelatedFile, Triage, TriageGuard, TriagePriorityFile, TriageReviewUpdate,
     TriageSensitiveReason, UiAnnotation, UiAnnotations,
 };

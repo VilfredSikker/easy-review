@@ -5,6 +5,7 @@ import {
   fallbackFindings,
   fallbackThreadsForHunk,
   findingBelongsToHunk,
+  findingMarkLabel,
   findingRendersInline,
   findingReviewSide,
   findingsForDiff,
@@ -67,6 +68,7 @@ function mkFinding(opts: Partial<FlatFinding> & Pick<FlatFinding, "id" | "file">
     providers: [],
     security_stage: false,
     pre_existing: false,
+    mark: null,
     title: "t",
     message_markdown: "",
     promoted_to: null,
@@ -143,6 +145,16 @@ function buildFixture(): { ai: { threads: ThreadView[]; findings: FlatFinding[] 
     files: [mkFile(FILE, [h])],
   };
 }
+
+describe("findingMarkLabel", () => {
+  it("shows the wire mark and computes none", () => {
+    const f = (opts: Partial<FlatFinding>) => mkFinding({ id: "f", file: "a.ts", ...opts });
+    expect(findingMarkLabel(f({ severity: "high", mark: "nit" }))).toBe("Nit");
+    expect(findingMarkLabel(f({ severity: "low", mark: "important" }))).toBe("Important");
+    expect(findingMarkLabel(f({ mark: "pre-existing" }))).toBe("Pre-existing");
+    expect(findingMarkLabel(f({ severity: "high", pre_existing: true, mark: null }))).toBeNull();
+  });
+});
 
 describe("findingsForDiff", () => {
   const active = mkFinding({ id: "active", file: FILE, line: 1 });

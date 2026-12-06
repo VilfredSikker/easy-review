@@ -47,7 +47,12 @@ describe("kind colours", () => {
       expect(v["--color-question"]).toBe(t.purple);
       expect(v["--color-note"]).toBe(t.yellow);
       expect(v["--color-finding"]).toBe(t.cyan);
-      expect(v["--color-pre-existing"]).toBe(t.purple);
+    }
+  });
+
+  it("draws pre-existing in the theme's purple", () => {
+    for (const t of APP_THEMES) {
+      expect(cssVarsFor(t)["--color-pre-existing"]).toBe(t.purple);
     }
   });
 });

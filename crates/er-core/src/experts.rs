@@ -1,5 +1,5 @@
 use super::professor::{PROFESSOR_ID, PROFESSOR_ID_PREFIX, PROFESSOR_LABEL};
-use super::review::{ErReview, Finding, GENERAL_LENS};
+use super::review::{ErReview, Finding, GENERAL_LENS, MENTORSHIP_LENS};
 use super::triage::{TRIAGE_ID, TRIAGE_LABEL};
 use crate::artifact::Artifact;
 use crate::slot::ExpertId;
@@ -98,7 +98,7 @@ pub const EXPERTS: &[ExpertDef] = &[
         id_prefix: "simp",
     },
     ExpertDef {
-        id: "mentorship",
+        id: MENTORSHIP_LENS,
         label: "Mentorship",
         description: "Exemplary patterns and quality worth fostering on the team",
         skill_name: "er-review-mentorship",

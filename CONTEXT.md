@@ -103,6 +103,13 @@ so it is drawn apart from the change's own findings. It records who wrote the
 bug, not how sure the reviewer is.
 _Avoid_: legacy, old bug, outside diff
 
+**Mark**:
+The one word a finding is drawn with: Important, Nit or Pre-existing. It is
+worked out once from the Pre-existing flag and then the severity, and never
+stored, so both front ends draw the same word for the same finding. Professor
+insights and mentorship praise carry none, since all of them would read Nit.
+_Avoid_: label, tag, badge
+
 **Gate**:
 The lowest Confidence a view will draw, and the ordering that compares the two
 (the code's `trust_rank`, where the lowest number is the most trusted). It
@@ -140,8 +147,8 @@ _Avoid_: publish, share, export
 
 **Reviewed**:
 A file the reviewer has finished with. Reviewed files are hidden or dimmed, and
-the mark is cleared automatically when that file's diff changes, so the mark
-never outlives the content it was given to.
+the status is cleared automatically when that file's diff changes, so it never
+outlives the content it was given to.
 _Avoid_: approved, done, checked
 
 **Stale**:

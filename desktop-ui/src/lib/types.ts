@@ -51,6 +51,7 @@ export type { FileRisk } from "./protocol/generated/FileRisk";
 export type { FileRow } from "./protocol/generated/FileRow";
 export type { FilterSuggestion } from "./protocol/generated/FilterSuggestion";
 export type { Finding } from "./protocol/generated/Finding";
+export type { FindingMark } from "./protocol/generated/FindingMark";
 export type { FindingResponse } from "./protocol/generated/FindingResponse";
 export type { GithubStatus } from "./protocol/generated/GithubStatus";
 export type { Hunk } from "./protocol/generated/Hunk";
