@@ -9,6 +9,7 @@ mod commits;
 mod diff;
 mod error;
 mod fake;
+pub mod gh_stack;
 mod lookup;
 mod overview;
 pub mod pending_review;

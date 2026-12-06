@@ -2,6 +2,8 @@ use crate::artifact::Artifact;
 use crate::review::{lenient_risk_level, RiskLevel};
 
 pub const CHANGE_FACTS_FILE: &str = "change-facts.md";
+pub const TRIAGE_ID: &str = "triage";
+pub const TRIAGE_LABEL: &str = "Triage";
 
 #[derive(
     Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,

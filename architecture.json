@@ -55,6 +55,8 @@
       { "from": "er-desktop", "to": "desktop-ui", "kind": "event", "why": "§3.1, ADR 0011 and ADR 0019: revision events, resources and terminal output are pushed up to the UI on purpose." },
       { "from": "er-tui", "to": "disk", "kind": "fs", "path": "crates/er-tui/src/update.rs", "why": "ADR 0073: the self-update replaces its own binary." },
       { "from": "er-tui", "to": "network", "kind": "net", "path": "crates/er-tui/src/update.rs", "why": "ADR 0073: the self-update downloads the release." },
+      { "from": "er-tui", "to": "disk", "kind": "fs", "path": "crates/er-tui/src/release_install.rs", "why": "ADR 0073: the self-update swaps the downloaded binary in place of the running one. Owner decision, 2026-12-05." },
+      { "from": "er-tui", "to": "disk", "kind": "fs", "path": "crates/er-tui/src/dir_browse.rs", "why": "ADR 0073: the open picker lists one local directory, outside managed storage. Owner decision, 2026-12-05." },
       { "from": "er-desktop", "to": "disk", "kind": "fs", "path": "crates/er-desktop/src/direct/export.rs", "why": "Exports go where the person chooses, outside managed storage." },
       { "from": "er-desktop", "to": "disk", "kind": "fs", "path": "crates/er-desktop/src/direct/os.rs", "why": "Creates the bucket folder before revealing it in the file manager." },
       { "from": "er-github", "to": "er-git", "why": "er-github runs git as well as gh." }

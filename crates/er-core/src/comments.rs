@@ -1,0 +1,409 @@
+use crate::annotations::{ErGithubComments, GithubComment, PrivateAnnotation};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentType {
+    Question,
+    Note,
+    GitHubComment,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintType {
+    Question,
+    Note,
+    GitHubComment,
+    Finding,
+}
+
+#[derive(Debug, Clone)]
+pub enum CommentRef<'a> {
+    Question(&'a PrivateAnnotation),
+    Note(&'a PrivateAnnotation),
+    GithubComment(&'a GithubComment),
+}
+
+impl CommentRef<'_> {
+    pub fn id(&self) -> &str {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => &q.id,
+            CommentRef::GithubComment(c) => &c.id,
+        }
+    }
+
+    pub const fn comment_type(&self) -> CommentType {
+        match self {
+            CommentRef::Question(_) => CommentType::Question,
+            CommentRef::Note(_) => CommentType::Note,
+            CommentRef::GithubComment(_) => CommentType::GitHubComment,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => &q.text,
+            CommentRef::GithubComment(c) => &c.comment,
+        }
+    }
+
+    pub fn author(&self) -> &str {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => {
+                if q.author.is_empty() {
+                    "You"
+                } else {
+                    &q.author
+                }
+            }
+            CommentRef::GithubComment(c) => {
+                if c.author.is_empty() {
+                    "You"
+                } else {
+                    &c.author
+                }
+            }
+        }
+    }
+
+    pub fn timestamp(&self) -> &str {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => &q.timestamp,
+            CommentRef::GithubComment(c) => &c.timestamp,
+        }
+    }
+
+    pub fn is_on_github(&self) -> bool {
+        match self {
+            CommentRef::Question(_) | CommentRef::Note(_) => false,
+            CommentRef::GithubComment(c) => c.source == "github",
+        }
+    }
+
+    pub const fn is_resolved(&self) -> bool {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => q.resolved,
+            CommentRef::GithubComment(c) => c.resolved,
+        }
+    }
+
+    pub const fn is_stale(&self) -> bool {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => q.stale,
+            CommentRef::GithubComment(c) => c.stale || c.outdated,
+        }
+    }
+
+    pub fn in_reply_to(&self) -> Option<&str> {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => q.in_reply_to.as_deref(),
+            CommentRef::GithubComment(c) => c.in_reply_to.as_deref(),
+        }
+    }
+
+    pub fn file(&self) -> &str {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => &q.file,
+            CommentRef::GithubComment(c) => &c.file,
+        }
+    }
+
+    pub const fn hunk_index(&self) -> Option<usize> {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => q.hunk_index,
+            CommentRef::GithubComment(c) => c.hunk_index,
+        }
+    }
+
+    pub const fn line_start(&self) -> Option<usize> {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => q.line_start,
+            CommentRef::GithubComment(c) => c.line_start,
+        }
+    }
+
+    pub const fn line_end(&self) -> Option<usize> {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => q.line_end,
+            CommentRef::GithubComment(c) => c.line_end,
+        }
+    }
+
+    pub const fn old_line_start(&self) -> Option<usize> {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => q.old_line_start,
+            CommentRef::GithubComment(c) => c.old_line_start,
+        }
+    }
+
+    pub const fn side(&self) -> Option<&str> {
+        match self {
+            CommentRef::GithubComment(c) => Some(c.side.as_str()),
+            CommentRef::Question(q) | CommentRef::Note(q) => Some(q.side.as_str()),
+        }
+    }
+
+    pub fn anchor_status(&self) -> &str {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => &q.anchor_status,
+            CommentRef::GithubComment(c) => &c.anchor_status,
+        }
+    }
+
+    pub const fn can_reply(&self) -> bool {
+        match self {
+            CommentRef::Question(q) | CommentRef::Note(q) => q.in_reply_to.is_none(),
+            CommentRef::GithubComment(c) => c.in_reply_to.is_none(),
+        }
+    }
+
+    pub fn can_delete(&self) -> bool {
+        match self {
+            CommentRef::Question(_) | CommentRef::Note(_) => true,
+            CommentRef::GithubComment(c) => c.source != "github" || c.author == "You",
+        }
+    }
+}
+
+pub const fn github_comment_eligible_for_batch_validate(c: &GithubComment) -> bool {
+    !c.resolved && !c.outdated && c.in_reply_to.is_none() && c.line_start.is_some()
+}
+
+pub fn count_eligible_github_comments(gc: &ErGithubComments) -> usize {
+    gc.comments
+        .iter()
+        .filter(|c| github_comment_eligible_for_batch_validate(c))
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::annotations::ErNotes;
+
+    fn sample_question() -> PrivateAnnotation {
+        PrivateAnnotation {
+            id: "q-1".into(),
+            timestamp: "2026-01-01T00:00:00Z".into(),
+            file: "src/foo.rs".into(),
+            hunk_index: Some(0),
+            line_start: Some(10),
+            line_end: None,
+            line_content: "fn foo() {}".into(),
+            text: "Why this name?".into(),
+            resolved: false,
+            stale: false,
+            context_before: vec![],
+            context_after: vec![],
+            old_line_start: None,
+            side: "RIGHT".to_string(),
+            hunk_header: String::new(),
+            anchor_status: "original".into(),
+            relocated_at_hash: String::new(),
+            in_reply_to: None,
+            author: "You".into(),
+            promoted_to: None,
+            finding_ref: None,
+            ai_action: None,
+        }
+    }
+
+    fn sample_github_comment() -> GithubComment {
+        GithubComment {
+            id: "gh-1".into(),
+            timestamp: "2026-01-01T00:00:00Z".into(),
+            file: "src/foo.rs".into(),
+            hunk_index: Some(0),
+            line_start: Some(10),
+            line_end: None,
+            line_content: "fn foo() {}".into(),
+            comment: "This changed upstream".into(),
+            in_reply_to: None,
+            resolved: false,
+            source: "github".into(),
+            github_id: Some(1),
+            author: "octo".into(),
+            outdated: false,
+            stale: false,
+            context_before: vec![],
+            context_after: vec![],
+            old_line_start: None,
+            hunk_header: String::new(),
+            anchor_status: "original".into(),
+            relocated_at_hash: String::new(),
+            finding_ref: None,
+            side: "RIGHT".into(),
+        }
+    }
+
+    #[test]
+    fn ai_action_is_optional_on_disk() {
+        let plain = serde_json::to_string(&sample_question()).unwrap();
+        assert!(
+            !plain.contains("ai_action"),
+            "a person's text writes no action"
+        );
+        let read: PrivateAnnotation = serde_json::from_str(&plain).unwrap();
+        assert_eq!(read.ai_action, None);
+
+        let mut reply = sample_question();
+        reply.ai_action = Some("a-later-action".into());
+        let json = serde_json::to_string(&reply).unwrap();
+        let read: PrivateAnnotation = serde_json::from_str(&json).unwrap();
+        assert_eq!(read.ai_action.as_deref(), Some("a-later-action"));
+    }
+
+    #[test]
+    fn review_question_promoted_to_roundtrips_via_serde() {
+        let mut q = sample_question();
+        q.promoted_to = Some("c-42".into());
+
+        let json = serde_json::to_string(&q).unwrap();
+        let back: PrivateAnnotation = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(back.promoted_to.as_deref(), Some("c-42"));
+    }
+
+    #[test]
+    fn github_comment_outdated_roundtrips_via_serde() {
+        let mut c = sample_github_comment();
+        c.outdated = true;
+
+        let json = serde_json::to_string(&c).unwrap();
+        let back: GithubComment = serde_json::from_str(&json).unwrap();
+
+        assert!(back.outdated);
+        assert!(!back.stale, "runtime stale state must not be persisted");
+    }
+
+    #[test]
+    fn github_comment_outdated_defaults_to_false_when_missing() {
+        let json = r#"{
+            "id": "gh-1",
+            "file": "src/foo.rs",
+            "hunk_index": 0,
+            "line_start": 10,
+            "comment": "This changed upstream"
+        }"#;
+
+        let c: GithubComment = serde_json::from_str(json).unwrap();
+
+        assert!(!c.outdated);
+    }
+
+    #[test]
+    fn github_comments_json_with_a_synced_field_still_loads() {
+        let c: GithubComment = serde_json::from_str(
+            r#"{"id":"c","file":"a.rs","hunk_index":0,"line_start":1,"comment":"x","synced":true}"#,
+        )
+        .unwrap();
+        assert_eq!(c.id, "c");
+    }
+
+    #[test]
+    fn comment_ref_github_comment_reports_github_type_and_delete_rules() {
+        let mut c = sample_github_comment();
+        c.source = "github".into();
+        c.author = "octo".into();
+
+        let r = CommentRef::GithubComment(&c);
+        assert_eq!(r.comment_type(), CommentType::GitHubComment);
+        assert!(r.is_on_github());
+        assert!(!r.can_delete());
+
+        let mut local = sample_github_comment();
+        local.source = "local".into();
+        local.author = "You".into();
+
+        let r = CommentRef::GithubComment(&local);
+        assert!(!r.is_on_github());
+        assert!(r.can_delete());
+    }
+
+    #[test]
+    fn github_comment_eligible_for_batch_validate_includes_active_line_comment() {
+        assert!(github_comment_eligible_for_batch_validate(
+            &sample_github_comment()
+        ));
+    }
+
+    #[test]
+    fn github_comment_eligible_excludes_resolved_outdated_reply_and_file_level() {
+        let mut c = sample_github_comment();
+        c.resolved = true;
+        assert!(!github_comment_eligible_for_batch_validate(&c));
+
+        c = sample_github_comment();
+        c.resolved = false;
+        c.outdated = true;
+        assert!(!github_comment_eligible_for_batch_validate(&c));
+
+        c = sample_github_comment();
+        c.outdated = false;
+        c.in_reply_to = Some("parent".into());
+        assert!(!github_comment_eligible_for_batch_validate(&c));
+
+        c = sample_github_comment();
+        c.in_reply_to = None;
+        c.line_start = None;
+        assert!(!github_comment_eligible_for_batch_validate(&c));
+    }
+
+    #[test]
+    fn count_eligible_github_comments_counts_roots_only() {
+        let gc = ErGithubComments {
+            version: 1,
+            diff_hash: "h".into(),
+            github: None,
+            comments: vec![sample_github_comment(), {
+                let mut reply = sample_github_comment();
+                reply.id = "gh-2".into();
+                reply.in_reply_to = Some("gh-1".into());
+                reply
+            }],
+        };
+        assert_eq!(count_eligible_github_comments(&gc), 1);
+    }
+
+    #[test]
+    fn er_notes_roundtrips_via_serde() {
+        let notes = ErNotes {
+            version: 1,
+            diff_hash: "abc".into(),
+            notes: vec![{
+                let mut n = sample_question();
+                n.id = "n-1".into();
+                n.text = "Wire this up to the new endpoint".into();
+                n
+            }],
+        };
+        let json = serde_json::to_string(&notes).unwrap();
+        let back: ErNotes = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.notes.len(), 1);
+        assert_eq!(back.notes[0].id, "n-1");
+    }
+
+    #[test]
+    fn comment_ref_note_reports_note_type_but_shares_accessors() {
+        let mut n = sample_question();
+        n.id = "n-1".into();
+        n.text = "Refactor before merge".into();
+        let cref = CommentRef::Note(&n);
+        assert_eq!(cref.comment_type(), CommentType::Note);
+        assert_eq!(cref.id(), "n-1");
+        assert_eq!(cref.text(), "Refactor before merge");
+        assert!(!cref.is_on_github());
+        assert!(cref.can_delete());
+    }
+
+    #[test]
+    fn review_question_promoted_to_defaults_to_none_when_missing() {
+        let json = r#"{
+            "id": "q-1",
+            "file": "src/foo.rs",
+            "hunk_index": 0,
+            "line_start": 10,
+            "text": "Hi?"
+        }"#;
+        let q: PrivateAnnotation = serde_json::from_str(json).unwrap();
+        assert!(q.promoted_to.is_none());
+    }
+}

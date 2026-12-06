@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use er_engine::ai;
 use er_engine::file_rows::active_finding_count;
-use er_engine::tab_identity::{DiffMode, ResolvedTab};
+use er_engine::tab_identity::{branch_bucket_er_dir, DiffMode, ResolvedTab};
 
 #[derive(Clone, Debug, Default)]
 pub struct AiExtras {
@@ -62,7 +62,7 @@ fn other_bucket_dir(
         return None;
     }
     let (view, dir) = if id.tour_context_is_pr() {
-        ("branch", id.branch_bucket_er_dir(git)?)
+        ("branch", branch_bucket_er_dir(&id, git)?)
     } else {
         ("pr", comments_dir.to_string())
     };

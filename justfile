@@ -120,10 +120,10 @@ sign-release-desktop *ARGS:
 
 # ──────────────────────────────────── test ───────────────────────────────────────
 
-# Test the TUI + engine (scoped to target/tui — fast, no Tauri build).
+# Test every workspace crate but the desktop and the er-lint-gate tool (target/tui — no Tauri build).
 [group('test')]
 test:
-    ./scripts/er-tui.sh test -p er-engine -p er-tui -p er-git -p er-github -p er-store -p er-protocol
+    ./scripts/er-tui.sh test -p er-core -p er-agent -p er-engine -p er-service -p er-tui -p er-git -p er-github -p er-store -p er-protocol -p er-mcp
 
 # Test the desktop (Tauri) backend.
 [group('test')]
@@ -293,23 +293,22 @@ lint: fmt-check clippy check-ui lint-ui docs-check comments-check comment-gate e
 [group('ci')]
 ci: fmt-check clippy lint-ui docs-check comments-check comment-gate engine-drain atomic-tmp-check protocol-check test build-engine-headless build-service-headless check-desktop
 
-# Build the headless engine the way CI does (no UI features, then +highlight).
+# Build the headless engine the way CI does (no UI features).
 [group('ci')]
 build-engine-headless:
     cargo build -p er-engine --no-default-features
-    cargo build -p er-engine --no-default-features --features highlight
 
 # Build the service the way CI does: its own graph, no Tauri system deps, so a
-# service reference to a `watch`- or `highlight`-gated engine module, which a
-# workspace build turns on for another crate, fails here and nowhere else.
+# service reference to a `watch`-gated engine module, which a workspace build
+# turns on for another crate, fails here and nowhere else.
 [group('ci')]
 build-service-headless:
     cargo check -p er-service --all-targets
 
 # Check the desktop and the TUI each in its own graph, tests included.
 # Resolver 2 unifies er-engine's features in a workspace build, so only these
-# checks fail when either front end relies on an engine feature (`watch`,
-# `highlight`) that only another crate turns on.
+# checks fail when either front end relies on an engine feature (`watch`) that
+# only another crate turns on.
 [group('ci')]
 check-desktop:
     cargo check -p er-desktop --all-targets

@@ -341,9 +341,7 @@ fn a_switch_into_history_reads_the_history_bucket() -> anyhow::Result<()> {
         let branch = content_of(&handle.view(), key)?;
         let mut shown = branch.tab.clone();
         shown.mode = DiffMode::History;
-        let history_dir = shown
-            .identity()
-            .managed_root(&*git)
+        let history_dir = er_engine::tab_identity::managed_root(&shown.identity(), &*git)
             .unwrap_or_else(|| er_engine::paths::unresolved_root(repo, &*git))
             .er_dir();
         assert_ne!(history_dir, branch.context.er_dir);

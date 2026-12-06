@@ -6,7 +6,9 @@
 //! and the headless service assemble the same state from the same sidecars.
 
 use super::{AiState, ErGithubComments, ErTour, GithubComment};
-use crate::tab_identity::{ReviewBucket, TabIdentity};
+use crate::tab_identity::{
+    cross_tour_bucket_er_dir, pr_bucket_er_dir, tour_bucket_er_dir, ReviewBucket, TabIdentity,
+};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy)]
@@ -39,9 +41,8 @@ pub fn assemble_tab_ai(
             identity.review_bucket(),
             ReviewBucket::Branch | ReviewBucket::Pr
         ) {
-            let gh_dir = identity
-                .pr_bucket_er_dir(load.git)
-                .unwrap_or_else(|| load.er_dir.to_string());
+            let gh_dir =
+                pr_bucket_er_dir(identity, load.git).unwrap_or_else(|| load.er_dir.to_string());
             if gh_dir != load.er_dir {
                 // `load_ai_state(er_dir)` may have loaded github comments from the
                 // active (branch) bucket — these are orphans written while this tab
@@ -65,8 +66,8 @@ pub fn assemble_tab_ai(
     // computed per-context with `tour_stale_for`.
     let want_pr = identity.tour_context_is_pr();
     ai.tour = resolve_view_tour(
-        identity.tour_bucket_er_dir(load.git).as_deref(),
-        identity.cross_tour_bucket_er_dir(load.git).as_deref(),
+        tour_bucket_er_dir(identity, load.git).as_deref(),
+        cross_tour_bucket_er_dir(identity, load.git).as_deref(),
         want_pr,
         load.diff_hash,
         load.branch_diff_hash,
