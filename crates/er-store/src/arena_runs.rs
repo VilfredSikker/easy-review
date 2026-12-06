@@ -293,10 +293,6 @@ mod tests {
         let paths = ArenaPaths::for_run(Path::new("/bucket"), "run-1");
         assert_eq!(
             legacy_tmp_path(&paths.run_json()),
-            paths.run_json().with_extension("tmp")
-        );
-        assert_eq!(
-            legacy_tmp_path(&paths.run_json()),
             Path::new("/bucket/arena/run-1/run.tmp")
         );
     }
