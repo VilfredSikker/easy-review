@@ -86,3 +86,82 @@ pub fn write_comment_anchors(comments_dir: &str, comment_updates: HashMap<String
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use er_core::annotations::{ErQuestions, PrivateAnnotation};
+    use tempfile::tempdir;
+
+    fn question(id: &str) -> PrivateAnnotation {
+        PrivateAnnotation {
+            id: id.to_string(),
+            timestamp: String::new(),
+            file: "a.rs".to_string(),
+            hunk_index: Some(0),
+            line_start: Some(4),
+            line_end: None,
+            line_content: String::new(),
+            text: "text".to_string(),
+            resolved: false,
+            stale: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+            old_line_start: None,
+            side: "RIGHT".to_string(),
+            hunk_header: String::new(),
+            anchor_status: "original".to_string(),
+            relocated_at_hash: String::new(),
+            in_reply_to: None,
+            author: "You".to_string(),
+            promoted_to: None,
+            finding_ref: None,
+            ai_action: None,
+        }
+    }
+
+    fn save(er_dir: &str, ids: &[&str]) {
+        let scope = Scope::dir(er_dir).unwrap();
+        let questions = ErQuestions {
+            version: 1,
+            diff_hash: "hash".to_string(),
+            questions: ids.iter().map(|id| question(id)).collect(),
+        };
+        annotation_store::update_questions(&store(), &scope, |_| {
+            Ok::<_, std::convert::Infallible>(questions)
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_question_added_between_the_relocation_pass_and_the_write_survives() {
+        let dir = tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let er = dir.path().to_str().unwrap();
+            save(er, &["q-1"]);
+            let moved = AnchorUpdate {
+                hunk_index: Some(1),
+                line_start: Some(9),
+                anchor_status: "relocated".to_string(),
+                relocated_at_hash: "next".to_string(),
+                stale: false,
+            };
+            let updates = HashMap::from([("q-1".to_string(), moved)]);
+            save(er, &["q-1", "q-2"]);
+            write_question_anchors(er, updates);
+
+            let scope = Scope::dir(er).unwrap();
+            let crate::Loaded::Found(stored) =
+                annotation_store::load_questions(&store(), &scope).unwrap()
+            else {
+                panic!("the questions file is missing");
+            };
+            let questions = stored.value.questions;
+            let ids: Vec<&str> = questions.iter().map(|q| q.id.as_str()).collect();
+            assert_eq!(ids, ["q-1", "q-2"]);
+            assert_eq!(questions[0].line_start, Some(9));
+            assert_eq!(questions[0].anchor_status, "relocated");
+            assert_eq!(questions[1].line_start, Some(4));
+        });
+    }
+}

@@ -488,6 +488,59 @@ diff --git a/src/b.rs b/src/b.rs
         assert!(!moved.questions_changed);
     }
 
+    #[test]
+    fn relocation_rebuilds_the_comment_index_so_inline_lookups_follow_the_move() {
+        let raw = "diff --git a/src/a.rs b/src/a.rs
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1,2 +1,2 @@
+ one
+-two
++TWO
+@@ -10,2 +10,2 @@
+ ten
+-eleven
++anchored
+";
+        let files = crate::diff::parse::parse_diff(raw);
+        let mut moving = question("q1", "src/a.rs", Some(0));
+        moving.line_content = "anchored".to_string();
+        let mut state = state_with_questions(vec![moving]);
+        assert_eq!(state.comments_for_hunk("src/a.rs", 0).len(), 1);
+
+        let moved = relocate_all_comments(&mut state, &files, false, "new");
+        assert_eq!(moved.questions["q1"].hunk_index, Some(1));
+        assert!(state.comments_for_hunk("src/a.rs", 0).is_empty());
+        assert_eq!(state.comments_for_hunk("src/a.rs", 1).len(), 1);
+    }
+
+    #[test]
+    fn a_github_reply_is_skipped_because_it_follows_its_parent() {
+        let reply: crate::annotations::GithubComment = serde_json::from_value(serde_json::json!({
+            "id": "c2",
+            "file": "src/gone.rs",
+            "hunk_index": 0,
+            "line_start": 1,
+            "line_end": null,
+            "comment": "reply",
+            "in_reply_to": "c1",
+        }))
+        .unwrap();
+        let mut state = AiState::default();
+        state.github_comments = Some(crate::annotations::ErGithubComments {
+            version: 1,
+            diff_hash: "old".to_string(),
+            github: None,
+            comments: vec![reply],
+        });
+        let moved = relocate_all_comments(&mut state, &[], false, "new");
+        assert!(!moved.comments_changed);
+        let kept = &state.github_comments.as_ref().unwrap().comments[0];
+        assert_eq!(kept.anchor_status, "original");
+        assert!(!kept.stale);
+        assert_eq!(kept.relocated_at_hash, "");
+    }
+
     fn finding_state(path: &str) -> AiState {
         let finding: crate::review::Finding = serde_json::from_value(serde_json::json!({
             "id": "f1",
