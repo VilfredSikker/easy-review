@@ -1,24 +1,15 @@
-//! Deep review confirmation and explicit-input arena start.
-//!
-//! A Deep run's triage stage reports through the runner's `JobProgress`
-//! stream; its verifying stage reports through the live run control's
-//! in-memory `ProgressEvent` state, which the reviewer rows read. Both stop
-//! once their owner is cancelled, and the control carries the arena's cancel
-//! flag so the job bridge can see it.
-
 use super::progress;
 use super::{ReviewFlowContext, ReviewFlowHost, ReviewFlows};
-use crate::ai::flow_providers::{resolve_review_models, FlowProvider};
-use crate::ai::review_flow::{FlowDepth, FlowEvent, FlowState, ReviewFlow};
-use crate::arena::{
+use crate::review_flow::arena::{
     effective_arena_rounds, estimate_cost_usd, estimate_latency_sec, ArenaRunInputs,
     ArenaStartParams, ReviewerRef, MIN_QUORUM,
 };
 use anyhow::{bail, Context, Result};
+use er_agent::flow_providers::resolve_review_models;
+use er_core::flow_providers::FlowProvider;
+use er_core::review_flow::{FlowDepth, FlowEvent, FlowState, ReviewFlow};
 
 impl ReviewFlows {
-    /// Freeze the exact Deep reviewer and arbiter plan and attach its estimate
-    /// before the reducer exposes confirmation. No process is started here.
     pub(super) fn prepare_deep(context: &ReviewFlowContext, flow: &mut ReviewFlow) -> Result<()> {
         let reviewers = deep_reviewers(context)?;
         if reviewers.len() < MIN_QUORUM {
@@ -44,8 +35,6 @@ impl ReviewFlows {
         Ok(())
     }
 
-    /// Start the already-approved Deep plan against its captured bucket and
-    /// bytes. The flow state itself is the single-confirmation guard.
     pub fn confirm_review_flow(
         &mut self,
         host: &mut dyn ReviewFlowHost,
@@ -92,17 +81,15 @@ impl ReviewFlows {
             )
         };
         let preflight = (|| -> Result<()> {
-            // `arena_start_for` rechecks this lease immediately before the run is
-            // admitted, after the captured input has been assembled.
             let current_model_pools = resolve_review_models(&host.config().ai_hub)
                 .context("could not recheck review model groups")?;
             if current_model_pools != model_pools {
                 bail!("review model groups changed; start a new review flow");
             }
-            let persisted_hash = crate::ai::prepared_diff::diff_tmp_hash(er_dir)
+            let persisted_hash = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
                 .context("prepared review diff is missing")?;
             if persisted_hash != diff_hash
-                || crate::ai::compute_diff_hash(&inputs.raw_diff) != diff_hash
+                || er_core::hash::compute_diff_hash(&inputs.raw_diff) != diff_hash
             {
                 bail!("prepared review diff changed; start a new review flow");
             }
@@ -137,7 +124,6 @@ impl ReviewFlows {
             rounds: None,
             arbiter: Some(arbiter),
             confirm: true,
-            // Every reviewer already carries its own lens in ReviewerRef.
             agent_kind: None,
             effort: config.ai_hub.default_effort.clone(),
         };
@@ -215,8 +201,6 @@ impl ReviewFlows {
         Ok(())
     }
 
-    /// Decline only a pending Deep confirmation. The regular advance/cleanup
-    /// path releases the bucket lease once any owned work has drained.
     pub fn decline_review_flow(
         &mut self,
         host: &mut dyn ReviewFlowHost,

@@ -1,13 +1,10 @@
 use super::progress;
 use super::{ReviewFlowHost, ReviewFlows};
-use crate::ai::flow_providers::resolve_review_models;
-use crate::ai::review_flow::{FlowDepth, FlowEvent, FlowState, FlowTaskStage};
 use anyhow::{bail, Context, Result};
+use er_agent::flow_providers::resolve_review_models;
+use er_core::review_flow::{FlowDepth, FlowEvent, FlowState, FlowTaskStage};
 
 impl ReviewFlows {
-    /// Run the lenses triage already chose as ordinary Standard finders. Triage
-    /// is not repeated, so its verdict and the prepared diff stay the flow's
-    /// own; the finders queue for agent slots like any other flow finder.
     pub fn run_review_flow_standard(
         &mut self,
         host: &mut dyn ReviewFlowHost,
@@ -33,17 +30,15 @@ impl ReviewFlows {
             if context.target.er_dir != er_dir {
                 bail!("review bucket no longer matches its captured target");
             }
-            // Same rechecks as confirming Deep: never run finders against
-            // model groups or diff bytes other than the ones triage saw.
             let current_model_pools = resolve_review_models(&host.config().ai_hub)
                 .context("could not recheck review model groups")?;
             if current_model_pools != context.model_pools {
                 bail!("review model groups changed; start a new review flow");
             }
-            let persisted_hash = crate::ai::prepared_diff::diff_tmp_hash(er_dir)
+            let persisted_hash = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
                 .context("prepared review diff is missing")?;
             if persisted_hash != flow.diff_hash
-                || crate::ai::compute_diff_hash(&context.raw_diff) != flow.diff_hash
+                || er_core::hash::compute_diff_hash(&context.raw_diff) != flow.diff_hash
             {
                 bail!("prepared review diff changed; start a new review flow");
             }
@@ -52,8 +47,6 @@ impl ReviewFlows {
 
         let result = match planned {
             Ok(()) => {
-                // The Deep plan's reviewer and arbiter rows describe work that
-                // will not run; only the triage row carries over.
                 flow.tasks
                     .retain(|task| task.stage == FlowTaskStage::Triage);
                 progress::append_planned_tasks(&context, &mut flow, FlowDepth::Standard);

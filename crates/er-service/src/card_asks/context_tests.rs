@@ -214,7 +214,7 @@ fn a_history_ask_on_an_unchecked_out_branch_reads_no_diff() {
         let (_, _, content) = content_tab(&ports, &descriptor, Some(DiffMode::History));
         let id = content.tab.identity();
         assert!(id.checkout_root.is_none(), "the branch has a checkout");
-        assert!(er_engine::review_flow_driver::cached_diff_matches_scope(
+        assert!(crate::review_flow::driver::cached_diff_matches_scope(
             &id, "branch"
         ));
         assert!(!content.diff.meta.branch_diff_hash.is_empty(), "no hash");
@@ -320,7 +320,7 @@ fn an_unhashed_diff_is_fetched_again() {
         );
         assert!(meta.raw.contains("+two"), "{}", meta.raw);
         let id = content.tab.identity();
-        assert!(er_engine::review_flow_driver::cached_diff_matches_scope(
+        assert!(crate::review_flow::driver::cached_diff_matches_scope(
             &id, "unstaged"
         ));
 

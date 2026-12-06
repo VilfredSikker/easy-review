@@ -136,7 +136,7 @@ sidecar-fs-deny = [
   "crates/er-store/src/kinds/panel_run.rs",
   "crates/er-service/src/agent_jobs/sidecar_upload.rs",
   "crates/er-service/src/headless/diagram_upload.rs",
-  "crates/er-engine/src/arena/seeded.rs",
+  "crates/er-service/src/review_flow/arena/seeded.rs",
   "crates/er-engine/src/projects_pins.rs",
   "crates/er-store/src/kinds/projects_pins.rs",
   "crates/er-store/src/kinds/release_update.rs",

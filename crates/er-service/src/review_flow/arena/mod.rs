@@ -6,6 +6,8 @@ mod panel;
 mod projections;
 mod runs;
 mod seeded;
+#[cfg(test)]
+mod worker_tests;
 
 #[cfg(test)]
 pub(crate) use jobs::ARENA_TEST_ENV_LOCK;
@@ -20,6 +22,7 @@ pub use er_core::arena::schema::{
     validate_round1_output, validate_round2_output, validate_round3_output, Round1Output,
     Round2Output, Round3Output,
 };
+pub use er_store::arena_runs::{delete_run_dir, list_run_ids, load_run, save_run, ArenaPaths};
 pub use jobs::fake_arena_call_count;
 pub use model::{ARENA_ARBITER_ROUND, *};
 pub use orchestrator::{
@@ -40,7 +43,3 @@ pub use runs::{
     hold_bucket_admission, list_summaries, override_finding, run_snapshot,
     run_snapshot_with_status,
 };
-// `seeded` is reached by `orchestrator` through `super::seeded::`, and nothing
-// outside the arena uses it, so it stays unexported rather than widening the
-// public surface with no caller.
-pub use er_store::arena_runs::{delete_run_dir, list_run_ids, load_run, save_run, ArenaPaths};

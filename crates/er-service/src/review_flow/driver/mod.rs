@@ -1,14 +1,3 @@
-//! The one stage sequencer for Quick, Standard and Deep review flows.
-//!
-//! The driver pins one filtered diff, one bucket lease, and exact background
-//! task IDs for the life of a flow. UI history is deliberately not used as
-//! orchestration state.
-//!
-//! Every host runs its flows through this driver, so no host can drift from
-//! the stage order. A host supplies what
-//! only it can: the view's inputs, the bucket lease, the stage launches and
-//! the arena runs ([`ReviewFlowHost`]).
-
 mod deep;
 mod host;
 mod output;
@@ -26,19 +15,19 @@ pub use view::{
     shows_target, ReviewedTab,
 };
 
-use crate::ai::flow_providers::{
-    assign_lenses_to_models, resolve_review_models, FlowLensAssignment, FlowProvider,
-    ResolvedReviewModels,
-};
-use crate::ai::review_flow::{plan_for_triage, FlowDepth, FlowEvent, FlowState, ReviewFlow};
-use crate::ai::review_flow::{FlowTaskStage, FlowTaskStatus};
-use crate::ai::triage::TriageReview;
-use crate::arena::{
+use crate::review_flow::arena::{
     load_run, ArenaPaths, ArenaScope, ReviewerRef, RunStatus, SeededStartParams, Verdict,
 };
-use crate::config::{AiSelection, ErConfig};
-use crate::task_target::BackgroundTaskTarget;
 use anyhow::{bail, Context, Result};
+use er_agent::flow_providers::resolve_review_models;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::flow_providers::{
+    assign_lenses_to_models, FlowLensAssignment, FlowProvider, ResolvedReviewModels,
+};
+use er_core::review_flow::{plan_for_triage, FlowDepth, FlowEvent, FlowState, ReviewFlow};
+use er_core::review_flow::{FlowTaskStage, FlowTaskStatus};
+use er_core::task_target::BackgroundTaskTarget;
+use er_core::triage::TriageReview;
 use output::{archive_flow_output, validate_flow_output, FlowOutputBackup, FlowProducer};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -57,17 +46,12 @@ struct OwnedTask {
     archive_key: String,
 }
 
-/// Captured execution inputs. This is private driver state because a later tab
-/// switch must not retarget accepted work.
 pub struct ReviewFlowContext {
     lease: ReviewFlowLease,
     target: BackgroundTaskTarget,
     scope: String,
     arena_scope: ArenaScope,
-    /// Checkout used by providers, distinct from `target.repo_root` identity.
     repo_root: String,
-    /// Prompt note naming the ref that holds the reviewed code, set when
-    /// `repo_root` is a checkout of another branch. Every stage appends it.
     reviewed_ref_note: Option<String>,
     branch_ref: String,
     base_branch: String,
@@ -94,8 +78,6 @@ pub struct ReviewFlows {
     pub(crate) flows: HashMap<String, ReviewFlow>,
     pub(crate) contexts: HashMap<String, ReviewFlowContext>,
     revision: u64,
-    /// Acceptance must resolve its bucket and view identity from this
-    /// capture, never the active tab.
     run_targets: HashMap<(String, String), BackgroundTaskTarget>,
 }
 
@@ -105,14 +87,14 @@ impl ReviewFlows {
     }
 
     pub fn rerun_review_flow(&mut self, host: &mut dyn ReviewFlowHost, er_dir: &str) -> Result<()> {
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(er_dir)?;
-        let record = crate::ai::workflow_record::load(&store, &scope)?
+        let record = er_store::kinds::workflow_record::load(&store, &scope)?
             .ok_or_else(|| anyhow::anyhow!("no workflow record exists for this bucket"))?;
         if !record.resumable() {
             bail!("this review has no stage that can be resumed");
         }
-        let current = crate::ai::prepared_diff::diff_tmp_hash(er_dir).unwrap_or_default();
+        let current = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir).unwrap_or_default();
         match rerun_plan(&record, &current) {
             Some(plan) => self.start_review_flow_inner(host, "branch", Some((&record, &plan))),
             None => self.start_review_flow(host, "branch"),
@@ -124,8 +106,8 @@ impl ReviewFlows {
         host: &mut dyn ReviewFlowHost,
         scope: &str,
         resume: Option<(
-            &crate::ai::WorkflowRecord,
-            &crate::ai::workflow_record::ResumePlan,
+            &er_store::kinds::workflow_record::WorkflowRecord,
+            &er_store::kinds::workflow_record::ResumePlan,
         )>,
     ) -> Result<()> {
         let ReviewFlowInputs {
@@ -147,13 +129,13 @@ impl ReviewFlows {
             .cloned()
             .context("no eligible Fast review model is configured")?;
         let mut config = host.config().clone();
-        config.ai_hub.default_effort = crate::config::resolve_effort(
+        config.ai_hub.default_effort = er_core::config::resolve_effort(
             &config.ai_hub,
             &config.agent,
             host.current_ai_effort(),
             None,
         );
-        let triage_effort = crate::config::resolve_effort_for_model(
+        let triage_effort = er_core::config::resolve_effort_for_model(
             &config.ai_hub,
             &config.agent,
             Some(&triage_provider.provider_id),
@@ -169,16 +151,15 @@ impl ReviewFlows {
             effort: triage_effort,
         };
 
-        // Acquire before touching any shared prepared-diff or output files.
         host.recover_arena_bucket(&target.er_dir)?;
         let lease = host.acquire_review_flow_lease(&target.er_dir)?;
-        let review_md = crate::ai::review_md::collect(
+        let review_md = er_github::review_md::collect(
             &*host.ports().git,
             &*host.ports().github,
             &review_md_source,
             &raw_diff,
         );
-        let diff_hash = match crate::ai::prepared_diff::ensure_review_inputs(
+        let diff_hash = match er_store::kinds::prepared_inputs::ensure_review_inputs(
             &target.er_dir,
             &raw_diff,
             owned_rules.as_rules(),
@@ -197,21 +178,20 @@ impl ReviewFlows {
                 bail!("the prepared diff changed; start a new review flow");
             }
             let depth = match record.kind {
-                Some(crate::ai::WorkflowKind::Quick) => FlowDepth::Quick,
-                Some(crate::ai::WorkflowKind::Standard) => FlowDepth::Standard,
+                Some(er_store::kinds::workflow_record::WorkflowKind::Quick) => FlowDepth::Quick,
+                Some(er_store::kinds::workflow_record::WorkflowKind::Standard) => {
+                    FlowDepth::Standard
+                }
                 _ => {
                     let _ = host.release_review_flow_lease(&lease);
                     bail!("this workflow cannot be resumed");
                 }
             };
             let rerun_lenses = plan.lenses();
-            // Every finder row the record holds, kept or not. A kept finder
-            // already wrote its output, which verification reads; an
-            // unfinished one queues again.
             let record_lenses: Vec<String> = record
                 .stages
                 .iter()
-                .filter(|stage| stage.stage == crate::ai::StageKind::Finding)
+                .filter(|stage| stage.stage == er_store::kinds::workflow_record::StageKind::Finding)
                 .filter_map(|stage| stage.id.strip_prefix("finding:").map(str::to_string))
                 .collect();
             let verifying_rerun = plan
@@ -227,10 +207,7 @@ impl ReviewFlows {
                 bail!("this workflow has no finished finders to verify");
             }
             let mut flow = record::flow_from_record(record);
-            // The projection is terminal; the resumed plan starts at finding.
             flow.state = FlowState::Triaging;
-            // The plan names every finder the record holds, so the kept ones
-            // can be marked successful below and verification sees them.
             flow.apply(FlowEvent::TriageSucceeded {
                 plan: Some((depth, record_lenses.clone())),
             });
@@ -267,9 +244,6 @@ impl ReviewFlows {
                 professor_follow_up_suggested: false,
                 draining: false,
             };
-            // A kept finder counts as successful and never queues again. Its
-            // provider still comes from `plan_finders`, so the seeded run can
-            // map the lens it verifies to the model that produced it.
             for lens in &record_lenses {
                 if !rerun_lenses.contains(lens) {
                     context.enqueued_lenses.insert(lens.clone());
@@ -280,8 +254,6 @@ impl ReviewFlows {
                 let _ = host.release_review_flow_lease(&context.lease);
                 return Err(error);
             }
-            // Mark the kept finders successful in the flow, not only in the
-            // context: verification starts from the flow's finder set.
             for lens in &record_lenses {
                 if rerun_lenses.contains(lens) {
                     continue;
@@ -305,8 +277,6 @@ impl ReviewFlows {
             return Ok(());
         }
 
-        // The record exists before the first stage starts, so a crash at any
-        // point leaves its owner and plan on disk.
         let Some(holder) = host.workflow_holder(&target.er_dir) else {
             let _ = host.release_review_flow_lease(&lease);
             bail!("review flow lease is missing its holder");
@@ -327,14 +297,14 @@ impl ReviewFlows {
                 return Err(error).context("archive prior triage output");
             }
         };
-        let prompt = crate::ai::prompts::review_flow_triage_prompt(
+        let prompt = er_agent::prompts::review_flow_triage_prompt(
             scope,
             &target.er_dir,
             &diff_hash,
             reviewed_ref_note.as_deref(),
         );
         let id = match host.enqueue_with_selection(
-            crate::ai::triage_task_kind(),
+            er_core::triage::TRIAGE_ID.to_string(),
             "triage",
             target.clone(),
             repo_root.clone(),
@@ -416,8 +386,6 @@ impl ReviewFlows {
         Ok(())
     }
 
-    /// Advance every flow using exact registered task completions and captured
-    /// arena run IDs. Called by the background poll hook after queue dispatch.
     pub fn advance_review_flows(&mut self, host: &mut dyn ReviewFlowHost) {
         let keys: Vec<String> = self.contexts.keys().cloned().collect();
         for key in keys {
@@ -444,14 +412,14 @@ impl ReviewFlows {
                 continue;
             };
             let expected_kind = match owned.stage {
-                Stage::Triage => crate::ai::triage_task_kind(),
+                Stage::Triage => er_core::triage::TRIAGE_ID.to_string(),
                 Stage::Finder => owned.lens.as_deref().map_or_else(
                     || "review".to_owned(),
                     |lens| {
                         if lens == "general" {
                             "review".to_owned()
                         } else {
-                            crate::ai::expert_task_kind(lens)
+                            er_core::experts::expert_task_kind(lens)
                         }
                     },
                 ),
@@ -566,8 +534,8 @@ impl ReviewFlows {
                         }
                     };
                     progress::set_background_result(&mut flow, &id, FlowTaskStatus::Done, None);
-                    context.professor_follow_up_suggested = triage.verdict.primary
-                        == crate::ai::triage::TriageVerdictPrimary::Professor;
+                    context.professor_follow_up_suggested =
+                        triage.verdict.primary == er_core::triage::TriageVerdictPrimary::Professor;
                     flow.professor_follow_up_suggested = context.professor_follow_up_suggested;
                     let plan = plan_for_triage(&triage);
                     if let Some((depth, lenses)) = &plan {
@@ -658,17 +626,12 @@ impl ReviewFlows {
             }
             let live = host.arena_is_active(&run_id);
             if flow.state == FlowState::Verifying {
-                // The control's status can become Complete before the
-                // supervisor returns and saves its final record. Only the
-                // persisted terminal record after it returns is authoritative.
                 if !live {
                     let disk_run = load_run(&ArenaPaths::for_run(
                         Path::new(&context.target.er_dir),
                         &run_id,
                     ))
                     .ok();
-                    // The control's final progress is still in memory; apply it
-                    // before closing the task rows.
                     if let Some(control) = control.as_ref() {
                         progress::refresh_arena_tasks(&mut context, &mut flow, control);
                     }
@@ -781,13 +744,13 @@ impl ReviewFlows {
         if terminal {
             let outcome = match self.flows.get(key).map(|flow| &flow.state) {
                 Some(FlowState::Done { .. } | FlowState::Skipped) => {
-                    Some(crate::ai::workflow_record::WorkflowOutcome::Complete)
+                    Some(er_store::kinds::workflow_record::WorkflowOutcome::Complete)
                 }
                 Some(FlowState::Failed { .. }) => {
-                    Some(crate::ai::workflow_record::WorkflowOutcome::Failed)
+                    Some(er_store::kinds::workflow_record::WorkflowOutcome::Failed)
                 }
                 Some(FlowState::Cancelled) => {
-                    Some(crate::ai::workflow_record::WorkflowOutcome::Cancelled)
+                    Some(er_store::kinds::workflow_record::WorkflowOutcome::Cancelled)
                 }
                 _ => None,
             };
@@ -818,8 +781,6 @@ impl ReviewFlows {
                             context.target.branch_label
                         ));
                     }
-                    // Keep terminal flow projection and captured run target for
-                    // later generation-checked acceptance.
                 }
                 Err(error) => {
                     host.notify_long(&format!("Review flow cleanup is still pending: {error}"));
@@ -848,7 +809,7 @@ impl ReviewFlows {
             .iter()
             .flat_map(|a| a.providers.iter().map(|p| p.provider_id.clone()))
             .collect();
-        context.arbiter = Some(crate::arena::cross_model_arbiter(
+        context.arbiter = Some(crate::review_flow::arena::cross_model_arbiter(
             &context.config.ai_hub,
             &context.model_pools.advanced,
             &assigned_providers,
@@ -895,8 +856,8 @@ impl ReviewFlows {
             context.next_archive = context.next_archive.wrapping_add(1).max(2);
             let backup =
                 archive_flow_output(Path::new(&context.target.er_dir), &archive_key, &producer)?;
-            let prompt = crate::ai::prompts::review_flow_finder_prompt(
-                &crate::ai::prompts::FinderPromptInputs {
+            let prompt = er_agent::prompts::review_flow_finder_prompt(
+                &er_agent::prompts::FinderPromptInputs {
                     lens: &assignment.lens,
                     scope: &context.scope,
                     er_dir: &context.target.er_dir,
@@ -913,7 +874,7 @@ impl ReviewFlows {
                 ("review".to_owned(), "review".to_owned())
             } else {
                 (
-                    crate::ai::expert_task_kind(&assignment.lens),
+                    er_core::experts::expert_task_kind(&assignment.lens),
                     format!("expert-{}", assignment.lens),
                 )
             };
@@ -1053,16 +1014,11 @@ impl ReviewFlows {
     }
 
     fn restore_backup_for(context: &mut ReviewFlowContext, archive_key: &str) {
-        // Backups remain recovery material even when the producer wrote a
-        // parseable but stale generation. Restore only follows output helper
-        // rules and never overwrites a newer sidecar.
         if let Some(backup) = context.backups.get(archive_key) {
             let _ = backup.restore();
         }
     }
 
-    /// Cancel orchestration. Running finder processes drain naturally; queued
-    /// owned tasks are retired with their exact completion records.
     pub fn cancel_review_flow(&mut self, host: &mut dyn ReviewFlowHost, er_dir: &str) -> bool {
         let Some(flow) = self.flows.get(er_dir) else {
             return false;
@@ -1130,14 +1086,10 @@ impl ReviewFlows {
         self.flows.get(er_dir)
     }
 
-    /// Revision for host snapshot invalidation. It changes when a flow's
-    /// visible projection changes, not on every poll.
     pub fn review_flow_revision(&self) -> u64 {
         self.revision
     }
 
-    /// True while terminal flow state still has a process or arena supervisor
-    /// draining from the bucket.
     pub fn review_flow_is_draining(&self, er_dir: &str) -> bool {
         self.contexts
             .get(er_dir)
@@ -1174,8 +1126,6 @@ impl ReviewFlows {
             .insert((target.er_dir.clone(), run_id.to_owned()), target.clone());
     }
 
-    /// Professor triage keeps its ordinary Quick review and exposes this
-    /// follow-up suggestion to a later snapshot/UI layer.
     pub fn review_flow_professor_follow_up_suggested(&self, er_dir: &str) -> bool {
         self.flows
             .get(er_dir)
@@ -1190,8 +1140,6 @@ impl ReviewFlows {
         self.flows.get(er_dir)
     }
 
-    /// Show a flow that no driver call started, such as the projection of a
-    /// recovered workflow record. It owns no context, so nothing advances it.
     pub fn insert(&mut self, er_dir: String, flow: ReviewFlow) {
         self.flows.insert(er_dir, flow);
     }
@@ -1223,7 +1171,7 @@ fn record_successful_finder_provider(context: &mut ReviewFlowContext, lens: &str
 fn record_verified_run(
     context: &mut ReviewFlowContext,
     flow: &mut ReviewFlow,
-    run: &crate::arena::ArenaRun,
+    run: &crate::review_flow::arena::ArenaRun,
 ) -> (usize, usize, usize) {
     let kept = run
         .findings
@@ -1240,7 +1188,7 @@ fn record_verified_run(
         context.successful_finder_providers = run
             .reviewers
             .iter()
-            .filter(|reviewer| reviewer.status == crate::arena::ReviewerRunStatus::Ok)
+            .filter(|reviewer| reviewer.status == crate::review_flow::arena::ReviewerRunStatus::Ok)
             .map(|reviewer| reviewer.provider_id.clone())
             .collect();
         context.successful_finder_providers.sort();
@@ -1351,7 +1299,7 @@ fn flow_notification_message(
 }
 
 fn selection_for_provider(context: &ReviewFlowContext, provider: &FlowProvider) -> AiSelection {
-    let effort = crate::config::resolve_effort_for_model(
+    let effort = er_core::config::resolve_effort_for_model(
         &context.config.ai_hub,
         &context.config.agent,
         Some(&provider.provider_id),
@@ -1367,7 +1315,7 @@ fn selection_for_provider(context: &ReviewFlowContext, provider: &FlowProvider) 
 }
 
 fn read_triage(er_dir: &str) -> Result<TriageReview> {
-    let store = crate::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(er_dir)?;
     let key = er_store::ArtifactKey::<TriageReview>::new(scope, ())?;
     let path = Path::new(er_dir).join("triage.json");
@@ -1384,7 +1332,7 @@ fn read_triage(er_dir: &str) -> Result<TriageReview> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{
+    use er_core::config::{
         AiHubConfig, AiModelConfig, AiProviderConfig, ReviewModelGroups, ReviewModelRef,
     };
 
@@ -1402,8 +1350,8 @@ mod tests {
     #[test]
     fn read_triage_reads_through_the_store() {
         let dir = TestDir::new("triage-store");
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let store = crate::store_registry::store();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(dir.path()).unwrap();
             let key = er_store::ArtifactKey::<TriageReview>::new(scope, ()).unwrap();
             let triage: TriageReview =
@@ -1415,9 +1363,6 @@ mod tests {
                 "hash"
             );
 
-            // A version this build does not understand is unreadable, not a
-            // parse the raw text would have accepted. The envelope carries the
-            // kind's version, so a newer file is written directly.
             std::fs::write(
                 store.path(&key),
                 r#"{"kind":"triage","version":2,"diff_hash":null,"producer":"host","written_at":"2026-11-13T00:00:00Z","payload":{"version":2,"diff_hash":"hash"}}"#,
@@ -1432,7 +1377,7 @@ mod tests {
 
     fn context_for(bucket: &str, config: ErConfig) -> (ReviewFlowContext, er_store::LeaseGuard) {
         let scope = er_store::Scope::dir(bucket).unwrap();
-        let guard = crate::store_registry::store()
+        let guard = er_store::layout::store()
             .lease(&scope, er_store::DEFAULT_LOCK_TIMEOUT, "flow-1")
             .unwrap();
         let target = BackgroundTaskTarget {
@@ -1477,7 +1422,7 @@ mod tests {
     #[test]
     fn flow_depths_use_their_model_tiers_and_advanced_arbiter_pool() {
         let dir = TestDir::new("model-tiers");
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let providers = [
                 ("fast", "fast-model", 0.5),
                 ("standard", "standard-model", 1.0),

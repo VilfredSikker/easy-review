@@ -1,10 +1,10 @@
-// The engine runs under the TUI's alternate screen and inside the desktop app,
-// so a print to stdout paints over the TUI. Report through dev_log or a Result.
-#![deny(clippy::print_stdout)]
+#![deny(
+    clippy::print_stdout,
+    reason = "the engine runs under the TUI's alternate screen and inside the desktop app, so a print to stdout paints over the TUI; report through a Result"
+)]
 
 pub use er_git::checkout;
 pub mod ai;
-pub mod arena;
 pub mod config;
 pub mod copy_text;
 pub use config::{
@@ -13,7 +13,6 @@ pub use config::{
 };
 pub use er_agent::agent_log;
 pub mod agent_runtime;
-pub mod dev_log;
 pub use er_agent::env_path;
 pub mod file_rows;
 pub use er_core::filter;
@@ -28,7 +27,6 @@ pub use er_github::ports;
 pub mod pr_open_entry;
 pub mod projects_pins;
 pub mod review_export;
-pub mod review_flow_driver;
 pub mod storage;
 pub mod store_registry;
 pub mod tab_identity;

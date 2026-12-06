@@ -1,13 +1,5 @@
-//! Host-owned control for live arena runs.
-//!
-//! A run's stop flag, live status and in-memory progress belong to the process
-//! that started it. The control is registered before its supervisor thread
-//! exists, so a supervisor that finishes at once cannot be lost, and the host
-//! can always see the run. Durable state stays in `run.json` and the workflow
-//! record; the control is the live half.
-
 use super::RunStatus;
-use crate::jobs::{JobSink, LocalJobSink};
+use er_agent::jobs::{JobSink, LocalJobSink};
 use er_core::arena::progress::{ArenaNotify, ArenaProgress, ArenaProgressState, ProgressEvent};
 use er_store::arena_runs::{load_run, save_run, ArenaPaths};
 use std::collections::HashMap;
@@ -20,7 +12,6 @@ use std::time::{Duration, Instant};
 pub struct ArenaRunControl {
     pub run_id: String,
     pub er_dir: String,
-    /// When the run started, for "most recent run on this tab" lookups.
     pub started: Instant,
     cancel: Arc<AtomicBool>,
     status: Mutex<RunStatus>,
@@ -58,8 +49,6 @@ impl ArenaRunControl {
         self.jobs.as_ref()
     }
 
-    /// The run's stop flag. The job bridges watch it; setting it is the one
-    /// cancel path, and the runner's process-group kill does the rest.
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.cancel)
     }
@@ -115,8 +104,6 @@ impl ArenaRunControl {
         notify();
     }
 
-    /// Mark the supervisor as returned. Every exit path calls this, so a host
-    /// waiting on the run cannot be stranded.
     pub fn finish(&self) {
         *self
             .finished
@@ -169,19 +156,12 @@ impl ArenaRunControl {
 
 pub type LiveElsewhere = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
-/// A host's live runs, keyed by run id. This is not a process-wide registry:
-/// it holds only what the host needs to show and stop a run it started.
 #[derive(Clone)]
 pub struct ArenaRunControls {
     runs: Arc<Mutex<HashMap<String, Arc<ArenaRunControl>>>>,
     notify: Arc<Mutex<ArenaNotify>>,
     jobs: Arc<dyn JobSink>,
-    /// Names runs another host in this process is running, so recovery here
-    /// does not mark them stale. Unset until a host calls
-    /// `set_live_elsewhere`.
     live_elsewhere: Arc<Mutex<Option<LiveElsewhere>>>,
-    /// Makes the next supervisor spawn fail. Test support for the launcher's
-    /// failed-start path, which no normal build can reach.
     #[cfg(any(test, feature = "test-support"))]
     fail_next_spawn: Arc<AtomicBool>,
 }
@@ -193,8 +173,6 @@ impl Default for ArenaRunControls {
 }
 
 impl ArenaRunControls {
-    /// A registry whose runs submit their jobs to `jobs`. The default runs
-    /// them in process; the workspace service passes its actor's sink.
     pub fn with_jobs(jobs: Arc<dyn JobSink>) -> Self {
         Self {
             runs: Arc::new(Mutex::new(HashMap::new())),
@@ -253,8 +231,6 @@ impl ArenaRunControls {
             .contains_key(run_id)
     }
 
-    /// Whether a host in this process owns the run: this registry, or the one
-    /// [`Self::set_live_elsewhere`] names. Recovery skips owned runs.
     pub fn is_owned(&self, run_id: &str) -> bool {
         if self.contains(run_id) {
             return true;
@@ -267,8 +243,6 @@ impl ArenaRunControls {
         elsewhere.is_some_and(|live| live(run_id))
     }
 
-    /// Tells recovery which runs another host is running, so a run another
-    /// registry holds is not marked stale here.
     pub fn set_live_elsewhere(&self, live: LiveElsewhere) {
         *self
             .live_elsewhere
@@ -276,11 +250,6 @@ impl ArenaRunControls {
             .unwrap_or_else(|error| error.into_inner()) = Some(live);
     }
 
-    /// Is the run's supervisor still running?
-    ///
-    /// A finished control stays in the map until `prune_finished`, so presence
-    /// alone does not mean live: the supervisor has returned and its durable
-    /// record is authoritative.
     pub fn is_active(&self, run_id: &str) -> bool {
         self.get(run_id)
             .is_some_and(|control| !control.is_finished())
@@ -305,8 +274,6 @@ impl ArenaRunControls {
         notify();
     }
 
-    /// Register a live control no supervisor drives. Test support: recovery
-    /// and UI tests need a mid-flight run without spawning an agent.
     #[cfg(any(test, feature = "test-support"))]
     pub fn insert_for_test(
         &self,
@@ -350,8 +317,6 @@ impl ArenaRunControls {
             .collect()
     }
 
-    /// Drop controls whose supervisor has returned. Their durable state is
-    /// `run.json`; the live detail has no reader left.
     pub fn prune_finished(&self) {
         self.runs
             .lock()
@@ -359,8 +324,6 @@ impl ArenaRunControls {
             .retain(|_, control| !control.is_finished());
     }
 
-    /// Hold the map lock. Test support: the start-order probe proves the
-    /// control is registered before its supervisor can run.
     #[cfg(any(test, feature = "test-support"))]
     pub fn hold_for_test(
         &self,
@@ -369,12 +332,6 @@ impl ArenaRunControls {
     }
 }
 
-/// Register a run's control, then start its supervisor.
-///
-/// The registration happens first, under the map lock, so a supervisor that
-/// finishes immediately still has a control the host can wait on. If the
-/// thread cannot be spawned the error is returned; the caller marks the run
-/// failed and closes its record, because nothing else will.
 pub(crate) fn start_arena_supervisor(
     controls: &ArenaRunControls,
     control: Arc<ArenaRunControl>,
@@ -400,8 +357,6 @@ pub(crate) fn start_arena_supervisor(
     spawned.map(|_| ())
 }
 
-/// A panicking supervisor leaves the run's durable state terminal, so a host
-/// that only reads `run.json` is not left waiting on a live status.
 fn mark_run_failed(control: &ArenaRunControl) {
     let paths = ArenaPaths::for_run(Path::new(&control.er_dir), &control.run_id);
     if let Ok(mut run) = load_run(&paths) {
@@ -461,8 +416,6 @@ mod tests {
     #[test]
     fn a_panicking_supervisor_is_recorded_and_notifies() {
         let controls = ArenaRunControls::default();
-        // The notify runs after `finish` wakes a waiter, so the test waits for
-        // the notification itself rather than reading a shared counter.
         let (notified_tx, notified_rx) = mpsc::channel();
         controls.set_notify(Arc::new(move || {
             let _ = notified_tx.send(());

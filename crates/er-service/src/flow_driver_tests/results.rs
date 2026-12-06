@@ -1,12 +1,12 @@
 use std::path::Path;
 use std::process::Command;
 
+use crate::review_flow::arena::{load_run, save_run, ArenaPaths};
+use crate::review_flow::driver::{filtered_review_diff, ReviewFlowHost, ReviewFlowResults};
 use er_core::arena::model::{ArenaRun, ArenaRunKind, RunStatus};
 use er_engine::ai::review_flow::{FlowState, ReviewFlow};
-use er_engine::arena::{load_run, save_run, ArenaPaths};
 use er_engine::config::ErConfig;
 use er_engine::ports::Ports;
-use er_engine::review_flow_driver::{filtered_review_diff, ReviewFlowHost, ReviewFlowResults};
 use er_engine::tab_identity::{DiffMode, TabIdentity};
 use er_engine::task_target::BackgroundTaskTarget;
 use serde_json::json;
@@ -61,7 +61,9 @@ fn fresh_diff(target: &BackgroundTaskTarget) -> String {
         false,
     )
     .unwrap();
-    filtered_review_diff(&raw, &target.repo_root, None)
+    let globs =
+        crate::app_records::projects::pins::review_ignore_globs_for_repo(&target.repo_root, None);
+    filtered_review_diff(&raw, &globs)
 }
 
 fn with_fixture(f: impl FnOnce(&Fixture)) {
@@ -223,7 +225,7 @@ fn acceptance_recovers_an_interrupted_history_run_in_the_captured_bucket() {
         with_fixture(|fixture| {
             let paths = historical_run(fixture, "interrupted", status.clone());
             let before = std::fs::read(paths.run_json()).unwrap();
-            er_engine::arena::list_summaries(Path::new(&fixture.er_dir), None).unwrap();
+            crate::review_flow::arena::list_summaries(Path::new(&fixture.er_dir), None).unwrap();
             assert_eq!(std::fs::read(paths.run_json()).unwrap(), before);
 
             assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
@@ -247,7 +249,7 @@ fn recovery_preserves_registered_running_and_terminal_writers() {
             fixture
                 .harness
                 .reconcile(std::slice::from_ref(&fixture.er_dir));
-            er_engine::arena::list_summaries(Path::new(&fixture.er_dir), None).unwrap();
+            crate::review_flow::arena::list_summaries(Path::new(&fixture.er_dir), None).unwrap();
             assert_eq!(std::fs::read(paths.run_json()).unwrap(), before);
             let error = fixture.with_lease(|| fixture.accept(&["kept"]).unwrap_err());
             assert!(already_in_use(&error), "{error:#}");
@@ -379,7 +381,7 @@ fn persisted_flow_run_cannot_use_generic_acceptance_after_restart() {
         save_run(&paths, &run).unwrap();
         let run_before = std::fs::read(paths.run_json()).unwrap();
 
-        let result = er_engine::arena::accept_findings(
+        let result = crate::review_flow::arena::accept_findings(
             Path::new(&fixture.er_dir),
             &fixture.run_id,
             Some(vec!["kept".into()]),
@@ -403,7 +405,7 @@ fn a_run_snapshot_keeps_a_seeded_verification_and_writes_nothing() {
         run.config.run_kind = ArenaRunKind::Seeded;
         save_run(&paths, &run).unwrap();
         let run_before = std::fs::read(paths.run_json()).unwrap();
-        let snapshot = er_engine::arena::run_snapshot_with_status(
+        let snapshot = crate::review_flow::arena::run_snapshot_with_status(
             &ErConfig::default(),
             None,
             Path::new(&fixture.er_dir),

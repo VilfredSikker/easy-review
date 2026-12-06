@@ -1,27 +1,17 @@
-//! Arena reviewer and arbiter calls as jobs on the shared runner.
-//!
-//! The arena builds a [`JobSpec`] and submits it to the host's job sink, which
-//! runs it through `er_agent::JobRunner`; the runner owns the slot, the process
-//! group, the deadline, the retry and the final-text decode. What stays here is
-//! arena-specific: the prompts' JSON extraction, the cancel bridge that maps
-//! the run's flag onto each job's handle, and the test hook that answers a
-//! round from a fixture directory.
-
-use crate::agent_runtime::provider_spec;
-use crate::config::ErConfig;
-use crate::jobs::{JobLimits, JobSink, JobSubmission};
 use anyhow::{Context, Result};
 use er_agent::agent_run::AgentRunHandle;
+use er_agent::agent_runtime::provider_spec;
 use er_agent::agent_slots::Workload;
 use er_agent::job::{JobError, JobKind, JobSpec, OutputContract, RetryPolicy};
+use er_agent::jobs::{JobLimits, JobSink, JobSubmission};
 use er_agent::provider::ProviderSpec;
+use er_core::config::ErConfig;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-/// The retry the arena has always used: two extra attempts, a 500 ms step.
 const RETRIES: u32 = 2;
 const RETRY_STEP: Duration = Duration::from_millis(500);
 
@@ -64,8 +54,6 @@ pub(crate) fn arena_job(
     })
 }
 
-/// The runner limits that retry a transient reviewer failure the way the arena
-/// always has. The runner releases the slot between attempts.
 pub(super) fn arena_limits(config: &ErConfig) -> JobLimits {
     JobLimits {
         slot_cap: config.ai_hub.effective_max_concurrent_arena_reviews(),
@@ -165,13 +153,8 @@ impl Drop for BridgeInner {
     }
 }
 
-/// How many fake provider responses this process has served.
-///
-/// The seeded path's whole economic argument is that it costs *one* arbiter call
-/// however many experts contributed, and that is only assertable by counting.
 static FAKE_ARENA_CALLS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// Test hook: read `round1.json`, `round2.json`, or `round3.json` from a directory (in order).
 pub fn fake_arena_json_from_dir(dir: &str) -> Result<Value> {
     let n = FAKE_ARENA_CALLS.fetch_add(1, Ordering::SeqCst) + 1;
     let path = std::path::Path::new(dir).join(format!("round{}.json", n.min(3)));
@@ -180,16 +163,10 @@ pub fn fake_arena_json_from_dir(dir: &str) -> Result<Value> {
     serde_json::from_str(&text).context("parse fake arena json")
 }
 
-/// Provider responses served so far. A test records this before and after a run
-/// and asserts the delta — see `seeded_arbiter.rs`.
 pub fn fake_arena_call_count() -> u8 {
     FAKE_ARENA_CALLS.load(Ordering::SeqCst)
 }
 
-/// Pull the JSON object a reviewer's final text carries.
-///
-/// The runner has already decoded the provider's protocol; what remains is the
-/// shapes agents print: a bare object, a fenced block, or a line after chat.
 fn extract_json_from_text(text: &str) -> Result<Value> {
     let trimmed = text.trim();
     if let Ok(v) = serde_json::from_str(trimmed) {
@@ -219,7 +196,6 @@ fn truncate(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
     }
-    // Back off to a char boundary so a multi-byte char is never split.
     let end = (0..=max)
         .rev()
         .find(|&i| s.is_char_boundary(i))
@@ -227,7 +203,6 @@ fn truncate(s: &str, max: usize) -> String {
     format!("{}…", s.get(..end).unwrap_or_default())
 }
 
-/// Serializes tests that read or write `ER_FAKE_ARENA_DIR`.
 #[cfg(test)]
 pub(crate) static ARENA_TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -276,7 +251,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../../tests/fixtures/arena/fake"
         );
-        let value = crate::test_support::with_var("ER_FAKE_ARENA_DIR", dir, || {
+        let value = er_store::root::with_var("ER_FAKE_ARENA_DIR", dir, || {
             fake_arena_json_from_dir(dir).unwrap()
         });
         assert!(value.get("findings").is_some());

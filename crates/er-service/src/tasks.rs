@@ -465,7 +465,7 @@ fn admit(kind: &str, er_dir: &str) -> Result<(), String> {
     if kind == TOUR_TASK_KIND {
         return Ok(());
     }
-    er_engine::arena::check_bucket_admission(er_dir).map_err(|e| e.to_string())
+    crate::review_flow::arena::check_bucket_admission(er_dir).map_err(|e| e.to_string())
 }
 
 fn hear_from_queue(tasks: &mut [Task], id: &str) {

@@ -1490,6 +1490,7 @@ dependencies = [
  "er-git",
  "er-github",
  "er-protocol",
+ "er-service",
  "er-store",
  "log",
  "schemars 1.2.3",

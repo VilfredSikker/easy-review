@@ -1,21 +1,3 @@
-//! Phase 0 harness: arena wall-clock, measured end to end through the real
-//! supervisor rather than inferred from code structure.
-//!
-//! Drives [`start_arena_run`] with a fake provider — a shell script that
-//! sleeps for a fixed time and then echoes the matching round fixture — so the
-//! numbers are deterministic and no model is ever called. The provider's sleep
-//! stands in for model latency, which is where an agent actually spends its
-//! time (measured separately: ~6% CPU utilisation).
-//!
-//! Run with output visible:
-//!
-//! ```text
-//! ER_AGENT_TIMING=1 cargo test -p er-engine --test arena_timing -- --nocapture
-//! ```
-//!
-//! The test sets the env var itself, so `--nocapture` alone is enough. It is
-//! the only test in this binary, which keeps the process-global gate and
-//! `ER_FAKE_ARENA_DIR` free of cross-test races.
 #![expect(
     clippy::expect_used,
     reason = "integration-test scaffolding: a failed setup step should abort the test"
@@ -25,16 +7,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use er_engine::arena::{
+use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
+use er_service::review_flow::arena::{
     load_run, start_arena_run, ArenaPaths, ArenaRunControls, ArenaRunInputs, ArenaScope,
     ArenaStartParams, ReviewerRef, RunStatus,
 };
-use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
 
 const REVIEWER_SECS: u64 = 2;
 const ARBITER_SECS: u64 = 1;
-/// Three reviewers; with a single round the run must still finish in about one
-/// reviewer's latency, which is what proves the round is concurrent.
 const REVIEWERS: usize = 3;
 
 const SAMPLE_DIFF: &str = "\
@@ -48,9 +28,6 @@ index 0000000..1111111 100644
  fn c() {}
 ";
 
-/// Write a fake provider that sleeps, then echoes the fixture for whichever
-/// round its prompt belongs to. The prompt arrives as an argv, so the script
-/// can tell the rounds apart by their text.
 fn write_fake_provider(dir: &Path) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/arena/fake")
@@ -146,8 +123,6 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
     )
     .expect("arena starts");
 
-    // The supervisor owns its own thread; wait for it to record a terminal
-    // status rather than guessing a sleep duration.
     let paths = ArenaPaths::for_run(Path::new(&er_dir_str), &run_id);
     let deadline = started + Duration::from_secs(180);
     loop {
@@ -168,17 +143,10 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
     started.elapsed()
 }
 
-/// The claim under test: arena wall-clock is set by the round count, not by
-/// the concurrency cap. Every reviewer sleeps the same fixed time, so any
-/// difference between the two runs below is the cost of one extra round —
-/// and if the cap were the binding constraint, the single-round run would
-/// still serialise its three reviewers.
+// ADR 0078
 #[test]
 fn arena_wall_clock_tracks_round_count_not_the_cap() {
-    // Process-wide on purpose: provider runs read the flag from their own
-    // threads and `agent_timing::enabled` caches it once per process. This
-    // binary holds one test, so nothing else reads it.
-    std::env::set_var("ER_AGENT_TIMING", "1");
+    er_agent::agent_timing::set_enabled(true);
     let tmp = tempfile::tempdir().expect("tempdir");
 
     let (one_round, two_rounds, above_cap) =
@@ -186,8 +154,6 @@ fn arena_wall_clock_tracks_round_count_not_the_cap() {
             (
                 run_arena("one-round", REVIEWERS, Some(1), tmp.path()),
                 run_arena("two-rounds", REVIEWERS, Some(2), tmp.path()),
-                // More reviewers than the default cap: the surplus has to queue for a
-                // slot, so this round costs two reviewer latencies instead of one.
                 run_arena("above-cap", REVIEWERS + 2, Some(1), tmp.path()),
             )
         });
@@ -201,25 +167,15 @@ fn arena_wall_clock_tracks_round_count_not_the_cap() {
         REVIEWER_SECS, ARBITER_SECS
     );
 
-    // Round 1 fans out across reviewers, so a single round costs about one
-    // reviewer's latency. Serialised, three reviewers plus spawn overhead
-    // would land near 3x that.
     assert!(
         one_round < per_round * 3,
         "one round with {REVIEWERS} reviewers took {one_round:?}; \
          reviewers in a round should run concurrently, not serialised"
     );
-    // A second round adds roughly one more reviewer latency (plus the
-    // arbiter, which a single-round run skips).
     assert!(
         two_rounds > one_round,
         "adding a round should cost wall-clock: one={one_round:?} two={two_rounds:?}"
     );
-    // Above the cap the surplus queues for a slot, so the same single round
-    // now costs about two reviewer latencies. Bound it against the fixed
-    // reviewer latency directly: `one_round` carries startup jitter, and a
-    // slow first run can eat the old margin. A single wave costs about one
-    // reviewer latency; a second wave cannot fit under one and a half.
     assert!(
         above_cap > per_round + per_round / 2,
         "with {} reviewers over a cap of 3 the round should need a second wave: \

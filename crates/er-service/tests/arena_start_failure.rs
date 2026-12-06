@@ -1,19 +1,11 @@
-//! A supervisor that never starts must fail the saved run and close its
-//! workflow record.
-//!
-//! `start_arena_run` saves `run.json` as `Queued` and opens the workflow
-//! record before the supervisor thread exists. If that thread cannot be
-//! created, nothing else moves either one; this pins the launcher's failure
-//! path.
-
 use std::fs;
 use std::path::Path;
 
-use er_engine::arena::{
+use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
+use er_service::review_flow::arena::{
     list_run_ids, load_run, start_arena_run, ArenaPaths, ArenaRunControls, ArenaRunInputs,
     ArenaScope, ArenaStartParams, ReviewerRef, RunStatus,
 };
-use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
 
 const SAMPLE_DIFF: &str = "\
 diff --git a/src/lib.rs b/src/lib.rs

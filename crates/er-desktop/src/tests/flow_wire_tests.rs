@@ -231,8 +231,9 @@ fn flow_until(
 }
 
 fn add_kept_finding(er_dir: &str, run_id: &str) {
-    let paths = er_engine::arena::ArenaPaths::for_run(Path::new(er_dir), run_id);
-    let mut run = er_engine::arena::load_run(&paths).unwrap_or_else(|e| panic!("{e:#}"));
+    let paths = er_service::review_flow::arena::ArenaPaths::for_run(Path::new(er_dir), run_id);
+    let mut run =
+        er_service::review_flow::arena::load_run(&paths).unwrap_or_else(|e| panic!("{e:#}"));
     let finding = serde_json::json!({
         "id": "kept", "file": "src/f0.rs", "line": 1, "title": "A kept finding",
         "body": "body", "severity_by_round": {}, "raised_by": [], "verdict": "kept",
@@ -240,7 +241,7 @@ fn add_kept_finding(er_dir: &str, run_id: &str) {
     });
     run.findings
         .push(serde_json::from_value(finding).unwrap_or_else(|e| panic!("{e}")));
-    er_engine::arena::save_run(&paths, &run).unwrap_or_else(|e| panic!("{e:#}"));
+    er_service::review_flow::arena::save_run(&paths, &run).unwrap_or_else(|e| panic!("{e:#}"));
 }
 
 #[test]

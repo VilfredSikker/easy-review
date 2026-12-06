@@ -28,18 +28,18 @@ use er_core::config::{AiSelection, ErConfig};
 use er_core::review_flow::{FlowTaskStatus, ReviewFlow};
 use er_core::task_target::BackgroundTaskTarget;
 use er_core::workflow::WorkflowHolder;
-use er_engine::arena::{
-    self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
-};
-use er_engine::review_flow_driver::{
-    flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
-    ReviewFlows, StageCompletion,
-};
 use er_github::ports::Ports;
 
 use crate::actor::WorkspaceDeps;
 use crate::handle::{ActorMsg, WorkspaceError};
 use crate::protocol::{AcceptanceDiff, FlowCommand, FlowContext, Reply};
+use crate::review_flow::arena::{
+    self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
+};
+use crate::review_flow::driver::{
+    flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
+    ReviewFlows, StageCompletion,
+};
 use crate::workspace::LiveReviewFlow;
 
 #[cfg(test)]
@@ -637,7 +637,7 @@ pub fn read_flow_run(
             .find(|(id, _)| id == run_id)
             .map(|(_, target)| target)
     });
-    er_engine::review_flow_driver::flow_run_results(
+    crate::review_flow::driver::flow_run_results(
         live.map(|live| &live.flow),
         target,
         er_dir,

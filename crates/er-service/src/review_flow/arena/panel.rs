@@ -1,33 +1,19 @@
-//! The Panel stage: every reviewer runs as one job on the shared runner.
-//!
-//! A Deep run's reviewer rounds are `er_agent::JobRunner` jobs: the runner
-//! owns the slot, the process group, the deadline and the final-text decode.
-//! Two consequences of that are the reason for it — a cancel signals the whole
-//! process group, so a reviewer's grandchildren die with it, and a failed
-//! spawn is a job error that fails the reviewer instead of leaving it waiting
-//! forever.
-//!
-//! Round 1 proposes findings; each later cross round votes on the findings the
-//! previous rounds left standing. A round is atomic: every reviewer votes on
-//! one snapshot of the findings, and the votes are applied once the whole
-//! round has returned.
-
 use super::control::ArenaRunControl;
 use super::jobs::{arena_job, arena_limits, run_arena_job, CancelBridge, JobFailure};
 use super::model::{Reviewer, ReviewerRunStatus, RunStatus, Vote};
 use super::orchestrator::{
     record_reviewer_failure, Round1ParallelOutcome, Round2ParallelOutcome, SupervisorCtx,
 };
-use crate::ai::panel_run::{self, PanelReviewer, PanelRun};
-use crate::ai::prompts::{arena_cross_prompt, arena_propose_prompt};
-use crate::config::ErConfig;
 use anyhow::Result;
+use er_agent::prompts::{arena_cross_prompt, arena_propose_prompt};
 use er_core::arena::progress::ProgressEvent;
 use er_core::arena::schema::{
     validate_round1_output, validate_round2_output, Round1Output, Round2Output,
 };
 use er_core::arena::voting::quorum_from_findings;
+use er_core::config::ErConfig;
 use er_store::arena_runs::{save_round_output, ArenaPaths};
+use er_store::kinds::panel_run::{self, PanelReviewer, PanelRun};
 use er_store::Artifact;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -35,8 +21,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-/// What a worker thread needs: owned copies, so the jobs outlive the borrow
-/// of the supervisor's context.
 #[derive(Clone)]
 struct JobCtx {
     config: ErConfig,
@@ -83,9 +67,6 @@ impl Panel {
         })
     }
 
-    /// A cross round: every surviving reviewer votes on the findings the
-    /// previous rounds produced. The caller applies the ballots once the whole
-    /// round returns, so a vote never lands on a moving finding set.
     pub(super) fn cross_round(
         &self,
         round: u8,
@@ -109,7 +90,7 @@ impl Panel {
     pub(super) fn record(&self, run: &super::model::ArenaRun) -> Result<()> {
         let scope = er_store::Scope::dir(&self.ctx.er_dir)?;
         let record = panel_run_record(run);
-        panel_run::save(&crate::store_registry::store(), &scope, &record)?;
+        panel_run::save(&er_store::layout::store(), &scope, &record)?;
         Ok(())
     }
 
@@ -208,9 +189,6 @@ impl Panel {
         }
     }
 
-    /// Validate one reviewer's job output, save it and announce it. A reviewer
-    /// whose output fails its round's schema is a failed reviewer, not a
-    /// crashed panel.
     fn record_output(
         &self,
         round: &Round,
@@ -290,8 +268,6 @@ impl Panel {
             &self.ctx.repo_root,
         )
         .map_err(|error| JobFailure::Failed(error.to_string()))?;
-        // The shared pool, charged as arena work: a panel reviewer must not
-        // take a background review's slot.
         run_arena_job(
             self.ctx.control.jobs(),
             arena_limits(&self.ctx.config),
@@ -305,10 +281,6 @@ impl Panel {
 type ReviewerOutput<T> = (String, T);
 type ReviewerFailure = ReviewerOutput<String>;
 
-/// The collectors one round's workers push their results into.
-///
-/// Kept together so a worker carries one owned handle rather than three, and
-/// so the round hands its results back in one step.
 #[derive(Clone)]
 struct RoundSink {
     proposals: Arc<Mutex<Vec<ReviewerOutput<Round1Output>>>>,
@@ -325,8 +297,6 @@ impl RoundSink {
         }
     }
 
-    /// The round's results, taken once every worker has joined: the sinks are
-    /// the only remaining handles, so ownership unwraps cleanly.
     fn take(
         self,
     ) -> (
@@ -370,12 +340,6 @@ struct RoundOutcome {
     cancelled: bool,
 }
 
-/// Build the durable record from the run's final findings and reviewer states.
-///
-/// The round-1 votes are the proposals already recorded on each finding; the
-/// round-2 votes are the first cross round's ballots. Both are read from the
-/// same finding set the arbiter will judge, so the measurement cannot
-/// disagree with what was graded.
 pub(super) fn panel_run_record(run: &super::model::ArenaRun) -> PanelRun {
     let round1 = quorum_from_findings(&run.findings, 1);
     let round2 = (run.config.rounds >= 2).then(|| quorum_from_findings(&run.findings, 2));
@@ -427,16 +391,14 @@ pub(super) fn panel_run_record(run: &super::model::ArenaRun) -> PanelRun {
     }
 }
 
-/// The run's status as one of the record's outcomes.
-///
-/// Anything that is not a clean completion or a user stop is a failure: a
-/// supervisor that unwound left the run somewhere it never meant to stop.
-pub(super) fn outcome_for(run: &super::model::ArenaRun) -> crate::ai::WorkflowOutcome {
+pub(super) fn outcome_for(
+    run: &super::model::ArenaRun,
+) -> er_store::kinds::workflow_record::WorkflowOutcome {
     match run.status {
-        RunStatus::Complete => crate::ai::WorkflowOutcome::Complete,
-        RunStatus::Cancelled => crate::ai::WorkflowOutcome::Cancelled,
+        RunStatus::Complete => er_store::kinds::workflow_record::WorkflowOutcome::Complete,
+        RunStatus::Cancelled => er_store::kinds::workflow_record::WorkflowOutcome::Cancelled,
         RunStatus::Queued | RunStatus::Running { .. } | RunStatus::Failed => {
-            crate::ai::WorkflowOutcome::Failed
+            er_store::kinds::workflow_record::WorkflowOutcome::Failed
         }
     }
 }
@@ -444,13 +406,13 @@ pub(super) fn outcome_for(run: &super::model::ArenaRun) -> crate::ai::WorkflowOu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arena::model::{
+    use crate::review_flow::arena::model::{
         ArenaConfig, ArenaRun, CostEstimate, ReviewerKind, ReviewerRef, ReviewerRunStatus,
     };
-    use crate::arena::orchestrator::start_review_flow_run;
-    use crate::arena::ArenaRunControls;
-    use crate::arena::{ArenaRunInputs, ArenaScope, ArenaStartParams};
-    use crate::config::{AiHubConfig, AiModelConfig, AiProviderConfig};
+    use crate::review_flow::arena::orchestrator::start_review_flow_run;
+    use crate::review_flow::arena::ArenaRunControls;
+    use crate::review_flow::arena::{ArenaRunInputs, ArenaScope, ArenaStartParams};
+    use er_core::config::{AiHubConfig, AiModelConfig, AiProviderConfig};
     use er_store::arena_runs::load_run;
     use std::ffi::OsString;
     use std::path::Path;
@@ -462,8 +424,6 @@ mod tests {
         cancel: Arc<AtomicBool>,
     }
 
-    /// Serializes every test that reads the arena's global test hook or starts
-    /// a supervisor, so one test's fake fixtures cannot answer another's jobs.
     struct ArenaEnv {
         _serial: er_agent::agent_slots::TestSerialGuard,
         _lock: std::sync::MutexGuard<'static, ()>,
@@ -473,7 +433,7 @@ mod tests {
     impl ArenaEnv {
         fn take() -> Self {
             let serial = er_agent::agent_slots::test_serial();
-            let lock = crate::arena::ARENA_TEST_ENV_LOCK
+            let lock = crate::review_flow::arena::ARENA_TEST_ENV_LOCK
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let previous = std::env::var_os("ER_FAKE_ARENA_DIR");
@@ -488,8 +448,6 @@ mod tests {
         fn with_fixtures(mut self) -> (Self, tempfile::TempDir) {
             let fixture = tempfile::tempdir().unwrap();
             for name in ["round1.json", "round2.json", "round3.json"] {
-                // Every response satisfies every round schema, so concurrent
-                // reviewers can consume the fixtures in any order.
                 std::fs::write(
                     fixture.path().join(name),
                     br#"{"findings":[],"ballots":[],"verdicts":[]}"#,
@@ -624,8 +582,6 @@ mod tests {
         );
     }
 
-    /// The panel's worker is one job per reviewer. A worker that took two
-    /// reviewers in one job would spawn half as often.
     #[test]
     fn panel_runs_one_job_per_reviewer() {
         let _env = ArenaEnv::take();
@@ -650,9 +606,6 @@ mod tests {
         );
     }
 
-    /// The panel reports; it never writes the review. `review.json` has its
-    /// own writers, and a reviewer stage that rewrote it would be the arena
-    /// import defect again.
     #[test]
     fn panel_never_writes_review_json() {
         let _env = ArenaEnv::take();
@@ -675,8 +628,6 @@ mod tests {
         );
     }
 
-    /// The D17 proxy reads votes the panel already parsed: a two-round panel
-    /// makes exactly one arbiter call, and round two itself adds none.
     #[test]
     fn round_two_adds_no_arbiter_call() {
         let env = ArenaEnv::take();
@@ -685,12 +636,12 @@ mod tests {
         let bucket = bucket(dir.path());
         let config = config("/bin/true", Vec::new(), &["m1", "m2"]);
         let controls = ArenaRunControls::default();
-        let before = crate::arena::fake_arena_call_count();
-        crate::storage::with_process_test_storage_root(dir.path(), || {
+        let before = crate::review_flow::arena::fake_arena_call_count();
+        er_store::root::with_process_test_storage_root(dir.path(), || {
             let run_id =
                 start_review_flow_run(&controls, config, inputs(&bucket), params(2)).unwrap();
             wait_released(&controls, &run_id);
-            let calls = crate::arena::fake_arena_call_count().wrapping_sub(before);
+            let calls = crate::review_flow::arena::fake_arena_call_count().wrapping_sub(before);
             assert_eq!(
                 calls, 5,
                 "2 round-1 jobs + 2 cross-round jobs + exactly one arbiter call"
@@ -769,8 +720,6 @@ mod tests {
         }
     }
 
-    /// The free proxy: did the cross round change which claims carry a
-    /// quorum? A stable round says the round bought nothing.
     #[test]
     fn panel_run_records_the_free_proxy() {
         let stable = run_with(
@@ -850,8 +799,6 @@ mod tests {
         }
     }
 
-    /// A cancel must reach the reviewer's grandchildren. The old arena kill
-    /// signalled the registered pid, which left whatever the CLI forked alive.
     #[test]
     fn panel_cancel_kills_grandchildren() {
         let _env = ArenaEnv::take();
@@ -881,9 +828,6 @@ mod tests {
         assert!(pid_running(&started[0]));
 
         harness.cancel.store(true, Ordering::SeqCst);
-        // Checked before joining: a pid-only kill leaves the grandchild
-        // holding the job's pipes, so the worker would not return until the
-        // grandchild finished on its own and hid the defect.
         let deadline = Instant::now() + Duration::from_secs(3);
         while started.iter().any(|pid| pid_running(pid)) {
             assert!(
@@ -897,13 +841,11 @@ mod tests {
         assert!(outcome.cancelled, "a stopped round is cancelled");
     }
 
-    /// A reviewer whose command cannot spawn fails with its reason; the run
-    /// must not stay queued or running.
     #[test]
     fn panel_failed_spawn_closes_its_stage() {
         let _env = ArenaEnv::take();
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_process_test_storage_root(dir.path(), || {
+        er_store::root::with_process_test_storage_root(dir.path(), || {
             let bucket = bucket(dir.path());
             let config = config("/nonexistent/er-panel-reviewer", Vec::new(), &["m1", "m2"]);
             let controls = ArenaRunControls::default();
@@ -943,25 +885,23 @@ mod tests {
         });
     }
 
-    /// A supervisor that unwinds must still close the record: a stage left
-    /// running by a dead thread is what the record exists to prevent.
     #[test]
     fn panel_panic_closes_the_stage() {
         let _env = ArenaEnv::take();
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_process_test_storage_root(dir.path(), || {
+        er_store::root::with_process_test_storage_root(dir.path(), || {
             let bucket = bucket(dir.path());
-            let store = crate::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket).unwrap();
-            let guard = crate::ai::workflow_record::try_lease(&store, &scope, "panic-test")
+            let guard = er_store::kinds::workflow_record::try_lease(&store, &scope, "panic-test")
                 .unwrap()
                 .expect("the test owns the bucket");
             let raw_diff = "diff --git a/x b/x\n";
-            let workflow = crate::ai::workflow_record::ArenaWorkflow {
+            let workflow = er_store::kinds::workflow_record::ArenaWorkflow {
                 scope: scope.clone(),
-                diff_hash: crate::ai::compute_diff_hash(raw_diff),
+                diff_hash: er_core::hash::compute_diff_hash(raw_diff),
                 started_at: "t0".into(),
-                holder: crate::ai::WorkflowHolder {
+                holder: er_store::kinds::workflow_record::WorkflowHolder {
                     pid: std::process::id(),
                     label: "panic-test".into(),
                 },
@@ -970,7 +910,7 @@ mod tests {
             let controls = ArenaRunControls::default();
             let config = config("/bin/true", Vec::new(), &["m1", "m2"]);
             std::env::set_var("ER_TEST_PANIC_ARENA_SUPERVISOR", "1");
-            let run_id = crate::arena::start_arena_run(
+            let run_id = crate::review_flow::arena::start_arena_run(
                 &controls,
                 config,
                 inputs(&bucket),
@@ -992,18 +932,21 @@ mod tests {
             std::env::remove_var("ER_TEST_PANIC_ARENA_SUPERVISOR");
             assert!(panic.is_some(), "the supervisor panic must surface");
 
-            let record = crate::ai::workflow_record::load(&store, &scope)
+            let record = er_store::kinds::workflow_record::load(&store, &scope)
                 .unwrap()
                 .expect("the record remains");
             assert_eq!(
                 record.stage(&format!("panel:{run_id}")).unwrap().status,
-                crate::ai::StageStatus::Failed
+                er_store::kinds::workflow_record::StageStatus::Failed
             );
             assert_eq!(
                 record.stage(&format!("arbiter:{run_id}")).unwrap().status,
-                crate::ai::StageStatus::Failed
+                er_store::kinds::workflow_record::StageStatus::Failed
             );
-            assert_eq!(record.outcome, Some(crate::ai::WorkflowOutcome::Failed));
+            assert_eq!(
+                record.outcome,
+                Some(er_store::kinds::workflow_record::WorkflowOutcome::Failed)
+            );
             assert!(record.holder.is_none());
         });
     }

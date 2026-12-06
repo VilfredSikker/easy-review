@@ -1,39 +1,17 @@
-//! Collapse expert findings that describe the same issue, and assemble the run
-//! that validates them.
-//!
-//! The only step of the arbiter path that needs no model call: the expert
-//! sidecars are already on disk, and the arena's existing duplicate proposer
-//! does the grouping. The arbiter then rules on the result — a regraded
-//! confidence and a verdict per finding — which is one call however many experts
-//! contributed.
-
 use super::model::{
     ArenaConfig, ArenaFinding, ArenaRun, ArenaRunKind, ArenaScope, Ballot, CostEstimate,
     ReviewerRef, RoundLog, RunStatus, Verdict, Vote,
 };
 use super::orchestrator::resolve_reviewers;
-use crate::ai::finding_key;
-use crate::ai::{expert_by_id, expert_hash_accepted, load_expert_reviews, ErReview, Finding};
-use crate::config::ErConfig;
 use anyhow::Result;
 use er_core::arena::merge::{propose_merge_candidates, raise_severity, severity_rank};
+use er_core::config::ErConfig;
+use er_core::experts::{expert_by_id, expert_hash_accepted};
+use er_core::identity::finding_key;
+use er_core::review::{ErReview, Finding};
+use er_store::kinds::experts::load_expert_reviews;
 use std::collections::{BTreeMap, HashMap};
 
-/// Collapse the expert findings under `er_dir` into one finding per issue.
-///
-/// Findings sharing a content-addressed id are the same claim and merge
-/// outright. Findings that merely look alike — same file, lines within 5, title
-/// Jaccard at or above 0.78 — are grouped by `propose_merge_candidates` and
-/// collapse to one survivor carrying every raiser.
-///
-/// `review_hash` is the loaded review's `diff_hash`, if there is one: an expert
-/// sidecar from the same generation as a stale review is still accepted on that
-/// hash, matching `build_findings_projection`'s expert filter. Pass `""` when
-/// no review is loaded, and only sidecars matching `current_diff_hash` are
-/// read.
-///
-/// Writes nothing and calls no model. Findings from an unregistered expert are
-/// skipped, so every raiser recorded here is a real lens id.
 pub fn dedupe_expert_findings(
     er_dir: &str,
     current_diff_hash: &str,
@@ -42,9 +20,6 @@ pub fn dedupe_expert_findings(
     dedupe_flow_findings_filtered(er_dir, current_diff_hash, review_hash, false, None)
 }
 
-/// Collapse general and expert claims for the review flow. The public helper
-/// considers every current-generation producer; the flow uses an explicit lens
-/// set so an unrelated sidecar from the same diff cannot enter this run.
 pub fn dedupe_flow_findings(
     er_dir: &str,
     current_diff_hash: &str,
@@ -67,10 +42,6 @@ pub(super) fn dedupe_flow_findings_filtered(
     include_general: bool,
     source_lenses: Option<&[String]>,
 ) -> Vec<ArenaFinding> {
-    // `load_expert_reviews` reads the directory in filesystem order, which is
-    // not stable across machines or runs. Left alone it would decide which
-    // claim survives a collision, which raiser is listed first, and which row
-    // comes out on top — all of it content the UI shows.
     let mut experts = load_expert_reviews(er_dir);
     experts.sort_by(|a, b| a.expert_id.cmp(&b.expert_id));
 
@@ -97,10 +68,6 @@ pub(super) fn dedupe_flow_findings_filtered(
             for finding in &file_review.findings {
                 let id = finding_key(path, finding.line_start, &finding.title);
                 match out.iter_mut().find(|f| f.id == id) {
-                    // The same claim from a second expert: keep one row, record
-                    // both raisers, take the worse severity. Same key means same
-                    // file, same anchor and same claim — two issues sharing a
-                    // title are different keys now.
                     Some(existing) => {
                         if !existing.raised_by.iter().any(|r| r == def.id) {
                             existing.raised_by.push(def.id.to_string());
@@ -126,7 +93,7 @@ fn read_general_findings(
     current_diff_hash: &str,
     review_hash: &str,
 ) -> Vec<ArenaFinding> {
-    let Some(review) = crate::store_registry::read_found::<ErReview>(er_dir, ()) else {
+    let Some(review) = er_store::layout::read_found::<ErReview>(er_dir, ()) else {
         return Vec::new();
     };
     if review.diff_hash != current_diff_hash
@@ -148,10 +115,6 @@ fn read_general_findings(
     findings
 }
 
-/// Every lens that raised something in `findings`, deduplicated and sorted.
-///
-/// This is the run's reviewer list: an expert that contributed a finding is a
-/// reviewer on the seeded run, and an expert that contributed nothing is not.
 pub fn contributing_lenses(findings: &[ArenaFinding]) -> Vec<String> {
     let mut lenses: Vec<&str> = findings
         .iter()
@@ -173,19 +136,11 @@ pub struct SeededRunParams {
     pub strict_provenance: bool,
 }
 
-/// Assemble the run record for a seeded pass over already-deduped findings.
-///
-/// `status` is `Queued`: nothing has run yet. The caller saves this and hands it
-/// to the executor, which is what actually reaches the arbiter.
 pub fn build_seeded_run(
     config: &ErConfig,
     params: SeededRunParams,
     findings: Vec<ArenaFinding>,
 ) -> Result<ArenaRun> {
-    // The experts are ordinary agent spawns, so they carry the hub's default
-    // selection rather than the arbiter's — these records only label the run,
-    // but a reviewer list naming the arbiter's model would be a lie the process
-    // matrix repeats.
     let provider_id = config
         .ai_hub
         .default_provider
@@ -237,9 +192,6 @@ pub fn build_seeded_run(
         status: RunStatus::Queued,
         config: ArenaConfig {
             reviewers: refs,
-            // Two rounds so the run never satisfies `total_rounds < 2`, the
-            // short circuit that finalises single-round runs and skips the
-            // arbiter entirely. Nothing debates; the round count is a guard.
             rounds: 2,
             arbiter: params.arbiter,
             auto_accept_threshold: 0.75,
@@ -252,8 +204,6 @@ pub fn build_seeded_run(
         reviewers,
         findings,
         accepted_finding_ids: Vec::new(),
-        // No reviewer calls happen, so the only spend is the arbiter's one pass,
-        // which the executor records once it knows the real usage.
         cost_estimate: CostEstimate {
             tokens_in: 0,
             tokens_out: 0,
@@ -273,7 +223,6 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
         body: finding.description.clone(),
         severity_by_round,
         raised_by: vec![lens.to_string()],
-        // Nothing has judged these yet — that is the arbiter's job.
         verdict: Verdict::Pending,
         confidence: finding.confidence.score(),
         rationale: finding.suggestion.clone(),
@@ -294,7 +243,6 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
     }
 }
 
-/// One survivor per group, in the order the groups' first members appeared.
 fn collapse_groups(findings: Vec<ArenaFinding>) -> Vec<ArenaFinding> {
     let index: HashMap<&str, usize> = findings
         .iter()
@@ -302,8 +250,6 @@ fn collapse_groups(findings: Vec<ArenaFinding>) -> Vec<ArenaFinding> {
         .map(|(i, f)| (f.id.as_str(), i))
         .collect();
 
-    // Edges first: `index` borrows `findings`, so it has to be gone before the
-    // findings are moved out below.
     let mut edges: Vec<(usize, usize)> = Vec::new();
     for (i, finding) in findings.iter().enumerate() {
         for candidate in &finding.merge_candidates {
@@ -351,11 +297,6 @@ fn root(parent: &mut [usize], mut x: usize) -> usize {
     x
 }
 
-/// Collapse a group to one finding.
-///
-/// The survivor is the most severe, then the most detailed; ties break on id,
-/// so the choice is stable across runs and re-running the dedupe cannot
-/// reshuffle which claim survives.
 fn collapse_one(mut group: Vec<ArenaFinding>) -> ArenaFinding {
     group.sort_by(|a, b| {
         let (sa, sb) = (worst_severity(a), worst_severity(b));
@@ -378,8 +319,6 @@ fn collapse_one(mut group: Vec<ArenaFinding>) -> ArenaFinding {
         survivor.merged_children.push(child);
     }
 
-    // The group is resolved, so the proposals that built it would only point at
-    // ids no longer present at the top level.
     survivor.merge_candidates.clear();
     for child in &mut survivor.merged_children {
         child.merge_candidates.clear();
@@ -387,19 +326,19 @@ fn collapse_one(mut group: Vec<ArenaFinding>) -> ArenaFinding {
     survivor
 }
 
-fn worst_severity(finding: &ArenaFinding) -> crate::ai::RiskLevel {
+fn worst_severity(finding: &ArenaFinding) -> er_core::review::RiskLevel {
     finding
         .severity_by_round
         .values()
         .copied()
         .max_by_key(|s| severity_rank(*s))
-        .unwrap_or(crate::ai::RiskLevel::Info)
+        .unwrap_or(er_core::review::RiskLevel::Info)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arena::model::ReviewerRunStatus;
+    use crate::review_flow::arena::model::ReviewerRunStatus;
     use serde_json::json;
     use std::path::Path;
     use tempfile::tempdir;
@@ -427,7 +366,7 @@ mod tests {
             "diff_hash": HASH,
             "files": files,
         });
-        crate::test_support::write_sidecar_json_slot::<crate::ai::ExpertReview>(
+        er_engine::test_support::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
             er_dir,
             er_store::ExpertId::new(expert_id).unwrap(),
             sidecar,
@@ -435,7 +374,7 @@ mod tests {
     }
 
     fn write_general(er_dir: &Path, hash: &str, title: &str, line: usize) {
-        crate::test_support::write_sidecar_json::<crate::ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             er_dir,
             json!({
                 "version": 1,
@@ -454,7 +393,7 @@ mod tests {
     #[test]
     fn general_and_expert_exact_duplicates_keep_both_raisers() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_general(dir.path(), HASH, "unchecked user input", 10);
             write_expert(
                 dir.path(),
@@ -474,7 +413,7 @@ mod tests {
     #[test]
     fn general_and_expert_fuzzy_duplicates_keep_both_raisers() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_general(dir.path(), HASH, "unvalidated input in cache key", 10);
             write_expert(
                 dir.path(),
@@ -490,7 +429,7 @@ mod tests {
     #[test]
     fn general_review_requires_accepted_hash_and_explicit_inclusion() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_general(dir.path(), "old-generation", "old claim", 10);
             assert!(dedupe_flow_findings(dir.path().to_str().unwrap(), HASH, "", true).is_empty());
             assert_eq!(
@@ -511,7 +450,7 @@ mod tests {
     #[test]
     fn source_lenses_filter_before_exact_and_fuzzy_collapse() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_general(dir.path(), HASH, "unchecked user input", 10);
             write_expert(
                 dir.path(),
@@ -539,11 +478,11 @@ mod tests {
     #[test]
     fn seeded_general_reviewer_kind_is_normalized() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_general(dir.path(), HASH, "general claim", 10);
             let findings = dedupe_flow_findings(dir.path().to_str().unwrap(), HASH, "", true);
             let mut config = ErConfig::default();
-            crate::config::supplement_ai_hub(&mut config.ai_hub);
+            er_engine::config::supplement_ai_hub(&mut config.ai_hub);
             let run = build_seeded_run(
                 &config,
                 SeededRunParams {
@@ -573,12 +512,13 @@ mod tests {
     #[test]
     fn strict_security_only_seeded_run_requires_captured_assignment() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(dir.path(), "security", &[("src/a.rs", "secure claim", 10)]);
             let findings = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
             let mut config = ErConfig::default();
-            crate::config::supplement_ai_hub(&mut config.ai_hub);
-            let arbiter = crate::arena::default_arbiter_from_hub(&config.ai_hub).unwrap();
+            er_engine::config::supplement_ai_hub(&mut config.ai_hub);
+            let arbiter =
+                crate::review_flow::arena::default_arbiter_from_hub(&config.ai_hub).unwrap();
 
             let missing = build_seeded_run(
                 &config,
@@ -634,13 +574,10 @@ mod tests {
         });
     }
 
-    /// An identical claim from three lenses is one row, and the row names all
-    /// three. This is the case the dedupe exists for: five experts noticing the
-    /// same missing check would otherwise produce five rows.
     #[test]
     fn the_same_claim_from_three_experts_collapses_to_one_row() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -671,13 +608,10 @@ mod tests {
         });
     }
 
-    /// Near-duplicates (different wording, nearby lines) go through the arena's
-    /// merge proposer instead, and collapse to one survivor that keeps the
-    /// others as children.
     #[test]
     fn near_duplicates_collapse_with_children_recorded() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -705,7 +639,7 @@ mod tests {
     #[test]
     fn distinct_issues_stay_separate() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -724,11 +658,10 @@ mod tests {
         });
     }
 
-    /// The arena's proposer guards this; the adapter must not lose the guard.
     #[test]
     fn the_same_title_in_different_files_never_merges() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -747,12 +680,10 @@ mod tests {
         });
     }
 
-    /// The survivor is the worst claim in the group, so collapsing cannot
-    /// quietly downgrade a high-severity finding.
     #[test]
     fn the_survivor_carries_the_worst_severity() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -763,17 +694,18 @@ mod tests {
                 "reliability",
                 &[("src/a.rs", "unvalidated input in cache key.", 12)],
             );
-            let mut reliability: crate::ai::ExpertReview = crate::test_support::read_sidecar_slot(
-                dir.path(),
-                er_store::ExpertId::new("reliability").unwrap(),
-            );
+            let mut reliability: er_core::experts::ExpertReview =
+                er_engine::test_support::read_sidecar_slot(
+                    dir.path(),
+                    er_store::ExpertId::new("reliability").unwrap(),
+                );
             reliability
                 .files
                 .get_mut("src/a.rs")
                 .expect("the reliability finding")
                 .findings[0]
-                .severity = crate::ai::RiskLevel::High;
-            crate::test_support::write_sidecar_slot(
+                .severity = er_core::review::RiskLevel::High;
+            er_engine::test_support::write_sidecar_slot(
                 dir.path(),
                 er_store::ExpertId::new("reliability").unwrap(),
                 &reliability,
@@ -784,7 +716,7 @@ mod tests {
             assert_eq!(out.len(), 1);
             assert_eq!(
                 out[0].severity_by_round.get(&1),
-                Some(&crate::ai::RiskLevel::High)
+                Some(&er_core::review::RiskLevel::High)
             );
         });
     }
@@ -792,7 +724,7 @@ mod tests {
     #[test]
     fn sidecars_from_another_diff_are_skipped() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -805,12 +737,10 @@ mod tests {
         });
     }
 
-    /// An expert file whose id is not in the registry would put a non-lens
-    /// string in `raised_by`, so it is skipped rather than attributed.
     #[test]
     fn an_unregistered_expert_contributes_nothing() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "retired-lens",
@@ -823,14 +753,10 @@ mod tests {
         });
     }
 
-    /// The id keys on file + title, so two genuinely different issues sharing a
-    /// title in one file collide. They collapse — the id has to stay unique per
-    /// row — but the second claim's text survives as a child instead of being
-    /// dropped on the floor.
     #[test]
     fn a_title_collision_keeps_the_second_claims_text() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -844,9 +770,6 @@ mod tests {
 
             let out = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
 
-            // The key carries the anchor line, so these are different claims and
-            // stay two rows. Title alone could not tell them apart, and merging them
-            // would have quietly dropped one.
             assert_eq!(out.len(), 2, "different anchors, different findings");
             let mut anchors: Vec<Option<usize>> = out.iter().map(|f| f.line).collect();
             anchors.sort();
@@ -861,7 +784,7 @@ mod tests {
     #[test]
     fn the_same_claim_at_the_same_anchor_still_merges() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -880,13 +803,10 @@ mod tests {
         });
     }
 
-    /// The run's reviewers are the experts that actually raised something —
-    /// `min_survivors_required` and the process matrix both read that list, and
-    /// the seeded path has no round 1 to fill it in.
     #[test]
     fn contributing_lenses_names_every_raiser_once() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -915,8 +835,6 @@ mod tests {
         assert!(contributing_lenses(&[]).is_empty());
     }
 
-    /// The seeded path exists to reach the arbiter, so the run must never be
-    /// shaped like the single-round case that finalises verdicts without it.
     #[test]
     fn a_seeded_run_is_not_shaped_like_the_single_round_short_circuit() {
         let config = ErConfig::default();
@@ -949,12 +867,10 @@ mod tests {
         assert_eq!(run.status, RunStatus::Queued);
     }
 
-    /// Reviewers are labelled with the expert that raised the finding, and the
-    /// hub default is what an ordinary agent spawn uses.
     #[test]
     fn a_seeded_run_lists_its_contributing_experts_as_reviewers() {
         let dir = tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             write_expert(
                 dir.path(),
                 "security",
@@ -967,11 +883,8 @@ mod tests {
             );
             let findings = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
 
-            // `resolve_reviewers` looks providers up in the hub, and a bare
-            // `ErConfig::default()` has an empty one — the catalog is what a real
-            // load seeds it with.
             let mut config = ErConfig::default();
-            crate::config::supplement_ai_hub(&mut config.ai_hub);
+            er_engine::config::supplement_ai_hub(&mut config.ai_hub);
             let provider_id = config
                 .ai_hub
                 .default_provider

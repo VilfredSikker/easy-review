@@ -1,20 +1,20 @@
-//! End-to-end cover for the seeded arbiter path (`.scratch/experts-arbiter`,
-//! slice 2): expert sidecars in, one arbiter call, verdicts applied, and
-//! `review.json` left exactly as it was.
-//!
-//! One test in the file on purpose — `ER_FAKE_ARENA_DIR` is process-wide, and a
-//! second test here would race this one for it.
 #![expect(
     clippy::unwrap_used,
     reason = "integration-test scaffolding: a failed setup step should abort the test"
 )]
 
+use er_agent::agent_slots::Workload;
+use er_agent::job::JobOutput;
+use er_agent::jobs::{JobId, JobSink, JobSubmission, JobTicket};
 use er_engine::ai::finding_key;
-use er_engine::arena::{
+use er_service::review_flow::arena::{
     load_run, start_seeded_run, ArenaPaths, ArenaRunControls, ArenaRunKind, RunStatus,
     SeededStartParams, Verdict,
 };
 use serde_json::json;
+use std::os::unix::process::ExitStatusExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 const HASH: &str = "diff-hash";
 
@@ -43,6 +43,29 @@ fn write_expert(er_dir: &std::path::Path, expert_id: &str, path: &str, title: &s
     );
 }
 
+struct ArbiterSink {
+    reply: String,
+    submitted: Mutex<Vec<(Workload, usize)>>,
+}
+
+impl JobSink for ArbiterSink {
+    fn submit(&self, job: JobSubmission) -> JobTicket {
+        self.submitted
+            .lock()
+            .unwrap()
+            .push((job.spec.workload, job.limits.slot_cap));
+        job.handle.mark_finished();
+        let (answer, ticket) = std::sync::mpsc::channel();
+        let _ = answer.send(Ok(JobOutput {
+            text: self.reply.clone(),
+            stdout: String::new(),
+            stderr: String::new(),
+            status: std::process::ExitStatus::from_raw(0),
+        }));
+        JobTicket::new(JobId::next(), ticket)
+    }
+}
+
 #[test]
 fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
     let tmp = tempfile::tempdir().unwrap();
@@ -59,8 +82,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
             10,
         );
 
-        // A review this pass must not rewrite. ADR 0001: verdicts go to their own
-        // sidecar and merge at load, so `review.json` keeps its three writers.
         let review_path = er_dir.join("review.json");
         let review = json!({
             "version": 1,
@@ -83,14 +104,7 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(&er_dir, review);
         let before = std::fs::read_to_string(&review_path).unwrap();
 
-        // The arbiter's answer, keyed by the id the dedupe will compute. The fake
-        // harness reads `round<N>.json` off a process-wide counter, so every round
-        // gets the same content rather than guessing where the counter lands.
-        // The key carries the anchor line, so it has to match where the experts
-        // anchored the finding.
         let id = finding_key("src/a.rs", Some(10), "unchecked user input");
-        let fake = tmp.path().join("fake");
-        std::fs::create_dir_all(&fake).unwrap();
         let arbiter_output = json!({
             "verdicts": [{
                 "finding_id": id,
@@ -99,20 +113,35 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
                 "rationale": "Reproduced against the annotated diff."
             }]
         });
-        for round in 1..=3 {
-            std::fs::write(
-                fake.join(format!("round{round}.json")),
-                serde_json::to_string(&arbiter_output).unwrap(),
-            )
-            .unwrap();
-        }
-
-        std::env::set_var("ER_FAKE_ARENA_DIR", &fake);
-        let calls_before = er_engine::arena::fake_arena_call_count();
+        let sink = Arc::new(ArbiterSink {
+            reply: serde_json::to_string(&arbiter_output).unwrap(),
+            submitted: Mutex::new(Vec::new()),
+        });
 
         let mut config = er_engine::config::ErConfig::default();
         er_engine::config::supplement_ai_hub(&mut config.ai_hub);
-        let controls = ArenaRunControls::default();
+        config.ai_hub.max_concurrent_arena_reviews = 2;
+        assert_ne!(
+            config.ai_hub.effective_max_concurrent_reviews(),
+            2,
+            "the review cap must differ from the arena cap for the slot-cap assertion to tell them apart"
+        );
+        let controls = ArenaRunControls::with_jobs(Arc::clone(&sink) as Arc<dyn JobSink>);
+        let complete_before_verdicts = Arc::new(AtomicBool::new(false));
+        {
+            let watched = controls.clone();
+            let arbiter_path = er_dir.join("arbiter.json");
+            let flag = Arc::clone(&complete_before_verdicts);
+            controls.set_notify(Arc::new(move || {
+                let complete = watched
+                    .all()
+                    .iter()
+                    .any(|control| control.status() == RunStatus::Complete);
+                if complete && !arbiter_path.is_file() {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            }));
+        }
 
         let started = start_seeded_run(
             &controls,
@@ -122,7 +151,7 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
                 er_dir: er_dir.to_string_lossy().to_string(),
                 branch_ref: "feature".to_string(),
                 base_branch: "main".to_string(),
-                scope: er_engine::arena::ArenaScope::Branch,
+                scope: er_service::review_flow::arena::ArenaScope::Branch,
                 diff_hash: HASH.to_string(),
                 review_hash: String::new(),
                 raw_diff: concat!(
@@ -148,18 +177,13 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         let run_id = match started {
             Ok(Some(run_id)) => run_id,
             Ok(None) => {
-                std::env::remove_var("ER_FAKE_ARENA_DIR");
                 panic!("two expert findings were written, so there is something to validate");
             }
             Err(e) => {
-                std::env::remove_var("ER_FAKE_ARENA_DIR");
                 panic!("start_seeded_run failed: {e:#}");
             }
         };
 
-        // Surface a supervisor panic on this thread. Without this, a worker that
-        // hits the storage guard leaves the run Running and the poll below
-        // fails 30 s later without the guard's message.
         let control = controls
             .get(&run_id)
             .expect("a started seeded run has a control");
@@ -173,8 +197,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
 
         let paths = ArenaPaths::for_run(&er_dir, &run_id);
 
-        // Wait for the worker rather than racing it. The handle's join is internal,
-        // and the run record is what the assertions care about anyway.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let run = loop {
             let run = load_run(&paths).expect("the seeded run was saved");
@@ -187,7 +209,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
             );
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
-        std::env::remove_var("ER_FAKE_ARENA_DIR");
 
         assert_eq!(run.config.run_kind, ArenaRunKind::Seeded);
         assert_eq!(run.status, RunStatus::Complete, "the arbiter was reached");
@@ -197,12 +218,14 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
             "the two experts raised one issue, so one finding"
         );
         assert_eq!(run.findings[0].raised_by, vec!["reliability", "security"]);
-        // The path's whole economic argument: one arbiter call however many experts
-        // contributed. Two experts ran here, and the count must not follow them.
         assert_eq!(
-            er_engine::arena::fake_arena_call_count() - calls_before,
-            1,
-            "exactly one arbiter call, not one per expert"
+            *sink.submitted.lock().unwrap(),
+            vec![(Workload::Arena, 2)],
+            "exactly one arbiter call, not one per expert, charged to the arena slot cap"
+        );
+        assert!(
+            !complete_before_verdicts.load(Ordering::SeqCst),
+            "the run read Complete before arbiter.json was written"
         );
         assert_eq!(
             run.findings[0].verdict,
@@ -220,8 +243,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
             "review.json is byte-identical: the seeded pass writes its own sidecar only"
         );
 
-        // The verdicts landed in their own sidecar, and the review picks them up on
-        // the next load — the overlay is what makes the grade visible.
         let arbiter_path = er_dir.join("arbiter.json");
         assert!(arbiter_path.is_file(), "arbiter.json was written");
 
@@ -240,9 +261,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
             graded.responses.is_empty(),
             "an agreeing verdict leaves no trail"
         );
-        // CONTEXT.md: a claim several producers raised carries all of them. Two
-        // experts raised this one, and that survives into the review rather than
-        // being flattened to whichever the merge happened to file it under.
         assert_eq!(graded.raised_by, vec!["reliability", "security"]);
         assert_eq!(
             graded.raisers(),

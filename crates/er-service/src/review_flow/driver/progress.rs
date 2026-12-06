@@ -1,11 +1,11 @@
 use super::{ReviewFlowContext, ReviewFlowHost};
-use crate::ai::flow_providers::FlowProvider;
-use crate::ai::review_flow::{
+use crate::review_flow::arena::ArenaRunControl;
+use crate::review_flow::arena::{ArenaRun, ReviewerRunStatus, RunStatus, ARBITER_REVIEWER_ID};
+use er_core::config::{AiHubConfig, ErConfig};
+use er_core::flow_providers::FlowProvider;
+use er_core::review_flow::{
     FlowDepth, FlowTaskProgress, FlowTaskStage, FlowTaskStatus, ReviewFlow,
 };
-use crate::arena::ArenaRunControl;
-use crate::arena::{ArenaRun, ReviewerRunStatus, RunStatus, ARBITER_REVIEWER_ID};
-use crate::config::{AiHubConfig, ErConfig};
 
 fn provider_label(hub: &AiHubConfig, provider_id: &str) -> String {
     hub.providers
@@ -15,7 +15,7 @@ fn provider_label(hub: &AiHubConfig, provider_id: &str) -> String {
 }
 
 fn finding_purpose(lens: &str) -> String {
-    crate::ai::experts::expert_by_id(lens)
+    er_core::experts::expert_by_id(lens)
         .map(|expert| expert.description.to_owned())
         .unwrap_or_else(|| "Find correctness, security and reliability defects".to_owned())
 }
@@ -67,9 +67,9 @@ pub(super) fn append_planned_tasks(
 ) {
     let hub = &context.config.ai_hub;
     if depth == FlowDepth::Deep {
-        let rounds = u32::from(crate::arena::effective_arena_rounds(None));
+        let rounds = u32::from(crate::review_flow::arena::effective_arena_rounds(None));
         for assignment in &context.assignments {
-            let lens_label = crate::ai::agent_label_for_id(&assignment.lens);
+            let lens_label = er_core::experts::agent_label_for_id(&assignment.lens);
             let agent_kind = if assignment.lens == "general" {
                 "general".to_owned()
             } else {
@@ -108,7 +108,7 @@ pub(super) fn append_planned_tasks(
             let Some(model) = assignment.providers.first() else {
                 continue;
             };
-            let lens_label = crate::ai::agent_label_for_id(&assignment.lens);
+            let lens_label = er_core::experts::agent_label_for_id(&assignment.lens);
             flow.tasks.push(task_progress(
                 &context.config,
                 format!("finding:{}", assignment.lens),
@@ -237,11 +237,6 @@ pub(super) fn set_arbiter_skipped(flow: &mut ReviewFlow) -> bool {
     false
 }
 
-/// Apply the run's live progress to the flow's task rows.
-///
-/// The control's state is a snapshot, so this re-applies it every poll; every
-/// step is idempotent, and a round start is the only transition that clears
-/// the previous round's sets.
 pub(super) fn refresh_arena_tasks(
     context: &mut ReviewFlowContext,
     flow: &mut ReviewFlow,
@@ -448,15 +443,15 @@ pub(super) fn set_task_status(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::flow_providers::ResolvedReviewModels;
-    use crate::arena::{ArenaScope, ProgressEvent};
-    use crate::review_flow_driver::ReviewFlowLease;
-    use crate::task_target::BackgroundTaskTarget;
+    use crate::review_flow::arena::{ArenaScope, ProgressEvent};
+    use crate::review_flow::driver::ReviewFlowLease;
+    use er_core::flow_providers::ResolvedReviewModels;
+    use er_core::task_target::BackgroundTaskTarget;
     use std::collections::{HashMap, HashSet};
 
     fn lease(bucket: &str) -> (ReviewFlowLease, er_store::LeaseGuard) {
         let scope = er_store::Scope::dir(bucket).unwrap();
-        let guard = crate::store_registry::store()
+        let guard = er_store::layout::store()
             .lease(&scope, er_store::DEFAULT_LOCK_TIMEOUT, "flow-1")
             .unwrap();
         let lease = ReviewFlowLease::new(bucket.to_owned(), 1, guard.holder().clone());
@@ -492,7 +487,7 @@ mod tests {
     #[test]
     fn reviewer_rows_follow_the_live_control_state() {
         let tmp = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let bucket = tmp.path().to_string_lossy().into_owned();
             let (lease, _guard) = lease(&bucket);
             let mut context = ReviewFlowContext {
@@ -534,7 +529,7 @@ mod tests {
                 professor_follow_up_suggested: false,
                 draining: false,
             };
-            let controls = crate::arena::ArenaRunControls::default();
+            let controls = crate::review_flow::arena::ArenaRunControls::default();
             let control = controls.new_control("run", &bucket);
             let reviewer_id = "general::provider-model";
             let mut flow = ReviewFlow::new("hash");
@@ -601,7 +596,7 @@ mod tests {
     #[test]
     fn failed_reviewer_is_not_requeued_or_failed_in_later_rounds() {
         let tmp = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let bucket = tmp.path().to_string_lossy().into_owned();
             let (lease, _guard) = lease(&bucket);
             let context = ReviewFlowContext {

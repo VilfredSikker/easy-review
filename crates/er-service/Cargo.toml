@@ -36,6 +36,8 @@ serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+# The integration tests reach the arena's test hooks (`fail_next_start_for_test`).
+er-service = { path = ".", features = ["test-support"] }
 # The slot test reads the process-wide pool under its serial guard.
 er-agent = { path = "../er-agent", features = ["test-support"] }
 # The thread-scoped storage root is behind this feature on the engine.

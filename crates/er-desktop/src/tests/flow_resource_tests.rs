@@ -187,7 +187,7 @@ fn acceptance_fetches_the_diff_of_the_tab_that_shows_the_run_target() {
             .tab_content(shown.0, &shown.1)
             .unwrap_or_else(|| panic!("no content"));
         assert!(
-            er_engine::review_flow_driver::shows_target(
+            er_service::review_flow::driver::shows_target(
                 &content.tab.identity(),
                 &content.context.er_dir,
                 &target

@@ -2,7 +2,6 @@ use std::sync::OnceLock;
 
 static FILTER: OnceLock<Option<Vec<String>>> = OnceLock::new();
 
-/// Known groups (document in `crates/er-desktop/agent.md`).
 pub const GROUP_ARENA: &str = "arena";
 pub const GROUP_PROFILE: &str = "profile";
 pub const GROUP_ERP: &str = "erp";
@@ -81,7 +80,6 @@ pub fn parse_env_and_args(args: &mut Vec<String>) -> Option<Vec<String>> {
     if let Some(ref g) = groups {
         if !g.is_empty() {
             let joined = g.join(",");
-            // Process-wide on purpose: spawned agents inherit the filter.
             std::env::set_var("ER_LOG", &joined);
         }
     }
@@ -104,5 +102,22 @@ mod tests {
             normalize_groups(Some(vec!["arena".into()])),
             Some(vec!["arena".into()])
         );
+    }
+
+    #[test]
+    fn a_logs_flag_is_exported_so_spawned_agents_inherit_it() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let previous = std::env::var_os("ER_LOG");
+        let mut args = vec!["er".to_string(), "--logs=arena, agent".to_string()];
+        let groups = parse_env_and_args(&mut args);
+        let exported = std::env::var("ER_LOG").ok();
+        match previous {
+            Some(value) => std::env::set_var("ER_LOG", value),
+            None => std::env::remove_var("ER_LOG"),
+        }
+
+        assert_eq!(groups, Some(vec!["arena".into(), "agent".into()]));
+        assert_eq!(args, vec!["er".to_string()]);
+        assert_eq!(exported.as_deref(), Some("arena,agent"));
     }
 }

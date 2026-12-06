@@ -1,31 +1,21 @@
-//! Per-run operations a host runs on an arena run. Each takes the bucket and
-//! the live controls it needs as arguments, so no host's state leaks in.
-
 use super::control::ArenaRunControls;
 use super::{
     accepted_finding_rows, mark_accepted, ArenaFinding, ArenaRun, ArenaRunKind, ArenaRunSnapshot,
     ArenaRunSummary, HumanOverride, PanelSummary, RunStatus, Verdict,
 };
-use crate::config::ErConfig;
 use anyhow::{bail, Context, Result};
+use er_core::config::ErConfig;
 use er_store::arena_runs::{list_run_ids, load_run, save_run, ArenaPaths};
 use er_store::StoreError;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Reject ordinary actions only while a workflow owns this exact bucket. The
-/// probe does not wait: a held lease answers at once.
 pub fn check_bucket_admission(er_dir: &str) -> Result<()> {
     admission(er_dir, Duration::ZERO, "admission").map(drop)
 }
 
-/// How long a clear waits for another brief holder, such as a probe, to let
-/// the lease go before it is refused.
 const CLEAR_ADMISSION_WAIT: Duration = Duration::from_millis(200);
 
-/// [`check_bucket_admission`] that keeps the lease, so no workflow can take
-/// the bucket until the guard drops. A clear holds it while it deletes, under
-/// its own label, so a refusal it causes names the clear.
 pub fn hold_bucket_admission(er_dir: &str) -> Result<er_store::LeaseGuard> {
     admission(er_dir, CLEAR_ADMISSION_WAIT, CLEAR_LABEL)
 }
@@ -34,7 +24,7 @@ const CLEAR_LABEL: &str = "clear";
 
 fn admission(er_dir: &str, wait: Duration, label: &str) -> Result<er_store::LeaseGuard> {
     let scope = er_store::Scope::dir(er_dir)?;
-    match crate::store_registry::store().lease(&scope, wait, label) {
+    match er_store::layout::store().lease(&scope, wait, label) {
         Ok(guard) => Ok(guard),
         Err(StoreError::LeaseHeld {
             holder: Some(holder),
@@ -49,10 +39,6 @@ fn admission(er_dir: &str, wait: Duration, label: &str) -> Result<er_store::Leas
     }
 }
 
-/// The bucket a run lives in, independent of the active tab: its live
-/// control's bucket, else the first bucket holding `arena/<run_id>`, else
-/// `active`. Supervisors run whichever tab is in view, so a per-run operation
-/// must address the run by its own bucket.
 pub fn bucket_for_run(
     controls: &ArenaRunControls,
     buckets: &[String],
@@ -83,9 +69,6 @@ pub fn bucket_for_run_in(
         .map_or_else(|| PathBuf::from(active), PathBuf::from)
 }
 
-/// Accept a run's findings into the review's accepted-findings record.
-/// `is_flow_run` names runs only the guarded flow acceptance may accept.
-/// Returns how many rows were accepted.
 pub fn accept_findings(
     er_dir: &Path,
     run_id: &str,
@@ -96,8 +79,6 @@ pub fn accept_findings(
     check_bucket_admission(&er_path)?;
     let paths = ArenaPaths::for_run(er_dir, run_id);
     let mut run = load_run(&paths)?;
-    // A seeded run's verdicts reach the review through `arbiter.json`, which
-    // merges at load; accepting them as rows would show each ruling twice.
     if run.config.run_kind == ArenaRunKind::Seeded {
         bail!(
             "a seeded run's verdicts are applied from arbiter.json on load; \
@@ -123,9 +104,9 @@ pub fn accept_findings(
     if rows.is_empty() {
         return Ok(0);
     }
-    let store = crate::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(&er_path)?;
-    let accepted = crate::ai::accepted_findings::record_accepted(&store, &scope, &rows)
+    let accepted = er_store::kinds::accepted_findings::record_accepted(&store, &scope, &rows)
         .context("record the accepted findings")?;
     mark_accepted(&mut run, &rows, &now);
     if let Err(error) = save_run(&paths, &run) {
@@ -181,9 +162,6 @@ pub fn list_summaries(er_dir: &Path, branch_ref: Option<&str>) -> Result<Vec<Are
     Ok(out)
 }
 
-/// One run's snapshot with its live status and panel summary. `is_flow_run`
-/// marks a legacy Deep run as flow-owned, so its history stays read only
-/// unless the captured flow supplies its guarded acceptance path.
 pub fn run_snapshot(
     config: &ErConfig,
     controls: &ArenaRunControls,
@@ -210,9 +188,7 @@ pub fn run_snapshot_with_status(
     if let Some(status) = live {
         run.status = status;
     }
-    // A bucket-rooted store reaches the same file the panel wrote, without
-    // resolving the process storage root for a bucket the caller named.
-    let panel = crate::ai::panel_run::load(
+    let panel = er_store::kinds::panel_run::load(
         &er_store::ArtifactStore::new(er_dir),
         &er_store::Scope::dir(er_dir)?,
     )
