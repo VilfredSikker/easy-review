@@ -35,6 +35,7 @@ pub mod ai {
     pub use er_core::dispositions::{DispositionKind, MAX_DISPOSITION_REASON_CHARS};
     pub use er_core::experts::EXPERTS;
     pub use er_core::review::{Confidence, ErFileReview, Finding, InlineLayers, RiskLevel};
+    pub use er_core::triage::TriageReview;
     pub use er_engine::ai::{
         count_eligible_github_comments, find_finding_thread_root, list_ai_reviewers, min_trust_for,
         project_visible_findings, strip_diff_links, triage_is_fresh, verdict_primary_str, AiState,
@@ -49,6 +50,10 @@ pub mod ai {
     pub mod review_flow {
         pub use er_engine::ai::review_flow::{FlowDepth, FlowState, FlowTaskProgress, ReviewFlow};
     }
+}
+
+pub mod people_needed {
+    pub use er_core::people_needed::{people_needed, PeopleNeeded, PeopleNeededInputs};
 }
 
 pub mod arena {

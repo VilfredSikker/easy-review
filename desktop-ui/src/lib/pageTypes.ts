@@ -320,6 +320,13 @@ export interface TriageView {
   /** A review of this same diff, regrading triage's call. `null` until one
    *  exists; optional for fixtures. */
   review_update?: TriageReviewUpdate | null;
+  people_needed?: PeopleNeededView | null;
+}
+
+export interface PeopleNeededView {
+  level: "none" | "one" | "two" | "unknown";
+  reasons: string[];
+  paths_checked: boolean;
 }
 
 /** What a finished review says about triage's first read. */

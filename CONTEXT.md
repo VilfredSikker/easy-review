@@ -248,6 +248,14 @@ yet. It counts toward reach only with evidence, meaning the `path:line` where
 it is checked. Distinct from a **Gate**, which is a confidence policy.
 _Avoid_: gate, flag (a flag is one kind of guard)
 
+**People needed**:
+How many people should read a change before it merges: no person, one person,
+two people, or unknown. Worked out from the triage, the changed paths, the
+author and per-repo rules; unknown when triage gave no usable risk. It is a
+label for the reader and changes nothing else. See
+[`docs/adr/0109`](./docs/adr/0109-people-needed-is-a-display-label.md).
+_Avoid_: tier, risk tier, approval level, level
+
 **File kind**:
 What a changed file is for review accounting: `production`, `test`,
 `storybook`, `generated`, or `docs`. Built-in conventions decide it unless the

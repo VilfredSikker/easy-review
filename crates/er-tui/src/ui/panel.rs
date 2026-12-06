@@ -791,6 +791,9 @@ fn render_ai_summary<'a>(
                 )]));
             }
         }
+        if let Some(line) = people_line(Some(triage), !triage_stale) {
+            lines.push(line);
+        }
         if let Some(line) = reach_line(&triage.reach) {
             lines.push(line);
         }
@@ -1351,6 +1354,44 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
     }
 }
 
+fn people_line(
+    triage: Option<&er_service::front_end::ai::TriageReview>,
+    fresh: bool,
+) -> Option<Line<'static>> {
+    use er_service::front_end::people_needed::{people_needed, PeopleNeeded, PeopleNeededInputs};
+    let label = people_needed(
+        triage,
+        &PeopleNeededInputs {
+            fresh,
+            ..PeopleNeededInputs::default()
+        },
+    )?;
+    let color = match label.level {
+        Some(PeopleNeeded::TwoPeople) => styles::YELLOW(),
+        Some(PeopleNeeded::OnePerson) => styles::TEXT(),
+        Some(PeopleNeeded::NoPerson) => styles::GREEN(),
+        None => styles::DIM(),
+    };
+    let mut spans = vec![
+        Span::styled(" People: ", Style::default().fg(styles::BORDER())),
+        Span::styled(
+            label.level.map_or("unknown", PeopleNeeded::label),
+            Style::default().fg(color),
+        ),
+    ];
+    if let Some(first) = label.reasons.first() {
+        let more = match label.reasons.len().saturating_sub(1) {
+            0 => String::new(),
+            n => format!(" (+{n})"),
+        };
+        spans.push(Span::styled(
+            format!(" · {first}{more}"),
+            Style::default().fg(styles::DIM()),
+        ));
+    }
+    Some(Line::from(spans))
+}
+
 /// ` Reach: broad · guarded: feature_flag plates.move (src/x.ts:8)`, or
 /// nothing for triage from before reach existed. An unevidenced guard claim
 /// is left off, same as on the desktop.
@@ -1482,6 +1523,40 @@ mod tests {
 
     fn reach_text(reach: &er_engine::ai::TriageReach) -> Option<String> {
         reach_line(reach).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+    }
+
+    fn people_text(triage: Option<&er_engine::ai::TriageReview>) -> Option<String> {
+        people_line(triage, true).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+    }
+
+    #[test]
+    fn people_line_hidden_without_triage() {
+        assert!(people_text(None).is_none());
+    }
+
+    #[test]
+    fn people_line_names_the_first_reason() {
+        let triage: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "diff_stats": {"approx_risk": "low"},
+            "reach": {"level": "isolated"},
+        }))
+        .unwrap();
+        assert_eq!(
+            people_text(Some(&triage)).unwrap(),
+            " People: 1 person · low risk, isolated reach (+1)"
+        );
+        let info: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "diff_stats": {"approx_risk": "info"},
+        }))
+        .unwrap();
+        assert_eq!(
+            people_text(Some(&info)).unwrap(),
+            " People: unknown · triage gave no risk"
+        );
     }
 
     #[test]
