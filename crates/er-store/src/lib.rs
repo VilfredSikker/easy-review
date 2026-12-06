@@ -1,6 +1,7 @@
 pub mod artifact;
 pub mod atomic;
 pub mod audit;
+pub mod config_home;
 pub mod envelope;
 pub mod error;
 pub mod event;
