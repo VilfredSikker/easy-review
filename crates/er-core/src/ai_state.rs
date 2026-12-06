@@ -986,6 +986,162 @@ impl AiState {
     }
 }
 
+pub fn find_finding_thread_root(ai: &AiState, finding_id: &str) -> Option<String> {
+    if let Some(qs) = ai.questions.as_ref() {
+        if let Some(q) = qs
+            .questions
+            .iter()
+            .find(|q| q.finding_ref.as_deref() == Some(finding_id) && q.in_reply_to.is_none())
+        {
+            return Some(q.id.clone());
+        }
+    }
+    if let Some(ns) = ai.notes.as_ref() {
+        if let Some(n) = ns
+            .notes
+            .iter()
+            .find(|n| n.finding_ref.as_deref() == Some(finding_id) && n.in_reply_to.is_none())
+        {
+            return Some(n.id.clone());
+        }
+    }
+    if let Some(gc) = ai.github_comments.as_ref() {
+        if let Some(c) = gc
+            .comments
+            .iter()
+            .find(|c| c.finding_ref.as_deref() == Some(finding_id) && c.in_reply_to.is_none())
+        {
+            return Some(c.id.clone());
+        }
+    }
+    None
+}
+
+struct PromoteReply {
+    timestamp: String,
+    author: String,
+    body: String,
+    dedupe_key: String,
+}
+
+pub fn collect_finding_promote_replies(ai: &AiState, finding_id: &str) -> Vec<(String, String)> {
+    let mut entries: Vec<PromoteReply> = Vec::new();
+
+    if let Some(review) = ai.review.as_ref() {
+        for fr in review.files.values() {
+            if let Some(f) = fr.findings.iter().find(|f| f.id == finding_id) {
+                for r in &f.responses {
+                    entries.push(PromoteReply {
+                        timestamp: r.timestamp.clone(),
+                        author: "AI".to_string(),
+                        body: r.text.clone(),
+                        dedupe_key: format!("response:{}", r.id),
+                    });
+                }
+                break;
+            }
+        }
+    }
+
+    if let Some(qs) = ai.questions.as_ref() {
+        let roots: Vec<&str> = qs
+            .questions
+            .iter()
+            .filter(|q| q.finding_ref.as_deref() == Some(finding_id) && q.in_reply_to.is_none())
+            .map(|q| q.id.as_str())
+            .collect();
+        for q in &qs.questions {
+            if let Some(parent) = q.in_reply_to.as_deref() {
+                if roots.contains(&parent) {
+                    let author = if q.author.is_empty() {
+                        "You".to_string()
+                    } else {
+                        q.author.clone()
+                    };
+                    entries.push(PromoteReply {
+                        timestamp: q.timestamp.clone(),
+                        author,
+                        body: q.text.clone(),
+                        dedupe_key: format!("question:{}", q.id),
+                    });
+                }
+            }
+        }
+    }
+
+    if let Some(ns) = ai.notes.as_ref() {
+        let roots: Vec<&str> = ns
+            .notes
+            .iter()
+            .filter(|n| n.finding_ref.as_deref() == Some(finding_id) && n.in_reply_to.is_none())
+            .map(|n| n.id.as_str())
+            .collect();
+        for n in &ns.notes {
+            if let Some(parent) = n.in_reply_to.as_deref() {
+                if roots.contains(&parent) {
+                    let author = if n.author.is_empty() {
+                        "You".to_string()
+                    } else {
+                        n.author.clone()
+                    };
+                    entries.push(PromoteReply {
+                        timestamp: n.timestamp.clone(),
+                        author,
+                        body: n.text.clone(),
+                        dedupe_key: format!("note:{}", n.id),
+                    });
+                }
+            }
+        }
+    }
+
+    if let Some(gc) = ai.github_comments.as_ref() {
+        let roots: Vec<&str> = gc
+            .comments
+            .iter()
+            .filter(|c| c.finding_ref.as_deref() == Some(finding_id) && c.in_reply_to.is_none())
+            .map(|c| c.id.as_str())
+            .collect();
+        for c in &gc.comments {
+            if let Some(parent) = c.in_reply_to.as_deref() {
+                if roots.contains(&parent) {
+                    let author = if c.author.is_empty() {
+                        "You".to_string()
+                    } else {
+                        c.author.clone()
+                    };
+                    entries.push(PromoteReply {
+                        timestamp: c.timestamp.clone(),
+                        author,
+                        body: c.comment.clone(),
+                        dedupe_key: format!("github:{}", c.id),
+                    });
+                }
+            }
+        }
+    }
+
+    entries.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+    let mut seen = std::collections::HashSet::new();
+    entries
+        .into_iter()
+        .filter(|e| seen.insert(e.dedupe_key.clone()))
+        .map(|e| (e.author, e.body))
+        .collect()
+}
+
+pub fn append_promote_replies(mut body: String, replies: &[(String, String)]) -> String {
+    for (author, text) in replies {
+        let quoted = text
+            .lines()
+            .map(|l| format!("> {l}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        body.push_str(&format!("\n\n> **{author}** replied:\n{quoted}"));
+    }
+    body
+}
+
 #[cfg(test)]
 #[expect(
     clippy::field_reassign_with_default,
@@ -3041,5 +3197,77 @@ mod tests {
         let in_diff = |p: &str| p == "a.test.ts";
         let ownership = tour.pillar_ownership(in_diff);
         assert_eq!(ownership, vec![("p-1".to_string(), Vec::<String>::new())]);
+    }
+
+    #[test]
+    fn find_finding_thread_root_prefers_question_over_github() {
+        let mut ai = AiState::default();
+        ai.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "h".into(),
+            questions: vec![PrivateAnnotation {
+                id: "q-root".into(),
+                timestamp: String::new(),
+                file: "a.rs".into(),
+                hunk_index: Some(0),
+                line_start: Some(1),
+                line_end: None,
+                line_content: String::new(),
+                text: "stub".into(),
+                resolved: false,
+                stale: false,
+                context_before: vec![],
+                context_after: vec![],
+                old_line_start: None,
+                side: "RIGHT".to_string(),
+                hunk_header: String::new(),
+                anchor_status: "original".into(),
+                relocated_at_hash: String::new(),
+                in_reply_to: None,
+                author: "You".into(),
+                promoted_to: None,
+                finding_ref: Some("f-1".into()),
+                ai_action: None,
+            }],
+        });
+        ai.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "h".into(),
+            github: None,
+            comments: vec![GithubComment {
+                id: "c-root".into(),
+                timestamp: String::new(),
+                file: "a.rs".into(),
+                hunk_index: Some(0),
+                line_start: Some(1),
+                line_end: None,
+                line_content: String::new(),
+                comment: "stub".into(),
+                in_reply_to: None,
+                resolved: false,
+                source: "local".into(),
+                github_id: None,
+                author: "You".into(),
+                outdated: false,
+                stale: false,
+                context_before: vec![],
+                context_after: vec![],
+                old_line_start: None,
+                hunk_header: String::new(),
+                anchor_status: "original".into(),
+                relocated_at_hash: String::new(),
+                finding_ref: Some("f-1".into()),
+                side: "RIGHT".into(),
+            }],
+        });
+        assert_eq!(
+            find_finding_thread_root(&ai, "f-1").as_deref(),
+            Some("q-root")
+        );
+        ai.questions = None;
+        assert_eq!(
+            find_finding_thread_root(&ai, "f-1").as_deref(),
+            Some("c-root")
+        );
     }
 }

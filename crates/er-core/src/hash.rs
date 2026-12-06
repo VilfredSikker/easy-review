@@ -73,3 +73,159 @@ fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<S
 
     hashes
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MULTI_DIFF: &str = concat!(
+        "diff --git a/foo.rs b/foo.rs\n",
+        "index abc..def 100644\n",
+        "--- a/foo.rs\n",
+        "+++ b/foo.rs\n",
+        "@@ -1,2 +1,3 @@\n",
+        "+line1\n",
+        " context\n",
+        "diff --git a/bar.rs b/bar.rs\n",
+        "index 111..222 100644\n",
+        "+line2\n",
+        "diff --git a/baz.rs b/baz.rs\n",
+        "+line3\n",
+    );
+
+    #[test]
+    fn compute_diff_hash_empty_string_returns_known_sha256() {
+        let hash = compute_diff_hash("");
+        assert_eq!(
+            hash,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+
+    #[test]
+    fn compute_diff_hash_is_deterministic() {
+        let input = "diff --git a/foo.rs b/foo.rs\n+let x = 1;";
+        let first = compute_diff_hash(input);
+        let second = compute_diff_hash(input);
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn compute_diff_hash_different_inputs_produce_different_hashes() {
+        let hash_a = compute_diff_hash("input a");
+        let hash_b = compute_diff_hash("input b");
+        assert_ne!(hash_a, hash_b);
+    }
+
+    #[test]
+    fn compute_diff_hash_non_empty_produces_64_char_hex() {
+        let hash = compute_diff_hash("some diff content");
+        assert_eq!(
+            hash,
+            "b5949b4e084b58626df729a9e6df634b3dbe207d8234f62cec3f368b3b6b99f6"
+        );
+    }
+
+    #[test]
+    fn per_file_hashes_empty_diff_returns_empty() {
+        let hashes = compute_per_file_hashes("");
+        assert!(hashes.is_empty());
+    }
+
+    #[test]
+    fn per_file_hashes_single_file() {
+        let diff = "diff --git a/src/main.rs b/src/main.rs\nindex abc..def 100644\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,3 +1,4 @@\n+use std::io;\n fn main() {\n }\n";
+        let hashes = compute_per_file_hashes(diff);
+        assert_eq!(hashes.len(), 1);
+        assert_eq!(
+            hashes["src/main.rs"],
+            "9792f1716d22c5c9c79af1d08e346e85ebd1970883114f21021ce834019ddf79"
+        );
+    }
+
+    #[test]
+    fn per_file_hashes_multiple_files() {
+        let diff = "diff --git a/foo.rs b/foo.rs\n+line1\ndiff --git a/bar.rs b/bar.rs\n+line2\n";
+        let hashes = compute_per_file_hashes(diff);
+        assert_eq!(hashes.len(), 2);
+        assert!(hashes.contains_key("foo.rs"));
+        assert!(hashes.contains_key("bar.rs"));
+        assert_ne!(hashes["foo.rs"], hashes["bar.rs"]);
+    }
+
+    #[test]
+    fn per_file_hashes_deterministic() {
+        let diff = "diff --git a/x.rs b/x.rs\n+hello\n";
+        let first = compute_per_file_hashes(diff);
+        let second = compute_per_file_hashes(diff);
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn per_file_hashes_changed_content_changes_hash() {
+        let diff_v1 = "diff --git a/x.rs b/x.rs\n+version1\n";
+        let diff_v2 = "diff --git a/x.rs b/x.rs\n+version2\n";
+        let h1 = compute_per_file_hashes(diff_v1);
+        let h2 = compute_per_file_hashes(diff_v2);
+        assert_ne!(h1["x.rs"], h2["x.rs"]);
+    }
+
+    #[test]
+    fn targeted_hashes_match_the_full_pass_exactly() {
+        let full = compute_per_file_hashes(MULTI_DIFF);
+
+        for wanted in [
+            vec!["foo.rs"],
+            vec!["bar.rs"],
+            vec!["baz.rs"],
+            vec!["foo.rs", "baz.rs"],
+            vec!["bar.rs", "baz.rs"],
+            vec!["foo.rs", "bar.rs", "baz.rs"],
+        ] {
+            let set: std::collections::HashSet<String> =
+                wanted.iter().map(|s| s.to_string()).collect();
+            let targeted = compute_per_file_hashes_for(MULTI_DIFF, &set);
+            assert_eq!(
+                targeted.len(),
+                wanted.len(),
+                "only wanted files are returned for {wanted:?}"
+            );
+            for path in &wanted {
+                assert_eq!(
+                    targeted[*path], full[*path],
+                    "hash for {path} must match the full pass"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn targeted_hashes_omit_unwanted_files() {
+        let wanted: std::collections::HashSet<String> =
+            ["foo.rs".to_string()].into_iter().collect();
+        let hashes = compute_per_file_hashes_for(MULTI_DIFF, &wanted);
+        assert_eq!(hashes.len(), 1);
+        assert!(hashes.contains_key("foo.rs"));
+        assert!(!hashes.contains_key("bar.rs"));
+        assert!(!hashes.contains_key("baz.rs"));
+    }
+
+    #[test]
+    fn targeted_hashes_empty_wanted_is_empty() {
+        let hashes = compute_per_file_hashes_for(MULTI_DIFF, &std::collections::HashSet::new());
+        assert!(hashes.is_empty());
+    }
+
+    #[test]
+    fn single_file_hash_matches_the_full_pass() {
+        let full = compute_per_file_hashes(MULTI_DIFF);
+        assert_eq!(
+            compute_per_file_hash(MULTI_DIFF, "bar.rs").unwrap(),
+            full["bar.rs"]
+        );
+        assert!(
+            compute_per_file_hash(MULTI_DIFF, "absent.rs").is_none(),
+            "a path absent from the diff has no hash"
+        );
+    }
+}

@@ -1,4 +1,4 @@
-pub mod annotation_cleanup;
+pub use er_store::kinds::annotation_cleanup;
 pub mod annotation_store;
 pub mod change_facts;
 pub use er_core::comments;
@@ -20,8 +20,8 @@ pub use er_agent::prompts;
 pub use er_store::kinds::promotions;
 mod relocate;
 mod review;
-pub mod review_cleanup;
 pub use er_core::review_flow;
+pub use er_store::kinds::review_cleanup;
 pub mod review_md;
 pub mod scoped_overlay;
 pub mod tab_ai;

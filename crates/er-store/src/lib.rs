@@ -321,4 +321,37 @@ pub(crate) mod test_support {
             .write(&key, &value)
             .unwrap_or_else(|error| panic!("test fixture write: {error}"));
     }
+
+    pub fn write_sidecar<T: Artifact<Slot = ()>>(dir: &std::path::Path, value: &T) {
+        write_sidecar_slot(dir, (), value);
+    }
+
+    pub fn write_sidecar_slot<T: Artifact>(dir: &std::path::Path, slot: T::Slot, value: &T) {
+        let scope =
+            crate::Scope::dir(dir).unwrap_or_else(|error| panic!("test fixture bucket: {error}"));
+        let key = crate::ArtifactKey::<T>::new(scope, slot)
+            .unwrap_or_else(|error| panic!("test fixture key: {error}"));
+        crate::ArtifactStore::new(dir)
+            .write(&key, value)
+            .unwrap_or_else(|error| panic!("test fixture write: {error}"));
+    }
+
+    pub fn read_sidecar<T: Artifact<Slot = ()>>(dir: &std::path::Path) -> T {
+        read_sidecar_slot(dir, ())
+    }
+
+    pub fn read_sidecar_slot<T: Artifact>(dir: &std::path::Path, slot: T::Slot) -> T {
+        let scope =
+            crate::Scope::dir(dir).unwrap_or_else(|error| panic!("test fixture bucket: {error}"));
+        let key = crate::ArtifactKey::<T>::new(scope, slot)
+            .unwrap_or_else(|error| panic!("test fixture key: {error}"));
+        match crate::ArtifactStore::new(dir).read(&key) {
+            Ok(crate::Loaded::Found(stored)) => stored.value,
+            Ok(crate::Loaded::Absent) => panic!("expected a stored fixture, found none"),
+            Ok(crate::Loaded::Unreadable(reason)) => {
+                panic!("expected a stored fixture, read as unreadable: {reason:?}")
+            }
+            Err(error) => panic!("test fixture read: {error}"),
+        }
+    }
 }
