@@ -32,12 +32,21 @@ mutants killed.
 
 ```bash
 cargo binstall cargo-mutants   # once
-just mutants                   # mutate er-engine; HTML report in mutants.out/
+just mutants                   # mutate er-core and er-store; HTML report in mutants.out/
+just mutants er-agent          # mutate the crates named instead; not recorded
 just mutants-stale [days]      # age of the last run; exits 1 when stale (default 30)
 ```
 
-**Deliberately not scheduled** — a run recompiles the engine many times, so it
-is expensive and stays on demand. `just mutants` stamps the run date into
+The default targets are er-core, which holds the pure rules and fast IO-free
+tests, and er-store, which holds the stored formats, where a surviving mutant is
+a real risk. er-service's tests spawn actors and fake agents on timeouts, so its
+survivors are mostly timing noise. cargo-mutants runs only the mutated crate's
+own tests; `--test-package` widens that when a crate's behaviour is tested
+elsewhere.
+
+**Deliberately not scheduled** — a run recompiles the crate many times, so it
+is expensive and stays on demand. `just mutants` with no crate named stamps the
+run date into
 `quality/mutants-last-run.txt`; `just mutants-stale` reports the age and exits 1
 once the log is stale, or has never been stamped. That is the cue to run it
 again. The score is informational; ratchet a minimum once a baseline is known

@@ -12,18 +12,6 @@ pub(crate) fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-pub(crate) fn is_test_support_gate(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path().is_ident("cfg")
-            && attr
-                .meta
-                .require_list()
-                .ok()
-                .and_then(|list| syn::parse2::<syn::Meta>(list.tokens.clone()).ok())
-                .is_some_and(|meta| predicate_is_test_or_support(&meta))
-    })
-}
-
 pub(crate) fn is_test_item(attrs: &[syn::Attribute]) -> bool {
     is_cfg_test(attrs)
         || attrs.iter().any(|attr| {
@@ -62,39 +50,6 @@ pub(crate) fn item_attrs(item: &syn::Item) -> Option<&[syn::Attribute]> {
         syn::Item::Union(item) => Some(&item.attrs),
         syn::Item::Use(item) => Some(&item.attrs),
         _ => None,
-    }
-}
-
-fn predicate_is_test_or_support(meta: &syn::Meta) -> bool {
-    match meta {
-        syn::Meta::Path(path) => path.is_ident("test"),
-        syn::Meta::List(list) => {
-            let Some(name) = list.path.get_ident() else {
-                return false;
-            };
-            let Ok(nested) =
-                list.parse_args_with(Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)
-            else {
-                return false;
-            };
-            if name == "any" {
-                !nested.is_empty() && nested.iter().all(predicate_is_test_or_support)
-            } else if name == "all" {
-                nested.iter().any(predicate_is_test_or_support)
-            } else {
-                false
-            }
-        }
-        syn::Meta::NameValue(value) => {
-            value.path.is_ident("feature")
-                && matches!(
-                    &value.value,
-                    syn::Expr::Lit(syn::ExprLit {
-                        lit: syn::Lit::Str(feature),
-                        ..
-                    }) if feature.value() == "test-support"
-                )
-        }
     }
 }
 
@@ -154,25 +109,6 @@ mod tests {
         assert!(!is_test_item(&fn_attrs(
             "#[cfg(feature = \"x\")] fn f() {}"
         )));
-    }
-
-    #[test]
-    fn the_test_support_module_gate_is_recognized() {
-        let module = |source: &str| -> syn::ItemMod { syn::parse_str(source).unwrap() };
-        for source in [
-            "#[cfg(any(test, feature = \"test-support\"))] mod test_support;",
-            "#[cfg(test)] mod test_support;",
-            "#[cfg(all(test, unix))] mod test_support;",
-        ] {
-            assert!(is_test_support_gate(&module(source).attrs), "{source}");
-        }
-        for source in [
-            "#[cfg(any(test, unix))] mod test_support;",
-            "#[cfg(not(test))] mod test_support;",
-            "mod test_support;",
-        ] {
-            assert!(!is_test_support_gate(&module(source).attrs), "{source}");
-        }
     }
 
     #[test]

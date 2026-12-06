@@ -405,7 +405,7 @@ fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
 fn the_arena_module_names_no_app() {
     for (name, source) in [("arena_service.rs", include_str!("../arena_service.rs"))] {
         let body = source.split("#[cfg(test)]").next().unwrap_or(source);
-        for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
+        for app in ["AppState", ".app.lock(", "state.app"] {
             assert!(!body.contains(app), "{name} names {app}");
         }
     }

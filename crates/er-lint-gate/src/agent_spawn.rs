@@ -7,7 +7,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall, ExprLit, ExprPath, Item, Lit, Macro, Path, UseTree};
 
-use crate::attrs::{impl_item_attrs, is_test_item, is_test_support_gate, item_attrs};
+use crate::attrs::{impl_item_attrs, is_test_item, item_attrs};
 use crate::diagnostics::Diagnostic;
 
 pub const CODE: &str = "er::agent_spawn";
@@ -15,8 +15,6 @@ pub const CODE: &str = "er::agent_spawn";
 pub const HOME: &str = "crates/er-agent";
 
 const TOOL_CRATES: [&str; 1] = ["crates/er-lint-gate"];
-
-const TEST_SUPPORT_FILES: [&str; 1] = ["crates/er-agent/src/test_support.rs"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -250,8 +248,7 @@ pub fn evaluate(
         let tool = TOOL_CRATES
             .iter()
             .any(|krate| file == *krate || file.starts_with(&format!("{krate}/")));
-        let test_support = TEST_SUPPORT_FILES.contains(&file.as_str());
-        if home || os_launch_file || tool || test_support {
+        if home || os_launch_file || tool {
             continue;
         }
         for finding in findings {
@@ -306,33 +303,6 @@ fn os_launch_crate(entry: &str) -> Option<&str> {
         }
         _ => None,
     }
-}
-
-pub fn validate_test_support_gate(source: &str, code: &str) -> Vec<Diagnostic> {
-    let Ok(file) = syn::parse_file(source) else {
-        return Vec::new();
-    };
-    let module = file.items.iter().find_map(|item| match item {
-        Item::Mod(module) if module.ident == "test_support" => Some(module),
-        _ => None,
-    });
-    let Some(module) = module else {
-        return vec![error(
-            "crates/er-agent/src/lib.rs",
-            1,
-            code,
-            "er-agent no longer declares `mod test_support`; remove its agent-spawn exemption",
-        )];
-    };
-    if is_test_support_gate(&module.attrs) {
-        return Vec::new();
-    }
-    vec![error(
-        "crates/er-agent/src/lib.rs",
-        module.span().start().line,
-        code,
-        "`mod test_support` must stay behind #[cfg(any(test, feature = \"test-support\"))]; the agent-spawn rule exempts its file by path",
-    )]
 }
 
 fn error(file: &str, line: usize, code: &str, message: &str) -> Diagnostic {
@@ -464,28 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn the_test_support_module_must_keep_its_gate() {
-        let gated = "#[cfg(any(test, feature = \"test-support\"))]\nmod test_support;";
-        assert!(validate_test_support_gate(gated, CODE).is_empty());
-        let ungated = "mod test_support;";
-        let diags = validate_test_support_gate(ungated, CODE);
-        assert_eq!(diags.len(), 1);
-        assert!(diags[0].rendered.contains("mod test_support"), "{diags:?}");
-        let not_test = "#[cfg(not(test))]\nmod test_support;";
-        assert_eq!(validate_test_support_gate(not_test, CODE).len(), 1);
-    }
-
-    #[test]
-    fn a_missing_test_support_module_fails_the_exemption() {
-        let diags = validate_test_support_gate("pub mod other;", CODE);
-        assert_eq!(diags.len(), 1);
-        assert!(
-            diags[0].rendered.contains("no longer declares"),
-            "{diags:?}"
-        );
-    }
-
-    #[test]
     fn renamed_and_tokio_command_imports_are_flagged() {
         for source in [
             "use std::process::Command as Cmd; fn f() { Cmd::new(\"sh\"); }",
@@ -538,8 +486,8 @@ mod tests {
 
     #[test]
     fn a_spawn_in_an_os_launch_file_passes() {
-        let os_launch = ["crates/er-engine/src/os_launch.rs".to_string()];
-        let map = by_file("crates/er-engine/src/os_launch.rs");
+        let os_launch = ["crates/er-service/src/os_launch.rs".to_string()];
+        let map = by_file("crates/er-service/src/os_launch.rs");
         assert!(evaluate(&map, &os_launch, CODE).is_empty());
     }
 
@@ -550,9 +498,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_reviewed_test_support_file_is_exempt() {
-        let reviewed = by_file("crates/er-agent/src/test_support.rs");
-        assert!(evaluate(&reviewed, &[], CODE).is_empty());
+    fn a_test_support_file_outside_the_home_crate_is_not_exempt() {
+        let in_home = by_file("crates/er-agent/src/test_support.rs");
+        assert!(evaluate(&in_home, &[], CODE).is_empty());
         let same_name_elsewhere = by_file("crates/x/src/test_support.rs");
         assert_eq!(evaluate(&same_name_elsewhere, &[], CODE).len(), 1);
     }
@@ -560,7 +508,7 @@ mod tests {
     #[test]
     fn one_os_launch_module_per_crate_passes() {
         let entries = [
-            "crates/er-engine/src/os_launch.rs".to_string(),
+            "crates/er-service/src/os_launch.rs".to_string(),
             "crates/er-desktop/src/os_launch.rs".to_string(),
         ];
         assert!(validate_os_launch(&entries, CODE).is_empty());
@@ -569,8 +517,8 @@ mod tests {
     #[test]
     fn a_second_os_launch_entry_for_one_crate_fails() {
         let entries = [
-            "crates/er-engine/src/os_launch.rs".to_string(),
-            "crates/er-engine/src/os_launch.rs".to_string(),
+            "crates/er-service/src/os_launch.rs".to_string(),
+            "crates/er-service/src/os_launch.rs".to_string(),
         ];
         let diags = validate_os_launch(&entries, CODE);
         assert_eq!(diags.len(), 1);
@@ -585,10 +533,10 @@ mod tests {
     #[test]
     fn an_os_launch_entry_at_another_path_fails() {
         for entry in [
-            "crates/er-engine/src/navigation.rs",
-            "crates/er-engine/src/nested/os_launch.rs",
+            "crates/er-service/src/navigation.rs",
+            "crates/er-service/src/nested/os_launch.rs",
             "src/os_launch.rs",
-            "crates/er-engine/src/os_launch.rs/extra",
+            "crates/er-service/src/os_launch.rs/extra",
         ] {
             let entries = [entry.to_string()];
             let diags = validate_os_launch(&entries, CODE);

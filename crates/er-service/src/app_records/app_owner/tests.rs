@@ -345,12 +345,7 @@ fn no_sidebar_resource_says_what_is_active() {
 #[test]
 fn the_owner_never_names_the_app() {
     let text = production_source("src/app_records/app_owner.rs");
-    for name in [
-        "AppState",
-        "er_engine::app",
-        "Mutex<App>",
-        "crate::route_helpers",
-    ] {
+    for name in ["AppState", "Mutex<App>", "crate::route_helpers"] {
         assert!(!text.contains(name), "app_owner.rs names {name}");
     }
 }

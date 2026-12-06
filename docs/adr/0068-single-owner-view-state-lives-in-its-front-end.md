@@ -19,7 +19,7 @@ its panel visibility left `TabState` and `App` for
 `crates/er-desktop/src/view_state.rs`. desktop-ui's store accessors, command
 names and snapshot payload did not change. D20 kept the TUI layout widths,
 selection, cursor and scroll in the engine until phase 5b; they now live in
-er-tui's `TuiView` (ADR 0073), and the engine keeps only the `navigation`
+er-tui's `TuiView` (ADR 0073), and er-core keeps only the `navigation`
 functions. The App left in P77, so the engine has no front-end state model:
 state both front ends read is the service's published sections (ADR 0071).
 
@@ -45,9 +45,9 @@ Split ratio, annotate mode, tooltips and panels stay in memory, as before.
 
 ## Consequences
 
-- The view lock is taken after the engine lock, never before, and is released
-  before a snapshot build takes it again.
-- Source-scan tests keep the six fields out of the engine and the service, and
+- The view lock (`ViewStateHandle`) is a leaf: nothing else is locked while
+  it is held, and it is released before a snapshot build takes it again.
+- Source-scan tests keep the six fields out of every other crate, and
   keep the view-state module from writing to disk.
 - Selection and navigation live in desktop-ui (P57,
   ADDENDUM-06's A10). The selected file and hunk are page state, and
@@ -55,7 +55,7 @@ Split ratio, annotate mode, tooltips and panels stay in memory, as before.
   `jump_to_unreviewed` run as functions over `diff(tab)` and `reviewed(tab)`
   (`desktop-ui/src/lib/navigation.ts`), so a key press makes no IPC call. This
   moved the desktop's copy ahead of D20's phase 5b, because the App left
-  er-desktop in phase 5. The engine's `navigation` functions stay for the TUI,
+  er-desktop in phase 5. er-core's `navigation` functions stay for the TUI,
   and one fixture (`crates/er-core/tests/fixtures/navigation_cases.json`)
   holds both to the same answers, so the two cannot drift.
 - The TUI's view state lives in er-tui (ADR 0073).

@@ -594,7 +594,7 @@ fn start_arena_run_with_kind(
                 &er_store::layout::store(),
                 workflow,
                 &run_id,
-                er_store::kinds::workflow_record::WorkflowOutcome::Failed,
+                er_core::workflow::WorkflowOutcome::Failed,
             );
         }
         return Err(error).context("start the arena supervisor");
@@ -751,7 +751,7 @@ pub fn start_seeded_run(
                 &er_store::layout::store(),
                 workflow,
                 &run_id,
-                er_store::kinds::workflow_record::WorkflowOutcome::Failed,
+                er_core::workflow::WorkflowOutcome::Failed,
             );
         }
         return Err(error).context("start the seeded arena supervisor");
@@ -1476,7 +1476,7 @@ impl Drop for CloseWorkflowOnExit {
         };
         let outcome = match load_run(&self.paths) {
             Ok(run) => super::panel::outcome_for(&run),
-            Err(_) => er_store::kinds::workflow_record::WorkflowOutcome::Failed,
+            Err(_) => er_core::workflow::WorkflowOutcome::Failed,
         };
         let _ = er_store::kinds::workflow_record::end_arena_run(
             &er_store::layout::store(),

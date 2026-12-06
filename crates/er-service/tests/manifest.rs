@@ -27,12 +27,5 @@ fn no_default_feature_turns_on_a_front_end_effect() -> anyhow::Result<()> {
             "default names {feature}"
         );
     }
-    for table in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        let engine = manifest.get(table).and_then(|deps| deps.get("er-engine"));
-        assert!(
-            engine.is_none(),
-            "er-service depends on er-engine in {table}: {engine:?}"
-        );
-    }
     Ok(())
 }

@@ -1389,29 +1389,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "er-engine"
-version = "0.6.5"
-dependencies = [
- "anyhow",
- "dirs 6.0.0",
- "er-agent",
- "er-core",
- "er-engine",
- "er-git",
- "er-github",
- "er-store",
- "glob",
- "log",
- "png",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "toml 1.2.1+spec-1.1.0",
-]
-
-[[package]]
 name = "er-git"
 version = "0.6.5"
 dependencies = [

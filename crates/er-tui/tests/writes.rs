@@ -1,6 +1,6 @@
-//! No TUI module calls a write named here (the store, the git and GitHub
-//! ports, er-github, the store and agent writers, `std::fs`): each write is a command
-//! the service runs (ADR 0073). Four are allowed: the session save in
+//! No TUI module calls a write named here (the store, the git and GitHub ports,
+//! er-github, the artifact, record and run writers, `std::fs`): each write is a
+//! command the service runs (ADR 0073). Four are allowed: the session save in
 //! `service/session.rs`; the downloaded archive and installed binary in
 //! `update.rs` and `release_install.rs`; `first_launch::notice` in
 //! `service/shell.rs`, which imports legacy projects once per machine; and
@@ -62,7 +62,7 @@ const GIT: [&str; 14] = [
     "::push(",
 ];
 
-/// er-github's writes, its port's, and the post.
+/// er-github's writes, its port's, and the service's comment post.
 const GITHUB: [&str; 20] = [
     "GitHub::approve(",
     ">::approve(",
@@ -88,7 +88,7 @@ const GITHUB: [&str; 20] = [
 
 /// The writers of a store artifact, a sidecar, a job's inputs or
 /// the app's records, and the runs that write as they go.
-const ENGINE: [&str; 109] = [
+const WRITERS: [&str; 109] = [
     "save_tabs",
     "save_persisted_pr_open_cache",
     "prune_pr_open_cache",
@@ -431,7 +431,7 @@ fn no_tui_module_writes_for_itself() {
     for (name, code) in &sources {
         let flat: String = code.split_whitespace().collect();
         let needles = (STORE.iter().chain(&GIT).chain(&GITHUB))
-            .chain(&ENGINE)
+            .chain(&WRITERS)
             .chain(&FILES);
         for needle in needles {
             let allowed = match *needle {
@@ -461,7 +461,7 @@ fn no_tui_module_writes_for_itself() {
             "{name} imports fs"
         );
         let all: Vec<&str> = (STORE.iter().chain(&GIT).chain(&GITHUB))
-            .chain(&ENGINE)
+            .chain(&WRITERS)
             .chain(&FILES)
             .copied()
             .collect();

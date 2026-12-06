@@ -114,7 +114,7 @@ mod tests {
     fn renderers_name_no_app_type_and_call_no_port() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui");
         let banned = |word: &str, code: &str| match word {
-            "ports." | "er_engine::app" => code.contains(word),
+            "ports." => code.contains(word),
             _ => code
                 .split(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .any(|token| token == word),
@@ -135,7 +135,7 @@ mod tests {
             }
             for (number, line) in code.lines().enumerate() {
                 let line = line.split("//").next().unwrap_or_default();
-                for word in ["er_engine::app", "App", "TabState", "ports."] {
+                for word in ["App", "TabState", "ports."] {
                     if banned(word, line) {
                         found.push(format!("{}:{}: {word}", path.display(), number + 1));
                     }

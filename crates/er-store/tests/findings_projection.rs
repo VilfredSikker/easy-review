@@ -64,7 +64,7 @@ fn ids(state: &AiState, file: &str) -> Vec<String> {
         .collect()
 }
 
-fn canonical(
+fn canonical_with_unserialized_providers(
     review: Option<&ErReview>,
     effect: &ArbiterEffect,
     graded_keys: &HashSet<String>,
@@ -164,7 +164,7 @@ fn case_01_general_only() -> Value {
 
     let state = load(dir.path());
     assert_eq!(ids(&state, "a.rs"), ["sec-1", "f-2"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -216,7 +216,7 @@ fn case_02_general_plus_expert_per_file() -> Value {
     let state = load(dir.path());
     assert_eq!(ids(&state, "a.rs"), ["f-1", "sec-1", "prof-1"]);
     assert_eq!(ids(&state, "b.rs"), ["sec-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -269,7 +269,7 @@ fn case_03_experts_only() -> Value {
     assert_eq!(review.diff_hash, "H");
     assert_eq!(review.created_at, "2026-01-02T00:00:00Z");
     assert_eq!(ids(&state, "a.rs"), ["sec-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -341,7 +341,7 @@ fn case_04_stale_generation_expert() -> Value {
 
     let state = load(dir.path());
     assert_eq!(ids(&state, "a.rs"), ["f-1", "rel-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -377,7 +377,7 @@ fn case_05a_professor_fresh() -> Value {
     assert_eq!(review.diff_hash, "H");
     assert_eq!(review.created_at, "2026-01-03T00:00:00Z");
     assert_eq!(ids(&state, "a.rs"), ["prof-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -412,7 +412,7 @@ fn case_05b_professor_stale() -> Value {
 
     let state = load(dir.path());
     assert!(state.review.is_none(), "a stale professor builds no review");
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -504,7 +504,7 @@ fn case_06_arbiter_overlay() -> Value {
     assert_eq!(state.arbiter_verdicts[&delta_key].1, "needs the owner");
     assert_eq!(state.arbiter_graded_keys.len(), 4);
     assert_eq!(state.arbiter_verdicts.len(), 4);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -566,7 +566,7 @@ fn case_07_expert_order() -> Value {
         .map(|finding| finding.id.as_str())
         .collect();
     assert_eq!(ids, ["api-1", "sec-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         projection.review.as_ref(),
         &projection.arbiter_effect,
         &projection.arbiter_graded_keys,
@@ -635,7 +635,7 @@ fn case_08_provenance_before_the_arbiter() -> Value {
     assert_eq!(a.lens, "security");
     let b = &review.files["b.rs"].findings[0];
     assert_eq!(b.providers, ["arbiter-b"]);
-    canonical(
+    canonical_with_unserialized_providers(
         projection.review.as_ref(),
         &projection.arbiter_effect,
         &projection.arbiter_graded_keys,
@@ -703,7 +703,7 @@ fn case_09_accepted_rows_keep_their_place() -> Value {
     let accepted = &state.review.as_ref().expect("a review").files["a.rs"].findings[1];
     assert_eq!(accepted.providers, ["deep-provider"]);
     assert_eq!(accepted.lens, "general");
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -740,7 +740,7 @@ fn case_10_accepted_only() -> Value {
     let review = state.review.as_ref().expect("a synthesized review");
     assert_eq!(review.diff_hash, "H");
     assert_eq!(review.files["a.rs"].findings[0].providers, ["p1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,

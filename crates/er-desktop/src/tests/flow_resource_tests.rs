@@ -361,7 +361,7 @@ fn a_flow_command_finds_the_flow_actor_after_a_tab_switch() {
 fn the_flow_module_names_no_app() {
     for (name, source) in [("flow_service.rs", include_str!("../flow_service.rs"))] {
         let body = source.split("#[cfg(test)]").next().unwrap_or(source);
-        for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
+        for app in ["AppState", ".app.lock(", "state.app"] {
             assert!(!body.contains(app), "{name} names {app}");
         }
     }

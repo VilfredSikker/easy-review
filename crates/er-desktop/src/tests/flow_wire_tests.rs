@@ -142,7 +142,7 @@ fn live_jobs_counts_a_change_of_a_flow_alone() {
 fn the_flow_wire_names_no_app() {
     let source = include_str!("../resources/flows.rs");
     let body = source.split("#[cfg(test)]").next().unwrap_or(source);
-    for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
+    for app in ["AppState", ".app.lock(", "state.app"] {
         assert!(!body.contains(app), "resources/flows.rs names {app}");
     }
 }

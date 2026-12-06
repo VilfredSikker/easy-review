@@ -27,7 +27,7 @@ Both front ends already review a remote PR with no clone: a PR tab reads the PR'
 
 ## What transfers, what drops
 
-Transfers inside `er-engine`: unified diff parsing with compaction and lazy per-file parsing; comment anchor resolution (hunk content match) and merge; the sidecar set with staleness by diff hash; the snapshot DTOs the desktop frontend consumes (ADR 0006).
+Transfers inside the Rust crates (er-core, er-git, er-store, er-service): unified diff parsing with compaction and lazy per-file parsing; comment anchor resolution (hunk content match) and merge; the sidecar set with staleness by diff hash; the snapshot DTOs the desktop frontend consumes (ADR 0006).
 
 Dropping tracked branches removes whole subsystems: file watch, staging / commit / history, worktrees, open-in-editor, watched files, conflict mode, branch tracking.
 
@@ -39,7 +39,7 @@ Two things do not transfer. GitHub I/O is `gh` subprocesses (below). The fronten
 
 ### 1. GitHub access: `gh` is not portable (highest)
 
-Every GitHub operation in `er-engine` spawns `gh`: PR diff, metadata, checks, review threads, comment create/reply/delete, review submission. ADR 0026 records why, and that a hosted front end can share the engine only up to this boundary.
+Every GitHub operation in `er-github` spawns `gh`: PR diff, metadata, checks, review threads, comment create/reply/delete, review submission. ADR 0026 records why, and that a hosted front end can share the Rust core only up to this boundary.
 
 Mobile must:
 
@@ -50,17 +50,17 @@ Mobile must:
 
 Remote-tab logic needs no change. The transport layer is new surface area, and the largest single piece.
 
-### 2. Where `er-engine` runs: three viable architectures
+### 2. Where the Rust core runs: three viable architectures
 
 | Approach | Pros | Cons |
 |----------|------|------|
-| **A. Cloud API** (Rust service hosting the engine) | Maximum parity with desktop; keeps diff parse, anchors, sidecar rules; AI can run server-side | Hosting, auth, latency, privacy/compliance |
+| **A. Cloud API** (Rust service hosting er-service) | Maximum parity with desktop; keeps diff parse, anchors, sidecar rules; AI can run server-side | Hosting, auth, latency, privacy/compliance |
 | **B. Rust core on device** (UniFFI / FFI into iOS/Android) | Offline-friendly; no server | Heavy build pipeline; still no `gh` or agent CLI on device |
 | **C. Native app + reimplemented logic** | Best platform UX | Duplicates diff parse, sync and AI loading — drift risk |
 
 **Pragmatic path:** start with **A** for parity and speed.
 
-`er-api` is a deferred extraction, not an existing crate: `sync.rs` and `er-engine`'s Cargo comment name it as a headless consumer, and nothing implements it. The contract worth porting is the engine's own state model plus the snapshot and revision-event protocol (ADR 0006, ADR 0011, ADR 0012); mobile would be another consumer of it over HTTP/WebSocket instead of Tauri IPC.
+`er-api` is a deferred extraction, not an existing crate, and nothing implements it. The contract worth porting is the service's own state model plus the snapshot and revision-event protocol (ADR 0006, ADR 0011, ADR 0012); mobile would be another consumer of it over HTTP/WebSocket instead of Tauri IPC.
 
 ### 3. AI review: read vs run (product decision)
 
