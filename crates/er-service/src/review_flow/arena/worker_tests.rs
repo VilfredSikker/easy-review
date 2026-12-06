@@ -141,18 +141,21 @@ impl JobSink for ScriptedSink {
 }
 
 struct ArenaEnv {
+    _serial: er_agent::agent_slots::TestSerialGuard,
     _lock: MutexGuard<'static, ()>,
     previous: Option<OsString>,
 }
 
 impl ArenaEnv {
     fn take() -> Self {
+        let serial = er_agent::agent_slots::test_serial();
         let lock = super::ARENA_TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let previous = std::env::var_os("ER_FAKE_ARENA_DIR");
         std::env::remove_var("ER_FAKE_ARENA_DIR");
         Self {
+            _serial: serial,
             _lock: lock,
             previous,
         }
