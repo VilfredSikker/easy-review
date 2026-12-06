@@ -1,7 +1,6 @@
 crates/er-engine/src/agent_log.rs
 crates/er-engine/src/agent_prompt.rs
 crates/er-engine/src/agent_runtime.rs
-crates/er-engine/src/ai/annotation_cleanup.rs
 crates/er-engine/src/ai/annotation_store.rs
 crates/er-engine/src/ai/arbiter.rs
 crates/er-engine/src/ai/change_facts.rs
@@ -21,7 +20,6 @@ crates/er-engine/src/ai/projection.rs
 crates/er-engine/src/ai/promote.rs
 crates/er-engine/src/ai/relocate.rs
 crates/er-engine/src/ai/review.rs
-crates/er-engine/src/ai/review_cleanup.rs
 crates/er-engine/src/ai/review_md.rs
 crates/er-engine/src/ai/scoped_overlay.rs
 crates/er-engine/src/ai/tab_ai.rs

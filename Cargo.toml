@@ -134,8 +134,6 @@ sidecar-fs-deny = [
   "crates/er-engine/src/ai/validation.rs",
   "crates/er-store/src/kinds/workflow_record.rs",
   "crates/er-store/src/kinds/panel_run.rs",
-  "crates/er-engine/src/ai/review_cleanup.rs",
-  "crates/er-engine/src/ai/annotation_cleanup.rs",
   "crates/er-engine/src/sidecar_upload.rs",
   "crates/er-service/src/headless/diagram_upload.rs",
   "crates/er-engine/src/arena/seeded.rs",
@@ -160,6 +158,11 @@ sidecar-fs-deny = [
   "crates/er-store/src/kinds/professor.rs",
   "crates/er-store/src/kinds/scoped_overlay.rs",
   "crates/er-store/src/kinds/triage.rs",
+  "crates/er-store/src/kinds/finding_responses.rs",
+  "crates/er-store/src/kinds/finding_cleanup.rs",
+  "crates/er-store/src/kinds/loader.rs",
+  "crates/er-store/src/kinds/review_cleanup.rs",
+  "crates/er-store/src/kinds/annotation_cleanup.rs",
 ]
 
 # A hand-built GitHub comment intent is an error outside these files; every
