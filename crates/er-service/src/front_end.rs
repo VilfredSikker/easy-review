@@ -63,9 +63,7 @@ pub mod arena {
     };
 }
 
-pub mod checkout {
-    pub use er_git::checkout::{resolve_head_checkout, watched_branch};
-}
+pub mod checkout;
 
 pub mod config {
     pub use er_agent::argv::{effort_display_label, AUTO_EFFORT};
@@ -126,64 +124,25 @@ pub mod dev_log {
     };
 }
 
-pub mod filter {
-    pub use er_core::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
-}
+pub mod filter;
 
 pub mod first_launch {
     pub use er_engine::first_launch::notice;
 }
 
-pub mod git {
-    pub use er_core::diff::{
-        auto_context, next_context_step, prev_context_step, shows_whole_file, DiffFile, DiffHunk,
-        DiffLine, LineType, ProdDiffStats, DEFAULT_CONTEXT_LINES,
-    };
-    pub use er_git::{
-        BlameEnd, BlameRequest, BlameSpan, CommitInfo, FileStatus, GitError, LineAttribution,
-        WatchedFile, Worktree,
-    };
-}
+pub mod git;
 
-pub mod github {
-    pub use er_github::{
-        is_github_pr_url, is_pinned_pr_base, parse_github_pr_url, BranchPrProbe, GitHub,
-        PendingReview, PrOverviewData, PrRef, RepoSlug, ReviewerStatus,
-    };
-}
+pub mod github;
 
 pub mod github_post {
     pub use er_engine::github_post::NO_PR_FOR_COMMENT;
 }
 
-pub mod navigation {
-    pub use er_core::navigation::{
-        next_file, next_hunk, next_line, next_unreviewed_file, prev_file, prev_hunk, prev_line,
-        FileMove, LineCursor, LineMove,
-    };
-}
+pub mod navigation;
 
-pub mod os_launch {
-    use std::sync::Arc;
+pub mod os_launch;
 
-    pub use crate::os_launch::{copy_to_clipboard, open_editor};
-
-    /// Opens PR `number` in the browser through `github`, on a thread of its
-    /// own, so the key that asked never waits on starting `gh` (ADR 0073).
-    pub fn open_pr(
-        github: Arc<dyn er_github::GitHub>,
-        root: &str,
-        number: u64,
-        slug: Option<String>,
-    ) {
-        let root = root.to_string();
-        std::thread::spawn(move || github.open_pr_in_browser(&root, number, slug.as_deref()));
-    }
-}
-
-pub mod pr_open_entry {
-    pub use er_core::pr_open_entry::PrOpenFreshness;
-}
+pub mod pr_open_entry;
 
 pub mod preview_key {
     pub use er_engine::preview_key::{file_preview_key, image_mime, preview_context_key};
@@ -216,29 +175,18 @@ pub mod review_flow_driver {
 
 /// The desktop audits its own composition: the shared kinds and its app
 /// records.
-pub mod store_registry {
-    pub use crate::store_registry::{registry, startup_audit, Registry};
-}
+pub mod store_registry;
 
 pub mod tab_identity {
     pub use er_core::tab_identity::{DiffMode, ResolvedTab, TabIdentity};
     pub use er_engine::tab_identity::resolve_descriptor;
 }
 
-pub mod tabs_record {
-    pub use er_core::tabs_record::{TabDescriptor, TabKind};
-}
+pub mod tabs_record;
 
-pub mod task_target {
-    pub use er_core::task_target::BackgroundTaskTarget;
-}
+pub mod task_target;
 
-pub mod uninstall {
-    pub use crate::uninstall::{
-        execute, existing_targets, plan, schedule_deferred_removal, UninstallOptions,
-        UninstallResult,
-    };
-}
+pub mod uninstall;
 
 /// The TUI's view file, `session.json`, in a local tab's bucket (ADR 0068).
 pub mod view_file {
@@ -260,9 +208,7 @@ pub mod view_file {
     }
 }
 
-pub mod visible_files {
-    pub use er_core::visible_files::{filtered_reviewed_count, FileListView};
-}
+pub mod visible_files;
 
 #[cfg(feature = "watch")]
 pub mod watch {
