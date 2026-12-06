@@ -60,6 +60,18 @@ pub struct AiAnnotations {
     pub checklist: Option<Checklist>,
     pub diagrams: Vec<Diagram>,
     pub diagram_presets: Vec<DiagramPreset>,
+    pub open: OpenFindingCounts,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct OpenFindingCounts {
+    #[ts(type = "number")]
+    pub must_fix: u64,
+    #[ts(type = "number")]
+    pub nits: u64,
+    #[ts(type = "number")]
+    pub pre_existing: u64,
+    pub all_answered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

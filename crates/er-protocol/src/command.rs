@@ -516,6 +516,10 @@ pub enum Command {
         tab: TabKey,
         note_id: String,
     },
+    FixFindings {
+        tab: TabKey,
+        finding_ids: Option<Vec<String>>,
+    },
     RunPrTriage {
         project_id: String,
         #[ts(type = "number")]

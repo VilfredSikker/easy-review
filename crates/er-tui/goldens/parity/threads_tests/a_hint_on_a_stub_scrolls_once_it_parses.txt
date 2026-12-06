@@ -1,6 +1,6 @@
 @@@ 01 frame parsed
 | feature · feature (vs main)  +1040 -1040
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                        AI ON    Claude / Sonnet 5.5   0/520 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                AI ON   2 open   Claude / Sonnet 5.5   0/520 reviewed
 | FILES (520) · 2 findings      │  ~ src/f001.rs  +2 -2                                                      Hunk 2/2
 | ~ f000.rs  ●● ◆1 ▪1    +2 -2  │  ··· 6 lines hidden (+/- to expand) ···
 | ~ src/f001.rs          +2 -2  │ ▶ @@ -21,20 +21,20 @@ let line_19 = 19;
@@ -29,4 +29,4 @@
 | ~ src/f024.rs          +2 -2  │  36   36 │ let line_35 = 35;
 | ~ src/f025.rs          +2 -2  │  37   37 │ let line_36 = 36;
 | j/k nav n/N hunks +/- context ␣ review / search r reply x delete g git a ai o open v verify ? help ^q quit
-|styles 0988f8f6c429ae40
+|styles 3b62892ce45ce2e0

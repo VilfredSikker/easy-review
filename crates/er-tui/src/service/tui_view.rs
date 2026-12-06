@@ -855,6 +855,12 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             merge_active: content.diff.meta.merge_active,
             unresolved_count: content.diff.meta.unresolved,
             committed_unpushed: content.diff.meta.committed_unpushed,
+            open_findings: content
+                .ai
+                .state
+                .review
+                .as_ref()
+                .map(|_| er_service::open_findings(&content.ai.state)),
             sort_by_mtime: state.sort_by_mtime,
             modes: modes(content, frame.config),
             line_stats: ProdDiffStats::summarize(

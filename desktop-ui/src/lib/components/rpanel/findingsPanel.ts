@@ -1,4 +1,5 @@
 import type { Confidence, FlatFinding } from "$lib/pageTypes";
+import type { OpenFindingCounts } from "$lib/types";
 import { findingPassesTrust, TRUST_RANK } from "$lib/diffAnnotations";
 import { ALL_REVIEWERS, filterByAgent, uniqueAgentLabels, type AgentFilter } from "$lib/aiReviewAgents";
 
@@ -147,4 +148,18 @@ export function showReviewerPicker(labels: readonly string[], filter: AgentFilte
 }
 export function showEscalationDetails(finding: FlatFinding, expandedId: string | null): boolean {
   return finding.arbiter_verdict === "escalated" && finding.id === expandedId;
+}
+
+export function openFindingsTone(open: OpenFindingCounts): string {
+  if (open.all_answered) return "text-add-fg";
+  if (open.must_fix > 0) return "text-risk-med";
+  return "text-fg-3";
+}
+
+export function openFindingsLabel(open: OpenFindingCounts): string {
+  if (open.all_answered) return "✓ answered";
+  let label = `${open.must_fix} open`;
+  if (open.nits > 0) label += ` +${open.nits} ${open.nits === 1 ? "nit" : "nits"}`;
+  if (open.pre_existing > 0) label += ` +${open.pre_existing} pre-existing`;
+  return label;
 }

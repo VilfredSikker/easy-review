@@ -12,6 +12,7 @@
 |                               ││  Specialized review  Focused expert lens — security,│
 |                               ││  Professor  Learn the implementation — teaching insi│
 |                               ││  Validate review  Run review or add GitHub comments │
+|                               ││  Fix open findings  No open must-fix findings       │
 |                               ││  Answer questions  No unresolved questions          │
 |                               ││  Address notes  No unresolved notes                 │
 |                               ││  Change agent/model  Current: Gated / one           │
@@ -26,10 +27,9 @@
 |                               ││  Cleanup questions & notes  [z]  no questions or not│
 |                               ││  Cleanup reviews  [Z]  no review data to clean up   │
 |                               │└─────────────────────────────────────────────────────┘
-|                               │  26   26 │ let line_25 = 25;
 |                               │  27   27 │ let line_26 = 26;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 1ac1d804cb2f3b5f
+|styles 8a75d98af057f5d9
 @@@ 02 frame progress < 01
 01|  ┌ REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · r re-run unfinished · Esc close ───────────────────────────────────┐d
 02| F│┌Captured tasks──────────────────────────────────────────────────────────────────────────────────────────────────┐│

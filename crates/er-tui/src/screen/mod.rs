@@ -4,7 +4,9 @@
 pub mod view;
 pub mod watched;
 
-use er_service::front_end::ai::{AiState, CommentType, InlineLayers, PanelContent, ReviewFocus};
+use er_service::front_end::ai::{
+    AiState, CommentType, InlineLayers, OpenFindings, PanelContent, ReviewFocus,
+};
 use er_service::front_end::config::ErConfig;
 use er_service::front_end::git::{CommitInfo, DiffFile, ProdDiffStats, WatchedFile};
 use er_service::front_end::github::PrOverviewData;
@@ -48,6 +50,7 @@ pub struct TabView<'a> {
     pub merge_active: bool,
     pub unresolved_count: usize,
     pub committed_unpushed: bool,
+    pub open_findings: Option<(OpenFindings, bool)>,
     pub sort_by_mtime: bool,
     pub modes: Vec<DiffMode>,
     pub line_stats: ProdDiffStats,

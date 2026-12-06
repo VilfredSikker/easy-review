@@ -1,4 +1,4 @@
-import type { FindingMark } from "./types";
+import type { FindingMark, OpenFindingCounts } from "./types";
 
 export interface SpanView {
   text: string;
@@ -483,6 +483,7 @@ export interface Ai {
   diagrams: DiagramView[];
   /** Built-in generate presets from the engine catalog (never hand-rolled in UI). */
   diagram_presets: DiagramPresetView[];
+  open?: OpenFindingCounts;
 }
 
 export interface Pr {

@@ -69,6 +69,7 @@ export type { ModelUpsert } from "./protocol/generated/ModelUpsert";
 export type { NewUiAnnotation } from "./protocol/generated/NewUiAnnotation";
 export type { Notice } from "./protocol/generated/Notice";
 export type { NoticeLevel } from "./protocol/generated/NoticeLevel";
+export type { OpenFindingCounts } from "./protocol/generated/OpenFindingCounts";
 export type { OpenSource } from "./protocol/generated/OpenSource";
 export type { OpenSourceKind } from "./protocol/generated/OpenSourceKind";
 export type { OtherBucket } from "./protocol/generated/OtherBucket";
