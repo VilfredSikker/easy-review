@@ -8,6 +8,7 @@ pub mod card_ai_context;
 pub mod card_job;
 pub mod decode;
 pub mod env_path;
+pub mod flow_providers;
 pub mod job;
 pub mod jobs;
 pub mod models_command;

@@ -32,23 +32,19 @@ mod legacy_projects;
 pub use er_core::navigation;
 pub mod paths;
 pub use er_github::ports;
-pub mod pr_open_cache;
 pub mod pr_open_entry;
 pub mod projects_pins;
-pub mod release_update;
 pub mod review_export;
 pub mod review_flow_driver;
-pub mod session_store;
 pub mod sidecar_upload;
 pub mod stage_job;
 pub mod storage;
 pub mod store_registry;
 pub mod tab_identity;
 pub mod tab_key;
-pub use tab_key::TabKey;
-pub mod tabs_record;
 pub use er_core::task_target;
 pub use er_core::visible_files;
+pub use tab_key::TabKey;
 #[cfg(feature = "watch")]
 pub mod watch;
 

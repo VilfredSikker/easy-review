@@ -3,9 +3,9 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::tabs_record::TabDescriptor;
 use er_engine::TabKey;
 use er_protocol::{ErErrorKind, Resource, ResourceKey, TabDiff, Versioned};
+use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::{AppCommand, Command, SettingsCommand};
 
 use super::{review_flow_test_state, ReviewFlowTestDir};

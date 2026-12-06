@@ -1,5 +1,5 @@
 //! Release check for the status-bar hint, and the `er update` self-install.
-//! The decisions live in `er_engine::release_update`; this module only fetches.
+//! The decisions live in `er_core::release_update`; this module only fetches.
 
 use crate::release_install;
 use anyhow::{anyhow, bail, Context, Result};

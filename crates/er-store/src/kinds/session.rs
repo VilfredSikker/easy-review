@@ -1,12 +1,6 @@
-//! The single writer for `session.json` and `reviewed.json`.
-//!
-//! Both are `Enveloped` artifacts; every read and write goes through
-//! [`er_store::ArtifactStore`]. An unreadable or absent file reads as empty,
-//! matching the pre-store behaviour.
-
 use std::collections::HashMap;
 
-use er_store::{
+use crate::{
     Artifact, ArtifactKey, ArtifactStore, Loaded, Registry, Scope, StoreError, Unreadable,
     DEFAULT_LOCK_TIMEOUT,
 };
@@ -19,7 +13,7 @@ pub fn register(registry: &mut Registry) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub(crate) fn key<T: Artifact<Slot = ()>>(scope: &Scope) -> Result<ArtifactKey<T>, StoreError> {
+fn key<T: Artifact<Slot = ()>>(scope: &Scope) -> Result<ArtifactKey<T>, StoreError> {
     ArtifactKey::<T>::new(scope.clone(), ())
 }
 
@@ -48,10 +42,6 @@ pub fn load_reviewed(
     }
 }
 
-/// Save the reviewed marks; an empty map deletes the file.
-///
-/// Deleting takes the lock and runs the same newer-version check as a write,
-/// so an unmark cannot erase a file a newer build wrote.
 pub fn save_reviewed(
     store: &ArtifactStore,
     scope: &Scope,
@@ -61,10 +51,6 @@ pub fn save_reviewed(
     save_reviewed_locked(store, &guard, scope, files)
 }
 
-/// Reads the reviewed marks, runs `change` on them and saves them under one
-/// hold of the scope lock, so a write running beside it cannot read the old
-/// marks and save over this one. `change` answers how many marks it changed;
-/// with none changed nothing is saved. Answers that count and the marks.
 pub fn update_reviewed(
     store: &ArtifactStore,
     scope: &Scope,
@@ -81,7 +67,7 @@ pub fn update_reviewed(
 
 fn save_reviewed_locked(
     store: &ArtifactStore,
-    guard: &er_store::ScopeGuard,
+    guard: &crate::ScopeGuard,
     scope: &Scope,
     files: &HashMap<String, String>,
 ) -> Result<(), StoreError> {
@@ -231,8 +217,6 @@ mod tests {
         drop(guard);
     }
 
-    /// Restoring only onto the same diff is the TUI's check
-    /// (`er-tui` `service/loop_tests.rs`); the store keeps the hash it was given.
     #[test]
     fn a_session_round_trips_through_the_store() {
         let tmp = TempDir::new().unwrap();
@@ -243,5 +227,19 @@ mod tests {
         let loaded = load_session(&store, &scope).expect("the saved session");
         assert_eq!(loaded.diff_hash, "hash-a");
         assert_eq!(loaded.selected_file, 3);
+    }
+
+    #[test]
+    fn an_update_that_changes_nothing_saves_nothing() {
+        let tmp = TempDir::new().unwrap();
+        let (store, scope) = store_and_scope(&tmp);
+        let (changed, files) = update_reviewed(&store, &scope, |files| {
+            files.insert("a.rs".to_string(), "hash-a".to_string());
+            0
+        })
+        .unwrap();
+        assert_eq!(changed, 0);
+        assert_eq!(files.len(), 1);
+        assert!(!reviewed_path(&store, &scope).exists());
     }
 }

@@ -1,12 +1,3 @@
-//! In-memory progress for a live arena run.
-//!
-//! The running UI needs per-reviewer detail inside a round: who is thinking,
-//! who has finished, and why a reviewer failed. That detail belongs to the
-//! process that owns the run, so it lives on the run's control and is updated
-//! by the supervisor and the panel's jobs as they work. `run.json` carries the
-//! per-round and per-reviewer status any process can read; nothing here is a
-//! durable artifact.
-
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -51,21 +42,15 @@ pub enum ProgressEvent {
 pub struct ArenaProgress {
     pub round: u8,
     pub total_rounds: u8,
-    /// Empty during reviewer rounds; `"arbiter"` during the final phase.
     pub phase: String,
     pub thinking: BTreeSet<String>,
     pub done: BTreeSet<String>,
     pub failed: BTreeMap<String, String>,
-    /// Every reviewer done, by round. The sets above are the current round
-    /// only; this history is what a subscriber that polls late reads, so a
-    /// fast round cannot vanish between two polls.
     pub done_by_round: BTreeMap<u8, BTreeSet<String>>,
     pub failed_by_round: BTreeMap<u8, BTreeMap<String, String>>,
 }
 
 impl ArenaProgress {
-    /// Fold one event into the state. Applying an event twice is a no-op, and
-    /// a round start clears the previous round's live sets.
     pub fn apply(&mut self, event: &ProgressEvent) {
         match event {
             ProgressEvent::RoundStarted {
@@ -119,7 +104,6 @@ impl ArenaProgress {
         }
     }
 
-    /// The shape the desktop and the running pill render.
     pub fn snapshot(&self) -> ArenaProgressState {
         ArenaProgressState {
             round: self.round,
@@ -135,7 +119,6 @@ impl ArenaProgress {
 pub struct ArenaProgressState {
     pub round: u8,
     pub total_rounds: u8,
-    /// Empty during reviewer rounds; `"arbiter"` during final arbiter phase.
     #[serde(default)]
     pub phase: String,
     #[serde(default)]
@@ -231,8 +214,6 @@ mod tests {
         assert_eq!(progress.snapshot().thinking, ["arbiter"]);
     }
 
-    /// The desktop's `arena_progress` response keeps its four fields and their
-    /// types; the state is serialized where the command returns it.
     #[test]
     fn the_public_progress_shape_is_unchanged() {
         let mut progress = ArenaProgress::default();

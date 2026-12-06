@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use er_engine::tab_identity::workspace_key;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::{Command, OpenTarget};
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};

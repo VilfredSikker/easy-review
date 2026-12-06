@@ -131,13 +131,13 @@ fn a_reviewed_write_finishing_late_drops_behind_the_newer_one() -> anyhow::Resul
 #[test]
 fn a_load_that_cleared_marks_drops_an_older_toggle_behind_it() -> anyhow::Result<()> {
     use crate::annotations::{marks_patch, update_marks};
-    use er_engine::session_store;
+    use er_store::kinds::session;
     let tmp = tempfile::tempdir()?;
     let store = er_store::ArtifactStore::new(tmp.path());
     let scope = er_store::Scope::dir(tmp.path())?;
     let stale = HashMap::from([("src/a.rs".to_string(), "stale".to_string())]);
-    session_store::save_reviewed(&store, &scope, &stale)?;
-    let mut read_by_the_load = session_store::load_reviewed(&store, &scope)?;
+    session::save_reviewed(&store, &scope, &stale)?;
+    let mut read_by_the_load = session::load_reviewed(&store, &scope)?;
     let toggle = update_marks(&store, &scope, |map| {
         map.insert("src/b.rs".to_string(), "h".to_string());
         1
@@ -171,13 +171,13 @@ fn a_load_that_cleared_marks_drops_an_older_toggle_behind_it() -> anyhow::Result
 #[test]
 fn a_refused_load_still_orders_the_marks_its_clear_saved() -> anyhow::Result<()> {
     use crate::annotations::{marks_patch, update_marks};
-    use er_engine::session_store;
+    use er_store::kinds::session;
     let tmp = tempfile::tempdir()?;
     let store = er_store::ArtifactStore::new(tmp.path());
     let scope = er_store::Scope::dir(tmp.path())?;
     let stale = HashMap::from([("src/a.rs".to_string(), "stale".to_string())]);
-    session_store::save_reviewed(&store, &scope, &stale)?;
-    let mut read_by_the_load = session_store::load_reviewed(&store, &scope)?;
+    session::save_reviewed(&store, &scope, &stale)?;
+    let mut read_by_the_load = session::load_reviewed(&store, &scope)?;
     let toggle = update_marks(&store, &scope, |map| {
         map.insert("src/b.rs".to_string(), "h".to_string());
         1
@@ -311,7 +311,7 @@ fn review_the_shown_tour(stale_own: bool) -> anyhow::Result<()> {
         assert_eq!(reply, Reply::ReviewedChanged { changed: 1 });
         let store = er_engine::store_registry::store();
         let scope = er_store::Scope::dir(&content.context.er_dir)?;
-        let marks = er_engine::session_store::load_reviewed(&store, &scope)?;
+        let marks = er_store::kinds::session::load_reviewed(&store, &scope)?;
         assert!(marks.contains_key("src/a.rs"), "{marks:?}");
         assert!(!marks.contains_key("src/b.rs"), "{marks:?}");
         Ok(())

@@ -1,8 +1,6 @@
-//! Specialized agent metadata for arena runs (aligned with `list_ai_reviewers`).
-
-use crate::ai::experts::{expert_by_id, list_ai_reviewers};
-use crate::ai::professor::{PROFESSOR_ID, PROFESSOR_LABEL};
-use crate::ai::triage::{TRIAGE_ID, TRIAGE_LABEL};
+use crate::experts::{expert_by_id, list_ai_reviewers};
+use crate::professor::{PROFESSOR_ID, PROFESSOR_LABEL};
+use crate::triage::{TRIAGE_ID, TRIAGE_LABEL};
 
 #[derive(Debug, Clone)]
 pub struct AgentMeta {

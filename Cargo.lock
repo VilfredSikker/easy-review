@@ -1507,6 +1507,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "er-core",
+ "er-store",
  "log",
  "schemars 1.2.3",
  "serde",

@@ -1,5 +1,5 @@
-use super::model::ArenaRun;
 use anyhow::{Context, Result};
+use er_core::arena::model::ArenaRun;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ impl ArenaPaths {
     }
 
     pub fn review_md(&self) -> PathBuf {
-        self.root.join(crate::ai::review_md::REVIEW_MD_FILE)
+        self.root.join(er_core::review_md::REVIEW_MD_FILE)
     }
 
     pub fn round_dir(&self, round: u8) -> PathBuf {
@@ -54,13 +54,10 @@ impl ArenaPaths {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    er_store::atomic::write_atomic(path, bytes).with_context(|| format!("write {}", path.display()))
+    crate::atomic::write_atomic(path, bytes).with_context(|| format!("write {}", path.display()))
 }
 
-/// The fixed temporary path builds before the shared writer existed:
-/// `with_extension("tmp")` turned `run.json` into `run.tmp`. Recovery refuses
-/// to write through a symlink placed where one could be.
-pub(crate) fn legacy_tmp_path(path: &Path) -> std::path::PathBuf {
+pub fn legacy_tmp_path(path: &Path) -> std::path::PathBuf {
     let mut name = path
         .file_stem()
         .map(std::ffi::OsStr::to_os_string)
@@ -81,10 +78,7 @@ pub fn load_run(paths: &ArenaPaths) -> Result<ArenaRun> {
     serde_json::from_str(&content).context("parse run.json")
 }
 
-/// Historical run directories can survive a failed start before run.json exists.
-/// Only absent or malformed metadata is recoverable. Filesystem failures remain
-/// admission failures, and recovery must never write through a symlink.
-pub(crate) fn load_historical_run(paths: &ArenaPaths) -> Result<Option<ArenaRun>> {
+pub fn load_historical_run(paths: &ArenaPaths) -> Result<Option<ArenaRun>> {
     for path in [
         &paths.root,
         &paths.run_json(),
@@ -177,13 +171,11 @@ pub fn list_run_ids(er_dir: &Path) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::RiskLevel;
-    use crate::arena::model::*;
+    use er_core::arena::model::*;
+    use er_core::review::RiskLevel;
     use std::collections::BTreeMap;
     use tempfile::tempdir;
 
-    /// Two writers saving one artifact at once must both finish: a cancel and
-    /// the supervisor write `run.json` concurrently.
     #[test]
     fn concurrent_atomic_writes_to_one_artifact_both_succeed() {
         let dir = tempdir().unwrap();

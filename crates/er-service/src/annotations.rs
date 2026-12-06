@@ -12,9 +12,9 @@ use er_core::annotations::{self, AnnotationInput, LineAnchor, ReplyAttribution, 
 use er_core::comments::CommentType;
 use er_core::diff::{parse_diff, parse_diff_headers, DiffFile};
 use er_engine::ai;
-use er_engine::session_store;
 use er_engine::store_registry;
 use er_github::diff_fetch::{fetch_branch_scope_raw, BranchScopeFetchInputs};
+use er_store::kinds::session;
 use er_store::{ArtifactStore, Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;
@@ -36,7 +36,7 @@ fn sidecar(dir: &str, payload: WrittenPayload) -> ContentPatch {
 
 static MARKS_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// `session_store::update_reviewed`, with a sequence taken while the bucket's
+/// `session::update_reviewed`, with a sequence taken while the bucket's
 /// lock is held, so the sequences follow the order the writes saved in.
 pub(crate) fn update_marks(
     store: &ArtifactStore,
@@ -44,7 +44,7 @@ pub(crate) fn update_marks(
     change: impl FnOnce(&mut HashMap<String, String>) -> usize,
 ) -> Result<Marks, WorkspaceError> {
     let mut seq = 0;
-    let (changed, map) = session_store::update_reviewed(store, scope, |map| {
+    let (changed, map) = session::update_reviewed(store, scope, |map| {
         seq = MARKS_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
         change(map)
     })

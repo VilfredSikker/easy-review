@@ -473,6 +473,16 @@ mod annotation_tests {
     }
 
     #[test]
+    fn an_annotation_id_is_prefix_millis_dash_sequence() {
+        let id = new_annotation_id("n-");
+        let rest = id.strip_prefix("n-").unwrap();
+        let (millis, seq) = rest.split_once('-').unwrap();
+        assert!(millis.parse::<u64>().is_ok(), "{id}");
+        assert!(seq.parse::<u64>().is_ok(), "{id}");
+        assert!(millis.len() >= 13, "{id}");
+    }
+
+    #[test]
     fn two_ids_in_one_millisecond_differ() {
         assert_ne!(new_annotation_id("q-"), new_annotation_id("q-"));
     }
