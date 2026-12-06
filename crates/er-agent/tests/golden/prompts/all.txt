@@ -218,7 +218,6 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
   "created_at": "<ISO 8601>",
   "base_branch": "main",
   "head_branch": "<current branch>",
-  "file_hashes": {},
   "files": {
     "path/to/file.rs": {
       "risk": "medium",
@@ -373,7 +372,6 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
   "created_at": "<ISO 8601>",
   "base_branch": "main",
   "head_branch": "feat",
-  "file_hashes": {},
   "files": {
     "path/to/file.rs": {
       "risk": "medium",
@@ -2007,7 +2005,6 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
   "created_at": "<ISO 8601>",
   "base_branch": "",
   "head_branch": "",
-  "file_hashes": {},
   "files": {
     "path/to/file.rs": {
       "risk": "medium",

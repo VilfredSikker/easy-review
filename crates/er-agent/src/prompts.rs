@@ -269,7 +269,6 @@ fn general_review_outputs_section(
   "created_at": "<ISO 8601>",
   "base_branch": "{base_branch}",
   "head_branch": "{head_branch_hint}",
-  "file_hashes": {{}},
   "files": {{
     "path/to/file.rs": {{
       "risk": "medium",
