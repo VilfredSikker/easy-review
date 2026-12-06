@@ -1,10 +1,18 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use er_core::diagram::{is_safe_diagram_id, ErDiagram};
 
 use crate::layout::store;
 use crate::{ArtifactKey, DiagramId, Scope};
+
+pub fn diagram_sidecar_path(er_dir: &str, file_name: &str) -> Option<PathBuf> {
+    let id = file_name.strip_suffix(".json")?;
+    if !is_safe_diagram_id(id) {
+        return None;
+    }
+    Some(Path::new(er_dir).join("diagrams").join(file_name))
+}
 
 pub fn write_diagram_atomic(path: &Path, diagram: &ErDiagram) -> Result<()> {
     let file_name = path

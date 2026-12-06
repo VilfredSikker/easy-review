@@ -198,9 +198,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
     let contract = crate::job_commit::tab_job_contract(name)?;
     let staging = match contract {
         crate::agent_runtime::ArtifactContract::None => None,
-        _ => Some(std::sync::Arc::new(
-            crate::job_staging::JobStaging::create()?
-        )),
+        _ => Some(std::sync::Arc::new(crate::job_staging::create()?)),
     };
     let storage_dir = staging
         .as_ref()

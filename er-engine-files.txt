@@ -49,7 +49,6 @@ crates/er-engine/src/file_rows.rs
 crates/er-engine/src/git/mod.rs
 crates/er-engine/src/history.rs
 crates/er-engine/src/job_commit.rs
-crates/er-engine/src/job_merge.rs
 crates/er-engine/src/job_staging.rs
 crates/er-engine/src/lib.rs
 crates/er-engine/src/model_discovery.rs

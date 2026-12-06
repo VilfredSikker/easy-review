@@ -27,7 +27,6 @@ pub mod git;
 pub use er_github as github;
 pub mod history;
 pub mod job_commit;
-mod job_merge;
 pub mod job_staging;
 pub use er_agent::jobs;
 pub mod model_discovery;

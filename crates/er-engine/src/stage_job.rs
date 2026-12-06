@@ -49,7 +49,7 @@ pub fn staging_for(
 ) -> Result<(Option<Arc<JobStaging>>, String)> {
     let staging = match crate::job_commit::job_contract(kind) {
         crate::agent_runtime::ArtifactContract::None => None,
-        _ => Some(Arc::new(JobStaging::create()?)),
+        _ => Some(Arc::new(crate::job_staging::create()?)),
     };
     let prompt = match &staging {
         Some(staging) => staging.repoint_prompt(&prompt, er_dir),
