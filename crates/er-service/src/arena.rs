@@ -291,18 +291,26 @@ pub(crate) fn run(
     }
 }
 
-fn review_time_diff(er_dir: &str) -> Result<(String, String), WorkspaceError> {
+fn review_time_diff(er_dir: &str, review_hash: &str) -> Result<(String, String), WorkspaceError> {
     let stamped = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
-        .ok_or_else(|| missing_review_diff("it has no recorded hash"))?;
+        .ok_or_else(|| unavailable_review_diff("its hash marker is missing"))?;
     let raw = er_store::kinds::prepared_inputs::read_diff_tmp(er_dir)
-        .map_err(|error| missing_review_diff(&error))?;
+        .map_err(|_| unavailable_review_diff("diff-tmp is missing"))?;
     if er_core::hash::compute_diff_hash(&raw) != stamped {
-        return Err(missing_review_diff("it does not match its recorded hash"));
+        return Err(unavailable_review_diff(
+            "diff-tmp does not match its hash marker",
+        ));
+    }
+    if !review_hash.is_empty() && review_hash != stamped {
+        return Err(WorkspaceError::Failed(
+            "cannot validate the findings: the diff they were made against was replaced since this review; run the review again"
+                .to_string(),
+        ));
     }
     Ok((raw, stamped))
 }
 
-fn missing_review_diff(why: &str) -> WorkspaceError {
+fn unavailable_review_diff(why: &str) -> WorkspaceError {
     WorkspaceError::Failed(format!(
         "cannot validate the findings: the diff they were made against is unavailable ({why}); run the review again"
     ))
@@ -314,15 +322,15 @@ fn validate_findings(
 ) -> Result<Reply, WorkspaceError> {
     let er_dir = arena.tab.er_dir.clone();
     arena::check_bucket_admission(&er_dir).map_err(|error| failed("admit the run", error))?;
-    let (raw, diff_hash) = review_time_diff(&er_dir)?;
+    let (raw, diff_hash) = review_time_diff(&er_dir, &arena.review_hash)?;
     let workflow = standalone_workflow(&er_dir, &raw)?;
     let params = SeededStartParams {
         er_dir,
         branch_ref: arena.branch_ref.clone(),
         base_branch: arena.tab.base_branch.clone(),
         scope: ArenaScope::Branch,
+        review_hash: diff_hash.clone(),
         diff_hash,
-        review_hash: arena.review_hash.clone(),
         raw_diff: raw,
         arbiter: None,
         include_general: false,

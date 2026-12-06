@@ -8,8 +8,8 @@ use er_agent::job::{JobOutput, JobSpec};
 use er_agent::jobs::{JobId, JobSink, JobSubmission, JobTicket};
 use er_core::arena::model::RunStatus;
 use er_core::config::{AiModelConfig, AiProviderConfig, ErConfig};
-use er_engine::ports::Ports;
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::actor::WorkspaceDeps;
@@ -104,22 +104,43 @@ fn handle_over(tree_diff: &str) -> crate::WorkspaceHandle {
 }
 
 fn write_expert(bucket: &Path, hash: &str) {
-    er_engine::test_support::write_sidecar_json_slot::<er_engine::ai::experts::ExpertReview>(
-        bucket,
+    let review: er_core::experts::ExpertReview = serde_json::from_value(serde_json::json!({
+        "version": 1,
+        "expert_id": "security",
+        "diff_hash": hash,
+        "files": { "src/a.rs": { "findings": [{
+            "id": "security-1",
+            "severity": "high",
+            "title": "unchecked input",
+            "description": "body",
+            "line_start": 2,
+            "confidence": "confirmed",
+        }] } }
+    }))
+    .unwrap();
+    let store = er_store::ArtifactStore::new(bucket);
+    let scope = er_store::Scope::dir(bucket).unwrap();
+    let key = er_store::ArtifactKey::<er_core::experts::ExpertReview>::new(
+        scope,
         er_store::ExpertId::new("security").unwrap(),
-        serde_json::json!({
-            "version": 1,
-            "expert_id": "security",
-            "diff_hash": hash,
-            "files": { "src/a.rs": { "findings": [{
-                "id": "security-1",
-                "severity": "high",
-                "title": "unchecked input",
-                "description": "body",
-                "line_start": 2,
-                "confidence": "confirmed",
-            }] } }
-        }),
+    )
+    .unwrap();
+    store.write(&key, &review).unwrap();
+}
+
+fn validate(handle: &crate::WorkspaceHandle, arena: ArenaContext) -> Result<Reply, String> {
+    handle
+        .send_and_wait_with(
+            Command::Arena(ArenaCommand::ValidateFindings { arena }),
+            DEADLINE,
+        )
+        .map_err(|error| format!("{error:?}"))
+}
+
+fn no_run_started(bucket: &Path) {
+    assert!(
+        !bucket.join("arena").exists(),
+        "a refused validate seeded nothing"
     );
 }
 
@@ -143,7 +164,7 @@ fn validate_after_the_tree_moved_hands_the_arbiter_the_review_time_diff() {
     let dir = tempfile::tempdir().unwrap();
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket).unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let bucket_str = bucket.to_string_lossy().into_owned();
         let hash =
             er_store::kinds::prepared_inputs::ensure_diff_artifacts(&bucket_str, REVIEWED).unwrap();
@@ -177,21 +198,76 @@ fn validate_without_the_review_time_diff_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket).unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let bucket_str = bucket.to_string_lossy().into_owned();
         write_expert(&bucket, "some-hash");
 
         let handle = handle_over(MOVED);
-        let reply = handle.send_and_wait_with(
-            Command::Arena(ArenaCommand::ValidateFindings {
-                arena: context(&bucket_str),
-            }),
-            DEADLINE,
-        );
-        let message = format!("{:?}", reply.expect_err("no diff-tmp, so no validation"));
+        let message =
+            validate(&handle, context(&bucket_str)).expect_err("no diff-tmp, so no validation");
+        assert!(message.contains("hash marker is missing"), "{message}");
+        no_run_started(&bucket);
+    });
+}
+
+#[test]
+fn validate_refuses_when_the_diff_was_replaced_since_the_review() {
+    let _serial = er_agent::agent_slots::test_serial();
+    let dir = tempfile::tempdir().unwrap();
+    let bucket = dir.path().join("bucket");
+    std::fs::create_dir_all(&bucket).unwrap();
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let bucket_str = bucket.to_string_lossy().into_owned();
+        let reviewed = er_core::hash::compute_diff_hash(REVIEWED);
+        write_expert(&bucket, &reviewed);
+        er_store::kinds::prepared_inputs::ensure_diff_artifacts(&bucket_str, MOVED).unwrap();
+
+        let mut arena = context(&bucket_str);
+        arena.review_hash = reviewed;
+        let message = validate(&handle_over(MOVED), arena).expect_err("the diff was replaced");
         assert!(
-            message.contains("the diff they were made against is unavailable"),
+            message.contains("was replaced since this review"),
             "{message}"
         );
+        no_run_started(&bucket);
+    });
+}
+
+fn find_file(root: &Path, name: &str) -> Option<std::path::PathBuf> {
+    for entry in std::fs::read_dir(root).ok()?.flatten() {
+        let path = entry.path();
+        if path.file_name().is_some_and(|n| n == name) {
+            return Some(path);
+        }
+        if path.is_dir() {
+            if let Some(found) = find_file(&path, name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn validate_refuses_when_diff_tmp_does_not_match_its_marker() {
+    let _serial = er_agent::agent_slots::test_serial();
+    let dir = tempfile::tempdir().unwrap();
+    let bucket = dir.path().join("bucket");
+    std::fs::create_dir_all(&bucket).unwrap();
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let bucket_str = bucket.to_string_lossy().into_owned();
+        let hash =
+            er_store::kinds::prepared_inputs::ensure_diff_artifacts(&bucket_str, REVIEWED).unwrap();
+        write_expert(&bucket, &hash);
+        let marker = find_file(dir.path(), ".diff-tmp.sha256").expect("the marker was written");
+        std::fs::write(marker, "not-the-hash").unwrap();
+
+        let message = validate(&handle_over(MOVED), context(&bucket_str))
+            .expect_err("the marker disagrees with diff-tmp");
+        assert!(
+            message.contains("does not match its hash marker"),
+            "{message}"
+        );
+        no_run_started(&bucket);
     });
 }
