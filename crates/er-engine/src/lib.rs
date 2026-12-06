@@ -31,7 +31,6 @@ pub mod github_post;
 pub mod github_post_session;
 pub mod history;
 pub mod job_commit;
-mod job_merge;
 pub mod job_staging;
 pub use er_agent::jobs;
 mod legacy_projects;

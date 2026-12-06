@@ -20,6 +20,7 @@ pub mod filter;
 pub mod findings;
 pub mod hash;
 pub mod identity;
+pub mod job_merge;
 pub mod navigation;
 pub mod panel;
 pub mod path_rules;
