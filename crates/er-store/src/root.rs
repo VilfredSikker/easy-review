@@ -66,11 +66,17 @@ fn with_override<R>(name: &str, value: Option<String>, f: impl FnOnce() -> R) ->
     f()
 }
 
-#[cfg(any(test, feature = "test-support"))]
 pub fn var(name: &str) -> Option<String> {
-    match explicit_var(name) {
-        Some(value) => value,
-        None => std::env::var(name).ok(),
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        match explicit_var(name) {
+            Some(value) => value,
+            None => std::env::var(name).ok(),
+        }
+    }
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        std::env::var(name).ok()
     }
 }
 

@@ -4,7 +4,6 @@ mod file_kinds;
 mod flow_models;
 pub mod hub_edits;
 pub mod inbox;
-mod path_rules;
 pub mod provider_view;
 mod risk_rules;
 pub mod risk_settings;
@@ -47,9 +46,10 @@ pub use provider_view::{
     config_hub_view, map_ai_providers, AiModelInfo, AiProviderInfo, ConfigHubView,
 };
 pub use risk_rules::{
-    apply_risk_rule_edit, load_risk_rules_table, merged_table, MatchedRiskRule, ResolvedRisk,
-    RiskConfig, RiskRule, RiskRuleEdit, RiskRuleProposal, RiskRuleSource, RiskRuleTable, RiskRules,
-    RiskRulesArtifact, RiskTier, IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END,
+    apply_risk_rule_edit, load_risk_rules_table, merged_table, CommitRiskRuleProposal,
+    MatchedRiskRule, ResolvedRisk, RiskConfig, RiskRule, RiskRuleEdit, RiskRuleProposal,
+    RiskRuleSource, RiskRuleTable, RiskRules, RiskRulesArtifact, RiskTier, IMPORTANCE_JSON_BEGIN,
+    IMPORTANCE_JSON_END,
 };
 pub use risk_settings::{risk_rules_view, RiskFileDto, RiskFilesView, RiskRuleDto, RiskRulesView};
 use serde::Deserialize;

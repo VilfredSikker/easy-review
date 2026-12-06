@@ -10,8 +10,10 @@ fn crates() -> PathBuf {
 }
 
 fn wrappers() -> Vec<String> {
-    let mut files = rust_files(&crates().join("er-github/src"));
-    files.push(crates().join("er-engine/src/github.rs"));
+    let files: Vec<PathBuf> = rust_files(&crates().join("er-github/src"))
+        .into_iter()
+        .filter(|file| !file.ends_with("er-github/src/ports.rs"))
+        .collect();
     let mut names: Vec<String> = files
         .iter()
         .flat_map(|file| functions(&code_of(&read(file))))

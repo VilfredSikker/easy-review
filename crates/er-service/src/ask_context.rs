@@ -2,8 +2,8 @@
 //! so an ask never waits on the tab's actor.
 
 use er_core::tab_identity::DiffMode;
-use er_engine::ports::Ports;
 use er_engine::review_flow_driver::cached_diff_matches_scope;
+use er_github::ports::Ports;
 
 use crate::content::TabContent;
 

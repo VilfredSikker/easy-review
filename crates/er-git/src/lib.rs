@@ -6,6 +6,7 @@ mod cli;
 mod diff;
 mod error;
 mod fake;
+pub mod slug;
 mod snapshot;
 mod status;
 

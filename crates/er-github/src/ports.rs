@@ -1,14 +1,7 @@
-//! The subprocess ports, carried as one cloneable value.
-//!
-//! `Ports` is passed as the last constructor parameter and cloned into
-//! background work, so every caller reaches git and GitHub through the same
-//! handles and a test can script the answers. There is no global and no
-//! `Default`.
-
 use std::sync::Arc;
 
+use crate::{default_handle, FakeGitHub, GitHub};
 use er_git::{CliGit, FakeGit, Git};
-use er_github::{default_handle, FakeGitHub, GitHub};
 
 #[derive(Clone)]
 pub struct Ports {

@@ -9,9 +9,10 @@ use crate::ai::prompts::{
     build_review_prompt_prepared_diff, build_tour_prompt_prepared_diff,
     build_triage_review_prompt_prepared_diff,
 };
-use crate::github::{owner_repo_storage_slug, with_gh_sentence};
+use crate::github::with_gh_sentence;
 use crate::storage::resolve_managed_root_for_pr_bucket;
 use anyhow::{bail, Context, Result};
+use er_core::slug::repo_storage_slug;
 use er_git::Git;
 use er_github::GitHub;
 use serde::{Deserialize, Serialize};
@@ -281,7 +282,7 @@ fn commit_bundle(
 }
 
 fn resolve_er_dir(owner: &str, repo: &str, pr: u64) -> String {
-    let slug = owner_repo_storage_slug(owner, repo);
+    let slug = repo_storage_slug(owner, repo);
     resolve_managed_root_for_pr_bucket(&slug, pr).er_dir()
 }
 
@@ -304,7 +305,7 @@ pub fn prepare_pr_diff_tmp(
         bail!("PR #{pr} has an empty diff after filters");
     }
 
-    let slug = owner_repo_storage_slug(owner, repo);
+    let slug = repo_storage_slug(owner, repo);
     let er_dir = resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
     if er_dir.is_empty() {
         bail!("failed to resolve managed PR storage for {owner}/{repo}#{pr}");
@@ -832,7 +833,7 @@ mod tests {
             ),
             clone_key
         );
-        assert_ne!(owner_repo_storage_slug("Acme", "My_Service"), clone_key);
+        assert_ne!(repo_storage_slug("Acme", "My_Service"), clone_key);
     }
 
     fn with_storage_root<T>(f: impl FnOnce() -> T) -> T {

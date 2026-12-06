@@ -30,12 +30,12 @@ use er_core::workflow::WorkflowHolder;
 use er_engine::arena::{
     self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
 };
-use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{
     flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
     ReviewFlows, StageCompletion,
 };
 use er_engine::stage_job::{staging_for, StageJob, StageJobRequest};
+use er_github::ports::Ports;
 
 use crate::actor::WorkspaceDeps;
 use crate::handle::{ActorMsg, WorkspaceError};

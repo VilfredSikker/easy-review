@@ -16,10 +16,10 @@ use er_agent::prompts::build_diagram_prompt_mcp;
 use er_core::diagram::ErDiagram;
 use er_core::diagram::{is_safe_diagram_id, is_valid_diagram_kind, DIAGRAM_KIND_CUSTOM};
 use er_core::hash::compute_diff_hash;
+use er_core::slug::repo_storage_slug;
 use er_engine::ai::diagrams::{diagram_output_file, diagram_sidecar_path, persist_diagram_json};
-use er_engine::github::owner_repo_storage_slug;
-use er_engine::ports::Ports;
 use er_engine::sidecar_upload::prepare_pr_diff_tmp;
+use er_github::ports::Ports;
 use er_store::kinds::loader::load_diagrams;
 use er_store::kinds::prepared_inputs::diff_tmp_hash;
 use er_store::layout::resolve_managed_root_for_pr_bucket;
@@ -120,7 +120,7 @@ fn validate_output_id(kind: &str, id: &str) -> Result<()> {
 }
 
 fn resolve_er_dir(owner: &str, repo: &str, pr: u64) -> String {
-    let slug = owner_repo_storage_slug(owner, repo);
+    let slug = repo_storage_slug(owner, repo);
     resolve_managed_root_for_pr_bucket(&slug, pr).er_dir()
 }
 

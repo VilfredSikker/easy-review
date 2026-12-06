@@ -1,7 +1,7 @@
 use er_core::review::{ErReview, RiskLevel};
+use er_core::slug::repo_storage_slug;
 use er_core::tour::ErTour;
 use er_core::triage::TriageReview;
-use er_engine::github::owner_repo_storage_slug;
 use er_engine::sidecar_upload::SidecarKind;
 use er_store::kinds::loader::load_tour_sidecar;
 use er_store::kinds::triage::load_triage_review;
@@ -194,7 +194,7 @@ pub fn list_repo_pr_artifacts(
     kinds_filter: Option<&[SidecarKind]>,
     limit: usize,
 ) -> Vec<ListedPrArtifacts> {
-    let slug = owner_repo_storage_slug(owner, repo);
+    let slug = repo_storage_slug(owner, repo);
     let prs_dir = storage_root().join("repos").join(&slug).join("prs");
     list_repo_pr_artifacts_in_dir(owner, repo, &prs_dir, kinds_filter, limit)
 }
@@ -249,7 +249,7 @@ fn list_repo_pr_artifacts_in_dir(
 }
 
 pub fn summarize_pr_sidecars(owner: &str, repo: &str, number: u64) -> PrSidecarSummary {
-    let slug = owner_repo_storage_slug(owner, repo);
+    let slug = repo_storage_slug(owner, repo);
     let bucket = pr_bucket_dir(&slug, number);
     summarize_pr_bucket(owner, repo, number, &bucket)
 }

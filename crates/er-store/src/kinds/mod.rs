@@ -14,6 +14,7 @@ pub mod professor;
 pub mod promotions;
 pub mod review;
 pub mod review_cleanup;
+pub mod risk_rules;
 pub mod scoped_overlay;
 pub mod scoped_stamp;
 pub mod tab_refresh;

@@ -23,7 +23,6 @@ use er_core::pr_open_entry::{
 };
 use er_core::tab_identity::ResolvedTab;
 use er_core::tabs_record::TabDescriptor;
-use er_engine::ports::Ports;
 use er_engine::pr_open_cache::{
     load_persisted_pr_open_cache, prune_pr_open_cache, save_persisted_pr_open_cache,
 };
@@ -33,6 +32,7 @@ use er_engine::remote_pr_open_cache::{
 };
 use er_engine::tabs_record::{load_tabs, save_tabs};
 use er_engine::TabKey;
+use er_github::ports::Ports;
 use er_github::GhError;
 
 use crate::content::TabContent;

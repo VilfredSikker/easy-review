@@ -61,7 +61,7 @@ pub struct PrFeedbackResolve {
 
 #[cfg(test)]
 fn resolve_pr_er_dir(owner: &str, repo: &str, pr: u64) -> Result<String> {
-    let slug = er_engine::github::owner_repo_storage_slug(owner, repo);
+    let slug = er_core::slug::repo_storage_slug(owner, repo);
     let er_dir = er_engine::storage::resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
     if er_dir.is_empty() {
         bail!("failed to resolve managed PR storage for {owner}/{repo}#{pr}");

@@ -1,8 +1,4 @@
-//! The agent log: the lines a running agent reports, as the TUI's panel and
-//! the desktop's task log show them. Always compiled, so any host can launch
-//! a tab command and read its log.
-
-use er_agent::job::JobProgress;
+use crate::job::JobProgress;
 
 #[derive(Debug, Clone)]
 pub enum AgentLogSource {
@@ -14,10 +10,6 @@ pub enum AgentLogSource {
 #[derive(Debug, Clone)]
 pub struct AgentLogEntry {
     pub timestamp: std::time::Instant,
-    /// Shared, not owned: every line of a run carries the same name, and an
-    /// agent writing a JSON event per line allocates thousands of copies of a
-    /// string that never changes. `Arc<str>` rather than `Arc<String>` so the
-    /// allocation is one block.
     pub command_name: std::sync::Arc<str>,
     pub source: AgentLogSource,
     pub text: String,
@@ -32,7 +24,7 @@ pub fn stdout_log_text(line: &str, is_stream_json: bool) -> Option<String> {
     display.filter(|text| !text.is_empty())
 }
 
-pub(crate) fn log_job_progress(
+pub fn log_job_progress(
     event: JobProgress,
     is_stream_json: bool,
     name_stdout: &std::sync::Arc<str>,
@@ -61,15 +53,10 @@ pub(crate) fn log_job_progress(
     });
 }
 
-/// Parse a Claude Code `--output-format stream-json` line into a human-readable string.
-/// Returns `None` for events that should be suppressed (noise).
-///
-/// The JSON shape is decoded in `er_agent::decode`, the one place that knows
-/// a provider's event format; this only renders what it reports.
-pub(crate) fn parse_stream_json_line(line: &str) -> Option<String> {
-    use er_agent::decode::{LogEvent, LogPart};
+pub fn parse_stream_json_line(line: &str) -> Option<String> {
+    use crate::decode::{LogEvent, LogPart};
 
-    match er_agent::decode::decode_log_line(line)? {
+    match crate::decode::decode_log_line(line)? {
         LogEvent::Assistant(parts) => {
             let rendered: Vec<String> = parts
                 .into_iter()
@@ -111,11 +98,42 @@ fn render_tool_use(name: &str, input: Option<&serde_json::Value>) -> String {
     }
 }
 
-pub(crate) fn shorten_path(path: &str) -> String {
+pub fn shorten_path(path: &str) -> String {
     let parts: Vec<&str> = path.rsplit('/').take(2).collect();
     if parts.len() == 2 {
         format!("{}/{}", parts[1], parts[0])
     } else {
         parts[0].to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_line_of_a_run_shares_one_command_name_allocation() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let name: std::sync::Arc<str> = std::sync::Arc::from("review");
+        for line in ["one", "two"] {
+            log_job_progress(
+                JobProgress::StdoutLine(line.to_string()),
+                false,
+                &name,
+                &name,
+                &sender,
+            );
+        }
+        let entries: Vec<AgentLogEntry> = receiver.try_iter().collect();
+        assert_eq!(entries.len(), 2);
+        assert!(entries
+            .iter()
+            .all(|entry| std::sync::Arc::ptr_eq(&entry.command_name, &name)));
+    }
+
+    #[test]
+    fn shorten_path_keeps_the_last_two_components() {
+        assert_eq!(shorten_path("/a/b/c.rs"), "b/c.rs");
+        assert_eq!(shorten_path("c.rs"), "c.rs");
     }
 }

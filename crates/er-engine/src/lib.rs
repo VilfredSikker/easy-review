@@ -11,23 +11,22 @@ pub use config::{
     apply_config_field, config_hub_items_for_scope, ConfigFieldValue, ConfigHubFieldDto,
     SettingsScope,
 };
-pub mod agent_log;
+pub use er_agent::agent_log;
 pub mod agent_prompt;
 pub mod agent_runtime;
 pub mod annotations;
 pub mod dev_log;
 pub mod diff_fetch;
 pub mod diff_load;
-pub mod env_path;
+pub use er_agent::env_path;
 pub mod file_rows;
 pub use er_core::filter;
 pub mod first_launch;
 pub mod shell_command;
 pub use er_github::actions as gh_pr_actions;
-mod env_var;
 pub use er_github::gh_stack;
 pub mod git;
-pub mod github;
+pub use er_github as github;
 pub mod github_post;
 pub mod github_post_session;
 pub mod history;
@@ -39,7 +38,7 @@ mod legacy_projects;
 pub mod model_discovery;
 pub use er_core::navigation;
 pub mod paths;
-pub mod ports;
+pub use er_github::ports;
 pub mod pr_open_cache;
 pub mod pr_open_entry;
 pub mod preview_key;

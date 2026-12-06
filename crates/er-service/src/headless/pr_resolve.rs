@@ -2,10 +2,10 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-use er_engine::github::owner_repo_storage_slug;
+use er_core::slug::repo_storage_slug;
 
-use er_engine::ports::Ports;
 use er_engine::storage;
+use er_github::ports::Ports;
 use er_github::{parse_github_pr_url, parse_remote_url};
 
 #[derive(Debug, Clone)]
@@ -223,7 +223,7 @@ fn finish(
     resolved_via: &str,
 ) -> Result<ResolvedPrRef> {
     let pr_url = format!("https://github.com/{owner}/{repo}/pull/{number}");
-    let bucket_path = storage::pr_bucket_dir(&owner_repo_storage_slug(owner, repo), number)
+    let bucket_path = storage::pr_bucket_dir(&repo_storage_slug(owner, repo), number)
         .to_string_lossy()
         .into_owned();
     Ok(ResolvedPrRef {

@@ -20,6 +20,7 @@ use er_agent::job::{JobError, JobProgress, JobSpec, OutputContract};
 use er_agent::provider::ProviderSpec;
 use er_git::Git;
 use er_github::GitHub;
+use er_store::kinds::risk_rules::CommitRiskRuleProposal;
 use er_store::ArtifactStore;
 
 use crate::ai::ScopedRunStamp;
