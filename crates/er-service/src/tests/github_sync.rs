@@ -291,8 +291,8 @@ fn a_sync_patches_the_ai_section_of_the_tab_on_its_bucket() -> anyhow::Result<()
             github: github_port,
         }));
         let key = er_engine::TabKey::next();
-        let tab = er_engine::tabs_record::TabDescriptor {
-            kind: er_engine::tabs_record::TabKind::Working,
+        let tab = er_core::tabs_record::TabDescriptor {
+            kind: er_core::tabs_record::TabKind::Working,
             repo_root: repo.to_string_lossy().into_owned(),
             branch: None,
             pr_owner: None,

@@ -3,8 +3,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
 use er_protocol::{Resource, ResourceKey};
+use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::{AppCommand, Command};
 
 use super::diff_resource_tests::{fake_git, listed, state_over, with_storage};

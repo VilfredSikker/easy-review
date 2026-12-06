@@ -1,38 +1,21 @@
-//! Tab persistence — stores the open tab list as the app's `tabs` record in
-//! the artifact store so the multi-tab layout survives app restart.
-//!
-//! A tab is reconstructed from a [`TabDescriptor`]: enough to recreate the
-//! `TabState` via one of the engine's constructors (`new`, `new_local_branch`,
-//! `new_remote`). Heavy state (diff content, AI sidecar files) is not persisted
-//! — it's rederived on launch.
-//!
-//! The record lives in the engine's always-compiled half, where the service's
-//! app registry saves it.
-
+use crate::Loaded;
 use anyhow::Result;
-use er_store::Loaded;
 
 pub use er_core::tabs_record::{TabDescriptor, TabKind, TabsFile};
 
-pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
-    registry.register::<TabsFile>()
-}
-
 pub fn save_tabs(tabs: &[TabDescriptor], active_idx: usize) -> Result<()> {
-    let key = crate::store_registry::app_key::<TabsFile>()?;
+    let key = crate::layout::app_key::<TabsFile>()?;
     let file = TabsFile {
         tabs: tabs.to_vec(),
         active_idx,
     };
-    crate::store_registry::store().write(&key, &file)?;
+    crate::layout::store().write(&key, &file)?;
     Ok(())
 }
 
-/// Load persisted tabs. Returns `None` if the record is missing or unreadable —
-/// callers fall back to the default single-tab launch.
 pub fn load_tabs() -> Option<TabsFile> {
-    let key = crate::store_registry::app_key::<TabsFile>().ok()?;
-    match crate::store_registry::store().read(&key).ok()? {
+    let key = crate::layout::app_key::<TabsFile>().ok()?;
+    match crate::layout::store().read(&key).ok()? {
         Loaded::Found(stored) => Some(stored.value),
         Loaded::Absent | Loaded::Unreadable(_) => None,
     }
@@ -92,7 +75,7 @@ mod tests {
         ];
 
         let dir = tempfile::tempdir().expect("tempdir");
-        crate::storage::with_test_storage_root(dir.path(), || {
+        crate::root::with_test_storage_root(dir.path(), || {
             save_tabs(&tabs, 1).expect("save");
 
             let loaded = load_tabs().expect("a saved record");
@@ -106,7 +89,7 @@ mod tests {
     #[test]
     fn tabs_round_trip_through_store() {
         let dir = tempfile::tempdir().expect("tempdir");
-        crate::storage::with_test_storage_root(dir.path(), || {
+        crate::root::with_test_storage_root(dir.path(), || {
             let tabs = vec![TabDescriptor {
                 kind: TabKind::RemotePr,
                 repo_root: String::new(),
@@ -126,10 +109,6 @@ mod tests {
         });
     }
 
-    /// The desktop keeps each tab's browser URL and layout in `tabs.json`, in
-    /// keys the engine does not read. A record written before the move loads
-    /// and saves back with the same payload (key order aside), those keys and
-    /// any unknown key included, and the reloaded descriptors come back equal.
     #[test]
     fn the_tabs_record_round_trips_a_pre_p46_file() {
         let payload = serde_json::json!({
@@ -149,8 +128,8 @@ mod tests {
             "active_idx": 0
         });
         let dir = tempfile::tempdir().expect("tempdir");
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let path = crate::store_registry::app_path::<TabsFile>().expect("tabs path");
+        crate::root::with_test_storage_root(dir.path(), || {
+            let path = crate::layout::app_path::<TabsFile>().expect("tabs path");
             std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
             let record = serde_json::json!({
                 "kind": "tabs", "version": 1, "diff_hash": null, "producer": "host",

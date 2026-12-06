@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_engine::ports::Ports;
-use er_engine::session_store::{self, SessionState};
 use er_engine::TabKey;
 use er_git::{BlameRequest, CliGit, CommitInfo, Git, GitError, LineAttribution, Worktree};
 use er_service::{Command, TabContent};
+use er_store::kinds::session::{self, SessionState};
 
 use super::shell::Shell;
 use super::startup::Args;
@@ -61,7 +61,7 @@ fn position(shell: &Shell) -> (usize, usize, Option<String>) {
 
 fn saved_session(content: &TabContent) -> Option<SessionState> {
     let scope = er_store::Scope::dir(&content.context.er_dir).ok()?;
-    session_store::load_session(&er_engine::store_registry::store(), &scope)
+    session::load_session(&er_engine::store_registry::store(), &scope)
 }
 
 fn quit(shell: &mut Shell) {
@@ -222,7 +222,7 @@ fn a_restored_draft_keeps_its_client_id() {
         session.comment_draft_reply_to = Some("thread-1".into());
         session.comment_draft_client_id = Some("client-1".into());
         let scope = er_store::Scope::dir(&loaded.context.er_dir).unwrap_or_else(|e| panic!("{e}"));
-        session_store::save_session(&er_engine::store_registry::store(), &scope, &session)
+        session::save_session(&er_engine::store_registry::store(), &scope, &session)
             .unwrap_or_else(|e| panic!("{e}"));
 
         let mut again = shell(&args(vec![path]), storage.path());

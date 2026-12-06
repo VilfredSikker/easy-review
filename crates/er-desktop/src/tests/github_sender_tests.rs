@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_engine::TabKey;
 use er_protocol::{Command, ErErrorKind};
 use er_service::app_records::SidebarOwner;
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::AppCommand;
 
 use super::annotation_write_tests::view;

@@ -60,12 +60,10 @@ crates/er-engine/src/legacy_projects.rs
 crates/er-engine/src/lib.rs
 crates/er-engine/src/model_discovery.rs
 crates/er-engine/src/paths.rs
-crates/er-engine/src/pr_open_cache.rs
 crates/er-engine/src/pr_open_entry.rs
 crates/er-engine/src/preview_key.rs
 crates/er-engine/src/preview_read.rs
 crates/er-engine/src/projects_pins.rs
-crates/er-engine/src/release_update.rs
 crates/er-engine/src/remote_pr_open_cache.rs
 crates/er-engine/src/review_export.rs
 crates/er-engine/src/review_flow_driver/deep.rs
@@ -77,7 +75,6 @@ crates/er-engine/src/review_flow_driver/record.rs
 crates/er-engine/src/review_flow_driver/results.rs
 crates/er-engine/src/review_flow_driver/standard.rs
 crates/er-engine/src/review_flow_driver/view.rs
-crates/er-engine/src/session_store.rs
 crates/er-engine/src/shell_command.rs
 crates/er-engine/src/sidecar_upload.rs
 crates/er-engine/src/stage_job.rs
@@ -86,7 +83,6 @@ crates/er-engine/src/store_registry.rs
 crates/er-engine/src/sync.rs
 crates/er-engine/src/tab_identity.rs
 crates/er-engine/src/tab_key.rs
-crates/er-engine/src/tabs_record.rs
 crates/er-engine/src/test_support.rs
 crates/er-engine/src/watch/mod.rs
 crates/er-engine/src/workflow_recovery.rs
