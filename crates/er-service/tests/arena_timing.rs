@@ -143,9 +143,10 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
     started.elapsed()
 }
 
+// ADR 0078
 #[test]
 fn arena_wall_clock_tracks_round_count_not_the_cap() {
-    std::env::set_var("ER_AGENT_TIMING", "1");
+    er_agent::agent_timing::set_enabled(true);
     let tmp = tempfile::tempdir().expect("tempdir");
 
     let (one_round, two_rounds, above_cap) =
