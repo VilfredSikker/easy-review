@@ -219,6 +219,7 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
         id,
         file: path.to_string(),
         line: finding.line_start,
+        hunk_index: finding.hunk_index,
         title: finding.title.clone(),
         body: finding.description.clone(),
         severity_by_round,
@@ -389,6 +390,24 @@ mod tests {
                 }}
             }),
         );
+    }
+
+    #[test]
+    fn from_expert_finding_carries_hunk_index() {
+        let finding: Finding = serde_json::from_value(json!({
+            "id": "security-1",
+            "severity": "high",
+            "title": "removed bounds check",
+            "description": "the deleted guard let an index through",
+            "line_start": null,
+            "hunk_index": 1,
+        }))
+        .unwrap();
+
+        let seeded = from_expert_finding("src/a.rs", &finding, "security", "id".into());
+
+        assert_eq!(seeded.line, None);
+        assert_eq!(seeded.hunk_index, Some(1));
     }
 
     #[test]
