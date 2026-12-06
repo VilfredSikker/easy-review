@@ -1,4 +1,4 @@
-import type { FindingMark, OpenFindingCounts } from "./types";
+import type { FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
 
 export interface SpanView {
   text: string;
@@ -457,6 +457,8 @@ export interface Ai {
   arbiter_regraded: number;
   not_posted: number;
   recurring: number;
+  round?: ReviewRoundLine | null;
+  step_back?: StepBackCard | null;
   /** Per-file risk assessments from review.json (not counted as findings). */
   file_risks: FileRiskView[];
   /** Findings the user has resolved. Out of `findings` so nothing reading that

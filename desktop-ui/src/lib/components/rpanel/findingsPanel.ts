@@ -1,5 +1,5 @@
 import type { Confidence, FlatFinding } from "$lib/pageTypes";
-import type { OpenFindingCounts } from "$lib/types";
+import type { OpenFindingCounts, ReviewRoundLine, StepBackCard } from "$lib/types";
 import { findingPassesTrust, TRUST_RANK } from "$lib/diffAnnotations";
 import { ALL_REVIEWERS, filterByAgent, uniqueAgentLabels, type AgentFilter } from "$lib/aiReviewAgents";
 
@@ -115,6 +115,39 @@ export function notPostedSummary(counts: { not_posted: number }): string | null 
 
 export function recurringSummary(counts: { recurring: number }): string | null {
   return counts.recurring > 0 ? `${counts.recurring} recurring` : null;
+}
+
+const ROUND_KIND_LABELS: Record<string, string> = {
+  full: "full",
+  changes_only: "changes only",
+  full_by_hand: "full, by hand",
+};
+
+export function roundSummary(round: ReviewRoundLine | null | undefined): string | null {
+  if (!round) return null;
+  const parts = [
+    `Round ${round.n}`,
+    ROUND_KIND_LABELS[round.kind] ?? round.kind,
+    round.passed ? "passed" : `${round.blocking_open} important open`,
+  ];
+  if (round.not_posted > 0) parts.push(`${round.not_posted} found and not posted`);
+  return parts.join(" · ");
+}
+
+export interface StepBackView {
+  title: string;
+  body: string;
+  patterns: string[];
+  action: string;
+}
+
+export function stepBackView(card: StepBackCard): StepBackView {
+  return {
+    title: "Step back",
+    body: `Review stopped after round ${card.after_round}: each of the last rounds left an Important finding open. Fix the pattern at its root, or review everything again.`,
+    patterns: card.patterns,
+    action: "Review everything again",
+  };
 }
 
 export interface ReviewerScope {

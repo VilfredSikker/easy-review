@@ -605,6 +605,8 @@ pub enum Command {
 pub enum ReviewFlowAction {
     Start {
         scope: String,
+        #[serde(default)]
+        full: bool,
     },
     Confirm,
     Decline,

@@ -518,6 +518,7 @@ pub enum FlowCommand {
     Start {
         context: FlowContext,
         scope: String,
+        full: bool,
     },
     Rerun {
         context: FlowContext,

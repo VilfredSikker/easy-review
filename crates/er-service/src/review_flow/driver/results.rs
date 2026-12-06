@@ -294,6 +294,7 @@ impl ReviewFlows {
                 *awaiting_accept = remaining;
             }
         }
+        Self::rerecord_review_round(er_dir, &run.diff_hash);
         self.bump_review_flow_revision();
         host.notify(&format!("Accepted {} finding(s) into Review", rows.len()));
         Ok(rows.len())

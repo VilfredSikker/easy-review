@@ -22,9 +22,9 @@ mod tabs;
 pub use annotations::{
     AiAnnotations, AnnotationScreenshot, Annotations, Checklist, ChecklistItem, Diagram,
     DiagramPreset, FileRisk, Finding, FindingMark, FindingResponse, OpenFindingCounts, OtherBucket,
-    PeopleNeeded, ReviewJson, ReviewRevision, ReviewRevisions, Thread, ThreadMessage, Tour,
-    TourFile, TourPillar, TourRelatedFile, Triage, TriageGuard, TriagePriorityFile,
-    TriageReviewUpdate, TriageSensitiveReason, UiAnnotation, UiAnnotations,
+    PeopleNeeded, ReviewJson, ReviewRevision, ReviewRevisions, ReviewRoundLine, StepBackCard,
+    Thread, ThreadMessage, Tour, TourFile, TourPillar, TourRelatedFile, Triage, TriageGuard,
+    TriagePriorityFile, TriageReviewUpdate, TriageSensitiveReason, UiAnnotation, UiAnnotations,
 };
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,

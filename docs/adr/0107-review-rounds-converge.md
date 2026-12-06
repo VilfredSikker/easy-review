@@ -59,6 +59,38 @@ conditions recorded below.
 - **Promote marks the key after the removal, best effort.** The comment is
   already on GitHub when the mark is written, so a failed mark is logged and
   the promote stands, as with the Disposition write in ADR 0105.
+- **Promoted is final in the ledger.** A promotion overwrites a key's Raised or
+  Fixed state, and no later round turns it back: the claim is posted on
+  GitHub, so showing it again would ask for a second comment on one defect.
+  A key that was recurring stays marked recurring when it is promoted.
+- **A round starts when the flow plans it, before any finder writes.** At the
+  start of a default Review er writes the round as `pending`, stamped with the
+  start time, and a pending round counts as started. A claim answered before
+  that time is hidden from the moment the round's first rows can appear. A
+  pending round that never finishes stays until the next start replaces it,
+  so the rows it left keep its generation. Resuming an interrupted flow plans
+  nothing and records nothing: the round was counted when it started.
+- **A round is recorded when the flow is Done or Skipped.** A round on a new
+  diff hash is appended; a round on the latest round's hash replaces it, so
+  reviewing one diff twice counts once. A Deep acceptance records the round
+  again in place, since the accepted rows are what the round found.
+- **Promotions and ledger states compare times, not round numbers.** Replacing
+  a round moves its start forward, so a round count taken when a key was
+  promoted no longer names its generation. Each ledger entry keeps the time
+  its state was set, and the generation is read from it as for dismissals.
+- **A round fails when it leaves an Important finding open.** Blocking means
+  active, not Pre-existing, and Important by severity; a Nit, a Pre-existing
+  finding, a resolved one and a Dropped one never fail a round, so a diff
+  that only exposes old bugs passes.
+- **Three failing rounds in a row stop the default Review.** After the cap,
+  Review starts nothing and records a step-back item listing the defect
+  patterns those rounds left open: another round would cost as much reading
+  and find the same mistakes. The owner chose to count rounds per view, not
+  across a PR's views. A Review of an unchanged diff starts nothing either.
+- **Review everything again ignores the cap and keeps the ledger.** It starts
+  at once, as a full round by hand; Deep still asks for its cost. It does not
+  clear dismissals or promotions: the person answered those claims, and a new
+  round is no reason to ask again. Advanced "Run review" counts no round.
 
 ## Consequences
 
@@ -68,6 +100,7 @@ conditions recorded below.
 - `Finding` gains the optional `pattern` and `sites`, empty by default and
   skipped when empty, so old sidecars load and write unchanged. The
   `review_kinds.json` contract golden moves with them.
-- Counting rounds, the cap on failing rounds and changes-only rounds build on
-  this record and are later work. Until rounds are counted, the rule hides
-  nothing.
+- Changes-only rounds build on this record and are later work. Until then a
+  round whose files moved reviews every file and is recorded as full.
+- A refused start, at the cap or on an unchanged diff, answers the start
+  command with the reason, since the flow host has no notice channel.

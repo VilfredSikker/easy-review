@@ -114,11 +114,18 @@ impl FlowRunner {
         let mut guard = self.lock();
         let Flows { flows, host } = &mut *guard;
         let result = match command {
-            FlowCommand::Start { context, scope } => {
+            FlowCommand::Start {
+                context,
+                scope,
+                full,
+            } => {
                 host.take_context(context);
-                flows
-                    .start_review_flow(host, &scope)
-                    .map(|()| host.started_bucket())
+                let started = if full {
+                    flows.start_full_review_flow(host, &scope)
+                } else {
+                    flows.start_review_flow(host, &scope)
+                };
+                started.map(|()| host.started_bucket())
             }
             FlowCommand::Rerun { context, er_dir } => {
                 host.take_context(context);

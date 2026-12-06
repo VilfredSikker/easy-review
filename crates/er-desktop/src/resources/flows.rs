@@ -79,7 +79,7 @@ pub(crate) fn step(action: ReviewFlowAction) -> Step {
                 finding_ids,
             }
         }
-        ReviewFlowAction::Start { scope } => Control::Start(scope),
+        ReviewFlowAction::Start { scope, full } => Control::Start { scope, full },
         ReviewFlowAction::Confirm => Control::Confirm,
         ReviewFlowAction::Decline => Control::Decline,
         ReviewFlowAction::Rerun => Control::Rerun,

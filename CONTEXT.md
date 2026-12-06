@@ -220,6 +220,12 @@ generations a dismissed or promoted claim is kept from coming back in. See
 [`docs/adr/0107`](./docs/adr/0107-review-rounds-converge.md).
 _Avoid_: pass, iteration, cycle, bare "round"
 
+**Step back**:
+The item er shows instead of starting a Review once three Review rounds in a
+row each left an Important finding open. It lists the defect patterns those
+rounds kept raising; "Review everything again" starts a round past it.
+_Avoid_: round limit, cooldown
+
 **Defect pattern**:
 The mistake a finding is one instance of, named in a few words, so the same
 mistake made in several places reads as one claim with its sites.
