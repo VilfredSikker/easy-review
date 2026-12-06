@@ -1391,7 +1391,7 @@
   },
   "crates/er-service/src/finding_writes.rs": {
     "comment": {
-      "count": 15
+      "count": 11
     }
   },
   "crates/er-service/src/flow_driver_tests/driver.rs": {
