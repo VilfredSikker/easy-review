@@ -958,6 +958,42 @@ mod tests {
     }
 
     #[test]
+    fn a_local_sync_reads_the_overview_without_checks_and_a_remote_one_does_not_clone() {
+        for is_remote in [false, true] {
+            let fake = std::sync::Arc::new(
+                er_github::FakeGitHub::default()
+                    .with_pr_comment_bundle_cached(Ok(std::sync::Arc::new(
+                        er_github::PrCommentBundle {
+                            comments: Vec::new(),
+                            threads: std::collections::HashMap::new(),
+                        },
+                    )))
+                    .with_overview_remote(Ok(None))
+                    .with_overview_no_checks(Ok(None)),
+            );
+            let mut ctx = comment_sync_context(fake.clone());
+            ctx.is_remote = is_remote;
+            let tmp = tempfile::tempdir().unwrap();
+            er_store::root::with_test_storage_root(tmp.path(), || {
+                fetch_comment_sync_data_cached(&ctx)
+            })
+            .expect("sync");
+            let calls = fake.calls();
+            let count = |name: &str| calls.iter().filter(|c| c.starts_with(name)).count();
+            assert_eq!(
+                count("overview_no_checks"),
+                usize::from(!is_remote),
+                "{calls:?}"
+            );
+            assert_eq!(
+                count("overview_remote"),
+                usize::from(is_remote),
+                "{calls:?}"
+            );
+        }
+    }
+
+    #[test]
     fn comment_sync_reports_a_rate_limited_bundle() {
         let fake = std::sync::Arc::new(
             er_github::FakeGitHub::default()

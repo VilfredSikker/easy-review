@@ -173,7 +173,7 @@ sidecar-fs-deny = [
 ]
 
 # A hand-built GitHub comment intent is an error outside these files; every
-# other module goes through `ai::promote`. The list is shrink-only: an entry
+# other module goes through `er_core::promote`. The list is shrink-only: an entry
 # with no findings fails as stale.
 comment-boundary = { allow = [
   "crates/er-service/src/github_posts/session.rs",
