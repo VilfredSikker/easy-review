@@ -4,12 +4,9 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "UI-agnostic engine for easy-review (git diffs, watching, AI sidecars, GitHub)"
+description = "UI-agnostic engine for easy-review (git diffs, AI sidecars, GitHub)"
 
 [features]
-# A headless consumer builds with `default-features = false`.
-default = ["watch"]
-watch = ["dep:notify", "dep:notify-debouncer-mini"]
 # Lets a dependent's tests scope the storage root to one thread instead of
 # mutating the process environment while parallel tests read it. Also turns on
 # the agent runtime's refusal of real provider CLIs.
@@ -32,8 +29,6 @@ dirs.workspace = true
 log = "0.4"
 tempfile = "3"
 png = "0.18"
-notify = { workspace = true, optional = true }
-notify-debouncer-mini = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The integration tests scope storage with `test_support`, so the library in a

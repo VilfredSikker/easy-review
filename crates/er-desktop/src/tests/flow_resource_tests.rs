@@ -234,8 +234,9 @@ fn a_review_flow_on_a_remote_pr_tab_keys_through_tabs() {
             tab: remote.clone(),
         });
         assert!(added.is_ok(), "{added:?}");
-        let resolved = er_engine::tab_identity::resolve_descriptor(&*ports.git, &remote)
-            .unwrap_or_else(|e| panic!("{e}"));
+        let resolved =
+            er_service::front_end::tab_identity::resolve_descriptor(&*ports.git, &remote)
+                .unwrap_or_else(|e| panic!("{e}"));
         assert_ne!(
             actor_key(&remote),
             resolved.repo_root,

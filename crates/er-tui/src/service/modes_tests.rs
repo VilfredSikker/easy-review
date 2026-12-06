@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crossterm::event::KeyCode;
 use er_engine::tab_identity::DiffMode;
-use er_engine::watch::WatchEvent;
+use er_service::front_end::watch::WatchEvent;
 
 use super::parity::assert_frame;
 use super::shell::Shell;

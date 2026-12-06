@@ -40,12 +40,12 @@ pub mod ai {
     pub use er_core::experts::list_ai_reviewers;
     pub use er_core::experts::EXPERTS;
     pub use er_core::review::{Confidence, ErFileReview, Finding, InlineLayers, RiskLevel};
+    pub use er_core::triage::{triage_is_fresh, verdict_primary_str};
     pub use er_core::triage::{ReachLevel, TriageReach};
-    pub use er_engine::ai::{triage_is_fresh, verdict_primary_str};
     pub use er_store::kinds::ui_annotations::UiAnnotation;
 
     pub mod annotation_store {
-        pub use er_engine::ai::annotation_store::new_annotation_id;
+        pub use er_core::annotations::new_annotation_id;
     }
 
     pub mod review_flow {
@@ -83,7 +83,7 @@ pub mod config {
 pub mod copy_text {
     use er_core::annotations::ErQuestions;
     use er_core::review::ErReview;
-    use er_engine::ai::annotation_store;
+    use er_store::kinds::annotation_store;
     use er_store::{Artifact, Loaded};
 
     pub use er_core::copy_text::{context, full_file, hunk, line, path, Built, Copied, Cursor};
@@ -167,8 +167,8 @@ pub mod release_update {
 }
 
 pub mod review_export {
+    pub use crate::review_export::{render, ExportSource};
     pub use er_core::review_export::ExportOpts;
-    pub use er_engine::review_export::{render, ExportSource};
 }
 
 pub mod review_flow_driver {
@@ -180,8 +180,8 @@ pub mod review_flow_driver {
 pub mod store_registry;
 
 pub mod tab_identity {
+    pub use crate::tab_identity::resolve_descriptor;
     pub use er_core::tab_identity::{DiffMode, ResolvedTab, TabIdentity};
-    pub use er_engine::tab_identity::resolve_descriptor;
 }
 
 pub mod tabs_record;
@@ -214,5 +214,5 @@ pub mod visible_files;
 
 #[cfg(feature = "watch")]
 pub mod watch {
-    pub use er_engine::watch::{FileWatcher, WatchEvent};
+    pub use crate::watch::{FileWatcher, StoreWatcher, WatchEvent};
 }

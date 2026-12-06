@@ -106,7 +106,7 @@ through the engine (`er_engine::storage`) into the tab context er-service builds
 is how the desktop and TUI drift apart. There is no storage module in this crate.
 `docs/adr/0003-managed-review-storage.md`, `docs/adr/0004-per-view-artifact-scoping.md`.
 
-The Markdown export renders in the engine's always-compiled `review_export`;
+The Markdown export renders through er-service's `front_end::review_export`;
 `src/export.rs` adds only the desktop's exclusion step.
 
 Dev log groups are defined in `crates/er-desktop/src/dev_log.rs`; select them with

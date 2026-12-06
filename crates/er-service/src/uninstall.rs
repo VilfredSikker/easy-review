@@ -5,8 +5,6 @@
 
 use std::path::{Path, PathBuf};
 
-use er_engine::storage;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UninstallKind {
     Config,
@@ -169,7 +167,11 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     if opts.remove_data {
         // The base holds both the old data and `v1/`, so one target removes
         // everything the product wrote.
-        push_unique(&mut targets, UninstallKind::Data, storage::storage_base());
+        push_unique(
+            &mut targets,
+            UninstallKind::Data,
+            er_store::root::storage_base(),
+        );
         for dir in bundle_data_dirs() {
             push_unique(&mut targets, UninstallKind::Data, dir);
         }
@@ -666,8 +668,8 @@ mod tests {
     #[test]
     fn data_target_is_the_storage_base_so_old_and_v1_data_both_go() {
         let tmp = tempfile::TempDir::new().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
-            let base = er_engine::storage::storage_base();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let base = er_store::root::storage_base();
 
             let targets = plan(&UninstallOptions {
                 remove_config: false,
@@ -688,8 +690,8 @@ mod tests {
         // target covers both generations of data.
         let data_dir = PathBuf::from("/data");
         assert_eq!(
-            er_engine::storage::storage_root_from(None, Some(data_dir.clone()), None),
-            er_engine::storage::storage_base_from(None, Some(data_dir), None).join("v1")
+            er_store::root::storage_root_from(None, Some(data_dir.clone()), None),
+            er_store::root::storage_base_from(None, Some(data_dir), None).join("v1")
         );
     }
 

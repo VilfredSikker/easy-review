@@ -21,7 +21,6 @@ mod review;
 pub use er_core::review_flow;
 pub use er_store::kinds::review_cleanup;
 pub mod review_md;
-pub mod tab_ai;
 pub mod triage;
 pub use er_store::kinds::ui_annotations;
 pub mod validation;

@@ -65,7 +65,7 @@ fn load_er_review(er_dir: &Path) -> Option<ErReview> {
 fn summarize_triage(t: &TriageReview) -> TriageSummary {
     TriageSummary {
         first_impression: t.first_impression.clone(),
-        primary: er_engine::ai::verdict_primary_str(&t.verdict.primary).to_string(),
+        primary: er_core::triage::verdict_primary_str(&t.verdict.primary).to_string(),
         confidence: t.verdict.confidence.clone(),
         rationale: t.verdict.rationale.clone(),
         approx_risk: t.diff_stats.approx_risk.as_str().to_string(),

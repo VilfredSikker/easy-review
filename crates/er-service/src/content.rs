@@ -20,7 +20,6 @@ use er_core::annotations::WrittenPayload;
 use er_core::diff::{DiffFile, DiffFileHeader};
 use er_core::preview_key::{PreviewKeyInputs, PreviewStamps};
 use er_core::tab_identity::{DiffMode, ResolvedTab};
-use er_engine::ai;
 use er_git::history::ScrollerCommit;
 use er_git::CommitInfo;
 use er_github::gh_stack::{StackInfo, StackSource};
@@ -450,14 +449,16 @@ impl SidecarStamp {
     fn read(dirs: Vec<String>) -> Self {
         let mut files = BTreeMap::new();
         for dir in &dirs {
-            files.extend(ai::er_mtimes(dir));
+            files.extend(er_store::mtime::er_mtimes(dir));
             files.extend(STAMPED_BESIDE.iter().filter_map(|name| {
                 let path = Path::new(dir).join(name);
                 let mtime = std::fs::metadata(&path).ok()?.modified().ok()?;
                 Some((path, mtime))
             }));
         }
-        let arbiter = dirs.first().and_then(|dir| ai::arbiter_overlay_stamp(dir));
+        let arbiter = dirs
+            .first()
+            .and_then(|dir| er_store::kinds::arbiter::arbiter_overlay_stamp(dir));
         Self {
             dirs,
             files,

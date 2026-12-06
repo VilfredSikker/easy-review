@@ -1,6 +1,6 @@
-use crate::ai::{load_ui_annotations, AiState};
-pub use er_core::review_export::{ExportOpts, HANDLING_RULES};
-use er_core::review_export::{ExportSource as CoreSource, ExportUiAnnotation};
+use er_core::ai_state::AiState;
+use er_core::review_export::{ExportOpts, ExportSource as CoreSource, ExportUiAnnotation};
+use er_store::kinds::ui_annotations::load_ui_annotations;
 
 pub struct ExportSource<'a> {
     pub branch: &'a str,
@@ -39,7 +39,7 @@ pub fn render(source: &ExportSource<'_>, opts: &ExportOpts) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::{ErQuestions, PrivateAnnotation};
+    use er_core::annotations::{ErQuestions, PrivateAnnotation};
 
     struct Tab {
         ai: AiState,
@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn includes_ui_annotations() {
-        use crate::ai::{save_ui_annotations, UiAnnotation};
+        use er_store::kinds::ui_annotations::{save_ui_annotations, UiAnnotation};
 
         let empty_dir =
             std::env::temp_dir().join(format!("er-export-anns-empty-{}", std::process::id()));

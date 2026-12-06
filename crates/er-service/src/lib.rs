@@ -53,6 +53,7 @@ pub mod pr_actions;
 mod pr_posts;
 mod pr_resource;
 mod protocol;
+mod review_export;
 pub mod review_flow;
 mod review_json;
 mod reviewed_resource;
@@ -62,7 +63,9 @@ mod settings;
 mod settings_wire;
 mod sidecar_reload;
 pub mod store_registry;
+mod tab_ai;
 pub mod tab_commands;
+mod tab_identity;
 mod tab_key;
 mod tab_pr;
 mod tab_refresh;
@@ -71,6 +74,8 @@ pub mod tasks;
 pub mod test_support;
 pub mod ui_annotations;
 mod uninstall;
+#[cfg(feature = "watch")]
+mod watch;
 mod workspace;
 mod worktree;
 
