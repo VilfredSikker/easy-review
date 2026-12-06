@@ -75,3 +75,47 @@ pub fn fetch_branch_scope_raw(
 
     anyhow::bail!("Cannot fetch branch diff: tab has no branch view, checkout root, or remote")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FakeGitHub;
+    use er_git::FakeGit;
+
+    fn inputs() -> BranchScopeFetchInputs {
+        BranchScopeFetchInputs {
+            repo_root: "/repo".to_string(),
+            base_branch: "main".to_string(),
+            local_branch_view: Some("pr/7".to_string()),
+            pr_head_ref: None,
+            pr_number: Some(7),
+            checkout_root: None,
+            remote_repo: None,
+        }
+    }
+
+    #[test]
+    fn a_local_pr_tab_whose_refs_have_not_landed_fetches_the_pr_parity_diff() {
+        let git = FakeGit::default().with_diff_against_branch(Ok("branch".to_string()));
+        let github = FakeGitHub::default().with_pr_diff(Ok("pr".to_string()));
+        let raw = fetch_branch_scope_raw(&git, &github, "branch", &inputs()).unwrap();
+        assert_eq!(raw, "pr");
+        assert!(git
+            .calls()
+            .iter()
+            .all(|c| !c.contains("diff_against_branch")));
+    }
+
+    #[test]
+    fn a_remote_tab_dedupes_on_its_slug_a_local_tab_on_its_checkout_else_on_the_repo() {
+        let mut tab = inputs();
+        tab.remote_repo = Some("o/r".to_string());
+        tab.checkout_root = Some("/wt".to_string());
+        assert_eq!(tab.dedupe_key(), ("o/r".to_string(), 7));
+        tab.remote_repo = None;
+        assert_eq!(tab.dedupe_key(), ("/wt".to_string(), 7));
+        tab.checkout_root = None;
+        tab.pr_number = None;
+        assert_eq!(tab.dedupe_key(), ("/repo".to_string(), 0));
+    }
+}
