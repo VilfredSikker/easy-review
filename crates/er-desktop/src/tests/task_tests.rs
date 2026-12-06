@@ -913,7 +913,7 @@ impl Launches {
         self.count.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn launch(&self) -> anyhow::Result<er_engine::agent_prompt::AgentPromptRun> {
+    fn launch(&self) -> anyhow::Result<er_service::front_end::agent_prompt::AgentPromptRun> {
         self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(2));
         let (tx, result) = std::sync::mpsc::channel();
@@ -921,7 +921,7 @@ impl Launches {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(tx);
-        Ok(er_engine::agent_prompt::AgentPromptRun {
+        Ok(er_service::front_end::agent_prompt::AgentPromptRun {
             run: er_engine::jobs::AgentRunHandle::new(),
             result,
         })

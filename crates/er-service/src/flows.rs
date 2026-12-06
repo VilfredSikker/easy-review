@@ -20,6 +20,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
+use crate::agent_jobs::stage_job::{staging_for, StageJob, StageJobRequest};
 use anyhow::{anyhow, bail, Context, Result};
 use er_agent::jobs::{JobLimits, JobSink};
 use er_core::arena::model::RunStatus;
@@ -34,7 +35,6 @@ use er_engine::review_flow_driver::{
     flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
     ReviewFlows, StageCompletion,
 };
-use er_engine::stage_job::{staging_for, StageJob, StageJobRequest};
 use er_github::ports::Ports;
 
 use crate::actor::WorkspaceDeps;

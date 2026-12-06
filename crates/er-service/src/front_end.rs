@@ -25,7 +25,7 @@ pub fn store_audit(front_end: FrontEnd) {
 pub mod agent_log;
 
 pub mod agent_prompt {
-    pub use er_engine::agent_prompt::AgentPromptRun;
+    pub use crate::agent_jobs::agent_prompt::AgentPromptRun;
 }
 
 pub mod ai {
@@ -84,7 +84,7 @@ pub mod copy_text {
     pub use er_core::copy_text::{context, full_file, hunk, line, path, Built, Copied, Cursor};
 
     pub fn review_json(er_dir: &str) -> Built {
-        match er_engine::agent_prompt::stored_text(er_dir, ErReview::FILE) {
+        match crate::agent_jobs::agent_prompt::stored_text(er_dir, ErReview::FILE) {
             Ok(Loaded::Found(stored)) => sized(stored.value, "review.json"),
             Ok(Loaded::Absent) => Err("No review.json found".into()),
             _ => Err("Failed to read review.json".into()),

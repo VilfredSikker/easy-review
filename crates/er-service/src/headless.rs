@@ -10,14 +10,15 @@ pub mod pr_review_feedback;
 pub mod review_queue;
 pub mod sidecar_summary;
 
-pub use er_core::diff::ProdDiffStats;
-pub use er_engine::sidecar_upload::{
+pub use crate::agent_jobs::sidecar_upload::{
     artifact_specs_for_dir, PreparedReviewKit, SidecarKind, UploadArtifactsRequest,
     UploadArtifactsResult,
 };
+pub use er_core::diff::ProdDiffStats;
 pub use er_github::ports::Ports;
 pub use er_github::{parse_github_pr_url, with_gh_sentence, RepoSlug};
 
+use crate::agent_jobs::sidecar_upload::DiffInputs;
 use er_github::ThreadAddressingSummary;
 use review_queue::QueuePr;
 
@@ -45,22 +46,34 @@ pub fn prepare_review_kit(
     kinds: &[SidecarKind],
     ignore_globs: &[String],
 ) -> anyhow::Result<PreparedReviewKit> {
-    er_engine::sidecar_upload::prepare_review_kit(
+    crate::agent_jobs::sidecar_upload::prepare_review_kit(
         &*ports.git,
         &*ports.github,
         owner,
         repo,
         pr,
         kinds,
-        ignore_globs,
+        &review_diff_inputs(ignore_globs),
     )
+}
+
+pub(crate) fn review_diff_inputs(ignore_globs: &[String]) -> DiffInputs<'_> {
+    DiffInputs {
+        ignore_globs,
+        ensure_review_inputs: &er_engine::ai::prepared_diff::ensure_review_inputs_from_config,
+    }
 }
 
 pub fn upload_pr_artifacts(
     ports: &Ports,
     req: UploadArtifactsRequest,
 ) -> anyhow::Result<UploadArtifactsResult> {
-    er_engine::sidecar_upload::upload_pr_artifacts(&*ports.git, &*ports.github, req)
+    crate::agent_jobs::sidecar_upload::upload_pr_artifacts(
+        &*ports.git,
+        &*ports.github,
+        req,
+        &review_diff_inputs(&[]),
+    )
 }
 
 pub fn pr_title(ports: &Ports, owner: &str, repo: &str, number: u64) -> Option<String> {

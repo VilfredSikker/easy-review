@@ -16,15 +16,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::agent_jobs::agent_prompt::AgentPromptRun;
+use crate::agent_jobs::job_staging::JobStaging;
+use crate::agent_jobs::stage_job::{staging_for, HostWriteDiagram, StageJob, StageJobRequest};
 use er_agent::agent_log::{AgentLogEntry, AgentLogSource};
 use er_agent::agent_run::AgentRunHandle;
 use er_agent::job::JobProgress;
 use er_core::config::{AiSelection, ErConfig};
 use er_core::scoped::ScopedRunStamp;
 use er_core::task_target::BackgroundTaskTarget;
-use er_engine::agent_prompt::AgentPromptRun;
-use er_engine::job_staging::JobStaging;
-use er_engine::stage_job::{staging_for, HostWriteDiagram, StageJob, StageJobRequest};
 use er_github::ports::Ports;
 use er_protocol::{ErError, ErErrorKind, TaskJob, TaskLogLine};
 
@@ -359,7 +359,7 @@ pub(crate) fn enqueue(
 }
 
 /// Lists a tab command that `launch` starts through the agent launcher
-/// (`er_engine::agent_prompt`), and records its lines and its outcome. It
+/// (`crate::agent_jobs::agent_prompt`), and records its lines and its outcome. It
 /// takes no queue slot: the runner waits for an agent slot itself. The same
 /// command on the same bucket is refused
 /// while one runs. Answers the task's id.

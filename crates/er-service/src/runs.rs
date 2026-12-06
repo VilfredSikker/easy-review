@@ -11,6 +11,7 @@ use er_core::experts::ReviewerKind;
 use er_core::scoped::{apply_scoped_review, ScopedRunStamp};
 use std::sync::Arc;
 
+use crate::agent_jobs::agent_prompt;
 use er_core::config::{AiSelection, ErConfig};
 use er_core::tab_identity::DiffMode;
 use er_core::task_target::BackgroundTaskTarget;
@@ -319,7 +320,7 @@ pub(crate) fn agent(
     let config = (run.hooks.config)();
     let (repo_root, er_dir) = (target.repo_root.clone(), target.er_dir.clone());
     tasks::hold_agent(run.host, run.hooks, target, name, |log_tx| {
-        er_engine::agent_prompt::launch_agent_prompt(er_engine::agent_prompt::AgentPromptRequest {
+        agent_prompt::launch_agent_prompt(agent_prompt::AgentPromptRequest {
             name,
             prompt,
             repo_root,
