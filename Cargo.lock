@@ -1331,6 +1331,7 @@ name = "er-agent"
 version = "0.6.5"
 dependencies = [
  "anyhow",
+ "dirs 6.0.0",
  "er-core",
  "serde_json",
  "sha2 0.10.9",

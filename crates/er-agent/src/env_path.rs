@@ -1,13 +1,5 @@
-//! Augment `PATH` so CLI tools installed outside `/usr/bin` are discoverable.
-//!
-//! macOS GUI apps launched from Finder get a minimal PATH that usually omits
-//! Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) and user-local bins.
-
 use std::path::{Path, PathBuf};
 
-/// Prepend common CLI install locations to `PATH` when they are missing.
-///
-/// Call once near process startup (before any `git` / `gh` subprocess).
 pub fn init_cli_path() {
     let current = std::env::var_os("PATH").unwrap_or_default();
     if let Some(updated) = augmented_path(&current) {
@@ -42,11 +34,6 @@ fn augmented_path(current: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
     Some(merge_paths(prefix, current))
 }
 
-/// Join `prefix` and the entries of `current` into one PATH value, keeping the
-/// platform separator between the two halves. (A bare `OsString::push` of the
-/// old PATH fused the last prefix dir with the first existing entry — on a
-/// Finder/Spotlight launch that destroyed `/usr/bin`, making `git`
-/// unresolvable and aborting desktop startup.)
 #[expect(
     clippy::expect_used,
     reason = "entries are fixed dirs, $HOME subdirs, or came from split_paths; only a $HOME holding the separator fails, and startup should stop then"
@@ -102,8 +89,6 @@ fn command_candidates(command: &str, path_env: &std::ffi::OsStr, windows: bool) 
         || (windows && (command.contains('\\') || command.as_bytes().get(1) == Some(&b':')));
     let command_path = PathBuf::from(command);
     if explicit_path {
-        // Rust tries the appended .exe first for explicit Windows paths,
-        // then falls back to the exact path, including explicit .cmd/.bat.
         if windows && !command.to_ascii_lowercase().ends_with(".exe") {
             let mut exe = command_path.as_os_str().to_os_string();
             exe.push(".exe");
@@ -112,8 +97,6 @@ fn command_candidates(command: &str, path_env: &std::ffi::OsStr, windows: bool) 
         return vec![command_path];
     }
 
-    // Command adds only .exe during Windows PATH lookup. It does not expand
-    // PATHEXT to discover .cmd/.bat shims for extensionless commands.
     let name = if windows && !command.contains('.') {
         PathBuf::from(format!("{command}.exe"))
     } else {
@@ -182,7 +165,8 @@ mod tests {
             .tempdir_in(".")
             .unwrap();
         let executable = dir.path().join("runner");
-        crate::test_support::write_executable_script(&executable, "#!/bin/sh\n").unwrap();
+        std::fs::write(&executable, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
         let plain = dir.path().join("plain");
         std::fs::write(&plain, "text").unwrap();
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -239,7 +223,6 @@ mod tests {
         assert!(!lookup("batch"));
         assert!(!lookup("extensionless"));
         assert!(lookup(dir.path().join("extensionless").to_str().unwrap()));
-        // Explicit batch extensions are supported by Rust's Windows launcher.
         assert!(lookup("shim.cmd"));
         assert!(lookup("batch.bat"));
 

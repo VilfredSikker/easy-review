@@ -11,14 +11,14 @@ pub use config::{
     apply_config_field, config_hub_items_for_scope, ConfigFieldValue, ConfigHubFieldDto,
     SettingsScope,
 };
-pub mod agent_log;
+pub use er_agent::agent_log;
 pub mod agent_prompt;
 pub mod agent_runtime;
 pub mod annotations;
 pub mod dev_log;
 pub mod diff_fetch;
 pub mod diff_load;
-pub mod env_path;
+pub use er_agent::env_path;
 pub mod file_rows;
 pub use er_core::filter;
 pub mod first_launch;
