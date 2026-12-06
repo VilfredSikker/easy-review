@@ -566,7 +566,7 @@
   },
   "crates/er-engine/src/ai/diagrams.rs": {
     "comment": {
-      "count": 34
+      "count": 27
     }
   },
   "crates/er-engine/src/ai/experts.rs": {
@@ -757,16 +757,6 @@
   "crates/er-engine/src/job_commit.rs": {
     "comment": {
       "count": 32
-    }
-  },
-  "crates/er-engine/src/job_merge.rs": {
-    "comment": {
-      "count": 19
-    }
-  },
-  "crates/er-engine/src/job_staging.rs": {
-    "comment": {
-      "count": 33
     }
   },
   "crates/er-engine/src/legacy_projects.rs": {

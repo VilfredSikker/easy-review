@@ -58,7 +58,6 @@ crates/er-engine/src/github_post.rs
 crates/er-engine/src/github_post_session.rs
 crates/er-engine/src/history.rs
 crates/er-engine/src/job_commit.rs
-crates/er-engine/src/job_merge.rs
 crates/er-engine/src/job_staging.rs
 crates/er-engine/src/legacy_projects.rs
 crates/er-engine/src/lib.rs
