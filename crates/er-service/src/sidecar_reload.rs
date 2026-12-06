@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
 
 use crate::actor::{broadcast, publish, WorkspaceDeps};
 use crate::content::{ContentPatch, ReloadedAi, TabContent};

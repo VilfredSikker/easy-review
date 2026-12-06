@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use er_core::projects_pins::{ProjectRecord, ProjectsFile, SavedPrEntry};
 
+pub mod pins;
+
 const MAX_PR_HISTORY: usize = 50;
 
 /// Normalize a GitHub remote reference (URL or `owner/repo`) to a lowercase
@@ -307,8 +309,8 @@ pub fn load() -> ProjectsFile {
     // under user input, re-reading it repeatedly is wasted work. The path is
     // part of the key: a file system with coarse timestamps gives two records
     // written in one tick the same mtime, and each test has its own root.
-    let path = er_engine::projects_pins::projects_artifact_path();
-    let mtime = er_engine::projects_pins::modified();
+    let path = er_store::kinds::projects_pins::projects_artifact_path();
+    let mtime = er_store::kinds::projects_pins::modified();
     if let (Some(mtime), Ok(guard)) = (mtime, PROJECTS_LOAD_CACHE.lock()) {
         if let Some((cached_path, cached_mtime, cached_file)) = guard.as_ref() {
             if *cached_mtime == mtime && *cached_path == path {
@@ -316,7 +318,7 @@ pub fn load() -> ProjectsFile {
             }
         }
     }
-    let parsed = er_engine::projects_pins::load();
+    let parsed = er_store::kinds::projects_pins::load();
     if let (Some(mtime), Ok(mut guard)) = (mtime, PROJECTS_LOAD_CACHE.lock()) {
         *guard = Some((path, mtime, parsed.clone()));
     }
@@ -327,7 +329,7 @@ pub fn load() -> ProjectsFile {
 /// interleave with another one.
 fn update_file(op: impl FnOnce(&mut ProjectsFile) -> anyhow::Result<bool>) -> anyhow::Result<()> {
     let _guard = PROJECTS_IO.lock().unwrap_or_else(|e| e.into_inner());
-    er_engine::projects_pins::update(op)?;
+    er_store::kinds::projects_pins::update(op)?;
     invalidate_load_cache();
     PROJECTS_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
     Ok(())
@@ -905,8 +907,7 @@ mod tests {
                 )
                 .unwrap();
 
-            // The engine function is what MCP's pin tool calls.
-            let pinned = er_engine::projects_pins::pin_pr("local", 5, "Pinned").unwrap();
+            let pinned = pins::pin_pr("local", 5, "Pinned").unwrap();
             assert_eq!(pinned.number, 5);
 
             let file = load();
@@ -940,7 +941,7 @@ mod tests {
                         },
                     )
                     .unwrap();
-                let path = er_engine::projects_pins::projects_artifact_path().unwrap();
+                let path = er_store::kinds::projects_pins::projects_artifact_path().unwrap();
                 let file = std::fs::File::options().write(true).open(path).unwrap();
                 file.set_modified(stamp).unwrap();
             });
@@ -1444,7 +1445,7 @@ mod tests {
             let pin_root = root.clone();
             let pin = std::thread::spawn(move || {
                 er_engine::storage::with_test_storage_root(pin_root.as_path(), || {
-                    er_engine::projects_pins::pin_pr("target", 10_000 + round, "Pinned").unwrap();
+                    pins::pin_pr("target", 10_000 + round, "Pinned").unwrap();
                 });
             });
             track.join().unwrap();

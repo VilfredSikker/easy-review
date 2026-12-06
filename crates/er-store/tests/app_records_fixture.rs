@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use er_store::kinds::pr_open_cache::{load_persisted_pr_open_cache, save_persisted_pr_open_cache};
+use er_store::kinds::projects_pins::{self, ProjectsFile};
 use er_store::kinds::release_update::{load_cached_release, save_cached_release};
 use er_store::kinds::tabs_record::{load_tabs, save_tabs, TabKind, TabsFile};
 use er_store::layout::app_path;
@@ -47,6 +48,23 @@ fn payload_of(name: &str) -> Value {
 fn scoped(f: impl FnOnce()) {
     let dir = tempfile::tempdir().unwrap();
     er_store::root::with_test_storage_root(dir.path(), f);
+}
+
+#[test]
+fn the_projects_record_reads_and_saves_with_the_same_payload() {
+    scoped(|| {
+        let path = install("projects.json");
+        let file = projects_pins::load();
+        assert_eq!(file.active_id.as_deref(), Some("easy-review"));
+        let project = &file.projects[0];
+        assert_eq!(project.recent_prs[0].number, 10);
+        assert_eq!(project.saved_prs[0].title, "Fix other");
+        assert_eq!(project.auto_triage_max_diff_kb, 512);
+        assert_eq!(project.extra["auto_triage"], Value::Bool(true));
+
+        projects_pins::update(|_: &mut ProjectsFile| Ok(true)).unwrap();
+        assert_eq!(record(&path)["payload"], payload_of("projects.json"));
+    });
 }
 
 #[test]

@@ -12,7 +12,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_engine::ai::{ErNotes, ErQuestions, ErReview, PrivateAnnotation};
 use er_engine::ports::Ports;
 use er_engine::test_support::{read_sidecar, write_sidecar_json};
-use er_engine::TabKey;
+use er_service::front_end::TabKey;
 
 use super::loop_tests::{Gate, GatedGit};
 use super::parity::assert_frame;

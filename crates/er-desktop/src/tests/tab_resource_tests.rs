@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use er_engine::TabKey;
 use er_protocol::{
     Ack, BrowserLayout, Command, ErErrorKind, PrOpenHint, Resource, ResourceChanged, ResourceKey,
     TabKind,
 };
+use er_service::front_end::TabKey;
 use er_service::wire_tab_key;
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};

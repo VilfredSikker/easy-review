@@ -12,6 +12,7 @@ pub mod panel_run;
 pub mod pr_open_cache;
 pub mod prepared_inputs;
 pub mod professor;
+pub mod projects_pins;
 pub mod promotions;
 pub mod release_update;
 pub mod review;

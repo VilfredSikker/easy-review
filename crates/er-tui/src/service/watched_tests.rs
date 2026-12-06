@@ -305,7 +305,7 @@ fn emptied_watched_paths_clear_the_list() {
 /// The scans that land before a diff read sent after them. The worker
 /// answers in order, so once the diff lands every earlier scan has landed
 /// or been dropped.
-fn scans_before_a_diff(reader: &Reader, key: er_engine::TabKey, root: &str) -> usize {
+fn scans_before_a_diff(reader: &Reader, key: er_service::front_end::TabKey, root: &str) -> usize {
     let file = listed("a.env", SystemTime::now());
     reader.read(key, root, &file, Some(root));
     let deadline = Instant::now() + WAIT;
@@ -320,14 +320,14 @@ fn scans_before_a_diff(reader: &Reader, key: er_engine::TabKey, root: &str) -> u
     panic!("the diff read never landed");
 }
 
-fn held_scan(root: &str) -> (Arc<Gate>, Reader, er_engine::TabKey, Instant) {
+fn held_scan(root: &str) -> (Arc<Gate>, Reader, er_service::front_end::TabKey, Instant) {
     let gate = Arc::new(Gate::default());
     let mut reader = Reader::spawn(Arc::new(GatedGit(Arc::clone(&gate))));
     let config = WatchedConfig {
         paths: vec!["*.env".into()],
         ..WatchedConfig::default()
     };
-    let key = er_engine::TabKey::next();
+    let key = er_service::front_end::TabKey::next();
     let start = Instant::now();
     gate.set(true);
     assert!(reader.scan_due(key, 1, start));

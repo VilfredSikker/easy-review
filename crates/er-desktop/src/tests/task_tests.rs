@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use er_engine::task_target::BackgroundTaskTarget;
-use er_engine::TabKey;
 use er_protocol::{Command, Resource, ResourceKey, TaskJob};
+use er_service::front_end::TabKey;
 use er_service::test_support::{open_gate, Agent};
 use er_service::WorkspaceDeps;
 

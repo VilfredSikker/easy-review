@@ -28,6 +28,7 @@ mod content;
 mod diff_resource;
 mod effect;
 mod finding_writes;
+mod first_launch;
 mod flow_view;
 mod flows;
 mod freshness;
@@ -58,6 +59,7 @@ mod settings_wire;
 mod sidecar_reload;
 pub mod store_registry;
 pub mod tab_commands;
+mod tab_key;
 mod tab_pr;
 pub mod tasks;
 #[cfg(any(test, feature = "test-support"))]
