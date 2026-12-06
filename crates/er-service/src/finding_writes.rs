@@ -1,6 +1,5 @@
 use er_core::accepted_findings::AcceptedFindings;
 use er_core::dispositions::{self, Answer, DispositionKind, FindingDispositions, Stamp};
-use er_engine::ai;
 
 use crate::handle::WorkspaceError;
 use crate::protocol::{ReviewArtifact, TabContext};
@@ -15,12 +14,12 @@ fn not_found(finding_id: &str) -> WorkspaceError {
 
 struct Located {
     file: String,
-    finding: ai::Finding,
+    finding: er_core::review::Finding,
     group: Vec<String>,
 }
 
 fn locate(ctx: &TabContext, finding_id: &str) -> Option<Located> {
-    let state = ai::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    let state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     let review = state.review?;
     let (file, findings) = review.files.into_iter().find_map(|(file, review)| {
         review
@@ -29,7 +28,7 @@ fn locate(ctx: &TabContext, finding_id: &str) -> Option<Located> {
             .any(|finding| finding.id == finding_id)
             .then_some((file, review.findings))
     })?;
-    let key_of = |finding: &ai::Finding| {
+    let key_of = |finding: &er_core::review::Finding| {
         er_core::identity::finding_key(&file, finding.line_start, &finding.title)
     };
     let finding = findings
@@ -73,7 +72,7 @@ pub(crate) fn dismiss_finding(
     let group = group_of(located.as_ref(), finding_id);
     let mut removed = false;
     for id in &group {
-        removed |= ai::remove_finding_from_sidecars(&ctx.er_dir, id)
+        removed |= er_store::kinds::finding_cleanup::remove_finding_from_sidecars(&ctx.er_dir, id)
             .map_err(|error| failed("Failed to remove finding", error))?;
     }
     removed |= edit_accepted(ctx, |accepted| accepted.remove_ids(&group))
@@ -91,14 +90,18 @@ pub(crate) fn dismiss_finding(
             },
         )
     });
-    let mut promotions = ai::load_finding_promotions(&ctx.er_dir);
+    let mut promotions = er_store::kinds::promotions::load_finding_promotions(&ctx.er_dir);
     let mut promoted = false;
     for id in &group {
-        let _ = ai::delete_threads_linked_to_finding(&ctx.er_dir, &ctx.comments_dir, id);
+        let _ = er_store::kinds::finding_cleanup::delete_threads_linked_to_finding(
+            &ctx.er_dir,
+            &ctx.comments_dir,
+            id,
+        );
         promoted |= promotions.remove(id).is_some();
     }
     if promoted {
-        ai::save_finding_promotions(&ctx.er_dir, &promotions)
+        er_store::kinds::promotions::save_finding_promotions(&ctx.er_dir, &promotions)
             .map_err(|error| failed("Failed to update finding promotions", error))?;
     }
     recorded
@@ -123,7 +126,7 @@ fn resolve(
     let group = group_of(located.as_ref(), finding_id);
     let mut found = false;
     for id in &group {
-        found |= ai::set_finding_resolved(&ctx.er_dir, id, resolved)
+        found |= er_store::kinds::finding_cleanup::set_finding_resolved(&ctx.er_dir, id, resolved)
             .map_err(|error| failed("Failed to update finding", error))?;
     }
     let resolved_at = er_core::clock::now_rfc3339();
@@ -235,9 +238,13 @@ pub(crate) fn remove_finding_thread(
     ctx: &TabContext,
     finding_id: &str,
 ) -> Result<(), WorkspaceError> {
-    ai::delete_threads_linked_to_finding(&ctx.er_dir, &ctx.comments_dir, finding_id)
-        .map(drop)
-        .map_err(|error| failed("Failed to remove finding thread", error))
+    er_store::kinds::finding_cleanup::delete_threads_linked_to_finding(
+        &ctx.er_dir,
+        &ctx.comments_dir,
+        finding_id,
+    )
+    .map(drop)
+    .map_err(|error| failed("Failed to remove finding thread", error))
 }
 
 pub(crate) fn update_finding_response(
@@ -246,8 +253,13 @@ pub(crate) fn update_finding_response(
     response_id: &str,
     body: &str,
 ) -> Result<(), WorkspaceError> {
-    ai::update_finding_response(&ctx.er_dir, finding_id, response_id, body)
-        .map_err(|error| failed("Failed to update the response", error))
+    er_store::kinds::finding_responses::update_finding_response(
+        &ctx.er_dir,
+        finding_id,
+        response_id,
+        body,
+    )
+    .map_err(|error| failed("Failed to update the response", error))
 }
 
 pub(crate) fn append_finding_response(
@@ -255,7 +267,7 @@ pub(crate) fn append_finding_response(
     finding_id: &str,
     body: &str,
 ) -> Result<(), WorkspaceError> {
-    ai::append_finding_response(&ctx.er_dir, finding_id, body)
+    er_store::kinds::finding_responses::append_finding_response(&ctx.er_dir, finding_id, body)
         .map(drop)
         .map_err(|error| failed("Failed to save finding validation", error))
 }
@@ -265,8 +277,12 @@ pub(crate) fn delete_finding_response(
     finding_id: &str,
     response_id: &str,
 ) -> Result<(), WorkspaceError> {
-    ai::delete_finding_response(&ctx.er_dir, finding_id, response_id)
-        .map_err(|error| failed("Failed to delete the response", error))
+    er_store::kinds::finding_responses::delete_finding_response(
+        &ctx.er_dir,
+        finding_id,
+        response_id,
+    )
+    .map_err(|error| failed("Failed to delete the response", error))
 }
 
 /// Flips one checklist item's flag from the stored value, so the store's
@@ -274,10 +290,10 @@ pub(crate) fn delete_finding_response(
 /// longer holds writes nothing: the generator rewrote it since the page
 /// read it.
 pub(crate) fn toggle_checklist_item(ctx: &TabContext, item_id: &str) -> Result<(), WorkspaceError> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope =
         er_store::Scope::dir(&ctx.er_dir).map_err(|error| failed("open the bucket", error))?;
-    match ai::checklist_store::toggle_checked(&store, &scope, item_id) {
+    match er_store::kinds::checklist_store::toggle_checked(&store, &scope, item_id) {
         Ok(_) | Err(er_store::UpdateError::Apply(_)) => Ok(()),
         Err(er_store::UpdateError::Store(error)) => {
             Err(failed("Failed to toggle checklist item", error))
@@ -294,8 +310,10 @@ pub(crate) fn delete_review_artifact(
 ) -> Result<(), WorkspaceError> {
     let _admitted = admitted(ctx)?;
     let deleted = match artifact {
-        ReviewArtifact::Triage => ai::review_cleanup::cleanup_triage(&ctx.er_dir),
-        ReviewArtifact::Review => ai::review_cleanup::cleanup_review_artifacts(&ctx.er_dir),
+        ReviewArtifact::Triage => er_store::kinds::review_cleanup::cleanup_triage(&ctx.er_dir),
+        ReviewArtifact::Review => {
+            er_store::kinds::review_cleanup::cleanup_review_artifacts(&ctx.er_dir)
+        }
     };
     deleted.map_err(|error| failed("Failed to delete the review", error))
 }
@@ -311,20 +329,21 @@ pub(crate) fn clear_drafts(
 }
 
 fn admitted(ctx: &TabContext) -> Result<er_store::LeaseGuard, WorkspaceError> {
-    er_engine::arena::hold_bucket_admission(&ctx.er_dir)
+    crate::review_flow::arena::hold_bucket_admission(&ctx.er_dir)
         .map_err(|error| WorkspaceError::Failed(format!("{error:#}")))
 }
 
 pub(crate) fn delete_diagram(ctx: &TabContext, id: &str) -> Result<(), WorkspaceError> {
-    if !ai::is_safe_diagram_id(id) {
+    if !er_core::diagram::is_safe_diagram_id(id) {
         return Err(WorkspaceError::Failed(format!("Invalid diagram id: {id}")));
     }
     let delete_failed = |error| failed("Failed to delete diagram", error);
     let scope = er_store::Scope::dir(&ctx.er_dir).map_err(delete_failed)?;
     let slot =
         er_store::DiagramId::new(id).map_err(|error| failed("Failed to delete diagram", error))?;
-    let key = er_store::ArtifactKey::<ai::ErDiagram>::new(scope, slot).map_err(delete_failed)?;
-    let store = er_engine::store_registry::store();
+    let key = er_store::ArtifactKey::<er_core::diagram::ErDiagram>::new(scope, slot)
+        .map_err(delete_failed)?;
+    let store = er_store::layout::store();
     // An absent diagram has nothing to delete, and the lock would create the
     // bucket it is taken in.
     if store.exists(&key) {
@@ -367,7 +386,7 @@ mod tests {
     }
 
     fn seed_review(ctx: &TabContext, findings: serde_json::Value) {
-        er_engine::test_support::write_sidecar_json::<ai::ErReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
                 "version": 1, "diff_hash": "hash",
@@ -378,7 +397,7 @@ mod tests {
 
     fn grade(ctx: &TabContext, line: usize, title: &str) {
         let key = er_core::identity::finding_key("src/a.rs", Some(line), title);
-        er_engine::test_support::write_sidecar_json::<ai::ArbiterReview>(
+        er_engine::test_support::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
                 "version": 1, "diff_hash": "hash",
@@ -388,7 +407,7 @@ mod tests {
     }
 
     fn review_ids(ctx: &TabContext) -> Vec<String> {
-        er_store::layout::read_found::<ai::ErReview>(&ctx.er_dir, ())
+        er_store::layout::read_found::<er_core::review::ErReview>(&ctx.er_dir, ())
             .map(|review| {
                 review
                     .files
@@ -514,7 +533,7 @@ mod tests {
             assert_eq!(record.lens, "security");
             assert_eq!(record.category, "correctness");
             assert_eq!(record.title, "Missing check");
-            assert_eq!(record.severity, ai::RiskLevel::High);
+            assert_eq!(record.severity, er_core::review::RiskLevel::High);
             assert_eq!(record.diff_hash, "hash");
             assert_eq!(
                 record.key,
@@ -588,7 +607,7 @@ mod tests {
     }
 
     fn review_resolved(ctx: &TabContext) -> Vec<(String, bool)> {
-        er_store::layout::read_found::<ai::ErReview>(&ctx.er_dir, ())
+        er_store::layout::read_found::<er_core::review::ErReview>(&ctx.er_dir, ())
             .map(|review| {
                 review
                     .files

@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use er_engine::task_target::BackgroundTaskTarget;
-use er_engine::TabKey;
 use er_protocol::{Command, Resource, ResourceKey, TaskJob};
+use er_service::front_end::TabKey;
 use er_service::test_support::{open_gate, Agent};
 use er_service::WorkspaceDeps;
 
@@ -103,7 +103,7 @@ fn launch(state: &DesktopState, dir: &Path, kind: &str, branch: &str) -> er_serv
         host_write_diagram: None,
         scoped_stamp: None,
         config,
-        selection: er_engine::config::AiSelection {
+        selection: er_service::front_end::config::AiSelection {
             provider_id,
             model_id,
             effort,
@@ -237,7 +237,8 @@ fn a_finished_importance_run_refilters_the_loaded_tabs_on_its_repo() {
             }
         };
         assert_eq!(tier().as_deref(), Some("ai"));
-        let committed = er_engine::config::RiskRuleProposal {
+        use er_service::front_end::config::CommitRiskRuleProposal as _;
+        let committed = er_service::front_end::config::RiskRuleProposal {
             repo: "widgets".into(),
             rules: [("src/f2.rs".to_string(), "low".into())].into(),
             ..Default::default()
@@ -729,7 +730,7 @@ fn the_tick_is_off_the_app() {
 
 fn note(
     state: &DesktopState,
-    (key, tab): &(TabKey, er_engine::tabs_record::TabDescriptor),
+    (key, tab): &(TabKey, er_service::front_end::tabs_record::TabDescriptor),
 ) -> String {
     let content = state
         .service
@@ -912,7 +913,7 @@ impl Launches {
         self.count.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn launch(&self) -> anyhow::Result<er_engine::agent_prompt::AgentPromptRun> {
+    fn launch(&self) -> anyhow::Result<er_service::front_end::agent_prompt::AgentPromptRun> {
         self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(2));
         let (tx, result) = std::sync::mpsc::channel();
@@ -920,7 +921,7 @@ impl Launches {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(tx);
-        Ok(er_engine::agent_prompt::AgentPromptRun {
+        Ok(er_service::front_end::agent_prompt::AgentPromptRun {
             run: er_engine::jobs::AgentRunHandle::new(),
             result,
         })

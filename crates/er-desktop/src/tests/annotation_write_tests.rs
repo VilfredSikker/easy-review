@@ -1,11 +1,11 @@
 use std::path::Path;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
 use er_protocol::{
     Annotations, Command, ErErrorKind, LineTarget, PaintedView, Resource, ResourceKey,
 };
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::AppCommand;
 
 use super::diff_command_tests::{send, with_tab};

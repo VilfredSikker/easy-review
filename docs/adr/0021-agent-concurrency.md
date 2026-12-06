@@ -17,6 +17,7 @@ The pool is private to `er-agent` (P33b). `JobRunner` takes the slot for each at
 
 ## Choices that would surprise a reader
 
+- **The MCP review kit and upload path take no slot.** `crates/er-service/src/agent_jobs/sidecar_upload.rs` spawns no agent CLI: the client agent writes the artifacts and the path only validates and stores them, so it never competes for `agent_slots`.
 - `provider::spawn` and `provider::run` take no slot; the caller decides whether a run is charged to the pool. `JobRunner` is the slot-holding caller, and model discovery deliberately is not.
 - The pool has two caps, background reviews and arena rounds, plus a shared ceiling. One shared pool let a long review and a short arena round starve each other; separate caps let both progress while the ceiling still bounds the total. All three counters sit under one `Mutex` + `Condvar`, so an acquisition that needs two conditions takes both in one step with no lock ordering to deadlock on, and it works from plain OS threads without an async runtime. Waiters re-check their cancel flag every 200ms so a cancelled run stops waiting promptly.
 - Each `JobRunner` retry attempt runs on a fresh run handle bridged to the caller's cancel flag, so an earlier attempt's watchdog cannot fire into the next and each attempt has its own deadline. The verdict checks timeout before cancel, because a deadline kill also sets the cancel flag and would otherwise be reported as a user stop.

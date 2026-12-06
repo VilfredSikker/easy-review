@@ -127,7 +127,7 @@ fn each_inbox_command_moves_and_saves_the_inbox() {
             Arc::default(),
             Default::default(),
         );
-        owner.read_inbox_prefs_from(|| Some(er_engine::config::InboxConfig::default()));
+        owner.read_inbox_prefs_from(|| Some(er_core::config::InboxConfig::default()));
         let seeded = owner.seed_inbox(|inbox| {
             inbox.items = vec![item("a", None), item("b", None), item("c", Some(1))];
         });

@@ -3,8 +3,8 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
-use er_engine::config::ErConfig;
-use er_engine::ports::Ports;
+use er_core::config::ErConfig;
+use er_github::ports::Ports;
 use er_protocol::ErError;
 
 use crate::content::TabContent;

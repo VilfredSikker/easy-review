@@ -3,8 +3,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
 use er_protocol::{Resource, ResourceKey};
+use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::{AppCommand, Command};
 
 use super::diff_resource_tests::{fake_git, listed, state_over, with_storage};
@@ -15,7 +15,7 @@ use crate::resources::content_routes;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
-fn context(state: &DesktopState, key: er_engine::TabKey) -> String {
+fn context(state: &DesktopState, key: er_service::front_end::TabKey) -> String {
     let tab = er_service::wire_tab_key(key);
     match resources::fetch(state, ResourceKey::Diff { tab }).map(|f| f.value) {
         Ok(Resource::Diff(diff)) => diff.preview_context_key,
@@ -202,7 +202,7 @@ fn image(state: &DesktopState, context: String) -> Result<Sides, String> {
     })
 }
 
-fn image_tab(state: &DesktopState, root: &Path) -> (er_engine::TabKey, TabDescriptor) {
+fn image_tab(state: &DesktopState, root: &Path) -> (er_service::front_end::TabKey, TabDescriptor) {
     std::fs::create_dir_all(root).unwrap_or_else(|e| panic!("repo dir: {e}"));
     git(root, &["init", "-q", "-b", "main"]);
     std::fs::write(root.join("logo.png"), PNG_ONE).unwrap_or_else(|e| panic!("{e}"));

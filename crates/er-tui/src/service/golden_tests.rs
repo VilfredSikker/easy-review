@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use er_engine::config::ErConfig;
 use er_engine::tab_identity::DiffMode;
+use er_service::front_end::config::ErConfig;
 use er_service::{DiffSection, TabContent};
 use ratatui::buffer::Buffer;
 use ratatui::{backend::TestBackend, Terminal};
@@ -566,7 +566,12 @@ const CHROME: &[Fixture] = &[
         hub.selected = hub
             .items
             .iter()
-            .position(|item| matches!(item, er_engine::config::ConfigItem::StringEdit { .. }))
+            .position(|item| {
+                matches!(
+                    item,
+                    er_service::front_end::config::ConfigItem::StringEdit { .. }
+                )
+            })
             .unwrap_or(0);
         super::config_hub::act(&mut hub, OverlayAction::ActivateSetting, &view);
         let typed = hub
@@ -604,7 +609,7 @@ const CHROME: &[Fixture] = &[
         scene.overlay(Overlay::FlowProgress(Box::new(progress)));
     }),
     fixture_of("overlay_flow_results", 100, 24, |scene| {
-        use er_engine::review_flow_driver::{ReviewFlowResultFinding, ReviewFlowResults};
+        use er_service::review_flow::driver::{ReviewFlowResultFinding, ReviewFlowResults};
         let finding = |id: &str, title: &str, accepted| ReviewFlowResultFinding {
             id: id.into(),
             file: "src/auth.rs".into(),
@@ -613,7 +618,7 @@ const CHROME: &[Fixture] = &[
             body: "The audience is read before the token is validated.".into(),
             confidence: 0.82,
             raised_by: vec!["security".into()],
-            verdict: er_engine::arena::Verdict::Kept,
+            verdict: er_service::review_flow::arena::Verdict::Kept,
             accepted,
             selectable: !accepted,
         };

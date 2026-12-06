@@ -202,7 +202,7 @@ fn clear_while_busy(shell: &mut Shell, code: char, said: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut refusal = None;
     while refusal.as_deref() != Some(HELD) && Instant::now() < deadline {
-        refusal = er_engine::arena::check_bucket_admission(&dir)
+        refusal = er_service::review_flow::arena::check_bucket_admission(&dir)
             .err()
             .map(|error| error.to_string());
         std::thread::sleep(Duration::from_millis(50));

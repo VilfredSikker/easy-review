@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
 use er_protocol::{Command, ErError};
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, WorkspaceDeps};
 
 use super::arena_resource_tests::{bucket, local_ports, open, wait_until, HoldingSink};
@@ -80,13 +80,16 @@ fn write_interrupted_deep(bucket: &str) {
         .unwrap_or_else(|e| panic!("prepared diff hash: {e}"));
 }
 
-fn descriptor_bucket(state: &DesktopState, tab: &er_engine::tabs_record::TabDescriptor) -> String {
+fn descriptor_bucket(
+    state: &DesktopState,
+    tab: &er_service::front_end::tabs_record::TabDescriptor,
+) -> String {
     er_service::descriptor_bucket(&*state.ports.git, tab).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn recovered(
     state: &DesktopState,
-    tab: &er_engine::tabs_record::TabDescriptor,
+    tab: &er_service::front_end::tabs_record::TabDescriptor,
     bucket: &str,
 ) -> bool {
     state
@@ -184,7 +187,7 @@ fn acceptance_fetches_the_diff_of_the_tab_that_shows_the_run_target() {
             .tab_content(shown.0, &shown.1)
             .unwrap_or_else(|| panic!("no content"));
         assert!(
-            er_engine::review_flow_driver::shows_target(
+            er_service::review_flow::driver::shows_target(
                 &content.tab.identity(),
                 &content.context.er_dir,
                 &target
@@ -231,8 +234,9 @@ fn a_review_flow_on_a_remote_pr_tab_keys_through_tabs() {
             tab: remote.clone(),
         });
         assert!(added.is_ok(), "{added:?}");
-        let resolved = er_engine::tab_identity::resolve_descriptor(&*ports.git, &remote)
-            .unwrap_or_else(|e| panic!("{e}"));
+        let resolved =
+            er_service::front_end::tab_identity::resolve_descriptor(&*ports.git, &remote)
+                .unwrap_or_else(|e| panic!("{e}"));
         assert_ne!(
             actor_key(&remote),
             resolved.repo_root,

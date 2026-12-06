@@ -369,7 +369,7 @@ fn an_inbox_write_moves_the_inbox() {
         assert_eq!(owner.inbox(), (0, er_protocol::Inbox::default()));
         assert_eq!(version(&owner, &ResourceKey::Inbox), 0);
 
-        owner.read_inbox_prefs_from(|| Some(er_engine::config::InboxConfig::default()));
+        owner.read_inbox_prefs_from(|| Some(er_core::config::InboxConfig::default()));
         owner.publish();
         let (before, inbox) = owner.inbox();
         assert!(before > 0);

@@ -189,7 +189,7 @@ fn a_risk_read_is_a_load_then_a_fetch_without_the_app() {
         let ruled = send(
             &state,
             Command::ApplyConfigPatch {
-                key: er_engine::config::RISK_RULE_PATCH_KEY.into(),
+                key: er_service::front_end::config::RISK_RULE_PATCH_KEY.into(),
                 value: ConfigFieldValue::String(rule.into()),
             },
         );

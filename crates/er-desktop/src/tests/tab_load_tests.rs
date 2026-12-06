@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::AppCommand;
 
 use super::diff_resource_tests::{fake_ports, listed, state_over, with_storage};

@@ -10,20 +10,29 @@ fn no_default_feature_turns_on_a_front_end_effect() -> anyhow::Result<()> {
     let features = features.ok_or_else(|| anyhow::anyhow!("no [features]"))?;
     let turns_on = features.get("watch").and_then(Value::as_array);
     let turns_on = turns_on.map(Vec::as_slice).unwrap_or_default();
-    assert_eq!(turns_on, [Value::from("er-engine/watch")], "watch");
+    assert_eq!(
+        turns_on,
+        [
+            Value::from("dep:notify"),
+            Value::from("dep:notify-debouncer-mini")
+        ],
+        "watch"
+    );
     assert!(features.get("highlight").is_none(), "{features:?}");
     let defaults = features.get("default").and_then(Value::as_array);
     for feature in defaults.map(Vec::as_slice).unwrap_or_default() {
         let feature = feature.as_str().unwrap_or_default();
         assert!(
-            !["watch", "er-engine/watch"].contains(&feature),
+            !["watch", "dep:notify", "dep:notify-debouncer-mini"].contains(&feature),
             "default names {feature}"
         );
     }
     let engine = manifest
         .get("dependencies")
         .and_then(|deps| deps.get("er-engine"));
-    let off = engine.and_then(|engine| engine.get("default-features"));
-    assert_eq!(off.and_then(Value::as_bool), Some(false), "{engine:?}");
+    assert!(
+        engine.is_none(),
+        "er-service depends on er-engine: {engine:?}"
+    );
     Ok(())
 }

@@ -8,16 +8,16 @@
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+use crate::review_flow::arena::{ArenaBatchStartParams, ArenaDiffPreview, ArenaStartParams};
+use crate::review_flow::driver::ReviewFlowInputs;
+use crate::tab_key::TabKey;
 use er_agent::job::{JobError, JobProgress};
 use er_agent::jobs::{JobId, JobResult, JobSubmission};
 use er_core::arena::model::{ArenaScope, ReviewerRef, Verdict};
-use er_engine::arena::{ArenaBatchStartParams, ArenaDiffPreview, ArenaStartParams};
-use er_engine::config::ErConfig;
-use er_engine::review_flow_driver::ReviewFlowInputs;
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::task_target::BackgroundTaskTarget;
-use er_engine::TabKey;
+use er_core::config::ErConfig;
+use er_core::tab_identity::DiffMode;
+use er_core::tabs_record::TabDescriptor;
+use er_core::task_target::BackgroundTaskTarget;
 
 use crate::freshness::RemoteTips;
 use crate::workspace::WorkspaceTarget;
@@ -192,7 +192,7 @@ pub enum Command {
         context: TabContext,
         target: AnnotationTarget,
         body: String,
-        kind: er_engine::ai::CommentType,
+        kind: er_core::comments::CommentType,
         reply_to: String,
         ai_action: Option<String>,
     },
@@ -690,7 +690,7 @@ impl TabContext {
     /// directory it was opened from, not its repo, so it keys on the remote.
     pub fn workspace_key(&self) -> String {
         let root = (!self.is_remote).then_some(self.repo_root.as_str());
-        er_engine::tab_identity::workspace_key(root, self.remote_repo.as_deref().unwrap_or(""))
+        er_core::tab_identity::workspace_key(root, self.remote_repo.as_deref().unwrap_or(""))
     }
 }
 

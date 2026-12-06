@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
 use er_engine::ports::Ports;
-use er_engine::tabs_record::TabKind;
 use er_git::{FakeGit, Worktree};
 use er_github::FakeGitHub;
+use er_service::front_end::tabs_record::TabKind;
 
 use super::github_tests::{calls, notice, on_pr_7, overview, pr_tab, settle_replies, working};
 use super::pr_stack_tests::{select_row, stack_json};

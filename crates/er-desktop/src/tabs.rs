@@ -3,9 +3,9 @@
 //! desktop keeps each tab's browser URL and layout in its view state, and a
 //! saved descriptor hands them back on restore.
 
-#[cfg(test)]
-pub use er_engine::tabs_record::{load_tabs, save_tabs, TabsFile};
 pub use er_service::front_end::tabs_record::TabDescriptor;
+#[cfg(test)]
+pub use er_store::kinds::tabs_record::{load_tabs, save_tabs, TabsFile};
 
 use crate::view_state::{BrowserLayout, DesktopViewState};
 
@@ -56,7 +56,7 @@ mod tests {
             "browser_layout": "split"
         }))
         .expect("descriptor");
-        let key = er_engine::TabKey::next();
+        let key = er_service::front_end::TabKey::next();
         let mut view = DesktopViewState::default();
         apply_descriptor_browser(&mut view, key, &saved);
         let browser = view.browser(key);
@@ -80,7 +80,7 @@ mod tests {
 
             let file = load_tabs().expect("the old file still loads");
             assert_eq!(file.tabs[0].pr_number, Some(42));
-            let key = er_engine::TabKey::next();
+            let key = er_service::front_end::TabKey::next();
             let mut view = DesktopViewState::default();
             apply_descriptor_browser(&mut view, key, &file.tabs[0]);
             let browser = view.browser(key);

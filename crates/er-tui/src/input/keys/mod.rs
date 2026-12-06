@@ -615,7 +615,7 @@ mod tests {
         let scene = crate::service::golden_tests::section_scene();
         let mut screen = crate::service::golden_tests::screen_of(&scene);
         let flow = er_engine::ai::review_flow::ReviewFlow::new("hash");
-        let results = er_engine::review_flow_driver::ReviewFlowResults {
+        let results = er_service::review_flow::driver::ReviewFlowResults {
             er_dir: String::new(),
             run_id: String::new(),
             diff_hash: String::new(),

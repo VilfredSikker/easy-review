@@ -1,5 +1,5 @@
-use er_engine::ai::prompts;
-use er_engine::tab_identity::DiffMode;
+use er_agent::prompts;
+use er_core::tab_identity::DiffMode;
 use er_protocol::ErError;
 
 use crate::content::TabContent;
@@ -89,8 +89,8 @@ pub fn command(run: &RunTab<'_>, name: &str, shell_cmd: &str) -> Result<(), ErEr
     let target = target(content, er_dir.clone(), content.context.scope.clone());
     let config = (run.hooks.config)();
     tasks::hold_agent(run.host, run.hooks, target, name, |log_tx| {
-        er_engine::shell_command::launch_shell_command(
-            er_engine::shell_command::ShellCommandRequest {
+        crate::agent_jobs::shell_command::launch_shell_command(
+            crate::agent_jobs::shell_command::ShellCommandRequest {
                 name,
                 shell_cmd,
                 repo_root: tab.repo_root.clone(),

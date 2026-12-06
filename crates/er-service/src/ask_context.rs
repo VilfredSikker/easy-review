@@ -1,9 +1,9 @@
 //! The diff an ask puts in its prompt, read from a tab's published content,
 //! so an ask never waits on the tab's actor.
 
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::cached_diff_matches_scope;
-use er_engine::tab_identity::DiffMode;
+use crate::review_flow::driver::cached_diff_matches_scope;
+use er_core::tab_identity::DiffMode;
+use er_github::ports::Ports;
 
 use crate::content::TabContent;
 
@@ -33,7 +33,7 @@ pub fn ask_raw_diff(ports: &Ports, content: &TabContent) -> Option<String> {
     if shows_a_diff && !meta.branch_diff_hash.is_empty() && cached_diff_matches_scope(&id, scope) {
         return Some(meta.raw.clone());
     }
-    er_engine::diff_load::fetch_raw(
+    er_github::diff_load::fetch_raw(
         &*ports.git,
         &*ports.github,
         &id,

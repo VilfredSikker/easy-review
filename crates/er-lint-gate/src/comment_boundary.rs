@@ -182,7 +182,7 @@ pub fn evaluate(
         }
         for finding in findings {
             let message = format!(
-                "{} built outside the promotion boundary: build it through `ai::promote`",
+                "{} built outside the promotion boundary: build it through `er_core::promote`",
                 finding.message
             );
             out.push(error(file, finding.line, code, &message));
@@ -219,7 +219,7 @@ fn error(file: &str, line: usize, code: &str, message: &str) -> Diagnostic {
 mod tests {
     use super::*;
 
-    const LISTED: &str = "crates/er-engine/src/github_post_session.rs";
+    const LISTED: &str = "crates/er-service/src/github_posts/session.rs";
 
     fn by_file(file: &str, source: &str) -> BTreeMap<String, Vec<Finding>> {
         let mut map = BTreeMap::new();
@@ -236,7 +236,7 @@ mod tests {
             "fn f() { let _ = NewGitHubComment::Line { body: String::new() }; }",
             "fn f() { let _ = NewGitHubComment::Reply { body: String::new() }; }",
             "fn f() { let _ = NewGitHubComment::General { body: String::new() }; }",
-            "fn f() { let _ = er_engine::github_post_session::NewGitHubComment::Line { body: String::new() }; }",
+            "fn f() { let _ = er_service::github_posts::session::NewGitHubComment::Line { body: String::new() }; }",
         ] {
             assert_eq!(findings(source).len(), 1, "{source}");
         }
