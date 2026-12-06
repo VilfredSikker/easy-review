@@ -1,16 +1,3 @@
-//! One background stage job, from provider choice to committed artifacts.
-//!
-//! Triage, finder and lens jobs launch through here whichever host runs them,
-//! so the launch rules exist once: provider args and effort, the read-only and
-//! storage-access policy, the importance guards, staging, and the validate and
-//! commit after the run. The host keeps what surrounds a job (its queue, log
-//! lines and progress) and names the [`JobSink`] the job runs through.
-//!
-//! A launch has two halves. [`StageJob::prepare`] resolves and checks the argv
-//! on the launching thread, so a refused launch fails before the host accepts
-//! the task. [`StageJob::run`] stages the inputs, submits the job and commits
-//! its output, on a thread that may block.
-
 use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 
@@ -23,17 +10,15 @@ use er_github::GitHub;
 use er_store::kinds::risk_rules::CommitRiskRuleProposal;
 use er_store::ArtifactStore;
 
-use crate::ai::ScopedRunStamp;
-use crate::config::{AiSelection, CliFamily, ErConfig, ProviderFamily};
-use crate::job_staging::JobStaging;
-use crate::jobs::{JobLimits, JobSink, JobSubmission};
-use crate::task_target::BackgroundTaskTarget;
+use super::job_staging::JobStaging;
+use er_agent::argv::{CliFamily, ProviderFamily};
+use er_agent::jobs::{JobLimits, JobSink, JobSubmission};
+use er_core::config::{AiSelection, ErConfig};
+use er_core::scoped::ScopedRunStamp;
+use er_core::task_target::BackgroundTaskTarget;
 
-/// The opt-in full agent transcript. Not a registered kind, so it is written
-/// directly rather than through the store.
 pub(crate) const DEBUG_LOG_FILE: &str = "debug-agent.log";
 
-/// Host-owned diagram write target — agent emits JSON; Easy Review persists it.
 #[derive(Debug, Clone)]
 pub struct HostWriteDiagram {
     pub output_path: std::path::PathBuf,
@@ -47,9 +32,9 @@ pub fn staging_for(
     prompt: String,
     er_dir: &str,
 ) -> Result<(Option<Arc<JobStaging>>, String)> {
-    let staging = match crate::job_commit::job_contract(kind) {
-        crate::agent_runtime::ArtifactContract::None => None,
-        _ => Some(Arc::new(crate::job_staging::create()?)),
+    let staging = match super::job_commit::job_contract(kind) {
+        er_agent::agent_runtime::ArtifactContract::None => None,
+        _ => Some(Arc::new(super::job_staging::create()?)),
     };
     let prompt = match &staging {
         Some(staging) => staging.repoint_prompt(&prompt, er_dir),
@@ -62,15 +47,12 @@ pub struct StageJobRequest<'a> {
     pub kind: &'a str,
     pub command_name: &'a str,
     pub target: &'a BackgroundTaskTarget,
-    /// The checkout a flow captured, separate from the target's identity.
     pub execution_root: Option<String>,
-    /// Already re-pointed at `staging` by [`staging_for`].
     pub prompt: String,
     pub prepared_diff: bool,
     pub host_write_diagram: Option<HostWriteDiagram>,
     pub scoped_stamp: Option<ScopedRunStamp>,
     pub staging: Option<Arc<JobStaging>>,
-    /// Provider settings: a flow task's frozen copy, otherwise the live one.
     pub config: &'a ErConfig,
     pub selection: &'a AiSelection,
 }
@@ -103,11 +85,6 @@ pub struct StageJob {
 }
 
 impl StageJob {
-    /// Resolve the provider and check the launch policy.
-    ///
-    /// Also creates the bucket and captures the store, so it touches the disk:
-    /// call it on the thread whose storage root the job belongs to, never on
-    /// an actor thread.
     pub fn prepare(
         request: StageJobRequest<'_>,
         git: &Arc<dyn Git>,
@@ -126,9 +103,7 @@ impl StageJob {
             config,
             selection,
         } = request;
-        // Ranking is refused on remote-only tabs, so the key names the repo
-        // here as it does in the prompt.
-        let rules_key = crate::storage::rules_key(&**git, &target.repo_root, None);
+        let rules_key = er_git::slug::rules_key(&**git, &target.repo_root, None);
         let (
             agent_cmd,
             mut config_args,
@@ -154,11 +129,11 @@ impl StageJob {
             let family = provider.cli_family();
             if let Some(model_id) = &resolved_model_id {
                 if let Some(model) = provider.models.iter().find(|m| m.id == *model_id) {
-                    crate::config::extend_provider_model_args(family, &mut args, &model.args);
+                    er_agent::argv::extend_provider_model_args(family, &mut args, &model.args);
                 }
             }
-            let is_claude = crate::config::agent_command_is_claude(&provider.command);
-            let is_codex = crate::config::agent_command_is_codex(&provider.command);
+            let is_claude = er_agent::argv::agent_command_is_claude(&provider.command);
+            let is_codex = er_agent::argv::agent_command_is_codex(&provider.command);
             (
                 provider.command.clone(),
                 args,
@@ -171,15 +146,15 @@ impl StageJob {
             )
         } else {
             let cmd = config.agent.command.clone();
-            let is_claude = crate::config::agent_command_is_claude(&cmd);
-            let is_codex = crate::config::agent_command_is_codex(&cmd);
+            let is_claude = er_agent::argv::agent_command_is_claude(&cmd);
+            let is_codex = er_agent::argv::agent_command_is_codex(&cmd);
             let family = CliFamily::detect(&cmd);
             (
                 cmd.clone(),
                 config.agent.args.clone(),
                 is_claude,
                 is_codex,
-                crate::config::agent_command_uses_stream_json(&cmd),
+                er_agent::argv::agent_command_uses_stream_json(&cmd),
                 None,
                 (!config.agent.model.is_empty()).then(|| config.agent.model.clone()),
                 family,
@@ -187,7 +162,7 @@ impl StageJob {
         };
 
         let effort_override = if kind == "triage" { Some("low") } else { None };
-        let effort = crate::config::resolve_effort_for_model(
+        let effort = er_core::config::resolve_effort_for_model(
             &config.ai_hub,
             &config.agent,
             resolved_provider_id.as_deref(),
@@ -195,29 +170,20 @@ impl StageJob {
             selection.effort.as_deref(),
             effort_override,
         );
-        if kind == crate::ai::prompts::IMPORTANCE_TASK_KIND {
+        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
             validate_importance_user_config(family, &config_args)?;
         }
-        crate::config::inject_provider_effort(
+        er_agent::argv::inject_provider_effort(
             family,
             &mut config_args,
             resolved_model_id.as_deref(),
             effort.as_deref(),
         );
         if is_codex {
-            crate::config::inject_codex_ignore_user_config(&mut config_args);
+            er_agent::argv::inject_codex_ignore_user_config(&mut config_args);
         }
-        crate::config::inject_claude_startup_trim(family, &mut config_args);
-        // Diagrams and importance leave persistence to the host. Importance's
-        // Claude tool ceiling and OpenCode's permission env deny edits while
-        // retaining bucket access for reading diff-tmp. Codex and
-        // Cursor have no tool list, so for them the only write control is the
-        // sandbox, and `--add-dir` is documented as adding a *writable* directory
-        // — so a read-only run withholds it and narrows the sandbox instead.
+        er_agent::argv::inject_claude_startup_trim(family, &mut config_args);
         let readonly_run = background_run_is_read_only(kind, host_write_diagram.is_some());
-        // A staged job gets access to its staging directory; it no longer
-        // needs the review bucket. Jobs with no file output keep the bucket
-        // path they had.
         let storage_dir = staging
             .as_ref()
             .map_or_else(|| target.er_dir.clone(), |staging| staging.path());
@@ -225,24 +191,24 @@ impl StageJob {
             CliFamily::Codex | CliFamily::Cursor if readonly_run => None,
             _ => Some(storage_dir.as_str()),
         };
-        crate::config::inject_agent_storage_access(family, &mut config_args, storage_access);
+        er_agent::argv::inject_agent_storage_access(family, &mut config_args, storage_access);
         if readonly_run {
-            crate::config::apply_readonly_spawn(family, &mut config_args);
+            er_agent::argv::apply_readonly_spawn(family, &mut config_args);
         }
         let opencode_env = if readonly_run {
-            crate::config::apply_opencode_readonly_storage_spawn(
+            er_agent::argv::apply_opencode_readonly_storage_spawn(
                 family,
                 &mut config_args,
                 Some(storage_dir.as_str()),
             )
         } else {
-            crate::config::apply_opencode_spawn(
+            er_agent::argv::apply_opencode_spawn(
                 family,
                 &mut config_args,
                 Some(storage_dir.as_str()),
             )
         };
-        if kind == crate::ai::prompts::IMPORTANCE_TASK_KIND {
+        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
             if family == CliFamily::Claude {
                 config_args.splice(
                     0..0,
@@ -288,9 +254,7 @@ impl StageJob {
             readonly_run,
             timeout: config.ai_hub.effective_agent_timeout(),
             rules_key,
-            // Captured here, not on the worker: a test storage root is
-            // scoped to the launching thread.
-            store: crate::store_registry::store(),
+            store: er_store::layout::store(),
             git: Arc::clone(git),
             github: Arc::clone(github),
         })
@@ -300,9 +264,6 @@ impl StageJob {
         self.is_stream_json
     }
 
-    /// Stage the inputs, run the job through `sink`, then validate and commit
-    /// what it wrote. Blocks until the job and its commit finish; the staging
-    /// directory is gone by the time this returns.
     #[expect(
         clippy::literal_string_with_formatting_args,
         reason = "{prompt} is a template placeholder substituted via .replace()"
@@ -341,14 +302,9 @@ impl StageJob {
             github,
         } = self;
         let is_remote = remote_repo.is_some();
-        // For local-branch views (cache-dir er_dir) treat like remote — cwd is
-        // the cache dir so .er/* writes land where the loader reads them.
         let is_cache_er_dir = !er_dir.starts_with(&repo_root);
         let debug_path = std::path::Path::new(&er_dir).join(DEBUG_LOG_FILE);
 
-        // The argv still carries `{prompt}`; the runner substitutes the
-        // job prompt into it. The slot, the spawn and the stop verdicts
-        // are the runner's now.
         let mut agent_args: Vec<String> = config_args;
 
         if is_stream_json {
@@ -365,7 +321,7 @@ impl StageJob {
         }
 
         if is_claude_compatible {
-            let allowed = if kind == crate::ai::prompts::IMPORTANCE_TASK_KIND {
+            let allowed = if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
                 IMPORTANCE_READ_ONLY_TOOLS
             } else {
                 claude_allowed_tools(readonly_run, prepared_diff)
@@ -378,12 +334,10 @@ impl StageJob {
             agent_args.insert(0, "--disallowedTools".to_string());
         }
 
-        if kind == crate::ai::prompts::IMPORTANCE_TASK_KIND && family == CliFamily::Claude {
+        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND && family == CliFamily::Claude {
             validate_importance_launch(family, &agent_args, None, None)?;
         }
 
-        // Captured before `prompt` moves into the spec. The debug
-        // transcript shows the argv the provider actually saw.
         let debug_args = debug_agent_log_enabled().then(|| {
             let mut args: Vec<String> = agent_args
                 .iter()
@@ -395,10 +349,6 @@ impl StageJob {
             args
         });
 
-        // managed_local: er_dir is outside repo_root but git must run from repo_root.
-        // is_remote / is_cache_er_dir without managed_local: cwd = er_dir (cache-dir or remote).
-        // A remote PR whose repo *is* the local checkout runs there instead, so the
-        // agent can verify against real code rather than hunting the filesystem.
         let remote_checkout = if execution_root.is_none() && is_remote {
             remote_repo
                 .as_deref()
@@ -430,9 +380,9 @@ impl StageJob {
                     )
                     .collect(),
                 protocol: if is_stream_json {
-                    crate::agent_runtime::OutputProtocol::ClaudeStreamJson
+                    er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
                 } else {
-                    crate::agent_runtime::OutputProtocol::Plain
+                    er_agent::agent_runtime::OutputProtocol::Plain
                 },
                 timeout,
             },
@@ -442,16 +392,12 @@ impl StageJob {
             output: OutputContract::Stdout,
         };
 
-        // The prompt and `--add-dir` point at staging; the inputs the
-        // prompt reads are copied in just before the run. The baseline
-        // records which files were absent, so a successful run must
-        // have written them.
         let baseline = match staging.as_deref() {
             Some(staging) => {
                 staging
                     .stage_inputs(&er_dir)
                     .with_context(|| format!("{command_name}: failed to stage its inputs"))?;
-                crate::job_commit::capture_baseline(&kind, scoped_stamp.is_some(), &staging.path())?
+                super::job_commit::capture_baseline(&kind, scoped_stamp.is_some(), &staging.path())?
             }
             None => None,
         };
@@ -516,14 +462,9 @@ impl StageJob {
             }
             anyhow::bail!("{command_name} failed: {stderr_snip}");
         }
-        // Host-owned importance write: the agent printed a rule table
-        // and had no Write/Edit. Validate it and commit it as this
-        // repo's `risk-rules` artifact.
-        if kind == crate::ai::prompts::IMPORTANCE_TASK_KIND {
-            // The shared decoder's final text, not the raw stdout: a
-            // stream-json run carries the table inside its result event.
+        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
             let proposal =
-                crate::config::RiskRuleProposal::from_reply(&output.text).ok_or_else(|| {
+                er_core::config::RiskRuleProposal::from_reply(&output.text).ok_or_else(|| {
                     anyhow::anyhow!("{command_name}: the agent printed no importance table")
                 })?;
             proposal
@@ -532,11 +473,8 @@ impl StageJob {
                     format!("{command_name}: failed to commit the importance table")
                 })?;
         }
-        // Host-owned diagram write: agent had no Write/Edit; validate
-        // only the diagrams/<id>.json payload from stdout, then commit
-        // it through the store.
         if let Some(hw) = &host_write_diagram {
-            let diagram = crate::ai::validated_diagram_from_stdout(
+            let diagram = super::diagrams::validated_diagram_from_stdout(
                 &output.stdout,
                 is_stream_json,
                 &hw.kind,
@@ -549,22 +487,19 @@ impl StageJob {
                 .file_stem()
                 .and_then(|name| name.to_str())
                 .context("diagram output file has no id")?;
-            crate::job_commit::commit_diagram(&diagram, id, &er_dir, &store)
+            super::job_commit::commit_diagram(&diagram, id, &er_dir, &store)
                 .with_context(|| format!("{command_name}: failed to commit its diagram sidecar"))?;
         }
-        // File outputs: validate the staged files, then commit them
-        // through the store. A malformed or stale output fails the
-        // job here, before anything in the bucket changes.
         if let Some(staging) = staging.as_deref() {
             if scoped_stamp.is_some() {
-                crate::job_commit::commit_staged_scoped(
+                super::job_commit::commit_staged_scoped(
                     command_name.as_ref(),
                     &staging.path(),
                     &er_dir,
                     &store,
                 )?;
             } else {
-                crate::job_commit::commit_staged(
+                super::job_commit::commit_staged(
                     &kind,
                     &staging.path(),
                     &er_dir,
@@ -573,19 +508,21 @@ impl StageJob {
                 )?;
             }
         }
-        // A scoped run commits its own overlay; a successful full run
-        // clears its lens's old overlay and validation. A failed run
-        // never reaches here.
         let scope = er_store::Scope::dir(&er_dir)
             .with_context(|| format!("{command_name}: invalid bucket {er_dir}"))?;
         if let Some(stamp) = &scoped_stamp {
-            crate::ai::stamp_scoped_overlay(&store, &scope, &command_name, stamp)
-                .with_context(|| format!("{command_name} failed to stamp its scoped overlay"))?;
+            er_store::kinds::scoped_stamp::stamp_scoped_overlay(
+                &store,
+                &scope,
+                &command_name,
+                stamp,
+            )
+            .with_context(|| format!("{command_name} failed to stamp its scoped overlay"))?;
         } else if command_name.as_ref() == "review"
             || command_name.as_ref() == "professor"
             || command_name.starts_with("expert-")
         {
-            crate::ai::clear_full_run_artifacts(&store, &scope, &command_name)
+            er_store::kinds::scoped_stamp::clear_full_run_artifacts(&store, &scope, &command_name)
                 .with_context(|| format!("{command_name} failed to clear its old artifacts"))?;
         }
         Ok(())
@@ -611,10 +548,6 @@ pub(crate) fn background_job_kind(kind: &str) -> er_agent::job::JobKind {
     }
 }
 
-/// Review agents never need a second checkout: they run inside the repo (or, for a remote PR
-/// whose repo is not checked out locally, work from the prepared diff plus `gh`). Cloning has
-/// only ever produced stray copies under `/tmp` that later runs then read stale code out of.
-/// A speed bump rather than a wall — `gh repo clone` and `cd x && git clone` slip past it.
 pub(crate) const CLONE_DENY_RULE: &str = "Bash(git clone*)";
 pub(crate) const IMPORTANCE_READ_ONLY_TOOLS: &[&str] = &["Read", "Glob", "Grep"];
 pub(crate) const MCP_DENY_RULE: &str = "mcp__*";
@@ -658,7 +591,7 @@ pub(crate) const WRITABLE_TOOLS: &[&str] = &[
 ];
 
 pub(crate) fn background_run_is_read_only(task_kind: &str, host_write_diagram: bool) -> bool {
-    host_write_diagram || task_kind == crate::ai::prompts::IMPORTANCE_TASK_KIND
+    host_write_diagram || task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND
 }
 
 pub(crate) fn claude_allowed_tools(
@@ -674,14 +607,13 @@ pub(crate) fn claude_allowed_tools(
     }
 }
 
-/// Check the final configured launch policy before prompt text is substituted.
 pub(crate) fn validate_importance_launch(
-    family: crate::config::CliFamily,
+    family: er_agent::argv::CliFamily,
     args: &[String],
     opencode_env: Option<&(String, String)>,
     trusted_codex_effort: Option<&str>,
 ) -> Result<()> {
-    use crate::config::CliFamily;
+    use er_agent::argv::CliFamily;
     let has = |flag: &str| {
         args.iter()
             .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
@@ -786,9 +718,6 @@ pub(crate) fn validate_importance_launch(
                 }).collect()
             };
             let tools = values("--tools");
-            // Autoapproval rules are additive to inherited settings. Only the
-            // actual tool set prevents inherited Write/Edit/Bash grants from
-            // reopening writes. MCP tools require their own deny rule.
             if tools.len() != 1 || tools[0] != IMPORTANCE_READ_ONLY_TOOLS.join(",")
                 || args.iter().filter(|arg| *arg == "--tools" || arg.starts_with("--tools=")).count() != 1
                 || !values("--disallowedTools").contains(&MCP_DENY_RULE)
@@ -844,12 +773,11 @@ pub(crate) fn validate_importance_launch(
     Ok(())
 }
 
-/// Reject permission and config overrides before trusted model flags are injected.
 pub(crate) fn validate_importance_user_config(
-    family: crate::config::CliFamily,
+    family: er_agent::argv::CliFamily,
     args: &[String],
 ) -> Result<()> {
-    use crate::config::CliFamily;
+    use er_agent::argv::CliFamily;
     let has = |flag: &str| {
         args.iter()
             .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
@@ -920,18 +848,10 @@ pub(crate) fn validate_importance_user_config(
     Ok(())
 }
 
-/// Whether a completed agent run writes its full transcript to
-/// `debug-agent.log`.
-///
-/// Off by default. The write formatted the whole of stdout and stderr into a
-/// third copy of strings the reader threads already held, on every run, to
-/// produce a file nothing reads unless someone is debugging a spawn.
 pub(crate) fn debug_agent_log_enabled() -> bool {
     std::env::var("ER_DEBUG").is_ok()
 }
 
-/// A failed agent's stderr, trimmed and capped at 280 chars for the error
-/// message. Char-safe: agent stderr often includes multi-byte text.
 pub(crate) fn agent_stderr_snippet(stderr_lines: &[String]) -> String {
     const MAX_CHARS: usize = 280;
     let lines: Vec<_> = stderr_lines
@@ -983,7 +903,7 @@ pub(crate) fn agent_stderr_snippet(stderr_lines: &[String]) -> String {
 #[cfg(unix)]
 mod tests {
     use super::*;
-    use crate::jobs::{JobResult, JobTicket};
+    use er_agent::jobs::{JobResult, JobTicket};
     use std::os::unix::process::ExitStatusExt;
     use std::sync::Mutex;
 
@@ -992,6 +912,7 @@ mod tests {
     struct RecordingSink {
         specs: Mutex<Vec<JobSpec>>,
         outputs: Vec<(&'static str, String)>,
+        stdout: String,
     }
 
     impl JobSink for RecordingSink {
@@ -1008,15 +929,17 @@ mod tests {
                     std::fs::write(dir.join(name), body).unwrap();
                 }
             }
+            let text =
+                er_agent::decode::decode_final_text(&self.stdout, job.spec.provider.protocol);
             self.specs.lock().unwrap().push(job.spec);
             let (tx, rx) = std::sync::mpsc::channel::<JobResult>();
             let _ = tx.send(Ok(er_agent::job::JobOutput {
-                text: String::new(),
-                stdout: String::new(),
+                text,
+                stdout: self.stdout.clone(),
                 stderr: String::new(),
                 status: std::process::ExitStatus::from_raw(0),
             }));
-            JobTicket::new(crate::jobs::JobId::next(), rx)
+            JobTicket::new(er_agent::jobs::JobId::next(), rx)
         }
     }
 
@@ -1026,7 +949,7 @@ mod tests {
         std::fs::write(bucket.join("diff-tmp"), DIFF).unwrap();
         std::fs::write(
             bucket.join(".diff-tmp.sha256"),
-            crate::ai::compute_diff_hash(DIFF),
+            er_core::hash::compute_diff_hash(DIFF),
         )
         .unwrap();
         let target = BackgroundTaskTarget {
@@ -1081,7 +1004,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (bucket, target) = bucket(tmp.path());
         let bucket_path = target.er_dir.clone();
-        crate::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let config = claude_config();
             let (staging, prompt) = staging_for(
                 "review",
@@ -1103,13 +1026,14 @@ mod tests {
                     config: &config,
                     selection: &AiSelection::default(),
                 },
-                &crate::ports::Ports::for_test().git,
-                &crate::ports::Ports::for_test().github,
+                &er_github::ports::Ports::for_test().git,
+                &er_github::ports::Ports::for_test().github,
             )
             .unwrap();
             let sink = RecordingSink {
                 specs: Mutex::new(Vec::new()),
-                outputs: review_outputs(&crate::ai::compute_diff_hash(DIFF)),
+                outputs: review_outputs(&er_core::hash::compute_diff_hash(DIFF)),
+                stdout: String::new(),
             };
 
             job.run(&sink, limits(), AgentRunHandle::new(), None)
@@ -1147,7 +1071,7 @@ mod tests {
     fn a_host_written_diagram_reaches_the_sink_read_only() {
         let tmp = tempfile::tempdir().unwrap();
         let (_bucket, target) = bucket(tmp.path());
-        crate::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let config = claude_config();
             let job = StageJob::prepare(
                 StageJobRequest {
@@ -1160,7 +1084,7 @@ mod tests {
                     host_write_diagram: Some(HostWriteDiagram {
                         output_path: tmp.path().join("diagrams/d1.json"),
                         kind: "flow".into(),
-                        diff_hash: crate::ai::compute_diff_hash(DIFF),
+                        diff_hash: er_core::hash::compute_diff_hash(DIFF),
                         custom_prompt: None,
                     }),
                     scoped_stamp: None,
@@ -1168,13 +1092,14 @@ mod tests {
                     config: &config,
                     selection: &AiSelection::default(),
                 },
-                &crate::ports::Ports::for_test().git,
-                &crate::ports::Ports::for_test().github,
+                &er_github::ports::Ports::for_test().git,
+                &er_github::ports::Ports::for_test().github,
             )
             .unwrap();
             let sink = RecordingSink {
                 specs: Mutex::new(Vec::new()),
                 outputs: Vec::new(),
+                stdout: String::new(),
             };
 
             let _ = job.run(&sink, limits(), AgentRunHandle::new(), None);
@@ -1191,12 +1116,257 @@ mod tests {
         });
     }
 
-    /// The debug transcript is written straight to disk, so its name must not
-    /// be one the store owns.
     #[test]
     fn the_debug_transcript_is_not_a_registered_kind() {
         assert!(crate::store_registry::registry()
             .kind_for(std::path::Path::new(DEBUG_LOG_FILE))
             .is_none());
+    }
+
+    #[test]
+    fn importance_commits_the_table_from_the_decoded_stream_json_result_not_raw_stdout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, target) = bucket(tmp.path());
+        let ports = er_github::ports::Ports::for_test();
+        let repo = er_git::slug::rules_key(&*ports.git, &target.repo_root, None);
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let config = claude_config();
+            let job = StageJob::prepare(
+                StageJobRequest {
+                    kind: er_agent::prompts::IMPORTANCE_TASK_KIND,
+                    command_name: "importance",
+                    target: &target,
+                    execution_root: None,
+                    prompt: "rank".into(),
+                    prepared_diff: true,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    staging: None,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &ports.git,
+                &ports.github,
+            )
+            .unwrap();
+            assert!(job.is_stream_json());
+            let reply = format!(
+                "{}\n{}\n{}",
+                er_core::risk_rules::IMPORTANCE_JSON_BEGIN,
+                serde_json::json!({
+                    "repo": repo,
+                    "default": "low",
+                    "rules": {},
+                    "report": "ranked",
+                }),
+                er_core::risk_rules::IMPORTANCE_JSON_END,
+            );
+            let stdout = format!(
+                "{}\n{}\n",
+                serde_json::json!({"type": "system", "subtype": "init"}),
+                serde_json::json!({"type": "result", "result": reply}),
+            );
+            assert!(
+                er_core::config::RiskRuleProposal::from_reply(&stdout).is_none(),
+                "the raw stream-json stdout must not parse as a table"
+            );
+            let sink = RecordingSink {
+                specs: Mutex::new(Vec::new()),
+                outputs: Vec::new(),
+                stdout,
+            };
+
+            job.run(&sink, limits(), AgentRunHandle::new(), None)
+                .unwrap();
+
+            let stored = er_store::kinds::risk_rules::load_risk_rules_artifact(
+                &repo,
+                &er_store::layout::store(),
+            )
+            .expect("the importance table was not committed under the repo's rules key");
+            assert_eq!(stored.table.default.as_deref(), Some("low"));
+        });
+    }
+
+    fn assert_importance_refuses(
+        family: CliFamily,
+        valid_launch: &[&str],
+        opencode_env: Option<(String, String)>,
+        overrides: &[&[&str]],
+    ) {
+        let owned = |args: &[&str]| {
+            args.iter()
+                .map(|arg| (*arg).to_string())
+                .collect::<Vec<_>>()
+        };
+        validate_importance_launch(family, &owned(valid_launch), opencode_env.as_ref(), None)
+            .expect("the engine's own launch must pass");
+        for flags in overrides {
+            assert!(
+                validate_importance_user_config(family, &owned(flags)).is_err(),
+                "{family:?} config accepted {flags:?}"
+            );
+            let mut launch = owned(valid_launch);
+            launch.extend(owned(flags));
+            assert!(
+                validate_importance_launch(family, &launch, opencode_env.as_ref(), None).is_err(),
+                "{family:?} launch accepted {flags:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn importance_refuses_claude_permission_and_tool_overrides() {
+        let tools = IMPORTANCE_READ_ONLY_TOOLS.join(",");
+        assert_importance_refuses(
+            CliFamily::Claude,
+            &["--tools", &tools, "--disallowedTools", MCP_DENY_RULE],
+            None,
+            &[
+                &["--dangerously-skip-permissions"],
+                &["--permission-mode", "bypassPermissions"],
+                &["--allowedTools", "Write"],
+                &["--settings", "/tmp/settings.json"],
+            ],
+        );
+    }
+
+    #[test]
+    fn importance_refuses_codex_sandbox_and_config_overrides() {
+        assert_importance_refuses(
+            CliFamily::Codex,
+            &["--sandbox", "read-only", "--ignore-user-config"],
+            None,
+            &[
+                &["--sandbox", "workspace-write"],
+                &["-c", "sandbox_mode=danger-full-access"],
+                &["--config", "sandbox_mode=danger-full-access"],
+            ],
+        );
+        assert!(validate_importance_launch(
+            CliFamily::Codex,
+            &["--sandbox", "read-only", "--ignore-user-config", "--yolo"].map(String::from),
+            None,
+            None,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn importance_refuses_cursor_force_and_config_overrides() {
+        assert_importance_refuses(
+            CliFamily::Cursor,
+            &["--mode", "plan"],
+            None,
+            &[
+                &["--force"],
+                &["--yolo"],
+                &["--add-dir", "/"],
+                &["--config", "x"],
+            ],
+        );
+    }
+
+    #[test]
+    fn importance_refuses_opencode_permission_and_config_overrides() {
+        assert_importance_refuses(
+            CliFamily::OpenCode,
+            &[],
+            Some((
+                "OPENCODE_PERMISSION".to_string(),
+                serde_json::json!({"edit": "deny", "bash": {"*": "deny"}}).to_string(),
+            )),
+            &[
+                &["--permission", "allow"],
+                &["--config", "x"],
+                &["--agent", "build"],
+            ],
+        );
+    }
+
+    #[test]
+    fn importance_refuses_a_custom_cli_family_whose_policy_is_unknown() {
+        assert!(validate_importance_user_config(CliFamily::Other, &[]).is_err());
+        assert!(validate_importance_launch(CliFamily::Other, &[], None, None).is_err());
+    }
+
+    #[test]
+    fn the_stderr_snippet_caps_at_280_chars_without_splitting_a_multi_byte_char() {
+        let error_line = format!("error: {}", "é".repeat(400));
+        let kept_start = agent_stderr_snippet(&[error_line]);
+        assert_eq!(kept_start.chars().count(), 280);
+        assert!(kept_start.starts_with("error: é"));
+        assert!(kept_start.ends_with('…'));
+
+        let plain = "日本語".repeat(200);
+        let kept_end = agent_stderr_snippet(&[plain]);
+        assert_eq!(kept_end.chars().count(), 280);
+        assert!(kept_end.starts_with('…'));
+        assert!(kept_end.ends_with('語'));
+
+        let exact = "ü".repeat(280);
+        assert_eq!(agent_stderr_snippet(std::slice::from_ref(&exact)), exact);
+    }
+
+    fn work_dir_for(tmp: &std::path::Path, managed_local: bool) -> (String, BackgroundTaskTarget) {
+        let repo = tmp.join("repo");
+        let cache_bucket = tmp.join("cache").join("bucket");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&cache_bucket).unwrap();
+        let target = BackgroundTaskTarget {
+            repo_root: repo.to_string_lossy().to_string(),
+            er_dir: cache_bucket.to_string_lossy().to_string(),
+            branch_label: "feat".into(),
+            base_branch: "main".into(),
+            scope: "branch".into(),
+            pr_number: None,
+            remote_repo: None,
+            managed_local,
+        };
+        let work_dir = er_store::root::with_test_storage_root(tmp, || {
+            let config = claude_config();
+            let job = StageJob::prepare(
+                StageJobRequest {
+                    kind: "general",
+                    command_name: "general",
+                    target: &target,
+                    execution_root: None,
+                    prompt: "look".into(),
+                    prepared_diff: false,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    staging: None,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &er_github::ports::Ports::for_test().git,
+                &er_github::ports::Ports::for_test().github,
+            )
+            .unwrap();
+            let sink = RecordingSink {
+                specs: Mutex::new(Vec::new()),
+                outputs: Vec::new(),
+                stdout: String::new(),
+            };
+            job.run(&sink, limits(), AgentRunHandle::new(), None)
+                .unwrap();
+            let specs = sink.specs.lock().unwrap();
+            specs[0].work_dir.clone()
+        });
+        (work_dir, target)
+    }
+
+    #[test]
+    fn a_cache_dir_bucket_runs_from_the_bucket_like_a_remote_tab() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work_dir, target) = work_dir_for(tmp.path(), false);
+        assert_eq!(work_dir, target.er_dir);
+    }
+
+    #[test]
+    fn a_managed_local_tab_runs_from_the_repo_root_because_git_runs_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work_dir, target) = work_dir_for(tmp.path(), true);
+        assert_eq!(work_dir, target.repo_root);
     }
 }

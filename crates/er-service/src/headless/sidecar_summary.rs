@@ -1,8 +1,8 @@
+use crate::agent_jobs::sidecar_upload::SidecarKind;
 use er_core::review::{ErReview, RiskLevel};
 use er_core::slug::repo_storage_slug;
 use er_core::tour::ErTour;
 use er_core::triage::TriageReview;
-use er_engine::sidecar_upload::SidecarKind;
 use er_store::kinds::loader::load_tour_sidecar;
 use er_store::kinds::triage::load_triage_review;
 use er_store::layout::pr_bucket_dir;

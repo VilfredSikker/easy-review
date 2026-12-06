@@ -1,25 +1,27 @@
 //! Prepare/list/upload PR Mermaid diagrams for MCP clients.
 //!
-//! Parallel to [`er_engine::sidecar_upload`] (triage/review/tour), but diagrams
-//! don't fit [`er_engine::sidecar_upload::SidecarKind`]'s fixed-filename-per-kind
+//! Parallel to [`crate::agent_jobs::sidecar_upload`] (triage/review/tour), but diagrams
+//! don't fit [`crate::agent_jobs::sidecar_upload::SidecarKind`]'s fixed-filename-per-kind
 //! model: presets overwrite in place (`<kind>.json`) while `custom` diagrams
 //! accumulate under timestamped ids, so a bucket can hold any number of
 //! `diagrams/*.json` files. This module owns that variable-id upload path;
-//! [`er_engine::ai::diagrams`] owns the sidecar shape and validation itself.
+//! [`crate::agent_jobs::diagrams`] owns the sidecar shape and validation itself.
 //!
 //! Flow: [`prepare_diagram_kit`] writes shared `diff-tmp` + a prompt for one
 //! kind; the MCP client (the reviewing agent itself — no subprocess spawn)
 //! authors the diagram JSON; [`upload_diagram`] validates and stores it.
 
+use crate::agent_jobs::diagrams::persist_diagram_json;
+use crate::agent_jobs::sidecar_upload::prepare_pr_diff_tmp;
 use anyhow::{bail, Context, Result};
 use er_agent::prompts::build_diagram_prompt_mcp;
+use er_core::diagram::diagram_output_file;
 use er_core::diagram::ErDiagram;
 use er_core::diagram::{is_safe_diagram_id, is_valid_diagram_kind, DIAGRAM_KIND_CUSTOM};
 use er_core::hash::compute_diff_hash;
 use er_core::slug::repo_storage_slug;
-use er_engine::ai::diagrams::{diagram_output_file, diagram_sidecar_path, persist_diagram_json};
-use er_engine::sidecar_upload::prepare_pr_diff_tmp;
 use er_github::ports::Ports;
+use er_store::kinds::diagrams::diagram_sidecar_path;
 use er_store::kinds::loader::load_diagrams;
 use er_store::kinds::prepared_inputs::diff_tmp_hash;
 use er_store::layout::resolve_managed_root_for_pr_bucket;
@@ -66,7 +68,7 @@ pub fn prepare_diagram_kit(
         owner,
         repo,
         pr,
-        ignore_globs,
+        &crate::headless::review_diff_inputs(ignore_globs),
         None,
     )?;
     let diff = er_store::kinds::prepared_inputs::read_diff_tmp(&er_dir)
@@ -157,12 +159,30 @@ pub fn upload_diagram(
     validate_output_id(kind, id)?;
 
     let er_dir = if refresh_diff {
-        prepare_pr_diff_tmp(&*ports.git, &*ports.github, owner, repo, pr, &[], None)?.0
+        prepare_pr_diff_tmp(
+            &*ports.git,
+            &*ports.github,
+            owner,
+            repo,
+            pr,
+            &crate::headless::review_diff_inputs(&[]),
+            None,
+        )?
+        .0
     } else {
         let er_dir = resolve_er_dir(owner, repo, pr);
         let diff_path = Path::new(&er_dir).join("diff-tmp");
         if !diff_path.exists() {
-            prepare_pr_diff_tmp(&*ports.git, &*ports.github, owner, repo, pr, &[], None)?.0
+            prepare_pr_diff_tmp(
+                &*ports.git,
+                &*ports.github,
+                owner,
+                repo,
+                pr,
+                &crate::headless::review_diff_inputs(&[]),
+                None,
+            )?
+            .0
         } else {
             er_dir
         }
