@@ -136,8 +136,9 @@ _Avoid_: PR comment, review comment, thread
 
 **Document anchor**:
 Where a question or note made from the desktop Preview sits when its line is
-outside the diff: a line of the whole file, with no hunk. It never follows
-edits and is never stale. See ADR 0041.
+outside the diff: a line of the whole file, with no hunk. It follows edits to
+the file's text, and is Detached when its line can no longer be found. See
+ADR 0041 and ADR 0114.
 _Avoid_: preview comment, off-diff comment
 
 **Promote**:
@@ -152,11 +153,19 @@ outlives the content it was given to.
 _Avoid_: approved, done, checked
 
 **Stale**:
-Said of an artifact whose diff has moved since it was produced. Two distinct
-conditions share the word and are tracked separately: a *finding* is stale when
-the diff it was generated against no longer matches, and a *comment* is stale
-when the line it was anchored to can no longer be found.
+Said of an artifact whose diff has moved since it was produced: a *finding* or
+a tour generated against a diff that no longer matches. A stale finding is
+re-anchored and may still be shown; it is not lost. Whether its anchor can be
+found is a separate question, answered by Detached. The stored anchor value
+`lost` and the wire field `stale` keep their names.
 _Avoid_: outdated, invalid, expired
+
+**Detached**:
+An annotation whose anchor er cannot find in the current diff or file, of any
+kind: finding, question, note or comment. It is listed under "Could not
+reattach" until someone closes or removes it, and is never dropped. Stored as
+`anchor_status: lost`; the wire field `stale` on a thread means this.
+_Avoid_: outdated, lost, orphaned
 
 **Tour**:
 A guided walkthrough that reorders a diff into a narrative. A tour is bound to

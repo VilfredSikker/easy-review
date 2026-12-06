@@ -4,6 +4,8 @@ _Area: findings._
 
 _Amends ADR 0047._
 
+_Amended by ADR 0114: expert and professor findings from an earlier head are kept and marked, not dropped, until that lens runs again._
+
 ## Context
 
 A scoped re-review re-checks a subset of files and must not speak for the rest

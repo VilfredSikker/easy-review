@@ -1,0 +1,43 @@
+# Annotations reattach on every read; findings reattach at runtime only
+
+_Area: findings._
+
+_Amends ADRs 0010, 0041 and 0059._
+
+When the head moves and the diff is refreshed, lines move. Before this, a finding kept its written line and was only flagged, a document anchor never moved, professor and some expert findings were dropped, and a comment that could not be found rendered in the wrong place or nowhere. The owner's rule is that a finding still worth reading must never be lost because its line moved.
+
+## Decision
+
+**The guarantee.** After any refresh, every annotation a tab holds does one of two things: it renders at its reattached line, or it is listed under "Could not reattach (N)" with its original line and the reason. "Annotation" covers AI findings (general, expert, professor and Deep-accepted), the person's questions and notes, and GitHub and local comments. A resolved or dropped finding and a resolved thread are exempt, because their status is already visible. The section is always reachable, with no AI data and with every hide filter on. "Refresh" means every path that reads the diff or the sidecars: the full load behind `R`, the hub's Refresh, the PR sync, the desktop stale pill and Refresh, the sidecar re-read, and the lazy parse of a file.
+
+**Findings reattach at runtime only.** A finding's place is computed on each read and held in memory. The sidecars, `review.json`, the expert and professor files, the scoped overlays and `accepted-findings.json`, are never rewritten to move a finding (ADR 0009: findings are AI-owned). The stored `line_start`, `hunk_index` and path stay as written because they are keys: arbiter verdicts (ADR 0035), validation outcomes (ADR 0059) and dispositions (ADR 0105) are all matched by `finding_key`, and rewriting an anchor would orphan every one of them. Readers that act on a position use the reattached one; keys use the stored one.
+
+**Comments, questions and notes keep their stored shape**, and their write-back stays, with two changes: `line_end` moves by the same delta as `line_start`, and a renamed file is mapped at runtime, not rewritten. `anchor_status` keeps its three stored values, `original`, `relocated` and `lost`.
+
+**No guessing.** An ambiguous match is not taken. A repeated line with no context to single it out is detached, with the nearest candidate shown as a hint only. This is ADR 0010's rule that lost is better than wrong, now applied to every kind. A line found in the file's text but outside every hunk is placed there and is never written back, because a stored row with no `hunk_index` and a line is a document anchor.
+
+**The write-back owner is the bucket's own view, on the full load only.** A comment's anchors are written only by the view whose bucket holds them, and never from a branch view. Every other view and path, including the sidecar re-read and the lazy parse, applies the plan in memory. The PR bucket's numbers belong to the PR's diff, and any other diff written into it would flip `anchor_status` back and forth. The sidecar re-read runs every second in the TUI, so a write there would feed the watcher.
+
+**Close and remove use existing commands only.** The section's actions are the service commands that already exist (ADR 0073): resolve or dismiss for a finding, resolve or delete for a thread, delete for the person's own GitHub comment. A finding's text is never edited, and no delete is added for findings.
+
+**Stale and detached are different words.** Stale is the diff-moved condition. Detached is an anchor er cannot find, for every kind of annotation. See ADR 0010's amendment.
+
+## Owner answers (2026-12-06)
+
+- **Context is saved with each finding.** The host stamps three lines above and below each finding onto it at commit, from the diff the review was written against, so a repeated line such as `}` can follow the code. It also fills the finding's own line text when the agent left it empty, and Deep acceptance stamps the same fields into `accepted-findings.json`. Both fields are optional and skipped when empty, so there is no version bump (ADR 0056). An older build that rewrites a sidecar drops them, and the finding then relocates on unique content again. The fill is a host stamp on an empty field, not an edit of anything the agent wrote.
+- **Document anchors made in Preview follow edits.** Against the earlier recommendation. See the ADR 0041 amendment below.
+- **Earlier professor and expert findings stay.** After the head moves they are kept, marked "from an earlier review", until that lens runs again. A new run of a lens overwrites its file, and its earlier rows go with it. See the ADR 0059 amendment.
+- **A reattached comment is shown even when GitHub marks it outdated.** "Hide outdated" stays on by default, but it now hides only comments er cannot place, and those are listed under "Could not reattach". GitHub's `outdated` stays stored as GitHub sent it; it no longer decides what the wire calls stale.
+- **Preview-made questions and notes may carry an optional blob id**, the id git gives the file's text when er last placed the row. With it, an unchanged file needs no read. It ships as a small change after the main work, with its own check that every diff source carries a usable id, and is not needed for this decision to hold.
+
+## Amendments
+
+- **ADR 0010.** Its bullet that `Finding::refresh_stale` never re-anchors a finding is replaced: findings are re-anchored at runtime, and `refresh_stale` with the per-finding `stale` flag gives way to a runtime place. A GitHub comment counts as one er cannot place whatever GitHub's `outdated` says. The anchor meaning of "stale" moves to **Detached**. The stored value `lost` and the wire field `stale` keep their names.
+- **ADR 0041.** A document anchor is now matched against the file's new-side text, never against the hunks alone, because a line unique among the hunks can repeat elsewhere in the file. It can be `relocated` or `lost`, and a lost one is listed under "Could not reattach". Its `hunk_index` stays absent on every path, so it never becomes a hunk anchor, and the rest of ADR 0041 stands: only questions and notes, no promotion to a GitHub comment. The reason ADR 0041 gave for refusing, a network fetch per file per refresh, is kept as the rule for text that is only on GitHub: er makes no read of its own there. Such a row is drawn at its stored line tagged "may have moved" until the desktop hands the text over from a Preview the person opened, and a row stored as `lost` stays detached. No relocation uses `relocated_at_hash` as proof for these rows, since older builds stamped it without checking.
+- **ADR 0059.** Old-generation expert findings and professor findings no longer drop when the review's hash moves. They stay in the projection marked as from an earlier review, are counted and reattached like any other finding, and go only when that lens runs again. The overlay and validation rules are unchanged.
+
+## Considered Options
+
+- **Rewrite the finding's stored anchor when it moves.** Rejected: it orphans verdicts, validation outcomes and dispositions, and makes the host write into AI-owned files on every refresh.
+- **Take the nearest of several matches.** Rejected: ADR 0010's reason holds. A finding on the wrong line reads as true.
+- **Leave document anchors where they were.** The earlier recommendation. The owner chose to follow edits, and the cost is a larger "Could not reattach" list when a note sits on a line that repeats.
