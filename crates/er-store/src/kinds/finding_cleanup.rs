@@ -133,15 +133,7 @@ pub fn set_finding_resolved(
             .filter(|f| matches_finding_id(&f.id, finding_id, prefix))
         {
             found = true;
-            if f.resolved == resolved {
-                continue;
-            }
-            f.resolved = resolved;
-            f.resolved_at.clone_from(&resolved_at);
-            if !resolved {
-                f.resolved_note.clear();
-            }
-            changed = true;
+            changed |= f.set_resolution(resolved, &resolved_at);
         }
         changed
     })?;
