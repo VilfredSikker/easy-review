@@ -246,7 +246,7 @@ mod tests {
     fn new_line_comment_literal_is_flagged() {
         for source in [
             "fn f() { let _ = NewLineComment { path: \"a\", body: \"b\" }; }",
-            "fn f() { let _ = er_engine::github::NewLineComment { path: \"a\" }; }",
+            "fn f() { let _ = er_github::comments::NewLineComment { path: \"a\" }; }",
         ] {
             assert_eq!(findings(source).len(), 1, "{source}");
         }
@@ -256,7 +256,7 @@ mod tests {
     fn review_batch_entry_literal_is_flagged() {
         for source in [
             "fn f() { let _ = ReviewBatchEntry { file: String::new() }; }",
-            "fn f() { let _ = er_engine::github::ReviewBatchEntry { file: String::new() }; }",
+            "fn f() { let _ = er_github::review::ReviewBatchEntry { file: String::new() }; }",
         ] {
             assert_eq!(findings(source).len(), 1, "{source}");
         }
@@ -358,7 +358,7 @@ mod tests {
         for source in [
             "pub struct NewLineComment<'a> { pub path: &'a str }",
             "struct ReviewBatchEntry { pub file: String }",
-            "use er_engine::github::NewLineComment;",
+            "use er_github::comments::NewLineComment;",
         ] {
             assert!(findings(source).is_empty(), "{source}");
         }

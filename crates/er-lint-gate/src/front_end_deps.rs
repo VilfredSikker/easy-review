@@ -129,7 +129,7 @@ mod tests {
             package("er-mcp", json!([])),
             package("er-service", json!([])),
             package("er-protocol", json!([])),
-            package("er-engine", json!([])),
+            package("er-store", json!([])),
             package("er-git", json!([])),
         ]})
     }
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn a_normal_dependency_on_another_workspace_crate_is_flagged() {
         let found = run(json!([dep(
-            "er-engine",
+            "er-store",
             Value::Null,
             Value::Null,
             Value::Null
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn a_build_dependency_and_a_target_table_are_flagged() {
         let found = run(json!([
-            dep("er-engine", json!("build"), Value::Null, Value::Null),
+            dep("er-store", json!("build"), Value::Null, Value::Null),
             dep(
                 "er-git",
                 Value::Null,
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn a_dev_dependency_is_exempt() {
         let deps = json!([
-            dep("er-engine", json!("dev"), Value::Null, Value::Null),
+            dep("er-store", json!("dev"), Value::Null, Value::Null),
             dep("er-git", json!("dev"), json!("cfg(unix)"), json!("git")),
         ]);
         assert!(run(deps).is_empty());
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn a_finding_is_an_error_under_the_rule_code() {
         let diags = evaluate(&run(json!([dep(
-            "er-engine",
+            "er-store",
             Value::Null,
             Value::Null,
             Value::Null

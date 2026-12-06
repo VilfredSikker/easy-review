@@ -111,7 +111,7 @@ fn error(file: &str, line: usize, code: &str, message: &str) -> Diagnostic {
 mod tests {
     use super::*;
 
-    const LISTED: &str = "crates/er-engine/src/ai/annotation_store.rs";
+    const LISTED: &str = "crates/er-store/src/kinds/annotation_store.rs";
 
     fn by_file(file: &str, source: &str) -> BTreeMap<String, Vec<Finding>> {
         let mut map = BTreeMap::new();
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn a_file_not_on_the_list_is_ignored() {
         let map = by_file(
-            "crates/er-engine/src/ai/comments.rs",
+            "crates/er-store/src/kinds/comments.rs",
             "fn f() { std::fs::write(\"x\", \"y\").unwrap(); }",
         );
         assert!(!map.is_empty(), "the finder still sees the call");
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn an_entry_for_a_file_that_does_not_exist_fails() {
-        let missing = "crates/er-engine/src/diagram_upload.rs";
+        let missing = "crates/er-service/src/diagram_upload.rs";
         let diags = evaluate(
             &BTreeMap::new(),
             &existing(&[LISTED]),
