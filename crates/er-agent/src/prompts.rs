@@ -78,19 +78,27 @@ fn context_lines_note(prepared_diff: bool, git_diff_capture: Option<&str>) -> St
             er_core::diff::DEFAULT_CONTEXT_LINES
         );
     }
-    let lines = git_diff_capture.map_or(Some(AGENT_CAPTURE_CONTEXT_LINES), |capture| {
-        capture
-            .split_once("--unified=")
-            .map_or(Some(GIT_DEFAULT_CONTEXT_LINES), |(_, rest)| {
-                rest.split(|c: char| !c.is_ascii_digit())
-                    .next()
-                    .and_then(|digits| digits.parse().ok())
-            })
-    });
-    lines.map_or_else(
-        || "the diff's own context lines around each change".to_string(),
-        |lines| format!("up to {lines} lines of context around each change"),
-    )
+    let lines = git_diff_capture.map_or(AGENT_CAPTURE_CONTEXT_LINES, captured_context_lines);
+    format!("up to {lines} lines of context around each change")
+}
+
+fn captured_context_lines(capture: &str) -> usize {
+    let Some((_, after)) = capture.split_once("git diff") else {
+        return GIT_DEFAULT_CONTEXT_LINES;
+    };
+    after
+        .split_whitespace()
+        .take_while(|token| !matches!(*token, ">" | ">>" | "|" | "&&" | "||" | ";"))
+        .filter_map(|token| {
+            token
+                .strip_prefix("--unified")
+                .map(|rest| rest.strip_prefix('=').unwrap_or(""))
+                .or_else(|| token.strip_prefix("-U"))
+        })
+        .last()
+        .map_or(GIT_DEFAULT_CONTEXT_LINES, |value| {
+            value.parse().unwrap_or(GIT_DEFAULT_CONTEXT_LINES)
+        })
 }
 #[cfg(test)]
 fn is_safe_shell_value(s: &str) -> bool {
@@ -107,10 +115,10 @@ fn annotate_diff_command(input: &str, output: &str) -> String {
     let safe_output = sanitize_for_shell(output);
     format!(
         "awk 'BEGIN{{h=-1}} \
-/^diff --git/{{h=-1;print;next}} \
-/^\\+\\+\\+/{{print;next}} \
-/^---/{{print;next}} \
-/^@@ /{{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \\+/,\"\",s);sub(/[, ].*/,\"\",s);n=s-1;t=$0;sub(/^@@ -/,\"\",t);sub(/[, ].*/,\"\",t);o=t-1;print \"[h\" h \"] \" $0;next}} \
+/^diff --git/{{h=-1;hd=1;print;next}} \
+hd&&/^\\+\\+\\+/{{print;next}} \
+hd&&/^---/{{print;next}} \
+/^@@ /{{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \\+/,\"\",s);sub(/[, ].*/,\"\",s);n=s-1;t=$0;sub(/^@@ -/,\"\",t);sub(/[, ].*/,\"\",t);o=t-1;print \"[h\" h \"] \" $0;next}} \
 /^\\+/{{n++;printf \"[h%d L%d] %s\\n\",h,n,$0;next}} \
 /^-/{{o++;printf \"[h%d L-%d] %s\\n\",h,o,$0;next}} \
 /^ /{{o++;n++;printf \"[h%d L%d] %s\\n\",h,n,$0;next}} \
@@ -2536,7 +2544,7 @@ mod tests {
         let digest = format!("{:x}", Sha256::digest(preamble.as_bytes()));
         assert_eq!(
             digest,
-            "14dbe083bdc25cc2166a6070353c0d74ae36cb9bb1951c2feff15b70abda531b"
+            "f022bc3447d68e6b67cb00084cfb15421cd6a1159902e56aac0f0c0ea6ae5668"
         );
     }
 
@@ -2973,6 +2981,31 @@ mod tests {
             "{prompt}"
         );
         assert!(!prompt.contains("pinned diff"), "{prompt}");
+    }
+
+    #[test]
+    fn captured_context_lines_reads_only_the_git_diff_flags() {
+        let cases = [
+            ("git diff main -U20 --no-color > '/o'/diff-tmp", 20),
+            ("git diff main --unified=20 --no-color > '/o'/diff-tmp", 20),
+            ("git diff main -U 20 --no-color > '/o'/diff-tmp", 3),
+            ("git diff main -U --no-color > '/o'/diff-tmp", 3),
+            ("git diff main --unified --no-color > '/o'/diff-tmp", 3),
+            ("git diff main --unified= > '/o'/diff-tmp", 3),
+            ("git diff main --no-color > '/o'/diff-tmp", 3),
+            (
+                "mkdir -p '/x/--unified=7' && git diff main > '/x/--unified=7'/diff-tmp",
+                3,
+            ),
+            (
+                "mkdir -p '/x/--unified=7' && git diff main -U12 > '/x/--unified=7'/diff-tmp",
+                12,
+            ),
+            ("gh pr diff 4 --repo o/r > '/o'/diff-tmp", 3),
+        ];
+        for (capture, lines) in cases {
+            assert_eq!(captured_context_lines(capture), lines, "{capture}");
+        }
     }
 
     #[test]

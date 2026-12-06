@@ -14,7 +14,7 @@ importance
 ### Diff and hash
 1. Run: `(sha256sum '/tmp/out'/diff-tmp 2>/dev/null || shasum -a 256 '/tmp/out'/diff-tmp)`
    - Save the SHA-256 hash as `diff_hash` (do **not** run `git diff` — the diff is already prepared)
-2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
@@ -63,7 +63,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
    - Use a **two-dot** diff (`git diff <base>`), never three-dot (`main...HEAD`)
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
-2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 3 lines of context around each change).
 
 ### Annotate and anchor
@@ -110,7 +110,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 ### Diff and hash
 1. Run: `(sha256sum '/tmp/out'/diff-tmp 2>/dev/null || shasum -a 256 '/tmp/out'/diff-tmp)`
    - Save the SHA-256 hash as `diff_hash` (do **not** run `git diff` — the diff is already prepared)
-2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
@@ -160,7 +160,7 @@ You are a code reviewer. Perform a thorough review of the current git diff and w
    - Use a **two-dot** diff (`git diff <base>`), never three-dot (`main...HEAD`)
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
-2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 20 lines of context around each change).
 
 ### Annotate and anchor
@@ -551,7 +551,7 @@ You are a specialized code reviewer. Write expert findings to `'/tmp/out'/expert
    - Use a **two-dot** diff (`git diff <base>`), never three-dot (`main...HEAD`)
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
-2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 20 lines of context around each change).
 
 ### Annotate and anchor
@@ -1208,7 +1208,7 @@ You are a code professor. Teach what this diff implements; write insights to `'/
    - Use a **two-dot** diff (`git diff <base>`), never three-dot (`main...HEAD`)
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
-2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 20 lines of context around each change).
 
 ### Annotate and anchor
@@ -1541,7 +1541,7 @@ You are a code review triage agent. Scan the branch diff broadly and write routi
    - Use a **two-dot** diff (`git diff <base>`), never three-dot (`main...HEAD`)
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
-2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 20 lines of context around each change).
 
 ### Annotate and anchor
@@ -1800,7 +1800,7 @@ You are answering code review questions. Read the questions file and the diff, t
 1. Read `'/tmp/out'/questions.json`
    - If it doesn't exist or has no unresolved questions: print "No questions to answer" and stop.
 2. Run: `mkdir -p '/tmp/out' && git diff 'main' --unified=3 --no-color --no-ext-diff > '/tmp/out'/diff-tmp`
-3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 4. Read `'/tmp/out'/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
 5. For each question where `resolved == false` and no existing reply (no entry with `in_reply_to` == that question's `id`):
    a. Locate the relevant code in the diff (using `file`, `hunk_index`, `line_start`)
@@ -1960,7 +1960,7 @@ Note: `gh pr diff` returns less context than local `git diff`, so verification m
    - Use a **two-dot** diff (`git diff <base>`), never three-dot (`main...HEAD`)
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
-2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 3 lines of context around each change).
 
 ### Annotate and anchor
@@ -2138,7 +2138,7 @@ You are answering code review questions. Read the questions file and the PR diff
 1. Read `'/tmp/out'/questions.json`
    - If it doesn't exist or has no unresolved questions: print "No questions to answer" and stop.
 2. Run: `gh pr diff 42 --repo 'owner'/'repo' > '/tmp/out'/diff-tmp`
-3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 4. Read `'/tmp/out'/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
 5. For each question where `resolved == false` and no existing reply (no entry with `in_reply_to` == that question's `id`):
    a. Locate the relevant code in the diff (using `file`, `hunk_index`, `line_start`)
@@ -2179,7 +2179,7 @@ You are addressing code review notes. Read the notes file and diff, implement ea
 1. Read `'/tmp/out'/notes.json`
    - If it doesn't exist or has no unresolved top-level notes: print "No notes to address" and stop.
 2. Run: `mkdir -p '/tmp/out' && git diff 'main' --unified=3 --no-color --no-ext-diff > '/tmp/out'/diff-tmp`
-3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 4. Read `'/tmp/out'/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
 5. For each note where `resolved == false`, `in_reply_to` is null, and no existing reply (no entry with `in_reply_to` == that note's `id`):
    a. Treat `text` as an instruction to implement in the repo (not just a comment to answer)
@@ -2221,7 +2221,7 @@ You are addressing code review notes. Read the notes file and PR diff, implement
 1. Read `'/tmp/out'/notes.json`
    - If it doesn't exist or has no unresolved top-level notes: print "No notes to address" and stop.
 2. Run: `gh pr diff 42 --repo 'owner'/'repo' > '/tmp/out'/diff-tmp`
-3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
+3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
 4. Read `'/tmp/out'/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
 5. For each note where `resolved == false`, `in_reply_to` is null, and no existing reply (no entry with `in_reply_to` == that note's `id`):
    a. Treat `text` as an instruction to implement in the repo (not just a comment to answer)
