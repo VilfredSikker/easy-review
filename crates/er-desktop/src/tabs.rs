@@ -3,9 +3,9 @@
 //! desktop keeps each tab's browser URL and layout in its view state, and a
 //! saved descriptor hands them back on restore.
 
-#[cfg(test)]
-pub use er_engine::tabs_record::{load_tabs, save_tabs, TabsFile};
 pub use er_service::front_end::tabs_record::TabDescriptor;
+#[cfg(test)]
+pub use er_store::kinds::tabs_record::{load_tabs, save_tabs, TabsFile};
 
 use crate::view_state::{BrowserLayout, DesktopViewState};
 

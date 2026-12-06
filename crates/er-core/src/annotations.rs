@@ -1,6 +1,21 @@
 use serde::{Deserialize, Serialize};
 
 use crate::artifact::Artifact;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::ai_state::AiState;
+use crate::comments::CommentType;
+use crate::diff::DiffFile;
+
+static ANNOTATION_SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub fn new_annotation_id(prefix: &str) -> String {
+    let seq = ANNOTATION_SEQ.fetch_add(1, Ordering::Relaxed);
+    let millis = crate::clock::now_epoch_ms();
+    format!("{prefix}{millis}-{seq}")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ErQuestions {
@@ -223,5 +238,252 @@ impl Artifact for ErGithubComments {
 
     fn diff_hash(&self) -> Option<&str> {
         Some(&self.diff_hash)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LineAnchor {
+    pub line_start: Option<usize>,
+    pub line_content: String,
+    pub context_before: Vec<String>,
+    pub context_after: Vec<String>,
+    pub old_line_start: Option<usize>,
+    pub hunk_header: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentTarget {
+    pub file: String,
+    pub hunk_idx: usize,
+    pub line_num: Option<usize>,
+    pub line_num_end: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReplyAttribution {
+    pub author: Option<String>,
+    pub ai_action: Option<String>,
+}
+
+pub fn take_comment_id(client_id: Option<String>, prefix: &str) -> String {
+    match client_id {
+        Some(id) if !id.is_empty() && id.starts_with(prefix) => id,
+        _ => new_annotation_id(prefix),
+    }
+}
+
+pub const fn normalize_line_end(
+    line_start: Option<usize>,
+    line_end: Option<usize>,
+) -> Option<usize> {
+    match (line_start, line_end) {
+        (Some(start), Some(end)) if end > start => Some(end),
+        _ => None,
+    }
+}
+
+pub fn line_anchor_at(
+    file: Option<&DiffFile>,
+    hunk_idx: usize,
+    line: Option<usize>,
+    side: Option<&str>,
+) -> LineAnchor {
+    let Some(df) = file else {
+        return LineAnchor::default();
+    };
+    let Some(hunk) = df.hunks.get(hunk_idx) else {
+        return LineAnchor::default();
+    };
+    let Some(ln) = line else {
+        return LineAnchor {
+            line_start: None,
+            line_content: hunk.header.clone(),
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+            old_line_start: None,
+            hunk_header: hunk.header.clone(),
+        };
+    };
+
+    let target_idx = match side {
+        Some("LEFT") => hunk
+            .lines
+            .iter()
+            .position(|l| l.old_num == Some(ln))
+            .or_else(|| hunk.lines.iter().position(|l| l.new_num == Some(ln))),
+        Some("RIGHT") => hunk
+            .lines
+            .iter()
+            .position(|l| l.new_num == Some(ln))
+            .or_else(|| hunk.lines.iter().position(|l| l.old_num == Some(ln))),
+        _ => hunk
+            .lines
+            .iter()
+            .position(|l| l.new_num == Some(ln))
+            .or_else(|| hunk.lines.iter().position(|l| l.old_num == Some(ln))),
+    };
+    let (line_content, old_line_start) = match target_idx {
+        Some(idx) => {
+            let dl = &hunk.lines[idx];
+            (dl.content.clone(), dl.old_num)
+        }
+        None => (String::new(), None),
+    };
+    let context_before = match target_idx {
+        Some(idx) => {
+            let start = idx.saturating_sub(3);
+            hunk.lines[start..idx]
+                .iter()
+                .map(|l| l.content.clone())
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    let context_after = match target_idx {
+        Some(idx) => {
+            let end = (idx + 4).min(hunk.lines.len());
+            hunk.lines[(idx + 1)..end]
+                .iter()
+                .map(|l| l.content.clone())
+                .collect()
+        }
+        None => Vec::new(),
+    };
+
+    LineAnchor {
+        line_start: Some(ln),
+        line_content,
+        context_before,
+        context_after,
+        old_line_start,
+        hunk_header: hunk.header.clone(),
+    }
+}
+
+pub fn document_line_anchor(source: &str, line: usize) -> Option<LineAnchor> {
+    let lines: Vec<&str> = source.lines().collect();
+    let idx = line.checked_sub(1).filter(|&i| i < lines.len())?;
+    let owned = |range: &[&str]| range.iter().map(|l| (*l).to_string()).collect();
+    Some(LineAnchor {
+        line_start: Some(line),
+        line_content: lines[idx].to_string(),
+        context_before: owned(&lines[idx.saturating_sub(3)..idx]),
+        context_after: owned(&lines[idx + 1..(idx + 4).min(lines.len())]),
+        old_line_start: None,
+        hunk_header: String::new(),
+    })
+}
+
+pub struct AnnotationInput<'a> {
+    pub kind: CommentType,
+    pub file: &'a str,
+    pub hunk_idx: usize,
+    pub line_num: Option<usize>,
+    pub line_num_end: Option<usize>,
+    pub text: &'a str,
+    pub side: Option<&'a str>,
+    pub reply_to: Option<String>,
+    pub finding_ref: Option<String>,
+    pub client_id: Option<String>,
+    pub attribution: ReplyAttribution,
+    pub branch_diff_hash: &'a str,
+    pub diff_hash: &'a str,
+    pub file_data: Option<&'a DiffFile>,
+    pub document_anchor: Option<LineAnchor>,
+    pub parent_document_anchor: Option<LineAnchor>,
+    pub er_dir: &'a str,
+    pub comments_dir: &'a str,
+}
+
+#[derive(Clone)]
+pub enum WrittenPayload {
+    Questions(ErQuestions),
+    Notes(ErNotes),
+    Comments(ErGithubComments),
+}
+
+impl WrittenPayload {
+    pub fn adopt(self, state: &mut AiState) {
+        match self {
+            Self::Questions(questions) => state.questions = Some(questions),
+            Self::Notes(notes) => state.notes = Some(notes),
+            Self::Comments(comments) => state.github_comments = Some(comments),
+        }
+        state.rebuild_comment_index();
+    }
+}
+
+pub struct WrittenAnnotation {
+    pub id: String,
+    pub path: PathBuf,
+    pub was_unreadable: bool,
+    pub is_reply: bool,
+    pub payload: WrittenPayload,
+}
+
+pub fn resolve_anchor(input: &AnnotationInput<'_>) -> (Option<usize>, LineAnchor) {
+    let explicit = input
+        .document_anchor
+        .clone()
+        .or_else(|| input.parent_document_anchor.clone());
+    match explicit {
+        Some(anchor) => (None, anchor),
+        None => (
+            Some(input.hunk_idx),
+            line_anchor_at(input.file_data, input.hunk_idx, input.line_num, input.side),
+        ),
+    }
+}
+
+pub fn apply_reviewed(
+    reviewed: &mut HashMap<String, String>,
+    path: &str,
+    hash: String,
+    reviewed_state: bool,
+) -> bool {
+    if reviewed_state {
+        let changed = reviewed.get(path) != Some(&hash);
+        reviewed.insert(path.to_string(), hash);
+        changed
+    } else {
+        reviewed.remove(path).is_some()
+    }
+}
+
+#[cfg(test)]
+mod annotation_tests {
+    use super::*;
+
+    #[test]
+    fn apply_reviewed_is_idempotent() {
+        let mut map = HashMap::new();
+        assert!(apply_reviewed(&mut map, "a.rs", "h1".into(), true));
+        assert!(!apply_reviewed(&mut map, "a.rs", "h1".into(), true));
+        assert!(apply_reviewed(&mut map, "a.rs", "h1".into(), false));
+        assert!(!apply_reviewed(&mut map, "a.rs", "h1".into(), false));
+    }
+
+    #[test]
+    fn a_painted_id_is_kept_only_under_its_own_prefix() {
+        assert_eq!(take_comment_id(Some("q-opt-1".into()), "q-"), "q-opt-1");
+        assert!(take_comment_id(Some("n-opt-1".into()), "q-").starts_with("q-"));
+        assert_ne!(take_comment_id(Some("n-opt-1".into()), "q-"), "n-opt-1");
+        assert!(take_comment_id(Some(String::new()), "q-").starts_with("q-"));
+        assert!(take_comment_id(None, "c-").starts_with("c-"));
+    }
+
+    #[test]
+    fn an_annotation_id_is_prefix_millis_dash_sequence() {
+        let id = new_annotation_id("n-");
+        let rest = id.strip_prefix("n-").unwrap();
+        let (millis, seq) = rest.split_once('-').unwrap();
+        assert!(millis.parse::<u64>().is_ok(), "{id}");
+        assert!(seq.parse::<u64>().is_ok(), "{id}");
+        assert!(millis.len() >= 13, "{id}");
+    }
+
+    #[test]
+    fn two_ids_in_one_millisecond_differ() {
+        assert_ne!(new_annotation_id("q-"), new_annotation_id("q-"));
     }
 }

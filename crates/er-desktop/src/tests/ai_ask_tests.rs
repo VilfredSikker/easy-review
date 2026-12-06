@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
 use er_engine::TabKey;
 use er_protocol::{Ack, Command, Jobs, Resource, ResourceKey};
+use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::{AnnotationTarget, WorkspaceDeps};
 
 use super::arena_resource_tests::{bucket, local_ports, open, wait_until};

@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_engine::ai::AiState;
 use er_engine::ports::Ports;
 use er_engine::tab_identity::{DiffMode, ResolvedTab};
-use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_engine::TabKey;
 use er_git::FakeGit;
 use er_github::FakeGitHub;
@@ -317,7 +317,7 @@ fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()>
         .into_iter()
         .map(|(path, hash)| (path.to_string(), hash))
         .collect();
-        er_engine::session_store::save_reviewed(&store, &scope, &marks)?;
+        er_store::kinds::session::save_reviewed(&store, &scope, &marks)?;
 
         let reply = handle.send_and_wait_with(refresh(key), WAIT)?;
 
@@ -328,7 +328,7 @@ fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()>
                 reviewed_cleared: 2
             }
         );
-        let saved = er_engine::session_store::load_reviewed(&store, &scope)?;
+        let saved = er_store::kinds::session::load_reviewed(&store, &scope)?;
         assert_eq!(saved.len(), 1);
         assert_eq!(saved.get("src/b.rs"), Some(&b_hash));
         let content = content_of(&handle.view(), key)?;

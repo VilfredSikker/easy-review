@@ -467,7 +467,7 @@ diff --git a/src/b.rs b/src/b.rs
 
             let store = er_engine::store_registry::store();
             let scope = er_store::Scope::dir(&bucket_text)?;
-            let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+            let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             let expected =
                 er_core::hash::compute_per_file_hash(RAW, "src/b.rs").expect("b.rs is in the diff");
             assert_eq!(map.get("src/b.rs"), Some(&expected));
@@ -481,7 +481,7 @@ diff --git a/src/b.rs b/src/b.rs
                 Duration::from_secs(5),
             )?;
             assert_eq!(reply, Reply::ReviewedChanged { changed: 1 });
-            let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+            let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             assert!(!map.contains_key("src/b.rs"), "the second toggle clears");
             Ok(())
         })
@@ -677,7 +677,7 @@ diff --git a/src/b.rs b/src/b.rs
             );
             let store = er_engine::store_registry::store();
             let scope = er_store::Scope::dir(&bucket_text)?;
-            let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+            let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             assert!(map.is_empty(), "a refused write changes nothing");
 
             // Each GitHub comment command is refused before its effect reaches
@@ -737,7 +737,7 @@ diff --git a/src/b.rs b/src/b.rs
                     Duration::from_secs(5),
                 )?;
                 assert_eq!(reply, Reply::ReviewedChanged { changed: 1 });
-                let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+                let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
                 assert_eq!(map.contains_key("src/a.rs"), present);
             }
             Ok(())
@@ -769,7 +769,7 @@ diff --git a/src/b.rs b/src/b.rs
 
             let store = er_engine::store_registry::store();
             let scope = er_store::Scope::dir(&bucket)?;
-            let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+            let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             assert!(map.contains_key("src/a.rs"), "the pillar's path flips");
             assert!(!map.contains_key("src/b.rs"), "another pillar's path stays");
             Ok(())

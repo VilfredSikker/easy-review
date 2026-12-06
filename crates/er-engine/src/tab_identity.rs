@@ -16,10 +16,10 @@ pub use er_core::tab_identity::*;
 /// its constructor does.
 pub fn resolve_descriptor(
     git: &dyn er_git::Git,
-    d: &crate::tabs_record::TabDescriptor,
+    d: &er_core::tabs_record::TabDescriptor,
 ) -> anyhow::Result<ResolvedTab> {
-    use crate::tabs_record::TabKind;
     use anyhow::Context;
+    use er_core::tabs_record::TabKind;
 
     let non_empty = |value: &Option<String>| value.clone().filter(|s| !s.is_empty());
     if d.kind == TabKind::RemotePr {
@@ -205,7 +205,7 @@ pub fn managed_root(id: &TabIdentity<'_>, git: &dyn er_git::Git) -> Option<ErRoo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tabs_record::{TabDescriptor, TabKind};
+    use er_core::tabs_record::{TabDescriptor, TabKind};
     use er_git::FakeGit;
 
     fn descriptor(kind: TabKind) -> TabDescriptor {

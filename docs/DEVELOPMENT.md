@@ -452,7 +452,34 @@ curl -fsSL .../install.sh | bash -s -- --version v0.3.0
 - Reclaim disk → `./scripts/cargo-gc.sh` (prunes when `target/debug` exceeds ~8 GB or 80k files)
 - Iterate with `cargo check -p <crate>`: it type-checks without generating or linking binaries, so it is faster and writes far less. Run the tests once the change compiles.
 - Dev builds keep line tables only, and dependencies carry no debug info (`[profile.dev]` in [`Cargo.toml`](../Cargo.toml)). Backtraces still name file and line. To step through a dependency in a debugger, raise `debug` locally for that build.
-- Several agents on one machine share one `CARGO_TARGET_DIR`. Heavy checks already run one at a time through the machine-wide lock, so separate build folders only multiply the compiled dependencies.
+
+## Several agents in one session
+
+A session that runs agents in parallel worktrees (a lead with implementer and
+reviewer agents) sets these up itself; nothing in the repo enforces them.
+
+- **One target dir per worktree, never shared between worktrees.** Cargo
+  hashes a workspace crate by its path relative to the workspace root and
+  judges freshness by file mtimes, so two checkouts of this repo pointed at one
+  `CARGO_TARGET_DIR` produce the same artifact names. A build in one worktree
+  can then count the other's output as fresh and run the wrong code. Give each
+  agent's worktree its own dir; a reviewer may reuse the dir of the worktree it
+  reviews. Recipes that go through a wrapper script use the wrapper's dir:
+  `scripts/er-tui.sh` sets the worktree's `target/tui` (so do the `cargo tui-*`
+  aliases), and the Tauri scripts its `target/desktop`.
+- **One lock for heavy checks.** Each agent wraps its `cargo test` and
+  `just clippy` runs in `flock` on one lock file the session picks, so they run
+  one at a time and parallel agents do not exhaust memory or disk at once.
+- **`CARGO_INCREMENTAL=0`.** Each agent exports it next to its
+  `CARGO_TARGET_DIR`. An agent runs its checks a few times rather than
+  rebuilding on every edit, so it gains little from the incremental cache, and
+  `du -sh <target>/debug/incremental` shows what the cache costs. Delete a
+  target dir's `debug/incremental` when none of its builds is running.
+- **Sharing dependencies needs a content-keyed cache, not a shared dir.** A
+  compiler cache such as kache or sccache keys outputs by their inputs, so
+  worktrees can reuse each other's dependency builds safely. It restores
+  outputs into each target dir: on a filesystem with copy-on-write cloning the
+  copies share disk blocks; without it, it saves compile time but not disk.
 
 ## Repo utility scripts
 

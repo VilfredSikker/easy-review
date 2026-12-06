@@ -6,10 +6,10 @@
 //! can always see the run. Durable state stays in `run.json` and the workflow
 //! record; the control is the live half.
 
-use super::progress::{ArenaNotify, ArenaProgress, ArenaProgressState, ProgressEvent};
-use super::storage::{load_run, save_run, ArenaPaths};
 use super::RunStatus;
 use crate::jobs::{JobSink, LocalJobSink};
+use er_core::arena::progress::{ArenaNotify, ArenaProgress, ArenaProgressState, ProgressEvent};
+use er_store::arena_runs::{load_run, save_run, ArenaPaths};
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;

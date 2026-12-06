@@ -32,6 +32,7 @@ mod flows;
 mod freshness;
 pub mod front_end;
 mod github_comments;
+pub mod github_posts;
 mod github_sync;
 mod guard;
 mod handle;

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_engine::ports::Ports;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_engine::TabKey;
 use er_git::FakeGit;
 use er_github::{CreatedComment, FakeGitHub};

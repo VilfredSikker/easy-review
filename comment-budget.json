@@ -554,11 +554,6 @@
       "count": 20
     }
   },
-  "crates/er-engine/src/ai/annotation_store.rs": {
-    "comment": {
-      "count": 4
-    }
-  },
   "crates/er-engine/src/ai/arbiter.rs": {
     "comment": {
       "count": 35
@@ -574,19 +569,9 @@
       "count": 7
     }
   },
-  "crates/er-engine/src/ai/flow_providers.rs": {
-    "comment": {
-      "count": 27
-    }
-  },
   "crates/er-engine/src/ai/professor.rs": {
     "comment": {
       "count": 4
-    }
-  },
-  "crates/er-engine/src/ai/promote.rs": {
-    "comment": {
-      "count": 76
     }
   },
   "crates/er-engine/src/ai/tab_ai.rs": {
@@ -602,21 +587,6 @@
   "crates/er-engine/src/ai/triage.rs": {
     "comment": {
       "count": 4
-    }
-  },
-  "crates/er-engine/src/annotations.rs": {
-    "comment": {
-      "count": 24
-    }
-  },
-  "crates/er-engine/src/arena/accepted_rows.rs": {
-    "comment": {
-      "count": 14
-    }
-  },
-  "crates/er-engine/src/arena/agents.rs": {
-    "comment": {
-      "count": 1
     }
   },
   "crates/er-engine/src/arena/control.rs": {
@@ -644,16 +614,6 @@
       "count": 61
     }
   },
-  "crates/er-engine/src/arena/progress.rs": {
-    "comment": {
-      "count": 18
-    }
-  },
-  "crates/er-engine/src/arena/projections.rs": {
-    "comment": {
-      "count": 4
-    }
-  },
   "crates/er-engine/src/arena/runs.rs": {
     "comment": {
       "count": 23
@@ -662,11 +622,6 @@
   "crates/er-engine/src/arena/seeded.rs": {
     "comment": {
       "count": 90
-    }
-  },
-  "crates/er-engine/src/arena/storage.rs": {
-    "comment": {
-      "count": 8
     }
   },
   "crates/er-engine/src/config/agents.rs": {
@@ -739,16 +694,6 @@
       "count": 24
     }
   },
-  "crates/er-engine/src/github_post.rs": {
-    "comment": {
-      "count": 47
-    }
-  },
-  "crates/er-engine/src/github_post_session.rs": {
-    "comment": {
-      "count": 30
-    }
-  },
   "crates/er-engine/src/history.rs": {
     "comment": {
       "count": 35
@@ -774,11 +719,6 @@
       "count": 28
     }
   },
-  "crates/er-engine/src/pr_open_cache.rs": {
-    "comment": {
-      "count": 15
-    }
-  },
   "crates/er-engine/src/preview_key.rs": {
     "comment": {
       "count": 17
@@ -792,11 +732,6 @@
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
       "count": 48
-    }
-  },
-  "crates/er-engine/src/release_update.rs": {
-    "comment": {
-      "count": 25
     }
   },
   "crates/er-engine/src/remote_pr_open_cache.rs": {
@@ -849,11 +784,6 @@
       "count": 12
     }
   },
-  "crates/er-engine/src/session_store.rs": {
-    "comment": {
-      "count": 15
-    }
-  },
   "crates/er-engine/src/shell_command.rs": {
     "comment": {
       "count": 6
@@ -874,11 +804,6 @@
       "count": 10
     }
   },
-  "crates/er-engine/src/sync.rs": {
-    "comment": {
-      "count": 79
-    }
-  },
   "crates/er-engine/src/tab_identity.rs": {
     "comment": {
       "count": 43
@@ -889,11 +814,6 @@
       "count": 13
     }
   },
-  "crates/er-engine/src/tabs_record.rs": {
-    "comment": {
-      "count": 16
-    }
-  },
   "crates/er-engine/src/test_support.rs": {
     "comment": {
       "count": 37
@@ -902,11 +822,6 @@
   "crates/er-engine/src/watch/mod.rs": {
     "comment": {
       "count": 12
-    }
-  },
-  "crates/er-engine/src/workflow_recovery.rs": {
-    "comment": {
-      "count": 11
     }
   },
   "crates/er-engine/tests/agent_jobs.rs": {

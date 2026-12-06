@@ -133,7 +133,7 @@ pub mod git;
 pub mod github;
 
 pub mod github_post {
-    pub use er_engine::github_post::NO_PR_FOR_COMMENT;
+    pub use crate::github_posts::post::NO_PR_FOR_COMMENT;
 }
 
 pub mod navigation;
@@ -154,12 +154,11 @@ pub mod preview_read {
 }
 
 pub mod release_update {
-    pub use er_core::release_update::LatestRelease;
-    pub use er_engine::release_update::{
-        checksum_for, load_cached_release, parse_latest_release, save_cached_release,
-        self_update_blocker, tui_asset_name, verify_sha256, version_is_newer, CHECKSUMS_ASSET,
-        CHECK_TTL, RELEASES_LATEST_API,
+    pub use er_core::release_update::{
+        checksum_for, parse_latest_release, self_update_blocker, tui_asset_name, verify_sha256,
+        version_is_newer, LatestRelease, CHECKSUMS_ASSET, CHECK_TTL, RELEASES_LATEST_API,
     };
+    pub use er_store::kinds::release_update::{load_cached_release, save_cached_release};
 }
 
 pub mod review_export {
@@ -192,7 +191,7 @@ pub mod view_file {
 
     pub fn load_view_file(er_dir: &str) -> Option<SessionState> {
         let scope = er_store::Scope::dir(er_dir).ok()?;
-        er_engine::session_store::load_session(&er_store::layout::store(), &scope)
+        er_store::kinds::session::load_session(&er_store::layout::store(), &scope)
     }
 
     /// Saves `session` in the bucket at `er_dir`. A path that names no
@@ -201,7 +200,7 @@ pub mod view_file {
         let Ok(scope) = er_store::Scope::dir(er_dir) else {
             return Ok(());
         };
-        er_engine::session_store::save_session(&er_store::layout::store(), &scope, session)?;
+        er_store::kinds::session::save_session(&er_store::layout::store(), &scope, session)?;
         Ok(())
     }
 }
