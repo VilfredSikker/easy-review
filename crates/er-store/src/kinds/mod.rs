@@ -6,6 +6,7 @@ pub mod diagrams;
 pub mod experts;
 pub mod finding_cleanup;
 pub mod finding_responses;
+pub mod loader;
 pub mod panel_run;
 pub mod professor;
 pub mod promotions;
