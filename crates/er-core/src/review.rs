@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use super::relocate::{relocate_comment, CommentAnchor, RelocationResult};
 use crate::artifact::Artifact;
 use crate::diff::DiffFile;
+use crate::professor::PROFESSOR_ID;
 
 #[derive(Debug, Clone)]
 pub struct InlineLayers {
@@ -160,7 +161,7 @@ pub enum Confidence {
     Tentative,
     /// Evidence supports the finding; the reviewer should act on it.
     Confirmed,
-    /// Real, but pre-existing or low-impact relative to this PR. Optional fix.
+    #[schemars(description = "Real, but low-impact relative to this PR. Optional fix.")]
     Informational,
     /// Validate disproved the concern. Kept for audit trail; rendered dimmed.
     Dropped,
@@ -209,6 +210,32 @@ pub struct EvidenceItem {
 }
 
 pub const GENERAL_LENS: &str = "general";
+pub const MENTORSHIP_LENS: &str = "mentorship";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindingMark {
+    Important,
+    Nit,
+    PreExisting,
+}
+
+impl FindingMark {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Important => "important",
+            Self::Nit => "nit",
+            Self::PreExisting => "pre-existing",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Important => "Important",
+            Self::Nit => "Nit",
+            Self::PreExisting => "Pre-existing",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Finding {
@@ -256,12 +283,16 @@ pub struct Finding {
     pub suggestion: String,
     #[serde(default)]
     pub related_files: Vec<String>,
-    /// True when the AI flagged the referenced code as outside the diff hunks
-    /// (i.e. the issue was not introduced by this PR). Downstream agents reading
-    /// this file should treat such findings as informational — fix is optional
-    /// and may belong in a separate change.
+    #[schemars(
+        description = "True when the referenced code lies outside the diff hunks. It describes where the finding is anchored, not who wrote the bug: use `pre_existing` for that."
+    )]
     #[serde(default)]
     pub outside_diff: bool,
+    #[schemars(
+        description = "True when the bug is real but this change did not introduce it, such as a finding on a context line inside a hunk. It records who wrote the bug, not how sure the reviewer is, and never changes the finding's severity or confidence."
+    )]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_existing: bool,
     /// AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative)
     /// and refined by validate (confirmed/informational/dropped).
     #[serde(default)]
@@ -296,12 +327,41 @@ pub struct Finding {
 }
 
 impl Finding {
+    pub fn mark(&self) -> Option<FindingMark> {
+        if matches!(self.lens.as_str(), PROFESSOR_ID | MENTORSHIP_LENS) {
+            return None;
+        }
+        if self.pre_existing {
+            return Some(FindingMark::PreExisting);
+        }
+        Some(match self.severity {
+            RiskLevel::High | RiskLevel::Medium => FindingMark::Important,
+            RiskLevel::Low | RiskLevel::Info => FindingMark::Nit,
+        })
+    }
+
     pub fn is_security_stage(&self) -> bool {
         self.raisers().contains(&"security")
     }
 
     pub const fn is_active(&self) -> bool {
         !self.resolved && !matches!(self.confidence, Confidence::Dropped)
+    }
+
+    pub fn set_resolution(&mut self, resolved: bool, resolved_at: &str) -> bool {
+        if self.resolved == resolved {
+            return false;
+        }
+        self.resolved = resolved;
+        self.resolved_at = if resolved {
+            resolved_at.to_string()
+        } else {
+            String::new()
+        };
+        if !resolved {
+            self.resolved_note.clear();
+        }
+        true
     }
 
     pub fn passes(&self, layers: &InlineLayers) -> bool {
@@ -375,4 +435,58 @@ pub struct AiResponse {
     pub text: String,
     #[serde(default)]
     pub new_findings: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn finding(lens: &str, severity: &str, pre_existing: bool) -> Finding {
+        serde_json::from_value(serde_json::json!({
+            "id": "f", "severity": severity, "lens": lens, "title": "t",
+            "pre_existing": pre_existing
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn finding_mark_follows_pre_existing_then_severity() {
+        let mark = |severity: &str, pre_existing: bool| {
+            finding(GENERAL_LENS, severity, pre_existing).mark()
+        };
+        assert_eq!(mark("high", false), Some(FindingMark::Important));
+        assert_eq!(mark("medium", false), Some(FindingMark::Important));
+        assert_eq!(mark("low", false), Some(FindingMark::Nit));
+        assert_eq!(mark("info", false), Some(FindingMark::Nit));
+        assert_eq!(mark("high", true), Some(FindingMark::PreExisting));
+        assert_eq!(mark("info", true), Some(FindingMark::PreExisting));
+        assert_eq!(
+            finding("security", "low", false).mark(),
+            Some(FindingMark::Nit)
+        );
+    }
+
+    #[test]
+    fn finding_mark_is_none_for_professor_and_mentorship() {
+        assert_eq!(finding(PROFESSOR_ID, "high", false).mark(), None);
+        assert_eq!(finding(MENTORSHIP_LENS, "info", false).mark(), None);
+        assert_eq!(finding(MENTORSHIP_LENS, "high", true).mark(), None);
+    }
+
+    #[test]
+    fn finding_mark_strings() {
+        let marks = [
+            FindingMark::Important,
+            FindingMark::Nit,
+            FindingMark::PreExisting,
+        ];
+        assert_eq!(
+            marks.map(FindingMark::as_str),
+            ["important", "nit", "pre-existing"]
+        );
+        assert_eq!(
+            marks.map(FindingMark::label),
+            ["Important", "Nit", "Pre-existing"]
+        );
+    }
 }

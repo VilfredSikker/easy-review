@@ -126,11 +126,11 @@ pub enum Command {
         ai_assist: bool,
         client_id: Option<String>,
     },
-    /// Remove a finding from the review, with the threads linked to it and
-    /// its promotion entry.
     DismissFinding {
         context: TabContext,
         finding_id: String,
+        disposition: er_core::dispositions::DispositionKind,
+        reason: Option<String>,
     },
     SetFindingResolved {
         context: TabContext,
@@ -237,6 +237,11 @@ pub enum Command {
         body: String,
         client_id: Option<String>,
     },
+    SetGithubThreadResolved {
+        context: TabContext,
+        id: String,
+        resolved: bool,
+    },
     /// Delete a posted comment and its posted replies on GitHub, then their
     /// local rows. A refused delete keeps every row.
     DeleteGithubComment {
@@ -283,6 +288,7 @@ pub enum Command {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
+        expected_head: String,
     },
 
     /// Post a PR-wide comment. A resend with the same `client_id` finds the
@@ -303,6 +309,7 @@ pub enum Command {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
+        expected_head: String,
     },
     /// Run one of the PR card's branch actions on `pr`. `cached` is the
     /// status the card showed, which a branch delete or restore reads the

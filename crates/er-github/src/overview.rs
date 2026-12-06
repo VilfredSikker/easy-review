@@ -31,25 +31,6 @@ impl CliGitHub {
         self.run_gh_args(&["pr", "edit", "--body", body], Some(repo_root))
             .map(|_| ())
     }
-
-    pub(crate) fn approve(
-        &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
-    ) -> Result<(), GhError> {
-        let mut args = vec![
-            "pr".to_string(),
-            "review".to_string(),
-            "--approve".to_string(),
-        ];
-        if let (Some(slug), Some(n)) = (remote_repo, pr_number) {
-            args.push("--repo".to_string());
-            args.push(slug.to_string());
-            args.push(n.to_string());
-        }
-        self.run_gh(&args, Some(repo_root), None).map(|_| ())
-    }
 }
 
 impl CliGitHub {
@@ -592,18 +573,12 @@ pub fn gh_pr_edit_body(repo_root: &str, body: &str) -> Result<()> {
         .map_err(|error| with_prefix("Failed to update PR body", error))
 }
 
-pub fn gh_pr_approve(
-    repo_root: &str,
-    remote_repo: Option<&str>,
-    pr_number: Option<u64>,
-) -> Result<()> {
-    default_handle()
-        .approve(repo_root, remote_repo, pr_number)
-        .map_err(|error| with_prefix("gh pr approve failed", error))
+pub fn check_run_is_failing(check: &CheckRun) -> bool {
+    conclusion_is_failing(&check.conclusion)
 }
 
-pub fn check_run_is_failing(check: &CheckRun) -> bool {
-    let conclusion = check.conclusion.to_ascii_lowercase();
+pub(crate) fn conclusion_is_failing(conclusion: &str) -> bool {
+    let conclusion = conclusion.to_ascii_lowercase();
     matches!(
         conclusion.as_str(),
         "failure"

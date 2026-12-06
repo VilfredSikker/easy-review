@@ -13,6 +13,7 @@ use crossterm::execute;
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
+use er_service::front_end::ai::DispositionKind;
 use er_service::front_end::github::BranchPrProbe;
 use er_service::front_end::review_flow_driver::ReviewFlowResults;
 use er_service::front_end::tab_identity::DiffMode;
@@ -834,6 +835,7 @@ impl Shell {
                             pending.after,
                             After::Composed
                                 | After::Deleted
+                                | After::Dismissed { .. }
                                 | After::Posted
                                 | After::ReviewRead
                                 | After::ReviewEdit
@@ -1043,6 +1045,10 @@ impl Shell {
                 Ok(Reply::ThreadChanged { .. }) if after == After::Deleted => {
                     self.notify("Comment deleted".into());
                 }
+                Ok(_) if matches!(after, After::Dismissed { .. }) => {
+                    let kept = after == After::Dismissed { kept: true };
+                    self.notify(findings::dismissed_notice(kept).into());
+                }
                 Err(error) if after == After::Composed => {
                     if let Some(state) = self.view.tab_mut_if_open(key) {
                         state.sent = None;
@@ -1193,7 +1199,7 @@ impl Shell {
                     .as_mut()
                     .and_then(|hub| hub.removing.take());
                 if let Some(id) = id {
-                    self.review_write(After::ReviewEdit, |_, content| {
+                    self.review_write(After::ReviewEdit, |_, content, _| {
                         review_hub::remove(content, id)
                     });
                 }
@@ -1236,6 +1242,9 @@ impl Shell {
             TuiAction::Overlay(action) => return self.overlay_key(action, key, content),
             TuiAction::BaseBranch(edit) => return self.base_key(edit, key, workspace, content),
             TuiAction::RemoteUrl(edit) => return self.remote_url_key(edit),
+            TuiAction::DismissReason(edit) => {
+                return self.dismiss_reason_key(edit, key, workspace, content)
+            }
             TuiAction::Search(edit) => {
                 let shown = self.watched_shown(key, content);
                 let done = filter::search(&mut self.view, key, content, shown, edit);
@@ -1270,10 +1279,14 @@ impl Shell {
             TuiAction::Write(Write::ApprovePr) => {
                 self.view.input_mode = Mode::Normal;
                 if !self.writing(key, After::Approved) {
-                    let command = github::approve(content);
+                    let head = Self::reviewed_head(content);
+                    let command = github::approve(content, head);
                     self.post(key, workspace, command, After::Approved);
                 }
                 return;
+            }
+            TuiAction::Write(Write::DismissFinding(disposition)) => {
+                return self.dismiss(key, workspace, content, disposition, None);
             }
             TuiAction::Write(Write::DeleteComment) => {
                 self.view.input_mode = Mode::Normal;
@@ -1323,6 +1336,11 @@ impl Shell {
                     _ => Rerun::Notes,
                 };
                 return self.start_run(key, rerun.request());
+            }
+            TuiAction::Confirm(ConfirmKey::DismissReason(disposition)) => {
+                self.view.base_input.clear();
+                self.view.input_mode = Mode::DismissReason(disposition);
+                return;
             }
             TuiAction::Confirm(ConfirmKey::Cancel) => {
                 if self.view.input_mode == Mode::Confirm(Ask::RemoveReviewComment) {
@@ -1525,6 +1543,13 @@ impl Shell {
                 if let Some(path) = state.watched.selected_file().map(|f| f.path.clone()) {
                     let command = Command::SaveWatchedSnapshot { key, path };
                     self.post(key, workspace, command, After::Watched);
+                }
+                return;
+            }
+            A::AskDismissFinding => {
+                if let Some(id) = state.focused_finding_id.clone() {
+                    state.dismissing_finding = Some(id);
+                    self.view.input_mode = Mode::Confirm(Ask::DismissFinding);
                 }
                 return;
             }
@@ -2184,6 +2209,51 @@ impl Shell {
         self.notify(message);
     }
 
+    fn dismiss_reason_key(
+        &mut self,
+        edit: Edit,
+        key: TabKey,
+        workspace: &str,
+        content: &TabContent,
+    ) {
+        let Mode::DismissReason(disposition) = self.view.input_mode else {
+            return;
+        };
+        match modes::reason_key(&mut self.view.base_input, edit) {
+            BaseStep::Stay => {}
+            BaseStep::Close => {
+                self.view.input_mode = Mode::Normal;
+                self.view.tab_mut(key, content).dismissing_finding = None;
+            }
+            BaseStep::Send(reason) => {
+                let reason = Some(reason).filter(|reason| !reason.is_empty());
+                self.dismiss(key, workspace, content, disposition, reason);
+            }
+        }
+    }
+
+    fn dismiss(
+        &mut self,
+        key: TabKey,
+        workspace: &str,
+        content: &TabContent,
+        disposition: DispositionKind,
+        reason: Option<String>,
+    ) {
+        self.view.input_mode = Mode::Normal;
+        let state = self.view.tab_mut(key, content);
+        if let Some(finding_id) = state.dismissing_finding.take() {
+            let command = Command::DismissFinding {
+                context: content.context.clone(),
+                finding_id,
+                disposition,
+                reason,
+            };
+            let kept = disposition.keeps_finding();
+            self.post(key, workspace, command, After::Dismissed { kept });
+        }
+    }
+
     fn base_key(&mut self, edit: Edit, key: TabKey, workspace: &str, content: &TabContent) {
         let step = modes::base_key(&mut self.view.base_input, edit);
         let BaseStep::Send(base) = step else {
@@ -2446,7 +2516,9 @@ impl Shell {
                 self.view.input_mode = Mode::ReviewSummary;
             }
             review_hub::HubStep::Submit => {
-                self.review_write(After::ReviewSubmit, |hub, content| hub.submit(content));
+                self.review_write(After::ReviewSubmit, |hub, content, head| {
+                    hub.submit(content, head)
+                });
             }
         }
     }
@@ -2456,7 +2528,7 @@ impl Shell {
     fn review_write(
         &mut self,
         after: After,
-        command: impl FnOnce(&ReviewHub, &TabContent) -> Command,
+        command: impl FnOnce(&ReviewHub, &TabContent, String) -> Command,
     ) {
         let Some(hub) = self.view.review.as_ref() else {
             return;
@@ -2468,8 +2540,13 @@ impl Shell {
         let Some(content) = self.host.content(&workspace, key) else {
             return;
         };
-        let command = command(hub, &content);
+        let head = Self::reviewed_head(&content);
+        let command = command(hub, &content, head);
         self.post(key, &workspace, command, after);
+    }
+
+    fn reviewed_head(content: &TabContent) -> String {
+        content.pr.head_oid.clone().unwrap_or_default()
     }
 
     fn review_changed(&mut self, context: &er_service::TabContext) {

@@ -63,7 +63,7 @@
 03| ~ src/f000.rs          +2 -2  │   3    3 │ let line_2 = 2;
 04| ~ src/f001.rs     ●    +2 -2  │   4      │-let line_3 = 3;
 05|                               │        4 │+let changed_3 = 3; // edited
-06|                               │  ●  Second file  ◆ focused
+06|                               │  ● [Important] Second file  ◆ focused
 07|                               │   5    5 │ let line_4 = 4;
 08|                               │   6    6 │ let line_5 = 5;
 09|                               │   7    7 │ let line_6 = 6;
@@ -86,12 +86,12 @@
 26|                               │  28   28 │ let line_27 = 27;
 27|                               │  29   29 │ let line_28 = 28;
 28|                               │  30   30 │ let line_29 = 29;
-29| j/k nav n/N hunks +/- context ␣ review / search r reply g git a ai o open v verify ? help ^q quit
-30|styles 0b615a1ecc5ba5fa
+29| j/k nav n/N hunks +/- context ␣ review / search r reply x dismiss g git a ai o open v verify ? help ^q quit
+30|styles 1fea784b8470402c
 @@@ 04 frame S-Down < 03
 03| ~ src/f000.rs          +2 -2  │   4      │-let line_3 = 3;
 04| ~ src/f001.rs     ●    +2 -2  │        4 │+let changed_3 = 3; // edited
-05|                               │  ●  Second file  ◆ focused
+05|                               │  ● [Important] Second file  ◆ focused
 06|                               │   5    5 │ let line_4 = 4;
 07|                               │   6    6 │ let line_5 = 5;
 08|                               │   7    7 │ let line_6 = 6;
@@ -115,10 +115,10 @@
 26|                               │  29   29 │ let line_28 = 28;
 27|                               │  30   30 │ let line_29 = 29;
 28|                               │  31      │-let line_30 = 30;
-30|styles bdf92cdaa14c6482
+30|styles 1c099cc3b966b30c
 @@@ 05 frame S-Down < 03
 03| ~ src/f000.rs          +2 -2  │        4 │+let changed_3 = 3; // edited
-04| ~ src/f001.rs     ●    +2 -2  │  ●  Second file  ◆ focused
+04| ~ src/f001.rs     ●    +2 -2  │  ● [Important] Second file  ◆ focused
 05|                               │   5    5 │ let line_4 = 4;
 06|                               │   6    6 │ let line_5 = 5;
 07|                               │   7    7 │ let line_6 = 6;
@@ -143,7 +143,7 @@
 26|                               │  30   30 │ let line_29 = 29;
 27|                               │  31      │-let line_30 = 30;
 28|                               │       31 │+let changed_30 = 30; // edited
-30|styles 1b3f8eef2e8c0267
+30|styles 2518fe0034f0fc83
 @@@ 06 json selection after the jump
 |[
 |  "File: src/f001.rs\nBranch: feature (vs main)\nLines 4-6:\n\n @@ -1,14 +1,14 @@\n+let changed_3 = 3; // edited\n let line_4 = 4;\n let line_5 = 5;\n",

@@ -5,7 +5,8 @@
 
 use std::collections::HashSet;
 
-use er_core::review::{Finding, RiskLevel};
+use er_core::people_needed::{people_needed_for, PeopleNeededInputs};
+use er_core::review::{Finding, FindingMark, RiskLevel};
 use er_core::tour::ErTour;
 use er_engine::ai::{self, AiState, CommentRef};
 use er_engine::file_rows::{finding_is_escalated, severity_str};
@@ -211,6 +212,14 @@ fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
     )
 }
 
+const fn finding_mark(mark: FindingMark) -> wire::FindingMark {
+    match mark {
+        FindingMark::Important => wire::FindingMark::Important,
+        FindingMark::Nit => wire::FindingMark::Nit,
+        FindingMark::PreExisting => wire::FindingMark::PreExisting,
+    }
+}
+
 fn confidence(c: ai::Confidence) -> &'static str {
     match c {
         ai::Confidence::Confirmed => "confirmed",
@@ -264,6 +273,8 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
         raised_by: f.named_raisers().iter().map(|s| s.to_string()).collect(),
         providers: f.providers.clone(),
         security_stage: f.is_security_stage(),
+        pre_existing: f.pre_existing,
+        mark: f.mark().map(finding_mark),
         title: f.title.clone(),
         message_markdown: f.description.clone(),
         promoted_to: content
@@ -492,8 +503,9 @@ fn message(
 }
 
 fn triage(t: &ai::TriageReview, branch_diff_hash: &str) -> wire::Triage {
+    let fresh = ai::triage_is_fresh(t, branch_diff_hash);
     wire::Triage {
-        fresh: ai::triage_is_fresh(t, branch_diff_hash),
+        fresh,
         first_impression: t.first_impression.clone(),
         verdict_primary: ai::verdict_primary_str(&t.verdict.primary).to_string(),
         experts: t.verdict.experts.clone(),
@@ -537,6 +549,22 @@ fn triage(t: &ai::TriageReview, branch_diff_hash: &str) -> wire::Triage {
         created_at: t.created_at.clone(),
         diff_hash: t.diff_hash.clone(),
         review_update: None,
+        people_needed: people_needed(t, fresh),
+    }
+}
+
+fn people_needed(t: &ai::TriageReview, fresh: bool) -> wire::PeopleNeeded {
+    let label = people_needed_for(
+        t,
+        &PeopleNeededInputs {
+            fresh,
+            ..PeopleNeededInputs::default()
+        },
+    );
+    wire::PeopleNeeded {
+        level: label.level_str().to_string(),
+        paths_checked: label.paths_checked,
+        reasons: label.reasons,
     }
 }
 

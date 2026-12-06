@@ -10,7 +10,7 @@
 
 use std::collections::HashSet;
 
-use er_service::front_end::ai::{AiState, ReviewFocus};
+use er_service::front_end::ai::{AiState, DispositionKind, ReviewFocus};
 use er_service::front_end::git::DiffFile;
 use er_service::{Command, TabContent};
 use tui_textarea::TextArea;
@@ -285,6 +285,23 @@ pub const fn checklist_notice(checked: bool) -> &'static str {
         "✓ Item checked"
     } else {
         "○ Item unchecked"
+    }
+}
+
+pub const fn dismissed_notice(kept: bool) -> &'static str {
+    if kept {
+        "✓ Finding marked fixed"
+    } else {
+        "Finding dismissed"
+    }
+}
+
+pub const fn disposition_label(kind: DispositionKind) -> &'static str {
+    match kind {
+        DispositionKind::Fixed => "fixed",
+        DispositionKind::Wrong => "wrong",
+        DispositionKind::Intentional => "intentional",
+        DispositionKind::DoesNotMatter => "doesn't matter",
     }
 }
 

@@ -120,11 +120,21 @@ pub struct Finding {
     pub raised_by: Vec<String>,
     pub providers: Vec<String>,
     pub security_stage: bool,
+    pub pre_existing: bool,
+    pub mark: Option<FindingMark>,
     pub title: String,
     pub message_markdown: String,
     pub promoted_to: Option<String>,
     pub thread_id: Option<String>,
     pub responses: Vec<FindingResponse>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum FindingMark {
+    Important,
+    Nit,
+    PreExisting,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -167,6 +177,14 @@ pub struct Triage {
     pub created_at: String,
     pub diff_hash: String,
     pub review_update: Option<TriageReviewUpdate>,
+    pub people_needed: PeopleNeeded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PeopleNeeded {
+    pub level: String,
+    pub reasons: Vec<String>,
+    pub paths_checked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

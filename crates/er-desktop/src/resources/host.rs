@@ -303,6 +303,13 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             write_inbox(desktop, |owner| owner.clear_read_inbox_items(&ids))?;
         }
         Command::RefreshNotifications => refresh_prs(desktop, None)?,
+        Command::RefreshPrStatus {
+            owner,
+            repo,
+            number,
+        } => desktop
+            .app_owner
+            .kick_github_status_refresh(owner, repo, number),
         Command::TestNativeNotification => {
             crate::native_notify::show_test_notification(desktop).map_err(|message| ErError {
                 kind: ErErrorKind::Refused,

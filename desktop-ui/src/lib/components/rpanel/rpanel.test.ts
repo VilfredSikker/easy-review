@@ -41,6 +41,8 @@ function finding(over: Partial<FlatFinding>): FlatFinding {
     raised_by: ["general"],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
     title: "t",
     message_markdown: "",
     promoted_to: null,
@@ -138,6 +140,21 @@ describe("findingsPanelView", () => {
     const v = findingsPanelView([escalated, ordinary], [], { severity: "all", minTrust: "confirmed", showResolved: false });
     expect(v.rows.map((f) => f.id)).toEqual(["e"]);
     expect(v.gatedCount).toBe(1);
+  });
+
+  it("draws pre-existing findings apart, keeps security ones in place, and counts them all", () => {
+    const rows = [
+      finding({ id: "old", severity: "high", pre_existing: true }),
+      finding({ id: "own", severity: "med" }),
+      finding({ id: "old-security", severity: "low", pre_existing: true, security_stage: true }),
+      finding({ id: "old-low", severity: "low", pre_existing: true }),
+    ];
+    const v = findingsPanelView(rows, [], { severity: "all", minTrust: "informational", showResolved: false });
+    expect(v.rows.map((f) => f.id)).toEqual(["old", "own", "old-security", "old-low"]);
+    expect(v.ownRows.map((f) => f.id)).toEqual(["own", "old-security"]);
+    expect(v.preExistingRows.map((f) => f.id)).toEqual(["old", "old-low"]);
+    expect(v.counts).toEqual({ high: 1, med: 1, low: 2 });
+    expect(v.openCount).toBe(4);
   });
 
   it("sinks resolved rows below every open one when shown", () => {

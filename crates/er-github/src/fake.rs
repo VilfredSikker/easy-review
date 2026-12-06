@@ -63,8 +63,8 @@ struct FakeState {
     update_review_comment: Option<Result<(), GhError>>,
     delete_comment: Option<Result<(), GhError>>,
     delete_comment_answers: std::collections::VecDeque<Result<(), GhError>>,
+    set_review_thread_resolved: Option<Result<(), GhError>>,
     edit_body: Option<Result<(), GhError>>,
-    approve: Option<Result<(), GhError>>,
     fetch_pr_comment_bundle: Option<Result<PrCommentBundle, GhError>>,
     pr_comment_bundle_cached: Option<Result<Arc<PrCommentBundle>, GhError>>,
     overview: Option<Result<Option<PrOverviewData>, GhError>>,
@@ -304,6 +304,10 @@ impl FakeGitHub {
         self
     }
 
+    pub fn script_pr_head_oid(&self, value: Result<String, GhError>) {
+        self.lock().pr_head_oid = Some(value);
+    }
+
     #[must_use]
     pub fn with_pr_head_oid(self, value: Result<String, GhError>) -> Self {
         self.lock().pr_head_oid = Some(value);
@@ -383,14 +387,14 @@ impl FakeGitHub {
     }
 
     #[must_use]
-    pub fn with_edit_body(self, value: Result<(), GhError>) -> Self {
-        self.lock().edit_body = Some(value);
+    pub fn with_set_review_thread_resolved(self, value: Result<(), GhError>) -> Self {
+        self.lock().set_review_thread_resolved = Some(value);
         self
     }
 
     #[must_use]
-    pub fn with_approve(self, value: Result<(), GhError>) -> Self {
-        self.lock().approve = Some(value);
+    pub fn with_edit_body(self, value: Result<(), GhError>) -> Self {
+        self.lock().edit_body = Some(value);
         self
     }
 
@@ -844,11 +848,12 @@ impl GitHub for FakeGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        expected_head: &str,
         event: &str,
         body: &str,
     ) -> Result<usize, GhError> {
         self.record(format!(
-            "pending_review_submit(owner={owner:?}, repo={repo:?}, pr={pr:?}, event={event:?}, body={body:?})"
+            "pending_review_submit(owner={owner:?}, repo={repo:?}, pr={pr:?}, expected_head={expected_head:?}, event={event:?}, body={body:?})"
         ))
         .pending_review_submit
         .clone()
@@ -860,13 +865,14 @@ impl GitHub for FakeGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         repo_root: &str,
         event: &str,
         body: &str,
     ) -> Result<(), GhError> {
         self.record(format!(
-            "submit_review(owner={owner:?}, repo={repo:?}, pr={pr:?}, comments={comments:?}, repo_root={repo_root:?}, event={event:?}, body={body:?})"
+            "submit_review(owner={owner:?}, repo={repo:?}, pr={pr:?}, commit_id={commit_id:?}, comments={comments:?}, repo_root={repo_root:?}, event={event:?}, body={body:?})"
         ))
         .submit_review
         .clone()
@@ -878,12 +884,13 @@ impl GitHub for FakeGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         event: &str,
         body: &str,
     ) -> Result<(), GhError> {
         self.record(format!(
-            "submit_review_remote(owner={owner:?}, repo={repo:?}, pr={pr:?}, comments={comments:?}, event={event:?}, body={body:?})"
+            "submit_review_remote(owner={owner:?}, repo={repo:?}, pr={pr:?}, commit_id={commit_id:?}, comments={comments:?}, event={event:?}, body={body:?})"
         ))
         .submit_review_remote
         .clone()
@@ -1148,25 +1155,27 @@ impl GitHub for FakeGitHub {
         .take_delete_answer()
     }
 
+    fn set_review_thread_resolved(
+        &self,
+        owner: &str,
+        repo: &str,
+        pr: u64,
+        comment_id: u64,
+        resolved: bool,
+    ) -> Result<(), GhError> {
+        self.record(format!(
+            "set_review_thread_resolved(owner={owner:?}, repo={repo:?}, pr={pr:?}, comment_id={comment_id:?}, resolved={resolved:?})"
+        ))
+        .set_review_thread_resolved
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("set_review_thread_resolved")))
+    }
+
     fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
         self.record(format!("edit_body(repo_root={repo_root:?}, body={body:?})"))
             .edit_body
             .clone()
             .unwrap_or_else(|| Err(unscripted("edit_body")))
-    }
-
-    fn approve(
-        &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
-    ) -> Result<(), GhError> {
-        self.record(format!(
-            "approve(repo_root={repo_root:?}, remote_repo={remote_repo:?}, pr_number={pr_number:?})"
-        ))
-        .approve
-        .clone()
-        .unwrap_or_else(|| Err(unscripted("approve")))
     }
 
     fn fetch_pr_comment_bundle(

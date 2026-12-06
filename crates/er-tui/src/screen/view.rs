@@ -43,12 +43,14 @@ pub enum InputMode<'a> {
     Commit,
     RemoteUrl,
     BaseBranch,
+    DismissReason { kind_label: &'static str },
     ReviewSummary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmAction<'a> {
     DeleteComment,
+    DismissFinding,
     DeleteWatchedFile { path: &'a str },
     Push,
     CleanupQuestions { count: usize },

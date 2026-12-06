@@ -97,6 +97,19 @@ arbiter pass replaces that grade with one from something that read the code, so
 the number means different things depending on whether that pass has run.
 _Avoid_: severity, priority, score
 
+**Pre-existing**:
+A flag on a finding saying the bug is real but the change did not introduce it,
+so it is drawn apart from the change's own findings. It records who wrote the
+bug, not how sure the reviewer is.
+_Avoid_: legacy, old bug, outside diff
+
+**Mark**:
+The one word a finding is drawn with: Important, Nit or Pre-existing. It is
+worked out once from the Pre-existing flag and then the severity, and never
+stored, so both front ends draw the same word for the same finding. Professor
+insights and mentorship praise carry none, since all of them would read Nit.
+_Avoid_: label, tag, badge
+
 **Gate**:
 The lowest Confidence a view will draw, and the ordering that compares the two
 (the code's `trust_rank`, where the lowest number is the most trusted). It
@@ -134,8 +147,8 @@ _Avoid_: publish, share, export
 
 **Reviewed**:
 A file the reviewer has finished with. Reviewed files are hidden or dimmed, and
-the mark is cleared automatically when that file's diff changes, so the mark
-never outlives the content it was given to.
+the status is cleared automatically when that file's diff changes, so it never
+outlives the content it was given to.
 _Avoid_: approved, done, checked
 
 **Stale**:
@@ -186,6 +199,13 @@ regrading confidence, and dropping claims it cannot substantiate. It records its
 rulings beside the findings rather than editing them, so the disagreement stays
 legible. See [`docs/adr/0035`](./docs/adr/0035-arbiter-verdict-overlay.md).
 _Avoid_: judge, validator, moderator
+
+**Disposition**:
+How a person answered a finding they dismissed or resolved: fixed, wrong,
+intentional, or doesn't matter, with an optional reason. er keeps it beside
+the findings, and it outlives the finding it answered. See
+[`docs/adr/0105`](./docs/adr/0105-findings-keep-a-disposition.md).
+_Avoid_: outcome, answer, verdict, ruling, response, resolution
 
 **Review flow**:
 The default AI review whose triage picks a depth and lenses, whose finders run,
@@ -240,6 +260,14 @@ feature flag, a permission check, a config switch, a route nothing links to
 yet. It counts toward reach only with evidence, meaning the `path:line` where
 it is checked. Distinct from a **Gate**, which is a confidence policy.
 _Avoid_: gate, flag (a flag is one kind of guard)
+
+**People needed**:
+How many people should read a change before it merges: no person, one person,
+two people, or unknown. Worked out from the triage, the changed paths, the
+author and per-repo rules; unknown when triage gave no usable risk. It is a
+label for the reader and changes nothing else. See
+[`docs/adr/0109`](./docs/adr/0109-people-needed-is-a-display-label.md).
+_Avoid_: tier, risk tier, approval level, level
 
 **File kind**:
 What a changed file is for review accounting: `production`, `test`,

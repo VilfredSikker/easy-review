@@ -21,18 +21,18 @@ mod tabs;
 
 pub use annotations::{
     AiAnnotations, AnnotationScreenshot, Annotations, Checklist, ChecklistItem, Diagram,
-    DiagramPreset, FileRisk, Finding, FindingResponse, OtherBucket, ReviewJson, ReviewRevision,
-    ReviewRevisions, Thread, ThreadMessage, Tour, TourFile, TourPillar, TourRelatedFile, Triage,
-    TriageGuard, TriagePriorityFile, TriageReviewUpdate, TriageSensitiveReason, UiAnnotation,
-    UiAnnotations,
+    DiagramPreset, FileRisk, Finding, FindingMark, FindingResponse, OtherBucket, PeopleNeeded,
+    ReviewJson, ReviewRevision, ReviewRevisions, Thread, ThreadMessage, Tour, TourFile, TourPillar,
+    TourRelatedFile, Triage, TriageGuard, TriagePriorityFile, TriageReviewUpdate,
+    TriageSensitiveReason, UiAnnotation, UiAnnotations,
 };
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,
     ArenaRunProgress, ArenaRunRow, ArenaRunStatus, ArenaRuns,
 };
 pub use command::{
-    Ack, AnchorUpdate, Command, LineTarget, NewUiAnnotation, ProjectReviewSettingsPatch,
-    ReviewFlowAction,
+    Ack, AnchorUpdate, Command, Disposition, LineTarget, NewUiAnnotation,
+    ProjectReviewSettingsPatch, ReviewFlowAction,
 };
 pub use diff::{
     BaseBehind, BranchDivergence, CommitRow, DiffLineStats, FileRow, FilterSuggestion, ScopeStat,
@@ -44,9 +44,9 @@ pub use hunks::{FileHunks, Hunk, HunkLine};
 pub use jobs::{AiReplyJob, Jobs, ReviewFlowJob, TaskJob, TaskLog, TaskLogLine};
 pub use notice::{Notice, NoticeLevel};
 pub use pr::{
-    CheckRun, GithubStatus, MergeMethod, PendingReview, PendingReviewComment, PrAction, PrCard,
-    PrStatus, PrTarget, RepoMerge, ReviewLine, ReviewRequest, Stack, StackLayer, StatusComment,
-    StatusReview, StatusReviewer, TabPr,
+    CheckRun, FailedCheck, GithubStatus, MergeMethod, PendingReview, PendingReviewComment,
+    PrAction, PrCard, PrStatus, PrTarget, RepoMerge, ReviewLine, ReviewRequest, Stack, StackLayer,
+    StatusComment, StatusReview, StatusReviewer, TabPr,
 };
 pub use preview::{DiffPaths, FilePreview, ImagePreview};
 pub use resource::{

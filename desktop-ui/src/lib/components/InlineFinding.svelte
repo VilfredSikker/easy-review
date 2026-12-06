@@ -6,8 +6,11 @@
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
   import ReplyActionBar from "$lib/components/ReplyActionBar.svelte";
+  import DispositionMenu from "$lib/components/DispositionMenu.svelte";
+  import { dismissArgs } from "$lib/dispositions";
+  import type { Disposition } from "$lib/protocol/generated/Disposition";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
-  import { confidenceGlyph } from "$lib/diffAnnotations";
+  import { confidenceGlyph, findingMarkLabel } from "$lib/diffAnnotations";
   import { mergeFindingReplies, type MergedReply } from "$lib/findingReplies";
   import { contributingProviderSummary } from "$lib/aiReviewAgents";
 
@@ -25,6 +28,13 @@
     return "var(--color-risk-low)";
   }
   const severityColor = $derived(severityColorFor(finding.severity));
+
+  const markLabel = $derived(findingMarkLabel(finding));
+  const markColor = $derived.by(() => {
+    if (finding.mark === "pre-existing") return "var(--color-pre-existing)";
+    if (finding.mark === "nit") return "var(--color-fg-3)";
+    return severityColor;
+  });
 
   const isPromoted = $derived(finding.promoted_to != null);
 
@@ -69,8 +79,8 @@
     if (replyOpen) queueMicrotask(() => replyInputEl?.focus());
   }
 
-  function dismiss() {
-    void app.cmd("dismiss_finding", { findingId: finding.id });
+  function dismiss(disposition: Disposition, reason: string) {
+    void app.cmd("dismiss_finding", dismissArgs(finding.id, disposition, reason));
   }
   // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved() {
@@ -208,6 +218,9 @@
       title="Review agent"
     >{agentLabel}</span>
     {#if !isProfessor}
+      {#if markLabel}
+        <span class="font-medium shrink-0" style="color: {markColor}">{markLabel}</span>
+      {/if}
       <span class="px-1.5 py-0.5 rounded-full text-[9px] uppercase tracking-wider font-medium shrink-0" style="background: color-mix(in srgb, {severityColor} 15%, transparent); color: {severityColor}">
         {finding.severity}
       </span>
@@ -285,7 +298,7 @@
         class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-del-fg"
       >Remove thread</button>
     {/if}
-    <button type="button" onclick={dismiss} class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-del-fg" title="Remove finding from review">Dismiss finding</button>
+    <DispositionMenu resolved={finding.resolved} onanswer={dismiss} />
     <span class="ml-auto kbd">⇧R</span>
   </div>
 

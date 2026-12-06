@@ -27,7 +27,7 @@ function ai(): AiAnnotations {
   const finding = {
     id: "f-1", file: "src/a.rs", line: 2, hunk_index: 0, severity: "high", confidence: "confirmed",
     arbiter_verdict: null, arbiter_rationale: null, lens_category: "", resolved: false,
-    expert_label: null, agent_label: "General", raised_by: [], providers: [], security_stage: false,
+    expert_label: null, agent_label: "General", raised_by: [], providers: [], security_stage: false, pre_existing: false, mark: null,
     title: "A defect", message_markdown: "", promoted_to: null, thread_id: null, responses: [],
   };
   const root = { ...message("q-1", "why?"), origin: null, source: null, editable: null, deletable: null };

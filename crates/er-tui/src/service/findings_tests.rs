@@ -498,3 +498,192 @@ fn the_summary_jump_focuses_the_first_finding_the_gate_shows() {
         assert_eq!(focused(&shell).as_deref(), Some("kept"));
     });
 }
+
+fn review_findings(dir: &str) -> Vec<(String, bool)> {
+    read_sidecar::<ErReview>(Path::new(dir))
+        .files
+        .values()
+        .flat_map(|file| file.findings.iter())
+        .map(|finding| (finding.id.clone(), finding.resolved))
+        .collect()
+}
+
+fn dispositions(dir: &str) -> Vec<(String, Option<String>)> {
+    let Ok(text) = std::fs::read_to_string(Path::new(dir).join("finding-dispositions.json")) else {
+        return Vec::new();
+    };
+    let stored: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}"));
+    stored["payload"]["dispositions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| {
+            let kind = row["kind"].as_str().unwrap_or_default().to_string();
+            (kind, row["reason"].as_str().map(str::to_string))
+        })
+        .collect()
+}
+
+struct Answered {
+    focused: String,
+    findings: Vec<(String, bool)>,
+    records: Vec<(String, Option<String>)>,
+    typed: String,
+    mode: Mode,
+}
+
+impl Answered {
+    fn kinds(&self) -> Vec<&str> {
+        self.records.iter().map(|(kind, _)| kind.as_str()).collect()
+    }
+}
+
+fn answer_focused_finding(answer: &[KeyCode]) -> Answered {
+    let repo = fixture(1);
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        seed_shell(&mut shell, seed_findings);
+        shell.handle_key(ctrl('k'));
+        let focused = focused(&shell).unwrap_or_else(|| panic!("no finding focused"));
+        shell.handle_key(key(KeyCode::Char('x')));
+        assert_eq!(
+            shell.view().input_mode,
+            Mode::Confirm(super::tui_view::Ask::DismissFinding)
+        );
+        for code in answer {
+            shell.handle_key(key(*code));
+        }
+        let typed = shell.view().base_input.clone();
+        settle_replies(&mut shell);
+        let dir = er_dir(&shell);
+        Answered {
+            focused,
+            findings: review_findings(&dir),
+            records: dispositions(&dir),
+            typed,
+            mode: shell.view().input_mode,
+        }
+    })
+}
+
+fn typed(text: &str) -> Vec<KeyCode> {
+    text.chars().map(KeyCode::Char).collect()
+}
+
+fn assert_dismissed(answered: &Answered) {
+    let findings = &answered.findings;
+    assert!(
+        findings.iter().all(|(id, _)| *id != answered.focused),
+        "{findings:?}"
+    );
+    assert_eq!(findings.len(), 2);
+    assert_eq!(answered.mode, Mode::Normal);
+}
+
+fn assert_untouched(answered: &Answered) {
+    assert_eq!(answered.findings.len(), 3);
+    assert!(answered.findings.iter().all(|(_, resolved)| !resolved));
+    assert!(answered.records.is_empty());
+}
+
+#[test]
+fn w_opens_the_reason_field_and_writes_nothing_yet() {
+    let answered = answer_focused_finding(&[KeyCode::Char('w')]);
+    assert_untouched(&answered);
+    assert_eq!(
+        answered.mode,
+        Mode::DismissReason(er_service::front_end::ai::DispositionKind::Wrong)
+    );
+}
+
+#[test]
+fn w_then_reason_posts_the_typed_reason() {
+    let mut keys = vec![KeyCode::Char('w')];
+    keys.extend(typed("  not reachable "));
+    keys.push(KeyCode::Enter);
+    let answered = answer_focused_finding(&keys);
+    assert_dismissed(&answered);
+    assert_eq!(
+        answered.records,
+        [("wrong".to_string(), Some("not reachable".to_string()))]
+    );
+}
+
+#[test]
+fn i_and_m_open_the_reason_field_too() {
+    for (code, kind) in [('i', "intentional"), ('m', "does_not_matter")] {
+        let answered = answer_focused_finding(&[KeyCode::Char(code), KeyCode::Enter]);
+        assert_dismissed(&answered);
+        assert_eq!(answered.kinds(), [kind]);
+    }
+}
+
+#[test]
+fn empty_enter_posts_no_reason() {
+    let mut keys = vec![KeyCode::Char('w')];
+    keys.extend(typed("   "));
+    keys.push(KeyCode::Enter);
+    let answered = answer_focused_finding(&keys);
+    assert_dismissed(&answered);
+    assert_eq!(answered.records, [("wrong".to_string(), None)]);
+}
+
+#[test]
+fn esc_in_reason_writes_nothing_and_keeps_the_finding() {
+    let mut keys = vec![KeyCode::Char('w')];
+    keys.extend(typed("never mind"));
+    keys.push(KeyCode::Esc);
+    let answered = answer_focused_finding(&keys);
+    assert_untouched(&answered);
+    assert_eq!(answered.mode, Mode::Normal);
+}
+
+#[test]
+fn backspace_deletes_last_char() {
+    let mut keys = vec![KeyCode::Char('w')];
+    keys.extend(typed("dead codex"));
+    keys.extend([KeyCode::Backspace, KeyCode::Enter]);
+    let answered = answer_focused_finding(&keys);
+    assert_eq!(
+        answered.records,
+        [("wrong".to_string(), Some("dead code".to_string()))]
+    );
+}
+
+#[test]
+fn reason_stops_at_the_cap() {
+    let cap = er_service::front_end::ai::MAX_DISPOSITION_REASON_CHARS;
+    let mut keys = vec![KeyCode::Char('w')];
+    keys.extend(typed(&"a".repeat(cap + 1)));
+    let answered = answer_focused_finding(&keys);
+    assert_eq!(answered.typed.chars().count(), cap);
+    assert!(answered.records.is_empty());
+}
+
+#[test]
+fn x_then_f_resolves_the_finding_and_records_fixed() {
+    let answered = answer_focused_finding(&[KeyCode::Char('f')]);
+    let findings = &answered.findings;
+    assert!(
+        findings.contains(&(answered.focused.clone(), true)),
+        "{findings:?}"
+    );
+    assert_eq!(answered.records, [("fixed".to_string(), None)]);
+    assert_eq!(answered.mode, Mode::Normal);
+}
+
+#[test]
+fn n_on_the_dismiss_prompt_writes_nothing() {
+    let answered = answer_focused_finding(&[KeyCode::Char('n')]);
+    assert_untouched(&answered);
+    assert_eq!(answered.mode, Mode::Normal);
+}
+
+#[test]
+fn esc_on_the_dismiss_prompt_writes_nothing() {
+    let answered = answer_focused_finding(&[KeyCode::Esc]);
+    assert_untouched(&answered);
+    assert_eq!(answered.mode, Mode::Normal);
+}

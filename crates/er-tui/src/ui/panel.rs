@@ -11,7 +11,7 @@ use super::styles;
 use super::utils::{horizontal_rule, word_wrap};
 use crate::screen::Screen;
 use er_service::front_end::ai::{
-    CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel,
+    CommentRef, CommentType, Confidence, FindingMark, PanelContent, ReviewFocus, RiskLevel,
 };
 
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
@@ -402,7 +402,7 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
         .iter()
         .filter(|f| f.passes(tab.layers))
         .count();
-    let (security, ordinary) = file_finding_rows(ai, tab.layers, path, fr);
+    let groups = file_finding_rows(ai, tab.layers, path, fr);
     let resolved_count = sorted_findings.iter().filter(|f| f.resolved).count();
     let dropped_count = sorted_findings
         .iter()
@@ -411,13 +411,12 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
     let below_gate = sorted_findings
         .len()
         .saturating_sub(passing + resolved_count + dropped_count);
-    let mut header = format!(" Findings ({})", security.len() + ordinary.len());
-    if below_gate > 0 {
-        header.push_str(&format!(" · {} below gate", below_gate));
-    }
-    if resolved_count > 0 {
-        header.push_str(&format!(" · {} resolved", resolved_count));
-    }
+    let header = findings_header(
+        groups.len(),
+        groups.pre_existing_count(),
+        below_gate,
+        resolved_count,
+    );
     lines.push(Line::from(vec![Span::styled(
         header,
         Style::default()
@@ -426,6 +425,11 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
     )]));
     push_arbiter_effect(lines, screen, &fr.findings);
     lines.push(Line::from(""));
+    let FindingGroups {
+        security,
+        own,
+        pre_existing,
+    } = groups;
     let has_security = !security.is_empty();
     if !security.is_empty() {
         lines.push(Line::from(vec![Span::styled(
@@ -438,19 +442,47 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
             push_finding(lines, screen, finding, file_stale, max_w);
         }
     }
-    if !ordinary.is_empty() {
+    if !own.is_empty() {
         if has_security {
             lines.push(Line::from(vec![Span::styled(
-                format!(" Findings ({})", ordinary.len()),
+                format!(" Findings ({})", own.len()),
                 Style::default()
                     .fg(styles::PURPLE())
                     .add_modifier(Modifier::BOLD),
             )]));
         }
-        for finding in ordinary {
+        for finding in own {
             push_finding(lines, screen, finding, file_stale, max_w);
         }
     }
+    if !pre_existing.is_empty() {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" Pre-existing ({})", pre_existing.len()),
+            Style::default().fg(styles::DIM()),
+        )]));
+        for finding in pre_existing {
+            push_finding(lines, screen, finding, file_stale, max_w);
+        }
+    }
+}
+
+fn findings_header(
+    visible: usize,
+    pre_existing: usize,
+    below_gate: usize,
+    resolved: usize,
+) -> String {
+    let mut header = format!(" Findings ({visible})");
+    if pre_existing > 0 {
+        header.push_str(&format!(" · {pre_existing} pre-existing"));
+    }
+    if below_gate > 0 {
+        header.push_str(&format!(" · {below_gate} below gate"));
+    }
+    if resolved > 0 {
+        header.push_str(&format!(" · {resolved} resolved"));
+    }
+    header
 }
 
 /// A file's findings in the File panel's order: resolved last, then by how
@@ -480,9 +512,6 @@ fn sorted_file_findings(
     sorted_findings
 }
 
-/// The findings the File panel draws for `path`, top to bottom: the rows
-/// that pass the Gate, with duplicates collapsed and security first. The
-/// panel's j/k steps through this list.
 pub fn drawn_file_findings<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     layers: &er_service::front_end::ai::InlineLayers,
@@ -491,31 +520,55 @@ pub fn drawn_file_findings<'a>(
     let Some(fr) = ai.file_review(path).filter(|_| layers.show_ai_findings) else {
         return Vec::new();
     };
-    let (security, ordinary) = file_finding_rows(ai, layers, path, fr);
-    security.into_iter().chain(ordinary).collect()
+    file_finding_rows(ai, layers, path, fr).drawn()
 }
 
-/// The File panel's finding rows for `path`, as the security group and the
-/// rest: the findings that pass the Gate, in the panel's order, with
-/// duplicates collapsed. The renderer draws these, and the panel's j/k steps
-/// through them.
 fn file_finding_rows<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     layers: &er_service::front_end::ai::InlineLayers,
     path: &'a str,
     fr: &'a er_service::front_end::ai::ErFileReview,
-) -> FindingRows<'a> {
+) -> FindingGroups<'a> {
     let passing = sorted_file_findings(fr)
         .into_iter()
         .filter(|f| f.passes(layers));
     let visible = project_file_findings(path, passing, &ai.arbiter_graded_keys);
-    security_first(&visible)
+    FindingGroups::of(&visible)
 }
 
-type FindingRows<'a> = (
-    Vec<&'a er_service::front_end::ai::Finding>,
-    Vec<&'a er_service::front_end::ai::Finding>,
-);
+struct FindingGroups<'a> {
+    security: Vec<&'a er_service::front_end::ai::Finding>,
+    own: Vec<&'a er_service::front_end::ai::Finding>,
+    pre_existing: Vec<&'a er_service::front_end::ai::Finding>,
+}
+
+impl<'a> FindingGroups<'a> {
+    fn of(findings: &[&'a er_service::front_end::ai::Finding]) -> Self {
+        let (security, rest) = security_first(findings);
+        let (pre_existing, own) = rest.into_iter().partition(|finding| finding.pre_existing);
+        Self {
+            security,
+            own,
+            pre_existing,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.security.len() + self.own.len() + self.pre_existing.len()
+    }
+
+    fn pre_existing_count(&self) -> usize {
+        self.security.iter().filter(|f| f.pre_existing).count() + self.pre_existing.len()
+    }
+
+    fn drawn(self) -> Vec<&'a er_service::front_end::ai::Finding> {
+        self.security
+            .into_iter()
+            .chain(self.own)
+            .chain(self.pre_existing)
+            .collect()
+    }
+}
 
 fn project_file_findings<'a>(
     path: &'a str,
@@ -541,6 +594,26 @@ fn security_first<'a>(
         .iter()
         .copied()
         .partition(|finding| finding.is_security_stage())
+}
+
+pub fn finding_mark_style(mark: FindingMark, severity: Style) -> Style {
+    match mark {
+        FindingMark::Important => severity,
+        FindingMark::Nit => severity.fg(styles::DIM()),
+        FindingMark::PreExisting => severity.fg(styles::PURPLE()),
+    }
+}
+
+fn finding_title_text(finding: &er_service::front_end::ai::Finding) -> String {
+    let tag = finding_display_tag(finding);
+    finding
+        .mark()
+        .map(|mark| format!("[{}]", mark.label()))
+        .into_iter()
+        .chain((!tag.is_empty()).then(|| format!("[{tag}]")))
+        .chain(std::iter::once(finding.title.clone()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn finding_display_tag(finding: &er_service::front_end::ai::Finding) -> String {
@@ -672,23 +745,35 @@ fn push_finding(
             ),
         }
     };
-    let tag = finding_display_tag(finding);
-    let title_text = if tag.is_empty() {
-        finding.title.clone()
-    } else {
-        format!("[{tag}] {}", finding.title)
-    };
-    let title_lines = word_wrap(&title_text, max_w);
+    let mark_style = finding.mark().map(|mark| {
+        let style = if finding.resolved || file_stale {
+            sev_style
+        } else {
+            finding_mark_style(mark, sev_style)
+        };
+        (format!("[{}]", mark.label()), style)
+    });
+    let title_lines = word_wrap(&finding_title_text(finding), max_w);
     for (i, wrapped) in title_lines.iter().enumerate() {
         if i == 0 {
-            lines.push(Line::from(vec![
+            let mut spans = vec![
                 Span::styled(
                     format!("{}{} ", prefix, finding.severity.symbol()),
                     sev_style,
                 ),
                 Span::styled(conf_glyph, conf_style),
-                Span::styled(wrapped.clone(), sev_style),
-            ]));
+            ];
+            match mark_style
+                .as_ref()
+                .and_then(|(mark, style)| Some((wrapped.strip_prefix(mark.as_str())?, mark, style)))
+            {
+                Some((rest, mark, style)) => {
+                    spans.push(Span::styled(mark.clone(), *style));
+                    spans.push(Span::styled(rest.to_string(), sev_style));
+                }
+                None => spans.push(Span::styled(wrapped.clone(), sev_style)),
+            }
+            lines.push(Line::from(spans));
         } else {
             lines.push(Line::from(vec![Span::styled(
                 format!("     {}", wrapped),
@@ -790,6 +875,9 @@ fn render_ai_summary<'a>(
                     Style::default().fg(styles::TEXT()),
                 )]));
             }
+        }
+        if let Some(line) = people_line(Some(triage), !triage_stale) {
+            lines.push(line);
         }
         if let Some(line) = reach_line(&triage.reach) {
             lines.push(line);
@@ -1351,6 +1439,44 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
     }
 }
 
+fn people_line(
+    triage: Option<&er_service::front_end::ai::TriageReview>,
+    fresh: bool,
+) -> Option<Line<'static>> {
+    use er_service::front_end::people_needed::{people_needed, PeopleNeeded, PeopleNeededInputs};
+    let label = people_needed(
+        triage,
+        &PeopleNeededInputs {
+            fresh,
+            ..PeopleNeededInputs::default()
+        },
+    )?;
+    let color = match label.level {
+        Some(PeopleNeeded::TwoPeople) => styles::YELLOW(),
+        Some(PeopleNeeded::OnePerson) => styles::TEXT(),
+        Some(PeopleNeeded::NoPerson) => styles::GREEN(),
+        None => styles::DIM(),
+    };
+    let mut spans = vec![
+        Span::styled(" People: ", Style::default().fg(styles::BORDER())),
+        Span::styled(
+            label.level.map_or("unknown", PeopleNeeded::label),
+            Style::default().fg(color),
+        ),
+    ];
+    if let Some(first) = label.reasons.first() {
+        let more = match label.reasons.len().saturating_sub(1) {
+            0 => String::new(),
+            n => format!(" (+{n})"),
+        };
+        spans.push(Span::styled(
+            format!(" · {first}{more}"),
+            Style::default().fg(styles::DIM()),
+        ));
+    }
+    Some(Line::from(spans))
+}
+
 /// ` Reach: broad · guarded: feature_flag plates.move (src/x.ts:8)`, or
 /// nothing for triage from before reach existed. An unevidenced guard claim
 /// is left off, same as on the desktop.
@@ -1480,8 +1606,152 @@ mod tests {
         assert_eq!(steps, ["Shared claim", "Other claim"]);
     }
 
+    #[test]
+    fn drawn_file_findings_draws_pre_existing_last() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut scene = crate::service::golden_tests::section_scene();
+        let row = |id: &str, title: &str, line: usize, security: bool, pre_existing: bool| {
+            let raised_by = if security {
+                vec!["security"]
+            } else {
+                vec!["general"]
+            };
+            serde_json::json!({
+                "id": id, "severity": "high", "lens": raised_by[0], "category": "correctness",
+                "title": title, "hunk_index": 0, "line_start": line,
+                "raised_by": raised_by, "confidence": "confirmed",
+                "pre_existing": pre_existing
+            })
+        };
+        let findings = [
+            row("old-row", "Old claim", 1, false, true),
+            row("own-row", "Own claim", 2, false, false),
+            row("old-security-row", "Old security claim", 3, true, true),
+        ];
+        let mut ai = scene.content.ai.state.clone();
+        ai.review = Some(
+            serde_json::from_value(serde_json::json!({
+                "version": 1, "diff_hash": "hash",
+                "files": {"src/auth.rs": {"risk": "high", "findings": findings}}
+            }))
+            .unwrap(),
+        );
+        scene.ai(|state| *state = ai);
+        scene.state.panel = Some(PanelContent::FileDetail);
+        let screen = crate::service::golden_tests::screen_of(&scene);
+        let mut terminal = Terminal::new(TestBackend::new(80, 40)).unwrap();
+        terminal.draw(|f| render(f, f.area(), &screen)).unwrap();
+        let rows: Vec<String> = terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(80)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect();
+        let titles = ["Old security claim", "Own claim", "Old claim"];
+        let drawn: Vec<&str> = rows
+            .iter()
+            .filter_map(|row| titles.into_iter().find(|title| row.contains(title)))
+            .collect();
+        let ai = &scene.content.ai.state;
+        let steps: Vec<&str> = drawn_file_findings(ai, &scene.state.layers, "src/auth.rs")
+            .iter()
+            .map(|finding| finding.title.as_str())
+            .collect();
+        assert_eq!(drawn, steps);
+        assert_eq!(steps, titles);
+        let text = rows.join("\n");
+        assert!(text.contains("Findings (3) · 2 pre-existing"), "{text}");
+        assert!(text.contains(" Pre-existing (1)"), "{text}");
+        let marked = rows
+            .iter()
+            .filter(|row| row.contains("[Pre-existing]"))
+            .count();
+        assert_eq!(marked, 2, "the security row keeps its marker:\n{text}");
+    }
+
+    fn titled(value: serde_json::Value) -> er_engine::ai::Finding {
+        let mut row = serde_json::json!({"id": "f", "severity": "high", "title": "Null deref"});
+        row.as_object_mut()
+            .unwrap()
+            .extend(value.as_object().unwrap().clone());
+        serde_json::from_value(row).unwrap()
+    }
+
+    #[test]
+    fn finding_title_text_starts_with_the_mark() {
+        let important = titled(serde_json::json!({"lens": "security", "category": "correctness"}));
+        assert_eq!(
+            finding_title_text(&important),
+            "[Important] [security · correctness] Null deref"
+        );
+        let old = titled(serde_json::json!({"lens": "security", "pre_existing": true}));
+        assert_eq!(
+            finding_title_text(&old),
+            "[Pre-existing] [security] Null deref"
+        );
+    }
+
+    #[test]
+    fn finding_title_text_without_lens_tag() {
+        let nit = titled(serde_json::json!({"lens": "general", "severity": "info"}));
+        assert_eq!(finding_title_text(&nit), "[Nit] Null deref");
+        let insight = titled(serde_json::json!({"lens": "professor", "category": "professor"}));
+        assert_eq!(finding_title_text(&insight), "[professor] Null deref");
+    }
+
+    #[test]
+    fn findings_header_counts_pre_existing_apart() {
+        assert_eq!(
+            findings_header(3, 2, 1, 0),
+            " Findings (3) · 2 pre-existing · 1 below gate"
+        );
+    }
+
+    #[test]
+    fn findings_header_unchanged_without_pre_existing() {
+        assert_eq!(
+            findings_header(3, 0, 1, 2),
+            " Findings (3) · 1 below gate · 2 resolved"
+        );
+    }
+
     fn reach_text(reach: &er_engine::ai::TriageReach) -> Option<String> {
         reach_line(reach).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+    }
+
+    fn people_text(triage: Option<&er_engine::ai::TriageReview>) -> Option<String> {
+        people_line(triage, true).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+    }
+
+    #[test]
+    fn people_line_hidden_without_triage() {
+        assert!(people_text(None).is_none());
+    }
+
+    #[test]
+    fn people_line_names_the_first_reason() {
+        let triage: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "diff_stats": {"approx_risk": "low"},
+            "reach": {"level": "isolated"},
+        }))
+        .unwrap();
+        assert_eq!(
+            people_text(Some(&triage)).unwrap(),
+            " People: 1 person · low risk, isolated reach (+1)"
+        );
+        let info: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "diff_stats": {"approx_risk": "info"},
+        }))
+        .unwrap();
+        assert_eq!(
+            people_text(Some(&info)).unwrap(),
+            " People: unknown · triage gave no risk"
+        );
     }
 
     #[test]

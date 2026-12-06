@@ -364,6 +364,11 @@ export const triageBroadGuarded: TriageView = {
   sensitive: [
     { kind: "authorization", evidence: "packages/db/pgschema/public/functions/reports/overview.sql", note: "SECURITY DEFINER data access" },
   ],
+  people_needed: {
+    level: "two",
+    reasons: ["medium risk", "bob is not a trusted author"],
+    paths_checked: true,
+  },
 };
 
 export const triageExpert: TriageView = {
@@ -469,6 +474,8 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-2",
@@ -488,6 +495,8 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-medium-1",
@@ -507,6 +516,8 @@ export const aiWithFindings: Ai = {
       raised_by: ["reliability", "security"],
       providers: ["openai", "anthropic"],
       security_stage: true,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-4",
@@ -526,6 +537,8 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: true,
+      mark: "pre-existing",
     },
   ],
   file_risks: [],
@@ -654,6 +667,8 @@ function professorFinding(id: string, file: string, line: number, title: string)
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
   };
 }
 
@@ -732,6 +747,8 @@ export const aiMultiAgent: Ai = {
       raised_by: [],
       providers: [],
       security_stage: true,
+      pre_existing: false,
+      mark: "important",
     },
   ],
   high: 3,

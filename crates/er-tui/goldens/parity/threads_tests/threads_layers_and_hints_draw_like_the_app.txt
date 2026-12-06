@@ -13,9 +13,9 @@
 |                               │  │  You
 |                               │  │    Open question
 |                               │  ╰────────────────────────────────────────────────────────────────────────────────────
-|                               │  ●  Finding f1
+|                               │  ● [Important] Finding f1
 |                               │   5    5 │ let line_4 = 4;
-|                               │  ●  Finding f2
+|                               │  ● [Important] Finding f2
 |                               │   6    6 │ let line_5 = 5;
 |                               │   7    7 │ let line_6 = 6;
 |                               │   8    8 │ let line_7 = 7;
@@ -29,7 +29,7 @@
 |                               │   @@ -21,20 +21,20 @@ let line_19 = 19;
 |                               │  21   21 │ let line_20 = 20;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 13fea590a614214d
+|styles a0ac95b7cb4acd03
 @@@ 02 frame p < 01
 01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY           AI ON    Claude / Sonnet 5.5    File Detail   0/3 reviewed
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log]
@@ -40,13 +40,13 @@
 07|                               │   3    3 │ let line_2 = 2;                     │
 08|                               │   4      │-let line_3 = 3;                     │ Findings (2)
 09|                               │        4 │+let changed_3 = 3; // edited        │
-10|                               │  ╭─ ❓  R4  ─────────────────────────────────── │ ● ? Finding f2
+10|                               │  ╭─ ❓  R4  ─────────────────────────────────── │ ● ? [Important] Finding f2
 11|                               │  │  You                                        │   hunk 1, line 5
 12|                               │  │    Open question                            │
-13|                               │  ╰──────────────────────────────────────────── │ ● i Finding f1
-14|                               │  ●  Finding f1                                 │   hunk 1, line 4
+13|                               │  ╰──────────────────────────────────────────── │ ● i [Important] Finding f1
+14|                               │  ● [Important] Finding f1                      │   hunk 1, line 4
 15|                               │   5    5 │ let line_4 = 4;                     │
-16|                               │  ●  Finding f2                                 │ Notes (1) + Questions (1)
+16|                               │  ● [Important] Finding f2                      │ Notes (1) + Questions (1)
 17|                               │   6    6 │ let line_5 = 5;                     │
 18|                               │   7    7 │ let line_6 = 6;                     │ ◆ You  h1:L4
 19|                               │   8    8 │ let line_7 = 7;                     │   Open question
@@ -60,20 +60,20 @@
 27|                               │   @@ -21,20 +21,20 @@ let line_19 = 19;        │
 28|                               │  21   21 │ let line_20 = 20;                   │
 29| j/k nav n/N hunks Tab focus panel p close panel g git a ai o open v verify ? help ^q quit
-30|styles d7a98cfdce91edbb
+30|styles 335270b9db10a2d5
 @@@ 03 frame Tab < 02
 29| j/k nav n/N hunks Esc unfocus p close panel g git a ai o open v verify ? help ^q quit
-30|styles 27bce76be82a5880
+30|styles c3e8ed7ec08d8b4a
 @@@ 04 frame Esc < 02
 @@@ 05 frame C < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log ● Comments: hidden
-30|styles c88cb0258f541abb
+30|styles f9d51852b624f7d5
 @@@ 06 frame Q < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Lo ● Questions: hidden
-10|                               │  ●  Finding f1                                 │ ● ? Finding f2
+10|                               │  ● [Important] Finding f1                      │ ● ? [Important] Finding f2
 11|                               │   5    5 │ let line_4 = 4;                     │   hunk 1, line 5
-12|                               │  ●  Finding f2                                 │
-13|                               │   6    6 │ let line_5 = 5;                     │ ● i Finding f1
+12|                               │  ● [Important] Finding f2                      │
+13|                               │   6    6 │ let line_5 = 5;                     │ ● i [Important] Finding f1
 14|                               │   7    7 │ let line_6 = 6;                     │   hunk 1, line 4
 15|                               │   8    8 │ let line_7 = 7;                     │
 16|                               │   9    9 │ let line_8 = 8;                     │ Notes (1) + Questions (1)
@@ -89,10 +89,10 @@
 26|                               │  23   23 │ let line_22 = 22;                   │
 27|                               │  24   24 │ let line_23 = 23;                   │
 28|                               │  25   25 │ let line_24 = 24;                   │
-30|styles 8a3e1cc79545359a
+30|styles 82f64c54b2c36726
 @@@ 07 frame Q < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [L ● Questions: visible
-30|styles cc055f2997126c23
+30|styles 5dfac2dc76dec8dd
 @@@ 08 frame X < 05
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log ● Resolved: hidden
 @@@ 09 frame A < 02
@@ -124,7 +124,7 @@
 30|styles d99a4b401c1a51b9
 @@@ 10 frame A < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log] ● AI findings: ON
-30|styles 3db771c112e45227
+30|styles ecf70b1b63c8e0c1
 @@@ 11 frame K < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 2/2    │ [File] [AI] [Log]
 03| ~ f000.rs  ●● ◆1 ▪1    +2 -2  │   9    9 │ let line_8 = 8;                     │──────────────────────────────────────
@@ -134,10 +134,10 @@
 07|                               │  13   13 │ let line_12 = 12;                   │
 08|                               │  14   14 │ let line_13 = 13;                   │ Findings (2)
 09|                               │  ··· 6 lines hidden (+/- to expand) ···        │
-10|                               │ ▶ @@ -21,20 +21,20 @@ let line_19 = 19;        │ ● ? Finding f2
+10|                               │ ▶ @@ -21,20 +21,20 @@ let line_19 = 19;        │ ● ? [Important] Finding f2
 11|                               │  21   21 │ let line_20 = 20;                   │   hunk 1, line 5
 12|                               │  22   22 │ let line_21 = 21;                   │
-13|                               │  23   23 │ let line_22 = 22;                   │ ● i Finding f1
+13|                               │  23   23 │ let line_22 = 22;                   │ ● i [Important] Finding f1
 14|                               │  24   24 │ let line_23 = 23;                   │   hunk 1, line 4
 15|                               │  25   25 │ let line_24 = 24;                   │
 16|                               │  26   26 │ let line_25 = 25;                   │ Notes (1) + Questions (1)
@@ -154,7 +154,7 @@
 27|                               │  32   32 │ let line_31 = 31;                   │
 28|                               │  33   33 │ let line_32 = 32;                   │
 29| j/k nav n/N hunks Tab focus panel p close panel r reply x delete g git a ai o open v verify ? help ^q quit
-30|styles 6cf0f42eed90e92d
+30|styles 6403111b412abf05
 @@@ 12 frame K < 11
 02| FILES (3) · 2 findings        │  ~ src/f001.rs  +2 -2              Hunk 2/2    │ [File] [AI] [Log]
 03| ~ f000.rs  ●● ◆1 ▪1    +2 -2  │  ··· 6 lines hidden (+/- to expand) ···        │──────────────────────────────────────
@@ -190,7 +190,7 @@
 @@@ 14 frame K < 02
 11|                               │  ▸│  You  ◆                                    │   hunk 1, line 5
 29| j/k nav n/N hunks Tab focus panel p close panel r reply x delete g git a ai o open v verify ? help ^q quit
-30|styles 8c35223d55d80f9c
+30|styles 70ee8e6451c6e092
 @@@ 15 frame J < 13
 @@@ 16 frame P < 01
 02| FILES (3) · 2 findings        │  ~ src/f001.rs  +2 -2                                                      Hunk 2/2

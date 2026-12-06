@@ -136,7 +136,11 @@ class PendingReviewStore {
     try {
       await app.cmd(
         "submit_pending_review",
-        { mode: decisionEvent(decision), summary: this.summary },
+        {
+          mode: decisionEvent(decision),
+          summary: this.summary,
+          expectedHead: pageView.current?.built_from_head_oid ?? pageView.current?.pr_diff_head_oid ?? "",
+        },
         { throwOnError: true },
       );
     } catch {

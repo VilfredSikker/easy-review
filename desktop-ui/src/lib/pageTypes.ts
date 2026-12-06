@@ -1,3 +1,5 @@
+import type { FindingMark } from "./types";
+
 export interface SpanView {
   text: string;
   color: string; // "#RRGGBB" or ""
@@ -270,6 +272,8 @@ export interface FlatFinding {
   providers: string[];
   /** True when at least one contributing lens is the security lens. */
   security_stage: boolean;
+  pre_existing: boolean;
+  mark: FindingMark | null;
   title: string;
   message_markdown: string;
   /** Id of the GitHub comment this finding was promoted to. */
@@ -320,6 +324,13 @@ export interface TriageView {
   /** A review of this same diff, regrading triage's call. `null` until one
    *  exists; optional for fixtures. */
   review_update?: TriageReviewUpdate | null;
+  people_needed?: PeopleNeededView | null;
+}
+
+export interface PeopleNeededView {
+  level: "none" | "one" | "two" | "unknown";
+  reasons: string[];
+  paths_checked: boolean;
 }
 
 /** What a finished review says about triage's first read. */
@@ -788,6 +799,7 @@ export interface PageView {
    * remote PR views; absent on a local-branch view.
    */
   pr_diff_head_oid?: string | null;
+  built_from_head_oid?: string | null;
   /**
    * Local PR tab in the local branch view of a live checkout.
    */

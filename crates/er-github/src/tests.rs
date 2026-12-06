@@ -1768,15 +1768,6 @@ fn wrapper_prefix_update_pr_body() {
 }
 
 #[test]
-fn wrapper_prefix_approve() {
-    let handle = scripted_timeout();
-    let error = crate::with_test_handle(handle, || gh_pr_approve("/tmp", None, None))
-        .unwrap_err()
-        .to_string();
-    assert_eq!(error, prefixed("gh pr approve failed"));
-}
-
-#[test]
 fn diff_wrappers_keep_their_old_sentence() {
     let local = crate::with_test_handle(scripted_failure(), || {
         gh_pr_diff(&er_git::CliGit, 7, "/tmp")
@@ -1840,4 +1831,157 @@ fn metadata_and_commit_wrappers_keep_their_old_sentence() {
             .unwrap_err()
             .to_string();
     assert_eq!(shas, "Failed to get PR #7 commit SHAs: boom");
+}
+
+#[test]
+fn pr_template_takes_the_first_present_path_and_caches_it() {
+    let runner = Arc::new(ScriptedRunner::new());
+    for path in [
+        "repos/o/r/contents/.github/pull_request_template.md?ref=main",
+        "repos/o/r/contents/.github/PULL_REQUEST_TEMPLATE.md?ref=main",
+    ] {
+        runner.script(
+            &["gh", "api", "--include", path],
+            Ok(ScriptedRunner::output(1, "", "gh: Not Found (HTTP 404)")),
+        );
+    }
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/contents/PULL_REQUEST_TEMPLATE.md?ref=main",
+        ],
+        Ok(ScriptedRunner::output(0, "## The Problem\n", "")),
+    );
+    let github = CliGitHub::new(runner.clone());
+    assert_eq!(
+        github.cached_pr_template("o", "r", "main").as_deref(),
+        Some("## The Problem\n")
+    );
+    assert_eq!(
+        github.cached_pr_template("o", "r", "main").as_deref(),
+        Some("## The Problem\n")
+    );
+    assert_eq!(runner.calls().len(), 3, "the second read is cached");
+}
+
+#[test]
+fn a_repo_with_no_pr_template_answers_none() {
+    let runner = Arc::new(ScriptedRunner::new());
+    for path in [
+        ".github/pull_request_template.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        "PULL_REQUEST_TEMPLATE.md",
+        "docs/pull_request_template.md",
+        "docs/PULL_REQUEST_TEMPLATE.md",
+    ] {
+        runner.script(
+            &[
+                "gh",
+                "api",
+                "--include",
+                &format!("repos/o/r/contents/{path}?ref=main"),
+            ],
+            Ok(ScriptedRunner::output(1, "", "gh: Not Found (HTTP 404)")),
+        );
+    }
+    let github = CliGitHub::new(runner.clone());
+    assert_eq!(github.cached_pr_template("o", "r", "main"), None);
+    assert_eq!(github.cached_pr_template("o", "r", "main"), None);
+    assert_eq!(runner.calls().len(), 5, "the absent answer is cached");
+}
+
+#[test]
+fn a_transient_error_reading_the_pr_template_is_not_cached() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/contents/.github/pull_request_template.md?ref=main",
+        ],
+        Ok(ScriptedRunner::output(1, "", "gh: Not Found (HTTP 404)")),
+    );
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/contents/.github/PULL_REQUEST_TEMPLATE.md?ref=main",
+        ],
+        Ok(ScriptedRunner::output(1, "", "gh: Bad Gateway (HTTP 502)")),
+    );
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/contents/.github/pull_request_template.md?ref=main",
+        ],
+        Ok(ScriptedRunner::output(0, "## The Problem\n", "")),
+    );
+    let github = CliGitHub::new(runner.clone());
+    assert_eq!(github.cached_pr_template("o", "r", "main"), None);
+    assert_eq!(
+        github.cached_pr_template("o", "r", "main").as_deref(),
+        Some("## The Problem\n"),
+        "the failed read left nothing cached"
+    );
+}
+
+#[test]
+fn failed_checks_reads_the_commit_check_runs_and_keeps_failing_ones() {
+    let runner = Arc::new(ScriptedRunner::new());
+    let body = r#"{"check_runs":[
+        {"name":"build","conclusion":"success"},
+        {"name":"lint","conclusion":"error","html_url":"https://ci/lint","output":{"title":"2 errors"}}
+    ]}"#;
+    runner.script(
+        &[
+            "gh",
+            "api",
+            "--include",
+            "repos/o/r/commits/abc123/check-runs?per_page=100",
+        ],
+        Ok(ScriptedRunner::output(
+            0,
+            format!("HTTP/2.0 200 OK\r\n\r\n{body}"),
+            "",
+        )),
+    );
+    let handle = Arc::new(CliGitHub::new(runner.clone()));
+    let failed = crate::with_test_handle(handle, || gh_failed_checks("o", "r", "abc123")).unwrap();
+    assert_eq!(
+        failed,
+        vec![FailedCheck {
+            name: "lint".into(),
+            summary: "2 errors".into(),
+            url: Some("https://ci/lint".into()),
+        }]
+    );
+    assert_eq!(
+        runner.calls(),
+        vec![vec![
+            "gh".to_string(),
+            "api".to_string(),
+            "--include".to_string(),
+            "repos/o/r/commits/abc123/check-runs?per_page=100".to_string(),
+            "-H".to_string(),
+            "Accept: application/vnd.github.raw+json".to_string(),
+        ]]
+    );
+}
+
+#[test]
+fn failed_checks_surfaces_a_gh_failure() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.script(
+        &["gh", "api", "--include"],
+        Ok(ScriptedRunner::output(1, "", "gh: Bad Gateway (HTTP 502)")),
+    );
+    let handle = Arc::new(CliGitHub::new(runner));
+    let result = crate::with_test_handle(handle, || gh_failed_checks("o", "r", "abc123"));
+    assert!(result.is_err());
 }

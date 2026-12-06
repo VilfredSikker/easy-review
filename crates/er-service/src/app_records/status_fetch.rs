@@ -1,15 +1,16 @@
 use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::sidebar::{
-    CheckSummary, GhCommentSummary, GhReviewSummary, GhReviewerSummary, GithubStatusRecord,
+    CheckSummary, FailedCheckSummary, GhCommentSummary, GhReviewSummary, GhReviewerSummary,
+    GithubStatusRecord,
 };
 
-/// Fetch all GitHub status data for a PR. Runs 2 gh calls in parallel: one
-///
-/// combined `gh pr view --json` for overview+comments+reviews, one `gh pr
-/// checks` for CI status (separate subcommand, can't be merged into `pr view`).
+/// Fetch all GitHub status data for a PR. The status bundle, `gh pr checks` and
+/// the repo merge settings run in parallel; a failing check then adds one
+/// check-runs call for its details.
 /// Returns None when the overview/status-bundle fetch fails (e.g. no network,
 /// gh not authed). Comments/reviews parse failures inside the bundle are
-/// non-fatal; checks failures are non-fatal — the snapshot still populates.
+/// non-fatal; checks and failed-check detail failures are non-fatal — the
+/// snapshot still populates.
 pub(crate) fn fetch_github_status(
     owner: &str,
     repo: &str,
@@ -71,8 +72,19 @@ pub(crate) fn fetch_github_status(
         })
         .collect();
 
+    let failed_checks = failed_check_details(
+        owner,
+        repo,
+        &overview.head_ref_oid,
+        &checks,
+        er_github::gh_failed_checks,
+    );
     let check_summaries: Vec<CheckSummary> = checks.into_iter().map(CheckSummary::from).collect();
     let reviewers = github_reviewers(&overview, &reviews);
+    let body_gaps = er_core::pr_template::missing_template_headings(
+        &overview.body,
+        er_github::cached_pr_template(owner, repo, &overview.base_ref_name).as_deref(),
+    );
 
     // ISO-8601-ish timestamp using only std. Format: seconds since epoch as
     // string — frontend renders as "x sec ago". Avoids pulling in chrono.
@@ -90,6 +102,8 @@ pub(crate) fn fetch_github_status(
         is_draft: overview.is_draft,
         title: overview.title,
         body: overview.body,
+        body_gaps,
+        failed_checks,
         author: overview.author,
         head_ref: overview.head_ref_name,
         base_ref: overview.base_ref_name,
@@ -117,6 +131,23 @@ pub(crate) fn fetch_github_status(
         reviewers,
         fetch_ticket: 0,
     })
+}
+
+fn failed_check_details(
+    owner: &str,
+    repo: &str,
+    head_oid: &str,
+    checks: &[er_github::CheckRun],
+    fetch: impl FnOnce(&str, &str, &str) -> anyhow::Result<Vec<er_github::FailedCheck>>,
+) -> Vec<FailedCheckSummary> {
+    if head_oid.is_empty() || !checks.iter().any(er_github::check_run_is_failing) {
+        return Vec::new();
+    }
+    fetch(owner, repo, head_oid)
+        .unwrap_or_default()
+        .into_iter()
+        .map(FailedCheckSummary::from)
+        .collect()
 }
 
 /// Delete/Restore branch only make sense once a same-repo PR is merged or
@@ -195,4 +226,53 @@ pub fn github_reviewers(
             state: r.state,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn check(conclusion: &str) -> er_github::CheckRun {
+        er_github::CheckRun {
+            name: "ci".to_string(),
+            status: "COMPLETED".to_string(),
+            conclusion: conclusion.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn no_failing_check_makes_no_call() {
+        let calls = Cell::new(0);
+        let details = failed_check_details("o", "r", "abc", &[check("SUCCESS")], |_, _, _| {
+            calls.set(calls.get() + 1);
+            Ok(Vec::new())
+        });
+        assert!(details.is_empty());
+        assert_eq!(calls.get(), 0);
+    }
+
+    #[test]
+    fn a_fetch_error_leaves_the_details_empty() {
+        let details = failed_check_details("o", "r", "abc", &[check("FAILURE")], |_, _, _| {
+            Err(anyhow::anyhow!("gh down"))
+        });
+        assert!(details.is_empty());
+    }
+
+    #[test]
+    fn a_failing_check_maps_the_fetched_runs() {
+        let details = failed_check_details("o", "r", "abc", &[check("FAILURE")], |o, r, sha| {
+            assert_eq!((o, r, sha), ("o", "r", "abc"));
+            Ok(vec![er_github::FailedCheck {
+                name: "lint".to_string(),
+                summary: "2 errors".to_string(),
+                url: Some("https://ci/lint".to_string()),
+            }])
+        });
+        assert_eq!(details.len(), 1);
+        assert_eq!(details[0].name, "lint");
+        assert_eq!(details[0].summary, "2 errors");
+    }
 }

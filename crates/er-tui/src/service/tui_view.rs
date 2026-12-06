@@ -9,7 +9,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use er_service::front_end::ai::{CommentType, InlineLayers, PanelContent, ReviewFocus};
+use er_service::front_end::ai::{
+    CommentType, DispositionKind, InlineLayers, PanelContent, ReviewFocus,
+};
 use er_service::front_end::config::{ErConfig, FileKindRepoConfig, RiskRules};
 use er_service::front_end::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
 use er_service::front_end::git::{DiffFile, DiffHunk, LineType, ProdDiffStats};
@@ -213,6 +215,7 @@ pub enum Mode {
     Confirm(Ask),
     BaseBranch,
     RemoteUrl,
+    DismissReason(DispositionKind),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,6 +224,7 @@ pub enum Ask {
     DeleteWatchedFile,
     ApprovePr,
     DeleteComment,
+    DismissFinding,
     RemoveReviewComment,
     CleanupQuestions { count: usize },
     CleanupReviews { count: usize },
@@ -312,6 +316,7 @@ pub struct TabViewState {
     pub gate_followed: Option<u64>,
     pub sent: Option<String>,
     pub deleting_comment: Option<String>,
+    pub dismissing_finding: Option<String>,
     pub scroll_on_parse: bool,
     pub filter_input: String,
     pub commit_input: String,
@@ -362,6 +367,7 @@ impl Default for TabViewState {
             gate_followed: None,
             sent: None,
             deleting_comment: None,
+            dismissing_finding: None,
             scroll_on_parse: false,
             filter_input: String::new(),
             commit_input: String::new(),
@@ -796,10 +802,16 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
                 }
                 Mode::BaseBranch => InputMode::BaseBranch,
                 Mode::RemoteUrl => InputMode::RemoteUrl,
+                Mode::DismissReason(kind) => InputMode::DismissReason {
+                    kind_label: super::findings::disposition_label(kind),
+                },
                 Mode::Confirm(Ask::Push) => InputMode::Confirm(ConfirmAction::Push),
                 Mode::Confirm(Ask::ApprovePr) => InputMode::Confirm(ConfirmAction::ApprovePR),
                 Mode::Confirm(Ask::DeleteComment) => {
                     InputMode::Confirm(ConfirmAction::DeleteComment)
+                }
+                Mode::Confirm(Ask::DismissFinding) => {
+                    InputMode::Confirm(ConfirmAction::DismissFinding)
                 }
                 Mode::Confirm(Ask::CleanupQuestions { count }) => {
                     InputMode::Confirm(ConfirmAction::CleanupQuestions { count })

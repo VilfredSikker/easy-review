@@ -177,6 +177,8 @@ mod tests {
             is_draft: false,
             title: format!("PR #{number}"),
             body: "## Summary\ntest PR".to_string(),
+            body_gaps: Vec::new(),
+            failed_checks: Vec::new(),
             author: "alice".to_string(),
             head_ref: "feature-branch".to_string(),
             base_ref: "main".to_string(),
@@ -235,6 +237,17 @@ mod tests {
             reviewers: Vec::new(),
             fetch_ticket: 0,
         }
+    }
+
+    #[test]
+    fn a_record_stored_before_body_gaps_and_failed_checks_still_loads() {
+        let mut value = serde_json::to_value(make_snapshot("acme", "widgets", 7)).unwrap();
+        let fields = value.as_object_mut().unwrap();
+        assert!(fields.remove("body_gaps").is_some());
+        assert!(fields.remove("failed_checks").is_some());
+        let loaded: GithubStatusRecord = serde_json::from_value(value).unwrap();
+        assert!(loaded.body_gaps.is_empty());
+        assert!(loaded.failed_checks.is_empty());
     }
 
     #[test]

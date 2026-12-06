@@ -646,8 +646,23 @@ fn handle_command(
             if !context_matches(state, &context) {
                 return refuse_stale(reply);
             }
+            let deps = deps.clone();
             spawn_effect(tx, reply, move || {
-                crate::annotations::resolve_thread(&context, &id)
+                crate::github_comments::resolve_thread(&deps, &context, &id)
+                    .map(|(path, patch)| Effected::patched(Reply::ThreadChanged { path }, patch))
+            });
+        }
+        Command::SetGithubThreadResolved {
+            context,
+            id,
+            resolved,
+        } => {
+            if !context_matches(state, &context) {
+                return refuse_stale(reply);
+            }
+            let deps = deps.clone();
+            spawn_effect(tx, reply, move || {
+                crate::github_comments::set_github_thread_resolved(&deps, &context, &id, resolved)
                     .map(|(path, patch)| Effected::patched(Reply::ThreadChanged { path }, patch))
             });
         }
@@ -716,8 +731,15 @@ fn handle_command(
         Command::DismissFinding {
             context,
             finding_id,
+            disposition,
+            reason,
         } => spawn_ai_write(deps, state, tx, reply, context, move |context| {
-            crate::finding_writes::dismiss_finding(context, &finding_id)
+            crate::finding_writes::dismiss_finding(
+                context,
+                &finding_id,
+                disposition,
+                reason.as_deref(),
+            )
         }),
         Command::SetFindingResolved {
             context,
@@ -949,9 +971,10 @@ fn handle_command(
             context,
             event,
             summary,
+            expected_head,
         } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::pending_review::submit(deps, context, event, &summary)
+                crate::pending_review::submit(deps, context, event, &summary, &expected_head)
             });
         }
         Command::PostGithubPrComment {
@@ -976,9 +999,10 @@ fn handle_command(
             context,
             event,
             summary,
+            expected_head,
         } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::pr_posts::submit_decision(deps, context, event, &summary)
+                crate::pr_posts::submit_decision(deps, context, event, &summary, &expected_head)
             });
         }
         Command::RunGithubPrAction { pr, action, cached } => {

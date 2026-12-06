@@ -27,9 +27,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use er_engine::config::InboxConfig;
 use er_protocol::{
-    Branch, Branches, CheckRun, GithubStatus, Inbox, InboxItem, InboxTarget, PrRow, PrStatus,
-    Project, ProjectPrs, Projects, Prs, RepoMerge, ResourceChanged, ResourceKey, ResourceVersion,
-    StatusComment, StatusReview, StatusReviewer, Worktree, Worktrees,
+    Branch, Branches, CheckRun, FailedCheck, GithubStatus, Inbox, InboxItem, InboxTarget, PrRow,
+    PrStatus, Project, ProjectPrs, Projects, Prs, RepoMerge, ResourceChanged, ResourceKey,
+    ResourceVersion, StatusComment, StatusReview, StatusReviewer, Worktree, Worktrees,
 };
 
 use crate::app_records::inbox::{InboxHandle, InboxState};
@@ -644,6 +644,16 @@ pub fn github_status(status: &GithubStatusRecord, me: Option<&str>) -> GithubSta
         is_draft: status.is_draft,
         title: status.title.clone(),
         body: status.body.clone(),
+        body_gaps: status.body_gaps.clone(),
+        failed_checks: status
+            .failed_checks
+            .iter()
+            .map(|check| FailedCheck {
+                name: check.name.clone(),
+                summary: check.summary.clone(),
+                url: check.url.clone(),
+            })
+            .collect(),
         author: status.author.clone(),
         head_ref: status.head_ref.clone(),
         base_ref: status.base_ref.clone(),

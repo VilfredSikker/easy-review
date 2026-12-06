@@ -81,7 +81,7 @@
   },
   "crates/er-core/src/review.rs": {
     "comment": {
-      "count": 46
+      "count": 41
     }
   },
   "crates/er-core/src/risk_rules.rs": {
@@ -1246,7 +1246,7 @@
   },
   "crates/er-service/src/finding_writes.rs": {
     "comment": {
-      "count": 16
+      "count": 11
     }
   },
   "crates/er-service/src/flow_driver_tests/driver.rs": {
@@ -1421,7 +1421,7 @@
   },
   "crates/er-service/src/protocol.rs": {
     "comment": {
-      "count": 169
+      "count": 167
     }
   },
   "crates/er-service/src/review_json.rs": {
@@ -1976,7 +1976,7 @@
   },
   "crates/er-tui/src/ui/panel.rs": {
     "comment": {
-      "count": 47
+      "count": 40
     }
   },
   "crates/er-tui/src/ui/settings.rs": {

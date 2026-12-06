@@ -188,6 +188,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::ClearReadInboxItems
         | wire::Command::ClearInboxItems { .. }
         | wire::Command::RefreshNotifications
+        | wire::Command::RefreshPrStatus { .. }
         | wire::Command::TestNativeNotification
         | wire::Command::OpenInboxItem { .. }
         | wire::Command::PrefetchInboxItem { .. }

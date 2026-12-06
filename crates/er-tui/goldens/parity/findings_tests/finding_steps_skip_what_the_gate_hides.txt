@@ -10,7 +10,7 @@
 |                               │   4      │-let line_3 = 3;
 |                               │        4 │+let changed_3 = 3; // edited
 |                               │   5    5 │ let line_4 = 4;
-|                               │  ●  Finding kept
+|                               │  ● [Important] Finding kept
 |                               │   6    6 │ let line_5 = 5;
 |                               │   7    7 │ let line_6 = 6;
 |                               │   8    8 │ let line_7 = 7;
@@ -29,4 +29,4 @@
 |                               │  25   25 │ let line_24 = 24;
 |                               │  26   26 │ let line_25 = 25;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 7ba85c486e664df2
+|styles 5f3beb9db161a55c

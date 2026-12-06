@@ -198,6 +198,7 @@ mod tests {
             evidence: vec![],
             override_: None,
             accepted_at: None,
+            pre_existing: false,
         }
     }
 

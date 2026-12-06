@@ -10,6 +10,7 @@ mod text;
 use crate::screen::view::InputMode;
 use crate::screen::Screen;
 use crossterm::event::KeyEvent;
+use er_service::front_end::ai::DispositionKind;
 use er_service::front_end::config::SettingsScope;
 use er_service::front_end::tab_identity::DiffMode;
 
@@ -26,6 +27,7 @@ pub enum TuiAction {
     Commit(Edit),
     RemoteUrl(Edit),
     BaseBranch(Edit),
+    DismissReason(Edit),
     ReviewSummary(Edit),
     Comment(CommentAction),
     Confirm(ConfirmKey),
@@ -49,6 +51,7 @@ pub enum NormalAction {
     PrevFinding,
     AskDeleteWatchedFile,
     AskDeleteComment,
+    AskDismissFinding,
     Reply,
     AskClearQuestions,
     AskClearReviews,
@@ -203,6 +206,7 @@ pub enum ConfirmKey {
     KeepAndRunReview,
     KeepAndRunQuestions,
     KeepAndRunNotes,
+    DismissReason(DispositionKind),
 }
 
 /// Every domain write a y/n prompt confirms. The push, the watched-file
@@ -211,6 +215,7 @@ pub enum ConfirmKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Write {
     DeleteComment,
+    DismissFinding(DispositionKind),
     Push,
     ClearQuestionsAndNotes,
     DeleteWatchedFile,
@@ -252,6 +257,9 @@ pub fn key_action(key: KeyEvent, screen: &Screen) -> TuiAction {
         InputMode::Commit => text::edit(key).map_or(TuiAction::Noop, TuiAction::Commit),
         InputMode::RemoteUrl => text::edit(key).map_or(TuiAction::Noop, TuiAction::RemoteUrl),
         InputMode::BaseBranch => text::edit(key).map_or(TuiAction::Noop, TuiAction::BaseBranch),
+        InputMode::DismissReason { .. } => {
+            text::edit(key).map_or(TuiAction::Noop, TuiAction::DismissReason)
+        }
         InputMode::ReviewSummary => {
             text::edit(key).map_or(TuiAction::Noop, TuiAction::ReviewSummary)
         }
@@ -547,8 +555,11 @@ mod tests {
         check(&screen, KeyCode::Char('x'), A::AskDeleteWatchedFile);
         screen.tab.mode = DiffMode::Staged;
         check(&screen, KeyCode::Char('c'), A::StartCommit);
+        screen.tab.focused_finding_id = Some("f1");
+        check(&screen, KeyCode::Char('x'), A::AskDismissFinding);
         screen.tab.focused_comment_id = Some("c1");
         check(&screen, KeyCode::Char('x'), A::AskDeleteComment);
+        screen.tab.focused_finding_id = None;
 
         screen.chrome.split_diff = true;
         check(&screen, KeyCode::Tab, A::ToggleSplitFocus);
@@ -716,6 +727,12 @@ mod tests {
             (InputMode::Commit, "Commit"),
             (InputMode::RemoteUrl, "RemoteUrl"),
             (InputMode::BaseBranch, "BaseBranch"),
+            (
+                InputMode::DismissReason {
+                    kind_label: "wrong",
+                },
+                "DismissReason",
+            ),
             (InputMode::ReviewSummary, "ReviewSummary"),
         ] {
             screen.chrome.input_mode = mode;
@@ -787,6 +804,18 @@ mod tests {
             }
             assert_table(write, &screen, &[&table]);
         }
+
+        screen.chrome.input_mode = InputMode::Confirm(view::ConfirmAction::DismissFinding);
+        assert_table(
+            "DismissFinding",
+            &screen,
+            &["
+            *f => Write(DismissFinding(Fixed))
+            *w => Confirm(DismissReason(Wrong))
+            *i => Confirm(DismissReason(Intentional))
+            *m => Confirm(DismissReason(DoesNotMatter))
+            *n *Esc => Confirm(Cancel)"],
+        );
 
         screen.chrome.overlay = Some(OverlayData::ModalHub {
             kind: view::HubKind::Git,

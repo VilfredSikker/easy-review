@@ -13,9 +13,9 @@
 |                               │  │  You
 |                               │  │    Open question
 |                               │  ╰────────────────────────────────────────────────────────────────────────────────────
-|                               │  ●  Finding f1
+|                               │  ● [Important] Finding f1
 |                               │   5    5 │ let line_4 = 4;
-|                               │  ●  Finding f2
+|                               │  ● [Important] Finding f2
 |                               │   6    6 │ let line_5 = 5;
 |                               │   7    7 │ let line_6 = 6;
 |                               │   8    8 │ let line_7 = 7;
@@ -29,11 +29,11 @@
 |                               │   @@ -21,20 +21,20 @@ let line_19 = 19;
 |                               │  21   21 │ let line_20 = 20;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 79a51dd46fa7420d
+|styles db577e4d99c954c3
 @@@ 02 frame graded < 01
 03| ~ f000.rs   ● ◆1 ▪1    +2 -2  │
 14|                               │   5    5 │ let line_4 = 4;
-15|                               │  ●  Finding f2
+15|                               │  ● [Important] Finding f2
 16|                               │   6    6 │ let line_5 = 5;
 17|                               │   7    7 │ let line_6 = 6;
 18|                               │   8    8 │ let line_7 = 7;
@@ -47,7 +47,7 @@
 26|                               │   @@ -21,20 +21,20 @@ let line_19 = 19;
 27|                               │  21   21 │ let line_20 = 20;
 28|                               │  22   22 │ let line_21 = 21;
-30|styles a253ebd179d61607
+30|styles 5241c4465d6b8583
 @@@ 03 frame T < 02
 02| FILES (1) · 2 findings        │  ~ src/f000.rs  +2 -2                  ● Confidence: confirmed only — arbiter-graded
 03| ~ f000.rs     ◆1 ▪1    +2 -2  │
@@ -68,5 +68,5 @@
 30|styles 057a43fb62ed6bd6
 @@@ 04 frame T < 01
 02| FILES (1) · 2 findings        │  ~ src/f000.rs  +2 -2                    ● Confidence: all findings — arbiter-graded
-30|styles 205d4600c786c7d6
+30|styles d6665efb096673e8
 @@@ 05 frame pinned < 01
