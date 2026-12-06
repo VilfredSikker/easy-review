@@ -75,7 +75,7 @@ impl JobStaging {
         Ok(())
     }
 
-    pub fn sweep_stale_at(dir: &Path) {
+    fn sweep_stale_at(dir: &Path) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
@@ -151,6 +151,53 @@ mod tests {
 
         assert!(!old.exists(), "the stale directory survived the sweep");
         assert!(fresh.exists(), "the sweep removed a fresh directory");
+    }
+
+    #[test]
+    fn an_entry_the_sweep_cannot_remove_does_not_stop_it_removing_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        let aged = SystemTime::now() - STALE_AFTER - Duration::from_secs(60);
+        let unremovable = staging.join("not-a-dir");
+        std::fs::write(&unremovable, "x").unwrap();
+        let stale_dirs: Vec<PathBuf> = (0..4).map(|n| staging.join(format!("old-{n}"))).collect();
+        for path in stale_dirs.iter().chain(std::iter::once(&unremovable)) {
+            if path != &unremovable {
+                std::fs::create_dir_all(path).unwrap();
+            }
+            std::fs::File::open(path)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(aged))
+                .unwrap();
+        }
+
+        JobStaging::sweep_stale_at(&staging);
+
+        assert!(
+            unremovable.exists(),
+            "the entry the sweep cannot remove was removed"
+        );
+        for path in &stale_dirs {
+            assert!(!path.exists(), "{} survived the sweep", path.display());
+        }
+    }
+
+    #[test]
+    fn the_printed_diff_hash_is_staged_for_providers_that_read_it_instead_of_hashing_the_diff() {
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = dir.path().join("bucket");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::write(bucket.join("diff-tmp"), "diff").unwrap();
+        std::fs::write(bucket.join(".diff-tmp.sha256"), "abc123").unwrap();
+        let staging = JobStaging::create_in(&dir.path().join("staging")).unwrap();
+
+        staging.stage_inputs(bucket.to_str().unwrap()).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(Path::new(&staging.path()).join(".diff-tmp.sha256")).unwrap(),
+            "abc123"
+        );
     }
 
     #[test]
