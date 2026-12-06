@@ -336,7 +336,7 @@ mod tests {
                     .with_pr_diff(Ok("diff --git a/y b/y\n".to_string()))
                     .with_pr_commits(Ok(Vec::new()))
                     .with_pr_head_oid_remote(Ok("head-1".to_string()))
-                    .with_overview_remote(Ok(Some(er_github::PrOverviewData {
+                    .with_overview_remote(Ok(Some(er_core::pr_overview::PrOverviewData {
                         number: 7,
                         title: hint.title.clone(),
                         state: "OPEN".to_string(),

@@ -73,9 +73,9 @@ fn write_interrupted_deep(bucket: &str) {
               "status": "running", "diff_hash": "hash" }
         ]
     });
-    er_store::sidecar_fixtures::write_sidecar_json::<
-        er_store::kinds::workflow_record::WorkflowRecord,
-    >(bucket, record);
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
+        bucket, record,
+    );
     std::fs::write(bucket.join(".diff-tmp.sha256"), "hash")
         .unwrap_or_else(|e| panic!("prepared diff hash: {e}"));
 }

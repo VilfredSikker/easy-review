@@ -47,8 +47,8 @@ fn ports() -> er_github::Ports {
     er_github::Ports { git, github }
 }
 
-fn remote_overview() -> er_github::PrOverviewData {
-    er_github::PrOverviewData {
+fn remote_overview() -> er_core::pr_overview::PrOverviewData {
+    er_core::pr_overview::PrOverviewData {
         number: 7,
         title: "T".to_string(),
         body: String::new(),
