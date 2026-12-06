@@ -1,33 +1,19 @@
-//! What Settings and the Risks tab show of one repo's risk rules.
-//!
-//! The view is built without a diff: it lists the declared rules and the
-//! default, and keeps the merged resolver so a caller holding changed paths
-//! resolves them itself (`RiskRulesView::resolve`). The settings actor builds
-//! it here.
-
 use serde::Serialize;
 
-use super::{ErConfig, ResolvedRisk, RiskRuleSource, RiskRuleTable, RiskRules, RiskTier};
+use super::{ErConfig, RiskRuleTable, RiskRules};
+use crate::risk_rules::{ResolvedRisk, RiskRuleSource, RiskTier};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskRuleDto {
     pub pattern: String,
-    /// The canonical tier, or the text as written when it does not read — the
-    /// table must show a typo rather than hide the rule it broke.
     pub tier: String,
-    /// Whether `tier` reads. A rule that does not is listed but claims nothing.
     pub readable: bool,
     pub label: Option<String>,
     pub source: RiskRuleSource,
-    /// How many of the caller's changed files this rule claims. Zero is an
-    /// idle rule, which the table dims.
     pub file_count: usize,
 }
 
-/// One changed file's resolution: the tier it reads as, and the rule that said
-/// so. The rules list shows what was declared; this shows what a given file
-/// resolved to, which precedence and the defaults sit between.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskFileDto {
@@ -39,13 +25,9 @@ pub struct RiskFileDto {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskRulesView {
-    /// The rules key (`storage::rules_key`) a project rule edit names.
     pub repo: String,
-    /// Raised by the settings actor each time these rules change.
     pub version: u64,
-    /// The repo's project rules, then the user's, with no files counted.
     pub rules: Vec<RiskRuleDto>,
-    /// What a path no rule claims resolves to.
     pub default: RiskTier,
     #[serde(skip)]
     resolver: RiskRules,
@@ -54,16 +36,11 @@ pub struct RiskRulesView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskFilesView {
-    /// The view's rules, with `file_count` counted over the paths.
     pub rules: Vec<RiskRuleDto>,
-    /// Each path's resolution. Empty when nothing is declared: there is
-    /// nothing to explain about a path that reads as `ai` because nobody wrote
-    /// a rule.
     pub files: Vec<RiskFileDto>,
 }
 
 impl RiskRulesView {
-    /// Resolves the caller's paths. No IO: the resolver travels with the view.
     pub fn resolve(&self, paths: &[String]) -> RiskFilesView {
         RiskFilesView {
             rules: risk_rule_rows(&self.resolver, paths),
@@ -71,16 +48,11 @@ impl RiskRulesView {
         }
     }
 
-    /// Whether `other` shows the same rules, so a rebuild that changed nothing
-    /// keeps its version.
     pub fn same_rules(&self, other: &Self) -> bool {
         self.repo == other.repo && self.rules == other.rules && self.default == other.default
     }
 }
 
-/// `repo_key` is `storage::rules_key` for the repo, so the view shows the rules
-/// the repo's filter and header resolve against. `artifact` is the repo's
-/// committed rules table, which the user's config layers over.
 pub fn risk_rules_view(
     config: &ErConfig,
     repo_key: &str,
@@ -91,8 +63,6 @@ pub fn risk_rules_view(
         repo: repo_key.to_string(),
         version: 0,
         rules: risk_rule_rows(&resolver, &[]),
-        // The default as it resolves, not as it was written: the view has to
-        // say what the resolver will do rather than repeat a typo back.
         default: resolver.default_tier(),
         resolver,
     }
@@ -140,8 +110,6 @@ mod tests {
     use super::*;
     use crate::config::test_support::risk_rules;
 
-    /// The caller's paths are what get resolved and counted: the view itself
-    /// has no diff, so a count from anywhere else would dim every rule.
     #[test]
     fn risk_files_answer_for_the_query_paths() {
         let mut config = ErConfig::default();
@@ -182,5 +150,23 @@ mod tests {
         assert!(before.same_rules(&risk_rules_view(&config, "er", None)));
         config.user_risk = risk_rules(&[("*.lock", "low")], None).project;
         assert!(!before.same_rules(&risk_rules_view(&config, "er", None)));
+    }
+
+    #[test]
+    fn the_view_default_is_the_tier_the_resolver_answers_not_the_text_written() {
+        let mut config = ErConfig::default();
+        config
+            .risk
+            .items
+            .insert("er".into(), risk_rules(&[], Some("hgih")).project);
+        assert_eq!(
+            risk_rules_view(&config, "er", None).default,
+            RiskTier::default()
+        );
+        config
+            .risk
+            .items
+            .insert("er".into(), risk_rules(&[], Some("high")).project);
+        assert_eq!(risk_rules_view(&config, "er", None).default, RiskTier::High);
     }
 }

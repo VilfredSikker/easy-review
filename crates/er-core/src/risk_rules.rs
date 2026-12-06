@@ -252,3 +252,176 @@ impl RiskRules {
         counts
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::merged_table;
+
+    fn table(entries: &[(&str, &str)], default: Option<&str>) -> RiskRuleTable {
+        RiskRuleTable {
+            default: default.map(str::to_string),
+            rules: entries
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), RiskRule::from(*v)))
+                .collect(),
+        }
+    }
+
+    fn project(entries: &[(&str, &str)]) -> RiskRules {
+        RiskRules {
+            project: table(entries, None),
+            user: RiskRuleTable::default(),
+        }
+    }
+
+    #[test]
+    fn tiers_read_only_the_current_spellings() {
+        for (text, tier) in [
+            ("high", RiskTier::High),
+            ("MED", RiskTier::Med),
+            ("medium", RiskTier::Med),
+            (" low ", RiskTier::Low),
+            ("ai", RiskTier::Ai),
+        ] {
+            assert_eq!(RiskTier::parse(text), Some(tier), "{text}");
+            assert_eq!(RiskTier::parse(tier.as_str()), Some(tier));
+        }
+        assert_eq!(RiskTier::parse("critical"), None);
+        for old in ["foundational", "isolated", "normal"] {
+            assert_eq!(RiskTier::parse(old), None, "{old}");
+        }
+    }
+
+    #[test]
+    fn resolution_takes_the_most_specific_rule_within_a_table() {
+        let rules = project(&[
+            ("crates/er-engine/src/app/filter.rs", "med"),
+            ("crates/er-engine/src/**", "high"),
+            ("*.rs", "low"),
+        ]);
+        for (path, tier, key) in [
+            (
+                "crates/er-engine/src/app/filter.rs",
+                RiskTier::Med,
+                Some("crates/er-engine/src/app/filter.rs"),
+            ),
+            (
+                "crates/er-engine/src/git/mod.rs",
+                RiskTier::High,
+                Some("crates/er-engine/src/**"),
+            ),
+            ("crates/er-tui/src/main.rs", RiskTier::Low, Some("*.rs")),
+            ("desktop-ui/src/lib/types.ts", RiskTier::Ai, None),
+        ] {
+            let resolved = rules.resolve(path);
+            assert_eq!(resolved.tier, tier, "{path}");
+            assert_eq!(
+                resolved.rule.as_ref().map(|r| r.key.as_str()),
+                key,
+                "{path}"
+            );
+            assert_eq!(
+                rules.tier_of(path),
+                tier,
+                "tier_of agrees with resolve: {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_longest_of_two_matching_globs_wins() {
+        let rules = project(&[("crates/**", "low"), ("crates/er-engine/**", "high")]);
+        assert_eq!(rules.tier_of("crates/er-engine/src/lib.rs"), RiskTier::High);
+        assert_eq!(rules.tier_of("crates/er-tui/src/main.rs"), RiskTier::Low);
+    }
+
+    #[test]
+    fn project_rules_come_before_user_rules() {
+        let rules = RiskRules {
+            project: table(&[("src/**", "high")], None),
+            user: table(&[("src/generated/api.rs", "low"), ("*.lock", "low")], None),
+        };
+        let claimed = rules.resolve("src/generated/api.rs");
+        assert_eq!(claimed.tier, RiskTier::High);
+        assert_eq!(claimed.rule.unwrap().source, RiskRuleSource::Project);
+
+        let fallback = rules.resolve("Cargo.lock");
+        assert_eq!(fallback.tier, RiskTier::Low);
+        let rule = fallback.rule.unwrap();
+        assert_eq!(
+            (rule.source, rule.key.as_str()),
+            (RiskRuleSource::User, "*.lock")
+        );
+    }
+
+    #[test]
+    fn a_default_answers_only_when_no_rule_in_either_table_claims_the_path() {
+        let rules = RiskRules {
+            project: table(&[], Some("med")),
+            user: table(&[("*.md", "low")], Some("high")),
+        };
+        assert_eq!(rules.tier_of("README.md"), RiskTier::Low);
+        assert_eq!(
+            rules.tier_of("src/lib.rs"),
+            RiskTier::Med,
+            "project default first"
+        );
+
+        let user_default_only = RiskRules {
+            project: RiskRuleTable::default(),
+            user: table(&[], Some("high")),
+        };
+        assert_eq!(user_default_only.tier_of("src/lib.rs"), RiskTier::High);
+        assert_eq!(RiskRules::default().tier_of("src/lib.rs"), RiskTier::Ai);
+    }
+
+    #[test]
+    fn an_unreadable_tier_falls_through_without_promoting_a_broader_rule() {
+        let rules = RiskRules {
+            project: table(&[("src/**", "high"), ("src/a/**", "critical")], None),
+            user: table(&[("*.rs", "low")], None),
+        };
+        let resolved = rules.resolve("src/a/x.rs");
+        assert_eq!(resolved.tier, RiskTier::Low);
+        assert_eq!(resolved.rule.unwrap().source, RiskRuleSource::User);
+    }
+
+    #[test]
+    fn claim_counts_name_each_rule_and_skip_idle_ones() {
+        let rules = RiskRules {
+            project: table(&[("src/**", "high"), ("docs/**", "low")], None),
+            user: table(&[("*.lock", "low")], None),
+        };
+        let counts = rules.claim_counts(["src/a.rs", "src/b.rs", "Cargo.lock", "README.md"]);
+        assert_eq!(
+            counts.get(&(RiskRuleSource::Project, "src/**".into())),
+            Some(&2)
+        );
+        assert_eq!(
+            counts.get(&(RiskRuleSource::User, "*.lock".into())),
+            Some(&1)
+        );
+        assert_eq!(
+            counts.get(&(RiskRuleSource::Project, "docs/**".into())),
+            None
+        );
+    }
+
+    #[test]
+    fn the_users_config_wins_over_the_artifact() {
+        let artifact = table(&[("src/**", "high"), ("db/**", "med")], Some("low"));
+        let config = table(&[("src/**", "low")], Some("high"));
+        let merged = merged_table(Some(artifact), Some(config));
+        assert_eq!(merged.rules["src/**"].tier, "low");
+        assert_eq!(merged.rules["db/**"].tier, "med");
+        assert_eq!(merged.default.as_deref(), Some("high"));
+
+        let merged = merged_table(Some(table(&[], Some("ai"))), Some(RiskRuleTable::default()));
+        assert_eq!(
+            merged.default.as_deref(),
+            Some("ai"),
+            "an unset config default keeps the artifact's"
+        );
+    }
+}

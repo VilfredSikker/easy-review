@@ -1,19 +1,41 @@
+mod catalog;
+pub mod desktop_settings;
 mod file_kinds;
 mod flow_models;
+mod hub_items;
 mod inbox;
 mod risk_rules;
+pub mod risk_settings;
+pub mod settings;
+mod shell_args;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 pub use crate::risk_rules::{RiskConfig, RiskRuleTable, RiskRules};
+pub use catalog::{persisted_config, remove_ai_model, remove_ai_provider, supplement_ai_hub};
+pub use desktop_settings::{
+    apply_config_field, validate_config_text_field, ConfigFieldValue, ConfigHubFieldDto,
+    RISK_RULE_PATCH_KEY,
+};
 pub use file_kinds::FileKindsConfig;
 pub use flow_models::{ReviewModelGroups, ReviewModelRef, ReviewModelTier};
-pub use inbox::{InboxConfig, InboxKindMeta, InboxKindToggles, INBOX_KIND_CATALOG};
+pub use hub_items::{config_hub_items, config_hub_items_for_scope, AiSelectionPart, ConfigItem};
+pub use inbox::{
+    inbox_settings_fields, InboxConfig, InboxKindMeta, InboxKindToggles, INBOX_KIND_CATALOG,
+};
 pub use risk_rules::{
     apply_risk_rule_edit, merged_table, RiskRuleEdit, RiskRuleProposal, RiskRulesArtifact,
 };
+pub use risk_settings::{risk_rules_view, RiskFileDto, RiskFilesView, RiskRuleDto, RiskRulesView};
+pub use settings::{
+    desktop_settings_fields_flat, desktop_settings_fields_for_scope, settings_fields_grouped,
+    SettingsFieldsGrouped, SettingsScope, THEME_OPTIONS,
+};
+pub use shell_args::split_shell_args;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ErConfig {
@@ -185,6 +207,8 @@ pub const DEFAULT_MAX_CONCURRENT_AGENTS: usize =
 pub const DEFAULT_AGENT_TIMEOUT_SECS: u64 = 900;
 
 pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
+pub const AUTO_EFFORT: &str = "Auto";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AiSelection {
@@ -710,6 +734,25 @@ impl ErConfig {
             "typecheck" => pkg.typecheck.clone(),
             "security" => pkg.security.clone(),
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::{RiskRuleTable, RiskRules};
+    use crate::risk_rules::RiskRule;
+
+    pub(crate) fn risk_rules(entries: &[(&str, &str)], default: Option<&str>) -> RiskRules {
+        RiskRules {
+            project: RiskRuleTable {
+                default: default.map(str::to_string),
+                rules: entries
+                    .iter()
+                    .map(|(key, tier)| ((*key).to_string(), RiskRule::from(*tier)))
+                    .collect(),
+            },
+            user: RiskRuleTable::default(),
         }
     }
 }

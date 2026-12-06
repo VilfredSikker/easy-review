@@ -24,6 +24,7 @@ mod app_registry;
 pub mod arena;
 mod ask_context;
 pub mod card_asks;
+pub mod config;
 mod content;
 pub mod dev_log;
 mod diff_resource;
@@ -121,6 +122,10 @@ pub use tasks::{Finished, Launch, TaskClock, TaskHooks, TaskHost};
 pub use ui_annotations::ui_annotations_version;
 pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceTarget, WorkspaceView};
 
+#[cfg(test)]
+mod agent_runtime_tests;
+#[cfg(test)]
+mod flow_providers_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]

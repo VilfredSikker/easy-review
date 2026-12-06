@@ -73,7 +73,6 @@ pub fn desktop_settings_fields_for_scope(
     }
 }
 
-/// Flat list (General → App → Terminal) for tests and legacy callers.
 pub fn desktop_settings_fields_flat(config: &ErConfig) -> Vec<ConfigHubFieldDto> {
     let grouped = settings_fields_grouped(config);
     let mut fields = grouped.general;

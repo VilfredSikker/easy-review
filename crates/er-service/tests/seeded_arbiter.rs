@@ -118,8 +118,8 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
             submitted: Mutex::new(Vec::new()),
         });
 
-        let mut config = er_engine::config::ErConfig::default();
-        er_engine::config::supplement_ai_hub(&mut config.ai_hub);
+        let mut config = er_core::config::ErConfig::default();
+        er_service::config::supplement_ai_hub(&mut config.ai_hub);
         config.ai_hub.max_concurrent_arena_reviews = 2;
         assert_ne!(
             config.ai_hub.effective_max_concurrent_reviews(),

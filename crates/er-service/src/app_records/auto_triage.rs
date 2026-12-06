@@ -188,7 +188,7 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
     };
     let review_md =
         er_github::review_md::collect(&*ports.git, &*ports.github, &review_md_source, &raw_diff);
-    let diff_hash = er_engine::ai::prepared_diff::ensure_review_inputs_from_config(
+    let diff_hash = crate::config::ensure_review_inputs_from_config(
         &er_dir,
         &raw_diff,
         &rules_key,
@@ -288,7 +288,7 @@ fn run_branch_triage_once(
         },
         &raw_diff,
     );
-    let diff_hash = er_engine::ai::prepared_diff::ensure_review_inputs_from_config(
+    let diff_hash = crate::config::ensure_review_inputs_from_config(
         &er_dir,
         &raw_diff,
         &er_git::slug::rules_key(&*ports.git, repo_root, None),

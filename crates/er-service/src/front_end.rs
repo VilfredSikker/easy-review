@@ -64,15 +64,20 @@ pub mod arena {
 pub mod checkout;
 
 pub mod config {
+    #[cfg(any(test, feature = "test-support"))]
+    pub use crate::config::save_config_pair_to;
+    pub use crate::config::{managed_config_path, CONFIG_LOAD_BANNER};
     pub use er_agent::argv::{effort_display_label, AUTO_EFFORT};
-    pub use er_core::config::{resolve_effort, AiHubConfig, ErConfig, FeatureFlags, WatchedConfig};
+    pub use er_core::config::{
+        config_hub_items_for_scope, resolve_effort, AiHubConfig, AiModelConfig, AiProviderConfig,
+        AiSelection, AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FeatureFlags,
+        InboxConfig, PackageConfig, RiskRuleProposal, SettingsScope, WatchedConfig,
+        RISK_RULE_PATCH_KEY,
+    };
     pub use er_core::file_kinds::FileKindRepoConfig;
     pub use er_core::risk_rules::RiskRules;
-    pub use er_engine::config::{
-        config_hub_items_for_scope, AiSelectionPart, ConfigFieldValue, ConfigItem, InboxConfig,
-        SettingsScope,
-    };
-    pub use er_store::config_home::managed_config_path;
+    #[cfg(any(test, feature = "test-support"))]
+    pub use er_store::kinds::risk_rules::CommitRiskRuleProposal;
 }
 
 pub mod copy_text {

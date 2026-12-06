@@ -1,5 +1,3 @@
-//! Serializable settings schema for the desktop app (excludes diff-view fields).
-
 use super::{
     apply_risk_rule_edit, split_shell_args, ErConfig, RiskRuleEdit, MAX_CONCURRENT_REVIEWS_RANGE,
 };
@@ -51,8 +49,6 @@ pub enum ConfigHubFieldDto {
     },
 }
 
-/// The patch key that edits one risk rule. Its value is a [`RiskRuleEdit`] as
-/// JSON text: a rule is four fields, and the patch wire carries one scalar.
 pub const RISK_RULE_PATCH_KEY: &str = "risk.rule";
 
 pub fn validate_config_text_field(key: &str, value: &str) -> Option<String> {
@@ -67,8 +63,6 @@ pub fn validate_config_text_field(key: &str, value: &str) -> Option<String> {
 
 pub fn apply_config_field(config: &mut ErConfig, key: &str, value: ConfigFieldValue) -> bool {
     if key == RISK_RULE_PATCH_KEY {
-        // An edit that does not parse or validate changes nothing, like any
-        // other out-of-range patch value: Settings validates before it sends.
         if let ConfigFieldValue::String(json) = value {
             if let Ok(edit) = serde_json::from_str::<RiskRuleEdit>(&json) {
                 let _ = apply_risk_rule_edit(config, edit);
@@ -330,11 +324,9 @@ mod tests {
     use crate::config::risk_settings::risk_file_rows;
     use crate::config::test_support::risk_rules;
     use crate::config::ErConfig;
-    use crate::config::{risk_rules_view, RiskRuleSource, RiskRules, RiskTier};
+    use crate::config::{risk_rules_view, RiskRules};
+    use crate::risk_rules::{RiskRuleSource, RiskTier};
 
-    /// A hub row's setter and the patch its key names change a config the
-    /// same way, so the TUI's hub writes through the settings actor with the
-    /// one field writer (ADR 0069).
     #[test]
     fn every_hub_row_key_patches_as_its_setter_sets() {
         use crate::config::{config_hub_items, ConfigItem};
@@ -389,9 +381,6 @@ mod tests {
 
     #[test]
     fn the_cap_picker_offers_exactly_what_the_setter_accepts() {
-        // These disagreed: the picker offered 1-6 while the write path
-        // accepted 1-16, so a value in 7-16 was kept but unselectable, and the
-        // picker could not reach its own maximum. Both now read one constant.
         use crate::config::settings::{settings_fields_grouped, SettingsScope};
 
         let grouped = settings_fields_grouped(&ErConfig::default());
@@ -458,7 +447,6 @@ mod tests {
         assert!(!general.iter().any(|k| k == "features.arena"));
         assert!(app.is_empty());
 
-        // Theme is shared — the desktop app follows it too.
         assert!(general.iter().any(|k| k == "display.theme"));
         assert!(!terminal.iter().any(|k| k == "display.theme"));
 
@@ -520,9 +508,6 @@ mod tests {
         assert!(validate_config_text_field("agent.args", "-p {prompt}").is_none());
     }
 
-    /// A remote-only tab's `repo_root` is the process's working directory, so
-    /// the view lists the table under the rules key it is given, never one
-    /// derived from a directory.
     #[test]
     fn settings_read_risk_rules_under_the_tabs_key() {
         let mut config = ErConfig::default();
@@ -535,8 +520,6 @@ mod tests {
         assert_eq!(view.repo, "my-service");
     }
 
-    /// Settings shows the committed artifact's rules, and a config entry for
-    /// the same pattern wins over the artifact's.
     #[test]
     fn settings_merge_the_artifact_under_the_users_config() {
         let mut config = ErConfig::default();
@@ -583,9 +566,6 @@ mod tests {
 
     #[test]
     fn a_repo_without_rules_resolves_no_files() {
-        // The card reads "no rules declared for this repo" in this case, so an
-        // empty list is the honest payload — a row per file would say the
-        // resolution meant something when nothing was ever declared.
         let rows = risk_file_rows(&RiskRules::default(), &["src/main.rs".to_string()]);
         assert!(rows.is_empty());
     }

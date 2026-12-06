@@ -1,12 +1,6 @@
-//! The provider and model editor's writes, applied to a config in memory.
-//!
-//! The settings actor applies these to its config, then saves; one function
-//! per edit keeps each edit's write in one place.
-
-use super::{
-    remove_ai_model, remove_ai_provider, split_shell_args, validate_provider_config, AiModelConfig,
-    AiProviderConfig, ErConfig,
-};
+use super::{remove_ai_model, remove_ai_provider};
+use er_agent::argv::validate_provider_config;
+use er_core::config::{split_shell_args, AiModelConfig, AiProviderConfig, ErConfig};
 
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,15 +30,10 @@ pub struct ModelUpsert {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HubEdit {
-    /// Soft validation messages (e.g. missing `{prompt}`).
     pub warnings: Vec<String>,
-    /// Whether the edit touched the default selection, so a front end holding
-    /// a session selection resyncs it.
     pub defaults_changed: bool,
 }
 
-/// Adds or replaces a provider, keeping its models and tombstones across a
-/// rename. Refuses an invalid provider without changing `config`.
 pub fn upsert_provider(config: &mut ErConfig, provider: ProviderUpsert) -> Result<HubEdit, String> {
     let id = provider.id.trim().to_string();
     let original_id = provider
@@ -178,4 +167,81 @@ pub fn delete_model(
         config.ai_hub.default_model = selection.model_id;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provider(id: &str, original_id: Option<&str>, command: &str) -> ProviderUpsert {
+        ProviderUpsert {
+            id: id.into(),
+            original_id: original_id.map(str::to_string),
+            label: None,
+            command: command.into(),
+            args: "{prompt}".into(),
+            family: None,
+            models_command: None,
+        }
+    }
+
+    fn with_custom_default() -> ErConfig {
+        let mut config = ErConfig::default();
+        config.ai_hub.providers.insert(
+            "custom".into(),
+            AiProviderConfig {
+                command: "mytool".into(),
+                models: vec![AiModelConfig {
+                    id: "m1".into(),
+                    ..Default::default()
+                }],
+                removed_catalog_models: vec!["gone".into()],
+                ..Default::default()
+            },
+        );
+        config.ai_hub.default_provider = Some("custom".into());
+        config
+    }
+
+    #[test]
+    fn a_renamed_provider_keeps_its_models_and_tombstones_and_carries_the_default() {
+        let mut config = with_custom_default();
+        let edit = upsert_provider(&mut config, provider("renamed", Some("custom"), "mytool"))
+            .expect("a valid rename");
+        assert!(edit.defaults_changed);
+        assert!(!config.ai_hub.providers.contains_key("custom"));
+        let renamed = &config.ai_hub.providers["renamed"];
+        let models: Vec<&str> = renamed.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(models, ["m1"]);
+        assert_eq!(renamed.removed_catalog_models, ["gone"]);
+        assert_eq!(config.ai_hub.default_provider.as_deref(), Some("renamed"));
+    }
+
+    #[test]
+    fn an_invalid_provider_is_refused_without_changing_the_config() {
+        let mut config = with_custom_default();
+        let before = serde_json::to_value(&config).expect("serialize");
+        assert!(upsert_provider(&mut config, provider("renamed", Some("custom"), " ")).is_err());
+        assert_eq!(serde_json::to_value(&config).expect("serialize"), before);
+    }
+
+    #[test]
+    fn only_an_edit_to_the_default_provider_reports_a_default_change() {
+        let mut config = with_custom_default();
+        let other = upsert_provider(&mut config, provider("other", None, "other"))
+            .expect("a valid provider");
+        assert!(!other.defaults_changed);
+        let default = upsert_provider(&mut config, provider("custom", None, "mytool2"))
+            .expect("a valid provider");
+        assert!(default.defaults_changed);
+    }
+
+    #[test]
+    fn a_model_edit_names_a_provider_that_exists() {
+        let mut config = with_custom_default();
+        assert_eq!(
+            delete_model(&mut config, "missing", "m1"),
+            Err("unknown provider: missing".to_string())
+        );
+    }
 }

@@ -4,14 +4,14 @@
 //! resource answers the engine's shape.
 
 use crate::uninstall::{UninstallOptions, UninstallPreview};
+use er_core::config::{
+    ConfigFieldValue, ConfigHubFieldDto, ReviewModelGroups, ReviewModelRef, RiskRuleDto,
+};
 use er_core::config::{DisplayConfig, FeatureFlags};
 use er_core::risk_rules::{RiskRuleSource, RiskTier};
-use er_engine::config::{
-    AiModelInfo, AiProviderInfo, ConfigFieldValue, ConfigHubFieldDto, ModelUpsert, ProviderUpsert,
-    ReviewModelGroups, ReviewModelRef, RiskRuleDto,
-};
 use er_protocol as wire;
 
+use crate::config::{AiModelInfo, AiProviderInfo, ModelUpsert, ProviderUpsert};
 use crate::settings::{SettingsCommand, SettingsView};
 
 pub fn settings_resource(view: &SettingsView) -> wire::Settings {

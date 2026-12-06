@@ -3,13 +3,13 @@ use std::time::Duration;
 
 use crate::review_flow::driver::ReviewFlowInputs;
 use er_core::arena::model::{ArenaScope, RunStatus};
+use er_core::config::{
+    AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
+};
 use er_engine::ai::review_flow::{FlowDepth, FlowState, FlowTaskStatus};
 use er_engine::ai::review_md::ReviewMdSource;
 use er_engine::ai::workflow_record::{self, WorkflowOutcome};
 use er_engine::ai::{StageKind, StageRecord, StageStatus, WorkflowKind, WorkflowRecord};
-use er_engine::config::{
-    AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
-};
 use er_engine::ports::Ports;
 use er_engine::task_target::BackgroundTaskTarget;
 
@@ -585,7 +585,7 @@ fn provider_admission_fails_before_preparing_or_leasing_bucket() {
 }
 
 fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
-    let hash = er_engine::ai::prepared_diff::ensure_review_inputs_from_config(
+    let hash = crate::config::ensure_review_inputs_from_config(
         bucket,
         &er_core::diff::filter_raw_diff_exclude_globs(RAW, &[]),
         "repo",

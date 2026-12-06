@@ -353,8 +353,8 @@ mod tests {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
     use er_engine::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
+    use er_service::front_end::config::{AiModelConfig, AiProviderConfig, ErConfig};
     use er_service::review_flow::arena::{ArenaPaths, ArenaScope, ReviewerRef, RunStatus};
 
     use er_engine::ports::Ports;

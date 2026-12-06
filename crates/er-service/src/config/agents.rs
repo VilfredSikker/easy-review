@@ -1,18 +1,9 @@
-//! `agents.toml`: the agent and provider settings split out of `config.toml`.
-//!
-//! `config.toml` keeps preferences, `[risk]` and `[commands]`; the `[agent]`
-//! and `[ai_hub]` tables live here. The move is a raw-table migration: the
-//! tables are copied verbatim, so a key this build does not know survives.
-//! `config.toml` is only rewritten after `agents.toml` has been written and
-//! read back, and the loader completes an interrupted move on the next load.
-
-use super::{AgentConfig, AiHubConfig, ConfigLoadError, ConfigReadError, ErConfig};
+use super::{ConfigLoadError, ConfigReadError};
+use er_core::config::{AgentConfig, AiHubConfig, ErConfig};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-/// The migration backup's reason, so the copy does not look like a parse
-/// failure to anyone who finds it.
 const MIGRATION_BACKUP_REASON: &str = "pre-agents-split";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -25,8 +16,6 @@ pub struct AgentsConfig {
 
 pub use er_store::config_home::agents_path;
 
-/// Paths whose last agents load failed. Saves refuse while the path is here,
-/// so a defaulted in-memory hub cannot replace a file that still holds data.
 static FAILED_AGENTS_LOADS: OnceLock<Mutex<std::collections::HashSet<PathBuf>>> = OnceLock::new();
 
 fn failed_agents_loads() -> &'static Mutex<std::collections::HashSet<PathBuf>> {
@@ -95,8 +84,6 @@ pub fn load_agents_from(path: &Path) -> (AgentsConfig, Option<ConfigLoadError>) 
     }
 }
 
-/// Save the agent settings to `path`, refusing to overwrite a file that does
-/// not parse. Discovery-stripped values are written, matching `config.toml`.
 pub fn save_agents_to(path: &Path, config: &ErConfig) -> anyhow::Result<()> {
     if agents_load_failed(path) {
         anyhow::bail!(
@@ -125,11 +112,6 @@ pub fn save_agents_to(path: &Path, config: &ErConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Complete the split for a load of `config_path`, whose parsed `table` is
-/// passed in. Returns an agents load or migration error for the caller to show.
-///
-/// Runs only when a write may be needed, and takes the store lock for it. A
-/// second call with both files settled writes nothing.
 pub(super) fn reconcile_on_load(
     config_path: &Path,
     table: toml::Table,
@@ -150,8 +132,6 @@ pub(super) fn reconcile_on_load(
         };
     }
 
-    // A write may be needed: take the lock and re-read, so a move another
-    // process completed is not repeated.
     let Some(_guard) = er_store::config_home::lock_config_dir(config_path) else {
         return match state {
             AgentsState::Failed(error) => Some(error),
@@ -203,7 +183,6 @@ fn has_agent_sections(table: &toml::Table) -> bool {
     table.contains_key("agent") || table.contains_key("ai_hub")
 }
 
-/// Take the two raw tables out of `table`, keeping every key verbatim.
 fn take_sections(table: &mut toml::Table) -> toml::Table {
     let mut sections = toml::Table::new();
     for name in ["agent", "ai_hub"] {
@@ -220,8 +199,6 @@ fn sections_text(sections: &toml::Table) -> anyhow::Result<String> {
     ))?)
 }
 
-/// Write `agents.toml` and read it back. Any mismatch aborts before
-/// `config.toml` is touched.
 fn write_and_verify_agents(
     agents_file: &Path,
     sections: &toml::Table,
@@ -245,8 +222,6 @@ fn write_and_verify_agents(
     toml::from_str::<AgentsConfig>(&written).map_err(anyhow::Error::from)
 }
 
-/// Move the two sections out of `config.toml`: write `agents.toml`, verify it,
-/// back up `config.toml`, then rewrite it without the sections.
 fn migrate(config_path: &Path, mut table: toml::Table) -> Result<AgentsConfig, ConfigLoadError> {
     let agents_file = agents_path(config_path);
     let sections = take_sections(&mut table);
@@ -313,8 +288,6 @@ mod tests {
     use super::*;
     use crate::config::with_managed_config_path;
 
-    // The tests use explicit config paths; keep the process store rooted in a
-    // temp dir for the lock helper.
     fn temp_config(dir: &tempfile::TempDir) -> PathBuf {
         dir.path().join("config.toml")
     }
@@ -354,7 +327,7 @@ theme = "paper"
     #[test]
     fn the_agent_settings_move_field_for_field() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             write_agent_sections(&path);
             let source: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
@@ -389,7 +362,7 @@ theme = "paper"
     #[test]
     fn a_migration_keeps_keys_this_build_does_not_know() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             std::fs::write(
                 &path,
@@ -410,7 +383,7 @@ theme = "paper"
     #[test]
     fn an_unparseable_config_is_not_migrated() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             std::fs::write(&path, "{").unwrap();
             let (_, error) = load(&path);
@@ -423,7 +396,7 @@ theme = "paper"
     #[test]
     fn a_crash_between_the_writes_is_completed_on_restart() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             write_agent_sections(&path);
             stop_after_agents_write_for_test();
@@ -450,7 +423,7 @@ theme = "paper"
     #[test]
     fn a_save_after_a_failed_load_does_not_overwrite() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             with_managed_config_path(&temp_config(&dir), || {
                 let path = crate::config::managed_config_path();
                 std::fs::write(&path, "{").unwrap();
@@ -466,7 +439,7 @@ theme = "paper"
     #[test]
     fn a_second_run_changes_neither_file() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             write_agent_sections(&path);
             let (_, error) = load(&path);
@@ -496,9 +469,45 @@ theme = "paper"
     }
 
     #[test]
+    fn a_move_another_process_finished_is_read_back_not_repeated() {
+        let dir = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let path = temp_config(&dir);
+            write_agent_sections(&path);
+            let stale: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+            let (_, error) = load(&path);
+            assert!(error.is_none(), "{error:?}");
+            let agents_file = agents_path(&path);
+            let config_before = std::fs::read_to_string(&path).unwrap();
+            let agents_before = std::fs::read_to_string(&agents_file).unwrap();
+            let entries_before = std::fs::read_dir(dir.path()).unwrap().count();
+            let config_mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+
+            let mut config = ErConfig::default();
+            assert!(reconcile_on_load(&path, stale, &mut config, false).is_none());
+            assert_eq!(config.agent.command, "my-agent");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), config_before);
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().modified().unwrap(),
+                config_mtime,
+                "config.toml is re-read under the lock, so it is not rewritten"
+            );
+            assert_eq!(
+                std::fs::read_to_string(&agents_file).unwrap(),
+                agents_before
+            );
+            assert_eq!(
+                std::fs::read_dir(dir.path()).unwrap().count(),
+                entries_before,
+                "no second pre-move backup"
+            );
+        });
+    }
+
+    #[test]
     fn invalid_backups_do_not_collide() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             std::fs::write(&path, "{").unwrap();
             assert!(load(&path).1.is_some());
@@ -531,12 +540,10 @@ theme = "paper"
         });
     }
 
-    /// The pre-move copy says why it exists: a name under `invalid-` would
-    /// tell a user their valid config had failed to parse.
     #[test]
     fn the_migration_backup_names_its_reason() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             write_agent_sections(&path);
             let original = std::fs::read_to_string(&path).unwrap();
@@ -570,7 +577,7 @@ theme = "paper"
     #[test]
     fn an_unparseable_agents_file_is_never_overwritten_by_a_save() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             with_managed_config_path(&temp_config(&dir), || {
                 let path = crate::config::managed_config_path();
                 std::fs::write(&path, "[display]\ntheme = \"paper\"\n").unwrap();
@@ -590,7 +597,7 @@ theme = "paper"
     #[test]
     fn a_read_back_mismatch_leaves_config_untouched() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             write_agent_sections(&path);
             let before = std::fs::read_to_string(&path).unwrap();
@@ -604,7 +611,7 @@ theme = "paper"
     #[test]
     fn agents_toml_wins_when_both_files_carry_agent_sections() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = temp_config(&dir);
             std::fs::write(
                 &path,

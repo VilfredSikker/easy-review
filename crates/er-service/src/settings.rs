@@ -23,17 +23,19 @@ use std::thread;
 use std::time::Duration;
 
 use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
+use er_core::config::{
+    apply_config_field, risk_rules_view, ConfigFieldValue, ReviewModelGroups, RiskFilesView,
+    RiskRulesView,
+};
 use er_core::config::{normalize_effort, AiSelection, ErConfig};
 use er_core::model_discovery::{overlay_discovered_models, DiscoveredModel};
 use er_core::risk_rules::RiskRuleTable;
-use er_engine::config::{
-    adopt_config_from, apply_config_field, config_hub_view, config_pair_load_banner,
-    config_pair_load_failed, hub_edits, risk_rules_view, save_config_pair_to, ConfigFieldValue,
-    ConfigHubView, ConfigLoadError, ModelUpsert, ProviderUpsert, ReviewModelGroups, RiskFilesView,
-    RiskRulesView,
-};
 
 use crate::actor::WorkspaceDeps;
+use crate::config::{
+    adopt_config_from, config_hub_view, config_pair_load_banner, config_pair_load_failed,
+    hub_edits, save_config_pair_to, ConfigHubView, ConfigLoadError, ModelUpsert, ProviderUpsert,
+};
 use crate::guard::ActorThread;
 use crate::handle::{WorkspaceError, REPLY_TIMEOUT};
 use crate::protocol::Event;

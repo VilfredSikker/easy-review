@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
+use er_core::config::{AiModelConfig, AiProviderConfig, ErConfig};
 use er_service::review_flow::arena::{
     list_run_ids, load_run, start_arena_run, ArenaPaths, ArenaRunControls, ArenaRunInputs,
     ArenaScope, ArenaStartParams, ReviewerRef, RunStatus,

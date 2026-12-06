@@ -274,8 +274,8 @@ fn the_rows_read_the_repo_rule_tables_and_a_settings_write_moves_the_diff() {
         std::fs::create_dir_all(dir.path().join("settings")).unwrap_or_else(|e| panic!("{e}"));
         let path = dir.path().join("settings").join("config.toml");
         std::fs::write(path, config).unwrap_or_else(|e| panic!("{e}"));
-        use er_engine::config::CommitRiskRuleProposal as _;
-        let committed = er_engine::config::RiskRuleProposal {
+        use er_service::front_end::config::CommitRiskRuleProposal as _;
+        let committed = er_service::front_end::config::RiskRuleProposal {
             repo: "widgets".into(),
             rules: [("src/f2.rs".to_string(), "low".into())].into(),
             ..Default::default()
