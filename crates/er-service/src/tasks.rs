@@ -600,7 +600,7 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
             "review".to_string()
         };
         let (status, error, message) = match result {
-            Ok(()) => ("done", None, format!("{what} completed ({label})")),
+            Ok(()) => ("done", None, completed(&what, &label)),
             Err(error) => (
                 "failed",
                 Some(error.clone()),
@@ -624,6 +624,14 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
         target: &target,
         agent,
     });
+}
+
+pub(crate) fn completed(what: &str, label: &str) -> String {
+    if what == crate::runs::fix::FIX_FINDINGS_COMMAND {
+        format!("{what} completed ({label}): run Validate to close what it fixed")
+    } else {
+        format!("{what} completed ({label})")
+    }
 }
 
 pub fn poll(host: &TaskHost, hooks: &TaskHooks) {

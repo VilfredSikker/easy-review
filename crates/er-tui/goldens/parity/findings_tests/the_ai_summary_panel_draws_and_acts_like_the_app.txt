@@ -1,6 +1,6 @@
 @@@ 01 frame p
 | feature · feature (vs main)  +6 -6
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY           AI ON    Claude / Sonnet 5.5    File Detail   0/3 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY   AI ON   2 open   Claude / Sonnet 5.5    File Detail   0/3 reviewed
 | FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log]
 | ~ src/f000.rs     ●    +2 -2  │                                                │──────────────────────────────────────
 | ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │ src/f000.rs
@@ -29,9 +29,9 @@
 |                               │  25   25 │ let line_24 = 24;                   │
 |                               │  26   26 │ let line_25 = 25;                   │
 | j/k nav n/N hunks Tab focus panel p close panel g git a ai o open v verify ? help ^q quit
-|styles 73f3027b06611efe
+|styles ac3e2d4c5a0644da
 @@@ 02 frame p < 01
-01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY            AI ON    Claude / Sonnet 5.5    AI Summary   0/3 reviewed
+01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY    AI ON   2 open   Claude / Sonnet 5.5    AI Summary   0/3 reviewed
 04| ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │ AI Review Summary
 06|                               │   2    2 │ let line_1 = 1;                     │ Reads the audience early.
 08|                               │   4      │-let line_3 = 3;                     │ ─── File Risk Overview ───
@@ -47,22 +47,22 @@
 22|                               │   @@ -21,20 +21,20 @@ let line_19 = 19;        │   f002.rs
 24|                               │  22   22 │ let line_21 = 21;                   │ ✓ Check c3
 25|                               │  23   23 │ let line_22 = 22;                   │   f001.rs
-30|styles df50014e1219917d
+30|styles adccb8fd4bf14a61
 @@@ 03 frame Tab < 02
 29| j/k navigate Tab focus ␣ toggle Enter jump  [Files]
-30|styles 88204a155ad3b97c
+30|styles 6f38fae5774d7c90
 @@@ 04 frame k < 03
 10|                               │  ● [Important] Finding f1                      │  HIGH src/f000.rs
 11|                               │   5    5 │ let line_4 = 4;                     │▸ MED src/f001.rs
-30|styles 9bd0930993ba5847
+30|styles 7c9303aa8f36dd8b
 @@@ 05 frame k < 03
 10|                               │  ● [Important] Finding f1                      │  HIGH src/f000.rs
 12|                               │   6    6 │ let line_5 = 5;                     │▸ LOW src/f002.rs
-30|styles c64c9e1748209369
+30|styles 11684c9afa23351d
 @@@ 06 frame j < 04
 @@@ 07 frame Space < 04
 @@@ 08 frame Tab < 01
-01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY            AI ON    Claude / Sonnet 5.5    AI Summary   0/3 reviewed
+01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY    AI ON   2 open   Claude / Sonnet 5.5    AI Summary   0/3 reviewed
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ ─── Review Checklist ───
 03| ~ src/f000.rs     ●    +2 -2  │                                                │
 04| ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │▸○ Check c1
@@ -74,15 +74,15 @@
 11|                               │   5    5 │ let line_4 = 4;                     │   f001.rs
 13|                               │   7    7 │ let line_6 = 6;                     │
 29| j/k navigate Tab focus ␣ toggle Enter jump  [Checklist]
-30|styles 85b35d3e6c7e58c3
+30|styles 885e5435371ba9cf
 @@@ 09 frame k < 08
 04| ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │ ○ Check c1
 07|                               │   3    3 │ let line_2 = 2;                     │▸○ Check c2
-30|styles 3cc2b7677c71a823
+30|styles 1e4f4d211a70784f
 @@@ 10 frame Space < 09
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ ─── Review Checkli ● ✓ Item checked
 07|                               │   3    3 │ let line_2 = 2;                     │▸✓ Check c2
-30|styles 9ccdde17c7db8578
+30|styles f1a296fdc03c5054
 @@@ 11 frame d < 08
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │
 04| ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │
@@ -91,10 +91,10 @@
 08|                               │   4      │-let line_3 = 3;                     │
 10|                               │  ● [Important] Finding f1                      │
 11|                               │   5    5 │ let line_4 = 4;                     │
-30|styles 419bb622f392eb42
+30|styles d1ea7a96f82b2efe
 @@@ 12 frame u < 09
 07|                               │   3    3 │ let line_2 = 2;                     │▸✓ Check c2
-30|styles bab0feeca302f87a
+30|styles 8176100ab473376e
 @@@ 13 frame Enter < 08
 02| FILES (3) · 2 findings        │  ~ src/f002.rs  +2 -2              Hunk 2/2    │ ─── Review ● Jumped to: src/f002.rs
 03| ~ src/f000.rs     ●    +2 -2  │  ··· 6 lines hidden (+/- to expand) ···        │
@@ -123,11 +123,11 @@
 26|                               │  40   40 │ let line_39 = 39;                   │
 27|                               │                                                │
 28|                               │                                                │
-30|styles 2a567e4d448a42de
+30|styles 19cb0464f6093392
 @@@ 14 frame Esc < 13
 02| FILES (3) · 2 findings        │  ~ src/f002.rs  +2 -2              Hunk 2/2    │ ─── Review Checklist ───
 29| j/k nav n/N hunks Tab focus panel p close panel r reply x dismiss g git a ai o open v verify ? help ^q quit
-30|styles a1a311115795793f
+30|styles 2c9c4c414ff9d3bb
 @@@ 15 json checked
 |[
 |  false,

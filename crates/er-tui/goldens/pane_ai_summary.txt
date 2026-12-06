@@ -1,5 +1,5 @@
  feature · feature (vs main)  +3 -1 · code +2 -1
-  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                                                       AI ON    AI Summary   0/2 reviewed
+  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                                        AI ON   1 open +1 nit   AI Summary   0/2 reviewed
  FILES (2) · 2 findings        │ src/auth.rs                                            Hunk 1/1    │ [File] [AI] [Log]
  ~ auth.rs     ●● ◆1    +2 -1  │  ~ src/auth.rs  +2 -1  Risk HIGH                                   │──────────────────────────────────────
  ~ README.md            +1 -0  │  ℹ Token check                                                     │ AI Review Summary
@@ -22,4 +22,4 @@
                                │                                                                    │
                                │                                                                    │
  j/k nav n/N hunks Tab focus panel p close panel g git a ai o open v verify ? help ^q quit
-styles b2853380808f02c4
+styles 7aeb798021c5b27b

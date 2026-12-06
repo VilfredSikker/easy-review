@@ -118,6 +118,7 @@ describe("TasksAdapter", () => {
       "run_ai_scoped_review",
       "run_ai_validate",
       "send_note_to_agent",
+      "fix_findings",
     ];
     for (const name of names) expect(runCommand(name, {}, TAB)).not.toBeNull();
     expect(runCommand("refresh_diff", {}, TAB)).toBeNull();

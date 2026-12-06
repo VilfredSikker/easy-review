@@ -1,6 +1,6 @@
 @@@ 01 frame T
 | feature · feature (vs main)  +2 -2
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                          AI ON    Claude / Sonnet 5.5   0/1 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                  AI ON   3 open   Claude / Sonnet 5.5   0/1 reviewed
 | FILES (1) · 3 findings        │  ~ src ● Confidence: informational hidden — self-reported grades, nothing graded yet
 | ~ src/f000.rs    ●●    +2 -2  │
 |                               │ ▶ @@ -1,14 +1,14 @@
@@ -29,4 +29,4 @@
 |                               │  25   25 │ let line_24 = 24;
 |                               │  26   26 │ let line_25 = 25;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 5f3beb9db161a55c
+|styles 9705a1d6a5b3d3b8

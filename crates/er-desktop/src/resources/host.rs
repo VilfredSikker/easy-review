@@ -410,6 +410,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::RunScopedReview { .. }
         | Command::RunValidate { .. }
         | Command::SendNoteToAgent { .. }
+        | Command::FixFindings { .. }
         | Command::RunPrTriage { .. }
         | Command::RunBranchTriage { .. }
         | Command::CancelQueuedTask { .. }

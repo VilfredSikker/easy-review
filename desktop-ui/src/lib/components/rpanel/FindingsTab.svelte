@@ -13,6 +13,7 @@
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { baseName } from "$lib/shortFileName";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
+  import { SEND_TO_AGENT_COMMAND } from "$lib/annotationActions";
   import {
     ALL_REVIEWERS,
     EMPTY_FINDINGS_STATUS,
@@ -27,6 +28,9 @@
     findingLens,
     findingLocation,
     findingsPanelView,
+    FIX_FINDINGS_COMMAND,
+    openFindingsLabel,
+    openFindingsTone,
     scopeToReviewer,
     SEVERITIES,
     showEscalationDetails,
@@ -136,6 +140,27 @@
     app.showToast("info", `Validation pass started: re-reading code for ${view.openCount} open findings`);
   }
 
+  const openCounts = $derived(ai?.open ?? null);
+  const fixRunning = $derived(
+    (pageView.current?.agent_commands ?? []).some(
+      (c) => (c.name === FIX_FINDINGS_COMMAND || c.name === SEND_TO_AGENT_COMMAND) && c.status === "running",
+    ),
+  );
+  const canFix = $derived(
+    (openCounts?.must_fix ?? 0) > 0 && !!activeTab && activeTab.kind !== "remote_pr" && !fixRunning,
+  );
+  const fixHint = $derived.by(() => {
+    if (activeTab?.kind === "remote_pr") return "Check out this PR locally to have an agent fix its findings";
+    if (fixRunning) return "An agent is already editing this tab's working tree";
+    if ((openCounts?.must_fix ?? 0) === 0) return "No open must-fix findings";
+    return "Hand the open must-fix findings to the agent to fix in the working tree";
+  });
+
+  function fixFindings() {
+    if (!canFix) return;
+    void app.cmd("fix_findings", {});
+  }
+
   async function copyFindingsJson() {
     try {
       const raw = await readReviewJson();
@@ -185,6 +210,9 @@
 {:else}
   <div class="flex items-center justify-between gap-2 text-[12.5px] font-medium text-fg">
     <span>{view.openCount} findings across {view.fileCount} files</span>
+    {#if openCounts}
+      <span class="mono text-[11px] font-normal ml-auto {openFindingsTone(openCounts)}">{openFindingsLabel(openCounts)}</span>
+    {/if}
     {#if ai?.fresh}
       <span class="mono text-[11px] font-normal text-add-fg">fresh</span>
     {:else}
@@ -408,6 +436,7 @@
   <PanelActions
     actions={[
       { glyph: "✓", label: "Validate findings", title: validateHint, disabled: !canValidate, run: validate },
+      { glyph: "⚒", label: "Fix open findings", title: fixHint, disabled: !canFix, run: fixFindings },
       { glyph: "⧉", label: "Copy findings JSON", title: "Copy the projected findings for an agent prompt", disabled: view.openCount === 0, run: copyFindingsJson },
       { glyph: "▢", label: "Reveal review files", title: "Open the review files folder", run: () => void revealErFolder().catch(() => {}) },
       { glyph: "×", label: "Clear review", title: "Delete this view's review: its findings and summary", run: () => void clearReview() },

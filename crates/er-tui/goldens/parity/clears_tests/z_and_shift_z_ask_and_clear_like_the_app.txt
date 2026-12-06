@@ -1,6 +1,6 @@
 @@@ 01 frame z
 | feature · feature (vs main)  +2 -2
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                          AI ON    Claude / Sonnet 5.5   0/1 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY              AI ON   ✓ answered   Claude / Sonnet 5.5   0/1 reviewed
 | FILES (1) · 0 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 | ~ f000.rs     ◆1 ▪1    +2 -2  │
 |                               │ ▶ @@ -1,14 +1,14 @@
@@ -29,10 +29,10 @@
 |                               │  14   14 │ let line_13 = 13;
 |                               │  ··· 6 lines hidden (+/- to expand) ···
 | ⚠  Clear 2 item(s) (questions & notes)? (y/n)
-|styles 7f2a7b567fdb406c
+|styles 6fd4759448a005c0
 @@@ 02 frame n < 01
 29| j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-30|styles cd0dd35b732d0bed
+30|styles 162e358c405d65b1
 @@@ 03 frame z < 01
 @@@ 04 frame y < 02
 02| FILES (1) · 0 findings        │  ~ src/f000.rs  +2 -2                                    ● Questions & notes cleared
@@ -56,14 +56,14 @@
 26|                               │  25   25 │ let line_24 = 24;
 27|                               │  26   26 │ let line_25 = 25;
 28|                               │  27   27 │ let line_26 = 26;
-30|styles 3a9c444c2fa24557
+30|styles 0482cc27bb9acd73
 @@@ 05 frame Z < 04
 02| FILES (1) · 0 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 29| ⚠  Clear 1 review file(s)? (y/n)
-30|styles a72480a0645f5b17
+30|styles 31cdcb81ff4f6f4b
 @@@ 06 frame n < 04
 02| FILES (1) · 0 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
-30|styles 71ab6c7f5abb1118
+30|styles daef962ef15afe8c
 @@@ 07 frame Z < 05
 @@@ 08 frame y < 04
 01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                                   Claude / Sonnet 5.5   0/1 reviewed

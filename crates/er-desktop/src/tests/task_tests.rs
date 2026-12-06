@@ -873,6 +873,57 @@ fn a_validation_starts_on_the_host() {
 }
 
 #[test]
+fn fix_findings_queues_a_run() {
+    with_storage(|dir| {
+        let (state, agent) = tasking(dir, 50);
+        let tab = open(&state, dir.path(), "a");
+        let bucket = bucket(&state, &tab);
+        let review = serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "created_at": "2026-11-23T00:00:00Z",
+            "files": { "src/f0.rs": { "risk": "high", "findings": [
+                { "id": "f-1", "severity": "high", "title": "Leak", "line_start": 1 },
+                { "id": "f-2", "severity": "low", "title": "Name", "line_start": 2 }
+            ] } }
+        });
+        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+            Path::new(&bucket),
+            review,
+        );
+        let reloaded = state.service.send_and_wait(
+            &crate::service::actor_key(&tab.1),
+            er_service::Command::ReloadSidecars { key: tab.0 },
+        );
+        assert!(reloaded.is_ok(), "{reloaded:?}");
+        let command = Command::FixFindings {
+            tab: er_service::wire_tab_key(tab.0),
+            finding_ids: None,
+        };
+        let sent = send(&state, "fix_findings", command);
+        assert!(sent.is_ok(), "{sent:?}");
+        let row = tasks(&state)
+            .into_iter()
+            .find(|row| row.kind == er_service::runs::fix::FIX_FINDINGS_COMMAND)
+            .unwrap_or_else(|| panic!("no fix task: {:?}", tasks(&state)));
+        assert_eq!(
+            (row.er_dir.as_str(), row.status.as_str()),
+            (bucket.as_str(), "running")
+        );
+        let again = Command::FixFindings {
+            tab: er_service::wire_tab_key(tab.0),
+            finding_ids: None,
+        };
+        let refused = send(&state, "fix_findings", again).err();
+        assert!(
+            refused.is_some_and(|e| e.message.contains("already fixing findings")),
+            "a second fix waits for the first"
+        );
+        release(&state, &agent);
+    });
+}
+
+#[test]
 fn two_clicks_at_once_queue_one_task() {
     with_storage(|dir| {
         let (state, agent) = tasking(dir, 1);

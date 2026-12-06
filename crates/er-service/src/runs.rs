@@ -3,6 +3,7 @@
 //! runs git, so a front end calls these off its loop (ADR 0074).
 
 pub mod diagram;
+pub mod fix;
 pub mod note;
 pub mod scoped;
 

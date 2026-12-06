@@ -266,6 +266,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::RunScopedReview { .. }
         | wire::Command::RunValidate { .. }
         | wire::Command::SendNoteToAgent { .. }
+        | wire::Command::FixFindings { .. }
         | wire::Command::RunPrTriage { .. }
         | wire::Command::RunBranchTriage { .. }
         | wire::Command::CancelQueuedTask { .. }

@@ -26,6 +26,7 @@ pub mod identity;
 pub mod job_merge;
 pub mod model_discovery;
 pub mod navigation;
+pub mod open_findings;
 pub mod panel;
 pub mod path_rules;
 pub mod people_needed;

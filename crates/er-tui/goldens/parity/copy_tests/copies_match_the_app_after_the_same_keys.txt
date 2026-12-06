@@ -1,6 +1,6 @@
 @@@ 01 frame y
 | feature · feature (vs main)  +4 -4
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                          AI ON    Claude / Sonnet 5.5   0/2 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                  AI ON   1 open   Claude / Sonnet 5.5   0/2 reviewed
 | FILES (2) · 1 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 | ~ src/f000.rs     ●    +2 -2  │
 | ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@
@@ -29,7 +29,7 @@
 |                               │  26   26 │ let line_25 = 25;
 |                               │  27   27 │ let line_26 = 26;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 171aaafe230903d9
+|styles 33afc52f93117a15
 @@@ 02 frame Esc < 01
 12|                               │   7    7 │ let line_6 = 6;
 13|                               │   8    8 │ let line_7 = 7;
@@ -37,7 +37,7 @@
 15|                               │  10   10 │ let line_9 = 9;
 16|                               │  11   11 │ let line_10 = 10;
 17|                               │  12   12 │ let line_11 = 11;
-30|styles 0e5fc413e05aa5ae
+30|styles dfb25abd55be500a
 @@@ 03 frame n < 01
 02| FILES (2) · 1 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 2/2
 03| ~ src/f000.rs     ●    +2 -2  │  ··· 6 lines hidden (+/- to expand) ···
@@ -66,9 +66,9 @@
 26|                               │  39   39 │ let line_38 = 38;
 27|                               │  40   40 │ let line_39 = 39;
 28|                               │
-30|styles 0137630d06ffdc05
+30|styles 18ecb22ddbbe7f19
 @@@ 04 frame Down < 03
-30|styles 284b57e1f8794d37
+30|styles bd8c5a7f3ebfea23
 @@@ 05 frame Down < 03
 03| ~ src/f000.rs     ●    +2 -2  │ ▶ @@ -21,20 +21,20 @@ let line_19 = 19;
 04| ~ src/f001.rs          +2 -2  │  21   21 │ let line_20 = 20;
@@ -95,7 +95,7 @@
 25|                               │  39   39 │ let line_38 = 38;
 26|                               │  40   40 │ let line_39 = 39;
 27|                               │
-30|styles 7b66618dff5bc8bd
+30|styles afcb239bc8a66579
 @@@ 06 frame S-Down < 05
 03| ~ src/f000.rs     ●    +2 -2  │  21   21 │ let line_20 = 20;
 04| ~ src/f001.rs          +2 -2  │  22   22 │ let line_21 = 21;
@@ -121,7 +121,7 @@
 24|                               │  39   39 │ let line_38 = 38;
 25|                               │  40   40 │ let line_39 = 39;
 26|                               │
-30|styles 40278e1622c3655f
+30|styles fda186ee8bfa2e03
 @@@ 07 frame y < 06
 12|                               │┌ COPY (Enter=select, Esc=close) ─────────────────────┐
 13|                               ││▶ Full file diff  Copy all hunks for selected file   │
@@ -129,7 +129,7 @@
 15|                               ││  Hunk  Copy current hunk                            │
 16|                               ││  Line  Copy current line content                    │
 17|                               │└─────────────────────────────────────────────────────┘
-30|styles ad8d60d44cc8ea65
+30|styles 72dca5b8879f2941
 @@@ 08 frame Esc < 06
 @@@ 09 json selection
 |[
@@ -160,7 +160,7 @@
 23|                               │  39   39 │ let line_38 = 38;
 24|                               │  40   40 │ let line_39 = 39;
 25|                               │
-30|styles d277bb64027264e2
+30|styles e4432e652a2d994e
 @@@ 11 json line < 09
 01|  "File: src/f000.rs\nBranch: feature (vs main)\nLine 24:\n\n @@ -21,20 +21,20 @@ let line_19 = 19;\n let line_23 = 23;\n",
 02|  "Copied line (1 lines)"

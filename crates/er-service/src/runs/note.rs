@@ -27,27 +27,17 @@ pub fn send_note(run: &RunTab<'_>, ask: NoteAsk) -> Result<(), ErError> {
     let NoteAsk { note_id } = ask;
     let content = run.content;
     let resolved = &content.tab;
-    // A plain local tab is the main checkout, even on a detached HEAD whose
-    // branch resolves no checkout. A PR or branch view is one only where its
-    // branch is checked out.
-    let checked_out = if resolved.pr_number.is_some() || resolved.local_branch_view.is_some() {
-        resolved.checkout_root.as_deref()
-    } else {
-        Some(resolved.repo_root.as_str())
-    };
-    send_note_blocked(content.context.is_remote, checked_out, &resolved.repo_root)
-        .map_err(refused)?;
+    send_note_blocked(
+        "Send to agent",
+        content.context.is_remote,
+        checked_out(content),
+        &resolved.repo_root,
+    )
+    .map_err(refused)?;
     let name = SEND_NOTE_COMMAND;
     let er_dir = content.context.er_dir.clone();
-    let running = run
-        .host
-        .rows()
-        .iter()
-        .any(|row| row.kind == name && row.er_dir == er_dir && row.status == "running");
-    if running {
-        return Err(refused(
-            "An agent is already working on a note in this tab. Wait for it to finish.",
-        ));
+    if let Some(busy) = tree_busy(&run.host.rows(), &er_dir) {
+        return Err(refused(busy));
     }
     let (prompt, toast) = note_prompt(
         content.ai.state.notes.as_ref(),
@@ -61,6 +51,32 @@ pub fn send_note(run: &RunTab<'_>, ask: NoteAsk) -> Result<(), ErError> {
     agent(run, target, name, &prompt)?;
     (run.hooks.notify)(toast, false);
     Ok(())
+}
+
+/// A plain local tab is the main checkout, even on a detached HEAD whose
+/// branch resolves no checkout. A PR or branch view is one only where its
+/// branch is checked out.
+pub(super) fn checked_out(content: &crate::content::TabContent) -> Option<&str> {
+    let resolved = &content.tab;
+    if resolved.pr_number.is_some() || resolved.local_branch_view.is_some() {
+        resolved.checkout_root.as_deref()
+    } else {
+        Some(resolved.repo_root.as_str())
+    }
+}
+
+pub(super) fn tree_busy(rows: &[er_protocol::TaskJob], er_dir: &str) -> Option<String> {
+    let running = |kind: &str| {
+        rows.iter()
+            .any(|row| row.kind == kind && row.er_dir == er_dir && row.status == "running")
+    };
+    if running(SEND_NOTE_COMMAND) {
+        Some("An agent is already working on a note in this tab. Wait for it to finish.".into())
+    } else if running(super::fix::FIX_FINDINGS_COMMAND) {
+        Some("An agent is already fixing findings in this tab. Wait for it to finish.".into())
+    } else {
+        None
+    }
 }
 
 /// Tracked agent-command name for Send to agent. Single-flight per tab: two
@@ -133,21 +149,21 @@ Finish with a short markdown summary: the files you changed and what changed in 
     )
 }
 
-fn send_note_blocked(
+pub(super) fn send_note_blocked(
+    action: &str,
     is_remote: bool,
     checked_out: Option<&str>,
     repo_root: &str,
 ) -> Result<(), String> {
     if is_remote {
-        return Err(
-            "Send to agent edits the working tree, so it is off on a remote PR tab. Check the PR out locally to use it."
-                .to_string(),
-        );
+        return Err(format!(
+            "{action} edits the working tree, so it is off on a remote PR tab. Check the PR out locally to use it."
+        ));
     }
     match checked_out {
         Some(root) if root == repo_root => Ok(()),
         Some(root) => Err(format!(
-            "This branch is checked out at {root}. Open that worktree to send notes to an agent."
+            "This branch is checked out at {root}. Open that worktree to hand work to an agent."
         )),
         None => Err(
             "This branch is not checked out, so there is no working tree for an agent to edit."
@@ -248,6 +264,9 @@ mod tests {
 
     #[test]
     fn send_note_needs_the_viewed_branch_checked_out_here() {
+        let send_note_blocked = |remote, checked_out, root| {
+            send_note_blocked("Send to agent", remote, checked_out, root)
+        };
         assert_eq!(send_note_blocked(false, Some("/repo"), "/repo"), Ok(()));
         assert!(send_note_blocked(true, Some("/repo"), "/repo")
             .unwrap_err()

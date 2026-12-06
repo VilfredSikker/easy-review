@@ -42,6 +42,7 @@ function ai(): AiAnnotations {
     threads: [thread], findings: [finding], file_risks: [], resolved_findings: [], dropped_findings: [],
     min_trust_default: "informational", review_created_at: null, review_diff_hash: null,
     has_review_json: true, eligible_comment_count: 0, triage: null, checklist: null, diagrams: [], diagram_presets: [],
+    open: { must_fix: 1, nits: 0, pre_existing: 0, all_answered: false },
   };
 }
 
