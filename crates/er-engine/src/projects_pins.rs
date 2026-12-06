@@ -190,31 +190,8 @@ fn sanitize_id(name: &str) -> String {
     }
 }
 
-/// Review-ignore globs configured for a repository in the projects record.
-///
-/// Repository roots use exact string matching to preserve the desktop's existing
-/// semantics. Remote matching is the fallback for projects without a matching root.
 pub fn review_ignore_globs_for_repo(repo_root: &str, remote: Option<&str>) -> Vec<String> {
-    let file = load();
-    let by_root = (!repo_root.is_empty()).then(|| {
-        file.projects
-            .iter()
-            .find(|project| !project.root_path.is_empty() && project.root_path == repo_root)
-    });
-    let project = by_root.flatten().or_else(|| {
-        let remote = remote.and_then(valid_remote_slug)?;
-        file.projects.iter().find(|project| {
-            project
-                .remote
-                .as_deref()
-                .and_then(valid_remote_slug)
-                .as_deref()
-                == Some(remote.as_str())
-        })
-    });
-    project
-        .map(|project| project.review_ignore_globs.clone())
-        .unwrap_or_default()
+    er_core::projects_pins::review_ignore_globs_in(&load(), repo_root, remote, valid_remote_slug)
 }
 
 fn find_project_by_id<'a>(file: &'a ProjectsFile, project_id: &str) -> Option<&'a ProjectRecord> {
