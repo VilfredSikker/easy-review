@@ -13,8 +13,8 @@ use std::thread;
 use er_agent::jobs::JobSink;
 use er_github::ports::Ports;
 
+use crate::tab_key::TabKey;
 use er_core::tab_identity::DiffMode;
-use er_engine::TabKey;
 
 use crate::content::{ContentPatch, TabContent};
 use crate::effect::{resolve_target, LoadInput};

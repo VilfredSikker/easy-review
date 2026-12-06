@@ -21,13 +21,13 @@ use crate::app_records::remote_pr_open_cache::{
     claim_remote_pr_open, get_remote_pr_open_entry, insert_remote_pr_open_entry,
     release_remote_pr_open, RemotePrOpenCache, RemotePrOpenEntry, RemotePrOpenInFlight,
 };
+use crate::tab_key::TabKey;
 use er_core::pr_open_entry::{
     remember_pr_open_entry, PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness,
     PR_COMMIT_CACHE_LIMIT,
 };
 use er_core::tab_identity::ResolvedTab;
 use er_core::tabs_record::TabDescriptor;
-use er_engine::TabKey;
 use er_github::ports::Ports;
 use er_github::GhError;
 use er_store::kinds::pr_open_cache::{

@@ -14,13 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::tab_key::TabKey;
 use er_core::ai_state::AiState;
 use er_core::annotations::WrittenPayload;
 use er_core::diff::{DiffFile, DiffFileHeader};
 use er_core::preview_key::{PreviewKeyInputs, PreviewStamps};
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_engine::ai;
-use er_engine::TabKey;
 use er_git::history::ScrollerCommit;
 use er_git::CommitInfo;
 use er_github::gh_stack::{StackInfo, StackSource};

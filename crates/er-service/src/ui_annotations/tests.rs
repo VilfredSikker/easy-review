@@ -190,18 +190,18 @@ fn ui_annotation_writes_sent_together_each_land() {
     );
 }
 
-fn tabs_on(bucket: &str, seq: u64) -> BTreeMap<er_engine::TabKey, Arc<TabContent>> {
+fn tabs_on(bucket: &str, seq: u64) -> BTreeMap<crate::tab_key::TabKey, Arc<TabContent>> {
     let mut loaded = crate::content_tests::loaded_tab("/repo");
     loaded.context.er_dir = bucket.to_string();
     loaded.ui = UiRows {
         rows: vec![ann("ui-loaded")],
         seq,
     };
-    let key = er_engine::TabKey::next();
+    let key = crate::tab_key::TabKey::next();
     BTreeMap::from([(key, Arc::new(TabContent::from_loaded(key, *loaded, 1)))])
 }
 
-fn ids(tabs: &BTreeMap<er_engine::TabKey, Arc<TabContent>>) -> Vec<String> {
+fn ids(tabs: &BTreeMap<crate::tab_key::TabKey, Arc<TabContent>>) -> Vec<String> {
     let content = tabs.values().next().unwrap();
     content.ui.rows.iter().map(|a| a.id.clone()).collect()
 }

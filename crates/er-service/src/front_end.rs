@@ -13,8 +13,8 @@
 pub mod watched;
 
 pub use crate::store_registry::FrontEnd;
+pub use crate::tab_key::TabKey;
 pub use er_agent::env_path::init_cli_path;
-pub use er_engine::TabKey;
 pub use er_git::Git;
 pub use er_github::ports::Ports;
 
@@ -125,7 +125,7 @@ pub mod dev_log {
 pub mod filter;
 
 pub mod first_launch {
-    pub use er_engine::first_launch::notice;
+    pub use crate::first_launch::{notice, notice_in};
 }
 
 pub mod git;
