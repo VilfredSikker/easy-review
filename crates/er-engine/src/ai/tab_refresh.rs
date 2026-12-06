@@ -6,7 +6,9 @@
 
 use super::{self as ai, AiState};
 use crate::git::{self, DiffFile};
-use anyhow::Context;
+use er_store::kinds::tab_refresh::{
+    write_comment_anchors, write_note_anchors, write_question_anchors, AnchorUpdate,
+};
 
 /// Relocate all comments to their new positions after a diff change, and write
 /// the moved anchors back to their sidecars.
@@ -25,15 +27,6 @@ pub fn relocate_all_comments(
 ) {
     let current_hash = current_hash.to_string();
 
-    // The per-id anchor changes to re-apply to `current` when writing back.
-    #[derive(Clone)]
-    struct AnchorUpdate {
-        hunk_index: Option<usize>,
-        line_start: Option<usize>,
-        anchor_status: String,
-        relocated_at_hash: String,
-        stale: bool,
-    }
     let mut question_updates: std::collections::HashMap<String, AnchorUpdate> =
         std::collections::HashMap::new();
     let mut note_updates: std::collections::HashMap<String, AnchorUpdate> =
@@ -53,18 +46,6 @@ pub fn relocate_all_comments(
                 },
             );
         };
-    }
-    fn apply_updates<T>(
-        items: &mut [T],
-        updates: &std::collections::HashMap<String, AnchorUpdate>,
-        id_of: impl Fn(&T) -> &str,
-        apply: impl Fn(&mut T, &AnchorUpdate),
-    ) {
-        for item in items.iter_mut() {
-            if let Some(update) = updates.get(id_of(item)) {
-                apply(item, update);
-            }
-        }
     }
 
     let rename_map: std::collections::HashMap<String, String> = files
@@ -294,68 +275,13 @@ pub fn relocate_all_comments(
     // re-applies the id's anchor change to `current`, so a comment added
     // since the in-memory pass is not lost.
     if questions_changed {
-        if let Ok(scope) = er_store::Scope::dir(er_dir) {
-            let store = crate::store_registry::store();
-            let _ = ai::annotation_store::update_questions(&store, &scope, move |current| {
-                let mut qs = current.context("the questions file is missing or unreadable")?;
-                apply_updates(
-                    &mut qs.questions,
-                    &question_updates,
-                    |q| q.id.as_str(),
-                    |q, update| {
-                        q.hunk_index = update.hunk_index;
-                        q.line_start = update.line_start;
-                        q.anchor_status = update.anchor_status.clone();
-                        q.relocated_at_hash = update.relocated_at_hash.clone();
-                        q.stale = update.stale;
-                    },
-                );
-                Ok::<_, anyhow::Error>(qs)
-            });
-        }
+        write_question_anchors(er_dir, question_updates);
     }
     if notes_changed {
-        if let Ok(scope) = er_store::Scope::dir(er_dir) {
-            let store = crate::store_registry::store();
-            let _ = ai::annotation_store::update_notes(&store, &scope, move |current| {
-                let mut ns = current.context("the notes file is missing or unreadable")?;
-                apply_updates(
-                    &mut ns.notes,
-                    &note_updates,
-                    |n| n.id.as_str(),
-                    |n, update| {
-                        n.hunk_index = update.hunk_index;
-                        n.line_start = update.line_start;
-                        n.anchor_status = update.anchor_status.clone();
-                        n.relocated_at_hash = update.relocated_at_hash.clone();
-                        n.stale = update.stale;
-                    },
-                );
-                Ok::<_, anyhow::Error>(ns)
-            });
-        }
+        write_note_anchors(er_dir, note_updates);
     }
     if comments_changed {
-        if let Ok(scope) = er_store::Scope::dir(comments_dir()) {
-            let store = crate::store_registry::store();
-            let _ = ai::annotation_store::update_github_comments(&store, &scope, move |current| {
-                let mut gc =
-                    current.context("the GitHub comments file is missing or unreadable")?;
-                apply_updates(
-                    &mut gc.comments,
-                    &comment_updates,
-                    |c| c.id.as_str(),
-                    |c, update| {
-                        c.hunk_index = update.hunk_index;
-                        c.line_start = update.line_start;
-                        c.anchor_status = update.anchor_status.clone();
-                        c.relocated_at_hash = update.relocated_at_hash.clone();
-                        c.stale = update.stale;
-                    },
-                );
-                Ok::<_, anyhow::Error>(gc)
-            });
-        }
+        write_comment_anchors(&comments_dir(), comment_updates);
     }
 
     // Relocation mutates hunk_index / line_start in memory; rebuild the lazy

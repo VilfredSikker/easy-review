@@ -17,31 +17,7 @@ pub use er_core::arbiter::{
     ArbiterVerdict,
 };
 
-pub fn load_arbiter_review(er_dir: &str) -> Option<ArbiterReview> {
-    crate::store_registry::read_found::<ArbiterReview>(er_dir, ())
-}
-
-/// Capture the exact bytes used for change detection and for the overlay value.
-///
-/// The store caps the size and refuses a symlink; load still decides whether
-/// the value is usable (version, shape). These bytes are the generation a
-/// caller stamps and loads, so the value stays tied to the stamp.
-pub fn arbiter_overlay_stamp(er_dir: &str) -> Option<Vec<u8>> {
-    let scope = er_store::Scope::dir(er_dir).ok()?;
-    let key = er_store::ArtifactKey::<ArbiterReview>::new(scope, ()).ok()?;
-    match crate::store_registry::store().snapshot(&key).ok()? {
-        er_store::Loaded::Found(stored) => Some(stored.value.bytes().to_vec()),
-        _ => None,
-    }
-}
-
-pub fn write_arbiter_review(er_dir: &str, review: &ArbiterReview) -> anyhow::Result<()> {
-    let store = crate::store_registry::store();
-    let scope = er_store::Scope::dir(er_dir)?;
-    let key = er_store::ArtifactKey::<ArbiterReview>::new(scope, ())?;
-    store.write(&key, review)?;
-    Ok(())
-}
+pub use er_store::kinds::arbiter::*;
 
 #[cfg(test)]
 mod tests {
@@ -118,49 +94,6 @@ mod tests {
             run_id: "arena-1".to_string(),
             verdicts,
         }
-    }
-
-    #[test]
-    fn write_arbiter_review_writes_an_envelope() {
-        let dir = tempfile::TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let review = arbiter(HASH, vec![verdict(ArbiterRuling::Kept, None)]);
-
-            write_arbiter_review(dir.path().to_str().unwrap(), &review).unwrap();
-
-            let raw: serde_json::Value = serde_json::from_str(
-                &std::fs::read_to_string(dir.path().join("arbiter.json")).unwrap(),
-            )
-            .unwrap();
-            assert_eq!(raw["kind"], "arbiter");
-            assert_eq!(
-                raw["version"],
-                <ArbiterReview as er_store::Artifact>::VERSION
-            );
-            assert_eq!(raw["payload"], serde_json::to_value(&review).unwrap());
-            let loaded =
-                load_arbiter_review(dir.path().to_str().unwrap()).expect("the written file");
-            assert_eq!(loaded.diff_hash, HASH);
-            assert_eq!(loaded.verdicts.len(), 1);
-        });
-    }
-
-    #[test]
-    fn arbiter_file_written_by_an_agent_loads() {
-        let dir = tempfile::TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            crate::test_support::write_sidecar_json::<ArbiterReview>(
-                dir.path(),
-                serde_json::json!({"version":1,"diff_hash":"hash","verdicts":[{"id":"v1","verdict":"kept","rationale":"checked"}]}),
-            );
-
-            let loaded =
-                load_arbiter_review(dir.path().to_str().unwrap()).expect("the agent's file");
-
-            assert_eq!(loaded.diff_hash, "hash");
-            assert_eq!(loaded.verdicts.len(), 1);
-            assert_eq!(loaded.verdicts[0].verdict, ArbiterRuling::Kept);
-        });
     }
 
     #[test]

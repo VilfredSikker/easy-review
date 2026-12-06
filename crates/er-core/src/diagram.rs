@@ -50,3 +50,85 @@ impl Artifact for ErDiagram {
         Some(&self.diff_hash)
     }
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiagramPresetInfo {
+    pub kind: String,
+    pub label: String,
+    pub description: String,
+}
+
+pub fn diagram_presets() -> Vec<DiagramPresetInfo> {
+    vec![
+        DiagramPresetInfo {
+            kind: DIAGRAM_KIND_MENTAL_MODEL.to_string(),
+            label: "Mental model".to_string(),
+            description: "High-level map of the areas this diff touches and how they relate"
+                .to_string(),
+        },
+        DiagramPresetInfo {
+            kind: DIAGRAM_KIND_SUBSYSTEMS.to_string(),
+            label: "Subsystems".to_string(),
+            description: "Changed files grouped by subsystem, with interactions".to_string(),
+        },
+        DiagramPresetInfo {
+            kind: DIAGRAM_KIND_FLOWS.to_string(),
+            label: "Flows".to_string(),
+            description: "Runtime flow through the changed code for the main scenarios".to_string(),
+        },
+    ]
+}
+
+pub fn diagram_kind_label(kind: &str) -> &'static str {
+    match kind {
+        DIAGRAM_KIND_MENTAL_MODEL => "Mental model",
+        DIAGRAM_KIND_SUBSYSTEMS => "Subsystems",
+        DIAGRAM_KIND_FLOWS => "Flows",
+        DIAGRAM_KIND_CUSTOM => "Custom",
+        _ => "Diagram",
+    }
+}
+
+pub fn is_valid_diagram_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        DIAGRAM_KIND_MENTAL_MODEL
+            | DIAGRAM_KIND_SUBSYSTEMS
+            | DIAGRAM_KIND_FLOWS
+            | DIAGRAM_KIND_CUSTOM
+    )
+}
+
+pub fn diagram_task_kind(kind: &str) -> String {
+    format!("diagram:{kind}")
+}
+
+pub fn is_safe_diagram_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 120
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagram_presets_are_valid_kinds_in_display_order() {
+        let presets = diagram_presets();
+        let kinds: Vec<&str> = presets.iter().map(|p| p.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                DIAGRAM_KIND_MENTAL_MODEL,
+                DIAGRAM_KIND_SUBSYSTEMS,
+                DIAGRAM_KIND_FLOWS
+            ]
+        );
+        assert!(presets.iter().all(|p| is_valid_diagram_kind(&p.kind)));
+        assert!(!is_valid_diagram_kind("not-a-kind"));
+        assert!(is_valid_diagram_kind(DIAGRAM_KIND_CUSTOM));
+    }
+}
