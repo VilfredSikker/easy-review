@@ -16,7 +16,7 @@ pub const HOME: &str = "crates/er-agent";
 
 const TOOL_CRATES: [&str; 1] = ["crates/er-lint-gate"];
 
-const TEST_SUPPORT_FILES: [&str; 1] = ["crates/er-engine/src/test_support.rs"];
+const TEST_SUPPORT_FILES: [&str; 1] = ["crates/er-agent/src/test_support.rs"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -318,17 +318,17 @@ pub fn validate_test_support_gate(source: &str, code: &str) -> Vec<Diagnostic> {
     });
     let Some(module) = module else {
         return vec![error(
-            "crates/er-engine/src/lib.rs",
+            "crates/er-agent/src/lib.rs",
             1,
             code,
-            "er-engine no longer declares `mod test_support`; remove its agent-spawn exemption",
+            "er-agent no longer declares `mod test_support`; remove its agent-spawn exemption",
         )];
     };
     if is_test_support_gate(&module.attrs) {
         return Vec::new();
     }
     vec![error(
-        "crates/er-engine/src/lib.rs",
+        "crates/er-agent/src/lib.rs",
         module.span().start().line,
         code,
         "`mod test_support` must stay behind #[cfg(any(test, feature = \"test-support\"))]; the agent-spawn rule exempts its file by path",
@@ -551,7 +551,7 @@ mod tests {
 
     #[test]
     fn only_the_reviewed_test_support_file_is_exempt() {
-        let reviewed = by_file("crates/er-engine/src/test_support.rs");
+        let reviewed = by_file("crates/er-agent/src/test_support.rs");
         assert!(evaluate(&reviewed, &[], CODE).is_empty());
         let same_name_elsewhere = by_file("crates/x/src/test_support.rs");
         assert_eq!(evaluate(&same_name_elsewhere, &[], CODE).len(), 1);

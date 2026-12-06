@@ -104,9 +104,9 @@ mod tests {
     #[test]
     fn resolve_pr_from_url() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let pr = resolve_pr_target(
-                &er_engine::ports::Ports::for_test(),
+                &er_github::Ports::for_test(),
                 &PrTargetInput {
                     pr_url: Some("https://github.com/acme/widgets/pull/42/files"),
                     ..Default::default()
@@ -123,9 +123,9 @@ mod tests {
     #[test]
     fn resolve_pr_from_repo_and_number() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let pr = resolve_pr_target(
-                &er_engine::ports::Ports::for_test(),
+                &er_github::Ports::for_test(),
                 &PrTargetInput {
                     repo: Some("acme/widgets"),
                     number: Some(7),
