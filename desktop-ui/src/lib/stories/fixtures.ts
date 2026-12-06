@@ -534,7 +534,7 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
-      pre_existing: false,
+      pre_existing: true,
     },
   ],
   file_risks: [],

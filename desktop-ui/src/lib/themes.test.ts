@@ -47,6 +47,7 @@ describe("kind colours", () => {
       expect(v["--color-question"]).toBe(t.purple);
       expect(v["--color-note"]).toBe(t.yellow);
       expect(v["--color-finding"]).toBe(t.cyan);
+      expect(v["--color-pre-existing"]).toBe(t.purple);
     }
   });
 });
