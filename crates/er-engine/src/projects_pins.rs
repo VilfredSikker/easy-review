@@ -6,104 +6,15 @@
 //! newer build survives a read-modify-write by this one.
 
 use anyhow::{bail, Context, Result};
-use er_store::{Artifact, ArtifactKey, Loaded, UpdateError};
-use schemars::JsonSchema;
+use er_store::{ArtifactKey, Loaded, UpdateError};
 use serde::{Deserialize, Serialize};
+
+pub use er_core::projects_pins::{ProjectRecord, ProjectsFile, RecentPrEntry, SavedPrEntry};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 const MAX_PR_HISTORY: usize = 50;
-
-/// The app's project list, as one store artifact.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-pub struct ProjectsFile {
-    #[serde(default)]
-    pub projects: Vec<ProjectRecord>,
-    #[serde(default)]
-    pub active_id: Option<String>,
-}
-
-/// One project row. Every field is optional on read so a record written by an
-/// older build loads; `extra` keeps fields this build does not know.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct ProjectRecord {
-    pub id: String,
-    pub name: String,
-    pub root_path: String,
-    #[serde(default)]
-    pub remote: Option<String>,
-    #[serde(default)]
-    pub dismissed_prs: Vec<u64>,
-    /// PR numbers the user has explicitly chosen to surface in the sidebar
-    /// even if they don't naturally pass the author/assignee/reviewer filter.
-    #[serde(default)]
-    pub tracked_prs: Vec<u64>,
-    /// Names of branches the user has chosen to surface in the sidebar.
-    /// Empty means "current only".
-    #[serde(default)]
-    pub tracked_branches: Vec<String>,
-    /// Branches hidden from the sidebar via "Remove from view".
-    #[serde(default)]
-    pub dismissed_branches: Vec<String>,
-    /// PRs the user has opened for review, most recent first (max 50 persisted).
-    #[serde(default)]
-    pub recent_prs: Vec<RecentPrEntry>,
-    /// PRs the user has manually bookmarked (max 50 persisted).
-    #[serde(default)]
-    pub saved_prs: Vec<SavedPrEntry>,
-    /// Skip triage when the filtered diff exceeds this size (KB). `0` = no limit.
-    #[serde(default)]
-    pub auto_triage_max_diff_kb: u32,
-    #[serde(default)]
-    pub review_ignore_globs: Vec<String>,
-    /// Fields written by another build, preserved across a read-modify-write.
-    #[serde(flatten)]
-    pub extra: serde_json::Map<String, Value>,
-}
-
-impl Default for ProjectRecord {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            name: String::new(),
-            root_path: String::new(),
-            remote: None,
-            dismissed_prs: Vec::new(),
-            tracked_prs: Vec::new(),
-            tracked_branches: Vec::new(),
-            dismissed_branches: Vec::new(),
-            recent_prs: Vec::new(),
-            saved_prs: Vec::new(),
-            auto_triage_max_diff_kb: 0,
-            review_ignore_globs: Vec::new(),
-            extra: serde_json::Map::new(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct RecentPrEntry {
-    pub number: u64,
-    pub viewed_at_ms: u64,
-    #[serde(default)]
-    pub title: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct SavedPrEntry {
-    pub number: u64,
-    pub saved_at_ms: u64,
-    #[serde(default)]
-    pub title: String,
-}
-
-impl Artifact for ProjectsFile {
-    const KIND: &'static str = "projects";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "projects.json";
-    type Slot = ();
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PinnedPr {

@@ -109,7 +109,7 @@ pub(crate) fn card_model(picked: Option<String>, agent_model: String) -> Option<
 /// Where a card ask's progress lines go: the card UI has no log panel, so
 /// they go to the debug log, drained on their own thread while the job
 /// blocks.
-pub(crate) fn card_progress() -> er_engine::card_job::ProgressSink {
+pub(crate) fn card_progress() -> er_agent::card_job::ProgressSink {
     Arc::new(|line: &str| {
         log::debug!("card ai: {line}");
     })

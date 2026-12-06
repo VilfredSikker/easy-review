@@ -265,62 +265,10 @@ pub fn split_shell_args(s: &str) -> Vec<String> {
     args
 }
 
-/// Global config directory (`$XDG_CONFIG_HOME/er`, else `~/.config/er`, else
-/// the platform config dir). Used by uninstall.
-pub fn global_config_dir() -> Option<std::path::PathBuf> {
-    if let Some(xdg) = crate::env_var::var("XDG_CONFIG_HOME") {
-        if !xdg.is_empty() {
-            return Some(std::path::PathBuf::from(xdg).join("er"));
-        }
-    }
-    if let Some(home) = crate::env_var::var("HOME") {
-        if !home.is_empty() {
-            return Some(std::path::PathBuf::from(home).join(".config").join("er"));
-        }
-    }
-    dirs::config_dir().map(|d| d.join("er"))
-}
+pub use er_store::config_home::{global_config_dir, managed_config_path};
 
 #[cfg(test)]
-thread_local! {
-    static TEST_CONFIG_PATH: std::cell::RefCell<Option<std::path::PathBuf>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// Point [`managed_config_path`] at `path` for the duration of `f`, on this
-/// thread only. Tests use a temp dir without `set_var`, which would race with
-/// parallel tests reading the environment.
-#[cfg(test)]
-pub(crate) fn with_managed_config_path<R>(path: &std::path::Path, f: impl FnOnce() -> R) -> R {
-    struct Restore(Option<std::path::PathBuf>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            TEST_CONFIG_PATH.with(|slot| {
-                *slot.borrow_mut() = self.0.take();
-            });
-        }
-    }
-    let previous = TEST_CONFIG_PATH.with(|slot| slot.replace(Some(path.to_path_buf())));
-    let _restore = Restore(previous);
-    f()
-}
-
-/// Path to the managed `config.toml`.
-///
-/// Overridden by `ER_CONFIG_PATH` when set (full file path). Otherwise
-/// `<storage_root>/config.toml`.
-pub fn managed_config_path() -> std::path::PathBuf {
-    #[cfg(test)]
-    if let Some(path) = TEST_CONFIG_PATH.with(|slot| slot.borrow().clone()) {
-        return path;
-    }
-    if let Some(override_path) = crate::env_var::var("ER_CONFIG_PATH") {
-        if !override_path.is_empty() {
-            return std::path::PathBuf::from(override_path);
-        }
-    }
-    crate::storage::storage_root().join("config.toml")
-}
+pub(crate) use er_store::config_home::with_managed_config_path;
 
 /// Whether a config file still sets the retired `[commands].summary` key.
 ///
@@ -328,7 +276,7 @@ pub fn managed_config_path() -> std::path::PathBuf {
 /// place the key can still be seen. A file that cannot be read or parsed is
 /// not reported here; the load path already says so.
 pub(crate) fn retired_summary_command_set(path: &std::path::Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = er_store::config_home::read_text(path) else {
         return false;
     };
     let Ok(value) = toml::from_str::<toml::Value>(&text) else {
@@ -460,7 +408,7 @@ impl std::fmt::Display for ConfigReadError {
 }
 
 fn read_config_table(path: &std::path::Path) -> Result<toml::Table, ConfigReadError> {
-    let content = std::fs::read_to_string(path).map_err(ConfigReadError::Read)?;
+    let content = er_store::config_home::read_text(path).map_err(ConfigReadError::Read)?;
     content
         .parse::<toml::Table>()
         .map_err(ConfigReadError::Parse)
@@ -481,87 +429,6 @@ fn parse_config_document(
         .try_into::<ErConfig>()
         .map_err(ConfigReadError::Parse)?;
     Ok((table, config))
-}
-
-/// The newest existing backup with the same bytes for `reason`, if one exists.
-/// A repeated failed load of unchanged bytes must not add another copy.
-fn newest_identical_backup(
-    path: &std::path::Path,
-    reason: &str,
-    bytes: &[u8],
-) -> Option<std::path::PathBuf> {
-    let name = path.file_name()?.to_str()?;
-    let prefix = format!("{name}.{reason}-");
-    let mut newest: Option<(String, std::path::PathBuf)> = None;
-    for entry in std::fs::read_dir(path.parent()?).ok()? {
-        let entry = entry.ok()?;
-        let file_name = entry.file_name();
-        let Some(suffix) = file_name
-            .to_str()
-            .and_then(|name| name.strip_prefix(&prefix))
-        else {
-            continue;
-        };
-        if std::fs::read(entry.path()).ok().as_deref() != Some(bytes) {
-            continue;
-        }
-        if newest
-            .as_ref()
-            .is_none_or(|(best, _)| suffix > best.as_str())
-        {
-            newest = Some((suffix.to_string(), entry.path()));
-        }
-    }
-    newest.map(|(_, path)| path)
-}
-
-/// Copy a config file beside itself under `reason`, with a name no earlier
-/// backup for that reason holds. `create_new` reserves the name, so two
-/// failures in the same nanosecond still leave two files. The copy's failure
-/// is returned, never discarded: a backup that did not happen is not a backup.
-fn backup_config_copy(
-    path: &std::path::Path,
-    reason: &str,
-) -> (Option<std::path::PathBuf>, Option<String>) {
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        return (None, Some("the config path has no file name".to_string()));
-    };
-    if let Ok(bytes) = std::fs::read(path) {
-        if let Some(existing) = newest_identical_backup(path, reason, &bytes) {
-            return (Some(existing), None);
-        }
-    }
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or(0);
-    for attempt in 0..100u32 {
-        let candidate = path.with_file_name(if attempt == 0 {
-            format!("{name}.{reason}-{stamp}")
-        } else {
-            format!("{name}.{reason}-{stamp}-{attempt}")
-        });
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(mut backup) => {
-                let copied = std::fs::File::open(path)
-                    .and_then(|mut source| std::io::copy(&mut source, &mut backup).map(|_| ()));
-                return match copied {
-                    Ok(()) => (Some(candidate), None),
-                    Err(error) => {
-                        let _ = std::fs::remove_file(&candidate);
-                        (None, Some(error.to_string()))
-                    }
-                };
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return (None, Some(error.to_string())),
-        }
-    }
-    (None, Some("could not find a free backup name".to_string()))
 }
 
 /// Load `path` and its sibling `agents.toml`, returning the default config and
@@ -590,7 +457,7 @@ fn load_pair(path: &std::path::Path, adopt: bool) -> (ErConfig, Option<ConfigLoa
             // A config file that does not parse is left alone: no agents file
             // is written and no move runs while this failure is recorded.
             record_config_load_failure(path);
-            let (backup, backup_error) = backup_config_copy(path, "invalid");
+            let (backup, backup_error) = er_store::config_home::backup_copy(path, "invalid");
             return (
                 ErConfig::default(),
                 Some(ConfigLoadError {
@@ -702,7 +569,7 @@ fn config_toml_string(config: &ErConfig) -> Result<String> {
 pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
     ensure_config_saveable(path)?;
     let content = config_toml_string(config)?;
-    er_store::atomic::write_atomic_durable(path, content.as_bytes())?;
+    er_store::config_home::write_durable(path, content.as_bytes())?;
     Ok(())
 }
 
@@ -1205,8 +1072,8 @@ mod tests {
             .next()
             .expect("save_config_to has a body");
         assert!(
-            body.contains("write_atomic_durable"),
-            "a config save must fsync the file and its directory"
+            body.contains("config_home::write_durable"),
+            "a config save must go through the durable config write"
         );
     }
 

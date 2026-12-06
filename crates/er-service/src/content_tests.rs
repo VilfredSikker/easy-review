@@ -343,7 +343,7 @@ fn a_tab_load_submits_no_job() -> anyhow::Result<()> {
         let sink = Arc::new(crate::flow_tests::CountingSink::default());
         let git: Arc<dyn er_git::Git> = git(RAW);
         let github: Arc<dyn er_github::GitHub> = Arc::new(FakeGitHub::default());
-        let jobs: Arc<dyn er_engine::jobs::JobSink> = sink.clone();
+        let jobs: Arc<dyn er_agent::jobs::JobSink> = sink.clone();
         let handle = spawn(WorkspaceDeps::new(Ports { git, github }).with_jobs(jobs));
         let key = TabKey::next();
 

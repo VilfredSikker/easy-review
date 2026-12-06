@@ -6,6 +6,7 @@ pub mod panel;
 mod settings;
 mod status_bar;
 mod styles;
+mod syntax;
 pub mod themes;
 mod utils;
 

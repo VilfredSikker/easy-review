@@ -55,21 +55,6 @@ pub fn slot_wait_stats() -> SlotWaitStats {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-thread_local! {
-    static ANNOTATE_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn record_annotate_pass() {
-    ANNOTATE_PASSES.with(|c| c.set(c.get() + 1));
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn annotate_passes() -> u64 {
-    ANNOTATE_PASSES.with(|c| c.get())
-}
-
 pub fn emit(kind: &str, fields: &[(&str, String)]) {
     if !enabled() {
         return;
