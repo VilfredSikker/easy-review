@@ -45,6 +45,7 @@ pub mod review;
 pub mod review_export;
 pub mod review_flow;
 pub mod review_md;
+pub mod review_rounds;
 pub mod risk_rules;
 pub mod scoped;
 pub mod session;

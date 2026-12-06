@@ -556,6 +556,8 @@ fn case_07_expert_order() -> Value {
         professor: None,
         arbiter: None,
         validation: None,
+        rounds: None,
+        dismissed: &[],
         current_diff_hash: "H",
     });
     let review = projection.review.as_ref().expect("a projected review");
@@ -626,6 +628,8 @@ fn case_08_provenance_before_the_arbiter() -> Value {
         professor: None,
         arbiter: Some(&arbiter),
         validation: None,
+        rounds: None,
+        dismissed: &[],
         current_diff_hash: "H",
     });
     let review = projection.review.as_ref().expect("a projected review");

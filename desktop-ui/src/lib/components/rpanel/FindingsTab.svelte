@@ -24,6 +24,7 @@
   import ArenaPanelCard from "$lib/components/arena/ArenaPanelCard.svelte";
   import {
     arbiterSummary,
+    notPostedSummary,
     findingLens,
     findingLocation,
     findingsPanelView,
@@ -74,6 +75,7 @@
     }),
   );
   const arbiterLine = $derived(ai ? arbiterSummary(ai) : null);
+  const notPostedLine = $derived(ai ? notPostedSummary(ai) : null);
   const droppedFindings = $derived(ai?.dropped_findings ?? []);
   let showDropped = $state(false);
   let expandedFindingId = $state<string | null>(null);
@@ -304,7 +306,7 @@
     {/if}
   </div>
 
-  {#if view.gatedCount > 0 || arbiterLine || (ai?.arbiter_unmatched ?? 0) > 0}
+  {#if view.gatedCount > 0 || arbiterLine || notPostedLine || (ai?.arbiter_unmatched ?? 0) > 0}
     <div class="grid gap-0.5 text-[11px] text-fg-3 -mt-1.5">
       {#if view.gatedCount > 0}
         <span>{view.gatedCount} below the confidence gate</span>
@@ -316,15 +318,17 @@
           {ai.arbiter_unmatched} arbiter verdict{ai.arbiter_unmatched === 1 ? "" : "s"} no longer apply — re-run validation
         </span>
       {/if}
-      {#if arbiterLine}
+      {#each [arbiterLine, notPostedLine].filter(Boolean) as line, index (line)}
         <button
           type="button"
           class="text-left {droppedFindings.length > 0 ? 'hover:text-fg' : 'cursor-default'}"
           disabled={droppedFindings.length === 0}
           onclick={() => (showDropped = !showDropped)}
         >
-          {arbiterLine}{#if droppedFindings.length > 0}<span class="ml-1 underline decoration-dotted">{showDropped ? "hide" : "show"}</span>{/if}
+          {line}{#if droppedFindings.length > 0 && index === 0}<span class="ml-1 underline decoration-dotted">{showDropped ? "hide" : "show"}</span>{/if}
         </button>
+      {/each}
+      {#if arbiterLine || notPostedLine}
         {#if showDropped}
           {#each droppedFindings as dropped (dropped.id)}
             <button type="button" class="text-left opacity-70 hover:opacity-100" onclick={() => navigateToFinding(dropped)}>

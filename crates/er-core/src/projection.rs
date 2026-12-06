@@ -6,6 +6,7 @@ use super::experts::{backfill_finding_lenses, expert_by_id, expert_hash_accepted
 use super::identity::finding_key;
 use super::professor::{merge_professor_into_review, ProfessorReview};
 use super::review::{ErFileReview, ErReview, RiskLevel};
+use super::review_rounds::{apply_no_repeat, Dismissal, RepeatEffect, ReviewRounds};
 use super::validation::{apply_validation, ValidationEffect, ValidationReview};
 use std::collections::{HashMap, HashSet};
 
@@ -16,6 +17,8 @@ pub struct ProjectionInputs<'a> {
     pub professor: Option<&'a ProfessorReview>,
     pub arbiter: Option<&'a ArbiterReview>,
     pub validation: Option<&'a ValidationReview>,
+    pub rounds: Option<&'a ReviewRounds>,
+    pub dismissed: &'a [Dismissal],
     pub current_diff_hash: &'a str,
 }
 
@@ -26,6 +29,7 @@ pub struct FindingsProjection {
     pub arbiter_graded_keys: HashSet<String>,
     pub arbiter_verdicts: HashMap<String, (ArbiterRuling, String)>,
     pub validation_effect: ValidationEffect,
+    pub repeat_effect: RepeatEffect,
 }
 
 pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjection {
@@ -36,6 +40,8 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
         professor,
         arbiter,
         validation,
+        rounds,
+        dismissed,
         current_diff_hash,
     } = inputs;
 
@@ -128,12 +134,18 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
         }
     }
 
+    let mut repeat_effect = RepeatEffect::default();
+    if let (Some(general), Some(rounds)) = (review.as_mut(), rounds) {
+        repeat_effect = apply_no_repeat(general, rounds, dismissed);
+    }
+
     FindingsProjection {
         review,
         arbiter_effect,
         arbiter_graded_keys,
         arbiter_verdicts,
         validation_effect,
+        repeat_effect,
     }
 }
 
@@ -258,6 +270,9 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
         }
     }
 
@@ -283,6 +298,8 @@ mod tests {
             professor: None,
             arbiter: None,
             validation: None,
+            rounds: None,
+            dismissed: &[],
             current_diff_hash: "hash",
         });
         let findings = &projection.review.expect("a projected review").files["a.rs"].findings;
@@ -299,6 +316,8 @@ mod tests {
             professor: None,
             arbiter: None,
             validation: None,
+            rounds: None,
+            dismissed: &[],
             current_diff_hash,
         });
         projection.review.expect("a projected review")
@@ -523,8 +542,69 @@ mod tests {
             professor: None,
             arbiter: Some(arbiter),
             validation: Some(validation),
+            rounds: None,
+            dismissed: &[],
             current_diff_hash: "hash",
         })
+    }
+
+    #[test]
+    fn no_repeat_runs_after_arbiter_and_skips_dropped_count() {
+        use crate::identity::no_repeat_key;
+        use crate::review_rounds::{ReviewRound, ReviewRounds};
+        let mut review = review_with_one_finding(4, "claim");
+        let mut graded_away = sample_finding("f-2");
+        graded_away.title = "graded away".to_string();
+        graded_away.line_start = Some(8);
+        review
+            .files
+            .get_mut("src/a.rs")
+            .expect("the file")
+            .findings
+            .push(graded_away);
+        let mut arbiter = verdict(finding_key("src/a.rs", Some(8), "graded away"));
+        let mut kept = arbiter.verdicts[0].clone();
+        kept.id = finding_key("src/a.rs", Some(4), "claim");
+        kept.verdict = ArbiterRuling::Kept;
+        arbiter.verdicts.push(kept);
+        let rounds = ReviewRounds {
+            rounds: ["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]
+                .into_iter()
+                .map(|finished_at| ReviewRound {
+                    finished_at: finished_at.to_string(),
+                    ..ReviewRound::default()
+                })
+                .collect(),
+            ..ReviewRounds::default()
+        };
+        let dismissed = ["claim", "graded away"].map(|title| Dismissal {
+            key: no_repeat_key("src/a.rs", title),
+            fixed: false,
+            recorded_at: "2026-12-02T00:00:00Z".to_string(),
+        });
+
+        let projection = build_findings_projection(ProjectionInputs {
+            general: Some(review),
+            accepted: &[],
+            experts: &[],
+            professor: None,
+            arbiter: Some(&arbiter),
+            validation: None,
+            rounds: Some(&rounds),
+            dismissed: &dismissed,
+            current_diff_hash: "hash",
+        });
+
+        assert_eq!(projection.arbiter_effect.dropped, 1);
+        assert_eq!(projection.arbiter_effect.kept, 1);
+        assert_eq!(projection.repeat_effect.not_posted, 1);
+        let rows = &projection.review.expect("a review").files["src/a.rs"].findings;
+        assert!(rows.iter().all(|row| row.confidence == Confidence::Dropped));
+        assert!(projection.arbiter_graded_keys.contains(&finding_key(
+            "src/a.rs",
+            Some(4),
+            "claim"
+        )));
     }
 
     #[test]

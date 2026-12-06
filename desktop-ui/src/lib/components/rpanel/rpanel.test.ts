@@ -3,6 +3,7 @@ import type { FlatFinding, ThreadView } from "$lib/pageTypes";
 import { DEFAULT_COMMENT_VISIBILITY } from "$lib/commentVisibility";
 import {
   arbiterSummary,
+  notPostedSummary,
   clip,
   findingLens,
   findingLocation,
@@ -181,6 +182,13 @@ describe("findingsPanelView", () => {
       "2 dropped, 1 regraded by arbiter",
     );
     expect(arbiterSummary({ arbiter_dropped: 0, arbiter_merged: 0, arbiter_regraded: 0 })).toBeNull();
+  });
+
+  it("counts findings found and not posted, and recurring ones", () => {
+    expect(notPostedSummary({ not_posted: 3, recurring: 0 })).toBe("3 found and not posted");
+    expect(notPostedSummary({ not_posted: 2, recurring: 1 })).toBe("2 found and not posted, 1 recurring");
+    expect(notPostedSummary({ not_posted: 0, recurring: 1 })).toBe("1 recurring");
+    expect(notPostedSummary({ not_posted: 0, recurring: 0 })).toBeNull();
   });
 });
 

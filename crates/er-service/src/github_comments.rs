@@ -454,6 +454,7 @@ pub(crate) fn promote_finding_to_comment(
                 .map(|finding| (path, finding))
         })
         .ok_or_else(|| WorkspaceError::Failed(format!("Finding not found: {finding_id}")))?;
+    let source = (file.clone(), finding.clone());
     let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
     let promoted = er_core::promote::promote_finding(file, finding, &replies, body)
         .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
@@ -481,6 +482,13 @@ pub(crate) fn promote_finding_to_comment(
     let mut promotions = er_store::kinds::promotions::load_finding_promotions(&ctx.er_dir);
     if promotions.remove(finding_id).is_some() {
         let _ = er_store::kinds::promotions::save_finding_promotions(&ctx.er_dir, &promotions);
+    }
+    if let Err(error) =
+        er_store::kinds::review_rounds::update_review_rounds(&ctx.er_dir, |rounds| {
+            er_core::review_rounds::mark_promoted(rounds, &source.0, &source.1);
+        })
+    {
+        log::warn!("promote: could not mark the finding promoted in review-rounds.json: {error}");
     }
     // The review the finding left merges several sidecars, so the actor reads
     // each reader's AI state again rather than patching one file.

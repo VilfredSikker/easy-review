@@ -209,6 +209,9 @@ mod tests {
                 resolved_note: String::new(),
                 resolved_at: String::new(),
                 promoted_to: None,
+                pattern: String::new(),
+                sites: Vec::new(),
+                recurring: false,
             };
             let review = ErReview {
                 version: 1,
@@ -268,6 +271,9 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
         }
     }
 

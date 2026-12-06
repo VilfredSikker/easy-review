@@ -324,6 +324,25 @@ pub struct Finding {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub promoted_to: Option<String>,
+    #[schemars(
+        description = "The defect pattern this finding is one instance of, in a few words, so the same mistake made in several places reads as one claim."
+    )]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pattern: String,
+    #[schemars(
+        description = "Every other place the same defect pattern occurs, beyond the line this finding anchors to."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sites: Vec<FindingSite>,
+    #[serde(skip)]
+    pub recurring: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct FindingSite {
+    pub file: String,
+    #[serde(default, deserialize_with = "lenient_line_anchor")]
+    pub line_start: Option<usize>,
 }
 
 impl Finding {
@@ -471,6 +490,30 @@ mod tests {
         assert_eq!(finding(PROFESSOR_ID, "high", false).mark(), None);
         assert_eq!(finding(MENTORSHIP_LENS, "info", false).mark(), None);
         assert_eq!(finding(MENTORSHIP_LENS, "high", true).mark(), None);
+    }
+
+    #[test]
+    fn old_finding_json_reads_without_pattern_or_sites() {
+        let old = finding(GENERAL_LENS, "high", false);
+        assert!(old.pattern.is_empty());
+        assert!(old.sites.is_empty());
+        assert!(!old.recurring);
+        let written = serde_json::to_value(&old).unwrap();
+        assert!(written.get("pattern").is_none());
+        assert!(written.get("sites").is_none());
+        assert!(written.get("recurring").is_none());
+
+        let mut new = old;
+        new.pattern = "unchecked index".to_string();
+        new.sites = vec![FindingSite {
+            file: "src/b.rs".to_string(),
+            line_start: Some(4),
+        }];
+        new.recurring = true;
+        let back: Finding = serde_json::from_value(serde_json::to_value(&new).unwrap()).unwrap();
+        assert_eq!(back.pattern, "unchecked index");
+        assert_eq!(back.sites, new.sites);
+        assert!(!back.recurring);
     }
 
     #[test]
