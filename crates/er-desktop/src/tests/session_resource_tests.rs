@@ -1,11 +1,11 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use er_engine::config::{AiModelConfig, AiProviderConfig};
 use er_protocol::{
     AppUpdate, Command, NoticeLevel, Panel, Resource, ResourceChanged, ResourceKey,
     ResourceVersion, Session, Settings,
 };
+use er_service::front_end::config::{AiModelConfig, AiProviderConfig};
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources;
@@ -33,9 +33,9 @@ fn model(id: &str) -> AiModelConfig {
 
 fn echo_state(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
-    let path = er_engine::config::managed_config_path();
+    let path = er_service::front_end::config::managed_config_path();
     {
-        let mut config = er_engine::config::ErConfig::default();
+        let mut config = er_service::front_end::config::ErConfig::default();
         let provider = AiProviderConfig {
             label: Some("Echo".into()),
             command: "/bin/sh".into(),
@@ -62,7 +62,7 @@ fn echo_state(dir: &ReviewFlowTestDir) -> DesktopState {
         config.display.tab_width = 2;
         config.features.view_tour = false;
         config.features.model_discovery = true;
-        assert!(er_engine::config::save_config_pair_to(&path, &config).is_ok());
+        assert!(er_service::front_end::config::save_config_pair_to(&path, &config).is_ok());
     }
     state.service =
         crate::service::test_host(er_engine::ports::Ports::for_test(), path, &state.app_owner);
@@ -168,7 +168,8 @@ fn a_pick_through_er_send_is_saved() {
                 effort: Some("low".into()),
             },
         );
-        let path = er_engine::config::managed_config_path().with_file_name("agents.toml");
+        let path =
+            er_service::front_end::config::managed_config_path().with_file_name("agents.toml");
         let agents = std::fs::read_to_string(path).unwrap_or_default();
         assert!(agents.contains("default_model = \"second\""), "{agents}");
         assert!(agents.contains("default_effort = \"low\""), "{agents}");

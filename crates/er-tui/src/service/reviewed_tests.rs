@@ -20,7 +20,7 @@ use crate::ui::highlight::Highlighter;
 fn marks_in(er_dir: &str) -> HashMap<String, String> {
     let store = er_engine::store_registry::store();
     let scope = er_store::Scope::dir(er_dir).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::session_store::load_reviewed(&store, &scope).unwrap_or_else(|e| panic!("{e}"))
+    er_store::kinds::session::load_reviewed(&store, &scope).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn er_dir(shell: &Shell) -> String {

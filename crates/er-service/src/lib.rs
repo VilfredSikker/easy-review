@@ -14,6 +14,7 @@
 //! See ADR 0067 for the crate graph and the actor's position in it.
 
 mod actor;
+pub mod agent_jobs;
 mod ai_extras;
 mod ai_labels;
 mod annotations;
@@ -23,15 +24,19 @@ mod app_registry;
 pub mod arena;
 mod ask_context;
 pub mod card_asks;
+pub mod config;
 mod content;
+pub mod dev_log;
 mod diff_resource;
 mod effect;
 mod finding_writes;
+mod first_launch;
 mod flow_view;
 mod flows;
 mod freshness;
 pub mod front_end;
 mod github_comments;
+pub mod github_posts;
 mod github_sync;
 mod guard;
 mod handle;
@@ -41,12 +46,15 @@ mod host;
 mod hunks;
 mod job_rows;
 mod jobs;
+mod model_discovery;
 mod os_launch;
 mod pending_review;
 pub mod pr_actions;
 mod pr_posts;
 mod pr_resource;
 mod protocol;
+mod review_export;
+pub mod review_flow;
 mod review_json;
 mod reviewed_resource;
 mod run_worker;
@@ -55,13 +63,19 @@ mod settings;
 mod settings_wire;
 mod sidecar_reload;
 pub mod store_registry;
+mod tab_ai;
 pub mod tab_commands;
+mod tab_identity;
+mod tab_key;
 mod tab_pr;
+mod tab_refresh;
 pub mod tasks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod ui_annotations;
 mod uninstall;
+#[cfg(feature = "watch")]
+mod watch;
 mod workspace;
 mod worktree;
 
@@ -113,6 +127,10 @@ pub use tasks::{Finished, Launch, TaskClock, TaskHooks, TaskHost};
 pub use ui_annotations::ui_annotations_version;
 pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceTarget, WorkspaceView};
 
+#[cfg(test)]
+mod agent_runtime_tests;
+#[cfg(test)]
+mod flow_providers_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]

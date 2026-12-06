@@ -2,10 +2,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use er_engine::ai::{ErChecklist, ErGithubComments, ErReview, TriageReview};
-use er_engine::tabs_record::TabDescriptor;
 use er_engine::test_support::write_sidecar_json;
-use er_engine::TabKey;
 use er_protocol::{Annotations, Command, ErErrorKind, PaintedView, Resource, ResourceKey};
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use serde_json::json;
 
 use super::annotation_write_tests::{annotations, view};

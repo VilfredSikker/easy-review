@@ -14,11 +14,13 @@ test-support = []
 
 [dependencies]
 anyhow.workspace = true
+dirs.workspace = true
 er-core = { path = "../er-core" }
+serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
-sha2.workspace = true
 tempfile = "3"
 
 [lints]

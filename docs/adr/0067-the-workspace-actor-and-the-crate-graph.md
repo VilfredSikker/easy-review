@@ -55,10 +55,10 @@ it must bound the wait — `send_and_wait`, which carries `REPLY_TIMEOUT`, or it
 own `recv_timeout`. An unbounded `recv()` would hold a worker for as long as the
 actor lives and turn a dead actor into a frozen command.
 
-**The crate graph stays headless.** `er-service` depends on `er-engine` with
-`default-features = false` and has no front end in its graph. Since the App
-left (P77), er-engine has no front-end half, so that drops only `watch` and
-`highlight`. The TUI, the desktop and MCP (ADR 0075) all run on it.
+**The crate graph stays headless.** `er-service` has no front end in its
+graph. The file watcher sits behind er-service's own `watch` feature, which is
+off by default and which only the TUI and the desktop turn on. The TUI, the
+desktop and MCP (ADR 0075) all run on it.
 
 **Front ends depend on er-service and er-protocol only.** er-tui,
 er-desktop and er-mcp name no other workspace crate in their normal or build

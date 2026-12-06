@@ -27,7 +27,7 @@ state both front ends read is the service's published sections (ADR 0071).
 process-local number given when the tab is built and never saved. The app
 registry issues the key, so the registry, the loaded content and the view
 state name a tab by one key. The type
-lives in the engine, so the desktop and the service name the same key.
+lives in er-service, so the desktop and the service name the same key.
 
 **`tabs.json` is unchanged.** Save copies each tab's URL and layout from the view
 state into its descriptor; restore copies them onto the rebuilt tab's new key.

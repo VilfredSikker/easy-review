@@ -58,3 +58,4 @@ written at bucket scope, so it describes the bucket's latest panel, as
 ## Choices that would surprise a reader
 
 - A run view's panel summary is optional: a single-round run has no panel measurement, and a run saved before the panel record existed has none either, so the desktop must render without it.
+- The launcher's round workers announce `ReviewerDone` each as its reviewer finishes, and the supervisor announces nothing after the round's join. Progress then tracks the slowest reviewer rather than the batch: announced after the join, every reviewer's done would land in one burst when the last finished, and a second announcement from the supervisor would double the events.

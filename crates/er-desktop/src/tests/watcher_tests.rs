@@ -3,8 +3,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, Command, TabContent};
 
 use super::diff_resource_tests::{state_over, with_storage};

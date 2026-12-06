@@ -4,7 +4,7 @@ _Area: agents-jobs._
 
 A diagram agent runs read-only and emits the diagram JSON on stdout. When
 host-write is set, the host alone parses that output and atomically writes
-`diagrams/<id>.json` (`persist_diagram_from_agent_stdout` in `ai/diagrams.rs`).
+`diagrams/<id>.json` (`persist_diagram_from_agent_stdout` in `crates/er-service/src/agent_jobs/diagrams.rs`).
 The prompt carries untrusted diff content, so an agent with `Write`/`Edit` is a
 prompt-injection write primitive holding the process's own permissions.
 Confining the write to the host makes that structural rather than a matter of
@@ -20,7 +20,7 @@ where write control lives:
 | Codex | `--sandbox read-only` |
 | Cursor | `--mode plan`, its read-only mode, with `--force` dropped |
 
-`apply_readonly_spawn` in `config/mod.rs` does the last two. Claude and OpenCode
+`apply_readonly_spawn` in er-agent's `argv.rs` does the last two. Claude and OpenCode
 are deliberately untouched: each already carries its own mechanism, and a second
 one here would be a divergent source of truth.
 

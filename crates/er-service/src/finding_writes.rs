@@ -3,8 +3,6 @@
 //! then reads its readers' AI state again, so the workspace stays the one
 //! writer of the AI section.
 
-use er_engine::ai;
-
 use crate::handle::WorkspaceError;
 use crate::protocol::{ReviewArtifact, TabContext};
 
@@ -17,16 +15,21 @@ fn not_found(finding_id: &str) -> WorkspaceError {
 }
 
 pub(crate) fn dismiss_finding(ctx: &TabContext, finding_id: &str) -> Result<(), WorkspaceError> {
-    let removed = ai::remove_finding_from_sidecars(&ctx.er_dir, finding_id)
-        .map_err(|error| failed("Failed to remove finding", error))?;
+    let removed =
+        er_store::kinds::finding_cleanup::remove_finding_from_sidecars(&ctx.er_dir, finding_id)
+            .map_err(|error| failed("Failed to remove finding", error))?;
     if !removed {
         return Err(not_found(finding_id));
     }
     // The finding is gone either way; a thread left behind shows unlinked.
-    let _ = ai::delete_threads_linked_to_finding(&ctx.er_dir, &ctx.comments_dir, finding_id);
-    let mut promotions = ai::load_finding_promotions(&ctx.er_dir);
+    let _ = er_store::kinds::finding_cleanup::delete_threads_linked_to_finding(
+        &ctx.er_dir,
+        &ctx.comments_dir,
+        finding_id,
+    );
+    let mut promotions = er_store::kinds::promotions::load_finding_promotions(&ctx.er_dir);
     if promotions.remove(finding_id).is_some() {
-        ai::save_finding_promotions(&ctx.er_dir, &promotions)
+        er_store::kinds::promotions::save_finding_promotions(&ctx.er_dir, &promotions)
             .map_err(|error| failed("Failed to update finding promotions", error))?;
     }
     Ok(())
@@ -38,8 +41,9 @@ pub(crate) fn set_finding_resolved(
     finding_id: &str,
     resolved: bool,
 ) -> Result<(), WorkspaceError> {
-    let found = ai::set_finding_resolved(&ctx.er_dir, finding_id, resolved)
-        .map_err(|error| failed("Failed to update finding", error))?;
+    let found =
+        er_store::kinds::finding_cleanup::set_finding_resolved(&ctx.er_dir, finding_id, resolved)
+            .map_err(|error| failed("Failed to update finding", error))?;
     if found {
         Ok(())
     } else {
@@ -51,9 +55,13 @@ pub(crate) fn remove_finding_thread(
     ctx: &TabContext,
     finding_id: &str,
 ) -> Result<(), WorkspaceError> {
-    ai::delete_threads_linked_to_finding(&ctx.er_dir, &ctx.comments_dir, finding_id)
-        .map(drop)
-        .map_err(|error| failed("Failed to remove finding thread", error))
+    er_store::kinds::finding_cleanup::delete_threads_linked_to_finding(
+        &ctx.er_dir,
+        &ctx.comments_dir,
+        finding_id,
+    )
+    .map(drop)
+    .map_err(|error| failed("Failed to remove finding thread", error))
 }
 
 pub(crate) fn update_finding_response(
@@ -62,8 +70,13 @@ pub(crate) fn update_finding_response(
     response_id: &str,
     body: &str,
 ) -> Result<(), WorkspaceError> {
-    ai::update_finding_response(&ctx.er_dir, finding_id, response_id, body)
-        .map_err(|error| failed("Failed to update the response", error))
+    er_store::kinds::finding_responses::update_finding_response(
+        &ctx.er_dir,
+        finding_id,
+        response_id,
+        body,
+    )
+    .map_err(|error| failed("Failed to update the response", error))
 }
 
 pub(crate) fn append_finding_response(
@@ -71,7 +84,7 @@ pub(crate) fn append_finding_response(
     finding_id: &str,
     body: &str,
 ) -> Result<(), WorkspaceError> {
-    ai::append_finding_response(&ctx.er_dir, finding_id, body)
+    er_store::kinds::finding_responses::append_finding_response(&ctx.er_dir, finding_id, body)
         .map(drop)
         .map_err(|error| failed("Failed to save finding validation", error))
 }
@@ -81,8 +94,12 @@ pub(crate) fn delete_finding_response(
     finding_id: &str,
     response_id: &str,
 ) -> Result<(), WorkspaceError> {
-    ai::delete_finding_response(&ctx.er_dir, finding_id, response_id)
-        .map_err(|error| failed("Failed to delete the response", error))
+    er_store::kinds::finding_responses::delete_finding_response(
+        &ctx.er_dir,
+        finding_id,
+        response_id,
+    )
+    .map_err(|error| failed("Failed to delete the response", error))
 }
 
 /// Flips one checklist item's flag from the stored value, so the store's
@@ -90,10 +107,10 @@ pub(crate) fn delete_finding_response(
 /// longer holds writes nothing: the generator rewrote it since the page
 /// read it.
 pub(crate) fn toggle_checklist_item(ctx: &TabContext, item_id: &str) -> Result<(), WorkspaceError> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope =
         er_store::Scope::dir(&ctx.er_dir).map_err(|error| failed("open the bucket", error))?;
-    match ai::checklist_store::toggle_checked(&store, &scope, item_id) {
+    match er_store::kinds::checklist_store::toggle_checked(&store, &scope, item_id) {
         Ok(_) | Err(er_store::UpdateError::Apply(_)) => Ok(()),
         Err(er_store::UpdateError::Store(error)) => {
             Err(failed("Failed to toggle checklist item", error))
@@ -110,8 +127,10 @@ pub(crate) fn delete_review_artifact(
 ) -> Result<(), WorkspaceError> {
     let _admitted = admitted(ctx)?;
     let deleted = match artifact {
-        ReviewArtifact::Triage => ai::review_cleanup::cleanup_triage(&ctx.er_dir),
-        ReviewArtifact::Review => ai::review_cleanup::cleanup_review_artifacts(&ctx.er_dir),
+        ReviewArtifact::Triage => er_store::kinds::review_cleanup::cleanup_triage(&ctx.er_dir),
+        ReviewArtifact::Review => {
+            er_store::kinds::review_cleanup::cleanup_review_artifacts(&ctx.er_dir)
+        }
     };
     deleted.map_err(|error| failed("Failed to delete the review", error))
 }
@@ -127,20 +146,21 @@ pub(crate) fn clear_drafts(
 }
 
 fn admitted(ctx: &TabContext) -> Result<er_store::LeaseGuard, WorkspaceError> {
-    er_engine::arena::hold_bucket_admission(&ctx.er_dir)
+    crate::review_flow::arena::hold_bucket_admission(&ctx.er_dir)
         .map_err(|error| WorkspaceError::Failed(format!("{error:#}")))
 }
 
 pub(crate) fn delete_diagram(ctx: &TabContext, id: &str) -> Result<(), WorkspaceError> {
-    if !ai::is_safe_diagram_id(id) {
+    if !er_core::diagram::is_safe_diagram_id(id) {
         return Err(WorkspaceError::Failed(format!("Invalid diagram id: {id}")));
     }
     let delete_failed = |error| failed("Failed to delete diagram", error);
     let scope = er_store::Scope::dir(&ctx.er_dir).map_err(delete_failed)?;
     let slot =
         er_store::DiagramId::new(id).map_err(|error| failed("Failed to delete diagram", error))?;
-    let key = er_store::ArtifactKey::<ai::ErDiagram>::new(scope, slot).map_err(delete_failed)?;
-    let store = er_engine::store_registry::store();
+    let key = er_store::ArtifactKey::<er_core::diagram::ErDiagram>::new(scope, slot)
+        .map_err(delete_failed)?;
+    let store = er_store::layout::store();
     // An absent diagram has nothing to delete, and the lock would create the
     // bucket it is taken in.
     if store.exists(&key) {

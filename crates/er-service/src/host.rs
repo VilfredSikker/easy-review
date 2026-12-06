@@ -25,10 +25,10 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::{flow_run_results, ReviewFlowResults};
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use crate::review_flow::driver::{flow_run_results, ReviewFlowResults};
+use crate::tab_key::TabKey;
+use er_core::tabs_record::TabDescriptor;
+use er_github::ports::Ports;
 
 use crate::actor::{spawn, WorkspaceDeps};
 use crate::app_records::AppOwner;
@@ -475,9 +475,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use std::time::Duration;
 
-    use er_engine::pr_open_cache::save_persisted_pr_open_cache;
     use er_engine::pr_open_entry::{PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness};
-    use er_engine::tabs_record::{save_tabs, TabDescriptor, TabKind, TabsFile};
+    use er_store::kinds::pr_open_cache::save_persisted_pr_open_cache;
+    use er_store::kinds::tabs_record::{save_tabs, TabDescriptor, TabKind, TabsFile};
 
     use super::*;
     use crate::app_registry::AppCommand;
@@ -636,7 +636,7 @@ mod tests {
             let deps = WorkspaceDeps::new(Ports::for_test());
             let host = ServiceHost::with_app_records(deps, dir.path().join("c.toml"), &owner());
             new_tab(&host, working("/saved"))?;
-            let saved = er_engine::tabs_record::load_tabs()
+            let saved = er_store::kinds::tabs_record::load_tabs()
                 .ok_or_else(|| anyhow::anyhow!("no saved tab list"))?;
             let roots: Vec<_> = saved
                 .tabs

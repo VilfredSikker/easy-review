@@ -12,6 +12,8 @@ pub enum ArenaScope {
 
 pub const ARENA_ARBITER_ROUND: u8 = 255;
 
+pub const ARBITER_REVIEWER_ID: &str = "arbiter";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RunStatus {

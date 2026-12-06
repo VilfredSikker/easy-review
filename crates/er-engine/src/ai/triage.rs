@@ -1,6 +1,7 @@
 #[cfg(test)]
 use super::review::RiskLevel;
 
+pub use er_core::triage::{triage_is_fresh, triage_task_kind, verdict_primary_str};
 pub use er_core::triage::{
     ReachLevel, TriageDiffStats, TriageGuard, TriagePriorityFile, TriageReach, TriageReview,
     TriageSensitive, TriageSensitiveReason, TriageVerdict, TriageVerdictPrimary, TRIAGE_ID,
@@ -10,24 +11,6 @@ pub use er_core::triage::{
 pub use er_agent::prompts::TRIAGE_SKILL;
 
 pub use er_store::kinds::triage::*;
-
-pub fn triage_is_fresh(triage: &TriageReview, current_diff_hash: &str) -> bool {
-    triage.diff_hash == current_diff_hash
-}
-
-pub fn triage_task_kind() -> String {
-    TRIAGE_ID.to_string()
-}
-
-pub const fn verdict_primary_str(v: &TriageVerdictPrimary) -> &'static str {
-    match v {
-        TriageVerdictPrimary::General => "general",
-        TriageVerdictPrimary::Expert => "expert",
-        TriageVerdictPrimary::Arena => "arena",
-        TriageVerdictPrimary::Professor => "professor",
-        TriageVerdictPrimary::Skip => "skip",
-    }
-}
 
 #[cfg(test)]
 mod tests {

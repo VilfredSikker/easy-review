@@ -4,8 +4,8 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_protocol::{Command, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion};
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::AppCommand;
 
 use super::{git_fixture_command, review_flow_test_state, ReviewFlowTestDir};

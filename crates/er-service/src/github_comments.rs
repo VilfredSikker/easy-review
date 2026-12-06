@@ -6,20 +6,18 @@
 //! so a failure keeps the source and the next attempt adopts the post.
 
 use er_core::annotations::PrivateAnnotation;
+use er_core::annotations::WrittenPayload;
 use er_core::diff::{parse_diff, DiffFile};
-use er_engine::ai::{self};
-use er_engine::annotations::WrittenPayload;
-use er_engine::github_post::{
-    execute_comment_post, new_client_id, resolve_post_target_with, GhCommentPoster,
-    GitHubPostRequest,
-};
-use er_engine::github_post_session::{NewGitHubComment, PostBegin};
-use er_engine::store_registry;
 use er_store::{Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;
 use crate::annotations::{failed, fetch_raw, Written};
 use crate::content::ContentPatch;
+use crate::github_posts::post::{
+    execute_comment_post, new_client_id, resolve_post_target_with, GhCommentPoster,
+    GitHubPostRequest,
+};
+use crate::github_posts::session::{NewGitHubComment, PostBegin};
 use crate::github_sync::post_context;
 use crate::handle::WorkspaceError;
 use crate::protocol::{AnnotationTarget, Command, TabContext};
@@ -32,9 +30,12 @@ pub(crate) struct PostedComment {
     kept_earlier_body: bool,
 }
 
-fn comments_payload(ctx: &TabContext) -> Option<ai::ErGithubComments> {
+fn comments_payload(ctx: &TabContext) -> Option<er_core::annotations::ErGithubComments> {
     let scope = Scope::dir(&ctx.comments_dir).ok()?;
-    match ai::annotation_store::load_github_comments(&store_registry::store(), &scope) {
+    match er_store::kinds::annotation_store::load_github_comments(
+        &er_store::layout::store(),
+        &scope,
+    ) {
         Ok(Loaded::Found(stored)) => Some(stored.value),
         _ => None,
     }
@@ -47,16 +48,20 @@ fn stored_comments(ctx: &TabContext) -> ContentPatch {
 }
 
 fn stored_threads(ctx: &TabContext) -> ContentPatch {
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let mut patches = vec![stored_comments(ctx)];
     if let Ok(scope) = Scope::dir(&ctx.er_dir) {
-        if let Ok(Loaded::Found(stored)) = ai::annotation_store::load_questions(&store, &scope) {
+        if let Ok(Loaded::Found(stored)) =
+            er_store::kinds::annotation_store::load_questions(&store, &scope)
+        {
             patches.push(ContentPatch::stored_sidecar(
                 &ctx.er_dir,
                 WrittenPayload::Questions(stored.value),
             ));
         }
-        if let Ok(Loaded::Found(stored)) = ai::annotation_store::load_notes(&store, &scope) {
+        if let Ok(Loaded::Found(stored)) =
+            er_store::kinds::annotation_store::load_notes(&store, &scope)
+        {
             patches.push(ContentPatch::stored_sidecar(
                 &ctx.er_dir,
                 WrittenPayload::Notes(stored.value),
@@ -316,7 +321,7 @@ pub fn edit_message(context: TabContext, id: String, body: String) -> Command {
 }
 
 fn private_items<'a>(
-    state: &'a ai::AiState,
+    state: &'a er_core::ai_state::AiState,
     id: &str,
 ) -> Result<(&'a [PrivateAnnotation], &'a PrivateAnnotation), WorkspaceError> {
     if id.starts_with("n-") {
@@ -350,9 +355,9 @@ pub(crate) fn promote_to_comment(
     id: &str,
     body: Option<String>,
 ) -> Written<String> {
-    let state = ai::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    let state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     let (items, item) = private_items(&state, id)?;
-    let promoted = ai::promote::promote_to_github(item, items, body)
+    let promoted = er_core::promote::promote_to_github(item, items, body)
         .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
     let posted = post(
         deps,
@@ -381,7 +386,7 @@ pub(crate) fn promote_finding_to_comment(
     finding_id: &str,
     body: Option<String>,
 ) -> Written<String> {
-    let state = ai::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    let state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     let review = state
         .review
         .as_ref()
@@ -396,8 +401,8 @@ pub(crate) fn promote_finding_to_comment(
                 .map(|finding| (path, finding))
         })
         .ok_or_else(|| WorkspaceError::Failed(format!("Finding not found: {finding_id}")))?;
-    let replies = ai::collect_finding_promote_replies(&state, finding_id);
-    let promoted = ai::promote::promote_finding(file, finding, &replies, body)
+    let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
+    let promoted = er_core::promote::promote_finding(file, finding, &replies, body)
         .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
     let posted = post(
         deps,
@@ -407,16 +412,22 @@ pub(crate) fn promote_finding_to_comment(
     )?;
     // The finding is removed only once GitHub holds the comment, so a failure
     // keeps it and a retry adopts the post.
-    if let Err(error) = ai::remove_finding_from_sidecars(&ctx.er_dir, finding_id) {
+    if let Err(error) =
+        er_store::kinds::finding_cleanup::remove_finding_from_sidecars(&ctx.er_dir, finding_id)
+    {
         remember_for_retry(deps, posted.request);
         return Err(WorkspaceError::Failed(format!(
             "Failed to remove finding after promote: {error}"
         )));
     }
-    let _ = ai::delete_threads_linked_to_finding(&ctx.er_dir, &ctx.comments_dir, finding_id);
-    let mut promotions = ai::load_finding_promotions(&ctx.er_dir);
+    let _ = er_store::kinds::finding_cleanup::delete_threads_linked_to_finding(
+        &ctx.er_dir,
+        &ctx.comments_dir,
+        finding_id,
+    );
+    let mut promotions = er_store::kinds::promotions::load_finding_promotions(&ctx.er_dir);
     if promotions.remove(finding_id).is_some() {
-        let _ = ai::save_finding_promotions(&ctx.er_dir, &promotions);
+        let _ = er_store::kinds::promotions::save_finding_promotions(&ctx.er_dir, &promotions);
     }
     // The review the finding left merges several sidecars, so the actor reads
     // each reader's AI state again rather than patching one file.

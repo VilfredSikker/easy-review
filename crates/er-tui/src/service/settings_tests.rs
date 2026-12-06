@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use er_engine::config::{ConfigFieldValue, CONFIG_LOAD_BANNER};
+use er_service::front_end::config::{ConfigFieldValue, CONFIG_LOAD_BANNER};
 use er_service::SettingsCommand;
 
 use super::parity::assert_frame;

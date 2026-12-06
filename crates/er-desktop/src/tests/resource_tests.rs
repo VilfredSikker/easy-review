@@ -3,9 +3,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
 use er_protocol::{ResourceChanged, ResourceKey};
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, Command, TabContent};
 
 use super::{review_flow_test_state, ReviewFlowTestDir};
@@ -302,7 +302,7 @@ fn local_pr_without_a_branch(dir: &ReviewFlowTestDir) -> (DesktopState, (TabKey,
     let root = dir.path().join("pr");
     std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
     let tab = TabDescriptor {
-        kind: er_engine::tabs_record::TabKind::LocalPr,
+        kind: er_service::front_end::tabs_record::TabKind::LocalPr,
         pr_number: Some(7),
         pr_head_ref: Some("refs/er/pr/7/head".into()),
         ..content_routes::working_tab(root.to_string_lossy().into_owned())

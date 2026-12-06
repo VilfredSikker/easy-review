@@ -10,6 +10,7 @@ pub mod inbox;
 pub mod meta_refresh;
 pub mod pr_cache;
 pub mod projects;
+pub mod remote_pr_open_cache;
 pub mod sidebar;
 pub mod status_fetch;
 

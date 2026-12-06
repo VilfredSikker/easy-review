@@ -1,20 +1,20 @@
 //! A review flow's view and its acceptance diff, read from a tab's published
-//! content by `er_engine::review_flow_driver::review_flow_inputs`. The
+//! content by `review_flow::driver::review_flow_inputs`. The
 //! desktop reads them off the actor before it sends a flow command.
 
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use er_engine::ai::change_facts::OwnedRepoRules;
-use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::config::ErConfig;
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::{self, ReviewFlowInputs, ReviewedTab};
-use er_engine::tab_identity::TabIdentity;
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::change_facts::OwnedRepoRules;
+use er_core::config::ErConfig;
+use er_core::review_md::ReviewMdSource;
+use er_core::tab_identity::TabIdentity;
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
 
 use crate::content::TabContent;
 use crate::protocol::FlowContext;
+use crate::review_flow::driver::{self, ReviewFlowInputs, ReviewedTab};
 
 struct ContentTab<'a> {
     ports: &'a Ports,
@@ -42,7 +42,7 @@ impl ReviewedTab for ContentTab<'_> {
     }
 
     fn review_md_source(&self) -> ReviewMdSource {
-        review_flow_driver::review_md_source(self.ports, &self.content.tab.identity())
+        driver::review_md_source(self.ports, &self.content.tab.identity())
     }
 }
 
@@ -67,12 +67,10 @@ pub fn review_rules(content: &TabContent, config: &ErConfig) -> OwnedRepoRules {
 pub fn review_raw_diff(ports: &Ports, content: &TabContent, scope: &str) -> Result<String> {
     let meta = &content.diff.meta;
     let id = content.tab.identity();
-    if !meta.branch_diff_hash.is_empty()
-        && review_flow_driver::cached_diff_matches_scope(&id, scope)
-    {
+    if !meta.branch_diff_hash.is_empty() && driver::cached_diff_matches_scope(&id, scope) {
         return Ok(meta.raw.clone());
     }
-    er_engine::diff_load::fetch_raw(
+    er_github::diff_load::fetch_raw(
         &*ports.git,
         &*ports.github,
         &id,
@@ -92,7 +90,12 @@ pub fn review_flow_inputs(
         content,
         config,
     };
-    review_flow_driver::review_flow_inputs(&tab, scope)
+    let id = content.tab.identity();
+    let ignore_globs = crate::app_records::projects::pins::review_ignore_globs_for_repo(
+        id.repo_root,
+        id.remote_repo,
+    );
+    driver::review_flow_inputs(&tab, scope, &ignore_globs)
 }
 
 pub fn flow_context(
@@ -126,14 +129,10 @@ pub fn current_review_diff<'a>(
     let content = contents
         .into_iter()
         .find(|content| {
-            review_flow_driver::shows_target(
-                &content.tab.identity(),
-                &content.context.er_dir,
-                target,
-            )
+            driver::shows_target(&content.tab.identity(), &content.context.er_dir, target)
         })
         .context("The captured review target is no longer open; start a new Review")?;
-    let raw = er_engine::diff_load::fetch_raw(
+    let raw = er_github::diff_load::fetch_raw(
         &*ports.git,
         &*ports.github,
         &content.tab.identity(),
@@ -141,9 +140,9 @@ pub fn current_review_diff<'a>(
         false,
     )
     .context("fetch the current diff for review acceptance")?;
-    Ok(review_flow_driver::filtered_review_diff(
-        &raw,
+    let ignore_globs = crate::app_records::projects::pins::review_ignore_globs_for_repo(
         &target.repo_root,
         target.remote_repo.as_deref(),
-    ))
+    );
+    Ok(driver::filtered_review_diff(&raw, &ignore_globs))
 }

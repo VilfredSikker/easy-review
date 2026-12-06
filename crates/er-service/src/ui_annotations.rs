@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use er_engine::ai::{load_ui_annotations, save_ui_annotations, UiAnnotation};
+use er_store::kinds::ui_annotations::{load_ui_annotations, save_ui_annotations, UiAnnotation};
 
 use crate::actor::WorkspaceDeps;
 use crate::annotations::Written;
@@ -220,7 +220,7 @@ fn remove_screenshots(dir: &str, paths: &[&str]) {
     if paths.is_empty() {
         return;
     }
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let Ok(scope) = er_store::Scope::dir(dir) else {
         return;
     };
@@ -328,7 +328,7 @@ fn save_screenshot_bytes(comments_dir: &str, id: &str, bytes: &[u8]) -> std::io:
 /// bucket.
 pub fn read_annotation_screenshot(er_dir: &str, path: &str) -> Result<String, String> {
     let read = er_store::Scope::dir(er_dir).and_then(|scope| {
-        er_engine::store_registry::store().read_file_below(
+        er_store::layout::store().read_file_below(
             &scope,
             std::path::Path::new(path),
             MAX_SCREENSHOT_BYTES,

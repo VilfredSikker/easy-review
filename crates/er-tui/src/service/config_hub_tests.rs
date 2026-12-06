@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::config::{ConfigFieldValue, ErConfig};
+use er_service::front_end::config::{ConfigFieldValue, ErConfig};
 use er_service::SettingsCommand;
 
 use super::parity::assert_frame;
@@ -443,7 +443,12 @@ fn a_setting_edit_steps_over_multibyte_chars() {
         hub.selected = hub
             .items
             .iter()
-            .position(|item| matches!(item, er_engine::config::ConfigItem::StringEdit { .. }))
+            .position(|item| {
+                matches!(
+                    item,
+                    er_service::front_end::config::ConfigItem::StringEdit { .. }
+                )
+            })
             .unwrap_or_else(|| panic!("no text setting"));
         let mut act = |action| super::config_hub::act(&mut hub, action, &view);
         act(OverlayAction::ActivateSetting);
@@ -470,7 +475,7 @@ fn a_model_pick_saves_once_its_effort_is_known() {
     use super::ai_picker::{act, open_ai_hub, HubFacts, Picker};
     use super::config_hub::Step;
     use crate::input::keys::OverlayAction as O;
-    use er_engine::config::{AiModelConfig, AiProviderConfig};
+    use er_service::front_end::config::{AiModelConfig, AiProviderConfig};
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);

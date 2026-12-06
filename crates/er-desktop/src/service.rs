@@ -107,7 +107,7 @@ mod tests {
 
     use er_engine::github::FakeGitHub;
     use er_engine::ports::Ports;
-    use er_engine::tabs_record::{TabDescriptor, TabKind};
+    use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 
     use er_service::app_records::AppOwner;
     use er_service::{Event, ServiceHost, WorkspaceDeps};
@@ -238,7 +238,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("temp dir");
         let service = super::test_host(Ports::for_test(), tmp.path().join("c.toml"), &owner());
         let tab = working("/nowhere");
-        let key = er_engine::TabKey::next();
+        let key = er_service::front_end::TabKey::next();
 
         assert!(service.tab_content(key, &tab).is_none());
         let dropped = service

@@ -1,0 +1,210 @@
+use super::model::{ArenaFinding, ArenaRun, Verdict};
+use crate::accepted_findings::AcceptedFinding;
+use crate::review::{Confidence, Finding, RiskLevel, GENERAL_LENS};
+
+fn latest_severity(f: &ArenaFinding) -> RiskLevel {
+    f.severity_by_round
+        .values()
+        .next_back()
+        .copied()
+        .unwrap_or(RiskLevel::Medium)
+}
+
+fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
+    let raised_by = super::provenance::normalized_raisers_for(
+        f,
+        &run.reviewers,
+        run.config.agent_kind.as_deref(),
+    );
+    let lens = raised_by
+        .first()
+        .cloned()
+        .unwrap_or_else(|| GENERAL_LENS.to_string());
+    let providers = super::provenance::providers_for(f, &run.reviewers);
+    let confidence = Confidence::from_score(f.confidence);
+    Finding {
+        id: format!("arena-{}-{}", run.id, f.id),
+        severity: latest_severity(f),
+        lens,
+        category: String::new(),
+        raised_by,
+        providers,
+        title: f.title.clone(),
+        description: f.body.clone(),
+        hunk_index: None,
+        line_start: f.line,
+        line_end: f.line,
+        line_content: String::new(),
+        stale: false,
+        suggestion: f.rationale.clone(),
+        related_files: vec![],
+        outside_diff: false,
+        confidence,
+        verification_plan: String::new(),
+        evidence: f.evidence.clone(),
+        responses: vec![],
+        resolved: false,
+        resolved_note: String::new(),
+        resolved_at: String::new(),
+        promoted_to: None,
+    }
+}
+
+const fn is_importable(f: &ArenaFinding, run: &ArenaRun) -> bool {
+    match &f.verdict {
+        Verdict::Kept | Verdict::Escalated | Verdict::Merged { .. } => true,
+        Verdict::Pending => run.config.rounds <= 1,
+        Verdict::Dropped => false,
+    }
+}
+
+pub fn accepted_finding_rows(
+    run: &ArenaRun,
+    ids: &[String],
+    accepted_at: &str,
+) -> Vec<AcceptedFinding> {
+    ids.iter()
+        .filter_map(|id| {
+            let finding = run.findings.iter().find(|f| f.id == *id)?;
+            if !is_importable(finding, run) || finding.accepted_at.is_some() {
+                return None;
+            }
+            let row = arena_finding_to_review(finding, run);
+            Some(AcceptedFinding {
+                file: finding.file.clone(),
+                run_finding_id: finding.id.clone(),
+                run_id: run.id.clone(),
+                run_diff_hash: run.diff_hash.clone(),
+                accepted_at: accepted_at.to_string(),
+                providers: row.providers.clone(),
+                finding: row,
+            })
+        })
+        .collect()
+}
+
+pub fn mark_accepted(run: &mut ArenaRun, rows: &[AcceptedFinding], accepted_at: &str) {
+    for row in rows {
+        if let Some(finding) = run
+            .findings
+            .iter_mut()
+            .find(|finding| finding.id == row.run_finding_id)
+        {
+            finding.accepted_at = Some(accepted_at.to_string());
+        }
+        if !run.accepted_finding_ids.contains(&row.run_finding_id) {
+            run.accepted_finding_ids.push(row.run_finding_id.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arena_finding_lens_is_normalized_from_the_task_kind() {
+        let run = |agent_kind: Option<&str>| -> ArenaRun {
+            serde_json::from_value(serde_json::json!({
+                "id": "arena-1",
+                "branch_ref": "feature",
+                "base_branch": "main",
+                "scope": "branch",
+                "diff_hash": "abc",
+                "created_at": "2026-06-17T00:00:00Z",
+                "status": "complete",
+                "reviewers": [],
+                "findings": [],
+                "cost_estimate": { "tokens_in": 0, "tokens_out": 0, "usd": 0.0 },
+                "config": {
+                    "reviewers": [],
+                    "rounds": 3,
+                    "arbiter": { "provider_id": "anthropic", "model_id": "opus" },
+                    "auto_accept_threshold": 0.75,
+                    "scope": "branch",
+                    "agent_kind": agent_kind,
+                },
+            }))
+            .expect("a minimal run deserializes")
+        };
+        let finding: ArenaFinding = serde_json::from_value(serde_json::json!({
+            "id": "f1",
+            "file": "src/a.rs",
+            "line": 1,
+            "title": "t",
+            "body": "b",
+            "severity_by_round": { "1": "high" },
+            "raised_by": [],
+            "verdict": "kept",
+            "confidence": 0.9,
+            "rationale": "ok",
+            "rounds": [],
+            "merge_candidates": [],
+        }))
+        .expect("a minimal finding deserializes");
+
+        let lens = |kind: Option<&str>| arena_finding_to_review(&finding, &run(kind)).lens;
+
+        assert_eq!(lens(Some("expert:security")), "security");
+        assert_eq!(lens(Some("professor")), "professor");
+        assert_eq!(lens(Some("general")), GENERAL_LENS);
+        assert_eq!(
+            lens(None),
+            GENERAL_LENS,
+            "an unset kind is the general pass"
+        );
+    }
+
+    #[test]
+    fn deep_import_normalizes_exact_reviewer_ids_and_carries_provider_ids() {
+        let run = serde_json::from_value::<ArenaRun>(serde_json::json!({
+            "id": "run-with-hyphens",
+            "branch_ref": "feature",
+            "base_branch": "main",
+            "scope": "branch",
+            "diff_hash": "abc",
+            "created_at": "now",
+            "status": "complete",
+            "reviewers": [{
+                "id": "reviewer-id-with-many-hyphens",
+                "name": "Security reviewer",
+                "kind": "agent",
+                "provider_id": "provider-a",
+                "model_id": "model-with-hyphens",
+                "system_prompt": "",
+                "color": "",
+                "icon": "",
+                "tagline": "",
+                "cost_per_1k_in": 0.0,
+                "cost_per_1k_out": 0.0,
+                "avg_latency_ms": 0,
+                "status": "ok",
+                "agent_kind": "expert:security"
+            }],
+            "findings": [],
+            "cost_estimate": { "tokens_in": 0, "tokens_out": 0, "usd": 0.0 },
+            "config": {
+                "reviewers": [], "rounds": 3,
+                "arbiter": { "provider_id": "arbiter", "model_id": "model" },
+                "auto_accept_threshold": 0.75, "scope": "branch"
+            }
+        }))
+        .unwrap();
+        let mut finding: ArenaFinding = serde_json::from_value(serde_json::json!({
+            "id": "finding", "file": "src/a.rs", "line": 5, "title": "claim", "body": "body",
+            "severity_by_round": { "1": "high" }, "raised_by": ["reviewer-id-with-many-hyphens"],
+            "verdict": "kept", "confidence": 0.9, "rationale": "supported", "rounds": []
+        }))
+        .unwrap();
+        let imported = arena_finding_to_review(&finding, &run);
+        assert_eq!(imported.lens, "security");
+        assert_eq!(imported.raised_by, ["security"]);
+        assert_eq!(imported.providers, ["provider-a"]);
+
+        finding.raised_by = vec!["unknown-reviewer-id".into()];
+        let unknown = arena_finding_to_review(&finding, &run);
+        assert_eq!(unknown.lens, GENERAL_LENS);
+        assert!(unknown.raised_by.is_empty());
+        assert!(unknown.providers.is_empty());
+    }
+}

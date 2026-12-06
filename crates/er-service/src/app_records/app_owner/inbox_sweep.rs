@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use er_engine::config::InboxConfig;
+use er_core::config::InboxConfig;
 
 use super::{lock, AppOwner};
 use crate::app_records::inbox::{

@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_engine::ports::Ports;
-use er_engine::tabs_record::TabKind;
-use er_engine::TabKey;
+use er_service::front_end::tabs_record::TabKind;
+use er_service::front_end::TabKey;
 use er_service::{Command, ServiceHost, WorkspaceError};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -471,7 +471,7 @@ pub(super) fn let_the_reload_notice_go(shell: &mut Shell) {
 
 pub(super) fn save_session_of(
     shell: &Shell,
-    edit: impl FnOnce(&mut er_engine::session_store::SessionState),
+    edit: impl FnOnce(&mut er_store::kinds::session::SessionState),
 ) {
     let loaded = shell
         .active_content()
@@ -483,7 +483,7 @@ pub(super) fn save_session_of(
     let mut session = super::session::capture(&loaded, view);
     edit(&mut session);
     let scope = er_store::Scope::dir(&loaded.context.er_dir).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::session_store::save_session(&er_engine::store_registry::store(), &scope, &session)
+    er_store::kinds::session::save_session(&er_engine::store_registry::store(), &scope, &session)
         .unwrap_or_else(|e| panic!("{e}"));
 }
 

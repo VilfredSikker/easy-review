@@ -1,6 +1,12 @@
 use std::path::PathBuf;
 
-use er_core::annotations::{ErGithubComments, ErNotes, ErQuestions};
+use anyhow::{anyhow, bail};
+use er_core::annotations::{
+    line_anchor_at, normalize_line_end, resolve_anchor, take_comment_id, AnnotationInput,
+    ErGithubComments, ErNotes, ErQuestions, GithubComment, PrivateAnnotation, WrittenAnnotation,
+    WrittenPayload,
+};
+use er_core::comments::CommentType;
 
 use crate::{
     Artifact, ArtifactKey, ArtifactStore, Loaded, Registry, RelPath, Scope, StoreError,
@@ -103,6 +109,156 @@ pub fn path_of<T: Artifact<Slot = ()>>(
     scope: &Scope,
 ) -> Result<PathBuf, StoreError> {
     Ok(store.path(&key::<T>(scope)?))
+}
+
+pub fn write_annotation(
+    store: &ArtifactStore,
+    input: &AnnotationInput<'_>,
+) -> anyhow::Result<WrittenAnnotation> {
+    let id = take_comment_id(
+        input.client_id.clone(),
+        match input.kind {
+            CommentType::Question => "q-",
+            CommentType::Note => "n-",
+            CommentType::GitHubComment => "c-",
+        },
+    );
+    let timestamp = er_core::clock::now_rfc3339();
+    let side = input.side.unwrap_or("RIGHT").to_string();
+    let author = input
+        .attribution
+        .author
+        .clone()
+        .unwrap_or_else(|| "You".to_string());
+    let is_reply = input.reply_to.is_some();
+
+    match input.kind {
+        CommentType::Question | CommentType::Note => {
+            if is_reply {
+                bail!("question and note replies go through er-service's thread writer");
+            }
+            let (hunk_index, anchor) = resolve_anchor(input);
+            let annotation = PrivateAnnotation {
+                id: id.clone(),
+                timestamp,
+                file: input.file.to_string(),
+                hunk_index,
+                line_start: anchor.line_start,
+                line_end: normalize_line_end(anchor.line_start, input.line_num_end),
+                line_content: anchor.line_content,
+                text: input.text.to_string(),
+                resolved: false,
+                stale: false,
+                context_before: anchor.context_before,
+                context_after: anchor.context_after,
+                old_line_start: anchor.old_line_start,
+                side,
+                hunk_header: anchor.hunk_header,
+                anchor_status: "original".to_string(),
+                relocated_at_hash: input.diff_hash.to_string(),
+                in_reply_to: None,
+                author,
+                promoted_to: None,
+                finding_ref: input.finding_ref.clone(),
+                ai_action: input.attribution.ai_action.clone(),
+            };
+            let scope = Scope::dir(input.er_dir)?;
+            match input.kind {
+                CommentType::Question => {
+                    let path = path_of::<ErQuestions>(store, &scope)?;
+                    let updated = update_questions(store, &scope, |current| {
+                        let mut questions = current.unwrap_or_else(|| ErQuestions {
+                            version: 1,
+                            diff_hash: input.branch_diff_hash.to_string(),
+                            questions: Vec::new(),
+                        });
+                        questions.diff_hash = input.branch_diff_hash.to_string();
+                        questions.questions.push(annotation);
+                        Ok::<_, std::convert::Infallible>(questions)
+                    })
+                    .map_err(|error| anyhow!("{error}"))?;
+                    Ok(WrittenAnnotation {
+                        id,
+                        path,
+                        was_unreadable: updated.was_unreadable,
+                        is_reply,
+                        payload: WrittenPayload::Questions(updated.value),
+                    })
+                }
+                _ => {
+                    let path = path_of::<ErNotes>(store, &scope)?;
+                    let updated = update_notes(store, &scope, |current| {
+                        let mut notes = current.unwrap_or_else(|| ErNotes {
+                            version: 1,
+                            diff_hash: input.branch_diff_hash.to_string(),
+                            notes: Vec::new(),
+                        });
+                        notes.diff_hash = input.branch_diff_hash.to_string();
+                        notes.notes.push(annotation);
+                        Ok::<_, std::convert::Infallible>(notes)
+                    })
+                    .map_err(|error| anyhow!("{error}"))?;
+                    Ok(WrittenAnnotation {
+                        id,
+                        path,
+                        was_unreadable: updated.was_unreadable,
+                        is_reply,
+                        payload: WrittenPayload::Notes(updated.value),
+                    })
+                }
+            }
+        }
+        CommentType::GitHubComment => {
+            let anchor =
+                line_anchor_at(input.file_data, input.hunk_idx, input.line_num, input.side);
+            let comment = GithubComment {
+                id: id.clone(),
+                timestamp,
+                file: input.file.to_string(),
+                hunk_index: Some(input.hunk_idx),
+                line_start: anchor.line_start,
+                line_end: normalize_line_end(anchor.line_start, input.line_num_end),
+                line_content: anchor.line_content,
+                comment: input.text.to_string(),
+                in_reply_to: input.reply_to.clone(),
+                resolved: false,
+                source: "local".to_string(),
+                github_id: None,
+                author,
+                outdated: false,
+                stale: false,
+                context_before: anchor.context_before,
+                context_after: anchor.context_after,
+                old_line_start: anchor.old_line_start,
+                hunk_header: anchor.hunk_header,
+                anchor_status: "original".to_string(),
+                relocated_at_hash: input.diff_hash.to_string(),
+                finding_ref: input.finding_ref.clone(),
+                side,
+            };
+            let scope = Scope::dir(input.comments_dir)?;
+            let path = path_of::<ErGithubComments>(store, &scope)?;
+            let updated = update_github_comments(store, &scope, |current| {
+                let mut gc = current.unwrap_or_else(|| ErGithubComments {
+                    version: 1,
+                    diff_hash: input.branch_diff_hash.to_string(),
+                    github: None,
+                    comments: Vec::new(),
+                });
+                gc.diff_hash = input.branch_diff_hash.to_string();
+                gc.comments.push(comment);
+                Ok::<_, std::convert::Infallible>(gc)
+            })
+            .map_err(|error| anyhow!("{error}"))?;
+            Ok(WrittenAnnotation {
+                id,
+                path,
+                was_unreadable: updated.was_unreadable,
+                is_reply,
+                payload: WrittenPayload::Comments(updated.value),
+            })
+        }
+    }
 }
 
 #[cfg(test)]
@@ -357,5 +513,123 @@ mod tests {
             load_questions(&store, &scope).unwrap(),
             Loaded::Absent
         ));
+    }
+
+    const RAW: &str = "\
+diff --git a/src/a.rs b/src/a.rs
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1,3 +1,3 @@
+ line one
+-old line
++new line
+ line three
+";
+
+    fn input<'a>(
+        dir: &'a str,
+        files: &'a [er_core::diff::DiffFile],
+        kind: CommentType,
+        client_id: Option<&str>,
+    ) -> AnnotationInput<'a> {
+        AnnotationInput {
+            kind,
+            file: "src/a.rs",
+            hunk_idx: 0,
+            line_num: Some(2),
+            line_num_end: None,
+            text: "a body",
+            side: Some("RIGHT"),
+            reply_to: None,
+            finding_ref: None,
+            client_id: client_id.map(str::to_string),
+            attribution: er_core::annotations::ReplyAttribution::default(),
+            branch_diff_hash: "branch-hash",
+            diff_hash: "diff-hash",
+            file_data: files.first(),
+            document_anchor: None,
+            parent_document_anchor: None,
+            er_dir: dir,
+            comments_dir: dir,
+        }
+    }
+
+    #[test]
+    fn a_question_or_note_reply_is_refused_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir_text = dir.path().to_string_lossy().into_owned();
+        let store = ArtifactStore::new(dir.path());
+        let files = er_core::diff::parse_diff(RAW);
+        for kind in [CommentType::Question, CommentType::Note] {
+            let mut reply = input(&dir_text, &files, kind, None);
+            reply.reply_to = Some("q-root".to_string());
+            let refused = write_annotation(&store, &reply).map(|written| written.id);
+            assert!(refused.is_err(), "a reply was written: {refused:?}");
+        }
+        let scope = Scope::dir(&dir_text).unwrap();
+        assert!(matches!(
+            load_questions(&store, &scope).unwrap(),
+            Loaded::Absent
+        ));
+        assert!(matches!(
+            load_notes(&store, &scope).unwrap(),
+            Loaded::Absent
+        ));
+    }
+
+    #[test]
+    fn a_client_id_survives_every_kind_of_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir_text = dir.path().to_string_lossy().into_owned();
+        let store = ArtifactStore::new(dir.path());
+        let files = er_core::diff::parse_diff(RAW);
+        let written = |kind, prefix| {
+            let id = format!("{prefix}opt-1");
+            let input = input(&dir_text, &files, kind, Some(id.as_str()));
+            write_annotation(&store, &input).unwrap()
+        };
+        assert_eq!(written(CommentType::Question, "q-").id, "q-opt-1");
+        assert_eq!(written(CommentType::Note, "n-").id, "n-opt-1");
+        assert_eq!(written(CommentType::GitHubComment, "c-").id, "c-opt-1");
+
+        let Loaded::Found(questions) =
+            load_questions(&store, &Scope::dir(&dir_text).unwrap()).unwrap()
+        else {
+            panic!("questions were not written");
+        };
+        assert_eq!(questions.value.questions[0].id, "q-opt-1");
+        assert_eq!(questions.value.questions[0].anchor_status, "original");
+        assert_eq!(questions.value.questions[0].line_start, Some(2));
+        assert_eq!(questions.value.questions[0].line_content, "new line");
+    }
+
+    #[test]
+    fn a_mismatched_prefix_gets_a_fresh_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir_text = dir.path().to_string_lossy().into_owned();
+        let store = ArtifactStore::new(dir.path());
+        let files = er_core::diff::parse_diff(RAW);
+        let input = input(&dir_text, &files, CommentType::Question, Some("n-opt-9"));
+        let written = write_annotation(&store, &input).unwrap();
+        assert!(written.id.starts_with("q-"), "got {}", written.id);
+        assert_ne!(written.id, "n-opt-9");
+    }
+
+    #[test]
+    fn the_target_names_the_file_not_the_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir_text = dir.path().to_string_lossy().into_owned();
+        let store = ArtifactStore::new(dir.path());
+        let files = er_core::diff::parse_diff(RAW);
+        let mut input = input(&dir_text, &files, CommentType::Note, None);
+        input.file = "src/a.rs";
+        let written = write_annotation(&store, &input).unwrap();
+        let Loaded::Found(notes) = load_notes(&store, &Scope::dir(&dir_text).unwrap()).unwrap()
+        else {
+            panic!("notes were not written");
+        };
+        assert_eq!(notes.value.notes[0].id, written.id);
+        assert_eq!(notes.value.notes[0].file, "src/a.rs");
+        assert_eq!(notes.value.notes[0].line_content, "new line");
     }
 }

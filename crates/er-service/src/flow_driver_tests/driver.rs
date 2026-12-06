@@ -1,16 +1,16 @@
 use std::path::Path;
 use std::time::Duration;
 
+use crate::review_flow::driver::ReviewFlowInputs;
 use er_core::arena::model::{ArenaScope, RunStatus};
+use er_core::config::{
+    AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
+};
 use er_engine::ai::review_flow::{FlowDepth, FlowState, FlowTaskStatus};
 use er_engine::ai::review_md::ReviewMdSource;
 use er_engine::ai::workflow_record::{self, WorkflowOutcome};
 use er_engine::ai::{StageKind, StageRecord, StageStatus, WorkflowKind, WorkflowRecord};
-use er_engine::config::{
-    AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
-};
 use er_engine::ports::Ports;
-use er_engine::review_flow_driver::ReviewFlowInputs;
 use er_engine::task_target::BackgroundTaskTarget;
 
 use super::Harness;
@@ -151,7 +151,7 @@ fn flow_in(dir: &Path, config: &ErConfig, f: impl FnOnce(&Harness, &Dirs)) {
 }
 
 fn admitted(bucket: &str) -> bool {
-    er_engine::arena::check_bucket_admission(bucket).is_ok()
+    crate::review_flow::arena::check_bucket_admission(bucket).is_ok()
 }
 
 fn task_status(flow: &er_engine::ai::review_flow::ReviewFlow, id: &str) -> FlowTaskStatus {
@@ -553,7 +553,8 @@ fn recovery_incomplete_historical_manifests_allow_public_review_start() {
             "$(sleep 1; echo \"$h\")",
         );
         flow_in(dir.path(), &config, |harness, dirs| {
-            let paths = er_engine::arena::ArenaPaths::for_run(Path::new(&dirs.bucket), "orphan");
+            let paths =
+                crate::review_flow::arena::ArenaPaths::for_run(Path::new(&dirs.bucket), "orphan");
             paths.ensure_dirs().unwrap();
             std::fs::write(paths.diff_patch(), "recoverable input").unwrap();
             if malformed {
@@ -584,7 +585,7 @@ fn provider_admission_fails_before_preparing_or_leasing_bucket() {
 }
 
 fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
-    let hash = er_engine::ai::prepared_diff::ensure_review_inputs_from_config(
+    let hash = crate::config::ensure_review_inputs_from_config(
         bucket,
         &er_core::diff::filter_raw_diff_exclude_globs(RAW, &[]),
         "repo",
@@ -653,10 +654,11 @@ fn a_rerun_skips_completed_triage_and_enqueues_only_the_unfinished_finder() {
 }
 
 /// Seeded verification answers from fixtures, so a run makes no real
-/// provider call. Holds the agent-slot serial lock, as every arena test here
-/// does, so no other arena run reads the variable meanwhile.
+/// provider call. Holds the agent-slot serial lock, then the arena env lock,
+/// as every arena test does, so no other arena run reads the variable meanwhile.
 struct FakeArena {
     _serial: er_agent::agent_slots::TestSerialGuard,
+    _lock: std::sync::MutexGuard<'static, ()>,
     previous: Option<std::ffi::OsString>,
     _fixture: tempfile::TempDir,
 }
@@ -664,6 +666,9 @@ struct FakeArena {
 impl FakeArena {
     fn install(reply: &serde_json::Value) -> Self {
         let serial = er_agent::agent_slots::test_serial();
+        let lock = crate::review_flow::arena::ARENA_TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         for round in 1..=3 {
             std::fs::write(
@@ -676,6 +681,7 @@ impl FakeArena {
         std::env::set_var("ER_FAKE_ARENA_DIR", dir.path());
         Self {
             _serial: serial,
+            _lock: lock,
             previous,
             _fixture: dir,
         }
@@ -804,7 +810,7 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
     let config = with_script(script);
     flow_in(dir.path(), &config, |harness, dirs| {
         let hash = er_core::hash::compute_diff_hash(RAW);
-        let before_calls = er_engine::arena::fake_arena_call_count();
+        let before_calls = crate::review_flow::arena::fake_arena_call_count();
 
         harness.start("branch").unwrap();
         harness.run_until_terminal(&dirs.bucket);
@@ -827,9 +833,10 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
             flow.state
         );
         let run_id = flow.arena_run_id.as_deref().unwrap();
-        let run =
-            er_engine::arena::load_run(&er_engine::arena::ArenaPaths::for_run(bucket, run_id))
-                .unwrap();
+        let run = crate::review_flow::arena::load_run(
+            &crate::review_flow::arena::ArenaPaths::for_run(bucket, run_id),
+        )
+        .unwrap();
         assert_eq!(
             run.diff_hash, hash,
             "seeded run uses the pinned filtered hash"
@@ -855,7 +862,7 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
             "arbiter sidecar is pinned to the same diff"
         );
         assert_eq!(
-            er_engine::arena::fake_arena_call_count() - before_calls,
+            crate::review_flow::arena::fake_arena_call_count() - before_calls,
             1,
             "the seeded flow makes one arbiter call"
         );

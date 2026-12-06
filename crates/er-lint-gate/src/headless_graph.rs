@@ -4,7 +4,7 @@ pub const CODE: &str = "er::headless_graph";
 
 pub const MANIFEST: &str = "crates/er-service/Cargo.toml";
 
-pub const LEAKS: &[(&str, &str)] = &[("notify", "er-engine/watch")];
+pub const LEAKS: &[(&str, &str)] = &[("notify", "er-service/watch")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn a_printed_tree_is_present() {
-        let found = classify("notify", true, "notify v8\n└── er-engine\n", "");
+        let found = classify("notify", true, "notify v8\n└── er-service\n", "");
         assert!(matches!(found, Outcome::Present(ref t) if t.starts_with("notify")));
     }
 
@@ -88,7 +88,7 @@ mod tests {
         let diags = evaluate(&[
             (
                 "notify",
-                "er-engine/watch",
+                "er-service/watch",
                 Outcome::Present("notify v8".into()),
             ),
             (
@@ -100,6 +100,6 @@ mod tests {
         ]);
         assert_eq!(diags.len(), 2);
         assert!(diags.iter().all(|d| d.level == "error"));
-        assert!(diags[0].rendered.contains("er-engine/watch"));
+        assert!(diags[0].rendered.contains("er-service/watch"));
     }
 }
