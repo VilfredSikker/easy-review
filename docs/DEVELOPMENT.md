@@ -452,7 +452,9 @@ curl -fsSL .../install.sh | bash -s -- --version v0.3.0
 - Reclaim disk → `./scripts/cargo-gc.sh` (prunes when `target/debug` exceeds ~8 GB or 80k files)
 - Iterate with `cargo check -p <crate>`: it type-checks without generating or linking binaries, so it is faster and writes far less. Run the tests once the change compiles.
 - Dev builds keep line tables only, and dependencies carry no debug info (`[profile.dev]` in [`Cargo.toml`](../Cargo.toml)). Backtraces still name file and line. To step through a dependency in a debugger, raise `debug` locally for that build.
-- Several agents on one machine share one `CARGO_TARGET_DIR`. Heavy checks already run one at a time through the machine-wide lock, so separate build folders only multiply the compiled dependencies.
+- Several agents on one machine share one `CARGO_TARGET_DIR`. Heavy checks run one at a time through a machine-wide lock (wrap each in `flock /tmp/er-heavy.lock …`), so separate build folders only multiply the compiled dependencies and sharing one costs no parallelism. Each worktree's own crates still build separately, since cargo keys path crates by their location; the third-party dependencies, most of the build, compile and sit on disk once.
+- Agents build with `CARGO_INCREMENTAL=0`. In a multi-agent cloud session the incremental caches were 60–70% of each target dir, and an agent runs its checks a few times rather than rebuilding after every keystroke, so the slower rebuild costs little. A target dir that already has `debug/incremental` can drop it when no build is running.
+- A compiler cache that restores outputs into each target dir (sccache, kache) saves compile time but not disk on a filesystem without copy-on-write cloning, such as ext4 in cloud containers: every worktree gets a full copy, and the cache is one more. Where disk is the limit there, the shared target dir is the fix.
 
 ## Repo utility scripts
 

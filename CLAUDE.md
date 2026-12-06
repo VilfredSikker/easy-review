@@ -56,6 +56,12 @@ While editing, check with `cargo check -p <crate>` and run tests once it
 compiles: a full test build per edit costs minutes and gigabytes. The disk
 rules are under "`target/` hygiene" in `docs/DEVELOPMENT.md`.
 
+When one session runs several agents in parallel worktrees, they all build into
+one shared `CARGO_TARGET_DIR` with `CARGO_INCREMENTAL=0`, and heavy checks
+(clippy, test builds) take one machine-wide lock. Per-agent target dirs with
+incremental caches filled a cloud session's disk allowance; the reasons are in
+"`target/` hygiene".
+
 `cargo install --path .` does **not** work: the root `Cargo.toml` is a virtual
 manifest with no package, so cargo refuses before building anything.
 
