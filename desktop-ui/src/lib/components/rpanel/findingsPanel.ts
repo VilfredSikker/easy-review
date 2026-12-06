@@ -142,8 +142,6 @@ export function showEscalationDetails(finding: FlatFinding, expandedId: string |
   return finding.arbiter_verdict === "escalated" && finding.id === expandedId;
 }
 
-export const FIX_FINDINGS_COMMAND = "fix-findings";
-
 export function openFindingsTone(open: OpenFindingCounts): string {
   if (open.all_answered) return "text-add-fg";
   if (open.must_fix > 0) return "text-risk-med";

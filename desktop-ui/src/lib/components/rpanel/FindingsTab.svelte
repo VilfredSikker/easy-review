@@ -13,7 +13,7 @@
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { baseName } from "$lib/shortFileName";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
-  import { SEND_TO_AGENT_COMMAND } from "$lib/annotationActions";
+  import { FIX_FINDINGS_COMMAND, SEND_TO_AGENT_COMMAND } from "$lib/annotationActions";
   import {
     ALL_REVIEWERS,
     EMPTY_FINDINGS_STATUS,
@@ -28,7 +28,6 @@
     findingLens,
     findingLocation,
     findingsPanelView,
-    FIX_FINDINGS_COMMAND,
     openFindingsLabel,
     openFindingsTone,
     scopeToReviewer,

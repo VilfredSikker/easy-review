@@ -297,16 +297,16 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, screen: &Screen) {
         right.push(Span::raw("  "));
     }
     if let Some((open, all_answered)) = tab.open_findings {
-        let color = if all_answered {
-            styles::GREEN()
+        let style = if all_answered {
+            ratatui::style::Style::default().fg(styles::GREEN())
         } else if open.must_fix > 0 {
-            styles::ORANGE()
+            styles::risk_medium()
         } else {
-            styles::DIM()
+            ratatui::style::Style::default().fg(styles::DIM())
         };
         right.push(Span::styled(
             open_findings_label(&open, all_answered),
-            ratatui::style::Style::default().fg(color),
+            style,
         ));
         right.push(Span::raw("  "));
     }

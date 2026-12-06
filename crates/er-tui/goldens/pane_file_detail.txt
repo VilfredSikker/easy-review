@@ -22,4 +22,4 @@
                                │                                                                    │   Why compare to er?
                                │                                                                    │
  j/k nav n/N hunks Tab focus panel p close panel r reply x dismiss g git a ai o open v verify ? help ^q quit
-styles f6c7188dbc28217c
+styles 4b920b90c237125c

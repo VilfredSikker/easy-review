@@ -29,4 +29,4 @@
 | ~ src/f024.rs          +2 -2  │  36   36 │ let line_35 = 35;
 | ~ src/f025.rs          +2 -2  │  37   37 │ let line_36 = 36;
 | j/k nav n/N hunks +/- context ␣ review / search r reply x delete g git a ai o open v verify ? help ^q quit
-|styles 87a7f97d16b6221c
+|styles 3b62892ce45ce2e0

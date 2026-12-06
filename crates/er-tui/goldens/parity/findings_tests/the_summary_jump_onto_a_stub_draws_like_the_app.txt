@@ -29,7 +29,7 @@
 | ~ src/f024.rs          +2 -2  │  24   24 │ let line_23 = 23;                   │
 | ~ src/f025.rs          +2 -2  │  25   25 │ let line_24 = 24;                   │
 | j/k nav n/N hunks Tab focus panel p close panel g git a ai o open v verify ? help ^q quit
-|styles d8194aee2f8a2df2
+|styles 402fd0895fdb0012
 @@@ 02 frame p < 01
 01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY   AI ON   3 open   Claude / Sonnet 5.5    AI Summary   0/520 reviewed
 04| ~ src/f001.rs     ●    +2 -2  │                                                │ AI Review Summary
@@ -42,14 +42,14 @@
 15| ~ src/f012.rs          +2 -2  │   8    8 │ let line_7 = 7;                     │ ─── Review Checklist ───
 16| ~ src/f013.rs          +2 -2  │   9    9 │ let line_8 = 8;                     │
 17| ~ src/f014.rs          +2 -2  │  10   10 │ let line_9 = 9;                     │ No .er/checklist.json found
-30|styles 8a8bc6563e34e416
+30|styles e2d0956796eda436
 @@@ 03 frame Tab < 02
 29| j/k navigate Tab focus ␣ toggle Enter jump  [Files]
-30|styles 3a8a0726cd79d3f1
+30|styles 74f28a8c9ca1e411
 @@@ 04 frame k < 03
 10| ~ src/f007.rs          +2 -2  │        4 │+let changed_3 = 3; // edited        │  HIGH src/f000.rs
 11| ~ src/f008.rs          +2 -2  │  ● [Important] Finding f1                      │▸ MED src/f001.rs
-30|styles 5c93b16f0335339e
+30|styles cbf1c48efd08733e
 @@@ 05 frame Enter < 03
 02| FILES (520) · 3 findings      │  ~ src/f001.rs  +2 -2              Hunk 1/2    │ [File] [AI ● Jumped to: src/f001.rs
 03| ~ src/f000.rs    ●●    +2 -2  │                                                │──────────────────────────────────────
@@ -78,5 +78,5 @@
 26| ~ src/f023.rs          +2 -2  │  24   24 │ let line_23 = 23;                   │
 27| ~ src/f024.rs          +2 -2  │  25   25 │ let line_24 = 24;                   │
 28| ~ src/f025.rs          +2 -2  │  26   26 │ let line_25 = 25;                   │
-30|styles 5e96eec96d18f890
+30|styles 4f50986fef8e7130
 @@@ 06 frame summary enter onto stub < 05

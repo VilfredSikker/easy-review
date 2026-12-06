@@ -29,7 +29,7 @@
 |                               │  25   25 │ let line_24 = 24;                   │
 |                               │  26   26 │ let line_25 = 25;                   │
 | j/k nav n/N hunks Tab focus panel p close panel g git a ai o open v verify ? help ^q quit
-|styles ac3e2d4c5a0644da
+|styles 70b9e5b8d8c53c9a
 @@@ 02 frame p < 01
 01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY    AI ON   2 open   Claude / Sonnet 5.5    AI Summary   0/3 reviewed
 04| ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │ AI Review Summary
@@ -47,18 +47,18 @@
 22|                               │   @@ -21,20 +21,20 @@ let line_19 = 19;        │   f002.rs
 24|                               │  22   22 │ let line_21 = 21;                   │ ✓ Check c3
 25|                               │  23   23 │ let line_22 = 22;                   │   f001.rs
-30|styles adccb8fd4bf14a61
+30|styles fb2d189b2ea51f1d
 @@@ 03 frame Tab < 02
 29| j/k navigate Tab focus ␣ toggle Enter jump  [Files]
-30|styles 6f38fae5774d7c90
+30|styles c9e930171f4a229c
 @@@ 04 frame k < 03
 10|                               │  ● [Important] Finding f1                      │  HIGH src/f000.rs
 11|                               │   5    5 │ let line_4 = 4;                     │▸ MED src/f001.rs
-30|styles 7c9303aa8f36dd8b
+30|styles 99833b7a64263667
 @@@ 05 frame k < 03
 10|                               │  ● [Important] Finding f1                      │  HIGH src/f000.rs
 12|                               │   6    6 │ let line_5 = 5;                     │▸ LOW src/f002.rs
-30|styles 11684c9afa23351d
+30|styles 7511cfb9c3102809
 @@@ 06 frame j < 04
 @@@ 07 frame Space < 04
 @@@ 08 frame Tab < 01
@@ -74,15 +74,15 @@
 11|                               │   5    5 │ let line_4 = 4;                     │   f001.rs
 13|                               │   7    7 │ let line_6 = 6;                     │
 29| j/k navigate Tab focus ␣ toggle Enter jump  [Checklist]
-30|styles 885e5435371ba9cf
+30|styles 2a8e7a246e938163
 @@@ 09 frame k < 08
 04| ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │ ○ Check c1
 07|                               │   3    3 │ let line_2 = 2;                     │▸○ Check c2
-30|styles 1e4f4d211a70784f
+30|styles 3777ecc314667ac3
 @@@ 10 frame Space < 09
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ ─── Review Checkli ● ✓ Item checked
 07|                               │   3    3 │ let line_2 = 2;                     │▸✓ Check c2
-30|styles f1a296fdc03c5054
+30|styles 8fdee19b2099a498
 @@@ 11 frame d < 08
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │
 04| ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │
@@ -91,10 +91,10 @@
 08|                               │   4      │-let line_3 = 3;                     │
 10|                               │  ● [Important] Finding f1                      │
 11|                               │   5    5 │ let line_4 = 4;                     │
-30|styles d1ea7a96f82b2efe
+30|styles ae5200ee36264d62
 @@@ 12 frame u < 09
 07|                               │   3    3 │ let line_2 = 2;                     │▸✓ Check c2
-30|styles 8176100ab473376e
+30|styles 4309027887248f9a
 @@@ 13 frame Enter < 08
 02| FILES (3) · 2 findings        │  ~ src/f002.rs  +2 -2              Hunk 2/2    │ ─── Review ● Jumped to: src/f002.rs
 03| ~ src/f000.rs     ●    +2 -2  │  ··· 6 lines hidden (+/- to expand) ···        │
@@ -123,11 +123,11 @@
 26|                               │  40   40 │ let line_39 = 39;                   │
 27|                               │                                                │
 28|                               │                                                │
-30|styles 19cb0464f6093392
+30|styles 06c4451fb788a4fe
 @@@ 14 frame Esc < 13
 02| FILES (3) · 2 findings        │  ~ src/f002.rs  +2 -2              Hunk 2/2    │ ─── Review Checklist ───
 29| j/k nav n/N hunks Tab focus panel p close panel r reply x dismiss g git a ai o open v verify ? help ^q quit
-30|styles 2c9c4c414ff9d3bb
+30|styles 28d82c6b568f3f5f
 @@@ 15 json checked
 |[
 |  false,

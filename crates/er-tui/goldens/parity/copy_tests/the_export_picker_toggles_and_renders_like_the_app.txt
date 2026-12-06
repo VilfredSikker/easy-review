@@ -29,11 +29,11 @@
 |                               │  26   26 │ let line_25 = 25;
 |                               │  27   27 │ let line_26 = 26;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 80d5fbf0823183a4
+|styles 08861b0166704ef8
 @@@ 02 frame j < 01
 11|                               │  │  [x] GitHub comments                             │
 12|                               │  │▶ [x] AI findings                                 │
-30|styles 204f966eb0e9a894
+30|styles 6286d26a25cd99f8
 @@@ 03 frame Space < 02
 12|                               │  │▶ [ ] AI findings                                 │
 @@@ 04 json export
@@ -48,15 +48,15 @@
 @@@ 09 frame j < 07
 12|                               │  │  [ ] AI findings                                 │
 13|                               │  │▶ [x] Questions                                   │
-30|styles af581a4769503a52
+30|styles d267ff3c16fab7c6
 @@@ 10 frame Space < 09
 13|                               │  │▶ [ ] Questions                                   │
 @@@ 11 frame j < 09
 13|                               │  │  [ ] Questions                                   │
 14|                               │  │▶ [x] Notes                                       │
-30|styles ae2da7f66c731f76
+30|styles 05d3f46da0da49aa
 @@@ 12 frame Space < 11
 14|                               │  │▶ [ ] Notes                                       │
 @@@ 13 frame Enter < 01
 02| FILES (2) · 1 findings        │  ~ src/f000.rs  +2 -2                        ● Select at least one section to export
-30|styles 2c0fae949bead02b
+30|styles 90254b4c7bd46ca7

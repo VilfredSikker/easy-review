@@ -65,18 +65,32 @@ pub(super) fn checked_out(content: &crate::content::TabContent) -> Option<&str> 
     }
 }
 
-pub(super) fn tree_busy(rows: &[er_protocol::TaskJob], er_dir: &str) -> Option<String> {
-    let running = |kind: &str| {
-        rows.iter()
-            .any(|row| row.kind == kind && row.er_dir == er_dir && row.status == "running")
-    };
-    if running(SEND_NOTE_COMMAND) {
-        Some("An agent is already working on a note in this tab. Wait for it to finish.".into())
-    } else if running(super::fix::FIX_FINDINGS_COMMAND) {
-        Some("An agent is already fixing findings in this tab. Wait for it to finish.".into())
+pub(crate) const TREE_EDITORS: [&str; 2] = [SEND_NOTE_COMMAND, super::fix::FIX_FINDINGS_COMMAND];
+
+pub(crate) fn tree_conflicts(name: &str) -> &'static [&'static str] {
+    if TREE_EDITORS.contains(&name) {
+        &TREE_EDITORS
     } else {
-        None
+        &[]
     }
+}
+
+pub(crate) fn tree_busy_message(kind: &str) -> String {
+    if kind == SEND_NOTE_COMMAND {
+        "An agent is already working on a note in this tab. Wait for it to finish.".into()
+    } else {
+        "An agent is already fixing findings in this tab. Wait for it to finish.".into()
+    }
+}
+
+pub(super) fn tree_busy(rows: &[er_protocol::TaskJob], er_dir: &str) -> Option<String> {
+    TREE_EDITORS
+        .into_iter()
+        .find(|kind| {
+            rows.iter()
+                .any(|row| row.kind == *kind && row.er_dir == er_dir && row.status == "running")
+        })
+        .map(tree_busy_message)
 }
 
 /// Tracked agent-command name for Send to agent. Single-flight per tab: two

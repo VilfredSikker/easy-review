@@ -29,4 +29,4 @@
 |                               │  25   25 │ let line_24 = 24;
 |                               │  26   26 │ let line_25 = 25;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 9705a1d6a5b3d3b8
+|styles b3c0f1352bba12ac

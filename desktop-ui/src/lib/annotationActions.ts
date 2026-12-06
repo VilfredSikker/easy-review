@@ -83,6 +83,8 @@ function overflowActions(t: ThreadActionInput): OverflowAction[] {
 /** Tracked agent-command name the backend runs Send to agent under. */
 export const SEND_TO_AGENT_COMMAND = "send-to-agent";
 
+export const FIX_FINDINGS_COMMAND = "fix-findings";
+
 export interface AgentButton {
   label: string;
   title: string;
@@ -104,7 +106,7 @@ export function sendToAgentButton(o: { remotePr: boolean; running: boolean }): A
     };
   }
   if (o.running) {
-    return { label: "Agent working…", title: "An agent is already carrying out a note in this tab", disabled: true };
+    return { label: "Agent working…", title: "An agent is already editing this tab's working tree", disabled: true };
   }
   return {
     label: "Send to agent",
