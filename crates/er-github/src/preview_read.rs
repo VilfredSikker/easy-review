@@ -477,4 +477,10 @@ mod tests {
         assert!(verify_blob(b"", "").is_err());
         assert!(verify_blob(b"", "zz").is_err());
     }
+
+    #[test]
+    fn a_raw_index_id_is_abbreviated_even_in_sha256_repos_so_both_algorithms_are_checked() {
+        assert!(verify_blob(b"", "473a0f4").is_ok());
+        assert!(verify_blob(b"x", "473a0f4").is_err());
+    }
 }
