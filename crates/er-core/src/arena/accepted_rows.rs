@@ -31,7 +31,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         providers,
         title: f.title.clone(),
         description: f.body.clone(),
-        hunk_index: None,
+        hunk_index: f.hunk_index,
         line_start: f.line,
         line_end: f.line,
         line_content: String::new(),
@@ -157,6 +157,38 @@ mod tests {
             GENERAL_LENS,
             "an unset kind is the general pass"
         );
+    }
+
+    #[test]
+    fn accepted_row_carries_hunk_index() {
+        let run: ArenaRun = serde_json::from_value(serde_json::json!({
+            "id": "arena-1",
+            "branch_ref": "feature",
+            "base_branch": "main",
+            "scope": "branch",
+            "diff_hash": "abc",
+            "created_at": "now",
+            "status": "complete",
+            "reviewers": [],
+            "findings": [{
+                "id": "deleted", "file": "src/a.rs", "hunk_index": 1, "title": "claim",
+                "body": "body", "severity_by_round": { "1": "high" }, "raised_by": [],
+                "verdict": "kept", "confidence": 0.9, "rationale": "supported", "rounds": []
+            }],
+            "cost_estimate": { "tokens_in": 0, "tokens_out": 0, "usd": 0.0 },
+            "config": {
+                "reviewers": [], "rounds": 3,
+                "arbiter": { "provider_id": "arbiter", "model_id": "model" },
+                "auto_accept_threshold": 0.75, "scope": "branch"
+            }
+        }))
+        .unwrap();
+
+        let rows = accepted_finding_rows(&run, &["deleted".to_string()], "now");
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].finding.line_start, None);
+        assert_eq!(rows[0].finding.hunk_index, Some(1));
     }
 
     #[test]

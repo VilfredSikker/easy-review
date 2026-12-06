@@ -31,19 +31,31 @@ pub fn annotate_diff_raw(raw: &str) -> String {
     out
 }
 
-pub fn hunks_for_findings(raw_diff: &str, targets: &[(String, Option<usize>)]) -> String {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HunkTarget {
+    pub path: String,
+    pub line: Option<usize>,
+    pub hunk: Option<usize>,
+}
+
+pub fn hunks_for_findings(raw_diff: &str, targets: &[HunkTarget]) -> String {
     let files = crate::diff::parse_diff(raw_diff);
     let mut out = String::new();
     let mut seen: Vec<(String, usize)> = Vec::new();
 
-    for (path, line) in targets {
+    for HunkTarget { path, line, hunk } in targets {
         let Some(file) = files.iter().find(|f| &f.path == path) else {
             continue;
         };
-        let found = file.hunks.iter().enumerate().find(|(_, hunk)| match line {
-            Some(target) => hunk.lines.iter().any(|dl| dl.new_num == Some(*target)),
-            None => true,
-        });
+        let found = match (line, hunk) {
+            (Some(target), _) => file
+                .hunks
+                .iter()
+                .enumerate()
+                .find(|(_, h)| h.lines.iter().any(|dl| dl.new_num == Some(*target))),
+            (None, Some(index)) => file.hunks.get(*index).map(|h| (*index, h)),
+            (None, None) => file.hunks.first().map(|h| (0, h)),
+        };
         let Some((index, hunk)) = found else {
             continue;
         };
@@ -101,6 +113,28 @@ fn parse_hunk_old_start(rest: &str) -> Option<i64> {
 mod tests {
     use super::*;
 
+    fn target(path: &str, line: Option<usize>, hunk: Option<usize>) -> HunkTarget {
+        HunkTarget {
+            path: path.to_string(),
+            line,
+            hunk,
+        }
+    }
+
+    const TWO_HUNK_DIFF: &str = concat!(
+        "diff --git a/src/a.rs b/src/a.rs\n",
+        "--- a/src/a.rs\n",
+        "+++ b/src/a.rs\n",
+        "@@ -1,3 +1,4 @@\n",
+        " fn first() {}\n",
+        "+    let key = input;\n",
+        " }\n",
+        "@@ -40,3 +41,2 @@\n",
+        " fn far_away() {}\n",
+        "-    old();\n",
+        " }\n",
+    );
+
     const FIXTURE_DIFF: &str = "diff --git a/src/foo.rs b/src/foo.rs\nindex 0000000..1111111 100644\n--- a/src/foo.rs\n+++ b/src/foo.rs\n@@ -1,2 +1,3 @@\n fn foo() {}\n+fn bar() {}\n-fn baz() {}\n fn qux() {}\n";
 
     #[test]
@@ -120,7 +154,7 @@ mod tests {
             " }\n",
         );
 
-        let out = hunks_for_findings(diff, &[("src/a.rs".to_string(), Some(2))]);
+        let out = hunks_for_findings(diff, &[target("src/a.rs", Some(2), None)]);
 
         assert!(
             out.contains("let key = input"),
@@ -148,10 +182,10 @@ mod tests {
         let out = hunks_for_findings(
             diff,
             &[
-                ("src/a.rs".to_string(), Some(2)),
-                ("src/a.rs".to_string(), None),
-                ("src/gone.rs".to_string(), Some(1)),
-                ("src/a.rs".to_string(), Some(900)),
+                target("src/a.rs", Some(2), None),
+                target("src/a.rs", None, None),
+                target("src/gone.rs", Some(1), None),
+                target("src/a.rs", Some(900), None),
             ],
         );
 
@@ -161,6 +195,34 @@ mod tests {
             "one hunk is sent once, however many findings anchor to it"
         );
         assert!(!out.contains("gone.rs"));
+    }
+
+    #[test]
+    fn hunks_for_findings_takes_the_named_hunk_when_the_line_is_missing() {
+        let out = hunks_for_findings(TWO_HUNK_DIFF, &[target("src/a.rs", None, Some(1))]);
+
+        assert!(out.contains("old();"), "the deleted line's own hunk: {out}");
+        assert!(
+            !out.contains("let key = input"),
+            "not the first hunk: {out}"
+        );
+    }
+
+    #[test]
+    fn hunks_for_findings_ignores_the_hunk_when_the_line_is_given_but_gone() {
+        let out = hunks_for_findings(TWO_HUNK_DIFF, &[target("src/a.rs", Some(900), Some(1))]);
+
+        assert!(out.is_empty(), "a stale line sends nothing: {out}");
+    }
+
+    #[test]
+    fn hunks_for_findings_sends_nothing_for_an_out_of_range_hunk() {
+        let out = hunks_for_findings(TWO_HUNK_DIFF, &[target("src/a.rs", None, Some(7))]);
+
+        assert!(
+            out.is_empty(),
+            "an index the file lacks sends nothing: {out}"
+        );
     }
 
     #[test]

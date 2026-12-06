@@ -12,6 +12,7 @@ use er_core::arena::voting::{
 use er_core::config::ErConfig;
 use er_core::flow_providers::FlowProvider;
 use er_core::hash::compute_diff_hash;
+use er_core::prepared_diff::{hunks_for_findings, HunkTarget};
 use er_store::arena_runs::{
     load_run, save_arbiter_output, save_diff_patch, save_round_output, save_run, ArenaPaths,
 };
@@ -1536,12 +1537,16 @@ fn run_arbiter(
     let summary = json!({ "findings": run.findings });
     let anchored = std::fs::read_to_string(paths.diff_patch())
         .map(|raw| {
-            let targets: Vec<(String, Option<usize>)> = run
+            let targets: Vec<HunkTarget> = run
                 .findings
                 .iter()
-                .map(|f| (f.file.clone(), f.line))
+                .map(|f| HunkTarget {
+                    path: f.file.clone(),
+                    line: f.line,
+                    hunk: f.hunk_index,
+                })
                 .collect();
-            er_core::prepared_diff::hunks_for_findings(&raw, &targets)
+            hunks_for_findings(&raw, &targets)
         })
         .unwrap_or_default();
     let review_md = std::fs::read_to_string(paths.review_md()).ok();

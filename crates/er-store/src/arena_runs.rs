@@ -246,6 +246,7 @@ mod tests {
                 id: "deadbeef".into(),
                 file: "src/a.rs".into(),
                 line: Some(1),
+                hunk_index: None,
                 title: "t".into(),
                 body: "b".into(),
                 severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),

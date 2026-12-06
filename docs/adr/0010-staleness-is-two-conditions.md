@@ -2,6 +2,8 @@
 
 _Area: storage._
 
+_Amended by ADR 0114: findings will be re-anchored at runtime; Detached will replace stale for an anchor that cannot be found._
+
 A finding is stale when the diff it was generated against no longer hashes to the same value — the sidecar carries the SHA-256 of that diff, so a mismatch means the finding may describe code that has since changed. A comment is stale when its anchor line can no longer be found in the current diff. A line that moved is *not* stale: the anchor is relocated to its new position and marked `relocated`, while an anchor whose line is gone is marked `lost` and flagged stale. `er` tracks and reports the two independently, because they answer different questions and have different remedies — a stale finding is regenerated, whereas a comment whose line disappeared needs a decision from the reviewer, since there is nothing left to re-anchor to. Collapsing them into one flag left the UI unable to say which had happened.
 
 ## Consequences

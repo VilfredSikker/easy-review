@@ -90,6 +90,7 @@ mod tests {
             id: "finding".into(),
             file: "src/a.rs".into(),
             line: Some(3),
+            hunk_index: None,
             title: "claim".into(),
             body: "body".into(),
             severity_by_round: BTreeMap::from([(1, RiskLevel::Medium)]),
