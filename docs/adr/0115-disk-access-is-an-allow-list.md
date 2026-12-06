@@ -1,4 +1,4 @@
-# Direct disk access is allowed file by file, and the list only shrinks
+# Direct disk access is allowed file by file, from a list meant to shrink
 
 _Area: tooling._
 
@@ -14,6 +14,6 @@ ADR 0098 sends disk access behind er-store. While er-engine held most of the rea
 ## Consequences
 
 - **The list was seeded from the finder's own output**, not from a judgement of which files ought to reach the disk. An entry records that a file does, not that it should. The front ends' entries are the ones to shrink first.
-- **The list only shrinks.** An entry whose file has no finding, including a file that no longer exists, fails as stale, so a file that stops reaching the disk leaves the list in the same change. Adding an entry is a reviewed decision, as with `comment-boundary` (ADR 0007): the change that adds one says why the call cannot go through er-store or a module already listed.
-- **Test code is exempt, by the rule the deny list already used, extended to whole files.** An item under `#[cfg(test)]` or a test attribute does not count, and neither does a file reached only through a `#[cfg(test)] mod` declaration, which the gate resolves by following `mod` items (and `#[path]`) from file to file. A test may stage a broken file on disk. `tests/` directories are outside `src/` and are not scanned. A module behind `cfg(any(test, feature = "test-support"))` is production code, because a feature can turn it on outside tests.
+- **The list is meant to shrink, and only review keeps it from growing.** Nothing in CI stops an entry being added, the same as for `comment-boundary` (ADR 0007): the change that adds one says why the call cannot go through er-store or a module already listed. What the gate does enforce is the other direction: an entry whose file has no finding, including a file that no longer exists, fails as stale, so a file that stops reaching the disk leaves the list in the same change.
+- **Test code is exempt, by the rule the deny list already used, extended to whole files.** An item under `#[cfg(test)]` or a test attribute does not count, and neither does a file reached only through a `#[cfg(test)] mod` declaration. The gate follows `mod` items (and `#[path]`) from file to file, and a file that a crate root also reaches through plain `mod` items is production code, so a test-only twin declaration cannot hide it. A test may stage a broken file on disk. The gate walks only `crates/*/src`: `tests/` directories, `build.rs`, and a file that a `#[path]` pulls in from outside `src/` are not scanned. A module behind `cfg(any(test, feature = "test-support"))` is production code, because a feature can turn it on outside tests.
 - **A file off the list that needs one disk call takes it from the crate that owns it** rather than joining the list: the TUI's start resolves a command-line path through `er_git::canonical_dir` for that reason.

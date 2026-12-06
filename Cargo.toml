@@ -116,8 +116,8 @@ impl-cohesion = { max-groups = 1, min-group-lines = 40 }
 
 # A direct `std::fs`, `File::` or `OpenOptions::` call is an error outside these
 # files (ADR 0115). Test code is exempt: a `#[cfg(test)]` item, and every file
-# reached only through a `#[cfg(test)] mod`. The list is shrink-only: an entry
-# with no findings fails as stale.
+# reached only through a `#[cfg(test)] mod`. Review keeps the list from growing;
+# an entry with no findings fails as stale.
 disk-access = { allow = [
   "crates/er-agent/src/agent_runtime.rs",
   "crates/er-agent/src/job_staging.rs",
