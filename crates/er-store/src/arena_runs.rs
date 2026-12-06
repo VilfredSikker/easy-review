@@ -57,7 +57,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     crate::atomic::write_atomic(path, bytes).with_context(|| format!("write {}", path.display()))
 }
 
-pub fn legacy_tmp_path(path: &Path) -> std::path::PathBuf {
+fn legacy_tmp_path(path: &Path) -> std::path::PathBuf {
     let mut name = path
         .file_stem()
         .map(std::ffi::OsStr::to_os_string)
@@ -286,5 +286,61 @@ mod tests {
             list_run_ids(&er).unwrap(),
             vec!["run-fixture-001".to_string()]
         );
+    }
+
+    #[test]
+    fn the_legacy_tmp_path_is_the_fixed_run_tmp_older_builds_wrote() {
+        let paths = ArenaPaths::for_run(Path::new("/bucket"), "run-1");
+        assert_eq!(
+            legacy_tmp_path(&paths.run_json()),
+            paths.run_json().with_extension("tmp")
+        );
+        assert_eq!(
+            legacy_tmp_path(&paths.run_json()),
+            Path::new("/bucket/arena/run-1/run.tmp")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn historical_recovery_refuses_a_symlink_at_the_legacy_tmp_path() {
+        let dir = tempdir().unwrap();
+        let paths = ArenaPaths::for_run(dir.path(), "run-1");
+        paths.ensure_dirs().unwrap();
+        let outside = dir.path().join("outside.json");
+        std::fs::write(&outside, b"{}").unwrap();
+        std::os::unix::fs::symlink(&outside, paths.root.join("run.tmp")).unwrap();
+        let error = load_historical_run(&paths).unwrap_err();
+        assert!(error.to_string().contains("symlink"), "{error:#}");
+        assert_eq!(std::fs::read(&outside).unwrap(), b"{}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn historical_recovery_refuses_a_symlinked_run_json_or_run_dir() {
+        let dir = tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("run.json"), b"{}").unwrap();
+
+        let paths = ArenaPaths::for_run(dir.path(), "linked-file");
+        std::fs::create_dir_all(&paths.root).unwrap();
+        std::os::unix::fs::symlink(outside.join("run.json"), paths.run_json()).unwrap();
+        assert!(load_historical_run(&paths).is_err());
+
+        let paths = ArenaPaths::for_run(dir.path(), "linked-dir");
+        std::fs::create_dir_all(paths.root.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&outside, &paths.root).unwrap();
+        assert!(load_historical_run(&paths).is_err());
+    }
+
+    #[test]
+    fn historical_recovery_treats_absent_or_malformed_metadata_as_no_run() {
+        let dir = tempdir().unwrap();
+        let paths = ArenaPaths::for_run(dir.path(), "run-1");
+        assert!(load_historical_run(&paths).unwrap().is_none());
+        paths.ensure_dirs().unwrap();
+        std::fs::write(paths.run_json(), b"not json").unwrap();
+        assert!(load_historical_run(&paths).unwrap().is_none());
     }
 }
