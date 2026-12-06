@@ -5,11 +5,14 @@ pub fn annotate_diff_raw(raw: &str) -> String {
     let mut h: i64 = -1;
     let mut n: i64 = 0;
     let mut o: i64 = 0;
+    let mut in_header = false;
     for line in raw.lines() {
         if line.starts_with("diff --git") {
             h = -1;
-        } else if line.starts_with("+++") || line.starts_with("---") {
+            in_header = true;
+        } else if in_header && (line.starts_with("+++") || line.starts_with("---")) {
         } else if let Some(rest) = line.strip_prefix("@@ ") {
+            in_header = false;
             h += 1;
             n = parse_hunk_new_start(rest).map(|v| v - 1).unwrap_or(0);
             o = parse_hunk_old_start(rest).map(|v| v - 1).unwrap_or(0);
@@ -228,6 +231,30 @@ mod tests {
     #[test]
     fn hunks_for_findings_without_targets_is_empty() {
         assert!(hunks_for_findings(FIXTURE_DIFF, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_deleted_dash_dash_line_inside_a_hunk_keeps_the_numbering() {
+        let raw = concat!(
+            "diff --git a/q.sql b/q.sql\n",
+            "--- a/q.sql\n",
+            "+++ b/q.sql\n",
+            "@@ -1,4 +1,4 @@\n",
+            " select 1;\n",
+            "--- x\n",
+            "+++ y\n",
+            " select 2;\n",
+            "-select 3;\n",
+        );
+        let annotated = annotate_diff_raw(raw);
+        assert!(
+            annotated.contains("--- a/q.sql\n+++ b/q.sql\n"),
+            "{annotated}"
+        );
+        assert!(annotated.contains("[h0 L-2] --- x\n"), "{annotated}");
+        assert!(annotated.contains("[h0 L2] +++ y\n"), "{annotated}");
+        assert!(annotated.contains("[h0 L3]  select 2;\n"), "{annotated}");
+        assert!(annotated.contains("[h0 L-4] -select 3;\n"), "{annotated}");
     }
 
     #[test]
