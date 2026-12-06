@@ -2,6 +2,7 @@
 //! second, the session it saves and restores, and that no key waits while an
 //! actor's effect is held.
 
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};

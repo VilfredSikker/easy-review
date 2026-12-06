@@ -204,6 +204,7 @@ impl ReviewFlowRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::er_core;
 
     #[test]
     fn review_flow_snapshot_keeps_captured_task_identity_and_wire_status() {

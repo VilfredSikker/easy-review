@@ -2,6 +2,7 @@
 //! finding focus, and the finding reply draw and act from the published AI
 //! state. The finding steps skip what the Gate hides.
 
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
 

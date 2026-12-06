@@ -1,3 +1,4 @@
+use er_service::test_support::er_github;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 

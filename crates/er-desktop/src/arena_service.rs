@@ -347,6 +347,7 @@ pub fn override_finding(
 /// reaches the front end through the desktop revision.
 #[cfg(test)]
 mod tests {
+    use er_service::test_support::{er_agent, er_git, er_github, er_store};
     use std::path::Path;
     use std::sync::atomic::AtomicU64;
     use std::sync::mpsc::{self, Sender};

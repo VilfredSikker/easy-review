@@ -2,6 +2,7 @@
 //! AI selection label follow the settings actor's view, a settings write
 //! goes through that actor alone, and a failure shows once.
 
+use er_service::test_support::er_store;
 use std::path::Path;
 use std::time::{Duration, Instant};
 

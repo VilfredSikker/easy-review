@@ -4,6 +4,7 @@
 //! status bar draw the host's bucket log and running rows. Every agent is the
 //! gated `/bin/sh` fake, which ends on its own.
 
+use er_service::test_support::{er_agent, er_core, er_store};
 use std::path::Path;
 use std::time::Duration;
 

@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 pub use crate::run_worker::{on_planning_worker, while_planning};
+pub use {er_agent, er_core, er_git, er_github, er_store};
 
 pub struct Agent {
     pub pid: PathBuf,

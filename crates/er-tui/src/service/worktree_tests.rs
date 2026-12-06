@@ -1,6 +1,7 @@
 //! The working-tree keys (P69.1): a refusal shows the port's message, and
 //! stage, commit and the Git hub draw and write as their parity goldens hold.
 
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::process::Command as Git;
 use std::time::{Duration, Instant};

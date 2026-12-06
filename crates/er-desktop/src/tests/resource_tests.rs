@@ -1,3 +1,4 @@
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;

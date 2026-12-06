@@ -2,6 +2,7 @@
 //! reader thread and draw as their parity goldens hold; a snapshot
 //! update and a delete go through the service.
 
+use er_service::test_support::{er_core, er_git, er_store};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};

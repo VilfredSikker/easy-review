@@ -4,6 +4,7 @@
 //! the panels draw from the published AI state, as their parity goldens
 //! hold.
 
+use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

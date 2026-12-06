@@ -6,6 +6,7 @@
 #[path = "contract/harness.rs"]
 mod harness;
 
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 
 use er_core::annotations::{ErNotes, ErQuestions};

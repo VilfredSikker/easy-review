@@ -3047,6 +3047,7 @@ fn format_size(size: u64) -> String {
 mod finding_dispatch_tests {
     use super::*;
     use er_core::ai_state::AiState;
+    use er_service::test_support::er_core;
 
     /// The open gate: these tests are about mode dispatch, not grading.
     fn layers() -> er_core::review::InlineLayers {
@@ -3163,6 +3164,7 @@ mod github_comment_fold_tests {
     use er_core::annotations::{ErGithubComments, GithubComment};
     use er_core::diff::{DiffFile, DiffHunk, DiffLine};
     use er_core::status::FileStatus;
+    use er_service::test_support::er_core;
 
     fn line(lt: LineType, content: &str, old: Option<usize>, new: Option<usize>) -> DiffLine {
         DiffLine {
@@ -3273,6 +3275,7 @@ mod github_comment_fold_tests {
 mod build_split_rows_tests {
     use super::*;
     use er_core::diff::{DiffHunk, DiffLine};
+    use er_service::test_support::er_core;
 
     fn make_line(lt: LineType, content: &str, old: Option<usize>, new: Option<usize>) -> DiffLine {
         DiffLine {
@@ -3467,6 +3470,7 @@ mod tests {
 #[cfg(test)]
 mod snapshot_diff_tests {
     use super::*;
+    use er_service::test_support::er_core;
 
     #[test]
     fn push_snapshot_diff_renders_each_hunk_with_gutter_and_expanded_tabs() {

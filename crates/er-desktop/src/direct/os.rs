@@ -274,6 +274,7 @@ pub fn reveal_path(path: String) -> Result<(), ErError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::{er_core, er_github};
 
     fn tab(local_root: Option<&str>) -> SourceTab {
         SourceTab {

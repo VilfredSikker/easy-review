@@ -92,6 +92,7 @@ pub fn resolve_repo(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::{er_github, er_store};
 
     #[test]
     fn parse_slug_forms() {

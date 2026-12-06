@@ -3,6 +3,7 @@
 //! and refresh through `RefreshStack`, and a PR opens as a listed tab that
 //! loads.
 
+use er_service::test_support::{er_github, er_store};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

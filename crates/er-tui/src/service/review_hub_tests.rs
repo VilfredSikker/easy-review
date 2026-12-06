@@ -2,6 +2,7 @@
 //! composer's review kind, the review hub's read, remove, refresh and
 //! submit, and the review draft in the session file.
 
+use er_service::test_support::{er_github, er_store};
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

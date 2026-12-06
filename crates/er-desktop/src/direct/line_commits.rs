@@ -277,6 +277,7 @@ pub async fn line_commits(
 mod tests {
     use super::*;
     use er_core::diff::DiffFile;
+    use er_service::test_support::{er_core, er_git, er_github};
     use std::path::Path;
     use std::process::Command;
 

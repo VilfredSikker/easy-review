@@ -299,6 +299,7 @@ fn new_tab_root(
 
 #[cfg(test)]
 mod tests {
+    use er_service::test_support::{er_core, er_git, er_github, er_store};
     use std::sync::Arc;
 
     use super::*;

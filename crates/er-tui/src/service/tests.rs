@@ -1,6 +1,7 @@
 //! The TUI's tests: what the start opens, that each frame draws its golden,
 //! and that no key waits on an actor.
 
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::path::{Path, PathBuf};
 use std::process::Command as Git;
 use std::sync::{mpsc, Arc};

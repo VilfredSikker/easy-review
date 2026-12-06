@@ -364,8 +364,8 @@ code. `er::sidecar_fs` fails a direct filesystem call in a file that must use
 the store, `er::store_bytes` fails an `er-store` function that takes written
 bytes, `er::clock_copy` fails a second `now_epoch_ms` or `now_epoch_secs` (or the
 names they had) outside `er_core::clock`, `er::front_end_deps` fails er-tui, er-desktop or er-mcp when a
-normal or build dependency (any target table, renames resolved) names a workspace crate
-other than er-service and er-protocol (dev-dependencies are exempt), `er::headless_graph`
+normal, build or dev dependency (any target table, renames resolved) names a workspace crate
+other than er-service and er-protocol (a test takes the adapters' fixtures from `er_service::test_support`), `er::headless_graph`
 fails when `notify` is reachable from er-service's normal dependencies, and the spawn rules fail a process spawn
 outside its home.
 `er::registry` fails a stored kind used but never registered, a registered kind

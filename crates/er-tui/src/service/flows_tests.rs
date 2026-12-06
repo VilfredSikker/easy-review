@@ -4,6 +4,7 @@
 //! list. Every agent is the gated `/bin/sh` fake, which answers a
 //! Deep flow by its prompt and ends on its own.
 
+use er_service::test_support::{er_agent, er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
