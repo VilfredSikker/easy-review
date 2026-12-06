@@ -26,6 +26,20 @@ fn module_dir(file: &str) -> String {
     }
 }
 
+fn normalize(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
 fn path_attr(item: &ItemMod) -> Option<String> {
     item.attrs.iter().find_map(|attr| {
         if !attr.path().is_ident("path") {
@@ -77,7 +91,11 @@ fn collect(
             Some(path) => vec![format!("{}/{path}", parent_dir(file))],
             None => vec![format!("{dir}/{name}.rs"), format!("{dir}/{name}/mod.rs")],
         };
-        if let Some(child) = candidates.into_iter().find(|c| sources.contains_key(c)) {
+        if let Some(child) = candidates
+            .into_iter()
+            .map(|c| normalize(&c))
+            .find(|c| sources.contains_key(c))
+        {
             out.push(Child { file: child, test });
         }
     }
@@ -100,26 +118,47 @@ fn children(file: &str, source: &str, sources: &BTreeMap<String, String>) -> Vec
     out
 }
 
-pub fn test_files(sources: &BTreeMap<String, String>) -> BTreeSet<String> {
-    let edges: BTreeMap<&str, Vec<Child>> = sources
-        .iter()
-        .map(|(file, source)| (file.as_str(), children(file, source, sources)))
-        .collect();
-    let mut found: BTreeSet<String> = edges
-        .values()
-        .flatten()
-        .filter(|child| child.test)
-        .map(|child| child.file.clone())
-        .collect();
+fn is_crate_root(file: &str) -> bool {
+    let dir = parent_dir(file);
+    let name = file.rsplit('/').next().unwrap_or(file);
+    (dir.ends_with("/src") && matches!(name, "lib.rs" | "main.rs"))
+        || dir.ends_with("/src/bin")
+        || (parent_dir(dir).ends_with("/src/bin") && name == "main.rs")
+}
+
+fn reach(
+    start: impl IntoIterator<Item = String>,
+    edges: &BTreeMap<&str, Vec<Child>>,
+    follow: impl Fn(&Child) -> bool,
+) -> BTreeSet<String> {
+    let mut found: BTreeSet<String> = start.into_iter().collect();
     let mut queue: Vec<String> = found.iter().cloned().collect();
     while let Some(file) = queue.pop() {
         for child in edges.get(file.as_str()).into_iter().flatten() {
-            if found.insert(child.file.clone()) {
+            if follow(child) && found.insert(child.file.clone()) {
                 queue.push(child.file.clone());
             }
         }
     }
     found
+}
+
+pub fn test_files(sources: &BTreeMap<String, String>) -> BTreeSet<String> {
+    let edges: BTreeMap<&str, Vec<Child>> = sources
+        .iter()
+        .map(|(file, source)| (file.as_str(), children(file, source, sources)))
+        .collect();
+    let roots = sources.keys().filter(|file| is_crate_root(file)).cloned();
+    let production = reach(roots, &edges, |child| !child.test);
+    let declared_for_tests = edges
+        .values()
+        .flatten()
+        .filter(|child| child.test)
+        .map(|child| child.file.clone());
+    reach(declared_for_tests, &edges, |_| true)
+        .into_iter()
+        .filter(|file| !production.contains(file))
+        .collect()
 }
 
 #[cfg(test)]
@@ -225,5 +264,62 @@ mod tests {
             ("crates/a/src/test_support.rs", ""),
         ]);
         assert!(test_files(&sources).is_empty());
+    }
+
+    #[test]
+    fn a_file_declared_by_a_plain_and_a_test_mod_is_production_code() {
+        let sources = tree(&[
+            (
+                "crates/a/src/lib.rs",
+                "mod runs;\n#[cfg(test)]\n#[path = \"runs.rs\"]\nmod runs_test_twin;",
+            ),
+            ("crates/a/src/runs.rs", "mod diagram;"),
+            ("crates/a/src/runs/diagram.rs", ""),
+        ]);
+        assert!(
+            test_files(&sources).is_empty(),
+            "{:?}",
+            test_files(&sources)
+        );
+    }
+
+    #[test]
+    fn a_child_reached_by_both_kinds_of_edge_is_production_code() {
+        let sources = tree(&[
+            ("crates/a/src/lib.rs", "mod live;\n#[cfg(test)]\nmod tests;"),
+            ("crates/a/src/live.rs", "mod shared;"),
+            ("crates/a/src/live/shared.rs", ""),
+            (
+                "crates/a/src/tests/mod.rs",
+                "#[path = \"../live/shared.rs\"]\nmod shared;",
+            ),
+        ]);
+        assert_eq!(
+            test_files(&sources),
+            BTreeSet::from(["crates/a/src/tests/mod.rs".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_test_twin_does_not_hide_a_production_disk_call() {
+        let sources = tree(&[
+            (
+                "crates/a/src/lib.rs",
+                "mod runs;\n#[cfg(test)]\n#[path = \"runs.rs\"]\nmod runs_test_twin;",
+            ),
+            (
+                "crates/a/src/runs.rs",
+                "pub fn f() { let _ = std::fs::write(\"x\", \"y\"); }",
+            ),
+        ]);
+        let tests = test_files(&sources);
+        let flagged: Vec<&String> = sources
+            .iter()
+            .filter(|(file, source)| {
+                !tests.contains(*file) && !crate::disk_access::findings(source).is_empty()
+            })
+            .map(|(file, _)| file)
+            .collect();
+        assert_eq!(flagged, ["crates/a/src/runs.rs"]);
     }
 }
