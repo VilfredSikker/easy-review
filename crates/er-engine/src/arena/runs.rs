@@ -2,13 +2,13 @@
 //! the live controls it needs as arguments, so no host's state leaks in.
 
 use super::control::ArenaRunControls;
-use super::storage::{list_run_ids, load_run, save_run, ArenaPaths};
 use super::{
     accepted_finding_rows, mark_accepted, ArenaFinding, ArenaRun, ArenaRunKind, ArenaRunSnapshot,
     ArenaRunSummary, HumanOverride, PanelSummary, RunStatus, Verdict,
 };
 use crate::config::ErConfig;
 use anyhow::{bail, Context, Result};
+use er_store::arena_runs::{list_run_ids, load_run, save_run, ArenaPaths};
 use er_store::StoreError;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
