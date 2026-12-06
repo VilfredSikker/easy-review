@@ -168,6 +168,7 @@ sidecar-fs-deny = [
   "crates/er-engine/src/ai/review_md.rs",
   "crates/er-engine/src/config/agents.rs",
   "crates/er-engine/src/config/mod.rs",
+  "crates/er-github/src/review_md.rs",
 ]
 
 # A hand-built GitHub comment intent is an error outside these files; every
