@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn a_diagram_delete_removes_only_its_file() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let bucket = dir.path().join("bucket");
             std::fs::create_dir_all(bucket.join("diagrams")).unwrap();
             for file in ["diagrams/flows.json", "diagrams/kept.json"] {

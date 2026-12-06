@@ -19,10 +19,8 @@ fn project(id: &str, root: &str, remote: Option<&str>) -> ProjectRecord {
 }
 
 fn save(file: &ProjectsFile) {
-    let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-    er_engine::store_registry::store()
-        .write_durable(&key, file)
-        .unwrap();
+    let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+    er_store::layout::store().write_durable(&key, file).unwrap();
     projects::invalidate_load_cache();
 }
 
@@ -69,7 +67,7 @@ fn version(owner: &AppOwner, key: &ResourceKey) -> u64 {
 
 fn in_storage(test: impl FnOnce()) {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), test);
+    er_store::root::with_test_storage_root(tmp.path(), test);
 }
 
 /// A refresh that gives one project's branch a worktree moves that

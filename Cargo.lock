@@ -1488,7 +1488,6 @@ dependencies = [
  "dirs 6.0.0",
  "er-agent",
  "er-core",
- "er-engine",
  "er-git",
  "er-github",
  "er-protocol",

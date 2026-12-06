@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn summarize_reads_triage_review_and_tour() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let bucket = dir.path();
 
             let triage = TriageReview {
@@ -341,7 +341,7 @@ mod tests {
                 reach: Default::default(),
                 sensitive: Default::default(),
             };
-            er_engine::test_support::write_sidecar(bucket, &triage);
+            er_store::sidecar_fixtures::write_sidecar(bucket, &triage);
 
             let mut files = HashMap::new();
             files.insert(
@@ -362,7 +362,7 @@ mod tests {
                 files,
                 file_hashes: HashMap::new(),
             };
-            er_engine::test_support::write_sidecar(bucket, &review);
+            er_store::sidecar_fixtures::write_sidecar(bucket, &review);
 
             let tour = ErTour {
                 version: 1,
@@ -386,7 +386,7 @@ mod tests {
                     }],
                 }],
             };
-            er_engine::test_support::write_sidecar(bucket, &tour);
+            er_store::sidecar_fixtures::write_sidecar(bucket, &tour);
 
             let summary = summarize_pr_bucket("acme", "widgets", 3, bucket);
             assert_eq!(
@@ -410,7 +410,7 @@ mod tests {
     #[test]
     fn list_repo_pr_artifacts_finds_triage_and_tour_only() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let prs = dir.path();
 
             let empty = prs.join("pr-1");
@@ -439,7 +439,7 @@ mod tests {
                 reach: Default::default(),
                 sensitive: Default::default(),
             };
-            er_engine::test_support::write_sidecar(&with_triage, &triage);
+            er_store::sidecar_fixtures::write_sidecar(&with_triage, &triage);
 
             let with_tour = prs.join("pr-20");
             std::fs::create_dir_all(&with_tour).unwrap();
@@ -451,7 +451,7 @@ mod tests {
                 overview: "o".into(),
                 pillars: vec![],
             };
-            er_engine::test_support::write_sidecar(&with_tour, &tour);
+            er_store::sidecar_fixtures::write_sidecar(&with_tour, &tour);
 
             // Questions-only bucket should not appear.
             let questions_only = prs.join("pr-30");

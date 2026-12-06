@@ -20,7 +20,7 @@ fn owner(login: Option<&str>) -> AppOwner {
 
 fn in_storage(test: impl FnOnce()) {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), test);
+    er_store::root::with_test_storage_root(tmp.path(), test);
 }
 
 fn task(id: &str, status: &str) -> TaskJob {
@@ -153,7 +153,7 @@ fn ai_review_done_inbox_notify_does_not_deadlock() {
     let filer = Arc::clone(&owner);
     std::thread::spawn(move || {
         let file = || filer.file_tasks(&InboxConfig::default(), &[task("t1", "done")]);
-        let _ = tx.send(er_engine::storage::with_test_storage_root(storage, file));
+        let _ = tx.send(er_store::root::with_test_storage_root(storage, file));
     });
     let filed = rx.recv_timeout(Duration::from_millis(500));
     assert_eq!(

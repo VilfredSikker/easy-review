@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use er_core::config::{ConfigFieldValue, ConfigHubFieldDto, RISK_RULE_PATCH_KEY};
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 
 use crate::actor::WorkspaceDeps;
 use crate::settings::{spawn_settings, SaveSlot, SettingsCommand, SettingsHandle, SettingsReply};
@@ -18,7 +18,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 fn in_temp_storage(test: impl FnOnce(&Path) -> anyhow::Result<()>) -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let config = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(root.path(), || test(config.path()))
+    er_store::root::with_process_test_storage_root(root.path(), || test(config.path()))
 }
 
 fn actor(dir: &Path) -> SettingsHandle {

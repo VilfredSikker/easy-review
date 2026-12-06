@@ -3,9 +3,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ports::Ports;
-use er_engine::pr_open_entry::{PrOpenCacheKey, PrOpenFreshness};
+use er_core::pr_open_entry::{PrOpenCacheKey, PrOpenFreshness};
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 use er_store::kinds::pr_open_cache::load_persisted_pr_open_cache;
 use er_store::kinds::tabs_record::{load_tabs, save_tabs, TabDescriptor, TabKind};
@@ -54,7 +54,7 @@ fn wait_for(mut ready: impl FnMut() -> bool) -> bool {
 #[test]
 fn tab_commands_edit_the_list_by_key_and_save_it() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let mut browsed = working("/b");
         browsed
             .extra
@@ -123,7 +123,7 @@ fn tab_commands_edit_the_list_by_key_and_save_it() -> anyhow::Result<()> {
 #[test]
 fn a_tab_command_with_no_such_key_or_the_last_tab_is_refused() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         save_tabs(&[working("/a")], 0)?;
         let (registry, _) = registry(FakeGitHub::default());
         let only = registry
@@ -145,7 +145,7 @@ fn a_tab_command_with_no_such_key_or_the_last_tab_is_refused() -> anyhow::Result
 #[test]
 fn a_replace_takes_the_old_tabs_place_under_a_new_key() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         save_tabs(&[working("/a"), working("/b"), working("/c")], 0)?;
         let (registry, _) = registry(FakeGitHub::default());
         let before = registry.tabs_view();
@@ -198,13 +198,13 @@ fn a_tab_command_whose_save_fails_takes_effect_and_reports_it() -> anyhow::Resul
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         save_tabs(&[working("/a"), working("/b")], 0)?;
         let (registry, _) = registry(FakeGitHub::default());
         let keys: Vec<_> = registry.tabs_view().tabs.iter().map(|t| t.key).collect();
         let events = registry.subscribe();
 
-        let record = er_engine::store_registry::app_path::<er_core::tabs_record::TabsFile>()
+        let record = er_store::layout::app_path::<er_core::tabs_record::TabsFile>()
             .ok_or_else(|| anyhow::anyhow!("no tabs path"))?;
         let app_dir = record
             .parent()
@@ -385,7 +385,7 @@ fn the_remote_cache_warms_through_the_github_port() -> anyhow::Result<()> {
 #[test]
 fn the_remote_cache_stays_in_memory() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let (registry, _) = registry(remote_github());
         let warm = AppCommand::PrefetchRemoteOpenTarget {
             owner: "acme".to_string(),
@@ -424,7 +424,7 @@ fn collect_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> anyhow::Resul
 #[test]
 fn the_local_cache_warms_through_the_ports_and_prunes() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let (registry, github) = registry(
             FakeGitHub::default()
                 .with_pr_diff(Ok("diff --git a/y b/y\n".to_string()))
@@ -479,7 +479,7 @@ fn a_wire_key_the_registry_does_not_list_is_not_found() -> anyhow::Result<()> {
     use er_protocol::ErErrorKind;
 
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let (registry, _) = registry(FakeGitHub::default());
         registry.send(AppCommand::NewTab { tab: working("/a") })?;
         registry.send(AppCommand::NewTab { tab: working("/b") })?;
@@ -512,7 +512,7 @@ fn the_tabs_resource_carries_labels_kinds_and_descriptor_fields() -> anyhow::Res
     use er_protocol::{TabKind as Wire, TabRow};
 
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let (registry, _) = registry(FakeGitHub::default());
         let branch = TabDescriptor {
             kind: TabKind::LocalBranch,
