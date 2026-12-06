@@ -360,8 +360,10 @@ cd desktop-ui && bun run lint:raw                    # every violation, baseline
 warnings by design; use `just clippy`.
 
 The gate also runs static rules over every crate source, each under its own
-code. `er::sidecar_fs` fails a direct filesystem call in a file that must use
-the store, `er::store_bytes` fails an `er-store` function that takes written
+code. `er::disk_access` fails a direct `std::fs`, `File::` or `OpenOptions::`
+call in any file off `disk-access.allow` in the root `Cargo.toml`; the list only
+shrinks, an entry with no call fails as stale, and test-only code is exempt
+(ADR 0115). `er::store_bytes` fails an `er-store` function that takes written
 bytes, `er::clock_copy` fails a second `now_epoch_ms` or `now_epoch_secs` (or the
 names they had) outside `er_core::clock`, `er::front_end_deps` fails er-tui, er-desktop or er-mcp when a
 normal, build or dev dependency (any target table, renames resolved) names a workspace crate
