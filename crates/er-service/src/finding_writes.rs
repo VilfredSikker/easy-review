@@ -128,9 +128,11 @@ fn resolve(
     }
     let resolved_at = er_core::clock::now_rfc3339();
     found |= edit_accepted(ctx, |accepted| {
-        group.iter().fold(false, |any, id| {
-            accepted.set_resolved(id, resolved, &resolved_at) || any
-        })
+        let mut held = false;
+        for id in &group {
+            held |= accepted.set_resolved(id, resolved, &resolved_at);
+        }
+        held
     })
     .map_err(|error| failed("Failed to update the accepted finding", error))?;
     if !found {
