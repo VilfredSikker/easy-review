@@ -47,8 +47,8 @@ acquirer on Windows may not be able to read the holder JSON from the locked
 file; the error still names the bucket.
 
 `ARTIFACT_LOCK` in `crates/er-store/src/kinds/prepared_inputs.rs` is separate: it
-serialises `diff-tmp` and `diff-annotated` inside one process. They are agent
-inputs, not store artifacts.
+serialises `diff-tmp`, `diff-annotated`, their markers, `change-facts.md` and
+`review-md.md` inside one process. They are agent inputs, not store artifacts.
 
 The lock binds er store writers. Agents that rewrite artifacts in place and the
 er-import skill do not take it. The guard orders writers, not readers: a reader
