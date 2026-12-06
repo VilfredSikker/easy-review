@@ -15,13 +15,14 @@ importance
 1. Run: `(sha256sum '/tmp/out'/diff-tmp 2>/dev/null || shasum -a 256 '/tmp/out'/diff-tmp)`
    - Save the SHA-256 hash as `diff_hash` (do **not** run `git diff` — the diff is already prepared)
 2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
 - Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -48,7 +49,7 @@ importance
 - Where they conflict with the output format, the anchor rules or the finding caps in these instructions, these instructions win.
 
 ### Finding caps
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Categories: `security`, `logic`, `performance`, `correctness`, `error-handling`, `testing`, `api` — **no `style`**.
 
 ### Speed
@@ -63,13 +64,14 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
 2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 3 lines of context around each change).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
 - Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -96,7 +98,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 - Where they conflict with the output format, the anchor rules or the finding caps in these instructions, these instructions win.
 
 ### Finding caps
-- Max 2 findings per file, max 10 total
+- Max 2 findings per file, max 10 total, at most 1 of them pre-existing
 - Only report issues in your lens. `category` is the **kind of defect** the finding describes, not your lens name — the lens is recorded separately.
 
 ### Speed
@@ -109,7 +111,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 1. Run: `(sha256sum '/tmp/out'/diff-tmp 2>/dev/null || shasum -a 256 '/tmp/out'/diff-tmp)`
    - Save the SHA-256 hash as `diff_hash` (do **not** run `git diff` — the diff is already prepared)
 2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
@@ -159,13 +161,14 @@ You are a code reviewer. Perform a thorough review of the current git diff and w
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
 2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 20 lines of context around each change).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
 - Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -192,7 +195,7 @@ You are a code reviewer. Perform a thorough review of the current git diff and w
 - Where they conflict with the output format, the anchor rules or the finding caps in these instructions, these instructions win.
 
 ### Finding caps
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Categories: `security`, `logic`, `performance`, `correctness`, `error-handling`, `testing`, `api` — **no `style`**.
 
 ### Speed
@@ -237,6 +240,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "suggestion": "What to do about it",
           "related_files": [],
           "outside_diff": false,
+          "pre_existing": false,
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
@@ -314,13 +318,14 @@ You are a code reviewer. Perform a thorough review of the prepared diff and writ
 ### Diff and hash
 1. The diff hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1` — SHA-256 of `'/tmp/out'/diff-tmp`, computed by the harness. Save it as `diff_hash` (do **not** run `sha256sum` or `git diff` — the diff is already prepared)
 2. The annotated diff is already at `'/tmp/out'/diff-annotated` (pre-annotated by the harness — read it; each line has `[h<hunk> L<file_line>]` tags)
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
 - Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -347,7 +352,7 @@ You are a code reviewer. Perform a thorough review of the prepared diff and writ
 - Where they conflict with the output format, the anchor rules or the finding caps in these instructions, these instructions win.
 
 ### Finding caps
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Categories: `security`, `logic`, `performance`, `correctness`, `error-handling`, `testing`, `api` — **no `style`**.
 
 ### Speed
@@ -392,6 +397,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "suggestion": "What to do about it",
           "related_files": [],
           "outside_diff": false,
+          "pre_existing": false,
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
@@ -469,13 +475,14 @@ You are a code reviewer. Perform a thorough review of the prepared diff and writ
 ### Diff and hash
 1. The diff hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1` — SHA-256 of `'/tmp/out'/diff-tmp`, computed by the harness. Save it as `diff_hash` (do **not** run `sha256sum` or `git diff` — the diff is already prepared)
 2. The annotated diff is already at `'/tmp/out'/diff-annotated` (pre-annotated by the harness — read it; each line has `[h<hunk> L<file_line>]` tags)
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
 - Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -502,7 +509,7 @@ You are a code reviewer. Perform a thorough review of the prepared diff and writ
 - Where they conflict with the output format, the anchor rules or the finding caps in these instructions, these instructions win.
 
 ### Finding caps
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Categories: `security`, `logic`, `performance`, `correctness`, `error-handling`, `testing`, `api` — **no `style`**.
 
 ### Speed
@@ -545,13 +552,14 @@ You are a specialized code reviewer. Write expert findings to `'/tmp/out'/expert
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
 2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 20 lines of context around each change).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
 - Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -578,7 +586,7 @@ You are a specialized code reviewer. Write expert findings to `'/tmp/out'/expert
 - Where they conflict with the output format, the anchor rules or the finding caps in these instructions, these instructions win.
 
 ### Finding caps
-- Max 2 findings per file, max 10 total
+- Max 2 findings per file, max 10 total, at most 1 of them pre-existing
 - Only report issues in your lens. `category` is the **kind of defect** the finding describes, not your lens name — the lens is recorded separately.
 
 ### Speed
@@ -628,6 +636,7 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
           "suggestion": "What to do about it",
           "related_files": [],
           "outside_diff": false,
+          "pre_existing": false,
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
@@ -661,13 +670,14 @@ You are a specialized code reviewer for scope `branch`. The output section below
 ### Diff and hash
 1. The diff hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1` — SHA-256 of `'/tmp/out'/diff-tmp`, computed by the harness. Save it as `diff_hash` (do **not** run `sha256sum` or `git diff` — the diff is already prepared)
 2. The annotated diff is already at `'/tmp/out'/diff-annotated` (pre-annotated by the harness — read it; each line has `[h<hunk> L<file_line>]` tags)
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
 - Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -694,7 +704,7 @@ You are a specialized code reviewer for scope `branch`. The output section below
 - Where they conflict with the output format, the anchor rules or the finding caps in these instructions, these instructions win.
 
 ### Finding caps
-- Max 2 findings per file, max 10 total
+- Max 2 findings per file, max 10 total, at most 1 of them pre-existing
 - Only report issues in your lens. `category` is the **kind of defect** the finding describes, not your lens name — the lens is recorded separately.
 
 ### Speed
@@ -744,6 +754,7 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
           "suggestion": "What to do about it",
           "related_files": [],
           "outside_diff": false,
+          "pre_existing": false,
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
@@ -777,7 +788,7 @@ You are a specialized code reviewer for scope `branch`. The output section below
 ### Diff and hash
 1. The diff hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1` — SHA-256 of `'/tmp/out'/diff-tmp`, computed by the harness. Save it as `diff_hash` (do **not** run `sha256sum` or `git diff` — the diff is already prepared)
 2. The annotated diff is already at `'/tmp/out'/diff-annotated` (pre-annotated by the harness — read it; each line has `[h<hunk> L<file_line>]` tags)
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
@@ -1198,7 +1209,7 @@ You are a code professor. Teach what this diff implements; write insights to `'/
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
 2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 20 lines of context around each change).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
@@ -1319,7 +1330,7 @@ You are a code professor for scope `branch`. Teach what this diff implements; th
 ### Diff and hash
 1. The diff hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1` — SHA-256 of `'/tmp/out'/diff-tmp`, computed by the harness. Save it as `diff_hash` (do **not** run `sha256sum` or `git diff` — the diff is already prepared)
 2. The annotated diff is already at `'/tmp/out'/diff-annotated` (pre-annotated by the harness — read it; each line has `[h<hunk> L<file_line>]` tags)
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
@@ -1435,7 +1446,7 @@ You are a code professor for scope `branch`. Teach what this diff implements; th
 ### Diff and hash
 1. The diff hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1` — SHA-256 of `'/tmp/out'/diff-tmp`, computed by the harness. Save it as `diff_hash` (do **not** run `sha256sum` or `git diff` — the diff is already prepared)
 2. The annotated diff is already at `'/tmp/out'/diff-annotated` (pre-annotated by the harness — read it; each line has `[h<hunk> L<file_line>]` tags)
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
@@ -1531,7 +1542,7 @@ You are a code review triage agent. Scan the branch diff broadly and write routi
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
 2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 20 lines of context around each change).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
@@ -1660,7 +1671,7 @@ You are a code review triage agent for scope `branch`. Scan broadly and write ro
 ### Diff and hash
 1. The diff hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1` — SHA-256 of `'/tmp/out'/diff-tmp`, computed by the harness. Save it as `diff_hash` (do **not** run `sha256sum` or `git diff` — the diff is already prepared)
 2. The annotated diff is already at `'/tmp/out'/diff-annotated` (pre-annotated by the harness — read it; each line has `[h<hunk> L<file_line>]` tags)
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 10 lines of context around each change when er read the diff from git, 3 when it came from GitHub).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
@@ -1844,6 +1855,7 @@ Do not create unrelated new findings in this action.
    - `resolved`: the concern no longer applies.
    - `persists`: it still applies; patch `title`, `description`, `suggestion`, `confidence` or `evidence` only when they changed.
    - `shifted`: it still applies but moved; patch `hunk_index`, `line_start`, `line_end` to the new anchor.
+   - A finding with `pre_existing: true` anchors on a context line inside a hunk by design: a context-line anchor alone is no reason to resolve or shift it.
 6. Write `'<ER_DIR>'/validation.json` — do **not** write `review.json`. Shape:
    {"version":1,"diff_hash":"abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1","review_created_at":"t0","created_at":"<ISO 8601 UTC>","outcomes":[{"key":"<from the table>","file":"<from the table>","result":"resolved|persists|shifted","patch":{}}]}
    `review_created_at` is the review's `created_at` shown above; copy it. `created_at` is the current UTC time. `key` and `file` are copied from the table. `patch` is omitted or empty for `resolved`; it carries only changed fields: `title`, `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence`, `hunk_index`, `line_start`, `line_end`.
@@ -1874,6 +1886,7 @@ Do not create unrelated new findings in this action.
    - `resolved`: the concern no longer applies.
    - `persists`: it still applies; patch `title`, `description`, `suggestion`, `confidence` or `evidence` only when they changed.
    - `shifted`: it still applies but moved; patch `hunk_index`, `line_start`, `line_end` to the new anchor.
+   - A finding with `pre_existing: true` anchors on a context line inside a hunk by design: a context-line anchor alone is no reason to resolve or shift it.
 6. Write `'<ER_DIR>'/validation.json` — do **not** write `review.json`. Shape:
    {"version":1,"diff_hash":"abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1","review_created_at":"","created_at":"<ISO 8601 UTC>","outcomes":[{"key":"<from the table>","file":"<from the table>","result":"resolved|persists|shifted","patch":{}}]}
    `review_created_at` is the review's `created_at` shown above; copy it. `created_at` is the current UTC time. `key` and `file` are copied from the table. `patch` is omitted or empty for `resolved`; it carries only changed fields: `title`, `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence`, `hunk_index`, `line_start`, `line_end`.
@@ -1948,13 +1961,14 @@ Note: `gh pr diff` returns less context than local `git diff`, so verification m
    - Always `--unified=20 --no-color --no-ext-diff`
    - Save the SHA-256 hash as `diff_hash`
 2. Annotate: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;print;next} /^\+\+\+/{print;next} /^---/{print;next} /^@@ /{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `'/tmp/out'/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (up to 3 lines of context around each change).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
 - Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -1981,7 +1995,7 @@ Note: `gh pr diff` returns less context than local `git diff`, so verification m
 - Where they conflict with the output format, the anchor rules or the finding caps in these instructions, these instructions win.
 
 ### Finding caps
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Categories: `security`, `logic`, `performance`, `correctness`, `error-handling`, `testing`, `api` — **no `style`**.
 
 ### Speed
@@ -2026,6 +2040,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "suggestion": "What to do about it",
           "related_files": [],
           "outside_diff": false,
+          "pre_existing": false,
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
@@ -2243,18 +2258,19 @@ Target: complete in under 90 seconds. Read the diff once, address all notes in-c
 ===== build_arena_round1_prompt =====
 You are reviewer "reviewer-a" in a multi-agent code review arena.
 
-Read the pinned diff at `/tmp/diff.patch` (do not run git diff).
+Read the annotated diff at `/tmp/diff.patch` (do not run git diff). Each line carries `[h<N> L<M>]` tags: `h<N>` is the hunk's index within its file and `L<M>` the new-side line number; deleted lines are tagged `L-<M>`.
 
 Respond with ONLY a single JSON object on stdout (no markdown fences), matching:
-{"findings":[{"file":"path","line":12,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]}]}
+{"findings":[{"file":"path","line":12,"hunk_index":0,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[],"pre_existing":false}]}
 
 Rules:
 - **Do not flag:** naming, formatting, style, import order, file moves without logic change, comment nits.
 **Gate:** "Does this affect correctness, security, or reliability?" — if no, skip.
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Confidence must be a number from 0.0 to 1.0.
 - Cite evidence as `path:line` in `body`, from code you actually read.
-- Use unsigned line numbers on the new side of the diff. For deleted-line findings, omit `line`.
+- Copy `hunk_index` from `[h<N>]` and `line` from `L<M>`; never count lines. For a deleted-line finding (tagged `L-<M>`), omit `line` and keep `hunk_index`.
+- A real bug this change did not write may anchor on a context line (no `+` or `-`) inside a hunk: report it with `"pre_existing": true`, and never set it on a bug a `+` or `-` line introduces or makes worse.
 - Skip findings that do not affect correctness, security, or reliability.
 - Propose real issues grounded in the diff.
 - severity: high | med | low
@@ -2265,18 +2281,19 @@ You are reviewer "reviewer-a" in a multi-agent code review arena.
 
 Lens: broad correctness, logic, and risk — same scope as a general code review.
 
-Read the pinned diff at `/tmp/diff.patch` (do not run git diff).
+Read the annotated diff at `/tmp/diff.patch` (do not run git diff). Each line carries `[h<N> L<M>]` tags: `h<N>` is the hunk's index within its file and `L<M>` the new-side line number; deleted lines are tagged `L-<M>`.
 
 Respond with ONLY a single JSON object on stdout (no markdown fences), matching:
-{"findings":[{"file":"path","line":12,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]}]}
+{"findings":[{"file":"path","line":12,"hunk_index":0,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[],"pre_existing":false}]}
 
 Rules:
 - **Do not flag:** naming, formatting, style, import order, file moves without logic change, comment nits.
 **Gate:** "Does this affect correctness, security, or reliability?" — if no, skip.
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Confidence must be a number from 0.0 to 1.0.
 - Cite evidence as `path:line` in `body`, from code you actually read.
-- Use unsigned line numbers on the new side of the diff. For deleted-line findings, omit `line`.
+- Copy `hunk_index` from `[h<N>]` and `line` from `L<M>`; never count lines. For a deleted-line finding (tagged `L-<M>`), omit `line` and keep `hunk_index`.
+- A real bug this change did not write may anchor on a context line (no `+` or `-`) inside a hunk: report it with `"pre_existing": true`, and never set it on a bug a `+` or `-` line introduces or makes worse.
 - Skip findings that do not affect correctness, security, or reliability.
 - Propose real issues grounded in the diff.
 - severity: high | med | low
@@ -2289,18 +2306,19 @@ skip vendor/
 ===== build_arena_round1_prompt_agent/security =====
 You are reviewer "reviewer-b" in a multi-agent code review arena.
 
-Read the pinned diff at `/tmp/diff.patch` (do not run git diff).
+Read the annotated diff at `/tmp/diff.patch` (do not run git diff). Each line carries `[h<N> L<M>]` tags: `h<N>` is the hunk's index within its file and `L<M>` the new-side line number; deleted lines are tagged `L-<M>`.
 
 Respond with ONLY a single JSON object on stdout (no markdown fences), matching:
-{"findings":[{"file":"path","line":12,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]}]}
+{"findings":[{"file":"path","line":12,"hunk_index":0,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[],"pre_existing":false}]}
 
 Rules:
 - **Do not flag:** naming, formatting, style, import order, file moves without logic change, comment nits.
 **Gate:** "Does this affect correctness, security, or reliability?" — if no, skip.
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Confidence must be a number from 0.0 to 1.0.
 - Cite evidence as `path:line` in `body`, from code you actually read.
-- Use unsigned line numbers on the new side of the diff. For deleted-line findings, omit `line`.
+- Copy `hunk_index` from `[h<N>]` and `line` from `L<M>`; never count lines. For a deleted-line finding (tagged `L-<M>`), omit `line` and keep `hunk_index`.
+- A real bug this change did not write may anchor on a context line (no `+` or `-`) inside a hunk: report it with `"pre_existing": true`, and never set it on a bug a `+` or `-` line introduces or makes worse.
 - Skip findings that do not affect correctness, security, or reliability.
 - Propose real issues grounded in the diff.
 - severity: high | med | low
@@ -2311,17 +2329,17 @@ You are reviewer "reviewer-c" in a multi-agent code review arena.
 
 Lens: Professor mode — teach what this diff implements; informational insights only.
 
-Read the pinned diff at `/tmp/diff.patch` (do not run git diff).
+Read the annotated diff at `/tmp/diff.patch` (do not run git diff). Each line carries `[h<N> L<M>]` tags: `h<N>` is the hunk's index within its file and `L<M>` the new-side line number; deleted lines are tagged `L-<M>`.
 
 Respond with ONLY a single JSON object on stdout (no markdown fences), matching:
-{"findings":[{"file":"path","line":12,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]}]}
+{"findings":[{"file":"path","line":12,"hunk_index":0,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]}]}
 
 Rules:
 - Teach purpose, architecture, data flow, and invariants; do not apply the defect gate.
 - Max 3 findings per file, max 12 total
 - Confidence must be a number from 0.0 to 1.0.
 - Cite evidence as `path:line` in `body`, from code you actually read.
-- Use unsigned line numbers on the new side of the diff. For deleted-line findings, omit `line`.
+- Copy `hunk_index` from `[h<N>]` and `line` from `L<M>`; never count lines. For a deleted-line finding (tagged `L-<M>`), omit `line` and keep `hunk_index`.
 - Professor findings are informational teaching insights, not defect reports.
 - Propose real issues grounded in the diff.
 - severity: high | med | low
@@ -2330,18 +2348,19 @@ Rules:
 ===== build_arena_round1_prompt_agent/none =====
 You are reviewer "reviewer-d" in a multi-agent code review arena.
 
-Read the pinned diff at `/tmp/diff.patch` (do not run git diff).
+Read the annotated diff at `/tmp/diff.patch` (do not run git diff). Each line carries `[h<N> L<M>]` tags: `h<N>` is the hunk's index within its file and `L<M>` the new-side line number; deleted lines are tagged `L-<M>`.
 
 Respond with ONLY a single JSON object on stdout (no markdown fences), matching:
-{"findings":[{"file":"path","line":12,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]}]}
+{"findings":[{"file":"path","line":12,"hunk_index":0,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[],"pre_existing":false}]}
 
 Rules:
 - **Do not flag:** naming, formatting, style, import order, file moves without logic change, comment nits.
 **Gate:** "Does this affect correctness, security, or reliability?" — if no, skip.
-- Max 4 findings per file, max 15 total
+- Max 4 findings per file, max 15 total, at most 3 of them pre-existing
 - Confidence must be a number from 0.0 to 1.0.
 - Cite evidence as `path:line` in `body`, from code you actually read.
-- Use unsigned line numbers on the new side of the diff. For deleted-line findings, omit `line`.
+- Copy `hunk_index` from `[h<N>]` and `line` from `L<M>`; never count lines. For a deleted-line finding (tagged `L-<M>`), omit `line` and keep `hunk_index`.
+- A real bug this change did not write may anchor on a context line (no `+` or `-`) inside a hunk: report it with `"pre_existing": true`, and never set it on a bug a `+` or `-` line introduces or makes worse.
 - Skip findings that do not affect correctness, security, or reliability.
 - Propose real issues grounded in the diff.
 - severity: high | med | low
@@ -2378,6 +2397,7 @@ The hunks the findings anchor to:
 Judge each claim against this code. Drop a finding only when the code contradicts it; when the excerpt does not settle the question, grade the confidence down rather than dropping.
 
 For each finding_id return: verdict (kept|escalated|merged|dropped), confidence 0..1, rationale (1-3 sentences citing reviewers), merged_into when verdict is merged.
+Never lower a finding because it is pre-existing (`pre_existing: true`): the flag says who wrote the bug, not how much it matters.
 
 Respond ONLY with JSON:
 {"verdicts":[{"finding_id":"...","verdict":"kept","confidence":0.82,"rationale":"...","merged_into":null}]}
@@ -2393,6 +2413,7 @@ Input (findings + round-2 votes):
 {}
 
 For each finding_id return: verdict (kept|escalated|merged|dropped), confidence 0..1, rationale (1-3 sentences citing reviewers), merged_into when verdict is merged.
+Never lower a finding because it is pre-existing (`pre_existing: true`): the flag says who wrote the bug, not how much it matters.
 
 Respond ONLY with JSON:
 {"verdicts":[{"finding_id":"...","verdict":"kept","confidence":0.82,"rationale":"...","merged_into":null}]}

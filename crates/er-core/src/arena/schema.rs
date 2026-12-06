@@ -8,6 +8,8 @@ pub struct Round1Finding {
     pub file: String,
     #[serde(default)]
     pub line: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunk_index: Option<usize>,
     pub title: String,
     pub body: String,
     pub severity: String,
@@ -178,6 +180,18 @@ mod tests {
         let parsed = validate_round1_output(&v).unwrap();
         assert!(parsed.findings[0].pre_existing);
         assert!(!parsed.findings[1].pre_existing);
+    }
+
+    #[test]
+    fn round1_payload_with_hunk_index_parses() {
+        let v = json!({"findings": [
+            { "file": "a.rs", "hunk_index": 1, "title": "t", "body": "b", "severity": "high" },
+            { "file": "a.rs", "line": 9, "title": "u", "body": "b", "severity": "low" }
+        ]});
+        let parsed = validate_round1_output(&v).unwrap();
+        assert_eq!(parsed.findings[0].hunk_index, Some(1));
+        assert_eq!(parsed.findings[0].line, None);
+        assert_eq!(parsed.findings[1].hunk_index, None);
     }
 
     #[test]

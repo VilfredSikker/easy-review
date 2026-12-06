@@ -5,14 +5,14 @@ use super::{
 };
 
 pub fn arena_propose_prompt(
-    patch_path: &str,
+    annotated_path: &str,
     reviewer_name: &str,
     agent_kind: Option<&str>,
     review_md: Option<&str>,
     reviewed_ref_note: Option<&str>,
 ) -> String {
     with_reviewed_ref_note(
-        build_arena_round1_prompt_agent(patch_path, reviewer_name, agent_kind, review_md),
+        build_arena_round1_prompt_agent(annotated_path, reviewer_name, agent_kind, review_md),
         reviewed_ref_note,
     )
 }

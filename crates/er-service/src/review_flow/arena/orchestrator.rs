@@ -968,7 +968,6 @@ pub(super) struct Round1ParallelOutcome {
 )]
 pub(super) fn run_round1_parallel(
     ctx: &SupervisorCtx<'_>,
-    patch_path: &str,
     reviewers: &[Reviewer],
     effort: Option<&str>,
 ) -> Result<Round1ParallelOutcome> {
@@ -985,7 +984,7 @@ pub(super) fn run_round1_parallel(
     let effort = effort.map(|s| s.to_string());
     let repo_root = repo_root.to_string();
     let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
-    let patch_path = patch_path.to_string();
+    let annotated_path = paths.diff_annotated().display().to_string();
     let review_md = std::fs::read_to_string(paths.review_md()).ok();
     let cancel = control.cancel_flag();
     let limits = super::jobs::arena_limits(&config);
@@ -1012,7 +1011,7 @@ pub(super) fn run_round1_parallel(
         let effort = effort.clone();
         let repo_root = repo_root.clone();
         let reviewed_ref_note = reviewed_ref_note.clone();
-        let patch_path = patch_path.clone();
+        let annotated_path = annotated_path.clone();
         let review_md = review_md.clone();
         let paths = paths.clone();
         let storage_dir = storage_dir.clone();
@@ -1031,7 +1030,7 @@ pub(super) fn run_round1_parallel(
                 return;
             };
             let prompt = arena_propose_prompt(
-                &patch_path,
+                &annotated_path,
                 &reviewer.name,
                 reviewer.agent_kind.as_deref(),
                 review_md.as_deref(),
@@ -1316,7 +1315,7 @@ fn run_supervisor(
         .then(|| super::panel::Panel::new(ctx, patch_path, run_effort.as_deref()));
     let round1 = match &panel {
         Some(panel) => panel.round1(&reviewers)?,
-        None => run_round1_parallel(ctx, patch_path, &reviewers, run_effort.as_deref())?,
+        None => run_round1_parallel(ctx, &reviewers, run_effort.as_deref())?,
     };
     er_agent::agent_timing::emit(
         "arena_round",
