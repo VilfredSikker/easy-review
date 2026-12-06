@@ -11,7 +11,9 @@ pub use crate::risk_rules::{RiskConfig, RiskRuleTable, RiskRules};
 pub use file_kinds::FileKindsConfig;
 pub use flow_models::{ReviewModelGroups, ReviewModelRef, ReviewModelTier};
 pub use inbox::{InboxConfig, InboxKindMeta, InboxKindToggles, INBOX_KIND_CATALOG};
-pub use risk_rules::{merged_table, RiskRulesArtifact};
+pub use risk_rules::{
+    apply_risk_rule_edit, merged_table, RiskRuleEdit, RiskRuleProposal, RiskRulesArtifact,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ErConfig {

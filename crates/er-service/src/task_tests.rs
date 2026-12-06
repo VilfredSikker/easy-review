@@ -305,6 +305,7 @@ fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
         let host = ServiceHost::new(Ports::for_test(), dir.path().join("config.toml"));
         let repo_root = "/projects/widgets";
         assert!(host.settings().view().risk_for(repo_root, None).is_none());
+        use er_engine::config::CommitRiskRuleProposal as _;
         let committed = er_engine::config::RiskRuleProposal {
             repo: "widgets".into(),
             rules: [("src/f2.rs".to_string(), "low".into())].into(),

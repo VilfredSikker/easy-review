@@ -237,6 +237,7 @@ fn a_finished_importance_run_refilters_the_loaded_tabs_on_its_repo() {
             }
         };
         assert_eq!(tier().as_deref(), Some("ai"));
+        use er_engine::config::CommitRiskRuleProposal as _;
         let committed = er_engine::config::RiskRuleProposal {
             repo: "widgets".into(),
             rules: [("src/f2.rs".to_string(), "low".into())].into(),
