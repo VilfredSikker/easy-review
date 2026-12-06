@@ -964,7 +964,7 @@ pub(super) struct Round1ParallelOutcome {
     clippy::expect_used,
     reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
 )]
-fn run_round1_parallel(
+pub(super) fn run_round1_parallel(
     ctx: &SupervisorCtx<'_>,
     patch_path: &str,
     reviewers: &[Reviewer],
@@ -1111,7 +1111,7 @@ pub(super) struct Round2ParallelOutcome {
     clippy::expect_used,
     reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
 )]
-fn run_round2_parallel(
+pub(super) fn run_round2_parallel(
     ctx: &SupervisorCtx<'_>,
     patch_path: &str,
     round: u8,

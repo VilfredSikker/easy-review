@@ -6,6 +6,8 @@ mod panel;
 mod projections;
 mod runs;
 mod seeded;
+#[cfg(test)]
+mod worker_tests;
 
 #[cfg(test)]
 pub(crate) use jobs::ARENA_TEST_ENV_LOCK;
