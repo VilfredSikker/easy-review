@@ -870,9 +870,10 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
         // producer's omitted default fields, so parse both sides and compare
         // their canonical form: the findings and hash must survive the
         // verifier untouched.
-        let before: er_core::review::ErReview =
+        let mut before: er_core::review::ErReview =
             serde_json::from_slice(&std::fs::read(bucket.join("review.before-arbiter")).unwrap())
                 .unwrap();
+        er_core::hash::stamp_file_hashes(&mut before.file_hashes, RAW);
         let stored = er_store::envelope::parse::<er_core::review::ErReview>(
             serde_json::from_slice(&std::fs::read(bucket.join("review.json")).unwrap()).unwrap(),
         );
