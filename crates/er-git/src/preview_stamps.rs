@@ -132,4 +132,16 @@ mod tests {
         );
         assert!(git.calls().is_empty(), "{:?}", git.calls());
     }
+
+    #[test]
+    fn a_checked_out_branch_view_stats_its_working_tree() {
+        let repo = tempfile::tempdir().unwrap();
+        let checkout = tempfile::tempdir().unwrap();
+        std::fs::write(checkout.path().join("live.rs"), "x").unwrap();
+        let file = renamed("live.rs", "old.rs");
+        let mut src = source(repo.path().to_str().unwrap(), DiffMode::Branch);
+        src.checkout_root = checkout.path().to_str();
+        let stamps = capture_stamps(&FakeGit::default(), [&file], &src);
+        assert_ne!(stamps.mtimes["live.rs"], SystemTime::UNIX_EPOCH);
+    }
 }
