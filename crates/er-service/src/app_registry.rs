@@ -17,22 +17,23 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::thread::{self, ScopedJoinHandle};
 
-use er_engine::ports::Ports;
-use er_engine::pr_open_cache::{
-    load_persisted_pr_open_cache, prune_pr_open_cache, save_persisted_pr_open_cache,
-};
-use er_engine::pr_open_entry::{
-    remember_pr_open_entry, PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness,
-    PR_COMMIT_CACHE_LIMIT,
-};
-use er_engine::remote_pr_open_cache::{
+use crate::app_records::remote_pr_open_cache::{
     claim_remote_pr_open, get_remote_pr_open_entry, insert_remote_pr_open_entry,
     release_remote_pr_open, RemotePrOpenCache, RemotePrOpenEntry, RemotePrOpenInFlight,
 };
-use er_engine::tab_identity::ResolvedTab;
-use er_engine::tabs_record::{load_tabs, save_tabs, TabDescriptor};
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
+use er_core::pr_open_entry::{
+    remember_pr_open_entry, PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness,
+    PR_COMMIT_CACHE_LIMIT,
+};
+use er_core::tab_identity::ResolvedTab;
+use er_core::tabs_record::TabDescriptor;
+use er_github::ports::Ports;
 use er_github::GhError;
+use er_store::kinds::pr_open_cache::{
+    load_persisted_pr_open_cache, prune_pr_open_cache, save_persisted_pr_open_cache,
+};
+use er_store::kinds::tabs_record::{load_tabs, save_tabs};
 
 use crate::content::TabContent;
 use crate::guard;
@@ -129,7 +130,7 @@ pub fn same_pr(open: &TabDescriptor, tab: &TabDescriptor) -> bool {
 /// `tab_name`, apart from a Working tab, whose live branch no descriptor holds:
 /// it names its repo folder.
 fn tab_row(entry: &TabEntry) -> er_protocol::TabRow {
-    use er_engine::tabs_record::TabKind;
+    use er_core::tabs_record::TabKind;
 
     let tab = &entry.descriptor;
     let folder = std::path::Path::new(&tab.repo_root)
@@ -185,7 +186,7 @@ pub fn live_tab_row(
     slug: impl FnOnce(&str) -> Option<String>,
 ) -> er_protocol::TabRow {
     let mut row = tab_row(entry);
-    if entry.descriptor.kind == er_engine::tabs_record::TabKind::LocalPr {
+    if entry.descriptor.kind == er_core::tabs_record::TabKind::LocalPr {
         row.remote = slug(&entry.descriptor.repo_root);
     }
     if let Some(content) = content {
@@ -626,7 +627,7 @@ fn warm_comment_bundle(
 }
 
 /// A loaded record with a fresh key per tab. Keys are never saved (ADR 0068).
-fn restored_view(file: er_engine::tabs_record::TabsFile) -> TabsView {
+fn restored_view(file: er_core::tabs_record::TabsFile) -> TabsView {
     let tabs: Vec<TabEntry> = file
         .tabs
         .into_iter()

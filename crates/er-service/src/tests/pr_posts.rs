@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use er_engine::github_post::PENDING_REVIEW_BLOCKS_COMMENT;
+use crate::github_posts::post::PENDING_REVIEW_BLOCKS_COMMENT;
 use er_github::{CreatedComment, FakeGitHub, GhError, PendingReview};
 
 use super::github_sync::{

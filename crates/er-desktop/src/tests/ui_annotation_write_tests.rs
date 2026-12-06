@@ -1,11 +1,11 @@
 use std::path::Path;
 use std::sync::Barrier;
 
-use er_engine::TabKey;
 use er_protocol::{
     Ack, AnchorUpdate, Command, ErErrorKind, NewUiAnnotation, PaintedView, Resource, ResourceKey,
     UiAnnotation,
 };
+use er_service::front_end::TabKey;
 
 use super::annotation_write_tests::view;
 use super::annotations_resource_tests::branch_view_of_a_pr;

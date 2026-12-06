@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 
 use super::{active_key, on_a_thread, review_flow_test_state, ReviewFlowTestDir};

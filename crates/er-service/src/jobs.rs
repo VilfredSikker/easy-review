@@ -13,9 +13,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::thread;
 
+use crate::review_flow::arena::ArenaRunControls;
 use er_agent::agent_run::AgentRunHandle;
 use er_agent::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
-use er_engine::arena::ArenaRunControls;
 
 use crate::actor::WorkspaceDeps;
 use crate::guard;

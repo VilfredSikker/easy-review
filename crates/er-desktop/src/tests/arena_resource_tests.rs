@@ -3,12 +3,12 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use er_engine::arena::{ArenaPaths, ArenaScope, ArenaStartParams, ReviewerRef};
 use er_engine::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
 use er_protocol::Command;
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
+use er_service::review_flow::arena::{ArenaPaths, ArenaScope, ArenaStartParams, ReviewerRef};
 use er_service::WorkspaceDeps;
 
 use super::diff_command_tests::send;
@@ -163,8 +163,11 @@ pub(super) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-pub(super) fn record(bucket: &str, run_id: &str) -> Option<er_engine::arena::ArenaRun> {
-    er_engine::arena::load_run(&ArenaPaths::for_run(Path::new(bucket), run_id)).ok()
+pub(super) fn record(
+    bucket: &str,
+    run_id: &str,
+) -> Option<er_service::review_flow::arena::ArenaRun> {
+    er_service::review_flow::arena::load_run(&ArenaPaths::for_run(Path::new(bucket), run_id)).ok()
 }
 
 pub(super) fn started(state: &DesktopState, tab: TabKey) -> String {
@@ -231,7 +234,7 @@ fn an_arena_context_takes_the_viewed_branch_and_the_review_hash() {
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo: {e}"));
         let mut tab = content_routes::working_tab(root.to_string_lossy().into_owned());
-        tab.kind = er_engine::tabs_record::TabKind::LocalBranch;
+        tab.kind = er_service::front_end::tabs_record::TabKind::LocalBranch;
         tab.branch = Some("topic".to_string());
         let opened = content_routes::open(&state, tab.clone(), false);
         assert!(opened.is_ok(), "{opened:?}");
@@ -379,8 +382,9 @@ fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
             });
             let loaded = bucket(&state, &entry);
             if kind == "local PR" {
-                let mut branch = er_engine::tab_identity::resolve_descriptor(&*git, &tab)
-                    .unwrap_or_else(|e| panic!("{e}"));
+                let mut branch =
+                    er_service::front_end::tab_identity::resolve_descriptor(&*git, &tab)
+                        .unwrap_or_else(|e| panic!("{e}"));
                 assert_eq!(branch.mode, DiffMode::PrDiff);
                 branch.mode = DiffMode::Branch;
                 assert_ne!(

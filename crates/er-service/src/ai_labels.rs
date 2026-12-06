@@ -1,7 +1,7 @@
 //! The AI selection's labels, built from the saved default selection. Both
 //! front ends show them, so the rule lives here once.
 
-use er_engine::config::ErConfig;
+use er_core::config::ErConfig;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiLabels {

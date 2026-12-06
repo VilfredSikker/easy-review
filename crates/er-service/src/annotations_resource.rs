@@ -5,12 +5,13 @@
 
 use std::collections::HashSet;
 
+use er_core::ai_state::AiState;
+use er_core::comments::CommentRef;
+use er_core::file_rows::{finding_is_escalated, severity_str};
 use er_core::people_needed::{people_needed_for, PeopleNeededInputs};
 use er_core::review::{Finding, FindingMark, RiskLevel};
+use er_core::tab_identity::DiffMode;
 use er_core::tour::ErTour;
-use er_engine::ai::{self, AiState, CommentRef};
-use er_engine::file_rows::{finding_is_escalated, severity_str};
-use er_engine::tab_identity::DiffMode;
 use er_protocol as wire;
 
 use crate::ai_extras::OtherBucketFacts;
@@ -111,14 +112,15 @@ fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
         file_risks,
         resolved_findings,
         dropped_findings,
-        min_trust_default: confidence(ai::min_trust_for(&ai.arbiter_effect)).to_string(),
+        min_trust_default: confidence(er_core::ai_state::min_trust_for(&ai.arbiter_effect))
+            .to_string(),
         review_created_at: ai.review.as_ref().map(|r| r.created_at.clone()),
         review_diff_hash: ai.review.as_ref().map(|r| r.diff_hash.clone()),
         has_review_json: content.ai.extras.has_review_json,
         eligible_comment_count: count(
             ai.github_comments
                 .as_ref()
-                .map_or(0, ai::count_eligible_github_comments),
+                .map_or(0, er_core::comments::count_eligible_github_comments),
         ),
         triage,
         checklist: ai.checklist.as_ref().map(|c| wire::Checklist {
@@ -153,7 +155,7 @@ fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
                 created_at: d.created_at.clone(),
             })
             .collect(),
-        diagram_presets: ai::diagram_presets()
+        diagram_presets: er_core::diagram::diagram_presets()
             .into_iter()
             .map(|p| wire::DiagramPreset {
                 kind: p.kind,
@@ -192,7 +194,7 @@ fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
         for (path, file) in &review.files {
             for finding in &file.findings {
                 let row = (path.as_str(), finding);
-                if matches!(finding.confidence, ai::Confidence::Dropped)
+                if matches!(finding.confidence, er_core::review::Confidence::Dropped)
                     && !finding_is_escalated(ai, path, finding)
                 {
                     dropped.push(row);
@@ -206,9 +208,9 @@ fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
     }
     let keys = &ai.arbiter_graded_keys;
     (
-        ai::project_visible_findings(active, keys),
-        ai::project_visible_findings(resolved, keys),
-        ai::project_visible_findings(dropped, keys),
+        er_core::ai_state::project_visible_findings(active, keys),
+        er_core::ai_state::project_visible_findings(resolved, keys),
+        er_core::ai_state::project_visible_findings(dropped, keys),
     )
 }
 
@@ -220,12 +222,12 @@ const fn finding_mark(mark: FindingMark) -> wire::FindingMark {
     }
 }
 
-fn confidence(c: ai::Confidence) -> &'static str {
+fn confidence(c: er_core::review::Confidence) -> &'static str {
     match c {
-        ai::Confidence::Confirmed => "confirmed",
-        ai::Confidence::Tentative => "tentative",
-        ai::Confidence::Informational => "informational",
-        ai::Confidence::Dropped => "dropped",
+        er_core::review::Confidence::Confirmed => "confirmed",
+        er_core::review::Confidence::Tentative => "tentative",
+        er_core::review::Confidence::Informational => "informational",
+        er_core::review::Confidence::Dropped => "dropped",
     }
 }
 
@@ -245,9 +247,11 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
                 .flat_map(|qs| &qs.questions)
                 .find_map(|q| root_for(q.finding_ref.as_deref(), q.in_reply_to.as_ref(), &q.id))
         });
-    let arbiter = ai
-        .arbiter_verdicts
-        .get(&ai::finding_key(path, f.line_start, &f.title));
+    let arbiter = ai.arbiter_verdicts.get(&er_core::identity::finding_key(
+        path,
+        f.line_start,
+        &f.title,
+    ));
     wire::Finding {
         id: f.id.clone(),
         file: path.to_string(),
@@ -257,10 +261,10 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
         confidence: confidence(f.confidence).to_string(),
         arbiter_verdict: arbiter.map(|(verdict, _)| {
             match verdict {
-                ai::ArbiterRuling::Kept => "kept",
-                ai::ArbiterRuling::Escalated => "escalated",
-                ai::ArbiterRuling::Merged => "merged",
-                ai::ArbiterRuling::Dropped => "dropped",
+                er_core::arbiter::ArbiterRuling::Kept => "kept",
+                er_core::arbiter::ArbiterRuling::Escalated => "escalated",
+                er_core::arbiter::ArbiterRuling::Merged => "merged",
+                er_core::arbiter::ArbiterRuling::Dropped => "dropped",
             }
             .to_string()
         }),
@@ -268,8 +272,8 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
             .and_then(|(_, rationale)| (!rationale.trim().is_empty()).then(|| rationale.clone())),
         lens_category: f.lens_category_tag(),
         resolved: f.resolved,
-        expert_label: ai::expert_label_for_id(&f.lens).map(str::to_string),
-        agent_label: ai::agent_label_for_id(&f.lens).to_string(),
+        expert_label: er_core::experts::expert_label_for_id(&f.lens).map(str::to_string),
+        agent_label: er_core::experts::agent_label_for_id(&f.lens).to_string(),
         raised_by: f.named_raisers().iter().map(|s| s.to_string()).collect(),
         providers: f.providers.clone(),
         security_stage: f.is_security_stage(),
@@ -294,7 +298,7 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
                 kind: "ai".to_string(),
                 timestamp: r.timestamp.clone(),
                 body_markdown: r.text.clone(),
-                origin: if ai::is_arbiter_ruling(r) {
+                origin: if er_core::arbiter::is_arbiter_ruling(r) {
                     "arbiter"
                 } else {
                     "finding_response"
@@ -308,7 +312,7 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
 }
 
 /// Riskiest file first, then by path.
-fn file_risks(review: &ai::ErReview) -> Vec<wire::FileRisk> {
+fn file_risks(review: &er_core::review::ErReview) -> Vec<wire::FileRisk> {
     let rank = |risk: RiskLevel| match risk {
         RiskLevel::High => 0,
         RiskLevel::Medium => 1,
@@ -333,7 +337,8 @@ fn file_risks(review: &ai::ErReview) -> Vec<wire::FileRisk> {
 fn threads(ai: &AiState) -> Vec<wire::Thread> {
     let questions = ai.questions.iter().flat_map(|q| &q.questions);
     let notes = ai.notes.iter().flat_map(|n| &n.notes);
-    let open = |q: &&ai::PrivateAnnotation| q.in_reply_to.is_none() && !q.resolved;
+    let open =
+        |q: &&er_core::annotations::PrivateAnnotation| q.in_reply_to.is_none() && !q.resolved;
     let private = questions
         .filter(open)
         .map(CommentRef::Question)
@@ -420,7 +425,7 @@ struct Root<'a> {
 }
 
 impl<'a> Root<'a> {
-    fn private(q: &'a ai::PrivateAnnotation) -> Self {
+    fn private(q: &'a er_core::annotations::PrivateAnnotation) -> Self {
         Self {
             id: &q.id,
             file: &q.file,
@@ -502,12 +507,12 @@ fn message(
     }
 }
 
-fn triage(t: &ai::TriageReview, branch_diff_hash: &str) -> wire::Triage {
-    let fresh = ai::triage_is_fresh(t, branch_diff_hash);
+fn triage(t: &er_core::triage::TriageReview, branch_diff_hash: &str) -> wire::Triage {
+    let fresh = er_core::triage::triage_is_fresh(t, branch_diff_hash);
     wire::Triage {
         fresh,
         first_impression: t.first_impression.clone(),
-        verdict_primary: ai::verdict_primary_str(&t.verdict.primary).to_string(),
+        verdict_primary: er_core::triage::verdict_primary_str(&t.verdict.primary).to_string(),
         experts: t.verdict.experts.clone(),
         rationale: t.verdict.rationale.clone(),
         confidence: t.verdict.confidence.clone(),
@@ -553,7 +558,7 @@ fn triage(t: &ai::TriageReview, branch_diff_hash: &str) -> wire::Triage {
     }
 }
 
-fn people_needed(t: &ai::TriageReview, fresh: bool) -> wire::PeopleNeeded {
+fn people_needed(t: &er_core::triage::TriageReview, fresh: bool) -> wire::PeopleNeeded {
     let label = people_needed_for(
         t,
         &PeopleNeededInputs {
@@ -698,7 +703,7 @@ pub fn tour_resource(content: &TabContent) -> wire::Tour {
                 total_count: count(total),
             }
         };
-    let file = |f: &ai::TourFile, related: Vec<wire::TourRelatedFile>| wire::TourFile {
+    let file = |f: &er_core::tour::TourFile, related: Vec<wire::TourRelatedFile>| wire::TourFile {
         path: f.path.clone(),
         reason: f.reason.clone(),
         finding_ids: f.finding_ids.clone(),

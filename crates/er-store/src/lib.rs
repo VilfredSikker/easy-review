@@ -1,3 +1,4 @@
+pub mod arena_runs;
 pub mod artifact;
 pub mod atomic;
 pub mod audit;
@@ -8,7 +9,9 @@ pub mod event;
 pub mod key;
 pub mod kinds;
 pub mod layout;
+pub mod legacy_projects;
 pub mod lock;
+pub mod model_discovery;
 pub mod mtime;
 pub mod recovery;
 pub mod registry;

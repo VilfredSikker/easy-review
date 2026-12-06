@@ -1,10 +1,12 @@
+use crate::agent_jobs::sidecar_upload::SidecarKind;
 use er_core::review::{ErReview, RiskLevel};
+use er_core::slug::repo_storage_slug;
 use er_core::tour::ErTour;
 use er_core::triage::TriageReview;
-use er_engine::ai::{load_tour_sidecar, load_triage_review};
-use er_engine::github::owner_repo_storage_slug;
-use er_engine::sidecar_upload::SidecarKind;
-use er_engine::storage::{pr_bucket_dir, storage_root};
+use er_store::kinds::loader::load_tour_sidecar;
+use er_store::kinds::triage::load_triage_review;
+use er_store::layout::pr_bucket_dir;
+use er_store::root::storage_root;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -57,13 +59,13 @@ pub struct TourSummary {
 }
 
 fn load_er_review(er_dir: &Path) -> Option<ErReview> {
-    er_engine::store_registry::read_found::<ErReview>(er_dir.to_str()?, ())
+    er_store::layout::read_found::<ErReview>(er_dir.to_str()?, ())
 }
 
 fn summarize_triage(t: &TriageReview) -> TriageSummary {
     TriageSummary {
         first_impression: t.first_impression.clone(),
-        primary: er_engine::ai::verdict_primary_str(&t.verdict.primary).to_string(),
+        primary: er_core::triage::verdict_primary_str(&t.verdict.primary).to_string(),
         confidence: t.verdict.confidence.clone(),
         rationale: t.verdict.rationale.clone(),
         approx_risk: t.diff_stats.approx_risk.as_str().to_string(),
@@ -192,7 +194,7 @@ pub fn list_repo_pr_artifacts(
     kinds_filter: Option<&[SidecarKind]>,
     limit: usize,
 ) -> Vec<ListedPrArtifacts> {
-    let slug = owner_repo_storage_slug(owner, repo);
+    let slug = repo_storage_slug(owner, repo);
     let prs_dir = storage_root().join("repos").join(&slug).join("prs");
     list_repo_pr_artifacts_in_dir(owner, repo, &prs_dir, kinds_filter, limit)
 }
@@ -247,7 +249,7 @@ fn list_repo_pr_artifacts_in_dir(
 }
 
 pub fn summarize_pr_sidecars(owner: &str, repo: &str, number: u64) -> PrSidecarSummary {
-    let slug = owner_repo_storage_slug(owner, repo);
+    let slug = repo_storage_slug(owner, repo);
     let bucket = pr_bucket_dir(&slug, number);
     summarize_pr_bucket(owner, repo, number, &bucket)
 }

@@ -21,7 +21,7 @@ crates/er-engine/src/git/CLAUDE.md
 crates/er-git/CLAUDE.md
 crates/er-github/CLAUDE.md
 crates/er-store/CLAUDE.md
-crates/er-engine/src/watch/CLAUDE.md
+crates/er-service/src/watch/CLAUDE.md
 crates/er-tui/src/ui/CLAUDE.md
 crates/er-desktop/agent.md
 desktop-ui/agent.md

@@ -117,7 +117,10 @@ fn scoped_diff(
             .map_err(|e| format!("Failed to create scoped output directory: {e}"))?;
         filtered
     } else {
-        let ignore = er_engine::projects_pins::review_ignore_globs_for_repo(repo_root, remote_repo);
+        let ignore = crate::app_records::projects::pins::review_ignore_globs_for_repo(
+            repo_root,
+            remote_repo,
+        );
         if ignore.is_empty() {
             raw
         } else {
@@ -154,11 +157,11 @@ fn scope_stamps(
     er_dir: &str,
     scope_paths: &[String],
     reviewer_kinds: &[String],
-) -> std::collections::HashMap<String, er_engine::ai::ScopedRunStamp> {
+) -> std::collections::HashMap<String, er_core::scoped::ScopedRunStamp> {
     use er_core::experts::ReviewerKind;
 
     let er_path = std::path::Path::new(er_dir);
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let Ok(scope) = er_store::Scope::dir(er_dir) else {
         return std::collections::HashMap::new();
     };
@@ -203,12 +206,13 @@ fn scope_stamps(
                 )
             }
         };
-        let Some(overlay_path) = er_engine::ai::scoped_overlay_path(&command_name) else {
+        let Some(overlay_path) = er_store::kinds::scoped_stamp::scoped_overlay_path(&command_name)
+        else {
             continue;
         };
         stamps.insert(
             kind.clone(),
-            er_engine::ai::ScopedRunStamp {
+            er_core::scoped::ScopedRunStamp {
                 scope_paths: scope_paths.to_vec(),
                 base_diff_hash: base.0,
                 base_created_at: base.1,
@@ -251,22 +255,22 @@ fn base_identity<T: er_store::Artifact>(
 
 type SpawnReviewer<'a> = dyn FnMut(
         &er_core::experts::ReviewerKind,
-        er_engine::task_target::BackgroundTaskTarget,
+        er_core::task_target::BackgroundTaskTarget,
         String,
-        Option<er_engine::ai::ScopedRunStamp>,
+        Option<er_core::scoped::ScopedRunStamp>,
     ) -> Result<(), String>
     + 'a;
 
 fn spawn_scoped_reviewers(
     spawn: &mut SpawnReviewer<'_>,
-    target: er_engine::task_target::BackgroundTaskTarget,
+    target: er_core::task_target::BackgroundTaskTarget,
     reviewer_kinds: &[String],
     focus_prompt: Option<&str>,
     diff_hash: &str,
-    stamps: &std::collections::HashMap<String, er_engine::ai::ScopedRunStamp>,
+    stamps: &std::collections::HashMap<String, er_core::scoped::ScopedRunStamp>,
 ) -> Result<(Vec<String>, Vec<String>), String> {
+    use er_agent::prompts;
     use er_core::experts::ReviewerKind;
-    use er_engine::ai::prompts;
 
     let scope = target.scope.as_str();
     let er_dir = target.er_dir.as_str();
@@ -277,7 +281,7 @@ fn spawn_scoped_reviewers(
     for kind in reviewer_kinds {
         let parsed = er_core::experts::parse_reviewer_kind(kind)
             .ok_or_else(|| format!("Unknown reviewer: {kind}"))?;
-        let label = er_engine::ai::list_ai_reviewers()
+        let label = er_core::experts::list_ai_reviewers()
             .into_iter()
             .find(|r| r.kind == *kind)
             .map(|r| r.label)
@@ -291,7 +295,7 @@ fn spawn_scoped_reviewers(
                 spawn(&parsed, target.clone(), prompt, None)
             }
             ReviewerKind::General => {
-                let overlay = er_engine::ai::scoped_overlay_path("review");
+                let overlay = er_store::kinds::scoped_stamp::scoped_overlay_path("review");
                 let prompt = prompts::append_file_scope_if_present(
                     prompts::build_review_prompt_prepared_diff(
                         scope,
@@ -307,7 +311,8 @@ fn spawn_scoped_reviewers(
                 spawn(&parsed, target.clone(), prompt, stamp)
             }
             ReviewerKind::Expert(id) => {
-                let overlay = er_engine::ai::scoped_overlay_path(&format!("expert-{id}"));
+                let overlay =
+                    er_store::kinds::scoped_stamp::scoped_overlay_path(&format!("expert-{id}"));
                 let prompt = prompts::append_file_scope_if_present(
                     prompts::build_expert_review_prompt_prepared_diff(
                         scope,
@@ -322,7 +327,7 @@ fn spawn_scoped_reviewers(
                 spawn(&parsed, target.clone(), prompt, stamp)
             }
             ReviewerKind::Professor => {
-                let overlay = er_engine::ai::scoped_overlay_path("professor");
+                let overlay = er_store::kinds::scoped_stamp::scoped_overlay_path("professor");
                 let prompt = prompts::append_file_scope_if_present(
                     prompts::build_professor_review_prompt_prepared_diff(
                         scope,

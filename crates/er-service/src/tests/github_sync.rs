@@ -195,7 +195,8 @@ fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
     er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         handle.send_and_wait_with(sync(&bucket), WAIT)?;
-        let writers = er_engine::sync::write_recorder::writers_of(&comments_path(&bucket)?);
+        let writers =
+            crate::github_posts::sync::write_recorder::writers_of(&comments_path(&bucket)?);
         assert_eq!(writers, vec![Some("er-workspace-actor".to_string())]);
         Ok(())
     })
@@ -290,9 +291,9 @@ fn a_sync_patches_the_ai_section_of_the_tab_on_its_bucket() -> anyhow::Result<()
             git,
             github: github_port,
         }));
-        let key = er_engine::TabKey::next();
-        let tab = er_engine::tabs_record::TabDescriptor {
-            kind: er_engine::tabs_record::TabKind::Working,
+        let key = crate::tab_key::TabKey::next();
+        let tab = er_core::tabs_record::TabDescriptor {
+            kind: er_core::tabs_record::TabKind::Working,
             repo_root: repo.to_string_lossy().into_owned(),
             branch: None,
             pr_owner: None,

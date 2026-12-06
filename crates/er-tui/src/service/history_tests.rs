@@ -332,7 +332,9 @@ fn a_refresh_leaves_history_alone() {
         let changed = vec![format!("{path}/src/f000.rs")];
         let sender = shell.watch_mut().sender();
         sender
-            .send(er_engine::watch::WatchEvent::FilesChanged(changed))
+            .send(er_service::front_end::watch::WatchEvent::FilesChanged(
+                changed,
+            ))
             .unwrap_or_else(|e| panic!("{e}"));
         let noticed = settle_within(&mut shell, WAIT, |shell| {
             idle(shell) && shell.view().notification.as_deref() == Some("1 file changed")

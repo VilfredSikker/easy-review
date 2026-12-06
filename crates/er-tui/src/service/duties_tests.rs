@@ -127,7 +127,7 @@ fn the_first_launch_notice_shows_once_for_longer() {
     er_engine::storage::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
-        let notice = er_engine::first_launch::notice_in(&base, &root);
+        let notice = er_service::front_end::first_launch::notice_in(&base, &root);
         let at = Instant::now();
         shell.first_launch(notice);
         let frame = shown(&mut shell);
@@ -143,7 +143,7 @@ fn the_first_launch_notice_shows_once_for_longer() {
         shell.tick(Instant::now() + Duration::from_secs(6));
         assert_eq!(shell.view().notification, None);
 
-        shell.first_launch(er_engine::first_launch::notice_in(&base, &root));
+        shell.first_launch(er_service::front_end::first_launch::notice_in(&base, &root));
         assert_eq!(shell.view().notification, None, "a second launch spoke");
     });
 }

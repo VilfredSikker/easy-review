@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
-use er_engine::config::InboxConfig;
+use er_core::config::InboxConfig;
 use er_protocol::{ResourceKey, TaskJob};
 
 use crate::app_records::inbox::{load_inbox_state, InboxState};
