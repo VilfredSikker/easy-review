@@ -1,21 +1,16 @@
-//! Complete document reads, for the document and image previews. A capture
-//! owns its inputs, so the reader releases whatever lock it read them under
-//! before it touches the disk, git or GitHub.
-
 use std::io::Read;
 use std::path::{Component, Path};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 
-use crate::git::FileStatus;
-use crate::preview_key::{
+use er_core::preview_key::{
     file_preview_key, image_mime, preview_context_key, supports_preview, PreviewKeyInputs,
 };
-use crate::tab_identity::DiffMode;
+use er_core::status::FileStatus;
+use er_core::tab_identity::DiffMode;
 
 pub const MAX_PREVIEW_BYTES: usize = 1024 * 1024;
-/// Screenshots and diagrams routinely pass the 1 MiB text cap.
 pub const MAX_IMAGE_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -32,7 +27,7 @@ pub struct FilePreviewRequest {
     pub preview_context_key: String,
     pub preview_key: String,
     pub(crate) source: Source,
-    pub(crate) github: Arc<dyn er_github::GitHub>,
+    pub(crate) github: Arc<dyn crate::GitHub>,
 }
 
 impl std::fmt::Debug for FilePreviewRequest {
@@ -45,21 +40,15 @@ impl std::fmt::Debug for FilePreviewRequest {
     }
 }
 
-/// What a capture reads: the view's preview keys, and the facts about the
-/// tab that pick where a document is read from. The workspace's content
-/// builds one, so every read of a document follows one rule.
 pub struct PreviewSource<'a> {
     pub keys: PreviewKeyInputs<'a>,
-    /// A PR reviewed without a clone, which has no checkout to read.
     pub is_remote: bool,
     pub pr_number: Option<u64>,
     pub branch_view: bool,
     pub tour_is_pr: bool,
-    pub github: Arc<dyn er_github::GitHub>,
+    pub github: Arc<dyn crate::GitHub>,
 }
 
-/// Where `path`'s text is read from in the view `src` shows. `status` is
-/// the file's status in the view, none when the view does not list it.
 pub fn capture_file_preview(
     src: &PreviewSource<'_>,
     path: &str,
@@ -71,8 +60,6 @@ pub fn capture_file_preview(
     capture(src, path, status).map(|(request, _)| request)
 }
 
-/// Both sides of an image change. A modified image's earlier side is read
-/// from the old blob, which a remote review cannot reach locally.
 pub fn capture_image_preview(
     src: &PreviewSource<'_>,
     path: &str,
@@ -143,13 +130,11 @@ fn capture(
         let blob = index_oids(section)
             .map(|(old, new)| if deleted { old } else { new })
             .filter(|oid| valid_oid(oid));
-        // A binary image section carries no lines to rebuild the file from.
         if matches!(status, FileStatus::Added | FileStatus::Deleted)
             && (image_mime(path).is_none() || !is_binary(section))
         {
             Source::Diff(section.to_string(), deleted)
         } else if let (true, false, Some(oid)) = (deleted, src.is_remote, blob) {
-            // The PR head's parent need not hold a file the PR deleted.
             Source::Blob(root(), oid.to_string())
         } else if let Some(repo) = keys.remote_repo.filter(|_| {
             src.is_remote
@@ -211,7 +196,6 @@ pub(crate) fn index_oids(section: &str) -> Option<(&str, &str)> {
         .and_then(|line| line.split_once(".."))
 }
 
-/// False for the all-zero id git writes on the missing side of an add or delete.
 pub(crate) fn valid_oid(oid: &str) -> bool {
     !oid.is_empty() && oid.bytes().all(|b| b.is_ascii_hexdigit()) && !oid.bytes().all(|b| b == b'0')
 }
@@ -248,7 +232,6 @@ pub(crate) fn open_checkout_file(root: &str, path: &str) -> Result<std::fs::File
                 0
             };
         // SAFETY: directory owns a live descriptor and name is a valid CString.
-        // openat returns a new descriptor. O_NOFOLLOW prevents symlink escapes.
         let fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
         if fd < 0 {
             return Err(std::io::Error::last_os_error().into());
@@ -279,9 +262,9 @@ pub(crate) fn bounded_read(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(crate) fn gh_read_error(error: crate::github::GhError, limit: usize) -> anyhow::Error {
+pub(crate) fn gh_read_error(error: crate::GhError, limit: usize) -> anyhow::Error {
     match error {
-        crate::github::GhError::TooLarge { .. } => too_large(limit),
+        crate::GhError::TooLarge { .. } => too_large(limit),
         error => anyhow::anyhow!("Document source could not be read: {error}"),
     }
 }
@@ -326,8 +309,6 @@ pub(crate) fn reconstruct(section: &str, deleted: bool, limit: usize) -> Result<
 pub(crate) fn verify_blob(bytes: &[u8], expected: &str) -> Result<()> {
     use sha1::{Digest, Sha1};
     let header = format!("blob {}\0", bytes.len());
-    // Raw diff index IDs are abbreviated even in SHA-256 repositories.
-    // Short prefixes do not identify the hash algorithm, so check both.
     let sha1_matches = if expected.len() <= 40 {
         let mut hasher = Sha1::new();
         hasher.update(&header);
@@ -431,10 +412,69 @@ impl FilePreviewRequest {
     }
 }
 
-/// Both sides of an image change. Each is `None` when that side does not exist
-/// or cannot be read locally.
 #[derive(Debug, Clone)]
 pub struct ImagePreviewRequest {
     pub before: Option<FilePreviewRequest>,
     pub after: Option<FilePreviewRequest>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_document_path_must_stay_inside_the_checkout() {
+        assert!(validate_path("docs/a.md").is_ok());
+        for bad in ["", "../a.md", "/etc/passwd", "docs/../../a.md", "./a.md"] {
+            assert!(validate_path(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_checkout_read_refuses_a_symlink_in_any_component() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.md"), "secret").unwrap();
+        std::fs::create_dir(dir.path().join("docs")).unwrap();
+        std::fs::write(dir.path().join("docs/a.md"), "ok").unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("secret.md"),
+            dir.path().join("docs/link.md"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).unwrap();
+        let root = dir.path().to_str().unwrap();
+
+        assert!(open_checkout_file(root, "docs/a.md").is_ok());
+        assert!(open_checkout_file(root, "docs/link.md").is_err());
+        assert!(open_checkout_file(root, "linked/secret.md").is_err());
+    }
+
+    #[test]
+    fn a_diff_section_rebuilds_the_added_side_and_checks_it_against_the_index_line() {
+        let section = "diff --git a/a.md b/a.md\nnew file mode 100644\nindex 0000000..e69de29\n--- /dev/null\n+++ b/a.md\n@@ -0,0 +1 @@\n+x\n";
+        assert!(reconstruct(section, false, 1024).is_err());
+        let no_index = "diff --git a/a.md b/a.md\n--- /dev/null\n+++ b/a.md\n@@ -0,0 +1 @@\n+x\n";
+        assert_eq!(reconstruct(no_index, false, 1024).unwrap(), b"x\n");
+        assert!(reconstruct(no_index, false, 1).is_err());
+    }
+
+    #[test]
+    fn an_all_zero_index_id_is_not_a_blob() {
+        assert!(!valid_oid("0000000"));
+        assert!(!valid_oid(""));
+        assert!(!valid_oid("xyz"));
+        assert!(valid_oid("e69de29"));
+        let section = "index 0000000..e69de29 100644\n";
+        assert_eq!(index_oids(section), Some(("0000000", "e69de29")));
+    }
+
+    #[test]
+    fn a_blob_must_hash_to_the_expected_prefix() {
+        assert!(verify_blob(b"", "e69de29").is_ok());
+        assert!(verify_blob(b"x", "e69de29").is_err());
+        assert!(verify_blob(b"", "").is_err());
+        assert!(verify_blob(b"", "zz").is_err());
+    }
 }

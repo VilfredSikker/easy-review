@@ -9,6 +9,7 @@ pub mod key;
 pub mod kinds;
 pub mod layout;
 pub mod lock;
+pub mod model_discovery;
 pub mod mtime;
 pub mod recovery;
 pub mod registry;

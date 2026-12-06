@@ -12,9 +12,9 @@ use er_core::annotations::{self, AnnotationInput, LineAnchor, ReplyAttribution, 
 use er_core::comments::CommentType;
 use er_core::diff::{parse_diff, parse_diff_headers, DiffFile};
 use er_engine::ai;
-use er_engine::diff_fetch::{fetch_branch_scope_raw, BranchScopeFetchInputs};
 use er_engine::session_store;
 use er_engine::store_registry;
+use er_github::diff_fetch::{fetch_branch_scope_raw, BranchScopeFetchInputs};
 use er_store::{ArtifactStore, Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;

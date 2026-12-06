@@ -1,30 +1,33 @@
-//! The steps a full diff refresh runs over a tab's AI state once the new diff
-//! is parsed: comments follow moved code, findings and files are marked stale.
-//!
-//! They read only the parsed files and the sidecars, so `TabState` and the
-//! headless service run the same steps and write the same sidecars.
+use crate::ai_state::AiState;
+use crate::diff::DiffFile;
+use crate::relocate::{relocate_comment, CommentAnchor, RelocationResult};
+use crate::status::FileStatus;
+use std::collections::HashMap;
 
-use super::{self as ai, AiState};
-use crate::git::{self, DiffFile};
-use er_store::kinds::tab_refresh::{
-    write_comment_anchors, write_note_anchors, write_question_anchors, AnchorUpdate,
-};
+#[derive(Clone)]
+pub struct AnchorUpdate {
+    pub hunk_index: Option<usize>,
+    pub line_start: Option<usize>,
+    pub anchor_status: String,
+    pub relocated_at_hash: String,
+    pub stale: bool,
+}
 
-/// Relocate all comments to their new positions after a diff change, and write
-/// the moved anchors back to their sidecars.
-///
-/// `files` is the parsed diff, `lazy` whether its unparsed files are stubs, and
-/// `current_hash` the diff hash the anchors are stamped with. Questions and
-/// notes live in `er_dir`; `comments_dir` is asked for only when a GitHub
-/// comment moved, since resolving it can run git.
+pub struct RelocatedAnchors {
+    pub questions: HashMap<String, AnchorUpdate>,
+    pub notes: HashMap<String, AnchorUpdate>,
+    pub comments: HashMap<String, AnchorUpdate>,
+    pub questions_changed: bool,
+    pub notes_changed: bool,
+    pub comments_changed: bool,
+}
+
 pub fn relocate_all_comments(
     state: &mut AiState,
     files: &[DiffFile],
     lazy: bool,
     current_hash: &str,
-    er_dir: &str,
-    comments_dir: impl FnOnce() -> String,
-) {
+) -> RelocatedAnchors {
     let current_hash = current_hash.to_string();
 
     let mut question_updates: std::collections::HashMap<String, AnchorUpdate> =
@@ -51,7 +54,7 @@ pub fn relocate_all_comments(
     let rename_map: std::collections::HashMap<String, String> = files
         .iter()
         .filter_map(|f| {
-            if let git::FileStatus::Renamed(ref old_path) = f.status {
+            if let FileStatus::Renamed(ref old_path) = f.status {
                 Some((old_path.clone(), f.path.clone()))
             } else {
                 None
@@ -61,9 +64,6 @@ pub fn relocate_all_comments(
 
     let is_lazy = lazy;
 
-    // Ready / unparsed-stub / missing. Unparsed lazy stubs must not be
-    // treated as Missing — that stamped every comment `stale` and the
-    // Comments panel hid them behind Hide outdated.
     enum RelocateLookup {
         Ready(usize),
         UnparsedStub,
@@ -90,7 +90,6 @@ pub fn relocate_all_comments(
             if q.relocated_at_hash == current_hash {
                 continue;
             }
-            // File-level and document-line questions have no hunk anchor to relocate — skip
             if q.is_file_level() || q.is_document_anchor() {
                 q.relocated_at_hash = current_hash.clone();
                 continue;
@@ -98,7 +97,7 @@ pub fn relocate_all_comments(
             let result = match lookup_file(&q.file) {
                 RelocateLookup::UnparsedStub => continue,
                 RelocateLookup::Ready(idx) => {
-                    let anchor = ai::CommentAnchor {
+                    let anchor = CommentAnchor {
                         hunk_index: q.hunk_index,
                         line_start: q.line_start,
                         line_content: q.line_content.clone(),
@@ -107,19 +106,19 @@ pub fn relocate_all_comments(
                         old_line_start: q.old_line_start,
                         hunk_header: q.hunk_header.clone(),
                     };
-                    ai::relocate_comment(&anchor, &files[idx])
+                    relocate_comment(&anchor, &files[idx])
                 }
-                RelocateLookup::Missing => ai::RelocationResult::Lost,
+                RelocateLookup::Missing => RelocationResult::Lost,
             };
             match result {
-                ai::RelocationResult::Unchanged => {
+                RelocationResult::Unchanged => {
                     q.anchor_status = "original".to_string();
                     q.relocated_at_hash = current_hash.clone();
                     q.stale = false;
                     changed = true;
                     record!(question_updates, q);
                 }
-                ai::RelocationResult::Relocated {
+                RelocationResult::Relocated {
                     new_hunk_index,
                     new_line_start,
                 } => {
@@ -131,7 +130,7 @@ pub fn relocate_all_comments(
                     changed = true;
                     record!(question_updates, q);
                 }
-                ai::RelocationResult::Lost => {
+                RelocationResult::Lost => {
                     q.anchor_status = "lost".to_string();
                     q.stale = true;
                     q.relocated_at_hash = current_hash.clone();
@@ -158,7 +157,7 @@ pub fn relocate_all_comments(
             let result = match lookup_file(&n.file) {
                 RelocateLookup::UnparsedStub => continue,
                 RelocateLookup::Ready(idx) => {
-                    let anchor = ai::CommentAnchor {
+                    let anchor = CommentAnchor {
                         hunk_index: n.hunk_index,
                         line_start: n.line_start,
                         line_content: n.line_content.clone(),
@@ -167,19 +166,19 @@ pub fn relocate_all_comments(
                         old_line_start: n.old_line_start,
                         hunk_header: n.hunk_header.clone(),
                     };
-                    ai::relocate_comment(&anchor, &files[idx])
+                    relocate_comment(&anchor, &files[idx])
                 }
-                RelocateLookup::Missing => ai::RelocationResult::Lost,
+                RelocateLookup::Missing => RelocationResult::Lost,
             };
             match result {
-                ai::RelocationResult::Unchanged => {
+                RelocationResult::Unchanged => {
                     n.anchor_status = "original".to_string();
                     n.relocated_at_hash = current_hash.clone();
                     n.stale = false;
                     changed = true;
                     record!(note_updates, n);
                 }
-                ai::RelocationResult::Relocated {
+                RelocationResult::Relocated {
                     new_hunk_index,
                     new_line_start,
                 } => {
@@ -191,7 +190,7 @@ pub fn relocate_all_comments(
                     changed = true;
                     record!(note_updates, n);
                 }
-                ai::RelocationResult::Lost => {
+                RelocationResult::Lost => {
                     n.anchor_status = "lost".to_string();
                     n.stale = true;
                     n.relocated_at_hash = current_hash.clone();
@@ -205,7 +204,6 @@ pub fn relocate_all_comments(
         false
     };
 
-    // Process GitHub comments (top-level only; replies follow their parent)
     let comments_changed = if let Some(ref mut gc) = state.github_comments {
         let mut changed = false;
         for c in &mut gc.comments {
@@ -215,7 +213,6 @@ pub fn relocate_all_comments(
             if c.in_reply_to.is_some() {
                 continue;
             }
-            // File-level comments have no anchor to relocate — skip
             if c.hunk_index.is_none() && c.line_start.is_none() && c.hunk_header.is_empty() {
                 c.relocated_at_hash = current_hash.clone();
                 continue;
@@ -223,7 +220,7 @@ pub fn relocate_all_comments(
             let result = match lookup_file(&c.file) {
                 RelocateLookup::UnparsedStub => continue,
                 RelocateLookup::Ready(idx) => {
-                    let anchor = ai::CommentAnchor {
+                    let anchor = CommentAnchor {
                         hunk_index: c.hunk_index,
                         line_start: c.line_start,
                         line_content: c.line_content.clone(),
@@ -232,19 +229,19 @@ pub fn relocate_all_comments(
                         old_line_start: c.old_line_start,
                         hunk_header: c.hunk_header.clone(),
                     };
-                    ai::relocate_comment(&anchor, &files[idx])
+                    relocate_comment(&anchor, &files[idx])
                 }
-                RelocateLookup::Missing => ai::RelocationResult::Lost,
+                RelocateLookup::Missing => RelocationResult::Lost,
             };
             match result {
-                ai::RelocationResult::Unchanged => {
+                RelocationResult::Unchanged => {
                     c.anchor_status = "original".to_string();
                     c.relocated_at_hash = current_hash.clone();
                     c.stale = false;
                     changed = true;
                     record!(comment_updates, c);
                 }
-                ai::RelocationResult::Relocated {
+                RelocationResult::Relocated {
                     new_hunk_index,
                     new_line_start,
                 } => {
@@ -256,7 +253,7 @@ pub fn relocate_all_comments(
                     changed = true;
                     record!(comment_updates, c);
                 }
-                ai::RelocationResult::Lost => {
+                RelocationResult::Lost => {
                     c.anchor_status = "lost".to_string();
                     c.stale = true;
                     c.relocated_at_hash = current_hash.clone();
@@ -270,46 +267,26 @@ pub fn relocate_all_comments(
         false
     };
 
-    // Write back to disk if anything changed. Write failures are ignored — the
-    // next refresh re-relocates the same comments from scratch. Each write
-    // re-applies the id's anchor change to `current`, so a comment added
-    // since the in-memory pass is not lost.
-    if questions_changed {
-        write_question_anchors(er_dir, question_updates);
-    }
-    if notes_changed {
-        write_note_anchors(er_dir, note_updates);
-    }
-    if comments_changed {
-        write_comment_anchors(&comments_dir(), comment_updates);
-    }
-
-    // Relocation mutates hunk_index / line_start in memory; rebuild the lazy
-    // comment index so inline lookups stay in sync (file-level counts alone
-    // would still look correct with a stale index).
     if questions_changed || notes_changed || comments_changed {
         state.rebuild_comment_index();
     }
+
+    RelocatedAnchors {
+        questions: question_updates,
+        notes: note_updates,
+        comments: comment_updates,
+        questions_changed,
+        notes_changed,
+        comments_changed,
+    }
 }
 
-/// Recompute per-finding staleness against the current diff.
-///
-/// Findings are never re-anchored, so this only sets the flag on each one:
-/// a finding whose target line is gone is suspect, while a sibling in the
-/// same file whose line merely moved is not. `stale_files` (file-level) is
-/// computed separately and still drives the file-tree indicator.
-///
-/// Three outcomes per reviewed file, matching `relocate_all_comments`:
-/// present and parsed → compare each finding against it; an unparsed lazy
-/// stub → skip, because an empty `hunks` means "not loaded yet", not "the
-/// code is gone"; absent from the diff entirely → stale, the same verdict
-/// the comment path reaches for a missing file.
 pub fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: bool) {
     let is_lazy = lazy;
     let rename_map: std::collections::HashMap<String, String> = files
         .iter()
         .filter_map(|f| match &f.status {
-            git::FileStatus::Renamed(old_path) => Some((old_path.clone(), f.path.clone())),
+            FileStatus::Renamed(old_path) => Some((old_path.clone(), f.path.clone())),
             _ => None,
         })
         .collect();
@@ -317,8 +294,6 @@ pub fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: 
     let Some(ref mut review) = state.review else {
         return;
     };
-    // Indexed once: this runs on every refresh and a linear scan per review
-    // file is quadratic on a large diff.
     let index_by_path: std::collections::HashMap<&str, usize> = files
         .iter()
         .enumerate()
@@ -336,16 +311,11 @@ pub fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: 
         let diff_file = match idx {
             Some(idx) => {
                 let file = &files[idx];
-                // Not loaded yet is not the same as gone — the trap
-                // `relocate_all_comments` documents. Leave the flags alone.
                 if is_lazy && file.hunks.is_empty() && !file.compacted {
                     continue;
                 }
                 Some(file)
             }
-            // The file left the diff entirely, so an anchored finding points
-            // at nothing. The comment path reaches the same verdict
-            // (`Missing → Lost → stale`).
             None => None,
         };
         for finding in &mut file_review.findings {
@@ -359,7 +329,7 @@ pub fn compute_stale_files(state: &mut AiState, branch_raw_diff: &str) {
         if review.file_hashes.is_empty() {
             return;
         }
-        let current_hashes = ai::compute_per_file_hashes(branch_raw_diff);
+        let current_hashes = crate::hash::compute_per_file_hashes(branch_raw_diff);
         let mut stale = std::collections::HashSet::new();
         for (file, review_hash) in &review.file_hashes {
             match current_hashes.get(file) {
@@ -369,7 +339,6 @@ pub fn compute_stale_files(state: &mut AiState, branch_raw_diff: &str) {
                 }
             }
         }
-        // Files in current diff but not in review are new (not stale)
         state.stale_files = stale;
     }
 }
@@ -399,7 +368,7 @@ diff --git a/src/b.rs b/src/b.rs
 
     fn reviewed_against(file_hashes: HashMapOf) -> AiState {
         let mut state = AiState::default();
-        state.review = Some(ai::ErReview {
+        state.review = Some(crate::review::ErReview {
             version: 1,
             diff_hash: "old".to_string(),
             created_at: String::new(),
@@ -413,7 +382,7 @@ diff --git a/src/b.rs b/src/b.rs
 
     #[test]
     fn a_file_whose_hash_moved_or_left_the_diff_is_stale() {
-        let current = ai::compute_per_file_hashes(RAW);
+        let current = crate::hash::compute_per_file_hashes(RAW);
         let mut file_hashes = HashMapOf::new();
         file_hashes.insert("src/a.rs".to_string(), current["src/a.rs"].clone());
         file_hashes.insert("src/b.rs".to_string(), "moved".to_string());
@@ -435,5 +404,147 @@ diff --git a/src/b.rs b/src/b.rs
         compute_stale_files(&mut state, RAW);
 
         assert!(state.stale_files.contains("kept.rs"));
+    }
+
+    fn question(
+        id: &str,
+        file: &str,
+        hunk_index: Option<usize>,
+    ) -> crate::annotations::PrivateAnnotation {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "file": file,
+            "hunk_index": hunk_index,
+            "line_start": hunk_index.map(|_| 1),
+            "text": "text",
+        }))
+        .unwrap()
+    }
+
+    fn stub(path: &str) -> DiffFile {
+        DiffFile {
+            path: path.to_string(),
+            status: FileStatus::Modified,
+            hunks: Vec::new(),
+            adds: 1,
+            dels: 0,
+            compacted: false,
+            raw_hunk_count: 0,
+            similarity: None,
+        }
+    }
+
+    fn state_with_questions(questions: Vec<crate::annotations::PrivateAnnotation>) -> AiState {
+        let mut state = AiState::default();
+        state.questions = Some(crate::annotations::ErQuestions {
+            version: 1,
+            diff_hash: "old".to_string(),
+            questions,
+        });
+        state
+    }
+
+    #[test]
+    fn an_unparsed_lazy_stub_is_not_a_lost_comment() {
+        let mut state = state_with_questions(vec![question("q1", "src/stub.rs", Some(0))]);
+        let moved = relocate_all_comments(&mut state, &[stub("src/stub.rs")], true, "new");
+        assert!(!moved.questions_changed);
+        assert!(moved.questions.is_empty());
+        let kept = &state.questions.as_ref().unwrap().questions[0];
+        assert_eq!(kept.anchor_status, "original");
+        assert!(!kept.stale);
+    }
+
+    #[test]
+    fn a_comment_on_a_file_that_left_the_diff_is_lost_and_stale() {
+        let mut state = state_with_questions(vec![question("q1", "src/gone.rs", Some(0))]);
+        let moved = relocate_all_comments(&mut state, &[stub("src/other.rs")], false, "new");
+        assert!(moved.questions_changed);
+        let update = &moved.questions["q1"];
+        assert_eq!(update.anchor_status, "lost");
+        assert!(update.stale);
+        assert_eq!(update.relocated_at_hash, "new");
+        assert!(state.questions.as_ref().unwrap().questions[0].stale);
+    }
+
+    #[test]
+    fn a_file_level_comment_is_only_stamped_with_the_hash() {
+        let mut state = state_with_questions(vec![question("q1", "src/gone.rs", None)]);
+        let moved = relocate_all_comments(&mut state, &[], false, "new");
+        assert!(!moved.questions_changed);
+        assert!(moved.questions.is_empty());
+        assert_eq!(
+            state.questions.as_ref().unwrap().questions[0].relocated_at_hash,
+            "new"
+        );
+    }
+
+    #[test]
+    fn a_comment_already_relocated_at_this_hash_is_left_alone() {
+        let mut already = question("q1", "src/gone.rs", Some(0));
+        already.relocated_at_hash = "new".to_string();
+        let mut state = state_with_questions(vec![already]);
+        let moved = relocate_all_comments(&mut state, &[], false, "new");
+        assert!(!moved.questions_changed);
+    }
+
+    fn finding_state(path: &str) -> AiState {
+        let finding: crate::review::Finding = serde_json::from_value(serde_json::json!({
+            "id": "f1",
+            "severity": "low",
+            "title": "t",
+            "hunk_index": 0,
+            "line_start": 5,
+            "line_content": "let x = 1;",
+        }))
+        .unwrap();
+        let mut state = AiState::default();
+        let mut files = std::collections::HashMap::new();
+        files.insert(
+            path.to_string(),
+            crate::review::ErFileReview {
+                risk: crate::review::RiskLevel::Low,
+                risk_reason: String::new(),
+                summary: String::new(),
+                findings: vec![finding],
+            },
+        );
+        state.review = Some(crate::review::ErReview {
+            version: 1,
+            diff_hash: "old".to_string(),
+            created_at: String::new(),
+            base_branch: String::new(),
+            head_branch: String::new(),
+            files,
+            file_hashes: HashMapOf::new(),
+        });
+        state
+    }
+
+    fn finding_stale(state: &AiState, path: &str) -> bool {
+        state.review.as_ref().unwrap().files[path].findings[0].stale
+    }
+
+    #[test]
+    fn a_finding_in_a_file_that_left_the_diff_is_stale() {
+        let mut state = finding_state("src/gone.rs");
+        refresh_finding_staleness(&mut state, &[stub("src/other.rs")], false);
+        assert!(finding_stale(&state, "src/gone.rs"));
+    }
+
+    #[test]
+    fn a_finding_in_an_unparsed_lazy_stub_keeps_its_flag() {
+        let mut state = finding_state("src/stub.rs");
+        refresh_finding_staleness(&mut state, &[stub("src/stub.rs")], true);
+        assert!(!finding_stale(&state, "src/stub.rs"));
+    }
+
+    #[test]
+    fn a_finding_follows_its_file_through_a_rename() {
+        let mut state = finding_state("src/old.rs");
+        let mut renamed = stub("src/new.rs");
+        renamed.status = FileStatus::Renamed("src/old.rs".to_string());
+        refresh_finding_staleness(&mut state, &[renamed], true);
+        assert!(!finding_stale(&state, "src/old.rs"));
     }
 }

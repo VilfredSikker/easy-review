@@ -6,14 +6,7 @@ use super::annotation_store;
 use crate::layout::store;
 use crate::Scope;
 
-#[derive(Clone)]
-pub struct AnchorUpdate {
-    pub hunk_index: Option<usize>,
-    pub line_start: Option<usize>,
-    pub anchor_status: String,
-    pub relocated_at_hash: String,
-    pub stale: bool,
-}
+pub use er_core::tab_refresh::AnchorUpdate;
 
 fn apply_updates<T>(
     items: &mut [T],

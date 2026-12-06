@@ -8,13 +8,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
+use er_core::diff_load;
+use er_core::preview_key::StampSource;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_core::tab_refresh::{compute_stale_files, refresh_finding_staleness};
 use er_core::tabs_record::TabDescriptor;
+use er_engine::ai;
 use er_engine::ai::tab_ai::{assemble_tab_ai, TabAiLoad};
-use er_engine::ai::{self, tab_refresh};
-use er_engine::diff_load::{self, PrRefreshInputs};
 use er_engine::paths::unresolved_root;
-use er_engine::preview_key::{capture_stamps, StampSource};
 use er_engine::session_store;
 use er_engine::store_registry;
 use er_engine::tab_identity::{
@@ -34,7 +35,11 @@ use crate::handle::WorkspaceError;
 use crate::history::{own_diff, HistoryInput};
 use crate::protocol::{OpenTarget, TabContext};
 use crate::tab_pr::{load_pr, PrLoad};
+use crate::tab_refresh;
 use crate::workspace::WorkspaceTarget;
+use er_git::diff_load::parse_lazy_file;
+use er_git::preview_stamps::capture_stamps;
+use er_github::diff_load::{fetch_pr_refresh_with, fetch_raw_with_preview_head, PrRefreshInputs};
 
 pub(crate) fn resolve_target(
     deps: &WorkspaceDeps,
@@ -146,7 +151,7 @@ pub(crate) fn first_load(
     // A tab opened straight into History returns to the view it opens on.
     let history = HistoryInput {
         prev: None,
-        return_mode: er_engine::history::return_mode(
+        return_mode: er_git::history::return_mode(
             resolved.mode,
             resolved.tour_is_pr,
             resolved.identity().is_remote(),
@@ -295,7 +300,7 @@ pub(crate) fn load_tab(
     let (mut fetched_commits, mut fetched_head) = (None, None);
     if input.fetch_pr_refs && !tab.identity().is_remote() {
         if let Some(pr_number) = tab.pr_number {
-            let fetched = diff_load::fetch_pr_refresh_with(
+            let fetched = fetch_pr_refresh_with(
                 &*ports.github,
                 git,
                 &PrRefreshInputs {
@@ -399,14 +404,8 @@ pub(crate) fn load_tab(
         && tab.local_branch_view.is_none()
         && shows_last_commit(git, &tab);
     let fetch = |scope: &str| {
-        diff_load::fetch_raw_with_preview_head(
-            &*ports.git,
-            &*ports.github,
-            &id,
-            scope,
-            committed_unpushed,
-        )
-        .map_err(|error| failed("fetch the diff", error))
+        fetch_raw_with_preview_head(&*ports.git, &*ports.github, &id, scope, committed_unpushed)
+            .map_err(|error| failed("fetch the diff", error))
     };
     let branch_view = tab.local_branch_view.is_some();
     // A branch view takes its working tree's diffs only when the branch is
@@ -527,10 +526,10 @@ pub(crate) fn load_tab(
             &er_dir,
             || comments_dir.clone(),
         );
-        tab_refresh::refresh_finding_staleness(&mut state, &parsed.files, parsed.lazy);
+        refresh_finding_staleness(&mut state, &parsed.files, parsed.lazy);
         if state.is_stale {
             if let Some(branch_raw) = branch_raw {
-                tab_refresh::compute_stale_files(&mut state, branch_raw);
+                compute_stale_files(&mut state, branch_raw);
             }
         }
     }
@@ -842,7 +841,7 @@ pub(crate) fn parse_files(
                 expanded.push(file.path.clone());
                 return Some((index, file));
             }
-            let parsed = diff_load::parse_lazy_file(
+            let parsed = parse_lazy_file(
                 &*ports.git,
                 &id,
                 &mut one,

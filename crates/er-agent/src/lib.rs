@@ -10,5 +10,6 @@ pub mod decode;
 pub mod env_path;
 pub mod job;
 pub mod jobs;
+pub mod models_command;
 pub mod prompts;
 pub mod provider;

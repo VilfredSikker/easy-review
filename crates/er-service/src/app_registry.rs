@@ -17,6 +17,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::thread::{self, ScopedJoinHandle};
 
+use crate::app_records::remote_pr_open_cache::{
+    claim_remote_pr_open, get_remote_pr_open_entry, insert_remote_pr_open_entry,
+    release_remote_pr_open, RemotePrOpenCache, RemotePrOpenEntry, RemotePrOpenInFlight,
+};
 use er_core::pr_open_entry::{
     remember_pr_open_entry, PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness,
     PR_COMMIT_CACHE_LIMIT,
@@ -25,10 +29,6 @@ use er_core::tab_identity::ResolvedTab;
 use er_core::tabs_record::TabDescriptor;
 use er_engine::pr_open_cache::{
     load_persisted_pr_open_cache, prune_pr_open_cache, save_persisted_pr_open_cache,
-};
-use er_engine::remote_pr_open_cache::{
-    claim_remote_pr_open, get_remote_pr_open_entry, insert_remote_pr_open_entry,
-    release_remote_pr_open, RemotePrOpenCache, RemotePrOpenEntry, RemotePrOpenInFlight,
 };
 use er_engine::tabs_record::{load_tabs, save_tabs};
 use er_engine::TabKey;

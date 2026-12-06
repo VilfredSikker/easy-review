@@ -1,13 +1,6 @@
-//! The branch-scope diff fetch, with no tab-state dependency.
-//!
-//! Captured inputs go in, the raw diff comes out. The desktop preloader runs
-//! it on a worker thread; the service runs it in an effect; `TabState` runs it
-//! for a synchronous refresh. All three share this one implementation.
-
+use crate::GitHub;
 use er_git::Git;
-use er_github::GitHub;
 
-/// Inputs needed to fetch a branch-scope raw diff without holding `&TabState`.
 #[derive(Debug, Clone)]
 pub struct BranchScopeFetchInputs {
     pub repo_root: String,
@@ -20,8 +13,6 @@ pub struct BranchScopeFetchInputs {
 }
 
 impl BranchScopeFetchInputs {
-    /// Stable identity for in-flight dedupe: (repo, PR). Remote tabs use the
-    /// owner/repo slug, local tabs use the checkout root (or repo root).
     pub fn dedupe_key(&self) -> (String, u64) {
         let repo = self
             .remote_repo
@@ -40,9 +31,6 @@ pub fn fetch_branch_scope_raw(
     inputs: &BranchScopeFetchInputs,
 ) -> anyhow::Result<String> {
     if let Some(ref branch) = inputs.local_branch_view {
-        // A checked-out head branch (worktree or main tree) takes precedence
-        // over the fetched PR head ref: Branch/Unstaged/Staged review the live
-        // working tree, not `gh pr diff`.
         return if let Some(checkout_root) = inputs.checkout_root.as_deref() {
             match scope {
                 "unstaged" | "staged" => git
@@ -62,8 +50,6 @@ pub fn fetch_branch_scope_raw(
                     .map_err(anyhow::Error::from)
             }
         } else if let Some(pr_number) = inputs.pr_number {
-            // Local PR tab whose refs haven't landed yet: fetch the PR-parity
-            // diff directly instead of the local clone's branch diff.
             github
                 .pr_diff(git, pr_number, &inputs.repo_root)
                 .map_err(anyhow::Error::from)
