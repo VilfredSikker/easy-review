@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::review_flow::arena::{ArenaPaths, ArenaStartParams};
 use er_agent::agent_run::AgentRunHandle;
 use er_agent::agent_slots::{self, Workload};
 use er_agent::decode::OutputProtocol;
@@ -16,7 +17,6 @@ use er_agent::job::{JobKind, JobOutput, JobProgress, JobSpec, OutputContract, Re
 use er_agent::jobs::{JobId, JobLimits, JobSink, JobSubmission, JobTicket};
 use er_agent::provider::ProviderSpec;
 use er_core::arena::model::{ArenaScope, ReviewerRef, RunStatus};
-use er_engine::arena::{ArenaPaths, ArenaStartParams};
 use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
 use er_engine::ports::Ports;
 use er_git::FakeGit;
@@ -262,7 +262,7 @@ fn wait_terminal(bucket: &str, run_id: &str) {
     let paths = ArenaPaths::for_run(Path::new(bucket), run_id);
     let deadline = Instant::now() + DEADLINE;
     loop {
-        if er_engine::arena::load_run(&paths).is_ok_and(|run| {
+        if crate::review_flow::arena::load_run(&paths).is_ok_and(|run| {
             matches!(
                 run.status,
                 RunStatus::Complete | RunStatus::Failed | RunStatus::Cancelled
@@ -332,7 +332,7 @@ fn a_workspace_load_spawns_nothing() {
             serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
         run.status = RunStatus::Running { round: 1 };
         let paths = ArenaPaths::for_run(&bucket_path, &run.id);
-        er_engine::arena::save_run(&paths, &run).unwrap();
+        crate::review_flow::arena::save_run(&paths, &run).unwrap();
         er_engine::test_support::write_sidecar_json::<er_engine::ai::workflow_record::WorkflowRecord>(
             &bucket_path,
             serde_json::json!({
@@ -366,7 +366,7 @@ fn a_workspace_load_spawns_nothing() {
             sink.specs.lock().unwrap().is_empty(),
             "a load submits no job"
         );
-        let run = er_engine::arena::load_run(&paths).unwrap();
+        let run = crate::review_flow::arena::load_run(&paths).unwrap();
         assert_eq!(run.status, RunStatus::Failed, "the orphaned run is marked");
         let store = er_engine::store_registry::store();
         let scope = er_store::Scope::dir(&bucket).unwrap();

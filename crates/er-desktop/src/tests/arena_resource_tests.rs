@@ -3,12 +3,12 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use er_engine::arena::{ArenaPaths, ArenaScope, ArenaStartParams, ReviewerRef};
 use er_engine::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
 use er_engine::tab_identity::DiffMode;
 use er_engine::tabs_record::TabDescriptor;
 use er_engine::TabKey;
 use er_protocol::Command;
+use er_service::review_flow::arena::{ArenaPaths, ArenaScope, ArenaStartParams, ReviewerRef};
 use er_service::WorkspaceDeps;
 
 use super::diff_command_tests::send;
@@ -163,8 +163,11 @@ pub(super) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-pub(super) fn record(bucket: &str, run_id: &str) -> Option<er_engine::arena::ArenaRun> {
-    er_engine::arena::load_run(&ArenaPaths::for_run(Path::new(bucket), run_id)).ok()
+pub(super) fn record(
+    bucket: &str,
+    run_id: &str,
+) -> Option<er_service::review_flow::arena::ArenaRun> {
+    er_service::review_flow::arena::load_run(&ArenaPaths::for_run(Path::new(bucket), run_id)).ok()
 }
 
 pub(super) fn started(state: &DesktopState, tab: TabKey) -> String {

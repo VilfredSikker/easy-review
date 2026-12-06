@@ -1,6 +1,6 @@
 use super::ReviewFlows;
-use crate::ai::review_flow::{FlowDepth, ReviewFlow};
-use crate::ai::workflow_record::{
+use er_core::review_flow::{FlowDepth, ReviewFlow};
+use er_store::kinds::workflow_record::{
     self, ResumePlan, StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome, WorkflowRecord,
 };
 use er_store::Scope;
@@ -22,17 +22,15 @@ fn kind_for(flow: &ReviewFlow) -> Option<WorkflowKind> {
 }
 
 impl ReviewFlows {
-    /// Write the bucket's record before any stage starts, so a crash at any
-    /// point leaves a record naming the owner.
     pub(super) fn create_workflow_record(
         er_dir: &str,
         kind: Option<WorkflowKind>,
         diff_hash: &str,
-        tasks: &[crate::ai::review_flow::FlowTaskProgress],
+        tasks: &[er_core::review_flow::FlowTaskProgress],
         arena_run_id: Option<&str>,
         holder: WorkflowHolder,
     ) -> anyhow::Result<()> {
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let scope = Scope::dir(er_dir)?;
         let record = workflow_record::new_record(
             kind,
@@ -46,7 +44,7 @@ impl ReviewFlows {
     }
 
     pub(super) fn sync_workflow_record(er_dir: &str, flow: &ReviewFlow) {
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let Ok(scope) = Scope::dir(er_dir) else {
             return;
         };
@@ -68,10 +66,8 @@ impl ReviewFlows {
         });
     }
 
-    /// Close the record. The flow's terminal cleanup has already mapped its
-    /// unfinished rows to `Interrupted` or `Failed`.
     pub(super) fn finish_workflow_record(er_dir: &str, outcome: WorkflowOutcome) {
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let Ok(scope) = Scope::dir(er_dir) else {
             return;
         };
@@ -82,11 +78,6 @@ impl ReviewFlows {
     }
 }
 
-/// What a re-run of `record` does against the prepared diff at
-/// `current_diff_hash`: the stages it resumes, or `None` when it starts a new
-/// flow. Only a Quick or Standard record at the same diff generation resumes;
-/// anything else re-confirms Deep and re-runs the panel rather than trusting
-/// a partial one.
 pub fn rerun_plan(record: &WorkflowRecord, current_diff_hash: &str) -> Option<ResumePlan> {
     let plan = record.plan_resume(current_diff_hash);
     let resumes = matches!(
@@ -115,13 +106,15 @@ pub fn flow_from_record(record: &WorkflowRecord) -> ReviewFlow {
         .iter()
         .filter(|stage| stage.status != StageStatus::Complete)
         .count();
-    flow.state = crate::ai::review_flow::FlowState::Interrupted { unfinished };
+    flow.state = er_core::review_flow::FlowState::Interrupted { unfinished };
     flow
 }
 
-pub fn task_from_stage(stage: &crate::ai::StageRecord) -> crate::ai::review_flow::FlowTaskProgress {
-    use crate::ai::review_flow::{FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
-    use crate::ai::StageKind;
+pub fn task_from_stage(
+    stage: &er_store::kinds::workflow_record::StageRecord,
+) -> er_core::review_flow::FlowTaskProgress {
+    use er_core::review_flow::{FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
+    use er_store::kinds::workflow_record::StageKind;
     FlowTaskProgress {
         id: stage.id.clone(),
         stage: match stage.stage {
@@ -153,7 +146,7 @@ pub fn task_from_stage(stage: &crate::ai::StageRecord) -> crate::ai::review_flow
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::review_flow::{FlowTaskProgress, FlowTaskStage, FlowTaskStatus, ReviewFlow};
+    use er_core::review_flow::{FlowTaskProgress, FlowTaskStage, FlowTaskStatus, ReviewFlow};
 
     fn task(id: &str, stage: FlowTaskStage, status: FlowTaskStatus) -> FlowTaskProgress {
         FlowTaskProgress {
@@ -183,9 +176,9 @@ mod tests {
     #[test]
     fn sync_mirrors_the_plan_and_finish_records_the_outcome() {
         let root = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(root.path(), || {
+        er_store::root::with_test_storage_root(root.path(), || {
             let er_dir = root.path().join("bucket").to_string_lossy().into_owned();
-            let store = crate::store_registry::store();
+            let store = er_store::layout::store();
             let scope = Scope::dir(&er_dir).unwrap();
             let guard = store
                 .lease(&scope, er_store::DEFAULT_LOCK_TIMEOUT, "flow-1")

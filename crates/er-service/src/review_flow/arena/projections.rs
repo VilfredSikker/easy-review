@@ -1,9 +1,9 @@
 use super::model::{ArbiterView, ArenaRun};
-use crate::config::ErConfig;
 pub use er_core::arena::projections::{
     arbiter_display_label, build_funnel, build_matrix, build_snapshot, ArenaRunSnapshot,
     PanelSummary,
 };
+use er_core::config::ErConfig;
 
 pub fn build_arbiter_view(config: &ErConfig, run: &ArenaRun) -> Option<ArbiterView> {
     er_core::arena::projections::build_arbiter_view(&config.ai_hub, run)

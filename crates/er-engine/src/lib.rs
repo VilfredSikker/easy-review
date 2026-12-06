@@ -4,7 +4,6 @@
 
 pub use er_git::checkout;
 pub mod ai;
-pub mod arena;
 pub mod config;
 pub mod copy_text;
 pub use config::{
@@ -15,7 +14,6 @@ pub use er_agent::agent_log;
 pub mod agent_prompt;
 pub mod agent_runtime;
 pub mod annotations;
-pub mod dev_log;
 pub mod diff_fetch;
 pub mod diff_load;
 pub use er_agent::env_path;
@@ -47,7 +45,6 @@ pub mod projects_pins;
 pub mod release_update;
 pub mod remote_pr_open_cache;
 pub mod review_export;
-pub mod review_flow_driver;
 pub mod session_store;
 pub mod sidecar_upload;
 pub mod stage_job;

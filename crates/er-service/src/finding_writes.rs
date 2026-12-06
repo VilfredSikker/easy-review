@@ -127,7 +127,7 @@ pub(crate) fn clear_drafts(
 }
 
 fn admitted(ctx: &TabContext) -> Result<er_store::LeaseGuard, WorkspaceError> {
-    er_engine::arena::hold_bucket_admission(&ctx.er_dir)
+    crate::review_flow::arena::hold_bucket_admission(&ctx.er_dir)
         .map_err(|error| WorkspaceError::Failed(format!("{error:#}")))
 }
 

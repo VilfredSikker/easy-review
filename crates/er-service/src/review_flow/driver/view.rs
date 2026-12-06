@@ -1,16 +1,12 @@
-//! What a review flow reads from the tab it reviews. The workspace service
-//! reads it from a tab's published content by the rules here, so every flow
-//! reviews the diff of the view it names.
-
 use anyhow::{bail, Result};
 
 use super::ReviewFlowInputs;
-use crate::ai::change_facts::OwnedRepoRules;
-use crate::ai::review_md::ReviewMdSource;
-use crate::arena::ArenaScope;
-use crate::ports::Ports;
-use crate::tab_identity::{DiffMode, TabIdentity};
-use crate::task_target::BackgroundTaskTarget;
+use crate::review_flow::arena::ArenaScope;
+use er_core::change_facts::OwnedRepoRules;
+use er_core::review_md::ReviewMdSource;
+use er_core::tab_identity::{DiffMode, TabIdentity};
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
 
 pub trait ReviewedTab {
     fn identity(&self) -> TabIdentity<'_>;
@@ -20,9 +16,6 @@ pub trait ReviewedTab {
     fn review_md_source(&self) -> ReviewMdSource;
 }
 
-/// Whether the diff a tab shows is the one a review of `scope` reads, so a
-/// review need not fetch it again. A remote tab and a branch view with no
-/// checkout show their one diff in every view.
 pub fn cached_diff_matches_scope(id: &TabIdentity<'_>, scope: &str) -> bool {
     if id.remote_repo.is_some() {
         return true;
@@ -33,8 +26,6 @@ pub fn cached_diff_matches_scope(id: &TabIdentity<'_>, scope: &str) -> bool {
     match scope {
         "unstaged" => id.mode == DiffMode::Unstaged,
         "staged" => id.mode == DiffMode::Staged,
-        // Tour is the branch diff regrouped, so its cached raw_diff is the
-        // branch diff and matches a "branch"-scoped review.
         _ => matches!(
             id.mode,
             DiffMode::Branch | DiffMode::PrDiff | DiffMode::Tour
@@ -52,12 +43,15 @@ fn checkout_root<'a>(id: &TabIdentity<'a>) -> Option<&'a str> {
     Some(id.repo_root)
 }
 
-pub fn filtered_review_diff(raw: &str, repo_root: &str, remote_repo: Option<&str>) -> String {
-    let globs = crate::projects_pins::review_ignore_globs_for_repo(repo_root, remote_repo);
-    crate::git::filter_raw_diff_exclude_globs(raw, &globs)
+pub fn filtered_review_diff(raw: &str, ignore_globs: &[String]) -> String {
+    er_core::diff::filter_raw_diff_exclude_globs(raw, ignore_globs)
 }
 
-pub fn review_flow_inputs(tab: &dyn ReviewedTab, scope: &str) -> Result<ReviewFlowInputs> {
+pub fn review_flow_inputs(
+    tab: &dyn ReviewedTab,
+    scope: &str,
+    ignore_globs: &[String],
+) -> Result<ReviewFlowInputs> {
     let id = tab.identity();
     let arena_scope = match (scope, id.mode) {
         ("branch", DiffMode::Branch | DiffMode::PrDiff | DiffMode::Tour) => ArenaScope::Branch,
@@ -69,15 +63,11 @@ pub fn review_flow_inputs(tab: &dyn ReviewedTab, scope: &str) -> Result<ReviewFl
         bail!("Review requires a local repository view");
     }
     let branch_ref = id.branch_ref().to_owned();
-    // A PR or branch view whose head has no worktree runs in the main
-    // checkout, like the other review actions, and the prompts name the
-    // ref that holds the reviewed code. Staged and unstaged diffs only
-    // exist in a checkout of the viewed branch.
     let (execution_root, reviewed_ref_note) = match checkout_root(&id) {
         Some(root) => (root.to_owned(), None),
         None if arena_scope == ArenaScope::Branch => (
             id.repo_root.to_owned(),
-            Some(crate::ai::prompts::reviewed_ref_section(
+            Some(er_agent::prompts::reviewed_ref_section(
                 id.pr_head_ref.unwrap_or(&branch_ref),
                 id.pr_number,
             )),
@@ -87,7 +77,7 @@ pub fn review_flow_inputs(tab: &dyn ReviewedTab, scope: &str) -> Result<ReviewFl
         }
     };
     let raw = tab.raw_diff(scope)?;
-    let filtered = filtered_review_diff(&raw, id.repo_root, id.remote_repo);
+    let filtered = filtered_review_diff(&raw, ignore_globs);
     if filtered.trim().is_empty() {
         bail!("Nothing to review after ignored files are removed");
     }

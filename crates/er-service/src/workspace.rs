@@ -10,10 +10,10 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+use crate::review_flow::arena::ArenaProgressState;
 use er_core::arena::model::RunStatus;
 use er_core::review_flow::ReviewFlow;
 use er_core::task_target::BackgroundTaskTarget;
-use er_engine::arena::ArenaProgressState;
 use er_engine::TabKey;
 
 use crate::content::{self, ContentPatch, PatchRefused, TabContent};

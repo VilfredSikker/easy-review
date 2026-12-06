@@ -1,8 +1,8 @@
 //! The diff an ask puts in its prompt, read from a tab's published content,
 //! so an ask never waits on the tab's actor.
 
+use crate::review_flow::driver::cached_diff_matches_scope;
 use er_core::tab_identity::DiffMode;
-use er_engine::review_flow_driver::cached_diff_matches_scope;
 use er_github::ports::Ports;
 
 use crate::content::TabContent;

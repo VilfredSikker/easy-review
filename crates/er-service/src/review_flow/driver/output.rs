@@ -5,7 +5,9 @@ use er_store::{
 };
 use std::path::{Path, PathBuf};
 
-use crate::ai::{expert_by_id, ErReview, ExpertReview, TriageReview};
+use er_core::experts::{expert_by_id, ExpertReview};
+use er_core::review::ErReview;
+use er_core::triage::TriageReview;
 
 const BACKUP_DIR: &str = "flow-backups";
 
@@ -45,8 +47,6 @@ impl FlowProducer {
     }
 }
 
-/// The typed key a producer writes, so each archive and validate call reaches
-/// the store through the kind's own path.
 enum OutputKey {
     Triage(ArtifactKey<TriageReview>),
     General(ArtifactKey<ErReview>),
@@ -58,10 +58,6 @@ struct OutputState {
     well_formed: bool,
 }
 
-/// A recoverable copy of the output that existed before a flow stage started.
-///
-/// The archived file is intentionally retained after restoration. Flow backups
-/// are recovery material, not temporary files.
 #[derive(Debug, Clone)]
 pub(super) struct FlowOutputBackup {
     scope: Scope,
@@ -76,16 +72,8 @@ impl FlowOutputBackup {
         self.archived.as_ref().map(BackupSnapshot::backup_path)
     }
 
-    /// Restore the previous file only when the stage left no usable output.
-    ///
-    /// A parseable producer output is left in place, even if it belongs to a
-    /// different diff. The caller can then report that output as stale without
-    /// risking replacement of a newer generation. Malformed or wrong-expert
-    /// output is moved into this run's backup before restoration.
-    ///
-    /// The caller must ensure the owned writer has stopped before restoring.
     pub(super) fn restore(&self) -> Result<()> {
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let key = self.producer.output_key(&self.scope)?;
         let state = output_state(&store, &key)?;
         let Some(archived) = &self.archived else {
@@ -112,21 +100,16 @@ impl FlowOutputBackup {
     }
 }
 
-/// Move an existing producer output into a fresh bucket-local run archive.
-/// A run key is one path component and may not be reused, even when the old
-/// output is absent.
 pub(super) fn archive_flow_output(
     er_dir: &Path,
     run_key: &str,
     producer: &FlowProducer,
 ) -> Result<FlowOutputBackup> {
     validate_run_key(run_key)?;
-    let store = crate::store_registry::store();
+    let store = er_store::layout::store();
     let scope = Scope::dir(er_dir)?;
     let key = producer.output_key(&scope)?;
     let destination = er_dir.join(producer.relative_output()?);
-    // Reject an unsafe destination before a backup directory exists; the
-    // archive checks again under the lock.
     check_output_path(&store, &key)
         .with_context(|| format!("archive flow output {}", destination.display()))?;
     let backup_dir = RelPath::new(Path::new(BACKUP_DIR).join(run_key))?;
@@ -176,14 +159,12 @@ fn archive_output(
     })
 }
 
-/// Parse the raw sidecar for `producer` and require the exact prepared diff
-/// hash. Expert files must also identify the requested registered expert.
 pub(super) fn validate_flow_output(
     er_dir: &Path,
     producer: &FlowProducer,
     diff_hash: &str,
 ) -> Result<()> {
-    let store = crate::store_registry::store();
+    let store = er_store::layout::store();
     let scope = Scope::dir(er_dir)?;
     let key = producer.output_key(&scope)?;
     let destination = er_dir.join(producer.relative_output()?);
@@ -288,11 +269,11 @@ mod tests {
     use super::*;
 
     fn output<T: er_store::Artifact<Slot = ()>>(dir: &Path, value: &T) {
-        crate::test_support::write_sidecar(dir, value);
+        er_engine::test_support::write_sidecar(dir, value);
     }
 
     fn output_slot<T: er_store::Artifact>(dir: &Path, slot: T::Slot, value: &T) {
-        crate::test_support::write_sidecar_slot(dir, slot, value);
+        er_engine::test_support::write_sidecar_slot(dir, slot, value);
     }
 
     fn raw_output(path: &Path, value: &impl serde::Serialize) {
@@ -325,7 +306,7 @@ mod tests {
     fn archives_even_same_hash_output_and_leaves_other_experts_untouched() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        crate::storage::with_test_storage_root(root, || {
+        er_store::root::with_test_storage_root(root, || {
             output(root, &triage("same"));
             output_slot(
                 root,
@@ -355,7 +336,7 @@ mod tests {
     fn validates_hash_and_expert_identity() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        crate::storage::with_test_storage_root(root, || {
+        er_store::root::with_test_storage_root(root, || {
             output(root, &general("old"));
             assert!(validate_flow_output(root, &FlowProducer::General, "new").is_err());
             output(root, &general("new"));
@@ -381,7 +362,7 @@ mod tests {
     fn rejects_missing_malformed_and_oversized_outputs() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        crate::storage::with_test_storage_root(root, || {
+        er_store::root::with_test_storage_root(root, || {
             assert!(validate_flow_output(root, &FlowProducer::General, "h").is_err());
             std::fs::write(root.join("review.json"), b"{").unwrap();
             assert!(validate_flow_output(root, &FlowProducer::General, "h").is_err());
@@ -394,12 +375,12 @@ mod tests {
     fn restores_missing_and_preserves_invalid_replacement() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        crate::storage::with_test_storage_root(root, || {
+        er_store::root::with_test_storage_root(root, || {
             output(root, &general("old"));
             let backup = archive_flow_output(root, "run-restore", &FlowProducer::General).unwrap();
             backup.restore().unwrap();
             assert_eq!(
-                crate::test_support::read_sidecar::<ErReview>(root).diff_hash,
+                er_engine::test_support::read_sidecar::<ErReview>(root).diff_hash,
                 "old"
             );
 
@@ -407,7 +388,7 @@ mod tests {
             std::fs::write(root.join("review.json"), b"not json").unwrap();
             backup.restore().unwrap();
             assert_eq!(
-                crate::test_support::read_sidecar::<ErReview>(root).diff_hash,
+                er_engine::test_support::read_sidecar::<ErReview>(root).diff_hash,
                 "old"
             );
             assert_eq!(
@@ -425,14 +406,14 @@ mod tests {
     fn leaves_valid_replacement_and_keeps_backup_as_a_separate_copy() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        crate::storage::with_test_storage_root(root, || {
+        er_store::root::with_test_storage_root(root, || {
             output(root, &general("old"));
             let backup = archive_flow_output(root, "run-valid", &FlowProducer::General).unwrap();
             output(root, &general("new"));
 
             backup.restore().unwrap();
 
-            let current: ErReview = crate::test_support::read_sidecar(root);
+            let current: ErReview = er_engine::test_support::read_sidecar(root);
             let archived = match er_store::envelope::parse::<ErReview>(
                 serde_json::from_slice(&std::fs::read(backup.archive_path().unwrap()).unwrap())
                     .unwrap(),
@@ -449,7 +430,7 @@ mod tests {
     fn refuses_archive_collision_and_unsafe_run_keys() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        crate::storage::with_test_storage_root(root, || {
+        er_store::root::with_test_storage_root(root, || {
             archive_flow_output(root, "same", &FlowProducer::General).unwrap();
             assert!(archive_flow_output(root, "same", &FlowProducer::General).is_err());
             assert!(archive_flow_output(root, "../escape", &FlowProducer::General).is_err());
@@ -466,7 +447,7 @@ mod tests {
             let temp = tempfile::tempdir().unwrap();
             let root = temp.path().join("bucket");
             let outside = temp.path().join("outside");
-            crate::storage::with_test_storage_root(&root, || {
+            er_store::root::with_test_storage_root(&root, || {
                 std::fs::create_dir_all(&root).unwrap();
                 std::fs::create_dir_all(&outside).unwrap();
                 raw_output(
@@ -500,7 +481,7 @@ mod tests {
             let temp = tempfile::tempdir().unwrap();
             let root = temp.path().join("bucket");
             let outside = temp.path().join("outside.json");
-            crate::storage::with_test_storage_root(&root, || {
+            er_store::root::with_test_storage_root(&root, || {
                 std::fs::create_dir_all(&root).unwrap();
                 raw_output(&outside, &general("expected"));
                 symlink(&outside, root.join("review.json")).unwrap();
@@ -520,7 +501,7 @@ mod tests {
             let temp = tempfile::tempdir().unwrap();
             let root = temp.path().join("bucket");
             let outside = temp.path().join("outside");
-            crate::storage::with_test_storage_root(&root, || {
+            er_store::root::with_test_storage_root(&root, || {
                 std::fs::create_dir_all(&root).unwrap();
                 std::fs::create_dir_all(&outside).unwrap();
                 output_slot(
@@ -573,7 +554,7 @@ mod tests {
             let temp = tempfile::tempdir().unwrap();
             let root = temp.path().join("bucket");
             let outside = temp.path().join("outside");
-            crate::storage::with_test_storage_root(&root, || {
+            er_store::root::with_test_storage_root(&root, || {
                 std::fs::create_dir_all(&root).unwrap();
                 std::fs::create_dir_all(&outside).unwrap();
                 output(&root, &general("old"));

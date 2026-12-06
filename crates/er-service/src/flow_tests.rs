@@ -8,16 +8,16 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::review_flow::arena::ArenaProgressState;
+use crate::review_flow::driver::ReviewFlowInputs;
 use er_agent::jobs::{JobSink, JobSubmission, JobTicket};
 use er_core::arena::model::ArenaScope;
 use er_engine::ai::review_flow::{FlowState, FlowTaskStage, FlowTaskStatus};
 use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::arena::ArenaProgressState;
 use er_engine::config::{
     AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
 };
 use er_engine::ports::Ports;
-use er_engine::review_flow_driver::ReviewFlowInputs;
 use er_engine::task_target::BackgroundTaskTarget;
 use er_git::FakeGit;
 use er_github::FakeGitHub;
@@ -538,7 +538,7 @@ fn a_cancel_stops_a_finder_waiting_for_its_slot() {
             finder_status(&handle.view(), &bucket, waiting) == Some(FlowTaskStatus::Cancelled)
         });
         assert!(
-            er_engine::arena::check_bucket_admission(&bucket).is_err(),
+            crate::review_flow::arena::check_bucket_admission(&bucket).is_err(),
             "the lease is held while the running finder runs"
         );
 
@@ -547,7 +547,7 @@ fn a_cancel_stops_a_finder_waiting_for_its_slot() {
             let view = handle.view();
             flow_state(&view, &bucket) == Some(FlowState::Cancelled)
                 && !view.review_flow(&bucket).is_some_and(|live| live.draining)
-                && er_engine::arena::check_bucket_admission(&bucket).is_ok()
+                && crate::review_flow::arena::check_bucket_admission(&bucket).is_ok()
         });
         assert_eq!(
             launches(dir.path()),
@@ -598,7 +598,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
             )
             .unwrap();
         wait_until("the flow holds its bucket", || {
-            er_engine::arena::check_bucket_admission(&bucket).is_err()
+            crate::review_flow::arena::check_bucket_admission(&bucket).is_err()
         });
         let quiet = Arc::new(ErConfig::default());
         let hooks = crate::tasks::TaskHooks {
@@ -630,7 +630,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
                 .is_some_and(|live| !live.flow.is_running() && live.draining)
         });
         assert!(
-            er_engine::arena::check_bucket_admission(&bucket).is_err(),
+            crate::review_flow::arena::check_bucket_admission(&bucket).is_err(),
             "the flow let its bucket go while a host task still writes"
         );
 
@@ -640,7 +640,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
                 .view()
                 .review_flow(&bucket)
                 .is_some_and(|live| live.draining)
-                && er_engine::arena::check_bucket_admission(&bucket).is_ok()
+                && crate::review_flow::arena::check_bucket_admission(&bucket).is_ok()
         });
     });
 }

@@ -1,12 +1,12 @@
 use super::{ReviewFlowHost, ReviewFlows};
-use crate::ai::accepted_findings::record_accepted;
-use crate::ai::review_flow::{FlowState, ReviewFlow};
-use crate::arena::{
+use crate::review_flow::arena::{
     accepted_finding_rows, load_run, mark_accepted, save_run, ArenaPaths, ArenaRun, ArenaRunKind,
     RunStatus, Verdict,
 };
-use crate::task_target::BackgroundTaskTarget;
 use anyhow::{bail, Context, Result};
+use er_core::review_flow::{FlowState, ReviewFlow};
+use er_core::task_target::BackgroundTaskTarget;
+use er_store::kinds::accepted_findings::record_accepted;
 use er_store::{ArtifactKey, ArtifactSnapshot, ArtifactStore, Loaded, RelPath, Scope};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -14,12 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static ACCEPT_ARCHIVE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
-/// Accepted Deep rulings supersede older grades for exactly the accepted keys.
-/// Keep a byte snapshot so failure can restore both sidecars without clobbering
-/// an external writer that replaced either one during acceptance.
 struct AcceptedOverlay {
-    original: ArtifactSnapshot<crate::ai::ArbiterReview>,
-    replacement: crate::ai::ArbiterReview,
+    original: ArtifactSnapshot<er_core::arbiter::ArbiterReview>,
+    replacement: er_core::arbiter::ArbiterReview,
 }
 
 impl AcceptedOverlay {
@@ -29,7 +26,7 @@ impl AcceptedOverlay {
         run: &ArenaRun,
         selected: &[String],
     ) -> Result<Option<Self>> {
-        let key = ArtifactKey::<crate::ai::ArbiterReview>::new(Scope::dir(er_dir)?, ())?;
+        let key = ArtifactKey::<er_core::arbiter::ArbiterReview>::new(Scope::dir(er_dir)?, ())?;
         let snapshot = match store
             .snapshot(&key)
             .context("inspect arbiter overlay before acceptance")?
@@ -53,7 +50,7 @@ impl AcceptedOverlay {
             .filter(|finding| selected.contains(&finding.id))
             .map(|finding| {
                 (
-                    crate::ai::finding_key(&finding.file, finding.line, &finding.title),
+                    er_core::identity::finding_key(&finding.file, finding.line, &finding.title),
                     finding,
                 )
             })
@@ -63,31 +60,29 @@ impl AcceptedOverlay {
             let Some(finding) = replacements.get(&verdict.id) else {
                 continue;
             };
-            *verdict = crate::ai::ArbiterVerdict {
+            *verdict = er_core::arbiter::ArbiterVerdict {
                 id: verdict.id.clone(),
                 file: finding.file.clone(),
                 verdict: if finding.verdict == Verdict::Escalated {
-                    crate::ai::ArbiterRuling::Escalated
+                    er_core::arbiter::ArbiterRuling::Escalated
                 } else {
-                    crate::ai::ArbiterRuling::Kept
+                    er_core::arbiter::ArbiterRuling::Kept
                 },
-                confidence: Some(crate::ai::Confidence::from_score(finding.confidence)),
+                confidence: Some(er_core::review::Confidence::from_score(finding.confidence)),
                 merged_into: None,
                 rationale: finding.rationale.clone(),
-                raised_by: crate::arena::normalized_raisers_for(
+                raised_by: crate::review_flow::arena::normalized_raisers_for(
                     finding,
                     &run.reviewers,
                     run.config.agent_kind.as_deref(),
                 ),
-                providers: crate::arena::providers_for(finding, &run.reviewers),
+                providers: crate::review_flow::arena::providers_for(finding, &run.reviewers),
             };
             changed = true;
         }
         if !changed {
             return Ok(None);
         }
-        // This sidecar now contains rulings from several runs. Neither run ID
-        // nor creation time describes the complete set anymore.
         overlay.run_id.clear();
         overlay.created_at.clear();
         Ok(Some(Self {
@@ -99,7 +94,7 @@ impl AcceptedOverlay {
     fn write_replacement(
         &self,
         store: &ArtifactStore,
-    ) -> Result<ArtifactSnapshot<crate::ai::ArbiterReview>> {
+    ) -> Result<ArtifactSnapshot<er_core::arbiter::ArbiterReview>> {
         match store.write_typed_if_unchanged(&self.original, &self.replacement)? {
             Some(written) => Ok(written),
             None => bail!(
@@ -111,7 +106,7 @@ impl AcceptedOverlay {
     fn restore_original(
         &self,
         store: &ArtifactStore,
-        written: &ArtifactSnapshot<crate::ai::ArbiterReview>,
+        written: &ArtifactSnapshot<er_core::arbiter::ArbiterReview>,
     ) -> Result<()> {
         if store.restore_if_unchanged(&self.original, written)? {
             Ok(())
@@ -150,8 +145,6 @@ pub struct ReviewFlowResultFinding {
 }
 
 impl ReviewFlows {
-    /// Load a flow's surviving results without importing or changing any files.
-    /// Both the bucket and run ID are required; this never follows the active tab.
     pub fn review_flow_results(&self, er_dir: &str, run_id: &str) -> Result<ReviewFlowResults> {
         flow_run_results(
             self.flows.get(er_dir),
@@ -161,8 +154,6 @@ impl ReviewFlows {
         )
     }
 
-    /// Explicitly import only selected, still-eligible findings from a flow run.
-    /// Admission, captured-view checks, and a fresh diff hash guard the write.
     pub fn accept_review_flow_findings(
         &mut self,
         host: &mut dyn ReviewFlowHost,
@@ -175,7 +166,7 @@ impl ReviewFlows {
         }
         let target =
             require_run_target(self.review_flow_run_target(er_dir, run_id), er_dir)?.clone();
-        crate::arena::check_bucket_admission(er_dir)?;
+        crate::review_flow::arena::check_bucket_admission(er_dir)?;
         host.recover_arena_bucket(er_dir)?;
         let lease = host.acquire_review_flow_lease(er_dir)?;
 
@@ -204,7 +195,7 @@ impl ReviewFlows {
 
         let current_diff = host.current_review_diff(target)?;
         if current_diff.trim().is_empty()
-            || crate::ai::compute_diff_hash(&current_diff)
+            || er_core::hash::compute_diff_hash(&current_diff)
                 != load_run(&ArenaPaths::for_run(Path::new(er_dir), run_id))?.diff_hash
         {
             bail!("The diff changed since this Review; start a new Review before accepting");
@@ -235,7 +226,7 @@ impl ReviewFlows {
             bail!("Selection contains a missing, dropped, or already accepted finding");
         }
 
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let scope = Scope::dir(Path::new(er_dir))?;
         let overlay = AcceptedOverlay::prepare(&store, Path::new(er_dir), &run, &finding_ids)?;
         let sequence = ACCEPT_ARCHIVE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
@@ -245,10 +236,6 @@ impl ReviewFlows {
             overlay.archive(&store, &archive_dir)?;
         }
 
-        // `review.json` stays untouched: the accepted rows are host output and
-        // live in their own artifact. The run's own record is saved after the
-        // artifact, and a failed save rolls the artifact back so the two never
-        // disagree.
         let now = er_core::clock::now_rfc3339();
         let rows = accepted_finding_rows(&run, &finding_ids, &now);
         if rows.is_empty() {
@@ -313,9 +300,6 @@ impl ReviewFlows {
     }
 }
 
-/// The results of `run_id` for a flow a host published: its projection and
-/// the target it captured when the run started. A reader that holds only the
-/// published copy checks a run the same way the flow's owner does.
 pub fn flow_run_results(
     flow: Option<&ReviewFlow>,
     target: Option<&BackgroundTaskTarget>,
@@ -342,7 +326,7 @@ pub fn flow_run_results(
                 title: finding.title.clone(),
                 body: finding.body.clone(),
                 confidence: finding.confidence,
-                raised_by: crate::arena::normalized_raisers_for(
+                raised_by: crate::review_flow::arena::normalized_raisers_for(
                     finding,
                     &run.reviewers,
                     run.config.agent_kind.as_deref(),
@@ -412,11 +396,11 @@ fn validate_run_target(
     Ok(())
 }
 
-fn arena_scope(scope: &str) -> Result<crate::arena::ArenaScope> {
+fn arena_scope(scope: &str) -> Result<crate::review_flow::arena::ArenaScope> {
     match scope {
-        "branch" => Ok(crate::arena::ArenaScope::Branch),
-        "staged" => Ok(crate::arena::ArenaScope::Staged),
-        "unstaged" => Ok(crate::arena::ArenaScope::Unstaged),
+        "branch" => Ok(crate::review_flow::arena::ArenaScope::Branch),
+        "staged" => Ok(crate::review_flow::arena::ArenaScope::Staged),
+        "unstaged" => Ok(crate::review_flow::arena::ArenaScope::Unstaged),
         _ => bail!("Unsupported review-flow result scope"),
     }
 }
@@ -428,11 +412,13 @@ mod tests {
     #[test]
     fn overlay_rollback_preserves_intervening_external_edits() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let store = crate::store_registry::store();
-            let key =
-                ArtifactKey::<crate::ai::ArbiterReview>::new(Scope::dir(dir.path()).unwrap(), ())
-                    .unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let store = er_store::layout::store();
+            let key = ArtifactKey::<er_core::arbiter::ArbiterReview>::new(
+                Scope::dir(dir.path()).unwrap(),
+                (),
+            )
+            .unwrap();
             let path = store.path(&key);
             std::fs::write(&path, b"original overlay").unwrap();
             let original = match store.snapshot(&key).unwrap() {
@@ -454,12 +440,14 @@ mod tests {
     #[test]
     fn an_overlay_replacement_refuses_a_file_changed_behind_it() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let store = crate::store_registry::store();
-            let key =
-                ArtifactKey::<crate::ai::ArbiterReview>::new(Scope::dir(dir.path()).unwrap(), ())
-                    .unwrap();
-            let original: crate::ai::ArbiterReview = serde_json::from_value(json!({
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let store = er_store::layout::store();
+            let key = ArtifactKey::<er_core::arbiter::ArbiterReview>::new(
+                Scope::dir(dir.path()).unwrap(),
+                (),
+            )
+            .unwrap();
+            let original: er_core::arbiter::ArbiterReview = serde_json::from_value(json!({
                 "version": 1, "diff_hash": "hash",
                 "verdicts": [{"id": "kept", "verdict": "dropped"}]
             }))
@@ -469,7 +457,7 @@ mod tests {
                 Loaded::Found(stored) => stored.value,
                 _ => panic!("expected a readable snapshot"),
             };
-            let replacement: crate::ai::ArbiterReview = serde_json::from_value(json!({
+            let replacement: er_core::arbiter::ArbiterReview = serde_json::from_value(json!({
                 "version": 1, "diff_hash": "hash",
                 "verdicts": [{"id": "kept", "verdict": "kept"}]
             }))
@@ -479,7 +467,7 @@ mod tests {
                 replacement,
             };
 
-            let external: crate::ai::ArbiterReview = serde_json::from_value(json!({
+            let external: er_core::arbiter::ArbiterReview = serde_json::from_value(json!({
                 "version": 1, "diff_hash": "hash", "verdicts": []
             }))
             .unwrap();
@@ -501,15 +489,17 @@ mod tests {
     #[test]
     fn overlay_replacement_refuses_symlinks() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let target = dir.path().join("external.json");
             std::fs::write(&target, b"original").unwrap();
             let path = dir.path().join("arbiter.json");
             std::os::unix::fs::symlink(&target, &path).unwrap();
-            let store = crate::store_registry::store();
-            let key =
-                ArtifactKey::<crate::ai::ArbiterReview>::new(Scope::dir(dir.path()).unwrap(), ())
-                    .unwrap();
+            let store = er_store::layout::store();
+            let key = ArtifactKey::<er_core::arbiter::ArbiterReview>::new(
+                Scope::dir(dir.path()).unwrap(),
+                (),
+            )
+            .unwrap();
             assert!(store.snapshot(&key).is_err());
             assert_eq!(std::fs::read(&target).unwrap(), b"original");
         });

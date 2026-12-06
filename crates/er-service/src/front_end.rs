@@ -54,11 +54,11 @@ pub mod ai {
 }
 
 pub mod arena {
-    pub use er_core::arena::model::{ArenaRunSummary, ArenaScope, ReviewerRef, Verdict};
-    pub use er_engine::arena::{
+    pub use crate::review_flow::arena::{
         AgentGroupStart, ArenaBatchStartParams, ArenaDiffPreview, ArenaRunSnapshot,
         ArenaStartParams,
     };
+    pub use er_core::arena::model::{ArenaRunSummary, ArenaScope, ReviewerRef, Verdict};
 }
 
 pub mod checkout;
@@ -116,7 +116,7 @@ pub mod copy_text {
 }
 
 pub mod dev_log {
-    pub use er_engine::dev_log::{
+    pub use crate::dev_log::{
         enabled, init_filter, parse_env_and_args, shows_all, GROUP_APP, GROUP_ARENA, GROUP_ERP,
         GROUP_PROFILE,
     };
@@ -168,7 +168,7 @@ pub mod review_export {
 }
 
 pub mod review_flow_driver {
-    pub use er_engine::review_flow_driver::ReviewFlowResults;
+    pub use crate::review_flow::driver::ReviewFlowResults;
 }
 
 /// The desktop audits its own composition: the shared kinds and its app

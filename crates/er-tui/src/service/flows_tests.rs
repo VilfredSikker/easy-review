@@ -369,7 +369,7 @@ fn dropped_review(dir: &str, hash: &str) {
 }
 
 fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
-    use er_engine::review_flow_driver::{ReviewFlowResultFinding, ReviewFlowResults};
+    use er_service::review_flow::driver::{ReviewFlowResultFinding, ReviewFlowResults};
     let finding = |(id, selectable): &(&str, bool)| ReviewFlowResultFinding {
         id: (*id).into(),
         file: "src/f000.rs".into(),
@@ -378,7 +378,7 @@ fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
         body: String::new(),
         confidence: 0.5,
         raised_by: vec!["general".into()],
-        verdict: er_engine::arena::Verdict::Kept,
+        verdict: er_service::review_flow::arena::Verdict::Kept,
         accepted: !selectable,
         selectable: *selectable,
     };

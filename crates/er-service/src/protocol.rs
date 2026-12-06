@@ -8,6 +8,8 @@
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+use crate::review_flow::arena::{ArenaBatchStartParams, ArenaDiffPreview, ArenaStartParams};
+use crate::review_flow::driver::ReviewFlowInputs;
 use er_agent::job::{JobError, JobProgress};
 use er_agent::jobs::{JobId, JobResult, JobSubmission};
 use er_core::arena::model::{ArenaScope, ReviewerRef, Verdict};
@@ -15,8 +17,6 @@ use er_core::config::ErConfig;
 use er_core::tab_identity::DiffMode;
 use er_core::tabs_record::TabDescriptor;
 use er_core::task_target::BackgroundTaskTarget;
-use er_engine::arena::{ArenaBatchStartParams, ArenaDiffPreview, ArenaStartParams};
-use er_engine::review_flow_driver::ReviewFlowInputs;
 use er_engine::TabKey;
 
 use crate::freshness::RemoteTips;

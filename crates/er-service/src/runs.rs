@@ -255,7 +255,7 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     let diff_hash =
         er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
     let ports = &run.hooks.ports;
-    let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
+    let source = crate::review_flow::driver::review_md_source(ports, &content.tab.identity());
     let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
     er_store::kinds::prepared_inputs::write_review_md(&er_dir, review_md.as_deref())
         .map_err(refused)?;
@@ -370,7 +370,7 @@ pub(crate) fn spawn_reviewer(
             )
         }
     };
-    er_engine::arena::check_bucket_admission(&target.er_dir).map_err(|e| e.to_string())?;
+    crate::review_flow::arena::check_bucket_admission(&target.er_dir).map_err(|e| e.to_string())?;
     let launch = Launch {
         quiet,
         ..launch((hooks.config)(), &kind, &name, target, prompt, stamp)
@@ -460,7 +460,7 @@ fn below_bucket<'a>(er_dir: &str, dir: &'a str) -> &'a std::path::Path {
 }
 
 pub(crate) fn admit(er_dir: &str) -> Result<(), ErError> {
-    er_engine::arena::check_bucket_admission(er_dir).map_err(|e| refused(e.to_string()))
+    crate::review_flow::arena::check_bucket_admission(er_dir).map_err(|e| refused(e.to_string()))
 }
 
 pub(crate) fn review_raw(
@@ -490,7 +490,7 @@ pub fn review_inputs(
     raw: &str,
 ) -> Result<String, ErError> {
     let rules = crate::flow_view::review_rules(content, config);
-    let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
+    let source = crate::review_flow::driver::review_md_source(ports, &content.tab.identity());
     let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw);
     er_store::kinds::prepared_inputs::ensure_review_inputs(
         er_dir,
