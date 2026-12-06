@@ -84,7 +84,7 @@ pub(super) fn run_arena_job(
     bridge: &CancelBridge,
     label: &str,
 ) -> std::result::Result<Value, JobFailure> {
-    if let Some(dir) = crate::env_var::var("ER_FAKE_ARENA_DIR") {
+    if let Some(dir) = er_store::root::var("ER_FAKE_ARENA_DIR") {
         return fake_arena_json_from_dir(&dir)
             .map_err(|error| JobFailure::Failed(error.to_string()));
     }

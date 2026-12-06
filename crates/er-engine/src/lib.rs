@@ -24,7 +24,6 @@ pub use er_core::filter;
 pub mod first_launch;
 pub mod shell_command;
 pub use er_github::actions as gh_pr_actions;
-mod env_var;
 pub use er_github::gh_stack;
 pub mod git;
 pub use er_github as github;
