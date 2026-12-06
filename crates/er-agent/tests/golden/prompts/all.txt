@@ -237,6 +237,8 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "line_start": 42,
           "line_content": "the exact text of line 42, copied from the diff",
           "suggestion": "What to do about it",
+          "existing_code": "the exact text of line 42, copied from the diff",
+          "improved_code": "the replacement for line 42, with the same indentation",
           "related_files": [],
           "outside_diff": false,
           "pre_existing": false,
@@ -262,6 +264,8 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 ```
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
+
+`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
 
 ### `'/tmp/out'/order.json`
 ```json
@@ -393,6 +397,8 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "line_start": 42,
           "line_content": "the exact text of line 42, copied from the diff",
           "suggestion": "What to do about it",
+          "existing_code": "the exact text of line 42, copied from the diff",
+          "improved_code": "the replacement for line 42, with the same indentation",
           "related_files": [],
           "outside_diff": false,
           "pre_existing": false,
@@ -418,6 +424,8 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 ```
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
+
+`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
 
 ### `'/tmp/out'/order.json`
 ```json
@@ -632,6 +640,8 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
           "line_start": 42,
           "line_content": "the exact text of line 42, copied from the diff",
           "suggestion": "What to do about it",
+          "existing_code": "the exact text of line 42, copied from the diff",
+          "improved_code": "the replacement for line 42, with the same indentation",
           "related_files": [],
           "outside_diff": false,
           "pre_existing": false,
@@ -659,6 +669,7 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
 - Finding `id` prefix: `sec-` (e.g. `sec-1`)
 - Finding `category`: the **kind of defect** — `correctness`, `error-handling`, `security`, `performance`, `testing`, `api-contract`, or another one-word kind that fits. This is not your lens name; the lens is recorded separately.
 - `summary`: lens-specific only — security posture of this diff: trust boundaries touched, authZ/authN, secrets, injection, and whether findings are blocking
+- `existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
 - `mkdir -p '/tmp/out'/experts` before writing
 ===== build_expert_review_prompt_prepared_diff =====
 You are a specialized code reviewer for scope `branch`. The output section below names the file to write.
@@ -750,6 +761,8 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
           "line_start": 42,
           "line_content": "the exact text of line 42, copied from the diff",
           "suggestion": "What to do about it",
+          "existing_code": "the exact text of line 42, copied from the diff",
+          "improved_code": "the replacement for line 42, with the same indentation",
           "related_files": [],
           "outside_diff": false,
           "pre_existing": false,
@@ -777,6 +790,7 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
 - Finding `id` prefix: `perf-` (e.g. `perf-1`)
 - Finding `category`: the **kind of defect** — `correctness`, `error-handling`, `security`, `performance`, `testing`, `api-contract`, or another one-word kind that fits. This is not your lens name; the lens is recorded separately.
 - `summary`: lens-specific only — performance impact: hot paths, allocations, blocking I/O, and whether the diff adds overhead or removes waste
+- `existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
 - `mkdir -p '/tmp/out'/experts` before writing
 ===== build_expert_review_prompt_prepared_diff/mentorship_scoped =====
 You are a specialized code reviewer for scope `branch`. The output section below names the file to write.
@@ -2035,6 +2049,8 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "line_start": 42,
           "line_content": "the exact text of line 42, copied from the diff",
           "suggestion": "What to do about it",
+          "existing_code": "the exact text of line 42, copied from the diff",
+          "improved_code": "the replacement for line 42, with the same indentation",
           "related_files": [],
           "outside_diff": false,
           "pre_existing": false,
@@ -2060,6 +2076,8 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 ```
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
+
+`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
 
 ### `'/tmp/out'/order.json`
 ```json
