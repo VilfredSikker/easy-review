@@ -160,7 +160,7 @@ pub enum Confidence {
     Tentative,
     /// Evidence supports the finding; the reviewer should act on it.
     Confirmed,
-    /// Real, but pre-existing or low-impact relative to this PR. Optional fix.
+    #[schemars(description = "Real, but low-impact relative to this PR. Optional fix.")]
     Informational,
     /// Validate disproved the concern. Kept for audit trail; rendered dimmed.
     Dropped,
@@ -256,12 +256,16 @@ pub struct Finding {
     pub suggestion: String,
     #[serde(default)]
     pub related_files: Vec<String>,
-    /// True when the AI flagged the referenced code as outside the diff hunks
-    /// (i.e. the issue was not introduced by this PR). Downstream agents reading
-    /// this file should treat such findings as informational — fix is optional
-    /// and may belong in a separate change.
+    #[schemars(
+        description = "True when the referenced code lies outside the diff hunks. It describes where the finding is anchored, not who wrote the bug: use `pre_existing` for that."
+    )]
     #[serde(default)]
     pub outside_diff: bool,
+    #[schemars(
+        description = "True when the bug is real but this change did not introduce it, such as a finding on a context line inside a hunk. It records who wrote the bug, not how sure the reviewer is, and never changes the finding's severity or confidence."
+    )]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_existing: bool,
     /// AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative)
     /// and refined by validate (confirmed/informational/dropped).
     #[serde(default)]

@@ -1269,6 +1269,64 @@ mod tests {
     }
 
     #[test]
+    fn pre_existing_defaults_to_false_on_old_sidecars() {
+        let old = r#"{
+            "version": 1,
+            "diff_hash": "h",
+            "files": {
+                "a.rs": {
+                    "risk": "medium",
+                    "findings": [{
+                        "id": "f-1",
+                        "severity": "medium",
+                        "title": "t",
+                        "outside_diff": false,
+                        "confidence": "confirmed"
+                    }]
+                }
+            }
+        }"#;
+        let review: ErReview = serde_json::from_str(old).unwrap();
+        let finding = &review.files["a.rs"].findings[0];
+        assert!(!finding.pre_existing);
+    }
+
+    #[test]
+    fn pre_existing_is_omitted_when_false() {
+        let mut f = make_finding("f-1", Some(0), RiskLevel::High);
+        let json = serde_json::to_value(&f).unwrap();
+        assert!(json.get("pre_existing").is_none(), "{json}");
+
+        f.pre_existing = true;
+        let json = serde_json::to_value(&f).unwrap();
+        assert_eq!(json["pre_existing"], serde_json::Value::Bool(true));
+        let back: Finding = serde_json::from_value(json).unwrap();
+        assert!(back.pre_existing);
+    }
+
+    #[test]
+    fn pre_existing_finding_on_a_context_line_stays_fresh() {
+        let file = make_diff_file(
+            "a.rs",
+            vec![
+                diff_line(LineType::Add, "    let added = 0;", 1),
+                diff_line(LineType::Context, "    let old_bug = v[i + 1];", 2),
+                diff_line(LineType::Context, "}", 3),
+            ],
+        );
+        let mut f = make_finding_with_lines("f", Some(0), Some(2), None, RiskLevel::Medium);
+        f.line_content = "    let old_bug = v[i + 1];".to_string();
+        f.pre_existing = true;
+
+        f.refresh_stale(Some(&file));
+
+        assert!(
+            !f.stale,
+            "a context line inside a hunk is still in the diff"
+        );
+    }
+
+    #[test]
     fn lens_category_tag_skips_general_and_empty() {
         let tagged = |lens: &str, category: &str| {
             let mut f = make_finding("f", Some(0), RiskLevel::Low);
@@ -1519,6 +1577,7 @@ mod tests {
             suggestion: String::new(),
             related_files: Vec::new(),
             outside_diff: false,
+            pre_existing: false,
             confidence: Confidence::default(),
             verification_plan: String::new(),
             evidence: Vec::new(),
@@ -1554,6 +1613,7 @@ mod tests {
             suggestion: String::new(),
             related_files: Vec::new(),
             outside_diff: false,
+            pre_existing: false,
             confidence: Confidence::default(),
             verification_plan: String::new(),
             evidence: Vec::new(),

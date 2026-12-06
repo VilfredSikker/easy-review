@@ -49,6 +49,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         suggestion: f.rationale.clone(),
         related_files: vec![],
         outside_diff: false,
+        pre_existing: false,
         confidence,
         verification_plan: String::new(),
         evidence: f.evidence.clone(),
