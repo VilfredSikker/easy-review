@@ -1,3 +1,5 @@
+import type { FindingMark } from "./types";
+
 export interface SpanView {
   text: string;
   color: string; // "#RRGGBB" or ""
@@ -271,6 +273,7 @@ export interface FlatFinding {
   /** True when at least one contributing lens is the security lens. */
   security_stage: boolean;
   pre_existing: boolean;
+  mark: FindingMark | null;
   title: string;
   message_markdown: string;
   /** Id of the GitHub comment this finding was promoted to. */

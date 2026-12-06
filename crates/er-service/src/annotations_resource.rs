@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use er_core::people_needed::{people_needed_for, PeopleNeededInputs};
-use er_core::review::{Finding, RiskLevel};
+use er_core::review::{Finding, FindingMark, RiskLevel};
 use er_core::tour::ErTour;
 use er_engine::ai::{self, AiState, CommentRef};
 use er_engine::file_rows::{finding_is_escalated, severity_str};
@@ -212,6 +212,14 @@ fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
     )
 }
 
+const fn finding_mark(mark: FindingMark) -> wire::FindingMark {
+    match mark {
+        FindingMark::Important => wire::FindingMark::Important,
+        FindingMark::Nit => wire::FindingMark::Nit,
+        FindingMark::PreExisting => wire::FindingMark::PreExisting,
+    }
+}
+
 fn confidence(c: ai::Confidence) -> &'static str {
     match c {
         ai::Confidence::Confirmed => "confirmed",
@@ -266,6 +274,7 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
         providers: f.providers.clone(),
         security_stage: f.is_security_stage(),
         pre_existing: f.pre_existing,
+        mark: f.mark().map(finding_mark),
         title: f.title.clone(),
         message_markdown: f.description.clone(),
         promoted_to: content

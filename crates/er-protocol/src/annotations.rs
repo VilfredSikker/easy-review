@@ -121,11 +121,20 @@ pub struct Finding {
     pub providers: Vec<String>,
     pub security_stage: bool,
     pub pre_existing: bool,
+    pub mark: Option<FindingMark>,
     pub title: String,
     pub message_markdown: String,
     pub promoted_to: Option<String>,
     pub thread_id: Option<String>,
     pub responses: Vec<FindingResponse>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum FindingMark {
+    Important,
+    Nit,
+    PreExisting,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
