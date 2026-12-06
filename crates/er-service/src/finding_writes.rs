@@ -58,6 +58,13 @@ fn locate(ctx: &TabContext, finding_id: &str) -> Option<Located> {
     })
 }
 
+fn group_of(located: Option<&Located>, finding_id: &str) -> Vec<String> {
+    located.map_or_else(
+        || vec![finding_id.to_string()],
+        |located| located.group.clone(),
+    )
+}
+
 pub(crate) fn dismiss_finding(
     ctx: &TabContext,
     finding_id: &str,
@@ -68,10 +75,7 @@ pub(crate) fn dismiss_finding(
         return resolve(ctx, finding_id, true, reason);
     }
     let located = locate(ctx, finding_id);
-    let group = located.as_ref().map_or_else(
-        || vec![finding_id.to_string()],
-        |located| located.group.clone(),
-    );
+    let group = group_of(located.as_ref(), finding_id);
     let mut removed = false;
     for id in &group {
         removed |= ai::remove_finding_from_sidecars(&ctx.er_dir, id)
@@ -121,14 +125,20 @@ fn resolve(
     reason: Option<&str>,
 ) -> Result<(), WorkspaceError> {
     let located = locate(ctx, finding_id);
-    let found = ai::set_finding_resolved(&ctx.er_dir, finding_id, resolved)
-        .map_err(|error| failed("Failed to update finding", error))?;
+    let group = group_of(located.as_ref(), finding_id);
+    let mut found = false;
+    for id in &group {
+        found |= ai::set_finding_resolved(&ctx.er_dir, id, resolved)
+            .map_err(|error| failed("Failed to update finding", error))?;
+    }
     let resolved_at = er_core::clock::now_rfc3339();
-    let accepted = edit_accepted(ctx, |accepted| {
-        accepted.set_resolved(finding_id, resolved, &resolved_at)
+    found |= edit_accepted(ctx, |accepted| {
+        group.iter().fold(false, |any, id| {
+            accepted.set_resolved(id, resolved, &resolved_at) || any
+        })
     })
     .map_err(|error| failed("Failed to update the accepted finding", error))?;
-    if !(found || accepted) {
+    if !found {
         return Err(not_found(finding_id));
     }
     match located {
@@ -169,10 +179,10 @@ fn retract_fixed(ctx: &TabContext, located: &Located) -> Result<(), WorkspaceErr
         &located.finding.title,
     );
     let held = er_store::layout::read_found::<FindingDispositions>(&ctx.er_dir, ());
-    if !held.is_some_and(|held| held.holds_fixed(&key, &ctx.diff_hash)) {
+    if !held.is_some_and(|held| held.holds_fixed(&key, &located.group)) {
         return Ok(());
     }
-    edit_dispositions(ctx, |held| held.retract_fixed(&key, &ctx.diff_hash))
+    edit_dispositions(ctx, |held| held.retract_fixed(&key, &located.group))
 }
 
 fn edit_dispositions(
@@ -445,6 +455,10 @@ mod tests {
             dismiss_finding(ctx, "arena-r-k1", DispositionKind::Intentional, None).unwrap();
 
             assert!(accepted(ctx).is_empty());
+            let held = dispositions(ctx);
+            assert_eq!(held.len(), 1);
+            assert_eq!(held[0].kind, DispositionKind::Intentional);
+            assert_eq!(held[0].finding_id, "arena-r-k1");
         });
     }
 
@@ -569,6 +583,81 @@ mod tests {
             let held = dispositions(ctx);
             assert_eq!(held.len(), 1);
             assert_eq!(held[0].reason, None);
+        });
+    }
+
+    fn review_resolved(ctx: &TabContext) -> Vec<(String, bool)> {
+        er_store::layout::read_found::<ai::ErReview>(&ctx.er_dir, ())
+            .map(|review| {
+                review
+                    .files
+                    .values()
+                    .flat_map(|file| file.findings.iter().map(|f| (f.id.clone(), f.resolved)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn seed_collapsed(ctx: &TabContext) {
+        seed_review(
+            ctx,
+            serde_json::json!([
+                { "id": "general-row", "severity": "high", "title": "same claim", "line_start": 9, "lens": "general" },
+                { "id": "security-row", "severity": "high", "title": "Same  claim", "line_start": 9, "lens": "security" },
+                { "id": "other", "severity": "low", "title": "other claim", "line_start": 4, "lens": "general" }
+            ]),
+        );
+        grade(ctx, 9, "same claim");
+    }
+
+    #[test]
+    fn reopen_retracts_fixed_after_the_diff_hash_moved() {
+        in_bucket(|ctx| {
+            seed_one(ctx);
+            let mut first = ctx.clone();
+            first.diff_hash = "h1".to_string();
+            set_finding_resolved(&first, "f-1", true).unwrap();
+            assert_eq!(dispositions(ctx).len(), 1);
+
+            let mut moved = ctx.clone();
+            moved.diff_hash = "h2".to_string();
+            set_finding_resolved(&moved, "f-1", false).unwrap();
+
+            assert!(dispositions(ctx)
+                .iter()
+                .all(|held| held.kind != DispositionKind::Fixed));
+        });
+    }
+
+    #[test]
+    fn fixed_resolves_the_collapsed_siblings() {
+        in_bucket(|ctx| {
+            seed_collapsed(ctx);
+
+            dismiss_finding(ctx, "general-row", DispositionKind::Fixed, None).unwrap();
+
+            assert_eq!(
+                review_resolved(ctx),
+                [
+                    ("general-row".to_string(), true),
+                    ("security-row".to_string(), true),
+                    ("other".to_string(), false)
+                ]
+            );
+            assert_eq!(dispositions(ctx).len(), 1);
+        });
+    }
+
+    #[test]
+    fn reopen_reopens_the_collapsed_siblings_and_retracts_fixed() {
+        in_bucket(|ctx| {
+            seed_collapsed(ctx);
+            dismiss_finding(ctx, "general-row", DispositionKind::Fixed, None).unwrap();
+
+            set_finding_resolved(ctx, "general-row", false).unwrap();
+
+            assert!(review_resolved(ctx).iter().all(|(_, resolved)| !resolved));
+            assert!(dispositions(ctx).is_empty());
         });
     }
 

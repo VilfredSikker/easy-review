@@ -126,22 +126,22 @@ impl FindingDispositions {
         }
     }
 
-    pub fn holds_fixed(&self, key: &str, diff_hash: &str) -> bool {
+    pub fn holds_fixed(&self, key: &str, finding_ids: &[String]) -> bool {
         self.dispositions
             .iter()
-            .any(|held| is_fixed(held, key, diff_hash))
+            .any(|held| is_fixed(held, key, finding_ids))
     }
 
-    pub fn retract_fixed(&mut self, key: &str, diff_hash: &str) -> bool {
+    pub fn retract_fixed(&mut self, key: &str, finding_ids: &[String]) -> bool {
         let before = self.dispositions.len();
         self.dispositions
-            .retain(|held| !is_fixed(held, key, diff_hash));
+            .retain(|held| !is_fixed(held, key, finding_ids));
         self.dispositions.len() < before
     }
 }
 
-fn is_fixed(held: &FindingDisposition, key: &str, diff_hash: &str) -> bool {
-    held.kind == DispositionKind::Fixed && held.key == key && held.diff_hash == diff_hash
+fn is_fixed(held: &FindingDisposition, key: &str, finding_ids: &[String]) -> bool {
+    held.kind == DispositionKind::Fixed && held.key == key && finding_ids.contains(&held.finding_id)
 }
 
 impl Artifact for FindingDispositions {
@@ -239,10 +239,15 @@ mod tests {
         held.upsert(record(DispositionKind::Fixed, "h1"));
         held.upsert(record(DispositionKind::Wrong, "h2"));
         held.upsert(record(DispositionKind::Fixed, "h3"));
+        let mut other = record(DispositionKind::Fixed, "h4");
+        other.finding_id = "f-2".to_string();
+        held.upsert(other);
         let key = held.dispositions[0].key.clone();
-        assert!(held.holds_fixed(&key, "h1"));
-        assert!(held.retract_fixed(&key, "h1"));
-        assert!(!held.retract_fixed(&key, "h2"));
+        let ids = ["f-1".to_string()];
+        assert!(held.holds_fixed(&key, &ids));
+        assert!(held.retract_fixed(&key, &ids));
+        assert!(!held.retract_fixed(&key, &ids));
+        assert!(!held.holds_fixed("other-key", &["f-2".to_string()]));
         let kinds: Vec<_> = held
             .dispositions
             .iter()
@@ -252,7 +257,7 @@ mod tests {
             kinds,
             [
                 (DispositionKind::Wrong, "h2"),
-                (DispositionKind::Fixed, "h3")
+                (DispositionKind::Fixed, "h4")
             ]
         );
     }
