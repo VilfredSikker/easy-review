@@ -1,10 +1,7 @@
-//! The provider list and the config hub view the Settings page reads.
-//!
-//! Built from a config alone, so the settings actor and its tests produce the
-//! same rows from the same code.
-
-use super::settings::{settings_fields_grouped, SettingsFieldsGrouped};
-use super::{AiHubConfig, ErConfig, ProviderFamily, ReviewModelGroups, KNOWN_FAMILY_IDS};
+use er_agent::argv::{ProviderFamily, KNOWN_FAMILY_IDS};
+use er_core::config::{
+    settings_fields_grouped, AiHubConfig, ErConfig, ReviewModelGroups, SettingsFieldsGrouped,
+};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AiProviderInfo {
@@ -42,8 +39,6 @@ pub struct AiModelInfo {
     pub args: Option<String>,
 }
 
-/// Map hub providers to wire DTOs. `selected_*` are already-resolved highlight ids
-/// (live current selection for the palette and title bar; persisted defaults for Settings).
 pub fn map_ai_providers(
     hub: &AiHubConfig,
     selected_provider_id: Option<&str>,
@@ -87,15 +82,12 @@ pub fn map_ai_providers(
         .collect()
 }
 
-/// Everything the Settings page reads from the config: the form rows and the
-/// provider editor's lists, with the persisted defaults highlighted.
 #[derive(Debug, Clone)]
 pub struct ConfigHubView {
     pub fields: SettingsFieldsGrouped,
     pub providers: Vec<AiProviderInfo>,
     pub review_models: ReviewModelGroups,
     pub active_effort: Option<String>,
-    /// Known `family =` ids for the provider editor (plus empty = detect).
     pub family_options: Vec<String>,
 }
 
@@ -112,5 +104,75 @@ pub fn config_hub_view(config: &ErConfig) -> ConfigHubView {
         review_models: hub.review_models.clone(),
         active_effort: selection.effort,
         family_options: KNOWN_FAMILY_IDS.iter().map(|s| (*s).to_string()).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use er_core::config::{AiModelConfig, AiProviderConfig};
+
+    fn provider(command: &str, models: &[&str]) -> AiProviderConfig {
+        AiProviderConfig {
+            command: command.into(),
+            models: models
+                .iter()
+                .map(|id| AiModelConfig {
+                    id: (*id).into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn settings_highlights_the_persisted_default_pair() {
+        let mut config = ErConfig::default();
+        config
+            .ai_hub
+            .providers
+            .insert("first".into(), provider("first-cli", &["a", "b"]));
+        config
+            .ai_hub
+            .providers
+            .insert("second".into(), provider("second-cli", &["a"]));
+        config.ai_hub.default_provider = Some("first".into());
+        config.ai_hub.default_model = Some("b".into());
+
+        let view = config_hub_view(&config);
+        let selected: Vec<(&str, Vec<&str>)> = view
+            .providers
+            .iter()
+            .filter(|p| p.is_selected)
+            .map(|p| {
+                let models = p
+                    .models
+                    .iter()
+                    .filter(|m| m.is_selected)
+                    .map(|m| m.id.as_str())
+                    .collect();
+                (p.id.as_str(), models)
+            })
+            .collect();
+        assert_eq!(selected, [("first", vec!["b"])]);
+    }
+
+    #[test]
+    fn a_provider_without_a_family_shows_the_one_its_command_implies() {
+        let mut config = ErConfig::default();
+        config
+            .ai_hub
+            .providers
+            .insert("mine".into(), provider("/usr/local/bin/codex", &[]));
+        let view = config_hub_view(&config);
+        assert_eq!(view.providers[0].family.as_deref(), Some("codex"));
+        assert_eq!(
+            view.family_options,
+            KNOWN_FAMILY_IDS
+                .iter()
+                .map(|id| (*id).to_string())
+                .collect::<Vec<_>>()
+        );
     }
 }

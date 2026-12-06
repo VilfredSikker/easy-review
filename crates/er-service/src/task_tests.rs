@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
 use er_agent::agent_run::AgentRunHandle;
 use er_core::arena::model::RunStatus;
+use er_core::config::ErConfig;
 use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
 use er_engine::ai::review_flow::ReviewFlow;
-use er_engine::config::ErConfig;
 use er_engine::ports::Ports;
 use er_engine::task_target::BackgroundTaskTarget;
 
@@ -104,7 +104,7 @@ fn a_stop_reaches_the_runner() -> anyhow::Result<()> {
             prepared_diff: false,
             host_write_diagram: None,
             scoped_stamp: None,
-            selection: er_engine::config::AiSelection {
+            selection: er_core::config::AiSelection {
                 provider_id: Some("gated".into()),
                 model_id: Some("one".into()),
                 effort: None,
@@ -305,8 +305,8 @@ fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
         let host = ServiceHost::new(Ports::for_test(), dir.path().join("config.toml"));
         let repo_root = "/projects/widgets";
         assert!(host.settings().view().risk_for(repo_root, None).is_none());
-        use er_engine::config::CommitRiskRuleProposal as _;
-        let committed = er_engine::config::RiskRuleProposal {
+        use er_store::kinds::risk_rules::CommitRiskRuleProposal as _;
+        let committed = er_core::config::RiskRuleProposal {
             repo: "widgets".into(),
             rules: [("src/f2.rs".to_string(), "low".into())].into(),
             ..Default::default()

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use er_engine::config::ErConfig;
 use er_engine::tab_identity::DiffMode;
+use er_service::front_end::config::ErConfig;
 use er_service::{DiffSection, TabContent};
 use ratatui::buffer::Buffer;
 use ratatui::{backend::TestBackend, Terminal};
@@ -566,7 +566,12 @@ const CHROME: &[Fixture] = &[
         hub.selected = hub
             .items
             .iter()
-            .position(|item| matches!(item, er_engine::config::ConfigItem::StringEdit { .. }))
+            .position(|item| {
+                matches!(
+                    item,
+                    er_service::front_end::config::ConfigItem::StringEdit { .. }
+                )
+            })
             .unwrap_or(0);
         super::config_hub::act(&mut hub, OverlayAction::ActivateSetting, &view);
         let typed = hub

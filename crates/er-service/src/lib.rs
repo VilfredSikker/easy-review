@@ -24,6 +24,7 @@ mod app_registry;
 pub mod arena;
 mod ask_context;
 pub mod card_asks;
+pub mod config;
 mod content;
 pub mod dev_log;
 mod diff_resource;

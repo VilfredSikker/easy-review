@@ -12,11 +12,11 @@ use crate::review_flow::arena::ArenaProgressState;
 use crate::review_flow::driver::ReviewFlowInputs;
 use er_agent::jobs::{JobSink, JobSubmission, JobTicket};
 use er_core::arena::model::ArenaScope;
-use er_engine::ai::review_flow::{FlowState, FlowTaskStage, FlowTaskStatus};
-use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::config::{
+use er_core::config::{
     AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
 };
+use er_engine::ai::review_flow::{FlowState, FlowTaskStage, FlowTaskStatus};
+use er_engine::ai::review_md::ReviewMdSource;
 use er_engine::ports::Ports;
 use er_engine::task_target::BackgroundTaskTarget;
 use er_git::FakeGit;

@@ -103,7 +103,7 @@ fn launch(state: &DesktopState, dir: &Path, kind: &str, branch: &str) -> er_serv
         host_write_diagram: None,
         scoped_stamp: None,
         config,
-        selection: er_engine::config::AiSelection {
+        selection: er_service::front_end::config::AiSelection {
             provider_id,
             model_id,
             effort,
@@ -237,8 +237,8 @@ fn a_finished_importance_run_refilters_the_loaded_tabs_on_its_repo() {
             }
         };
         assert_eq!(tier().as_deref(), Some("ai"));
-        use er_engine::config::CommitRiskRuleProposal as _;
-        let committed = er_engine::config::RiskRuleProposal {
+        use er_service::front_end::config::CommitRiskRuleProposal as _;
+        let committed = er_service::front_end::config::RiskRuleProposal {
             repo: "widgets".into(),
             rules: [("src/f2.rs".to_string(), "low".into())].into(),
             ..Default::default()

@@ -1811,7 +1811,7 @@ mod tests {
             assert_eq!(findings.len(), 1);
             assert_eq!(findings[0].line, Some(10));
             let mut config = ErConfig::default();
-            er_engine::config::supplement_ai_hub(&mut config.ai_hub);
+            crate::config::supplement_ai_hub(&mut config.ai_hub);
             let mut run = super::super::seeded::build_seeded_run(
                 &config,
                 super::super::seeded::SeededRunParams {

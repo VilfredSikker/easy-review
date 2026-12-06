@@ -482,7 +482,7 @@ mod tests {
             write_general(dir.path(), HASH, "general claim", 10);
             let findings = dedupe_flow_findings(dir.path().to_str().unwrap(), HASH, "", true);
             let mut config = ErConfig::default();
-            er_engine::config::supplement_ai_hub(&mut config.ai_hub);
+            crate::config::supplement_ai_hub(&mut config.ai_hub);
             let run = build_seeded_run(
                 &config,
                 SeededRunParams {
@@ -516,7 +516,7 @@ mod tests {
             write_expert(dir.path(), "security", &[("src/a.rs", "secure claim", 10)]);
             let findings = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
             let mut config = ErConfig::default();
-            er_engine::config::supplement_ai_hub(&mut config.ai_hub);
+            crate::config::supplement_ai_hub(&mut config.ai_hub);
             let arbiter =
                 crate::review_flow::arena::default_arbiter_from_hub(&config.ai_hub).unwrap();
 
@@ -884,7 +884,7 @@ mod tests {
             let findings = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
 
             let mut config = ErConfig::default();
-            er_engine::config::supplement_ai_hub(&mut config.ai_hub);
+            crate::config::supplement_ai_hub(&mut config.ai_hub);
             let provider_id = config
                 .ai_hub
                 .default_provider

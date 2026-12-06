@@ -60,7 +60,7 @@ pub fn prepare_review_kit(
 pub(crate) fn review_diff_inputs(ignore_globs: &[String]) -> DiffInputs<'_> {
     DiffInputs {
         ignore_globs,
-        ensure_review_inputs: &er_engine::ai::prepared_diff::ensure_review_inputs_from_config,
+        ensure_review_inputs: &crate::config::ensure_review_inputs_from_config,
     }
 }
 

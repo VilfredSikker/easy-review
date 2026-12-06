@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
+use er_core::config::{AiModelConfig, AiProviderConfig, ErConfig};
 use er_service::review_flow::arena::{
     load_run, start_arena_run, ArenaPaths, ArenaRunControls, ArenaRunInputs, ArenaScope,
     ArenaStartParams, ReviewerRef, RunStatus,

@@ -17,7 +17,7 @@ use er_agent::job::{JobKind, JobOutput, JobProgress, JobSpec, OutputContract, Re
 use er_agent::jobs::{JobId, JobLimits, JobSink, JobSubmission, JobTicket};
 use er_agent::provider::ProviderSpec;
 use er_core::arena::model::{ArenaScope, ReviewerRef, RunStatus};
-use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
+use er_core::config::{AiModelConfig, AiProviderConfig, ErConfig};
 use er_engine::ports::Ports;
 use er_git::FakeGit;
 use er_github::FakeGitHub;

@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use crate::review_flow::driver::{review_flow_inputs, ReviewFlowInputs, ReviewedTab};
 use anyhow::Result;
+use er_core::config::{ErConfig, ReviewModelGroups, ReviewModelRef};
 use er_engine::ai::change_facts::OwnedRepoRules;
 use er_engine::ai::review_flow::{FlowState, FlowTaskStatus};
 use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::config::{ErConfig, ReviewModelGroups, ReviewModelRef};
 use er_engine::ports::Ports;
 use er_engine::tab_identity::{DiffMode, TabIdentity};
 use std::sync::Arc;

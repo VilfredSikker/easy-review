@@ -5,12 +5,7 @@
 
 pub use er_git::checkout;
 pub mod ai;
-pub mod config;
 pub mod copy_text;
-pub use config::{
-    apply_config_field, config_hub_items_for_scope, ConfigFieldValue, ConfigHubFieldDto,
-    SettingsScope,
-};
 pub use er_agent::agent_log;
 pub mod agent_runtime;
 pub use er_agent::env_path;

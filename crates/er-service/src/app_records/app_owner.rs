@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use er_engine::config::InboxConfig;
+use er_core::config::InboxConfig;
 use er_protocol::{
     Branch, Branches, CheckRun, GithubStatus, Inbox, InboxItem, InboxTarget, PrRow, PrStatus,
     Project, ProjectPrs, Projects, Prs, RepoMerge, ResourceChanged, ResourceKey, ResourceVersion,

@@ -1,24 +1,15 @@
-//! The settings table is the schema (ADR 0069): every config leaf is either a
-//! row in it, under a bespoke editor's root, or named here as non-form.
-//!
-//! The fixtures name every field of every config struct without
-//! `..Default::default()`, so a new field does not compile here until its
-//! author sets it, and once set its leaf fails the partition test until it is
-//! classified.
-
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::desktop_settings::ConfigHubFieldDto;
-use super::settings::settings_fields_grouped;
-use super::{
-    AgentConfig, AgentsConfig, AiHubConfig, AiModelConfig, AiProviderConfig, CommandsConfig,
-    DisplayConfig, ErConfig, FeatureFlags, FileKindRepoConfig, FileKindsConfig, HintConfig,
-    InboxConfig, InboxKindToggles, PackageConfig, PackagesConfig, ReviewModelGroups,
-    ReviewModelRef, RiskConfig, RiskRule, RiskRuleTable, SummaryConfig, WatchedConfig,
+use super::AgentsConfig;
+use er_core::config::{
+    settings_fields_grouped, AgentConfig, AiHubConfig, AiModelConfig, AiProviderConfig,
+    CommandsConfig, ConfigHubFieldDto, DisplayConfig, ErConfig, FeatureFlags, FileKindsConfig,
+    HintConfig, InboxConfig, InboxKindToggles, PackageConfig, PackagesConfig, ReviewModelGroups,
+    ReviewModelRef, RiskConfig, RiskRuleTable, SummaryConfig, WatchedConfig,
 };
+use er_core::file_kinds::FileKindRepoConfig;
+use er_core::risk_rules::RiskRule;
 
-/// Roots a bespoke editor owns: the provider and model editor, the risk rule
-/// table, and the project settings. A leaf under one is not a form row.
 const BESPOKE_ROOTS: &[&str] = &[
     "ai_hub.providers",
     "ai_hub.review_models",
@@ -31,11 +22,8 @@ const BESPOKE_ROOTS: &[&str] = &[
 ];
 
 const NON_FORM: &[&str] = &[
-    // Discovery tombstones: written when a catalog provider is deleted.
     "ai_hub.removed_catalog_providers",
-    // The arena is always on (c54a18bdd); the flag is still read, never shown.
     "features.arena",
-    // Per-repo file kinds are edited in config.toml; no settings editor.
     "file_kinds",
 ];
 
@@ -62,8 +50,6 @@ pub(super) fn full_agent() -> AgentConfig {
 }
 
 pub(super) fn full_ai_hub() -> AiHubConfig {
-    // Not a catalog id: `persisted_config` drops unedited catalog presets,
-    // which would take this provider's leaves out of the saved file.
     let model = AiModelConfig {
         id: "fixture-model".to_string(),
         label: Some("Fixture".to_string()),
@@ -73,7 +59,6 @@ pub(super) fn full_ai_hub() -> AiHubConfig {
         cost_per_1k_out: Some(1.5),
         avg_latency_ms: Some(900),
         effort_levels: vec!["high".to_string()],
-        // Runtime-only; `#[serde(skip)]`, so never a leaf.
         discovered: false,
         edited: true,
     };
@@ -177,7 +162,6 @@ pub(super) fn full_config() -> ErConfig {
         risk: RiskConfig {
             items: BTreeMap::from([("er".to_string(), table())]),
         },
-        // Skipped when empty, so it must hold a rule to show its leaves.
         user_risk: table(),
         file_kinds: FileKindsConfig {
             items: BTreeMap::from([(
@@ -188,8 +172,6 @@ pub(super) fn full_config() -> ErConfig {
                 )])),
             )]),
         },
-        // The toggles and their rows come from one macro list, so a new kind
-        // gets its row by construction; every toggle serializes as a leaf.
         inbox: InboxConfig {
             show: InboxKindToggles::default(),
             notify: InboxKindToggles::default(),
@@ -197,8 +179,6 @@ pub(super) fn full_config() -> ErConfig {
     }
 }
 
-/// Dotted leaves of a serialized value. Lists collapse to their root
-/// (`watched.paths.0` is `watched.paths`); map keys stay.
 fn leaves(value: &toml::Value) -> BTreeSet<String> {
     fn walk(prefix: &str, value: &toml::Value, out: &mut BTreeSet<String>) {
         match value {
@@ -226,7 +206,6 @@ fn config_leaves(config: &ErConfig) -> BTreeSet<String> {
     leaves(&toml::Value::try_from(config).expect("the fixture serializes"))
 }
 
-/// The leaf a row edits. Most rows are keyed by their leaf; these are not.
 fn row_leaf(key: &str) -> String {
     if key == "display.auto_context" {
         return "display.auto_context_threshold".to_string();
@@ -326,11 +305,9 @@ fn the_split_puts_each_leaf_in_its_file() {
     );
 }
 
-/// A row with no `apply_config_field` arm renders a control that writes
-/// nothing. Each scalar row's value must change when its control is used.
 #[test]
 fn every_row_has_a_setter() {
-    use super::desktop_settings::{apply_config_field, ConfigFieldValue};
+    use er_core::config::{apply_config_field, ConfigFieldValue};
 
     fn row_value(config: &ErConfig, want: &str) -> Option<String> {
         let grouped = settings_fields_grouped(config);
@@ -366,7 +343,6 @@ fn every_row_has_a_setter() {
                 let other = options.iter().find(|o| *o != value).expect("two options");
                 (key, ConfigFieldValue::String(other.clone()))
             }
-            // Numeric text rows read a number; the others read any text.
             ConfigHubFieldDto::Text { key, .. } => (key, ConfigFieldValue::String("7".into())),
             _ => continue,
         };

@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use crossterm::event::KeyCode;
-use er_engine::config::{ConfigFieldValue, WatchedConfig};
 use er_engine::tab_identity::DiffMode;
 use er_engine::watch::WatchEvent;
+use er_service::front_end::config::{ConfigFieldValue, WatchedConfig};
 use er_service::{Command, SettingsCommand};
 
 use super::loop_tests::{Gate, GatedGit};

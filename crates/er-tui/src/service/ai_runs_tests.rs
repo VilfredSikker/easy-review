@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crossterm::event::KeyCode;
 use er_engine::ai::PanelContent;
-use er_engine::config::ErConfig;
+use er_service::front_end::config::ErConfig;
 use er_service::test_support::{open_gate, Agent};
 
 use super::ai_runs::Rerun;

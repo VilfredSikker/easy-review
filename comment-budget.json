@@ -544,11 +544,6 @@
       "count": 17
     }
   },
-  "crates/er-engine/src/agent_runtime.rs": {
-    "comment": {
-      "count": 20
-    }
-  },
   "crates/er-engine/src/ai/arbiter.rs": {
     "comment": {
       "count": 35
@@ -572,56 +567,6 @@
   "crates/er-engine/src/ai/triage.rs": {
     "comment": {
       "count": 4
-    }
-  },
-  "crates/er-engine/src/config/agents.rs": {
-    "comment": {
-      "count": 29
-    }
-  },
-  "crates/er-engine/src/config/desktop_settings.rs": {
-    "comment": {
-      "count": 20
-    }
-  },
-  "crates/er-engine/src/config/file_kinds.rs": {
-    "comment": {
-      "count": 16
-    }
-  },
-  "crates/er-engine/src/config/hub_edits.rs": {
-    "comment": {
-      "count": 9
-    }
-  },
-  "crates/er-engine/src/config/mod.rs": {
-    "comment": {
-      "count": 98
-    }
-  },
-  "crates/er-engine/src/config/provider_view.rs": {
-    "comment": {
-      "count": 9
-    }
-  },
-  "crates/er-engine/src/config/risk_rules.rs": {
-    "comment": {
-      "count": 14
-    }
-  },
-  "crates/er-engine/src/config/risk_settings.rs": {
-    "comment": {
-      "count": 32
-    }
-  },
-  "crates/er-engine/src/config/settings.rs": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "crates/er-engine/src/config/settings_coverage.rs": {
-    "comment": {
-      "count": 24
     }
   },
   "crates/er-engine/src/storage.rs": {
