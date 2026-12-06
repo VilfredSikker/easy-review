@@ -419,6 +419,10 @@ mod tests {
     }
 
     fn seed_accepted(ctx: &TabContext, id: &str) {
+        seed_accepted_row(ctx, id, "accepted claim", 3);
+    }
+
+    fn seed_accepted_row(ctx: &TabContext, id: &str, title: &str, line: usize) {
         er_engine::test_support::write_sidecar_json::<AcceptedFindings>(
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
@@ -426,7 +430,7 @@ mod tests {
                 "findings": [{
                     "file": "src/a.rs", "run_finding_id": "k1", "run_id": "r", "run_diff_hash": "hash",
                     "accepted_at": "t0",
-                    "finding": { "id": id, "severity": "high", "title": "accepted claim", "line_start": 3 }
+                    "finding": { "id": id, "severity": "high", "title": title, "line_start": line }
                 }]
             }),
         );
@@ -596,15 +600,32 @@ mod tests {
     }
 
     fn seed_collapsed(ctx: &TabContext) {
+        seed_collapsed_resolved(ctx, false);
+    }
+
+    fn seed_collapsed_resolved(ctx: &TabContext, resolved: bool) {
         seed_review(
             ctx,
             serde_json::json!([
-                { "id": "general-row", "severity": "high", "title": "same claim", "line_start": 9, "lens": "general" },
-                { "id": "security-row", "severity": "high", "title": "Same  claim", "line_start": 9, "lens": "security" },
+                { "id": "general-row", "severity": "high", "title": "same claim", "line_start": 9, "lens": "general", "resolved": resolved },
+                { "id": "security-row", "severity": "high", "title": "Same  claim", "line_start": 9, "lens": "security", "resolved": resolved },
                 { "id": "other", "severity": "low", "title": "other claim", "line_start": 4, "lens": "general" }
             ]),
         );
         grade(ctx, 9, "same claim");
+    }
+
+    fn seed_fixed(ctx: &TabContext, finding_id: &str, title: &str) {
+        er_engine::test_support::write_sidecar_json::<FindingDispositions>(
+            std::path::Path::new(&ctx.er_dir),
+            serde_json::json!({
+                "dispositions": [{
+                    "key": er_core::identity::finding_key("src/a.rs", Some(9), title),
+                    "finding_id": finding_id, "file": "src/a.rs", "line_start": 9, "title": title,
+                    "kind": "fixed", "finding_kept": true, "diff_hash": "hash"
+                }]
+            }),
+        );
     }
 
     #[test]
@@ -646,14 +667,38 @@ mod tests {
     }
 
     #[test]
-    fn reopen_reopens_the_collapsed_siblings_and_retracts_fixed() {
+    fn fixed_resolves_an_accepted_sibling_in_the_collapsed_group() {
         in_bucket(|ctx| {
             seed_collapsed(ctx);
+            seed_accepted_row(ctx, "arena-r-k1", "same claim", 9);
+
             dismiss_finding(ctx, "general-row", DispositionKind::Fixed, None).unwrap();
+
+            assert_eq!(accepted(ctx), [("arena-r-k1".to_string(), true)]);
+        });
+    }
+
+    #[test]
+    fn reopen_reopens_the_collapsed_siblings_and_retracts_fixed() {
+        in_bucket(|ctx| {
+            seed_collapsed_resolved(ctx, true);
+            seed_fixed(ctx, "general-row", "same claim");
 
             set_finding_resolved(ctx, "general-row", false).unwrap();
 
             assert!(review_resolved(ctx).iter().all(|(_, resolved)| !resolved));
+            assert!(dispositions(ctx).is_empty());
+        });
+    }
+
+    #[test]
+    fn reopen_from_one_sibling_retracts_fixed_recorded_on_another() {
+        in_bucket(|ctx| {
+            seed_collapsed_resolved(ctx, true);
+            seed_fixed(ctx, "security-row", "Same  claim");
+
+            set_finding_resolved(ctx, "general-row", false).unwrap();
+
             assert!(dispositions(ctx).is_empty());
         });
     }
