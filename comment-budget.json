@@ -569,11 +569,6 @@
       "count": 6
     }
   },
-  "crates/er-engine/src/test_support.rs": {
-    "comment": {
-      "count": 37
-    }
-  },
   "crates/er-engine/tests/core_type_identity.rs": {
     "comment": {
       "count": 3

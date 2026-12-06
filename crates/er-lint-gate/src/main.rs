@@ -250,8 +250,8 @@ fn agent_spawn_diagnostics(root: &Path, os_launch: &[String]) -> anyhow::Result<
         os_launch,
         agent_spawn::CODE,
     ));
-    let engine_lib = root.join("crates/er-engine/src/lib.rs");
-    if let Ok(source) = std::fs::read_to_string(engine_lib) {
+    let agent_lib = root.join("crates/er-agent/src/lib.rs");
+    if let Ok(source) = std::fs::read_to_string(agent_lib) {
         out.extend(agent_spawn::validate_test_support_gate(
             &source,
             agent_spawn::CODE,
