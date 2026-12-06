@@ -137,7 +137,7 @@ fn block_end(text: &str, open: usize) -> usize {
     text.len()
 }
 
-/// No module names `er_engine::app` or `App`, fetches a PR's refs itself,
+/// No module names `App` or `app::`, fetches a PR's refs itself,
 /// writes or discovers settings itself, writes the working tree itself,
 /// starts a thread, opens a PR in the browser on the loop, or waits on an
 /// actor: the service owns the domain, and a key never blocks the loop.
@@ -149,7 +149,6 @@ fn block_end(text: &str, open: usize) -> usize {
 #[test]
 fn modules_name_no_app_and_never_wait() {
     let banned = [
-        "er_engine::app",
         "app::",
         "fetch_pr_head",
         "ensure_base_ref_available",
@@ -205,16 +204,6 @@ fn modules_name_no_app_and_never_wait() {
             !bare_app.into_iter().any(|word| word == "App"),
             "{name} names App"
         );
-        let grouped = flat
-            .split("er_engine::{")
-            .skip(1)
-            .filter_map(|rest| rest.split('}').next())
-            .any(|group| {
-                group
-                    .split(',')
-                    .any(|item| item == "app" || item.starts_with("app::"))
-            });
-        assert!(!grouped, "{name} imports `er_engine::app` in a group");
     }
 }
 

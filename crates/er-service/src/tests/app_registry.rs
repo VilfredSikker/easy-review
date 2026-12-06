@@ -246,12 +246,19 @@ fn a_tab_command_whose_save_fails_takes_effect_and_reports_it() -> anyhow::Resul
 }
 
 /// `tabs.json` and `pr-open-cache.json` have one writer each in the app's
-/// code: the engine's record modules, called only from this registry.
+/// code: er-store's record modules, called only from this registry.
 #[test]
 fn the_tabs_record_has_one_writer() -> anyhow::Result<()> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut sources = Vec::new();
-    for krate in ["er-engine", "er-desktop", "er-service", "er-tui", "er-mcp"] {
+    for krate in [
+        "er-core",
+        "er-store",
+        "er-desktop",
+        "er-service",
+        "er-tui",
+        "er-mcp",
+    ] {
         collect_rust(&crates.join(krate).join("src"), &mut sources)?;
     }
     let allowed = |path: &Path, of: &[&str]| of.iter().any(|end| path.ends_with(end));
@@ -267,7 +274,7 @@ fn the_tabs_record_has_one_writer() -> anyhow::Result<()> {
         // Naming the record's key or path is what a direct store write needs.
         if text.contains("::<TabsFile>") {
             assert!(
-                allowed(path, &["er-engine/src/tabs_record.rs"]),
+                allowed(path, &["er-store/src/kinds/tabs_record.rs"]),
                 "{} keys the tabs record",
                 path.display()
             );
@@ -277,7 +284,7 @@ fn the_tabs_record_has_one_writer() -> anyhow::Result<()> {
                 allowed(
                     path,
                     &[
-                        "er-engine/src/tabs_record.rs",
+                        "er-store/src/kinds/tabs_record.rs",
                         "er-service/src/app_registry.rs",
                     ]
                 ),
@@ -290,7 +297,7 @@ fn the_tabs_record_has_one_writer() -> anyhow::Result<()> {
                 allowed(
                     path,
                     &[
-                        "er-engine/src/pr_open_cache.rs",
+                        "er-store/src/kinds/pr_open_cache.rs",
                         "er-service/src/app_registry.rs",
                     ]
                 ),
@@ -325,12 +332,12 @@ fn the_service_has_no_tabstate() -> anyhow::Result<()> {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
         &mut sources,
     )?;
-    let probes = [["Tab", "State"].concat(), ["er_engine::", "app::"].concat()];
+    let probe = ["Tab", "State"].concat();
     for (path, text) in &sources {
         let code = text
             .lines()
             .filter(|line| !line.trim_start().starts_with("//"));
-        for (line, probe) in code.flat_map(|line| probes.iter().map(move |p| (line, p))) {
+        for line in code {
             assert!(
                 !line.contains(probe.as_str()),
                 "{} names the front end's tab state: {line}",

@@ -810,7 +810,7 @@ mod tests {
     fn the_key_table_names_no_app_and_makes_no_write() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/input/keys");
         let tokens = ["App", "TabState", "fs"];
-        let words = ["er_engine::app", "ports.", "remove_file", "gh_", "cleanup_"];
+        let words = ["ports.", "remove_file", "gh_", "cleanup_"];
         let is_ident =
             |byte: Option<&u8>| byte.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
         let mut found = Vec::new();

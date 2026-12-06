@@ -353,31 +353,14 @@ fn no_resource_module_names_the_app() {
     for entry in entries {
         let path = entry.unwrap_or_else(|e| panic!("{e}")).path();
         let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
-        for name in ["AppState", "er_engine::app"] {
-            assert!(!source.contains(name), "{} names {name}", path.display());
-        }
+        assert!(
+            !source.contains("AppState"),
+            "{} names AppState",
+            path.display()
+        );
         scanned += 1;
     }
     assert!(scanned >= 2, "scanned {scanned} modules");
-}
-
-#[test]
-fn no_flag_on_host_module_names_the_engine_app() {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for file in [
-        "../er-service/src/card_asks/run.rs",
-        "../er-service/src/card_asks/context.rs",
-        "src/runs.rs",
-        "src/task_hooks.rs",
-    ] {
-        let path = manifest.join(file);
-        let source =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        assert!(
-            !source.contains("er_engine::app"),
-            "{file} names er_engine::app"
-        );
-    }
 }
 
 #[test]

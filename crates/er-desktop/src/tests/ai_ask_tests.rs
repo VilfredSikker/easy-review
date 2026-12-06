@@ -426,13 +426,7 @@ fn the_ask_module_names_no_app() {
             include_str!("../resources/ai_asks.rs"),
         ),
     ] {
-        for app in [
-            "er_engine::app::App",
-            "AppState",
-            ".app.lock(",
-            "current_ai_",
-            "sync_ai_selection",
-        ] {
+        for app in ["AppState", ".app.lock(", "current_ai_", "sync_ai_selection"] {
             assert!(!source.contains(app), "{name} names {app}");
         }
     }

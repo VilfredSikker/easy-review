@@ -264,12 +264,15 @@ mod tests {
     const VIEW_TYPES: [&str; 2] = ["BrowserLayout", "PanelsVisible"];
 
     #[test]
-    fn the_engine_state_has_no_desktop_view_fields() {
-        let engine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../er-engine/src");
+    fn the_shared_state_has_no_front_end_view_fields() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
-        rust_files(&engine, &mut files);
+        for krate in ["er-core", "er-store", "er-service"] {
+            rust_files(&crates.join(krate).join("src"), &mut files);
+        }
+        assert!(!files.is_empty(), "shared-state sources found");
         for path in &files {
-            let src = std::fs::read_to_string(path).expect("read engine source");
+            let src = std::fs::read_to_string(path).expect("read shared-state source");
             for ident in VIEW_FIELDS.iter().chain(&VIEW_TYPES) {
                 assert!(
                     !has_ident(production(&src), ident),
@@ -278,9 +281,8 @@ mod tests {
                 );
             }
         }
-        // D20's TUI layout group is in er-tui's `TuiView`.
         for path in &files {
-            let src = std::fs::read_to_string(path).expect("read engine source");
+            let src = std::fs::read_to_string(path).expect("read shared-state source");
             for gone in ["file_tree_width", "panel_width"] {
                 assert!(
                     !has_ident(production(&src), gone),

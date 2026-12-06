@@ -432,7 +432,7 @@ fn no_body_the_tab_arm_calls_reaches_the_app() {
         (routes, "fn close_key("),
         (routes, "fn drop_content("),
     ];
-    let forbidden = ["tauri_app_handle", ".app.lock", "er_engine::app"];
+    let forbidden = ["tauri_app_handle", ".app.lock"];
     for (source, signature) in bodies {
         let body = source
             .split_once(signature)
