@@ -1,13 +1,16 @@
 pub mod proc;
 
 mod blame;
+pub mod checkout;
 mod cli;
+mod diff;
 mod error;
 mod fake;
 mod snapshot;
 mod status;
 
 pub use cli::{CliGit, Git};
+pub use diff::{expand_compacted_file, refetch_file_with_context};
 pub use error::GitError;
 pub use fake::FakeGit;
 

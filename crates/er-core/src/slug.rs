@@ -59,6 +59,36 @@ pub fn is_pr_placeholder_branch(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+pub fn storage_branches_match(expected: &str, stored: &str) -> bool {
+    if expected == stored {
+        return true;
+    }
+    slug_branch(expected) == slug_branch(stored)
+}
+
+pub fn summary_declares_branch(summary: &str) -> Option<String> {
+    for line in summary.lines() {
+        let trimmed = line.trim();
+        let rest = trimmed
+            .strip_prefix("# Branch Review:")
+            .or_else(|| trimmed.strip_prefix("## Branch Review:"))
+            .map(str::trim);
+        if let Some(branch) = rest {
+            if !branch.is_empty() {
+                return Some(branch.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn branch_declaration_is_real(branch: &str) -> bool {
+    !branch.is_empty()
+        && !branch.eq_ignore_ascii_case("unknown")
+        && !branch.starts_with('<')
+        && !is_pr_placeholder_branch(branch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +113,29 @@ mod tests {
         assert_eq!(
             repo_storage_slug("Acme", "My-Repo.git"),
             "acme-my-repo-80b59845"
+        );
+    }
+
+    #[test]
+    fn storage_branches_match_compares_slugs() {
+        assert!(storage_branches_match("main", "main"));
+        assert!(!storage_branches_match(
+            "claude/dev-5067-remove-async-media-export",
+            "dependabot/npm_and_yarn/foo",
+        ));
+    }
+
+    #[test]
+    fn storage_branches_match_keeps_slug_collisions_apart() {
+        assert!(!storage_branches_match("feat/x", "feat-x"));
+    }
+
+    #[test]
+    fn summary_declares_branch_parses_heading() {
+        let md = "# Branch Review: claude/dev-5067\n\nBody.";
+        assert_eq!(
+            summary_declares_branch(md).as_deref(),
+            Some("claude/dev-5067")
         );
     }
 }

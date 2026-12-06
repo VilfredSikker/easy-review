@@ -13,83 +13,20 @@
 //! Write/Edit into the repo or other sidecars via prompt injection.
 
 use anyhow::{bail, Context, Result};
-use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+use er_store::kinds::diagrams::write_diagram_atomic;
 
 pub use er_core::diagram::{
     DIAGRAM_JSON_BEGIN, DIAGRAM_JSON_END, DIAGRAM_KIND_CUSTOM, DIAGRAM_KIND_FLOWS,
     DIAGRAM_KIND_MENTAL_MODEL, DIAGRAM_KIND_SUBSYSTEMS,
 };
 
-pub use er_core::diagram::ErDiagram;
-
-#[derive(Debug, Clone, Serialize)]
-pub struct DiagramPresetInfo {
-    pub kind: String,
-    pub label: String,
-    pub description: String,
-}
-
-/// Built-in diagram presets, in display order. `custom` is not listed — it is
-/// the free-form prompt entry in the UI.
-pub fn diagram_presets() -> Vec<DiagramPresetInfo> {
-    vec![
-        DiagramPresetInfo {
-            kind: DIAGRAM_KIND_MENTAL_MODEL.to_string(),
-            label: "Mental model".to_string(),
-            description: "High-level map of the areas this diff touches and how they relate"
-                .to_string(),
-        },
-        DiagramPresetInfo {
-            kind: DIAGRAM_KIND_SUBSYSTEMS.to_string(),
-            label: "Subsystems".to_string(),
-            description: "Changed files grouped by subsystem, with interactions".to_string(),
-        },
-        DiagramPresetInfo {
-            kind: DIAGRAM_KIND_FLOWS.to_string(),
-            label: "Flows".to_string(),
-            description: "Runtime flow through the changed code for the main scenarios".to_string(),
-        },
-    ]
-}
-
-pub fn diagram_kind_label(kind: &str) -> &'static str {
-    match kind {
-        DIAGRAM_KIND_MENTAL_MODEL => "Mental model",
-        DIAGRAM_KIND_SUBSYSTEMS => "Subsystems",
-        DIAGRAM_KIND_FLOWS => "Flows",
-        DIAGRAM_KIND_CUSTOM => "Custom",
-        _ => "Diagram",
-    }
-}
-
-pub fn is_valid_diagram_kind(kind: &str) -> bool {
-    matches!(
-        kind,
-        DIAGRAM_KIND_MENTAL_MODEL
-            | DIAGRAM_KIND_SUBSYSTEMS
-            | DIAGRAM_KIND_FLOWS
-            | DIAGRAM_KIND_CUSTOM
-    )
-}
-
-/// Background task kind for a diagram run — `diagram:<diagram-kind>`, so two
-/// different presets against the same view bucket don't dedupe against each
-/// other (and are distinguishable in the UI).
-pub fn diagram_task_kind(kind: &str) -> String {
-    format!("diagram:{kind}")
-}
-
-/// Diagram id sanity check — ids become file names (`diagrams/<id>.json`), so
-/// reject anything that could escape the directory.
-pub fn is_safe_diagram_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 120
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
+pub use er_core::diagram::{
+    diagram_kind_label, diagram_presets, diagram_task_kind, is_safe_diagram_id,
+    is_valid_diagram_kind, DiagramPresetInfo, ErDiagram,
+};
 
 pub fn diagram_sidecar_path(er_dir: &str, file_name: &str) -> Option<PathBuf> {
     let id = file_name.strip_suffix(".json")?;
@@ -238,37 +175,6 @@ fn validate_and_normalize_diagram(
     Ok(())
 }
 
-fn write_diagram_atomic(path: &Path, diagram: &ErDiagram) -> Result<()> {
-    let file_name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| anyhow::anyhow!("diagram path has no file name"))?;
-    let id = file_name
-        .strip_suffix(".json")
-        .ok_or_else(|| anyhow::anyhow!("diagram path must end in .json: {file_name}"))?;
-    if !is_safe_diagram_id(id) {
-        bail!("diagram id is not safe: {id}");
-    }
-    let diagrams_dir = path
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("diagram path has no parent"))?;
-    if diagrams_dir.file_name().and_then(|s| s.to_str()) != Some("diagrams") {
-        bail!("diagram path must be inside a diagrams directory");
-    }
-    let bucket = diagrams_dir
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("diagram directory has no parent"))?;
-    let scope =
-        er_store::Scope::dir(bucket).with_context(|| format!("bucket for {}", path.display()))?;
-    let slot = er_store::DiagramId::new(id).map_err(|error| anyhow::anyhow!("{error}"))?;
-    let key = er_store::ArtifactKey::<ErDiagram>::new(scope, slot)
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-    crate::store_registry::store()
-        .write(&key, diagram)
-        .with_context(|| format!("write {}", path.display()))?;
-    Ok(())
-}
-
 fn extract_diagram_json_payload(text: &str) -> Option<String> {
     let trimmed = text.trim();
     if let Some((_, after)) = trimmed.split_once(DIAGRAM_JSON_BEGIN) {
@@ -327,23 +233,6 @@ fn unix_now_secs_string() -> String {
 mod tests {
     use super::*;
     use tempfile::tempdir;
-
-    #[test]
-    fn diagram_presets_are_valid_kinds_in_display_order() {
-        let presets = diagram_presets();
-        let kinds: Vec<&str> = presets.iter().map(|p| p.kind.as_str()).collect();
-        assert_eq!(
-            kinds,
-            vec![
-                DIAGRAM_KIND_MENTAL_MODEL,
-                DIAGRAM_KIND_SUBSYSTEMS,
-                DIAGRAM_KIND_FLOWS
-            ]
-        );
-        assert!(presets.iter().all(|p| is_valid_diagram_kind(&p.kind)));
-        assert!(!is_valid_diagram_kind("not-a-kind"));
-        assert!(is_valid_diagram_kind(DIAGRAM_KIND_CUSTOM));
-    }
 
     #[test]
     fn persist_diagram_from_marked_payload_writes_only_target_file() {

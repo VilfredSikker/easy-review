@@ -53,3 +53,7 @@ its verdict is orphaned (ADR 0035 accepts the same trade for moved rows). The
 scoped run's own `diff_hash` is the hash of the filtered diff; the merged review
 keeps the base's hash and identity, so a scoped re-review never claims the whole
 diff is fresh.
+
+## Choices that would surprise a reader
+
+- **A finding write looks in the overlay first.** A reply, resolve or edit finds its row in the lens's scoped overlay, within the overlay's `scope_paths`, before it opens the full lens file, and stops there when the overlay holds it. The overlay's row is the one the loader shows for that path, so writing the full file's row instead would change a row nobody sees.

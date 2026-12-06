@@ -1406,10 +1406,8 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.10.9",
- "syntect",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
- "two-face",
 ]
 
 [[package]]
@@ -1502,6 +1500,7 @@ dependencies = [
 name = "er-store"
 version = "0.6.5"
 dependencies = [
+ "anyhow",
  "dirs 6.0.0",
  "er-core",
  "log",
@@ -1528,9 +1527,11 @@ dependencies = [
  "ratatui",
  "serde",
  "serde_json",
+ "syntect",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
  "tui-textarea-2",
+ "two-face",
  "ureq",
 ]
 

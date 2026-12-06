@@ -8,6 +8,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use er_agent::jobs::{JobSink, JobSubmission, JobTicket};
 use er_core::arena::model::ArenaScope;
 use er_engine::ai::review_flow::{FlowState, FlowTaskStage, FlowTaskStatus};
 use er_engine::ai::review_md::ReviewMdSource;
@@ -15,7 +16,6 @@ use er_engine::arena::ArenaProgressState;
 use er_engine::config::{
     AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
 };
-use er_engine::jobs::{JobSink, JobSubmission, JobTicket};
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::ReviewFlowInputs;
 use er_engine::task_target::BackgroundTaskTarget;
@@ -331,7 +331,7 @@ impl JobSink for CountingSink {
         *self.submitted.lock().unwrap() += 1;
         job.handle.mark_finished();
         let (_answer, ticket) = std::sync::mpsc::channel();
-        JobTicket::new(er_engine::jobs::JobId::next(), ticket)
+        JobTicket::new(er_agent::jobs::JobId::next(), ticket)
     }
 }
 
@@ -615,7 +615,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
             "summary",
             |_| {
                 Ok(er_engine::agent_prompt::AgentPromptRun {
-                    run: er_engine::jobs::AgentRunHandle::new(),
+                    run: er_agent::jobs::AgentRunHandle::new(),
                     result,
                 })
             },

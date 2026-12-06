@@ -4,10 +4,7 @@ pub const CODE: &str = "er::headless_graph";
 
 pub const MANIFEST: &str = "crates/er-service/Cargo.toml";
 
-pub const LEAKS: &[(&str, &str)] = &[
-    ("notify", "er-engine/watch"),
-    ("syntect", "er-engine/highlight"),
-];
+pub const LEAKS: &[(&str, &str)] = &[("notify", "er-engine/watch")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {

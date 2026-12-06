@@ -1,63 +1,10 @@
-//! `review-md.md`: the repository's `REVIEW.md` files as of the base
-//! branch, written beside `diff-tmp` for review agents. Read from the base
-//! ref so a change cannot edit the rules it is reviewed under. Why this is
-//! input to the agent and never er configuration:
-//! docs/adr/0046-review-md-from-the-base-branch.md
-
-pub const REVIEW_MD_FILE: &str = "review-md.md";
-const MAX_FILE_BYTES: usize = 16 * 1024;
-const MAX_TOTAL_BYTES: usize = 48 * 1024;
-const MAX_CANDIDATES: usize = 64;
-
 pub use er_agent::prompts::REVIEW_MD_PROMPT;
+pub use er_core::review_md::{
+    candidate_paths, read_text, render_review_md, ReviewMdSource, MAX_FILE_BYTES, MAX_TOTAL_BYTES,
+    REVIEW_MD_FILE,
+};
+pub use er_store::kinds::prepared_inputs::write_review_md;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReviewMdSource {
-    Git {
-        repo_root: String,
-        base_ref: String,
-    },
-    /// No clone: the root file only, through `gh`.
-    Gh {
-        repo_slug: String,
-        base_ref: String,
-    },
-    None,
-}
-
-pub fn candidate_paths(changed: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = vec!["REVIEW.md".to_string()];
-    for path in changed {
-        let mut folder = String::new();
-        let parts: Vec<&str> = path.split('/').collect();
-        for part in &parts[..parts.len().saturating_sub(1)] {
-            if !folder.is_empty() {
-                folder.push('/');
-            }
-            folder.push_str(part);
-            let candidate = format!("{folder}/REVIEW.md");
-            if !out.contains(&candidate) {
-                out.push(candidate);
-            }
-        }
-    }
-    out.sort_by(|a, b| {
-        let depth = |s: &str| s.matches('/').count();
-        depth(a).cmp(&depth(b)).then_with(|| a.cmp(b))
-    });
-    out.truncate(MAX_CANDIDATES);
-    out
-}
-
-fn read_text(bytes: Vec<u8>) -> Option<String> {
-    let text = String::from_utf8(bytes).ok()?;
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
-}
-
-/// The text to hand the agent, or `None` when the base has no `REVIEW.md`
-/// or it could not be read. A failed read means "absent": a review never
-/// fails over this file.
 pub fn collect(
     git: &dyn er_git::Git,
     github: &dyn er_github::GitHub,
@@ -103,39 +50,7 @@ pub fn collect(
             (base_ref, files)
         }
     };
-    if files.is_empty() {
-        return None;
-    }
-    let mut out = format!(
-        "REVIEW.md files from the base branch ({base_ref}). Each applies to files under its folder.\n\n"
-    );
-    let total = files.len();
-    for (i, (path, text)) in files.iter().enumerate() {
-        let block = format!("## {path}\n\n{text}\n\n");
-        if out.len() + block.len() > MAX_TOTAL_BYTES {
-            out.push_str(&format!(
-                "({} more REVIEW.md files not included)",
-                total - i
-            ));
-            return Some(out);
-        }
-        out.push_str(&block);
-    }
-    Some(out)
-}
-
-/// Write `text` to `review-md.md`, or remove a file left by an earlier run
-/// when there is none, so an agent never reads rules the base no longer has.
-pub fn write_review_md(er_dir: &str, text: Option<&str>) -> Result<(), String> {
-    let dir = std::path::Path::new(er_dir);
-    match text {
-        Some(t) => super::prepared_diff::atomic_write(dir, REVIEW_MD_FILE, t),
-        None => match std::fs::remove_file(dir.join(REVIEW_MD_FILE)) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(format!("Failed to remove {REVIEW_MD_FILE}: {e}")),
-        },
-    }
+    render_review_md(base_ref, &files)
 }
 
 #[cfg(test)]
@@ -186,19 +101,6 @@ mod tests {
             repo_root: root.to_string_lossy().into_owned(),
             base_ref: "main".into(),
         }
-    }
-
-    #[test]
-    fn candidate_paths_cover_root_and_each_ancestor() {
-        let changed = vec![
-            "src/a/b.rs".to_string(),
-            "src/c.rs".to_string(),
-            "README.md".to_string(),
-        ];
-        assert_eq!(
-            candidate_paths(&changed),
-            vec!["REVIEW.md", "src/REVIEW.md", "src/a/REVIEW.md"]
-        );
     }
 
     #[test]
@@ -305,17 +207,6 @@ mod tests {
             ),
             None
         );
-    }
-
-    #[test]
-    fn write_review_md_removes_a_stale_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let d = dir.path().to_str().unwrap();
-        write_review_md(d, Some("x")).unwrap();
-        assert!(dir.path().join(REVIEW_MD_FILE).exists());
-        write_review_md(d, None).unwrap();
-        assert!(!dir.path().join(REVIEW_MD_FILE).exists());
-        write_review_md(d, None).unwrap();
     }
 
     #[test]

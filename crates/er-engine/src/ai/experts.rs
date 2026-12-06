@@ -1,8 +1,9 @@
 pub use er_agent::prompts::expert_summary_focus;
 pub use er_core::experts::{
-    backfill_finding_lenses, expert_by_id, expert_hash_accepted, expert_id_for_id_prefix,
-    expert_label_for_id, expert_task_kind, lens_for_producer_id, parse_reviewer_kind, ExpertDef,
-    ExpertFileReview, ExpertReview, FindingCaps, ReviewerKind, EXPERTS,
+    agent_label_for_id, backfill_finding_lenses, expert_by_id, expert_hash_accepted,
+    expert_id_for_id_prefix, expert_label_for_id, expert_task_kind, lens_for_producer_id,
+    list_ai_reviewers, list_expert_info, parse_reviewer_kind, ExpertDef, ExpertFileReview,
+    ExpertInfo, ExpertReview, FindingCaps, ReviewerInfo, ReviewerKind, EXPERTS,
 };
 
 #[cfg(test)]
@@ -10,95 +11,7 @@ use super::review::{ErReview, Finding, GENERAL_LENS};
 #[cfg(test)]
 use std::collections::HashMap;
 
-/// Display label for a producer: an expert id, `professor`, or `triage`. Fed a
-/// finding's `lens` and a background task's kind — the two places a producer id
-/// is recorded. Never a finding's `category`, which names a kind of defect.
-pub fn agent_label_for_id(id: &str) -> &'static str {
-    if id == super::triage::TRIAGE_ID {
-        return super::triage::TRIAGE_LABEL;
-    }
-    if id == super::professor::PROFESSOR_ID {
-        return super::professor::PROFESSOR_LABEL;
-    }
-    if let Some(def) = expert_by_id(id) {
-        return def.label;
-    }
-    "General"
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ReviewerInfo {
-    pub kind: String,
-    pub label: String,
-    pub description: String,
-}
-
-pub fn list_ai_reviewers() -> Vec<ReviewerInfo> {
-    let mut out = vec![
-        ReviewerInfo {
-            kind: super::triage::TRIAGE_ID.to_string(),
-            label: super::triage::TRIAGE_LABEL.to_string(),
-            description: "Fast branch scan — first impression and review routing".to_string(),
-        },
-        ReviewerInfo {
-            kind: "general".to_string(),
-            label: "General".to_string(),
-            description: "Risk, order, checklist, and summary".to_string(),
-        },
-    ];
-    for e in EXPERTS {
-        out.push(ReviewerInfo {
-            kind: format!("expert:{}", e.id),
-            label: e.label.to_string(),
-            description: e.description.to_string(),
-        });
-    }
-    out.push(ReviewerInfo {
-        kind: super::professor::PROFESSOR_ID.to_string(),
-        label: super::professor::PROFESSOR_LABEL.to_string(),
-        description: "Learn the implementation — key mechanisms in this diff".to_string(),
-    });
-    out
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ExpertInfo {
-    pub id: String,
-    pub label: String,
-    pub description: String,
-}
-
-pub fn list_expert_info() -> Vec<ExpertInfo> {
-    EXPERTS
-        .iter()
-        .map(|e| ExpertInfo {
-            id: e.id.to_string(),
-            label: e.label.to_string(),
-            description: e.description.to_string(),
-        })
-        .collect()
-}
-
-/// Load all `.er/experts/*.json` sidecars, sorted by expert id.
-///
-/// Slots the store rejects — hidden files and `experts/<id>.prev.json`
-/// snapshots — are not expert files and never load.
-pub fn load_expert_reviews(er_dir: &str) -> Vec<ExpertReview> {
-    if er_dir.is_empty() {
-        return Vec::new();
-    }
-    let store = crate::store_registry::store();
-    let Ok(scope) = er_store::Scope::dir(er_dir) else {
-        return Vec::new();
-    };
-    let Ok(slots) = store.list::<ExpertReview>(&scope) else {
-        return Vec::new();
-    };
-    slots
-        .into_iter()
-        .filter_map(|slot| crate::store_registry::read_found::<ExpertReview>(er_dir, slot))
-        .collect()
-}
+pub use er_store::kinds::experts::*;
 
 #[cfg(test)]
 mod tests {
@@ -134,64 +47,6 @@ mod tests {
             resolved_at: String::new(),
             promoted_to: None,
         }
-    }
-
-    #[test]
-    fn expert_files_are_listed_sorted_and_hidden_or_foreign_files_are_skipped() {
-        let dir = tempfile::TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            let experts = dir.path().join("experts");
-            std::fs::create_dir_all(&experts).unwrap();
-            for (slot, hash) in [("security", "hash-security"), ("api", "hash-api")] {
-                crate::test_support::write_sidecar_json_slot::<ExpertReview>(
-                    dir.path(),
-                    er_store::ExpertId::new(slot).unwrap(),
-                    serde_json::json!({"version":1,"expert_id":"x","diff_hash":hash,"files":{}}),
-                );
-            }
-            for (name, hash) in [
-                (".hidden.json", "hash-hidden"),
-                ("security.prev.json", "hash-prev"),
-                ("notes.txt", "hash-text"),
-                (".security.json.tmp", "hash-temp"),
-            ] {
-                std::fs::write(
-                    experts.join(name),
-                    format!(r#"{{"version":1,"expert_id":"x","diff_hash":"{hash}","files":{{}}}}"#),
-                )
-                .unwrap();
-            }
-
-            let loaded = load_expert_reviews(dir.path().to_str().unwrap());
-
-            let hashes: Vec<&str> = loaded
-                .iter()
-                .map(|expert| expert.diff_hash.as_str())
-                .collect();
-            assert_eq!(
-                hashes,
-                ["hash-api", "hash-security"],
-                "only expert ids load, sorted by slot"
-            );
-        });
-    }
-
-    #[test]
-    fn expert_file_written_by_an_agent_loads() {
-        let dir = tempfile::TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
-            crate::test_support::write_sidecar_json_slot::<ExpertReview>(
-                dir.path(),
-                er_store::ExpertId::new("security").unwrap(),
-                serde_json::json!({"version":1,"expert_id":"security","diff_hash":"hash","summary":"lens view","files":{"a.rs":{"findings":[{"id":"1","title":"t","severity":"medium","hunk_index":0}]}}}),
-            );
-
-            let loaded = load_expert_reviews(dir.path().to_str().unwrap());
-
-            assert_eq!(loaded.len(), 1);
-            assert_eq!(loaded[0].expert_id, "security");
-            assert_eq!(loaded[0].files["a.rs"].findings.len(), 1);
-        });
     }
 
     #[test]
@@ -254,13 +109,6 @@ mod tests {
     }
 
     #[test]
-    fn agent_label_maps_general_expert_professor() {
-        assert_eq!(agent_label_for_id("security"), "Security");
-        assert_eq!(agent_label_for_id("professor"), "Professor");
-        assert_eq!(agent_label_for_id("logic"), "General");
-    }
-
-    #[test]
     fn parse_reviewer_kind_accepts_all_kinds() {
         assert_eq!(parse_reviewer_kind("general"), Some(ReviewerKind::General));
         assert_eq!(
@@ -273,14 +121,5 @@ mod tests {
         );
         assert_eq!(parse_reviewer_kind("triage"), Some(ReviewerKind::Triage));
         assert!(parse_reviewer_kind("expert:unknown").is_none());
-    }
-
-    #[test]
-    fn list_ai_reviewers_includes_general_and_professor() {
-        let list = list_ai_reviewers();
-        assert!(list.iter().any(|r| r.kind == "general"));
-        assert!(list.iter().any(|r| r.kind == "professor"));
-        assert!(list.first().is_some_and(|r| r.kind == "triage"));
-        assert_eq!(list.len(), EXPERTS.len() + 3);
     }
 }

@@ -4,8 +4,11 @@
 //! `gh` login. See `docs/adr/0043-in-app-updates.md`.
 
 use anyhow::{anyhow, bail, Context, Result};
-use er_store::{Artifact, Loaded};
-use serde::{Deserialize, Serialize};
+use er_store::Loaded;
+use serde::Deserialize;
+
+use er_core::release_update::CheckCache;
+pub use er_core::release_update::LatestRelease;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::Duration;
@@ -19,25 +22,6 @@ pub const CHECKSUMS_ASSET: &str = "SHA256SUMS";
 /// How long a launch reuses the last answer. The anonymous API allows 60
 /// requests an hour per IP, shared with every other tool on the machine.
 pub const CHECK_TTL: Duration = Duration::from_hours(6);
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct LatestRelease {
-    pub tag: String,
-    pub html_url: String,
-}
-
-impl LatestRelease {
-    pub fn version(&self) -> &str {
-        self.tag.trim().trim_start_matches('v')
-    }
-
-    pub fn asset_url(&self, asset: &str) -> String {
-        format!(
-            "https://github.com/VilfredSikker/easy-review/releases/download/{}/{}",
-            self.tag, asset
-        )
-    }
-}
 
 /// Parse a `releases/latest` response. Drafts and prereleases are not offered.
 pub fn parse_latest_release(json: &str) -> Result<LatestRelease> {
@@ -139,19 +123,6 @@ pub fn self_update_blocker(exe: &Path, os: &str, arch: &str) -> Option<String> {
         ));
     }
     None
-}
-
-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub(crate) struct CheckCache {
-    checked_at_unix: u64,
-    release: LatestRelease,
-}
-
-impl Artifact for CheckCache {
-    const KIND: &'static str = "update-check";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "update-check.json";
-    type Slot = ();
 }
 
 pub(crate) fn register(

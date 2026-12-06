@@ -547,8 +547,8 @@ fn review_ignore_globs_filter_the_diff_before_it_is_hashed() {
             raw.contains("keep.rs") && !raw.contains("ignored.rs"),
             "{raw}"
         );
-        let bucket = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let er_dir = bucket.path().to_string_lossy().into_owned();
+        let root = std::fs::canonicalize(storage.path()).unwrap_or_else(|e| panic!("{e}"));
+        let er_dir = root.join("repos/r/prs/pr-1").to_string_lossy().into_owned();
         let config = ErConfig::default();
         let hash = er_service::runs::review_inputs(
             &super::tests::test_ports(),
