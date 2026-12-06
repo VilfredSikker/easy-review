@@ -452,9 +452,31 @@ curl -fsSL .../install.sh | bash -s -- --version v0.3.0
 - Reclaim disk → `./scripts/cargo-gc.sh` (prunes when `target/debug` exceeds ~8 GB or 80k files)
 - Iterate with `cargo check -p <crate>`: it type-checks without generating or linking binaries, so it is faster and writes far less. Run the tests once the change compiles.
 - Dev builds keep line tables only, and dependencies carry no debug info (`[profile.dev]` in [`Cargo.toml`](../Cargo.toml)). Backtraces still name file and line. To step through a dependency in a debugger, raise `debug` locally for that build.
-- Several agents on one machine share one `CARGO_TARGET_DIR`. Heavy checks run one at a time through a machine-wide lock (wrap each in `flock /tmp/er-heavy.lock …`), so separate build folders only multiply the compiled dependencies and sharing one costs no parallelism. Each worktree's own crates still build separately, since cargo keys path crates by their location; the third-party dependencies, most of the build, compile and sit on disk once.
-- Agents build with `CARGO_INCREMENTAL=0`. In a multi-agent cloud session the incremental caches were 60–70% of each target dir, and an agent runs its checks a few times rather than rebuilding after every keystroke, so the slower rebuild costs little. A target dir that already has `debug/incremental` can drop it when no build is running.
-- A compiler cache that restores outputs into each target dir (sccache, kache) saves compile time but not disk on a filesystem without copy-on-write cloning, such as ext4 in cloud containers: every worktree gets a full copy, and the cache is one more. Where disk is the limit there, the shared target dir is the fix.
+
+## Several agents in one session
+
+A session that runs agents in parallel worktrees (a lead with implementer and
+reviewer agents) sets these up itself; nothing in the repo enforces them.
+
+- **One shared target dir.** Every agent exports the same `CARGO_TARGET_DIR`
+  and calls `cargo` and the lint recipes (`just clippy`, `just comment-gate`)
+  directly. `scripts/er-tui.sh` and the Tauri scripts set `CARGO_TARGET_DIR` to
+  their own worktree's `target/tui` or `target/desktop`, so recipes that go
+  through them (`just test`, `just run`, `just build`) do not share. Cargo keys
+  workspace crates by their path, so each worktree still builds its own crates;
+  the third-party dependencies, most of a build, compile and sit on disk once.
+- **One lock for heavy checks.** Test builds and clippy run one at a time,
+  each wrapped in `flock` on a single lock file the session picks. With that
+  lock in place, a shared target dir costs no parallelism, and separate dirs
+  only multiply the dependency builds.
+- **`CARGO_INCREMENTAL=0`.** The incremental cache is most of a dev target dir
+  (`du -sh <target>/debug/incremental` shows it), and an agent runs its checks
+  a few times rather than rebuilding on every edit, so the slower rebuild costs
+  little. A target dir that already has `debug/incremental` can drop it while no
+  build runs.
+- **A compiler cache does not save disk here.** A cache like sccache restores
+  outputs into each target dir. Without copy-on-write cloning, as on ext4 in
+  cloud containers, every worktree gets a full copy and the cache is one more.
 
 ## Repo utility scripts
 
