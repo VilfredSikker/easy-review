@@ -32,3 +32,7 @@ Leaf first. A module moves when the crate it goes to can hold what it depends on
 - **There is no accept mode.** Adding a line to the list is a hand edit that a reviewer sees.
 - **The list is one path per line, in byte order.** Steps that delete different engine files edit different lines. A merge conflict in the list is settled by running the prune, not by picking a side.
 - **This narrows ADR 0067 on er-agent.** That ADR says er-agent owns nothing about what to run, and that provider resolution, prompts and artifact output stay in the engine. An agent's argv and its run staging now belong to er-agent. What a run is for, its prompt and how its output becomes artifacts still do not; they leave the engine by the rule above, like everything else.
+
+## Outcome
+
+The engine drained and `er-engine` was deleted in #1019. `er-engine-files.txt`, `er-service-engine-imports.json` and the `just engine-drain` and `just engine-drain-prune` recipes went with it, so the gate this ADR set up is retired: there is no file left to add. The where-it-goes rules above still govern new code.
