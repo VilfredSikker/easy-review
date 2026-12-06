@@ -7,8 +7,8 @@ license.workspace = true
 description = "Agent process runtime and slot pool for easy-review"
 
 [features]
-# Compiles the test-only hooks that the engine's tests use across the crate
-# boundary. Production builds leave them out; the engine enables it from its
+# Compiles the test-only hooks that dependents' tests use across the crate
+# boundary. Production builds leave them out; dependents enable it from their
 # dev-dependencies.
 test-support = []
 

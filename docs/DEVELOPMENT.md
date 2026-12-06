@@ -6,7 +6,7 @@ Cargo workspace at the repo root:
 
 | Crate / package | Output | Role |
 |-----------------|--------|------|
-| `er-engine` | library | Core logic (git, AI sidecars, state) — shared by TUI and desktop |
+| `er-service` | library | The service both front ends drive: state, use cases and workflows |
 | `er-tui` | `er` binary | Terminal UI |
 | `er-desktop` | `er-desktop` binary | Tauri desktop shell |
 | `er-mcp` | `er-mcp` binary | MCP stdio server exposing the PR review API |
@@ -45,7 +45,7 @@ Defined in [`.cargo/config.toml`](../.cargo/config.toml). Each alias runs [`carg
 | `cargo tui-build` | `scripts/er-tui.sh build -p er-tui` | Dev build of terminal `er` → `target/tui/` |
 | `cargo tui-release` | `scripts/er-tui.sh build --release -p er-tui` | Release build → `target/tui/release/er` |
 | `cargo tui-install` | `scripts/er-tui.sh install --path crates/er-tui` | Install `er` to `~/.cargo/bin` |
-| `cargo tui-test` | `scripts/er-tui.sh test -p er-engine -p er-tui -p er-store` | Fast tests (no desktop) |
+| `cargo tui-test` | `scripts/er-tui.sh test -p er-service -p er-tui -p er-store` | Fast tests (no desktop) |
 | `cargo tui-run` | `scripts/er-tui.sh run -p er-tui` | Run TUI from repo root |
 | `cargo tui …` | `scripts/er-tui.sh …` | Passthrough to scoped cargo |
 | `cargo er-dev` | `scripts/tauri-dev.sh` | Desktop dev (`target/desktop/`) |
@@ -58,7 +58,7 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 | Script | `CARGO_TARGET_DIR` | Purpose |
 |--------|-------------------|---------|
-| [`scripts/er-tui.sh`](../scripts/er-tui.sh) | `target/tui` | TUI / engine builds and tests |
+| [`scripts/er-tui.sh`](../scripts/er-tui.sh) | `target/tui` | TUI and library builds and tests |
 | [`scripts/tauri-dev.sh`](../scripts/tauri-dev.sh) | `target/desktop` | Tauri dev server |
 | [`scripts/tauri-build.sh`](../scripts/tauri-build.sh) | `target/desktop` | Desktop release bundle (`.app` + `.dmg`, ad-hoc) |
 | [`scripts/tauri-sign-release.sh`](../scripts/tauri-sign-release.sh) | `target/desktop` | Signed + notarized release (Developer ID) |
@@ -66,7 +66,7 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 ```bash
 ./scripts/er-tui.sh build -p er-tui
-./scripts/er-tui.sh test -p er-engine -p er-tui -p er-store
+./scripts/er-tui.sh test -p er-service -p er-tui -p er-store
 ./scripts/er-tui.sh run -p er-tui -- --filter '*.rs'
 ./scripts/tauri-dev.sh --logs arena
 ./scripts/cargo-gc.sh              # manual reclaim; --force also drops target/desktop
@@ -74,15 +74,15 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 ## Per-crate: local dev
 
-### `er-engine` (library)
+### `er-service` (library)
 
 No binary — build via dependents or check directly.
 
 ```bash
 # Dev
-cargo check -p er-engine
-cargo test -p er-engine
-./scripts/er-tui.sh test -p er-engine
+cargo check -p er-service
+cargo test -p er-service
+./scripts/er-tui.sh test -p er-service
 
 # Debug logging (agent runs)
 ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # keeps each agent run's full transcript in <er dir>/debug-agent.log

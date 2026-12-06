@@ -5,7 +5,7 @@
 A terminal TUI for reviewing git diffs, built for the case where an AI writes
 code faster than a person can read it. Fast, navigable, live-updating — the
 point is following AI-generated changes as they land. A Tauri/Svelte desktop app
-shares the same `er-engine` core and reviews the same sidecars.
+shares the same `er-service` core and reviews the same sidecars.
 
 Binary name is `er`. Run it from any git repo.
 
@@ -45,7 +45,7 @@ citing one by number beats restating it.
 ```bash
 just install     # cargo install --path crates/er-tui → ~/.cargo/bin/er
 just run         # dev build, run from the current git repo
-just test        # er-engine, er-tui, er-git, er-github, er-store
+just test        # every crate but er-desktop and er-lint-gate
 ```
 
 Prefer `just` — it is a thin front-end over `scripts/`, which own the split

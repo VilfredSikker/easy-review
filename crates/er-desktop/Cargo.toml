@@ -11,7 +11,7 @@ name = "er-desktop"
 path = "src/main.rs"
 
 [dependencies]
-# The engine's types and the desktop's own effects come through the service's
+# The domain types and the desktop's own effects come through the service's
 # `front_end` module. `watch` is the file watcher; the desktop needs no syntax
 # highlighting.
 er-service = { path = "../er-service", features = ["watch"] }
