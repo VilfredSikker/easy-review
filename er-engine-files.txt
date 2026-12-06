@@ -20,19 +20,15 @@ crates/er-engine/src/ai/tab_ai.rs
 crates/er-engine/src/ai/tab_refresh.rs
 crates/er-engine/src/ai/triage.rs
 crates/er-engine/src/ai/validation.rs
-crates/er-engine/src/arena/accepted_rows.rs
-crates/er-engine/src/arena/agents.rs
 crates/er-engine/src/arena/control.rs
 crates/er-engine/src/arena/jobs.rs
 crates/er-engine/src/arena/mod.rs
 crates/er-engine/src/arena/model.rs
 crates/er-engine/src/arena/orchestrator.rs
 crates/er-engine/src/arena/panel.rs
-crates/er-engine/src/arena/progress.rs
 crates/er-engine/src/arena/projections.rs
 crates/er-engine/src/arena/runs.rs
 crates/er-engine/src/arena/seeded.rs
-crates/er-engine/src/arena/storage.rs
 crates/er-engine/src/config/agents.rs
 crates/er-engine/src/config/desktop_settings.rs
 crates/er-engine/src/config/file_kinds.rs
@@ -60,12 +56,10 @@ crates/er-engine/src/legacy_projects.rs
 crates/er-engine/src/lib.rs
 crates/er-engine/src/model_discovery.rs
 crates/er-engine/src/paths.rs
-crates/er-engine/src/pr_open_cache.rs
 crates/er-engine/src/pr_open_entry.rs
 crates/er-engine/src/preview_key.rs
 crates/er-engine/src/preview_read.rs
 crates/er-engine/src/projects_pins.rs
-crates/er-engine/src/release_update.rs
 crates/er-engine/src/remote_pr_open_cache.rs
 crates/er-engine/src/review_export.rs
 crates/er-engine/src/review_flow_driver/deep.rs
@@ -77,7 +71,6 @@ crates/er-engine/src/review_flow_driver/record.rs
 crates/er-engine/src/review_flow_driver/results.rs
 crates/er-engine/src/review_flow_driver/standard.rs
 crates/er-engine/src/review_flow_driver/view.rs
-crates/er-engine/src/session_store.rs
 crates/er-engine/src/shell_command.rs
 crates/er-engine/src/sidecar_upload.rs
 crates/er-engine/src/stage_job.rs
@@ -85,6 +78,5 @@ crates/er-engine/src/storage.rs
 crates/er-engine/src/store_registry.rs
 crates/er-engine/src/tab_identity.rs
 crates/er-engine/src/tab_key.rs
-crates/er-engine/src/tabs_record.rs
 crates/er-engine/src/test_support.rs
 crates/er-engine/src/watch/mod.rs

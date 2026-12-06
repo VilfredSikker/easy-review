@@ -569,11 +569,6 @@
       "count": 7
     }
   },
-  "crates/er-engine/src/ai/flow_providers.rs": {
-    "comment": {
-      "count": 27
-    }
-  },
   "crates/er-engine/src/ai/professor.rs": {
     "comment": {
       "count": 4
@@ -592,16 +587,6 @@
   "crates/er-engine/src/ai/triage.rs": {
     "comment": {
       "count": 4
-    }
-  },
-  "crates/er-engine/src/arena/accepted_rows.rs": {
-    "comment": {
-      "count": 14
-    }
-  },
-  "crates/er-engine/src/arena/agents.rs": {
-    "comment": {
-      "count": 1
     }
   },
   "crates/er-engine/src/arena/control.rs": {
@@ -629,16 +614,6 @@
       "count": 61
     }
   },
-  "crates/er-engine/src/arena/progress.rs": {
-    "comment": {
-      "count": 18
-    }
-  },
-  "crates/er-engine/src/arena/projections.rs": {
-    "comment": {
-      "count": 4
-    }
-  },
   "crates/er-engine/src/arena/runs.rs": {
     "comment": {
       "count": 23
@@ -647,11 +622,6 @@
   "crates/er-engine/src/arena/seeded.rs": {
     "comment": {
       "count": 90
-    }
-  },
-  "crates/er-engine/src/arena/storage.rs": {
-    "comment": {
-      "count": 8
     }
   },
   "crates/er-engine/src/config/agents.rs": {
@@ -759,11 +729,6 @@
       "count": 28
     }
   },
-  "crates/er-engine/src/pr_open_cache.rs": {
-    "comment": {
-      "count": 15
-    }
-  },
   "crates/er-engine/src/preview_key.rs": {
     "comment": {
       "count": 17
@@ -777,11 +742,6 @@
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
       "count": 48
-    }
-  },
-  "crates/er-engine/src/release_update.rs": {
-    "comment": {
-      "count": 25
     }
   },
   "crates/er-engine/src/remote_pr_open_cache.rs": {
@@ -834,11 +794,6 @@
       "count": 12
     }
   },
-  "crates/er-engine/src/session_store.rs": {
-    "comment": {
-      "count": 15
-    }
-  },
   "crates/er-engine/src/shell_command.rs": {
     "comment": {
       "count": 6
@@ -867,11 +822,6 @@
   "crates/er-engine/src/tab_key.rs": {
     "comment": {
       "count": 13
-    }
-  },
-  "crates/er-engine/src/tabs_record.rs": {
-    "comment": {
-      "count": 16
     }
   },
   "crates/er-engine/src/test_support.rs": {

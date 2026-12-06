@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use er_engine::pr_open_entry::PrOpenCacheKey;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_engine::TabKey;
 use er_protocol::{Ack, Command, ResourceKey};
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 
 use super::diff_resource_tests::{fake_git, raw_diff, state_over, with_storage};
 use super::ReviewFlowTestDir;

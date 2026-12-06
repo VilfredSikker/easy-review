@@ -1,3 +1,4 @@
+pub mod arena_runs;
 pub mod artifact;
 pub mod atomic;
 pub mod audit;

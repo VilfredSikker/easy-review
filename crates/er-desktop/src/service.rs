@@ -107,7 +107,7 @@ mod tests {
 
     use er_engine::github::FakeGitHub;
     use er_engine::ports::Ports;
-    use er_engine::tabs_record::{TabDescriptor, TabKind};
+    use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 
     use er_service::app_records::AppOwner;
     use er_service::{Event, ServiceHost, WorkspaceDeps};

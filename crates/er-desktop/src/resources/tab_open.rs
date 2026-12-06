@@ -389,7 +389,7 @@ mod tests {
             );
             // Wait for the registry's save too, so it lands under this root.
             let saved = || {
-                er_engine::pr_open_cache::load_persisted_pr_open_cache()
+                er_store::kinds::pr_open_cache::load_persisted_pr_open_cache()
                     .ok()
                     .flatten()
                     .is_some_and(|map| map.contains_key(&key))
