@@ -21,6 +21,9 @@ use er_engine::tab_identity::{
     cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
     tour_bucket_er_dir,
 };
+use er_git::diff_load::parse_lazy_file;
+use er_git::preview_stamps::capture_stamps;
+use er_github::diff_load::{fetch_pr_refresh_with, fetch_raw_with_preview_head, PrRefreshInputs};
 use er_store::kinds::session;
 
 use crate::actor::WorkspaceDeps;
@@ -37,9 +40,6 @@ use crate::protocol::{OpenTarget, TabContext};
 use crate::tab_pr::{load_pr, PrLoad};
 use crate::tab_refresh;
 use crate::workspace::WorkspaceTarget;
-use er_git::diff_load::parse_lazy_file;
-use er_git::preview_stamps::capture_stamps;
-use er_github::diff_load::{fetch_pr_refresh_with, fetch_raw_with_preview_head, PrRefreshInputs};
 
 pub(crate) fn resolve_target(
     deps: &WorkspaceDeps,
