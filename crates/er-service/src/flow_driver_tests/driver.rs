@@ -654,10 +654,11 @@ fn a_rerun_skips_completed_triage_and_enqueues_only_the_unfinished_finder() {
 }
 
 /// Seeded verification answers from fixtures, so a run makes no real
-/// provider call. Holds the agent-slot serial lock, as every arena test here
-/// does, so no other arena run reads the variable meanwhile.
+/// provider call. Holds the agent-slot serial lock, then the arena env lock,
+/// as every arena test does, so no other arena run reads the variable meanwhile.
 struct FakeArena {
     _serial: er_agent::agent_slots::TestSerialGuard,
+    _lock: std::sync::MutexGuard<'static, ()>,
     previous: Option<std::ffi::OsString>,
     _fixture: tempfile::TempDir,
 }
@@ -665,6 +666,9 @@ struct FakeArena {
 impl FakeArena {
     fn install(reply: &serde_json::Value) -> Self {
         let serial = er_agent::agent_slots::test_serial();
+        let lock = crate::review_flow::arena::ARENA_TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         for round in 1..=3 {
             std::fs::write(
@@ -677,6 +681,7 @@ impl FakeArena {
         std::env::set_var("ER_FAKE_ARENA_DIR", dir.path());
         Self {
             _serial: serial,
+            _lock: lock,
             previous,
             _fixture: dir,
         }
