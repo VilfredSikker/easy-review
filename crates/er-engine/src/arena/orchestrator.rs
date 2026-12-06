@@ -7,10 +7,7 @@ use super::storage::{
 };
 use crate::ai::compute_diff_hash;
 use crate::ai::flow_providers::FlowProvider;
-use crate::ai::prompts::{
-    build_arena_round1_prompt_agent, build_arena_round2_prompt, build_arena_round3_prompt,
-    with_reviewed_ref_note,
-};
+use crate::ai::prompts::{arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt};
 use crate::config::ErConfig;
 use anyhow::{Context, Result};
 use er_core::arena::merge::findings_from_round1;
@@ -1109,13 +1106,13 @@ fn run_round1_parallel(
                 };
                 // The runner owns the arena slot, and releases it between
                 // retries so one reviewer's backoff never parks the pool.
-                let prompt = build_arena_round1_prompt_agent(
+                let prompt = arena_propose_prompt(
                     &patch_path,
                     &reviewer.name,
                     reviewer.agent_kind.as_deref(),
                     review_md.as_deref(),
+                    reviewed_ref_note.as_deref(),
                 );
-                let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
                 let spec = match super::jobs::arena_job(
                     &config,
                     &reviewer.provider_id,
@@ -1280,13 +1277,13 @@ fn run_round2_parallel(
                 else {
                     return;
                 };
-                let prompt = build_arena_round2_prompt(
+                let prompt = arena_cross_prompt(
                     &patch_path,
                     &reviewer.id,
                     round,
                     findings_json.as_str(),
+                    reviewed_ref_note.as_deref(),
                 );
-                let prompt = with_reviewed_ref_note(prompt, reviewed_ref_note.as_deref());
                 let spec = match super::jobs::arena_job(
                     &config,
                     &reviewer.provider_id,
@@ -1696,8 +1693,10 @@ fn run_arbiter(
         })
         .unwrap_or_default();
     let review_md = std::fs::read_to_string(paths.review_md()).ok();
-    let prompt = with_reviewed_ref_note(
-        build_arena_round3_prompt(&summary.to_string(), &anchored, review_md.as_deref()),
+    let prompt = arena_arbiter_prompt(
+        &summary.to_string(),
+        &anchored,
+        review_md.as_deref(),
         reviewed_ref_note,
     );
     let storage_dir = paths.root.to_string_lossy().into_owned();

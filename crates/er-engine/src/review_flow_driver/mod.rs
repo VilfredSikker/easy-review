@@ -327,12 +327,10 @@ impl ReviewFlows {
                 return Err(error).context("archive prior triage output");
             }
         };
-        let prompt = crate::ai::prompts::with_reviewed_ref_note(
-            crate::ai::prompts::build_triage_review_prompt_prepared_diff(
-                scope,
-                &target.er_dir,
-                &diff_hash,
-            ),
+        let prompt = crate::ai::prompts::review_flow_triage_prompt(
+            scope,
+            &target.er_dir,
+            &diff_hash,
             reviewed_ref_note.as_deref(),
         );
         let id = match host.enqueue_with_selection(
@@ -897,27 +895,16 @@ impl ReviewFlows {
             context.next_archive = context.next_archive.wrapping_add(1).max(2);
             let backup =
                 archive_flow_output(Path::new(&context.target.er_dir), &archive_key, &producer)?;
-            let prompt = if assignment.lens == "general" {
-                crate::ai::prompts::build_review_prompt_prepared_diff(
-                    &context.scope,
-                    &context.target.er_dir,
-                    &context.base_branch,
-                    &context.branch_ref,
-                    &flow.diff_hash,
-                    None,
-                )
-            } else {
-                crate::ai::prompts::build_expert_review_prompt_prepared_diff(
-                    &context.scope,
-                    &context.target.er_dir,
-                    &assignment.lens,
-                    &flow.diff_hash,
-                    None,
-                )
-            };
-            let prompt = crate::ai::prompts::with_reviewed_ref_note(
-                prompt,
-                context.reviewed_ref_note.as_deref(),
+            let prompt = crate::ai::prompts::review_flow_finder_prompt(
+                &crate::ai::prompts::FinderPromptInputs {
+                    lens: &assignment.lens,
+                    scope: &context.scope,
+                    er_dir: &context.target.er_dir,
+                    base_branch: &context.base_branch,
+                    branch_ref: &context.branch_ref,
+                    diff_hash: &flow.diff_hash,
+                    reviewed_ref_note: context.reviewed_ref_note.as_deref(),
+                },
             );
             let selection = selection_for_provider(context, provider);
             let mut launch_config = context.config.clone();
