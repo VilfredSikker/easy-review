@@ -2699,19 +2699,23 @@ fn render_finding_banner(
         format!("  {} ", finding.severity.symbol()),
         severity_style,
     )];
+    let mark = finding.mark();
+    if let Some(mark) = mark {
+        let style = if file_stale {
+            severity_style
+        } else {
+            super::panel::finding_mark_style(mark, severity_style)
+        };
+        title_spans.push(Span::styled(format!("[{}]", mark.label()), style.bg(bg)));
+    }
     // A finding can carry neither a lens worth naming nor a defect kind, and an
     // empty `[]` reads as a rendering fault.
     let tag = finding.lens_category_tag();
     if !tag.is_empty() {
+        let gap = if mark.is_some() { " " } else { "" };
         title_spans.push(Span::styled(
-            format!("[{tag}]"),
+            format!("{gap}[{tag}]"),
             ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
-        ));
-    }
-    if finding.pre_existing {
-        title_spans.push(Span::styled(
-            format!(" {}", super::panel::PRE_EXISTING_TAG),
-            ratatui::style::Style::default().fg(styles::PURPLE()).bg(bg),
         ));
     }
     title_spans.push(Span::styled(

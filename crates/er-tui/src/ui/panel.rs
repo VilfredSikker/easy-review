@@ -11,7 +11,7 @@ use super::styles;
 use super::utils::{horizontal_rule, word_wrap};
 use crate::screen::Screen;
 use er_service::front_end::ai::{
-    CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel,
+    CommentRef, CommentType, Confidence, FindingMark, PanelContent, ReviewFocus, RiskLevel,
 };
 
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
@@ -596,7 +596,25 @@ fn security_first<'a>(
         .partition(|finding| finding.is_security_stage())
 }
 
-pub const PRE_EXISTING_TAG: &str = "[pre-existing]";
+pub fn finding_mark_style(mark: FindingMark, severity: Style) -> Style {
+    match mark {
+        FindingMark::Important => severity,
+        FindingMark::Nit => severity.fg(styles::DIM()),
+        FindingMark::PreExisting => severity.fg(styles::PURPLE()),
+    }
+}
+
+fn finding_title_text(finding: &er_service::front_end::ai::Finding) -> String {
+    let tag = finding_display_tag(finding);
+    finding
+        .mark()
+        .map(|mark| format!("[{}]", mark.label()))
+        .into_iter()
+        .chain((!tag.is_empty()).then(|| format!("[{tag}]")))
+        .chain(std::iter::once(finding.title.clone()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 fn finding_display_tag(finding: &er_service::front_end::ai::Finding) -> String {
     let mut tag = finding.lens_category_tag();
@@ -727,18 +745,15 @@ fn push_finding(
             ),
         }
     };
-    let tag = finding_display_tag(finding);
-    let title_text = if tag.is_empty() {
-        finding.title.clone()
-    } else {
-        format!("[{tag}] {}", finding.title)
-    };
-    let marker = if finding.pre_existing {
-        format!("{PRE_EXISTING_TAG} ")
-    } else {
-        String::new()
-    };
-    let title_lines = word_wrap(&title_text, max_w.saturating_sub(marker.chars().count()));
+    let mark_style = finding.mark().map(|mark| {
+        let style = if finding.resolved || file_stale {
+            sev_style
+        } else {
+            finding_mark_style(mark, sev_style)
+        };
+        (format!("[{}]", mark.label()), style)
+    });
+    let title_lines = word_wrap(&finding_title_text(finding), max_w);
     for (i, wrapped) in title_lines.iter().enumerate() {
         if i == 0 {
             let mut spans = vec![
@@ -748,13 +763,16 @@ fn push_finding(
                 ),
                 Span::styled(conf_glyph, conf_style),
             ];
-            if !marker.is_empty() {
-                spans.push(Span::styled(
-                    marker.clone(),
-                    Style::default().fg(styles::PURPLE()).bg(bg),
-                ));
+            match mark_style
+                .as_ref()
+                .and_then(|(mark, style)| Some((wrapped.strip_prefix(mark.as_str())?, mark, style)))
+            {
+                Some((rest, mark, style)) => {
+                    spans.push(Span::styled(mark.clone(), *style));
+                    spans.push(Span::styled(rest.to_string(), sev_style));
+                }
+                None => spans.push(Span::styled(wrapped.clone(), sev_style)),
             }
-            spans.push(Span::styled(wrapped.clone(), sev_style));
             lines.push(Line::from(spans));
         } else {
             lines.push(Line::from(vec![Span::styled(
@@ -1647,9 +1665,39 @@ mod tests {
         assert!(text.contains(" Pre-existing (1)"), "{text}");
         let marked = rows
             .iter()
-            .filter(|row| row.contains(PRE_EXISTING_TAG))
+            .filter(|row| row.contains("[Pre-existing]"))
             .count();
         assert_eq!(marked, 2, "the security row keeps its marker:\n{text}");
+    }
+
+    fn titled(value: serde_json::Value) -> er_engine::ai::Finding {
+        let mut row = serde_json::json!({"id": "f", "severity": "high", "title": "Null deref"});
+        row.as_object_mut()
+            .unwrap()
+            .extend(value.as_object().unwrap().clone());
+        serde_json::from_value(row).unwrap()
+    }
+
+    #[test]
+    fn finding_title_text_starts_with_the_mark() {
+        let important = titled(serde_json::json!({"lens": "security", "category": "correctness"}));
+        assert_eq!(
+            finding_title_text(&important),
+            "[Important] [security · correctness] Null deref"
+        );
+        let old = titled(serde_json::json!({"lens": "security", "pre_existing": true}));
+        assert_eq!(
+            finding_title_text(&old),
+            "[Pre-existing] [security] Null deref"
+        );
+    }
+
+    #[test]
+    fn finding_title_text_without_lens_tag() {
+        let nit = titled(serde_json::json!({"lens": "general", "severity": "info"}));
+        assert_eq!(finding_title_text(&nit), "[Nit] Null deref");
+        let insight = titled(serde_json::json!({"lens": "professor", "category": "professor"}));
+        assert_eq!(finding_title_text(&insight), "[professor] Null deref");
     }
 
     #[test]
