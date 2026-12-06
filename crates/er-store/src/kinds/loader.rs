@@ -194,6 +194,15 @@ pub fn load_ai_state_with_arbiter(
             .map(|artifact| artifact.findings)
             .unwrap_or_default();
 
+    let rounds = super::review_rounds::load_review_rounds(er_dir);
+    let dismissed = rounds
+        .as_ref()
+        .and_then(|_| {
+            crate::layout::read_found::<er_core::dispositions::FindingDispositions>(er_dir, ())
+        })
+        .map(|held| er_core::review_rounds::dismissals(&held))
+        .unwrap_or_default();
+
     let projection =
         er_core::projection::build_findings_projection(er_core::projection::ProjectionInputs {
             general,
@@ -202,6 +211,8 @@ pub fn load_ai_state_with_arbiter(
             professor: professor.as_ref(),
             arbiter: arbiter.as_ref(),
             validation: validation.as_ref(),
+            rounds: rounds.as_ref(),
+            dismissed: &dismissed,
             current_diff_hash,
         });
     let review_stale = projection
@@ -214,6 +225,7 @@ pub fn load_ai_state_with_arbiter(
     state.arbiter_graded_keys = projection.arbiter_graded_keys;
     state.arbiter_verdicts = projection.arbiter_verdicts;
     state.validation_effect = projection.validation_effect;
+    state.repeat_effect = projection.repeat_effect;
 
     state.diagrams = load_diagrams(er_dir, current_diff_hash);
 
@@ -305,6 +317,52 @@ mod tests {
         });
     }
 
+    #[test]
+    fn load_ai_state_hides_a_key_dismissed_before_the_latest_round() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            write_sidecar_json::<ErReview>(
+                dir.path(),
+                json!({
+                    "version": 1, "diff_hash": "h", "files": { "src/a.rs": { "risk": "high", "findings": [
+                        { "id": "f-1", "severity": "high", "title": "claim", "line_start": 3 },
+                        { "id": "f-2", "severity": "high", "title": "fixed before", "line_start": 9 }
+                    ] } }
+                }),
+            );
+            write_sidecar_json::<er_core::dispositions::FindingDispositions>(
+                dir.path(),
+                json!({ "dispositions": [
+                    { "key": "k1", "file": "src/a.rs", "title": "claim", "kind": "wrong",
+                      "recorded_at": "2026-12-02T00:00:00Z" },
+                    { "key": "k2", "file": "src/a.rs", "title": "fixed before", "kind": "fixed",
+                      "recorded_at": "2026-12-02T00:00:00Z" }
+                ] }),
+            );
+            let without_rounds = load_ai_state(er_dir, "h", None);
+            assert_eq!(
+                without_rounds.repeat_effect,
+                er_core::review_rounds::RepeatEffect::default()
+            );
+            write_sidecar_json::<er_core::review_rounds::ReviewRounds>(
+                dir.path(),
+                json!({ "rounds": [
+                    { "n": 1, "started_at": "2026-12-01T00:00:00Z" },
+                    { "n": 2, "started_at": "2026-12-03T00:00:00Z" }
+                ] }),
+            );
+
+            let state = load_ai_state(er_dir, "h", None);
+
+            assert_eq!(state.repeat_effect.not_posted, 1);
+            assert_eq!(state.repeat_effect.recurring, 1);
+            let rows = &state.review.expect("a review").files["src/a.rs"].findings;
+            assert!(!rows[0].is_active());
+            assert!(rows[1].is_active() && rows[1].recurring);
+        });
+    }
+
     fn project_rows(
         review: ErReview,
         accepted: &[er_core::accepted_findings::AcceptedFinding],
@@ -317,6 +375,8 @@ mod tests {
                 professor: None,
                 arbiter: None,
                 validation: None,
+                rounds: None,
+                dismissed: &[],
                 current_diff_hash: "hash",
             });
         projection.review.take().expect("a projected review")

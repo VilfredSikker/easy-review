@@ -43,6 +43,10 @@ pub struct AiAnnotations {
     pub arbiter_unmatched: u64,
     #[ts(type = "number")]
     pub arbiter_regraded: u64,
+    #[ts(type = "number")]
+    pub not_posted: u64,
+    #[ts(type = "number")]
+    pub recurring: u64,
     pub file_risks: Vec<FileRisk>,
     pub resolved_findings: Vec<Finding>,
     pub dropped_findings: Vec<Finding>,

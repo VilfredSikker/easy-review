@@ -152,11 +152,18 @@ outlives the content it was given to.
 _Avoid_: approved, done, checked
 
 **Stale**:
-Said of an artifact whose diff has moved since it was produced. Two distinct
-conditions share the word and are tracked separately: a *finding* is stale when
-the diff it was generated against no longer matches, and a *comment* is stale
-when the line it was anchored to can no longer be found.
+Said of an artifact whose diff has moved since it was produced: a *finding* or
+a tour generated against a diff that no longer matches. It says nothing about
+whether an anchor can still be found; that is Detached. The stored anchor value
+`lost` and the wire field `stale` keep their names.
 _Avoid_: outdated, invalid, expired
+
+**Detached**:
+An annotation whose anchor can no longer be found in the current diff or file,
+of any kind: finding, question, note or comment. The stored anchor value `lost`
+and the wire field `stale` on a comment keep their names. See ADR 0114, which
+lands with the ER-188 PRs.
+_Avoid_: outdated, lost, orphaned
 
 **Tour**:
 A guided walkthrough that reorders a diff into a narrative. A tour is bound to
@@ -206,6 +213,17 @@ intentional, or doesn't matter, with an optional reason. er keeps it beside
 the findings, and it outlives the finding it answered. See
 [`docs/adr/0105`](./docs/adr/0105-findings-keep-a-disposition.md).
 _Avoid_: outcome, answer, verdict, ruling, response, resolution
+
+**Review round**:
+One counted Review of a view, from the flow's start to its end. Rounds are the
+generations a dismissed or promoted claim is kept from coming back in. See
+[`docs/adr/0107`](./docs/adr/0107-review-rounds-converge.md).
+_Avoid_: pass, iteration, cycle, bare "round"
+
+**Defect pattern**:
+The mistake a finding is one instance of, named in a few words, so the same
+mistake made in several places reads as one claim with its sites.
+_Avoid_: class, bug type
 
 **Review flow**:
 The default AI review whose triage picks a depth and lenses, whose finders run,

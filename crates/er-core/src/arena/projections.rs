@@ -186,6 +186,7 @@ mod tests {
             id: id.into(),
             file: "f.rs".into(),
             line: None,
+            hunk_index: None,
             title: "t".into(),
             body: "b".into(),
             severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),

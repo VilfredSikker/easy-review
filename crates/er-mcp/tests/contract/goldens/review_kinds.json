@@ -796,6 +796,10 @@
                               "description": "True when the referenced code lies outside the diff hunks. It describes where the finding is anchored, not who wrote the bug: use `pre_existing` for that.",
                               "type": "boolean"
                             },
+                            "pattern": {
+                              "description": "The defect pattern this finding is one instance of, in a few words, so the same mistake made in several places reads as one claim.",
+                              "type": "string"
+                            },
                             "pre_existing": {
                               "description": "True when the bug is real but this change did not introduce it, such as a finding on a context line inside a hunk. It records who wrote the bug, not how sure the reviewer is, and never changes the finding's severity or confidence.",
                               "type": "boolean"
@@ -855,6 +859,13 @@
                             "severity": {
                               "$ref": "#/definitions/RiskLevel"
                             },
+                            "sites": {
+                              "description": "Every other place the same defect pattern occurs, beyond the line this finding anchors to.",
+                              "items": {
+                                "$ref": "#/definitions/FindingSite"
+                              },
+                              "type": "array"
+                            },
                             "suggestion": {
                               "default": "",
                               "type": "string"
@@ -872,6 +883,27 @@
                             "id",
                             "severity",
                             "title"
+                          ],
+                          "type": "object"
+                        },
+                        "FindingSite": {
+                          "additionalProperties": true,
+                          "properties": {
+                            "file": {
+                              "type": "string"
+                            },
+                            "line_start": {
+                              "default": null,
+                              "format": "uint",
+                              "minimum": 0,
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "file"
                           ],
                           "type": "object"
                         },

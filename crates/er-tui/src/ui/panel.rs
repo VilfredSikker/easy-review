@@ -656,6 +656,15 @@ fn push_arbiter_effect(
             format!(" {} by arbiter", parts.join(", ")),
             Style::default().fg(styles::DIM()),
         )]));
+    }
+    let not_posted = not_posted_line(ai.repeat_effect);
+    if let Some(line) = &not_posted {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" {line}"),
+            Style::default().fg(styles::DIM()),
+        )]));
+    }
+    if !parts.is_empty() || not_posted.is_some() {
         // The claims the arbiter removed, on request. The count is
         // the signal; the rows are what you read when it surprises
         // you, and without them a drop is indistinguishable from a
@@ -692,6 +701,17 @@ fn push_arbiter_effect(
             Style::default().fg(styles::YELLOW()),
         )]));
     }
+}
+
+fn not_posted_line(effect: er_service::front_end::ai::RepeatEffect) -> Option<String> {
+    let mut parts = Vec::new();
+    if effect.not_posted > 0 {
+        parts.push(format!("{} found and not posted", effect.not_posted));
+    }
+    if effect.recurring > 0 {
+        parts.push(format!("{} recurring", effect.recurring));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 fn push_finding(
@@ -1510,6 +1530,23 @@ fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'st
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn not_posted_line_counts_hidden_and_recurring_findings() {
+        let line = |not_posted, recurring| {
+            not_posted_line(er_service::front_end::ai::RepeatEffect {
+                not_posted,
+                recurring,
+            })
+        };
+        assert_eq!(line(0, 0), None);
+        assert_eq!(line(3, 0).as_deref(), Some("3 found and not posted"));
+        assert_eq!(
+            line(2, 1).as_deref(),
+            Some("2 found and not posted, 1 recurring")
+        );
+        assert_eq!(line(0, 1).as_deref(), Some("1 recurring"));
+    }
 
     fn finding(
         id: &str,

@@ -109,6 +109,8 @@ fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
         arbiter_merged: count(ai.arbiter_effect.merged),
         arbiter_unmatched: count(ai.arbiter_effect.unmatched),
         arbiter_regraded: count(ai.arbiter_effect.regraded),
+        not_posted: count(ai.repeat_effect.not_posted),
+        recurring: count(ai.repeat_effect.recurring),
         file_risks,
         resolved_findings,
         dropped_findings,

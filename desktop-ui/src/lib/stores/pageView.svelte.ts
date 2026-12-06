@@ -21,6 +21,8 @@ const EMPTY_AI: Ai = {
   arbiter_merged: 0,
   arbiter_unmatched: 0,
   arbiter_regraded: 0,
+  not_posted: 0,
+  recurring: 0,
   file_risks: [],
   resolved_findings: [],
   dropped_findings: [],
