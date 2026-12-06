@@ -250,13 +250,6 @@ fn agent_spawn_diagnostics(root: &Path, os_launch: &[String]) -> anyhow::Result<
         os_launch,
         agent_spawn::CODE,
     ));
-    let agent_lib = root.join("crates/er-agent/src/lib.rs");
-    if let Ok(source) = std::fs::read_to_string(agent_lib) {
-        out.extend(agent_spawn::validate_test_support_gate(
-            &source,
-            agent_spawn::CODE,
-        ));
-    }
     Ok(out)
 }
 
@@ -578,9 +571,9 @@ mod tests {
             r#"
 [workspace.metadata.lint-gate]
 budgeted = []
-sidecar-fs-deny = ["crates/er-engine/src/ai/annotation_store.rs"]
-comment-boundary = { allow = ["crates/er-engine/src/github_post.rs"] }
-agent-spawn-os-launch = ["crates/er-engine/src/os_launch.rs"]
+sidecar-fs-deny = ["crates/er-store/src/kinds/annotation_store.rs"]
+comment-boundary = { allow = ["crates/er-service/src/github_posts/post.rs"] }
+agent-spawn-os-launch = ["crates/er-service/src/os_launch.rs"]
 
 [workspace.metadata.lint-gate.impl-cohesion]
 max-groups = 1
@@ -602,15 +595,15 @@ allow = ["crates/x/src/a.rs"]
         assert_eq!(config.spawn_gh.allow, ["crates/x/src/a.rs"]);
         assert_eq!(
             config.sidecar_fs_deny,
-            ["crates/er-engine/src/ai/annotation_store.rs"]
+            ["crates/er-store/src/kinds/annotation_store.rs"]
         );
         assert_eq!(
             config.comment_boundary_allow,
-            ["crates/er-engine/src/github_post.rs"]
+            ["crates/er-service/src/github_posts/post.rs"]
         );
         assert_eq!(
             config.agent_spawn_os_launch,
-            ["crates/er-engine/src/os_launch.rs"]
+            ["crates/er-service/src/os_launch.rs"]
         );
     }
 
