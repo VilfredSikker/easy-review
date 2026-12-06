@@ -103,4 +103,20 @@ mod tests {
             Some(vec!["arena".into()])
         );
     }
+
+    #[test]
+    fn a_logs_flag_is_exported_so_spawned_agents_inherit_it() {
+        let previous = std::env::var_os("ER_LOG");
+        let mut args = vec!["er".to_string(), "--logs=arena, agent".to_string()];
+        let groups = parse_env_and_args(&mut args);
+        let exported = std::env::var("ER_LOG").ok();
+        match previous {
+            Some(value) => std::env::set_var("ER_LOG", value),
+            None => std::env::remove_var("ER_LOG"),
+        }
+
+        assert_eq!(groups, Some(vec!["arena".into(), "agent".into()]));
+        assert_eq!(args, vec!["er".to_string()]);
+        assert_eq!(exported.as_deref(), Some("arena,agent"));
+    }
 }
