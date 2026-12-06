@@ -25,6 +25,21 @@ pub fn compute_per_file_hashes_for(
     section_hashes(raw_diff, Some(wanted))
 }
 
+pub fn stamp_file_hashes(map: &mut HashMap<String, String>, diff: &str) {
+    *map = compute_per_file_hashes(diff);
+}
+
+pub fn moved_files(
+    recorded: &HashMap<String, String>,
+    current: &HashMap<String, String>,
+) -> HashSet<String> {
+    recorded
+        .iter()
+        .filter(|(path, hash)| current.get(*path) != Some(*hash))
+        .map(|(path, _)| path.clone())
+        .collect()
+}
+
 pub fn compute_per_file_hash(raw_diff: &str, path: &str) -> Option<String> {
     let mut wanted = HashSet::new();
     wanted.insert(path.to_string());
@@ -214,6 +229,42 @@ mod tests {
     fn targeted_hashes_empty_wanted_is_empty() {
         let hashes = compute_per_file_hashes_for(MULTI_DIFF, &std::collections::HashSet::new());
         assert!(hashes.is_empty());
+    }
+
+    #[test]
+    fn stamp_file_hashes_covers_every_file_in_the_diff() {
+        let mut map = HashMap::new();
+        stamp_file_hashes(&mut map, MULTI_DIFF);
+        assert_eq!(map, compute_per_file_hashes(MULTI_DIFF));
+        let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, vec!["bar.rs", "baz.rs", "foo.rs"]);
+    }
+
+    #[test]
+    fn stamp_file_hashes_replaces_what_the_agent_wrote() {
+        let mut map = HashMap::new();
+        map.insert("foo.rs".to_string(), "agent guess".to_string());
+        map.insert("not-in-diff.rs".to_string(), "agent guess".to_string());
+        stamp_file_hashes(&mut map, MULTI_DIFF);
+        assert_eq!(map, compute_per_file_hashes(MULTI_DIFF));
+    }
+
+    #[test]
+    fn moved_files_are_the_recorded_paths_whose_hash_changed_or_left() {
+        let recorded = compute_per_file_hashes(MULTI_DIFF);
+        let current = compute_per_file_hashes(concat!(
+            "diff --git a/foo.rs b/foo.rs\n",
+            "+changed\n",
+            "diff --git a/bar.rs b/bar.rs\n",
+            "index 111..222 100644\n",
+            "+line2\n",
+            "diff --git a/new.rs b/new.rs\n",
+            "+new\n",
+        ));
+        let mut moved: Vec<String> = moved_files(&recorded, &current).into_iter().collect();
+        moved.sort_unstable();
+        assert_eq!(moved, vec!["baz.rs", "foo.rs"]);
     }
 
     #[test]

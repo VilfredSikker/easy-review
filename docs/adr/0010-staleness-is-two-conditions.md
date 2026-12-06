@@ -21,3 +21,4 @@ A finding is stale when the diff it was generated against no longer hashes to th
 - After any anchor moves, the comment index is rebuilt. Without it, file counts still look right while inline lookups go stale and show each comment at its old hunk.
 - A GitHub reply is never relocated: it follows its parent, so it carries no anchor of its own to move.
 - Finding staleness finds each review file's diff file through a map by path. A linear scan per review file would be quadratic on a large diff.
+- The host stamps a review's `file_hashes` when it commits the review, from the same `diff-tmp` bytes whose hash it checked, and replaces whatever the agent wrote there. The agent cannot compute those hashes, and per-file staleness hashes the current diff the same way, so the two sides compare like with like. The stamp covers every file in `diff-tmp`, not only files with findings: a reviewed file with no findings still goes stale when its diff moves.
