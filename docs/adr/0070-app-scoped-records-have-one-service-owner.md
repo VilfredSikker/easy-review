@@ -23,10 +23,10 @@ lock and writes after releasing it, and port calls run on effect threads.
 
 ## Consequences
 
-- The tab record lives in the engine, which must not name the desktop's
+- The tab record lives in the shared crates, which must not name the desktop's
   browser fields (ADR 0068). `TabDescriptor` keeps keys it does not own in a
   flattened map, and the desktop reads and writes its browser URL and layout
-  there. A key the engine does not know now survives the engine's load and
+  there. A key the shared record does not know now survives its load and
   save, and so a save from the registry; the desktop's flag-off save, gone
   since phase 5, rebuilt each descriptor from its tab and dropped such a key. The saved file's
   key order can differ from older builds.
