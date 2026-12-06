@@ -299,10 +299,9 @@ mod tests {
         assert!(fetch_preview_head(&github, &identity(DiffMode::PrDiff)).is_none());
     }
 
-    #[test]
-    fn a_head_that_holds_still_during_the_fetch_is_kept() {
+    fn preview_head_across(answers: [&str; 2]) -> Option<String> {
         let github = FakeGitHub::default()
-            .with_pr_head_oid_remote(Ok("abc".to_string()))
+            .with_pr_head_oid_remote_answers(answers.map(|a| Ok(a.to_string())).into())
             .with_pr_diff_remote(Ok("raw".to_string()));
         let mut id = identity(DiffMode::PrDiff);
         id.remote_repo = Some("o/r");
@@ -310,7 +309,17 @@ mod tests {
             fetch_raw_with_preview_head(&FakeGit::default(), &github, &id, "branch", false)
                 .unwrap();
         assert_eq!(raw, "raw");
-        assert_eq!(head.as_deref(), Some("abc"));
+        head
+    }
+
+    #[test]
+    fn a_head_that_holds_still_during_the_fetch_is_kept() {
+        assert_eq!(preview_head_across(["a", "a"]).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_head_that_moves_during_the_fetch_is_dropped() {
+        assert_eq!(preview_head_across(["a", "b"]), None);
     }
 
     fn refresh_inputs() -> PrRefreshInputs {

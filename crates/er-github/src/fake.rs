@@ -45,6 +45,7 @@ struct FakeState {
     submit_review: Option<Result<(), GhError>>,
     submit_review_remote: Option<Result<(), GhError>>,
     pr_head_oid_remote: Option<Result<String, GhError>>,
+    pr_head_oid_remote_answers: std::collections::VecDeque<Result<String, GhError>>,
     get_repo_info: Option<Result<(String, String), GhError>>,
     pr_comments: Option<Result<Vec<GitHubComment>, GhError>>,
     pr_comments_remote: Option<Result<Vec<GitHubComment>, GhError>>,
@@ -114,6 +115,16 @@ impl FakeState {
                 .clone()
                 .unwrap_or_else(|| Err(unscripted("delete_comment")))
         })
+    }
+
+    fn take_pr_head_oid_remote_answer(&mut self) -> Result<String, GhError> {
+        self.pr_head_oid_remote_answers
+            .pop_front()
+            .unwrap_or_else(|| {
+                self.pr_head_oid_remote
+                    .clone()
+                    .unwrap_or_else(|| Err(unscripted("pr_head_oid_remote")))
+            })
     }
 }
 
@@ -373,6 +384,12 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_delete_comment(self, value: Result<(), GhError>) -> Self {
         self.lock().delete_comment = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pr_head_oid_remote_answers(self, answers: Vec<Result<String, GhError>>) -> Self {
+        self.lock().pr_head_oid_remote_answers = answers.into();
         self
     }
 
@@ -894,9 +911,7 @@ impl GitHub for FakeGitHub {
         self.record(format!(
             "pr_head_oid_remote(owner={owner:?}, repo={repo:?}, pr={pr:?})"
         ))
-        .pr_head_oid_remote
-        .clone()
-        .unwrap_or_else(|| Err(unscripted("pr_head_oid_remote")))
+        .take_pr_head_oid_remote_answer()
     }
 
     fn get_repo_info(
