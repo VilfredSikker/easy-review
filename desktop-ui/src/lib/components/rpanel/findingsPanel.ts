@@ -108,12 +108,12 @@ export function arbiterSummary(counts: {
   return parts.length > 0 ? `${parts.join(", ")} by arbiter` : null;
 }
 
-export function notPostedSummary(counts: { not_posted: number; recurring: number }): string | null {
-  const parts = [
-    counts.not_posted > 0 ? `${counts.not_posted} found and not posted` : "",
-    counts.recurring > 0 ? `${counts.recurring} recurring` : "",
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(", ") : null;
+export function notPostedSummary(counts: { not_posted: number }): string | null {
+  return counts.not_posted > 0 ? `${counts.not_posted} found and not posted` : null;
+}
+
+export function recurringSummary(counts: { recurring: number }): string | null {
+  return counts.recurring > 0 ? `${counts.recurring} recurring` : null;
 }
 
 export interface ReviewerScope {

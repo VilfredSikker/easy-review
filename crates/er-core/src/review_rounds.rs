@@ -32,6 +32,8 @@ pub struct ReviewRound {
     #[serde(default)]
     pub file_hashes: BTreeMap<String, String>,
     #[serde(default)]
+    pub started_at: String,
+    #[serde(default)]
     pub finished_at: String,
 }
 
@@ -73,17 +75,17 @@ impl Artifact for ReviewRounds {
 }
 
 impl ReviewRounds {
-    pub fn generation(&self) -> u32 {
+    pub fn rounds_started(&self) -> u32 {
         u32::try_from(self.rounds.len()).unwrap_or(u32::MAX)
     }
 
-    fn generation_at(&self, recorded_at: &str) -> u32 {
-        let finished = self
+    pub fn rounds_started_by(&self, at: &str) -> u32 {
+        let started = self
             .rounds
             .iter()
-            .filter(|round| round.finished_at.as_str() <= recorded_at)
+            .filter(|round| round.started_at.as_str() <= at)
             .count();
-        u32::try_from(finished).unwrap_or(u32::MAX)
+        u32::try_from(started).unwrap_or(u32::MAX)
     }
 }
 
@@ -122,11 +124,12 @@ pub fn apply_no_repeat(
     dismissed: &[Dismissal],
 ) -> RepeatEffect {
     let mut effect = RepeatEffect::default();
-    let generation = rounds.generation();
-    if generation == 0 {
+    let started = rounds.rounds_started();
+    if started == 0 {
         return effect;
     }
-    let earlier = |dismissal: &Dismissal| rounds.generation_at(&dismissal.recorded_at) < generation;
+    let before_this_round =
+        |dismissal: &Dismissal| rounds.rounds_started_by(&dismissal.recorded_at) < started;
     for (path, file_review) in &mut review.files {
         for finding in &mut file_review.findings {
             if !finding.is_active() {
@@ -136,11 +139,11 @@ pub fn apply_no_repeat(
             let ledger = rounds
                 .ledger
                 .get(&key)
-                .filter(|entry| entry.round < generation);
+                .filter(|entry| entry.round < started);
             let answered = |fixed: bool| {
                 dismissed
                     .iter()
-                    .any(|d| d.key == key && d.fixed == fixed && earlier(d))
+                    .any(|d| d.key == key && d.fixed == fixed && before_this_round(d))
             };
             if ledger.is_some_and(|entry| entry.state == LedgerState::Promoted) || answered(false) {
                 finding.confidence = Confidence::Dropped;
@@ -156,8 +159,8 @@ pub fn apply_no_repeat(
     effect
 }
 
-pub fn mark_promoted(rounds: &mut ReviewRounds, file: &str, finding: &Finding) {
-    let round = rounds.generation();
+pub fn mark_promoted(rounds: &mut ReviewRounds, file: &str, finding: &Finding, now: &str) {
+    let round = rounds.rounds_started_by(now);
     rounds.ledger.insert(
         no_repeat_key(file, &finding.title),
         LedgerEntry {
@@ -206,17 +209,17 @@ mod tests {
         }
     }
 
-    fn round(n: u32, finished_at: &str) -> ReviewRound {
+    fn round(n: u32, started_at: &str) -> ReviewRound {
         ReviewRound {
             n,
-            finished_at: finished_at.to_string(),
+            started_at: started_at.to_string(),
             ..ReviewRound::default()
         }
     }
 
-    fn rounds(finished: &[&str]) -> ReviewRounds {
+    fn rounds(started: &[&str]) -> ReviewRounds {
         ReviewRounds {
-            rounds: finished
+            rounds: started
                 .iter()
                 .zip(1..)
                 .map(|(at, n)| round(n, at))
@@ -305,7 +308,12 @@ mod tests {
     #[test]
     fn promoted_key_hidden() {
         let mut held = rounds(&["2026-12-01T00:00:00Z"]);
-        mark_promoted(&mut held, "src/a.rs", &finding("claim", 3));
+        mark_promoted(
+            &mut held,
+            "src/a.rs",
+            &finding("claim", 3),
+            "2026-12-02T00:00:00Z",
+        );
         assert_eq!(held.ledger.values().next().map(|e| e.round), Some(1));
 
         let mut same_round = review(vec![finding("claim", 9)]);
@@ -319,6 +327,76 @@ mod tests {
         let effect = apply_no_repeat(&mut later, &held, &[]);
         assert_eq!(effect.not_posted, 1);
         assert_eq!(rows(&later)[0].confidence, Confidence::Dropped);
+    }
+
+    fn running_second_round() -> ReviewRounds {
+        let mut held = rounds(&["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]);
+        held.rounds[0].finished_at = "2026-12-01T01:00:00Z".to_string();
+        held
+    }
+
+    fn hidden(held: &ReviewRounds, dismissed: &[Dismissal]) -> bool {
+        let mut review = review(vec![finding("claim", 9)]);
+        let effect = apply_no_repeat(&mut review, held, dismissed);
+        let row = &rows(&review)[0];
+        assert_eq!(effect.not_posted == 1, !row.is_active());
+        !row.is_active()
+    }
+
+    #[test]
+    fn a_dismissal_before_a_round_started_hides_the_claim_while_that_round_runs() {
+        let held = running_second_round();
+        assert!(held.rounds[1].finished_at.is_empty());
+        assert!(hidden(
+            &held,
+            &[dismissal("claim", false, "2026-12-02T00:00:00Z")]
+        ));
+    }
+
+    #[test]
+    fn a_dismissal_after_a_round_started_leaves_that_rounds_rows_alone() {
+        assert!(!hidden(
+            &running_second_round(),
+            &[dismissal("claim", false, "2026-12-03T00:00:01Z")]
+        ));
+    }
+
+    #[test]
+    fn a_dismissal_in_the_second_a_round_started_shows_the_claim_once_more() {
+        let held = running_second_round();
+        assert!(!hidden(
+            &held,
+            &[dismissal("claim", false, "2026-12-03T00:00:00Z")]
+        ));
+        let mut next = held;
+        next.rounds.push(round(3, "2026-12-04T00:00:00Z"));
+        assert!(hidden(
+            &next,
+            &[dismissal("claim", false, "2026-12-03T00:00:00Z")]
+        ));
+    }
+
+    fn promoted_at(at: &str) -> ReviewRounds {
+        let mut held = running_second_round();
+        mark_promoted(&mut held, "src/a.rs", &finding("claim", 3), at);
+        held
+    }
+
+    #[test]
+    fn a_promotion_before_a_round_started_hides_the_claim_while_that_round_runs() {
+        assert!(hidden(&promoted_at("2026-12-02T00:00:00Z"), &[]));
+    }
+
+    #[test]
+    fn a_promotion_after_a_round_started_leaves_that_rounds_rows_alone() {
+        assert!(!hidden(&promoted_at("2026-12-03T00:00:01Z"), &[]));
+    }
+
+    #[test]
+    fn a_promotion_in_the_second_a_round_started_shows_the_claim_once_more() {
+        let held = promoted_at("2026-12-03T00:00:00Z");
+        assert_eq!(held.ledger.values().next().map(|e| e.round), Some(2));
+        assert!(!hidden(&held, &[]));
     }
 
     #[test]
@@ -408,8 +486,18 @@ mod tests {
         let held: ReviewRounds = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(held, ReviewRounds::default());
         let mut held = rounds(&["2026-12-01T00:00:00Z"]);
-        mark_promoted(&mut held, "src/b.rs", &finding("b", 1));
-        mark_promoted(&mut held, "src/a.rs", &finding("a", 1));
+        mark_promoted(
+            &mut held,
+            "src/b.rs",
+            &finding("b", 1),
+            "2026-12-02T00:00:00Z",
+        );
+        mark_promoted(
+            &mut held,
+            "src/a.rs",
+            &finding("a", 1),
+            "2026-12-02T00:00:00Z",
+        );
         let text = serde_json::to_string(&held).unwrap();
         let back: ReviewRounds = serde_json::from_str(&text).unwrap();
         assert_eq!(back, held);

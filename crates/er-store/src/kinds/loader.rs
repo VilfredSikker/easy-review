@@ -348,8 +348,8 @@ mod tests {
             write_sidecar_json::<er_core::review_rounds::ReviewRounds>(
                 dir.path(),
                 json!({ "rounds": [
-                    { "n": 1, "finished_at": "2026-12-01T00:00:00Z" },
-                    { "n": 2, "finished_at": "2026-12-03T00:00:00Z" }
+                    { "n": 1, "started_at": "2026-12-01T00:00:00Z" },
+                    { "n": 2, "started_at": "2026-12-03T00:00:00Z" }
                 ] }),
             );
 

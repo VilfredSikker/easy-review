@@ -22,13 +22,24 @@ conditions recorded below.
   so an edit that moves the code does not let the claim back in. Two findings
   with the same title in one file share the key; that is accepted.
 - **The rule applies to later generations only.** A generation is a counted
-  Review round. A dismissal or a promotion hides a returning claim only once a
-  round has finished after it, which is judged by comparing two times er
-  itself wrote: the Disposition's `recorded_at` and the round's
-  `finished_at`. Agent-written `created_at` is not used, because nothing checks
-  its format. So the other rows of the review the person is reading stay, even
-  when they share the key of the one they just answered, and nothing is hidden
-  until rounds are counted at all.
+  Review round, and it begins when the round starts, not when it finishes:
+  finders write `review.json` long before the round is done, and the
+  projection runs on every load, so a claim must stay hidden from the moment
+  the next round's rows can appear. A dismissal or promotion recorded at time
+  t hides a returning claim in every round that started after t. A dismissal
+  made while a round is running leaves that round's rows alone, even when they
+  share the key of the one just answered, and applies from the next round.
+  Nothing is hidden until rounds are counted at all.
+- **Every time these rules compare comes from `er_core::clock::now_rfc3339`.**
+  That covers a Disposition's `recorded_at`, a round's `started_at` and the
+  time a promotion is marked. The comparison is textual, so the times must
+  share that format: whole seconds in UTC with a `Z`. A dismissal in the same
+  second a round started counts as made during that round, so the claim shows
+  once more. The agent-written `created_at` is never used, because nothing
+  checks its format.
+- **It applies to every row source.** The stage runs on the composed review,
+  so a returning claim is hidden whether the general review, an expert, the
+  professor or an accepted arena row raised it.
 - **Hidden findings are counted and listable.** A hidden row is not removed:
   the projection marks it Dropped, the count is reported beside the arbiter's
   as "found and not posted", and the row is listed with the dropped rows.

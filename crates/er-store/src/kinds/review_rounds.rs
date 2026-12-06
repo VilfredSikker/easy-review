@@ -37,10 +37,10 @@ mod tests {
         update_review_rounds(er_dir, |rounds| {
             rounds.rounds.push(ReviewRound {
                 n: 1,
-                finished_at: "2026-12-01T00:00:00Z".to_string(),
+                started_at: "2026-12-01T00:00:00Z".to_string(),
                 ..ReviewRound::default()
             });
-            mark_promoted(rounds, "src/a.rs", &finding);
+            mark_promoted(rounds, "src/a.rs", &finding, "2026-12-02T00:00:00Z");
         })
         .unwrap();
     }

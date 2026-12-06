@@ -483,9 +483,10 @@ pub(crate) fn promote_finding_to_comment(
     if promotions.remove(finding_id).is_some() {
         let _ = er_store::kinds::promotions::save_finding_promotions(&ctx.er_dir, &promotions);
     }
+    let promoted_at = er_core::clock::now_rfc3339();
     if let Err(error) =
         er_store::kinds::review_rounds::update_review_rounds(&ctx.er_dir, |rounds| {
-            er_core::review_rounds::mark_promoted(rounds, &source.0, &source.1);
+            er_core::review_rounds::mark_promoted(rounds, &source.0, &source.1, &promoted_at);
         })
     {
         log::warn!("promote: could not mark the finding promoted in review-rounds.json: {error}");

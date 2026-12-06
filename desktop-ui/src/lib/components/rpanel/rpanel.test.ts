@@ -4,6 +4,7 @@ import { DEFAULT_COMMENT_VISIBILITY } from "$lib/commentVisibility";
 import {
   arbiterSummary,
   notPostedSummary,
+  recurringSummary,
   clip,
   findingLens,
   findingLocation,
@@ -184,11 +185,11 @@ describe("findingsPanelView", () => {
     expect(arbiterSummary({ arbiter_dropped: 0, arbiter_merged: 0, arbiter_regraded: 0 })).toBeNull();
   });
 
-  it("counts findings found and not posted, and recurring ones", () => {
-    expect(notPostedSummary({ not_posted: 3, recurring: 0 })).toBe("3 found and not posted");
-    expect(notPostedSummary({ not_posted: 2, recurring: 1 })).toBe("2 found and not posted, 1 recurring");
-    expect(notPostedSummary({ not_posted: 0, recurring: 1 })).toBe("1 recurring");
-    expect(notPostedSummary({ not_posted: 0, recurring: 0 })).toBeNull();
+  it("counts findings found and not posted, and recurring ones apart", () => {
+    expect(notPostedSummary({ not_posted: 3 })).toBe("3 found and not posted");
+    expect(notPostedSummary({ not_posted: 0 })).toBeNull();
+    expect(recurringSummary({ recurring: 1 })).toBe("1 recurring");
+    expect(recurringSummary({ recurring: 0 })).toBeNull();
   });
 });
 

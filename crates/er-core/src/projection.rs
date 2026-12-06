@@ -570,8 +570,8 @@ mod tests {
         let rounds = ReviewRounds {
             rounds: ["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]
                 .into_iter()
-                .map(|finished_at| ReviewRound {
-                    finished_at: finished_at.to_string(),
+                .map(|started_at| ReviewRound {
+                    started_at: started_at.to_string(),
                     ..ReviewRound::default()
                 })
                 .collect(),
