@@ -139,6 +139,7 @@ pub struct SectionData<'a> {
     pub files: &'a [std::sync::Arc<DiffFile>],
     pub reviewed: &'a HashMap<String, String>,
     pub pr: Option<&'a PrOverviewData>,
+    pub people: er_service::front_end::people_needed::PeopleFacts<'a>,
     /// The published AI section's state: the threads, their order and counts
     /// come from its engine methods.
     pub ai: &'a AiState,
@@ -176,6 +177,7 @@ mod tests {
             files: &files,
             reviewed: &reviewed,
             pr: None,
+            people: Default::default(),
             ai: &scene.content.ai.state,
             reviewed_count: (1, 2),
             filtered_reviewed_count: None,
@@ -208,6 +210,7 @@ mod tests {
             files: &files,
             reviewed: &reviewed,
             pr: None,
+            people: Default::default(),
             ai: &scene.content.ai.state,
             reviewed_count: (0, 0),
             filtered_reviewed_count: None,

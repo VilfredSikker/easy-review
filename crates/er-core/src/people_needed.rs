@@ -74,6 +74,16 @@ pub struct PeopleNeededConfig {
     pub repos: BTreeMap<String, PeopleNeededRepoConfig>,
 }
 
+impl PeopleNeededConfig {
+    pub fn is_empty(&self) -> bool {
+        self.repos.is_empty()
+    }
+
+    pub fn repo(&self, repo: &str) -> Option<&PeopleNeededRepoConfig> {
+        self.repos.get(repo)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum WireText {
