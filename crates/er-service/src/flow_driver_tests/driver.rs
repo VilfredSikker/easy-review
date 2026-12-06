@@ -9,11 +9,11 @@ use er_core::config::{
 use er_core::review_flow::{FlowDepth, FlowState, FlowTaskStatus};
 use er_core::review_md::ReviewMdSource;
 use er_core::task_target::BackgroundTaskTarget;
-use er_github::ports::Ports;
-use er_store::kinds::workflow_record::{self, WorkflowOutcome};
-use er_store::kinds::workflow_record::{
-    StageKind, StageRecord, StageStatus, WorkflowKind, WorkflowRecord,
+use er_core::workflow::{
+    StageKind, StageRecord, StageStatus, WorkflowKind, WorkflowOutcome, WorkflowRecord,
 };
+use er_github::ports::Ports;
+use er_store::kinds::workflow_record;
 
 use super::Harness;
 

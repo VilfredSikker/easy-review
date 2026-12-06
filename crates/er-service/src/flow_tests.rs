@@ -353,9 +353,9 @@ fn write_record(bucket: &Path, kind: Option<&str>, outcome: Option<&str>) {
     if let Some(outcome) = outcome {
         record["outcome"] = outcome.into();
     }
-    er_store::sidecar_fixtures::write_sidecar_json::<
-        er_store::kinds::workflow_record::WorkflowRecord,
-    >(bucket, record);
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
+        bucket, record,
+    );
     // The prepared diff the record was planned against is still in place.
     std::fs::write(bucket.join(".diff-tmp.sha256"), "hash").unwrap();
 }
@@ -426,7 +426,7 @@ fn a_load_shows_interrupted_flows_and_starts_nothing() {
             .unwrap();
         assert_eq!(
             record.outcome,
-            Some(er_store::kinds::workflow_record::WorkflowOutcome::Cancelled),
+            Some(er_core::workflow::WorkflowOutcome::Cancelled),
             "a cancelled flow stays cancelled"
         );
         assert_eq!(*sink.submitted.lock().unwrap(), 0, "a load submits no job");

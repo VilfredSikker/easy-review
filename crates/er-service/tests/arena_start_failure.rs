@@ -65,7 +65,7 @@ fn a_failed_supervisor_start_marks_the_run_failed() {
             scope: scope.clone(),
             diff_hash: er_core::hash::compute_diff_hash(SAMPLE_DIFF),
             started_at: "t0".into(),
-            holder: er_store::kinds::workflow_record::WorkflowHolder {
+            holder: er_core::workflow::WorkflowHolder {
                 pid: std::process::id(),
                 label: "start-failure-test".into(),
             },
@@ -118,12 +118,12 @@ fn a_failed_supervisor_start_marks_the_run_failed() {
             .expect("the record remains");
         assert_eq!(
             record.stage(&format!("panel:{}", ids[0])).unwrap().status,
-            er_store::kinds::workflow_record::StageStatus::Failed,
+            er_core::workflow::StageStatus::Failed,
             "a supervisor that never started left its panel stage open"
         );
         assert_eq!(
             record.outcome,
-            Some(er_store::kinds::workflow_record::WorkflowOutcome::Failed)
+            Some(er_core::workflow::WorkflowOutcome::Failed)
         );
         assert!(record.holder.is_none(), "the failed start kept the holder");
     });

@@ -575,7 +575,7 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
             old_review,
             "acceptance writes the artifact, not review.json"
         );
-        let artifact: er_store::kinds::accepted_findings::AcceptedFindings =
+        let artifact: er_core::accepted_findings::AcceptedFindings =
             er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
         assert_eq!(artifact.findings.len(), 1);
         let row = &artifact.findings[0];
@@ -708,7 +708,7 @@ fn run_save_failure_restores_a_previous_accepted_findings_artifact_byte_for_byte
     with_fixture(|fixture| {
         let paths = fixture.paths();
         er_store::sidecar_fixtures::write_sidecar_json::<
-            er_store::kinds::accepted_findings::AcceptedFindings,
+            er_core::accepted_findings::AcceptedFindings,
         >(
             Path::new(&fixture.er_dir),
             json!({

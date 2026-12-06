@@ -1,10 +1,10 @@
 use crate::review_flow::driver::ReviewFlowHost;
 use er_core::review_flow::{FlowState, FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
-use er_github::ports::Ports;
-use er_store::kinds::workflow_record;
-use er_store::kinds::workflow_record::{
+use er_core::workflow::{
     StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome, WorkflowRecord,
 };
+use er_github::ports::Ports;
+use er_store::kinds::workflow_record;
 use er_store::Scope;
 
 use super::Harness;

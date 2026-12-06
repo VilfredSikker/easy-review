@@ -333,9 +333,7 @@ fn a_workspace_load_spawns_nothing() {
         run.status = RunStatus::Running { round: 1 };
         let paths = ArenaPaths::for_run(&bucket_path, &run.id);
         crate::review_flow::arena::save_run(&paths, &run).unwrap();
-        er_store::sidecar_fixtures::write_sidecar_json::<
-            er_store::kinds::workflow_record::WorkflowRecord,
-        >(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
             &bucket_path,
             serde_json::json!({
                 "version": 1, "kind": "deep", "diff_hash": "hash", "started_at": "t0",
@@ -377,7 +375,7 @@ fn a_workspace_load_spawns_nothing() {
             .unwrap();
         assert_eq!(
             record.stage("verifying:arbiter").unwrap().status,
-            er_store::kinds::workflow_record::StageStatus::Interrupted
+            er_core::workflow::StageStatus::Interrupted
         );
     });
 }
