@@ -325,7 +325,7 @@ fn next_unique_id(used: &mut HashSet<String>, key: &str) -> String {
     id
 }
 
-pub fn re_id_review_files(files: &mut HashMap<String, ErFileReview>) {
+fn re_id_review_files(files: &mut HashMap<String, ErFileReview>) {
     let mut paths: Vec<String> = files.keys().cloned().collect();
     paths.sort();
     let mut used = HashSet::new();
@@ -340,7 +340,7 @@ pub fn re_id_review_files(files: &mut HashMap<String, ErFileReview>) {
     }
 }
 
-pub fn re_id_professor_files(files: &mut HashMap<String, ProfessorFileReview>) {
+fn re_id_professor_files(files: &mut HashMap<String, ProfessorFileReview>) {
     let mut paths: Vec<String> = files.keys().cloned().collect();
     paths.sort();
     let mut used = HashSet::new();
@@ -355,7 +355,7 @@ pub fn re_id_professor_files(files: &mut HashMap<String, ProfessorFileReview>) {
     }
 }
 
-pub fn re_id_expert_files(files: &mut HashMap<String, ExpertFileReview>) {
+fn re_id_expert_files(files: &mut HashMap<String, ExpertFileReview>) {
     let mut paths: Vec<String> = files.keys().cloned().collect();
     paths.sort();
     let mut used = HashSet::new();
@@ -370,10 +370,211 @@ pub fn re_id_expert_files(files: &mut HashMap<String, ExpertFileReview>) {
     }
 }
 
-pub fn sorted_unique(mut paths: Vec<String>) -> Vec<String> {
+fn sorted_unique(mut paths: Vec<String>) -> Vec<String> {
     paths.sort();
     paths.dedup();
     paths
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScopedRunStamp {
+    pub scope_paths: Vec<String>,
+    pub base_diff_hash: String,
+    pub base_created_at: String,
+    pub previous_overlay: Option<Vec<u8>>,
+}
+
+pub fn previous_identity_matches(
+    stamp: &ScopedRunStamp,
+    base_diff_hash: &str,
+    base_created_at: &str,
+) -> bool {
+    base_diff_hash == stamp.base_diff_hash && base_created_at == stamp.base_created_at
+}
+
+fn merge_scope_paths(previous: &[String], new: &[String]) -> Vec<String> {
+    sorted_unique(previous.iter().chain(new).cloned().collect())
+}
+
+pub fn merge_review(
+    agent: ScopedReview,
+    previous: Option<&ScopedReview>,
+    stamp: &ScopedRunStamp,
+) -> ScopedReview {
+    let previous_scope = previous
+        .map(|p| scope_set(&p.scope_paths))
+        .unwrap_or_default();
+    let mut files = previous.map(|p| p.files.clone()).unwrap_or_default();
+    let mut file_hashes = previous.map(|p| p.file_hashes.clone()).unwrap_or_default();
+    for (path, file) in &agent.files {
+        if previous_scope.contains(path.as_str()) {
+            files.insert(path.clone(), file.clone());
+        }
+    }
+    for (path, hash) in &agent.file_hashes {
+        if previous_scope.contains(path.as_str()) {
+            file_hashes.insert(path.clone(), hash.clone());
+        }
+    }
+    let mut merged = ScopedReview {
+        version: agent.version,
+        diff_hash: agent.diff_hash.clone(),
+        created_at: previous
+            .map(|p| p.created_at.clone())
+            .unwrap_or_else(|| agent.created_at.clone()),
+        base_branch: if agent.base_branch.is_empty() {
+            previous.map(|p| p.base_branch.clone()).unwrap_or_default()
+        } else {
+            agent.base_branch.clone()
+        },
+        head_branch: if agent.head_branch.is_empty() {
+            previous.map(|p| p.head_branch.clone()).unwrap_or_default()
+        } else {
+            agent.head_branch.clone()
+        },
+        files,
+        file_hashes,
+        scope_paths: merge_scope_paths(
+            previous
+                .map(|p| p.scope_paths.as_slice())
+                .unwrap_or_default(),
+            &stamp.scope_paths,
+        ),
+        base_diff_hash: stamp.base_diff_hash.clone(),
+        base_created_at: stamp.base_created_at.clone(),
+        host_stamped: true,
+    };
+    for path in &stamp.scope_paths {
+        merged.files.remove(path);
+        merged.file_hashes.remove(path);
+    }
+    let manifest = scope_set(&stamp.scope_paths);
+    for (path, file) in agent.files {
+        if manifest.contains(path.as_str()) {
+            merged.files.insert(path, file);
+        }
+    }
+    for (path, hash) in agent.file_hashes {
+        if manifest.contains(path.as_str()) {
+            merged.file_hashes.insert(path, hash);
+        }
+    }
+    re_id_review_files(&mut merged.files);
+    merged
+}
+
+pub fn merge_professor(
+    agent: ScopedProfessorReview,
+    previous: Option<&ScopedProfessorReview>,
+    stamp: &ScopedRunStamp,
+) -> ScopedProfessorReview {
+    let previous_scope = previous
+        .map(|p| scope_set(&p.scope_paths))
+        .unwrap_or_default();
+    let mut files = previous.map(|p| p.files.clone()).unwrap_or_default();
+    for (path, file) in &agent.files {
+        if previous_scope.contains(path.as_str()) {
+            files.insert(path.clone(), file.clone());
+        }
+    }
+    let mut merged = ScopedProfessorReview {
+        version: agent.version,
+        diff_hash: agent.diff_hash.clone(),
+        diff_scope: if agent.diff_scope.is_empty() {
+            previous.map(|p| p.diff_scope.clone()).unwrap_or_default()
+        } else {
+            agent.diff_scope.clone()
+        },
+        created_at: previous
+            .map(|p| p.created_at.clone())
+            .unwrap_or_else(|| agent.created_at.clone()),
+        focus_prompt: if agent.focus_prompt.is_empty() {
+            previous.map(|p| p.focus_prompt.clone()).unwrap_or_default()
+        } else {
+            agent.focus_prompt.clone()
+        },
+        summary: if agent.summary.is_empty() {
+            previous.map(|p| p.summary.clone()).unwrap_or_default()
+        } else {
+            agent.summary.clone()
+        },
+        files,
+        scope_paths: merge_scope_paths(
+            previous
+                .map(|p| p.scope_paths.as_slice())
+                .unwrap_or_default(),
+            &stamp.scope_paths,
+        ),
+        base_diff_hash: stamp.base_diff_hash.clone(),
+        base_created_at: stamp.base_created_at.clone(),
+        host_stamped: true,
+    };
+    for path in &stamp.scope_paths {
+        merged.files.remove(path);
+    }
+    let manifest = scope_set(&stamp.scope_paths);
+    for (path, file) in agent.files {
+        if manifest.contains(path.as_str()) {
+            merged.files.insert(path, file);
+        }
+    }
+    re_id_professor_files(&mut merged.files);
+    merged
+}
+
+pub fn merge_expert(
+    agent: ScopedExpertReview,
+    previous: Option<&ScopedExpertReview>,
+    stamp: &ScopedRunStamp,
+) -> ScopedExpertReview {
+    let previous_scope = previous
+        .map(|p| scope_set(&p.scope_paths))
+        .unwrap_or_default();
+    let mut files = previous.map(|p| p.files.clone()).unwrap_or_default();
+    for (path, file) in &agent.files {
+        if previous_scope.contains(path.as_str()) {
+            files.insert(path.clone(), file.clone());
+        }
+    }
+    let mut merged = ScopedExpertReview {
+        version: agent.version,
+        expert_id: agent.expert_id.clone(),
+        diff_hash: agent.diff_hash.clone(),
+        diff_scope: if agent.diff_scope.is_empty() {
+            previous.map(|p| p.diff_scope.clone()).unwrap_or_default()
+        } else {
+            agent.diff_scope.clone()
+        },
+        created_at: previous
+            .map(|p| p.created_at.clone())
+            .unwrap_or_else(|| agent.created_at.clone()),
+        summary: if agent.summary.is_empty() {
+            previous.map(|p| p.summary.clone()).unwrap_or_default()
+        } else {
+            agent.summary.clone()
+        },
+        files,
+        scope_paths: merge_scope_paths(
+            previous
+                .map(|p| p.scope_paths.as_slice())
+                .unwrap_or_default(),
+            &stamp.scope_paths,
+        ),
+        base_diff_hash: stamp.base_diff_hash.clone(),
+        base_created_at: stamp.base_created_at.clone(),
+        host_stamped: true,
+    };
+    for path in &stamp.scope_paths {
+        merged.files.remove(path);
+    }
+    let manifest = scope_set(&stamp.scope_paths);
+    for (path, file) in agent.files {
+        if manifest.contains(path.as_str()) {
+            merged.files.insert(path, file);
+        }
+    }
+    re_id_expert_files(&mut merged.files);
+    merged
 }
 
 #[cfg(test)]

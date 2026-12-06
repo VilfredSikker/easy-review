@@ -1,8 +1,3 @@
-//! Sidecar mtime polling for the reload watchers.
-//!
-//! This is a watch over the bucket's files, not a read of their contents, so it
-//! stays a filesystem stat until the store owns change events everywhere.
-
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 

@@ -1,37 +1,20 @@
-//! `change-facts.md` — what a diff adds versus what it edits, computed by the
-//! engine and handed to triage and review agents beside `diff-tmp`.
-//!
-//! Reach (how much existing code a change touches) is judged by the agent, but
-//! the inputs to that judgement are facts the engine already has: which files
-//! are new, which existing files are edited or deleted, what kind each file is,
-//! and the repo's declared risk tiers. Computing them here means every agent
-//! starts from the same numbers rather than estimating them from a skim of the
-//! diff. Why the agent and not the engine makes the call:
-//! `docs/adr/0039-reach-is-judged-from-engine-facts.md`.
-
-use crate::config::{FileKindRepoConfig, RiskRules, RiskTier};
-use crate::git::{DiffFileHeader, FileKind, FileStatus};
+use crate::diff::{DiffFileHeader, FileKind};
+use crate::file_kinds::FileKindRepoConfig;
+use crate::risk_rules::{RiskRules, RiskTier};
+use crate::status::FileStatus;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-pub use er_core::triage::CHANGE_FACTS_FILE;
-
-/// Rows listed per section before the rest collapse into a count. Enough to
-/// show the touch surface of a large feature; past it the agent has the diff.
 const MAX_EXISTING_ROWS: usize = 40;
 const MAX_NEW_DIRS: usize = 20;
 
 #[derive(Clone, Copy)]
 pub struct RepoRules<'a> {
     pub file_kinds: &'a FileKindRepoConfig,
-    /// `None` when nothing declares a risk rule for the repo — distinct from
-    /// rules that happen not to claim a path.
     pub risk: Option<&'a RiskRules>,
 }
 
 impl<'a> RepoRules<'a> {
-    /// Empty rules are no declaration at all: a repo with none gets empty
-    /// ones, and the facts must say "undeclared", not "ai".
     pub fn new(file_kinds: &'a FileKindRepoConfig, risk: &'a RiskRules) -> Self {
         Self {
             file_kinds,
@@ -50,7 +33,7 @@ impl OwnedRepoRules {
     pub fn from_config(
         config: &crate::config::ErConfig,
         key: &str,
-        artifact: Option<crate::config::RiskRuleTable>,
+        artifact: Option<crate::risk_rules::RiskRuleTable>,
     ) -> Self {
         Self {
             file_kinds: config.file_kinds.repo(key).cloned().unwrap_or_default(),
@@ -61,16 +44,6 @@ impl OwnedRepoRules {
     pub fn as_rules(&self) -> RepoRules<'_> {
         RepoRules::new(&self.file_kinds, &self.risk)
     }
-}
-
-/// Write `change-facts.md` under `er_dir` for `raw`.
-///
-/// Written on every call, unlike `diff-tmp`: the facts depend on the repo's
-/// rule tables as well as the diff, so an unchanged diff after a
-/// `[file_kinds]` or `[risk]` edit still needs a fresh file.
-pub fn write_change_facts(er_dir: &str, raw: &str, rules: RepoRules<'_>) -> Result<(), String> {
-    let facts = render_change_facts(&crate::git::parse_diff_headers(raw), rules);
-    super::prepared_diff::atomic_write(std::path::Path::new(er_dir), CHANGE_FACTS_FILE, &facts)
 }
 
 struct Existing<'h> {
@@ -121,9 +94,6 @@ pub fn render_change_facts(headers: &[DiffFileHeader], rules: RepoRules<'_>) -> 
         .count();
 
     let _ = writeln!(out, "## Code (production files only)\n");
-    // Whether anything reaches the new files is the agent's call: file-based
-    // routing, autoload and plugin directories make a new file live with no
-    // edit to existing code, which the diff alone cannot show.
     let _ = writeln!(out, "- New files: {new_n} (+{new_a}).");
     let _ = writeln!(
         out,
@@ -212,7 +182,6 @@ pub fn render_change_facts(headers: &[DiffFileHeader], rules: RepoRules<'_>) -> 
     out
 }
 
-/// A copy is a new file too: nothing depended on the copy before this diff.
 const fn is_new(status: &FileStatus) -> bool {
     matches!(status, FileStatus::Added | FileStatus::Copied(_))
 }
@@ -226,9 +195,6 @@ const fn status_word(status: &FileStatus) -> &'static str {
     }
 }
 
-/// Label and sort rank: high first, then the tiers a reader should open next,
-/// undeclared last. `ai` sorts above `low` — an unrated file may turn out to
-/// matter, a declared-low one was judged not to.
 fn risk_of(rules: Option<&RiskRules>, path: &str) -> (String, u8) {
     let Some(rules) = rules else {
         return ("undeclared".to_string(), 4);
@@ -266,6 +232,21 @@ mod tests {
         }
     }
 
+    fn risk_rules(entries: &[(&str, &str)], default: Option<&str>) -> RiskRules {
+        RiskRules {
+            project: crate::risk_rules::RiskRuleTable {
+                default: default.map(str::to_string),
+                rules: entries
+                    .iter()
+                    .map(|(key, tier)| {
+                        ((*key).to_string(), crate::risk_rules::RiskRule::from(*tier))
+                    })
+                    .collect(),
+            },
+            user: crate::risk_rules::RiskRuleTable::default(),
+        }
+    }
+
     fn no_rules() -> FileKindRepoConfig {
         FileKindRepoConfig::default()
     }
@@ -286,7 +267,6 @@ mod tests {
             },
         );
         assert!(facts.contains("- New files: 2 (+380)."), "{facts}");
-        // Reach is the agent's call; the facts must not assert it.
         assert!(!facts.contains("Nothing existing calls into"), "{facts}");
         assert!(
             facts.contains("None — every code change is in a new file."),
@@ -329,15 +309,13 @@ mod tests {
         );
     }
 
-    /// No table means undeclared; a table whose rules miss a path means its
-    /// default tier. The agent needs to tell the two apart.
     #[test]
     fn undeclared_differs_from_default_tier() {
         let headers = [
             header("src/router.ts", FileStatus::Modified, 2, 0),
             header("src/util.ts", FileStatus::Modified, 9, 0),
         ];
-        let risk = crate::config::test_support::risk_rules(&[("src/router.ts", "high")], None);
+        let risk = risk_rules(&[("src/router.ts", "high")], None);
         let kinds = no_rules();
         let facts = render_change_facts(
             &headers,
@@ -380,8 +358,6 @@ mod tests {
         );
     }
 
-    /// The tab path and the config path must agree on what "declared" means:
-    /// an empty `[risk.<repo>]` table declares nothing, but a user rule does.
     #[test]
     fn empty_risk_rules_are_undeclared_on_every_path() {
         let kinds = no_rules();
@@ -389,10 +365,10 @@ mod tests {
         assert!(RepoRules::new(&kinds, &empty).risk.is_none());
 
         let mut config = crate::config::ErConfig::default();
-        config
-            .risk
-            .items
-            .insert("svc".to_string(), crate::config::RiskRuleTable::default());
+        config.risk.items.insert(
+            "svc".to_string(),
+            crate::risk_rules::RiskRuleTable::default(),
+        );
         let owned = OwnedRepoRules::from_config(&config, "svc", None);
         assert!(owned.as_rules().risk.is_none());
 
@@ -402,34 +378,47 @@ mod tests {
     }
 
     #[test]
-    fn write_change_facts_rewrites_on_every_call() {
-        let dir = tempfile::tempdir().unwrap();
-        let er_dir = dir.path().to_str().unwrap();
-        let raw = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,1 +1,2 @@\n a\n+b\n";
+    fn an_unrated_path_ranks_above_a_declared_low_one() {
+        let headers = [
+            header("src/low.rs", FileStatus::Modified, 90, 0),
+            header("src/unrated.rs", FileStatus::Modified, 1, 0),
+        ];
+        let risk = risk_rules(&[("src/low.rs", "low")], None);
+        assert!(risk_of(Some(&risk), "src/unrated.rs").1 < risk_of(Some(&risk), "src/low.rs").1);
         let kinds = no_rules();
-        write_change_facts(
-            er_dir,
-            raw,
-            RepoRules {
-                file_kinds: &kinds,
-                risk: None,
-            },
-        )
-        .unwrap();
-        let first = std::fs::read_to_string(dir.path().join(CHANGE_FACTS_FILE)).unwrap();
-        assert!(first.contains("undeclared"));
-
-        let risk = crate::config::test_support::risk_rules(&[], Some("low"));
-        write_change_facts(
-            er_dir,
-            raw,
+        let facts = render_change_facts(
+            &headers,
             RepoRules {
                 file_kinds: &kinds,
                 risk: Some(&risk),
             },
-        )
-        .unwrap();
-        let second = std::fs::read_to_string(dir.path().join(CHANGE_FACTS_FILE)).unwrap();
-        assert!(second.contains("low (default)"), "{second}");
+        );
+        let unrated = facts.find("| `src/unrated.rs` | edited | +1 −0 | ai (default) |");
+        let low = facts.find("| `src/low.rs` | edited | +90 −0 | low |");
+        assert!(unrated.is_some() && low.is_some(), "{facts}");
+        assert!(unrated < low, "{facts}");
+    }
+
+    #[test]
+    fn a_copied_file_counts_as_new_code() {
+        let headers = [header(
+            "src/plates/copy.rs",
+            FileStatus::Copied("src/plates/original.rs".to_string()),
+            12,
+            0,
+        )];
+        let kinds = no_rules();
+        let facts = render_change_facts(
+            &headers,
+            RepoRules {
+                file_kinds: &kinds,
+                risk: None,
+            },
+        );
+        assert!(facts.contains("- New files: 1 (+12)."), "{facts}");
+        assert!(
+            facts.contains("None — every code change is in a new file."),
+            "{facts}"
+        );
     }
 }

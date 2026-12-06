@@ -2025,6 +2025,41 @@ mod tests {
     }
 
     #[test]
+    fn the_arena_review_md_lands_in_the_run_directory() {
+        let git = |root: &std::path::Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        let repo = tempfile::tempdir().unwrap();
+        git(repo.path(), &["init", "-b", "main"]);
+        git(repo.path(), &["config", "user.email", "t@example.invalid"]);
+        git(repo.path(), &["config", "user.name", "Tests"]);
+        std::fs::write(repo.path().join("REVIEW.md"), "base rules").unwrap();
+        std::fs::write(repo.path().join("a.rs"), "a\n").unwrap();
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "-m", "c"]);
+        let storage = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(storage.path()).unwrap();
+        let paths = ArenaPaths::for_run(&root.join("repos/r/prs/pr-1"), "run-1");
+        let raw = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,2 @@\n a\n+b\n";
+
+        crate::storage::with_test_storage_root(&root, || {
+            store_review_md(&paths, &repo.path().to_string_lossy(), "main", raw);
+        });
+
+        let written = std::fs::read_to_string(paths.review_md()).unwrap();
+        assert!(written.contains("base rules"), "{written}");
+        assert_eq!(paths.review_md(), paths.root.join("review-md.md"));
+    }
+
+    #[test]
     fn effective_arena_rounds_clamps() {
         assert_eq!(effective_arena_rounds(None), 3);
         assert_eq!(effective_arena_rounds(Some(0)), 1);
