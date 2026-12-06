@@ -100,7 +100,7 @@ _Avoid_: severity, priority, score
 **Pre-existing**:
 A flag on a finding saying the bug is real but the change did not introduce it,
 so it is drawn apart from the change's own findings. It records who wrote the
-bug, not how sure the reviewer is, and it never lowers a grade.
+bug, not how sure the reviewer is.
 _Avoid_: legacy, old bug, outside diff
 
 **Gate**:

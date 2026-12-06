@@ -20,7 +20,7 @@ A reviewer reading a change often finds a real bug the change did not write: it 
 
 ## Consequences
 
-- The contract golden `crates/er-mcp/tests/contract/goldens/review_kinds.json` changes: one new property, and two descriptions are reworded. The `outside_diff` description told downstream agents to treat such findings as informational, and the `Confidence::Informational` description read "pre-existing or low-impact". After this change the informational guidance no longer applies to pre-existing findings, and the flag never changes a grade.
+- When the field lands, the contract golden `crates/er-mcp/tests/contract/goldens/review_kinds.json` gains one property and two reworded descriptions, generated from `crates/er-core/src/review.rs`. The `outside_diff` description told downstream agents to treat such findings as informational, and the `Confidence::Informational` description read "pre-existing or low-impact". After this change the informational guidance no longer applies to pre-existing findings, and the flag never changes a grade.
 - `outside_diff` stays because it describes the anchor, not the age of the bug. `Informational` stays for low-impact findings.
 - No other stored file changes while no finding is flagged.
 - Later-run suppression, the Gate and Overview counts do not read the flag yet.
