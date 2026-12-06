@@ -42,8 +42,9 @@ lock and writes after releasing it, and port calls run on effect threads.
   owner, a second app-scoped owner beside `AppRegistry`. In its process it
   is the one writer of the projects record and the one saver of the inbox:
   the record's writers are private to the crate, and the desktop calls the
-  owner's methods. Across processes, MCP's pin tools still write the record
-  through the engine, and the store's scope lock orders the writers. The
+  owner's methods. Across processes, MCP's pin tools write the record
+  through er-service's `pin_pr_for_mcp`, and the store's scope lock orders
+  the writers. The
   desktop's three store kinds (the inbox, the PR cache and the GitHub status
   cache) register through `register_desktop_kinds`, which only the
   desktop's composition calls, so the TUI and MCP registries leave them out.

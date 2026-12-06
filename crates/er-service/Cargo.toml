@@ -33,6 +33,7 @@ log = "0.4"
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 # The slot test reads the process-wide pool under its serial guard.
@@ -40,8 +41,6 @@ er-agent = { path = "../er-agent", features = ["test-support"] }
 # The thread-scoped storage root is behind this feature on the engine.
 er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
 tempfile = "3"
-# The manifest test reads the feature table.
-toml.workspace = true
 
 [lints]
 workspace = true

@@ -7,8 +7,8 @@ use er_engine::ai::ErGithubComments;
 use er_engine::github_post::{NO_PR_FOR_COMMENT, RETRY_TOO_EARLY};
 use er_engine::ports::Ports;
 use er_engine::test_support::{read_sidecar, write_sidecar_json};
-use er_engine::TabKey;
 use er_github::{BranchPrProbe, CreatedComment, FakeGitHub, GhError, PrLookup, PrOverviewData};
+use er_service::front_end::TabKey;
 use er_service::{EARLIER_VERSION_POSTED, OWN_PR_APPROVAL_REFUSED};
 
 use super::parity::assert_frame;

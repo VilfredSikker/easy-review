@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
 use er_protocol::{Resource, ResourceKey, ReviewJson};
 use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
+use er_service::front_end::TabKey;
 use er_service::TabContent;
 
 use super::diff_resource_tests::{fake_git, listed, raw_diff, state_over, with_storage};

@@ -1,7 +1,7 @@
 use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
 use er_protocol::{Ack, Command, ErError, Resource, ResourceKey, TabDiff};
 use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 
 use super::diff_resource_tests::{fake_ports, state_over, with_storage};
 use super::on_a_thread;

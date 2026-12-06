@@ -8,9 +8,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use crate::tab_key::TabKey;
 use er_agent::job::JobProgress;
 use er_agent::jobs::JobId;
-use er_engine::TabKey;
 
 use crate::content::ContentPatch;
 use crate::protocol::{Command, Event, JobOutcome, Reply};
