@@ -195,7 +195,8 @@ fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
     er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         handle.send_and_wait_with(sync(&bucket), WAIT)?;
-        let writers = er_engine::sync::write_recorder::writers_of(&comments_path(&bucket)?);
+        let writers =
+            crate::github_posts::sync::write_recorder::writers_of(&comments_path(&bucket)?);
         assert_eq!(writers, vec![Some("er-workspace-actor".to_string())]);
         Ok(())
     })

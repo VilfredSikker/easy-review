@@ -143,6 +143,28 @@ pub fn try_lease(
     }
 }
 
+pub fn reconcile_workflow_record(er_dir: &str) -> Option<WorkflowRecord> {
+    let store = crate::layout::store();
+    let scope = Scope::dir(er_dir).ok()?;
+    let mut record = load(&store, &scope).ok()??;
+    if record.has_running_stage() {
+        let guard = try_lease(&store, &scope, "reconcile").ok()??;
+        for stage in &mut record.stages {
+            if stage.status == StageStatus::Running {
+                stage.status = StageStatus::Interrupted;
+            }
+        }
+        record.outcome.get_or_insert(WorkflowOutcome::Interrupted);
+        record.holder = None;
+        let stored = record.clone();
+        let _ = update(&store, &scope, |record| {
+            *record = stored;
+        });
+        drop(guard);
+    }
+    Some(record)
+}
+
 #[derive(Clone)]
 pub struct ArenaWorkflow {
     pub scope: Scope,
@@ -589,6 +611,68 @@ mod tests {
             barrier.wait();
             held.join().unwrap();
             assert!(try_lease(&store, &scope, "probe").unwrap().is_some());
+        });
+    }
+
+    #[test]
+    fn reconcile_marks_a_dead_owners_running_stages_interrupted() {
+        let dir = dir();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let store = crate::layout::store();
+            let dir_text = dir.path().to_str().unwrap();
+            let scope = Scope::dir(dir_text).unwrap();
+            assert!(reconcile_workflow_record(dir_text).is_none());
+            save(&store, &scope, &record()).unwrap();
+
+            let reconciled = reconcile_workflow_record(dir_text).unwrap();
+            assert_eq!(
+                reconciled.stage("finding:security").unwrap().status,
+                StageStatus::Interrupted
+            );
+            assert_eq!(reconciled.outcome, Some(WorkflowOutcome::Interrupted));
+            assert!(reconciled.holder.is_none());
+            assert_eq!(load(&store, &scope).unwrap(), Some(reconciled));
+        });
+    }
+
+    #[test]
+    fn reconcile_keeps_a_cancelled_or_failed_outcome() {
+        for kept in [WorkflowOutcome::Cancelled, WorkflowOutcome::Failed] {
+            let dir = dir();
+            crate::root::with_test_storage_root(dir.path(), || {
+                let store = crate::layout::store();
+                let dir_text = dir.path().to_str().unwrap();
+                let scope = Scope::dir(dir_text).unwrap();
+                let mut started = record();
+                started.outcome = Some(kept);
+                save(&store, &scope, &started).unwrap();
+
+                let reconciled = reconcile_workflow_record(dir_text).unwrap();
+                assert_eq!(reconciled.outcome, Some(kept));
+                assert_eq!(
+                    reconciled.stage("finding:security").unwrap().status,
+                    StageStatus::Interrupted
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn reconcile_leaves_a_record_a_live_owner_holds() {
+        let dir = dir();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let store = crate::layout::store();
+            let dir_text = dir.path().to_str().unwrap();
+            let scope = Scope::dir(dir_text).unwrap();
+            save(&store, &scope, &record()).unwrap();
+            let _held = try_lease(&store, &scope, "owner").unwrap().unwrap();
+
+            assert!(reconcile_workflow_record(dir_text).is_none());
+            let stored = load(&store, &scope).unwrap().unwrap();
+            assert_eq!(
+                stored.stage("finding:security").unwrap().status,
+                StageStatus::Running
+            );
         });
     }
 }

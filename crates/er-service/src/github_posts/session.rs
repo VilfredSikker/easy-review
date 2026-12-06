@@ -1,28 +1,53 @@
-//! The state machine behind creating a GitHub comment.
-//!
-//! A create runs in three phases so no `gh` call holds a caller's lock:
-//! [`PostSession::begin`] captures what the record needs and claims the client
-//! id in flight, the caller runs [`crate::github_post::execute_comment_post`]
-//! outside the lock, and [`PostSession::finish`] records the outcome. A retry
-//! reuses the client id so the pending attempt is reconciled instead of posting
-//! twice.
-//!
-//! The service keeps one session in `WorkspaceDeps`, which every workspace actor in
-//! the process clones, so all actors share it. The state here is the retry map
-//! and the ticket, not a front end's tab.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use crate::ai;
-use crate::git::DiffFile;
-use crate::github_post::{
+use super::post::{
     claim_in_flight, CommentPostContext, GitHubPostError, GitHubPostExecution, GitHubPostOutcome,
     GitHubPostRequest, GitHubPostTarget, InFlightGuard, PendingGitHubPost, PostedGitHubComment,
     PrPostTarget, RETRY_TOO_EARLY, UNKNOWN_RETRY_NOT_BEFORE_SECS,
 };
 use er_core::clock::now_rfc3339;
+use er_core::diff::DiffFile;
 
+#[doc = r#"```compile_fail,E0277
+use er_core::annotations::PrivateAnnotation;
+use er_service::github_posts::session::NewGitHubComment;
+let question: PrivateAnnotation = todo!();
+let _: NewGitHubComment = question.into();
+```
+
+```compile_fail
+use er_core::annotations::PrivateAnnotation;
+use er_github::NewLineComment;
+let question: PrivateAnnotation = todo!();
+let _ = NewLineComment::from(&question);
+```
+
+```compile_fail,E0277
+use er_core::annotations::PrivateAnnotation;
+use er_service::github_posts::session::NewGitHubComment;
+let question: PrivateAnnotation = todo!();
+let _ = NewGitHubComment::from(&question);
+```
+
+```compile_fail
+use er_core::annotations::PrivateAnnotation;
+use er_github::NewLineComment;
+let question: PrivateAnnotation = todo!();
+let _ = NewLineComment::from(question);
+```
+
+```compile_fail
+use er_core::annotations::{GithubComment, PrivateAnnotation};
+let comment: GithubComment = todo!();
+let _: PrivateAnnotation = comment.into();
+```
+
+```
+use er_core::annotations::PrivateAnnotation;
+use er_service::github_posts::session::NewGitHubComment;
+fn _types(_: PrivateAnnotation, _: NewGitHubComment) {}
+```"#]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewGitHubComment {
     Line {
@@ -43,8 +68,6 @@ pub enum NewGitHubComment {
 }
 
 impl NewGitHubComment {
-    /// A line comment intent. The service's routed create builds through this
-    /// boundary, so `er::comment_boundary` keeps one construction site.
     pub fn line(
         file: String,
         hunk_idx: usize,
@@ -72,8 +95,8 @@ impl NewGitHubComment {
     }
 }
 
-impl From<crate::ai::promote::PromotedComment> for NewGitHubComment {
-    fn from(promoted: crate::ai::promote::PromotedComment) -> Self {
+impl From<er_core::promote::PromotedComment> for NewGitHubComment {
+    fn from(promoted: er_core::promote::PromotedComment) -> Self {
         Self::Line {
             file: promoted.path().to_string(),
             hunk_idx: promoted.hunk_index().unwrap_or(0),
@@ -100,8 +123,6 @@ pub struct PostedGitHubCommentLocation {
     pub in_reply_to: Option<String>,
 }
 
-/// Everything one create needs between `begin` and `finish`. The in-flight
-/// guard is not `Clone`: cloning it would release the client id twice.
 #[derive(Debug)]
 pub struct GitHubPostTicket {
     pub request: GitHubPostRequest,
@@ -119,9 +140,7 @@ pub struct GitHubPostTicket {
 #[derive(Debug)]
 pub struct PostRecord {
     pub posted: PostedGitHubComment,
-    /// The sidecar contents after the write; `None` for a general comment,
-    /// which is not recorded.
-    pub comments: Option<ai::ErGithubComments>,
+    pub comments: Option<er_core::annotations::ErGithubComments>,
     pub comments_path: Option<PathBuf>,
 }
 
@@ -130,13 +149,11 @@ pub struct PostBegin<'a> {
     pub active: CommentPostContext,
     pub ctx: CommentPostContext,
     pub pr: PrPostTarget,
-    pub comments: Option<&'a ai::ErGithubComments>,
+    pub comments: Option<&'a er_core::annotations::ErGithubComments>,
     pub diff_file: Option<&'a DiffFile>,
     pub comments_dir: &'a str,
     pub branch_diff_hash: String,
     pub diff_hash: String,
-    /// The id resolved by the caller: the painted id, else the composer's id,
-    /// else a fresh one. Must not be empty.
     pub client_id: String,
 }
 
@@ -154,9 +171,6 @@ impl PostSession {
         self.pending
     }
 
-    /// Keep a posted create reconcilable after a later step failed (for
-    /// example a promote whose source deletion failed), so the next send
-    /// adopts the comment instead of posting a second copy.
     pub fn remember_posted_for_retry(&mut self, request: GitHubPostRequest) {
         self.pending.insert(
             request.client_id.clone(),
@@ -214,7 +228,7 @@ impl PostSession {
                         "Unsupported comment side: {side}"
                     )));
                 }
-                let anchor = crate::annotations::line_anchor_at(
+                let anchor = er_core::annotations::line_anchor_at(
                     input.diff_file,
                     *hunk_idx,
                     *line_start,
@@ -293,13 +307,15 @@ impl PostSession {
             .map(|pending| pending.known_ids.clone())
             .unwrap_or_else(|| known_github_ids(input.comments, input.comments_dir));
 
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(input.comments_dir)
             .map_err(|e| GitHubPostError::NotPosted(format!("Invalid comments path: {e}")))?;
-        let comments_path = ai::annotation_store::path_of::<ai::ErGithubComments>(&store, &scope)
-            .map_err(|e| GitHubPostError::NotPosted(format!("Invalid comments path: {e}")))?
-            .to_string_lossy()
-            .into_owned();
+        let comments_path = er_store::kinds::annotation_store::path_of::<
+            er_core::annotations::ErGithubComments,
+        >(&store, &scope)
+        .map_err(|e| GitHubPostError::NotPosted(format!("Invalid comments path: {e}")))?
+        .to_string_lossy()
+        .into_owned();
 
         let guard = claim_in_flight(&client_id)?;
         Ok(GitHubPostTicket {
@@ -321,8 +337,6 @@ impl PostSession {
         })
     }
 
-    /// Record a create's outcome. A general comment is not recorded: the pull
-    /// never lists issue comments, so it would vanish on the next pull.
     pub fn finish(
         &mut self,
         ticket: GitHubPostTicket,
@@ -416,7 +430,7 @@ impl PostSession {
             });
         }
 
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let Some(comments_dir) = std::path::Path::new(&ticket.comments_path).parent() else {
             return Err(GitHubPostError::RecordFailed(format!(
                 "invalid comments path: {}",
@@ -425,11 +439,13 @@ impl PostSession {
         };
         let scope = er_store::Scope::dir(comments_dir)
             .map_err(|e| GitHubPostError::RecordFailed(format!("{e}")))?;
-        let comments_path = ai::annotation_store::path_of::<ai::ErGithubComments>(&store, &scope)
-            .map_err(|e| GitHubPostError::RecordFailed(format!("{e}")))?;
+        let comments_path = er_store::kinds::annotation_store::path_of::<
+            er_core::annotations::ErGithubComments,
+        >(&store, &scope)
+        .map_err(|e| GitHubPostError::RecordFailed(format!("{e}")))?;
         let store_id = format!("gh-{github_id}");
         let location = &ticket.location;
-        let new_comment = ai::GithubComment {
+        let new_comment = er_core::annotations::GithubComment {
             id: store_id.clone(),
             timestamp: created_at,
             file: location.file.clone(),
@@ -455,9 +471,11 @@ impl PostSession {
             side: location.side.clone(),
         };
         let diff_hash_for_write = ticket.branch_diff_hash.clone();
-        let written =
-            ai::annotation_store::update_github_comments(&store, &scope, move |current| {
-                let mut gc = current.unwrap_or_else(|| ai::ErGithubComments {
+        let written = er_store::kinds::annotation_store::update_github_comments(
+            &store,
+            &scope,
+            move |current| {
+                let mut gc = current.unwrap_or_else(|| er_core::annotations::ErGithubComments {
                     version: 1,
                     diff_hash: diff_hash_for_write.clone(),
                     github: None,
@@ -468,15 +486,11 @@ impl PostSession {
                     gc.comments.push(new_comment);
                 }
                 Ok::<_, std::convert::Infallible>(gc)
-            });
+            },
+        );
         let gc = match written {
             Ok(updated) => updated.value,
             Err(e) => {
-                // GitHub holds the comment, so the retry must reconcile rather
-                // than post it again. Keep an existing record: replacing it would
-                // discard the first attempt's start time and bodies, and a later
-                // retry could miss the earlier comment. Only the wait is cleared,
-                // because the comment already exists.
                 match self.pending.get_mut(&ticket.request.client_id) {
                     Some(pending) => pending.not_before_epoch = 0,
                     None => {
@@ -510,12 +524,12 @@ impl PostSession {
 }
 
 pub fn known_github_ids(
-    comments: Option<&ai::ErGithubComments>,
+    comments: Option<&er_core::annotations::ErGithubComments>,
     comments_dir: &str,
 ) -> HashSet<u64> {
-    let store = crate::store_registry::store();
+    let store = er_store::layout::store();
     let from_file = er_store::Scope::dir(comments_dir).ok().and_then(|scope| {
-        match ai::annotation_store::load_github_comments(&store, &scope) {
+        match er_store::kinds::annotation_store::load_github_comments(&store, &scope) {
             Ok(er_store::Loaded::Found(stored)) => Some(
                 stored
                     .value
