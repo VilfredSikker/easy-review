@@ -146,7 +146,9 @@ fn on(
     let annotations = desktop
         .service
         .tab_content(tab.entry.key, &tab.entry.descriptor)
-        .map_or(0, |content| er_service::annotations_version(&content));
+        .map_or(0, |content| {
+            super::annotations::content_version(desktop, &content)
+        });
     Ok(Ack {
         changed: vec![
             ResourceChanged {

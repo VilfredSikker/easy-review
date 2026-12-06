@@ -727,7 +727,7 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
             .filter_map(|entry| {
                 let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
                 let version = er_service::ui_annotations_version(&content);
-                let annotations = er_service::annotations_version(&content);
+                let annotations = super::annotations::content_version(desktop, &content);
                 Some([
                     (Watched::UiAnnotations(entry.key), version),
                     (Watched::Annotations(entry.key), annotations),

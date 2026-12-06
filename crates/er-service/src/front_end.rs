@@ -60,6 +60,7 @@ pub mod ai {
 }
 
 pub mod people_needed {
+    pub use crate::people_facts::PeopleFacts;
     pub use er_core::people_needed::{people_needed, PeopleNeeded, PeopleNeededInputs};
 }
 

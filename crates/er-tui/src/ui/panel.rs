@@ -896,7 +896,7 @@ fn render_ai_summary<'a>(
                 )]));
             }
         }
-        if let Some(line) = people_line(Some(triage), !triage_stale) {
+        if let Some(line) = people_line(Some(triage), !triage_stale, screen.data.people) {
             lines.push(line);
         }
         if let Some(line) = reach_line(&triage.reach) {
@@ -1462,15 +1462,10 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
 fn people_line(
     triage: Option<&er_service::front_end::ai::TriageReview>,
     fresh: bool,
+    facts: er_service::front_end::people_needed::PeopleFacts<'_>,
 ) -> Option<Line<'static>> {
-    use er_service::front_end::people_needed::{people_needed, PeopleNeeded, PeopleNeededInputs};
-    let label = people_needed(
-        triage,
-        &PeopleNeededInputs {
-            fresh,
-            ..PeopleNeededInputs::default()
-        },
-    )?;
+    use er_service::front_end::people_needed::PeopleNeeded;
+    let label = facts.label(triage?, fresh);
     let color = match label.level {
         Some(PeopleNeeded::TwoPeople) => styles::YELLOW(),
         Some(PeopleNeeded::OnePerson) => styles::TEXT(),
@@ -1758,7 +1753,8 @@ mod tests {
     }
 
     fn people_text(triage: Option<&er_engine::ai::TriageReview>) -> Option<String> {
-        people_line(triage, true).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+        people_line(triage, true, Default::default())
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
     }
 
     #[test]

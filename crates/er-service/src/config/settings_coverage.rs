@@ -4,8 +4,9 @@ use super::AgentsConfig;
 use er_core::config::{
     settings_fields_grouped, AgentConfig, AiHubConfig, AiModelConfig, AiProviderConfig,
     CommandsConfig, ConfigHubFieldDto, DisplayConfig, ErConfig, FeatureFlags, FileKindsConfig,
-    HintConfig, InboxConfig, InboxKindToggles, PackageConfig, PackagesConfig, ReviewModelGroups,
-    ReviewModelRef, RiskConfig, RiskRuleTable, SummaryConfig, WatchedConfig,
+    HintConfig, InboxConfig, InboxKindToggles, PackageConfig, PackagesConfig, PeopleNeededConfig,
+    PeopleNeededRepoConfig, ReviewModelGroups, ReviewModelRef, RiskConfig, RiskRuleTable,
+    SummaryConfig, WatchedConfig,
 };
 use er_core::file_kinds::FileKindRepoConfig;
 use er_core::risk_rules::RiskRule;
@@ -25,6 +26,7 @@ const NON_FORM: &[&str] = &[
     "ai_hub.removed_catalog_providers",
     "features.arena",
     "file_kinds",
+    "people_needed",
 ];
 
 fn rule(tier: &str, label: &str) -> RiskRule {
@@ -175,6 +177,15 @@ pub(super) fn full_config() -> ErConfig {
         inbox: InboxConfig {
             show: InboxKindToggles::default(),
             notify: InboxKindToggles::default(),
+        },
+        people_needed: PeopleNeededConfig {
+            repos: BTreeMap::from([(
+                "er".to_string(),
+                PeopleNeededRepoConfig {
+                    trusted_authors: vec!["alice".to_string()],
+                    always_human: BTreeMap::from([("db/**".to_string(), "two".to_string())]),
+                },
+            )]),
         },
     }
 }
