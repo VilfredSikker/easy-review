@@ -21,6 +21,7 @@ function finding(over: Partial<FlatFinding>): FlatFinding {
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
     title: "t",
     message_markdown: "",
     promoted_to: null,

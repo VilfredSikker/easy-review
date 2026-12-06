@@ -66,6 +66,7 @@ function mkFinding(opts: Partial<FlatFinding> & Pick<FlatFinding, "id" | "file">
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
     title: "t",
     message_markdown: "",
     promoted_to: null,

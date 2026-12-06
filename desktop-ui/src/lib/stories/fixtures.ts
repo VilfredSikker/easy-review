@@ -474,6 +474,7 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
     },
     {
       id: "finding-2",
@@ -493,6 +494,7 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
     },
     {
       id: "finding-medium-1",
@@ -512,6 +514,7 @@ export const aiWithFindings: Ai = {
       raised_by: ["reliability", "security"],
       providers: ["openai", "anthropic"],
       security_stage: true,
+      pre_existing: false,
     },
     {
       id: "finding-4",
@@ -531,6 +534,7 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
     },
   ],
   file_risks: [],
@@ -659,6 +663,7 @@ function professorFinding(id: string, file: string, line: number, title: string)
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
   };
 }
 
@@ -737,6 +742,7 @@ export const aiMultiAgent: Ai = {
       raised_by: [],
       providers: [],
       security_stage: true,
+      pre_existing: false,
     },
   ],
   high: 3,

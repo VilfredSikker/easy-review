@@ -3,13 +3,13 @@
 use er_protocol as wire;
 use serde_json::json;
 
-use super::{triage, triage_review_update};
+use super::{annotations_resource, triage, triage_review_update};
 
 fn finding(file: &str, severity: &str, agent: &str) -> wire::Finding {
     let row = json!({
         "id": format!("{file}-{severity}"), "file": file, "severity": severity,
         "confidence": "", "lens_category": "", "resolved": false, "agent_label": agent,
-        "raised_by": [], "providers": [], "security_stage": false,
+        "raised_by": [], "providers": [], "security_stage": false, "pre_existing": false,
         "title": format!("{severity} in {file}"), "message_markdown": "", "responses": []
     });
     serde_json::from_value(row).unwrap()
@@ -97,4 +97,23 @@ fn triage_carries_people_needed() {
     }))
     .unwrap();
     assert_eq!(triage(&info, "h").people_needed.level, "unknown");
+}
+
+#[test]
+fn the_resource_maps_the_pre_existing_flag() {
+    let review: er_core::review::ErReview = serde_json::from_value(json!({
+        "version": 1, "diff_hash": "h",
+        "files": { "a.rs": { "risk": "low", "findings": [
+            { "id": "old", "severity": "medium", "title": "Old bug", "confidence": "confirmed", "pre_existing": true },
+            { "id": "new", "severity": "medium", "title": "New bug", "confidence": "confirmed" },
+        ] } },
+    }))
+    .unwrap();
+    let mut loaded = crate::content_tests::loaded_tab("/repo");
+    loaded.ai.review = Some(review);
+    let content =
+        crate::content::TabContent::from_loaded(crate::front_end::TabKey::next(), *loaded, 1);
+    let findings = annotations_resource(&content).ai.findings;
+    let flag = |id: &str| findings.iter().find(|f| f.id == id).map(|f| f.pre_existing);
+    assert_eq!((flag("old"), flag("new")), (Some(true), Some(false)));
 }
