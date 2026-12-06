@@ -62,6 +62,7 @@ pub struct PromotionAnchor {
 pub enum PromoteError {
     DocumentAnchor,
     NoLine,
+    Detached,
 }
 
 impl std::fmt::Display for PromoteError {
@@ -72,6 +73,9 @@ impl std::fmt::Display for PromoteError {
             }
             Self::NoLine => f.write_str(
                 "This item has no line in the diff, so it cannot become a GitHub comment",
+            ),
+            Self::Detached => f.write_str(
+                "er could not find this finding's line in the current diff, so it cannot become a GitHub comment",
             ),
         }
     }
@@ -147,7 +151,8 @@ pub fn promote_finding(
     replies: &[(String, String)],
     body: Option<String>,
 ) -> Result<PromotedComment, PromoteError> {
-    let line_start = finding.line_start.ok_or(PromoteError::NoLine)?;
+    let at = finding.placed().ok_or(PromoteError::Detached)?;
+    let line_start = at.line_start.ok_or(PromoteError::NoLine)?;
     let default = if finding.description.is_empty() {
         finding.title.clone()
     } else {
@@ -157,7 +162,7 @@ pub fn promote_finding(
     let body = body.unwrap_or(default);
     Ok(PromotedComment {
         path: file.to_string(),
-        hunk_index: finding.hunk_index,
+        hunk_index: at.hunk_index,
         line_start,
         line_end: None,
         side: "RIGHT".to_string(),
@@ -338,6 +343,26 @@ mod tests {
         assert_eq!(promoted.hunk_index(), Some(1));
         assert_eq!(promoted.side(), "RIGHT");
         assert!(promoted.body().contains("Null deref"));
+    }
+
+    #[test]
+    fn promote_posts_at_the_reattached_line_and_refuses_a_detached_finding() {
+        let mut moved = finding();
+        moved.place = crate::attach::Place::Moved {
+            hunk_index: Some(2),
+            line_start: 14,
+            line_end: None,
+        };
+        let promoted = promote_finding("a.rs", &moved, &[], None).unwrap();
+        assert_eq!(promoted.line_start(), 14);
+        assert_eq!(promoted.hunk_index(), Some(2));
+
+        let mut detached = finding();
+        detached.place = crate::attach::Place::detached(crate::attach::DetachReason::LineGone);
+        assert_eq!(
+            promote_finding("a.rs", &detached, &[], None).unwrap_err(),
+            PromoteError::Detached
+        );
     }
 
     #[test]

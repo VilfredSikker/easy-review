@@ -196,7 +196,7 @@ mod tests {
                 line_start: None,
                 line_end: None,
                 line_content: String::new(),
-                stale: false,
+                place: er_core::attach::Place::Original,
                 suggestion: String::new(),
                 related_files: Vec::new(),
                 outside_diff: false,
@@ -212,6 +212,7 @@ mod tests {
                 pattern: String::new(),
                 sites: Vec::new(),
                 recurring: false,
+                earlier_review: false,
             };
             let review = ErReview {
                 version: 1,
@@ -258,7 +259,7 @@ mod tests {
             line_start: None,
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: er_core::attach::Place::Original,
             suggestion: String::new(),
             related_files: Vec::new(),
             outside_diff: false,
@@ -274,6 +275,7 @@ mod tests {
             pattern: String::new(),
             sites: Vec::new(),
             recurring: false,
+            earlier_review: false,
         }
     }
 

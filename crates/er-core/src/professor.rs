@@ -54,9 +54,7 @@ pub fn merge_professor_into_review(
     professor: &ProfessorReview,
     current_diff_hash: &str,
 ) {
-    if professor.diff_hash != current_diff_hash {
-        return;
-    }
+    let earlier = professor.diff_hash != current_diff_hash;
     for (path, pfr) in &professor.files {
         let entry = review
             .files
@@ -73,6 +71,7 @@ pub fn merge_professor_into_review(
             if finding.raised_by.is_empty() {
                 finding.raised_by = vec![PROFESSOR_ID.to_string()];
             }
+            finding.earlier_review = earlier;
             entry.findings.push(finding);
         }
     }

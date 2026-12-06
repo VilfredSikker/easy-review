@@ -64,15 +64,22 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
         }
     }
 
-    let mut accepted: Vec<&ExpertReview> = experts
+    let mut accepted: Vec<(&ExpertReview, bool)> = experts
         .iter()
-        .filter(|expert| expert_hash_accepted(expert, &general_hash, current_diff_hash))
+        .map(|expert| {
+            let earlier = !expert_hash_accepted(expert, &general_hash, current_diff_hash);
+            (expert, earlier)
+        })
         .collect();
-    accepted.sort_by(|left, right| left.expert_id.cmp(&right.expert_id));
+    accepted.sort_by(|(left, _), (right, _)| left.expert_id.cmp(&right.expert_id));
 
     if let Some(general) = review.as_mut() {
         append_expert_findings(general, &accepted);
-    } else if let Some(first) = accepted.first() {
+    } else if let Some((first, _)) = accepted
+        .iter()
+        .find(|(_, earlier)| !earlier)
+        .or_else(|| accepted.first())
+    {
         let mut shell = review_shell(current_diff_hash, &first.created_at);
         append_expert_findings(&mut shell, &accepted);
         if !shell.files.is_empty() {
@@ -185,8 +192,8 @@ fn append_accepted_findings(review: &mut ErReview, accepted: &[AcceptedFinding])
     }
 }
 
-fn append_expert_findings(review: &mut ErReview, accepted: &[&ExpertReview]) {
-    for expert in accepted {
+fn append_expert_findings(review: &mut ErReview, accepted: &[(&ExpertReview, bool)]) {
+    for &(expert, earlier) in accepted {
         let Some(def) = expert_by_id(&expert.expert_id) else {
             continue;
         };
@@ -206,6 +213,7 @@ fn append_expert_findings(review: &mut ErReview, accepted: &[&ExpertReview]) {
                 if finding.raised_by.is_empty() {
                     finding.raised_by = vec![def.id.to_string()];
                 }
+                finding.earlier_review = earlier;
                 entry.findings.push(finding);
             }
         }
@@ -257,7 +265,7 @@ mod tests {
             line_start: Some(1),
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: crate::attach::Place::Original,
             suggestion: String::new(),
             related_files: vec![],
             outside_diff: false,
@@ -273,6 +281,7 @@ mod tests {
             pattern: String::new(),
             sites: Vec::new(),
             recurring: false,
+            earlier_review: false,
         }
     }
 
@@ -324,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_prefixes_ids_and_skips_stale() {
+    fn merge_prefixes_ids_and_marks_an_earlier_expert() {
         let hash = "abc123";
         let review = ErReview {
             version: 1,
@@ -366,11 +375,15 @@ mod tests {
             },
         ];
         let review = project(review, &experts, hash);
-        assert_eq!(review.files.len(), 1);
+        assert_eq!(review.files.len(), 2);
         let f = &review.files["src/a.rs"];
         assert_eq!(f.findings.len(), 1);
         assert_eq!(f.findings[0].id, "sec-1");
         assert_eq!(f.findings[0].lens, "security");
+        assert!(!f.findings[0].earlier_review);
+        let earlier = &review.files["src/b.rs"].findings[0];
+        assert_eq!(earlier.id, "pat-9");
+        assert!(earlier.earlier_review);
     }
 
     #[test]
@@ -450,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_keeps_experts_sharing_the_review_hash_after_tab_diff_moved_on() {
+    fn merge_marks_only_experts_outside_the_review_and_tab_hashes() {
         let review = ErReview {
             version: 1,
             diff_hash: "scoped".to_string(),
@@ -476,12 +489,12 @@ mod tests {
         };
         let experts = vec![expert("reliability", "scoped"), expert("security", "older")];
         let review = project(review, &experts, "full");
-        let lenses: Vec<&str> = review.files["m.sql"]
+        let lenses: Vec<(&str, bool)> = review.files["m.sql"]
             .findings
             .iter()
-            .map(|f| f.lens.as_str())
+            .map(|f| (f.lens.as_str(), f.earlier_review))
             .collect();
-        assert_eq!(lenses, vec!["reliability"]);
+        assert_eq!(lenses, vec![("reliability", false), ("security", true)]);
         assert!(
             !expert_hash_accepted(&experts[0], "", "full"),
             "without a review hash only the tab's own hash is accepted"
@@ -674,5 +687,141 @@ mod tests {
         let row = &projection.review.expect("a review").files["src/a.rs"].findings[0];
         assert_eq!(row.confidence, Confidence::Dropped);
         assert!(!row.is_active());
+    }
+
+    fn general_at(hash: &str) -> ErReview {
+        ErReview {
+            version: 1,
+            diff_hash: hash.to_string(),
+            created_at: String::new(),
+            base_branch: String::new(),
+            head_branch: String::new(),
+            files: HashMap::new(),
+            file_hashes: HashMap::new(),
+        }
+    }
+
+    fn expert_at(id: &str, hash: &str, path: &str) -> ExpertReview {
+        ExpertReview {
+            version: 1,
+            expert_id: id.to_string(),
+            diff_hash: hash.to_string(),
+            diff_scope: String::new(),
+            created_at: String::new(),
+            summary: String::new(),
+            files: HashMap::from([(
+                path.to_string(),
+                ExpertFileReview {
+                    findings: vec![sample_finding("1")],
+                },
+            )]),
+        }
+    }
+
+    fn professor_at(hash: &str) -> ProfessorReview {
+        ProfessorReview {
+            version: 1,
+            diff_hash: hash.to_string(),
+            diff_scope: String::new(),
+            created_at: String::new(),
+            focus_prompt: String::new(),
+            summary: String::new(),
+            files: HashMap::from([(
+                "p.rs".to_string(),
+                crate::professor::ProfessorFileReview {
+                    findings: vec![sample_finding("1")],
+                },
+            )]),
+        }
+    }
+
+    fn projected(
+        general: Option<ErReview>,
+        experts: &[ExpertReview],
+        professor: Option<&ProfessorReview>,
+        current: &str,
+    ) -> ErReview {
+        build_findings_projection(ProjectionInputs {
+            general,
+            accepted: &[],
+            experts,
+            professor,
+            arbiter: None,
+            validation: None,
+            rounds: None,
+            dismissed: &[],
+            current_diff_hash: current,
+        })
+        .review
+        .expect("a projected review")
+    }
+
+    fn marks(review: &ErReview, path: &str) -> Vec<(String, bool)> {
+        review.files[path]
+            .findings
+            .iter()
+            .map(|f| (f.id.clone(), f.earlier_review))
+            .collect()
+    }
+
+    #[test]
+    fn professor_findings_from_an_earlier_head_are_kept_and_marked() {
+        let professor = professor_at("old");
+        let review = projected(Some(general_at("new")), &[], Some(&professor), "new");
+        assert_eq!(marks(&review, "p.rs"), vec![("prof-1".to_string(), true)]);
+
+        let alone = projected(None, &[], Some(&professor), "new");
+        assert_eq!(marks(&alone, "p.rs"), vec![("prof-1".to_string(), true)]);
+    }
+
+    #[test]
+    fn expert_only_run_from_an_earlier_head_is_kept_and_marked() {
+        let experts = [expert_at("security", "old", "a.rs")];
+        let review = projected(None, &experts, None, "new");
+        assert_eq!(marks(&review, "a.rs"), vec![("sec-1".to_string(), true)]);
+    }
+
+    #[test]
+    fn experts_from_before_a_general_rerun_are_kept_and_marked() {
+        let experts = [expert_at("security", "old", "a.rs")];
+        let review = projected(Some(general_at("new")), &experts, None, "new");
+        assert_eq!(marks(&review, "a.rs"), vec![("sec-1".to_string(), true)]);
+    }
+
+    #[test]
+    fn a_lens_at_the_current_hash_is_not_marked() {
+        let experts = [
+            expert_at("security", "new", "a.rs"),
+            expert_at("patterns", "reviewed", "b.rs"),
+        ];
+        let professor = professor_at("new");
+        let review = projected(
+            Some(general_at("reviewed")),
+            &experts,
+            Some(&professor),
+            "new",
+        );
+        assert_eq!(marks(&review, "a.rs"), vec![("sec-1".to_string(), false)]);
+        assert_eq!(marks(&review, "b.rs"), vec![("pat-1".to_string(), false)]);
+        assert_eq!(marks(&review, "p.rs"), vec![("prof-1".to_string(), false)]);
+    }
+
+    #[test]
+    fn earlier_review_is_never_serialized() {
+        let experts = [expert_at("security", "old", "a.rs")];
+        let mut review = projected(None, &experts, None, "new");
+        let finding = &mut review.files.get_mut("a.rs").unwrap().findings[0];
+        assert!(finding.earlier_review);
+        finding.place = crate::attach::Place::detached(crate::attach::DetachReason::LineGone);
+        let json = serde_json::to_string(&review).unwrap();
+        assert!(!json.contains("earlier_review"), "{json}");
+        assert!(!json.contains("place"), "{json}");
+        let back: ErReview = serde_json::from_str(&json).unwrap();
+        let read = &back.files["a.rs"].findings[0];
+        assert!(!read.earlier_review);
+        assert_eq!(read.place, crate::attach::Place::Original);
+        let schema = serde_json::to_string(&schemars::schema_for!(ErReview)).unwrap();
+        assert!(!schema.contains("earlier_review"));
+        assert!(!schema.contains("\"place\""));
     }
 }

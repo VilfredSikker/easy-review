@@ -2,10 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use crate::annotations::{ErGithubComments, ErNotes, ErQuestions};
+use crate::attach::{AnnotationKind, Place, Placement};
 use crate::checklist::{ErChecklist, ErOrder};
 use crate::comments::{CommentRef, HintType};
-#[cfg(test)]
-use crate::diff::DiffFile;
 use crate::diff::DiffHunk;
 use crate::review::{
     Confidence, ErFileReview, ErReview, Finding, InlineLayers, RiskLevel, GENERAL_LENS,
@@ -113,20 +112,6 @@ enum CommentSource {
     GitHubComment,
 }
 
-fn indexed_hunk_index(comment: &CommentRef<'_>) -> Option<usize> {
-    match comment {
-        CommentRef::Question(q) | CommentRef::Note(q) => q.hunk_index,
-        CommentRef::GithubComment(c) => c.hunk_index,
-    }
-}
-
-fn indexed_line_start(comment: &CommentRef<'_>) -> Option<usize> {
-    match comment {
-        CommentRef::Question(q) | CommentRef::Note(q) => q.line_start,
-        CommentRef::GithubComment(c) => c.line_start,
-    }
-}
-
 type HunkIndexMap = HashMap<(String, Option<usize>), Vec<(CommentSource, usize)>>;
 
 struct CommentIndexData {
@@ -150,6 +135,8 @@ pub struct AiState {
     pub is_stale: bool,
     pub tour_stale: bool,
     pub stale_files: HashSet<String>,
+    pub renamed_from: HashMap<String, String>,
+    pub comment_places: crate::attach::CommentPlaces,
     pub arbiter_effect: crate::arbiter::ArbiterEffect,
     pub arbiter_graded_keys: HashSet<String>,
     pub arbiter_verdicts: HashMap<String, (crate::arbiter::ArbiterRuling, String)>,
@@ -175,6 +162,8 @@ impl Default for AiState {
             is_stale: false,
             tour_stale: false,
             stale_files: HashSet::new(),
+            renamed_from: HashMap::new(),
+            comment_places: HashMap::new(),
             arbiter_effect: crate::arbiter::ArbiterEffect::default(),
             arbiter_graded_keys: HashSet::new(),
             arbiter_verdicts: HashMap::new(),
@@ -202,6 +191,8 @@ impl Clone for AiState {
             is_stale: self.is_stale,
             tour_stale: self.tour_stale,
             stale_files: self.stale_files.clone(),
+            renamed_from: self.renamed_from.clone(),
+            comment_places: self.comment_places.clone(),
             arbiter_effect: self.arbiter_effect,
             arbiter_graded_keys: self.arbiter_graded_keys.clone(),
             arbiter_verdicts: self.arbiter_verdicts.clone(),
@@ -251,24 +242,38 @@ impl AiState {
         let mut hunk_index: HunkIndexMap = HashMap::new();
         let mut line_index: HashMap<(String, usize), Vec<(CommentSource, usize)>> = HashMap::new();
         let mut file_comment_counts: HashMap<String, (usize, usize, usize)> = HashMap::new();
+        let shown: HashMap<&str, &str> = self
+            .renamed_from
+            .iter()
+            .map(|(new, old)| (old.as_str(), new.as_str()))
+            .collect();
+        let shown_path =
+            |file: &str| -> String { shown.get(file).copied().unwrap_or(file).to_string() };
+        let mut index = |comment: CommentRef<'_>, source: CommentSource, i: usize, lines: bool| {
+            let Some(at) = self.comment_placed(&comment) else {
+                return;
+            };
+            let file = shown_path(comment.file());
+            hunk_index
+                .entry((file.clone(), at.hunk_index))
+                .or_default()
+                .push((source.clone(), i));
+            if let (Some(ls), true) = (at.line_start, lines) {
+                line_index.entry((file, ls)).or_default().push((source, i));
+            }
+        };
 
         if let Some(qs) = &self.questions {
             for (i, q) in qs.questions.iter().enumerate() {
-                hunk_index
-                    .entry((q.file.clone(), q.hunk_index))
-                    .or_default()
-                    .push((CommentSource::Question, i));
-                if let Some(ls) = q.line_start {
-                    if q.in_reply_to.is_none() {
-                        line_index
-                            .entry((q.file.clone(), ls))
-                            .or_default()
-                            .push((CommentSource::Question, i));
-                    }
-                }
+                index(
+                    CommentRef::Question(q),
+                    CommentSource::Question,
+                    i,
+                    q.in_reply_to.is_none(),
+                );
                 if q.in_reply_to.is_none() && !q.resolved && !q.stale {
                     let counts = file_comment_counts
-                        .entry(q.file.clone())
+                        .entry(shown_path(&q.file))
                         .or_insert((0, 0, 0));
                     counts.0 += 1;
                 }
@@ -277,21 +282,15 @@ impl AiState {
 
         if let Some(ns) = &self.notes {
             for (i, n) in ns.notes.iter().enumerate() {
-                hunk_index
-                    .entry((n.file.clone(), n.hunk_index))
-                    .or_default()
-                    .push((CommentSource::Note, i));
-                if let Some(ls) = n.line_start {
-                    if n.in_reply_to.is_none() {
-                        line_index
-                            .entry((n.file.clone(), ls))
-                            .or_default()
-                            .push((CommentSource::Note, i));
-                    }
-                }
+                index(
+                    CommentRef::Note(n),
+                    CommentSource::Note,
+                    i,
+                    n.in_reply_to.is_none(),
+                );
                 if n.in_reply_to.is_none() && !n.resolved && !n.stale {
                     let counts = file_comment_counts
-                        .entry(n.file.clone())
+                        .entry(shown_path(&n.file))
                         .or_insert((0, 0, 0));
                     counts.2 += 1;
                 }
@@ -300,18 +299,12 @@ impl AiState {
 
         if let Some(gc) = &self.github_comments {
             for (i, c) in gc.comments.iter().enumerate() {
-                hunk_index
-                    .entry((c.file.clone(), c.hunk_index))
-                    .or_default()
-                    .push((CommentSource::GitHubComment, i));
-                if let Some(ls) = c.line_start {
-                    if c.in_reply_to.is_none() && c.finding_ref.is_none() {
-                        line_index
-                            .entry((c.file.clone(), ls))
-                            .or_default()
-                            .push((CommentSource::GitHubComment, i));
-                    }
-                }
+                index(
+                    CommentRef::GithubComment(c),
+                    CommentSource::GitHubComment,
+                    i,
+                    c.in_reply_to.is_none() && c.finding_ref.is_none(),
+                );
                 if c.in_reply_to.is_none()
                     && c.finding_ref.is_none()
                     && !c.resolved
@@ -319,7 +312,7 @@ impl AiState {
                     && !c.outdated
                 {
                     let counts = file_comment_counts
-                        .entry(c.file.clone())
+                        .entry(shown_path(&c.file))
                         .or_insert((0, 0, 0));
                     counts.1 += 1;
                 }
@@ -331,6 +324,14 @@ impl AiState {
             line_index,
             file_comment_counts,
         }
+    }
+
+    fn on_path(&self, row_file: &str, path: &str) -> bool {
+        row_file == path
+            || self
+                .renamed_from
+                .get(path)
+                .is_some_and(|old| old == row_file)
     }
 
     pub fn is_file_stale(&self, path: &str) -> bool {
@@ -397,7 +398,10 @@ impl AiState {
     }
 
     pub fn file_review(&self, path: &str) -> Option<&ErFileReview> {
-        self.review.as_ref()?.files.get(path)
+        let files = &self.review.as_ref()?.files;
+        files
+            .get(path)
+            .or_else(|| self.renamed_from.get(path).and_then(|old| files.get(old)))
     }
 
     pub fn file_active_findings(&self, path: &str, layers: &InlineLayers) -> Vec<&Finding> {
@@ -430,16 +434,10 @@ impl AiState {
                 .findings
                 .iter()
                 .filter(|f| {
-                    if !f.passes(layers) {
-                        return false;
-                    }
-                    if f.line_start.is_some() {
-                        return false;
-                    }
-                    if let Some(hi) = f.hunk_index {
-                        return hi == hunk_index;
-                    }
-                    false
+                    f.passes(layers)
+                        && f.placed().is_some_and(|at| {
+                            at.line_start.is_none() && at.hunk_index == Some(hunk_index)
+                        })
                 })
                 .collect(),
             None => Vec::new(),
@@ -459,8 +457,10 @@ impl AiState {
                 .iter()
                 .filter(|f| {
                     f.passes(layers)
-                        && f.line_start == Some(line_num)
-                        && (f.hunk_index == Some(hunk_index) || f.hunk_index.is_none())
+                        && f.placed().is_some_and(|at| {
+                            at.line_start == Some(line_num)
+                                && (at.hunk_index == Some(hunk_index) || at.hunk_index.is_none())
+                        })
                 })
                 .collect(),
             None => Vec::new(),
@@ -477,7 +477,9 @@ impl AiState {
             Some(fr) => fr
                 .findings
                 .iter()
-                .filter(|f| f.passes(layers) && f.line_start == Some(line_num))
+                .filter(|f| {
+                    f.passes(layers) && f.placed().is_some_and(|at| at.line_start == Some(line_num))
+                })
                 .collect(),
             None => Vec::new(),
         }
@@ -497,20 +499,35 @@ impl AiState {
                 .findings
                 .iter()
                 .filter(|f| {
-                    if !f.passes(layers) {
-                        return false;
-                    }
-                    if f.line_start.is_some() {
-                        return false;
-                    }
-                    if let Some(hi) = f.hunk_index {
-                        return hi == hunk_index;
-                    }
-                    false
+                    f.passes(layers)
+                        && f.placed().is_some_and(|at| {
+                            at.line_start.is_none() && at.hunk_index == Some(hunk_index)
+                        })
                 })
                 .collect(),
             None => Vec::new(),
         }
+    }
+
+    pub fn comment_place(&self, comment: &CommentRef<'_>) -> Place {
+        let kind = match comment {
+            CommentRef::Question(_) => AnnotationKind::Question,
+            CommentRef::Note(_) => AnnotationKind::Note,
+            CommentRef::GithubComment(_) => AnnotationKind::Comment,
+        };
+        self.comment_places
+            .get(&(kind, comment.id().to_string()))
+            .copied()
+            .unwrap_or_default()
+            .or_stored(comment.anchor_status())
+    }
+
+    pub fn comment_placed(&self, comment: &CommentRef<'_>) -> Option<Placement> {
+        self.comment_place(comment).placement(Placement {
+            hunk_index: comment.hunk_index(),
+            line_start: comment.line_start(),
+            line_end: comment.line_end(),
+        })
     }
 
     pub fn comments_for_hunk(&self, path: &str, hunk_index: usize) -> Vec<CommentRef<'_>> {
@@ -546,20 +563,23 @@ impl AiState {
         let in_old_range = |ls: usize| ls >= old_start && ls < old_start + old_count;
 
         let comment_matches_hunk = |c: &CommentRef<'_>| -> bool {
-            let ls = c.line_start();
+            let Some(at) = self.comment_placed(c) else {
+                return false;
+            };
+            let ls = at.line_start;
             let ols = c.old_line_start();
             if ls.is_none() && ols.is_none() {
-                return c.hunk_index() == Some(hunk_idx);
+                return at.hunk_index == Some(hunk_idx);
             }
             if c.side().is_some_and(|s| s.eq_ignore_ascii_case("LEFT")) {
-                return ols.or(ls).is_some_and(in_old_range);
+                return ls.or(ols).is_some_and(in_old_range);
             }
             ls.is_some_and(in_new_range)
         };
 
         if let Some(qs) = &self.questions {
             for q in &qs.questions {
-                if q.file == path && q.in_reply_to.is_none() {
+                if self.on_path(&q.file, path) && q.in_reply_to.is_none() {
                     let c = CommentRef::Question(q);
                     if comment_matches_hunk(&c) && seen_ids.insert(q.id.clone()) {
                         result.push(CommentRef::Question(q));
@@ -569,7 +589,7 @@ impl AiState {
         }
         if let Some(ns) = &self.notes {
             for n in &ns.notes {
-                if n.file == path && n.in_reply_to.is_none() {
+                if self.on_path(&n.file, path) && n.in_reply_to.is_none() {
                     let c = CommentRef::Note(n);
                     if comment_matches_hunk(&c) && seen_ids.insert(n.id.clone()) {
                         result.push(CommentRef::Note(n));
@@ -579,7 +599,7 @@ impl AiState {
         }
         if let Some(gc) = &self.github_comments {
             for c in &gc.comments {
-                if c.file == path && c.in_reply_to.is_none() {
+                if self.on_path(&c.file, path) && c.in_reply_to.is_none() {
                     let cr = CommentRef::GithubComment(c);
                     if comment_matches_hunk(&cr) && seen_ids.insert(c.id.clone()) {
                         result.push(CommentRef::GithubComment(c));
@@ -649,7 +669,10 @@ impl AiState {
                     entries
                         .iter()
                         .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
-                        .filter(|c| indexed_hunk_index(c) == Some(hunk_idx)),
+                        .filter(|c| {
+                            self.comment_placed(c)
+                                .is_some_and(|at| at.hunk_index == Some(hunk_idx))
+                        }),
                 );
             }
             return result;
@@ -667,7 +690,12 @@ impl AiState {
                     entries
                         .iter()
                         .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
-                        .filter(|c| indexed_line_start(c).is_none() && c.in_reply_to().is_none()),
+                        .filter(|c| {
+                            c.in_reply_to().is_none()
+                                && self
+                                    .comment_placed(c)
+                                    .is_some_and(|at| at.line_start.is_none())
+                        }),
                 );
             }
             return result;
@@ -676,29 +704,33 @@ impl AiState {
     }
 
     pub fn comments_for_file_unanchored(&self, path: &str) -> Vec<CommentRef<'_>> {
-        let mut result = Vec::new();
-        if let Some(qs) = &self.questions {
-            for q in &qs.questions {
-                if q.file == path && q.hunk_index.is_none() && q.in_reply_to.is_none() {
-                    result.push(CommentRef::Question(q));
-                }
-            }
-        }
-        if let Some(ns) = &self.notes {
-            for n in &ns.notes {
-                if n.file == path && n.hunk_index.is_none() && n.in_reply_to.is_none() {
-                    result.push(CommentRef::Note(n));
-                }
-            }
-        }
-        if let Some(gc) = &self.github_comments {
-            for c in &gc.comments {
-                if c.file == path && c.hunk_index.is_none() && c.in_reply_to.is_none() {
-                    result.push(CommentRef::GithubComment(c));
-                }
-            }
-        }
-        result
+        let unanchored = |c: &CommentRef<'_>| {
+            c.in_reply_to().is_none()
+                && self.on_path(c.file(), path)
+                && self
+                    .comment_placed(c)
+                    .is_some_and(|at| at.hunk_index.is_none())
+        };
+        let questions = self
+            .questions
+            .iter()
+            .flat_map(|qs| &qs.questions)
+            .map(CommentRef::Question);
+        let notes = self
+            .notes
+            .iter()
+            .flat_map(|ns| &ns.notes)
+            .map(CommentRef::Note);
+        let comments = self
+            .github_comments
+            .iter()
+            .flat_map(|gc| &gc.comments)
+            .map(CommentRef::GithubComment);
+        questions
+            .chain(notes)
+            .chain(comments)
+            .filter(|c| unanchored(c))
+            .collect()
     }
 
     pub fn replies_to(&self, comment_id: &str) -> Vec<CommentRef<'_>> {
@@ -814,13 +846,16 @@ impl AiState {
         if let Some(review) = &self.review {
             for (file_path, file_review) in &review.files {
                 for finding in &file_review.findings {
-                    if finding.hunk_index.is_none() && finding.line_start.is_none() {
+                    let Some(at) = finding.placed() else {
+                        continue;
+                    };
+                    if at.hunk_index.is_none() && at.line_start.is_none() {
                         continue;
                     }
                     result.push((
                         file_path.clone(),
-                        finding.hunk_index,
-                        finding.line_start,
+                        at.hunk_index,
+                        at.line_start,
                         finding.id.clone(),
                     ));
                 }
@@ -1154,8 +1189,6 @@ mod tests {
     use super::*;
     use crate::annotations::{GithubComment, PrivateAnnotation};
     use crate::checklist::ChecklistItem;
-    use crate::diff::LineType;
-    use crate::status::FileStatus;
     use crate::tour::{TourFile, TourPillar, TourRelatedFile};
 
     #[test]
@@ -1193,84 +1226,6 @@ mod tests {
         }
     }
 
-    fn diff_line(line_type: LineType, content: &str, new_num: usize) -> crate::diff::DiffLine {
-        crate::diff::DiffLine {
-            line_type,
-            content: content.to_string(),
-            old_num: Some(new_num),
-            new_num: Some(new_num),
-        }
-    }
-
-    fn make_diff_file(path: &str, lines: Vec<crate::diff::DiffLine>) -> DiffFile {
-        DiffFile {
-            path: path.to_string(),
-            status: FileStatus::Modified,
-            hunks: vec![crate::diff::DiffHunk {
-                header: "@@ -1,3 +1,3 @@".to_string(),
-                old_start: 1,
-                old_count: lines.len(),
-                new_start: 1,
-                new_count: lines.len(),
-                lines,
-            }],
-            adds: 0,
-            dels: 0,
-            compacted: false,
-            raw_hunk_count: 1,
-            similarity: None,
-        }
-    }
-
-    #[test]
-    fn refresh_stale_is_per_finding() {
-        let file = make_diff_file(
-            "a.rs",
-            vec![
-                diff_line(LineType::Add, "// header", 1),
-                diff_line(LineType::Context, "fn foo() {", 2),
-                diff_line(LineType::Context, "    let kept = 1;", 3),
-            ],
-        );
-
-        let mut intact = make_finding_with_lines("a", Some(0), Some(3), None, RiskLevel::Low);
-        intact.line_content = "    let kept = 1;".to_string();
-
-        let mut deleted = make_finding_with_lines("b", Some(0), Some(2), None, RiskLevel::Low);
-        deleted.line_content = "    let gone = 2;".to_string();
-
-        let mut shifted = make_finding_with_lines("c", Some(0), Some(1), None, RiskLevel::Low);
-        shifted.line_content = "fn foo() {".to_string();
-
-        let mut hunk_level = make_finding("d", Some(0), RiskLevel::Low);
-
-        for f in [&mut intact, &mut deleted, &mut shifted, &mut hunk_level] {
-            f.refresh_stale(Some(&file));
-        }
-
-        assert!(!intact.stale, "line still at its anchor");
-        assert!(deleted.stale, "anchored line is gone from the diff");
-        assert!(!shifted.stale, "line moved but is still present");
-        assert!(
-            !hunk_level.stale,
-            "hunk-level findings have no line to lose"
-        );
-    }
-
-    #[test]
-    fn refresh_stale_marks_a_missing_file_stale() {
-        let mut anchored = make_finding_with_lines("a", Some(0), Some(3), None, RiskLevel::Low);
-        anchored.line_content = "    let kept = 1;".to_string();
-
-        let mut hunk_level = make_finding("b", Some(0), RiskLevel::Low);
-
-        anchored.refresh_stale(None);
-        hunk_level.refresh_stale(None);
-
-        assert!(anchored.stale, "its file is gone from the diff");
-        assert!(!hunk_level.stale, "no anchored line to lose");
-    }
-
     #[test]
     fn pre_existing_defaults_to_false_on_old_sidecars() {
         let old = r#"{
@@ -1305,28 +1260,6 @@ mod tests {
         assert_eq!(json["pre_existing"], serde_json::Value::Bool(true));
         let back: Finding = serde_json::from_value(json).unwrap();
         assert!(back.pre_existing);
-    }
-
-    #[test]
-    fn pre_existing_finding_on_a_context_line_stays_fresh() {
-        let file = make_diff_file(
-            "a.rs",
-            vec![
-                diff_line(LineType::Add, "    let added = 0;", 1),
-                diff_line(LineType::Context, "    let old_bug = v[i + 1];", 2),
-                diff_line(LineType::Context, "}", 3),
-            ],
-        );
-        let mut f = make_finding_with_lines("f", Some(0), Some(2), None, RiskLevel::Medium);
-        f.line_content = "    let old_bug = v[i + 1];".to_string();
-        f.pre_existing = true;
-
-        f.refresh_stale(Some(&file));
-
-        assert!(
-            !f.stale,
-            "a context line inside a hunk is still in the diff"
-        );
     }
 
     #[test]
@@ -1576,7 +1509,7 @@ mod tests {
             line_start: None,
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: crate::attach::Place::Original,
             suggestion: String::new(),
             related_files: Vec::new(),
             outside_diff: false,
@@ -1592,6 +1525,7 @@ mod tests {
             pattern: String::new(),
             sites: Vec::new(),
             recurring: false,
+            earlier_review: false,
         }
     }
 
@@ -1615,7 +1549,7 @@ mod tests {
             line_start,
             line_end,
             line_content: String::new(),
-            stale: false,
+            place: crate::attach::Place::Original,
             suggestion: String::new(),
             related_files: Vec::new(),
             outside_diff: false,
@@ -1631,6 +1565,7 @@ mod tests {
             pattern: String::new(),
             sites: Vec::new(),
             recurring: false,
+            earlier_review: false,
         }
     }
 

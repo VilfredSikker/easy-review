@@ -67,6 +67,32 @@
             "suggestion": "",
             "title": "same generation",
             "verification_plan": ""
+          },
+          {
+            "category": "",
+            "confidence": "tentative",
+            "description": "",
+            "evidence": [],
+            "hunk_index": 0,
+            "id": "sec-1",
+            "lens": "security",
+            "line_content": "",
+            "line_end": null,
+            "line_start": 3,
+            "outside_diff": false,
+            "providers": [],
+            "raised_by": [
+              "security"
+            ],
+            "related_files": [],
+            "resolved": false,
+            "resolved_at": "",
+            "resolved_note": "",
+            "responses": [],
+            "severity": "medium",
+            "suggestion": "",
+            "title": "older generation",
+            "verification_plan": ""
           }
         ],
         "risk": "low",

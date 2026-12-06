@@ -35,7 +35,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         line_start: f.line,
         line_end: f.line,
         line_content: String::new(),
-        stale: false,
+        place: crate::attach::Place::Original,
         suggestion: f.rationale.clone(),
         related_files: vec![],
         outside_diff: false,
@@ -51,6 +51,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         pattern: String::new(),
         sites: Vec::new(),
         recurring: false,
+        earlier_review: false,
     }
 }
 

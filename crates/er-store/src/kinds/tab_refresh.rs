@@ -33,6 +33,7 @@ pub fn write_question_anchors(er_dir: &str, question_updates: HashMap<String, An
                 |q, update| {
                     q.hunk_index = update.hunk_index;
                     q.line_start = update.line_start;
+                    q.line_end = update.line_end;
                     q.anchor_status = update.anchor_status.clone();
                     q.relocated_at_hash = update.relocated_at_hash.clone();
                     q.stale = update.stale;
@@ -55,6 +56,7 @@ pub fn write_note_anchors(er_dir: &str, note_updates: HashMap<String, AnchorUpda
                 |n, update| {
                     n.hunk_index = update.hunk_index;
                     n.line_start = update.line_start;
+                    n.line_end = update.line_end;
                     n.anchor_status = update.anchor_status.clone();
                     n.relocated_at_hash = update.relocated_at_hash.clone();
                     n.stale = update.stale;
@@ -77,6 +79,7 @@ pub fn write_comment_anchors(comments_dir: &str, comment_updates: HashMap<String
                 |c, update| {
                     c.hunk_index = update.hunk_index;
                     c.line_start = update.line_start;
+                    c.line_end = update.line_end;
                     c.anchor_status = update.anchor_status.clone();
                     c.relocated_at_hash = update.relocated_at_hash.clone();
                     c.stale = update.stale;
@@ -142,6 +145,7 @@ mod tests {
             let moved = AnchorUpdate {
                 hunk_index: Some(1),
                 line_start: Some(9),
+                line_end: Some(11),
                 anchor_status: "relocated".to_string(),
                 relocated_at_hash: "next".to_string(),
                 stale: false,
@@ -160,6 +164,7 @@ mod tests {
             let ids: Vec<&str> = questions.iter().map(|q| q.id.as_str()).collect();
             assert_eq!(ids, ["q-1", "q-2"]);
             assert_eq!(questions[0].line_start, Some(9));
+            assert_eq!(questions[0].line_end, Some(11));
             assert_eq!(questions[0].anchor_status, "relocated");
             assert_eq!(questions[1].line_start, Some(4));
         });
@@ -169,6 +174,7 @@ mod tests {
         AnchorUpdate {
             hunk_index: Some(1),
             line_start: Some(9),
+            line_end: Some(11),
             anchor_status: "relocated".to_string(),
             relocated_at_hash: "next".to_string(),
             stale: false,

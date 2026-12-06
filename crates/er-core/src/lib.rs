@@ -4,6 +4,7 @@ pub mod annotations;
 pub mod arbiter;
 pub mod arena;
 pub mod artifact;
+pub mod attach;
 pub mod change_facts;
 pub mod checklist;
 pub mod clock;
