@@ -730,7 +730,7 @@ fn the_tick_is_off_the_app() {
 
 fn note(
     state: &DesktopState,
-    (key, tab): &(TabKey, er_engine::tabs_record::TabDescriptor),
+    (key, tab): &(TabKey, er_service::front_end::tabs_record::TabDescriptor),
 ) -> String {
     let content = state
         .service

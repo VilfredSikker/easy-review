@@ -5,91 +5,102 @@
 
 use std::path::Path;
 
-use er_engine::ai::experts::FindingCaps;
-use er_engine::ai::prompts as p;
-use er_engine::ai::{finding_key, ErReview, ScopedReview, ValidationReview};
+use er_agent::prompts as p;
+use er_core::experts::FindingCaps;
+use er_core::identity::finding_key;
+use er_core::review::ErReview;
+use er_core::scoped::{apply_scoped_review, ScopedReview};
+use er_core::validation::ValidationReview;
 use serde_json::json;
 
 const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
 const GOLDEN: &str = "tests/golden/prompts/all.txt";
 const ER_DIR: &str = "<ER_DIR>";
+const BUCKET: &str = "/er-golden/bucket";
 
-fn seed_validate_bucket(dir: &Path) {
-    er_engine::test_support::write_sidecar_json::<ErReview>(
-        dir,
-        json!({
-            "version": 1, "diff_hash": HASH, "created_at": "t0",
-            "files": {
-                "src/a.rs": { "risk": "medium", "findings": [
-                    { "id": "a1", "severity": "medium", "title": "Old A", "line_start": 1 }
-                ] },
-                "src/b.rs": { "risk": "medium", "findings": [
-                    { "id": "b1", "severity": "medium", "title": "Kept | piped\nline", "line_start": 2 },
-                    { "id": "b2", "severity": "medium", "title": "Already dropped",
-                      "line_start": 4, "confidence": "dropped" }
-                ] },
-                "src/c|d.rs": { "risk": "low", "findings": [
-                    { "id": "c1", "severity": "low", "title": "No line" }
-                ] }
-            }
-        }),
-    );
-    er_engine::test_support::write_sidecar_json::<ScopedReview>(
-        dir,
-        json!({
-            "version": 1, "diff_hash": HASH, "created_at": "t1",
-            "files": { "src/a.rs": { "risk": "medium", "findings": [
-                { "id": "n1", "severity": "medium", "title": "New A", "line_start": 5 },
-                { "id": "n2", "severity": "medium", "title": "Moved later", "line_start": 7 }
-            ] } },
-            "scope_paths": ["src/a.rs"],
-            "base_diff_hash": HASH,
-            "base_created_at": "t0",
-            "host_stamped": true
-        }),
-    );
-    let moved = finding_key("src/a.rs", Some(7), "Moved later");
-    er_engine::test_support::write_sidecar_json::<ValidationReview>(
-        dir,
-        json!({
-            "version": 1, "diff_hash": HASH, "review_created_at": "t0",
-            "created_at": "t1",
-            "outcomes": [
-                { "key": moved, "file": "src/a.rs", "result": "shifted",
-                  "patch": { "line_start": 9, "title": "Moved later, patched" } }
-            ]
-        }),
-    );
+struct Bucket {
+    review: Option<ErReview>,
+    scoped: Option<ScopedReview>,
+    validation: Option<ValidationReview>,
 }
 
-fn validate_prompt(dir: &Path) -> String {
-    let er_dir = dir.to_str().expect("utf-8 temp path");
-    er_engine::storage::with_test_storage_root(dir, || {
-        let mut review = er_engine::store_registry::read_found::<ErReview>(er_dir, ());
-        if review.is_some() {
-            if let Some(overlay) = er_engine::store_registry::read_found::<ScopedReview>(er_dir, ())
-            {
-                er_engine::ai::apply_scoped_review(&mut review, &overlay);
-            }
+fn seeded_bucket() -> Bucket {
+    let moved = finding_key("src/a.rs", Some(7), "Moved later");
+    Bucket {
+        review: Some(
+            serde_json::from_value(json!({
+                "version": 1, "diff_hash": HASH, "created_at": "t0",
+                "files": {
+                    "src/a.rs": { "risk": "medium", "findings": [
+                        { "id": "a1", "severity": "medium", "title": "Old A", "line_start": 1 }
+                    ] },
+                    "src/b.rs": { "risk": "medium", "findings": [
+                        { "id": "b1", "severity": "medium", "title": "Kept | piped\nline", "line_start": 2 },
+                        { "id": "b2", "severity": "medium", "title": "Already dropped",
+                          "line_start": 4, "confidence": "dropped" }
+                    ] },
+                    "src/c|d.rs": { "risk": "low", "findings": [
+                        { "id": "c1", "severity": "low", "title": "No line" }
+                    ] }
+                }
+            }))
+            .expect("review fixture"),
+        ),
+        scoped: Some(
+            serde_json::from_value(json!({
+                "version": 1, "diff_hash": HASH, "created_at": "t1",
+                "files": { "src/a.rs": { "risk": "medium", "findings": [
+                    { "id": "n1", "severity": "medium", "title": "New A", "line_start": 5 },
+                    { "id": "n2", "severity": "medium", "title": "Moved later", "line_start": 7 }
+                ] } },
+                "scope_paths": ["src/a.rs"],
+                "base_diff_hash": HASH,
+                "base_created_at": "t0",
+                "host_stamped": true
+            }))
+            .expect("scoped fixture"),
+        ),
+        validation: Some(
+            serde_json::from_value(json!({
+                "version": 1, "diff_hash": HASH, "review_created_at": "t0",
+                "created_at": "t1",
+                "outcomes": [
+                    { "key": moved, "file": "src/a.rs", "result": "shifted",
+                      "patch": { "line_start": 9, "title": "Moved later, patched" } }
+                ]
+            }))
+            .expect("validation fixture"),
+        ),
+    }
+}
+
+const fn empty_bucket() -> Bucket {
+    Bucket {
+        review: None,
+        scoped: None,
+        validation: None,
+    }
+}
+
+fn validate_prompt(bucket: Bucket) -> String {
+    let mut review = bucket.review;
+    if review.is_some() {
+        if let Some(overlay) = bucket.scoped.as_ref() {
+            apply_scoped_review(&mut review, overlay);
         }
-        let validation = review
-            .as_ref()
-            .and_then(|_| er_engine::store_registry::read_found::<ValidationReview>(er_dir, ()));
-        p::build_validate_prompt_prepared_diff(
-            "branch",
-            er_dir,
-            HASH,
-            review.as_ref(),
-            validation.as_ref(),
-        )
-    })
-    .replace(er_dir, ER_DIR)
+    }
+    let validation = review.as_ref().and(bucket.validation);
+    p::build_validate_prompt_prepared_diff(
+        "branch",
+        BUCKET,
+        HASH,
+        review.as_ref(),
+        validation.as_ref(),
+    )
+    .replace(BUCKET, ER_DIR)
 }
 
 fn cases() -> Vec<(&'static str, String)> {
-    let seeded = tempfile::tempdir().expect("temp dir");
-    seed_validate_bucket(seeded.path());
-    let empty = tempfile::tempdir().expect("temp dir");
     vec![
         (
             "CARD_AI_READ_BUDGET_LINE",
@@ -289,11 +300,11 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "build_validate_prompt_prepared_diff/seeded",
-            validate_prompt(seeded.path()),
+            validate_prompt(seeded_bucket()),
         ),
         (
             "build_validate_prompt_prepared_diff/empty",
-            validate_prompt(empty.path()),
+            validate_prompt(empty_bucket()),
         ),
         (
             "build_validate_github_comments_prompt_prepared_diff",

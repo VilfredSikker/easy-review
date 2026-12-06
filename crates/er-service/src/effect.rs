@@ -15,12 +15,12 @@ use er_engine::ai::{self, tab_refresh};
 use er_engine::diff_load::{self, PrRefreshInputs};
 use er_engine::paths::unresolved_root;
 use er_engine::preview_key::{capture_stamps, StampSource};
-use er_engine::session_store;
 use er_engine::store_registry;
 use er_engine::tab_identity::{
     cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
     tour_bucket_er_dir,
 };
+use er_store::kinds::session;
 
 use crate::actor::WorkspaceDeps;
 use crate::ai_extras::read_extras;
@@ -359,7 +359,7 @@ pub(crate) fn load_tab(
     let risk_artifact = er_store::kinds::risk_rules::load_risk_rules_table(&rules_key);
     let store = store_registry::store();
     let scope = crate::annotations::bucket_scope(&er_dir)?;
-    let mut marks = session_store::load_reviewed(&store, &scope).unwrap_or_default();
+    let mut marks = session::load_reviewed(&store, &scope).unwrap_or_default();
     let (prev_tour_stale, prev_stale_files) = input
         .prev_ai
         .as_ref()

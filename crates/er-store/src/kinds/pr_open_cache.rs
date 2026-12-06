@@ -1,23 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use crate::pr_open_entry::{PrOpenCacheEntry, PrOpenCacheKey};
+use crate::Loaded;
 use anyhow::Result;
-use er_store::Loaded;
+use er_core::pr_open_entry::{PrOpenCacheEntry, PrOpenCacheKey};
 
 pub use er_core::pr_open_cache::{PersistedPrOpenEntry, PersistedPrOpenFile};
 
-/// Per-entry cap on the `raw_diff` we persist to disk. Entries above this stay
-/// in the in-memory cache but are skipped when writing the on-disk file — a big
-/// PR re-fetches on open rather than bloating the cache and slowing startup load.
 const PR_OPEN_CACHE_MAX_PERSISTED_DIFF_BYTES: usize = 2 * 1024 * 1024;
 
-pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
-    registry.register::<PersistedPrOpenFile>()
-}
-
-/// Build the persisted records from the live cache, applying the per-entry size
-/// guard. Pure (no I/O, no locks) so the size-guard behavior is testable.
 fn build_persisted_entries(
     cache: &HashMap<PrOpenCacheKey, PrOpenCacheEntry>,
 ) -> Vec<PersistedPrOpenEntry> {
@@ -31,12 +22,6 @@ fn build_persisted_entries(
         .collect()
 }
 
-/// Retain only entries whose `(project_id, pr_number)` is in `keep`. Pure
-/// (operates on the borrowed map) so the policy is unit-testable without a lock,
-/// as `pr_open_entry::evict_lru` is. Startup prune keeps the on-disk cache
-/// small: callers build `keep` from each project's saved ∪ top-10-recent PRs.
-/// `repo_root` is intentionally not consulted — `project_id` already scopes the
-/// project, so the key's repo_root component never affects retention.
 pub fn prune_pr_open_cache(
     map: &mut HashMap<PrOpenCacheKey, PrOpenCacheEntry>,
     keep: &HashSet<(String, u64)>,
@@ -44,11 +29,9 @@ pub fn prune_pr_open_cache(
     map.retain(|k, _| keep.contains(&(k.project_id.clone(), k.pr_number)));
 }
 
-/// Load the persisted open-diff cache. A missing record, a version mismatch, or
-/// a corrupt record all yield Ok(None) so a bad record never crashes startup.
 pub fn load_persisted_pr_open_cache() -> Result<Option<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>> {
-    let key = crate::store_registry::app_key::<PersistedPrOpenFile>()?;
-    let parsed = match crate::store_registry::store().read(&key)? {
+    let key = crate::layout::app_key::<PersistedPrOpenFile>()?;
+    let parsed = match crate::layout::store().read(&key)? {
         Loaded::Found(stored) => stored.value,
         Loaded::Absent | Loaded::Unreadable(_) => return Ok(None),
     };
@@ -61,17 +44,15 @@ pub fn load_persisted_pr_open_cache() -> Result<Option<HashMap<PrOpenCacheKey, P
     ))
 }
 
-/// Persist the open-diff cache, skipping oversized entries (size guard).
-/// Best-effort: failures are logged.
 pub fn save_persisted_pr_open_cache(cache: &Arc<Mutex<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>>) {
-    let Ok(key) = crate::store_registry::app_key::<PersistedPrOpenFile>() else {
+    let Ok(key) = crate::layout::app_key::<PersistedPrOpenFile>() else {
         return;
     };
     let cache_map = cache.lock().ok().map(|g| g.clone()).unwrap_or_default();
     let payload = PersistedPrOpenFile {
         entries: build_persisted_entries(&cache_map),
     };
-    if let Err(e) = crate::store_registry::store().write(&key, &payload) {
+    if let Err(e) = crate::layout::store().write(&key, &payload) {
         log::error!("[pr-open-cache] failed to persist open-diff cache: {e}");
     }
 }
@@ -79,8 +60,8 @@ pub fn save_persisted_pr_open_cache(cache: &Arc<Mutex<HashMap<PrOpenCacheKey, Pr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::CommitInfo;
-    use crate::pr_open_entry::PrOpenFreshness;
+    use er_core::commit::CommitInfo;
+    use er_core::pr_open_entry::PrOpenFreshness;
 
     fn make_commit(short_hash: &str, subject: &str) -> CommitInfo {
         CommitInfo {
@@ -127,7 +108,7 @@ mod tests {
     #[test]
     fn round_trip_preserves_entries() {
         let tmp = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
+        crate::root::with_test_storage_root(tmp.path(), || {
             let mut cache: HashMap<PrOpenCacheKey, PrOpenCacheEntry> = HashMap::new();
             cache.insert(
                 make_key(11),
@@ -162,9 +143,8 @@ mod tests {
     #[test]
     fn schema_mismatch_returns_none() {
         let tmp = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
-            let path =
-                crate::store_registry::app_path::<PersistedPrOpenFile>().expect("record path");
+        crate::root::with_test_storage_root(tmp.path(), || {
+            let path = crate::layout::app_path::<PersistedPrOpenFile>().expect("record path");
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(
                 path,
@@ -227,5 +207,19 @@ mod tests {
         prune_pr_open_cache(&mut map, &keep);
 
         assert!(map.is_empty());
+    }
+
+    #[test]
+    fn prune_keys_on_the_project_not_the_repo_root() {
+        let mut map: HashMap<PrOpenCacheKey, PrOpenCacheEntry> = HashMap::new();
+        let mut moved = make_key(11);
+        moved.repo_root = "/elsewhere".to_string();
+        map.insert(moved.clone(), make_entry("oid-11", "diff 11".to_string()));
+
+        let keep: HashSet<(String, u64)> = [("proj".to_string(), 11)].into_iter().collect();
+
+        prune_pr_open_cache(&mut map, &keep);
+
+        assert!(map.contains_key(&moved));
     }
 }

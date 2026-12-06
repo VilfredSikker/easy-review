@@ -199,7 +199,7 @@ impl FlowRunner {
             if host.leases.contains_key(bucket) {
                 continue;
             }
-            let Some(record) = er_engine::workflow_recovery::reconcile_workflow_record(bucket)
+            let Some(record) = er_store::kinds::workflow_record::reconcile_workflow_record(bucket)
             else {
                 continue;
             };
