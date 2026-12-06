@@ -719,6 +719,7 @@ pub fn start_seeded_run(
             Ok(ArbiterOutcome::Cancelled) => {}
             Ok(ArbiterOutcome::Judged) => {
                 let arbiter = arbiter_review_from_run(&run, &run_id_thread, &diff_hash);
+                // ADR 0035
                 if let Err(e) = er_store::kinds::arbiter::write_arbiter_review(&er_dir, &arbiter) {
                     crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
                 }

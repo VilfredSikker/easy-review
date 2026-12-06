@@ -3,12 +3,18 @@
     reason = "integration-test scaffolding: a failed setup step should abort the test"
 )]
 
+use er_agent::agent_slots::Workload;
+use er_agent::job::JobOutput;
+use er_agent::jobs::{JobId, JobSink, JobSubmission, JobTicket};
 use er_engine::ai::finding_key;
 use er_service::review_flow::arena::{
     load_run, start_seeded_run, ArenaPaths, ArenaRunControls, ArenaRunKind, RunStatus,
     SeededStartParams, Verdict,
 };
 use serde_json::json;
+use std::os::unix::process::ExitStatusExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 const HASH: &str = "diff-hash";
 
@@ -35,6 +41,29 @@ fn write_expert(er_dir: &std::path::Path, expert_id: &str, path: &str, title: &s
         er_store::ExpertId::new(expert_id).unwrap(),
         sidecar,
     );
+}
+
+struct ArbiterSink {
+    reply: String,
+    submitted: Mutex<Vec<(Workload, usize)>>,
+}
+
+impl JobSink for ArbiterSink {
+    fn submit(&self, job: JobSubmission) -> JobTicket {
+        self.submitted
+            .lock()
+            .unwrap()
+            .push((job.spec.workload, job.limits.slot_cap));
+        job.handle.mark_finished();
+        let (answer, ticket) = std::sync::mpsc::channel();
+        let _ = answer.send(Ok(JobOutput {
+            text: self.reply.clone(),
+            stdout: String::new(),
+            stderr: String::new(),
+            status: std::process::ExitStatus::from_raw(0),
+        }));
+        JobTicket::new(JobId::next(), ticket)
+    }
 }
 
 #[test]
@@ -76,8 +105,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         let before = std::fs::read_to_string(&review_path).unwrap();
 
         let id = finding_key("src/a.rs", Some(10), "unchecked user input");
-        let fake = tmp.path().join("fake");
-        std::fs::create_dir_all(&fake).unwrap();
         let arbiter_output = json!({
             "verdicts": [{
                 "finding_id": id,
@@ -86,20 +113,30 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
                 "rationale": "Reproduced against the annotated diff."
             }]
         });
-        for round in 1..=3 {
-            std::fs::write(
-                fake.join(format!("round{round}.json")),
-                serde_json::to_string(&arbiter_output).unwrap(),
-            )
-            .unwrap();
-        }
-
-        std::env::set_var("ER_FAKE_ARENA_DIR", &fake);
-        let calls_before = er_service::review_flow::arena::fake_arena_call_count();
+        let sink = Arc::new(ArbiterSink {
+            reply: serde_json::to_string(&arbiter_output).unwrap(),
+            submitted: Mutex::new(Vec::new()),
+        });
 
         let mut config = er_engine::config::ErConfig::default();
         er_engine::config::supplement_ai_hub(&mut config.ai_hub);
-        let controls = ArenaRunControls::default();
+        let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
+        let controls = ArenaRunControls::with_jobs(Arc::clone(&sink) as Arc<dyn JobSink>);
+        let complete_before_verdicts = Arc::new(AtomicBool::new(false));
+        {
+            let watched = controls.clone();
+            let arbiter_path = er_dir.join("arbiter.json");
+            let flag = Arc::clone(&complete_before_verdicts);
+            controls.set_notify(Arc::new(move || {
+                let complete = watched
+                    .all()
+                    .iter()
+                    .any(|control| control.status() == RunStatus::Complete);
+                if complete && !arbiter_path.is_file() {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            }));
+        }
 
         let started = start_seeded_run(
             &controls,
@@ -135,11 +172,9 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         let run_id = match started {
             Ok(Some(run_id)) => run_id,
             Ok(None) => {
-                std::env::remove_var("ER_FAKE_ARENA_DIR");
                 panic!("two expert findings were written, so there is something to validate");
             }
             Err(e) => {
-                std::env::remove_var("ER_FAKE_ARENA_DIR");
                 panic!("start_seeded_run failed: {e:#}");
             }
         };
@@ -169,7 +204,6 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
             );
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
-        std::env::remove_var("ER_FAKE_ARENA_DIR");
 
         assert_eq!(run.config.run_kind, ArenaRunKind::Seeded);
         assert_eq!(run.status, RunStatus::Complete, "the arbiter was reached");
@@ -180,9 +214,13 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         );
         assert_eq!(run.findings[0].raised_by, vec!["reliability", "security"]);
         assert_eq!(
-            er_service::review_flow::arena::fake_arena_call_count() - calls_before,
-            1,
-            "exactly one arbiter call, not one per expert"
+            *sink.submitted.lock().unwrap(),
+            vec![(Workload::Arena, arena_cap)],
+            "exactly one arbiter call, not one per expert, charged to the arena slot cap"
+        );
+        assert!(
+            !complete_before_verdicts.load(Ordering::SeqCst),
+            "the run read Complete before arbiter.json was written"
         );
         assert_eq!(
             run.findings[0].verdict,
