@@ -1,6 +1,6 @@
 @@@ 01 frame seeded
 | feature · feature (vs main)  +6 -6
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                          AI ON    Claude / Sonnet 5.5   0/3 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                  AI ON   2 open   Claude / Sonnet 5.5   0/3 reviewed
 | FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 | ~ f000.rs  ●● ◆1 ▪1    +2 -2  │
 | ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@
@@ -29,9 +29,9 @@
 |                               │   @@ -21,20 +21,20 @@ let line_19 = 19;
 |                               │  21   21 │ let line_20 = 20;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles a0ac95b7cb4acd03
+|styles 8637749982299e13
 @@@ 02 frame p < 01
-01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY           AI ON    Claude / Sonnet 5.5    File Detail   0/3 reviewed
+01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY   AI ON   2 open   Claude / Sonnet 5.5    File Detail   0/3 reviewed
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log]
 03| ~ f000.rs  ●● ◆1 ▪1    +2 -2  │                                                │──────────────────────────────────────
 04| ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@                            │ src/f000.rs
@@ -60,14 +60,14 @@
 27|                               │   @@ -21,20 +21,20 @@ let line_19 = 19;        │
 28|                               │  21   21 │ let line_20 = 20;                   │
 29| j/k nav n/N hunks Tab focus panel p close panel g git a ai o open v verify ? help ^q quit
-30|styles 335270b9db10a2d5
+30|styles e456882096418059
 @@@ 03 frame Tab < 02
 29| j/k nav n/N hunks Esc unfocus p close panel g git a ai o open v verify ? help ^q quit
-30|styles c3e8ed7ec08d8b4a
+30|styles d05eb020d23ebee6
 @@@ 04 frame Esc < 02
 @@@ 05 frame C < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log ● Comments: hidden
-30|styles f9d51852b624f7d5
+30|styles 13fcab576cc43071
 @@@ 06 frame Q < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Lo ● Questions: hidden
 10|                               │  ● [Important] Finding f1                      │ ● ? [Important] Finding f2
@@ -89,14 +89,14 @@
 26|                               │  23   23 │ let line_22 = 22;                   │
 27|                               │  24   24 │ let line_23 = 23;                   │
 28|                               │  25   25 │ let line_24 = 24;                   │
-30|styles 82f64c54b2c36726
+30|styles c62e52a79faa4052
 @@@ 07 frame Q < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [L ● Questions: visible
-30|styles 5dfac2dc76dec8dd
+30|styles 7aab3d0a7c294cd9
 @@@ 08 frame X < 05
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log ● Resolved: hidden
 @@@ 09 frame A < 02
-01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY          AI OFF    Claude / Sonnet 5.5    File Detail   0/3 reviewed
+01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY   AI OFF   2 open   Claude / Sonnet 5.5    File Detail   0/3 reviewed
 02| FILES (3)                     │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log ● AI findings: OFF
 03| ~ f000.rs     ◆1 ▪1    +2 -2  │                                                │──────────────────────────────────────
 06|                               │   2    2 │ let line_1 = 1;                     │ Notes (1) + Questions (1)
@@ -121,10 +121,10 @@
 26|                               │  21   21 │ let line_20 = 20;                   │
 27|                               │  22   22 │ let line_21 = 21;                   │
 28|                               │  23   23 │ let line_22 = 22;                   │
-30|styles d99a4b401c1a51b9
+30|styles 1fc0d8770f093c43
 @@@ 10 frame A < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log] ● AI findings: ON
-30|styles ecf70b1b63c8e0c1
+30|styles daabcdc9d6e33d2d
 @@@ 11 frame K < 02
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2              Hunk 2/2    │ [File] [AI] [Log]
 03| ~ f000.rs  ●● ◆1 ▪1    +2 -2  │   9    9 │ let line_8 = 8;                     │──────────────────────────────────────
@@ -154,7 +154,7 @@
 27|                               │  32   32 │ let line_31 = 31;                   │
 28|                               │  33   33 │ let line_32 = 32;                   │
 29| j/k nav n/N hunks Tab focus panel p close panel r reply x delete g git a ai o open v verify ? help ^q quit
-30|styles 6403111b412abf05
+30|styles 7e7cfe266872b5c9
 @@@ 12 frame K < 11
 02| FILES (3) · 2 findings        │  ~ src/f001.rs  +2 -2              Hunk 2/2    │ [File] [AI] [Log]
 03| ~ f000.rs  ●● ◆1 ▪1    +2 -2  │  ··· 6 lines hidden (+/- to expand) ···        │──────────────────────────────────────
@@ -183,14 +183,14 @@
 26|                               │                                                │
 27|                               │                                                │
 28|                               │                                                │
-30|styles 8cb2a7105b491ede
+30|styles 3d183fad7c3242ea
 @@@ 13 frame K < 12
 29| j/k nav n/N hunks Tab focus panel p close panel x delete g git a ai o open v verify ? help ^q quit
-30|styles 4291389da7e93e37
+30|styles 701893746b30814b
 @@@ 14 frame K < 02
 11|                               │  ▸│  You  ◆                                    │   hunk 1, line 5
 29| j/k nav n/N hunks Tab focus panel p close panel r reply x delete g git a ai o open v verify ? help ^q quit
-30|styles 70ee8e6451c6e092
+30|styles e47c445b657fb1ee
 @@@ 15 frame J < 13
 @@@ 16 frame P < 01
 02| FILES (3) · 2 findings        │  ~ src/f001.rs  +2 -2                                                      Hunk 2/2
@@ -221,4 +221,4 @@
 27|                               │
 28|                               │
 29| j/k nav n/N hunks +/- context ␣ review / search x delete g git a ai o open v verify ? help ^q quit
-30|styles 69f306396a5d7426
+30|styles ef777332bb217436

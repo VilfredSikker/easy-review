@@ -9,6 +9,7 @@ import {
   findingLens,
   findingLocation,
   findingsPanelView,
+  openFindingsLabel,
   showEscalationDetails,
   scopeToReviewer,
   showReviewerPicker,
@@ -102,6 +103,23 @@ describe("right panel tabs", () => {
     expect(isSecondaryTab("branch")).toBe(true);
     expect(isSecondaryTab("diagrams")).toBe(false);
     expect(isSecondaryTab("risks")).toBe(false);
+  });
+});
+
+describe("openFindingsLabel", () => {
+  const open = (must_fix: number, nits: number, pre_existing: number, all_answered = false) => ({
+    must_fix,
+    nits,
+    pre_existing,
+    all_answered,
+  });
+
+  it("matches the TUI's span", () => {
+    expect(openFindingsLabel(open(0, 0, 0, true))).toBe("✓ answered");
+    expect(openFindingsLabel(open(2, 0, 0))).toBe("2 open");
+    expect(openFindingsLabel(open(2, 1, 0))).toBe("2 open +1 nit");
+    expect(openFindingsLabel(open(0, 3, 0))).toBe("0 open +3 nits");
+    expect(openFindingsLabel(open(1, 2, 1))).toBe("1 open +2 nits +1 pre-existing");
   });
 });
 

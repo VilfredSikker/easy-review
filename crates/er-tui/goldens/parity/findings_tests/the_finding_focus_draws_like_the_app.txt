@@ -1,6 +1,6 @@
 @@@ 01 frame C-k
 | feature · feature (vs main)  +1040 -1040
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                        AI ON    Claude / Sonnet 5.5   0/520 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                AI ON   3 open   Claude / Sonnet 5.5   0/520 reviewed
 | FILES (520) · 3 findings      │  ~ src/f000.rs  +2 -2                                                      Hunk 2/2
 | ~ src/f000.rs    ●●    +2 -2  │  29   29 │ let line_28 = 28;
 | ~ src/f001.rs     ●    +2 -2  │  30   30 │ let line_29 = 29;
@@ -29,7 +29,7 @@
 | ~ src/f024.rs          +2 -2  │
 | ~ src/f025.rs          +2 -2  │
 | j/k nav n/N hunks +/- context ␣ review / search r reply x dismiss g git a ai o open v verify ? help ^q quit
-|styles 70aba09e8b541896
+|styles 522e421ef2ea6636
 @@@ 02 frame parsed < 01
 @@@ 03 frame C-k < 01
 02| FILES (520) · 3 findings      │  ~ src/f001.rs  +2 -2                                                      Hunk 1/2
@@ -59,16 +59,16 @@
 26| ~ src/f023.rs          +2 -2  │  28   28 │ let line_27 = 27;
 27| ~ src/f024.rs          +2 -2  │  29   29 │ let line_28 = 28;
 28| ~ src/f025.rs          +2 -2  │  30   30 │ let line_29 = 29;
-30|styles 975906ebd572446b
+30|styles d1c7829b04317e0b
 @@@ 04 frame parsed < 03
 @@@ 05 frame C-k < 03
 02| FILES (520) · 3 findings      │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 06| ~ src/f003.rs          +2 -2  │  ● [Important] Finding f1  ◆ focused
-30|styles 9631ad587bd5b09e
+30|styles c19a0feb1fb7e1be
 @@@ 06 frame parsed < 05
 @@@ 07 frame C-j < 03
 @@@ 08 frame p < 01
-01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY         AI ON    Claude / Sonnet 5.5    File Detail   0/520 reviewed
+01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY   AI ON   3 open   Claude / Sonnet 5.5    File Detail   0/520 reviewe
 02| FILES (520) · 3 findings      │  ~ src/f001.rs  +2 -2              Hunk 1/2    │ [File] [AI] [Log]
 03| ~ src/f000.rs    ●●    +2 -2  │   3    3 │ let line_2 = 2;                     │──────────────────────────────────────
 04| ~ src/f001.rs     ●    +2 -2  │   4      │-let line_3 = 3;                     │ src/f001.rs
@@ -97,10 +97,10 @@
 27| ~ src/f024.rs          +2 -2  │  29   29 │ let line_28 = 28;                   │
 28| ~ src/f025.rs          +2 -2  │  30   30 │ let line_29 = 29;                   │
 29| j/k nav n/N hunks Tab focus panel p close panel r reply x dismiss g git a ai o open v verify ? help ^q quit
-30|styles 14ffa6115bc639a9
+30|styles 296f43f565123ea3
 @@@ 09 frame Tab < 08
 29| j/k nav n/N hunks Esc unfocus p close panel r reply x dismiss g git a ai o open v verify ? help ^q quit
-30|styles 7dcf1294da9f3f5e
+30|styles 82df2a5bd333d05c
 @@@ 10 frame j < 09
 @@@ 11 frame k < 09
 @@@ 12 frame k < 09
@@ -110,4 +110,4 @@
 06| ~ src/f003.rs          +2 -2  │  ● [Important] Finding f3                      │ ─── File risk: MED ───
 10| ~ src/f007.rs          +2 -2  │   8    8 │ let line_7 = 7;                     │ ● i [Important] Finding f3
 29| j/k nav n/N hunks Tab focus panel p close panel g git a ai o open v verify ? help ^q quit
-30|styles 3c5ad037c2b86663
+30|styles ae9944b5ebb93b75

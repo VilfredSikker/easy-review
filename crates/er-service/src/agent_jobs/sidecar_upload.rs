@@ -210,6 +210,7 @@ fn commit_bundle(
     guard: &er_store::ScopeGuard,
     kind: SidecarKind,
     bundle: UploadBundle,
+    diff: &str,
 ) -> Result<Vec<String>> {
     use er_core::checklist::{ErChecklist, ErOrder};
     use er_core::review::ErReview;
@@ -232,7 +233,8 @@ fn commit_bundle(
             store.write_locked(guard, &key, &tour)?;
             written.push(store.path(&key).to_string_lossy().into_owned());
         }
-        (SidecarKind::Review, UploadBundle::Review(bundle)) => {
+        (SidecarKind::Review, UploadBundle::Review(mut bundle)) => {
+            er_core::hash::stamp_file_hashes(&mut bundle.review.file_hashes, diff);
             let review_key = er_store::ArtifactKey::<ErReview>::new(scope.clone(), ())
                 .map_err(|error| anyhow::anyhow!("{error}"))?;
             store.write_locked(guard, &review_key, &bundle.review)?;
@@ -438,7 +440,7 @@ pub fn upload_artifacts_to_dir(
 
     let scope = er_store::Scope::dir(er_dir).map_err(|error| anyhow::anyhow!("{error}"))?;
     let guard = er_store::layout::store().lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)?;
-    let written = commit_bundle(&guard, kind, bundle)?;
+    let written = commit_bundle(&guard, kind, bundle, &diff)?;
 
     Ok(UploadArtifactsResult {
         er_dir: er_dir.to_string(),
@@ -562,7 +564,6 @@ fn review_examples() -> Value {
             "created_at": "2026-01-01T00:00:00Z",
             "base_branch": "main",
             "head_branch": "feat/example",
-            "file_hashes": {},
             "files": {
                 "src/app.rs": {
                     "risk": "medium",
@@ -1715,6 +1716,29 @@ mod tests {
     }
 
     #[test]
+    fn upload_stamps_file_hashes() {
+        with_storage_root(|| {
+            let er_dir = bucket(28);
+            let diff = "diff --git a/a.rs b/a.rs\n+1\ndiff --git a/b.rs b/b.rs\n+2\n";
+            write_diff_tmp(&er_dir, diff);
+            let hash = compute_diff_hash(diff);
+            let mut files = review_bundle(&hash);
+            let mut review: serde_json::Value =
+                serde_json::from_str(&files["review.json"]).unwrap();
+            review["file_hashes"] = serde_json::json!({ "a.rs": "agent guess" });
+            files.insert("review.json".to_string(), review.to_string());
+
+            upload_artifacts_to_dir(&er_dir, SidecarKind::Review, &files).unwrap();
+
+            let stored: ErReview = found(&er_dir);
+            assert_eq!(
+                stored.file_hashes,
+                er_core::hash::compute_per_file_hashes(diff)
+            );
+        });
+    }
+
+    #[test]
     fn review_bundle_commit_uses_one_guard() {
         with_storage_root(|| {
             let er_dir = bucket(27);
@@ -1730,7 +1754,7 @@ mod tests {
                 .lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)
                 .unwrap();
 
-            let written = commit_bundle(&guard, SidecarKind::Review, bundle).unwrap();
+            let written = commit_bundle(&guard, SidecarKind::Review, bundle, diff).unwrap();
             assert_eq!(written.len(), 4);
             let error = store
                 .lock_scope(&scope, std::time::Duration::from_millis(1))

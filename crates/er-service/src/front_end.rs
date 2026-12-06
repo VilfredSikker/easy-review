@@ -40,6 +40,7 @@ pub mod ai {
     pub use er_core::dispositions::{DispositionKind, MAX_DISPOSITION_REASON_CHARS};
     pub use er_core::experts::list_ai_reviewers;
     pub use er_core::experts::EXPERTS;
+    pub use er_core::open_findings::OpenFindings;
     pub use er_core::review::{
         Confidence, ErFileReview, Finding, FindingMark, InlineLayers, RiskLevel,
     };

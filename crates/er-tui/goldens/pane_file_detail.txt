@@ -1,5 +1,5 @@
  feature · feature (vs main)  +3 -1 · code +2 -1
-  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                                                      AI ON    File Detail   1/2 reviewed
+  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                                       AI ON   1 open +1 nit   File Detail   1/2 reviewed
  FILES (2) · 2 findings        │ src/auth.rs                                            Hunk 1/1    │ [File] [AI] [Log]
  ~ auth.rs     ●● ◆1    +2 -1  │  ~ src/auth.rs  +2 -1  Risk HIGH                                   │──────────────────────────────────────
  ~ README.md            +1 -0  │  ℹ Token check                                                     │ src/auth.rs
@@ -22,4 +22,4 @@
                                │                                                                    │   Why compare to er?
                                │                                                                    │
  j/k nav n/N hunks Tab focus panel p close panel r reply x dismiss g git a ai o open v verify ? help ^q quit
-styles ccb3714ae7a40c6b
+styles 4b920b90c237125c

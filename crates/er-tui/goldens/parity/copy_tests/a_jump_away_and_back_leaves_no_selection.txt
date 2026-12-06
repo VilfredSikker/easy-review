@@ -1,6 +1,6 @@
 @@@ 01 frame Down
 | feature · feature (vs main)  +4 -4
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                          AI ON    Claude / Sonnet 5.5   0/2 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                  AI ON   2 open   Claude / Sonnet 5.5   0/2 reviewed
 | FILES (2) · 2 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 | ~ src/f000.rs     ●    +2 -2  │
 | ~ src/f001.rs     ●    +2 -2  │ ▶ @@ -1,14 +1,14 @@
@@ -29,7 +29,7 @@
 |                               │  25   25 │ let line_24 = 24;
 |                               │  26   26 │ let line_25 = 25;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 12b421ca871ad80b
+|styles 999b960d347c62fb
 @@@ 02 frame S-Down < 01
 03| ~ src/f000.rs     ●    +2 -2  │ ▶ @@ -1,14 +1,14 @@
 04| ~ src/f001.rs     ●    +2 -2  │   1    1 │ let line_0 = 0;
@@ -57,7 +57,7 @@
 26|                               │  25   25 │ let line_24 = 24;
 27|                               │  26   26 │ let line_25 = 25;
 28|                               │  27   27 │ let line_26 = 26;
-30|styles 103b5f65c45da666
+30|styles c2ac82862d7a7bd6
 @@@ 03 frame C-k < 01
 02| FILES (2) · 2 findings        │  ~ src/f001.rs  +2 -2                                                      Hunk 1/2
 03| ~ src/f000.rs     ●    +2 -2  │   3    3 │ let line_2 = 2;
@@ -87,11 +87,11 @@
 27|                               │  29   29 │ let line_28 = 28;
 28|                               │  30   30 │ let line_29 = 29;
 29| j/k nav n/N hunks +/- context ␣ review / search r reply x dismiss g git a ai o open v verify ? help ^q quit
-30|styles 2bbe07db761e0dad
+30|styles 81cb0401005abfbd
 @@@ 04 frame C-j < 03
 02| FILES (2) · 2 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 06|                               │  ● [Important] Finding f1  ◆ focused
-30|styles 777305326240f819
+30|styles bcfa536ef6eea129
 @@@ 05 json after the jumps
 |[
 |  "File: src/f000.rs\nBranch: feature (vs main)\nLine 4:\n\n @@ -1,14 +1,14 @@\n+let changed_3 = 3; // edited\n",

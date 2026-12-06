@@ -12,6 +12,7 @@
   import { copyToClipboard } from "$lib/clipboard";
   import AnnotationOverflowMenu from "$lib/components/AnnotationOverflowMenu.svelte";
   import {
+    FIX_FINDINGS_COMMAND,
     SEND_TO_AGENT_COMMAND,
     askAiTitle,
     authorLabel,
@@ -207,7 +208,7 @@
     sendToAgentButton({
       remotePr: tabsResource.activeTab?.kind === "remote_pr",
       running: (pageView.current?.agent_commands ?? []).some(
-        (c) => c.name === SEND_TO_AGENT_COMMAND && c.status === "running",
+        (c) => (c.name === SEND_TO_AGENT_COMMAND || c.name === FIX_FINDINGS_COMMAND) && c.status === "running",
       ),
     }),
   );

@@ -165,6 +165,7 @@ fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
                 description: p.description,
             })
             .collect(),
+        open: open_findings::open_counts(ai),
     }
 }
 
@@ -808,6 +809,10 @@ fn other_bucket(
         same_diff,
     }
 }
+
+mod open_findings;
+pub use open_findings::open_findings;
+pub(crate) use open_findings::open_must_fix;
 
 #[cfg(test)]
 mod tests;
