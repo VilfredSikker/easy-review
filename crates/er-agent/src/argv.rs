@@ -401,9 +401,7 @@ pub fn inject_claude_startup_trim(family: CliFamily, args: &mut Vec<String>) {
     }
 }
 
-pub use er_core::config::EFFORT_LEVELS;
-
-pub const AUTO_EFFORT: &str = "Auto";
+pub use er_core::config::{AUTO_EFFORT, EFFORT_LEVELS};
 
 pub fn effort_display_label(level: &str) -> String {
     if level.eq_ignore_ascii_case("xhigh") {
