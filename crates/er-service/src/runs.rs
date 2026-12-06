@@ -473,8 +473,10 @@ pub(crate) fn review_raw(
 
 pub fn filtered(raw: String, content: &TabContent) -> String {
     let id = content.tab.identity();
-    let ignore =
-        er_engine::projects_pins::review_ignore_globs_for_repo(id.repo_root, id.remote_repo);
+    let ignore = crate::app_records::projects::pins::review_ignore_globs_for_repo(
+        id.repo_root,
+        id.remote_repo,
+    );
     if ignore.is_empty() {
         raw
     } else {

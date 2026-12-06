@@ -33,6 +33,7 @@ log = "0.4"
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 # The integration tests reach the arena's test hooks (`fail_next_start_for_test`).
@@ -43,8 +44,6 @@ er-agent = { path = "../er-agent", features = ["test-support"] }
 er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
 er-store = { path = "../er-store", features = ["test-support"] }
 tempfile = "3"
-# The manifest test reads the feature table.
-toml.workspace = true
 
 [lints]
 workspace = true

@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 
 use er_engine::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
 use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
 use er_protocol::Command;
 use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::review_flow::arena::{ArenaPaths, ArenaScope, ArenaStartParams, ReviewerRef};
 use er_service::WorkspaceDeps;
 

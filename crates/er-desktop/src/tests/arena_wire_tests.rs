@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use er_engine::TabKey;
 use er_protocol::{
     ArenaPlan, ArenaReviewer, ArenaRunJob, ArenaRunStatus, ArenaRuns, Command, Resource,
     ResourceKey,
 };
+use er_service::front_end::TabKey;
 
 use super::arena_resource_tests::{
     arena_state, bucket, local_ports, open, record, wait_until, HoldingSink,

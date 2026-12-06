@@ -131,7 +131,7 @@ fn a_tab_command_with_no_such_key_or_the_last_tab_is_refused() -> anyhow::Result
             .key_at(0)
             .ok_or_else(|| anyhow::anyhow!("no tab"))?;
         assert!(registry.send(AppCommand::CloseTab { key: only }).is_err());
-        let gone = er_engine::TabKey::next();
+        let gone = crate::tab_key::TabKey::next();
         assert!(registry.send(AppCommand::SelectTab { key: gone }).is_err());
         assert_eq!(
             registry.tabs_view().revision,

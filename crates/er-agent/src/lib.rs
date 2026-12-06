@@ -10,6 +10,7 @@ pub mod decode;
 pub mod env_path;
 pub mod flow_providers;
 pub mod job;
+pub mod job_staging;
 pub mod jobs;
 pub mod prompts;
 pub mod provider;

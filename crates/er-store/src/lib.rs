@@ -9,6 +9,7 @@ pub mod event;
 pub mod key;
 pub mod kinds;
 pub mod layout;
+pub mod legacy_projects;
 pub mod lock;
 pub mod mtime;
 pub mod recovery;

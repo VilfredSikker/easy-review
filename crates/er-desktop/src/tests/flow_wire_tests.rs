@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use er_engine::ai::review_flow::FlowState;
-use er_engine::TabKey;
 use er_protocol::{Ack, Command, ErError, Resource, ResourceKey, ReviewFlowAction, ReviewFlowJob};
 use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::{LiveReviewFlow, WorkspaceDeps};
 
 use super::arena_resource_tests::{local_ports, open, wait_until, HoldingSink};

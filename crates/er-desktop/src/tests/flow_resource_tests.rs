@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
 use er_protocol::{Command, ErError};
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, WorkspaceDeps};
 
 use super::arena_resource_tests::{bucket, local_ports, open, wait_until, HoldingSink};
