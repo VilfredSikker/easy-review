@@ -26,6 +26,7 @@ pub fn annotations_version(content: &TabContent) -> u64 {
         .ai
         .revision
         .max(content.reviewed.revision)
+        .max(content.pr.revision)
         .max(content.mode_revision)
 }
 

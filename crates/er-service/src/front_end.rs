@@ -82,8 +82,8 @@ pub mod config {
     pub use er_core::config::{
         config_hub_items_for_scope, resolve_effort, AiHubConfig, AiModelConfig, AiProviderConfig,
         AiSelection, AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FeatureFlags,
-        InboxConfig, PackageConfig, RiskRuleProposal, SettingsScope, WatchedConfig,
-        RISK_RULE_PATCH_KEY,
+        InboxConfig, PackageConfig, PeopleNeededConfig, PeopleNeededRepoConfig, RiskRuleProposal,
+        SettingsScope, WatchedConfig, RISK_RULE_PATCH_KEY,
     };
     pub use er_core::file_kinds::FileKindRepoConfig;
     pub use er_core::risk_rules::RiskRules;

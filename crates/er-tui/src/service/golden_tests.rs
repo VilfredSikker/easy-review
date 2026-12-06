@@ -714,3 +714,47 @@ fn the_flag_path_draws_the_panes_goldens() {
 fn the_flag_path_draws_the_chrome_goldens() {
     check(CHROME);
 }
+
+#[test]
+fn the_screen_carries_the_tabs_people_needed_rules() {
+    use er_service::front_end::config::{PeopleNeededConfig, PeopleNeededRepoConfig};
+    let mut scene = section_scene();
+    let triage: er_service::front_end::ai::TriageReview =
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h",
+            "diff_stats": { "approx_risk": "low" },
+            "reach": { "level": "isolated" },
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let key = scene.content.diff.meta.rules_key.clone();
+    scene.config.people_needed = PeopleNeededConfig {
+        repos: [(
+            key,
+            PeopleNeededRepoConfig {
+                trusted_authors: vec!["hubot".to_string()],
+                always_human: Default::default(),
+            },
+        )]
+        .into(),
+    };
+    let pr = &scene.content.pr;
+    scene.content.pr = Arc::new(er_service::PrSection {
+        revision: pr.revision,
+        pr_number: Some(7),
+        overview: Some(
+            serde_json::from_value(serde_json::json!({
+                "number": 7, "title": "t", "body": "", "state": "OPEN", "author": "hubot",
+                "url": "", "base_branch": "main", "head_branch": "feature",
+                "checks": [], "reviewers": []
+            }))
+            .unwrap_or_else(|e| panic!("{e}")),
+        ),
+        commits: Vec::new(),
+        head_oid: None,
+        stack: None,
+        branch: None,
+    });
+    let screen = screen_of(&scene);
+    let label = screen.data.people.label(&triage, true);
+    assert_eq!(label.level_str(), "none", "{label:?}");
+}
