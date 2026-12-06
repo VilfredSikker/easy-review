@@ -12,6 +12,7 @@ pub mod gh_stack;
 mod lookup;
 mod overview;
 pub mod pending_review;
+pub mod ports;
 mod repo;
 pub mod review;
 mod runner;
@@ -41,6 +42,7 @@ pub use pending_review::{
     gh_pending_review_submit, review_body_required, PendingReview, PendingReviewComment,
     ReviewRequest,
 };
+pub use ports::Ports;
 pub use repo::*;
 pub use review::{
     gh_pr_head_oid_remote, gh_pr_submit_review, gh_pr_submit_review_remote, review_batch_entry,

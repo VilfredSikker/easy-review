@@ -39,7 +39,7 @@ mod legacy_projects;
 pub mod model_discovery;
 pub use er_core::navigation;
 pub mod paths;
-pub mod ports;
+pub use er_github::ports;
 pub mod pr_open_cache;
 pub mod pr_open_entry;
 pub mod preview_key;
