@@ -166,6 +166,8 @@ sidecar-fs-deny = [
   "crates/er-store/src/kinds/scoped_stamp.rs",
   "crates/er-engine/src/ai/prepared_diff.rs",
   "crates/er-engine/src/ai/review_md.rs",
+  "crates/er-engine/src/config/agents.rs",
+  "crates/er-engine/src/config/mod.rs",
 ]
 
 # A hand-built GitHub comment intent is an error outside these files; every
