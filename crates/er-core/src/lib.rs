@@ -30,6 +30,7 @@ pub mod prepared_diff;
 pub mod professor;
 pub mod projection;
 pub mod projects_pins;
+pub mod promote;
 pub mod release_update;
 pub mod relocate;
 pub mod review;

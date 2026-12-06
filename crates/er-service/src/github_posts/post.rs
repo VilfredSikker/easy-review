@@ -1,14 +1,3 @@
-//! Post GitHub review comments at creation and reconcile a retry.
-//!
-//! A create has three possible outcomes: GitHub accepted it, GitHub refused it
-//! before doing anything, or the POST ran and its result is unknown (a timeout
-//! or a 5xx). A retry must not post a second copy for the third case, so the
-//! pending attempt is remembered and the PR's comments are listed before the
-//! retry posts.
-//!
-//! This module holds no tab state: its caller (er-service's
-//! `github_comments.rs`) keeps the pending record and drives the phases.
-
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -16,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 
-use crate::github;
+use er_github as github;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrPostTarget {
@@ -40,10 +29,8 @@ pub enum GitHubPostTarget {
     General,
 }
 
-/// One create intent. A retry reuses the client id and target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitHubPostRequest {
-    /// Stable id of one create intent; a retry reuses it.
     pub client_id: String,
     pub pr: PrPostTarget,
     pub target: GitHubPostTarget,
@@ -82,9 +69,7 @@ pub enum GitHubPostOutcome {
 
 pub trait GitHubCommentPoster: Send + Sync {
     fn post(&self, request: &GitHubPostRequest) -> GitHubPostOutcome;
-    /// Uncached; the reconcile list, never the 60 s bundle cache.
     fn list(&self, request: &GitHubPostRequest) -> Result<Vec<ListedGitHubComment>>;
-    /// `gh api user --jq .login`; called only when a pending attempt exists.
     fn viewer_login(&self, request: &GitHubPostRequest) -> Result<String>;
 }
 
@@ -100,7 +85,6 @@ impl GhCommentPoster {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingGitHubPost {
-    /// `now_rfc3339()` at the first begin; never moved by a retry.
     pub started_at: String,
     pub not_before_epoch: u64,
     pub known_ids: HashSet<u64>,
@@ -111,21 +95,13 @@ pub struct PendingGitHubPost {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitHubPostExecution {
     Post(GitHubPostOutcome),
-    /// An earlier attempt already landed; do not post again.
-    Adopted {
-        comment: ListedGitHubComment,
-    },
+    Adopted { comment: ListedGitHubComment },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostedGitHubComment {
     pub github_id: u64,
-    /// `Some("gh-<id>")` for a recorded line comment or reply; `None` for a
-    /// general comment, which is not written to the sidecar.
     pub store_id: Option<String>,
-    /// The retry adopted an earlier attempt whose body differs from the text
-    /// being sent. The composer keeps the edited text; sending again is a new
-    /// comment under a new client id.
     pub kept_earlier_body: bool,
 }
 
@@ -161,22 +137,14 @@ impl std::fmt::Display for GitHubPostError {
 pub const PENDING_REVIEW_BLOCKS_COMMENT: &str =
     "You have a pending review — add this to it or submit the review first";
 
-/// Why a tab known to have no pull request refuses a GitHub-kind comment.
-/// GitHub comments post when created, so they need a PR; a question or a note
-/// stays private and needs none.
 pub const NO_PR_FOR_COMMENT: &str =
     "No pull request for this branch: comments post to GitHub when created. Start a question or a note to keep it private.";
 
-/// A retry must not list before GitHub has finished the first attempt.
 pub const UNKNOWN_RETRY_NOT_BEFORE_SECS: u64 = 5;
 
-/// The result of a retry that arrived before its not-before time. `finish`
-/// recognises this and leaves the pending record untouched.
 pub const RETRY_TOO_EARLY: &str =
     "GitHub is still finishing the previous attempt; send again in a few seconds";
 
-/// Per-process claim on a client id. Drop removes the id, including on an
-/// early return before `finish`.
 pub struct InFlightGuard {
     client_id: String,
 }
@@ -212,7 +180,6 @@ pub fn claim_in_flight(client_id: &str) -> Result<InFlightGuard, GitHubPostError
     })
 }
 
-/// A stable id for one create intent: `c-<unix millis>-<seq>`.
 pub fn new_client_id() -> String {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let millis = SystemTime::now()
@@ -223,19 +190,13 @@ pub fn new_client_id() -> String {
     format!("c-{millis}-{seq}")
 }
 
-/// Find the earlier attempt's comment among the listed ones.
-///
-/// A match needs the same author (case-insensitive), an attempted body, a
-/// timestamp close to the first begin, an id that was not already in the store,
-/// and a target that fits the request. `Err` means the pending record cannot
-/// be trusted, so nothing may post.
 pub fn match_pending_post(
     pending: &PendingGitHubPost,
     request: &GitHubPostRequest,
     viewer_login: &str,
     listed: &[ListedGitHubComment],
 ) -> Result<Option<ListedGitHubComment>, String> {
-    let started = crate::sync::parse_iso8601_secs(&pending.started_at)
+    let started = super::sync::parse_iso8601_secs(&pending.started_at)
         .ok_or_else(|| "The pending post has no valid start time".to_string())?;
 
     let mut best: Option<(u64, ListedGitHubComment)> = None;
@@ -250,7 +211,7 @@ pub fn match_pending_post(
         if !pending.bodies.iter().any(|b| b.trim_end() == body) {
             continue;
         }
-        let Some(created) = crate::sync::parse_iso8601_secs(&comment.created_at) else {
+        let Some(created) = super::sync::parse_iso8601_secs(&comment.created_at) else {
             continue;
         };
         if created.saturating_add(60) < started {
@@ -332,8 +293,6 @@ pub fn execute_comment_post(
     GitHubPostExecution::Post(poster.post(request))
 }
 
-/// Identity of the tab a create came from, captured before resolving the PR
-/// target so a tab switch during the `gh` call cannot post to the wrong tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommentPostContext {
     pub repo_root: String,
@@ -342,14 +301,11 @@ pub struct CommentPostContext {
     pub pr_number: Option<u64>,
 }
 
-/// Resolve the PR to post to. Never called under a lock.
-///
-/// Compatibility wrapper for front ends; removed when they take the handle.
 pub fn resolve_post_target(
     git: &dyn er_git::Git,
     ctx: &CommentPostContext,
 ) -> Result<PrPostTarget, GitHubPostError> {
-    resolve_post_target_with(&*crate::github::default_handle(), git, ctx)
+    resolve_post_target_with(&*er_github::default_handle(), git, ctx)
 }
 
 pub fn resolve_post_target_with(
@@ -397,15 +353,12 @@ pub fn resolve_post_target_with(
     post_target_from_lookup(lookup, ctx)
 }
 
-/// Turn a PR lookup into a post target. Absent is the only case that gets the
-/// no-PR sentence; a failed lookup stays an error so an offline `gh` does not
-/// read as a missing PR.
 pub(crate) fn post_target_from_lookup(
-    lookup: crate::github::PrLookup,
+    lookup: er_github::PrLookup,
     ctx: &CommentPostContext,
 ) -> Result<PrPostTarget, GitHubPostError> {
     match lookup {
-        crate::github::PrLookup::Present {
+        er_github::PrLookup::Present {
             owner,
             repo,
             number,
@@ -415,17 +368,17 @@ pub(crate) fn post_target_from_lookup(
             pr: number,
             repo_root: Some(ctx.repo_root.clone()),
         }),
-        crate::github::PrLookup::Absent => {
+        er_github::PrLookup::Absent => {
             Err(GitHubPostError::NotPosted(NO_PR_FOR_COMMENT.to_string()))
         }
-        crate::github::PrLookup::Unknown(e) => Err(GitHubPostError::NotPosted(format!(
+        er_github::PrLookup::Unknown(e) => Err(GitHubPostError::NotPosted(format!(
             "Could not read this branch's pull request: {e}"
         ))),
     }
 }
 
-fn is_http_4xx(error: &crate::github::GhError) -> bool {
-    use crate::github::GhError;
+fn is_http_4xx(error: &er_github::GhError) -> bool {
+    use er_github::GhError;
     match error {
         GhError::Unauthenticated { .. }
         | GhError::NotFound { .. }
@@ -439,7 +392,7 @@ fn is_http_4xx(error: &crate::github::GhError) -> bool {
     }
 }
 
-fn classify_post_error(prefix: &str, error: &crate::github::GhError) -> GitHubPostOutcome {
+fn classify_post_error(prefix: &str, error: &er_github::GhError) -> GitHubPostOutcome {
     let message = format!("{prefix}: {error}");
     if message.to_lowercase().contains("one pending review") {
         GitHubPostOutcome::NotPosted {
@@ -495,9 +448,6 @@ impl GitHubCommentPoster for GhCommentPoster {
                 line_end,
                 side,
             } => {
-                // A pending review makes GitHub attach (or refuse) a standalone
-                // line comment; refuse before sending anything. A failed check
-                // proceeds, because the POST itself still reports a refusal.
                 if let Ok(pending) = self.github.pending_review(&pr.owner, &pr.repo, pr.pr) {
                     if pending.review_id.is_some() {
                         return GitHubPostOutcome::NotPosted {
@@ -612,7 +562,7 @@ mod tests {
 
     #[test]
     fn classify_post_error_marks_a_4xx_as_not_posted() {
-        let error = crate::github::GhError::Unprocessable {
+        let error = er_github::GhError::Unprocessable {
             message: "gh: Unprocessable Entity (HTTP 422)".into(),
         };
         match classify_post_error("Failed to push comment", &error) {
@@ -622,7 +572,7 @@ mod tests {
             }
             other => panic!("expected NotPosted, got {other:?}"),
         }
-        let unclassified = crate::github::GhError::Tool {
+        let unclassified = er_github::GhError::Tool {
             status: 400,
             stderr: "bad request".into(),
         };
@@ -634,7 +584,7 @@ mod tests {
 
     #[test]
     fn classify_post_error_marks_a_pending_review_refusal_as_not_posted() {
-        let error = crate::github::GhError::Unprocessable {
+        let error = er_github::GhError::Unprocessable {
             message: "user_id can only have one pending review per pull request".into(),
         };
         assert_eq!(
@@ -647,7 +597,7 @@ mod tests {
 
     #[test]
     fn an_existing_pending_review_blocks_a_line_comment_before_any_post() {
-        use crate::github::{FakeGitHub, PendingReview};
+        use er_github::{FakeGitHub, PendingReview};
         use std::sync::Arc;
 
         let github = Arc::new(FakeGitHub::default().with_pending_review(Ok(PendingReview {
@@ -689,7 +639,7 @@ mod tests {
 
     #[test]
     fn classify_post_error_marks_a_timeout_as_unknown() {
-        let outcome = classify_post_error("Failed to push reply", &crate::github::GhError::Timeout);
+        let outcome = classify_post_error("Failed to push reply", &er_github::GhError::Timeout);
         assert!(matches!(outcome, GitHubPostOutcome::UnknownOutcome { .. }));
         let GitHubPostOutcome::UnknownOutcome { error } = outcome else {
             unreachable!()

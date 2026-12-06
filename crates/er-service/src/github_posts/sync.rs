@@ -1,21 +1,8 @@
-//! Pure sync core — GitHub comment merge/anchoring with no tab state.
-//!
-//! A headless consumer calls these directly with its own session state. The
-//! workspace actor uses the two halves on their own: [`fetch_comment_sync`]
-//! reads GitHub on an effect thread and writes nothing, and
-//! [`apply_comment_sync`] writes the file on the actor's thread, so the actor
-//! stays the one writer.
-//!
-//! This module is always compiled — it must not depend on any feature-gated
-//! module (`watch`, `highlight`).
-
 use anyhow::Result;
 
-use crate::ai;
-use crate::git;
-use crate::github;
-use crate::github::PrOverviewData;
-use crate::github::ReviewThreadState;
+use er_github as github;
+use er_github::PrOverviewData;
+use er_github::ReviewThreadState;
 
 pub struct CommentSyncContext {
     pub owner: String,
@@ -24,31 +11,23 @@ pub struct CommentSyncContext {
     pub is_remote: bool,
     pub repo_root: String,
     pub comments_path: String,
-    /// SHA-256 of the branch diff (stored in comments JSON)
     pub diff_hash: String,
-    /// Current diff hash (for anchor status on new comments)
     pub anchor_hash: String,
-    /// File list snapshot for content-based hunk matching
-    pub files: Vec<git::DiffFile>,
-    /// pr_number from the tab field (may differ from pr_number in local mode)
+    pub files: Vec<er_core::diff::DiffFile>,
     pub pr_number_for_overview: Option<u64>,
     pub github: std::sync::Arc<dyn er_github::GitHub>,
 }
 
 pub struct CommentSyncResult {
-    pub gc: ai::ErGithubComments,
+    pub gc: er_core::annotations::ErGithubComments,
     pub pr_data: Option<PrOverviewData>,
     pub github_count: usize,
     pub local_count: usize,
     pub is_remote: bool,
     pub comments_path: String,
-    /// Tab identity for safe application without race conditions.
-    /// (repo_root, pr_number, is_remote)
     pub tab_key: (String, Option<u64>, bool),
 }
 
-/// Parse `YYYY-MM-DDTHH:MM:SSZ` (optional fraction, `+00:00` offset) to Unix
-/// seconds. Anything else is `None`.
 pub fn parse_iso8601_secs(value: &str) -> Option<u64> {
     let value = value.trim();
     let (date, rest) = value.split_once('T')?;
@@ -84,8 +63,6 @@ pub fn parse_iso8601_secs(value: &str) -> Option<u64> {
         .checked_add(hour * 3_600 + minute * 60 + second)
 }
 
-/// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's
-/// `days_from_civil`).
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -95,25 +72,17 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-/// Whether a stored entry survives a pull as it is.
-///
-/// Private AI follow-ups (`source: "local"`, no `github_id`) are kept. A local
-/// comment with a `github_id` was posted individually by an older version; the
-/// pull rebuilds it as `gh-<id>`. A comment posted on create is already
-/// `source: "github"`.
-pub fn keep_on_pull(c: &ai::GithubComment) -> bool {
+pub fn keep_on_pull(c: &er_core::annotations::GithubComment) -> bool {
     c.source == "local" && c.github_id.is_none()
 }
 
-/// Merge one pull's listed comments into the store, keeping private local
-/// entries and rebuilding every GitHub entry. The caller writes the result.
 pub fn rebuild_comment_store(
     ctx: &CommentSyncContext,
-    mut gc: ai::ErGithubComments,
+    mut gc: er_core::annotations::ErGithubComments,
     gh_comments: &[github::GitHubComment],
     thread_state: &std::collections::HashMap<u64, github::ReviewThreadState>,
-) -> ai::ErGithubComments {
-    gc.github = Some(ai::GitHubSyncState {
+) -> er_core::annotations::ErGithubComments {
+    gc.github = Some(er_core::annotations::GitHubSyncState {
         pr_number: Some(ctx.pr_number),
         owner: ctx.owner.clone(),
         repo: ctx.repo_name.clone(),
@@ -158,7 +127,7 @@ pub fn rebuild_comment_store(
         let in_reply_to = gh.in_reply_to_id.map(|pid| format!("gh-{}", pid));
         let state = thread_state.get(&gh.id).copied().unwrap_or_default();
         let outdated = merged_outdated_state(state, gh.outdated);
-        github_entries.push(ai::GithubComment {
+        github_entries.push(er_core::annotations::GithubComment {
             id: format!("gh-{}", gh.id),
             timestamp: gh.created_at.clone(),
             file: file_path,
@@ -190,32 +159,20 @@ pub fn rebuild_comment_store(
     gc
 }
 
-/// Merge one fetched pull into the comments file under the store lock.
-///
-/// The caller must fetch before calling this. Rebuilding from `current` inside
-/// the update closure is what keeps a local reply written since the fetch; the
-/// background sync and the TUI's manual pull both come through here.
 pub fn write_pulled_comments(
     ctx: &CommentSyncContext,
     gh_comments: &[github::GitHubComment],
     thread_state: &std::collections::HashMap<u64, ReviewThreadState>,
-) -> Result<ai::ErGithubComments> {
-    write_pulled_comments_in(
-        &crate::store_registry::store(),
-        ctx,
-        gh_comments,
-        thread_state,
-    )
+) -> Result<er_core::annotations::ErGithubComments> {
+    write_pulled_comments_in(&er_store::layout::store(), ctx, gh_comments, thread_state)
 }
 
-/// [`write_pulled_comments`] into a store the caller resolved. The workspace
-/// actor writes on its own thread with a store its effect resolved.
 pub fn write_pulled_comments_in(
     store: &er_store::ArtifactStore,
     ctx: &CommentSyncContext,
     gh_comments: &[github::GitHubComment],
     thread_state: &std::collections::HashMap<u64, ReviewThreadState>,
-) -> Result<ai::ErGithubComments> {
+) -> Result<er_core::annotations::ErGithubComments> {
     let comments_path = std::path::Path::new(&ctx.comments_path);
     let comments_dir = comments_path
         .parent()
@@ -223,20 +180,21 @@ pub fn write_pulled_comments_in(
     #[cfg(any(test, feature = "test-support"))]
     write_recorder::record(&ctx.comments_path);
     let scope = er_store::Scope::dir(comments_dir)?;
-    let updated = crate::ai::annotation_store::update_github_comments(store, &scope, |current| {
-        Ok::<_, std::convert::Infallible>(rebuild_comment_store(
-            ctx,
-            current.unwrap_or_else(|| ai::ErGithubComments {
-                version: 1,
-                diff_hash: ctx.diff_hash.clone(),
-                github: None,
-                comments: Vec::new(),
-            }),
-            gh_comments,
-            thread_state,
-        ))
-    })
-    .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let updated =
+        er_store::kinds::annotation_store::update_github_comments(store, &scope, |current| {
+            Ok::<_, std::convert::Infallible>(rebuild_comment_store(
+                ctx,
+                current.unwrap_or_else(|| er_core::annotations::ErGithubComments {
+                    version: 1,
+                    diff_hash: ctx.diff_hash.clone(),
+                    github: None,
+                    comments: Vec::new(),
+                }),
+                gh_comments,
+                thread_state,
+            ))
+        })
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     Ok(updated.value)
 }
 
@@ -247,12 +205,6 @@ pub(crate) const fn merged_outdated_state(
     thread_state.outdated || rest_outdated
 }
 
-/// Perform the network I/O and data processing for a comment sync.
-/// Holds no lock — all data comes from `CommentSyncContext`.
-/// Writes the comments JSON file to disk before returning.
-///
-/// Always hits GitHub (no 60s bundle cache). The background 45s tick uses this
-/// so a later manual pull cannot regress to a stale hover-prefetch bundle.
 pub fn fetch_comment_sync_data(ctx: &CommentSyncContext) -> Result<CommentSyncResult> {
     fetch_comment_sync_data_with(ctx, false)
 }
@@ -266,7 +218,7 @@ fn fetch_comment_sync_data_with(
     use_cache: bool,
 ) -> Result<CommentSyncResult> {
     let fetched = fetch_comment_sync(ctx, use_cache)?;
-    apply_comment_sync(&crate::store_registry::store(), ctx, fetched)
+    apply_comment_sync(&er_store::layout::store(), ctx, fetched)
 }
 
 pub struct FetchedCommentSync {
@@ -275,9 +227,6 @@ pub struct FetchedCommentSync {
     pub pr_data: Option<PrOverviewData>,
 }
 
-/// The read half of a comment sync: the comment bundle and the PR overview,
-/// fetched in parallel. Writes nothing, so a caller can apply the result on
-/// the thread that owns the store writes.
 pub fn fetch_comment_sync(
     ctx: &CommentSyncContext,
     use_cache: bool,
@@ -289,8 +238,6 @@ pub fn fetch_comment_sync(
     };
     let overview_pr = ctx.pr_number_for_overview.unwrap_or(ctx.pr_number);
 
-    // Comments+threads and PR overview are independent gh calls — overlap them
-    // so a cold pull is ~max(bundle, overview) instead of the sum.
     let (bundle, pr_data) = std::thread::scope(|s| {
         let bundle_h = s.spawn(|| {
             if use_cache {
@@ -303,9 +250,6 @@ pub fn fetch_comment_sync(
                     .map(|b| (b.comments.clone(), b.threads.clone()))
             }
         });
-        // Overview is independent of comments. Remote skips CI checks (no
-        // local clone). Local uses the checks-free variant: the desktop's
-        // gh-status loop already polls `gh pr checks` for this PR.
         let overview_h = s.spawn(|| {
             if ctx.is_remote {
                 ctx.github
@@ -340,8 +284,6 @@ pub fn apply_comment_sync(
     ctx: &CommentSyncContext,
     fetched: FetchedCommentSync,
 ) -> Result<CommentSyncResult> {
-    // The fetch ran outside every lock; rebuilding from `current` in the
-    // shared write keeps a local reply written since the fetch.
     let gc = write_pulled_comments_in(store, ctx, &fetched.gh_comments, &fetched.thread_state)?;
     let github_count = gc.comments.iter().filter(|c| c.source == "github").count();
     let local_count = gc.comments.iter().filter(|c| keep_on_pull(c)).count();
@@ -364,7 +306,7 @@ pub fn apply_comment_sync(
 pub fn resolve_anchor(
     resolved_line: Option<usize>,
     file_path: &str,
-    files: &[git::DiffFile],
+    files: &[er_core::diff::DiffFile],
     diff_hunk: Option<&str>,
 ) -> (
     Option<usize>,
@@ -433,15 +375,10 @@ pub fn resolve_anchor(
     )
 }
 
-/// GitHub's diff_hunk ends at the commented line. The last non-deleted line is the target;
-/// the preceding non-deleted lines are context. Used as a fallback when the local DiffLine
-/// lookup fails (e.g. because the PR base has drifted from our local base).
-///
-/// Returns `(line_content, context_before)`.
 fn extract_anchor_from_diff_hunk(diff_hunk: &str) -> (String, Vec<String>) {
     let new_side: Vec<&str> = diff_hunk
         .lines()
-        .skip(1) // skip @@ header
+        .skip(1)
         .filter(|l| !l.starts_with('-'))
         .map(|l| l.strip_prefix(['+', ' ']).unwrap_or(l))
         .collect();
@@ -458,16 +395,9 @@ fn extract_anchor_from_diff_hunk(diff_hunk: &str) -> (String, Vec<String>) {
     (line_content, context_before)
 }
 
-/// Given a GitHub `diff_hunk` string, find the matching local line number in a file's diff.
-///
-/// GitHub's `line` field uses line numbers from the PR diff (against the PR base commit),
-/// which may differ from our local diff when `main` has advanced since the PR was filed.
-/// `diff_hunk` contains the actual diff text, so we can use content-based matching instead.
-///
-/// Returns `(hunk_index, local_line_start)` if a match is found.
 pub fn find_local_line_for_diff_hunk(
     diff_hunk: &str,
-    file: &git::DiffFile,
+    file: &er_core::diff::DiffFile,
 ) -> Option<(usize, usize)> {
     let hunk_lines: Vec<&str> = diff_hunk.lines().collect();
     let content_lines: Vec<&str> = hunk_lines.iter().skip(1).copied().collect();
@@ -475,14 +405,11 @@ pub fn find_local_line_for_diff_hunk(
         return None;
     }
 
-    // Strip the +/-/space prefix to get raw content (matching DiffLine.content which is pre-stripped).
     let stripped: Vec<&str> = content_lines
         .iter()
         .map(|l| l.strip_prefix(['+', '-', ' ']).unwrap_or(l))
         .collect();
 
-    // Use the last N lines as a sliding-window fingerprint.
-    // Skip deleted lines in the window — they won't appear on the new side of the diff.
     let new_side_stripped: Vec<&str> = content_lines
         .iter()
         .zip(stripped.iter())
@@ -497,15 +424,12 @@ pub fn find_local_line_for_diff_hunk(
     let window_size = new_side_stripped.len().min(4);
     let window: Vec<&str> = new_side_stripped[new_side_stripped.len() - window_size..].to_vec();
 
-    // Slide the window across each hunk in our local diff to find a content match.
-    // Require a unique match — if the window appears more than once, fall back to gh.line
-    // to avoid silently anchoring to the wrong location in repetitive code.
     let mut unique_match: Option<(usize, usize)> = None;
     for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
         let new_side_lines: Vec<(&str, Option<usize>)> = hunk
             .lines
             .iter()
-            .filter(|l| !matches!(l.line_type, git::LineType::Delete))
+            .filter(|l| !matches!(l.line_type, er_core::diff::LineType::Delete))
             .map(|l| (l.content.as_str(), l.new_num))
             .collect();
 
@@ -536,9 +460,6 @@ pub fn find_local_line_for_diff_hunk(
     None
 }
 
-/// Test support: which thread wrote each pulled comments file. A caller that
-/// promises one writer asserts on the thread here instead of inferring it
-/// from the file. Global, so a test filters by its own unique path.
 #[cfg(any(test, feature = "test-support"))]
 pub mod write_recorder {
     use std::sync::Mutex;
@@ -553,8 +474,6 @@ pub mod write_recorder {
             .push((thread, comments_path.to_string()));
     }
 
-    /// The thread name of every write to `comments_path`, in order; `None`
-    /// for an unnamed thread.
     pub fn writers_of(comments_path: &str) -> Vec<Option<String>> {
         WRITES
             .lock()
@@ -581,6 +500,27 @@ pub fn local_pr_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod tests_io {
+        use std::path::Path;
+
+        pub fn write_sidecar<T: er_store::Artifact<Slot = ()>>(dir: &Path, value: &T) {
+            let store = er_store::ArtifactStore::new(dir);
+            let scope = er_store::Scope::dir(dir).unwrap();
+            let key = er_store::ArtifactKey::<T>::new(scope, ()).unwrap();
+            store.write(&key, value).unwrap();
+        }
+
+        pub fn read_sidecar<T: er_store::Artifact<Slot = ()>>(dir: &Path) -> T {
+            let store = er_store::ArtifactStore::new(dir);
+            let scope = er_store::Scope::dir(dir).unwrap();
+            let key = er_store::ArtifactKey::<T>::new(scope, ()).unwrap();
+            match store.read(&key).unwrap() {
+                er_store::Loaded::Found(stored) => stored.value,
+                _ => panic!("expected a stored fixture"),
+            }
+        }
+    }
 
     #[test]
     fn merged_outdated_state_preserves_graphql_thread_outdated() {
@@ -639,8 +579,8 @@ mod tests {
         );
     }
 
-    fn parse_one(raw: &str) -> git::DiffFile {
-        let mut files = git::parse_diff(raw);
+    fn parse_one(raw: &str) -> er_core::diff::DiffFile {
+        let mut files = er_core::diff::parse_diff(raw);
         assert_eq!(files.len(), 1, "fixture should parse to exactly one file");
         files.remove(0)
     }
@@ -758,7 +698,7 @@ mod tests {
 
     #[test]
     fn resolve_anchor_none_line_returns_empty() {
-        let files: Vec<git::DiffFile> = Vec::new();
+        let files: Vec<er_core::diff::DiffFile> = Vec::new();
         assert_eq!(resolve_anchor(None, "a.rs", &files, None), empty_anchor());
     }
 
@@ -813,14 +753,14 @@ mod tests {
         assert_eq!(header, "@@ -1,5 +1,6 @@");
     }
 
-    fn folded_file() -> Vec<git::DiffFile> {
+    fn folded_file() -> Vec<er_core::diff::DiffFile> {
         let mut raw = String::from(
             "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,25 +1,26 @@\n+line1\n",
         );
         for n in 2..=26 {
             raw.push_str(&format!(" line{n}\n"));
         }
-        let files = git::parse_diff(&raw);
+        let files = er_core::diff::parse_diff(&raw);
         let has_line_14 = files[0]
             .hunks
             .iter()
@@ -857,7 +797,11 @@ mod tests {
         assert_eq!(header, "@@ -1,25 +1,26 @@");
     }
 
-    fn stored_comment(id: &str, source: &str, github_id: Option<u64>) -> ai::GithubComment {
+    fn stored_comment(
+        id: &str,
+        source: &str,
+        github_id: Option<u64>,
+    ) -> er_core::annotations::GithubComment {
         serde_json::from_value(serde_json::json!({
             "id": id,
             "file": "src/a.rs",
@@ -896,15 +840,15 @@ mod tests {
             anchor_hash: "hash".to_string(),
             files: Vec::new(),
             pr_number_for_overview: Some(7),
-            github: std::sync::Arc::new(crate::github::FakeGitHub::default()),
+            github: std::sync::Arc::new(er_github::FakeGitHub::default()),
         };
-        let mut gc = ai::ErGithubComments {
+        let mut gc = er_core::annotations::ErGithubComments {
             version: 1,
             diff_hash: "hash".to_string(),
             github: None,
             comments: vec![stored_comment("c-old-push", "local", Some(42))],
         };
-        let listed: crate::github::GitHubComment = serde_json::from_value(serde_json::json!({
+        let listed: er_github::GitHubComment = serde_json::from_value(serde_json::json!({
             "id": 42,
             "body": "text",
             "path": "src/a.rs",
@@ -927,9 +871,7 @@ mod tests {
         assert_eq!(gc.comments.len(), 1, "the pushed local copy is not kept");
     }
 
-    fn comment_sync_context(
-        github: std::sync::Arc<dyn crate::github::GitHub>,
-    ) -> CommentSyncContext {
+    fn comment_sync_context(github: std::sync::Arc<dyn er_github::GitHub>) -> CommentSyncContext {
         CommentSyncContext {
             owner: "owner".into(),
             repo_name: "repo".into(),
@@ -950,7 +892,7 @@ mod tests {
 
     #[test]
     fn comment_sync_reads_the_bundle_and_overview_through_the_handle() {
-        let listed: crate::github::GitHubComment = serde_json::from_value(serde_json::json!({
+        let listed: er_github::GitHubComment = serde_json::from_value(serde_json::json!({
             "id": 42,
             "body": "text",
             "path": "src/a.rs",
@@ -964,20 +906,20 @@ mod tests {
         let mut threads = std::collections::HashMap::new();
         threads.insert(
             42u64,
-            crate::github::ReviewThreadState {
+            er_github::ReviewThreadState {
                 resolved: true,
                 outdated: false,
             },
         );
         let fake = std::sync::Arc::new(
-            crate::github::FakeGitHub::default()
+            er_github::FakeGitHub::default()
                 .with_pr_comment_bundle_cached(Ok(std::sync::Arc::new(
-                    crate::github::PrCommentBundle {
+                    er_github::PrCommentBundle {
                         comments: vec![listed],
                         threads,
                     },
                 )))
-                .with_overview_remote(Ok(Some(crate::github::PrOverviewData {
+                .with_overview_remote(Ok(Some(er_github::PrOverviewData {
                     number: 7,
                     title: "T".into(),
                     body: String::new(),
@@ -992,7 +934,7 @@ mod tests {
         );
         let ctx = comment_sync_context(fake.clone());
         let tmp = tempfile::tempdir().unwrap();
-        let result = crate::storage::with_test_storage_root(tmp.path(), || {
+        let result = er_store::root::with_test_storage_root(tmp.path(), || {
             fetch_comment_sync_data_cached(&ctx)
         })
         .expect("sync");
@@ -1018,8 +960,8 @@ mod tests {
     #[test]
     fn comment_sync_reports_a_rate_limited_bundle() {
         let fake = std::sync::Arc::new(
-            crate::github::FakeGitHub::default()
-                .with_pr_comment_bundle_cached(Err(crate::github::GhError::RateLimited {
+            er_github::FakeGitHub::default()
+                .with_pr_comment_bundle_cached(Err(er_github::GhError::RateLimited {
                     reset_epoch_secs: Some(1),
                     message: String::new(),
                 }))
@@ -1032,8 +974,8 @@ mod tests {
         };
         assert!(
             matches!(
-                error.downcast_ref::<crate::github::GhError>(),
-                Some(crate::github::GhError::RateLimited { .. })
+                error.downcast_ref::<er_github::GhError>(),
+                Some(er_github::GhError::RateLimited { .. })
             ),
             "{error}"
         );
@@ -1043,17 +985,17 @@ mod tests {
     fn a_local_reply_written_between_the_fetch_and_the_write_survives_the_pull() {
         let dir = tempfile::tempdir().unwrap();
         let storage_root = dir.path().to_path_buf();
-        crate::storage::with_test_storage_root(&storage_root, || {
+        er_store::root::with_test_storage_root(&storage_root, || {
             let comments_path = dir.path().join("github-comments.json");
-            let seeded = ai::ErGithubComments {
+            let seeded = er_core::annotations::ErGithubComments {
                 version: 1,
                 diff_hash: "hash".to_string(),
                 github: None,
                 comments: Vec::new(),
             };
-            crate::test_support::write_sidecar(dir.path(), &seeded);
+            tests_io::write_sidecar(dir.path(), &seeded);
 
-            let listed: crate::github::GitHubComment = serde_json::from_value(serde_json::json!({
+            let listed: er_github::GitHubComment = serde_json::from_value(serde_json::json!({
                 "id": 42,
                 "body": "text",
                 "path": "src/a.rs",
@@ -1065,8 +1007,8 @@ mod tests {
             }))
             .unwrap();
             let fake = std::sync::Arc::new(
-                crate::github::FakeGitHub::default()
-                    .with_fetch_pr_comment_bundle(Ok(crate::github::PrCommentBundle {
+                er_github::FakeGitHub::default()
+                    .with_fetch_pr_comment_bundle(Ok(er_github::PrCommentBundle {
                         comments: vec![listed],
                         threads: std::collections::HashMap::new(),
                     }))
@@ -1075,17 +1017,14 @@ mod tests {
             let mut ctx = comment_sync_context(fake.clone());
             ctx.comments_path = comments_path.to_string_lossy().into_owned();
 
-            // Hold the bucket lock so the pull cannot read until the reply is
-            // written. A pull that reads before the fetch (or before the lock)
-            // reads the file without the reply and then overwrites it.
-            let store = er_store::ArtifactStore::new(crate::storage::storage_root());
+            let store = er_store::ArtifactStore::new(er_store::root::storage_root());
             let scope = er_store::Scope::dir(dir.path()).unwrap();
             let guard = store
                 .lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)
                 .unwrap();
             let pull_root = storage_root.clone();
             let pull = std::thread::spawn(move || {
-                crate::storage::with_test_storage_root(&pull_root, || fetch_comment_sync_data(&ctx))
+                er_store::root::with_test_storage_root(&pull_root, || fetch_comment_sync_data(&ctx))
             });
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while !fake
@@ -1099,15 +1038,16 @@ mod tests {
                 );
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
-            // Let the pull reach the lock, then write the reply in the window.
             std::thread::sleep(std::time::Duration::from_millis(50));
-            let with_reply = ai::ErGithubComments {
+            let with_reply = er_core::annotations::ErGithubComments {
                 version: 1,
                 diff_hash: "hash".to_string(),
                 github: None,
                 comments: vec![stored_comment("c-local", "local", None)],
             };
-            let key = er_store::ArtifactKey::<ai::ErGithubComments>::new(scope, ()).unwrap();
+            let key =
+                er_store::ArtifactKey::<er_core::annotations::ErGithubComments>::new(scope, ())
+                    .unwrap();
             store.write_locked(&guard, &key, &with_reply).unwrap();
             drop(guard);
 
@@ -1118,7 +1058,8 @@ mod tests {
                 "the pull keeps the local reply: {:?}",
                 result.gc.comments
             );
-            let on_disk: ai::ErGithubComments = crate::test_support::read_sidecar(dir.path());
+            let on_disk: er_core::annotations::ErGithubComments =
+                tests_io::read_sidecar(dir.path());
             assert!(
                 on_disk.comments.iter().any(|c| c.id == "c-local"),
                 "the written file keeps the local reply: {:?}",

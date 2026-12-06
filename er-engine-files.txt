@@ -13,7 +13,6 @@ crates/er-engine/src/ai/mod.rs
 crates/er-engine/src/ai/prepared_diff.rs
 crates/er-engine/src/ai/professor.rs
 crates/er-engine/src/ai/projection.rs
-crates/er-engine/src/ai/promote.rs
 crates/er-engine/src/ai/relocate.rs
 crates/er-engine/src/ai/review.rs
 crates/er-engine/src/ai/review_md.rs
@@ -21,7 +20,6 @@ crates/er-engine/src/ai/tab_ai.rs
 crates/er-engine/src/ai/tab_refresh.rs
 crates/er-engine/src/ai/triage.rs
 crates/er-engine/src/ai/validation.rs
-crates/er-engine/src/annotations.rs
 crates/er-engine/src/arena/accepted_rows.rs
 crates/er-engine/src/arena/agents.rs
 crates/er-engine/src/arena/control.rs
@@ -54,8 +52,6 @@ crates/er-engine/src/diff_load.rs
 crates/er-engine/src/file_rows.rs
 crates/er-engine/src/first_launch.rs
 crates/er-engine/src/git/mod.rs
-crates/er-engine/src/github_post.rs
-crates/er-engine/src/github_post_session.rs
 crates/er-engine/src/history.rs
 crates/er-engine/src/job_commit.rs
 crates/er-engine/src/job_merge.rs
@@ -87,10 +83,8 @@ crates/er-engine/src/sidecar_upload.rs
 crates/er-engine/src/stage_job.rs
 crates/er-engine/src/storage.rs
 crates/er-engine/src/store_registry.rs
-crates/er-engine/src/sync.rs
 crates/er-engine/src/tab_identity.rs
 crates/er-engine/src/tab_key.rs
 crates/er-engine/src/tabs_record.rs
 crates/er-engine/src/test_support.rs
 crates/er-engine/src/watch/mod.rs
-crates/er-engine/src/workflow_recovery.rs

@@ -35,7 +35,7 @@ use crate::worktree::{Watched, Write};
 pub struct WorkspaceDeps {
     ports: Ports,
     jobs: Option<Arc<dyn JobSink>>,
-    post_session: Arc<Mutex<er_engine::github_post_session::PostSession>>,
+    post_session: Arc<Mutex<crate::github_posts::session::PostSession>>,
     /// The process's app registry, shared by every workspace actor. Actors
     /// read or request through it; it alone writes the app records.
     app_registry: Option<Arc<crate::app_registry::AppRegistry>>,
@@ -51,7 +51,7 @@ impl WorkspaceDeps {
             ports,
             jobs: None,
             post_session: Arc::new(Mutex::new(
-                er_engine::github_post_session::PostSession::default(),
+                crate::github_posts::session::PostSession::default(),
             )),
             app_registry: None,
             tasks: None,
@@ -95,7 +95,7 @@ impl WorkspaceDeps {
 
     /// The retry state a GitHub comment create keeps between attempts. Effects
     /// lock it only around begin and finish; the post itself runs unlocked.
-    pub(crate) fn post_session(&self) -> &Arc<Mutex<er_engine::github_post_session::PostSession>> {
+    pub(crate) fn post_session(&self) -> &Arc<Mutex<crate::github_posts::session::PostSession>> {
         &self.post_session
     }
 
