@@ -105,8 +105,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use er_engine::github::FakeGitHub;
-    use er_engine::ports::Ports;
+    use er_github::FakeGitHub;
+    use er_github::Ports;
     use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 
     use er_service::app_records::AppOwner;
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn a_tab_revision_reaches_the_relay() {
         let tmp = tempfile::tempdir().expect("temp dir");
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let (service, revisions) = relayed(Ports::for_test(), &owner(), tmp.path());
             let tab = working("/repo");
             let added = service
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn a_records_publish_reaches_the_relay() {
         let tmp = tempfile::tempdir().expect("temp dir");
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let owner = owner();
             let (_service, revisions) = relayed(Ports::for_test(), &owner, tmp.path());
             let added = owner.ensure_remote_project("acme/widgets");
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn a_tab_change_runs_the_follower() {
         let tmp = tempfile::tempdir().expect("temp dir");
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let service = super::test_host(Ports::for_test(), tmp.path().join("c.toml"), &owner());
             let (tx, followed) = std::sync::mpsc::channel();
             let tx = Mutex::new(tx);

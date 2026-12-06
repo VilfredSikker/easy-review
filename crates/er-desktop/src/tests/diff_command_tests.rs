@@ -1,4 +1,4 @@
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{Ack, Command, ErError, Resource, ResourceKey, TabDiff};
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;

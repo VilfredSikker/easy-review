@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn review_flow_snapshot_keeps_captured_task_identity_and_wire_status() {
-        use er_engine::ai::review_flow::{
+        use er_core::review_flow::{
             FlowState, FlowTaskProgress, FlowTaskStage, FlowTaskStatus, ReviewFlow,
         };
 

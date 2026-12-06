@@ -18,7 +18,7 @@ const WAIT: Duration = Duration::from_secs(20);
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 fn model(id: &str) -> AiModelConfig {
@@ -64,8 +64,7 @@ fn echo_state(dir: &ReviewFlowTestDir) -> DesktopState {
         config.features.model_discovery = true;
         assert!(er_service::front_end::config::save_config_pair_to(&path, &config).is_ok());
     }
-    state.service =
-        crate::service::test_host(er_engine::ports::Ports::for_test(), path, &state.app_owner);
+    state.service = crate::service::test_host(er_github::Ports::for_test(), path, &state.app_owner);
     let _ = state.service.settings().view();
     state
 }

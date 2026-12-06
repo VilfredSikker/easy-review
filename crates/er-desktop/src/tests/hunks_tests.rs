@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{ErErrorKind, FileHunks, Resource, ResourceKey, TabDiff};
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;
@@ -14,11 +14,10 @@ use crate::resources::send::{apply, Effects};
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
-fn ports(git: er_git::FakeGit) -> er_engine::ports::Ports {
+fn ports(git: er_git::FakeGit) -> er_github::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(git);
-    let github: Arc<dyn er_engine::github::GitHub> =
-        Arc::new(er_engine::github::FakeGitHub::default());
-    er_engine::ports::Ports { git, github }
+    let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+    er_github::Ports { git, github }
 }
 
 fn wire(key: TabKey) -> er_protocol::TabKey {
@@ -219,7 +218,7 @@ fn edited_repo(dir: &super::ReviewFlowTestDir) -> std::path::PathBuf {
 fn a_rewritten_file_answers_stale_and_never_new_hunks_under_its_old_hash() {
     with_storage(|dir| {
         let root = edited_repo(dir);
-        let state = state_over(dir, er_engine::ports::Ports::cli());
+        let state = state_over(dir, er_github::Ports::cli());
         let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
         let added = state
             .service

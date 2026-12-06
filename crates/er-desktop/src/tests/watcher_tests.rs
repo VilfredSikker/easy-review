@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::front_end::TabKey;
 use er_service::{AppCommand, Command, TabContent};
@@ -60,7 +60,7 @@ pub(super) fn canonical(path: &Path) -> std::path::PathBuf {
 }
 
 fn real_state(dir: &ReviewFlowTestDir) -> DesktopState {
-    state_over(dir, er_engine::ports::Ports::cli())
+    state_over(dir, er_github::Ports::cli())
 }
 
 fn branch_view(root: &Path) -> TabDescriptor {
@@ -158,7 +158,7 @@ fn a_branch_checked_out_after_the_load_is_followed() {
             &root,
             &["worktree", "add", "-q", &wt.to_string_lossy(), "feature"],
         );
-        let ports = er_engine::ports::Ports::cli();
+        let ports = er_github::Ports::cli();
         let mut follower = watcher::Follower::default();
         let watched = follower.next(&state.service, &*ports.git);
         let target = watched.and_then(|w| w.target());
@@ -195,7 +195,7 @@ fn a_file_change_refreshes_the_watched_content_and_clears_its_marks() {
         assert!(before.reviewed.marks.contains_key("a.txt"));
         let diff_before = crate::resources::diff::published_version(&state, key, &tab);
 
-        let ports = er_engine::ports::Ports::cli();
+        let ports = er_github::Ports::cli();
         let mut follower = watcher::Follower::default();
         let watched = follower.next(&state.service, &*ports.git);
         assert_eq!(watched.map(|w| w.key), Some(key));
@@ -225,7 +225,7 @@ fn the_watcher_target_is_chosen_from_the_registry() {
         let (tx, rx) = mpsc::channel();
         let service = std::sync::Arc::clone(&state.service);
         std::thread::spawn(move || {
-            let ports = er_engine::ports::Ports::cli();
+            let ports = er_github::Ports::cli();
             let _ = tx.send(watcher::Follower::default().next(&service, &*ports.git));
         });
         let watched = rx

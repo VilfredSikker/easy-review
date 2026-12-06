@@ -394,14 +394,14 @@ mod tests {
         // Typed, not textual: a PR number or SHA containing "422" used to earn
         // these hints for a failure GitHub never called unprocessable.
         let unprocessable = matches!(
-            e.downcast_ref::<er_engine::github::GhError>(),
-            Some(er_engine::github::GhError::Unprocessable { .. })
+            e.downcast_ref::<er_github::GhError>(),
+            Some(er_github::GhError::Unprocessable { .. })
         );
         er_service::with_review_hints(raw, unprocessable)
     }
 
     #[cfg(unix)]
-    fn classified_review_fixture() -> er_engine::github::GhError {
+    fn classified_review_fixture() -> er_github::GhError {
         use std::os::unix::process::ExitStatusExt;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../er-github/tests/fixtures/gh/api_422_review_string_errors.synthetic");
@@ -417,17 +417,14 @@ mod tests {
             stdout,
             stderr,
         };
-        er_engine::github::classify(Ok(output), true, false).unwrap_err()
+        er_github::classify(Ok(output), true, false).unwrap_err()
     }
 
     #[cfg(unix)]
     #[test]
     fn unprocessable_keeps_githubs_message_for_the_message_checks() {
         let error = classified_review_fixture();
-        assert!(matches!(
-            error,
-            er_engine::github::GhError::Unprocessable { .. }
-        ));
+        assert!(matches!(error, er_github::GhError::Unprocessable { .. }));
         let message = error.to_string();
         assert!(is_one_pending_review_error(&message), "{message}");
         assert!(is_own_pr_approval_error(&message), "{message}");
@@ -442,11 +439,9 @@ mod tests {
         let textual = gh_review_submit_err(anyhow::anyhow!("gh: failed on PR #4220 (HTTP 500)"));
         assert!(!textual.contains("Likely causes"), "{textual}");
 
-        let typed = gh_review_submit_err(anyhow::Error::from(
-            er_engine::github::GhError::Unprocessable {
-                message: "pull_request_review_thread.line must be part of the diff".into(),
-            },
-        ));
+        let typed = gh_review_submit_err(anyhow::Error::from(er_github::GhError::Unprocessable {
+            message: "pull_request_review_thread.line must be part of the diff".into(),
+        }));
         assert!(typed.contains("Likely causes"), "{typed}");
     }
 
