@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
 use er_protocol::{ErErrorKind, FileHunks, Resource, ResourceKey, TabDiff};
 use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::{AnnotationTarget, Command, HunkRead, TabContent};
 
 use super::diff_resource_tests::{fake_git, listed, state_over, with_storage};

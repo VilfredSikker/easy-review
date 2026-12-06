@@ -24,7 +24,7 @@ fn stack_json() -> String {
     .to_string()
 }
 
-fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_engine::TabKey)) {
+fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_service::front_end::TabKey)) {
     with_storage(|dir| {
         let git: Arc<dyn er_git::Git> = Arc::new(fake_git());
         let github =
@@ -41,7 +41,7 @@ fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_engine::TabKey)) {
     });
 }
 
-fn pr(state: &DesktopState, key: er_engine::TabKey) -> (u64, TabPr) {
+fn pr(state: &DesktopState, key: er_service::front_end::TabKey) -> (u64, TabPr) {
     let tab = er_service::wire_tab_key(key);
     let fetched =
         crate::resources::fetch(state, ResourceKey::Pr { tab }).unwrap_or_else(|e| panic!("{e:?}"));

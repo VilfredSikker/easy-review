@@ -270,24 +270,6 @@ pub use er_store::config_home::{global_config_dir, managed_config_path};
 #[cfg(test)]
 pub(crate) use er_store::config_home::with_managed_config_path;
 
-/// Whether a config file still sets the retired `[commands].summary` key.
-///
-/// The typed config ignores unknown keys, so the file itself is the only
-/// place the key can still be seen. A file that cannot be read or parsed is
-/// not reported here; the load path already says so.
-pub(crate) fn retired_summary_command_set(path: &std::path::Path) -> bool {
-    let Ok(text) = er_store::config_home::read_text(path) else {
-        return false;
-    };
-    let Ok(value) = toml::from_str::<toml::Value>(&text) else {
-        return false;
-    };
-    value
-        .get("commands")
-        .and_then(|commands| commands.get("summary"))
-        .is_some()
-}
-
 /// Shown persistently while a failed config load disables saving. The full
 /// parse error goes to the notification and the config file's backup.
 pub const CONFIG_LOAD_BANNER: &str =
@@ -2769,25 +2751,6 @@ mod tests {
                 assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
             });
         });
-    }
-
-    #[test]
-    fn the_retired_summary_key_is_seen_in_the_raw_file() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("config.toml");
-
-        std::fs::write(&path, "[commands]\nsummary = \"claude -p\"\n").unwrap();
-        assert!(retired_summary_command_set(&path));
-
-        std::fs::write(&path, "[commands]\ntest = \"cargo test\"\n").unwrap();
-        assert!(!retired_summary_command_set(&path));
-
-        assert!(!retired_summary_command_set(
-            &dir.path().join("missing.toml")
-        ));
-
-        std::fs::write(&path, "{ not toml").unwrap();
-        assert!(!retired_summary_command_set(&path));
     }
 
     #[test]

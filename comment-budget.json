@@ -646,7 +646,7 @@
   },
   "crates/er-engine/src/config/mod.rs": {
     "comment": {
-      "count": 103
+      "count": 98
     }
   },
   "crates/er-engine/src/config/provider_view.rs": {
@@ -689,11 +689,6 @@
       "count": 73
     }
   },
-  "crates/er-engine/src/first_launch.rs": {
-    "comment": {
-      "count": 24
-    }
-  },
   "crates/er-engine/src/history.rs": {
     "comment": {
       "count": 35
@@ -702,11 +697,6 @@
   "crates/er-engine/src/job_commit.rs": {
     "comment": {
       "count": 32
-    }
-  },
-  "crates/er-engine/src/legacy_projects.rs": {
-    "comment": {
-      "count": 21
     }
   },
   "crates/er-engine/src/lib.rs": {
@@ -727,11 +717,6 @@
   "crates/er-engine/src/preview_read.rs": {
     "comment": {
       "count": 19
-    }
-  },
-  "crates/er-engine/src/projects_pins.rs": {
-    "comment": {
-      "count": 48
     }
   },
   "crates/er-engine/src/remote_pr_open_cache.rs": {
@@ -807,11 +792,6 @@
   "crates/er-engine/src/tab_identity.rs": {
     "comment": {
       "count": 43
-    }
-  },
-  "crates/er-engine/src/tab_key.rs": {
-    "comment": {
-      "count": 13
     }
   },
   "crates/er-engine/src/test_support.rs": {
@@ -1006,7 +986,7 @@
   },
   "crates/er-service/src/app_records/projects.rs": {
     "comment": {
-      "count": 129
+      "count": 128
     }
   },
   "crates/er-service/src/app_records/sidebar.rs": {

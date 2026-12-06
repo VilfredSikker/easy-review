@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::tab_key::TabKey;
 use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_engine::ai::AiState;
 use er_engine::ports::Ports;
 use er_engine::tab_identity::{DiffMode, ResolvedTab};
-use er_engine::TabKey;
 use er_git::FakeGit;
 use er_github::FakeGitHub;
 
