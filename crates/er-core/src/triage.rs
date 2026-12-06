@@ -193,6 +193,24 @@ impl TriageGuard {
     }
 }
 
+pub fn triage_is_fresh(triage: &TriageReview, current_diff_hash: &str) -> bool {
+    triage.diff_hash == current_diff_hash
+}
+
+pub fn triage_task_kind() -> String {
+    TRIAGE_ID.to_string()
+}
+
+pub const fn verdict_primary_str(v: &TriageVerdictPrimary) -> &'static str {
+    match v {
+        TriageVerdictPrimary::General => "general",
+        TriageVerdictPrimary::Expert => "expert",
+        TriageVerdictPrimary::Arena => "arena",
+        TriageVerdictPrimary::Professor => "professor",
+        TriageVerdictPrimary::Skip => "skip",
+    }
+}
+
 fn lenient_reach_level<'de, D>(deserializer: D) -> Result<ReachLevel, D::Error>
 where
     D: serde::Deserializer<'de>,
