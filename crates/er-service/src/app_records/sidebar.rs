@@ -122,6 +122,8 @@ pub struct GhReviewerSummary {
     /// The review that counts for them (`APPROVED`, `CHANGES_REQUESTED`,
     /// `DISMISSED`, `COMMENTED`); `None` until they review.
     pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_oid: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]

@@ -153,9 +153,10 @@ _Avoid_: approved, done, checked
 
 **Stale**:
 Said of an artifact whose diff has moved since it was produced: a *finding* or
-a tour generated against a diff that no longer matches. It says nothing about
-whether an anchor can still be found; that is Detached. The stored anchor value
-`lost` and the wire field `stale` keep their names.
+a tour generated against a diff that no longer matches, or an approval whose
+commit is older than the PR head. It says nothing about whether an anchor can
+still be found; that is Detached. The stored anchor value `lost` and the wire
+field `stale` keep their names.
 _Avoid_: outdated, invalid, expired
 
 **Detached**:

@@ -38,6 +38,16 @@ export function reviewerStateLabel(reviewer: Pick<GhReviewerSummary, "state" | "
   return reviewer.requested ? "requested" : "";
 }
 
+const shortOid = (oid: string) => oid.slice(0, 7);
+
+export function olderApprovalNote(
+  reviewer: Pick<GhReviewerSummary, "commit_oid" | "covers_older_commit">,
+  headOid: string | null | undefined,
+): string | null {
+  if (!reviewer.covers_older_commit || !reviewer.commit_oid || !headOid) return null;
+  return `approved ${shortOid(reviewer.commit_oid)} · PR now at ${shortOid(headOid)}`;
+}
+
 /** The status button's tone: approval is good news, a change request is a blocker. */
 export function reviewerStateTone(state: string | null): "ok" | "block" | "neutral" {
   if (state === "APPROVED") return "ok";

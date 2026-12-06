@@ -145,6 +145,10 @@ pub mod first_launch {
 
 pub mod git;
 
+pub mod approval {
+    pub use er_core::approval::{approval_covers_older_commit, older_approval_note};
+}
+
 pub mod github;
 
 pub mod github_post {

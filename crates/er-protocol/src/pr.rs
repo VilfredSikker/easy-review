@@ -128,6 +128,8 @@ pub struct StatusReviewer {
     pub is_team: bool,
     pub requested: bool,
     pub state: Option<String>,
+    pub commit_oid: Option<String>,
+    pub covers_older_commit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
