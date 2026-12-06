@@ -12,9 +12,8 @@
 //! `diagrams/<id>.json` — so attacker-controlled diff content cannot steer
 //! Write/Edit into the repo or other sidecars via prompt injection.
 
-use anyhow::{bail, Context, Result};
-use serde_json::Value;
-use std::path::{Path, PathBuf};
+use anyhow::{Context, Result};
+use std::path::Path;
 
 use er_store::kinds::diagrams::write_diagram_atomic;
 
@@ -24,33 +23,11 @@ pub use er_core::diagram::{
 };
 
 pub use er_core::diagram::{
-    diagram_kind_label, diagram_presets, diagram_task_kind, is_safe_diagram_id,
-    is_valid_diagram_kind, DiagramPresetInfo, ErDiagram,
+    diagram_kind_label, diagram_output_file, diagram_presets, diagram_task_kind,
+    extract_diagram_json_payload, is_safe_diagram_id, is_valid_diagram_kind,
+    validate_and_normalize_diagram, DiagramPresetInfo, ErDiagram,
 };
-
-pub fn diagram_sidecar_path(er_dir: &str, file_name: &str) -> Option<PathBuf> {
-    let id = file_name.strip_suffix(".json")?;
-    if !is_safe_diagram_id(id) {
-        return None;
-    }
-    Some(Path::new(er_dir).join("diagrams").join(file_name))
-}
-
-/// Output filename for a new diagram of `kind` — presets overwrite in place
-///
-/// (`<kind>.json`, one file per preset); `custom` gets a fresh timestamped id
-/// so custom diagrams accumulate instead of overwriting each other.
-pub fn diagram_output_file(kind: &str) -> String {
-    if kind == DIAGRAM_KIND_CUSTOM {
-        let ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        format!("custom-{ms}.json")
-    } else {
-        format!("{kind}.json")
-    }
-}
+pub use er_store::kinds::diagrams::diagram_sidecar_path;
 
 /// Parse and validate the diagram a host-owned run printed on stdout.
 ///
@@ -131,102 +108,6 @@ fn parse_diagram_from_agent_stdout(stdout: &str, stream_json: bool) -> Result<Er
     let json_text = extract_diagram_json_payload(&text)
         .ok_or_else(|| anyhow::anyhow!("agent did not emit a diagram JSON payload"))?;
     serde_json::from_str(&json_text).context("parse diagram JSON from agent output")
-}
-
-fn validate_and_normalize_diagram(
-    diagram: &mut ErDiagram,
-    expected_kind: &str,
-    expected_diff_hash: &str,
-    custom_prompt: Option<&str>,
-) -> Result<()> {
-    if !is_valid_diagram_kind(expected_kind) {
-        bail!("invalid expected diagram kind: {expected_kind}");
-    }
-    // Never trust the agent for kind / hash / custom prompt — pin from the
-    // harness so a prompt-injected payload cannot retarget the sidecar.
-    diagram.kind = expected_kind.to_string();
-    if diagram.diff_hash.trim().is_empty() || diagram.diff_hash != expected_diff_hash {
-        diagram.diff_hash = expected_diff_hash.to_string();
-    }
-    if expected_kind == DIAGRAM_KIND_CUSTOM {
-        diagram.prompt = custom_prompt.unwrap_or("").to_string();
-    } else {
-        diagram.prompt.clear();
-    }
-    if diagram.version == 0 {
-        diagram.version = 1;
-    }
-    if diagram.created_at.trim().is_empty() {
-        diagram.created_at = unix_now_secs_string();
-    }
-    let mermaid = diagram.mermaid.trim();
-    if mermaid.is_empty() {
-        bail!("diagram mermaid source is empty");
-    }
-    if mermaid.len() > 200_000 {
-        bail!("diagram mermaid source is too large");
-    }
-    diagram.mermaid = mermaid.to_string();
-    if diagram.title.trim().is_empty() {
-        diagram.title = diagram_kind_label(expected_kind).to_string();
-    }
-    // id is assigned by the loader from the filename; clear any agent value.
-    diagram.id.clear();
-    Ok(())
-}
-
-fn extract_diagram_json_payload(text: &str) -> Option<String> {
-    let trimmed = text.trim();
-    if let Some((_, after)) = trimmed.split_once(DIAGRAM_JSON_BEGIN) {
-        if let Some((body, _)) = after.split_once(DIAGRAM_JSON_END) {
-            let body = body.trim();
-            if !body.is_empty() {
-                return Some(strip_optional_fence(body));
-            }
-        }
-    }
-    if let Some(block) = extract_fenced_json(trimmed) {
-        return Some(block);
-    }
-    if trimmed.starts_with('{') && serde_json::from_str::<Value>(trimmed).is_ok() {
-        return Some(trimmed.to_string());
-    }
-    for line in trimmed.lines().rev() {
-        let t = line.trim();
-        if t.starts_with('{') && serde_json::from_str::<Value>(t).is_ok() {
-            return Some(t.to_string());
-        }
-    }
-    None
-}
-
-fn strip_optional_fence(s: &str) -> String {
-    let t = s.trim();
-    if let Some(rest) = t.strip_prefix("```json") {
-        if let Some((body, _)) = rest.split_once("```") {
-            return body.trim().to_string();
-        }
-    }
-    if let Some(rest) = t.strip_prefix("```") {
-        if let Some((body, _)) = rest.split_once("```") {
-            return body.trim().to_string();
-        }
-    }
-    t.to_string()
-}
-
-fn extract_fenced_json(s: &str) -> Option<String> {
-    let (_, rest) = s.split_once("```json")?;
-    let (body, _) = rest.split_once("```")?;
-    Some(body.trim().to_string())
-}
-
-fn unix_now_secs_string() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs().to_string())
-        .unwrap_or_else(|_| "0".into())
 }
 
 #[cfg(test)]
@@ -334,24 +215,6 @@ mod tests {
             assert!(error.to_string().contains("diagrams"), "{path:?}: {error}");
             assert!(!path.exists());
         }
-    }
-
-    #[test]
-    fn diagram_output_file_presets_are_stable_customs_are_timestamped() {
-        assert_eq!(
-            diagram_output_file(DIAGRAM_KIND_MENTAL_MODEL),
-            "mental-model.json"
-        );
-        assert_eq!(
-            diagram_output_file(DIAGRAM_KIND_SUBSYSTEMS),
-            "subsystems.json"
-        );
-        assert_eq!(diagram_output_file(DIAGRAM_KIND_FLOWS), "flows.json");
-        let custom = diagram_output_file(DIAGRAM_KIND_CUSTOM);
-        assert!(
-            custom.starts_with("custom-") && custom.ends_with(".json"),
-            "{custom}"
-        );
     }
 
     #[test]
