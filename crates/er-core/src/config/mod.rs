@@ -184,6 +184,8 @@ pub const DEFAULT_MAX_CONCURRENT_AGENTS: usize =
 
 pub const DEFAULT_AGENT_TIMEOUT_SECS: u64 = 900;
 
+pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AiSelection {
     pub provider_id: Option<String>,

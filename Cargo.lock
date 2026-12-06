@@ -1398,7 +1398,6 @@ dependencies = [
  "er-github",
  "er-store",
  "glob",
- "libc",
  "log",
  "notify",
  "notify-debouncer-mini",
@@ -1406,7 +1405,6 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
- "sha1",
  "sha2 0.10.9",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
@@ -1431,8 +1429,11 @@ dependencies = [
  "chrono",
  "er-core",
  "er-git",
+ "libc",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2 0.10.9",
  "tempfile",
 ]
 

@@ -5,10 +5,12 @@
 use std::sync::Arc;
 
 use er_core::diff::parse_diff_headers;
+use er_core::diff_load::ParsedDiff;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
-use er_engine::diff_load::{self, ParsedDiff};
-use er_engine::history::{self, HistorySource};
+use er_git::diff_load;
+use er_git::history::{self, HistorySource};
 use er_git::{CommitInfo, Git};
+use er_github::history::{commit_diff, CommitDiff};
 
 use crate::actor::WorkspaceDeps;
 use crate::content::HistorySection;
@@ -78,9 +80,9 @@ pub(crate) fn load(
             let section = section(git, tab, input, pr_commits);
             let diff = match section.selected.as_deref() {
                 Some(sha) if !tab.identity().is_remote() => {
-                    history::commit_diff(git, &source(tab, input.return_mode), sha)
+                    commit_diff(git, &source(tab, input.return_mode), sha)
                 }
-                _ => history::CommitDiff::default(),
+                _ => CommitDiff::default(),
             };
             (
                 diff.raw,

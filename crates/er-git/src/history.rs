@@ -1,14 +1,7 @@
-//! History's steps: which commits a tab lists, one commit's diff, and the
-//! short list the commit scroller shows in every view.
-//!
-//! They read the tab's fields, not the tab, so they live in the half of the
-//! engine that always compiles, and the service runs them for the tabs it
-//! loads.
-
 use std::collections::{HashMap, HashSet};
 
-use crate::git::{self, CommitInfo, DiffFile, Git};
-use crate::tab_identity::DiffMode;
+use crate::{CommitInfo, Git};
+use er_core::tab_identity::DiffMode;
 
 pub const HISTORY_PAGE: usize = 50;
 
@@ -36,16 +29,10 @@ impl<'a> HistorySource<'a> {
         self.checkout_root.unwrap_or(self.repo_root)
     }
 
-    /// Ref to log the branch's commits against base (`base..head`): the
-    /// viewed branch, so the list matches the diff even when that branch is
-    /// not checked out at the log root.
     pub fn commit_head_ref(&self) -> &'a str {
         self.local_branch_view.unwrap_or(self.current_branch)
     }
 
-    /// The `(head ref, root)` History logs `base..head` in. The first page and
-    /// every later page must share it, or paging past the PR's last commit
-    /// appends the checked-out branch's commits to the PR's list.
     pub fn log_source(&self) -> (String, String) {
         match self.pr_head_ref {
             Some(pr_head) if self.return_mode == DiffMode::PrDiff => {
@@ -70,12 +57,6 @@ pub const fn return_mode(from: DiffMode, tour_is_pr: bool, is_remote: bool) -> D
     }
 }
 
-/// The commits History lists, and whether that list is already complete.
-///
-/// Entered from the PR diff, the list is the PR's own commits: the local
-/// branch log would list whatever HEAD is checked out, which on a local PR
-/// tab is usually not the PR. Without a fetched commit list it logs the
-/// fetched PR head ref, never a checkout (ADR 0020).
 pub fn history_commits(
     git: &dyn Git,
     source: &HistorySource<'_>,
@@ -94,54 +75,6 @@ pub fn more_commits(git: &dyn Git, source: &HistorySource<'_>, skip: usize) -> V
         .unwrap_or_default()
 }
 
-#[derive(Debug, Default)]
-pub struct CommitDiff {
-    pub raw: String,
-    pub files: Vec<DiffFile>,
-    pub fetched_head: Option<String>,
-    pub error: Option<String>,
-}
-
-/// Diffs `hash`. On a local PR tab a commit missing from the object DB
-/// means the PR head was never fetched here: fetching the head ref brings it
-/// in without touching the working tree (ADR 0020), and the diff runs again.
-pub fn commit_diff(git: &dyn Git, source: &HistorySource<'_>, hash: &str) -> CommitDiff {
-    let mut fetched_head = None;
-    let raw = match git.diff_commit(hash, source.repo_root) {
-        Ok(raw) => Ok(raw),
-        Err(first_err)
-            if source.pr_number.is_some()
-                && (source.local_branch_view.is_some()
-                    || source.return_mode == DiffMode::PrDiff)
-                && !source.is_remote =>
-        {
-            if let Some(pr_number) = source.pr_number {
-                fetched_head = crate::github::fetch_pr_head(git, pr_number, source.repo_root).ok();
-            }
-            git.diff_commit(hash, source.repo_root)
-                .map_err(|_| first_err)
-        }
-        Err(err) => Err(err),
-    };
-    match raw {
-        Ok(raw) => CommitDiff {
-            files: git::parse_diff(&raw),
-            raw,
-            fetched_head,
-            error: None,
-        },
-        Err(err) => CommitDiff {
-            fetched_head,
-            error: Some(err.to_string()),
-            ..CommitDiff::default()
-        },
-    }
-}
-
-/// The commits the scroller lists: History's list once History has loaded
-/// one, a PR tab's commits from GitHub, else the viewed branch's own log. On
-/// the base branch itself `base..head` is empty, so it falls back to the
-/// recent HEAD history.
 pub fn scroller_commits(
     git: &dyn Git,
     source: &HistorySource<'_>,
@@ -171,9 +104,6 @@ pub fn scroller_commits(
     }
 }
 
-/// Whether the scroller's commits are GitHub's list, by the rule History
-/// seeds its list by: on a PR review tab the list is GitHub's in either view,
-/// and a commit GitHub lists is pushed.
 pub const fn listed_by_github(source: &HistorySource<'_>, history_loaded: bool) -> bool {
     source.pr_number.is_some() && (!history_loaded || source.local_branch_view.is_some())
 }
@@ -184,9 +114,6 @@ pub struct CommitMeta {
     pub unpushed: HashSet<String>,
 }
 
-/// What the scroller's rows read beside the listing. A local PR tab's GitHub
-/// listing has no diffstat, so it is read from the object DB, and stays
-/// unknown for a commit the DB lacks.
 pub fn commit_meta(
     git: &dyn Git,
     source: &HistorySource<'_>,
@@ -203,8 +130,6 @@ pub fn commit_meta(
     let unpushed = if listed_by_github {
         HashSet::new()
     } else {
-        // A local PR tab's fetched head counts as pushed even when it lives
-        // outside refs/remotes (a fork's PR).
         let pushed_refs: Vec<&str> = source.pr_head_ref.into_iter().collect();
         git.unpushed_shas(
             log_root,
@@ -222,8 +147,6 @@ pub struct ScrollerCommit {
     pub title: String,
     pub author: String,
     pub committed_at: String,
-    /// `None` when the diffstat is unknown, which the page shows apart from
-    /// zero.
     pub additions: Option<usize>,
     pub deletions: Option<usize>,
     pub unpushed: bool,
@@ -256,7 +179,7 @@ pub fn scroller_rows(commits: Vec<CommitInfo>, meta: &CommitMeta) -> Vec<Scrolle
 #[cfg(test)]
 mod tests {
     use super::*;
-    use er_git::{FakeGit, GitError};
+    use crate::FakeGit;
 
     fn commit(hash: &str, known: bool) -> CommitInfo {
         CommitInfo {
@@ -290,13 +213,6 @@ mod tests {
 
     fn hashes(commits: &[CommitInfo]) -> Vec<&str> {
         commits.iter().map(|c| c.hash.as_str()).collect()
-    }
-
-    fn failed() -> GitError {
-        GitError::Failed {
-            context: "git show".to_string(),
-            stderr: "bad object".to_string(),
-        }
     }
 
     #[test]
@@ -351,37 +267,6 @@ mod tests {
                 r#"log_range(from="main", to="refs/er/pr/7/head", repo_root="/repo", limit=50, skip=50)"#
             ]
         );
-    }
-
-    #[test]
-    fn a_commit_diff_parses_the_commit() {
-        let raw = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
-        let git = FakeGit::default().with_diff_commit(Ok(raw.to_string()));
-        let diff = commit_diff(&git, &source(DiffMode::Branch), "c1");
-        assert_eq!(diff.raw, raw);
-        let paths: Vec<&str> = diff.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, ["a.rs"]);
-        assert_eq!(diff.error, None);
-        assert_eq!(diff.fetched_head, None);
-    }
-
-    #[test]
-    fn a_missing_commit_on_a_local_pr_fetches_the_pr_head_first() {
-        let git = FakeGit::default()
-            .with_diff_commit(Err(failed()))
-            .with_fetch(Ok(()));
-        let mut pr = source(DiffMode::PrDiff);
-        pr.pr_number = Some(7);
-        let diff = commit_diff(&git, &pr, "c1");
-        assert_eq!(diff.fetched_head.as_deref(), Some("refs/er/pr/7/head"));
-        assert!(diff.files.is_empty());
-        assert_eq!(diff.error.as_deref(), Some("git show: bad object"));
-        assert_eq!(git.calls().len(), 3, "diff, fetch, diff: {:?}", git.calls());
-
-        let plain = FakeGit::default().with_diff_commit(Err(failed()));
-        let diff = commit_diff(&plain, &source(DiffMode::Branch), "c1");
-        assert_eq!(diff.fetched_head, None);
-        assert_eq!(plain.calls().len(), 1);
     }
 
     #[test]

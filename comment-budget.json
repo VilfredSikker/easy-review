@@ -569,11 +569,6 @@
       "count": 65
     }
   },
-  "crates/er-engine/src/ai/tab_refresh.rs": {
-    "comment": {
-      "count": 45
-    }
-  },
   "crates/er-engine/src/ai/triage.rs": {
     "comment": {
       "count": 4
@@ -627,41 +622,6 @@
   "crates/er-engine/src/config/settings_coverage.rs": {
     "comment": {
       "count": 24
-    }
-  },
-  "crates/er-engine/src/diff_fetch.rs": {
-    "comment": {
-      "count": 13
-    }
-  },
-  "crates/er-engine/src/diff_load.rs": {
-    "comment": {
-      "count": 73
-    }
-  },
-  "crates/er-engine/src/history.rs": {
-    "comment": {
-      "count": 35
-    }
-  },
-  "crates/er-engine/src/model_discovery.rs": {
-    "comment": {
-      "count": 28
-    }
-  },
-  "crates/er-engine/src/preview_key.rs": {
-    "comment": {
-      "count": 17
-    }
-  },
-  "crates/er-engine/src/preview_read.rs": {
-    "comment": {
-      "count": 19
-    }
-  },
-  "crates/er-engine/src/remote_pr_open_cache.rs": {
-    "comment": {
-      "count": 39
     }
   },
   "crates/er-engine/src/storage.rs": {

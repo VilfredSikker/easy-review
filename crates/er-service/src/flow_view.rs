@@ -70,7 +70,7 @@ pub fn review_raw_diff(ports: &Ports, content: &TabContent, scope: &str) -> Resu
     if !meta.branch_diff_hash.is_empty() && driver::cached_diff_matches_scope(&id, scope) {
         return Ok(meta.raw.clone());
     }
-    er_engine::diff_load::fetch_raw(
+    er_github::diff_load::fetch_raw(
         &*ports.git,
         &*ports.github,
         &id,
@@ -132,7 +132,7 @@ pub fn current_review_diff<'a>(
             driver::shows_target(&content.tab.identity(), &content.context.er_dir, target)
         })
         .context("The captured review target is no longer open; start a new Review")?;
-    let raw = er_engine::diff_load::fetch_raw(
+    let raw = er_github::diff_load::fetch_raw(
         &*ports.git,
         &*ports.github,
         &content.tab.identity(),

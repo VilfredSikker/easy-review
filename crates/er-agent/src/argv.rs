@@ -401,7 +401,7 @@ pub fn inject_claude_startup_trim(family: CliFamily, args: &mut Vec<String>) {
     }
 }
 
-pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+pub use er_core::config::EFFORT_LEVELS;
 
 pub const AUTO_EFFORT: &str = "Auto";
 

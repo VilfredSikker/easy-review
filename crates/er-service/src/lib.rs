@@ -45,6 +45,7 @@ mod host;
 mod hunks;
 mod job_rows;
 mod jobs;
+mod model_discovery;
 mod os_launch;
 mod pending_review;
 pub mod pr_actions;
@@ -63,6 +64,7 @@ pub mod store_registry;
 pub mod tab_commands;
 mod tab_key;
 mod tab_pr;
+mod tab_refresh;
 pub mod tasks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

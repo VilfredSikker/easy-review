@@ -365,18 +365,18 @@ fn the_actor_starts_with_the_cached_models() -> anyhow::Result<()> {
             .iter()
             .find(|(_, provider)| !provider.models_command.is_empty())
             .ok_or_else(|| anyhow::anyhow!("no provider lists its models"))?;
-        let cache = er_engine::model_discovery::ModelCache {
+        let cache = er_core::model_discovery::ModelCache {
             version: 1,
             command: provider.models_command.clone(),
             fetched_at: String::new(),
             fetched_at_unix: 0,
-            models: vec![er_engine::model_discovery::DiscoveredModel {
+            models: vec![er_core::model_discovery::DiscoveredModel {
                 id: "cached-model".into(),
                 label: "Cached".into(),
                 effort_levels: Vec::new(),
             }],
         };
-        er_engine::model_discovery::save_cache(id, &cache)?;
+        er_store::model_discovery::save_cache(id, &cache)?;
         let handle = actor(dir);
         let view = handle.view();
         let models = &view.config.ai_hub.providers[id].models;

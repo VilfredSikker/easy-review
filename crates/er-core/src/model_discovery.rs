@@ -1,20 +1,11 @@
-//! Discover AI Hub models from provider CLIs (`models_command`).
-//!
-//! Always-on module: std + serde + storage only — no ui/watch/highlight deps.
-
 use crate::config::{AiModelConfig, AiProviderConfig};
-use anyhow::{bail, Context, Result};
-use er_agent::decode::OutputProtocol;
-use er_agent::provider::{self, ProviderError, ProviderSpec};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::time::Duration;
 
 pub const MODEL_CACHE_TTL: Duration = Duration::from_hours(24);
 
-const CACHE_VERSION: u32 = 1;
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+pub const CACHE_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoveredModel {
@@ -24,8 +15,6 @@ pub struct DiscoveredModel {
     pub effort_levels: Vec<String>,
 }
 
-/// Overlay CLI-discovered models onto a provider: presets win on id collision;
-/// previous discovered rows are replaced. Safe to call repeatedly.
 pub fn overlay_discovered_models(provider: &mut AiProviderConfig, models: &[DiscoveredModel]) {
     provider.models.retain(|m| !m.discovered);
     let preset_ids: HashSet<String> = provider.models.iter().map(|m| m.id.clone()).collect();
@@ -52,9 +41,7 @@ pub fn overlay_discovered_models(provider: &mut AiProviderConfig, models: &[Disc
 pub struct ModelCache {
     pub version: u32,
     pub command: Vec<String>,
-    /// RFC3339 UTC timestamp (same format as `er_core::clock::now_rfc3339`).
     pub fetched_at: String,
-    /// Unix seconds — authoritative for TTL checks (avoids a chrono dependency).
     #[serde(default)]
     pub fetched_at_unix: u64,
     pub models: Vec<DiscoveredModel>,
@@ -81,10 +68,6 @@ struct CodexReasoningLevel {
     effort: String,
 }
 
-/// Codex's `debug models` JSON. Hidden rows are internal (auto-review, reserve)
-/// and never offered in Codex's own picker, so they stay out of ours too.
-/// Efforts outside the shared set (Codex's `ultra` delegates to subtasks) are
-/// dropped so a picked level means the same thing on every provider.
 fn parse_codex_catalog(stdout: &str) -> Option<Vec<DiscoveredModel>> {
     let catalog: CodexCatalog = serde_json::from_str(stdout).ok()?;
     Some(
@@ -107,8 +90,6 @@ fn parse_codex_catalog(stdout: &str) -> Option<Vec<DiscoveredModel>> {
     )
 }
 
-/// Tolerant parser: Codex's JSON catalog, else lines of Cursor (`id - Label`)
-/// or OpenCode (bare ids).
 pub fn parse_models_output(stdout: &str) -> Vec<DiscoveredModel> {
     if stdout.trim_start().starts_with('{') {
         if let Some(models) = parse_codex_catalog(stdout) {
@@ -147,72 +128,6 @@ pub fn parse_models_output(stdout: &str) -> Vec<DiscoveredModel> {
     out
 }
 
-/// Run `cmd` (first element = program) through the runtime with a 10s timeout.
-///
-/// No slot: model discovery is not an agent review and must not consume the
-/// process-wide cap (ADR 0021). The prompt guards are kept from the old
-/// bounded-command helper.
-pub fn run_models_command(cmd: &[String]) -> Result<String> {
-    if cmd.is_empty() || cmd[0].trim().is_empty() {
-        bail!("models_command is empty");
-    }
-    let spec = ProviderSpec {
-        program: cmd[0].clone(),
-        args: cmd[1..].to_vec(),
-        env: vec![
-            ("GH_PROMPT_DISABLED".into(), "1".into()),
-            ("GH_NO_UPDATE_NOTIFIER".into(), "1".into()),
-            ("GIT_TERMINAL_PROMPT".into(), "0".into()),
-        ],
-        protocol: OutputProtocol::Plain,
-        timeout: COMMAND_TIMEOUT,
-    };
-    let work_dir = std::env::current_dir().context("resolve the working directory")?;
-    let output =
-        provider::run(&spec, &work_dir.to_string_lossy()).map_err(|error| match error {
-            ProviderError::TimedOut(limit) => {
-                anyhow::anyhow!("models_command timed out after {limit:?}")
-            }
-            ProviderError::Spawn(error) => {
-                anyhow::anyhow!("failed to run models_command {}: {error}", spec.program)
-            }
-        })?;
-
-    if !output.status.success() {
-        let snippet: String = output.stderr.chars().take(200).collect();
-        bail!(
-            "models_command exited with {}: {}",
-            output.status,
-            snippet.trim()
-        );
-    }
-    Ok(output.stdout)
-}
-
-fn cache_dir() -> PathBuf {
-    crate::storage::storage_root().join("model-cache")
-}
-
-fn cache_path(provider_id: &str) -> PathBuf {
-    let safe: String = provider_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    cache_dir().join(format!("{safe}.json"))
-}
-
-pub fn load_cache(provider_id: &str) -> Option<ModelCache> {
-    let path = cache_path(provider_id);
-    let content = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&content).ok()
-}
-
 pub fn cache_command_matches(cache: &ModelCache, command: &[String]) -> bool {
     cache.command == command
 }
@@ -223,50 +138,16 @@ pub fn cache_is_fresh(cache: &ModelCache) -> bool {
     } else {
         return false;
     };
-    er_core::clock::now_epoch_secs().saturating_sub(fetched) < MODEL_CACHE_TTL.as_secs()
-}
-
-pub fn save_cache(provider_id: &str, cache: &ModelCache) -> Result<()> {
-    let path = cache_path(provider_id);
-    let json = serde_json::to_string_pretty(cache)?;
-    er_store::atomic::write_atomic(&path, json.as_bytes())?;
-    Ok(())
-}
-
-pub fn discover_and_cache(provider_id: &str, command: &[String]) -> Result<Vec<DiscoveredModel>> {
-    let stdout = run_models_command(command)?;
-    let models = parse_models_output(&stdout);
-    let now = er_core::clock::now_epoch_secs();
-    let cache = ModelCache {
-        version: CACHE_VERSION,
-        command: command.to_vec(),
-        fetched_at: er_core::clock::now_rfc3339(),
-        fetched_at_unix: now,
-        models: models.clone(),
-    };
-    save_cache(provider_id, &cache)?;
-    Ok(models)
-}
-
-/// Load cached models when the command still matches (stale-while-revalidate OK).
-pub fn load_valid_cache(provider_id: &str, command: &[String]) -> Option<ModelCache> {
-    let cache = load_cache(provider_id)?;
-    if !cache_command_matches(&cache, command) {
-        return None;
-    }
-    Some(cache)
+    crate::clock::now_epoch_secs().saturating_sub(fetched) < MODEL_CACHE_TTL.as_secs()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::{AgentConfig, AiHubConfig};
-    use tempfile::TempDir;
 
     #[test]
     fn parse_codex_catalog_fixture() {
-        // Trimmed `codex debug models`: one line of JSON, so the line parser
-        // skips it whole for containing whitespace.
         let stdout = r#"{"models":[{"slug":"gpt-6-sol","display_name":"GPT-6-Sol","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"xhigh"},{"effort":"ultra"}]},{"slug":"codex-auto-review","display_name":"Codex Auto Review","visibility":"hide","supported_reasoning_levels":[{"effort":"low"}]},{"slug":"gpt-5.5","display_name":"GPT-5.5","visibility":"list","supported_reasoning_levels":[]}]}"#;
         let models = parse_models_output(stdout);
         assert_eq!(
@@ -397,100 +278,35 @@ mod tests {
         assert_eq!(selection.model_id.as_deref(), Some("gpt-5.2"));
     }
 
-    #[test]
-    fn cache_roundtrip_and_command_mismatch() {
-        let tmp = TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
-            let cmd = vec!["agent".into(), "--list-models".into()];
-            let cache = ModelCache {
-                version: 1,
-                command: cmd.clone(),
-                fetched_at: er_core::clock::now_rfc3339(),
-                fetched_at_unix: er_core::clock::now_epoch_secs(),
-                models: vec![DiscoveredModel {
-                    id: "m1".into(),
-                    label: "M1".into(),
-                    ..Default::default()
-                }],
-            };
-            save_cache("cursor", &cache).unwrap();
-            let loaded = load_valid_cache("cursor", &cmd).unwrap();
-            assert!(cache_is_fresh(&loaded));
-            assert_eq!(loaded.models.len(), 1);
-
-            let other = vec!["agent".into(), "--other".into()];
-            assert!(load_valid_cache("cursor", &other).is_none());
-        });
-    }
-
-    /// Model discovery is not an agent review: a held agent pool must not park
-    /// it. The hold goes through another `agent_slots` call site.
-    #[test]
-    fn discovery_takes_no_slot() {
-        let _serial = er_agent::agent_slots::test_serial();
-        let held = er_agent::agent_slots::acquire_blocking_for_test(
-            er_agent::agent_slots::Workload::Background,
-            1,
-            1,
-        );
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let result = run_models_command(&["sh".into(), "-c".into(), "printf model-1".into()]);
-            let _ = tx.send(result);
-        });
-
-        let result = rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("discovery must not wait on the agent slot");
-        assert_eq!(result.unwrap(), "model-1");
-        drop(held);
+    fn cache(fetched_at_unix: u64) -> ModelCache {
+        ModelCache {
+            version: CACHE_VERSION,
+            command: vec!["agent".into(), "--list-models".into()],
+            fetched_at: "2020-01-01T00:00:00Z".into(),
+            fetched_at_unix,
+            models: Vec::new(),
+        }
     }
 
     #[test]
-    fn returns_output_larger_than_the_pipe_buffer() {
-        // A model list that big is unusual, but a CLI that prints a long
-        // banner on stderr is not, and either one overruns the pipe buffer.
-        // This path drains both pipes only after the child exits, so it used
-        // to report a 10s timeout for a command that had already succeeded.
-        let cmd = vec![
-            "sh".to_string(),
-            "-c".to_string(),
-            "head -c 200000 /dev/zero".to_string(),
-        ];
-        let stdout = run_models_command(&cmd).expect("a 200 KB listing is not a hung command");
-        assert_eq!(stdout.len(), 200_000);
+    fn a_cache_matches_only_the_command_it_was_fetched_with() {
+        let cached = cache(1);
+        assert!(cache_command_matches(
+            &cached,
+            &["agent".to_string(), "--list-models".to_string()]
+        ));
+        assert!(!cache_command_matches(
+            &cached,
+            &["agent".to_string(), "--other".to_string()]
+        ));
     }
 
     #[test]
-    fn ttl_expired_cache_still_served_but_not_fresh() {
-        let tmp = TempDir::new().unwrap();
-        crate::storage::with_test_storage_root(tmp.path(), || {
-            let cmd = vec!["agent".into(), "--list-models".into()];
-            let expired =
-                er_core::clock::now_epoch_secs().saturating_sub(MODEL_CACHE_TTL.as_secs() + 60);
-            let cache = ModelCache {
-                version: 1,
-                command: cmd.clone(),
-                fetched_at: "2020-01-01T00:00:00Z".into(),
-                fetched_at_unix: expired,
-                models: vec![DiscoveredModel {
-                    id: "stale-m".into(),
-                    label: "Stale".into(),
-                    ..Default::default()
-                }],
-            };
-            save_cache("cursor", &cache).unwrap();
-
-            // Command still matches → stale-while-revalidate serves the entry.
-            let loaded = load_valid_cache("cursor", &cmd).expect("stale cache still loadable");
-            assert!(!cache_is_fresh(&loaded));
-            assert_eq!(loaded.models[0].id, "stale-m");
-
-            let no_unix = ModelCache {
-                fetched_at_unix: 0,
-                ..cache
-            };
-            assert!(!cache_is_fresh(&no_unix));
-        });
+    fn ttl_expired_cache_is_not_fresh_and_one_without_a_unix_stamp_never_is() {
+        let now = crate::clock::now_epoch_secs();
+        assert!(cache_is_fresh(&cache(now)));
+        let expired = now.saturating_sub(MODEL_CACHE_TTL.as_secs() + 60);
+        assert!(!cache_is_fresh(&cache(expired)));
+        assert!(!cache_is_fresh(&cache(0)));
     }
 }
