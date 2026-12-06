@@ -324,7 +324,7 @@ export interface TriageView {
 }
 
 export interface PeopleNeededView {
-  level: string;
+  level: "none" | "one" | "two" | "unknown";
   reasons: string[];
   paths_checked: boolean;
 }
