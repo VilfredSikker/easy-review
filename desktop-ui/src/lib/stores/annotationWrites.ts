@@ -1,5 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
 import type { Command } from "$lib/protocol/generated/Command";
+import type { Disposition } from "$lib/protocol/generated/Disposition";
 import type { LineTarget } from "$lib/protocol/generated/LineTarget";
 import type { PaintedView } from "$lib/protocol/generated/PaintedView";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -84,6 +85,12 @@ const ROUTED: ReadonlySet<string> = new Set([
 
 function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+const DISPOSITIONS: readonly Disposition[] = ["fixed", "wrong", "intentional", "does_not_matter"];
+
+function disposition(value: unknown): Disposition | null {
+  return DISPOSITIONS.find((kind) => kind === value) ?? null;
 }
 
 function num(value: unknown): number | null {
@@ -257,8 +264,11 @@ function findingWrite(command: string, a: Args, tab: TabKey, view: PaintedView):
   const findingId = text(pick(a, "findingId", "finding_id")) ?? "";
   const responseId = text(pick(a, "responseId", "response_id")) ?? "";
   switch (command) {
-    case "dismiss_finding":
-      return { command: { kind: "dismiss_finding", tab, view, findingId } };
+    case "dismiss_finding": {
+      const answer = disposition(a.disposition);
+      const reason = text(a.reason)?.trim() || null;
+      return answer === null ? null : { command: { kind: "dismiss_finding", tab, view, findingId, disposition: answer, reason } };
+    }
     case "resolve_finding":
     case "unresolve_finding":
       return { command: { kind: "set_finding_resolved", tab, view, findingId, resolved: command === "resolve_finding" } };

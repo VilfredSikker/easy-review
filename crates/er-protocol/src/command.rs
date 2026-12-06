@@ -9,6 +9,15 @@ use crate::{
     TabKey,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Disposition {
+    Fixed,
+    Wrong,
+    Intentional,
+    DoesNotMatter,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "kind",
@@ -346,6 +355,8 @@ pub enum Command {
         tab: TabKey,
         view: PaintedView,
         finding_id: String,
+        disposition: Disposition,
+        reason: Option<String>,
     },
     SetFindingResolved {
         tab: TabKey,

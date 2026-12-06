@@ -39,6 +39,7 @@ export type { DiagramPreset } from "./protocol/generated/DiagramPreset";
 export type { DiffLineStats } from "./protocol/generated/DiffLineStats";
 export type { DiffPaths } from "./protocol/generated/DiffPaths";
 export type { DisplayConfig } from "./protocol/generated/DisplayConfig";
+export type { Disposition } from "./protocol/generated/Disposition";
 export type { ErError } from "./protocol/generated/ErError";
 export type { ErErrorKind } from "./protocol/generated/ErErrorKind";
 export type { ExportOptions } from "./protocol/generated/ExportOptions";

@@ -6,6 +6,9 @@
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
   import ReplyActionBar from "$lib/components/ReplyActionBar.svelte";
+  import DispositionMenu from "$lib/components/DispositionMenu.svelte";
+  import { dismissArgs } from "$lib/dispositions";
+  import type { Disposition } from "$lib/protocol/generated/Disposition";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import { confidenceGlyph } from "$lib/diffAnnotations";
   import { mergeFindingReplies, type MergedReply } from "$lib/findingReplies";
@@ -69,8 +72,8 @@
     if (replyOpen) queueMicrotask(() => replyInputEl?.focus());
   }
 
-  function dismiss() {
-    void app.cmd("dismiss_finding", { findingId: finding.id });
+  function dismiss(disposition: Disposition, reason: string) {
+    void app.cmd("dismiss_finding", dismissArgs(finding.id, disposition, reason));
   }
   // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved() {
@@ -285,7 +288,7 @@
         class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-del-fg"
       >Remove thread</button>
     {/if}
-    <button type="button" onclick={dismiss} class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-del-fg" title="Remove finding from review">Dismiss finding</button>
+    <DispositionMenu resolved={finding.resolved} onanswer={dismiss} />
     <span class="ml-auto kbd">⇧R</span>
   </div>
 

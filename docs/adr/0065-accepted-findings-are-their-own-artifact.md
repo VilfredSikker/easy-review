@@ -6,6 +6,8 @@ _Amends ADR 0024._
 
 _Amended by ADR 0066: providers come from the accepted-findings artifact alone, no longer from a read of `arena/<run>/run.json`._
 
+_Amended by ADR 0105: a person's dismiss removes an accepted row and a resolve sets its flag, so acceptance is no longer the only writer._
+
 ## Context
 
 ADR 0024 had acceptance merge a run's kept findings into `review.json` and

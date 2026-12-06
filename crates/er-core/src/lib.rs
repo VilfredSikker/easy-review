@@ -9,6 +9,7 @@ pub mod commit;
 pub mod config;
 pub mod diagram;
 pub mod diff;
+pub mod dispositions;
 pub mod experts;
 pub mod file_kinds;
 pub mod filter;

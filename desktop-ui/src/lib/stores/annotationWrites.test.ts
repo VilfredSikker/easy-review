@@ -99,7 +99,7 @@ describe("the annotation writes", () => {
     const finding_ = { findingId: "f-1" };
     const response = { findingId: "f-1", responseId: "r-1" };
     for (const [command, args] of [
-      ["dismiss_finding", finding_],
+      ["dismiss_finding", { ...finding_, disposition: "wrong", reason: "  not reachable " }],
       ["resolve_finding", finding_],
       ["unresolve_finding", finding_],
       ["remove_finding_thread", finding_],
@@ -126,6 +126,18 @@ describe("the annotation writes", () => {
       "delete_diagram",
     ]);
     expect(sent.map((c) => ("resolved" in c ? c.resolved : null)).filter((r) => r !== null)).toEqual([true, false]);
+    expect(sent.find((c) => c.kind === "dismiss_finding")).toMatchObject({ disposition: "wrong", reason: "not reachable" });
+  });
+
+  it("send a dismiss with no reason as null and refuse one with no disposition", async () => {
+    const { sent, writes, settle } = harness(ai([], [finding(null)]));
+    const done = writes.route("dismiss_finding", { findingId: "f-1", disposition: "does_not_matter", reason: "   " });
+    await settle();
+    await done;
+    await writes.route("dismiss_finding", { findingId: "f-1", disposition: "shrug" });
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "dismiss_finding", disposition: "does_not_matter", reason: null });
   });
 
   it("paint nothing for the browser annotation writes, each sent as its command keyed to the painted view", async () => {

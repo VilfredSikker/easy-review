@@ -288,6 +288,14 @@ pub const fn checklist_notice(checked: bool) -> &'static str {
     }
 }
 
+pub const fn dismissed_notice(kept: bool) -> &'static str {
+    if kept {
+        "✓ Finding marked fixed"
+    } else {
+        "Finding dismissed"
+    }
+}
+
 fn item_count(ai: &AiState, focus: ReviewFocus) -> usize {
     match focus {
         ReviewFocus::Files => ai.review_file_count(),

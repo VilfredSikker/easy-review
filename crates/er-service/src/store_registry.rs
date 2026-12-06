@@ -21,10 +21,15 @@ pub fn registry() -> Registry {
         reason = "every kind is statically registered once; a duplicate fails the register test"
     )]
     {
-        er_engine::store_registry::register_engine_kinds(&mut registry)
-            .expect("the engine kinds register once");
+        register_kinds(&mut registry).expect("every kind registers once");
     }
     registry
+}
+
+fn register_kinds(registry: &mut Registry) -> Result<(), er_store::StoreError> {
+    er_engine::store_registry::register_engine_kinds(registry)?;
+    registry.register::<er_core::dispositions::FindingDispositions>()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -80,6 +85,7 @@ pub fn expected_kinds() -> &'static [(&'static str, &'static str)] {
         ("panel-run.json", "panel-run"),
         ("risk-rules.json", "risk-rules"),
         ("accepted-findings.json", "accepted-findings"),
+        ("finding-dispositions.json", "finding-dispositions"),
         ("summary.md", "summary"),
         ("projects.json", "projects"),
         ("update-check.json", "update-check"),
@@ -111,6 +117,12 @@ mod tests {
         for &(file, kind) in expected_kinds() {
             assert_eq!(registry.kind_for(Path::new(file)), Some(kind), "{file}");
         }
+    }
+
+    #[test]
+    fn registering_the_kinds_twice_fails() {
+        let mut registry = registry();
+        assert!(register_kinds(&mut registry).is_err());
     }
 
     #[test]

@@ -21,5 +21,5 @@
                                │  ●  Empty token                                                    │ ◆ You  h1:L3
                                │                                                                    │   Why compare to er?
                                │                                                                    │
- j/k nav n/N hunks Tab focus panel p close panel r reply g git a ai o open v verify ? help ^q quit
-styles 66d61534e776c5dc
+ j/k nav n/N hunks Tab focus panel p close panel r reply x dismiss g git a ai o open v verify ? help ^q quit
+styles d6ca61735797e9fb

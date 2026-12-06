@@ -126,8 +126,8 @@
 30|styles db9f809bd4209df5
 @@@ 14 frame Esc < 13
 02| FILES (3) · 2 findings        │  ~ src/f002.rs  +2 -2              Hunk 2/2    │ ─── Review Checklist ───
-29| j/k nav n/N hunks Tab focus panel p close panel r reply g git a ai o open v verify ? help ^q quit
-30|styles 70ab3f4b4fb89a9f
+29| j/k nav n/N hunks Tab focus panel p close panel r reply x dismiss g git a ai o open v verify ? help ^q quit
+30|styles 3a19e85c8b1b6042
 @@@ 15 json checked
 |[
 |  false,

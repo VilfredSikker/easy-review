@@ -187,6 +187,13 @@ rulings beside the findings rather than editing them, so the disagreement stays
 legible. See [`docs/adr/0035`](./docs/adr/0035-arbiter-verdict-overlay.md).
 _Avoid_: judge, validator, moderator
 
+**Disposition**:
+How a person answered a finding they dismissed or resolved: fixed, wrong,
+intentional, or doesn't matter, with an optional reason. er keeps it beside
+the findings, and it outlives the finding it answered. See
+[`docs/adr/0105`](./docs/adr/0105-findings-keep-a-disposition.md).
+_Avoid_: outcome, answer, verdict, ruling, response, resolution
+
 **Review flow**:
 The default AI review whose triage picks a depth and lenses, whose finders run,
 and whose arbiter grades their findings. A run is bound to its starting diff
