@@ -56,7 +56,7 @@ Split ratio, annotate mode, tooltips and panels stay in memory, as before.
   (`desktop-ui/src/lib/navigation.ts`), so a key press makes no IPC call. This
   moved the desktop's copy ahead of D20's phase 5b, because the App left
   er-desktop in phase 5. The engine's `navigation` functions stay for the TUI,
-  and one fixture (`crates/er-engine/tests/fixtures/navigation_cases.json`)
+  and one fixture (`crates/er-core/tests/fixtures/navigation_cases.json`)
   holds both to the same answers, so the two cannot drift.
 - The TUI's view state lives in er-tui (ADR 0073).
   Per tab key, `TuiView` holds what the App's `TabState` held for the TUI:

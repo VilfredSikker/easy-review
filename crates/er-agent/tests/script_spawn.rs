@@ -20,7 +20,7 @@ fn scripts_written_by_the_helper_run_while_another_thread_forks() {
     let mut failures = Vec::new();
     for i in 0..50 {
         let path = dir.path().join(format!("fake-{i}.sh"));
-        er_engine::test_support::write_executable_script(&path, "#!/bin/sh\nexit 0\n")
+        er_agent::test_support::write_executable_script(&path, "#!/bin/sh\nexit 0\n")
             .expect("write script");
         match Command::new(&path).status() {
             Ok(status) if status.success() => {}
@@ -54,7 +54,7 @@ fn an_open_writer_makes_exec_fail_with_etxtbsy() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("held.sh");
     let opened = dir.path().join("holder-opened");
-    er_engine::test_support::write_executable_script(&path, "#!/bin/sh\nexit 0\n").unwrap();
+    er_agent::test_support::write_executable_script(&path, "#!/bin/sh\nexit 0\n").unwrap();
     assert!(Command::new(&path).status().unwrap().success());
 
     let mut holder =
