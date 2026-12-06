@@ -17,6 +17,7 @@ mod repo;
 pub mod review;
 mod runner;
 mod slug;
+pub mod storage_slug;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]

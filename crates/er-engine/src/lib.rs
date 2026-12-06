@@ -27,7 +27,7 @@ pub use er_github::actions as gh_pr_actions;
 mod env_var;
 pub use er_github::gh_stack;
 pub mod git;
-pub mod github;
+pub use er_github as github;
 pub mod github_post;
 pub mod github_post_session;
 pub mod history;
