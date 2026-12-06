@@ -657,6 +657,7 @@ mod tests {
             id: id.into(),
             file: "a.rs".into(),
             line: None,
+            hunk_index: None,
             title: id.into(),
             body: "b".into(),
             severity_by_round: BTreeMap::new(),
