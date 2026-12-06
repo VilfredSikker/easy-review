@@ -1,12 +1,22 @@
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::error::StoreError;
-use crate::key::{RelPath, Scope};
+use crate::key::{ExpertId, RelPath, Scope};
 use crate::recovery::checked_below;
 use crate::store::ArtifactStore;
 
-const SCRATCH_FILES: [&str; 1] = ["review-files.txt"];
+const SCRATCH_FILES: [&str; 7] = [
+    "review-files.txt",
+    "diff-tmp",
+    "diff-annotated",
+    ".diff-tmp.sha256",
+    ".diff-annotated.sha256",
+    "change-facts.md",
+    "review-md.md",
+];
+
+const PREV_FILES: [&str; 2] = ["review.prev.json", "professor.prev.json"];
 
 impl ArtifactStore {
     pub fn create_bucket_dir(&self, scope: &Scope) -> io::Result<()> {
@@ -21,17 +31,41 @@ impl ArtifactStore {
     }
 
     pub fn write_scratch(&self, scope: &Scope, file: &RelPath, text: &str) -> io::Result<()> {
-        if !SCRATCH_FILES
-            .iter()
-            .any(|name| file.as_path() == Path::new(name))
-        {
-            return Err(into_io(StoreError::InvalidPath {
-                value: file.as_path().display().to_string(),
-            }));
+        if !is_scratch(file) {
+            return Err(refused(file));
         }
-        let bucket = self.bucket_below_root(scope).map_err(into_io)?;
-        let path = checked_below(&bucket, file.as_path()).map_err(into_io)?;
+        let path = self.scratch_path(scope, file)?;
         crate::atomic::write_atomic(&path, text.as_bytes())
+    }
+
+    pub fn read_scratch(&self, scope: &Scope, file: &RelPath) -> io::Result<String> {
+        let path = self.listed_path(scope, file)?;
+        std::fs::read_to_string(path)
+    }
+
+    pub fn scratch_len(&self, scope: &Scope, file: &RelPath) -> io::Result<u64> {
+        let path = self.listed_path(scope, file)?;
+        std::fs::metadata(path).map(|metadata| metadata.len())
+    }
+
+    pub fn remove_scratch(&self, scope: &Scope, file: &RelPath) -> io::Result<()> {
+        let path = self.listed_path(scope, file)?;
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
+    }
+
+    fn listed_path(&self, scope: &Scope, file: &RelPath) -> io::Result<PathBuf> {
+        if !is_scratch(file) && !is_previous_overlay(file) {
+            return Err(refused(file));
+        }
+        self.scratch_path(scope, file)
+    }
+
+    fn scratch_path(&self, scope: &Scope, file: &RelPath) -> io::Result<PathBuf> {
+        let bucket = self.bucket_below_root(scope).map_err(into_io)?;
+        checked_below(&bucket, file.as_path()).map_err(into_io)
     }
 
     fn bucket_below_root(&self, scope: &Scope) -> Result<PathBuf, StoreError> {
@@ -55,6 +89,38 @@ impl ArtifactStore {
         };
         checked_below(root, RelPath::new(below)?.as_path())
     }
+}
+
+fn is_scratch(file: &RelPath) -> bool {
+    SCRATCH_FILES
+        .iter()
+        .any(|name| file.as_path() == Path::new(name))
+}
+
+fn is_previous_overlay(file: &RelPath) -> bool {
+    if PREV_FILES
+        .iter()
+        .any(|name| file.as_path() == Path::new(name))
+    {
+        return true;
+    }
+    let mut parts = file.as_path().components();
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(Component::Normal(dir)), Some(Component::Normal(name)), None) => {
+            dir == "experts"
+                && name
+                    .to_str()
+                    .and_then(|name| name.strip_suffix(".prev.json"))
+                    .is_some_and(|id| ExpertId::new(id).is_ok())
+        }
+        _ => false,
+    }
+}
+
+fn refused(file: &RelPath) -> io::Error {
+    into_io(StoreError::InvalidPath {
+        value: file.as_path().display().to_string(),
+    })
 }
 
 fn into_io(error: StoreError) -> io::Error {
@@ -211,7 +277,11 @@ mod tests {
     #[test]
     fn every_scratch_name_stays_outside_the_registry_scan() {
         let ignored = crate::ignore_patterns();
-        for name in super::SCRATCH_FILES {
+        for name in super::SCRATCH_FILES
+            .into_iter()
+            .chain(super::PREV_FILES)
+            .chain(["experts/security.prev.json"])
+        {
             assert!(ignored
                 .iter()
                 .any(|pattern| pattern.matches_ignore(Path::new(name))));
@@ -244,5 +314,90 @@ mod tests {
             .unwrap_err();
         let os = std::fs::create_dir_all(at.bucket.join("diagrams/x")).unwrap_err();
         assert_eq!(ours.to_string(), os.to_string());
+    }
+
+    #[test]
+    fn scratch_reads_measures_and_removes_only_listed_names() {
+        let at = layout();
+        let store = ArtifactStore::new(&at.root);
+        let bucket = scope(&at.bucket);
+        store.create_bucket_dir(&bucket).unwrap();
+
+        store
+            .write_scratch(&bucket, &rel("diff-tmp"), "raw")
+            .unwrap();
+        assert_eq!(
+            store.read_scratch(&bucket, &rel("diff-tmp")).unwrap(),
+            "raw"
+        );
+        assert_eq!(store.scratch_len(&bucket, &rel("diff-tmp")).unwrap(), 3);
+        store.remove_scratch(&bucket, &rel("diff-tmp")).unwrap();
+        assert!(!at.bucket.join("diff-tmp").exists());
+        store.remove_scratch(&bucket, &rel("diff-tmp")).unwrap();
+        assert_eq!(
+            store
+                .read_scratch(&bucket, &rel("diff-tmp"))
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::NotFound
+        );
+
+        std::fs::write(at.bucket.join("review.json"), "held").unwrap();
+        assert!(store.read_scratch(&bucket, &rel("review.json")).is_err());
+        assert!(store.scratch_len(&bucket, &rel("review.json")).is_err());
+        assert!(store.remove_scratch(&bucket, &rel("review.json")).is_err());
+        assert!(at.bucket.join("review.json").exists());
+    }
+
+    #[test]
+    fn a_previous_overlay_is_removed_by_its_exact_name_only() {
+        let at = layout();
+        let store = ArtifactStore::new(&at.root);
+        let bucket = scope(&at.bucket);
+        store.create_bucket_dir(&bucket).unwrap();
+
+        for name in [
+            "review.prev.json",
+            "professor.prev.json",
+            "experts/security.prev.json",
+        ] {
+            let path = at.bucket.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "{}").unwrap();
+            assert!(store.write_scratch(&bucket, &rel(name), "x").is_err());
+            store.remove_scratch(&bucket, &rel(name)).unwrap();
+            assert!(!path.exists(), "{name}");
+        }
+
+        for name in [
+            "questions.prev.json",
+            "notes.prev.json",
+            "x.prev.json",
+            "experts/Bad Id.prev.json",
+            "experts/a/b.prev.json",
+            "scoped/review.prev.json",
+            "experts/security.json",
+        ] {
+            let path = at.bucket.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "held").unwrap();
+            assert!(store.remove_scratch(&bucket, &rel(name)).is_err(), "{name}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "held");
+        }
+    }
+
+    #[test]
+    fn a_scratch_read_never_follows_a_link() {
+        let at = layout();
+        let store = ArtifactStore::new(&at.root);
+        let bucket = scope(&at.bucket);
+        store.create_bucket_dir(&bucket).unwrap();
+        std::fs::write(at.outside.join("diff-tmp"), "outside").unwrap();
+        symlink(at.outside.join("diff-tmp"), at.bucket.join("diff-tmp")).unwrap();
+
+        assert!(store.read_scratch(&bucket, &rel("diff-tmp")).is_err());
+        assert!(store.scratch_len(&bucket, &rel("diff-tmp")).is_err());
+        assert!(store.remove_scratch(&bucket, &rel("diff-tmp")).is_err());
+        assert!(at.outside.join("diff-tmp").exists());
     }
 }
