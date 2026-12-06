@@ -38,6 +38,7 @@ enum Call {
 
 enum Reply {
     Answer,
+    Invalid,
     Fail,
     HoldUntil(Arc<AtomicBool>),
 }
@@ -110,6 +111,23 @@ fn answer(call: Call) -> er_agent::jobs::JobResult {
     })
 }
 
+fn invalid(call: Call) -> er_agent::jobs::JobResult {
+    let text = fixture(call)
+        .replace("\"severity\": \"high\"", "\"severity\": \"bogus\"")
+        .replace("\"vote\": \"keep\"", "\"vote\": \"bogus\"");
+    assert_ne!(
+        text,
+        fixture(call),
+        "the scripted invalid answer must differ from the valid one"
+    );
+    Ok(JobOutput {
+        text,
+        stdout: String::new(),
+        stderr: String::new(),
+        status: ExitStatus::from_raw(0),
+    })
+}
+
 impl JobSink for ScriptedSink {
     fn submit(&self, job: JobSubmission) -> JobTicket {
         let call = self.classify(&job.spec.prompt);
@@ -123,6 +141,9 @@ impl JobSink for ScriptedSink {
         match (self.script)(call) {
             Reply::Answer => {
                 let _ = tx.send(answer(call));
+            }
+            Reply::Invalid => {
+                let _ = tx.send(invalid(call));
             }
             Reply::Fail => {
                 let _ = tx.send(Err(JobError::Spawn(anyhow::anyhow!("scripted failure"))));
@@ -277,6 +298,38 @@ fn a_failed_reviewer_leaves_its_worker_to_run_the_rest_of_the_queue() {
             Call::Arbiter,
         ],
         "with one worker, a failure in either round must not drop the reviewers queued behind it"
+    );
+}
+
+#[test]
+fn an_invalid_reviewer_answer_leaves_its_worker_to_run_the_rest_of_the_queue() {
+    const REVIEWERS: &[&str] = &["alder", "birch", "cedar"];
+    let _env = ArenaEnv::take();
+    let dir = tempfile::tempdir().unwrap();
+    let sink = ScriptedSink::new(
+        REVIEWERS,
+        Box::new(|call| match call {
+            Call::Propose("alder") | Call::Cross("birch") => Reply::Invalid,
+            _ => Reply::Answer,
+        }),
+    );
+    let status = er_store::root::with_process_test_storage_root(dir.path(), || {
+        let (control, paths) = start(dir.path(), &sink, REVIEWERS, 1, 2);
+        finish(&control, &paths)
+    });
+
+    assert_eq!(status, RunStatus::Complete);
+    assert_eq!(
+        sink.calls(),
+        vec![
+            Call::Propose("alder"),
+            Call::Propose("birch"),
+            Call::Propose("cedar"),
+            Call::Cross("birch"),
+            Call::Cross("cedar"),
+            Call::Arbiter,
+        ],
+        "with one worker, an answer that fails validation in either round must not drop the reviewers queued behind it"
     );
 }
 
