@@ -27,6 +27,7 @@ pub enum TuiAction {
     Commit(Edit),
     RemoteUrl(Edit),
     BaseBranch(Edit),
+    DismissReason(Edit),
     ReviewSummary(Edit),
     Comment(CommentAction),
     Confirm(ConfirmKey),
@@ -205,6 +206,7 @@ pub enum ConfirmKey {
     KeepAndRunReview,
     KeepAndRunQuestions,
     KeepAndRunNotes,
+    DismissReason(DispositionKind),
 }
 
 /// Every domain write a y/n prompt confirms. The push, the watched-file
@@ -255,6 +257,9 @@ pub fn key_action(key: KeyEvent, screen: &Screen) -> TuiAction {
         InputMode::Commit => text::edit(key).map_or(TuiAction::Noop, TuiAction::Commit),
         InputMode::RemoteUrl => text::edit(key).map_or(TuiAction::Noop, TuiAction::RemoteUrl),
         InputMode::BaseBranch => text::edit(key).map_or(TuiAction::Noop, TuiAction::BaseBranch),
+        InputMode::DismissReason { .. } => {
+            text::edit(key).map_or(TuiAction::Noop, TuiAction::DismissReason)
+        }
         InputMode::ReviewSummary => {
             text::edit(key).map_or(TuiAction::Noop, TuiAction::ReviewSummary)
         }
@@ -722,6 +727,12 @@ mod tests {
             (InputMode::Commit, "Commit"),
             (InputMode::RemoteUrl, "RemoteUrl"),
             (InputMode::BaseBranch, "BaseBranch"),
+            (
+                InputMode::DismissReason {
+                    kind_label: "wrong",
+                },
+                "DismissReason",
+            ),
             (InputMode::ReviewSummary, "ReviewSummary"),
         ] {
             screen.chrome.input_mode = mode;
@@ -800,9 +811,9 @@ mod tests {
             &screen,
             &["
             *f => Write(DismissFinding(Fixed))
-            *w => Write(DismissFinding(Wrong))
-            *i => Write(DismissFinding(Intentional))
-            *m => Write(DismissFinding(DoesNotMatter))
+            *w => Confirm(DismissReason(Wrong))
+            *i => Confirm(DismissReason(Intentional))
+            *m => Confirm(DismissReason(DoesNotMatter))
             *n *Esc => Confirm(Cancel)"],
         );
 

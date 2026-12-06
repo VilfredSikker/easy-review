@@ -34,12 +34,14 @@ pub fn action(key: KeyEvent, asked: ConfirmAction) -> TuiAction {
 
 fn dismissal(key: KeyEvent) -> TuiAction {
     let answer = match key.code {
-        KeyCode::Char('f') => DispositionKind::Fixed,
+        KeyCode::Char('f') => {
+            return TuiAction::Write(Write::DismissFinding(DispositionKind::Fixed))
+        }
         KeyCode::Char('w') => DispositionKind::Wrong,
         KeyCode::Char('i') => DispositionKind::Intentional,
         KeyCode::Char('m') => DispositionKind::DoesNotMatter,
         KeyCode::Char('n') | KeyCode::Esc => return TuiAction::Confirm(ConfirmKey::Cancel),
         _ => return TuiAction::Noop,
     };
-    TuiAction::Write(Write::DismissFinding(answer))
+    TuiAction::Confirm(ConfirmKey::DismissReason(answer))
 }

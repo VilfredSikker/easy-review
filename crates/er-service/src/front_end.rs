@@ -32,7 +32,7 @@ pub mod agent_prompt {
 
 pub mod ai {
     pub use er_core::annotations::AI_ACTION_ELABORATE;
-    pub use er_core::dispositions::DispositionKind;
+    pub use er_core::dispositions::{DispositionKind, MAX_DISPOSITION_REASON_CHARS};
     pub use er_core::experts::EXPERTS;
     pub use er_core::review::{Confidence, ErFileReview, Finding, InlineLayers, RiskLevel};
     pub use er_engine::ai::{

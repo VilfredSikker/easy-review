@@ -54,6 +54,8 @@ it.
   whether that resolves or removes. The desktop's Resolve and Reopen buttons
   keep their own command, which records and retracts Fixed the same way.
   Neither front end writes the file, which keeps the TUI inside ADR 0073.
+  After wrong, intentional or doesn't matter the TUI asks for the optional
+  reason on one line; fixed resolves at once, with no reason.
 
 ## Consequences
 
