@@ -2,6 +2,7 @@
 //! tour builder, the tour's moves, and Space and `b` through the reviewed
 //! writes.
 
+use er_service::test_support::{er_core, er_store};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};

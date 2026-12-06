@@ -1,3 +1,4 @@
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

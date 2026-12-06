@@ -5,6 +5,8 @@
 //! `ER_UPDATE_GOLDENS=1` rewrites the files.
 
 use er_service::front_end::config::PackageConfig;
+#[cfg(test)]
+use er_service::test_support::er_core;
 use ratatui::buffer::Buffer;
 
 fn golden_text(buf: &Buffer) -> String {

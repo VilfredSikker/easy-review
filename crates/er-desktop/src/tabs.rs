@@ -5,6 +5,8 @@
 
 pub use er_service::front_end::tabs_record::TabDescriptor;
 #[cfg(test)]
+use er_service::test_support::er_store;
+#[cfg(test)]
 pub use er_store::kinds::tabs_record::{load_tabs, save_tabs, TabsFile};
 
 use crate::view_state::{BrowserLayout, DesktopViewState};
@@ -41,6 +43,7 @@ pub fn apply_descriptor_browser(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::er_store;
 
     /// The browser state restores from the keys an older record used, so a
     /// saved URL and layout survive a restart.

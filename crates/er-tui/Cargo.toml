@@ -40,16 +40,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 tempfile = "3"
 
 [dev-dependencies]
-# The run tests read the agent runtime's refusals of real provider CLIs.
-er-agent = { path = "../er-agent", features = ["test-support"] }
-# The domain types the tests build.
-er-core = { path = "../er-core" }
-# The tests' scripted git port and their store scopes.
-er-git = { path = "../er-git" }
-er-store = { path = "../er-store", features = ["test-support"] }
-# The scripted GitHub port, for the `--pr` start.
-er-github = { path = "../er-github" }
-# The gated fake agent and the planning worker, for the run tests.
+# The gated fake agent, the adapter fixtures and the planning worker (ADR 0067).
 er-service = { path = "../er-service", features = ["test-support"] }
 # The manifest test reads every form of a dependency table.
 toml.workspace = true

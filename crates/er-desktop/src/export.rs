@@ -107,6 +107,7 @@ mod tests {
     use super::*;
     use er_core::ai_state::AiState;
     use er_core::annotations::{ErQuestions, PrivateAnnotation};
+    use er_service::test_support::er_core;
 
     fn question(id: &str, text: &str, resolved: bool) -> PrivateAnnotation {
         PrivateAnnotation {

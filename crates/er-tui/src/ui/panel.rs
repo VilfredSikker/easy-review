@@ -1383,6 +1383,7 @@ fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::er_core;
     use std::collections::HashSet;
 
     fn finding(

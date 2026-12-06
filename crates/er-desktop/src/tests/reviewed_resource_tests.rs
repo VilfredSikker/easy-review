@@ -1,5 +1,6 @@
 use er_protocol::{Ack, Command, ErErrorKind, PaintedView, Resource, ResourceKey, TabReviewed};
 use er_service::front_end::TabKey;
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 
 use super::diff_command_tests::{send, with_tab};
 use super::diff_resource_tests::{fake_git, fake_ports, state_over, with_storage};

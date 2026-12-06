@@ -1121,6 +1121,7 @@ pub fn render_config_error_banner(f: &mut Frame, area: Rect, message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::er_core;
 
     #[test]
     fn spans_width_correct_counting() {

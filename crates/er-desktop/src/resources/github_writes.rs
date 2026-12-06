@@ -372,6 +372,7 @@ fn refresh_status(state: &DesktopState, owner: String, repo: String, number: u64
 
 #[cfg(test)]
 mod tests {
+    use er_service::test_support::er_github;
     fn own_pr_approval_error() -> String {
         "GitHub does not allow approving your own pull request.".to_string()
     }

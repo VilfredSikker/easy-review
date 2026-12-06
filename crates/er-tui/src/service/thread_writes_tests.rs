@@ -2,6 +2,7 @@
 //! `ReplyToThread`, `UpdateThreadMessage` and `DeleteThread`, and the AI
 //! hub's layer rows act on the tab's view.
 
+use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 
 use crossterm::event::KeyCode;

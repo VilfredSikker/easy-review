@@ -10,8 +10,8 @@ description = "Workspace actor and use cases for easy-review"
 # Compiles `Command::Stall` and `Command::Hold`; a dependent's test holds an
 # actor with them to show that a read never waits on it. Also the gated fake
 # agent the task tests run, and the agent runtime's refusal of real provider
-# CLIs.
-test-support = ["er-agent/test-support"]
+# CLIs, and the adapter crates a front end's tests build fixtures from.
+test-support = ["er-agent/test-support", "er-store/test-support"]
 watch = ["dep:notify", "dep:notify-debouncer-mini"]
 
 [dependencies]

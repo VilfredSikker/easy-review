@@ -3,6 +3,7 @@
 //! results; a clear is refused while a review flow holds the bucket, holds
 //! the bucket's admission while it runs, and says so when the bucket is busy.
 
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
 

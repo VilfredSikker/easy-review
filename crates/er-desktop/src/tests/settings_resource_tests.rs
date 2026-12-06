@@ -1,3 +1,4 @@
+use er_service::test_support::{er_github, er_store};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

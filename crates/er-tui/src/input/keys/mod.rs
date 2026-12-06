@@ -265,6 +265,7 @@ mod tests {
     use super::*;
     use crate::screen::view::{self, ConfigEditState, OverlayData};
     use crossterm::event::{KeyCode, KeyModifiers};
+    use er_service::test_support::er_core;
     use std::collections::{BTreeMap, HashSet};
 
     fn probe_keys() -> Vec<KeyEvent> {

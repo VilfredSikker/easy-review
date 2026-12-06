@@ -1,3 +1,4 @@
+use er_service::test_support::{er_core, er_git, er_github};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;

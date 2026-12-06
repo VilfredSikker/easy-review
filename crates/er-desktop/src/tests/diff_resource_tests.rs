@@ -1,4 +1,5 @@
 // ADR 0067
+use er_service::test_support::{er_git, er_github, er_store};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

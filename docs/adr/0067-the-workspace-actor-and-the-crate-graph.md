@@ -68,8 +68,9 @@ a reviewed er-service function. The engine types still reach the front ends
 through those re-exports (`DiffFile`, `AiState` and `PrOverviewData` stay on
 `TabContent`); the rule holds the effects, not the types. The lint gate
 checks it over cargo's own resolution: `er::front_end_deps` reads the front
-ends' manifests, with dev-dependencies exempt because a test builds its
-fixtures from the engine's `test-support` half, and `er::headless_graph`
+ends' manifests, dev-dependencies included: a test reaches the adapters'
+fixtures through `er_service::test_support`, which re-exports the crates
+behind the `test-support` feature, and `er::headless_graph`
 fails when the watcher or the highlighter is reachable from er-service's
 normal dependencies, which `build-service-headless` cannot see.
 An open goes through `er_send` like every other command: its `Ack` names the

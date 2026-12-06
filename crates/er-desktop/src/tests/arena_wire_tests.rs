@@ -1,3 +1,4 @@
+use er_service::test_support::er_core;
 use std::sync::Arc;
 
 use er_protocol::{

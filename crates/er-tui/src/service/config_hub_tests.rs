@@ -2,6 +2,7 @@
 //! settings actor, the hub's keys leave the files and the frame their parity
 //! goldens hold, and a model refresh shows in the open picker.
 
+use er_service::test_support::er_store;
 use std::path::Path;
 use std::time::{Duration, Instant};
 

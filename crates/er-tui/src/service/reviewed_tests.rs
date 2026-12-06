@@ -3,6 +3,7 @@
 //! once per version, and mark, jump, unreviewed-only and expand draw and
 //! write as their parity goldens hold.
 
+use er_service::test_support::er_store;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

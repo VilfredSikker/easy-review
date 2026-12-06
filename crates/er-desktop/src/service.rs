@@ -101,6 +101,7 @@ pub(crate) fn test_host(
 
 #[cfg(test)]
 mod tests {
+    use er_service::test_support::{er_github, er_store};
     use std::sync::mpsc::Receiver;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;

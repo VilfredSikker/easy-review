@@ -1442,6 +1442,7 @@ impl ServerHandler for ErMcp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::{er_github, er_store};
 
     #[test]
     fn advertises_mcp_2026_07_28() {

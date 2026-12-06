@@ -3,6 +3,7 @@
 //! the clipboard and the editor go through the launcher, which records
 //! them here.
 
+use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 use std::sync::Arc;
 
