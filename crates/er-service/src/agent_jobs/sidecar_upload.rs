@@ -1063,6 +1063,41 @@ mod tests {
     }
 
     #[test]
+    fn permissive_objects_keeps_the_old_schemas_acceptance_of_unknown_keys() {
+        let schema = permissive_objects(json!({
+            "type": "object",
+            "properties": {
+                "inner": {"type": "object", "properties": {"a": {"type": "string"}}},
+                "map": {"type": "object", "additionalProperties": {"$ref": "#/definitions/Entry"}},
+                "closed": {"type": "object", "additionalProperties": false},
+            },
+        }));
+        assert_eq!(schema["additionalProperties"], json!(true));
+        assert_eq!(
+            schema["properties"]["inner"]["additionalProperties"],
+            json!(true)
+        );
+        assert_eq!(
+            schema["properties"]["map"]["additionalProperties"],
+            json!({"$ref": "#/definitions/Entry"})
+        );
+        assert_eq!(
+            schema["properties"]["closed"]["additionalProperties"],
+            json!(false)
+        );
+
+        let response =
+            artifact_specs(&[SidecarKind::Triage, SidecarKind::Review, SidecarKind::Tour]);
+        for spec in &response.specs {
+            for (file, schema) in spec.schemas.as_object().unwrap() {
+                if schema.get("type").and_then(Value::as_str) == Some("object") {
+                    assert_eq!(schema["additionalProperties"], json!(true), "{file}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn review_requires_four_files() {
         let resp = artifact_specs(&[SidecarKind::Review]);
         assert_eq!(resp.specs[0].required_files.len(), 4);

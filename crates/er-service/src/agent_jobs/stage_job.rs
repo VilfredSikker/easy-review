@@ -912,6 +912,7 @@ mod tests {
     struct RecordingSink {
         specs: Mutex<Vec<JobSpec>>,
         outputs: Vec<(&'static str, String)>,
+        stdout: String,
     }
 
     impl JobSink for RecordingSink {
@@ -928,11 +929,13 @@ mod tests {
                     std::fs::write(dir.join(name), body).unwrap();
                 }
             }
+            let text =
+                er_agent::decode::decode_final_text(&self.stdout, job.spec.provider.protocol);
             self.specs.lock().unwrap().push(job.spec);
             let (tx, rx) = std::sync::mpsc::channel::<JobResult>();
             let _ = tx.send(Ok(er_agent::job::JobOutput {
-                text: String::new(),
-                stdout: String::new(),
+                text,
+                stdout: self.stdout.clone(),
                 stderr: String::new(),
                 status: std::process::ExitStatus::from_raw(0),
             }));
@@ -1030,6 +1033,7 @@ mod tests {
             let sink = RecordingSink {
                 specs: Mutex::new(Vec::new()),
                 outputs: review_outputs(&er_core::hash::compute_diff_hash(DIFF)),
+                stdout: String::new(),
             };
 
             job.run(&sink, limits(), AgentRunHandle::new(), None)
@@ -1095,6 +1099,7 @@ mod tests {
             let sink = RecordingSink {
                 specs: Mutex::new(Vec::new()),
                 outputs: Vec::new(),
+                stdout: String::new(),
             };
 
             let _ = job.run(&sink, limits(), AgentRunHandle::new(), None);
@@ -1116,5 +1121,252 @@ mod tests {
         assert!(crate::store_registry::registry()
             .kind_for(std::path::Path::new(DEBUG_LOG_FILE))
             .is_none());
+    }
+
+    #[test]
+    fn importance_commits_the_table_from_the_decoded_stream_json_result_not_raw_stdout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, target) = bucket(tmp.path());
+        let ports = er_github::ports::Ports::for_test();
+        let repo = er_git::slug::rules_key(&*ports.git, &target.repo_root, None);
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let config = claude_config();
+            let job = StageJob::prepare(
+                StageJobRequest {
+                    kind: er_agent::prompts::IMPORTANCE_TASK_KIND,
+                    command_name: "importance",
+                    target: &target,
+                    execution_root: None,
+                    prompt: "rank".into(),
+                    prepared_diff: true,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    staging: None,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &ports.git,
+                &ports.github,
+            )
+            .unwrap();
+            assert!(job.is_stream_json());
+            let reply = format!(
+                "{}\n{}\n{}",
+                er_core::risk_rules::IMPORTANCE_JSON_BEGIN,
+                serde_json::json!({
+                    "repo": repo,
+                    "default": "low",
+                    "rules": {},
+                    "report": "ranked",
+                }),
+                er_core::risk_rules::IMPORTANCE_JSON_END,
+            );
+            let stdout = format!(
+                "{}\n{}\n",
+                serde_json::json!({"type": "system", "subtype": "init"}),
+                serde_json::json!({"type": "result", "result": reply}),
+            );
+            assert!(
+                er_core::config::RiskRuleProposal::from_reply(&stdout).is_none(),
+                "the raw stream-json stdout must not parse as a table"
+            );
+            let sink = RecordingSink {
+                specs: Mutex::new(Vec::new()),
+                outputs: Vec::new(),
+                stdout,
+            };
+
+            job.run(&sink, limits(), AgentRunHandle::new(), None)
+                .unwrap();
+
+            let stored = er_store::kinds::risk_rules::load_risk_rules_artifact(
+                &repo,
+                &er_store::layout::store(),
+            )
+            .expect("the importance table was not committed under the repo's rules key");
+            assert_eq!(stored.table.default.as_deref(), Some("low"));
+        });
+    }
+
+    fn assert_importance_refuses(
+        family: CliFamily,
+        valid_launch: &[&str],
+        opencode_env: Option<(String, String)>,
+        overrides: &[&[&str]],
+    ) {
+        let owned = |args: &[&str]| {
+            args.iter()
+                .map(|arg| (*arg).to_string())
+                .collect::<Vec<_>>()
+        };
+        validate_importance_launch(family, &owned(valid_launch), opencode_env.as_ref(), None)
+            .expect("the engine's own launch must pass");
+        for flags in overrides {
+            assert!(
+                validate_importance_user_config(family, &owned(flags)).is_err(),
+                "{family:?} config accepted {flags:?}"
+            );
+            let mut launch = owned(valid_launch);
+            launch.extend(owned(flags));
+            assert!(
+                validate_importance_launch(family, &launch, opencode_env.as_ref(), None).is_err(),
+                "{family:?} launch accepted {flags:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn importance_refuses_claude_permission_and_tool_overrides() {
+        let tools = IMPORTANCE_READ_ONLY_TOOLS.join(",");
+        assert_importance_refuses(
+            CliFamily::Claude,
+            &["--tools", &tools, "--disallowedTools", MCP_DENY_RULE],
+            None,
+            &[
+                &["--dangerously-skip-permissions"],
+                &["--permission-mode", "bypassPermissions"],
+                &["--allowedTools", "Write"],
+                &["--settings", "/tmp/settings.json"],
+            ],
+        );
+    }
+
+    #[test]
+    fn importance_refuses_codex_sandbox_and_config_overrides() {
+        assert_importance_refuses(
+            CliFamily::Codex,
+            &["--sandbox", "read-only", "--ignore-user-config"],
+            None,
+            &[
+                &["--sandbox", "workspace-write"],
+                &["-c", "sandbox_mode=danger-full-access"],
+                &["--config", "sandbox_mode=danger-full-access"],
+            ],
+        );
+        assert!(validate_importance_launch(
+            CliFamily::Codex,
+            &["--sandbox", "read-only", "--ignore-user-config", "--yolo"].map(String::from),
+            None,
+            None,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn importance_refuses_cursor_force_and_config_overrides() {
+        assert_importance_refuses(
+            CliFamily::Cursor,
+            &["--mode", "plan"],
+            None,
+            &[
+                &["--force"],
+                &["--yolo"],
+                &["--add-dir", "/"],
+                &["--config", "x"],
+            ],
+        );
+    }
+
+    #[test]
+    fn importance_refuses_opencode_permission_and_config_overrides() {
+        assert_importance_refuses(
+            CliFamily::OpenCode,
+            &[],
+            Some((
+                "OPENCODE_PERMISSION".to_string(),
+                serde_json::json!({"edit": "deny", "bash": {"*": "deny"}}).to_string(),
+            )),
+            &[
+                &["--permission", "allow"],
+                &["--config", "x"],
+                &["--agent", "build"],
+            ],
+        );
+    }
+
+    #[test]
+    fn importance_refuses_a_custom_cli_family_whose_policy_is_unknown() {
+        assert!(validate_importance_user_config(CliFamily::Other, &[]).is_err());
+        assert!(validate_importance_launch(CliFamily::Other, &[], None, None).is_err());
+    }
+
+    #[test]
+    fn the_stderr_snippet_caps_at_280_chars_without_splitting_a_multi_byte_char() {
+        let error_line = format!("error: {}", "é".repeat(400));
+        let kept_start = agent_stderr_snippet(&[error_line]);
+        assert_eq!(kept_start.chars().count(), 280);
+        assert!(kept_start.starts_with("error: é"));
+        assert!(kept_start.ends_with('…'));
+
+        let plain = "日本語".repeat(200);
+        let kept_end = agent_stderr_snippet(&[plain]);
+        assert_eq!(kept_end.chars().count(), 280);
+        assert!(kept_end.starts_with('…'));
+        assert!(kept_end.ends_with('語'));
+
+        let exact = "ü".repeat(280);
+        assert_eq!(agent_stderr_snippet(std::slice::from_ref(&exact)), exact);
+    }
+
+    fn work_dir_for(tmp: &std::path::Path, managed_local: bool) -> (String, BackgroundTaskTarget) {
+        let repo = tmp.join("repo");
+        let cache_bucket = tmp.join("cache").join("bucket");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&cache_bucket).unwrap();
+        let target = BackgroundTaskTarget {
+            repo_root: repo.to_string_lossy().to_string(),
+            er_dir: cache_bucket.to_string_lossy().to_string(),
+            branch_label: "feat".into(),
+            base_branch: "main".into(),
+            scope: "branch".into(),
+            pr_number: None,
+            remote_repo: None,
+            managed_local,
+        };
+        let work_dir = er_store::root::with_test_storage_root(tmp, || {
+            let config = claude_config();
+            let job = StageJob::prepare(
+                StageJobRequest {
+                    kind: "general",
+                    command_name: "general",
+                    target: &target,
+                    execution_root: None,
+                    prompt: "look".into(),
+                    prepared_diff: false,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    staging: None,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &er_github::ports::Ports::for_test().git,
+                &er_github::ports::Ports::for_test().github,
+            )
+            .unwrap();
+            let sink = RecordingSink {
+                specs: Mutex::new(Vec::new()),
+                outputs: Vec::new(),
+                stdout: String::new(),
+            };
+            job.run(&sink, limits(), AgentRunHandle::new(), None)
+                .unwrap();
+            let specs = sink.specs.lock().unwrap();
+            specs[0].work_dir.clone()
+        });
+        (work_dir, target)
+    }
+
+    #[test]
+    fn a_cache_dir_bucket_runs_from_the_bucket_like_a_remote_tab() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work_dir, target) = work_dir_for(tmp.path(), false);
+        assert_eq!(work_dir, target.er_dir);
+    }
+
+    #[test]
+    fn a_managed_local_tab_runs_from_the_repo_root_because_git_runs_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work_dir, target) = work_dir_for(tmp.path(), true);
+        assert_eq!(work_dir, target.repo_root);
     }
 }

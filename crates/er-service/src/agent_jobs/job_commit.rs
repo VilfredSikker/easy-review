@@ -473,3 +473,51 @@ fn write_summary(
         .to_string_lossy()
         .into_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_comments_replaces_the_summary_whole_because_it_is_regenerated_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bucket = tmp.path().join("bucket");
+        let staging = tmp.path().join("staging");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        let diff = "diff --git a/a.rs b/a.rs\n";
+        std::fs::write(staging.join("diff-tmp"), diff).unwrap();
+        std::fs::write(
+            staging.join("github-comments.json"),
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": er_core::hash::compute_diff_hash(diff),
+                "comments": [],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(staging.join("summary.md"), "regenerated\n").unwrap();
+        std::fs::write(
+            bucket.join("summary.md"),
+            "stored summary\nwith its own lines\n",
+        )
+        .unwrap();
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            commit_contract(
+                ArtifactContract::ValidateComments,
+                &staging.to_string_lossy(),
+                &bucket.to_string_lossy(),
+                None,
+                &er_store::layout::store(),
+            )
+            .unwrap();
+        });
+
+        assert_eq!(
+            std::fs::read_to_string(bucket.join("summary.md")).unwrap(),
+            "regenerated\n"
+        );
+    }
+}
