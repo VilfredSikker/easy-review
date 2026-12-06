@@ -26,9 +26,11 @@ it.
 
 - **"Fixed it" resolves; the other three answers dismiss.** A fixed finding
   stays listed, dimmed, as ADR 0047 has it, and its record says the finding was
-  kept. Reopening it retracts the Fixed record for that key and diff hash, so a
-  record never claims a fix the person took back. Wrong, intentional and
-  doesn't matter remove the finding as dismiss always has.
+  kept. Reopening it retracts every Fixed record with that finding's key and
+  id, whatever diff it was recorded on, so a record never claims a fix the
+  person took back. Wrong, intentional and doesn't matter remove the finding
+  as dismiss always has. Resolve and reopen act on the same collapsed group
+  dismiss removes, so no sibling row is left open behind a fixed one.
 - **One record per finding key and diff hash.** Answering again on the same
   diff replaces the record; the same claim answered on a later diff appends
   one. The history of a claim across diffs is the point of the record.
