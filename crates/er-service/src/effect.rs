@@ -355,8 +355,8 @@ pub(crate) fn load_tab(
         .is_remote()
         .then_some(tab.remote_repo.as_deref())
         .flatten();
-    let rules_key = er_engine::storage::rules_key(git, &tab.repo_root, remote_only);
-    let risk_artifact = er_engine::config::load_risk_rules_table(&rules_key);
+    let rules_key = er_git::slug::rules_key(git, &tab.repo_root, remote_only);
+    let risk_artifact = er_store::kinds::risk_rules::load_risk_rules_table(&rules_key);
     let store = store_registry::store();
     let scope = crate::annotations::bucket_scope(&er_dir)?;
     let mut marks = session_store::load_reviewed(&store, &scope).unwrap_or_default();

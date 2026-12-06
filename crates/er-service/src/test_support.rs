@@ -111,7 +111,7 @@ pub fn hold_agent(
     target: er_core::task_target::BackgroundTaskTarget,
     name: &str,
     launch: impl FnOnce(
-        std::sync::mpsc::Sender<er_engine::agent_log::AgentLogEntry>,
+        std::sync::mpsc::Sender<er_agent::agent_log::AgentLogEntry>,
     ) -> anyhow::Result<er_engine::agent_prompt::AgentPromptRun>,
 ) -> Result<String, String> {
     crate::tasks::hold_agent(host, hooks, target, name, launch)

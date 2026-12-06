@@ -3,7 +3,7 @@ use er_core::ai_state::AiState;
 use er_core::annotations::PrivateAnnotation;
 use er_core::comments::CommentType;
 use er_core::diff::DiffFile;
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 
 use crate::content::TabContent;
 

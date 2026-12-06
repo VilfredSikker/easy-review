@@ -544,11 +544,6 @@
       "count": 17
     }
   },
-  "crates/er-engine/src/agent_log.rs": {
-    "comment": {
-      "count": 12
-    }
-  },
   "crates/er-engine/src/agent_prompt.rs": {
     "comment": {
       "count": 45
@@ -706,7 +701,7 @@
   },
   "crates/er-engine/src/config/risk_rules.rs": {
     "comment": {
-      "count": 56
+      "count": 14
     }
   },
   "crates/er-engine/src/config/risk_settings.rs": {
@@ -739,24 +734,9 @@
       "count": 73
     }
   },
-  "crates/er-engine/src/env_path.rs": {
-    "comment": {
-      "count": 17
-    }
-  },
-  "crates/er-engine/src/env_var.rs": {
-    "comment": {
-      "count": 5
-    }
-  },
   "crates/er-engine/src/first_launch.rs": {
     "comment": {
       "count": 24
-    }
-  },
-  "crates/er-engine/src/github.rs": {
-    "comment": {
-      "count": 5
     }
   },
   "crates/er-engine/src/github_post.rs": {
@@ -804,11 +784,6 @@
       "count": 28
     }
   },
-  "crates/er-engine/src/ports.rs": {
-    "comment": {
-      "count": 6
-    }
-  },
   "crates/er-engine/src/pr_open_cache.rs": {
     "comment": {
       "count": 15
@@ -826,7 +801,7 @@
   },
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
-      "count": 52
+      "count": 48
     }
   },
   "crates/er-engine/src/release_update.rs": {
@@ -906,7 +881,7 @@
   },
   "crates/er-engine/src/storage.rs": {
     "comment": {
-      "count": 22
+      "count": 10
     }
   },
   "crates/er-engine/src/sync.rs": {

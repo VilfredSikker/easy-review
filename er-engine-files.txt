@@ -1,4 +1,3 @@
-crates/er-engine/src/agent_log.rs
 crates/er-engine/src/agent_prompt.rs
 crates/er-engine/src/agent_runtime.rs
 crates/er-engine/src/ai/annotation_store.rs
@@ -43,7 +42,6 @@ crates/er-engine/src/config/flow_models.rs
 crates/er-engine/src/config/hub_edits.rs
 crates/er-engine/src/config/inbox.rs
 crates/er-engine/src/config/mod.rs
-crates/er-engine/src/config/path_rules.rs
 crates/er-engine/src/config/provider_view.rs
 crates/er-engine/src/config/risk_rules.rs
 crates/er-engine/src/config/risk_settings.rs
@@ -53,12 +51,9 @@ crates/er-engine/src/copy_text.rs
 crates/er-engine/src/dev_log.rs
 crates/er-engine/src/diff_fetch.rs
 crates/er-engine/src/diff_load.rs
-crates/er-engine/src/env_path.rs
-crates/er-engine/src/env_var.rs
 crates/er-engine/src/file_rows.rs
 crates/er-engine/src/first_launch.rs
 crates/er-engine/src/git/mod.rs
-crates/er-engine/src/github.rs
 crates/er-engine/src/github_post.rs
 crates/er-engine/src/github_post_session.rs
 crates/er-engine/src/history.rs
@@ -69,7 +64,6 @@ crates/er-engine/src/legacy_projects.rs
 crates/er-engine/src/lib.rs
 crates/er-engine/src/model_discovery.rs
 crates/er-engine/src/paths.rs
-crates/er-engine/src/ports.rs
 crates/er-engine/src/pr_open_cache.rs
 crates/er-engine/src/pr_open_entry.rs
 crates/er-engine/src/preview_key.rs

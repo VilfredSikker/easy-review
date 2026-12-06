@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
 use er_agent::jobs::JobSink;
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 
 use er_core::tab_identity::DiffMode;
 use er_engine::TabKey;

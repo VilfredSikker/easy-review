@@ -14,7 +14,7 @@ use er_engine::arena::{
     self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,
     ArenaRunInputs, ArenaRunSnapshot, SeededStartParams,
 };
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 use er_store::kinds::workflow_record::ArenaWorkflow;
 use er_store::Scope;
 

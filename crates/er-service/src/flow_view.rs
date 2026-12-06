@@ -10,8 +10,8 @@ use er_core::config::ErConfig;
 use er_core::review_md::ReviewMdSource;
 use er_core::tab_identity::TabIdentity;
 use er_core::task_target::BackgroundTaskTarget;
-use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{self, ReviewFlowInputs, ReviewedTab};
+use er_github::ports::Ports;
 
 use crate::content::TabContent;
 use crate::protocol::FlowContext;

@@ -13,17 +13,17 @@
 pub mod watched;
 
 pub use crate::store_registry::FrontEnd;
-pub use er_engine::env_path::init_cli_path;
-pub use er_engine::ports::Ports;
+pub use er_agent::env_path::init_cli_path;
 pub use er_engine::TabKey;
 pub use er_git::Git;
+pub use er_github::ports::Ports;
 
 pub fn store_audit(front_end: FrontEnd) {
     crate::store_registry::startup_audit(front_end, &crate::store_registry::registry());
 }
 
 pub mod agent_log {
-    pub use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
+    pub use er_agent::agent_log::{AgentLogEntry, AgentLogSource};
 }
 
 pub mod agent_prompt {

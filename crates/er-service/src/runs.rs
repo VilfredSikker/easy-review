@@ -14,8 +14,8 @@ use std::sync::Arc;
 use er_core::config::{AiSelection, ErConfig};
 use er_core::tab_identity::DiffMode;
 use er_core::task_target::BackgroundTaskTarget;
-use er_engine::ports::Ports;
 use er_engine::tab_identity::tour_bucket_er_dir;
+use er_github::ports::Ports;
 use er_protocol::ErError;
 
 use crate::content::TabContent;
@@ -256,7 +256,7 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
     let ports = &run.hooks.ports;
     let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
-    let review_md = er_engine::ai::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
+    let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
     er_store::kinds::prepared_inputs::write_review_md(&er_dir, review_md.as_deref())
         .map_err(refused)?;
     let target = target(content, er_dir.clone(), scope.clone());
@@ -491,7 +491,7 @@ pub fn review_inputs(
 ) -> Result<String, ErError> {
     let rules = crate::flow_view::review_rules(content, config);
     let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
-    let review_md = er_engine::ai::review_md::collect(&*ports.git, &*ports.github, &source, raw);
+    let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw);
     er_store::kinds::prepared_inputs::ensure_review_inputs(
         er_dir,
         raw,

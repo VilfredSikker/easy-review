@@ -634,12 +634,9 @@ fn handle_command(
         } => {
             let deps = deps.clone();
             return spawn_effect(tx, reply, move || {
-                let key = er_engine::storage::rules_key(
-                    &*deps.ports().git,
-                    &repo_root,
-                    remote_repo.as_deref(),
-                );
-                let artifact = er_engine::config::load_risk_rules_table(&key);
+                let key =
+                    er_git::slug::rules_key(&*deps.ports().git, &repo_root, remote_repo.as_deref());
+                let artifact = er_store::kinds::risk_rules::load_risk_rules_table(&key);
                 Ok(Outcome::RiskLoaded {
                     repo_root,
                     remote_repo,

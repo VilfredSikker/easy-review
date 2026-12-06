@@ -11,11 +11,11 @@ pub mod review_queue;
 pub mod sidecar_summary;
 
 pub use er_core::diff::ProdDiffStats;
-pub use er_engine::ports::Ports;
 pub use er_engine::sidecar_upload::{
     artifact_specs_for_dir, PreparedReviewKit, SidecarKind, UploadArtifactsRequest,
     UploadArtifactsResult,
 };
+pub use er_github::ports::Ports;
 pub use er_github::{parse_github_pr_url, with_gh_sentence, RepoSlug};
 
 use er_github::ThreadAddressingSummary;

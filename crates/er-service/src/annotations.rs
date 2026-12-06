@@ -90,7 +90,7 @@ pub(crate) fn fetch_raw(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<String
 }
 
 pub(crate) fn fetch_raw_with(
-    ports: &er_engine::ports::Ports,
+    ports: &er_github::ports::Ports,
     ctx: &TabContext,
 ) -> Result<String, WorkspaceError> {
     if ctx.local_branch_view.is_none() && ctx.remote_repo.is_none() {
