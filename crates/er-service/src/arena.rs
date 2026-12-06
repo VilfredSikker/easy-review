@@ -8,10 +8,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::review_flow::arena::{
-    self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,
-    ArenaRunInputs, ArenaRunSnapshot, SeededStartParams,
-};
 use er_core::arena::model::{ArenaRunKind, ArenaRunSummary, ArenaScope, ReviewerRef, RunStatus};
 use er_core::workflow::WorkflowHolder;
 use er_github::ports::Ports;
@@ -21,6 +17,10 @@ use er_store::Scope;
 use crate::actor::WorkspaceDeps;
 use crate::handle::WorkspaceError;
 use crate::protocol::{ArenaCommand, ArenaContext, Reply};
+use crate::review_flow::arena::{
+    self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,
+    ArenaRunInputs, ArenaRunSnapshot, SeededStartParams,
+};
 use crate::workspace::WorkspaceView;
 
 fn failed(context: &str, error: impl std::fmt::Display) -> WorkspaceError {

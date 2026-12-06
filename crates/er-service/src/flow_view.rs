@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use crate::review_flow::driver::{self, ReviewFlowInputs, ReviewedTab};
 use anyhow::{Context, Result};
 use er_core::change_facts::OwnedRepoRules;
 use er_core::config::ErConfig;
@@ -15,6 +14,7 @@ use er_github::ports::Ports;
 
 use crate::content::TabContent;
 use crate::protocol::FlowContext;
+use crate::review_flow::driver::{self, ReviewFlowInputs, ReviewedTab};
 
 struct ContentTab<'a> {
     ports: &'a Ports,
