@@ -1,37 +1,33 @@
-//! Deleting a bucket's review artifacts: the triage alone, or the reviews
-//! with the checklist, order and summary they produced. Both front ends and
-//! the workspace call these, so they take only the bucket.
+use crate::layout::store;
 
-pub fn cleanup_triage(er_dir: &str) -> Result<(), er_store::StoreError> {
-    let store = crate::store_registry::store();
-    let scope = er_store::Scope::dir(er_dir)?;
-    let guard = store.lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)?;
-    if let Ok(key) = er_store::ArtifactKey::<crate::ai::TriageReview>::new(scope, ()) {
+pub fn cleanup_triage(er_dir: &str) -> Result<(), crate::StoreError> {
+    let store = store();
+    let scope = crate::Scope::dir(er_dir)?;
+    let guard = store.lock_scope(&scope, crate::DEFAULT_LOCK_TIMEOUT)?;
+    if let Ok(key) = crate::ArtifactKey::<er_core::triage::TriageReview>::new(scope, ()) {
         let _ = store.delete_locked(&guard, &key);
     }
     Ok(())
 }
 
-pub fn cleanup_review_artifacts(er_dir: &str) -> Result<(), er_store::StoreError> {
+pub fn cleanup_review_artifacts(er_dir: &str) -> Result<(), crate::StoreError> {
     cleanup_sidecars(er_dir, true)
 }
 
-/// Remove the sidecars under one lock hold; `artifacts` adds the professor file
-/// and every expert file, which only the full cleanup removes.
-fn cleanup_sidecars(er_dir: &str, artifacts: bool) -> Result<(), er_store::StoreError> {
-    let store = crate::store_registry::store();
-    let scope = er_store::Scope::dir(er_dir)?;
-    let guard = store.lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)?;
+fn cleanup_sidecars(er_dir: &str, artifacts: bool) -> Result<(), crate::StoreError> {
+    let store = store();
+    let scope = crate::Scope::dir(er_dir)?;
+    let guard = store.lock_scope(&scope, crate::DEFAULT_LOCK_TIMEOUT)?;
     delete_common_sidecars(&scope, &guard);
     if artifacts {
         unlink_linked_dirs(&store, &guard);
         delete_review_artifacts(&scope, &guard);
     }
-    if let Ok(file) = er_store::RelPath::new("summary.md") {
+    if let Ok(file) = crate::RelPath::new("summary.md") {
         let _ = store.delete_text_locked(&guard, &file);
     }
     if artifacts {
-        if let Ok(file) = er_store::RelPath::new("review-files.txt") {
+        if let Ok(file) = crate::RelPath::new("review-files.txt") {
             let _ = store.delete_text_locked(&guard, &file);
         }
         delete_raw_leftovers(&store, &guard);
@@ -39,11 +35,8 @@ fn cleanup_sidecars(er_dir: &str, artifacts: bool) -> Result<(), er_store::Store
     Ok(())
 }
 
-/// The files no store kind names, removed while the caller holds the lock.
-fn delete_raw_leftovers(store: &er_store::ArtifactStore, guard: &er_store::ScopeGuard) {
-    // `experts/<id>.prev.json` is a scoped re-review snapshot, not a store kind,
-    // so it and any other JSON left in the directory go by name.
-    let experts = er_store::RelPath::new("experts");
+fn delete_raw_leftovers(store: &crate::ArtifactStore, guard: &crate::ScopeGuard) {
+    let experts = crate::RelPath::new("experts");
     if let Ok(entries) = experts.and_then(|dir| store.list_dir_locked(guard, &dir)) {
         for file in entries {
             if file.as_path().extension().is_some_and(|e| e == "json") {
@@ -51,69 +44,65 @@ fn delete_raw_leftovers(store: &er_store::ArtifactStore, guard: &er_store::Scope
             }
         }
     }
-    // A cleaned bucket holds no stale overlay or outcome; removing the whole
-    // directory also clears any file an older overlay kind left behind.
-    if let Ok(scoped) = er_store::RelPath::new("scoped") {
+    if let Ok(scoped) = crate::RelPath::new("scoped") {
         let _ = store.remove_dir_locked(guard, &scoped);
     }
 }
 
-/// A linked `experts` or `scoped` directory points outside the bucket, so
-/// the cleanup removes the link itself and never lists or walks through it.
-fn unlink_linked_dirs(store: &er_store::ArtifactStore, guard: &er_store::ScopeGuard) {
-    // `scoped` comes before `scoped/experts`: once a linked `scoped` is gone,
-    // the inner path no longer resolves through it.
+fn unlink_linked_dirs(store: &crate::ArtifactStore, guard: &crate::ScopeGuard) {
     for dir in ["experts", "scoped", "scoped/experts"] {
-        if let Ok(path) = er_store::RelPath::new(dir) {
+        if let Ok(path) = crate::RelPath::new(dir) {
             let _ = store.remove_link_locked(guard, &path);
         }
     }
 }
 
-fn delete_common_sidecars(scope: &er_store::Scope, guard: &er_store::ScopeGuard) {
-    let store = crate::store_registry::store();
-    if let Ok(key) = er_store::ArtifactKey::<crate::ai::ErReview>::new(scope.clone(), ()) {
+fn delete_common_sidecars(scope: &crate::Scope, guard: &crate::ScopeGuard) {
+    let store = store();
+    if let Ok(key) = crate::ArtifactKey::<er_core::review::ErReview>::new(scope.clone(), ()) {
         let _ = store.delete_locked(guard, &key);
     }
-    if let Ok(key) = er_store::ArtifactKey::<crate::ai::ErOrder>::new(scope.clone(), ()) {
+    if let Ok(key) = crate::ArtifactKey::<er_core::checklist::ErOrder>::new(scope.clone(), ()) {
         let _ = store.delete_locked(guard, &key);
     }
-    if let Ok(key) = er_store::ArtifactKey::<crate::ai::ErChecklist>::new(scope.clone(), ()) {
+    if let Ok(key) = crate::ArtifactKey::<er_core::checklist::ErChecklist>::new(scope.clone(), ()) {
         let _ = store.delete_locked(guard, &key);
     }
 }
 
-fn delete_review_artifacts(scope: &er_store::Scope, guard: &er_store::ScopeGuard) {
-    let store = crate::store_registry::store();
-    if let Ok(key) = er_store::ArtifactKey::<crate::ai::ProfessorReview>::new(scope.clone(), ()) {
+fn delete_review_artifacts(scope: &crate::Scope, guard: &crate::ScopeGuard) {
+    let store = store();
+    if let Ok(key) =
+        crate::ArtifactKey::<er_core::professor::ProfessorReview>::new(scope.clone(), ())
+    {
         let _ = store.delete_locked(guard, &key);
     }
-    if let Ok(slots) = store.list::<crate::ai::ExpertReview>(scope) {
+    if let Ok(slots) = store.list::<er_core::experts::ExpertReview>(scope) {
         for slot in slots {
             if let Ok(key) =
-                er_store::ArtifactKey::<crate::ai::ExpertReview>::new(scope.clone(), slot)
+                crate::ArtifactKey::<er_core::experts::ExpertReview>::new(scope.clone(), slot)
             {
                 let _ = store.delete_locked(guard, &key);
             }
         }
     }
-    // Scoped overlays and validation are review state: the full cleanup drops
-    // them, while the per-lens clearing at run completion drops only its own.
-    if let Ok(key) = er_store::ArtifactKey::<crate::ai::ValidationReview>::new(scope.clone(), ()) {
-        let _ = store.delete_locked(guard, &key);
-    }
-    if let Ok(key) = er_store::ArtifactKey::<crate::ai::ScopedReview>::new(scope.clone(), ()) {
-        let _ = store.delete_locked(guard, &key);
-    }
     if let Ok(key) =
-        er_store::ArtifactKey::<crate::ai::ScopedProfessorReview>::new(scope.clone(), ())
+        crate::ArtifactKey::<er_core::validation::ValidationReview>::new(scope.clone(), ())
     {
         let _ = store.delete_locked(guard, &key);
     }
-    if let Ok(slots) = store.list::<crate::ai::ScopedExpertReview>(scope) {
+    if let Ok(key) = crate::ArtifactKey::<er_core::scoped::ScopedReview>::new(scope.clone(), ()) {
+        let _ = store.delete_locked(guard, &key);
+    }
+    if let Ok(key) =
+        crate::ArtifactKey::<er_core::scoped::ScopedProfessorReview>::new(scope.clone(), ())
+    {
+        let _ = store.delete_locked(guard, &key);
+    }
+    if let Ok(slots) = store.list::<er_core::scoped::ScopedExpertReview>(scope) {
         for slot in slots {
             if let Ok(key) =
-                er_store::ArtifactKey::<crate::ai::ScopedExpertReview>::new(scope.clone(), slot)
+                crate::ArtifactKey::<er_core::scoped::ScopedExpertReview>::new(scope.clone(), slot)
             {
                 let _ = store.delete_locked(guard, &key);
             }
@@ -128,7 +117,7 @@ mod tests {
     #[test]
     fn a_linked_expert_directory_is_unlinked_and_never_walked() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        crate::root::with_test_storage_root(dir.path(), || {
             let (bucket, outside) = (dir.path().join("bucket"), dir.path().join("outside"));
             let (experts, scoped) = (outside.join("experts"), outside.join("scoped"));
             for at in [&bucket.join("scoped"), &experts, &scoped] {
@@ -160,7 +149,7 @@ mod tests {
     #[test]
     fn the_full_cleanup_removes_the_leftover_snapshots_and_the_scoped_directory() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        crate::root::with_test_storage_root(dir.path(), || {
             let bucket = dir.path().join("bucket");
             for at in [bucket.join("experts"), bucket.join("scoped/old")] {
                 std::fs::create_dir_all(at).unwrap();
@@ -184,7 +173,7 @@ mod tests {
     #[test]
     fn a_linked_scoped_directory_is_unlinked_and_never_walked() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        crate::root::with_test_storage_root(dir.path(), || {
             let (bucket, outside) = (dir.path().join("bucket"), dir.path().join("outside"));
             std::fs::create_dir_all(&bucket).unwrap();
             std::fs::create_dir_all(outside.join("experts")).unwrap();

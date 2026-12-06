@@ -1,4 +1,5 @@
 pub mod accepted_findings;
+pub mod annotation_cleanup;
 pub mod annotation_store;
 pub mod arbiter;
 pub mod checklist_store;
@@ -11,6 +12,7 @@ pub mod panel_run;
 pub mod professor;
 pub mod promotions;
 pub mod review;
+pub mod review_cleanup;
 pub mod scoped_overlay;
 pub mod tab_refresh;
 pub mod triage;

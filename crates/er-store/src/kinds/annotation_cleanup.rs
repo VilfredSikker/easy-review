@@ -1,22 +1,20 @@
-//! Clearing a bucket's private drafts: the questions and notes with their
-//! backups, or only the answers Claude wrote into them. Both front ends call
-//! these, so they take only the bucket, and a busy bucket answers its lock error.
+use crate::{Scope, StoreError, UpdateError};
 
-use er_store::{Scope, StoreError, UpdateError};
-
-use crate::ai::{annotation_store, ErNotes, ErQuestions, PrivateAnnotation};
+use super::annotation_store;
+use crate::layout::store;
+use er_core::annotations::{ErNotes, ErQuestions, PrivateAnnotation};
 
 pub fn cleanup_questions_and_notes(er_dir: &str) -> Result<(), StoreError> {
-    let store = crate::store_registry::store();
+    let store = store();
     let scope = Scope::dir(er_dir)?;
-    let guard = store.lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)?;
+    let guard = store.lock_scope(&scope, crate::DEFAULT_LOCK_TIMEOUT)?;
     store.delete_locked(
         &guard,
-        &er_store::ArtifactKey::<ErQuestions>::new(scope.clone(), ())?,
+        &crate::ArtifactKey::<ErQuestions>::new(scope.clone(), ())?,
     )?;
-    store.delete_locked(&guard, &er_store::ArtifactKey::<ErNotes>::new(scope, ())?)?;
+    store.delete_locked(&guard, &crate::ArtifactKey::<ErNotes>::new(scope, ())?)?;
     for backup in ["questions.prev.json", "notes.prev.json"] {
-        if let Ok(file) = er_store::RelPath::new(backup) {
+        if let Ok(file) = crate::RelPath::new(backup) {
             let _ = store.delete_text_locked(&guard, &file);
         }
     }
@@ -24,7 +22,7 @@ pub fn cleanup_questions_and_notes(er_dir: &str) -> Result<(), StoreError> {
 }
 
 pub fn cleanup_note_replies(er_dir: &str) -> Result<(), StoreError> {
-    let store = crate::store_registry::store();
+    let store = store();
     let scope = Scope::dir(er_dir)?;
     absent_is_clear(annotation_store::update_notes(&store, &scope, |current| {
         let mut ns = current.ok_or(Absent)?;
@@ -34,7 +32,7 @@ pub fn cleanup_note_replies(er_dir: &str) -> Result<(), StoreError> {
 }
 
 pub fn cleanup_question_answers(er_dir: &str) -> Result<(), StoreError> {
-    let store = crate::store_registry::store();
+    let store = store();
     let scope = Scope::dir(er_dir)?;
     absent_is_clear(annotation_store::update_questions(
         &store,
@@ -94,7 +92,7 @@ mod tests {
     #[test]
     fn the_clears_never_touch_a_sibling_bucket() {
         let dir = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(dir.path(), || {
+        crate::root::with_test_storage_root(dir.path(), || {
             let (bucket, sibling) = (dir.path().join("branch"), dir.path().join("staged"));
             for at in [&bucket, &sibling] {
                 std::fs::create_dir_all(at.join("experts")).unwrap();
@@ -118,7 +116,7 @@ mod tests {
             cleanup_question_answers(er).unwrap();
             cleanup_note_replies(er).unwrap();
             cleanup_questions_and_notes(er).unwrap();
-            crate::ai::review_cleanup::cleanup_review_artifacts(er).unwrap();
+            super::super::review_cleanup::cleanup_review_artifacts(er).unwrap();
             let left =
                 |at: &std::path::Path| FILES.iter().filter(|file| at.join(file).exists()).count();
             assert_eq!(left(&bucket), 0);
