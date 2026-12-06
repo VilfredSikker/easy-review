@@ -181,6 +181,11 @@
   color: var(--arena-warn);
   border: 1px solid color-mix(in srgb, var(--arena-warn) 30%, transparent);
 }
+.arena-pill--pre-existing {
+  background: color-mix(in srgb, var(--color-pre-existing) 12%, transparent);
+  color: var(--color-pre-existing);
+  border: 1px solid color-mix(in srgb, var(--color-pre-existing) 30%, transparent);
+}
 .arena-link-row {
   transition: background var(--arena-d-fast) var(--arena-ease);
 }

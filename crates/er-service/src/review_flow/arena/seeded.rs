@@ -72,6 +72,7 @@ pub(super) fn dedupe_flow_findings_filtered(
                         if !existing.raised_by.iter().any(|r| r == def.id) {
                             existing.raised_by.push(def.id.to_string());
                         }
+                        existing.pre_existing &= finding.pre_existing;
                         raise_severity(existing, 1, finding.severity);
                     }
                     None => out.push(from_expert_finding(path, finding, def.id, id)),
@@ -241,7 +242,7 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
         evidence: finding.evidence.clone(),
         override_: None,
         accepted_at: None,
-        pre_existing: false,
+        pre_existing: finding.pre_existing,
     }
 }
 
@@ -318,6 +319,7 @@ fn collapse_one(mut group: Vec<ArenaFinding>) -> ArenaFinding {
         for (round, severity) in &child.severity_by_round {
             raise_severity(&mut survivor, *round, *severity);
         }
+        survivor.pre_existing &= child.pre_existing;
         survivor.merged_children.push(child);
     }
 
@@ -408,6 +410,112 @@ mod tests {
 
         assert_eq!(seeded.line, None);
         assert_eq!(seeded.hunk_index, Some(1));
+    }
+
+    fn expert_claim(id: &str, pre_existing: bool) -> Finding {
+        serde_json::from_value(json!({
+            "id": id,
+            "severity": "high",
+            "title": "unchecked input",
+            "description": "the old parser trusts the length",
+            "line_start": 4,
+            "pre_existing": pre_existing,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn from_expert_finding_carries_pre_existing() {
+        let old = from_expert_finding(
+            "src/a.rs",
+            &expert_claim("s-1", true),
+            "security",
+            "a".into(),
+        );
+        let new = from_expert_finding(
+            "src/a.rs",
+            &expert_claim("s-2", false),
+            "security",
+            "b".into(),
+        );
+
+        assert!(old.pre_existing);
+        assert!(!new.pre_existing);
+    }
+
+    #[test]
+    fn collapse_keeps_pre_existing_only_when_all_members_agree() {
+        let member = |id: &str, lens: &str, pre_existing: bool, partner: &str| {
+            let mut finding =
+                from_expert_finding("src/a.rs", &expert_claim(id, pre_existing), lens, id.into());
+            finding.merge_candidates = vec![partner.to_string()];
+            finding
+        };
+
+        let out = collapse_groups(vec![
+            member("old-a", "security", true, "old-b"),
+            member("old-b", "reliability", true, "old-a"),
+            member("mixed-a", "security", true, "mixed-b"),
+            member("mixed-b", "reliability", false, "mixed-a"),
+        ]);
+
+        let flag = |id: &str| out.iter().find(|f| f.id == id).map(|f| f.pre_existing);
+        assert_eq!(out.len(), 2);
+        assert_eq!(flag("old-a"), Some(true), "every member called it old");
+        assert_eq!(
+            flag("mixed-a"),
+            Some(false),
+            "one member tied it to the change"
+        );
+    }
+
+    #[test]
+    fn exact_duplicates_keep_pre_existing_only_when_every_raiser_says_so() {
+        let dir = tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            for (expert_id, pre_existing) in [("security", true), ("reliability", false)] {
+                er_engine::test_support::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+                    dir.path(),
+                    er_store::ExpertId::new(expert_id).unwrap(),
+                    json!({
+                        "version": 1,
+                        "expert_id": expert_id,
+                        "diff_hash": HASH,
+                        "files": { "src/a.rs": { "findings": [
+                            {
+                                "id": format!("{expert_id}-1"), "severity": "high",
+                                "title": "unchecked input", "description": "body",
+                                "line_start": 4, "pre_existing": pre_existing
+                            },
+                            {
+                                "id": format!("{expert_id}-2"), "severity": "high",
+                                "title": "stale cache entry", "description": "body",
+                                "line_start": 400, "pre_existing": true
+                            }
+                        ] } },
+                    }),
+                );
+            }
+
+            let out = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
+
+            let flag = |title: &str| {
+                out.iter()
+                    .find(|f| f.title == title)
+                    .map(|f| (f.raised_by.len(), f.pre_existing))
+            };
+            assert_eq!(out.len(), 2);
+            assert_eq!(
+                flag("unchecked input"),
+                Some((2, false)),
+                "one raiser tied it to the change"
+            );
+            assert_eq!(
+                flag("stale cache entry"),
+                Some((2, true)),
+                "every raiser called it old"
+            );
+        });
     }
 
     #[test]

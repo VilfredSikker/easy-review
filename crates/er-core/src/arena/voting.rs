@@ -172,10 +172,10 @@ pub fn apply_round3_verdicts(
         let Some(survivor) = findings.iter_mut().find(|x| x.id == into) else {
             continue;
         };
-        survivor.pre_existing &= pre_existing;
         if raisers.is_empty() {
             continue;
         }
+        survivor.pre_existing &= pre_existing;
         for raiser in raisers {
             if !survivor.raised_by.contains(&raiser) {
                 survivor.raised_by.push(raiser);
@@ -341,6 +341,54 @@ mod tests {
 
         assert!(!findings[0].pre_existing, "a raiser tied it to the change");
         assert!(findings[2].pre_existing, "both claims called it old");
+    }
+
+    #[test]
+    fn an_arbiter_merge_of_a_child_with_no_raisers_keeps_the_survivors_flag() {
+        use super::super::model::ArenaFinding;
+        use super::super::schema::{Round3Output, Round3Verdict};
+
+        let finding = |id: &str, raised_by: Vec<String>, pre_existing: bool| ArenaFinding {
+            id: id.into(),
+            file: "f.rs".into(),
+            line: None,
+            hunk_index: None,
+            title: "t".into(),
+            body: "b".into(),
+            severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),
+            raised_by,
+            verdict: Verdict::Pending,
+            confidence: 0.0,
+            rationale: String::new(),
+            rounds: vec![],
+            merge_candidates: vec![],
+            merged_children: vec![],
+            evidence: vec![],
+            override_: None,
+            accepted_at: None,
+            pre_existing,
+        };
+        let mut findings = vec![
+            finding("old", vec!["security".into()], true),
+            finding("orphan", vec![], false),
+        ];
+        let out = Round3Output {
+            verdicts: vec![Round3Verdict {
+                finding_id: "orphan".into(),
+                verdict: "merged".into(),
+                confidence: 0.9,
+                rationale: "same issue".into(),
+                merged_into: Some("old".into()),
+            }],
+        };
+
+        apply_round3_verdicts(&mut findings, &out, 0.75);
+
+        assert!(
+            findings[0].pre_existing,
+            "no raiser said the change wrote it"
+        );
+        assert_eq!(findings[0].raised_by, vec!["security".to_string()]);
     }
 
     #[test]
