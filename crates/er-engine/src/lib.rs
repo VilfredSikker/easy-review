@@ -1,6 +1,7 @@
-// The engine runs under the TUI's alternate screen and inside the desktop app,
-// so a print to stdout paints over the TUI. Report through dev_log or a Result.
-#![deny(clippy::print_stdout)]
+#![deny(
+    clippy::print_stdout,
+    reason = "the engine runs under the TUI's alternate screen and inside the desktop app, so a print to stdout paints over the TUI; report through a Result"
+)]
 
 pub use er_git::checkout;
 pub mod ai;

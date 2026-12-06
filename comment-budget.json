@@ -679,11 +679,6 @@
       "count": 21
     }
   },
-  "crates/er-engine/src/lib.rs": {
-    "comment": {
-      "count": 2
-    }
-  },
   "crates/er-engine/src/model_discovery.rs": {
     "comment": {
       "count": 28
