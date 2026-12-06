@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ai::review_flow::FlowState;
+use er_core::review_flow::FlowState;
 use er_protocol::{Ack, Command, ErError, Resource, ResourceKey, ReviewFlowAction, ReviewFlowJob};
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;
@@ -189,7 +189,7 @@ fn deep_config() -> String {
         "case \"$1\" in".to_owned(),
         format!(
             "*triage.json*) {}; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"verdict\":{{\"primary\":\"arena\",\"experts\":[\"security\"]}}}}' \"$h\" > \"$out/triage.json\" ;;",
-            er_engine::test_support::STAGING_PREAMBLE
+            er_agent::test_support::STAGING_PREAMBLE
         ),
         r#"*) printf '{"findings":[],"ballots":[],"verdicts":[]}' ;;"#.to_owned(),
         "esac".to_owned(),

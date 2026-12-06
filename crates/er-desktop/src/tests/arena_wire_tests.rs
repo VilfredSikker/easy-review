@@ -223,7 +223,7 @@ fn an_estimate_prices_the_files_its_plan_names() {
             panic!("not an estimate: {fetched:?}");
         };
         let raw = super::diff_resource_tests::raw_diff();
-        let named = er_engine::git::filter_raw_diff_by_paths(&raw, &files);
+        let named = er_core::diff::filter_raw_diff_by_paths(&raw, &files);
         assert!(named.len() < raw.len(), "the fixture names every file");
         assert_eq!(estimate.diff_bytes, named.len() as u64);
     });

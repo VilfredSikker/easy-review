@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{Command, ErErrorKind};
 use er_service::app_records::SidebarOwner;
 use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
@@ -15,14 +15,14 @@ use crate::resources::content_routes;
 use crate::state::DesktopState;
 use er_service::app_records::sidebar::PrInfo;
 
-fn github() -> Arc<er_engine::github::FakeGitHub> {
+fn github() -> Arc<er_github::FakeGitHub> {
     Arc::new(
-        er_engine::github::FakeGitHub::default()
+        er_github::FakeGitHub::default()
             .with_pr_diff(Ok(raw_diff()))
             .with_pr_commits(Ok(Vec::new()))
             .with_get_repo_info(Ok(("acme".into(), "widgets".into())))
             .with_run_pr_action(Ok(()))
-            .with_post_general(Ok(er_engine::github::CreatedComment {
+            .with_post_general(Ok(er_github::CreatedComment {
                 id: 501,
                 created_at: "2026-01-01T00:00:00Z".into(),
                 author: "you".into(),
@@ -30,13 +30,13 @@ fn github() -> Arc<er_engine::github::FakeGitHub> {
     )
 }
 
-fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_engine::github::FakeGitHub)) {
+fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_github::FakeGitHub)) {
     with_storage(|dir| {
         let fake = github();
         let git: Arc<dyn er_git::Git> =
             Arc::new(fake_git().with_diff_against_branch(Ok(raw_diff())));
-        let gh: Arc<dyn er_engine::github::GitHub> = fake.clone();
-        let state = state_over(dir, er_engine::ports::Ports { git, github: gh });
+        let gh: Arc<dyn er_github::GitHub> = fake.clone();
+        let state = state_over(dir, er_github::Ports { git, github: gh });
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
         let tab = TabDescriptor {
@@ -66,7 +66,7 @@ fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_engine::github::Fake
     });
 }
 
-fn posts(github: &er_engine::github::FakeGitHub) -> usize {
+fn posts(github: &er_github::FakeGitHub) -> usize {
     github
         .calls()
         .iter()
@@ -224,7 +224,7 @@ fn an_edit_of_a_posted_comment_reaches_github_first() {
         let content = state.service.tab_content(key, &tab);
         let dir = content.map(|c| c.context.comments_dir.clone());
         let dir = dir.unwrap_or_else(|| panic!("not loaded"));
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
             std::path::Path::new(&dir),
             serde_json::json!({
                 "version": 1, "diff_hash": "older",
@@ -255,7 +255,7 @@ fn an_edit_of_a_posted_comment_reaches_github_first() {
             .filter(|call| call.starts_with("update_review_comment("))
             .collect();
         assert_eq!(edits.len(), 1, "{edits:?}");
-        let rows = er_engine::test_support::read_sidecar::<er_engine::ai::ErGithubComments>(
+        let rows = er_store::sidecar_fixtures::read_sidecar::<er_core::annotations::ErGithubComments>(
             std::path::Path::new(&dir),
         );
         assert_eq!(

@@ -1,11 +1,14 @@
 use std::path::Path;
 use std::time::Duration;
 
-use er_engine::ai::{ErChecklist, ErGithubComments, ErReview, TriageReview};
-use er_engine::test_support::write_sidecar_json;
+use er_core::annotations::ErGithubComments;
+use er_core::checklist::ErChecklist;
+use er_core::review::ErReview;
+use er_core::triage::TriageReview;
 use er_protocol::{Annotations, Command, ErErrorKind, PaintedView, Resource, ResourceKey};
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;
+use er_store::sidecar_fixtures::write_sidecar_json;
 use serde_json::json;
 
 use super::annotation_write_tests::{annotations, view};
@@ -56,7 +59,7 @@ fn seed_artifacts(dir: &Path) {
         }),
     );
     let flows = er_store::DiagramId::new("flows").unwrap_or_else(|e| panic!("{e}"));
-    er_engine::test_support::write_sidecar_json_slot::<er_engine::ai::ErDiagram>(
+    er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::diagram::ErDiagram>(
         dir,
         flows,
         json!({ "version": 1, "diff_hash": "older", "kind": "flows", "title": "Flow", "mermaid": "graph TD; a-->b" }),
@@ -237,7 +240,7 @@ fn a_review_delete_waits_for_no_review_flow() {
     with_tab(|state, (key, tab)| {
         let er_dir = seed(state, key, &tab);
         let scope = er_store::Scope::dir(&er_dir).unwrap_or_else(|e| panic!("{e}"));
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let lease = store
             .lease(&scope, Duration::ZERO, "review flow")
             .unwrap_or_else(|e| panic!("{e}"));
@@ -330,7 +333,7 @@ fn removing_a_finding_thread_drops_its_pending_ai_reply_from_jobs() {
         seed(state, key, &tab);
         let reply = PendingAiReply {
             started_at_ms: 1,
-            ai_action: Some(er_engine::ai::AI_ACTION_ASK),
+            ai_action: Some(er_core::annotations::AI_ACTION_ASK),
         };
         state.pending_ai_replies.insert("c-1".into(), reply);
         let remove = Command::RemoveFindingThread {
@@ -359,9 +362,9 @@ fn removing_a_finding_thread_drops_its_pending_ai_reply_from_jobs() {
 }
 
 fn stored_first_item_checked(er_dir: &str) -> bool {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(er_dir).unwrap_or_else(|e| panic!("{e}"));
-    match er_engine::ai::checklist_store::load_checklist(&store, &scope) {
+    match er_store::kinds::checklist_store::load_checklist(&store, &scope) {
         Ok(er_store::Loaded::Found(stored)) => stored.value.items[0].checked,
         other => panic!("no stored checklist: {other:?}"),
     }

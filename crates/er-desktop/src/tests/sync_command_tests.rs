@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::pr_open_entry::PrOpenCacheKey;
+use er_core::pr_open_entry::PrOpenCacheKey;
 use er_protocol::{Ack, Command, ResourceKey};
 use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::front_end::TabKey;
@@ -17,14 +17,14 @@ const PROJECT: &str = "widgets";
 const REMOTE: &str = "acme/widgets";
 const WAIT: Duration = Duration::from_secs(10);
 
-fn ports() -> er_engine::ports::Ports {
+fn ports() -> er_github::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(fake_git().with_diff_against_branch(Ok(raw_diff())));
-    let github: Arc<dyn er_engine::github::GitHub> = Arc::new(
-        er_engine::github::FakeGitHub::default()
+    let github: Arc<dyn er_github::GitHub> = Arc::new(
+        er_github::FakeGitHub::default()
             .with_pr_diff(Ok(raw_diff()))
             .with_pr_commits(Ok(Vec::new())),
     );
-    er_engine::ports::Ports { git, github }
+    er_github::Ports { git, github }
 }
 
 fn project(dir: &ReviewFlowTestDir) -> (DesktopState, String) {
@@ -43,9 +43,9 @@ fn project(dir: &ReviewFlowTestDir) -> (DesktopState, String) {
         projects: vec![record],
         active_id: None,
     };
-    let key = er_engine::store_registry::app_key::<ProjectsFile>()
-        .unwrap_or_else(|e| panic!("projects key: {e}"));
-    let saved = er_engine::store_registry::store().write_durable(&key, &file);
+    let key =
+        er_store::layout::app_key::<ProjectsFile>().unwrap_or_else(|e| panic!("projects key: {e}"));
+    let saved = er_store::layout::store().write_durable(&key, &file);
     assert!(saved.is_ok(), "{saved:?}");
     projects::invalidate_load_cache();
     let pr = serde_json::json!({

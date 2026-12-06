@@ -353,12 +353,12 @@ mod tests {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    use er_engine::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
+    use er_agent::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
     use er_service::front_end::config::{AiModelConfig, AiProviderConfig, ErConfig};
     use er_service::review_flow::arena::{ArenaPaths, ArenaScope, ReviewerRef, RunStatus};
 
-    use er_engine::ports::Ports;
     use er_git::FakeGit;
+    use er_github::Ports;
     use er_service::{TabContext, WorkspaceDeps};
 
     use super::*;
@@ -541,7 +541,7 @@ diff --git a/src/lib.rs b/src/lib.rs
     fn a_published_arena_view_bumps_the_desktop_revision() {
         let dir = tempfile::tempdir().unwrap();
         let bucket = bucket_in(dir.path());
-        er_engine::storage::with_process_test_storage_root(dir.path(), || {
+        er_store::root::with_process_test_storage_root(dir.path(), || {
             let sink = Arc::new(HoldingSink::default());
             let revision = Arc::new(AtomicU64::new(0));
             let service = service(Arc::clone(&sink), Arc::clone(&revision), dir.path());

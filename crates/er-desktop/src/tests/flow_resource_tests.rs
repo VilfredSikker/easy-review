@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{Command, ErError};
 use er_service::front_end::TabKey;
 use er_service::{AppCommand, WorkspaceDeps};
@@ -36,7 +36,7 @@ advanced = [{ provider_id = "fake", model_id = "fake-1" }]
 
 pub(super) fn flow_state(
     dir: &ReviewFlowTestDir,
-    ports: er_engine::ports::Ports,
+    ports: er_github::Ports,
     sink: Arc<HoldingSink>,
 ) -> DesktopState {
     let deps = WorkspaceDeps::new(ports.clone()).with_jobs(sink);
@@ -45,7 +45,7 @@ pub(super) fn flow_state(
 
 pub(super) fn state_with(
     dir: &ReviewFlowTestDir,
-    ports: er_engine::ports::Ports,
+    ports: er_github::Ports,
     deps: WorkspaceDeps,
     config: &str,
 ) -> DesktopState {
@@ -73,7 +73,7 @@ fn write_interrupted_deep(bucket: &str) {
               "status": "running", "diff_hash": "hash" }
         ]
     });
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::workflow_record::WorkflowRecord>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
         bucket, record,
     );
     std::fs::write(bucket.join(".diff-tmp.sha256"), "hash")
@@ -194,7 +194,7 @@ fn acceptance_fetches_the_diff_of_the_tab_that_shows_the_run_target() {
             ),
             "the fixture's tab does not show its own target"
         );
-        let accept = |target: er_engine::task_target::BackgroundTaskTarget| {
+        let accept = |target: er_core::task_target::BackgroundTaskTarget| {
             super::on_a_thread(&state, "acceptance diff", move |state| {
                 flow_service::acceptance_diff(state, &target)
             })

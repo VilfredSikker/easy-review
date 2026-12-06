@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{Resource, ResourceKey};
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::{AppCommand, Command};
@@ -52,7 +52,7 @@ fn a_document_preview_reads_the_content_and_refuses_a_moved_view() {
     with_storage(|dir| {
         let root = dir.path().join("repo");
         repo(&root);
-        let state = state_over(dir, er_engine::ports::Ports::cli());
+        let state = state_over(dir, er_github::Ports::cli());
         let tab = content_routes::working_tab(canonical(&root).to_string_lossy().into_owned());
         let added = state
             .service
@@ -90,7 +90,7 @@ fn a_history_preview_reads_the_commit_from_the_content() {
         git(&root, &["checkout", "-q", "-b", "feature"]);
         git(&root, &["commit", "-q", "-am", "b"]);
         std::fs::write(root.join("README.md"), "# three\n").unwrap_or_else(|e| panic!("{e}"));
-        let state = state_over(dir, er_engine::ports::Ports::cli());
+        let state = state_over(dir, er_github::Ports::cli());
         let tab = content_routes::working_tab(canonical(&root).to_string_lossy().into_owned());
         let added = state
             .service
@@ -116,8 +116,8 @@ fn a_history_preview_reads_the_commit_from_the_content() {
 const COMMIT_DIFF: &str =
     "diff --git a/src/c.rs b/src/c.rs\n--- a/src/c.rs\n+++ b/src/c.rs\n@@ -1 +1 @@\n-a\n+b\n";
 
-fn history_ports() -> er_engine::ports::Ports {
-    let commit = er_engine::git::CommitInfo {
+fn history_ports() -> er_github::Ports {
+    let commit = er_core::commit::CommitInfo {
         hash: "c1".into(),
         short_hash: "c1".into(),
         subject: String::new(),
@@ -136,9 +136,8 @@ fn history_ports() -> er_engine::ports::Ports {
         .with_unpushed_shas(HashSet::new())
         .with_diff_commit(Ok(COMMIT_DIFF.into()));
     let git: Arc<dyn er_git::Git> = Arc::new(git);
-    let github: Arc<dyn er_engine::github::GitHub> =
-        Arc::new(er_engine::github::FakeGitHub::default());
-    er_engine::ports::Ports { git, github }
+    let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+    er_github::Ports { git, github }
 }
 
 #[test]
@@ -230,7 +229,7 @@ fn image_tab(state: &DesktopState, root: &Path) -> (er_service::front_end::TabKe
 fn an_image_preview_reads_the_content_and_refuses_a_moved_view() {
     with_storage(|dir| {
         let root = dir.path().join("repo");
-        let state = state_over(dir, er_engine::ports::Ports::cli());
+        let state = state_over(dir, er_github::Ports::cli());
         let (key, _) = image_tab(&state, &root);
 
         let before = context(&state, key);
@@ -270,7 +269,7 @@ fn an_image_preview_reads_the_content_and_refuses_a_moved_view() {
 fn an_image_preview_refuses_a_view_that_moved_while_it_read() {
     with_storage(|dir| {
         let root = dir.path().join("repo");
-        let mut state = state_over(dir, er_engine::ports::Ports::cli());
+        let mut state = state_over(dir, er_github::Ports::cli());
         let (key, tab) = image_tab(&state, &root);
         let service = Arc::clone(&state.service);
         let file = root.join("logo.png");

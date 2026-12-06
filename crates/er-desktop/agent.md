@@ -101,7 +101,7 @@ staleness.
 Storage root is `$ER_STORAGE_ROOT` or `<platform data dir>/easy-review/v1` — on macOS
 `~/Library/Application Support/easy-review/v1`. The `v1` segment keeps 1.0.0 data
 away from an older install's files, which are left untouched. Sidecars resolve
-through the engine (`er_engine::storage`) into the tab context er-service builds
+through the engine (`er_store::root` and `er_store::layout`) into the tab context er-service builds
 (`er_dir` for the view bucket, `comments_dir` for GitHub comments); a hand-built path
 is how the desktop and TUI drift apart. There is no storage module in this crate.
 `docs/adr/0003-managed-review-storage.md`, `docs/adr/0004-per-view-artifact-scoping.md`.
