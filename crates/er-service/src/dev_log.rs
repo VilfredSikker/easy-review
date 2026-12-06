@@ -106,6 +106,7 @@ mod tests {
 
     #[test]
     fn a_logs_flag_is_exported_so_spawned_agents_inherit_it() {
+        let _serial = er_agent::agent_slots::test_serial();
         let previous = std::env::var_os("ER_LOG");
         let mut args = vec!["er".to_string(), "--logs=arena, agent".to_string()];
         let groups = parse_env_and_args(&mut args);
