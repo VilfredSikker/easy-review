@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/er-agent", "crates/er-core", "crates/er-engine", "crates/er-service", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-lint-gate", "crates/er-git", "crates/er-github", "crates/er-store", "crates/er-protocol"]
+members = ["crates/er-agent", "crates/er-core", "crates/er-service", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-lint-gate", "crates/er-git", "crates/er-github", "crates/er-store", "crates/er-protocol"]
 
 [workspace.package]
 version = "0.6.5"
@@ -119,25 +119,14 @@ impl-cohesion = { max-groups = 1, min-group-lines = 40 }
 # A file off the list may still write directly on purpose: the store owns only
 # the sidecars it keeps, and other files are not its to write.
 sidecar-fs-deny = [
-  "crates/er-engine/src/ai/annotation_store.rs",
-  "crates/er-engine/src/ai/arbiter.rs",
   "crates/er-core/src/promote.rs",
   "crates/er-store/src/kinds/checklist_store.rs",
-  "crates/er-engine/src/ai/loader.rs",
-  "crates/er-engine/src/ai/diagrams.rs",
   "crates/er-service/src/agent_jobs/diagrams.rs",
-  "crates/er-engine/src/ai/triage.rs",
-  "crates/er-engine/src/ai/professor.rs",
-  "crates/er-engine/src/ai/experts.rs",
-  "crates/er-engine/src/ai/finding_cleanup.rs",
-  "crates/er-engine/src/ai/finding_responses.rs",
-  "crates/er-engine/src/ai/validation.rs",
   "crates/er-store/src/kinds/workflow_record.rs",
   "crates/er-store/src/kinds/panel_run.rs",
   "crates/er-service/src/agent_jobs/sidecar_upload.rs",
   "crates/er-service/src/headless/diagram_upload.rs",
   "crates/er-service/src/review_flow/arena/seeded.rs",
-  "crates/er-engine/src/projects_pins.rs",
   "crates/er-store/src/kinds/projects_pins.rs",
   "crates/er-store/src/kinds/release_update.rs",
   "crates/er-service/src/ui_annotations.rs",
@@ -167,8 +156,6 @@ sidecar-fs-deny = [
   "crates/er-store/src/kinds/annotation_cleanup.rs",
   "crates/er-store/src/kinds/prepared_inputs.rs",
   "crates/er-store/src/kinds/scoped_stamp.rs",
-  "crates/er-engine/src/ai/prepared_diff.rs",
-  "crates/er-engine/src/ai/review_md.rs",
   "crates/er-github/src/review_md.rs",
   "crates/er-store/src/kinds/risk_rules.rs",
   "crates/er-service/src/config/agents.rs",

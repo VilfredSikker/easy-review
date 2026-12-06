@@ -165,7 +165,6 @@ jobs:
       # platform-gated code differs, so the stale check stays local.
       - run: cargo run -q -p er-lint-gate -- --no-stale
       - run: cargo run -q -p er-lint-gate --bin er-comment-gate
-      - run: cargo run -q -p er-lint-gate --bin er-engine-drain
 
   fmt:
     name: Format
@@ -180,7 +179,7 @@ jobs:
       - run: cargo fmt --all -- --check
 
   headless:
-    name: Engine (headless)
+    name: Service (headless)
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -188,14 +187,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
-      # No Tauri system deps on purpose: er-engine without UI features must
-      # build in a bare container, and so must er-service's own graph.
-      - run: cargo build -p er-engine --no-default-features
+      # No Tauri system deps on purpose: er-service's own graph must build in
+      # a bare container.
       - run: cargo check -p er-service --all-targets
 
   # er-desktop and er-tui each in its own graph, tests included. A workspace
-  # build unifies er-engine's features, so only this job fails when either
-  # front end relies on an engine feature (`watch`) that only another crate
+  # build unifies er-service's features, so only this job fails when either
+  # front end relies on a service feature (`watch`) that only another crate
   # turns on.
   check-desktop:
     name: Desktop (own graph)

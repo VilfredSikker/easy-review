@@ -531,7 +531,7 @@
   },
   "crates/er-desktop/src/view_state.rs": {
     "comment": {
-      "count": 33
+      "count": 32
     }
   },
   "crates/er-desktop/src/watcher.rs": {
@@ -542,16 +542,6 @@
   "crates/er-desktop/src/window_placement.rs": {
     "comment": {
       "count": 17
-    }
-  },
-  "crates/er-engine/src/ai/arbiter.rs": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "crates/er-engine/src/storage.rs": {
-    "comment": {
-      "count": 6
     }
   },
   "crates/er-git/src/checkout.rs": {
@@ -1121,7 +1111,7 @@
   },
   "crates/er-service/tests/headless.rs": {
     "comment": {
-      "count": 8
+      "count": 7
     }
   },
   "crates/er-service/tests/manifest.rs": {
@@ -1566,7 +1556,7 @@
   },
   "crates/er-tui/tests/manifest.rs": {
     "comment": {
-      "count": 2
+      "count": 1
     }
   },
   "crates/er-tui/tests/writes.rs": {
