@@ -9,6 +9,7 @@ use er_core::diagram::{
     DIAGRAM_KIND_SUBSYSTEMS,
 };
 use er_core::experts::{expert_by_id, FindingCaps};
+use er_core::review::MENTORSHIP_LENS;
 use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 use er_core::triage::CHANGE_FACTS_FILE;
 
@@ -246,10 +247,20 @@ const fn general_review_instructions_read_analyze() -> &'static str {
 6. Set `confidence` on every finding: `confirmed`, `informational`, or `tentative` (with `verification_plan`)."#
 }
 
-fn general_review_json_example(caps: FindingCaps) -> String {
-    let example = general_review_json_template();
+const CODE_FIX_RULE: &str = "`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.";
+
+const CODE_FIX_EXAMPLE: &str = "          \"existing_code\": \"the exact text of line 42, copied from the diff\",\n          \"improved_code\": \"the replacement for line 42, with the same indentation\",\n";
+
+fn general_review_json_example(caps: FindingCaps, code_fix: bool) -> String {
+    let mut example = general_review_json_template().to_string();
+    if code_fix {
+        example = example.replace(
+            "\"suggestion\": \"What to do about it\",\n",
+            &format!("\"suggestion\": \"What to do about it\",\n{CODE_FIX_EXAMPLE}"),
+        );
+    }
     if caps.pre_existing == 0 {
-        example.to_string()
+        example
     } else {
         example.replace(
             "\"outside_diff\": false,\n",
@@ -314,7 +325,7 @@ fn general_review_outputs_section(
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
         .replace('}', "}}");
-    let example = general_review_json_example(FindingCaps::general());
+    let example = general_review_json_example(FindingCaps::general(), true);
     format!(
         r#"7. Write these four files:
 
@@ -341,6 +352,8 @@ fn general_review_outputs_section(
 ```
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
+
+{CODE_FIX_RULE}
 
 ### `{safe_output_dir}/order.json`
 ```json
@@ -466,7 +479,10 @@ fn expert_review_output_section(
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
         .replace('}', "}}");
-    let example = general_review_json_example(FindingCaps::for_expert(expert_id));
+    let example = general_review_json_example(
+        FindingCaps::for_expert(expert_id),
+        expert_id != MENTORSHIP_LENS,
+    );
     format!(
         r#"7. Write **only** `{safe_output_dir}/experts/{expert_id}.json`:
 
@@ -491,6 +507,7 @@ fn expert_review_output_section(
 - Finding `id` prefix: `{prefix}-` (e.g. `{prefix}-1`)
 - Finding `category`: the **kind of defect** — `correctness`, `error-handling`, `security`, `performance`, `testing`, `api-contract`, or another one-word kind that fits. This is not your lens name; the lens is recorded separately.
 - `summary`: lens-specific only — {summary_focus}
+- {CODE_FIX_RULE}
 - `mkdir -p {safe_output_dir}/experts` before writing"#,
         prefix = def.id_prefix,
         summary_focus = expert_summary_focus(expert_id),
@@ -2926,6 +2943,44 @@ mod tests {
             let arena = build_arena_round1_prompt_agent("d", "r", kind, None);
             assert!(arena.contains("at most 3 of them pre-existing"), "{arena}");
             assert!(arena.contains("`\"pre_existing\": true`"), "{arena}");
+        }
+    }
+
+    #[test]
+    fn review_example_carries_existing_and_improved_code() {
+        let prompts = [
+            build_review_prompt_prepared_diff("branch", "/o", "main", "feat", HASH, None),
+            build_review_prompt_local_managed("main", "branch", "/o"),
+            build_expert_review_prompt_prepared_diff("branch", "/o", "security", HASH, None),
+            build_expert_review_prompt_local_managed("main", "branch", "/o", "performance"),
+        ];
+        for prompt in prompts {
+            assert!(prompt.contains("\"existing_code\": \""), "{prompt}");
+            assert!(prompt.contains("\"improved_code\": \""), "{prompt}");
+            assert!(prompt.contains(CODE_FIX_RULE), "{prompt}");
+            assert!(prompt.contains("at most 10 lines verbatim"), "{prompt}");
+            assert!(prompt.contains("at most 40 lines"), "{prompt}");
+        }
+        let mentorship =
+            build_expert_review_prompt_prepared_diff("branch", "/o", "mentorship", HASH, None);
+        assert!(
+            !mentorship.contains("\"existing_code\": \""),
+            "{mentorship}"
+        );
+        assert!(
+            !mentorship.contains("\"improved_code\": \""),
+            "{mentorship}"
+        );
+    }
+
+    #[test]
+    fn triage_prompt_has_no_fix_rule() {
+        for prompt in [
+            build_triage_review_prompt_prepared_diff("branch", "/o", HASH),
+            build_triage_review_prompt_local_managed("main", "branch", "/o"),
+        ] {
+            assert!(!prompt.contains("existing_code"), "{prompt}");
+            assert!(!prompt.contains("improved_code"), "{prompt}");
         }
     }
 
