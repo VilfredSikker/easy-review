@@ -48,3 +48,4 @@ lock and writes after releasing it, and port calls run on effect threads.
   the GitHub status cache) register through `register_desktop_kinds`, which
   only the desktop's composition calls, so the TUI and MCP registries leave
   them out.
+- **The remote PR open cache is memory only.** `crates/er-service/src/app_records/remote_pr_open_cache.rs` holds the inputs of a remote-only PR open (diff, metadata, commits) for the hover prefetch and re-fetches on every start, because freshness matters more than persistence there. It keeps 12 entries, evicts by a strictly increasing tick (wall-clock milliseconds would tie), skips a diff over 20 MB, and a prefetch claim is a plain set that an open polls every 50 ms rather than a condvar. An entry's `RemotePrOpenEntry.head_oid` is the staleness baseline of the tab it opens: without it, a head that advanced after the open never lights the stale pill.

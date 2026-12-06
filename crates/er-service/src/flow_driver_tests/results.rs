@@ -53,7 +53,7 @@ fn fresh_diff(target: &BackgroundTaskTarget) -> String {
         pr_head_ref: None,
         checkout_root: Some(&target.repo_root),
     };
-    let raw = er_engine::diff_load::fetch_raw(
+    let raw = er_github::diff_load::fetch_raw(
         &*Ports::cli().git,
         &*Ports::cli().github,
         &id,

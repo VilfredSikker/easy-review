@@ -143,11 +143,11 @@ pub mod os_launch;
 pub mod pr_open_entry;
 
 pub mod preview_key {
-    pub use er_engine::preview_key::{file_preview_key, image_mime, preview_context_key};
+    pub use er_core::preview_key::{file_preview_key, image_mime, preview_context_key};
 }
 
 pub mod preview_read {
-    pub use er_engine::preview_read::{
+    pub use er_github::preview_read::{
         capture_file_preview, capture_image_preview, FilePreviewRequest, PreviewSource,
         MAX_IMAGE_PREVIEW_BYTES,
     };

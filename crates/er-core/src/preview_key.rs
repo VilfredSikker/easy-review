@@ -1,17 +1,9 @@
-//! The keys a document preview is checked against, and the stamps they read.
-//!
-//! A front end paints a preview with the keys it was read under and drops it
-//! when the tab's keys move. The keys are pure over their inputs, so the same
-//! diff gives the same key wherever it is read. The stamps are the inputs that
-//! come from outside the diff: a file's checkout mtime and a renamed file's
-//! blob.
-
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::SystemTime;
 
-use crate::git::{DiffFile, DiffFileHeader, FileStatus};
+use crate::diff::DiffFileHeader;
 use crate::tab_identity::DiffMode;
 
 pub fn supports_preview(path: &str) -> bool {
@@ -53,53 +45,17 @@ fn fingerprint(value: impl Hash) -> String {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PreviewStamps {
-    /// Each file's mtime in the checkout, the epoch when it cannot be read.
     pub mtimes: HashMap<String, SystemTime>,
-    /// The blob a renamed previewable file has at the reviewed revision.
     pub blob_ids: HashMap<String, String>,
 }
 
 pub struct StampSource<'a> {
     pub repo_root: &'a str,
-    /// The working tree a checked-out branch view reads instead of the root.
     pub checkout_root: Option<&'a str>,
-    /// A remote tab has no checkout, so no blob is read.
     pub is_remote: bool,
     pub mode: DiffMode,
-    /// The staged view of a commit made in it, which reads its blobs at HEAD.
     pub committed_unpushed: bool,
-    /// The branch or PR head a renamed file is read at; HEAD when `None`.
     pub revision: Option<&'a str>,
-}
-
-pub fn capture_stamps<'f>(
-    git: &dyn er_git::Git,
-    files: impl IntoIterator<Item = &'f DiffFile>,
-    source: &StampSource<'_>,
-) -> PreviewStamps {
-    let root = source.checkout_root.unwrap_or(source.repo_root);
-    let mut stamps = PreviewStamps::default();
-    for file in files {
-        let mtime = std::fs::metadata(format!("{}/{}", root, file.path))
-            .and_then(|m| m.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
-        stamps.mtimes.insert(file.path.clone(), mtime);
-        if source.is_remote || !has_preview(&file.path) {
-            continue;
-        }
-        let FileStatus::Renamed(old_path) = &file.status else {
-            continue;
-        };
-        let spec = if source.mode == DiffMode::Staged && !source.committed_unpushed {
-            format!("HEAD:{old_path}")
-        } else {
-            format!("{}:{}", source.revision.unwrap_or("HEAD"), file.path)
-        };
-        if let Ok(oid) = git.blob_oid(root, &spec) {
-            stamps.blob_ids.insert(file.path.clone(), oid);
-        }
-    }
-    stamps
 }
 
 pub struct PreviewKeyInputs<'a> {
@@ -108,7 +64,6 @@ pub struct PreviewKeyInputs<'a> {
     pub mode: DiffMode,
     pub checkout_root: Option<&'a str>,
     pub preview_head_oid: Option<&'a str>,
-    /// The commit a History view shows; `None` in every other view.
     pub history_commit: Option<&'a str>,
     pub raw: Option<&'a str>,
     pub diff_hash: &'a str,
@@ -129,8 +84,6 @@ impl<'a> PreviewKeyInputs<'a> {
     }
 }
 
-/// The key of the whole view: any change to the diff, its revision or a
-/// renamed file's blob moves it.
 pub fn preview_context_key(inputs: &PreviewKeyInputs<'_>) -> String {
     let history = inputs.history();
     let mut blobs: Vec<_> = if history {
@@ -152,7 +105,6 @@ pub fn preview_context_key(inputs: &PreviewKeyInputs<'_>) -> String {
     ))
 }
 
-/// The key of one file's preview, empty for a file with no preview.
 pub fn file_preview_key(inputs: &PreviewKeyInputs<'_>, path: &str) -> String {
     if !has_preview(path) {
         return String::new();
@@ -178,4 +130,102 @@ pub fn file_preview_key(inputs: &PreviewKeyInputs<'_>, path: &str) -> String {
             inputs.mtimes.get(path)
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diff::parse_diff_headers;
+
+    const RAW: &str = "diff --git a/docs/a.md b/docs/a.md\nindex 1111111..2222222 100644\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-a\n+b\n";
+
+    fn keys(mode: DiffMode) -> (String, String, String) {
+        let headers = parse_diff_headers(RAW);
+        let mut mtimes = HashMap::new();
+        mtimes.insert(
+            "docs/a.md".to_string(),
+            SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+        );
+        let mut blobs = HashMap::new();
+        blobs.insert("docs/a.md".to_string(), "abc123".to_string());
+        let inputs = PreviewKeyInputs {
+            repo_root: "/repo",
+            remote_repo: Some("o/r"),
+            mode,
+            checkout_root: Some("/wt"),
+            preview_head_oid: Some("deadbeef"),
+            history_commit: Some("c0ffee"),
+            raw: Some(RAW),
+            diff_hash: "hash1",
+            headers: &headers,
+            mtimes: &mtimes,
+            blob_ids: &blobs,
+        };
+        (
+            preview_context_key(&inputs),
+            file_preview_key(&inputs, "docs/a.md"),
+            file_preview_key(&inputs, "src/a.rs"),
+        )
+    }
+
+    #[test]
+    fn preview_keys_are_pinned_because_they_key_caches() {
+        assert_eq!(
+            keys(DiffMode::Branch),
+            (
+                "7638e3b4f17c90bb".into(),
+                "3e6ad243da96743d".into(),
+                String::new()
+            )
+        );
+        assert_eq!(
+            keys(DiffMode::History),
+            (
+                "4dd51532376c27fa".into(),
+                "53b22057a41652db".into(),
+                String::new()
+            )
+        );
+        assert_eq!(
+            keys(DiffMode::PrDiff),
+            (
+                "8f23eeed011b2df2".into(),
+                "132c9af972504573".into(),
+                String::new()
+            )
+        );
+    }
+
+    #[test]
+    fn a_history_key_ignores_the_diff_and_the_blobs() {
+        let headers = parse_diff_headers(RAW);
+        let no_mtimes: HashMap<String, SystemTime> = HashMap::new();
+        let no_blobs: HashMap<String, String> = HashMap::new();
+        let inputs = |raw: Option<&'static str>, hash: &'static str| PreviewKeyInputs {
+            repo_root: "/repo",
+            remote_repo: None,
+            mode: DiffMode::History,
+            checkout_root: None,
+            preview_head_oid: None,
+            history_commit: Some("c0ffee"),
+            raw,
+            diff_hash: hash,
+            headers: &headers,
+            mtimes: &no_mtimes,
+            blob_ids: &no_blobs,
+        };
+        assert_eq!(
+            preview_context_key(&inputs(Some(RAW), "a")),
+            preview_context_key(&inputs(None, "b"))
+        );
+    }
+
+    #[test]
+    fn only_text_and_image_paths_have_a_preview() {
+        assert!(supports_preview("README.MD"));
+        assert!(!supports_preview("src/a.rs"));
+        assert_eq!(image_mime("logo.SVG"), Some("image/svg+xml"));
+        assert!(has_preview("notes.txt") && has_preview("a.png"));
+        assert!(!has_preview("a.rs"));
+    }
 }

@@ -6,14 +6,7 @@ use super::annotation_store;
 use crate::layout::store;
 use crate::Scope;
 
-#[derive(Clone)]
-pub struct AnchorUpdate {
-    pub hunk_index: Option<usize>,
-    pub line_start: Option<usize>,
-    pub anchor_status: String,
-    pub relocated_at_hash: String,
-    pub stale: bool,
-}
+pub use er_core::tab_refresh::AnchorUpdate;
 
 fn apply_updates<T>(
     items: &mut [T],
@@ -90,6 +83,175 @@ pub fn write_comment_anchors(comments_dir: &str, comment_updates: HashMap<String
                 },
             );
             Ok::<_, anyhow::Error>(gc)
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use er_core::annotations::{ErGithubComments, ErNotes, ErQuestions, PrivateAnnotation};
+    use tempfile::tempdir;
+
+    fn question(id: &str) -> PrivateAnnotation {
+        PrivateAnnotation {
+            id: id.to_string(),
+            timestamp: String::new(),
+            file: "a.rs".to_string(),
+            hunk_index: Some(0),
+            line_start: Some(4),
+            line_end: None,
+            line_content: String::new(),
+            text: "text".to_string(),
+            resolved: false,
+            stale: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+            old_line_start: None,
+            side: "RIGHT".to_string(),
+            hunk_header: String::new(),
+            anchor_status: "original".to_string(),
+            relocated_at_hash: String::new(),
+            in_reply_to: None,
+            author: "You".to_string(),
+            promoted_to: None,
+            finding_ref: None,
+            ai_action: None,
+        }
+    }
+
+    fn save(er_dir: &str, ids: &[&str]) {
+        let scope = Scope::dir(er_dir).unwrap();
+        let questions = ErQuestions {
+            version: 1,
+            diff_hash: "hash".to_string(),
+            questions: ids.iter().map(|id| question(id)).collect(),
+        };
+        annotation_store::update_questions(&store(), &scope, |_| {
+            Ok::<_, std::convert::Infallible>(questions)
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_question_added_between_the_relocation_pass_and_the_write_survives() {
+        let dir = tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let er = dir.path().to_str().unwrap();
+            save(er, &["q-1"]);
+            let moved = AnchorUpdate {
+                hunk_index: Some(1),
+                line_start: Some(9),
+                anchor_status: "relocated".to_string(),
+                relocated_at_hash: "next".to_string(),
+                stale: false,
+            };
+            let updates = HashMap::from([("q-1".to_string(), moved)]);
+            save(er, &["q-1", "q-2"]);
+            write_question_anchors(er, updates);
+
+            let scope = Scope::dir(er).unwrap();
+            let crate::Loaded::Found(stored) =
+                annotation_store::load_questions(&store(), &scope).unwrap()
+            else {
+                panic!("the questions file is missing");
+            };
+            let questions = stored.value.questions;
+            let ids: Vec<&str> = questions.iter().map(|q| q.id.as_str()).collect();
+            assert_eq!(ids, ["q-1", "q-2"]);
+            assert_eq!(questions[0].line_start, Some(9));
+            assert_eq!(questions[0].anchor_status, "relocated");
+            assert_eq!(questions[1].line_start, Some(4));
+        });
+    }
+
+    fn moved() -> AnchorUpdate {
+        AnchorUpdate {
+            hunk_index: Some(1),
+            line_start: Some(9),
+            anchor_status: "relocated".to_string(),
+            relocated_at_hash: "next".to_string(),
+            stale: false,
+        }
+    }
+
+    #[test]
+    fn a_note_added_between_the_relocation_pass_and_the_write_survives() {
+        let dir = tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let er = dir.path().to_str().unwrap();
+            let scope = Scope::dir(er).unwrap();
+            let save_notes = |ids: &[&str]| {
+                let notes = ErNotes {
+                    version: 1,
+                    diff_hash: "hash".to_string(),
+                    notes: ids.iter().map(|id| question(id)).collect(),
+                };
+                annotation_store::update_notes(&store(), &scope, |_| {
+                    Ok::<_, std::convert::Infallible>(notes)
+                })
+                .unwrap();
+            };
+            save_notes(&["n-1"]);
+            let updates = HashMap::from([("n-1".to_string(), moved())]);
+            save_notes(&["n-1", "n-2"]);
+            write_note_anchors(er, updates);
+
+            let crate::Loaded::Found(stored) =
+                annotation_store::load_notes(&store(), &scope).unwrap()
+            else {
+                panic!("the notes file is missing");
+            };
+            let notes = stored.value.notes;
+            assert_eq!(notes.len(), 2);
+            assert_eq!(notes[0].line_start, Some(9));
+            assert_eq!(notes[1].line_start, Some(4));
+        });
+    }
+
+    #[test]
+    fn a_comment_added_between_the_relocation_pass_and_the_write_survives() {
+        let dir = tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let er = dir.path().to_str().unwrap();
+            let scope = Scope::dir(er).unwrap();
+            let comment = |id: &str| -> er_core::annotations::GithubComment {
+                serde_json::from_value(serde_json::json!({
+                    "id": id,
+                    "file": "a.rs",
+                    "hunk_index": 0,
+                    "line_start": 4,
+                    "line_end": null,
+                    "comment": "text",
+                }))
+                .unwrap()
+            };
+            let save_comments = |ids: &[&str]| {
+                let comments = ErGithubComments {
+                    version: 1,
+                    diff_hash: "hash".to_string(),
+                    github: None,
+                    comments: ids.iter().map(|id| comment(id)).collect(),
+                };
+                annotation_store::update_github_comments(&store(), &scope, |_| {
+                    Ok::<_, std::convert::Infallible>(comments)
+                })
+                .unwrap();
+            };
+            save_comments(&["c-1"]);
+            let updates = HashMap::from([("c-1".to_string(), moved())]);
+            save_comments(&["c-1", "c-2"]);
+            write_comment_anchors(er, updates);
+
+            let crate::Loaded::Found(stored) =
+                annotation_store::load_github_comments(&store(), &scope).unwrap()
+            else {
+                panic!("the comments file is missing");
+            };
+            let comments = stored.value.comments;
+            assert_eq!(comments.len(), 2);
+            assert_eq!(comments[0].line_start, Some(9));
+            assert_eq!(comments[1].line_start, Some(4));
         });
     }
 }

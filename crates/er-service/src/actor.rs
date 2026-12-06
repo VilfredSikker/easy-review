@@ -364,7 +364,7 @@ fn mode_input(content: &TabContent, mode: DiffMode, pr_number: Option<u64>) -> L
     if mode == DiffMode::History && content.tab.mode != DiffMode::History {
         let from = content.tab.mode;
         input.history.return_mode =
-            er_engine::history::return_mode(from, content.tab.tour_is_pr, is_remote);
+            er_git::history::return_mode(from, content.tab.tour_is_pr, is_remote);
     }
     input.auto_unmark = false;
     input.recheck_branch = false;

@@ -1,13 +1,6 @@
-//! The branch-scope diff fetch, with no tab-state dependency.
-//!
-//! Captured inputs go in, the raw diff comes out. The desktop preloader runs
-//! it on a worker thread; the service runs it in an effect; `TabState` runs it
-//! for a synchronous refresh. All three share this one implementation.
-
+use crate::GitHub;
 use er_git::Git;
-use er_github::GitHub;
 
-/// Inputs needed to fetch a branch-scope raw diff without holding `&TabState`.
 #[derive(Debug, Clone)]
 pub struct BranchScopeFetchInputs {
     pub repo_root: String,
@@ -20,8 +13,6 @@ pub struct BranchScopeFetchInputs {
 }
 
 impl BranchScopeFetchInputs {
-    /// Stable identity for in-flight dedupe: (repo, PR). Remote tabs use the
-    /// owner/repo slug, local tabs use the checkout root (or repo root).
     pub fn dedupe_key(&self) -> (String, u64) {
         let repo = self
             .remote_repo
@@ -40,9 +31,6 @@ pub fn fetch_branch_scope_raw(
     inputs: &BranchScopeFetchInputs,
 ) -> anyhow::Result<String> {
     if let Some(ref branch) = inputs.local_branch_view {
-        // A checked-out head branch (worktree or main tree) takes precedence
-        // over the fetched PR head ref: Branch/Unstaged/Staged review the live
-        // working tree, not `gh pr diff`.
         return if let Some(checkout_root) = inputs.checkout_root.as_deref() {
             match scope {
                 "unstaged" | "staged" => git
@@ -62,8 +50,6 @@ pub fn fetch_branch_scope_raw(
                     .map_err(anyhow::Error::from)
             }
         } else if let Some(pr_number) = inputs.pr_number {
-            // Local PR tab whose refs haven't landed yet: fetch the PR-parity
-            // diff directly instead of the local clone's branch diff.
             github
                 .pr_diff(git, pr_number, &inputs.repo_root)
                 .map_err(anyhow::Error::from)
@@ -88,4 +74,48 @@ pub fn fetch_branch_scope_raw(
     }
 
     anyhow::bail!("Cannot fetch branch diff: tab has no branch view, checkout root, or remote")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FakeGitHub;
+    use er_git::FakeGit;
+
+    fn inputs() -> BranchScopeFetchInputs {
+        BranchScopeFetchInputs {
+            repo_root: "/repo".to_string(),
+            base_branch: "main".to_string(),
+            local_branch_view: Some("pr/7".to_string()),
+            pr_head_ref: None,
+            pr_number: Some(7),
+            checkout_root: None,
+            remote_repo: None,
+        }
+    }
+
+    #[test]
+    fn a_local_pr_tab_whose_refs_have_not_landed_fetches_the_pr_parity_diff() {
+        let git = FakeGit::default().with_diff_against_branch(Ok("branch".to_string()));
+        let github = FakeGitHub::default().with_pr_diff(Ok("pr".to_string()));
+        let raw = fetch_branch_scope_raw(&git, &github, "branch", &inputs()).unwrap();
+        assert_eq!(raw, "pr");
+        assert!(git
+            .calls()
+            .iter()
+            .all(|c| !c.contains("diff_against_branch")));
+    }
+
+    #[test]
+    fn a_remote_tab_dedupes_on_its_slug_a_local_tab_on_its_checkout_else_on_the_repo() {
+        let mut tab = inputs();
+        tab.remote_repo = Some("o/r".to_string());
+        tab.checkout_root = Some("/wt".to_string());
+        assert_eq!(tab.dedupe_key(), ("o/r".to_string(), 7));
+        tab.remote_repo = None;
+        assert_eq!(tab.dedupe_key(), ("/wt".to_string(), 7));
+        tab.checkout_root = None;
+        tab.pr_number = None;
+        assert_eq!(tab.dedupe_key(), ("/repo".to_string(), 0));
+    }
 }

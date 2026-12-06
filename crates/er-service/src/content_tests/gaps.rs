@@ -3,7 +3,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Mutex, RwLock};
 
 use er_core::annotations::WrittenPayload;
-use er_engine::preview_key::file_preview_key;
+use er_core::preview_key::file_preview_key;
 
 use super::*;
 use crate::app_registry::AppRegistry;

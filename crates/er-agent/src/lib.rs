@@ -12,5 +12,6 @@ pub mod flow_providers;
 pub mod job;
 pub mod job_staging;
 pub mod jobs;
+pub mod models_command;
 pub mod prompts;
 pub mod provider;
