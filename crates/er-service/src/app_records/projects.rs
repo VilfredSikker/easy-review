@@ -907,7 +907,6 @@ mod tests {
                 )
                 .unwrap();
 
-            // The engine function is what MCP's pin tool calls.
             let pinned = pins::pin_pr("local", 5, "Pinned").unwrap();
             assert_eq!(pinned.number, 5);
 

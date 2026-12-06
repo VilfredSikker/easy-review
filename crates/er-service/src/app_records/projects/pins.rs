@@ -1,10 +1,13 @@
 use anyhow::{bail, Context, Result};
-use er_store::kinds::projects_pins::{load, update};
+use er_store::kinds::projects_pins::load;
+#[cfg(test)]
+use er_store::kinds::projects_pins::update;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use er_core::projects_pins::{ProjectRecord, ProjectsFile, SavedPrEntry};
 
+#[cfg(test)]
 const MAX_PR_HISTORY: usize = 50;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -29,6 +32,7 @@ fn valid_remote_slug(remote: &str) -> Option<String> {
     er_github::RepoSlug::parse(remote).map(|slug| slug.key())
 }
 
+#[cfg(test)]
 fn sanitize_id(name: &str) -> String {
     let s: String = name
         .chars()
@@ -87,6 +91,7 @@ pub fn find_project_for_remote(owner: &str, repo: &str) -> Result<Option<(String
     find_by_remote(&load(), &remote)
 }
 
+#[cfg(test)]
 fn unique_remote_project_id(file: &ProjectsFile, remote: &str) -> String {
     let base_id = format!("remote-{}", sanitize_id(remote));
     let mut unique_id = base_id.clone();
@@ -98,6 +103,7 @@ fn unique_remote_project_id(file: &ProjectsFile, remote: &str) -> String {
     unique_id
 }
 
+#[cfg(test)]
 pub fn ensure_project_for_remote(owner: &str, repo: &str) -> Result<(String, String)> {
     let remote = valid_remote_slug(&format!("{owner}/{repo}"))
         .with_context(|| format!("invalid GitHub remote slug: {owner}/{repo}"))?;
@@ -121,6 +127,7 @@ pub fn ensure_project_for_remote(owner: &str, repo: &str) -> Result<(String, Str
     found.context("project was not created")
 }
 
+#[cfg(test)]
 pub fn resolve_project_for_pin(
     project_id: Option<&str>,
     owner: &str,
@@ -143,6 +150,7 @@ pub fn resolve_project_for_list(
     find_project_for_remote(owner, repo)
 }
 
+#[cfg(test)]
 pub fn pin_pr(project_id: &str, number: u64, title: &str) -> Result<PinnedPr> {
     let entry = PinnedPr {
         number,
@@ -175,6 +183,7 @@ pub fn pin_pr(project_id: &str, number: u64, title: &str) -> Result<PinnedPr> {
     Ok(entry)
 }
 
+#[cfg(test)]
 pub fn unpin_pr(project_id: &str, number: u64) -> Result<bool> {
     let mut removed = false;
     update(|file| {
