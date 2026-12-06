@@ -13,27 +13,16 @@
 
 use super::validation::ValidationReview;
 use er_core::scoped::{
-    re_id_expert_files, re_id_professor_files, re_id_review_files, scope_set, sorted_unique,
+    merge_expert, merge_professor, merge_review, previous_identity_matches, scope_set,
 };
 use er_store::kinds::scoped_overlay::OverlayStop;
 use er_store::{Artifact, ArtifactKey, ArtifactStore, ExpertId, Scope};
 
 pub use er_core::scoped::{
     apply_scoped_expert, apply_scoped_professor, apply_scoped_review, ScopedExpertReview,
-    ScopedProfessorReview, ScopedReview,
+    ScopedProfessorReview, ScopedReview, ScopedRunStamp,
 };
 pub use er_store::kinds::scoped_overlay::{edit_finding_overlays, with_finding_in_overlay};
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ScopedRunStamp {
-    /// Host-written from `review-files.txt`, sorted and de-duplicated.
-    pub scope_paths: Vec<String>,
-    /// The lens's base file identity captured before the agent starts.
-    pub base_diff_hash: String,
-    pub base_created_at: String,
-    /// The overlay bytes at spawn, for the second-run merge and the unchanged check.
-    pub previous_overlay: Option<Vec<u8>>,
-}
 
 pub fn scoped_overlay_path(command_name: &str) -> Option<String> {
     match command_name {
@@ -75,14 +64,6 @@ fn unchanged_since_spawn(path: &std::path::Path, stamp: &ScopedRunStamp) -> bool
         .previous_overlay
         .as_deref()
         .is_some_and(|captured| captured == current.as_slice())
-}
-
-fn previous_identity_matches(
-    stamp: &ScopedRunStamp,
-    base_diff_hash: &str,
-    base_created_at: &str,
-) -> bool {
-    base_diff_hash == stamp.base_diff_hash && base_created_at == stamp.base_created_at
 }
 
 fn read_previous<T: Artifact>(stamp: &ScopedRunStamp) -> Option<T> {
@@ -167,83 +148,6 @@ where
     }
 }
 
-/// Union of the previous overlay's paths and this run's manifest. Both are
-/// host-owned, so the union cannot widen from what the agent wrote.
-fn merge_scope_paths(previous: &[String], new: &[String]) -> Vec<String> {
-    sorted_unique(previous.iter().chain(new).cloned().collect())
-}
-
-fn merge_review(
-    agent: ScopedReview,
-    previous: Option<&ScopedReview>,
-    stamp: &ScopedRunStamp,
-) -> ScopedReview {
-    let previous_scope = previous
-        .map(|p| scope_set(&p.scope_paths))
-        .unwrap_or_default();
-    let mut files = previous.map(|p| p.files.clone()).unwrap_or_default();
-    let mut file_hashes = previous.map(|p| p.file_hashes.clone()).unwrap_or_default();
-    // The agent rewrites the whole file, so its rows for paths the previous
-    // overlay never claimed are ignored. A path already in the previous scope
-    // keeps its current row, which carries a reply or lifecycle write that
-    // landed between the agent's write and this stamp.
-    for (path, file) in &agent.files {
-        if previous_scope.contains(path.as_str()) {
-            files.insert(path.clone(), file.clone());
-        }
-    }
-    for (path, hash) in &agent.file_hashes {
-        if previous_scope.contains(path.as_str()) {
-            file_hashes.insert(path.clone(), hash.clone());
-        }
-    }
-    let mut merged = ScopedReview {
-        version: agent.version,
-        diff_hash: agent.diff_hash.clone(),
-        created_at: previous
-            .map(|p| p.created_at.clone())
-            .unwrap_or_else(|| agent.created_at.clone()),
-        base_branch: if agent.base_branch.is_empty() {
-            previous.map(|p| p.base_branch.clone()).unwrap_or_default()
-        } else {
-            agent.base_branch.clone()
-        },
-        head_branch: if agent.head_branch.is_empty() {
-            previous.map(|p| p.head_branch.clone()).unwrap_or_default()
-        } else {
-            agent.head_branch.clone()
-        },
-        files,
-        file_hashes,
-        scope_paths: merge_scope_paths(
-            previous
-                .map(|p| p.scope_paths.as_slice())
-                .unwrap_or_default(),
-            &stamp.scope_paths,
-        ),
-        base_diff_hash: stamp.base_diff_hash.clone(),
-        base_created_at: stamp.base_created_at.clone(),
-        host_stamped: true,
-    };
-    for path in &stamp.scope_paths {
-        merged.files.remove(path);
-        merged.file_hashes.remove(path);
-    }
-    let manifest = scope_set(&stamp.scope_paths);
-    for (path, file) in agent.files {
-        if manifest.contains(path.as_str()) {
-            merged.files.insert(path, file);
-        }
-    }
-    for (path, hash) in agent.file_hashes {
-        if manifest.contains(path.as_str()) {
-            merged.file_hashes.insert(path, hash);
-        }
-    }
-    re_id_review_files(&mut merged.files);
-    merged
-}
-
 fn stamp_review(
     store: &ArtifactStore,
     scope: &Scope,
@@ -301,67 +205,6 @@ fn drop_validation_outcomes_for_paths(
     }
 }
 
-fn merge_professor(
-    agent: ScopedProfessorReview,
-    previous: Option<&ScopedProfessorReview>,
-    stamp: &ScopedRunStamp,
-) -> ScopedProfessorReview {
-    let previous_scope = previous
-        .map(|p| scope_set(&p.scope_paths))
-        .unwrap_or_default();
-    let mut files = previous.map(|p| p.files.clone()).unwrap_or_default();
-    // Current rows count only for paths the previous overlay already claimed;
-    // the agent cannot add a path to the host-owned scope.
-    for (path, file) in &agent.files {
-        if previous_scope.contains(path.as_str()) {
-            files.insert(path.clone(), file.clone());
-        }
-    }
-    let mut merged = ScopedProfessorReview {
-        version: agent.version,
-        diff_hash: agent.diff_hash.clone(),
-        diff_scope: if agent.diff_scope.is_empty() {
-            previous.map(|p| p.diff_scope.clone()).unwrap_or_default()
-        } else {
-            agent.diff_scope.clone()
-        },
-        created_at: previous
-            .map(|p| p.created_at.clone())
-            .unwrap_or_else(|| agent.created_at.clone()),
-        focus_prompt: if agent.focus_prompt.is_empty() {
-            previous.map(|p| p.focus_prompt.clone()).unwrap_or_default()
-        } else {
-            agent.focus_prompt.clone()
-        },
-        summary: if agent.summary.is_empty() {
-            previous.map(|p| p.summary.clone()).unwrap_or_default()
-        } else {
-            agent.summary.clone()
-        },
-        files,
-        scope_paths: merge_scope_paths(
-            previous
-                .map(|p| p.scope_paths.as_slice())
-                .unwrap_or_default(),
-            &stamp.scope_paths,
-        ),
-        base_diff_hash: stamp.base_diff_hash.clone(),
-        base_created_at: stamp.base_created_at.clone(),
-        host_stamped: true,
-    };
-    for path in &stamp.scope_paths {
-        merged.files.remove(path);
-    }
-    let manifest = scope_set(&stamp.scope_paths);
-    for (path, file) in agent.files {
-        if manifest.contains(path.as_str()) {
-            merged.files.insert(path, file);
-        }
-    }
-    re_id_professor_files(&mut merged.files);
-    merged
-}
-
 fn stamp_professor(
     store: &ArtifactStore,
     scope: &Scope,
@@ -381,63 +224,6 @@ fn stamp_professor(
         merge_professor,
     )?;
     Ok(outcome != StampWrite::Absent)
-}
-
-fn merge_expert(
-    agent: ScopedExpertReview,
-    previous: Option<&ScopedExpertReview>,
-    stamp: &ScopedRunStamp,
-) -> ScopedExpertReview {
-    let previous_scope = previous
-        .map(|p| scope_set(&p.scope_paths))
-        .unwrap_or_default();
-    let mut files = previous.map(|p| p.files.clone()).unwrap_or_default();
-    // Current rows count only for paths the previous overlay already claimed;
-    // the agent cannot add a path to the host-owned scope.
-    for (path, file) in &agent.files {
-        if previous_scope.contains(path.as_str()) {
-            files.insert(path.clone(), file.clone());
-        }
-    }
-    let mut merged = ScopedExpertReview {
-        version: agent.version,
-        expert_id: agent.expert_id.clone(),
-        diff_hash: agent.diff_hash.clone(),
-        diff_scope: if agent.diff_scope.is_empty() {
-            previous.map(|p| p.diff_scope.clone()).unwrap_or_default()
-        } else {
-            agent.diff_scope.clone()
-        },
-        created_at: previous
-            .map(|p| p.created_at.clone())
-            .unwrap_or_else(|| agent.created_at.clone()),
-        summary: if agent.summary.is_empty() {
-            previous.map(|p| p.summary.clone()).unwrap_or_default()
-        } else {
-            agent.summary.clone()
-        },
-        files,
-        scope_paths: merge_scope_paths(
-            previous
-                .map(|p| p.scope_paths.as_slice())
-                .unwrap_or_default(),
-            &stamp.scope_paths,
-        ),
-        base_diff_hash: stamp.base_diff_hash.clone(),
-        base_created_at: stamp.base_created_at.clone(),
-        host_stamped: true,
-    };
-    for path in &stamp.scope_paths {
-        merged.files.remove(path);
-    }
-    let manifest = scope_set(&stamp.scope_paths);
-    for (path, file) in agent.files {
-        if manifest.contains(path.as_str()) {
-            merged.files.insert(path, file);
-        }
-    }
-    re_id_expert_files(&mut merged.files);
-    merged
 }
 
 fn stamp_expert(

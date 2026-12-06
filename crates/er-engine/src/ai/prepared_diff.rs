@@ -13,6 +13,7 @@
 //! - [`annotate_diff_raw`] is the byte-identical Rust port of the agent-side
 //!   `awk` script (prompts.rs `annotate_diff_command`).
 
+pub use er_core::prepared_diff::{annotate_diff_raw, hunks_for_findings};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -172,125 +173,6 @@ fn content_changed(dir: &Path, marker: &str, hash: &str, content_file: &str) -> 
     }
 }
 
-/// Parent-side port of the agent's `awk` annotation step (prompts.rs
-///
-/// `annotate_diff_command`): each content line is prefixed with
-/// `[h<hunk> L<file_line>]` (`L-<old>` for deleted lines), hunk headers get
-/// `[h<hunk>] `, and `diff --git`/`---`/`+++`/fallback lines pass through
-/// unchanged. Deterministic — the golden tests assert byte-identical output
-/// with the awk script it replaces.
-pub fn annotate_diff_raw(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len() * 2);
-    let mut h: i64 = -1;
-    let mut n: i64 = 0;
-    let mut o: i64 = 0;
-    for line in raw.lines() {
-        if line.starts_with("diff --git") {
-            h = -1;
-        } else if line.starts_with("+++") || line.starts_with("---") {
-            // header lines pass through unchanged
-        } else if let Some(rest) = line.strip_prefix("@@ ") {
-            h += 1;
-            n = parse_hunk_new_start(rest).map(|v| v - 1).unwrap_or(0);
-            o = parse_hunk_old_start(rest).map(|v| v - 1).unwrap_or(0);
-            out.push_str(&format!("[h{h}] "));
-        } else if line.starts_with('+') {
-            n += 1;
-            out.push_str(&format!("[h{h} L{n}] "));
-        } else if line.starts_with('-') {
-            o += 1;
-            out.push_str(&format!("[h{h} L-{o}] "));
-        } else if line.starts_with(' ') {
-            o += 1;
-            n += 1;
-            out.push_str(&format!("[h{h} L{n}] "));
-        }
-        out.push_str(line);
-        out.push('\n');
-    }
-    out
-}
-
-/// The hunks that `targets` anchor to, as a diff excerpt.
-///
-/// An arbiter that only sees the findings is judging claims about code it cannot
-/// read, and dropping one as wrong is exactly that judgement. Sending the hunks
-/// the findings point at keeps the cost proportional to how many findings there
-/// are, not to how big the diff is: N findings anchor to at most N hunks whether
-/// the change is 50 lines or 5,000.
-///
-/// Each target is a `(path, line)` pair; a `None` line (a hunk-level finding)
-/// takes the file's first hunk. Paths and lines that no longer match the diff
-/// contribute nothing, so a stale finding cannot drag an unrelated hunk in.
-pub fn hunks_for_findings(raw_diff: &str, targets: &[(String, Option<usize>)]) -> String {
-    let files = crate::git::parse_diff(raw_diff);
-    let mut out = String::new();
-    let mut seen: Vec<(String, usize)> = Vec::new();
-
-    for (path, line) in targets {
-        let Some(file) = files.iter().find(|f| &f.path == path) else {
-            continue;
-        };
-        let found = file.hunks.iter().enumerate().find(|(_, hunk)| match line {
-            Some(target) => hunk.lines.iter().any(|dl| dl.new_num == Some(*target)),
-            None => true,
-        });
-        let Some((index, hunk)) = found else {
-            continue;
-        };
-        // Two findings in one hunk share it rather than repeating it.
-        if seen.contains(&(path.clone(), index)) {
-            continue;
-        }
-        seen.push((path.clone(), index));
-
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str("--- a/");
-        out.push_str(path);
-        out.push_str("\n+++ b/");
-        out.push_str(path);
-        out.push('\n');
-        out.push_str(&hunk.header);
-        out.push('\n');
-        for dl in &hunk.lines {
-            out.push(line_prefix(dl.line_type));
-            out.push_str(&dl.content);
-            out.push('\n');
-        }
-    }
-    out
-}
-
-const fn line_prefix(line_type: crate::git::LineType) -> char {
-    match line_type {
-        crate::git::LineType::Add => '+',
-        crate::git::LineType::Delete => '-',
-        crate::git::LineType::Context | crate::git::LineType::Fold(_) => ' ',
-    }
-}
-
-/// New-side start number from `@@ -old(,count)? +new(,count)? @@ ...`.
-fn parse_hunk_new_start(rest: &str) -> Option<i64> {
-    let (_, after_plus) = rest.split_once('+')?;
-    let num: String = after_plus
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    num.parse().ok()
-}
-
-/// Old-side start number from `@@ -old(,count)? +new(,count)? @@ ...`.
-fn parse_hunk_old_start(rest: &str) -> Option<i64> {
-    let num: String = rest
-        .strip_prefix('-')?
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    num.parse().ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,71 +189,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "rules");
         ensure_review_inputs(er_dir, FIXTURE_DIFF, rules.as_rules(), None).unwrap();
         assert!(!file.exists());
-    }
-
-    #[test]
-    fn hunks_for_findings_takes_only_the_anchored_hunk() {
-        let diff = concat!(
-            "diff --git a/src/a.rs b/src/a.rs\n",
-            "--- a/src/a.rs\n",
-            "+++ b/src/a.rs\n",
-            "@@ -1,3 +1,4 @@\n",
-            " fn first() {}\n",
-            "+    let key = input;\n",
-            " }\n",
-            "@@ -40,3 +41,3 @@\n",
-            " fn far_away() {}\n",
-            "-    old();\n",
-            "+    new();\n",
-            " }\n",
-        );
-
-        let out = hunks_for_findings(diff, &[("src/a.rs".to_string(), Some(2))]);
-
-        assert!(
-            out.contains("let key = input"),
-            "the anchored hunk is there"
-        );
-        assert!(
-            !out.contains("far_away"),
-            "the rest of the diff is not paid for"
-        );
-        assert!(out.starts_with("--- a/src/a.rs"), "a real diff excerpt");
-    }
-
-    #[test]
-    fn hunks_for_findings_dedupes_and_skips_unmatched_targets() {
-        let diff = concat!(
-            "diff --git a/src/a.rs b/src/a.rs\n",
-            "--- a/src/a.rs\n",
-            "+++ b/src/a.rs\n",
-            "@@ -1,3 +1,4 @@\n",
-            " fn first() {}\n",
-            "+    let key = input;\n",
-            " }\n",
-        );
-
-        let out = hunks_for_findings(
-            diff,
-            &[
-                ("src/a.rs".to_string(), Some(2)),
-                ("src/a.rs".to_string(), None),
-                ("src/gone.rs".to_string(), Some(1)),
-                ("src/a.rs".to_string(), Some(900)),
-            ],
-        );
-
-        assert_eq!(
-            out.matches("fn first() {}").count(),
-            1,
-            "one hunk is sent once, however many findings anchor to it"
-        );
-        assert!(!out.contains("gone.rs"));
-    }
-
-    #[test]
-    fn hunks_for_findings_without_targets_is_empty() {
-        assert!(hunks_for_findings(FIXTURE_DIFF, &[]).is_empty());
     }
 
     #[test]
@@ -418,53 +235,6 @@ mod tests {
             annotated.contains("[h0 L2] +fn bar2() {}"),
             "matches changed diff"
         );
-    }
-
-    #[test]
-    fn annotate_matches_the_awk_contract() {
-        let expected = concat!(
-            "diff --git a/src/foo.rs b/src/foo.rs\n",
-            "index 0000000..1111111 100644\n",
-            "--- a/src/foo.rs\n",
-            "+++ b/src/foo.rs\n",
-            "[h0] @@ -1,2 +1,3 @@\n",
-            "[h0 L1]  fn foo() {}\n",
-            "[h0 L2] +fn bar() {}\n",
-            "[h0 L-2] -fn baz() {}\n",
-            "[h0 L3]  fn qux() {}\n",
-        );
-        assert_eq!(annotate_diff_raw(FIXTURE_DIFF), expected);
-    }
-
-    #[test]
-    fn annotate_tracks_multi_hunk_and_new_file_indexes() {
-        let diff = concat!(
-            "diff --git a/a.rs b/a.rs\n",
-            "index 0000000..1111111 100644\n",
-            "--- a/a.rs\n",
-            "+++ b/a.rs\n",
-            "@@ -1 +1,2 @@\n",
-            " fn one() {}\n",
-            "+fn two() {}\n",
-            "@@ -10,3 +11,4 @@\n",
-            " fn ten() {}\n",
-            "+fn eleven() {}\n",
-            "-fn nine() {}\n",
-        );
-        let expected = concat!(
-            "diff --git a/a.rs b/a.rs\n",
-            "index 0000000..1111111 100644\n",
-            "--- a/a.rs\n",
-            "+++ b/a.rs\n",
-            "[h0] @@ -1 +1,2 @@\n",
-            "[h0 L1]  fn one() {}\n",
-            "[h0 L2] +fn two() {}\n",
-            "[h1] @@ -10,3 +11,4 @@\n",
-            "[h1 L11]  fn ten() {}\n",
-            "[h1 L12] +fn eleven() {}\n",
-            "[h1 L-11] -fn nine() {}\n",
-        );
-        assert_eq!(annotate_diff_raw(diff), expected);
     }
 
     #[test]
