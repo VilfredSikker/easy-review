@@ -7,9 +7,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::ai::ErTour;
-use er_engine::tab_identity::DiffMode;
-use er_engine::test_support::write_sidecar_json;
+use er_core::tab_identity::DiffMode;
+use er_core::tour::ErTour;
+use er_store::sidecar_fixtures::write_sidecar_json;
 
 use super::parity::assert_json;
 use super::shell::Shell;
@@ -77,7 +77,7 @@ fn in_tour(flag_repo: &tempfile::TempDir, storage: &Path, hl: &mut Highlighter) 
 }
 
 fn marks(dir: &str) -> HashMap<String, String> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(dir).unwrap_or_else(|e| panic!("{e}"));
     er_store::kinds::session::load_reviewed(&store, &scope).unwrap_or_else(|e| panic!("{e}"))
 }
@@ -95,7 +95,7 @@ fn the_tour_draws_and_moves_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(4);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut hl = Highlighter::new();
         let mut shell = in_tour(&flag_repo, storage.path(), &mut hl);
         let text = rows(&shell_frame(&mut shell, &mut hl)).join("\n");
@@ -127,7 +127,7 @@ fn the_tour_scroll_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(4);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut hl = Highlighter::new();
         let mut shell = in_tour(&flag_repo, storage.path(), &mut hl);
         let codes = [
@@ -151,7 +151,7 @@ fn the_tour_toggle_marks_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(4);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut hl = Highlighter::new();
         let mut shell = in_tour(&flag_repo, storage.path(), &mut hl);
         for code in [' ', ' ', 'n', ' '] {
@@ -166,7 +166,7 @@ fn a_pillar_review_marks_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(4);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut hl = Highlighter::new();
         let mut shell = in_tour(&flag_repo, storage.path(), &mut hl);
         step(&mut shell, &mut hl, key(KeyCode::Char('b')));
@@ -183,7 +183,7 @@ fn frames_with_nothing_new_build_the_tour_once() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut hl = Highlighter::new();
         let mut shell = in_tour(&flag_repo, storage.path(), &mut hl);
         let tab = active_key(&shell);
@@ -221,7 +221,7 @@ fn a_new_diff_puts_the_tour_on_its_pillars_first_file() {
     git(root, &["checkout", "main", "--", "src/f001.rs"]);
     git(root, &["commit", "-qam", "keep f001"]);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let pillar = |id: &str, a: &str, b: &str| serde_json::json!({"id": id, "title": id, "files": [{"path": a}, {"path": b}]});

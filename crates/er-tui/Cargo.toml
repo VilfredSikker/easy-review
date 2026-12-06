@@ -35,18 +35,18 @@ serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 
-# `er update` and the status-bar release check (HTTP stays out of er-engine, ADR 0026)
+# `er update` and the status-bar release check (HTTP stays out of the engine crates, ADR 0026)
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tempfile = "3"
 
 [dev-dependencies]
 # The run tests read the agent runtime's refusals of real provider CLIs.
-er-agent = { path = "../er-agent" }
-# Thread-scoped ER_STORAGE_ROOT override for tests that seed the projects record.
-er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
+er-agent = { path = "../er-agent", features = ["test-support"] }
+# The domain types the tests build.
+er-core = { path = "../er-core" }
 # The tests' scripted git port and their store scopes.
 er-git = { path = "../er-git" }
-er-store = { path = "../er-store" }
+er-store = { path = "../er-store", features = ["test-support"] }
 # The scripted GitHub port, for the `--pr` start.
 er-github = { path = "../er-github" }
 # The gated fake agent and the planning worker, for the run tests.

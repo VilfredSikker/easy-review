@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_service::{Command, TabContent};
 
 use super::history::HistoryPos;
@@ -111,7 +111,7 @@ fn history_draws_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = two_commits();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         // Unstaged lists `f002` alone, which Branch lists third.
         {
             let repo = &flag_repo;
@@ -140,7 +140,7 @@ fn history_scroll_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = two_commits();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path_of(&flag_repo), storage.path());
         let mut hl = Highlighter::new();
         let codes = [
@@ -184,7 +184,7 @@ fn history_lists_its_next_page_like_the_app() {
         repo
     };
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path_of(&flag_repo), storage.path());
         let mut hl = Highlighter::new();
         step(&mut shell, &mut hl, KeyCode::Char('4'));
@@ -236,7 +236,7 @@ fn in_long_history(storage: &Path) -> (tempfile::TempDir, Shell) {
 #[test]
 fn a_mode_key_behind_queued_commit_moves_switches() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let (_repo, mut shell) = in_long_history(storage.path());
         for _ in 0..15 {
             shell.handle_key(key(KeyCode::Char('k')));
@@ -257,7 +257,7 @@ fn a_mode_key_behind_queued_commit_moves_switches() {
 fn a_moved_commit_load_is_resent_three_times_at_most() {
     let repo = two_commits();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path_of(&repo), storage.path());
         shell.handle_key(key(KeyCode::Char('4')));
         settle(&mut shell, |shell| {
@@ -279,7 +279,7 @@ fn a_moved_commit_load_is_resent_three_times_at_most() {
 fn queued_commit_moves_go_nowhere_outside_history() {
     let repo = two_commits();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path_of(&repo), storage.path());
         for code in ['4', '1'] {
             shell.handle_key(key(KeyCode::Char(code)));
@@ -300,7 +300,7 @@ fn conflicts_show_while_a_merge_runs_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = merging();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path_of(&flag_repo), storage.path());
         let mut hl = Highlighter::new();
         assert_frame("merging", &shell_frame(&mut shell, &mut hl));
@@ -315,7 +315,7 @@ fn a_refresh_leaves_history_alone() {
     let repo = two_commits();
     let path = path_of(&repo);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         shell.handle_key(key(KeyCode::Char('4')));
         settle(&mut shell, |shell| {
@@ -349,7 +349,7 @@ fn a_staged_resolution_drops_the_unresolved_count_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = merging();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path_of(&flag_repo), storage.path());
         let mut hl = Highlighter::new();
         step(&mut shell, &mut hl, KeyCode::Char('5'));
@@ -384,7 +384,7 @@ fn hidden_shows_the_watched_files_like_the_app() {
         repo
     };
     let flag_repo = make();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path_of(&flag_repo), storage.path());
         let mut hl = Highlighter::new();
         step(&mut shell, &mut hl, KeyCode::Char('W'));
@@ -414,7 +414,7 @@ fn sessions_saved_in_history_or_conflicts_restore_there() {
     ] {
         let flag_repo = make();
         let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        er_store::root::with_process_test_storage_root(storage.path(), || {
             let first = start(&path_of(&flag_repo), storage.path());
             save_session_of(&first, |session| {
                 session.diff_mode = saved.into();

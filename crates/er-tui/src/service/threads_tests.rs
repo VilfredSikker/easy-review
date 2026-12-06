@@ -9,10 +9,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_engine::ai::{ErNotes, ErQuestions, ErReview, PrivateAnnotation};
-use er_engine::ports::Ports;
-use er_engine::test_support::{read_sidecar, write_sidecar_json};
+use er_core::annotations::{ErNotes, ErQuestions, PrivateAnnotation};
+use er_core::review::ErReview;
+use er_github::ports::Ports;
 use er_service::front_end::TabKey;
+use er_store::sidecar_fixtures::{read_sidecar, write_sidecar_json};
 
 use super::loop_tests::{Gate, GatedGit};
 use super::parity::assert_frame;
@@ -80,7 +81,7 @@ fn block_questions(dir: &str) -> std::path::PathBuf {
 fn a_refused_create_keeps_the_composer_and_retries_the_same_row() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let tab = active_key(&shell);
@@ -115,7 +116,7 @@ fn a_refused_create_keeps_the_composer_and_retries_the_same_row() {
 fn a_new_kind_paints_a_new_id() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let tab = active_key(&shell);
@@ -141,7 +142,7 @@ fn a_create_lands_on_the_tab_it_was_written_on() {
     let (first, second) = (fixture(1), fixture(1));
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let start = plan(&args(vec![path_of(&first), path_of(&second)]));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let gate = Arc::new(Gate::default());
         let ports = Ports {
             git: Arc::new(GatedGit(Arc::clone(&gate))),
@@ -196,7 +197,7 @@ fn gated_shell(repo: &tempfile::TempDir, gate: &Arc<Gate>, config_dir: &Path) ->
 fn enter_while_a_create_is_in_flight_writes_one_row() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let gate = Arc::new(Gate::default());
         let mut shell = gated_shell(&repo, &gate, storage.path());
         let dir = er_dir(&shell);
@@ -216,7 +217,7 @@ fn enter_while_a_create_is_in_flight_writes_one_row() {
 fn a_create_that_never_answers_frees_the_composer() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let gate = Arc::new(Gate::default());
         let mut shell = gated_shell(&repo, &gate, storage.path());
         let (tab, dir) = (active_key(&shell), er_dir(&shell));
@@ -280,7 +281,7 @@ fn the_composer_draws_and_writes_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let mut keys = vec![key(KeyCode::Down); 3];
@@ -354,11 +355,11 @@ fn seed(dir: &str, hash: &str, graded: bool, note: &str) {
         }}),
     );
     if graded {
-        let id = er_engine::ai::finding_key("src/f000.rs", Some(5), "Finding f2");
+        let id = er_core::identity::finding_key("src/f000.rs", Some(5), "Finding f2");
         let verdicts = [serde_json::json!({
             "id": id, "file": "src/f000.rs", "verdict": "kept", "confidence": "tentative"
         })];
-        write_sidecar_json::<er_engine::ai::ArbiterReview>(
+        write_sidecar_json::<er_core::arbiter::ArbiterReview>(
             dir,
             serde_json::json!({"version": 1, "diff_hash": hash, "verdicts": verdicts}),
         );
@@ -401,7 +402,7 @@ fn threads_layers_and_hints_draw_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_notes(&mut shell, false, "A note");
         let mut hl = Highlighter::new();
@@ -435,7 +436,7 @@ fn the_gate_follows_the_review_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_notes(&mut shell, false, "A note");
         let mut hl = Highlighter::new();
@@ -445,7 +446,7 @@ fn the_gate_follows_the_review_like_the_app() {
         let frame = shell_frame(&mut shell, &mut hl);
         assert_eq!(
             state(&shell, active_key(&shell)).layers.min_trust,
-            er_engine::ai::Confidence::Tentative,
+            er_core::review::Confidence::Tentative,
             "the arbiter's grade did not move the Gate"
         );
         assert_frame("graded", &frame);
@@ -454,7 +455,7 @@ fn the_gate_follows_the_review_like_the_app() {
         }
         // A Gate set by hand holds through the next AI revision.
         seed_notes(&mut shell, true, "A later note");
-        let informational = er_engine::ai::Confidence::Informational;
+        let informational = er_core::review::Confidence::Informational;
         let tab = active_key(&shell);
         assert_eq!(state(&shell, tab).layers.min_trust, informational);
         let frame = shell_frame(&mut shell, &mut hl);
@@ -467,7 +468,7 @@ fn a_hint_on_a_stub_scrolls_once_it_parses() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(520);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_notes(&mut shell, false, "A note");
         let stub = |shell: &Shell| {

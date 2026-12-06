@@ -3046,11 +3046,11 @@ fn format_size(size: u64) -> String {
 #[cfg(test)]
 mod finding_dispatch_tests {
     use super::*;
-    use er_engine::ai::AiState;
+    use er_core::ai_state::AiState;
 
     /// The open gate: these tests are about mode dispatch, not grading.
-    fn layers() -> er_engine::ai::InlineLayers {
-        er_engine::ai::InlineLayers::default()
+    fn layers() -> er_core::review::InlineLayers {
+        er_core::review::InlineLayers::default()
     }
 
     fn hunk_at(new_start: usize, new_count: usize) -> DiffHunk {
@@ -3160,8 +3160,9 @@ mod finding_dispatch_tests {
 #[cfg(test)]
 mod github_comment_fold_tests {
     use super::*;
-    use er_engine::ai::{ErGithubComments, GithubComment};
-    use er_engine::git::{DiffFile, DiffHunk, DiffLine, FileStatus};
+    use er_core::annotations::{ErGithubComments, GithubComment};
+    use er_core::diff::{DiffFile, DiffHunk, DiffLine};
+    use er_core::status::FileStatus;
 
     fn line(lt: LineType, content: &str, old: Option<usize>, new: Option<usize>) -> DiffLine {
         DiffLine {
@@ -3249,7 +3250,7 @@ mod github_comment_fold_tests {
             raw_hunk_count: 1,
             similarity: None,
         };
-        let mut ai = er_engine::ai::AiState::default();
+        let mut ai = er_core::ai_state::AiState::default();
         ai.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "h".to_string(),
@@ -3271,7 +3272,7 @@ mod github_comment_fold_tests {
 #[cfg(test)]
 mod build_split_rows_tests {
     use super::*;
-    use er_engine::git::{DiffHunk, DiffLine};
+    use er_core::diff::{DiffHunk, DiffLine};
 
     fn make_line(lt: LineType, content: &str, old: Option<usize>, new: Option<usize>) -> DiffLine {
         DiffLine {
@@ -3320,10 +3321,10 @@ mod build_split_rows_tests {
         assert_eq!(rows[1].right.as_ref().unwrap().line_idx, 3); // add1
     }
 
-    fn file_with(hunk: DiffHunk) -> er_engine::git::DiffFile {
-        er_engine::git::DiffFile {
+    fn file_with(hunk: DiffHunk) -> er_core::diff::DiffFile {
+        er_core::diff::DiffFile {
             path: "script".to_string(),
-            status: er_engine::git::FileStatus::Modified,
+            status: er_core::status::FileStatus::Modified,
             hunks: vec![hunk],
             adds: 0,
             dels: 0,
@@ -3470,7 +3471,7 @@ mod snapshot_diff_tests {
     #[test]
     fn push_snapshot_diff_renders_each_hunk_with_gutter_and_expanded_tabs() {
         let raw = "diff --git a/w.txt b/w.txt\n--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n keep\n-old\tx\n+new\tx\n";
-        let file = er_engine::git::parse_diff(raw).remove(0);
+        let file = er_core::diff::parse_diff(raw).remove(0);
         let mut lines = Vec::new();
         push_snapshot_diff(&mut lines, &file, 2);
         let text: Vec<String> = lines.iter().map(ToString::to_string).collect();

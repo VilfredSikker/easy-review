@@ -58,7 +58,7 @@ fn the_pr_panel_reads_the_pr_section_and_a_pull_refreshes_it() {
             .with_fetch_pr_comment_bundle(Ok(no_comments()))
             .with_pr_comment_bundle_cached(Ok(Arc::new(no_comments()))),
     );
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&flag_repo, &github, storage.path());
         let filled = |shell: &Shell| {
             let content = shell.active_content();
@@ -132,7 +132,7 @@ fn the_stack_rows_follow_the_pr_section() {
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(FakeGitHub::default().with_stack_view_json(Ok(stack_json(false))));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&flag_repo, &github, storage.path());
         let mut hl = Highlighter::new();
         shell.handle_key(key(KeyCode::Char('o')));
@@ -173,7 +173,7 @@ fn a_pr_opens_as_a_listed_tab_that_loads_and_only_once() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(FakeGitHub::default().with_stack_view_json(Ok(stack_json(false))));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         let tabs = |shell: &Shell| shell.host().registry().tabs_view();
 
@@ -235,7 +235,7 @@ fn the_stack_and_the_overview_are_read_only_on_the_service() {
 #[test]
 fn opening_the_pr_a_pr_tab_holds_focuses_that_tab() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let (_repo, mut shell, _github) = pr_tab(on_pr_7(), storage.path());
         let tabs = shell.host().registry().tabs_view();
         let local = tabs.active_entry().unwrap_or_else(|| panic!("no tab"));

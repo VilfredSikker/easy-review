@@ -518,9 +518,9 @@ mod tests {
 
         screen.tab.mode = DiffMode::Branch;
         screen.tab.panel_focus = true;
-        screen.tab.panel = Some(er_engine::ai::PanelContent::AiSummary);
+        screen.tab.panel = Some(er_core::ai_state::PanelContent::AiSummary);
         assert_table("ai summary focused", &screen, &[GLOBAL, AI_SUMMARY]);
-        screen.tab.panel = Some(er_engine::ai::PanelContent::FileDetail);
+        screen.tab.panel = Some(er_core::ai_state::PanelContent::FileDetail);
         assert_table(
             "panel focused",
             &screen,
@@ -538,7 +538,7 @@ mod tests {
             assert_eq!(action(screen, code), want.into());
         };
         use NormalAction as A;
-        let compacted = er_engine::git::DiffFile {
+        let compacted = er_core::diff::DiffFile {
             compacted: true,
             ..screen.tab.selected_diff_file.unwrap().clone()
         };
@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(action(&screen, KeyCode::Char('2')), TuiAction::Noop);
 
         screen.tab.panel_focus = true;
-        screen.tab.panel = Some(er_engine::ai::PanelContent::FileDetail);
+        screen.tab.panel = Some(er_core::ai_state::PanelContent::FileDetail);
         screen.tab.focused_finding_id = Some("f1");
         check(&screen, KeyCode::Enter, A::JumpToFocusedFinding);
 
@@ -594,7 +594,7 @@ mod tests {
         });
         let mut screen = crate::service::golden_tests::screen_of(&reviewed);
         screen.tab.panel_focus = true;
-        screen.tab.panel = Some(er_engine::ai::PanelContent::FileDetail);
+        screen.tab.panel = Some(er_core::ai_state::PanelContent::FileDetail);
         check(&screen, KeyCode::Char('j'), A::NavigatePanelFinding(true));
         check(&screen, KeyCode::Up, A::NavigatePanelFinding(false));
     }
@@ -603,7 +603,7 @@ mod tests {
     fn the_key_table_pins_every_key_in_each_overlay() {
         let scene = crate::service::golden_tests::section_scene();
         let mut screen = crate::service::golden_tests::screen_of(&scene);
-        let flow = er_engine::ai::review_flow::ReviewFlow::new("hash");
+        let flow = er_core::review_flow::ReviewFlow::new("hash");
         let results = er_service::review_flow::driver::ReviewFlowResults {
             er_dir: String::new(),
             run_id: String::new(),

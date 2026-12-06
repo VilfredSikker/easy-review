@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use crossterm::event::KeyCode;
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_service::front_end::config::{ConfigFieldValue, WatchedConfig};
 use er_service::front_end::watch::WatchEvent;
 use er_service::{Command, SettingsCommand};
@@ -99,7 +99,7 @@ fn the_watched_files_draw_like_the_app() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let repo = watched_repo(storage.path());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         let mut hl = Highlighter::new();
         assert_frame("listed", &shell_frame(&mut shell, &mut hl));
@@ -153,7 +153,7 @@ fn a_watcher_refresh_reads_the_selected_text_again() {
     let config = "[watched]\npaths = [\"*.env\"]\ndiff_mode = \"content\"\n";
     std::fs::write(storage.path().join("config.toml"), config).unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         shell.handle_key(key(KeyCode::Char('k')));
         settle(&mut shell, |shell| text(shell) == "A=1\n");
@@ -186,7 +186,7 @@ fn a_snapshot_update_goes_through_the_service() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let repo = watched_repo(storage.path());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         shell.handle_key(key(KeyCode::Char('k')));
         settle(&mut shell, |shell| showing(shell, unchanged));
@@ -216,7 +216,7 @@ fn a_watched_delete_writes_and_draws_like_the_app() {
     let repo = watched_repo(storage.path());
     let path = path_of(&repo);
     let a_env = repo.path().join("a.env");
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         std::fs::write(&a_env, "A=1\n").unwrap_or_else(|e| panic!("{e}"));
         aged(&a_env, 1800);
 
@@ -263,7 +263,7 @@ fn a_watched_path_added_in_the_hub_lists_at_once() {
     let repo = watched_repo(storage.path());
     std::fs::write(repo.path().join("n.log"), "N=1\n").unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         let pattern = ConfigFieldValue::String("*.log".into());
         patch_paths(&mut shell, "watched.paths.add", pattern);
@@ -279,7 +279,7 @@ fn emptied_watched_paths_clear_the_list() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let repo = watched_repo(storage.path());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         // Hidden, then shown again: `W` now decides.
         for code in [KeyCode::Char('W'), KeyCode::Char('W')] {
