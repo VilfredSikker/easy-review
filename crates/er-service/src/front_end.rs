@@ -22,9 +22,7 @@ pub fn store_audit(front_end: FrontEnd) {
     crate::store_registry::startup_audit(front_end, &crate::store_registry::registry());
 }
 
-pub mod agent_log {
-    pub use er_agent::agent_log::{AgentLogEntry, AgentLogSource};
-}
+pub mod agent_log;
 
 pub mod agent_prompt {
     pub use er_engine::agent_prompt::AgentPromptRun;
