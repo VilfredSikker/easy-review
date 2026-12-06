@@ -579,6 +579,14 @@ fn x_then_f_resolves_the_finding_and_records_fixed() {
 }
 
 #[test]
+fn n_on_the_dismiss_prompt_writes_nothing() {
+    let answered = answer_focused_finding(KeyCode::Char('n'));
+    assert_eq!(answered.findings.len(), 3);
+    assert!(answered.kinds.is_empty());
+    assert_eq!(answered.mode, Mode::Normal);
+}
+
+#[test]
 fn esc_on_the_dismiss_prompt_writes_nothing() {
     let answered = answer_focused_finding(KeyCode::Esc);
     assert_eq!(answered.findings.len(), 3);

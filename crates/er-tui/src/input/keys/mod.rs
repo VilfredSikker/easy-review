@@ -803,7 +803,7 @@ mod tests {
             *w => Write(DismissFinding(Wrong))
             *i => Write(DismissFinding(Intentional))
             *m => Write(DismissFinding(DoesNotMatter))
-            *Esc => Confirm(Cancel)"],
+            *n *Esc => Confirm(Cancel)"],
         );
 
         screen.chrome.overlay = Some(OverlayData::ModalHub {

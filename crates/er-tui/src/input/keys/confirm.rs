@@ -6,23 +6,21 @@ use er_service::front_end::ai::DispositionKind;
 /// A y/n prompt. `y` confirms the write the prompt asked about; `k` runs an
 /// agent but keeps what its last run left; `n` and Esc cancel.
 pub fn action(key: KeyEvent, asked: ConfirmAction) -> TuiAction {
-    if asked == ConfirmAction::DismissFinding {
-        return dismissal(key);
-    }
+    let write = match asked {
+        ConfirmAction::DismissFinding => return dismissal(key),
+        ConfirmAction::DeleteComment => Write::DeleteComment,
+        ConfirmAction::DeleteWatchedFile { .. } => Write::DeleteWatchedFile,
+        ConfirmAction::Push => Write::Push,
+        ConfirmAction::CleanupQuestions { .. } => Write::ClearQuestionsAndNotes,
+        ConfirmAction::CleanupReviews { .. } => Write::ClearReviews,
+        ConfirmAction::RunAgentReview => Write::ClearReviewAndRun,
+        ConfirmAction::RunAgentQuestions => Write::ClearAnswersAndRunQuestions,
+        ConfirmAction::RunAgentNotes => Write::ClearRepliesAndRunNotes,
+        ConfirmAction::ApprovePR => Write::ApprovePr,
+        ConfirmAction::RemoveReviewComment => Write::RemoveReviewComment,
+    };
     match key.code {
-        KeyCode::Char('y') => TuiAction::Write(match asked {
-            ConfirmAction::DeleteComment => Write::DeleteComment,
-            ConfirmAction::DismissFinding => return TuiAction::Noop,
-            ConfirmAction::DeleteWatchedFile { .. } => Write::DeleteWatchedFile,
-            ConfirmAction::Push => Write::Push,
-            ConfirmAction::CleanupQuestions { .. } => Write::ClearQuestionsAndNotes,
-            ConfirmAction::CleanupReviews { .. } => Write::ClearReviews,
-            ConfirmAction::RunAgentReview => Write::ClearReviewAndRun,
-            ConfirmAction::RunAgentQuestions => Write::ClearAnswersAndRunQuestions,
-            ConfirmAction::RunAgentNotes => Write::ClearRepliesAndRunNotes,
-            ConfirmAction::ApprovePR => Write::ApprovePr,
-            ConfirmAction::RemoveReviewComment => Write::RemoveReviewComment,
-        }),
+        KeyCode::Char('y') => TuiAction::Write(write),
         KeyCode::Char('k') => match asked {
             ConfirmAction::RunAgentReview => TuiAction::Confirm(ConfirmKey::KeepAndRunReview),
             ConfirmAction::RunAgentQuestions => TuiAction::Confirm(ConfirmKey::KeepAndRunQuestions),
@@ -40,7 +38,7 @@ fn dismissal(key: KeyEvent) -> TuiAction {
         KeyCode::Char('w') => DispositionKind::Wrong,
         KeyCode::Char('i') => DispositionKind::Intentional,
         KeyCode::Char('m') => DispositionKind::DoesNotMatter,
-        KeyCode::Esc => return TuiAction::Confirm(ConfirmKey::Cancel),
+        KeyCode::Char('n') | KeyCode::Esc => return TuiAction::Confirm(ConfirmKey::Cancel),
         _ => return TuiAction::Noop,
     };
     TuiAction::Write(Write::DismissFinding(answer))

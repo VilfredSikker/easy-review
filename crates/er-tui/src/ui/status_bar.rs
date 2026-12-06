@@ -756,7 +756,7 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
         InputMode::Confirm(action) => {
             let prompt = match action {
                 ConfirmAction::DeleteComment { .. } => "Delete comment? (y/n)".to_string(),
-                ConfirmAction::DismissFinding => "Dismiss finding: (f) fixed (w) wrong (i) intentional (m) doesn't matter (Esc) cancel".to_string(),
+                ConfirmAction::DismissFinding => "Dismiss finding: (f) fixed (w) wrong (i) intentional (m) doesn't matter (n/Esc) cancel".to_string(),
                 ConfirmAction::DeleteWatchedFile { path } => {
                     format!("Delete {}? (y/n)", path)
                 }
