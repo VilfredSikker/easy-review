@@ -3,49 +3,17 @@ use std::sync::{Arc, Mutex};
 
 use crate::pr_open_entry::{PrOpenCacheEntry, PrOpenCacheKey};
 use anyhow::Result;
-use er_store::{Artifact, Loaded};
+use er_store::Loaded;
+
+pub use er_core::pr_open_cache::{PersistedPrOpenEntry, PersistedPrOpenFile};
 
 /// Per-entry cap on the `raw_diff` we persist to disk. Entries above this stay
 /// in the in-memory cache but are skipped when writing the on-disk file — a big
 /// PR re-fetches on open rather than bloating the cache and slowing startup load.
 const PR_OPEN_CACHE_MAX_PERSISTED_DIFF_BYTES: usize = 2 * 1024 * 1024;
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct PersistedPrOpenFile {
-    entries: Vec<PersistedPrOpenEntry>,
-}
-
-/// The payload holds `PrOverviewData` and `CommitInfo` from other crates; the
-/// store only needs a schema to describe the kind, so a permissive object is
-/// enough and keeps the shared types free of a schema dependency.
-impl schemars::JsonSchema for PersistedPrOpenFile {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "PersistedPrOpenFile".into()
-    }
-
-    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({"type": "object"})
-    }
-}
-
-impl Artifact for PersistedPrOpenFile {
-    const KIND: &'static str = "pr-open-cache";
-    const VERSION: u32 = 1;
-    const FILE: &'static str = "pr-open-cache.json";
-    type Slot = ();
-}
-
 pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store::StoreError> {
     registry.register::<PersistedPrOpenFile>()
-}
-
-/// A HashMap with a struct key can't serialize to JSON (object keys must be
-/// strings), so each entry is persisted as a flat `{ key, entry }` record and
-/// the map is rebuilt on load.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct PersistedPrOpenEntry {
-    key: PrOpenCacheKey,
-    entry: PrOpenCacheEntry,
 }
 
 /// Build the persisted records from the live cache, applying the per-entry size

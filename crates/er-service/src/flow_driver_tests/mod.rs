@@ -3,10 +3,10 @@ use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use er_agent::jobs::{JobSink, LocalJobSink};
 use er_engine::ai::review_flow::ReviewFlow;
 use er_engine::arena::ArenaRunControls;
 use er_engine::config::ErConfig;
-use er_engine::jobs::{JobSink, LocalJobSink};
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::ReviewFlowInputs;
 

@@ -11,8 +11,6 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-pub const AGENTS_FILE: &str = "agents.toml";
-
 /// The migration backup's reason, so the copy does not look like a parse
 /// failure to anyone who finds it.
 const MIGRATION_BACKUP_REASON: &str = "pre-agents-split";
@@ -25,9 +23,7 @@ pub struct AgentsConfig {
     pub ai_hub: AiHubConfig,
 }
 
-pub fn agents_path(config_path: &Path) -> PathBuf {
-    config_path.with_file_name(AGENTS_FILE)
-}
+pub use er_store::config_home::agents_path;
 
 /// Paths whose last agents load failed. Saves refuse while the path is here,
 /// so a defaulted in-memory hub cannot replace a file that still holds data.
@@ -57,7 +53,7 @@ pub fn agents_load_failed(path: &Path) -> bool {
 }
 
 fn parse_agents_from_path(path: &Path) -> Result<AgentsConfig, ConfigReadError> {
-    let content = std::fs::read_to_string(path).map_err(ConfigReadError::Read)?;
+    let content = er_store::config_home::read_text(path).map_err(ConfigReadError::Read)?;
     toml::from_str(&content).map_err(ConfigReadError::Parse)
 }
 
@@ -80,7 +76,7 @@ fn read_agents_state(path: &Path, adopt: bool) -> AgentsState {
         }
         Err(error) => {
             record_agents_load_failure(path);
-            let (backup, backup_error) = super::backup_config_copy(path, "invalid");
+            let (backup, backup_error) = er_store::config_home::backup_copy(path, "invalid");
             AgentsState::Failed(ConfigLoadError {
                 path: path.to_path_buf(),
                 message: error.to_string(),
@@ -125,7 +121,7 @@ pub fn save_agents_to(path: &Path, config: &ErConfig) -> anyhow::Result<()> {
         ai_hub: persisted.ai_hub,
     };
     let content = toml::to_string_pretty(&agents)?;
-    er_store::atomic::write_atomic_durable(path, content.as_bytes())?;
+    er_store::config_home::write_durable(path, content.as_bytes())?;
     Ok(())
 }
 
@@ -156,7 +152,7 @@ pub(super) fn reconcile_on_load(
 
     // A write may be needed: take the lock and re-read, so a move another
     // process completed is not repeated.
-    let Some(_guard) = lock_config_dir(config_path) else {
+    let Some(_guard) = er_store::config_home::lock_config_dir(config_path) else {
         return match state {
             AgentsState::Failed(error) => Some(error),
             _ => None,
@@ -234,14 +230,14 @@ fn write_and_verify_agents(
     #[cfg(test)]
     if TRUNCATE_AGENTS_WRITE.with(|flag| flag.replace(false)) {
         let half = content.len() / 2;
-        er_store::atomic::write_atomic_durable(agents_file, &content.as_bytes()[..half])?;
+        er_store::config_home::write_durable(agents_file, &content.as_bytes()[..half])?;
     } else {
-        er_store::atomic::write_atomic_durable(agents_file, content.as_bytes())?;
+        er_store::config_home::write_durable(agents_file, content.as_bytes())?;
     }
     #[cfg(not(test))]
-    er_store::atomic::write_atomic_durable(agents_file, content.as_bytes())?;
+    er_store::config_home::write_durable(agents_file, content.as_bytes())?;
 
-    let written = std::fs::read_to_string(agents_file)?;
+    let written = er_store::config_home::read_text(agents_file)?;
     let read_back: toml::Table = written.parse()?;
     if &read_back != sections {
         anyhow::bail!("agents.toml did not read back as written");
@@ -265,7 +261,8 @@ fn migrate(config_path: &Path, mut table: toml::Table) -> Result<AgentsConfig, C
         ));
     }
 
-    let (_, backup_error) = super::backup_config_copy(config_path, MIGRATION_BACKUP_REASON);
+    let (_, backup_error) =
+        er_store::config_home::backup_copy(config_path, MIGRATION_BACKUP_REASON);
     if let Some(error) = backup_error {
         return Err(migration_error(
             config_path,
@@ -274,7 +271,7 @@ fn migrate(config_path: &Path, mut table: toml::Table) -> Result<AgentsConfig, C
     }
     let content = toml::to_string_pretty(&toml::Value::Table(table))
         .map_err(|error| migration_error(config_path, anyhow::Error::from(error)))?;
-    er_store::atomic::write_atomic_durable(config_path, content.as_bytes())
+    er_store::config_home::write_durable(config_path, content.as_bytes())
         .map_err(|error| migration_error(config_path, anyhow::Error::from(error)))?;
     Ok(agents)
 }
@@ -282,7 +279,7 @@ fn migrate(config_path: &Path, mut table: toml::Table) -> Result<AgentsConfig, C
 fn strip_leftovers(config_path: &Path, mut table: toml::Table) -> anyhow::Result<()> {
     take_sections(&mut table);
     let content = toml::to_string_pretty(&toml::Value::Table(table))?;
-    er_store::atomic::write_atomic_durable(config_path, content.as_bytes())?;
+    er_store::config_home::write_durable(config_path, content.as_bytes())?;
     Ok(())
 }
 
@@ -293,17 +290,6 @@ fn migration_error(config_path: &Path, error: anyhow::Error) -> ConfigLoadError 
         backup: None,
         backup_error: None,
     }
-}
-
-fn lock_config_dir(config_path: &Path) -> Option<er_store::ScopeGuard> {
-    let parent = config_path.parent()?;
-    if parent.as_os_str().is_empty() || !parent.is_dir() {
-        return None;
-    }
-    let scope = er_store::Scope::dir(parent).ok()?;
-    crate::store_registry::store()
-        .lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)
-        .ok()
 }
 
 #[cfg(test)]

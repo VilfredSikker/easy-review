@@ -1,9 +1,9 @@
 //! What a front end takes from below the service: the engine's data types and
 //! pure helpers, named one by one, and the effects that run in the front
-//! end's own process (the highlighter, the file watcher, the editor and
-//! clipboard launch, the PR browser open, the copy and export text, the
-//! directory browser, the release update, the uninstall, the first-launch
-//! notice, the view file and the watched-file reads).
+//! end's own process (the file watcher, the editor and clipboard launch, the
+//! PR browser open, the copy and export text, the release update, the
+//! uninstall, the first-launch notice, the view file and the watched-file
+//! reads).
 //!
 //! A front end's manifest names er-service and er-protocol only (ADDENDUM-08
 //! decision 6), so a new engine call from a front end is a line added here,
@@ -126,10 +126,6 @@ pub mod dev_log {
     };
 }
 
-pub mod dir_browse {
-    pub use er_engine::dir_browse::read_directory;
-}
-
 pub mod filter {
     pub use er_core::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
 }
@@ -158,15 +154,6 @@ pub mod github {
 
 pub mod github_post {
     pub use er_engine::github_post::NO_PR_FOR_COMMENT;
-}
-
-pub mod help {
-    pub use er_engine::help::ROWS;
-}
-
-#[cfg(feature = "highlight")]
-pub mod highlight {
-    pub use er_engine::highlight::Highlighter;
 }
 
 pub mod navigation {
@@ -207,10 +194,6 @@ pub mod preview_read {
         capture_file_preview, capture_image_preview, FilePreviewRequest, PreviewSource,
         MAX_IMAGE_PREVIEW_BYTES,
     };
-}
-
-pub mod release_install {
-    pub use er_engine::release_install::replace_executable;
 }
 
 pub mod release_update {

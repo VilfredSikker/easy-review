@@ -2,7 +2,7 @@
 //! from the list the hub's opening asked the service for; a folder is one
 //! local directory read, made on the loop at the key press.
 
-use er_service::front_end::dir_browse::read_directory;
+use crate::dir_browse::read_directory;
 use er_service::front_end::git::Worktree;
 
 use crate::input::keys::OverlayAction;

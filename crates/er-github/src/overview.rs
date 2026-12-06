@@ -3,33 +3,7 @@ use anyhow::{Context, Result};
 use std::collections::HashMap;
 
 use crate::{default_handle, CliGitHub, GhError};
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct PrOverviewData {
-    pub number: u64,
-    pub title: String,
-    pub body: String,
-    pub state: String,
-    pub author: String,
-    pub url: String,
-    pub base_branch: String,
-    pub head_branch: String,
-    pub checks: Vec<CiCheck>,
-    pub reviewers: Vec<ReviewerStatus>,
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct CiCheck {
-    pub name: String,
-    pub status: String,
-    pub conclusion: Option<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct ReviewerStatus {
-    pub login: String,
-    pub state: String,
-}
+pub use er_core::pr_overview::{CiCheck, PrOverviewData, ReviewerStatus};
 
 fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatus> {
     let mut reviewer_map: HashMap<String, String> = HashMap::new();

@@ -7,12 +7,9 @@ license.workspace = true
 description = "UI-agnostic engine for easy-review (git diffs, watching, AI sidecars, GitHub)"
 
 [features]
-# A headless consumer builds with:
-#   default-features = false, features = ["highlight"]
-# (`er-api`, named in older notes, is a deferred extraction — not a crate.)
-default = ["watch", "highlight"]
+# A headless consumer builds with `default-features = false`.
+default = ["watch"]
 watch = ["dep:notify", "dep:notify-debouncer-mini"]
-highlight = ["dep:syntect", "dep:two-face"]
 # Lets a dependent's tests scope the storage root to one thread instead of
 # mutating the process environment while parallel tests read it. Also turns on
 # the agent runtime's refusal of real provider CLIs.
@@ -39,8 +36,6 @@ tempfile = "3"
 png = "0.18"
 notify = { workspace = true, optional = true }
 notify-debouncer-mini = { workspace = true, optional = true }
-syntect = { version = "5", optional = true }
-two-face = { version = "0.5.1", optional = true }
 
 [dev-dependencies]
 # The integration tests scope storage with `test_support`, so the library in a
@@ -52,7 +47,6 @@ er-engine = { path = ".", features = ["test-support"] }
 # is built as a dependency.
 er-agent = { path = "../er-agent", features = ["test-support"] }
 tempfile = "3"
-two-face = "0.5.1"
 
 [lints]
 workspace = true

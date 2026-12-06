@@ -1,7 +1,7 @@
+use er_agent::card_ai_context::{build_card_ai_system_context, CardAiContextParams};
 use er_core::annotations::PrivateAnnotation;
 use er_core::diff::DiffFile;
 use er_engine::ai::{AiState, CommentType};
-use er_engine::card_ai_context::{build_card_ai_system_context, CardAiContextParams};
 use er_engine::ports::Ports;
 
 use crate::content::TabContent;
