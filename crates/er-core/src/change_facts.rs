@@ -376,4 +376,49 @@ mod tests {
         let owned = OwnedRepoRules::from_config(&config, "svc", None);
         assert!(owned.as_rules().risk.is_some());
     }
+
+    #[test]
+    fn an_unrated_path_ranks_above_a_declared_low_one() {
+        let headers = [
+            header("src/low.rs", FileStatus::Modified, 90, 0),
+            header("src/unrated.rs", FileStatus::Modified, 1, 0),
+        ];
+        let risk = risk_rules(&[("src/low.rs", "low")], None);
+        assert!(risk_of(Some(&risk), "src/unrated.rs").1 < risk_of(Some(&risk), "src/low.rs").1);
+        let kinds = no_rules();
+        let facts = render_change_facts(
+            &headers,
+            RepoRules {
+                file_kinds: &kinds,
+                risk: Some(&risk),
+            },
+        );
+        let unrated = facts.find("| `src/unrated.rs` | edited | +1 −0 | ai (default) |");
+        let low = facts.find("| `src/low.rs` | edited | +90 −0 | low |");
+        assert!(unrated.is_some() && low.is_some(), "{facts}");
+        assert!(unrated < low, "{facts}");
+    }
+
+    #[test]
+    fn a_copied_file_counts_as_new_code() {
+        let headers = [header(
+            "src/plates/copy.rs",
+            FileStatus::Copied("src/plates/original.rs".to_string()),
+            12,
+            0,
+        )];
+        let kinds = no_rules();
+        let facts = render_change_facts(
+            &headers,
+            RepoRules {
+                file_kinds: &kinds,
+                risk: None,
+            },
+        );
+        assert!(facts.contains("- New files: 1 (+12)."), "{facts}");
+        assert!(
+            facts.contains("None — every code change is in a new file."),
+            "{facts}"
+        );
+    }
 }
