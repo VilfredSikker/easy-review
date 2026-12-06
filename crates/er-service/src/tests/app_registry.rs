@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use er_engine::ports::Ports;
-use er_engine::pr_open_cache::load_persisted_pr_open_cache;
 use er_engine::pr_open_entry::{PrOpenCacheKey, PrOpenFreshness};
-use er_engine::tabs_record::{load_tabs, save_tabs, TabDescriptor, TabKind};
 use er_git::FakeGit;
 use er_github::FakeGitHub;
+use er_store::kinds::pr_open_cache::load_persisted_pr_open_cache;
+use er_store::kinds::tabs_record::{load_tabs, save_tabs, TabDescriptor, TabKind};
 
 use super::github_sync::{calls_named, overview};
 use crate::app_registry::{AppCommand, AppRegistry};
@@ -204,7 +204,7 @@ fn a_tab_command_whose_save_fails_takes_effect_and_reports_it() -> anyhow::Resul
         let keys: Vec<_> = registry.tabs_view().tabs.iter().map(|t| t.key).collect();
         let events = registry.subscribe();
 
-        let record = er_engine::store_registry::app_path::<er_engine::tabs_record::TabsFile>()
+        let record = er_engine::store_registry::app_path::<er_core::tabs_record::TabsFile>()
             .ok_or_else(|| anyhow::anyhow!("no tabs path"))?;
         let app_dir = record
             .parent()

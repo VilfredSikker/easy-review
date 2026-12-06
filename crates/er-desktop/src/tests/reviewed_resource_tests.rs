@@ -125,7 +125,11 @@ fn named(ack: &Ack) -> Vec<(ResourceKey, u64)> {
         .collect()
 }
 
-fn seed_tour(state: &DesktopState, key: TabKey, tab: &er_engine::tabs_record::TabDescriptor) {
+fn seed_tour(
+    state: &DesktopState,
+    key: TabKey,
+    tab: &er_service::front_end::tabs_record::TabDescriptor,
+) {
     let content = state.service.tab_content(key, tab).expect("the loaded tab");
     er_engine::test_support::write_sidecar_json::<er_engine::ai::ErTour>(
         std::path::Path::new(&content.context.er_dir),

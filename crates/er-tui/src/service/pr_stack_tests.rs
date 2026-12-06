@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::tabs_record::TabKind;
 use er_github::{BranchPrProbe, FakeGitHub, PrCommentBundle, PrOverviewData};
+use er_service::front_end::tabs_record::TabKind;
 use ratatui::buffer::Buffer;
 
 use super::github_tests::{
