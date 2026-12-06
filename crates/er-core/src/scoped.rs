@@ -609,6 +609,9 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
         }
     }
 

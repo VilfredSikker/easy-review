@@ -154,6 +154,7 @@ pub struct AiState {
     pub arbiter_graded_keys: HashSet<String>,
     pub arbiter_verdicts: HashMap<String, (crate::arbiter::ArbiterRuling, String)>,
     pub validation_effect: crate::validation::ValidationEffect,
+    pub repeat_effect: crate::review_rounds::RepeatEffect,
     comment_index: OnceLock<CommentIndexData>,
 }
 
@@ -178,6 +179,7 @@ impl Default for AiState {
             arbiter_graded_keys: HashSet::new(),
             arbiter_verdicts: HashMap::new(),
             validation_effect: crate::validation::ValidationEffect::default(),
+            repeat_effect: crate::review_rounds::RepeatEffect::default(),
             comment_index: OnceLock::new(),
         }
     }
@@ -204,6 +206,7 @@ impl Clone for AiState {
             arbiter_graded_keys: self.arbiter_graded_keys.clone(),
             arbiter_verdicts: self.arbiter_verdicts.clone(),
             validation_effect: self.validation_effect,
+            repeat_effect: self.repeat_effect,
             comment_index: OnceLock::new(),
         }
     }
@@ -1586,6 +1589,9 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
         }
     }
 
@@ -1622,6 +1628,9 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
         }
     }
 

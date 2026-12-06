@@ -17,6 +17,7 @@ pub mod promotions;
 pub mod release_update;
 pub mod review;
 pub mod review_cleanup;
+pub mod review_rounds;
 pub mod risk_rules;
 pub mod scoped_overlay;
 pub mod scoped_stamp;

@@ -1383,6 +1383,44 @@ diff --git a/src/b.rs b/src/b.rs
         })
     }
 
+    #[test]
+    fn promote_marks_review_rounds_promoted() -> anyhow::Result<()> {
+        let (dir, bucket) = temp_bucket()?;
+        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+            &dir.path().join("bucket"),
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": "diff-hash",
+                "files": { "src/b.rs": { "risk": "low", "findings": [{
+                    "id": "f-1", "severity": "low", "title": "A defect",
+                    "hunk_index": 0, "line_start": 2, "pattern": "unchecked input"
+                }] } }
+            }),
+        );
+        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let handle = posting_actor(RAW, scripted_line_post(89));
+            handle.send_and_wait_with(
+                Command::PromoteFindingToComment {
+                    context: pr_context(&bucket),
+                    finding_id: "f-1".to_string(),
+                    body: None,
+                },
+                Duration::from_secs(5),
+            )?;
+
+            let rounds = er_store::kinds::review_rounds::load_review_rounds(&bucket)
+                .ok_or_else(|| anyhow::anyhow!("no review-rounds.json"))?;
+            let entry = rounds
+                .ledger
+                .get(&er_core::identity::no_repeat_key("src/b.rs", "A defect"))
+                .ok_or_else(|| anyhow::anyhow!("the promoted key is not in the ledger"))?;
+            assert_eq!(entry.state, er_core::review_rounds::LedgerState::Promoted);
+            assert_eq!(entry.pattern, "unchecked input");
+            assert_eq!(entry.round, 0);
+            Ok(())
+        })
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_promote_whose_source_removal_failed_adopts_the_post_on_retry() -> anyhow::Result<()> {

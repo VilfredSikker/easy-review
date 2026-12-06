@@ -214,6 +214,17 @@ the findings, and it outlives the finding it answered. See
 [`docs/adr/0105`](./docs/adr/0105-findings-keep-a-disposition.md).
 _Avoid_: outcome, answer, verdict, ruling, response, resolution
 
+**Review round**:
+One counted Review of a view, from the flow's start to its end. Rounds are the
+generations a dismissed or promoted claim is kept from coming back in. See
+[`docs/adr/0107`](./docs/adr/0107-review-rounds-converge.md).
+_Avoid_: pass, iteration, cycle, bare "round"
+
+**Defect pattern**:
+The mistake a finding is one instance of, named in a few words, so the same
+mistake made in several places reads as one claim with its sites.
+_Avoid_: class, bug type
+
 **Review flow**:
 The default AI review whose triage picks a depth and lenses, whose finders run,
 and whose arbiter grades their findings. A run is bound to its starting diff
