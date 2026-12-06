@@ -61,7 +61,8 @@ fn fresh_diff(target: &BackgroundTaskTarget) -> String {
         false,
     )
     .unwrap();
-    let globs = crate::flow_view::review_ignore_globs(&target.repo_root, None);
+    let globs =
+        crate::app_records::projects::pins::review_ignore_globs_for_repo(&target.repo_root, None);
     filtered_review_diff(&raw, &globs)
 }
 

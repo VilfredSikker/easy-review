@@ -91,7 +91,10 @@ pub fn review_flow_inputs(
         config,
     };
     let id = content.tab.identity();
-    let ignore_globs = review_ignore_globs(id.repo_root, id.remote_repo);
+    let ignore_globs = crate::app_records::projects::pins::review_ignore_globs_for_repo(
+        id.repo_root,
+        id.remote_repo,
+    );
     driver::review_flow_inputs(&tab, scope, &ignore_globs)
 }
 
@@ -137,15 +140,9 @@ pub fn current_review_diff<'a>(
         false,
     )
     .context("fetch the current diff for review acceptance")?;
-    let ignore_globs = review_ignore_globs(&target.repo_root, target.remote_repo.as_deref());
+    let ignore_globs = crate::app_records::projects::pins::review_ignore_globs_for_repo(
+        &target.repo_root,
+        target.remote_repo.as_deref(),
+    );
     Ok(driver::filtered_review_diff(&raw, &ignore_globs))
-}
-
-pub(crate) fn review_ignore_globs(repo_root: &str, remote: Option<&str>) -> Vec<String> {
-    er_core::projects_pins::review_ignore_globs_in(
-        &crate::app_records::projects::load(),
-        repo_root,
-        remote,
-        |remote| er_github::RepoSlug::parse(remote).map(|slug| slug.key()),
-    )
 }
