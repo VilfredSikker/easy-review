@@ -120,6 +120,7 @@ pub struct Finding {
     pub raised_by: Vec<String>,
     pub providers: Vec<String>,
     pub security_stage: bool,
+    pub pre_existing: bool,
     pub title: String,
     pub message_markdown: String,
     pub promoted_to: Option<String>,

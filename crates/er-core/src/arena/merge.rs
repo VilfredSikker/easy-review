@@ -81,6 +81,7 @@ pub fn findings_from_round1(
                 if !existing.raised_by.contains(reviewer_id) {
                     existing.raised_by.push(reviewer_id.clone());
                 }
+                existing.pre_existing &= f.pre_existing;
                 raise_severity(existing, 1, sev);
             } else {
                 let mut severity_by_round = BTreeMap::new();
@@ -110,6 +111,7 @@ pub fn findings_from_round1(
                     evidence: vec![],
                     override_: None,
                     accepted_at: None,
+                    pre_existing: f.pre_existing,
                 });
             }
         }
@@ -161,6 +163,7 @@ mod tests {
                 evidence: vec![],
                 override_: None,
                 accepted_at: None,
+                pre_existing: false,
             },
             ArenaFinding {
                 id: "b".into(),
@@ -179,9 +182,56 @@ mod tests {
                 evidence: vec![],
                 override_: None,
                 accepted_at: None,
+                pre_existing: false,
             },
         ];
         propose_merge_candidates(&mut findings);
         assert!(findings[0].merge_candidates.contains(&"b".to_string()));
+    }
+
+    #[test]
+    fn merged_round1_claim_is_pre_existing_only_when_every_raiser_says_so() {
+        use super::super::schema::{Round1Finding, Round1Output};
+        let claim = |title: &str, pre_existing: bool| Round1Finding {
+            file: "x.rs".into(),
+            line: Some(4),
+            title: title.into(),
+            body: "b".into(),
+            severity: "high".into(),
+            confidence: None,
+            tags: vec![],
+            pre_existing,
+        };
+        let round = |claims: Vec<Round1Finding>| Round1Output { findings: claims };
+        let proposals = vec![
+            (
+                "r1".to_string(),
+                round(vec![claim("Shared", true), claim("Agreed", true)]),
+            ),
+            (
+                "r2".to_string(),
+                round(vec![claim("Shared", false), claim("Agreed", true)]),
+            ),
+            ("r3".to_string(), round(vec![claim("Shared", true)])),
+        ];
+
+        let merged = findings_from_round1(&proposals);
+        let flag = |title: &str| {
+            merged
+                .iter()
+                .find(|f| f.title == title)
+                .map(|f| (f.raised_by.len(), f.pre_existing))
+        };
+
+        assert_eq!(
+            flag("Shared"),
+            Some((3, false)),
+            "one raiser tied it to the change"
+        );
+        assert_eq!(
+            flag("Agreed"),
+            Some((2, true)),
+            "every raiser called it old"
+        );
     }
 }

@@ -249,6 +249,7 @@ mod tests {
             suggestion: String::new(),
             related_files: vec![],
             outside_diff: false,
+            pre_existing: false,
             confidence: Confidence::Confirmed,
             verification_plan: String::new(),
             evidence: vec![],

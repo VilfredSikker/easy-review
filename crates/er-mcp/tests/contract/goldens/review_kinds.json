@@ -648,7 +648,7 @@
                             },
                             {
                               "const": "informational",
-                              "description": "Real, but pre-existing or low-impact relative to this PR. Optional fix.",
+                              "description": "Real, but low-impact relative to this PR. Optional fix.",
                               "type": "string"
                             },
                             {
@@ -793,7 +793,11 @@
                             },
                             "outside_diff": {
                               "default": false,
-                              "description": "True when the AI flagged the referenced code as outside the diff hunks\n(i.e. the issue was not introduced by this PR). Downstream agents reading\nthis file should treat such findings as informational — fix is optional\nand may belong in a separate change.",
+                              "description": "True when the referenced code lies outside the diff hunks. It describes where the finding is anchored, not who wrote the bug: use `pre_existing` for that.",
+                              "type": "boolean"
+                            },
+                            "pre_existing": {
+                              "description": "True when the bug is real but this change did not introduce it, such as a finding on a context line inside a hunk. It records who wrote the bug, not how sure the reviewer is, and never changes the finding's severity or confidence.",
                               "type": "boolean"
                             },
                             "promoted_to": {

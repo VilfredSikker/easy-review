@@ -265,6 +265,7 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
         raised_by: f.named_raisers().iter().map(|s| s.to_string()).collect(),
         providers: f.providers.clone(),
         security_stage: f.is_security_stage(),
+        pre_existing: f.pre_existing,
         title: f.title.clone(),
         message_markdown: f.description.clone(),
         promoted_to: content

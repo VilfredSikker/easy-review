@@ -291,6 +291,7 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
         evidence: finding.evidence.clone(),
         override_: None,
         accepted_at: None,
+        pre_existing: false,
     }
 }
 

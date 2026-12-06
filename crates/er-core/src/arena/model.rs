@@ -161,6 +161,8 @@ pub struct ArenaFinding {
     pub override_: Option<HumanOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_at: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_existing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,4 +263,36 @@ pub struct FunnelCounts {
 pub struct FunnelStages {
     pub counts: FunnelCounts,
     pub exited_at: BTreeMap<String, FunnelStage>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn old_finding() -> serde_json::Value {
+        json!({
+            "id": "a", "file": "x.rs", "line": 3, "title": "t", "body": "b",
+            "severity_by_round": { "1": "high" }, "raised_by": ["r1"],
+            "verdict": "pending", "confidence": 0.5, "rationale": "",
+            "rounds": []
+        })
+    }
+
+    #[test]
+    fn an_old_run_json_finding_loads_as_not_pre_existing() {
+        let finding: ArenaFinding = serde_json::from_value(old_finding()).unwrap();
+        assert!(!finding.pre_existing);
+    }
+
+    #[test]
+    fn a_false_pre_existing_flag_writes_no_key() {
+        let mut finding: ArenaFinding = serde_json::from_value(old_finding()).unwrap();
+        let written = serde_json::to_value(&finding).unwrap();
+        assert!(written.get("pre_existing").is_none(), "{written}");
+
+        finding.pre_existing = true;
+        let written = serde_json::to_value(&finding).unwrap();
+        assert_eq!(written["pre_existing"], json!(true));
+    }
 }

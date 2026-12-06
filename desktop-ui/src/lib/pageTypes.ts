@@ -270,6 +270,7 @@ export interface FlatFinding {
   providers: string[];
   /** True when at least one contributing lens is the security lens. */
   security_stage: boolean;
+  pre_existing: boolean;
   title: string;
   message_markdown: string;
   /** Id of the GitHub comment this finding was promoted to. */
