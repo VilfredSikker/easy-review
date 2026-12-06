@@ -54,7 +54,7 @@ fn a_settings_write_goes_through_the_settings_actor() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(
             super::tests::test_ports(),
             &plan(&args(&path)),
@@ -82,7 +82,7 @@ fn a_refused_save_shows_once_and_raises_the_banner() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(
             super::tests::test_ports(),
             &plan(&args(&path)),
@@ -138,7 +138,7 @@ fn a_repeated_failure_shows_once_per_command() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(
             super::tests::test_ports(),
             &plan(&args(&path)),
@@ -161,7 +161,7 @@ fn a_kept_load_reply_pairs_with_its_own_event() {
     let storage = temp();
     let start = plan(&args(&path_of(&repo)));
     std::fs::remove_dir_all(repo.path().join(".git")).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(super::tests::test_ports(), &start, storage.path());
         let mut hl = Highlighter::new();
         settle(&mut shell, |shell| shell.view().notification.is_some());
@@ -187,7 +187,7 @@ fn a_failed_load_draws_the_apps_notice_and_banner() {
     let repo = fixture(1);
     let storage = temp();
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         std::fs::write(storage.path().join("config.toml"), "not = = toml")
             .unwrap_or_else(|e| panic!("{e}"));
         let mut shell = shell_on(
@@ -220,7 +220,7 @@ fn the_theme_follows_the_settings_view() {
     let repo = fixture(1);
     let storage = temp();
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(
             super::tests::test_ports(),
             &plan(&args(&path)),
@@ -246,7 +246,7 @@ fn the_saved_selection_follows_the_view() {
     let repo = fixture(1);
     let storage = temp();
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(
             super::tests::test_ports(),
             &plan(&args(&path)),

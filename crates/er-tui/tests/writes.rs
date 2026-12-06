@@ -1,5 +1,5 @@
 //! No TUI module calls a write named here (the store, the git and GitHub
-//! ports, er-github, er-engine's writers, `std::fs`): each write is a command
+//! ports, er-github, the store and agent writers, `std::fs`): each write is a command
 //! the service runs (ADR 0073). Four are allowed: the session save in
 //! `service/session.rs`; the downloaded archive and installed binary in
 //! `update.rs` and `release_install.rs`; `first_launch::notice` in
@@ -62,7 +62,7 @@ const GIT: [&str; 14] = [
     "::push(",
 ];
 
-/// er-github's writes (`er_engine::github` re-exports all), its port's, the engine's post.
+/// er-github's writes, its port's, and the post.
 const GITHUB: [&str; 20] = [
     "GitHub::approve(",
     ">::approve(",
@@ -86,7 +86,7 @@ const GITHUB: [&str; 20] = [
     "execute_comment_post",
 ];
 
-/// er-engine's own writers of a store artifact, a sidecar, a job's inputs or
+/// The writers of a store artifact, a sidecar, a job's inputs or
 /// the app's records, and the runs that write as they go.
 const ENGINE: [&str; 109] = [
     "save_tabs",

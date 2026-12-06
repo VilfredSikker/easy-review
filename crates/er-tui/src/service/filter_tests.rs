@@ -50,7 +50,7 @@ fn start(path: &str, storage: &std::path::Path, filter: Option<&str>) -> Shell {
 
 fn both(storage: &std::path::Path, run: impl FnOnce(&mut Shell, &mut Highlighter)) {
     let flag_repo = fixture(3);
-    er_engine::storage::with_process_test_storage_root(storage, || {
+    er_store::root::with_process_test_storage_root(storage, || {
         let mut shell = start(&path_of(&flag_repo), storage, None);
         run(&mut shell, &mut Highlighter::new());
     });
@@ -111,11 +111,11 @@ fn a_kind_filter_reads_the_repo_tables() {
     let flag_repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let flag_path = path_of(&flag_repo);
-    let git = er_engine::ports::Ports::cli().git;
-    let slug = er_engine::storage::rules_key(&*git, &flag_path, None);
+    let git = er_github::ports::Ports::cli().git;
+    let slug = er_git::slug::rules_key(&*git, &flag_path, None);
     let config = format!("[file_kinds.\"{slug}\"]\n\"src/f001.rs\" = \"test\"\n");
     std::fs::write(storage.path().join("config.toml"), config).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&flag_path, storage.path(), None);
         let mut hl = Highlighter::new();
         let mut codes = vec![KeyCode::Char('f')];
@@ -136,7 +136,7 @@ fn a_start_filter_yields_to_a_saved_one_like_the_app() {
         let flag_repo = fixture(3);
         let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
         let flag_path = path_of(&flag_repo);
-        er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        er_store::root::with_process_test_storage_root(storage.path(), || {
             if saved {
                 let first = start(&flag_path, storage.path(), None);
                 save_session_of(&first, |session| {
@@ -162,7 +162,7 @@ fn a_search_that_hides_a_watched_file_snaps_like_the_app() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let repo = super::watched_tests::watched_repo(storage.path());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = super::watched_tests::start(&path, storage.path());
         let mut codes = vec![KeyCode::Char('k'), KeyCode::Char('/')];
         codes.extend(typed("f000"));

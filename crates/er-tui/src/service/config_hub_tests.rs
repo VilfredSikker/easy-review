@@ -106,7 +106,7 @@ fn a_hub_edit_goes_through_the_settings_actor() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
         let before = revision(&shell);
         let mut keys = vec![KeyCode::Char(','), KeyCode::Char('2')];
@@ -144,7 +144,7 @@ fn hub_keys_match_the_apps() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
         // The goldens were drawn with context expansion off.
         patch(
@@ -201,7 +201,7 @@ fn a_cycled_provider_saves_and_labels_like_the_app() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
         patch(
             &mut shell,
@@ -244,7 +244,7 @@ fn a_pick_saves_through_the_settings_actor() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
         // No provider CLI runs: the picker asks for no refresh.
         patch(
@@ -292,7 +292,7 @@ fn a_model_refresh_shows_in_the_open_picker() {
         script.display()
     );
     std::fs::write(config_dir.path().join("agents.toml"), agents).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
         assert!(
             shell
@@ -327,7 +327,7 @@ fn tab_cancel_back_and_close_keys_match_the_apps() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
         patch(
             &mut shell,
@@ -385,7 +385,7 @@ fn the_effort_list_goes_back_to_the_models() {
     let repo = fixture(1);
     let (storage, config_dir) = (temp(), temp());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
         patch(
             &mut shell,
@@ -431,7 +431,7 @@ fn a_setting_edit_steps_over_multibyte_chars() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path],
             ..Args::default()
@@ -479,7 +479,7 @@ fn a_model_pick_saves_once_its_effort_is_known() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path],
             ..Args::default()

@@ -1,6 +1,5 @@
 //! er-tui builds on the service alone: no feature brings a second build
-//! back, and every er-engine dependency turns default features off and names no
-//! `ui` feature, in the inline form or the `[dependencies.er-engine]` table.
+//! back, and no dependency table of any kind names er-engine.
 
 use toml::Value;
 
@@ -14,7 +13,7 @@ fn the_manifest_names_no_v1_service_feature() {
 }
 
 #[test]
-fn every_engine_dependency_leaves_default_features_off() -> anyhow::Result<()> {
+fn no_dependency_table_names_er_engine() -> anyhow::Result<()> {
     let manifest: Value = toml::from_str(include_str!("../Cargo.toml"))?;
     let kinds = ["dependencies", "dev-dependencies", "build-dependencies"];
     let mut roots = vec![&manifest];
@@ -29,18 +28,6 @@ fn every_engine_dependency_leaves_default_features_off() -> anyhow::Result<()> {
                 .filter_map(|kind| root.get(*kind)?.get("er-engine"))
         })
         .collect();
-    assert_eq!(engines.len(), 1, "{engines:?}");
-    for engine in engines {
-        let off = engine.get("default-features").and_then(Value::as_bool);
-        assert_eq!(off, Some(false), "{engine}");
-        let features = engine.get("features").and_then(Value::as_array);
-        let features = features.map(Vec::as_slice).unwrap_or_default();
-        assert!(
-            !features
-                .iter()
-                .any(|feature| feature.as_str() == Some("ui")),
-            "{engine}"
-        );
-    }
+    assert!(engines.is_empty(), "{engines:?}");
     Ok(())
 }

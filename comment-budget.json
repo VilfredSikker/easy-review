@@ -1601,7 +1601,7 @@
   },
   "crates/er-tui/tests/manifest.rs": {
     "comment": {
-      "count": 3
+      "count": 2
     }
   },
   "crates/er-tui/tests/writes.rs": {

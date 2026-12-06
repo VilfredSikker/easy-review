@@ -18,7 +18,7 @@ use super::tests::{
 use crate::ui::highlight::Highlighter;
 
 fn marks_in(er_dir: &str) -> HashMap<String, String> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(er_dir).unwrap_or_else(|e| panic!("{e}"));
     er_store::kinds::session::load_reviewed(&store, &scope).unwrap_or_else(|e| panic!("{e}"))
 }
@@ -56,7 +56,7 @@ fn both_on(flag_repo: &tempfile::TempDir, config_dir: &std::path::Path) -> Shell
 fn a_mark_lands_on_the_tab_it_was_pressed_on() {
     let (first, second) = (fixture(1), fixture(1));
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path_of(&first), path_of(&second)],
             ..Args::default()
@@ -111,7 +111,7 @@ fn the_reviewed_count_comes_from_the_builder() {
 fn the_builder_runs_once_per_reviewed_version() {
     let repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path_of(&repo)],
             ..Args::default()
@@ -139,7 +139,7 @@ fn marks_and_the_jump_match_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let space = KeyCode::Char(' ');
@@ -164,7 +164,7 @@ fn a_mark_under_unreviewed_only_advances_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         for code in [KeyCode::Char('!'), KeyCode::Char('k'), KeyCode::Char(' ')] {
@@ -187,7 +187,7 @@ fn enter_expands_a_compacted_file_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = with_lock();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let compacted = |shell: &Shell| {
             shell

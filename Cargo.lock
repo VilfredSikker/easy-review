@@ -1525,7 +1525,7 @@ dependencies = [
  "clap",
  "crossterm",
  "er-agent",
- "er-engine",
+ "er-core",
  "er-git",
  "er-github",
  "er-protocol",

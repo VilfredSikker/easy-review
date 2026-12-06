@@ -73,7 +73,7 @@ index 3333333..4444444 100644
  A terminal diff reviewer.
 ";
 
-pub(crate) fn seed_review(ai: &mut er_engine::ai::AiState) {
+pub(crate) fn seed_review(ai: &mut er_core::ai_state::AiState) {
     ai.review = Some(
         serde_json::from_value(serde_json::json!({
             "version": 1, "diff_hash": "hash",
