@@ -834,6 +834,7 @@ impl Shell {
                             pending.after,
                             After::Composed
                                 | After::Deleted
+                                | After::Dismissed { .. }
                                 | After::Posted
                                 | After::ReviewRead
                                 | After::ReviewEdit
@@ -1042,6 +1043,10 @@ impl Shell {
                 Err(error) if after == After::ReviewSubmit => self.review_failure(error),
                 Ok(Reply::ThreadChanged { .. }) if after == After::Deleted => {
                     self.notify("Comment deleted".into());
+                }
+                Ok(_) if matches!(after, After::Dismissed { .. }) => {
+                    let kept = after == After::Dismissed { kept: true };
+                    self.notify(findings::dismissed_notice(kept).into());
                 }
                 Err(error) if after == After::Composed => {
                     if let Some(state) = self.view.tab_mut_if_open(key) {
@@ -1273,6 +1278,21 @@ impl Shell {
                     let head = Self::reviewed_head(content);
                     let command = github::approve(content, head);
                     self.post(key, workspace, command, After::Approved);
+                }
+                return;
+            }
+            TuiAction::Write(Write::DismissFinding(disposition)) => {
+                self.view.input_mode = Mode::Normal;
+                let state = self.view.tab_mut(key, content);
+                if let Some(finding_id) = state.dismissing_finding.take() {
+                    let command = Command::DismissFinding {
+                        context: content.context.clone(),
+                        finding_id,
+                        disposition,
+                        reason: None,
+                    };
+                    let kept = disposition.keeps_finding();
+                    self.post(key, workspace, command, After::Dismissed { kept });
                 }
                 return;
             }
@@ -1526,6 +1546,13 @@ impl Shell {
                 if let Some(path) = state.watched.selected_file().map(|f| f.path.clone()) {
                     let command = Command::SaveWatchedSnapshot { key, path };
                     self.post(key, workspace, command, After::Watched);
+                }
+                return;
+            }
+            A::AskDismissFinding => {
+                if let Some(id) = state.focused_finding_id.clone() {
+                    state.dismissing_finding = Some(id);
+                    self.view.input_mode = Mode::Confirm(Ask::DismissFinding);
                 }
                 return;
             }

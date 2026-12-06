@@ -731,8 +731,15 @@ fn handle_command(
         Command::DismissFinding {
             context,
             finding_id,
+            disposition,
+            reason,
         } => spawn_ai_write(deps, state, tx, reply, context, move |context| {
-            crate::finding_writes::dismiss_finding(context, &finding_id)
+            crate::finding_writes::dismiss_finding(
+                context,
+                &finding_id,
+                disposition,
+                reason.as_deref(),
+            )
         }),
         Command::SetFindingResolved {
             context,

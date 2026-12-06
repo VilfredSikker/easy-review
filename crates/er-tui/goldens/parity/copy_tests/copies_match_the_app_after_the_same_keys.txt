@@ -161,28 +161,18 @@
 24|                               │  40   40 │ let line_39 = 39;
 25|                               │
 30|styles 2ccb8456567764a4
-@@@ 11 json line
-|[
-|  "File: src/f000.rs\nBranch: feature (vs main)\nLine 24:\n\n @@ -21,20 +21,20 @@ let line_19 = 19;\n let line_23 = 23;\n",
-|  "Copied line (1 lines)"
-|]
-@@@ 12 json row 0
-|[
-|  "--- a/src/f000.rs\n+++ b/src/f000.rs\n@@ -1,14 +1,14 @@\n let line_0 = 0;\n let line_1 = 1;\n let line_2 = 2;\n-let line_3 = 3;\n+let changed_3 = 3; // edited\n let line_4 = 4;\n let line_5 = 5;\n let line_6 = 6;\n let line_7 = 7;\n let line_8 = 8;\n let line_9 = 9;\n let line_10 = 10;\n let line_11 = 11;\n let line_12 = 12;\n let line_13 = 13;\n\n@@ -21,20 +21,20 @@ let line_19 = 19;\n let line_20 = 20;\n let line_21 = 21;\n let line_22 = 22;\n let line_23 = 23;\n let line_24 = 24;\n let line_25 = 25;\n let line_26 = 26;\n let line_27 = 27;\n let line_28 = 28;\n let line_29 = 29;\n-let line_30 = 30;\n+let changed_30 = 30; // edited\n let line_31 = 31;\n let line_32 = 32;\n let line_33 = 33;\n let line_34 = 34;\n let line_35 = 35;\n let line_36 = 36;\n let line_37 = 37;\n let line_38 = 38;\n let line_39 = 39;\n\n",
-|  "Copied full file diff (2 hunks)"
-|]
-@@@ 13 json row 1
-|[
-|  "src/f000.rs",
-|  "Copied: src/f000.rs"
-|]
-@@@ 14 json row 2
-|[
-|  "@@ -21,20 +21,20 @@ let line_19 = 19;\n let line_20 = 20;\n let line_21 = 21;\n let line_22 = 22;\n let line_23 = 23;\n let line_24 = 24;\n let line_25 = 25;\n let line_26 = 26;\n let line_27 = 27;\n let line_28 = 28;\n let line_29 = 29;\n-let line_30 = 30;\n+let changed_30 = 30; // edited\n let line_31 = 31;\n let line_32 = 32;\n let line_33 = 33;\n let line_34 = 34;\n let line_35 = 35;\n let line_36 = 36;\n let line_37 = 37;\n let line_38 = 38;\n let line_39 = 39;\n",
-|  "Hunk copied to clipboard"
-|]
-@@@ 15 json row 3
-|[
-|  "let line_23 = 23;",
-|  "Line copied to clipboard"
-|]
+@@@ 11 json line < 09
+01|  "File: src/f000.rs\nBranch: feature (vs main)\nLine 24:\n\n @@ -21,20 +21,20 @@ let line_19 = 19;\n let line_23 = 23;\n",
+02|  "Copied line (1 lines)"
+@@@ 12 json row 0 < 09
+01|  "--- a/src/f000.rs\n+++ b/src/f000.rs\n@@ -1,14 +1,14 @@\n let line_0 = 0;\n let line_1 = 1;\n let line_2 = 2;\n-let line_3 = 3;\n+let changed_3 = 3; // edited\n let line_4 = 4;\n let line_5 = 5;\n let line_6 = 6;\n let line_7 = 7;\n let line_8 = 8;\n let line_9 = 9;\n let line_10 = 10;\n let line_11 = 11;\n let line_12 = 12;\n let line_13 = 13;\n\n@@ -21,20 +21,20 @@ let line_19 = 19;\n let line_20 = 20;\n let line_21 = 21;\n let line_22 = 22;\n let line_23 = 23;\n let line_24 = 24;\n let line_25 = 25;\n let line_26 = 26;\n let line_27 = 27;\n let line_28 = 28;\n let line_29 = 29;\n-let line_30 = 30;\n+let changed_30 = 30; // edited\n let line_31 = 31;\n let line_32 = 32;\n let line_33 = 33;\n let line_34 = 34;\n let line_35 = 35;\n let line_36 = 36;\n let line_37 = 37;\n let line_38 = 38;\n let line_39 = 39;\n\n",
+02|  "Copied full file diff (2 hunks)"
+@@@ 13 json row 1 < 09
+01|  "src/f000.rs",
+02|  "Copied: src/f000.rs"
+@@@ 14 json row 2 < 09
+01|  "@@ -21,20 +21,20 @@ let line_19 = 19;\n let line_20 = 20;\n let line_21 = 21;\n let line_22 = 22;\n let line_23 = 23;\n let line_24 = 24;\n let line_25 = 25;\n let line_26 = 26;\n let line_27 = 27;\n let line_28 = 28;\n let line_29 = 29;\n-let line_30 = 30;\n+let changed_30 = 30; // edited\n let line_31 = 31;\n let line_32 = 32;\n let line_33 = 33;\n let line_34 = 34;\n let line_35 = 35;\n let line_36 = 36;\n let line_37 = 37;\n let line_38 = 38;\n let line_39 = 39;\n",
+02|  "Hunk copied to clipboard"
+@@@ 15 json row 3 < 09
+01|  "let line_23 = 23;",
+02|  "Line copied to clipboard"

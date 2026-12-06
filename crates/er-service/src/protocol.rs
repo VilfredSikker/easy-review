@@ -126,11 +126,11 @@ pub enum Command {
         ai_assist: bool,
         client_id: Option<String>,
     },
-    /// Remove a finding from the review, with the threads linked to it and
-    /// its promotion entry.
     DismissFinding {
         context: TabContext,
         finding_id: String,
+        disposition: er_core::dispositions::DispositionKind,
+        reason: Option<String>,
     },
     SetFindingResolved {
         context: TabContext,

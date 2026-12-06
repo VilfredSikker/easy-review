@@ -31,8 +31,8 @@ pub use arena::{
     ArenaRunProgress, ArenaRunRow, ArenaRunStatus, ArenaRuns,
 };
 pub use command::{
-    Ack, AnchorUpdate, Command, LineTarget, NewUiAnnotation, ProjectReviewSettingsPatch,
-    ReviewFlowAction,
+    Ack, AnchorUpdate, Command, Disposition, LineTarget, NewUiAnnotation,
+    ProjectReviewSettingsPatch, ReviewFlowAction,
 };
 pub use diff::{
     BaseBehind, BranchDivergence, CommitRow, DiffLineStats, FileRow, FilterSuggestion, ScopeStat,

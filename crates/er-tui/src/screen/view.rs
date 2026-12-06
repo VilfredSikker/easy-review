@@ -49,6 +49,7 @@ pub enum InputMode<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmAction<'a> {
     DeleteComment,
+    DismissFinding,
     DeleteWatchedFile { path: &'a str },
     Push,
     CleanupQuestions { count: usize },
