@@ -133,7 +133,7 @@ pub mod git;
 pub mod github;
 
 pub mod github_post {
-    pub use er_engine::github_post::NO_PR_FOR_COMMENT;
+    pub use crate::github_posts::post::NO_PR_FOR_COMMENT;
 }
 
 pub mod navigation;

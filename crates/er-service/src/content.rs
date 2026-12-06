@@ -15,10 +15,10 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use er_core::ai_state::AiState;
+use er_core::annotations::WrittenPayload;
 use er_core::diff::{DiffFile, DiffFileHeader};
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_engine::ai;
-use er_engine::annotations::WrittenPayload;
 use er_engine::history::ScrollerCommit;
 use er_engine::preview_key::{PreviewKeyInputs, PreviewStamps};
 use er_engine::TabKey;

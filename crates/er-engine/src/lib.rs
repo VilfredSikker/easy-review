@@ -14,7 +14,6 @@ pub use config::{
 pub use er_agent::agent_log;
 pub mod agent_prompt;
 pub mod agent_runtime;
-pub mod annotations;
 pub mod dev_log;
 pub mod diff_fetch;
 pub mod diff_load;
@@ -27,8 +26,6 @@ pub use er_github::actions as gh_pr_actions;
 pub use er_github::gh_stack;
 pub mod git;
 pub use er_github as github;
-pub mod github_post;
-pub mod github_post_session;
 pub mod history;
 pub mod job_commit;
 mod job_merge;
@@ -50,7 +47,6 @@ pub mod sidecar_upload;
 pub mod stage_job;
 pub mod storage;
 pub mod store_registry;
-pub mod sync;
 pub mod tab_identity;
 pub mod tab_key;
 pub use er_core::task_target;
@@ -58,7 +54,6 @@ pub use er_core::visible_files;
 pub use tab_key::TabKey;
 #[cfg(feature = "watch")]
 pub mod watch;
-pub mod workflow_recovery;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

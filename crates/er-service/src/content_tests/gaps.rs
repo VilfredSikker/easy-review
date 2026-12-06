@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, RwLock};
 
-use er_engine::annotations::WrittenPayload;
+use er_core::annotations::WrittenPayload;
 use er_engine::preview_key::file_preview_key;
 
 use super::*;

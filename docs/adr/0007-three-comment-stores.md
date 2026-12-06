@@ -14,7 +14,7 @@ A review produces three kinds of annotation that look alike but have different a
 
 The split is at the file level only: notes reuse the `PrivateAnnotation` struct with an `n-` id prefix, and both private stores share the desktop Notes panel. One struct behind two stores is deliberate — do not collapse the stores on the assumption that the shared struct and shared panel already make them one thing.
 
-`ai/annotation_store.rs` is the only writer of the three files. `ai/promote.rs` is the only conversion from a private annotation to a GitHub write; there is no `From`/`Into` between `PrivateAnnotation` and the write types, and `er::comment_boundary` guards hand-built GitHub intents.
+`crates/er-store/src/kinds/annotation_store.rs` is the only writer of the three files. `crates/er-core/src/promote.rs` is the only conversion from a private annotation to a GitHub write; there is no `From`/`Into` between `PrivateAnnotation` and the write types, and `er::comment_boundary` guards hand-built GitHub intents.
 
 ## Choices that would surprise a reader
 

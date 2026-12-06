@@ -4,11 +4,11 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use er_core::annotations::{ErNotes, ErQuestions, PrivateAnnotation};
+use er_core::annotations::{LineAnchor, WrittenPayload};
 use er_core::clock::now_rfc3339;
 use er_core::hash::compute_diff_hash;
 use er_core::review::{Finding, RiskLevel};
 use er_engine::ai::annotation_store;
-use er_engine::annotations::{LineAnchor, WrittenPayload};
 use er_store::kinds::finding_responses::append_finding_response;
 use er_store::kinds::loader::load_ai_state;
 
