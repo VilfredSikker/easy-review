@@ -614,7 +614,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
             view_of(&repo, &bucket).target,
             "summary",
             |_| {
-                Ok(er_engine::agent_prompt::AgentPromptRun {
+                Ok(crate::agent_jobs::agent_prompt::AgentPromptRun {
                     run: er_agent::jobs::AgentRunHandle::new(),
                     result,
                 })

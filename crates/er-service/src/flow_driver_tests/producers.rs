@@ -2,8 +2,8 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::agent_jobs::agent_prompt::AgentPromptRun;
 use er_agent::agent_run::AgentRunHandle;
-use er_engine::agent_prompt::AgentPromptRun;
 use er_engine::config::{AiSelection, ErConfig};
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{ReviewFlowHost, ReviewFlowLease};

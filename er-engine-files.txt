@@ -1,4 +1,3 @@
-crates/er-engine/src/agent_prompt.rs
 crates/er-engine/src/agent_runtime.rs
 crates/er-engine/src/ai/annotation_store.rs
 crates/er-engine/src/ai/arbiter.rs
@@ -48,8 +47,6 @@ crates/er-engine/src/diff_load.rs
 crates/er-engine/src/file_rows.rs
 crates/er-engine/src/git/mod.rs
 crates/er-engine/src/history.rs
-crates/er-engine/src/job_commit.rs
-crates/er-engine/src/job_staging.rs
 crates/er-engine/src/lib.rs
 crates/er-engine/src/model_discovery.rs
 crates/er-engine/src/paths.rs
@@ -68,9 +65,6 @@ crates/er-engine/src/review_flow_driver/record.rs
 crates/er-engine/src/review_flow_driver/results.rs
 crates/er-engine/src/review_flow_driver/standard.rs
 crates/er-engine/src/review_flow_driver/view.rs
-crates/er-engine/src/shell_command.rs
-crates/er-engine/src/sidecar_upload.rs
-crates/er-engine/src/stage_job.rs
 crates/er-engine/src/storage.rs
 crates/er-engine/src/store_registry.rs
 crates/er-engine/src/tab_identity.rs

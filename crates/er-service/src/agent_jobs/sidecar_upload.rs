@@ -1,20 +1,14 @@
-//! Prepare PR review kits and upload sidecar JSON for MCP / non-UI callers.
-//!
-//! Flow: [`prepare_review_kit`] writes shared `diff-tmp` + prompts; the client
-//! agent produces artifacts; [`upload_pr_artifacts`] validates and stores them.
-//! No agent CLI spawn — avoids competing for [`er_agent::agent_slots`].
-
-use crate::ai::compute_diff_hash;
-use crate::ai::prompts::{
+use anyhow::{bail, Context, Result};
+use er_agent::prompts::{
     build_review_prompt_prepared_diff, build_tour_prompt_prepared_diff,
     build_triage_review_prompt_prepared_diff,
 };
-use crate::github::with_gh_sentence;
-use crate::storage::resolve_managed_root_for_pr_bucket;
-use anyhow::{bail, Context, Result};
+use er_core::hash::compute_diff_hash;
 use er_core::slug::repo_storage_slug;
 use er_git::Git;
+use er_github::with_gh_sentence;
 use er_github::GitHub;
+use er_store::layout::resolve_managed_root_for_pr_bucket;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -43,11 +37,8 @@ impl SidecarKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedArtifactSpec {
     pub kind: SidecarKind,
-    /// Absolute paths the client must produce (then pass to upload).
     pub required_files: Vec<String>,
     pub required_relative: Vec<String>,
-    /// Full Easy Review prompt for this kind (same as Desktop prepared-diff).
-    /// Cleared in `prepare_review` MCP responses when `artifact_specs` carries prompts.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub prompt: String,
 }
@@ -61,13 +52,10 @@ pub struct PreparedReviewKit {
     pub head_ref: String,
     pub er_dir: String,
     pub diff_tmp_path: String,
-    /// SHA-256 hex of `diff-tmp` — embed this as `diff_hash` in every JSON sidecar.
     pub diff_hash: String,
     pub diff_bytes: u64,
     pub artifacts: Vec<PreparedArtifactSpec>,
     pub instructions: String,
-    /// Absolute path of `review-md.md` in `er_dir`; set when the base branch
-    /// has a `REVIEW.md`.
     #[serde(default)]
     pub review_md_path: Option<String>,
 }
@@ -79,7 +67,6 @@ pub struct UploadArtifactsRequest {
     pub pr: u64,
     pub kind: SidecarKind,
     pub files: BTreeMap<String, String>,
-    /// When true, re-fetch the PR diff before validating (default: reuse existing `diff-tmp`).
     pub refresh_diff: bool,
 }
 
@@ -102,7 +89,7 @@ fn relative_files(kind: SidecarKind) -> Vec<&'static str> {
 }
 
 fn build_prompt(kind: SidecarKind, er_dir: &str, base: &str, head: &str) -> String {
-    use crate::ai::prompts::{
+    use er_agent::prompts::{
         build_review_prompt_prepared_diff, build_tour_prompt_prepared_diff,
         build_triage_review_prompt_prepared_diff,
     };
@@ -110,7 +97,7 @@ fn build_prompt(kind: SidecarKind, er_dir: &str, base: &str, head: &str) -> Stri
         SidecarKind::Triage => build_triage_review_prompt_prepared_diff(
             "branch",
             er_dir,
-            &crate::ai::prepared_diff::diff_tmp_hash(er_dir)
+            &er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
                 .unwrap_or_else(|| "<DIFF_HASH>".into()),
         ),
         SidecarKind::Review => build_review_prompt_prepared_diff(
@@ -118,7 +105,7 @@ fn build_prompt(kind: SidecarKind, er_dir: &str, base: &str, head: &str) -> Stri
             er_dir,
             base,
             head,
-            &crate::ai::prepared_diff::diff_tmp_hash(er_dir)
+            &er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
                 .unwrap_or_else(|| "<DIFF_HASH>".into()),
             None,
         ),
@@ -126,17 +113,12 @@ fn build_prompt(kind: SidecarKind, er_dir: &str, base: &str, head: &str) -> Stri
             "PR diff",
             er_dir,
             "tour.json",
-            &crate::ai::prepared_diff::diff_tmp_hash(er_dir)
+            &er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
                 .unwrap_or_else(|| "<DIFF_HASH>".into()),
         ),
     }
 }
 
-/// Compare an upload's recorded hash with the prepared diff.
-///
-/// The ingest gate lives here, not in the store: the store deliberately loads a
-/// stale artifact so callers can mark it (`is_stale`, `expert_hash_accepted`).
-/// Only the point where agent output enters the bucket refuses it.
 pub(crate) fn check_diff_hash(label: &str, actual: &str, expected: &str) -> Result<()> {
     if actual != expected {
         bail!("stale {label} (expected diff_hash {expected}, got {actual})");
@@ -158,26 +140,27 @@ fn required_file<'a>(files: &'a BTreeMap<String, String>, name: &str) -> Result<
 }
 
 enum UploadBundle {
-    Triage(crate::ai::TriageReview),
-    Tour(crate::ai::ErTour),
+    Triage(er_core::triage::TriageReview),
+    Tour(er_core::tour::ErTour),
     Review(ReviewBundle),
 }
 
 struct ReviewBundle {
-    review: crate::ai::ErReview,
-    order: crate::ai::ErOrder,
-    checklist: crate::ai::ErChecklist,
+    review: er_core::review::ErReview,
+    order: er_core::checklist::ErOrder,
+    checklist: er_core::checklist::ErChecklist,
     summary: String,
 }
 
-/// Parse, version-check and hash-check in memory so failed uploads never touch
-/// the destination files.
 fn validate_contents_before_write(
     kind: SidecarKind,
     files: &BTreeMap<String, String>,
     expected_hash: &str,
 ) -> Result<UploadBundle> {
-    use crate::ai::{ErChecklist, ErOrder, ErReview, ErTour, TriageReview};
+    use er_core::checklist::{ErChecklist, ErOrder};
+    use er_core::review::ErReview;
+    use er_core::tour::ErTour;
+    use er_core::triage::TriageReview;
     use er_store::Artifact as _;
 
     match kind {
@@ -223,18 +206,17 @@ fn validate_contents_before_write(
     }
 }
 
-/// Write the validated bundle under the caller's scope guard.
-///
-/// A review bundle is committed under one hold, so a reader never sees a new
-/// `review.json` beside an old `order.json`.
 fn commit_bundle(
     guard: &er_store::ScopeGuard,
     kind: SidecarKind,
     bundle: UploadBundle,
 ) -> Result<Vec<String>> {
-    use crate::ai::{ErChecklist, ErOrder, ErReview, ErTour, TriageReview};
+    use er_core::checklist::{ErChecklist, ErOrder};
+    use er_core::review::ErReview;
+    use er_core::tour::ErTour;
+    use er_core::triage::TriageReview;
 
-    let store = crate::store_registry::store();
+    let store = er_store::layout::store();
     let scope = guard.scope();
     let mut written = Vec::new();
     match (kind, bundle) {
@@ -281,6 +263,13 @@ fn commit_bundle(
     Ok(written)
 }
 
+pub type EnsureReviewInputs = dyn Fn(&str, &str, &str, Option<&str>) -> Result<String, String>;
+
+pub struct DiffInputs<'a> {
+    pub ignore_globs: &'a [String],
+    pub ensure_review_inputs: &'a EnsureReviewInputs,
+}
+
 fn resolve_er_dir(owner: &str, repo: &str, pr: u64) -> String {
     let slug = repo_storage_slug(owner, repo);
     resolve_managed_root_for_pr_bucket(&slug, pr).er_dir()
@@ -292,14 +281,15 @@ pub fn prepare_pr_diff_tmp(
     owner: &str,
     repo: &str,
     pr: u64,
-    ignore_globs: &[String],
+    inputs: &DiffInputs<'_>,
     review_md: Option<&str>,
 ) -> Result<(String, String)> {
+    let ignore_globs = inputs.ignore_globs;
     let mut raw = github
         .pr_diff_remote(git, owner, repo, pr)
         .map_err(|error| with_gh_sentence("Failed to get PR diff", error))?;
     if !ignore_globs.is_empty() {
-        raw = crate::git::filter_raw_diff_exclude_globs(&raw, ignore_globs);
+        raw = er_core::diff::filter_raw_diff_exclude_globs(&raw, ignore_globs);
     }
     if raw.trim().is_empty() {
         bail!("PR #{pr} has an empty diff after filters");
@@ -310,10 +300,8 @@ pub fn prepare_pr_diff_tmp(
     if er_dir.is_empty() {
         bail!("failed to resolve managed PR storage for {owner}/{repo}#{pr}");
     }
-    // Rule tables are keyed the way `storage::slug_repo` names a clone of this
-    // repo (the origin URL's basename), not by the owner/repo storage slug.
-    let key = crate::storage::rules_key(git, "", Some(&format!("{owner}/{repo}")));
-    crate::ai::prepared_diff::ensure_review_inputs_from_config(&er_dir, &raw, &key, review_md)
+    let key = er_git::slug::rules_key(git, "", Some(&format!("{owner}/{repo}")));
+    (inputs.ensure_review_inputs)(&er_dir, &raw, &key, review_md)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let diff_path = format!("{er_dir}/diff-tmp");
     Ok((er_dir, diff_path))
@@ -326,7 +314,7 @@ pub fn prepare_review_kit(
     repo: &str,
     pr: u64,
     kinds: &[SidecarKind],
-    ignore_globs: &[String],
+    inputs: &DiffInputs<'_>,
 ) -> Result<PreparedReviewKit> {
     if kinds.is_empty() {
         bail!("at least one artifact kind is required (triage, review, tour)");
@@ -335,27 +323,20 @@ pub fn prepare_review_kit(
     let (meta_base, meta_head) = github
         .pr_metadata_remote(owner, repo, pr)
         .unwrap_or_else(|_| ("main".into(), format!("pr-{pr}")));
-    let review_md = crate::ai::review_md::collect(
+    let review_md = er_github::review_md::collect(
         git,
         github,
-        &crate::ai::review_md::ReviewMdSource::Gh {
+        &er_core::review_md::ReviewMdSource::Gh {
             repo_slug: format!("{owner}/{repo}"),
             base_ref: meta_base.clone(),
         },
         "",
     );
-    let (er_dir, diff_tmp_path) = prepare_pr_diff_tmp(
-        git,
-        github,
-        owner,
-        repo,
-        pr,
-        ignore_globs,
-        review_md.as_deref(),
-    )?;
-    let diff = crate::ai::prepared_diff::read_diff_tmp(&er_dir)
+    let (er_dir, diff_tmp_path) =
+        prepare_pr_diff_tmp(git, github, owner, repo, pr, inputs, review_md.as_deref())?;
+    let diff = er_store::kinds::prepared_inputs::read_diff_tmp(&er_dir)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-    let diff_bytes = crate::ai::prepared_diff::diff_tmp_len(&er_dir);
+    let diff_bytes = er_store::kinds::prepared_inputs::diff_tmp_len(&er_dir);
     let diff_hash = compute_diff_hash(&diff);
 
     let mut artifacts = Vec::with_capacity(kinds.len());
@@ -378,7 +359,7 @@ pub fn prepare_review_kit(
 
     let review_md_path = review_md
         .is_some()
-        .then(|| format!("{er_dir}/{}", crate::ai::review_md::REVIEW_MD_FILE));
+        .then(|| format!("{er_dir}/{}", er_core::review_md::REVIEW_MD_FILE));
 
     Ok(PreparedReviewKit {
         owner: owner.to_string(),
@@ -443,11 +424,10 @@ pub fn upload_artifacts_to_dir(
             "missing {er_dir}/diff-tmp — call prepare_review first so diff_hash can be validated"
         );
     }
-    let diff = crate::ai::prepared_diff::read_diff_tmp(er_dir)
+    let diff = er_store::kinds::prepared_inputs::read_diff_tmp(er_dir)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let expected_hash = compute_diff_hash(&diff);
 
-    // Fail closed before mutating managed storage.
     let bundle =
         validate_contents_before_write(kind, files, &expected_hash).with_context(|| {
             format!(
@@ -457,8 +437,7 @@ pub fn upload_artifacts_to_dir(
         })?;
 
     let scope = er_store::Scope::dir(er_dir).map_err(|error| anyhow::anyhow!("{error}"))?;
-    let guard =
-        crate::store_registry::store().lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)?;
+    let guard = er_store::layout::store().lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)?;
     let written = commit_bundle(&guard, kind, bundle)?;
 
     Ok(UploadArtifactsResult {
@@ -473,14 +452,15 @@ pub fn upload_pr_artifacts(
     git: &dyn Git,
     github: &dyn GitHub,
     req: UploadArtifactsRequest,
+    inputs: &DiffInputs<'_>,
 ) -> Result<UploadArtifactsResult> {
     let er_dir = if req.refresh_diff {
-        prepare_pr_diff_tmp(git, github, &req.owner, &req.repo, req.pr, &[], None)?.0
+        prepare_pr_diff_tmp(git, github, &req.owner, &req.repo, req.pr, inputs, None)?.0
     } else {
         let er_dir = resolve_er_dir(&req.owner, &req.repo, req.pr);
         let diff_path = Path::new(&er_dir).join("diff-tmp");
         if !diff_path.exists() {
-            prepare_pr_diff_tmp(git, github, &req.owner, &req.repo, req.pr, &[], None)?.0
+            prepare_pr_diff_tmp(git, github, &req.owner, &req.repo, req.pr, inputs, None)?.0
         } else {
             er_dir
         }
@@ -492,18 +472,14 @@ pub fn upload_pr_artifacts(
 pub struct ArtifactSpec {
     pub kind: SidecarKind,
     pub required_files: Vec<&'static str>,
-    /// JSON Schema (draft-07 style) keyed by relative filename.
-    /// `summary.md` is plain markdown — schema is a short description object.
     pub schemas: Value,
     pub examples: Value,
-    /// Same prepared-diff prompt Desktop uses (`diff-tmp` already written).
     pub prompt: String,
     pub notes: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ArtifactSpecsResponse {
-    /// Embed this exact SHA-256 hex of `diff-tmp` as every JSON `diff_hash`.
     pub diff_hash_rule: &'static str,
     pub output_dir_placeholder: &'static str,
     pub specs: Vec<ArtifactSpec>,
@@ -521,17 +497,11 @@ fn titled_schema<T: schemars::JsonSchema>(title: &str) -> Value {
     permissive_objects(schema)
 }
 
-/// The hand-written schemas agents used accepted unknown keys, and serde
-/// ignores them; keep that shape now the schema comes from the derive.
 fn permissive_objects(mut value: Value) -> Value {
     fn walk(value: &mut Value) {
         match value {
             Value::Object(map) => {
                 if map.get("type").and_then(Value::as_str) == Some("object") {
-                    // Keep a map's `additionalProperties` value: it carries the
-                    // `$ref` that describes the entry type (review files, order
-                    // groups, …). Only add permissiveness where the schema did
-                    // not already say what the values are.
                     map.entry("additionalProperties")
                         .or_insert(Value::Bool(true));
                 }
@@ -687,7 +657,7 @@ fn spec_for(kind: SidecarKind, output_dir: &str, base: &str, head: &str) -> Arti
             kind,
             required_files: vec!["triage.json"],
             schemas: json!({
-                "triage.json": titled_schema::<crate::ai::TriageReview>("triage.json"),
+                "triage.json": titled_schema::<er_core::triage::TriageReview>("triage.json"),
             }),
             examples: json!({ "triage.json": triage_example() }),
             prompt: build_triage_review_prompt_prepared_diff("branch", output_dir, "<DIFF_HASH>"),
@@ -700,9 +670,9 @@ fn spec_for(kind: SidecarKind, output_dir: &str, base: &str, head: &str) -> Arti
             kind,
             required_files: vec!["review.json", "order.json", "checklist.json", "summary.md"],
             schemas: json!({
-                "review.json": titled_schema::<crate::ai::ErReview>("review.json"),
-                "order.json": titled_schema::<crate::ai::ErOrder>("order.json"),
-                "checklist.json": titled_schema::<crate::ai::ErChecklist>("checklist.json"),
+                "review.json": titled_schema::<er_core::review::ErReview>("review.json"),
+                "order.json": titled_schema::<er_core::checklist::ErOrder>("order.json"),
+                "checklist.json": titled_schema::<er_core::checklist::ErChecklist>("checklist.json"),
                 "summary.md": summary_md_schema(),
             }),
             examples: review_examples(),
@@ -725,7 +695,7 @@ fn spec_for(kind: SidecarKind, output_dir: &str, base: &str, head: &str) -> Arti
             kind,
             required_files: vec!["tour.json"],
             schemas: json!({
-                "tour.json": titled_schema::<crate::ai::ErTour>("tour.json"),
+                "tour.json": titled_schema::<er_core::tour::ErTour>("tour.json"),
             }),
             examples: json!({ "tour.json": tour_example() }),
             prompt: build_tour_prompt_prepared_diff(
@@ -773,9 +743,10 @@ pub fn artifact_specs_for_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::{
-        ErChecklist, ErOrder, ErReview, ErTour, RiskLevel, TourFile, TourPillar, TriageReview,
-    };
+    use er_core::checklist::{ErChecklist, ErOrder};
+    use er_core::review::{ErReview, RiskLevel};
+    use er_core::tour::{ErTour, TourFile, TourPillar};
+    use er_core::triage::TriageReview;
     use std::collections::HashMap;
 
     #[test]
@@ -786,8 +757,6 @@ mod tests {
         assert!(!kit_instructions("abc", None).contains("REVIEW.md"));
     }
 
-    /// A remote PR must find the same `[risk.<repo>]` / `[file_kinds]` table a
-    /// clone of that repo would, or the facts silently say "undeclared".
     #[test]
     fn rules_key_for_a_remote_matches_a_clones_slug_repo() {
         let dir = tempfile::tempdir().unwrap();
@@ -805,29 +774,29 @@ mod tests {
             "origin",
             "git@github.com:Acme/My_Service.git",
         ]);
-        let clone_key = crate::storage::slug_repo(
-            &*crate::ports::Ports::cli().git,
+        let clone_key = er_git::slug::slug_repo(
+            &*er_github::ports::Ports::cli().git,
             dir.path().to_str().unwrap(),
         );
         assert_eq!(
-            crate::storage::rules_key(
-                &*crate::ports::Ports::for_test().git,
+            er_git::slug::rules_key(
+                &*er_github::ports::Ports::for_test().git,
                 "",
                 Some("Acme/My_Service")
             ),
             clone_key
         );
         assert_eq!(
-            crate::storage::rules_key(
-                &*crate::ports::Ports::for_test().git,
+            er_git::slug::rules_key(
+                &*er_github::ports::Ports::for_test().git,
                 "/",
                 Some("Acme/My_Service")
             ),
             clone_key
         );
         assert_eq!(
-            crate::storage::rules_key(
-                &*crate::ports::Ports::cli().git,
+            er_git::slug::rules_key(
+                &*er_github::ports::Ports::cli().git,
                 dir.path().to_str().unwrap(),
                 None
             ),
@@ -838,7 +807,7 @@ mod tests {
 
     fn with_storage_root<T>(f: impl FnOnce() -> T) -> T {
         let root = tempfile::tempdir().unwrap();
-        crate::storage::with_test_storage_root(root.path(), f)
+        er_store::root::with_test_storage_root(root.path(), f)
     }
 
     fn write_diff_tmp(er_dir: &str, diff: &str) {
@@ -850,7 +819,7 @@ mod tests {
     fn upload_tour_validates_hash() {
         with_storage_root(|| {
             let er_dir = resolve_managed_root_for_pr_bucket(
-                &crate::storage::repo_storage_slug("acme", "widgets"),
+                &er_core::slug::repo_storage_slug("acme", "widgets"),
                 7,
             )
             .er_dir();
@@ -895,7 +864,7 @@ mod tests {
     fn an_uploaded_bare_tour_is_committed_with_an_envelope() {
         with_storage_root(|| {
             let er_dir = resolve_managed_root_for_pr_bucket(
-                &crate::storage::repo_storage_slug("acme", "widgets"),
+                &er_core::slug::repo_storage_slug("acme", "widgets"),
                 9,
             )
             .er_dir();
@@ -920,7 +889,7 @@ mod tests {
     fn upload_rejects_stale_hash() {
         with_storage_root(|| {
             let er_dir = resolve_managed_root_for_pr_bucket(
-                &crate::storage::repo_storage_slug("acme", "widgets"),
+                &er_core::slug::repo_storage_slug("acme", "widgets"),
                 8,
             )
             .er_dir();
@@ -956,7 +925,7 @@ mod tests {
     fn review_bundle_validates() {
         with_storage_root(|| {
             let er_dir = resolve_managed_root_for_pr_bucket(
-                &crate::storage::repo_storage_slug("acme", "widgets"),
+                &er_core::slug::repo_storage_slug("acme", "widgets"),
                 9,
             )
             .er_dir();
@@ -967,7 +936,7 @@ mod tests {
             let mut review_files = HashMap::new();
             review_files.insert(
                 "a.rs".into(),
-                crate::ai::ErFileReview {
+                er_core::review::ErFileReview {
                     risk: RiskLevel::Low,
                     risk_reason: "".into(),
                     summary: "ok".into(),
@@ -1014,7 +983,7 @@ mod tests {
     fn triage_min_json_ok() {
         with_storage_root(|| {
             let er_dir = resolve_managed_root_for_pr_bucket(
-                &crate::storage::repo_storage_slug("acme", "widgets"),
+                &er_core::slug::repo_storage_slug("acme", "widgets"),
                 10,
             )
             .er_dir();
@@ -1046,7 +1015,7 @@ mod tests {
     fn upload_requires_diff_tmp() {
         with_storage_root(|| {
             let er_dir = resolve_managed_root_for_pr_bucket(
-                &crate::storage::repo_storage_slug("acme", "widgets"),
+                &er_core::slug::repo_storage_slug("acme", "widgets"),
                 11,
             )
             .er_dir();
@@ -1094,6 +1063,41 @@ mod tests {
     }
 
     #[test]
+    fn permissive_objects_keeps_the_old_schemas_acceptance_of_unknown_keys() {
+        let schema = permissive_objects(json!({
+            "type": "object",
+            "properties": {
+                "inner": {"type": "object", "properties": {"a": {"type": "string"}}},
+                "map": {"type": "object", "additionalProperties": {"$ref": "#/definitions/Entry"}},
+                "closed": {"type": "object", "additionalProperties": false},
+            },
+        }));
+        assert_eq!(schema["additionalProperties"], json!(true));
+        assert_eq!(
+            schema["properties"]["inner"]["additionalProperties"],
+            json!(true)
+        );
+        assert_eq!(
+            schema["properties"]["map"]["additionalProperties"],
+            json!({"$ref": "#/definitions/Entry"})
+        );
+        assert_eq!(
+            schema["properties"]["closed"]["additionalProperties"],
+            json!(false)
+        );
+
+        let response =
+            artifact_specs(&[SidecarKind::Triage, SidecarKind::Review, SidecarKind::Tour]);
+        for spec in &response.specs {
+            for (file, schema) in spec.schemas.as_object().unwrap() {
+                if schema.get("type").and_then(Value::as_str) == Some("object") {
+                    assert_eq!(schema["additionalProperties"], json!(true), "{file}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn review_requires_four_files() {
         let resp = artifact_specs(&[SidecarKind::Review]);
         assert_eq!(resp.specs[0].required_files.len(), 4);
@@ -1126,9 +1130,6 @@ mod tests {
         }
     }
 
-    /// Every dotted path the hand-written release schemas described, relative
-    /// to each file's schema. The generated schemas must still carry all of
-    /// them; this is the release snapshot the derive is checked against.
     const RELEASE_SCHEMA_PATHS: &[(&str, &[&str])] = &[
         (
             "triage.json",
@@ -1380,7 +1381,7 @@ mod tests {
 
     fn bucket(number: u64) -> String {
         resolve_managed_root_for_pr_bucket(
-            &crate::storage::repo_storage_slug("acme", "widgets"),
+            &er_core::slug::repo_storage_slug("acme", "widgets"),
             number,
         )
         .er_dir()
@@ -1390,7 +1391,7 @@ mod tests {
         let mut review_files = HashMap::new();
         review_files.insert(
             "a.rs".to_string(),
-            crate::ai::ErFileReview {
+            er_core::review::ErFileReview {
                 risk: RiskLevel::Low,
                 risk_reason: String::new(),
                 summary: "ok".to_string(),
@@ -1469,7 +1470,7 @@ mod tests {
     }
 
     fn found<T: er_store::Artifact<Slot = ()>>(er_dir: &str) -> T {
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(er_dir).unwrap();
         let key = er_store::ArtifactKey::<T>::new(scope, ()).unwrap();
         match store.read(&key).unwrap() {
@@ -1479,7 +1480,7 @@ mod tests {
     }
 
     fn summary_text(er_dir: &str) -> Option<String> {
-        let store = crate::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(er_dir).unwrap();
         let file = er_store::RelPath::new("summary.md").unwrap();
         match store.read_text(&scope, &file).unwrap() {
@@ -1503,7 +1504,7 @@ mod tests {
             let _: ErOrder = found(&er_dir);
             let _: ErChecklist = found(&er_dir);
             assert_eq!(summary_text(&er_dir).as_deref(), Some("# Summary\n"));
-            let state = crate::ai::load_ai_state(&er_dir, &hash, None);
+            let state = er_store::kinds::loader::load_ai_state(&er_dir, &hash, None);
             assert_eq!(state.review.expect("review").files.len(), 1);
         });
     }
@@ -1567,7 +1568,7 @@ mod tests {
                 assert!(text.contains("deadbeef"), "{file}: {text}");
             }
             assert!(summary_text(&er_dir).is_none());
-            let store = crate::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&er_dir).unwrap();
             let review = er_store::ArtifactKey::<ErReview>::new(scope.clone(), ()).unwrap();
             let order = er_store::ArtifactKey::<ErOrder>::new(scope.clone(), ()).unwrap();
@@ -1675,7 +1676,7 @@ mod tests {
                 files: HashMap::new(),
                 file_hashes: HashMap::new(),
             };
-            let store = crate::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&er_dir).unwrap();
             let key = er_store::ArtifactKey::<ErReview>::new(scope, ()).unwrap();
             store.write(&key, &stale).unwrap();
@@ -1684,7 +1685,7 @@ mod tests {
                 er_store::Loaded::Found(stored) => assert_eq!(stored.value.diff_hash, "old"),
                 other => panic!("expected Found, got {other:?}"),
             }
-            assert!(crate::ai::load_ai_state(&er_dir, "new", None).is_stale);
+            assert!(er_store::kinds::loader::load_ai_state(&er_dir, "new", None).is_stale);
         });
     }
 
@@ -1695,7 +1696,7 @@ mod tests {
             let diff = "diff --git a/a.rs b/a.rs\n+1\n";
             write_diff_tmp(&er_dir, diff);
             let hash = compute_diff_hash(diff);
-            let store = crate::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&er_dir).unwrap();
             let guard = store
                 .lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)
@@ -1722,7 +1723,7 @@ mod tests {
             let files = review_bundle(&hash);
             let bundle =
                 validate_contents_before_write(SidecarKind::Review, &files, &hash).unwrap();
-            let store = crate::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&er_dir).unwrap();
             let guard = store
                 .lock_scope(&scope, er_store::DEFAULT_LOCK_TIMEOUT)

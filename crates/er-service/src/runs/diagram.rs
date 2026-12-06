@@ -50,7 +50,7 @@ pub fn diagram(run: &RunTab<'_>, ask: DiagramAsk) -> Result<(), ErError> {
     }
     let diff_hash =
         er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
-    let output_file = er_engine::ai::diagram_output_file(&kind);
+    let output_file = er_core::diagram::diagram_output_file(&kind);
     let scope_label = if content.tab.identity().tour_context_is_pr() {
         "PR diff"
     } else {
@@ -64,9 +64,9 @@ pub fn diagram(run: &RunTab<'_>, ask: DiagramAsk) -> Result<(), ErError> {
         &kind,
         custom_prompt.as_deref(),
     );
-    let output_path = er_engine::ai::diagram_sidecar_path(&er_dir, &output_file)
+    let output_path = er_store::kinds::diagrams::diagram_sidecar_path(&er_dir, &output_file)
         .ok_or_else(|| refused(format!("Invalid diagram output file: {output_file}")))?;
-    let host_write = er_engine::stage_job::HostWriteDiagram {
+    let host_write = crate::agent_jobs::stage_job::HostWriteDiagram {
         output_path,
         kind: kind.clone(),
         diff_hash,

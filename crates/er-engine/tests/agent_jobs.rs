@@ -1,18 +1,12 @@
-//! The engine builds a job and the runtime runs it end to end.
-//!
-//! The provider is a real script, written through the test-support helper so
-//! the child writer owns every descriptor (the ETXTBSY case). No model is
-//! called.
-
 use std::time::Duration;
 
+use er_agent::agent_runtime::{
+    resolve_invocation, AgentAccessProfile, AgentInvocationRequest, AgentSelection, AgentTaskKind,
+};
 use er_agent::agent_slots::Workload;
 use er_agent::decode::OutputProtocol;
 use er_agent::job::{JobOutput, JobRunner, JobSpec, OutputContract};
-use er_engine::agent_runtime::{
-    resolve_invocation, AgentAccessProfile, AgentInvocationRequest, AgentSelection, AgentTaskKind,
-};
-use er_engine::config::{AiModelConfig, AiProviderConfig, ErConfig};
+use er_core::config::{AiModelConfig, AiProviderConfig, ErConfig};
 use er_engine::test_support::write_executable_script;
 
 #[test]
@@ -30,8 +24,6 @@ fn a_job_runs_a_scripted_provider_and_decodes_its_text() {
         "fake".into(),
         AiProviderConfig {
             command: script.to_string_lossy().into_owned(),
-            // The family override injects the Claude stream-json flags; the
-            // script ignores them and prints the event the decoder reads.
             family: Some("claude".into()),
             args: vec!["{prompt}".into()],
             models: vec![AiModelConfig {
