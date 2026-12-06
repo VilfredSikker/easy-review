@@ -100,6 +100,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn matching_entries_agrees_with_matching_entry_on_each_tier() {
+        let rules = BTreeMap::from([
+            ("a/exact.rs".to_string(), "x".to_string()),
+            ("src/**".to_string(), "x".to_string()),
+            ("*.sql".to_string(), "x".to_string()),
+            ("docs/*.md".to_string(), "x".to_string()),
+        ]);
+        for path in [
+            "a/exact.rs",
+            "src/deep/f.rs",
+            "db/x.sql",
+            "docs/r.md",
+            "none.txt",
+        ] {
+            let one = matching_entry(&rules, path, |v| Some(v.clone())).map(|(k, _, _)| k);
+            let all: Vec<&str> = matching_entries(&rules, path)
+                .into_iter()
+                .map(|(k, _)| k)
+                .collect();
+            assert_eq!(one.is_some(), !all.is_empty(), "{path}");
+            if let Some(k) = one {
+                assert!(all.contains(&k), "{path}");
+            }
+        }
+        let both = matching_entries(&rules, "src/x.sql");
+        assert_eq!(both.len(), 2);
+    }
+
+    #[test]
     fn each_rule_key_compiles_once_across_many_paths() {
         let rules = BTreeMap::from([
             ("src/api/**".to_string(), "generated".to_string()),

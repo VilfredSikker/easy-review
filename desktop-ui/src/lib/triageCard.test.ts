@@ -16,7 +16,7 @@ import {
   triageFreshness,
   verdictLabel,
 } from "./triageCard";
-import type { TriageReviewUpdate, TriageView } from "./pageTypes";
+import type { PeopleNeededView, TriageReviewUpdate, TriageView } from "./pageTypes";
 
 function makeTriage(overrides: Partial<TriageView> = {}): TriageView {
   return {
@@ -90,7 +90,7 @@ describe("summaryPills", () => {
         files_changed: 3,
         people_needed: {
           level: "two",
-          reasons: ["medium risk", "no trusted-author list"],
+          reasons: ["medium risk", "bob is not a trusted author"],
           paths_checked: true,
         },
       }),
@@ -99,12 +99,12 @@ describe("summaryPills", () => {
     expect(pills[0]).toEqual({
       label: "2 people",
       tone: "warning",
-      title: "People needed\nmedium risk\nno trusted-author list",
+      title: "People needed\nmedium risk\nbob is not a trusted author",
     });
   });
 
   it("names each people needed level, unknown included", () => {
-    const pill = (level: string) =>
+    const pill = (level: PeopleNeededView["level"]) =>
       summaryPills(makeTriage({ people_needed: { level, reasons: [], paths_checked: true } }))[0];
     expect(pill("none")).toMatchObject({ label: "no person", tone: "success" });
     expect(pill("one")).toMatchObject({ label: "1 person", tone: "neutral" });

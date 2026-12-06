@@ -230,7 +230,7 @@ pub fn people_needed_for(
     }
 
     if let Some(current) = level {
-        match untrusted(inputs.author, inputs.rules) {
+        match trust(inputs.author, inputs.rules) {
             Trust::Trusted => {}
             Trust::NoList => raise_to(
                 &mut level,
@@ -293,7 +293,7 @@ enum Trust {
     Untrusted(String),
 }
 
-fn untrusted(author: Option<&str>, rules: Option<&PeopleNeededRepoConfig>) -> Trust {
+fn trust(author: Option<&str>, rules: Option<&PeopleNeededRepoConfig>) -> Trust {
     let trusted = rules
         .map(|rules| rules.trusted_authors.as_slice())
         .filter(|list| !list.is_empty());
@@ -507,6 +507,15 @@ mod tests {
                     "unknown stays unknown without a trust list",
                     triage("info", "isolated", &[]),
                     "unknown",
+                )
+            },
+            Row {
+                paths: Some(vec!["db/x.sql".into()]),
+                rules: Some(rules(&["alice"], &[("*.sql", "two"), ("db/**", "one")])),
+                ..row(
+                    "overlapping rules across tiers take the strongest",
+                    triage("low", "isolated", &[]),
+                    "two",
                 )
             },
             Row {

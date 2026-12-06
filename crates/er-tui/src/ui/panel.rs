@@ -1539,13 +1539,13 @@ mod tests {
         let triage: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
             "version": 1,
             "diff_hash": "h",
-            "diff_stats": {"approx_risk": "medium"},
-            "reach": {"level": "broad"},
+            "diff_stats": {"approx_risk": "low"},
+            "reach": {"level": "isolated"},
         }))
         .unwrap();
         assert_eq!(
             people_text(Some(&triage)).unwrap(),
-            " People: 1 person · medium risk"
+            " People: 1 person · low risk, isolated reach (+1)"
         );
         let info: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
             "version": 1,

@@ -366,7 +366,7 @@ export const triageBroadGuarded: TriageView = {
   ],
   people_needed: {
     level: "two",
-    reasons: ["medium risk", "no trusted-author list"],
+    reasons: ["medium risk", "bob is not a trusted author"],
     paths_checked: true,
   },
 };
