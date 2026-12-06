@@ -226,8 +226,8 @@ fn finish_browser_navigate(
 }
 
 /// The browser state of the tab `key` names, copied out so no lock is held
-/// while the webview is driven. Takes the view lock; the caller may hold the
-/// engine lock, never the view lock.
+/// while the webview is driven. Takes the view lock; the caller must not hold
+/// it.
 pub fn tab_browser(view: &ViewStateHandle, key: TabKey) -> Result<TabBrowserState, String> {
     let view = view.lock().map_err(|e| e.to_string())?;
     Ok(view.browser(key))

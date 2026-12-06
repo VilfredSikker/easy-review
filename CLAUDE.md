@@ -5,7 +5,7 @@
 A terminal TUI for reviewing git diffs, built for the case where an AI writes
 code faster than a person can read it. Fast, navigable, live-updating — the
 point is following AI-generated changes as they land. A Tauri/Svelte desktop app
-shares the same `er-service` core and reviews the same sidecars.
+shares the same Rust crates and reviews the same sidecars.
 
 Binary name is `er`. Run it from any git repo.
 

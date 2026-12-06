@@ -251,16 +251,18 @@ fn a_tab_command_whose_save_fails_takes_effect_and_reports_it() -> anyhow::Resul
 fn the_tabs_record_has_one_writer() -> anyhow::Result<()> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut sources = Vec::new();
-    for krate in [
-        "er-core",
-        "er-store",
-        "er-desktop",
-        "er-service",
-        "er-tui",
-        "er-mcp",
-    ] {
-        collect_rust(&crates.join(krate).join("src"), &mut sources)?;
+    for entry in std::fs::read_dir(&crates)? {
+        let src = entry?.path().join("src");
+        if src.is_dir() {
+            collect_rust(&src, &mut sources)?;
+        }
     }
+    assert!(
+        sources
+            .iter()
+            .any(|(path, _)| path.ends_with("er-github/src/lib.rs")),
+        "every crate's sources are scanned"
+    );
     let allowed = |path: &Path, of: &[&str]| of.iter().any(|end| path.ends_with(end));
     for (path, text) in &sources {
         // Test code seeds records; only the app's own code is held to one writer.

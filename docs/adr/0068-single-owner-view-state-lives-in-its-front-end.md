@@ -45,9 +45,9 @@ Split ratio, annotate mode, tooltips and panels stay in memory, as before.
 
 ## Consequences
 
-- The view lock is taken after the engine lock, never before, and is released
-  before a snapshot build takes it again.
-- Source-scan tests keep the six fields out of er-core, er-store and er-service, and
+- The view lock (`ViewStateHandle`) is a leaf: nothing else is locked while
+  it is held, and it is released before a snapshot build takes it again.
+- Source-scan tests keep the six fields out of every other crate, and
   keep the view-state module from writing to disk.
 - Selection and navigation live in desktop-ui (P57,
   ADDENDUM-06's A10). The selected file and hunk are page state, and

@@ -64,16 +64,20 @@ fn one_writer_builds_question_and_note_replies() {
         let name = path.to_string_lossy();
         name.ends_with("tests.rs") || name.ends_with("test_support.rs") || name.contains("tests/")
     };
-    let files: Vec<PathBuf> = [
-        "er-core/src",
-        "er-store/src",
-        "er-service/src",
-        "er-mcp/src",
-    ]
-    .iter()
-    .flat_map(|dir| rust_files(&crates().join(dir)))
-    .filter(|path| !test_file(path))
-    .collect();
+    let files: Vec<PathBuf> = std::fs::read_dir(crates())
+        .expect("the crates directory")
+        .flatten()
+        .map(|entry| entry.path().join("src"))
+        .filter(|src| src.is_dir())
+        .flat_map(|src| rust_files(&src))
+        .filter(|path| !test_file(path))
+        .collect();
+    assert!(
+        files
+            .iter()
+            .any(|path| path.ends_with("er-github/src/lib.rs")),
+        "every crate's sources are scanned"
+    );
     let mut writers = Vec::new();
     for file in files {
         let code = code_of(&read(&file));

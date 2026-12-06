@@ -263,17 +263,33 @@ mod tests {
     ];
     const VIEW_TYPES: [&str; 2] = ["BrowserLayout", "PanelsVisible"];
 
-    #[test]
-    fn the_shared_state_has_no_front_end_view_fields() {
+    fn crate_sources(except: &[&str]) -> Vec<std::path::PathBuf> {
         let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
-        for krate in ["er-core", "er-store", "er-service"] {
-            rust_files(&crates.join(krate).join("src"), &mut files);
+        for entry in std::fs::read_dir(&crates).expect("read crates").flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let src = entry.path().join("src");
+            if !except.contains(&name.as_str()) && src.is_dir() {
+                rust_files(&src, &mut files);
+            }
         }
-        assert!(!files.is_empty(), "shared-state sources found");
+        files
+    }
+
+    #[test]
+    fn no_other_crate_names_a_front_end_view_field() {
+        let files = crate_sources(&["er-desktop"]);
+        assert!(
+            files.iter().any(|f| f.ends_with("er-core/src/lib.rs")),
+            "other crates' sources found"
+        );
         for path in &files {
-            let src = std::fs::read_to_string(path).expect("read shared-state source");
+            let src = std::fs::read_to_string(path).expect("read crate source");
+            let wire = path.to_string_lossy().contains("/er-protocol/");
             for ident in VIEW_FIELDS.iter().chain(&VIEW_TYPES) {
+                if wire && *ident == "BrowserLayout" {
+                    continue;
+                }
                 assert!(
                     !has_ident(production(&src), ident),
                     "{} still names desktop view state `{ident}`",
@@ -281,8 +297,13 @@ mod tests {
                 );
             }
         }
+        let files = crate_sources(&["er-tui"]);
+        assert!(
+            files.iter().any(|f| f.ends_with("er-desktop/src/lib.rs")),
+            "other crates' sources found"
+        );
         for path in &files {
-            let src = std::fs::read_to_string(path).expect("read shared-state source");
+            let src = std::fs::read_to_string(path).expect("read crate source");
             for gone in ["file_tree_width", "panel_width"] {
                 assert!(
                     !has_ident(production(&src), gone),
