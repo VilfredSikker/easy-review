@@ -1,12 +1,6 @@
-//! Turn accepted arena findings into `accepted-findings` artifact rows.
-//!
-//! Acceptance writes these rows; the general review is never touched. The row
-//! id is the one the old import produced, `arena-{run}-{finding}`, so front
-//! ends and goldens see the same ids they did before the artifact existed.
-
 use super::model::{ArenaFinding, ArenaRun, Verdict};
-use crate::ai::accepted_findings::AcceptedFinding;
-use crate::ai::{Confidence, Finding, RiskLevel, GENERAL_LENS};
+use crate::accepted_findings::AcceptedFinding;
+use crate::review::{Confidence, Finding, RiskLevel, GENERAL_LENS};
 
 fn latest_severity(f: &ArenaFinding) -> RiskLevel {
     f.severity_by_round
@@ -17,11 +11,7 @@ fn latest_severity(f: &ArenaFinding) -> RiskLevel {
 }
 
 fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
-    // Which producer raised it. The arena reports no defect kind, so `category`
-    // stays empty. `agent_kind` is a task kind (`expert:security`, `professor`,
-    // …), not a lens, so it is normalized rather than copied into the flat
-    // vocabulary.
-    let raised_by = er_core::arena::provenance::normalized_raisers_for(
+    let raised_by = super::provenance::normalized_raisers_for(
         f,
         &run.reviewers,
         run.config.agent_kind.as_deref(),
@@ -30,7 +20,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         .first()
         .cloned()
         .unwrap_or_else(|| GENERAL_LENS.to_string());
-    let providers = er_core::arena::provenance::providers_for(f, &run.reviewers);
+    let providers = super::provenance::providers_for(f, &run.reviewers);
     let confidence = Confidence::from_score(f.confidence);
     Finding {
         id: format!("arena-{}-{}", run.id, f.id),
@@ -63,7 +53,6 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
 const fn is_importable(f: &ArenaFinding, run: &ArenaRun) -> bool {
     match &f.verdict {
         Verdict::Kept | Verdict::Escalated | Verdict::Merged { .. } => true,
-        // Single-round runs complete without arbiter (legacy runs stayed pending).
         Verdict::Pending => run.config.rounds <= 1,
         Verdict::Dropped => false,
     }
@@ -113,10 +102,6 @@ pub fn mark_accepted(run: &mut ArenaRun, rows: &[AcceptedFinding], accepted_at: 
 mod tests {
     use super::*;
 
-    /// `config.agent_kind` is a *task kind* (`expert:security`, `professor`),
-    /// not a lens. Copying it through verbatim put a value outside the flat
-    /// vocabulary into `Finding.lens`, where `expert_label_for_id` could not
-    /// resolve it and the reviewer pill fell back to "General".
     #[test]
     fn arena_finding_lens_is_normalized_from_the_task_kind() {
         let run = |agent_kind: Option<&str>| -> ArenaRun {
