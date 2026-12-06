@@ -11,9 +11,9 @@ It is computed in er-core (`crates/er-core/src/people_needed.rs`), so the deskto
 1. No triage, no label.
 2. The base comes from triage's approximate risk: high is two people, medium is one, low is none when reach is isolated or contained and one when it is broad or unknown, and info is unknown.
 3. Sensitive evidence (`TriageSensitive::is_flagged`) raises it to at least one person. A sensitive reason with blank evidence does not count, the same bar the security routing uses.
-4. A changed path that matches a repo's `always_human` rule raises it to at least that rule's value. Only `two` means two people; any other value, a typo included, means one, so a mistake never lowers the label.
+4. A changed path that matches a repo's `always_human` rule raises it to at least that rule's value; when several rules match, the strongest wins. Only `two` means two people; any other value, a typo included, means one, so a mistake never lowers the label.
 5. Paths that could not be checked against `always_human` rules leave it at least one person. With no rules there is nothing to check.
-6. An author not on the repo's trusted list, an unknown author, or no trusted list at all moves it one step up, capped at two. Unknown stays unknown.
+6. With no trusted-author list the label is at least one person. On a configured list, an author who is not on it, or an unknown author, moves it one step up, capped at two. Unknown stays unknown.
 
 So "no person" needs a low-risk change with narrow reach, no sensitive evidence, no matching rule, and a trusted author. Until a repo has a trusted list, no label is "no person".
 
