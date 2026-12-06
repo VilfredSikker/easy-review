@@ -191,20 +191,30 @@ diff --git a/a.rs b/a.rs
         }
     }
 
+    const TWO_FILES: &str =
+        "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n\
+diff --git a/b.rs b/b.rs\n--- a/b.rs\n+++ b/b.rs\n@@ -1,2 +1,2 @@\n-x\n+y\n-z\n+w\n";
+
     #[test]
     fn a_lazy_stub_parses_from_the_raw_diff_by_path() {
-        let headers = parse::parse_diff_headers(ONE_FILE);
-        let mut files = vec![stub("a.rs")];
+        let headers = parse::parse_diff_headers(TWO_FILES);
+        assert_eq!(headers[0].path, "a.rs");
+        let mut files = vec![stub("b.rs"), stub("a.rs")];
         let git = crate::FakeGit::default();
-        assert!(parse_lazy_file(
-            &git,
-            &identity(false),
-            &mut files,
-            &headers,
-            Some(ONE_FILE),
-            0
-        ));
-        assert_eq!(files[0].hunks.len(), 1);
+        for index in 0..2 {
+            assert!(parse_lazy_file(
+                &git,
+                &identity(false),
+                &mut files,
+                &headers,
+                Some(TWO_FILES),
+                index
+            ));
+        }
+        assert_eq!((files[0].adds, files[0].dels), (2, 2));
+        assert_eq!((files[1].adds, files[1].dels), (1, 1));
+        assert_eq!(files[0].hunks[0].lines.len(), 4);
+        assert_eq!(files[1].hunks[0].lines.len(), 2);
         assert!(git.calls().is_empty());
     }
 
