@@ -6,7 +6,7 @@ A reviewer reading a change often finds a real bug the change did not write: it 
 
 ## Decisions
 
-- **A new optional `pre_existing` flag on a finding.** It defaults to false and the key is skipped when false, so an old sidecar loads as false and a false flag writes no key: existing files stay byte-identical, and the kind and version do not change. The same flag rides on the arena finding, the round-1 finding, the wire finding and the PR review feedback.
+- **A new optional `pre_existing` flag on a finding.** It defaults to false and the key is skipped when false, so an old sidecar loads as false and a false flag writes no key: existing files stay byte-identical, and the kind and version do not change. The same flag rides on every finding type on the wire and in the arena, and their front-end mirrors.
 - **Capped per producer, per run.** At most 3 from the general review, 1 per expert lens, none from mentorship, professor or triage. A Panel reviewer takes the cap of its kind. Without a cap, a reviewer with nothing to say about the change fills the list with old debt.
 - **A merged arena claim is Pre-existing only when every raiser says so.** If any reviewer tied the bug to the change, it is filed as the change's own, so a regression is never labelled old.
 - **The arbiter is told never to lower a grade because a bug is old.** Pre-existing says whose bug it is, not how much it matters.
@@ -20,5 +20,7 @@ A reviewer reading a change often finds a real bug the change did not write: it 
 
 ## Consequences
 
-- The `review_kinds.json` contract golden changes: one new property, and the `outside_diff` and `Informational` descriptions are reworded. No other stored file changes while no finding is flagged.
+- The contract golden `crates/er-mcp/tests/contract/goldens/review_kinds.json` changes: one new property, and two descriptions are reworded. The `outside_diff` description told downstream agents to treat such findings as informational, and the `Confidence::Informational` description read "pre-existing or low-impact". After this change the informational guidance no longer applies to pre-existing findings, and the flag never changes a grade.
+- `outside_diff` stays because it describes the anchor, not the age of the bug. `Informational` stays for low-impact findings.
+- No other stored file changes while no finding is flagged.
 - Later-run suppression, the Gate and Overview counts do not read the flag yet.
