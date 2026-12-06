@@ -26,6 +26,8 @@ pub struct PrFindingItem {
     pub confidence: String,
     pub resolved: bool,
     pub outside_diff: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_existing: bool,
     pub responses: Vec<er_core::review::AiResponse>,
     /// `review`, `professor`, or `expert:<id>`.
     pub source: String,
@@ -163,6 +165,7 @@ fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
         confidence: format!("{:?}", f.confidence).to_ascii_lowercase(),
         resolved: f.resolved,
         outside_diff: f.outside_diff,
+        pre_existing: f.pre_existing,
         responses: f.responses.clone(),
         source: finding_source(&f.lens),
     }
@@ -852,6 +855,29 @@ mod tests {
             assert_eq!(feedback.findings.len(), 1);
             assert_eq!(feedback.findings[0].responses[0].text, "Confirmed.");
         });
+    }
+
+    #[test]
+    fn feedback_carries_the_pre_existing_flag_and_omits_it_when_false() {
+        let finding = |pre_existing: bool| -> Finding {
+            serde_json::from_value(serde_json::json!({
+                "id": "f1",
+                "severity": "high",
+                "title": "Bug",
+                "pre_existing": pre_existing,
+            }))
+            .unwrap()
+        };
+
+        let flagged = finding_to_item("a.rs", &finding(true));
+        assert!(flagged.pre_existing);
+        let json = serde_json::to_value(&flagged).unwrap();
+        assert_eq!(json["pre_existing"], serde_json::Value::Bool(true));
+
+        let plain = finding_to_item("a.rs", &finding(false));
+        assert!(!plain.pre_existing);
+        let json = serde_json::to_value(&plain).unwrap();
+        assert!(json.get("pre_existing").is_none(), "{json}");
     }
 
     #[test]

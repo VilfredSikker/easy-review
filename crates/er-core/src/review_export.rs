@@ -434,13 +434,18 @@ fn render_item(out: &mut String, item: &ItemBlock<'_>) {
             } else {
                 ""
             };
+            let pre_existing = if f.pre_existing {
+                " [pre-existing]"
+            } else {
+                ""
+            };
             let header_path = if f.line_start.is_some() {
                 format!("`{file}:{line_label}`", file = first_file_of_finding(f))
             } else {
                 "File-level finding".to_string()
             };
             out.push_str(&format!(
-                "### {header_path} — AI finding ({badges}){outside}{resolved}\n"
+                "### {header_path} — AI finding ({badges}){pre_existing}{outside}{resolved}\n"
             ));
             if !f.title.is_empty() {
                 out.push_str(&format!("**{}**\n\n", f.title));
@@ -1045,6 +1050,62 @@ mod tests {
         let out = render_markdown(&tab, &opts);
         assert!(out.contains("Keep finding"));
         assert!(!out.contains("Drop finding"), "unlisted finding dropped");
+    }
+
+    #[test]
+    fn pre_existing_badge_in_export() {
+        let finding = |id: &str, title: &str, pre_existing: bool| -> Finding {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "severity": "medium",
+                "title": title,
+                "hunk_index": 0,
+                "line_start": 5,
+                "confidence": "confirmed",
+                "pre_existing": pre_existing,
+            }))
+            .unwrap()
+        };
+        let mut ai = AiState::default();
+        let mut files = HashMap::new();
+        files.insert(
+            "src/x.rs".to_string(),
+            ErFileReview {
+                risk: RiskLevel::Low,
+                risk_reason: String::new(),
+                summary: String::new(),
+                findings: vec![
+                    finding("f-old", "Old bug", true),
+                    finding("f-new", "New bug", false),
+                ],
+            },
+        );
+        ai.review = Some(ErReview {
+            version: 1,
+            diff_hash: String::new(),
+            created_at: String::new(),
+            base_branch: String::new(),
+            head_branch: String::new(),
+            files,
+            file_hashes: HashMap::new(),
+        });
+        let out = render_markdown(&tab_with_ai(ai), &ExportOpts::default());
+        let header_of = |title: &str| {
+            let lines: Vec<&str> = out.lines().collect();
+            let at = lines
+                .iter()
+                .position(|l| l.contains(title))
+                .unwrap_or_else(|| panic!("{title} missing:\n{out}"));
+            lines[..at]
+                .iter()
+                .rev()
+                .find(|l| l.starts_with("### "))
+                .copied()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(header_of("Old bug").contains("[pre-existing]"), "{out}");
+        assert!(!header_of("New bug").contains("[pre-existing]"), "{out}");
     }
 
     #[test]

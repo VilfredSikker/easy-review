@@ -1191,6 +1191,7 @@ mod tests {
                 "files.findings.suggestion",
                 "files.findings.related_files",
                 "files.findings.outside_diff",
+                "files.findings.pre_existing",
                 "files.findings.confidence",
                 "files.findings.verification_plan",
                 "files.findings.evidence",
