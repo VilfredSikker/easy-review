@@ -751,7 +751,7 @@
   },
   "crates/er-service/src/arena.rs": {
     "comment": {
-      "count": 18
+      "count": 16
     }
   },
   "crates/er-service/src/ask_context.rs": {

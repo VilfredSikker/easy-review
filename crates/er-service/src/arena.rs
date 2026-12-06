@@ -233,7 +233,7 @@ pub(crate) fn run(
             .map_err(|error| failed("start the arena runs", error))?;
             Ok(Reply::ArenaStarted { run_ids })
         }
-        ArenaCommand::ValidateFindings { arena } => validate_findings(deps, controls, &arena),
+        ArenaCommand::ValidateFindings { arena } => validate_findings(controls, &arena),
         ArenaCommand::AcceptFindings {
             arena,
             run_id,
@@ -291,18 +291,30 @@ pub(crate) fn run(
     }
 }
 
+fn review_time_diff(er_dir: &str) -> Result<(String, String), WorkspaceError> {
+    let stamped = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
+        .ok_or_else(|| missing_review_diff("it has no recorded hash"))?;
+    let raw = er_store::kinds::prepared_inputs::read_diff_tmp(er_dir)
+        .map_err(|error| missing_review_diff(&error))?;
+    if er_core::hash::compute_diff_hash(&raw) != stamped {
+        return Err(missing_review_diff("it does not match its recorded hash"));
+    }
+    Ok((raw, stamped))
+}
+
+fn missing_review_diff(why: &str) -> WorkspaceError {
+    WorkspaceError::Failed(format!(
+        "cannot validate the findings: the diff they were made against is unavailable ({why}); run the review again"
+    ))
+}
+
 fn validate_findings(
-    deps: &WorkspaceDeps,
     controls: &ArenaRunControls,
     arena: &ArenaContext,
 ) -> Result<Reply, WorkspaceError> {
     let er_dir = arena.tab.er_dir.clone();
     arena::check_bucket_admission(&er_dir).map_err(|error| failed("admit the run", error))?;
-    let raw = raw_diff(deps.ports(), arena, ArenaScope::Branch, None)?;
-    // The hash the review's sidecars carry, which a verdict must match, so it
-    // is read rather than recomputed.
-    let diff_hash = er_store::kinds::prepared_inputs::diff_tmp_hash(&er_dir)
-        .unwrap_or_else(|| er_core::hash::compute_diff_hash(&raw));
+    let (raw, diff_hash) = review_time_diff(&er_dir)?;
     let workflow = standalone_workflow(&er_dir, &raw)?;
     let params = SeededStartParams {
         er_dir,
@@ -328,3 +340,7 @@ fn validate_findings(
     .map_err(|error| failed("start the validation", error))?;
     Ok(Reply::ArenaValidating { run_id })
 }
+
+#[cfg(test)]
+#[path = "arena_validate_tests.rs"]
+mod validate_tests;
