@@ -56,6 +56,8 @@ config module, and the settings actor calls it. A TUI hub row and the patch its
 key names change a config the same way. The default AI selection's rows
 (provider, model, effort) carry no patch key: the selection is written as one
 resolved choice.
+The risk rule's patch key, `RISK_RULE_PATCH_KEY`, carries a `RiskRuleEdit` as
+JSON text: a rule is four fields, and the patch wire carries one scalar.
 
 The non-form leaves are the catalog tombstones (a delete writes them, ADR
 0042), `features.arena` (the arena is always on; the flag is still parsed

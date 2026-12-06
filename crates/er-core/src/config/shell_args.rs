@@ -63,6 +63,14 @@ mod tests {
     }
 
     #[test]
+    fn split_shell_args_single_quote_closed_escaped_and_reopened() {
+        assert_eq!(
+            split_shell_args(r"--flag 'it'\''s quoted'"),
+            vec!["--flag", "it's quoted"]
+        );
+    }
+
+    #[test]
     fn split_shell_args_escaped_quote_in_double() {
         assert_eq!(
             split_shell_args(r#"--flag "it\"s here""#),

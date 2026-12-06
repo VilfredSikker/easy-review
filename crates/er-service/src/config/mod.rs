@@ -1,10 +1,6 @@
-#[cfg(test)]
-mod agent_runtime_tests;
 mod agents;
 #[cfg(test)]
 mod catalog_tests;
-#[cfg(test)]
-mod flow_providers_tests;
 pub mod hub_edits;
 pub mod provider_view;
 #[cfg(test)]

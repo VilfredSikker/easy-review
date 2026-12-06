@@ -20,7 +20,7 @@ where write control lives:
 | Codex | `--sandbox read-only` |
 | Cursor | `--mode plan`, its read-only mode, with `--force` dropped |
 
-`apply_readonly_spawn` in `config/mod.rs` does the last two. Claude and OpenCode
+`apply_readonly_spawn` in er-agent's `argv.rs` does the last two. Claude and OpenCode
 are deliberately untouched: each already carries its own mechanism, and a second
 one here would be a divergent source of truth.
 

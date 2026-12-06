@@ -123,6 +123,10 @@ pub use ui_annotations::ui_annotations_version;
 pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceTarget, WorkspaceView};
 
 #[cfg(test)]
+mod agent_runtime_tests;
+#[cfg(test)]
+mod flow_providers_tests;
+#[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
 mod job_tests;

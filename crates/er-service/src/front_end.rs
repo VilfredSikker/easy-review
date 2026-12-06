@@ -64,9 +64,9 @@ pub mod arena {
 pub mod checkout;
 
 pub mod config {
-    pub use crate::config::{
-        managed_config_path, save_config_pair_to, supplement_ai_hub, CONFIG_LOAD_BANNER,
-    };
+    #[cfg(any(test, feature = "test-support"))]
+    pub use crate::config::save_config_pair_to;
+    pub use crate::config::{managed_config_path, CONFIG_LOAD_BANNER};
     pub use er_agent::argv::{effort_display_label, AUTO_EFFORT};
     pub use er_core::config::{
         config_hub_items_for_scope, resolve_effort, AiHubConfig, AiModelConfig, AiProviderConfig,
@@ -76,6 +76,7 @@ pub mod config {
     };
     pub use er_core::file_kinds::FileKindRepoConfig;
     pub use er_core::risk_rules::RiskRules;
+    #[cfg(any(test, feature = "test-support"))]
     pub use er_store::kinds::risk_rules::CommitRiskRuleProposal;
 }
 
