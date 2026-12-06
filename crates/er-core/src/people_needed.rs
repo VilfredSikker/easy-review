@@ -208,11 +208,10 @@ pub fn people_needed_for(
     if let (Some(rules), Some(paths)) = (always_human, inputs.changed_paths) {
         let strongest = paths
             .iter()
-            .filter_map(|path| {
-                path_rules::matching_entry(rules, path, |value| {
-                    Some(PeopleNeeded::from_rule(value))
-                })
-                .map(|(glob, _, need)| (path, glob, need))
+            .flat_map(|path| {
+                path_rules::matching_entries(rules, path)
+                    .into_iter()
+                    .map(move |(glob, value)| (path, glob, PeopleNeeded::from_rule(value)))
             })
             .max_by_key(|(_, _, need)| *need);
         if let Some((path, glob, need)) = strongest {
@@ -231,11 +230,20 @@ pub fn people_needed_for(
     }
 
     if let Some(current) = level {
-        if let Some(why) = untrusted(inputs.author, inputs.rules) {
-            let up = current.step_up();
-            if up != current {
-                level = Some(up);
-                reasons.push(why);
+        match untrusted(inputs.author, inputs.rules) {
+            Trust::Trusted => {}
+            Trust::NoList => raise_to(
+                &mut level,
+                PeopleNeeded::OnePerson,
+                "no trusted-author list".to_string(),
+                &mut reasons,
+            ),
+            Trust::Untrusted(why) => {
+                let up = current.step_up();
+                if up != current {
+                    level = Some(up);
+                    reasons.push(why);
+                }
             }
         }
     }
@@ -279,23 +287,29 @@ fn raise_to(
     }
 }
 
-fn untrusted(author: Option<&str>, rules: Option<&PeopleNeededRepoConfig>) -> Option<String> {
+enum Trust {
+    Trusted,
+    NoList,
+    Untrusted(String),
+}
+
+fn untrusted(author: Option<&str>, rules: Option<&PeopleNeededRepoConfig>) -> Trust {
     let trusted = rules
         .map(|rules| rules.trusted_authors.as_slice())
         .filter(|list| !list.is_empty());
     let Some(trusted) = trusted else {
-        return Some("no trusted-author list".to_string());
+        return Trust::NoList;
     };
     let Some(author) = author.map(str::trim).filter(|a| !a.is_empty()) else {
-        return Some("author unknown".to_string());
+        return Trust::Untrusted("author unknown".to_string());
     };
     if trusted
         .iter()
         .any(|name| name.trim().eq_ignore_ascii_case(author))
     {
-        None
+        Trust::Trusted
     } else {
-        Some(format!("{author} is not a trusted author"))
+        Trust::Untrusted(format!("{author} is not a trusted author"))
     }
 }
 
@@ -446,7 +460,7 @@ mod tests {
             Row {
                 rules: None,
                 ..row(
-                    "no trust list steps up",
+                    "no trust list floors low isolated at one",
                     triage("low", "isolated", &[]),
                     "one",
                 )
@@ -454,9 +468,33 @@ mod tests {
             Row {
                 rules: None,
                 ..row(
-                    "a step up from one",
+                    "no trust list floors low contained at one",
+                    triage("low", "contained", &[]),
+                    "one",
+                )
+            },
+            Row {
+                rules: None,
+                ..row(
+                    "no trust list leaves low broad at one",
+                    triage("low", "broad", &[]),
+                    "one",
+                )
+            },
+            Row {
+                rules: None,
+                ..row(
+                    "no trust list leaves low unknown reach at one",
+                    triage("low", "unknown", &[]),
+                    "one",
+                )
+            },
+            Row {
+                rules: None,
+                ..row(
+                    "no trust list leaves medium at one",
                     triage("medium", "isolated", &[]),
-                    "two",
+                    "one",
                 )
             },
             Row {
@@ -466,9 +504,21 @@ mod tests {
             Row {
                 rules: None,
                 ..row(
-                    "unknown stays unknown",
+                    "unknown stays unknown without a trust list",
                     triage("info", "isolated", &[]),
                     "unknown",
+                )
+            },
+            Row {
+                paths: Some(vec!["db/seeds/x.sql".into()]),
+                rules: Some(rules(
+                    &["alice"],
+                    &[("db/**", "two"), ("db/seeds/**", "one")],
+                )),
+                ..row(
+                    "overlapping globs take the strongest",
+                    triage("low", "isolated", &[]),
+                    "two",
                 )
             },
             Row {
@@ -520,14 +570,10 @@ mod tests {
         let label = label_of(&r).unwrap();
         assert_eq!(
             label.reasons,
-            [
-                "low risk, isolated reach",
-                "sensitive: authentication",
-                "no trusted-author list",
-            ]
+            ["low risk, isolated reach", "sensitive: authentication",]
         );
         assert!(label.paths_checked);
-        assert_eq!(label.level, Some(PeopleNeeded::TwoPeople));
+        assert_eq!(label.level, Some(PeopleNeeded::OnePerson));
     }
 
     #[test]

@@ -83,11 +83,10 @@ fn triage_carries_people_needed() {
     assert_eq!(
         wire.people_needed,
         wire::PeopleNeeded {
-            level: "two".into(),
+            level: "one".into(),
             reasons: vec![
                 "low risk, isolated reach".into(),
                 "sensitive: secret".into(),
-                "no trusted-author list".into(),
             ],
             paths_checked: true,
         }

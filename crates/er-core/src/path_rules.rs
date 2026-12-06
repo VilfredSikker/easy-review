@@ -65,6 +65,22 @@ pub fn matching_entry<'a, V, T>(
     exact().or_else(glob).or_else(file_type)
 }
 
+pub fn matching_entries<'a, V>(
+    rules: &'a BTreeMap<String, V>,
+    path: &str,
+) -> Vec<(&'a str, &'a V)> {
+    let basename = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    rules
+        .iter()
+        .filter(|(key, _)| {
+            key.as_str() == path
+                || (is_pattern(key)
+                    && matches_pattern(key, if key.contains('/') { path } else { basename }))
+        })
+        .map(|(key, value)| (key.as_str(), value))
+        .collect()
+}
+
 fn pattern_rule<'a, V, T>(
     rules: &'a BTreeMap<String, V>,
     target: &str,

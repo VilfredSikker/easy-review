@@ -1545,7 +1545,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             people_text(Some(&triage)).unwrap(),
-            " People: 2 people · medium risk (+1)"
+            " People: 1 person · medium risk"
         );
         let info: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
             "version": 1,
