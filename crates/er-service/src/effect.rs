@@ -13,14 +13,6 @@ use er_core::preview_key::StampSource;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_core::tab_refresh::{compute_stale_files, refresh_finding_staleness};
 use er_core::tabs_record::TabDescriptor;
-use er_engine::ai;
-use er_engine::ai::tab_ai::{assemble_tab_ai, TabAiLoad};
-use er_engine::paths::unresolved_root;
-use er_engine::store_registry;
-use er_engine::tab_identity::{
-    cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
-    tour_bucket_er_dir,
-};
 use er_git::diff_load::parse_lazy_file;
 use er_git::preview_stamps::capture_stamps;
 use er_github::diff_load::{fetch_pr_refresh_with, fetch_raw_with_preview_head, PrRefreshInputs};
@@ -37,6 +29,11 @@ use crate::freshness::RemoteTips;
 use crate::handle::WorkspaceError;
 use crate::history::{own_diff, HistoryInput};
 use crate::protocol::{OpenTarget, TabContext};
+use crate::tab_ai::{assemble_tab_ai, TabAiLoad};
+use crate::tab_identity::{
+    cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
+    tour_bucket_er_dir, unresolved_root,
+};
 use crate::tab_pr::{load_pr, PrLoad};
 use crate::tab_refresh;
 use crate::workspace::WorkspaceTarget;
@@ -362,7 +359,7 @@ pub(crate) fn load_tab(
         .flatten();
     let rules_key = er_git::slug::rules_key(git, &tab.repo_root, remote_only);
     let risk_artifact = er_store::kinds::risk_rules::load_risk_rules_table(&rules_key);
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let scope = crate::annotations::bucket_scope(&er_dir)?;
     let mut marks = session::load_reviewed(&store, &scope).unwrap_or_default();
     let (prev_tour_stale, prev_stale_files) = input
@@ -375,7 +372,7 @@ pub(crate) fn load_tab(
         .as_ref()
         .is_some_and(|ai| ai.state.has_data() || ai.state.has_questions() || ai.state.has_tour());
     let reload = |stamp: &SidecarStamp, diff_hash: &str, branch_diff_hash: &str| {
-        let mut state = ai::load_ai_state_with_arbiter(
+        let mut state = er_store::kinds::loader::load_ai_state_with_arbiter(
             &er_dir,
             branch_diff_hash,
             id.storage_branch_scope(),
@@ -476,7 +473,7 @@ pub(crate) fn load_tab(
             .map(|meta| meta.diff_hash.clone())
             .unwrap_or_default()
     } else {
-        ai::compute_diff_hash(&raw)
+        er_core::hash::compute_diff_hash(&raw)
     };
     // A tour entered from the branch view walks the branch diff itself.
     let raw_is_branch_diff = is_remote_pr
@@ -506,7 +503,9 @@ pub(crate) fn load_tab(
     };
     let branch_diff_hash = match (branch_view, branch_raw) {
         (true, _) => diff_hash.clone(),
-        (false, Some(branch)) if fetched_branch.is_some() => ai::compute_diff_hash(branch),
+        (false, Some(branch)) if fetched_branch.is_some() => {
+            er_core::hash::compute_diff_hash(branch)
+        }
         (false, Some(_)) => diff_hash.clone(),
         (false, None) => input.prev_branch_diff_hash,
     };
@@ -646,7 +645,7 @@ pub(crate) fn reload_ai(
             return None;
         }
         let id = content.tab.identity();
-        let mut state = ai::load_ai_state_with_arbiter(
+        let mut state = er_store::kinds::loader::load_ai_state_with_arbiter(
             er_dir,
             &content.context.branch_diff_hash,
             id.storage_branch_scope(),

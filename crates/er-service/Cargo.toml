@@ -12,15 +12,12 @@ description = "Workspace actor and use cases for easy-review"
 # agent the task tests run, and the agent runtime's refusal of real provider
 # CLIs.
 test-support = ["er-agent/test-support"]
-# The front ends' own effect (`front_end::watch`). Off by default, so the
-# service's own graph stays headless.
-watch = ["er-engine/watch"]
+watch = ["dep:notify", "dep:notify-debouncer-mini"]
 
 [dependencies]
 # P40's actor reads these types; declared here so P40 is manifest-free.
 er-agent = { path = "../er-agent" }
 er-core = { path = "../er-core" }
-er-engine = { path = "../er-engine", default-features = false }
 er-store = { path = "../er-store" }
 er-git = { path = "../er-git" }
 er-github = { path = "../er-github" }
@@ -34,6 +31,8 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+notify = { workspace = true, optional = true }
+notify-debouncer-mini = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The integration tests reach the arena's test hooks (`fail_next_start_for_test`).

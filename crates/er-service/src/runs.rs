@@ -15,11 +15,11 @@ use crate::agent_jobs::agent_prompt;
 use er_core::config::{AiSelection, ErConfig};
 use er_core::tab_identity::DiffMode;
 use er_core::task_target::BackgroundTaskTarget;
-use er_engine::tab_identity::tour_bucket_er_dir;
 use er_github::ports::Ports;
 use er_protocol::ErError;
 
 use crate::content::TabContent;
+use crate::tab_identity::tour_bucket_er_dir;
 use crate::tasks::{self, refused, Launch, TaskHooks, TaskHost};
 
 pub struct RunTab<'a> {
@@ -351,7 +351,7 @@ pub(crate) fn spawn_reviewer(
 ) -> Result<(), String> {
     let (kind, name, stamp) = match reviewer {
         ReviewerKind::Triage => (
-            er_engine::ai::triage_task_kind(),
+            er_core::triage::triage_task_kind(),
             "triage".to_string(),
             None,
         ),

@@ -8,7 +8,7 @@ use er_core::annotations::{LineAnchor, WrittenPayload};
 use er_core::clock::now_rfc3339;
 use er_core::hash::compute_diff_hash;
 use er_core::review::{Finding, RiskLevel};
-use er_engine::ai::annotation_store;
+use er_store::kinds::annotation_store;
 use er_store::kinds::finding_responses::append_finding_response;
 use er_store::kinds::loader::load_ai_state;
 
@@ -62,7 +62,7 @@ pub struct PrFeedbackResolve {
 #[cfg(test)]
 fn resolve_pr_er_dir(owner: &str, repo: &str, pr: u64) -> Result<String> {
     let slug = er_core::slug::repo_storage_slug(owner, repo);
-    let er_dir = er_engine::storage::resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
+    let er_dir = er_store::layout::resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
     if er_dir.is_empty() {
         bail!("failed to resolve managed PR storage for {owner}/{repo}#{pr}");
     }
@@ -356,7 +356,7 @@ fn mcp_reply(
     text: &str,
     author: &str,
 ) -> Result<String> {
-    let id = er_engine::ai::annotation_store::new_annotation_id(kind.prefix());
+    let id = er_core::annotations::new_annotation_id(kind.prefix());
     write_thread_reply(ThreadReply {
         er_dir,
         kind,

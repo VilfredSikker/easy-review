@@ -1,7 +1,9 @@
 # watch/ — file watching
 
 `notify` + `notify-debouncer-mini`, one file. It reports that files changed; it
-never decides when to refresh.
+never decides when to refresh. It compiles only under er-service's `watch`
+feature, which only a front end turns on, so the service's own graph stays
+headless (ADR 0067).
 
 ## The debounce belongs to the caller
 

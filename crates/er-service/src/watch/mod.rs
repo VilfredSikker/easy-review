@@ -22,32 +22,15 @@ impl FileWatcher {
                 Vec<notify_debouncer_mini::DebouncedEvent>,
                 notify::Error,
             >| {
-                // Watcher errors are discarded — if the OS watch limit is hit
-                // (e.g. inotify ENOSPC), live updates silently stop.
                 if let Ok(events) = result {
                     let paths: Vec<String> = events
                         .iter()
                         .filter(|e| e.kind == DebouncedEventKind::Any)
-                        .filter_map(|e| {
-                            let p = e.path.to_string_lossy().to_string();
-                            // Skip .er/ directory — written by er itself (session saves,
-                            // reviewed markers, comments, snapshots). Watching these causes
-                            // spurious "N files changed" refresh loops. AI sidecar files
-                            // are polled separately via mtime checks.
-                            if p.contains("/.er/") {
-                                return None;
-                            }
-                            // Allow .git/index (staging) and .git/refs/ (commits) through
-                            // but skip other .git/ noise (objects, logs, etc.)
-                            let git_noise = p.contains("/.git/")
-                                && !(p.ends_with("/.git/index") || p.contains("/.git/refs/"));
-                            (!git_noise).then_some(p)
-                        })
+                        .map(|e| e.path.to_string_lossy().to_string())
+                        .filter(|p| is_reported(p))
                         .collect();
 
                     if !paths.is_empty() {
-                        // Fire-and-forget: a send error means the receiver was dropped
-                        // (main loop exited), so the event is intentionally discarded.
                         let _ = tx.send(WatchEvent::FilesChanged(paths));
                     }
                 }
@@ -60,6 +43,15 @@ impl FileWatcher {
             _watcher: debouncer,
         })
     }
+}
+
+fn is_reported(p: &str) -> bool {
+    if p.contains("/.er/") {
+        return false;
+    }
+    let git_noise =
+        p.contains("/.git/") && !(p.ends_with("/.git/index") || p.contains("/.git/refs/"));
+    !git_noise
 }
 
 pub struct StoreWatcher {
@@ -109,8 +101,6 @@ impl StoreWatcher {
     }
 }
 
-/// A directory event can arrive for a bucket that was created after the watch
-/// started, before inotify has armed its files; report the files already inside.
 fn collect_store_events(
     root: &Path,
     path: &Path,
@@ -152,13 +142,13 @@ fn push_event(
 }
 
 #[cfg(test)]
-mod store_watcher_tests {
+mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
     use er_store::{ArtifactStore, BranchView, Pattern, Registry, RelPath, Scope, Slug};
 
-    use super::StoreWatcher;
+    use super::{collect_store_events, is_reported, StoreWatcher};
 
     #[test]
     fn store_watcher_reports_a_bucket_write() {
@@ -183,5 +173,41 @@ mod store_watcher_tests {
         let event = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(event.scope, scope);
         assert_eq!(event.kind, "test");
+    }
+
+    #[test]
+    fn a_write_under_an_er_dir_is_not_reported() {
+        assert!(!is_reported("/repo/.er/session.json"));
+        assert!(is_reported("/repo/src/main.rs"));
+    }
+
+    #[test]
+    fn the_git_index_and_refs_are_reported_and_other_git_paths_are_not() {
+        assert!(is_reported("/repo/.git/index"));
+        assert!(is_reported("/repo/.git/refs/heads/main"));
+        assert!(!is_reported("/repo/.git/objects/ab/cdef"));
+        assert!(!is_reported("/repo/.git/logs/HEAD"));
+    }
+
+    #[test]
+    fn a_directory_event_reports_the_files_already_inside_it() {
+        let root = tempfile::TempDir::new().unwrap();
+        let store = ArtifactStore::new(root.path());
+        let scope = Scope::Branch {
+            repo: Slug::new("my-repo").unwrap(),
+            branch: Slug::new("feature-x").unwrap(),
+            view: BranchView::Branch,
+        };
+        store
+            .write_text(&scope, &RelPath::new("notes.txt").unwrap(), "hi")
+            .unwrap();
+        let mut registry = Registry::new();
+        registry.register_text("test", "notes.txt").unwrap();
+        let root_path = std::fs::canonicalize(root.path()).unwrap();
+        let mut found = Vec::new();
+        collect_store_events(&root_path, &root_path, &registry, &[], &mut found);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].scope, scope);
+        assert_eq!(found[0].kind, "test");
     }
 }

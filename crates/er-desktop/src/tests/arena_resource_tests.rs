@@ -382,8 +382,9 @@ fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
             });
             let loaded = bucket(&state, &entry);
             if kind == "local PR" {
-                let mut branch = er_engine::tab_identity::resolve_descriptor(&*git, &tab)
-                    .unwrap_or_else(|e| panic!("{e}"));
+                let mut branch =
+                    er_service::front_end::tab_identity::resolve_descriptor(&*git, &tab)
+                        .unwrap_or_else(|e| panic!("{e}"));
                 assert_eq!(branch.mode, DiffMode::PrDiff);
                 branch.mode = DiffMode::Branch;
                 assert_ne!(

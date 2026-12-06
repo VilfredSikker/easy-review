@@ -6,8 +6,6 @@
 
 use er_core::annotations::WrittenPayload;
 use er_core::diff::parse_diff;
-use er_engine::ai;
-use er_engine::store_registry;
 use er_store::{ArtifactStore, Scope};
 
 use crate::actor::WorkspaceDeps;
@@ -151,7 +149,7 @@ pub(crate) fn fetch_sync(
 ) -> Result<Fetched, WorkspaceError> {
     let pr = pr_target(deps, &context)?;
     let raw = fetch_raw(deps, &context)?;
-    let anchor_hash = ai::compute_diff_hash(&raw);
+    let anchor_hash = er_core::hash::compute_diff_hash(&raw);
     // The fetched diff is the branch diff on a branch tab; a staged or
     // unstaged tab keeps the branch hash it was given.
     let diff_hash = if context.scope == "branch" || context.branch_diff_hash.is_empty() {
@@ -159,13 +157,15 @@ pub(crate) fn fetch_sync(
     } else {
         context.branch_diff_hash.clone()
     };
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let scope = Scope::dir(&context.comments_dir)
         .map_err(|error| failed("open the comments bucket", error))?;
-    let comments_path = ai::annotation_store::path_of::<ai::ErGithubComments>(&store, &scope)
-        .map_err(|error| failed("resolve the comments file", error))?
-        .to_string_lossy()
-        .into_owned();
+    let comments_path = er_store::kinds::annotation_store::path_of::<
+        er_core::annotations::ErGithubComments,
+    >(&store, &scope)
+    .map_err(|error| failed("resolve the comments file", error))?
+    .to_string_lossy()
+    .into_owned();
     let github = deps.ports().github.clone();
     let sync = CommentSyncContext {
         owner: pr.owner,

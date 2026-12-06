@@ -5,8 +5,6 @@
 //! Version 1.0.0 keeps its data under `v1/` so a 0.6 install's files are left
 //! untouched and never half-read.
 
-use std::path::PathBuf;
-
 #[cfg(test)]
 use er_core::slug::short_hash;
 
@@ -24,22 +22,9 @@ pub use er_store::root::{storage_base, storage_base_from, storage_root, storage_
 #[cfg(any(test, feature = "test-support"))]
 pub use er_store::root::{with_process_test_storage_root, with_test_storage_root};
 
-/// Directory for the checked-out branch's local review bucket.
-///
-/// This follows the same storage rules as a local `er` tab: the `branch` view
-/// bucket under managed storage.
-pub fn local_branch_bucket_dir(git: &dyn er_git::Git, repo_root: &str, branch: &str) -> PathBuf {
-    view_bucket_dir(
-        &repo_storage_slug_from_root(git, repo_root),
-        &slug_branch(branch),
-        "branch",
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::TempDir;
 
     #[test]
     fn slug_branch_replaces_slashes_and_hashes_the_raw_name() {
@@ -77,42 +62,5 @@ mod tests {
             let (owner, repo) = parse(url);
             assert_eq!(repo_storage_slug(&owner, &repo), expected, "{url}");
         }
-    }
-
-    #[test]
-    fn local_branch_bucket_dir_uses_branch_view_bucket() {
-        let tmp = TempDir::new().unwrap();
-        with_test_storage_root(tmp.path(), || {
-            let ports = crate::ports::Ports::for_test();
-            let repo = repo_storage_slug_from_root(&*ports.git, "/tmp/example-repo");
-            let branch = slug_branch("feature/foo");
-            let dir = local_branch_bucket_dir(&*ports.git, "/tmp/example-repo", "feature/foo");
-            let s = dir.to_string_lossy();
-            assert!(
-                s.contains(&format!(
-                    "repos/{repo}/branches/{branch}/view-buckets/branch"
-                )),
-                "{s}"
-            );
-        });
-    }
-
-    #[test]
-    fn local_branch_buckets_are_always_managed() {
-        let tmp = TempDir::new().unwrap();
-        let dir = with_test_storage_root(tmp.path(), || {
-            local_branch_bucket_dir(
-                &*crate::ports::Ports::for_test().git,
-                "/some/repo",
-                "feature",
-            )
-        });
-
-        let s = dir.to_string_lossy();
-        assert!(
-            s.starts_with(&*tmp.path().to_string_lossy()),
-            "not under the storage root: {s}"
-        );
-        assert!(s.ends_with("view-buckets/branch"), "unexpected path: {s}");
     }
 }

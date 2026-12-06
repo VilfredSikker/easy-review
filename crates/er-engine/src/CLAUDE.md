@@ -29,4 +29,4 @@ Always-on modules must not depend on a feature-gated one; a headless build break
 - GitHub access shells out to the `gh` CLI. No HTTP client, no token, in config or in code. `docs/adr/0026-gh-cli-not-http-api.md`.
 - Agent runs go through er-agent's `JobRunner`, which takes a slot from the process-wide pool for each attempt. A raw `Command::new` outside er-agent and the `os_launch.rs` files fails `er::agent_spawn`. `docs/adr/0021-agent-concurrency.md`.
 
-Submodule detail lives next to the code: `ai/CLAUDE.md`, `git/CLAUDE.md`, `watch/CLAUDE.md`.
+Submodule detail lives next to the code: `ai/CLAUDE.md`, `git/CLAUDE.md`.

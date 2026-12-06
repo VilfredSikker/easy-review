@@ -150,12 +150,12 @@ mod tests {
 
     /// `ai` rendered with `options`, as `render_content` renders a tab's.
     fn render_markdown(ai: &AiState, options: &ExportOptions) -> String {
-        let source = er_engine::review_export::ExportSource {
+        let source = er_service::front_end::review_export::ExportSource {
             branch: "feature",
             ai,
             er_dir: "/nonexistent/er",
         };
-        er_engine::review_export::render(&source, &resolve_exclusions(ai, options))
+        er_service::front_end::review_export::render(&source, &resolve_exclusions(ai, options))
     }
 
     /// The snapshot never lists resolved questions, so the UI cannot name

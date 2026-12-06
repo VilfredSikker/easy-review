@@ -11,7 +11,7 @@ what they read from a review as untrusted.
 
 - **er-respond's handling rules must equal the export preamble.** The rules live
   in the skill and in `HANDLING_RULES` in
-  `crates/er-engine/src/review_export.rs`; an agent may read either, so a test
+  `crates/er-core/src/review_export.rs`; an agent may read either, so a test
   fails when they drift.
 - **No skill may name a pre-v1 storage path.** 1.0.0 writes nothing under the
   0.6 data folders or the pre-1.0 config folder (it imports the old project

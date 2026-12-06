@@ -559,11 +559,6 @@
       "count": 4
     }
   },
-  "crates/er-engine/src/ai/tab_ai.rs": {
-    "comment": {
-      "count": 65
-    }
-  },
   "crates/er-engine/src/ai/triage.rs": {
     "comment": {
       "count": 4
@@ -571,27 +566,12 @@
   },
   "crates/er-engine/src/storage.rs": {
     "comment": {
-      "count": 10
-    }
-  },
-  "crates/er-engine/src/tab_identity.rs": {
-    "comment": {
-      "count": 43
+      "count": 6
     }
   },
   "crates/er-engine/src/test_support.rs": {
     "comment": {
       "count": 37
-    }
-  },
-  "crates/er-engine/src/watch/mod.rs": {
-    "comment": {
-      "count": 12
-    }
-  },
-  "crates/er-engine/tests/comment_bucket_repro.rs": {
-    "comment": {
-      "count": 8
     }
   },
   "crates/er-engine/tests/core_type_identity.rs": {
