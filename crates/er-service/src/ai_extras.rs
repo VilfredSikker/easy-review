@@ -4,9 +4,10 @@
 
 use std::collections::HashMap;
 
+use er_core::file_rows::active_finding_count;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_engine::ai;
-use er_engine::file_rows::active_finding_count;
-use er_engine::tab_identity::{branch_bucket_er_dir, DiffMode, ResolvedTab};
+use er_engine::tab_identity::branch_bucket_er_dir;
 
 #[derive(Clone, Debug, Default)]
 pub struct AiExtras {

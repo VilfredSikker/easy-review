@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use er_core::arena::model::RunStatus;
-use er_engine::ai::review_flow::ReviewFlow;
+use er_core::review_flow::ReviewFlow;
+use er_core::task_target::BackgroundTaskTarget;
 use er_engine::arena::ArenaProgressState;
-use er_engine::task_target::BackgroundTaskTarget;
 use er_engine::TabKey;
 
 use crate::content::{self, ContentPatch, PatchRefused, TabContent};
@@ -34,7 +34,7 @@ pub struct WorkspaceTarget {
 
 impl WorkspaceTarget {
     pub fn workspace_key(&self) -> String {
-        er_engine::tab_identity::workspace_key(Some(&self.repo_root), &self.remote)
+        er_core::tab_identity::workspace_key(Some(&self.repo_root), &self.remote)
     }
 }
 

@@ -8,8 +8,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use er_core::comments::CommentType;
 use er_core::diff::{parse_diff, parse_diff_headers, DiffFile};
-use er_engine::ai::{self, CommentType};
+use er_engine::ai;
 use er_engine::annotations::{self, AnnotationInput, LineAnchor, ReplyAttribution, WrittenPayload};
 use er_engine::diff_fetch::{fetch_branch_scope_raw, BranchScopeFetchInputs};
 use er_engine::session_store;

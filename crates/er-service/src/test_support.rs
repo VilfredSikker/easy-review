@@ -108,7 +108,7 @@ pub fn enqueue(
 pub fn hold_agent(
     host: &crate::TaskHost,
     hooks: &crate::TaskHooks,
-    target: er_engine::task_target::BackgroundTaskTarget,
+    target: er_core::task_target::BackgroundTaskTarget,
     name: &str,
     launch: impl FnOnce(
         std::sync::mpsc::Sender<er_engine::agent_log::AgentLogEntry>,

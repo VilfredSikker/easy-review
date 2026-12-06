@@ -10,12 +10,12 @@ use std::sync::Arc;
 
 use er_core::arena::model::{ArenaRunKind, ArenaRunSummary, ArenaScope, ReviewerRef, RunStatus};
 use er_core::workflow::WorkflowHolder;
-use er_engine::ai::workflow_record::ArenaWorkflow;
 use er_engine::arena::{
     self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,
     ArenaRunInputs, ArenaRunSnapshot, SeededStartParams,
 };
 use er_engine::ports::Ports;
+use er_store::kinds::workflow_record::ArenaWorkflow;
 use er_store::Scope;
 
 use crate::actor::WorkspaceDeps;
@@ -50,7 +50,7 @@ fn standalone_workflow(er_dir: &str, raw_diff: &str) -> Result<ArenaWorkflow, Wo
     arena::check_bucket_admission(er_dir).map_err(|error| failed("admit the run", error))?;
     let scope = Scope::dir(er_dir).map_err(|error| failed("open the bucket", error))?;
     let label = format!("arena-{}", SEQUENCE.fetch_add(1, Ordering::Relaxed));
-    let guard = er_engine::store_registry::store()
+    let guard = er_store::layout::store()
         .lease(&scope, er_store::DEFAULT_LOCK_TIMEOUT, &label)
         .map_err(|error| failed("take the arena lease", error))?;
     let holder = guard.holder();
@@ -301,7 +301,7 @@ fn validate_findings(
     let raw = raw_diff(deps.ports(), arena, ArenaScope::Branch, None)?;
     // The hash the review's sidecars carry, which a verdict must match, so it
     // is read rather than recomputed.
-    let diff_hash = er_engine::ai::prepared_diff::diff_tmp_hash(&er_dir)
+    let diff_hash = er_store::kinds::prepared_inputs::diff_tmp_hash(&er_dir)
         .unwrap_or_else(|| er_core::hash::compute_diff_hash(&raw));
     let workflow = standalone_workflow(&er_dir, &raw)?;
     let params = SeededStartParams {

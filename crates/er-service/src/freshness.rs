@@ -3,7 +3,7 @@
 //! checkout ahead of its PR's head. Counting never fetches, so a commit not
 //! yet in the local object store leaves its count unknown.
 
-use er_engine::tab_identity::{DiffMode, ResolvedTab};
+use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_git::Git;
 
 /// What origin reported last, as the desktop's probes post it.

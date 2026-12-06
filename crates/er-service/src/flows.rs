@@ -23,19 +23,19 @@ use std::thread;
 use anyhow::{anyhow, bail, Context, Result};
 use er_agent::jobs::{JobLimits, JobSink};
 use er_core::arena::model::RunStatus;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::review_flow::{FlowTaskStatus, ReviewFlow};
+use er_core::task_target::BackgroundTaskTarget;
 use er_core::workflow::WorkflowHolder;
-use er_engine::ai::review_flow::{FlowTaskStatus, ReviewFlow};
 use er_engine::arena::{
     self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
 };
-use er_engine::config::{AiSelection, ErConfig};
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{
     flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
     ReviewFlows, StageCompletion,
 };
 use er_engine::stage_job::{staging_for, StageJob, StageJobRequest};
-use er_engine::task_target::BackgroundTaskTarget;
 
 use crate::actor::WorkspaceDeps;
 use crate::handle::{ActorMsg, WorkspaceError};
@@ -244,18 +244,18 @@ fn project(flows: &ReviewFlows) -> Vec<LiveReviewFlow> {
 }
 
 fn resume_plan(er_dir: &str, flow: &ReviewFlow) -> Vec<String> {
-    use er_engine::ai::review_flow::FlowState;
+    use er_core::review_flow::FlowState;
     if !matches!(flow.state, FlowState::Interrupted { .. }) {
         return Vec::new();
     }
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let Ok(scope) = er_store::Scope::dir(er_dir) else {
         return Vec::new();
     };
-    let Ok(Some(record)) = er_engine::ai::workflow_record::load(&store, &scope) else {
+    let Ok(Some(record)) = er_store::kinds::workflow_record::load(&store, &scope) else {
         return Vec::new();
     };
-    let current = er_engine::ai::prepared_diff::diff_tmp_hash(er_dir).unwrap_or_default();
+    let current = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir).unwrap_or_default();
     rerun_plan(&record, &current)
         .map(|plan| plan.stage_ids().into_iter().map(str::to_owned).collect())
         .unwrap_or_default()
@@ -344,7 +344,7 @@ impl ServiceFlowHost {
     }
 
     fn new_panel_runs(&mut self, flows: &ReviewFlows) -> Vec<(String, String)> {
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let mut fresh = Vec::new();
         for er_dir in flows.buckets() {
             let Some(run_id) = flows
@@ -360,7 +360,7 @@ impl ServiceFlowHost {
             let Ok(scope) = er_store::Scope::dir(er_dir) else {
                 continue;
             };
-            if er_engine::ai::panel_run::load(&store, &scope)
+            if er_store::kinds::panel_run::load(&store, &scope)
                 .is_some_and(|record| record.run_id == key.1)
             {
                 self.panel_runs_seen.insert(key.clone());
@@ -417,7 +417,7 @@ impl ReviewFlowHost for ServiceFlowHost {
         let sequence = self.next_lease;
         self.next_lease = sequence.wrapping_add(1).max(1);
         let scope = er_store::Scope::dir(er_dir)?;
-        let guard = er_engine::store_registry::store()
+        let guard = er_store::layout::store()
             .lease(
                 &scope,
                 er_store::DEFAULT_LOCK_TIMEOUT,

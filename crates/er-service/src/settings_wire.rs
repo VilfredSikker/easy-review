@@ -4,10 +4,11 @@
 //! resource answers the engine's shape.
 
 use crate::uninstall::{UninstallOptions, UninstallPreview};
+use er_core::config::{DisplayConfig, FeatureFlags};
 use er_core::risk_rules::{RiskRuleSource, RiskTier};
 use er_engine::config::{
-    AiModelInfo, AiProviderInfo, ConfigFieldValue, ConfigHubFieldDto, DisplayConfig, FeatureFlags,
-    ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, RiskRuleDto,
+    AiModelInfo, AiProviderInfo, ConfigFieldValue, ConfigHubFieldDto, ModelUpsert, ProviderUpsert,
+    ReviewModelGroups, ReviewModelRef, RiskRuleDto,
 };
 use er_protocol as wire;
 

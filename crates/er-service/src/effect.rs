@@ -8,6 +8,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
+use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_core::tabs_record::TabDescriptor;
 use er_engine::ai::tab_ai::{assemble_tab_ai, TabAiLoad};
 use er_engine::ai::{self, tab_refresh};
 use er_engine::diff_load::{self, PrRefreshInputs};
@@ -17,9 +19,8 @@ use er_engine::session_store;
 use er_engine::store_registry;
 use er_engine::tab_identity::{
     cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
-    tour_bucket_er_dir, DiffMode, ResolvedTab,
+    tour_bucket_er_dir,
 };
-use er_engine::tabs_record::TabDescriptor;
 
 use crate::actor::WorkspaceDeps;
 use crate::ai_extras::read_extras;
@@ -283,14 +284,13 @@ pub(crate) fn load_tab(
     // Resolved on every load by the desktop watcher's rule, so a branch
     // checked out, or moved to another worktree, since the last load is read
     // from where it is now.
-    let watched = er_engine::checkout::watched_branch(
+    let watched = er_git::checkout::watched_branch(
         tab.identity().is_remote(),
         tab.local_branch_view.as_deref(),
         &tab.current_branch,
     );
-    tab.checkout_root = watched.and_then(|branch| {
-        er_engine::checkout::resolve_head_checkout(git, &tab.repo_root, &branch)
-    });
+    tab.checkout_root = watched
+        .and_then(|branch| er_git::checkout::resolve_head_checkout(git, &tab.repo_root, &branch));
     let mut pr_refs_fetched = input.pr_refs_fetched;
     let (mut fetched_commits, mut fetched_head) = (None, None);
     if input.fetch_pr_refs && !tab.identity().is_remote() {
@@ -679,7 +679,7 @@ pub(crate) fn reload_ai(
 fn stamped_dirs(
     er_dir: &str,
     comments_dir: &str,
-    id: &er_engine::tab_identity::TabIdentity<'_>,
+    id: &er_core::tab_identity::TabIdentity<'_>,
     git: &dyn er_git::Git,
 ) -> Vec<String> {
     let tours = [
@@ -783,7 +783,7 @@ fn fetch_context(
     file: &mut DiffFile,
     lines: usize,
 ) -> anyhow::Result<()> {
-    er_engine::git::refetch_file_with_context(
+    er_git::refetch_file_with_context(
         file,
         git,
         &tab.repo_root,
@@ -877,7 +877,7 @@ fn expand_file(
         file.adds = parsed.adds;
         file.dels = parsed.dels;
     } else {
-        er_engine::git::expand_compacted_file(
+        er_git::expand_compacted_file(
             file,
             &*deps.ports().git,
             &tab.repo_root,

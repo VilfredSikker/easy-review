@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use er_core::diff::parse_diff_headers;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_engine::diff_load::{self, ParsedDiff};
 use er_engine::history::{self, HistorySource};
-use er_engine::tab_identity::{DiffMode, ResolvedTab};
 use er_git::{CommitInfo, Git};
 
 use crate::actor::WorkspaceDeps;

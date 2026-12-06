@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use er_engine::ai::change_facts::OwnedRepoRules;
-use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::config::ErConfig;
+use er_core::change_facts::OwnedRepoRules;
+use er_core::config::ErConfig;
+use er_core::review_md::ReviewMdSource;
+use er_core::tab_identity::TabIdentity;
+use er_core::task_target::BackgroundTaskTarget;
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{self, ReviewFlowInputs, ReviewedTab};
-use er_engine::tab_identity::TabIdentity;
-use er_engine::task_target::BackgroundTaskTarget;
 
 use crate::content::TabContent;
 use crate::protocol::FlowContext;

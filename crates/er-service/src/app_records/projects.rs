@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub use er_engine::projects_pins::{ProjectRecord, ProjectsFile, SavedPrEntry};
+pub use er_core::projects_pins::{ProjectRecord, ProjectsFile, SavedPrEntry};
 
 const MAX_PR_HISTORY: usize = 50;
 
@@ -458,7 +458,7 @@ pub struct TabProjectRef {
 }
 
 impl TabProjectRef {
-    pub fn from_descriptor(tab: &er_engine::tabs_record::TabDescriptor) -> Self {
+    pub fn from_descriptor(tab: &er_core::tabs_record::TabDescriptor) -> Self {
         let remote = match (&tab.pr_owner, &tab.pr_repo) {
             (Some(owner), Some(repo)) => Some(format!("{owner}/{repo}")),
             _ => None,

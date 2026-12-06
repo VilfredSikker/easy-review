@@ -1,5 +1,5 @@
-use er_engine::ai::prompts;
-use er_engine::tab_identity::DiffMode;
+use er_agent::prompts;
+use er_core::tab_identity::DiffMode;
 use er_protocol::ErError;
 
 use crate::content::TabContent;

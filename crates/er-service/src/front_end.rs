@@ -31,22 +31,27 @@ pub mod agent_prompt {
 }
 
 pub mod ai {
+    pub use er_core::ai_state::{
+        find_finding_thread_root, min_trust_for, project_visible_findings, strip_diff_links,
+        AiState, PanelContent, ReviewFocus,
+    };
     pub use er_core::annotations::AI_ACTION_ELABORATE;
+    pub use er_core::comments::{
+        count_eligible_github_comments, CommentRef, CommentType, HintType,
+    };
+    pub use er_core::experts::list_ai_reviewers;
     pub use er_core::experts::EXPERTS;
     pub use er_core::review::{Confidence, ErFileReview, Finding, InlineLayers, RiskLevel};
-    pub use er_engine::ai::{
-        count_eligible_github_comments, find_finding_thread_root, list_ai_reviewers, min_trust_for,
-        project_visible_findings, strip_diff_links, triage_is_fresh, verdict_primary_str, AiState,
-        CommentRef, CommentType, HintType, PanelContent, ReachLevel, ReviewFocus, TriageReach,
-        UiAnnotation,
-    };
+    pub use er_core::triage::{ReachLevel, TriageReach};
+    pub use er_engine::ai::{triage_is_fresh, verdict_primary_str};
+    pub use er_store::kinds::ui_annotations::UiAnnotation;
 
     pub mod annotation_store {
         pub use er_engine::ai::annotation_store::new_annotation_id;
     }
 
     pub mod review_flow {
-        pub use er_engine::ai::review_flow::{FlowDepth, FlowState, FlowTaskProgress, ReviewFlow};
+        pub use er_core::review_flow::{FlowDepth, FlowState, FlowTaskProgress, ReviewFlow};
     }
 }
 
@@ -59,18 +64,19 @@ pub mod arena {
 }
 
 pub mod checkout {
-    pub use er_engine::checkout::{resolve_head_checkout, watched_branch};
+    pub use er_git::checkout::{resolve_head_checkout, watched_branch};
 }
 
 pub mod config {
     pub use er_agent::argv::{effort_display_label, AUTO_EFFORT};
+    pub use er_core::config::{resolve_effort, AiHubConfig, ErConfig, FeatureFlags, WatchedConfig};
     pub use er_core::file_kinds::FileKindRepoConfig;
     pub use er_core::risk_rules::RiskRules;
     pub use er_engine::config::{
-        config_hub_items_for_scope, managed_config_path, resolve_effort, AiHubConfig,
-        AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FeatureFlags, InboxConfig,
-        SettingsScope, WatchedConfig,
+        config_hub_items_for_scope, AiSelectionPart, ConfigFieldValue, ConfigItem, InboxConfig,
+        SettingsScope,
     };
+    pub use er_store::config_home::managed_config_path;
 }
 
 pub mod copy_text {
@@ -79,7 +85,7 @@ pub mod copy_text {
     use er_engine::ai::annotation_store;
     use er_store::{Artifact, Loaded};
 
-    pub use er_engine::copy_text::{context, full_file, hunk, line, path, Built, Copied, Cursor};
+    pub use er_core::copy_text::{context, full_file, hunk, line, path, Built, Copied, Cursor};
 
     pub fn review_json(er_dir: &str) -> Built {
         match er_engine::agent_prompt::stored_text(er_dir, ErReview::FILE) {
@@ -91,7 +97,7 @@ pub mod copy_text {
 
     /// The stored bytes of the questions file, named as the store names it.
     pub fn questions_json(er_dir: &str) -> Built {
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(er_dir).map_err(|e| e.to_string())?;
         let path = annotation_store::path_of::<ErQuestions>(&store, &scope);
         let name = path
@@ -151,7 +157,7 @@ pub mod github_post {
 }
 
 pub mod navigation {
-    pub use er_engine::navigation::{
+    pub use er_core::navigation::{
         next_file, next_hunk, next_line, next_unreviewed_file, prev_file, prev_hunk, prev_line,
         FileMove, LineCursor, LineMove,
     };
@@ -176,7 +182,7 @@ pub mod os_launch {
 }
 
 pub mod pr_open_entry {
-    pub use er_engine::pr_open_entry::PrOpenFreshness;
+    pub use er_core::pr_open_entry::PrOpenFreshness;
 }
 
 pub mod preview_key {
@@ -191,15 +197,17 @@ pub mod preview_read {
 }
 
 pub mod release_update {
+    pub use er_core::release_update::LatestRelease;
     pub use er_engine::release_update::{
         checksum_for, load_cached_release, parse_latest_release, save_cached_release,
-        self_update_blocker, tui_asset_name, verify_sha256, version_is_newer, LatestRelease,
-        CHECKSUMS_ASSET, CHECK_TTL, RELEASES_LATEST_API,
+        self_update_blocker, tui_asset_name, verify_sha256, version_is_newer, CHECKSUMS_ASSET,
+        CHECK_TTL, RELEASES_LATEST_API,
     };
 }
 
 pub mod review_export {
-    pub use er_engine::review_export::{render, ExportOpts, ExportSource};
+    pub use er_core::review_export::ExportOpts;
+    pub use er_engine::review_export::{render, ExportSource};
 }
 
 pub mod review_flow_driver {
@@ -213,15 +221,16 @@ pub mod store_registry {
 }
 
 pub mod tab_identity {
-    pub use er_engine::tab_identity::{resolve_descriptor, DiffMode, ResolvedTab, TabIdentity};
+    pub use er_core::tab_identity::{DiffMode, ResolvedTab, TabIdentity};
+    pub use er_engine::tab_identity::resolve_descriptor;
 }
 
 pub mod tabs_record {
-    pub use er_engine::tabs_record::{TabDescriptor, TabKind};
+    pub use er_core::tabs_record::{TabDescriptor, TabKind};
 }
 
 pub mod task_target {
-    pub use er_engine::task_target::BackgroundTaskTarget;
+    pub use er_core::task_target::BackgroundTaskTarget;
 }
 
 pub mod uninstall {
@@ -233,11 +242,11 @@ pub mod uninstall {
 
 /// The TUI's view file, `session.json`, in a local tab's bucket (ADR 0068).
 pub mod view_file {
-    pub use er_engine::session_store::SessionState;
+    pub use er_core::session::SessionState;
 
     pub fn load_view_file(er_dir: &str) -> Option<SessionState> {
         let scope = er_store::Scope::dir(er_dir).ok()?;
-        er_engine::session_store::load_session(&er_engine::store_registry::store(), &scope)
+        er_engine::session_store::load_session(&er_store::layout::store(), &scope)
     }
 
     /// Saves `session` in the bucket at `er_dir`. A path that names no
@@ -246,11 +255,7 @@ pub mod view_file {
         let Ok(scope) = er_store::Scope::dir(er_dir) else {
             return Ok(());
         };
-        er_engine::session_store::save_session(
-            &er_engine::store_registry::store(),
-            &scope,
-            session,
-        )?;
+        er_engine::session_store::save_session(&er_store::layout::store(), &scope, session)?;
         Ok(())
     }
 }

@@ -102,7 +102,7 @@ impl UninstallReport {
 
 pub fn config_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Some(dir) = er_engine::config::global_config_dir() {
+    if let Some(dir) = er_store::config_home::global_config_dir() {
         out.push(dir);
     }
     // Also cover the platform config dir when it differs from XDG/HOME resolution

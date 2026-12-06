@@ -18,14 +18,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use er_agent::agent_run::AgentRunHandle;
 use er_agent::job::JobProgress;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::scoped::ScopedRunStamp;
+use er_core::task_target::BackgroundTaskTarget;
 use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
 use er_engine::agent_prompt::AgentPromptRun;
-use er_engine::ai::ScopedRunStamp;
-use er_engine::config::{AiSelection, ErConfig};
 use er_engine::job_staging::JobStaging;
 use er_engine::ports::Ports;
 use er_engine::stage_job::{staging_for, HostWriteDiagram, StageJob, StageJobRequest};
-use er_engine::task_target::BackgroundTaskTarget;
 use er_protocol::{ErError, ErErrorKind, TaskJob, TaskLogLine};
 
 /// How long a finished task stays listed, so its pill can show the outcome.
@@ -251,7 +251,7 @@ pub fn reload_risk_rules(
 }
 
 pub fn committed_importance(row: &TaskJob) -> bool {
-    row.kind == er_engine::ai::prompts::IMPORTANCE_TASK_KIND && row.status == "done"
+    row.kind == er_agent::prompts::IMPORTANCE_TASK_KIND && row.status == "done"
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -287,7 +287,7 @@ pub(crate) fn enqueue(
     let id = task_id(&launch.kind, &target);
     let row = TaskJob {
         id: id.clone(),
-        label: er_engine::task_target::kind_label(&launch.kind),
+        label: er_core::task_target::kind_label(&launch.kind),
         kind: launch.kind.clone(),
         target_label: target.display_label(),
         scope: target.scope.clone(),
@@ -415,7 +415,7 @@ fn hold(
     let id = task_id(name, &target);
     let row = TaskJob {
         id: id.clone(),
-        label: er_engine::task_target::kind_label(name),
+        label: er_core::task_target::kind_label(name),
         kind: name.to_string(),
         target_label: target.display_label(),
         scope: target.scope.clone(),

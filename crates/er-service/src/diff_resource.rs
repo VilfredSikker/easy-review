@@ -4,16 +4,16 @@
 
 use std::time::SystemTime;
 
+use er_core::config::ErConfig;
 use er_core::diff::{DiffFile, FileKind, ProdDiffStats};
 use er_core::file_kinds::FileKindRepoConfig;
+use er_core::file_rows::{active_finding_count, mode_str, severity_str, status_str};
 use er_core::filter::{parse_filter_expr, FILTER_PRESETS};
 use er_core::risk_rules::{RiskRuleSource, RiskRules};
+use er_core::tab_identity::DiffMode;
 use er_core::visible_files::{visible_files, FileListView};
-use er_engine::config::ErConfig;
-use er_engine::file_rows::{active_finding_count, mode_str, severity_str, status_str};
 use er_engine::history::ScrollerCommit;
 use er_engine::preview_key;
-use er_engine::tab_identity::DiffMode;
 use er_git::FileStatus;
 use er_protocol as wire;
 
