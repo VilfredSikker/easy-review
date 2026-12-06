@@ -1,10 +1,11 @@
 use crate::artifact::Artifact;
-use crate::experts::ExpertFileReview;
-use crate::professor::ProfessorFileReview;
-use crate::review::ErFileReview;
+use crate::experts::{ExpertFileReview, ExpertReview};
+use crate::identity::finding_key;
+use crate::professor::{ProfessorFileReview, ProfessorReview};
+use crate::review::{ErFileReview, ErReview};
 use crate::slot::ExpertId;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ScopedReview {
@@ -114,5 +115,536 @@ impl Artifact for ScopedExpertReview {
 
     fn diff_hash(&self) -> Option<&str> {
         Some(&self.diff_hash)
+    }
+}
+
+pub fn scope_set(paths: &[String]) -> HashSet<&str> {
+    paths.iter().map(String::as_str).collect()
+}
+
+fn identity_matches(
+    overlay_base_diff_hash: &str,
+    overlay_base_created_at: &str,
+    base: Option<(&str, &str)>,
+) -> bool {
+    match base {
+        Some((diff_hash, created_at)) => {
+            overlay_base_diff_hash == diff_hash && overlay_base_created_at == created_at
+        }
+        None => overlay_base_diff_hash.is_empty() && overlay_base_created_at.is_empty(),
+    }
+}
+
+pub fn apply_scoped_review(base: &mut Option<ErReview>, overlay: &ScopedReview) -> bool {
+    if !overlay.host_stamped || overlay.scope_paths.is_empty() {
+        return false;
+    }
+    let identity = base
+        .as_ref()
+        .map(|review| (review.diff_hash.as_str(), review.created_at.as_str()));
+    if !identity_matches(&overlay.base_diff_hash, &overlay.base_created_at, identity) {
+        return false;
+    }
+    let scope = scope_set(&overlay.scope_paths);
+    match base {
+        Some(review) => {
+            for path in &scope {
+                review.files.remove(*path);
+                review.file_hashes.remove(*path);
+            }
+            for (path, file) in &overlay.files {
+                if scope.contains(path.as_str()) {
+                    review.files.insert(path.clone(), file.clone());
+                }
+            }
+            for (path, hash) in &overlay.file_hashes {
+                if scope.contains(path.as_str()) {
+                    review.file_hashes.insert(path.clone(), hash.clone());
+                }
+            }
+            if !overlay.base_branch.is_empty() {
+                review.base_branch.clone_from(&overlay.base_branch);
+            }
+            if !overlay.head_branch.is_empty() {
+                review.head_branch.clone_from(&overlay.head_branch);
+            }
+            true
+        }
+        None => {
+            let mut review = ErReview {
+                version: overlay.version,
+                diff_hash: overlay.diff_hash.clone(),
+                created_at: overlay.created_at.clone(),
+                base_branch: overlay.base_branch.clone(),
+                head_branch: overlay.head_branch.clone(),
+                files: HashMap::new(),
+                file_hashes: HashMap::new(),
+            };
+            for (path, file) in &overlay.files {
+                if scope.contains(path.as_str()) {
+                    review.files.insert(path.clone(), file.clone());
+                }
+            }
+            for (path, hash) in &overlay.file_hashes {
+                if scope.contains(path.as_str()) {
+                    review.file_hashes.insert(path.clone(), hash.clone());
+                }
+            }
+            if review.files.is_empty() {
+                return false;
+            }
+            *base = Some(review);
+            true
+        }
+    }
+}
+
+pub fn apply_scoped_professor(
+    base: &mut Option<ProfessorReview>,
+    overlay: &ScopedProfessorReview,
+) -> bool {
+    if !overlay.host_stamped || overlay.scope_paths.is_empty() {
+        return false;
+    }
+    let identity = base
+        .as_ref()
+        .map(|review| (review.diff_hash.as_str(), review.created_at.as_str()));
+    if !identity_matches(&overlay.base_diff_hash, &overlay.base_created_at, identity) {
+        return false;
+    }
+    let scope = scope_set(&overlay.scope_paths);
+    match base {
+        Some(review) => {
+            for path in &scope {
+                review.files.remove(*path);
+            }
+            for (path, file) in &overlay.files {
+                if scope.contains(path.as_str()) {
+                    review.files.insert(path.clone(), file.clone());
+                }
+            }
+            if !overlay.diff_scope.is_empty() {
+                review.diff_scope.clone_from(&overlay.diff_scope);
+            }
+            if !overlay.summary.is_empty() {
+                review.summary.clone_from(&overlay.summary);
+            }
+            if !overlay.focus_prompt.is_empty() {
+                review.focus_prompt.clone_from(&overlay.focus_prompt);
+            }
+            true
+        }
+        None => {
+            let mut review = ProfessorReview {
+                version: overlay.version,
+                diff_hash: overlay.diff_hash.clone(),
+                diff_scope: overlay.diff_scope.clone(),
+                created_at: overlay.created_at.clone(),
+                focus_prompt: overlay.focus_prompt.clone(),
+                summary: overlay.summary.clone(),
+                files: HashMap::new(),
+            };
+            for (path, file) in &overlay.files {
+                if scope.contains(path.as_str()) {
+                    review.files.insert(path.clone(), file.clone());
+                }
+            }
+            if review.files.is_empty() {
+                return false;
+            }
+            *base = Some(review);
+            true
+        }
+    }
+}
+
+pub fn apply_scoped_expert(experts: &mut Vec<ExpertReview>, overlay: &ScopedExpertReview) -> bool {
+    if !overlay.host_stamped || overlay.scope_paths.is_empty() {
+        return false;
+    }
+    let scope = scope_set(&overlay.scope_paths);
+    if let Some(review) = experts
+        .iter_mut()
+        .find(|expert| expert.expert_id == overlay.expert_id)
+    {
+        if !identity_matches(
+            &overlay.base_diff_hash,
+            &overlay.base_created_at,
+            Some((&review.diff_hash, &review.created_at)),
+        ) {
+            return false;
+        }
+        for path in &scope {
+            review.files.remove(*path);
+        }
+        for (path, file) in &overlay.files {
+            if scope.contains(path.as_str()) {
+                review.files.insert(path.clone(), file.clone());
+            }
+        }
+        if !overlay.diff_scope.is_empty() {
+            review.diff_scope.clone_from(&overlay.diff_scope);
+        }
+        if !overlay.summary.is_empty() {
+            review.summary.clone_from(&overlay.summary);
+        }
+        return true;
+    }
+    if !identity_matches(&overlay.base_diff_hash, &overlay.base_created_at, None) {
+        return false;
+    }
+    let mut review = ExpertReview {
+        version: overlay.version,
+        expert_id: overlay.expert_id.clone(),
+        diff_hash: overlay.diff_hash.clone(),
+        diff_scope: overlay.diff_scope.clone(),
+        created_at: overlay.created_at.clone(),
+        summary: overlay.summary.clone(),
+        files: HashMap::new(),
+    };
+    for (path, file) in &overlay.files {
+        if scope.contains(path.as_str()) {
+            review.files.insert(path.clone(), file.clone());
+        }
+    }
+    if review.files.is_empty() {
+        return false;
+    }
+    experts.push(review);
+    true
+}
+
+fn next_unique_id(used: &mut HashSet<String>, key: &str) -> String {
+    let base = format!("scoped-{key}");
+    let mut id = base.clone();
+    let mut suffix = 2;
+    while !used.insert(id.clone()) {
+        id = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    id
+}
+
+pub fn re_id_review_files(files: &mut HashMap<String, ErFileReview>) {
+    let mut paths: Vec<String> = files.keys().cloned().collect();
+    paths.sort();
+    let mut used = HashSet::new();
+    for path in paths {
+        let target_path = path.clone();
+        if let Some(file) = files.get_mut(&path) {
+            for finding in &mut file.findings {
+                let key = finding_key(&target_path, finding.line_start, &finding.title);
+                finding.id = next_unique_id(&mut used, &key);
+            }
+        }
+    }
+}
+
+pub fn re_id_professor_files(files: &mut HashMap<String, ProfessorFileReview>) {
+    let mut paths: Vec<String> = files.keys().cloned().collect();
+    paths.sort();
+    let mut used = HashSet::new();
+    for path in paths {
+        let target_path = path.clone();
+        if let Some(file) = files.get_mut(&path) {
+            for finding in &mut file.findings {
+                let key = finding_key(&target_path, finding.line_start, &finding.title);
+                finding.id = next_unique_id(&mut used, &key);
+            }
+        }
+    }
+}
+
+pub fn re_id_expert_files(files: &mut HashMap<String, ExpertFileReview>) {
+    let mut paths: Vec<String> = files.keys().cloned().collect();
+    paths.sort();
+    let mut used = HashSet::new();
+    for path in paths {
+        let target_path = path.clone();
+        if let Some(file) = files.get_mut(&path) {
+            for finding in &mut file.findings {
+                let key = finding_key(&target_path, finding.line_start, &finding.title);
+                finding.id = next_unique_id(&mut used, &key);
+            }
+        }
+    }
+}
+
+pub fn sorted_unique(mut paths: Vec<String>) -> Vec<String> {
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::review::{Confidence, Finding, RiskLevel};
+
+    fn finding(id: &str, title: &str, line: usize) -> Finding {
+        Finding {
+            id: id.to_string(),
+            severity: RiskLevel::Medium,
+            lens: String::new(),
+            category: "correctness".to_string(),
+            raised_by: Vec::new(),
+            providers: Vec::new(),
+            title: title.to_string(),
+            description: String::new(),
+            hunk_index: Some(0),
+            line_start: Some(line),
+            line_end: None,
+            line_content: String::new(),
+            stale: false,
+            suggestion: String::new(),
+            related_files: vec![],
+            outside_diff: false,
+            confidence: Confidence::Confirmed,
+            verification_plan: String::new(),
+            evidence: vec![],
+            responses: vec![],
+            resolved: false,
+            resolved_note: String::new(),
+            resolved_at: String::new(),
+            promoted_to: None,
+        }
+    }
+
+    fn er_file(findings: Vec<Finding>) -> ErFileReview {
+        ErFileReview {
+            risk: RiskLevel::Medium,
+            risk_reason: String::new(),
+            summary: String::new(),
+            findings,
+        }
+    }
+
+    fn base_review(files: Vec<(&str, Vec<Finding>)>) -> ErReview {
+        ErReview {
+            version: 1,
+            diff_hash: "hash".to_string(),
+            created_at: "t0".to_string(),
+            base_branch: "main".to_string(),
+            head_branch: "feat".to_string(),
+            files: files
+                .into_iter()
+                .map(|(path, findings)| (path.to_string(), er_file(findings)))
+                .collect(),
+            file_hashes: HashMap::new(),
+        }
+    }
+
+    fn scoped(files: Vec<(&str, Vec<Finding>)>, scope: &[&str]) -> ScopedReview {
+        ScopedReview {
+            version: 1,
+            diff_hash: "hash".to_string(),
+            created_at: "t1".to_string(),
+            base_branch: "main".to_string(),
+            head_branch: "feat".to_string(),
+            files: files
+                .into_iter()
+                .map(|(path, findings)| (path.to_string(), er_file(findings)))
+                .collect(),
+            file_hashes: HashMap::new(),
+            scope_paths: scope.iter().map(|path| path.to_string()).collect(),
+            base_diff_hash: "hash".to_string(),
+            base_created_at: "t0".to_string(),
+            host_stamped: true,
+        }
+    }
+
+    #[test]
+    fn scoped_overlay_replaces_only_its_paths() {
+        let mut review = Some(base_review(vec![
+            ("src/a.rs", vec![finding("a1", "Old A", 1)]),
+            ("src/b.rs", vec![finding("b1", "Old B", 2)]),
+        ]));
+        let overlay = scoped(
+            vec![("src/a.rs", vec![finding("n1", "New A", 5)])],
+            &["src/a.rs"],
+        );
+        assert!(apply_scoped_review(&mut review, &overlay));
+        let review = review.unwrap();
+        let a = &review.files["src/a.rs"].findings;
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].title, "New A");
+        assert_eq!(review.files["src/b.rs"].findings[0].title, "Old B");
+    }
+
+    #[test]
+    fn scoped_overlay_with_no_entry_clears_the_path() {
+        let mut review = Some(base_review(vec![
+            ("src/a.rs", vec![finding("a1", "Old A", 1)]),
+            ("src/b.rs", vec![finding("b1", "Old B", 2)]),
+        ]));
+        let overlay = scoped(vec![], &["src/a.rs"]);
+        assert!(apply_scoped_review(&mut review, &overlay));
+        let review = review.unwrap();
+        assert!(!review.files.contains_key("src/a.rs"));
+        assert!(review.files.contains_key("src/b.rs"));
+    }
+
+    #[test]
+    fn scoped_overlay_keeps_the_full_diff_hash_and_stays_fresh() {
+        let mut review = Some(base_review(vec![(
+            "src/a.rs",
+            vec![finding("a1", "Old A", 1)],
+        )]));
+        let mut overlay = scoped(
+            vec![("src/a.rs", vec![finding("n1", "New A", 5)])],
+            &["src/a.rs"],
+        );
+        overlay.diff_hash = "scoped-filtered-hash".to_string();
+        overlay.created_at = "t9".to_string();
+        assert!(apply_scoped_review(&mut review, &overlay));
+        let review = review.unwrap();
+        assert_eq!(review.diff_hash, "hash");
+        assert_eq!(review.created_at, "t0");
+    }
+
+    #[test]
+    fn scoped_overlay_for_professor_and_expert_lenses() {
+        let mut professor = Some(ProfessorReview {
+            version: 1,
+            diff_hash: "hash".to_string(),
+            diff_scope: String::new(),
+            created_at: "t0".to_string(),
+            focus_prompt: String::new(),
+            summary: "old summary".to_string(),
+            files: [(
+                "src/a.rs".to_string(),
+                ProfessorFileReview {
+                    findings: vec![finding("p1", "Old P", 1)],
+                },
+            )]
+            .into_iter()
+            .collect(),
+        });
+        let professor_overlay = ScopedProfessorReview {
+            version: 1,
+            diff_hash: "hash".to_string(),
+            diff_scope: String::new(),
+            created_at: "t1".to_string(),
+            focus_prompt: String::new(),
+            summary: "new summary".to_string(),
+            files: [(
+                "src/a.rs".to_string(),
+                ProfessorFileReview {
+                    findings: vec![finding("n2", "New P", 7)],
+                },
+            )]
+            .into_iter()
+            .collect(),
+            scope_paths: vec!["src/a.rs".to_string()],
+            base_diff_hash: "hash".to_string(),
+            base_created_at: "t0".to_string(),
+            host_stamped: true,
+        };
+        assert!(apply_scoped_professor(&mut professor, &professor_overlay));
+        let professor = professor.unwrap();
+        assert_eq!(professor.files["src/a.rs"].findings[0].title, "New P");
+        assert_eq!(professor.summary, "new summary");
+        assert_eq!(professor.diff_hash, "hash");
+
+        let mut experts = vec![ExpertReview {
+            version: 1,
+            expert_id: "security".to_string(),
+            diff_hash: "hash".to_string(),
+            diff_scope: String::new(),
+            created_at: "t0".to_string(),
+            summary: String::new(),
+            files: [(
+                "src/a.rs".to_string(),
+                ExpertFileReview {
+                    findings: vec![finding("s1", "Old S", 1)],
+                },
+            )]
+            .into_iter()
+            .collect(),
+        }];
+        let expert_overlay = ScopedExpertReview {
+            version: 1,
+            expert_id: "security".to_string(),
+            diff_hash: "hash".to_string(),
+            diff_scope: String::new(),
+            created_at: "t1".to_string(),
+            summary: String::new(),
+            files: [(
+                "src/a.rs".to_string(),
+                ExpertFileReview {
+                    findings: vec![finding("n3", "New S", 3)],
+                },
+            )]
+            .into_iter()
+            .collect(),
+            scope_paths: vec!["src/a.rs".to_string()],
+            base_diff_hash: "hash".to_string(),
+            base_created_at: "t0".to_string(),
+            host_stamped: true,
+        };
+        assert!(apply_scoped_expert(&mut experts, &expert_overlay));
+        assert_eq!(experts[0].files["src/a.rs"].findings[0].title, "New S");
+
+        let fresh = ScopedExpertReview {
+            base_diff_hash: String::new(),
+            base_created_at: String::new(),
+            ..expert_overlay.clone()
+        };
+        let mut empty: Vec<ExpertReview> = Vec::new();
+        assert!(apply_scoped_expert(&mut empty, &fresh));
+        assert_eq!(empty.len(), 1);
+    }
+
+    #[test]
+    fn scoped_overlay_without_a_base_becomes_the_review() {
+        let mut review = None;
+        let overlay = scoped(
+            vec![("src/a.rs", vec![finding("n1", "New A", 5)])],
+            &["src/a.rs"],
+        );
+        let empty_identity = ScopedReview {
+            base_diff_hash: String::new(),
+            base_created_at: String::new(),
+            ..overlay.clone()
+        };
+        assert!(apply_scoped_review(&mut review, &empty_identity));
+        let review = review.unwrap();
+        assert_eq!(review.diff_hash, "hash");
+        assert_eq!(review.created_at, "t1");
+        assert_eq!(review.files["src/a.rs"].findings[0].title, "New A");
+
+        let mut unmatched = None;
+        assert!(!apply_scoped_review(&mut unmatched, &overlay));
+        assert!(unmatched.is_none());
+    }
+
+    #[test]
+    fn scoped_overlay_with_a_changed_base_is_ignored() {
+        let mut review = Some(base_review(vec![(
+            "src/a.rs",
+            vec![finding("a1", "Old A", 1)],
+        )]));
+        let mut overlay = scoped(
+            vec![("src/a.rs", vec![finding("n1", "New A", 5)])],
+            &["src/a.rs"],
+        );
+        overlay.base_created_at = "t-new".to_string();
+        assert!(!apply_scoped_review(&mut review, &overlay));
+        assert_eq!(review.unwrap().files["src/a.rs"].findings[0].title, "Old A");
+    }
+
+    #[test]
+    fn scoped_overlay_without_a_host_stamp_is_ignored() {
+        let mut review = Some(base_review(vec![(
+            "src/a.rs",
+            vec![finding("a1", "Old A", 1)],
+        )]));
+        let mut overlay = scoped(
+            vec![("src/a.rs", vec![finding("n1", "New A", 5)])],
+            &["src/a.rs"],
+        );
+        overlay.host_stamped = false;
+        assert!(!apply_scoped_review(&mut review, &overlay));
+        assert_eq!(review.unwrap().files["src/a.rs"].findings[0].title, "Old A");
     }
 }
