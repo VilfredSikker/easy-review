@@ -8,13 +8,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use er_core::annotations::{self, AnnotationInput, LineAnchor, ReplyAttribution, WrittenPayload};
 use er_core::comments::CommentType;
 use er_core::diff::{parse_diff, parse_diff_headers, DiffFile};
 use er_engine::ai;
-use er_engine::annotations::{self, AnnotationInput, LineAnchor, ReplyAttribution, WrittenPayload};
 use er_engine::diff_fetch::{fetch_branch_scope_raw, BranchScopeFetchInputs};
-use er_engine::session_store;
 use er_engine::store_registry;
+use er_store::kinds::session;
 use er_store::{ArtifactStore, Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;
@@ -36,7 +36,7 @@ fn sidecar(dir: &str, payload: WrittenPayload) -> ContentPatch {
 
 static MARKS_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// `session_store::update_reviewed`, with a sequence taken while the bucket's
+/// `session::update_reviewed`, with a sequence taken while the bucket's
 /// lock is held, so the sequences follow the order the writes saved in.
 pub(crate) fn update_marks(
     store: &ArtifactStore,
@@ -44,7 +44,7 @@ pub(crate) fn update_marks(
     change: impl FnOnce(&mut HashMap<String, String>) -> usize,
 ) -> Result<Marks, WorkspaceError> {
     let mut seq = 0;
-    let (changed, map) = session_store::update_reviewed(store, scope, |map| {
+    let (changed, map) = session::update_reviewed(store, scope, |map| {
         seq = MARKS_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
         change(map)
     })
@@ -257,7 +257,7 @@ fn add_private(
     if let (Some(parent_id), Some(thread)) = (input.reply_to.as_deref(), thread_kind(kind)) {
         return write_reply(ctx, &input, parent_id, thread);
     }
-    let written = annotations::write_annotation(&store, &input)
+    let written = er_store::kinds::annotation_store::write_annotation(&store, &input)
         .map_err(|error| failed("write the annotation", error))?;
     let dir = match written.payload {
         WrittenPayload::Comments(_) => &ctx.comments_dir,

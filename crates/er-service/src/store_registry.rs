@@ -21,10 +21,18 @@ pub fn registry() -> Registry {
         reason = "every kind is statically registered once; a duplicate fails the register test"
     )]
     {
-        er_engine::store_registry::register_engine_kinds(&mut registry)
-            .expect("the engine kinds register once");
+        er_store::kinds::register(&mut registry).expect("the shared kinds register once");
+        register_app_kinds(&mut registry).expect("the app kinds register once");
     }
     registry
+}
+
+pub fn register_app_kinds(registry: &mut Registry) -> Result<(), er_store::StoreError> {
+    registry.register::<er_core::projects_pins::ProjectsFile>()?;
+    registry.register::<er_core::release_update::CheckCache>()?;
+    registry.register::<er_core::tabs_record::TabsFile>()?;
+    registry.register::<er_core::pr_open_cache::PersistedPrOpenFile>()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -133,6 +141,13 @@ mod tests {
 
     fn audit_root(root: &Path, front_end: FrontEnd) -> AuditReport {
         er_store::root::with_test_storage_root(root, || audit(front_end, &registry()))
+    }
+
+    #[test]
+    fn registering_the_app_kinds_twice_fails() {
+        let mut registry = registry();
+        assert!(register_app_kinds(&mut registry).is_err());
+        assert!(er_store::kinds::register(&mut registry).is_err());
     }
 
     #[test]

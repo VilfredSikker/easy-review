@@ -80,13 +80,16 @@ fn write_interrupted_deep(bucket: &str) {
         .unwrap_or_else(|e| panic!("prepared diff hash: {e}"));
 }
 
-fn descriptor_bucket(state: &DesktopState, tab: &er_engine::tabs_record::TabDescriptor) -> String {
+fn descriptor_bucket(
+    state: &DesktopState,
+    tab: &er_service::front_end::tabs_record::TabDescriptor,
+) -> String {
     er_service::descriptor_bucket(&*state.ports.git, tab).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn recovered(
     state: &DesktopState,
-    tab: &er_engine::tabs_record::TabDescriptor,
+    tab: &er_service::front_end::tabs_record::TabDescriptor,
     bucket: &str,
 ) -> bool {
     state

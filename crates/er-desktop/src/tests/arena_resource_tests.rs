@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 
 use er_engine::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
 use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
 use er_engine::TabKey;
 use er_protocol::Command;
+use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::review_flow::arena::{ArenaPaths, ArenaScope, ArenaStartParams, ReviewerRef};
 use er_service::WorkspaceDeps;
 
@@ -234,7 +234,7 @@ fn an_arena_context_takes_the_viewed_branch_and_the_review_hash() {
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo: {e}"));
         let mut tab = content_routes::working_tab(root.to_string_lossy().into_owned());
-        tab.kind = er_engine::tabs_record::TabKind::LocalBranch;
+        tab.kind = er_service::front_end::tabs_record::TabKind::LocalBranch;
         tab.branch = Some("topic".to_string());
         let opened = content_routes::open(&state, tab.clone(), false);
         assert!(opened.is_ok(), "{opened:?}");

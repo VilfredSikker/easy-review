@@ -79,7 +79,7 @@ fn in_tour(flag_repo: &tempfile::TempDir, storage: &Path, hl: &mut Highlighter) 
 fn marks(dir: &str) -> HashMap<String, String> {
     let store = er_engine::store_registry::store();
     let scope = er_store::Scope::dir(dir).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::session_store::load_reviewed(&store, &scope).unwrap_or_else(|e| panic!("{e}"))
+    er_store::kinds::session::load_reviewed(&store, &scope).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn assert_same_marks(shell: &Shell, expected: &[&str]) {

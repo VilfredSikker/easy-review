@@ -1,72 +1,18 @@
-//! The one conversion from a private annotation to something a GitHub write
-//! accepts.
-//!
-//! `PromotedComment` has private fields, so only the functions here build one.
-//! There is no `From`/`Into` between `PrivateAnnotation` and the GitHub write
-//! types; the compile-fail doctests below pin that, and the lint rule
-//! `er::comment_boundary` guards hand-built intents.
+use crate::ai_state::append_promote_replies;
+use crate::annotations::{new_annotation_id, PrivateAnnotation};
+use crate::review::Finding;
 
-use crate::ai::annotation_store;
-use crate::ai::Finding;
-
-/// An owned comment the GitHub post path can carry.
-///
-/// Only `ai::promote` builds one; its fields are private.
-///
-/// ```compile_fail
-/// use er_engine::ai::promote::PromotedComment;
-/// let _ = PromotedComment {
-///     path: String::new(),
-///     hunk_index: None,
-///     line_start: 1,
-///     line_end: None,
-///     side: String::new(),
-///     body: String::new(),
-/// };
-/// ```
-///
-/// ```compile_fail,E0277
-/// use er_engine::ai::PrivateAnnotation;
-/// use er_engine::github_post_session::NewGitHubComment;
-/// let question: PrivateAnnotation = todo!();
-/// let _: NewGitHubComment = question.into();
-/// ```
-///
-/// ```compile_fail
-/// use er_engine::ai::PrivateAnnotation;
-/// use er_github::NewLineComment;
-/// let question: PrivateAnnotation = todo!();
-/// let _ = NewLineComment::from(&question);
-/// ```
-///
-/// ```compile_fail,E0277
-/// use er_engine::ai::PrivateAnnotation;
-/// use er_engine::github_post_session::NewGitHubComment;
-/// let question: PrivateAnnotation = todo!();
-/// let _ = NewGitHubComment::from(&question);
-/// ```
-///
-/// The two blocks above import their types with these lines, which compile,
-/// so a moved type fails here and those blocks still fail on the `From` rule:
-///
-/// ```
-/// use er_engine::ai::PrivateAnnotation;
-/// use er_engine::github_post_session::NewGitHubComment;
-/// fn _types(_: PrivateAnnotation, _: NewGitHubComment) {}
-/// ```
-///
-/// ```compile_fail
-/// use er_engine::ai::PrivateAnnotation;
-/// use er_github::NewLineComment;
-/// let question: PrivateAnnotation = todo!();
-/// let _ = NewLineComment::from(question);
-/// ```
-///
-/// ```compile_fail
-/// use er_engine::ai::{GithubComment, PrivateAnnotation};
-/// let comment: GithubComment = todo!();
-/// let _: PrivateAnnotation = comment.into();
-/// ```
+#[doc = r#"```compile_fail
+use er_core::promote::PromotedComment;
+let _ = PromotedComment {
+    path: String::new(),
+    hunk_index: None,
+    line_start: 1,
+    line_end: None,
+    side: String::new(),
+    body: String::new(),
+};
+```"#]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromotedComment {
     path: String,
@@ -114,7 +60,6 @@ pub struct PromotionAnchor {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromoteError {
-    /// Anchored to a document line outside the diff (ADR 0041).
     DocumentAnchor,
     NoLine,
 }
@@ -134,14 +79,9 @@ impl std::fmt::Display for PromoteError {
 
 impl std::error::Error for PromoteError {}
 
-/// Turn a private annotation into the comment the GitHub post path carries.
-///
-/// The body is the annotation's text plus every reply quoted under its author.
-/// A document-anchored source is refused (ADR 0041); a source with no diff line
-/// is refused instead of being posted at line 1.
 pub fn promote_to_github(
-    source: &crate::ai::PrivateAnnotation,
-    thread: &[crate::ai::PrivateAnnotation],
+    source: &PrivateAnnotation,
+    thread: &[PrivateAnnotation],
     body: Option<String>,
 ) -> Result<PromotedComment, PromoteError> {
     if source.is_document_anchor() {
@@ -160,19 +100,14 @@ pub fn promote_to_github(
     })
 }
 
-/// Turn a question into a note, keeping a document anchor.
-///
-/// The caller supplies the anchor recomputed from the current diff (or the
-/// source's own fields for a document anchor), the file (the source's, or the
-/// selected diff file when it is empty) and the current diff hash.
 pub fn promote_to_note(
-    source: &crate::ai::PrivateAnnotation,
-    thread: &[crate::ai::PrivateAnnotation],
+    source: &PrivateAnnotation,
+    thread: &[PrivateAnnotation],
     body: Option<String>,
     file: String,
     anchor: PromotionAnchor,
     diff_hash: String,
-) -> crate::ai::PrivateAnnotation {
+) -> PrivateAnnotation {
     let replies = replies_of(source, thread);
     let text = body.unwrap_or_else(|| build_promoted_body(&source.text, &replies));
     let hunk_index = if source.is_document_anchor() {
@@ -180,9 +115,9 @@ pub fn promote_to_note(
     } else {
         source.hunk_index
     };
-    crate::ai::PrivateAnnotation {
-        id: annotation_store::new_annotation_id("n-"),
-        timestamp: er_core::clock::now_rfc3339(),
+    PrivateAnnotation {
+        id: new_annotation_id("n-"),
+        timestamp: crate::clock::now_rfc3339(),
         file,
         hunk_index,
         line_start: source.line_start,
@@ -218,7 +153,7 @@ pub fn promote_finding(
     } else {
         format!("{}\n\n{}", finding.title, finding.description)
     };
-    let default = crate::ai::append_promote_replies(default, replies);
+    let default = append_promote_replies(default, replies);
     let body = body.unwrap_or(default);
     Ok(PromotedComment {
         path: file.to_string(),
@@ -244,10 +179,7 @@ fn build_promoted_body(root_text: &str, replies: &[(String, String)]) -> String 
     out
 }
 
-fn replies_of(
-    source: &crate::ai::PrivateAnnotation,
-    thread: &[crate::ai::PrivateAnnotation],
-) -> Vec<(String, String)> {
+fn replies_of(source: &PrivateAnnotation, thread: &[PrivateAnnotation]) -> Vec<(String, String)> {
     thread
         .iter()
         .filter(|reply| reply.in_reply_to.as_deref() == Some(source.id.as_str()))
@@ -266,7 +198,6 @@ fn normal_side(side: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::{Finding, PrivateAnnotation};
 
     fn annotation(id: &str) -> PrivateAnnotation {
         PrivateAnnotation {

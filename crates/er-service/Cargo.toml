@@ -41,6 +41,7 @@ er-service = { path = ".", features = ["test-support"] }
 er-agent = { path = "../er-agent", features = ["test-support"] }
 # The thread-scoped storage root is behind this feature on the engine.
 er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
+er-store = { path = "../er-store", features = ["test-support"] }
 tempfile = "3"
 # The manifest test reads the feature table.
 toml.workspace = true

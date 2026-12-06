@@ -604,6 +604,41 @@
       "count": 24
     }
   },
+  "crates/er-engine/src/arena/control.rs": {
+    "comment": {
+      "count": 46
+    }
+  },
+  "crates/er-engine/src/arena/jobs.rs": {
+    "comment": {
+      "count": 24
+    }
+  },
+  "crates/er-engine/src/arena/mod.rs": {
+    "comment": {
+      "count": 3
+    }
+  },
+  "crates/er-engine/src/arena/orchestrator.rs": {
+    "comment": {
+      "count": 132
+    }
+  },
+  "crates/er-engine/src/arena/panel.rs": {
+    "comment": {
+      "count": 61
+    }
+  },
+  "crates/er-engine/src/arena/runs.rs": {
+    "comment": {
+      "count": 23
+    }
+  },
+  "crates/er-engine/src/arena/seeded.rs": {
+    "comment": {
+      "count": 90
+    }
+  },
   "crates/er-engine/src/config/agents.rs": {
     "comment": {
       "count": 29
@@ -652,6 +687,11 @@
   "crates/er-engine/src/config/settings_coverage.rs": {
     "comment": {
       "count": 24
+    }
+  },
+  "crates/er-engine/src/dev_log.rs": {
+    "comment": {
+      "count": 2
     }
   },
   "crates/er-engine/src/diff_fetch.rs": {
@@ -744,6 +784,51 @@
       "count": 39
     }
   },
+  "crates/er-engine/src/review_flow_driver/deep.rs": {
+    "comment": {
+      "count": 16
+    }
+  },
+  "crates/er-engine/src/review_flow_driver/host.rs": {
+    "comment": {
+      "count": 33
+    }
+  },
+  "crates/er-engine/src/review_flow_driver/mod.rs": {
+    "comment": {
+      "count": 56
+    }
+  },
+  "crates/er-engine/src/review_flow_driver/output.rs": {
+    "comment": {
+      "count": 21
+    }
+  },
+  "crates/er-engine/src/review_flow_driver/progress.rs": {
+    "comment": {
+      "count": 5
+    }
+  },
+  "crates/er-engine/src/review_flow_driver/record.rs": {
+    "comment": {
+      "count": 9
+    }
+  },
+  "crates/er-engine/src/review_flow_driver/results.rs": {
+    "comment": {
+      "count": 16
+    }
+  },
+  "crates/er-engine/src/review_flow_driver/standard.rs": {
+    "comment": {
+      "count": 7
+    }
+  },
+  "crates/er-engine/src/review_flow_driver/view.rs": {
+    "comment": {
+      "count": 12
+    }
+  },
   "crates/er-engine/src/session_store.rs": {
     "comment": {
       "count": 15
@@ -809,6 +894,16 @@
       "count": 7
     }
   },
+  "crates/er-engine/tests/arena_start_failure.rs": {
+    "comment": {
+      "count": 7
+    }
+  },
+  "crates/er-engine/tests/arena_timing.rs": {
+    "comment": {
+      "count": 45
+    }
+  },
   "crates/er-engine/tests/comment_bucket_repro.rs": {
     "comment": {
       "count": 8
@@ -837,6 +932,11 @@
   "crates/er-engine/tests/script_spawn.rs": {
     "comment": {
       "count": 18
+    }
+  },
+  "crates/er-engine/tests/seeded_arbiter.rs": {
+    "comment": {
+      "count": 25
     }
   },
   "crates/er-git/src/checkout.rs": {

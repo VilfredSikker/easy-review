@@ -6,20 +6,20 @@
 //! so a failure keeps the source and the next attempt adopts the post.
 
 use er_core::annotations::PrivateAnnotation;
+use er_core::annotations::WrittenPayload;
 use er_core::diff::{parse_diff, DiffFile};
 use er_engine::ai::{self};
-use er_engine::annotations::WrittenPayload;
-use er_engine::github_post::{
-    execute_comment_post, new_client_id, resolve_post_target_with, GhCommentPoster,
-    GitHubPostRequest,
-};
-use er_engine::github_post_session::{NewGitHubComment, PostBegin};
 use er_engine::store_registry;
 use er_store::{Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;
 use crate::annotations::{failed, fetch_raw, Written};
 use crate::content::ContentPatch;
+use crate::github_posts::post::{
+    execute_comment_post, new_client_id, resolve_post_target_with, GhCommentPoster,
+    GitHubPostRequest,
+};
+use crate::github_posts::session::{NewGitHubComment, PostBegin};
 use crate::github_sync::post_context;
 use crate::handle::WorkspaceError;
 use crate::protocol::{AnnotationTarget, Command, TabContext};

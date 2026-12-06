@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_protocol::{Command, ErErrorKind, Prs, Resource, ResourceKey, ResourceVersion};
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::AppCommand;
 
 use super::{review_flow_test_state, ReviewFlowTestDir};

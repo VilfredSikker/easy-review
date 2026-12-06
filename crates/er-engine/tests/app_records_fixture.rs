@@ -4,13 +4,10 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use er_engine::pr_open_cache::{load_persisted_pr_open_cache, save_persisted_pr_open_cache};
+use er_core::tabs_record::TabsFile;
 use er_engine::projects_pins::{self, ProjectsFile};
-use er_engine::release_update::{load_cached_release, save_cached_release};
 use er_engine::store_registry::app_path;
-use er_engine::tabs_record::{load_tabs, save_tabs, TabKind, TabsFile};
 use serde_json::Value;
 
 fn fixture(name: &str) -> String {
@@ -64,53 +61,5 @@ fn the_projects_record_reads_and_saves_with_the_same_payload() {
 
         projects_pins::update(|_: &mut ProjectsFile| Ok(true)).unwrap();
         assert_eq!(record(&path)["payload"], payload_of("projects.json"));
-    });
-}
-
-#[test]
-fn the_tabs_record_reads_and_saves_with_the_same_payload() {
-    scoped(|| {
-        let path = install("tabs.json");
-        let file = load_tabs().unwrap();
-        assert_eq!(file.active_idx, 2);
-        assert_eq!(file.tabs[3].kind, TabKind::LocalPr);
-        assert_eq!(file.tabs[2].extra["browser_layout"], "split");
-
-        save_tabs(&file.tabs, file.active_idx).unwrap();
-        assert_eq!(record(&path)["payload"], payload_of("tabs.json"));
-    });
-}
-
-#[test]
-fn the_pr_open_cache_reads_and_saves_with_the_same_payload() {
-    scoped(|| {
-        let path = install("pr-open-cache.json");
-        let cache = load_persisted_pr_open_cache().unwrap().unwrap();
-        assert_eq!(cache.len(), 1);
-        let entry = cache.values().next().unwrap();
-        assert_eq!(entry.freshness.head_oid, "abc123");
-        assert_eq!(entry.last_touched, 7);
-        let data = entry.pr_data.as_ref().unwrap();
-        assert_eq!(data.checks[1].conclusion, None);
-        assert_eq!(entry.pr_commits.as_ref().unwrap()[0].adds, 10);
-
-        save_persisted_pr_open_cache(&std::sync::Arc::new(std::sync::Mutex::new(cache)));
-        assert_eq!(record(&path)["payload"], payload_of("pr-open-cache.json"));
-    });
-}
-
-#[test]
-fn the_update_check_reads_and_saves_the_same_release() {
-    scoped(|| {
-        let path = install("update-check.json");
-        let release = load_cached_release(Duration::from_secs(u64::MAX / 2)).unwrap();
-        assert_eq!(release.tag, "v1.2.3");
-
-        save_cached_release(&release).unwrap();
-        let saved = record(&path)["payload"].clone();
-        assert_eq!(saved["release"], payload_of("update-check.json")["release"]);
-        let mut keys: Vec<&String> = saved.as_object().unwrap().keys().collect();
-        keys.sort();
-        assert_eq!(keys, ["checked_at_unix", "release"]);
     });
 }

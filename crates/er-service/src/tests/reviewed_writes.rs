@@ -3,9 +3,9 @@ use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use er_engine::ports::Ports;
-use er_engine::session_store::{self, ReviewedFiles};
 use er_git::FakeGit;
 use er_github::FakeGitHub;
+use er_store::kinds::session::{self, ReviewedFiles};
 use er_store::{ArtifactKey, Scope};
 
 use crate::actor::WorkspaceDeps;
@@ -76,7 +76,7 @@ fn toggle_on_a_thread(
 
 fn marks(bucket: &str) -> anyhow::Result<HashMap<String, String>> {
     let store = er_engine::store_registry::store();
-    Ok(session_store::load_reviewed(&store, &Scope::dir(bucket)?)?)
+    Ok(session::load_reviewed(&store, &Scope::dir(bucket)?)?)
 }
 
 #[test]
@@ -146,8 +146,8 @@ fn the_auto_unmark_keeps_a_toggle_saved_since_the_load_read() -> anyhow::Result<
         let store = er_engine::store_registry::store();
         let scope = Scope::dir(&bucket)?;
         let stale = HashMap::from([("src/a.rs".to_string(), "stale".to_string())]);
-        session_store::save_reviewed(&store, &scope, &stale)?;
-        let mut read_by_the_load = session_store::load_reviewed(&store, &scope)?;
+        session::save_reviewed(&store, &scope, &stale)?;
+        let mut read_by_the_load = session::load_reviewed(&store, &scope)?;
         toggle_reviewed(&deps(), &context(&bucket), "src/b.rs")
             .map_err(|error| anyhow::anyhow!("toggle: {error}"))?;
         let files = er_core::diff::parse_diff(RAW);
@@ -184,8 +184,8 @@ fn the_auto_unmark_keeps_a_mark_made_on_a_newer_diff() -> anyhow::Result<()> {
         let store = er_engine::store_registry::store();
         let scope = Scope::dir(&bucket)?;
         let stale = HashMap::from([("src/a.rs".to_string(), "stale".to_string())]);
-        session_store::save_reviewed(&store, &scope, &stale)?;
-        let mut read_by_the_load = session_store::load_reviewed(&store, &scope)?;
+        session::save_reviewed(&store, &scope, &stale)?;
+        let mut read_by_the_load = session::load_reviewed(&store, &scope)?;
         let newer = RAW.replace("+b-new", "+b-newer");
         toggle_reviewed(&deps_on(&newer), &context(&bucket), "src/b.rs")
             .map_err(|error| anyhow::anyhow!("toggle: {error}"))?;
@@ -212,10 +212,10 @@ fn an_auto_unmark_that_clears_nothing_takes_no_lock() -> anyhow::Result<()> {
         let scope = Scope::dir(&bucket)?;
         let hash = er_core::hash::compute_per_file_hash(RAW, "src/a.rs").unwrap_or_default();
         let held = HashMap::from([("src/a.rs".to_string(), hash)]);
-        session_store::save_reviewed(&store, &scope, &held)?;
+        session::save_reviewed(&store, &scope, &held)?;
         let lock = std::path::Path::new(&bucket).join(".lock");
         std::fs::remove_file(&lock)?;
-        let mut read_by_the_load = session_store::load_reviewed(&store, &scope)?;
+        let mut read_by_the_load = session::load_reviewed(&store, &scope)?;
         let files = er_core::diff::parse_diff(RAW);
         let (cleared, _) = crate::effect::clear_moved_marks(
             &mut read_by_the_load,

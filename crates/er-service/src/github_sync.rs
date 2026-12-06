@@ -4,19 +4,19 @@
 //! on the actor thread. A sync's sidecar write happens in `apply`, never in
 //! the effect, so the actor is the one writer of the pulled comments.
 
+use er_core::annotations::WrittenPayload;
 use er_core::diff::parse_diff;
 use er_engine::ai;
-use er_engine::annotations::WrittenPayload;
-use er_engine::github_post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
 use er_engine::store_registry;
-use er_engine::sync::{
-    apply_comment_sync, fetch_comment_sync, CommentSyncContext, FetchedCommentSync,
-};
 use er_store::{ArtifactStore, Scope};
 
 use crate::actor::WorkspaceDeps;
 use crate::annotations::{failed, fetch_raw};
 use crate::content::ContentPatch;
+use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
+use crate::github_posts::sync::{
+    apply_comment_sync, fetch_comment_sync, CommentSyncContext, FetchedCommentSync,
+};
 use crate::handle::WorkspaceError;
 use crate::protocol::{Event, PrRef, Reply, SyncSource, TabContext};
 
