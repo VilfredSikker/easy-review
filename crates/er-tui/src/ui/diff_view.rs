@@ -2708,6 +2708,12 @@ fn render_finding_banner(
             ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
         ));
     }
+    if finding.pre_existing {
+        title_spans.push(Span::styled(
+            format!(" {}", super::panel::PRE_EXISTING_TAG),
+            ratatui::style::Style::default().fg(styles::PURPLE()).bg(bg),
+        ));
+    }
     title_spans.push(Span::styled(
         format!(" {}{}", finding.title, stale_tag),
         ratatui::style::Style::default().fg(styles::ORANGE()).bg(bg),

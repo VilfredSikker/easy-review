@@ -77,6 +77,7 @@
 
   --color-tree-selected: rgba(88, 166, 255, 0.14);
   --color-finding: #22d3ee;
+  --color-pre-existing: #a78bf6;
 
   /* Diff row drag-selection (overridden per theme by themes.ts). */
   --color-row-select: rgba(59, 130, 246, 0.18);

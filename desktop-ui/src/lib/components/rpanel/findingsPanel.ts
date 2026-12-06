@@ -11,6 +11,8 @@ const SEVERITY_ORDER: Record<Severity, number> = { high: 0, med: 1, low: 2 };
 
 export interface FindingsPanelView {
   rows: FlatFinding[];
+  ownRows: FlatFinding[];
+  preExistingRows: FlatFinding[];
   /** Open findings per severity, before the gate and the tile filter: a tile
    *  counts what clicking it would show, not what is already shown. */
   counts: Record<Severity, number>;
@@ -57,8 +59,12 @@ export function findingsPanelView(
       (a.line ?? 0) - (b.line ?? 0),
   );
 
+  const apart = (f: FlatFinding) => f.pre_existing && !f.security_stage;
+
   return {
     rows,
+    ownRows: rows.filter((f) => !apart(f)),
+    preExistingRows: rows.filter(apart),
     counts,
     openCount: open.length,
     fileCount: new Set(open.map((f) => f.file)).size,

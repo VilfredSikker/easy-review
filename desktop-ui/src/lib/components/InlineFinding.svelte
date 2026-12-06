@@ -222,6 +222,9 @@
     {#if finding.arbiter_verdict === "escalated"}
       <span class="px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-warning/14 text-warning shrink-0" title="The verifier escalated this finding for review">Escalated</span>
     {/if}
+    {#if finding.pre_existing}
+      <span class="px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-pre-existing/14 text-pre-existing shrink-0" title="A real bug this change did not introduce">Pre-existing</span>
+    {/if}
     {#if showLensCategory}
       <span class="text-muted shrink-0">{lensCategory}</span>
     {/if}

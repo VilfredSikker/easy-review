@@ -331,59 +331,73 @@
     </div>
   {/if}
 
-  <div class="grid gap-0.5 -mx-1.5">
-    {#each view.rows as finding (finding.id)}
-      {@const here = currentFile === finding.file}
-      <div class="group relative">
-        <button
-          type="button"
-          onclick={() => navigateToFinding(finding)}
-          class="relative w-full grid gap-[3px] px-2 py-[7px] pr-16 rounded-[7px] text-left hover:bg-hover
-            {here ? 'bg-accent/8' : ''} {finding.resolved ? 'opacity-50' : ''}"
-        >
-          {#if here}<span class="absolute left-0 top-2 bottom-2 w-0.5 rounded bg-accent"></span>{/if}
-          <span class="flex items-center gap-1.5 min-w-0 text-[11px] text-fg-3">
-            <i class="w-1.5 h-1.5 rounded-[2px] shrink-0 {SEV_DOT[finding.severity]}"></i>
-            <span class="mono truncate" title={finding.file}>{findingLocation(baseName(finding.file), finding.line)}</span>
-            <span
-              class="mono text-[10px] w-3.5 h-3.5 inline-grid place-items-center rounded-[3px] border border-border shrink-0"
-              title="Confidence: {finding.confidence}"
-            >{confidenceGlyph(finding.confidence)}</span>
-            <span class="ml-auto truncate">{findingLens(finding)}</span>
-          </span>
-          <span class="text-[12.5px] font-medium leading-snug text-fg {finding.resolved ? 'line-through' : ''}">{finding.title}</span>
-          {#if finding.arbiter_verdict === "escalated"}
-            <span class="w-fit rounded bg-warning/14 px-1 text-[11px] text-warning" title="The verifier escalated this finding for review">Escalated</span>
-          {/if}
-        </button>
+  {#snippet findingRow(finding: FlatFinding)}
+    {@const here = currentFile === finding.file}
+    <div class="group relative">
+      <button
+        type="button"
+        onclick={() => navigateToFinding(finding)}
+        class="relative w-full grid gap-[3px] px-2 py-[7px] pr-16 rounded-[7px] text-left hover:bg-hover
+          {here ? 'bg-accent/8' : ''} {finding.resolved ? 'opacity-50' : ''}"
+      >
+        {#if here}<span class="absolute left-0 top-2 bottom-2 w-0.5 rounded bg-accent"></span>{/if}
+        <span class="flex items-center gap-1.5 min-w-0 text-[11px] text-fg-3">
+          <i class="w-1.5 h-1.5 rounded-[2px] shrink-0 {SEV_DOT[finding.severity]}"></i>
+          <span class="mono truncate" title={finding.file}>{findingLocation(baseName(finding.file), finding.line)}</span>
+          <span
+            class="mono text-[10px] w-3.5 h-3.5 inline-grid place-items-center rounded-[3px] border border-border shrink-0"
+            title="Confidence: {finding.confidence}"
+          >{confidenceGlyph(finding.confidence)}</span>
+          <span class="ml-auto truncate">{findingLens(finding)}</span>
+        </span>
+        <span class="text-[12.5px] font-medium leading-snug text-fg {finding.resolved ? 'line-through' : ''}">{finding.title}</span>
+        {#if finding.pre_existing && finding.security_stage}
+          <span class="w-fit rounded bg-pre-existing/14 px-1 text-[11px] text-pre-existing" title="A real bug this change did not introduce">Pre-existing</span>
+        {/if}
         {#if finding.arbiter_verdict === "escalated"}
-          <button
-            type="button"
-            aria-expanded={expandedFindingId === finding.id}
-            class="px-2 pb-1 text-[11px] text-fg-3 hover:text-fg"
-            onclick={() => (expandedFindingId = expandedFindingId === finding.id ? null : finding.id)}
-          >{expandedFindingId === finding.id ? "Hide details" : "Show details"}</button>
+          <span class="w-fit rounded bg-warning/14 px-1 text-[11px] text-warning" title="The verifier escalated this finding for review">Escalated</span>
         {/if}
+      </button>
+      {#if finding.arbiter_verdict === "escalated"}
         <button
           type="button"
-          onclick={() => setResolved(finding, !finding.resolved)}
-          title={finding.resolved ? "Reopen this finding" : "Mark this finding fixed"}
-          class="absolute top-1.5 right-1 px-1.5 py-px rounded-[5px] mono text-[10.5px] text-fg-3 bg-surface border border-hairline
-            opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-fg transition-opacity"
-        >{finding.resolved ? "Reopen" : "Resolve"}</button>
-        {#if showEscalationDetails(finding, expandedFindingId)}
-          <div class="px-2 pb-2 text-[12px] leading-relaxed text-fg-2">
-            <MarkdownText text={finding.message_markdown} />
-            {#if finding.arbiter_rationale}
-              <p class="mb-1 mt-2 font-medium text-fg">Why it was escalated</p>
-              <MarkdownText text={finding.arbiter_rationale} />
-            {/if}
-          </div>
-        {/if}
-      </div>
-    {:else}
-      <p class="px-1 py-3 text-[12px] text-fg-3">No findings pass this filter.</p>
+          aria-expanded={expandedFindingId === finding.id}
+          class="px-2 pb-1 text-[11px] text-fg-3 hover:text-fg"
+          onclick={() => (expandedFindingId = expandedFindingId === finding.id ? null : finding.id)}
+        >{expandedFindingId === finding.id ? "Hide details" : "Show details"}</button>
+      {/if}
+      <button
+        type="button"
+        onclick={() => setResolved(finding, !finding.resolved)}
+        title={finding.resolved ? "Reopen this finding" : "Mark this finding fixed"}
+        class="absolute top-1.5 right-1 px-1.5 py-px rounded-[5px] mono text-[10.5px] text-fg-3 bg-surface border border-hairline
+          opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-fg transition-opacity"
+      >{finding.resolved ? "Reopen" : "Resolve"}</button>
+      {#if showEscalationDetails(finding, expandedFindingId)}
+        <div class="px-2 pb-2 text-[12px] leading-relaxed text-fg-2">
+          <MarkdownText text={finding.message_markdown} />
+          {#if finding.arbiter_rationale}
+            <p class="mb-1 mt-2 font-medium text-fg">Why it was escalated</p>
+            <MarkdownText text={finding.arbiter_rationale} />
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/snippet}
+
+  <div class="grid gap-0.5 -mx-1.5">
+    {#each view.ownRows as finding (finding.id)}
+      {@render findingRow(finding)}
     {/each}
+    {#if view.preExistingRows.length > 0}
+      <span class="px-2 pt-2 text-[11px] font-medium text-fg-3">Pre-existing ({view.preExistingRows.length})</span>
+      {#each view.preExistingRows as finding (finding.id)}
+        {@render findingRow(finding)}
+      {/each}
+    {/if}
+    {#if view.rows.length === 0}
+      <p class="px-1 py-3 text-[12px] text-fg-3">No findings pass this filter.</p>
+    {/if}
   </div>
 
   <PanelActions
