@@ -256,8 +256,8 @@ fn tour_naming(path: &str, hash: &str) -> serde_json::Value {
 }
 
 fn review_the_shown_tour(stale_own: bool) -> anyhow::Result<()> {
-    use er_engine::ai::ErTour;
-    use er_engine::test_support::write_sidecar_json;
+    use er_core::tour::ErTour;
+    use er_store::sidecar_fixtures::write_sidecar_json;
     with_root(|repo| {
         let git = Arc::new(
             FakeGit::default()
@@ -267,8 +267,8 @@ fn review_the_shown_tour(stale_own: bool) -> anyhow::Result<()> {
                 .with_diff_raw(Ok(RAW.to_string()))
                 .with_remote_url(Ok("git@github.com:acme/widgets.git".to_string())),
         );
-        let slug = er_engine::storage::repo_storage_slug("acme", "widgets");
-        let pr_bucket = er_engine::storage::pr_bucket_dir(&slug, 9);
+        let slug = er_core::slug::repo_storage_slug("acme", "widgets");
+        let pr_bucket = er_store::layout::pr_bucket_dir(&slug, 9);
         std::fs::create_dir_all(&pr_bucket)?;
         let fresh = er_core::hash::compute_diff_hash(RAW);
         write_sidecar_json::<ErTour>(&pr_bucket, tour_naming("src/a.rs", &fresh));
@@ -309,7 +309,7 @@ fn review_the_shown_tour(stale_own: bool) -> anyhow::Result<()> {
         };
         let reply = handle.send_and_wait_with(review, WAIT)?;
         assert_eq!(reply, Reply::ReviewedChanged { changed: 1 });
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&content.context.er_dir)?;
         let marks = er_store::kinds::session::load_reviewed(&store, &scope)?;
         assert!(marks.contains_key("src/a.rs"), "{marks:?}");

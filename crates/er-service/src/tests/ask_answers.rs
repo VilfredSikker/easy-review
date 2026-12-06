@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::tab_key::TabKey;
-use er_engine::ai::CommentType;
-use er_engine::ports::Ports;
+use er_core::comments::CommentType;
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::actor::WorkspaceDeps;
@@ -79,7 +79,7 @@ fn show_another_repo(handle: &WorkspaceHandle) -> anyhow::Result<()> {
 }
 
 fn write_finding(bucket: &std::path::Path) {
-    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         bucket,
         serde_json::json!({
             "version": 1,
@@ -107,7 +107,7 @@ fn in_bucket(
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket)?;
     let text = bucket.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || test(&text, &bucket))
+    er_store::root::with_process_test_storage_root(dir.path(), || test(&text, &bucket))
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn an_ai_reply_lands_in_the_captured_bucket_while_the_workspace_shows_another_re
             matches!(answered, Ok(Reply::AnnotationWritten { .. })),
             "got {answered:?}"
         );
-        let questions = er_engine::ai::load_ai_state(bucket, &ctx.diff_hash, None)
+        let questions = er_store::kinds::loader::load_ai_state(bucket, &ctx.diff_hash, None)
             .questions
             .map(|q| q.questions)
             .unwrap_or_default();
@@ -183,7 +183,7 @@ fn a_finding_answer_lands_in_the_captured_bucket_while_the_workspace_shows_anoth
             WAIT,
         );
         assert!(matches!(answered, Ok(Reply::AiWritten)), "got {answered:?}");
-        let review = er_engine::ai::load_ai_state(bucket, &ctx.diff_hash, None).review;
+        let review = er_store::kinds::loader::load_ai_state(bucket, &ctx.diff_hash, None).review;
         let responses: Vec<String> = review
             .iter()
             .flat_map(|review| review.files.values())
@@ -224,10 +224,10 @@ fn an_ai_assisted_finding_reply_creates_the_thread_once_and_writes_no_reply() ->
             "the second ask reuses the thread"
         );
 
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(bucket)?;
         let er_store::Loaded::Found(stored) =
-            er_engine::ai::annotation_store::load_github_comments(&store, &scope)?
+            er_store::kinds::annotation_store::load_github_comments(&store, &scope)?
         else {
             anyhow::bail!("comments were not written");
         };
@@ -259,10 +259,10 @@ fn comments_bucket(bucket: &std::path::Path) -> anyhow::Result<String> {
 }
 
 fn github_rows(dir: &str) -> anyhow::Result<Option<er_core::annotations::ErGithubComments>> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(dir)?;
     Ok(
-        match er_engine::ai::annotation_store::load_github_comments(&store, &scope)? {
+        match er_store::kinds::annotation_store::load_github_comments(&store, &scope)? {
             er_store::Loaded::Found(stored) => Some(stored.value),
             _ => None,
         },
@@ -350,7 +350,7 @@ fn a_finding_reply_retried_after_its_root_landed_writes_one_reply() -> anyhow::R
         // The state a failed reply write leaves: the root alone.
         let mut rows = github_rows(bucket)?.ok_or_else(|| anyhow::anyhow!("no rows"))?;
         rows.comments.retain(|row| row.in_reply_to.is_none());
-        er_engine::test_support::write_sidecar(path, &rows);
+        er_store::sidecar_fixtures::write_sidecar(path, &rows);
 
         let again = handle.send_and_wait_with(reply(), WAIT)?;
         let Reply::FindingReplied { root_id, reply_id } = again else {

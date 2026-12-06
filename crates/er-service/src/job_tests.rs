@@ -18,8 +18,8 @@ use er_agent::jobs::{JobId, JobLimits, JobSink, JobSubmission, JobTicket};
 use er_agent::provider::ProviderSpec;
 use er_core::arena::model::{ArenaScope, ReviewerRef, RunStatus};
 use er_core::config::{AiModelConfig, AiProviderConfig, ErConfig};
-use er_engine::ports::Ports;
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::actor::WorkspaceDeps;
@@ -281,7 +281,7 @@ fn a_stage_launch_submits_a_job_spec() {
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket).unwrap();
     let bucket = bucket.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let sink = Arc::new(RecordingSink::default());
         let handle = spawn(WorkspaceDeps::new(ports()).with_jobs(sink.clone()));
         let params = ArenaStartParams {
@@ -325,7 +325,7 @@ fn a_workspace_load_spawns_nothing() {
     let bucket_path = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket_path).unwrap();
     let bucket = bucket_path.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/arena/run-fixture-001/run.json");
         let mut run: er_core::arena::model::ArenaRun =
@@ -333,7 +333,9 @@ fn a_workspace_load_spawns_nothing() {
         run.status = RunStatus::Running { round: 1 };
         let paths = ArenaPaths::for_run(&bucket_path, &run.id);
         crate::review_flow::arena::save_run(&paths, &run).unwrap();
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::workflow_record::WorkflowRecord>(
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_store::kinds::workflow_record::WorkflowRecord,
+        >(
             &bucket_path,
             serde_json::json!({
                 "version": 1, "kind": "deep", "diff_hash": "hash", "started_at": "t0",
@@ -368,14 +370,14 @@ fn a_workspace_load_spawns_nothing() {
         );
         let run = crate::review_flow::arena::load_run(&paths).unwrap();
         assert_eq!(run.status, RunStatus::Failed, "the orphaned run is marked");
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&bucket).unwrap();
-        let record = er_engine::ai::workflow_record::load(&store, &scope)
+        let record = er_store::kinds::workflow_record::load(&store, &scope)
             .unwrap()
             .unwrap();
         assert_eq!(
             record.stage("verifying:arbiter").unwrap().status,
-            er_engine::ai::StageStatus::Interrupted
+            er_store::kinds::workflow_record::StageStatus::Interrupted
         );
     });
 }
@@ -492,7 +494,7 @@ fn a_live_run_is_published_in_the_view() {
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket).unwrap();
     let bucket = bucket.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let sink = Arc::new(RecordingSink::default());
         let handle = spawn(WorkspaceDeps::new(ports()).with_jobs(sink));
         let arena = arena_context(&bucket);

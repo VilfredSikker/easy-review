@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ports::Ports;
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::{FakeGitHub, GhError, PendingReview, PendingReviewComment};
 
 use crate::actor::WorkspaceDeps;
@@ -111,7 +111,7 @@ fn seeded_bucket() -> anyhow::Result<(tempfile::TempDir, String)> {
     let dir = tempfile::tempdir()?;
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket)?;
-    er_engine::test_support::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
         &bucket,
         serde_json::json!({
             "version": 1,
@@ -141,10 +141,10 @@ fn sync(bucket: &str) -> Command {
 }
 
 fn comments_path(bucket: &str) -> anyhow::Result<String> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(bucket)?;
     Ok(
-        er_engine::ai::annotation_store::path_of::<er_core::annotations::ErGithubComments>(
+        er_store::kinds::annotation_store::path_of::<er_core::annotations::ErGithubComments>(
             &store, &scope,
         )?
         .to_string_lossy()
@@ -158,7 +158,7 @@ fn comments_path(bucket: &str) -> anyhow::Result<String> {
 fn the_sync_fetch_runs_off_the_actor_thread() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         let hold = github.hold_pr_comment_bundle();
         let synced = handle.send(sync(&bucket));
@@ -192,7 +192,7 @@ fn the_sync_fetch_runs_off_the_actor_thread() -> anyhow::Result<()> {
 fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         handle.send_and_wait_with(sync(&bucket), WAIT)?;
         let writers =
@@ -206,7 +206,7 @@ fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
 fn a_fake_backed_sync_merges_github_comments_into_the_sidecar() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         let reply = handle.send_and_wait_with(sync(&bucket), WAIT)?;
         assert_eq!(
@@ -217,10 +217,10 @@ fn a_fake_backed_sync_merges_github_comments_into_the_sidecar() -> anyhow::Resul
             }
         );
 
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&bucket)?;
         let er_store::Loaded::Found(stored) =
-            er_engine::ai::annotation_store::load_github_comments(&store, &scope)?
+            er_store::kinds::annotation_store::load_github_comments(&store, &scope)?
         else {
             anyhow::bail!("the sync wrote no sidecar");
         };
@@ -245,7 +245,7 @@ fn a_fake_backed_sync_merges_github_comments_into_the_sidecar() -> anyhow::Resul
 fn a_sync_publishes_an_event_the_relay_hears() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         let events = handle.subscribe();
         let before = handle.view().revision;
@@ -278,7 +278,7 @@ fn a_sync_patches_the_ai_section_of_the_tab_on_its_bucket() -> anyhow::Result<()
     std::fs::create_dir_all(&repo)?;
     let github = syncing_github()?;
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(storage, || -> anyhow::Result<()> {
         let git: Arc<dyn er_git::Git> = Arc::new(
             FakeGit::default()
                 .with_is_merge_in_progress(false)

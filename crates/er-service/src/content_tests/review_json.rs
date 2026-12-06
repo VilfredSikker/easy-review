@@ -1,23 +1,27 @@
 use std::path::Path;
 
 use er_core::review::ErFileReview;
-use er_engine::ai::{self};
-use er_engine::test_support::write_sidecar_json;
+use er_store::sidecar_fixtures::write_sidecar_json;
 use serde_json::json;
 
 use super::*;
 use crate::review_json_resource;
 
 fn read_from_bucket(er_dir: &str, branch_diff_hash: &str) -> Option<String> {
-    let overlay = ai::arbiter_overlay_stamp(er_dir);
-    let state = ai::load_ai_state_with_arbiter(er_dir, branch_diff_hash, None, overlay.as_deref());
+    let overlay = er_store::kinds::arbiter::arbiter_overlay_stamp(er_dir);
+    let state = er_store::kinds::loader::load_ai_state_with_arbiter(
+        er_dir,
+        branch_diff_hash,
+        None,
+        overlay.as_deref(),
+    );
     let review = state.review?;
     let mut visible = review.clone();
     visible.files = review
         .files
         .iter()
         .map(|(path, file)| {
-            let rows = ai::project_visible_findings(
+            let rows = er_core::ai_state::project_visible_findings(
                 file.findings.iter().map(|finding| (path.as_str(), finding)),
                 &state.arbiter_graded_keys,
             );
@@ -38,7 +42,7 @@ fn write_review(er_dir: &Path, hash: &str) {
         json!({ "id": id, "severity": "high", "title": "same claim", "line_start": 2,
             "lens": lens, "raised_by": [lens] })
     };
-    write_sidecar_json::<ai::ErReview>(
+    write_sidecar_json::<er_core::review::ErReview>(
         er_dir,
         json!({
             "version": 1, "diff_hash": hash, "created_at": "t0",
@@ -53,7 +57,7 @@ fn write_review(er_dir: &Path, hash: &str) {
             }
         }),
     );
-    write_sidecar_json::<ai::ScopedReview>(
+    write_sidecar_json::<er_core::scoped::ScopedReview>(
         er_dir,
         json!({
             "version": 1, "diff_hash": hash, "created_at": "t1",
@@ -66,16 +70,16 @@ fn write_review(er_dir: &Path, hash: &str) {
             "host_stamped": true
         }),
     );
-    let resolved = ai::identity::finding_key("src/b.rs", Some(3), "Resolved B");
-    write_sidecar_json::<ai::ValidationReview>(
+    let resolved = er_core::identity::finding_key("src/b.rs", Some(3), "Resolved B");
+    write_sidecar_json::<er_core::validation::ValidationReview>(
         er_dir,
         json!({
             "version": 1, "diff_hash": hash, "review_created_at": "t0", "created_at": "t1",
             "outcomes": [{ "key": resolved, "file": "src/b.rs", "result": "resolved" }]
         }),
     );
-    let claim = ai::identity::finding_key("src/b.rs", Some(2), "same claim");
-    write_sidecar_json::<ai::arbiter::ArbiterReview>(
+    let claim = er_core::identity::finding_key("src/b.rs", Some(2), "same claim");
+    write_sidecar_json::<er_core::arbiter::ArbiterReview>(
         er_dir,
         json!({
             "version": 1, "diff_hash": hash, "run_id": "run-1",
@@ -105,7 +109,7 @@ fn the_review_json_from_the_loaded_section_matches_the_bucket_read() -> anyhow::
         // Parsed, since `files` is a hash map and two serialize in their own order.
         let parsed = |text: &str| serde_json::from_str::<serde_json::Value>(text);
         assert_eq!(parsed(&json)?, parsed(&old)?);
-        let review: ai::ErReview = serde_json::from_str(&json)?;
+        let review: er_core::review::ErReview = serde_json::from_str(&json)?;
         let titles = |path: &str| -> Vec<String> {
             review.files[path]
                 .findings

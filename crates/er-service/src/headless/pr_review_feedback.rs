@@ -685,7 +685,7 @@ pub(crate) fn resolve_thread_row(
 mod tests {
     use super::*;
     use er_core::review::{Confidence, ErFileReview, ErReview, Finding};
-    use er_engine::test_support::write_sidecar;
+    use er_store::sidecar_fixtures::write_sidecar;
     use std::collections::HashMap;
 
     /// The source label comes from `lens`, which holds the flat producer
@@ -705,7 +705,7 @@ mod tests {
 
     fn with_storage_root<F: FnOnce()>(f: F) {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), f);
+        er_store::root::with_test_storage_root(dir.path(), f);
     }
 
     fn sample_question(id: &str) -> PrivateAnnotation {
