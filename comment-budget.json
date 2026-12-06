@@ -784,11 +784,6 @@
       "count": 28
     }
   },
-  "crates/er-engine/src/pr_open_cache.rs": {
-    "comment": {
-      "count": 15
-    }
-  },
   "crates/er-engine/src/preview_key.rs": {
     "comment": {
       "count": 17
@@ -802,11 +797,6 @@
   "crates/er-engine/src/projects_pins.rs": {
     "comment": {
       "count": 48
-    }
-  },
-  "crates/er-engine/src/release_update.rs": {
-    "comment": {
-      "count": 25
     }
   },
   "crates/er-engine/src/remote_pr_open_cache.rs": {
@@ -859,11 +849,6 @@
       "count": 12
     }
   },
-  "crates/er-engine/src/session_store.rs": {
-    "comment": {
-      "count": 15
-    }
-  },
   "crates/er-engine/src/shell_command.rs": {
     "comment": {
       "count": 6
@@ -897,11 +882,6 @@
   "crates/er-engine/src/tab_key.rs": {
     "comment": {
       "count": 13
-    }
-  },
-  "crates/er-engine/src/tabs_record.rs": {
-    "comment": {
-      "count": 16
     }
   },
   "crates/er-engine/src/test_support.rs": {
