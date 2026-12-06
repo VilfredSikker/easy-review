@@ -120,7 +120,12 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
 
         let mut config = er_engine::config::ErConfig::default();
         er_engine::config::supplement_ai_hub(&mut config.ai_hub);
-        let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
+        config.ai_hub.max_concurrent_arena_reviews = 2;
+        assert_ne!(
+            config.ai_hub.effective_max_concurrent_reviews(),
+            2,
+            "the review cap must differ from the arena cap for the slot-cap assertion to tell them apart"
+        );
         let controls = ArenaRunControls::with_jobs(Arc::clone(&sink) as Arc<dyn JobSink>);
         let complete_before_verdicts = Arc::new(AtomicBool::new(false));
         {
@@ -215,7 +220,7 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         assert_eq!(run.findings[0].raised_by, vec!["reliability", "security"]);
         assert_eq!(
             *sink.submitted.lock().unwrap(),
-            vec![(Workload::Arena, arena_cap)],
+            vec![(Workload::Arena, 2)],
             "exactly one arbiter call, not one per expert, charged to the arena slot cap"
         );
         assert!(
