@@ -1,4 +1,4 @@
-use er_engine::gh_stack::StackInfo;
+use er_github::gh_stack::StackInfo;
 use er_protocol::{PrCard, Stack, StackLayer, TabPr};
 
 use crate::content::TabContent;

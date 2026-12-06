@@ -6,14 +6,16 @@ pub mod diagram;
 pub mod note;
 pub mod scoped;
 
+use er_agent::prompts;
 use er_core::experts::ReviewerKind;
-use er_engine::ai::{apply_scoped_review, prompts, ScopedRunStamp};
+use er_core::scoped::{apply_scoped_review, ScopedRunStamp};
 use std::sync::Arc;
 
-use er_engine::config::{AiSelection, ErConfig};
+use er_core::config::{AiSelection, ErConfig};
+use er_core::tab_identity::DiffMode;
+use er_core::task_target::BackgroundTaskTarget;
 use er_engine::ports::Ports;
-use er_engine::tab_identity::{tour_bucket_er_dir, DiffMode};
-use er_engine::task_target::BackgroundTaskTarget;
+use er_engine::tab_identity::tour_bucket_er_dir;
 use er_protocol::ErError;
 
 use crate::content::TabContent;
@@ -62,15 +64,15 @@ pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
         .unwrap_or_else(|| content.context.er_dir.clone());
     // No admission check: a tour prepares its own diff and writes only
     // `tour.json`, so it can run beside a review flow.
-    let diff_dir = er_engine::ai::prepared_diff::tour_input_dir(&er_dir);
+    let diff_dir = er_store::kinds::prepared_inputs::tour_input_dir(&er_dir);
     bucket_dir(&er_dir, Some(below_bucket(&er_dir, &diff_dir)))
         .map_err(|e| refused(format!("Failed to create tour managed directory: {e}")))?;
     let raw = filtered(review_raw(&run.hooks.ports, content, "branch")?, content);
     if raw.trim().is_empty() {
         return Err(refused("Nothing to tour"));
     }
-    let diff_hash =
-        er_engine::ai::prepared_diff::ensure_diff_artifacts(&diff_dir, &raw).map_err(refused)?;
+    let diff_hash = er_store::kinds::prepared_inputs::ensure_diff_artifacts(&diff_dir, &raw)
+        .map_err(refused)?;
     let scope_label = if id.tour_context_is_pr() {
         "PR diff"
     } else {
@@ -236,7 +238,7 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     }
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    let has_review = er_engine::ai::review_file_exists(&er_dir);
+    let has_review = er_store::kinds::review::review_file_exists(&er_dir);
     let comment_count = github_comment_count(
         content.ai.state.github_comments.as_ref(),
         &content.context.comments_dir,
@@ -251,11 +253,12 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         return Err(refused("Nothing to validate"));
     }
     let diff_hash =
-        er_engine::ai::prepared_diff::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
+        er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
     let ports = &run.hooks.ports;
     let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
     let review_md = er_engine::ai::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
-    er_engine::ai::review_md::write_review_md(&er_dir, review_md.as_deref()).map_err(refused)?;
+    er_store::kinds::prepared_inputs::write_review_md(&er_dir, review_md.as_deref())
+        .map_err(refused)?;
     let target = target(content, er_dir.clone(), scope.clone());
     // Told before the launch, so a validation that fails at once tells its
     // failure after it, never under it.
@@ -291,7 +294,7 @@ pub fn selection(config: &ErConfig) -> AiSelection {
     let model = provider
         .as_deref()
         .and_then(|provider| hub.resolve_model_id(provider, saved.model_id.as_deref()));
-    let effort = er_engine::config::resolve_effort_for_model(
+    let effort = er_core::config::resolve_effort_for_model(
         hub,
         &config.agent,
         provider.as_deref(),
@@ -433,7 +436,7 @@ pub(crate) fn review_scope(content: &TabContent, scope: &str) -> Result<String, 
 }
 
 pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::io::Result<()> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
     match below {
         None => store.create_bucket_dir(&scope),
@@ -445,7 +448,7 @@ pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::
 }
 
 pub(crate) fn write_bucket_scratch(er_dir: &str, file: &str, text: &str) -> std::io::Result<()> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
     let file = er_store::RelPath::new(file).map_err(std::io::Error::other)?;
     store.write_scratch(&scope, &file, text)
@@ -489,7 +492,7 @@ pub fn review_inputs(
     let rules = crate::flow_view::review_rules(content, config);
     let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
     let review_md = er_engine::ai::review_md::collect(&*ports.git, &*ports.github, &source, raw);
-    er_engine::ai::prepared_diff::ensure_review_inputs(
+    er_store::kinds::prepared_inputs::ensure_review_inputs(
         er_dir,
         raw,
         rules.as_rules(),
@@ -551,14 +554,14 @@ fn github_comment_count(
     comments_dir: &str,
 ) -> usize {
     if let Some(gc) = loaded {
-        return er_engine::ai::count_eligible_github_comments(gc);
+        return er_core::comments::count_eligible_github_comments(gc);
     }
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     if let Ok(scope) = er_store::Scope::dir(comments_dir) {
         if let Ok(er_store::Loaded::Found(stored)) =
-            er_engine::ai::annotation_store::load_github_comments(&store, &scope)
+            er_store::kinds::annotation_store::load_github_comments(&store, &scope)
         {
-            return er_engine::ai::count_eligible_github_comments(&stored.value);
+            return er_core::comments::count_eligible_github_comments(&stored.value);
         }
     }
     0

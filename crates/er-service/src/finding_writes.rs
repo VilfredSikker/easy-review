@@ -90,7 +90,7 @@ pub(crate) fn delete_finding_response(
 /// longer holds writes nothing: the generator rewrote it since the page
 /// read it.
 pub(crate) fn toggle_checklist_item(ctx: &TabContext, item_id: &str) -> Result<(), WorkspaceError> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope =
         er_store::Scope::dir(&ctx.er_dir).map_err(|error| failed("open the bucket", error))?;
     match ai::checklist_store::toggle_checked(&store, &scope, item_id) {
@@ -140,7 +140,7 @@ pub(crate) fn delete_diagram(ctx: &TabContext, id: &str) -> Result<(), Workspace
     let slot =
         er_store::DiagramId::new(id).map_err(|error| failed("Failed to delete diagram", error))?;
     let key = er_store::ArtifactKey::<ai::ErDiagram>::new(scope, slot).map_err(delete_failed)?;
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     // An absent diagram has nothing to delete, and the lock would create the
     // bucket it is taken in.
     if store.exists(&key) {

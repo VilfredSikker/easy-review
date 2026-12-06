@@ -34,7 +34,7 @@ pub fn gh_pr_prod_diff_stats(
     repo: &str,
     number: u64,
 ) -> anyhow::Result<ProdDiffStats> {
-    er_engine::github::gh_pr_prod_diff_stats(&*ports.git, &*ports.github, owner, repo, number)
+    er_github::gh_pr_prod_diff_stats(&*ports.git, &*ports.github, owner, repo, number)
 }
 
 pub fn prepare_review_kit(

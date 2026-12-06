@@ -1,10 +1,12 @@
 use er_core::review::{ErReview, RiskLevel};
 use er_core::tour::ErTour;
 use er_core::triage::TriageReview;
-use er_engine::ai::{load_tour_sidecar, load_triage_review};
 use er_engine::github::owner_repo_storage_slug;
 use er_engine::sidecar_upload::SidecarKind;
-use er_engine::storage::{pr_bucket_dir, storage_root};
+use er_store::kinds::loader::load_tour_sidecar;
+use er_store::kinds::triage::load_triage_review;
+use er_store::layout::pr_bucket_dir;
+use er_store::root::storage_root;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -57,7 +59,7 @@ pub struct TourSummary {
 }
 
 fn load_er_review(er_dir: &Path) -> Option<ErReview> {
-    er_engine::store_registry::read_found::<ErReview>(er_dir.to_str()?, ())
+    er_store::layout::read_found::<ErReview>(er_dir.to_str()?, ())
 }
 
 fn summarize_triage(t: &TriageReview) -> TriageSummary {

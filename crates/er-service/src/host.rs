@@ -25,9 +25,9 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
+use er_core::tabs_record::TabDescriptor;
 use er_engine::ports::Ports;
 use er_engine::review_flow_driver::{flow_run_results, ReviewFlowResults};
-use er_engine::tabs_record::TabDescriptor;
 use er_engine::TabKey;
 
 use crate::actor::{spawn, WorkspaceDeps};

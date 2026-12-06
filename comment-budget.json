@@ -1296,7 +1296,7 @@
   },
   "crates/er-service/src/front_end.rs": {
     "comment": {
-      "count": 19
+      "count": 17
     }
   },
   "crates/er-service/src/front_end/watched.rs": {

@@ -14,7 +14,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_engine::TabKey;
 
 use crate::actor::{broadcast, publish, refuse_unknown_tab, reload_input, WorkspaceDeps};

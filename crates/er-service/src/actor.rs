@@ -13,7 +13,7 @@ use std::thread;
 use er_agent::jobs::JobSink;
 use er_engine::ports::Ports;
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_engine::TabKey;
 
 use crate::content::{ContentPatch, TabContent};
@@ -508,8 +508,9 @@ fn handle_command(
                 .find_map(|content| content.ai.state.tour.clone());
             let deps = deps.clone();
             spawn_effect(tx, reply, move || {
-                let tour = shown
-                    .or_else(|| er_engine::ai::load_tour_sidecar(&context.er_dir, "tour.json"));
+                let tour = shown.or_else(|| {
+                    er_store::kinds::loader::load_tour_sidecar(&context.er_dir, "tour.json")
+                });
                 crate::annotations::bulk_review_pillar(
                     &deps,
                     &context,
@@ -787,7 +788,7 @@ fn handle_command(
             spawn_ai_write(deps, state, tx, reply, context, |context| {
                 crate::finding_writes::clear_drafts(
                     context,
-                    er_engine::ai::annotation_cleanup::cleanup_questions_and_notes,
+                    er_store::kinds::annotation_cleanup::cleanup_questions_and_notes,
                 )
             });
         }
@@ -795,7 +796,7 @@ fn handle_command(
             spawn_ai_write(deps, state, tx, reply, context, |context| {
                 crate::finding_writes::clear_drafts(
                     context,
-                    er_engine::ai::annotation_cleanup::cleanup_question_answers,
+                    er_store::kinds::annotation_cleanup::cleanup_question_answers,
                 )
             });
         }
@@ -803,7 +804,7 @@ fn handle_command(
             spawn_ai_write(deps, state, tx, reply, context, |context| {
                 crate::finding_writes::clear_drafts(
                     context,
-                    er_engine::ai::annotation_cleanup::cleanup_note_replies,
+                    er_store::kinds::annotation_cleanup::cleanup_note_replies,
                 )
             });
         }

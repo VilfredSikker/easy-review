@@ -7,9 +7,9 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
+use er_agent::prompts;
 use er_core::experts::ReviewerKind;
-use er_engine::ai::prompts;
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::task_target::BackgroundTaskTarget;
 
 use crate::tasks::{TaskHooks, TaskHost};
 
@@ -108,7 +108,7 @@ fn resolve_er_dir(
         repo_root,
         (!remote.is_empty()).then_some(remote),
     );
-    let er_root = er_engine::storage::resolve_managed_root_for_pr_bucket(&slug, pr_number);
+    let er_root = er_store::layout::resolve_managed_root_for_pr_bucket(&slug, pr_number);
     let er_dir = er_root.er_dir();
     if er_dir.is_empty() {
         return Err("Failed to resolve managed PR storage".to_string());
@@ -176,12 +176,12 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
         req.base_ref.clone()
     };
     let review_md_source = if req.repo_root.is_empty() {
-        er_engine::ai::review_md::ReviewMdSource::Gh {
+        er_core::review_md::ReviewMdSource::Gh {
             repo_slug: req.remote.clone(),
             base_ref: base_branch.clone(),
         }
     } else {
-        er_engine::ai::review_md::ReviewMdSource::Git {
+        er_core::review_md::ReviewMdSource::Git {
             repo_root: req.repo_root.clone(),
             base_ref: format!("origin/{base_branch}"),
         }
@@ -277,7 +277,7 @@ fn run_branch_triage_once(
     );
     let branch_slug = er_core::slug::slug_branch(branch);
     let er_dir =
-        er_engine::storage::resolve_managed_root_for_view_bucket(&slug, &branch_slug, "branch")
+        er_store::layout::resolve_managed_root_for_view_bucket(&slug, &branch_slug, "branch")
             .er_dir();
     if er_dir.is_empty() {
         return Err("Failed to resolve branch storage".to_string());
@@ -286,7 +286,7 @@ fn run_branch_triage_once(
     let review_md = er_engine::ai::review_md::collect(
         &*ports.git,
         &*ports.github,
-        &er_engine::ai::review_md::ReviewMdSource::Git {
+        &er_core::review_md::ReviewMdSource::Git {
             repo_root: repo_root.to_string(),
             base_ref: base_branch.clone(),
         },

@@ -14,15 +14,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use er_core::ai_state::AiState;
 use er_core::diff::{DiffFile, DiffFileHeader};
-use er_engine::ai::{self, AiState};
+use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_engine::ai;
 use er_engine::annotations::WrittenPayload;
-use er_engine::gh_stack::{StackInfo, StackSource};
 use er_engine::history::ScrollerCommit;
 use er_engine::preview_key::{PreviewKeyInputs, PreviewStamps};
-use er_engine::tab_identity::{DiffMode, ResolvedTab};
 use er_engine::TabKey;
 use er_git::CommitInfo;
+use er_github::gh_stack::{StackInfo, StackSource};
 use er_github::PrOverviewData;
 
 use crate::ai_extras::AiExtras;
@@ -632,7 +633,7 @@ pub(crate) enum ContentPatch {
     /// before it, leaves the rows of a newer one.
     Ui {
         er_dir: String,
-        rows: Vec<er_engine::ai::UiAnnotation>,
+        rows: Vec<er_store::kinds::ui_annotations::UiAnnotation>,
         seq: u64,
     },
     Dropped {
