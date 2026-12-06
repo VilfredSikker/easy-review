@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_engine::ports::Ports;
-use er_engine::TabKey;
 use er_git::{BlameRequest, CliGit, CommitInfo, Git, GitError, LineAttribution, Worktree};
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 use er_store::kinds::session::{self, SessionState};
 

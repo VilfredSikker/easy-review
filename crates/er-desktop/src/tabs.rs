@@ -56,7 +56,7 @@ mod tests {
             "browser_layout": "split"
         }))
         .expect("descriptor");
-        let key = er_engine::TabKey::next();
+        let key = er_service::front_end::TabKey::next();
         let mut view = DesktopViewState::default();
         apply_descriptor_browser(&mut view, key, &saved);
         let browser = view.browser(key);
@@ -80,7 +80,7 @@ mod tests {
 
             let file = load_tabs().expect("the old file still loads");
             assert_eq!(file.tabs[0].pr_number, Some(42));
-            let key = er_engine::TabKey::next();
+            let key = er_service::front_end::TabKey::next();
             let mut view = DesktopViewState::default();
             apply_descriptor_browser(&mut view, key, &file.tabs[0]);
             let browser = view.browser(key);

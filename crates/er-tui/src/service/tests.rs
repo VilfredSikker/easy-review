@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_engine::ports::Ports;
-use er_engine::TabKey;
 use er_service::front_end::tabs_record::TabKind;
+use er_service::front_end::TabKey;
 use er_service::{Command, ServiceHost, WorkspaceError};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;

@@ -117,7 +117,10 @@ fn scoped_diff(
             .map_err(|e| format!("Failed to create scoped output directory: {e}"))?;
         filtered
     } else {
-        let ignore = er_engine::projects_pins::review_ignore_globs_for_repo(repo_root, remote_repo);
+        let ignore = crate::app_records::projects::pins::review_ignore_globs_for_repo(
+            repo_root,
+            remote_repo,
+        );
         if ignore.is_empty() {
             raw
         } else {

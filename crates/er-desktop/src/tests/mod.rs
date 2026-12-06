@@ -121,7 +121,7 @@ fn on_a_thread<T: Send + 'static>(
     result
 }
 
-fn active_key(state: &DesktopState) -> er_engine::TabKey {
+fn active_key(state: &DesktopState) -> er_service::front_end::TabKey {
     let active = state.service.registry().tabs_view().active;
     active.unwrap_or_else(|| panic!("no active tab"))
 }

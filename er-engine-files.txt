@@ -46,13 +46,11 @@ crates/er-engine/src/dev_log.rs
 crates/er-engine/src/diff_fetch.rs
 crates/er-engine/src/diff_load.rs
 crates/er-engine/src/file_rows.rs
-crates/er-engine/src/first_launch.rs
 crates/er-engine/src/git/mod.rs
 crates/er-engine/src/history.rs
 crates/er-engine/src/job_commit.rs
 crates/er-engine/src/job_merge.rs
 crates/er-engine/src/job_staging.rs
-crates/er-engine/src/legacy_projects.rs
 crates/er-engine/src/lib.rs
 crates/er-engine/src/model_discovery.rs
 crates/er-engine/src/paths.rs
@@ -77,6 +75,5 @@ crates/er-engine/src/stage_job.rs
 crates/er-engine/src/storage.rs
 crates/er-engine/src/store_registry.rs
 crates/er-engine/src/tab_identity.rs
-crates/er-engine/src/tab_key.rs
 crates/er-engine/src/test_support.rs
 crates/er-engine/src/watch/mod.rs
