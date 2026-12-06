@@ -7,7 +7,7 @@
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
-  import { confidenceGlyph } from "$lib/diffAnnotations";
+  import { confidenceGlyph, findingMarkLabel } from "$lib/diffAnnotations";
   import { navigateToFinding } from "$lib/dom";
   import { copyToClipboard } from "$lib/clipboard";
   import { reviewScopeFromMode } from "$lib/reviewScope";
@@ -52,6 +52,11 @@
 
   const SEV_TEXT = { high: "text-risk-high", med: "text-risk-med", low: "text-risk-low" } as const;
   const SEV_DOT = { high: "bg-risk-high", med: "bg-risk-med", low: "bg-risk-low" } as const;
+  function markTone(finding: FlatFinding): string {
+    if (finding.mark === "pre-existing") return "text-pre-existing";
+    if (finding.mark === "nit") return "text-fg-3";
+    return SEV_TEXT[finding.severity];
+  }
 
   // The gate in force: the reader's override, else the engine's default for
   // this review — tighter once an arbiter has graded it.
@@ -348,12 +353,12 @@
             class="mono text-[10px] w-3.5 h-3.5 inline-grid place-items-center rounded-[3px] border border-border shrink-0"
             title="Confidence: {finding.confidence}"
           >{confidenceGlyph(finding.confidence)}</span>
+          {#if finding.mark}
+            <span class="shrink-0 font-medium {markTone(finding)}">{findingMarkLabel(finding)}</span>
+          {/if}
           <span class="ml-auto truncate">{findingLens(finding)}</span>
         </span>
         <span class="text-[12.5px] font-medium leading-snug text-fg {finding.resolved ? 'line-through' : ''}">{finding.title}</span>
-        {#if finding.pre_existing && finding.security_stage}
-          <span class="w-fit rounded bg-pre-existing/14 px-1 text-[11px] text-pre-existing" title="A real bug this change did not introduce">Pre-existing</span>
-        {/if}
         {#if finding.arbiter_verdict === "escalated"}
           <span class="w-fit rounded bg-warning/14 px-1 text-[11px] text-warning" title="The verifier escalated this finding for review">Escalated</span>
         {/if}

@@ -19,6 +19,7 @@ import type {
   Line,
   ThreadView,
 } from "$lib/pageTypes";
+import type { FindingMark } from "$lib/protocol/generated/FindingMark";
 import {
   ALL_VISIBLE,
   type CommentVisibility,
@@ -103,6 +104,16 @@ export const TRUST_RANK: Record<Confidence, number> = {
   informational: 2,
   dropped: 3,
 };
+
+const FINDING_MARK_LABEL: Record<FindingMark, string> = {
+  important: "Important",
+  nit: "Nit",
+  "pre-existing": "Pre-existing",
+};
+
+export function findingMarkLabel(finding: Pick<FlatFinding, "mark">): string | null {
+  return finding.mark === null ? null : FINDING_MARK_LABEL[finding.mark];
+}
 
 const CONFIDENCE_GLYPH: Record<Confidence, string> = {
   confirmed: "✓",
