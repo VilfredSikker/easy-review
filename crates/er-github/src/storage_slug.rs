@@ -176,4 +176,20 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn ssh_https_and_host_alias_remotes_give_one_folder() {
+        let parse = |url: &str| crate::parse_remote_url(url).expect(url);
+        let (owner, repo) = parse("git@github.com:o/r.git");
+        let expected = repo_storage_slug(&owner, &repo);
+
+        for url in [
+            "git@github.com:o/r.git",
+            "https://github.com/o/r",
+            "git@github-work:o/r.git",
+        ] {
+            let (owner, repo) = parse(url);
+            assert_eq!(repo_storage_slug(&owner, &repo), expected, "{url}");
+        }
+    }
 }

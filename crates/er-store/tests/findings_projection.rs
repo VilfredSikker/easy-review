@@ -6,11 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use er_engine::ai::accepted_findings::AcceptedFinding;
-use er_engine::ai::{
-    build_findings_projection, finding_key, load_ai_state, AiState, ArbiterEffect, ArbiterReview,
-    ArbiterRuling, ErReview, ExpertReview, ProjectionInputs,
-};
+use er_core::accepted_findings::AcceptedFinding;
+use er_core::ai_state::AiState;
+use er_core::arbiter::{ArbiterEffect, ArbiterReview, ArbiterRuling};
+use er_core::experts::ExpertReview;
+use er_core::identity::finding_key;
+use er_core::projection::{build_findings_projection, ProjectionInputs};
+use er_core::review::{Confidence, ErReview};
+use er_store::kinds::loader::load_ai_state;
 use serde_json::{json, Value};
 
 fn write_sidecar(dir: &Path, rel: &str, content: &str) {
@@ -42,7 +45,7 @@ fn write_sidecar(dir: &Path, rel: &str, content: &str) {
 }
 
 fn load(dir: &Path) -> AiState {
-    er_engine::storage::with_test_storage_root(dir, || {
+    er_store::root::with_test_storage_root(dir, || {
         load_ai_state(dir.to_str().expect("utf-8 temp path"), "H", None)
     })
 }
@@ -61,8 +64,6 @@ fn ids(state: &AiState, file: &str) -> Vec<String> {
         .collect()
 }
 
-/// The compared form. `Finding.providers` is `skip_serializing`, so the derive
-/// drops it; reinsert it or a provenance change could not fail a golden.
 fn canonical(
     review: Option<&ErReview>,
     effect: &ArbiterEffect,
@@ -489,7 +490,7 @@ fn case_06_arbiter_overlay() -> Value {
     );
     let review = state.review.as_ref().expect("a review");
     let gamma = &review.files["a.rs"].findings[2];
-    assert_eq!(gamma.confidence, er_engine::ai::Confidence::Confirmed);
+    assert_eq!(gamma.confidence, Confidence::Confirmed);
     assert!(
         gamma.responses[0].id.starts_with("arbiter-"),
         "{:?}",
@@ -651,9 +652,6 @@ fn projection_provenance_runs_before_the_arbiter() {
     );
 }
 
-/// Accepted rows keep the place the import left them: after the general
-/// review's own rows and before the expert rows, with the artifact's stored
-/// providers restored after the provenance clear.
 fn case_09_accepted_rows_keep_their_place() -> Value {
     let dir = tempfile::tempdir().expect("tempdir");
     write_sidecar(

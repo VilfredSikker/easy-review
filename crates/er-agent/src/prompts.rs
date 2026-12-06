@@ -1972,6 +1972,13 @@ mod tests {
     const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
 
     #[test]
+    fn expert_summary_focus_non_empty_for_all_experts() {
+        for e in er_core::experts::EXPERTS {
+            assert!(!expert_summary_focus(e.id).is_empty());
+        }
+    }
+
+    #[test]
     fn sanitize_empty_string() {
         assert_eq!(sanitize_for_shell(""), "''");
     }

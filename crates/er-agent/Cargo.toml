@@ -21,6 +21,7 @@ serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+er-agent = { path = ".", features = ["test-support"] }
 tempfile = "3"
 
 [lints]
