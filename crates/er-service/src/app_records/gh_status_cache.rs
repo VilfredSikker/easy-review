@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn status_entry_without_review_commit_loads() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let mut entry = serde_json::to_value(make_snapshot("acme", "widgets", 7)).unwrap();
             entry["reviewers"] = serde_json::json!([
                 {"reviewer": "bob", "is_team": false, "requested": false, "state": "APPROVED"}
@@ -263,8 +263,7 @@ mod tests {
                 "producer": "host", "written_at": "2026-01-01T00:00:00Z",
                 "payload": {"entries": [{"key": ["acme", "widgets", 7], "entry": entry}]}
             });
-            let path = er_engine::store_registry::app_path::<PersistedGhStatusFile>()
-                .expect("record path");
+            let path = er_store::layout::app_path::<PersistedGhStatusFile>().expect("record path");
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, file.to_string()).unwrap();
 
@@ -325,7 +324,7 @@ mod tests {
     #[test]
     fn round_trip_preserves_entries() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let mut cache: GithubStatusCache = HashMap::new();
             cache.insert(
                 ("myorg".to_string(), "myrepo".to_string(), 42),
@@ -360,8 +359,7 @@ mod tests {
     }
 
     fn write_raw_envelope(version: u32) {
-        let path =
-            er_engine::store_registry::app_path::<PersistedGhStatusFile>().expect("record path");
+        let path = er_store::layout::app_path::<PersistedGhStatusFile>().expect("record path");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             path,
@@ -375,7 +373,7 @@ mod tests {
     #[test]
     fn schema_mismatch_returns_none() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             write_raw_envelope(2 + 99);
             assert!(load_persisted_gh_status_cache().expect("load").is_none());
         });
@@ -384,7 +382,7 @@ mod tests {
     #[test]
     fn a_version_one_cache_file_is_dropped() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             write_raw_envelope(1);
             assert!(load_persisted_gh_status_cache().expect("load").is_none());
         });

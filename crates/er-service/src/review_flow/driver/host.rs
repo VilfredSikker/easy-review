@@ -8,8 +8,8 @@ use er_core::config::{AiSelection, ErConfig};
 use er_core::review_flow::{FlowEvent, FlowTaskStatus, ReviewFlow};
 use er_core::review_md::ReviewMdSource;
 use er_core::task_target::BackgroundTaskTarget;
+use er_core::workflow::WorkflowHolder;
 use er_github::ports::Ports;
-use er_store::kinds::workflow_record::WorkflowHolder;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

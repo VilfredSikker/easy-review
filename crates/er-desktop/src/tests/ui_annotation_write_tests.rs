@@ -1,3 +1,4 @@
+use er_service::test_support::er_store;
 use std::path::Path;
 use std::sync::Barrier;
 
@@ -66,7 +67,7 @@ fn assert_box(row: &UiAnnotation, want: [f64; 4], what: &str) {
 }
 
 fn ids_in(dir: &str) -> Vec<String> {
-    er_engine::ai::load_ui_annotations(dir)
+    er_store::kinds::ui_annotations::load_ui_annotations(dir)
         .into_iter()
         .map(|a| a.id)
         .collect()

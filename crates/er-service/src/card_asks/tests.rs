@@ -5,7 +5,7 @@ use er_core::annotations::{AI_ACTION_ASK, AI_ACTION_ELABORATE};
 use super::*;
 
 fn with_fake_claude<R>(value: &str, f: impl FnOnce() -> R) -> R {
-    er_engine::test_support::with_var("ER_FAKE_CLAUDE", value, f)
+    er_store::root::with_var("ER_FAKE_CLAUDE", value, f)
 }
 
 #[test]

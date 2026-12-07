@@ -6,8 +6,8 @@ use er_agent::agent_runtime::{
 use er_agent::agent_slots::Workload;
 use er_agent::decode::OutputProtocol;
 use er_agent::job::{JobOutput, JobRunner, JobSpec, OutputContract};
+use er_agent::test_support::write_executable_script;
 use er_core::config::{AiModelConfig, AiProviderConfig, ErConfig};
-use er_engine::test_support::write_executable_script;
 
 #[test]
 fn a_job_runs_a_scripted_provider_and_decodes_its_text() {

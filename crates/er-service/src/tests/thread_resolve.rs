@@ -10,7 +10,7 @@ use crate::protocol::{Command, Reply};
 fn seed(dir: &tempfile::TempDir, github_id: Option<u64>, resolved: bool) -> String {
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket).unwrap();
-    er_engine::test_support::write_sidecar_json::<ErGithubComments>(
+    er_store::sidecar_fixtures::write_sidecar_json::<ErGithubComments>(
         &bucket,
         serde_json::json!({
             "version": 1,
@@ -41,10 +41,10 @@ fn seed(dir: &tempfile::TempDir, github_id: Option<u64>, resolved: bool) -> Stri
 }
 
 fn row(bucket: &str) -> GithubComment {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(bucket).unwrap();
     let er_store::Loaded::Found(stored) =
-        er_engine::ai::annotation_store::load_github_comments(&store, &scope).unwrap()
+        er_store::kinds::annotation_store::load_github_comments(&store, &scope).unwrap()
     else {
         panic!("the comments file is missing");
     };
@@ -64,7 +64,7 @@ fn resolve(handle: &crate::WorkspaceHandle, bucket: &str) -> Result<Reply, Works
 #[test]
 fn resolving_a_posted_comment_resolves_its_thread_on_github_then_the_row() {
     let dir = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let bucket = seed(&dir, Some(4242), false);
         let github = Arc::new(FakeGitHub::default().with_set_review_thread_resolved(Ok(())));
         let handle = actor(&github);
@@ -84,7 +84,7 @@ fn resolving_a_posted_comment_resolves_its_thread_on_github_then_the_row() {
 #[test]
 fn a_refused_resolve_leaves_the_row_open() {
     let dir = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let bucket = seed(&dir, Some(4242), false);
         let github = Arc::new(FakeGitHub::default().with_set_review_thread_resolved(Err(
             GhError::Forbidden {
@@ -101,7 +101,7 @@ fn a_refused_resolve_leaves_the_row_open() {
 #[test]
 fn unresolving_clears_the_thread_on_github_then_the_row() {
     let dir = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let bucket = seed(&dir, Some(4242), true);
         let github = Arc::new(FakeGitHub::default().with_set_review_thread_resolved(Ok(())));
         let handle = actor(&github);
@@ -123,7 +123,7 @@ fn unresolving_clears_the_thread_on_github_then_the_row() {
 #[test]
 fn a_comment_never_posted_resolves_locally_without_a_github_call() {
     let dir = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let bucket = seed(&dir, None, false);
         let github = Arc::new(FakeGitHub::default());
         let handle = actor(&github);

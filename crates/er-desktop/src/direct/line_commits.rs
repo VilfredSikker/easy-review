@@ -276,7 +276,8 @@ pub async fn line_commits(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use er_engine::git::DiffFile;
+    use er_core::diff::DiffFile;
+    use er_service::test_support::{er_core, er_git, er_github};
     use std::path::Path;
     use std::process::Command;
 
@@ -339,7 +340,7 @@ mod tests {
 
     /// `keyed_line_commits` after its content lookup.
     fn line_commits_for(
-        git: &dyn er_engine::git::Git,
+        git: &dyn er_git::Git,
         tab: &Tab,
         cache: &LineCommitsCache,
         path: &str,
@@ -444,7 +445,7 @@ mod tests {
         git(root, &["commit", "-q", "-am", "add b"]);
         let head = git(root, &["rev-parse", "HEAD"]);
 
-        let ports = er_engine::ports::Ports::cli();
+        let ports = er_github::Ports::cli();
         let mut t = tab();
         t.repo_root = root.to_str().unwrap().into();
         let cache = LineCommitsCache::default();

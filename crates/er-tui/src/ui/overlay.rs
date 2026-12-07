@@ -1109,7 +1109,8 @@ mod review_flow_results_tests {
 #[cfg(test)]
 mod review_progress_tests {
     use super::*;
-    use er_engine::ai::review_flow::*;
+    use er_core::review_flow::*;
+    use er_service::test_support::er_core;
     use ratatui::{backend::TestBackend, Terminal};
 
     #[test]

@@ -1605,6 +1605,7 @@ fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::er_core;
     use std::collections::HashSet;
 
     #[test]
@@ -1700,7 +1701,7 @@ mod tests {
         raised_by: &[&str],
         providers: &[&str],
         confidence: &str,
-    ) -> er_engine::ai::Finding {
+    ) -> er_core::review::Finding {
         serde_json::from_value(serde_json::json!({
             "id": id,
             "severity": "high",
@@ -1752,7 +1753,7 @@ mod tests {
             }))
             .unwrap(),
         );
-        ai.arbiter_graded_keys = HashSet::from([er_engine::ai::identity::finding_key(
+        ai.arbiter_graded_keys = HashSet::from([er_core::identity::finding_key(
             "src/auth.rs",
             Some(2),
             "Shared claim",
@@ -1851,7 +1852,7 @@ mod tests {
         assert_eq!(marked, 2, "the security row keeps its marker:\n{text}");
     }
 
-    fn titled(value: serde_json::Value) -> er_engine::ai::Finding {
+    fn titled(value: serde_json::Value) -> er_service::front_end::ai::Finding {
         let mut row = serde_json::json!({"id": "f", "severity": "high", "title": "Null deref"});
         row.as_object_mut()
             .unwrap()
@@ -1897,11 +1898,11 @@ mod tests {
         );
     }
 
-    fn reach_text(reach: &er_engine::ai::TriageReach) -> Option<String> {
+    fn reach_text(reach: &er_core::triage::TriageReach) -> Option<String> {
         reach_line(reach).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
     }
 
-    fn people_text(triage: Option<&er_engine::ai::TriageReview>) -> Option<String> {
+    fn people_text(triage: Option<&er_core::triage::TriageReview>) -> Option<String> {
         people_line(triage, true, Default::default())
             .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
     }
@@ -1913,7 +1914,7 @@ mod tests {
 
     #[test]
     fn people_line_names_the_first_reason() {
-        let triage: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
+        let triage: er_core::triage::TriageReview = serde_json::from_value(serde_json::json!({
             "version": 1,
             "diff_hash": "h",
             "diff_stats": {"approx_risk": "low"},
@@ -1924,7 +1925,7 @@ mod tests {
             people_text(Some(&triage)).unwrap(),
             " People: 1 person · low risk, isolated reach (+1)"
         );
-        let info: er_engine::ai::TriageReview = serde_json::from_value(serde_json::json!({
+        let info: er_core::triage::TriageReview = serde_json::from_value(serde_json::json!({
             "version": 1,
             "diff_hash": "h",
             "diff_stats": {"approx_risk": "info"},
@@ -1938,7 +1939,7 @@ mod tests {
 
     #[test]
     fn reach_line_hidden_for_triage_without_reach() {
-        assert!(reach_text(&er_engine::ai::TriageReach::default()).is_none());
+        assert!(reach_text(&er_core::triage::TriageReach::default()).is_none());
     }
 
     #[test]
@@ -1979,13 +1980,13 @@ mod tests {
             &[],
             "dropped",
         );
-        let layers = er_engine::ai::InlineLayers::default();
-        let graded = HashSet::from([er_engine::ai::identity::finding_key(
+        let layers = er_core::review::InlineLayers::default();
+        let graded = HashSet::from([er_core::identity::finding_key(
             "src/lib.rs",
             Some(42),
             "Shared claim",
         )]);
-        let filtered: Vec<&er_engine::ai::Finding> = [&general, &security, &ordinary, &hidden]
+        let filtered: Vec<&er_core::review::Finding> = [&general, &security, &ordinary, &hidden]
             .into_iter()
             .filter(|finding| finding.passes(&layers))
             .collect();
@@ -2012,9 +2013,9 @@ mod tests {
 
     #[test]
     fn reach_line_shows_only_evidenced_guards() {
-        let mut reach = er_engine::ai::TriageReach {
-            level: er_engine::ai::ReachLevel::Isolated,
-            guard: Some(er_engine::ai::TriageGuard {
+        let mut reach = er_core::triage::TriageReach {
+            level: er_core::triage::ReachLevel::Isolated,
+            guard: Some(er_core::triage::TriageGuard {
                 kind: "feature_flag".into(),
                 name: "plates.move".into(),
                 evidence: "src/plates/routes.ts:8".into(),

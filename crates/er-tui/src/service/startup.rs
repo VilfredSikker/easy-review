@@ -63,8 +63,8 @@ pub fn plan(args: &Args, ports: &er_service::front_end::Ports) -> anyhow::Result
                 .tabs
                 .push(local_pr(root, pr.number, Some((pr.owner, pr.repo))));
         } else {
-            let dir =
-                std::fs::canonicalize(path).with_context(|| format!("Path not found: {path}"))?;
+            let dir = er_service::front_end::git::canonical_dir(path)
+                .with_context(|| format!("Path not found: {path}"))?;
             let root = git
                 .repo_root_in(&dir.to_string_lossy())
                 .with_context(|| format!("Not a git repository: {path}"))?;

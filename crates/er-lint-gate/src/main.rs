@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -7,7 +7,8 @@ use er_lint_gate::diagnostics::Diagnostic;
 use er_lint_gate::ratchet::{Baseline, Entry};
 use er_lint_gate::{
     agent_spawn, clock_copy, cohesion, command_shape, comment_boundary, core_io, diagnostics,
-    evaluate, front_end_deps, headless_graph, registry, sidecar_fs, spawn, store_bytes,
+    disk_access, evaluate, front_end_deps, headless_graph, registry, spawn, store_bytes,
+    test_scope,
 };
 
 const BUDGET_FILE: &str = "clippy-warning-budget.json";
@@ -60,7 +61,7 @@ struct GateConfig {
     impl_cohesion: cohesion::Options,
     spawn_git: SpawnConfig,
     spawn_gh: SpawnConfig,
-    sidecar_fs_deny: Vec<String>,
+    disk_access_allow: Vec<String>,
     comment_boundary_allow: Vec<String>,
     agent_spawn_os_launch: Vec<String>,
 }
@@ -96,7 +97,10 @@ fn gate_config(root: &Path) -> anyhow::Result<GateConfig> {
         },
         spawn_git: spawn_config(table, "git")?,
         spawn_gh: spawn_config(table, "gh")?,
-        sidecar_fs_deny: string_list(table.get("sidecar-fs-deny"), "sidecar-fs-deny")?,
+        disk_access_allow: string_list(
+            table.get("disk-access").and_then(|d| d.get("allow")),
+            "disk-access.allow",
+        )?,
         comment_boundary_allow: string_list(
             table.get("comment-boundary").and_then(|c| c.get("allow")),
             "comment-boundary.allow",
@@ -215,24 +219,24 @@ fn spawn_diagnostics(
     ))
 }
 
-fn sidecar_fs_diagnostics(root: &Path, deny: &[String]) -> anyhow::Result<Vec<Diagnostic>> {
-    let mut by_file = BTreeMap::new();
-    let mut existing = BTreeSet::new();
+fn disk_access_diagnostics(root: &Path, allow: &[String]) -> anyhow::Result<Vec<Diagnostic>> {
+    let mut sources = BTreeMap::new();
     for rel in crate_sources(root)? {
         let source = std::fs::read_to_string(root.join(&rel))?;
-        let file = rel.to_string_lossy().replace('\\', "/");
-        existing.insert(file.clone());
-        let findings = sidecar_fs::findings(&source);
+        sources.insert(rel.to_string_lossy().replace('\\', "/"), source);
+    }
+    let tests = test_scope::test_files(&sources);
+    let mut by_file = BTreeMap::new();
+    for (file, source) in &sources {
+        if tests.contains(file) {
+            continue;
+        }
+        let findings = disk_access::findings(source);
         if !findings.is_empty() {
-            by_file.insert(file, findings);
+            by_file.insert(file.clone(), findings);
         }
     }
-    Ok(sidecar_fs::evaluate(
-        &by_file,
-        &existing,
-        deny,
-        sidecar_fs::CODE,
-    ))
+    Ok(disk_access::evaluate(&by_file, allow, disk_access::CODE))
 }
 
 fn agent_spawn_diagnostics(root: &Path, os_launch: &[String]) -> anyhow::Result<Vec<Diagnostic>> {
@@ -250,13 +254,6 @@ fn agent_spawn_diagnostics(root: &Path, os_launch: &[String]) -> anyhow::Result<
         os_launch,
         agent_spawn::CODE,
     ));
-    let engine_lib = root.join("crates/er-engine/src/lib.rs");
-    if let Ok(source) = std::fs::read_to_string(engine_lib) {
-        out.extend(agent_spawn::validate_test_support_gate(
-            &source,
-            agent_spawn::CODE,
-        ));
-    }
     Ok(out)
 }
 
@@ -448,7 +445,7 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
     let cohesion = cohesion_diagnostics(&root, config.impl_cohesion)?;
     let spawn = spawn_diagnostics(&root, &config.spawn_git, "git", "Git")?;
     let spawn_gh = spawn_diagnostics(&root, &config.spawn_gh, "gh", "GitHub")?;
-    let sidecar = sidecar_fs_diagnostics(&root, &config.sidecar_fs_deny)?;
+    let disk = disk_access_diagnostics(&root, &config.disk_access_allow)?;
     let store_bytes = store_bytes_diagnostics(&root)?;
     let clock_rule = clock_copy_diagnostics(&root)?;
     let boundary = comment_boundary_diagnostics(&root, &config.comment_boundary_allow)?;
@@ -481,7 +478,7 @@ fn run(flags: &Flags) -> anyhow::Result<bool> {
     diags.extend(cohesion);
     diags.extend(spawn);
     diags.extend(spawn_gh);
-    diags.extend(sidecar);
+    diags.extend(disk);
     diags.extend(store_bytes);
     diags.extend(clock_rule);
     diags.extend(boundary);
@@ -578,9 +575,9 @@ mod tests {
             r#"
 [workspace.metadata.lint-gate]
 budgeted = []
-sidecar-fs-deny = ["crates/er-engine/src/ai/annotation_store.rs"]
-comment-boundary = { allow = ["crates/er-engine/src/github_post.rs"] }
-agent-spawn-os-launch = ["crates/er-engine/src/os_launch.rs"]
+disk-access = { allow = ["crates/er-store/src/atomic.rs"] }
+comment-boundary = { allow = ["crates/er-service/src/github_posts/post.rs"] }
+agent-spawn-os-launch = ["crates/er-service/src/os_launch.rs"]
 
 [workspace.metadata.lint-gate.impl-cohesion]
 max-groups = 1
@@ -600,17 +597,14 @@ allow = ["crates/x/src/a.rs"]
 
         assert!(config.spawn_git.allow.is_empty());
         assert_eq!(config.spawn_gh.allow, ["crates/x/src/a.rs"]);
-        assert_eq!(
-            config.sidecar_fs_deny,
-            ["crates/er-engine/src/ai/annotation_store.rs"]
-        );
+        assert_eq!(config.disk_access_allow, ["crates/er-store/src/atomic.rs"]);
         assert_eq!(
             config.comment_boundary_allow,
-            ["crates/er-engine/src/github_post.rs"]
+            ["crates/er-service/src/github_posts/post.rs"]
         );
         assert_eq!(
             config.agent_spawn_os_launch,
-            ["crates/er-engine/src/os_launch.rs"]
+            ["crates/er-service/src/os_launch.rs"]
         );
     }
 
@@ -623,11 +617,11 @@ allow = ["crates/x/src/a.rs"]
     }
 
     #[test]
-    fn every_sidecar_fs_deny_entry_names_a_file_that_exists() {
+    fn the_disk_allow_list_matches_the_tree() {
         let root = workspace_root().expect("the workspace root");
         let config = gate_config(&root).expect("the lint-gate table");
         let diags =
-            sidecar_fs_diagnostics(&root, &config.sidecar_fs_deny).expect("the crate sources");
+            disk_access_diagnostics(&root, &config.disk_access_allow).expect("the crate sources");
         let rendered: String = diags.iter().map(|d| d.rendered.as_str()).collect();
         assert!(diags.is_empty(), "{rendered}");
     }

@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::tab_key::TabKey;
+use er_core::tab_identity::DiffMode;
 use er_core::tabs_record::{TabDescriptor, TabKind};
-use er_engine::ports::Ports;
-use er_engine::tab_identity::DiffMode;
+use er_github::ports::Ports;
 
 use super::context::{content_ask_tab, finding_ask, AskTab};
 use super::run::{parsed_for_finding, AskHooks, AskedTab};
@@ -86,7 +86,7 @@ fn ports(raw: &str) -> Ports {
 
 fn with_storage(test: impl FnOnce(&Path)) {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
         test(dir.path());
     });
 }
@@ -349,7 +349,7 @@ fn git(repo: &Path, args: &[&str]) {
 }
 
 fn write_review(bucket: &Path, raw: &str) {
-    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         bucket,
         serde_json::json!({
             "version": 1,

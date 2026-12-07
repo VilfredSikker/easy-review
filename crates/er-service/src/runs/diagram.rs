@@ -103,7 +103,7 @@ mod tests {
             refusal("bogus", None),
             (ErErrorKind::Refused, "Unknown diagram kind: bogus".into())
         );
-        let custom = er_engine::ai::DIAGRAM_KIND_CUSTOM;
+        let custom = er_core::diagram::DIAGRAM_KIND_CUSTOM;
         assert_eq!(
             refusal(custom, Some("   ")),
             (

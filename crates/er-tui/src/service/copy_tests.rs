@@ -3,15 +3,16 @@
 //! the clipboard and the editor go through the launcher, which records
 //! them here.
 
+use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_engine::ai::ErReview;
-use er_engine::copy_text;
-use er_engine::ports::Ports;
-use er_engine::tab_identity::DiffMode;
-use er_engine::test_support::write_sidecar_json;
+use er_core::copy_text;
+use er_core::review::ErReview;
+use er_core::tab_identity::DiffMode;
+use er_github::ports::Ports;
+use er_store::sidecar_fixtures::write_sidecar_json;
 
 use super::findings_tests::seed_shell;
 use super::handoff::Launched;
@@ -114,7 +115,7 @@ fn copies_reach_no_app_copy_and_launch_only_through_the_seam() {
 fn an_export_holds_a_question_added_on_the_flag_path() {
     let repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         for _ in 0..3 {
@@ -144,7 +145,7 @@ fn the_export_picker_toggles_and_renders_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, seed_review);
         let mut hl = Highlighter::new();
@@ -193,7 +194,7 @@ fn a_copy_after_a_move_reads_the_new_file() {
     std::fs::write(&second, text).unwrap_or_else(|e| panic!("{e}"));
     git(repo.path(), &["commit", "-q", "-am", "second"]);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         shell.handle_key(key(KeyCode::Char('k')));
@@ -222,7 +223,7 @@ fn copies_match_the_app_after_the_same_keys() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, seed_review);
         let mut hl = Highlighter::new();
@@ -262,7 +263,7 @@ fn copies_match_the_app_after_the_same_keys() {
 fn the_sidecar_rows_copy_the_stored_bytes() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let dir = er_dir(&shell);
@@ -312,7 +313,7 @@ fn the_editor_opens_at_the_hunk_and_a_failure_shows() {
     std::fs::write(&first, format!("// added\n{text}")).unwrap_or_else(|e| panic!("{e}"));
     git(repo.path(), &["commit", "-q", "-am", "added"]);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         shell.handle_key(key(KeyCode::Char('n')));
@@ -365,7 +366,7 @@ fn the_editor_opens_at_the_hunk_and_a_failure_shows() {
         remote: true,
         ..super::startup::Args::default()
     };
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(ports, &plan(&remote), storage.path());
         settle(&mut shell, loaded);
         shell.handle_key(key(KeyCode::Char('e')));
@@ -396,7 +397,7 @@ fn a_jump_to_another_file_drops_the_selection() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, seed_second);
         let mut hl = Highlighter::new();
@@ -422,7 +423,7 @@ fn history_copies_and_edits_the_commit_file() {
     let _golden = super::parity::guard();
     let repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         for code in [KeyCode::Char('4'), KeyCode::Char('n')] {
@@ -465,7 +466,7 @@ fn a_refresh_that_moves_the_file_keeps_its_selection() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let keys = [
@@ -525,7 +526,7 @@ fn a_jump_away_and_back_leaves_no_selection() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, seed_both_files);
         let mut hl = Highlighter::new();
@@ -561,7 +562,7 @@ fn a_refresh_that_removes_the_anchored_file_starts_a_new_selection() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let keys = [

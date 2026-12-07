@@ -370,7 +370,7 @@ mod tests {
             "diff_hash": HASH,
             "files": files,
         });
-        er_engine::test_support::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+        er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
             er_dir,
             er_store::ExpertId::new(expert_id).unwrap(),
             sidecar,
@@ -378,7 +378,7 @@ mod tests {
     }
 
     fn write_general(er_dir: &Path, hash: &str, title: &str, line: usize) {
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             er_dir,
             json!({
                 "version": 1,
@@ -474,7 +474,7 @@ mod tests {
         let dir = tempdir().unwrap();
         er_store::root::with_test_storage_root(dir.path(), || {
             for (expert_id, pre_existing) in [("security", true), ("reliability", false)] {
-                er_engine::test_support::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+                er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
                     dir.path(),
                     er_store::ExpertId::new(expert_id).unwrap(),
                     json!({
@@ -823,7 +823,7 @@ mod tests {
                 &[("src/a.rs", "unvalidated input in cache key.", 12)],
             );
             let mut reliability: er_core::experts::ExpertReview =
-                er_engine::test_support::read_sidecar_slot(
+                er_store::sidecar_fixtures::read_sidecar_slot(
                     dir.path(),
                     er_store::ExpertId::new("reliability").unwrap(),
                 );
@@ -833,7 +833,7 @@ mod tests {
                 .expect("the reliability finding")
                 .findings[0]
                 .severity = er_core::review::RiskLevel::High;
-            er_engine::test_support::write_sidecar_slot(
+            er_store::sidecar_fixtures::write_sidecar_slot(
                 dir.path(),
                 er_store::ExpertId::new("reliability").unwrap(),
                 &reliability,

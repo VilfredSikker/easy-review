@@ -7,15 +7,14 @@ pub mod comment_boundary;
 pub mod comments;
 pub mod core_io;
 pub mod diagnostics;
-pub mod engine_drain;
-pub mod engine_imports;
+pub mod disk_access;
 pub mod front_end_deps;
 pub mod headless_graph;
 pub mod ratchet;
 pub mod registry;
-pub mod sidecar_fs;
 pub mod spawn;
 pub mod store_bytes;
+pub mod test_scope;
 
 use std::collections::HashSet;
 

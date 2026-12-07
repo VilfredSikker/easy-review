@@ -105,7 +105,9 @@ fn resolve_exclusions(ai: &AiState, options: &ExportOptions) -> ExportOpts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use er_engine::ai::{AiState, ErQuestions, PrivateAnnotation};
+    use er_core::ai_state::AiState;
+    use er_core::annotations::{ErQuestions, PrivateAnnotation};
+    use er_service::test_support::er_core;
 
     fn question(id: &str, text: &str, resolved: bool) -> PrivateAnnotation {
         PrivateAnnotation {

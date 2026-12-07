@@ -1,8 +1,4 @@
-//! The shared navigation fixture: every case in
-//! `fixtures/navigation_cases.json` holds for the engine's functions, as it
-//! does for desktop-ui's port (`desktop-ui/src/lib/navigation.test.ts`).
-
-use er_engine::navigation::{
+use er_core::navigation::{
     next_file, next_hunk, next_unreviewed_file, prev_file, prev_hunk, FileMove,
 };
 use serde_json::Value;

@@ -2,13 +2,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
+use er_agent::agent_log::{AgentLogEntry, AgentLogSource};
 use er_agent::agent_run::AgentRunHandle;
 use er_core::arena::model::RunStatus;
 use er_core::config::ErConfig;
-use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
-use er_engine::ai::review_flow::ReviewFlow;
-use er_engine::ports::Ports;
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::review_flow::ReviewFlow;
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
 
 use crate::tasks::{self, Launch, TaskHooks, TaskHost, BUCKET_LOG_LINES};
 use crate::test_support::{open_gate, pid_alive, Agent};
@@ -52,7 +52,7 @@ fn quiet_hooks() -> TaskHooks {
 fn in_storage<R>(test: impl FnOnce(&str) -> R) -> R {
     let root = tempfile::tempdir().unwrap();
     let bucket = root.path().join("bucket").to_string_lossy().into_owned();
-    er_engine::storage::with_test_storage_root(root.path(), || test(&bucket))
+    er_store::root::with_test_storage_root(root.path(), || test(&bucket))
 }
 
 fn printed(host: &TaskHost, bucket: &str, lines: usize) -> anyhow::Result<String> {
@@ -87,7 +87,7 @@ fn printed_with(
 #[test]
 fn a_stop_reaches_the_runner() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
         let agent = Agent::in_dir(dir.path());
         let host = ServiceHost::new(Ports::for_test(), agent.write_config(50));
         let bucket = dir.path().join("bucket");
@@ -228,7 +228,7 @@ fn the_job_rows_list_tasks_runs_and_flows() -> anyhow::Result<()> {
 #[test]
 fn the_task_events_reach_the_sender() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
         let host = ServiceHost::new(Ports::for_test(), dir.path().join("config.toml"));
         let _ = host.tasks();
         let (tx, events) = std::sync::mpsc::channel();
@@ -267,7 +267,7 @@ fn the_task_events_reach_the_sender() -> anyhow::Result<()> {
 #[test]
 fn a_service_host_keeps_the_task_host_its_deps_carry() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
         let given = TaskHost::default();
         let deps = crate::WorkspaceDeps::new(Ports::for_test()).with_tasks(given.clone());
         let (tx, events) = std::sync::mpsc::channel();
@@ -301,7 +301,7 @@ fn a_service_host_keeps_the_task_host_its_deps_carry() -> anyhow::Result<()> {
 #[test]
 fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
         let host = ServiceHost::new(Ports::for_test(), dir.path().join("config.toml"));
         let repo_root = "/projects/widgets";
         assert!(host.settings().view().risk_for(repo_root, None).is_none());
@@ -311,12 +311,12 @@ fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
             rules: [("src/f2.rs".to_string(), "low".into())].into(),
             ..Default::default()
         };
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         committed.commit_to_store("widgets", &store)?;
         let row = er_protocol::TaskJob {
             id: "importance-1".into(),
             label: "Importance".into(),
-            kind: er_engine::ai::prompts::IMPORTANCE_TASK_KIND.into(),
+            kind: er_agent::prompts::IMPORTANCE_TASK_KIND.into(),
             target_label: "widgets".into(),
             scope: "branch".into(),
             repo_root: repo_root.into(),

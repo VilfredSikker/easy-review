@@ -3,13 +3,14 @@
 //! listed tab or selects the open one, and the browser rows go through the
 //! GitHub port.
 
+use er_service::test_support::{er_git, er_github, er_store};
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::ports::Ports;
 use er_git::{FakeGit, Worktree};
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 use er_service::front_end::tabs_record::TabKind;
 
@@ -71,7 +72,7 @@ fn the_open_hub_draws_like_the_app() {
         if second {
             add_worktree(&flag_repo);
         }
-        er_engine::storage::with_process_test_storage_root(storage.path(), || {
+        er_store::root::with_process_test_storage_root(storage.path(), || {
             let mut shell = working(&flag_repo, &github, storage.path());
             let mut hl = Highlighter::new();
             shell.handle_key(key(KeyCode::Char('o')));
@@ -132,7 +133,7 @@ fn the_worktree_list_never_holds_the_loop() {
         paths: vec![root],
         ..Args::default()
     };
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let start = plan_on(&args, &ports);
         let mut shell = shell_on(ports, &start, storage.path());
         settle(&mut shell, loaded);
@@ -172,7 +173,7 @@ fn switch_worktree_opens_a_tab_or_selects_the_open_one() {
     let other = add_worktree(&repo);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(FakeGitHub::default());
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open_row(&mut shell, "Switch worktree");
         assert!(matches!(shell.view().overlay, Some(Overlay::Worktrees(_))));
@@ -231,7 +232,7 @@ fn browse_folders_draws_like_the_app_and_opens_a_repo() {
         .unwrap_or_else(|e| panic!("{e}"))
         .to_string_lossy()
         .into_owned();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![root.clone()],
             ..Args::default()
@@ -324,7 +325,7 @@ impl er_github::GhRunner for OpenThreads {
 #[test]
 fn the_browser_opens_off_the_key_thread() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let (_repos, mut shell, _github) = pr_tab(FakeGitHub::default(), storage.path());
         let threads = Arc::new(OpenThreads::default());
         let runner: Arc<dyn er_github::GhRunner> = threads.clone();
@@ -346,7 +347,7 @@ fn the_browser_opens_off_the_key_thread() {
 #[test]
 fn the_browser_rows_go_through_the_github_port() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let script = FakeGitHub::default().with_open_pr_in_browser(true);
         let (_repos, mut shell, github) = pr_tab(script, storage.path());
         let content = shell
@@ -365,7 +366,7 @@ fn the_browser_rows_go_through_the_github_port() {
             .with_stack_view_json(Ok(stack_json(false)))
             .with_open_pr_in_browser(true),
     );
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         shell.handle_key(key(KeyCode::Char('o')));
         settle_replies(&mut shell);
@@ -391,7 +392,7 @@ fn the_browser_rows_go_through_the_github_port() {
         remote: true,
         ..Args::default()
     };
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let ports = super::github_tests::ports(&github);
         let start = plan_on(&remote, &ports);
         let mut shell = shell_on(ports, &start, storage.path());
@@ -450,7 +451,7 @@ fn the_current_pr_rows_draw_like_the_app() {
             .with_stack_view_json(Ok(stack_json(false))),
     );
     let flag_repo = fixture(1);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&flag_repo, &github, storage.path());
         settle(&mut shell, |shell| {
             let content = shell.active_content();
@@ -464,7 +465,7 @@ fn the_current_pr_rows_draw_like_the_app() {
         assert!(!frame_text(&mut shell).contains("Current PR"));
     });
 
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let script = FakeGitHub::default().with_stack_view_json(Ok(stack_json(false)));
         let (_dirs, mut shell, _github) = pr_tab(script, storage.path());
         shell.handle_key(key(KeyCode::Char('o')));

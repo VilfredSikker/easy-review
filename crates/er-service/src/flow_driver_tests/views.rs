@@ -3,12 +3,12 @@ use std::time::Duration;
 
 use crate::review_flow::driver::{review_flow_inputs, ReviewFlowInputs, ReviewedTab};
 use anyhow::Result;
+use er_core::change_facts::OwnedRepoRules;
 use er_core::config::{ErConfig, ReviewModelGroups, ReviewModelRef};
-use er_engine::ai::change_facts::OwnedRepoRules;
-use er_engine::ai::review_flow::{FlowState, FlowTaskStatus};
-use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::ports::Ports;
-use er_engine::tab_identity::{DiffMode, TabIdentity};
+use er_core::review_flow::{FlowState, FlowTaskStatus};
+use er_core::review_md::ReviewMdSource;
+use er_core::tab_identity::{DiffMode, TabIdentity};
+use er_github::ports::Ports;
 use std::sync::Arc;
 
 use super::driver::{dirs, fake_config, with_script, with_second_provider, RAW};
@@ -153,14 +153,14 @@ esac
 "#,
                 log = log.display(),
             );
-            let mut config = with_script(er_engine::test_support::staged_script(
+            let mut config = with_script(er_agent::test_support::staged_script(
                 &script,
                 &paths.bucket,
             ));
             if deep {
                 with_second_provider(&mut config);
             }
-            er_engine::storage::with_process_test_storage_root(dir.path(), || {
+            er_store::root::with_process_test_storage_root(dir.path(), || {
                 let mut tab = tab(&paths.repo, &paths.bucket);
                 tab.local_branch_view = Some("feature".into());
                 tab.checkout_root = Some(checkout.to_string_lossy().into_owned());
@@ -217,14 +217,14 @@ esac
 "#,
             log = log.display(),
         );
-        let mut config = with_script(er_engine::test_support::staged_script(
+        let mut config = with_script(er_agent::test_support::staged_script(
             &script,
             &paths.bucket,
         ));
         if deep {
             with_second_provider(&mut config);
         }
-        er_engine::storage::with_process_test_storage_root(dir.path(), || {
+        er_store::root::with_process_test_storage_root(dir.path(), || {
             let mut tab = tab(&paths.repo, &paths.bucket);
             tab.remote_repo = Some("example/pr-no-checkout".into());
             tab.pr_number = Some(7);
@@ -260,7 +260,7 @@ esac
 fn view_without_checkout_still_rejects_working_tree_scopes() {
     let dir = tempfile::tempdir().unwrap();
     let paths = dirs(dir.path());
-    er_engine::storage::with_test_storage_root(dir.path(), || {
+    er_store::root::with_test_storage_root(dir.path(), || {
         let mut tab = tab(&paths.repo, &paths.bucket);
         tab.mode = DiffMode::Unstaged;
         tab.local_branch_view = Some("feature/pr-head".into());
@@ -306,7 +306,7 @@ fn a_started_flow_keeps_its_captured_triage_model() {
         standard: vec![selection("standard", "standard-model")],
         advanced: vec![selection("standard", "standard-model")],
     };
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let harness = Harness::new(Ports::cli());
         let view = super::driver::view(&paths);
         harness.set_context(&config, view.clone());

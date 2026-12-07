@@ -274,6 +274,7 @@ pub fn reveal_path(path: String) -> Result<(), ErError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::{er_core, er_github};
 
     fn tab(local_root: Option<&str>) -> SourceTab {
         SourceTab {
@@ -284,18 +285,18 @@ mod tests {
             current_branch: "feat".into(),
             remote_repo: Some("o/r".into()),
             repo_root: "/nowhere".into(),
-            git: er_engine::ports::Ports::for_test().git,
-            github: er_engine::ports::Ports::for_test().github,
+            git: er_github::Ports::for_test().git,
+            github: er_github::Ports::for_test().github,
         }
     }
 
     #[test]
     fn open_source_policy_allows_only_checked_out_local_contexts() {
-        let working = er_engine::tab_identity::ResolvedTab {
+        let working = er_core::tab_identity::ResolvedTab {
             repo_root: "/repo".into(),
             current_branch: "main".into(),
             base_branch: "main".into(),
-            mode: er_engine::tab_identity::DiffMode::Branch,
+            mode: er_core::tab_identity::DiffMode::Branch,
             tour_is_pr: false,
             remote_repo: None,
             pr_number: None,
@@ -353,8 +354,7 @@ mod tests {
     #[test]
     fn a_pr_tab_asks_the_port_for_its_head_branch() {
         let github = Arc::new(
-            er_engine::github::FakeGitHub::default()
-                .with_pr_head_branch_name(Ok("pr-head\n".into())),
+            er_github::FakeGitHub::default().with_pr_head_branch_name(Ok("pr-head\n".into())),
         );
         let mut pr = tab(None);
         pr.pr_number = Some(7);
@@ -390,11 +390,11 @@ mod tests {
     fn git_at_github_com_colon_form_parses_the_same_everywhere() {
         let remote = "git@github.com:Acme/Widgets.git";
         assert_eq!(
-            er_engine::github::parse_remote_url(remote),
+            er_github::parse_remote_url(remote),
             Some(("Acme".to_string(), "Widgets".to_string()))
         );
         assert_eq!(
-            er_engine::projects_pins::normalize_remote_slug(remote),
+            er_service::app_records::projects::normalize_remote_slug(remote),
             "acme/widgets"
         );
         assert_eq!(

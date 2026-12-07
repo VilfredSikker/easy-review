@@ -1,10 +1,11 @@
+use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::github::PrRef;
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
+use er_github::PrRef;
 use er_github::{FakeGitHub, GhError};
 
 use super::parity::assert_frame;
@@ -39,7 +40,7 @@ fn the_update_notice_lands_without_holding_a_frame() {
     let repo = fixture(2);
     let storage = storage();
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path.clone()]), storage.path());
         let (tx, updates) = mpsc::channel();
         shell.listen_for_update(updates);
@@ -124,7 +125,7 @@ fn the_first_launch_notice_shows_once_for_longer() {
     let repo = fixture(1);
     let storage = storage();
     let (_dir, base, root) = first_launch_dirs();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let notice = er_service::front_end::first_launch::notice_in(&base, &root);
@@ -157,7 +158,7 @@ fn the_resume_hint_matches_the_app() {
     let (one, two) = (fixture(1), fixture(1));
     let storage = storage();
     let paths = vec![path_of(&one), path_of(&two)];
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         for paths in [paths[..1].to_vec(), paths.clone()] {
             let mut shell = shell(&args(paths.clone()), storage.path());
             // Loaded, so no actor reads storage after the scope ends.
@@ -195,7 +196,7 @@ fn an_outside_ai_write_says_the_data_refreshed() {
     let repo = fixture(1);
     let storage = storage();
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path.clone()]), storage.path());
         settle(&mut shell, loaded);
         let quiet = settle_within(&mut shell, Duration::from_millis(2500), |shell| {
@@ -208,7 +209,7 @@ fn an_outside_ai_write_says_the_data_refreshed() {
             .unwrap_or_else(|| panic!("no content"));
         let er_dir = &content.context.er_dir;
         std::fs::create_dir_all(er_dir).unwrap_or_else(|e| panic!("{e}"));
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErQuestions>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
             Path::new(er_dir),
             serde_json::json!({
                 "version": 1,

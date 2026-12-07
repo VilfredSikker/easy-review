@@ -1,5 +1,5 @@
 {
-  "about": "Selection moves over a tab's files and hunks. The engine's navigation functions (crates/er-engine/src/navigation.rs) and desktop-ui's port (desktop-ui/src/lib/navigation.ts) both answer every case, so the two cannot drift. A move is [kind] or [kind, index]; kind is stay, leave_watched, file, watched or snap.",
+  "about": "Selection moves over a tab's files and hunks. er-core's navigation functions (crates/er-core/src/navigation.rs) and desktop-ui's port (desktop-ui/src/lib/navigation.ts) both answer every case, so the two cannot drift. A move is [kind] or [kind, index]; kind is stay, leave_watched, file, watched or snap.",
   "file_moves": [
     {"name":"start","file":0,"watched_sel":null,"visible":[0,2,4],"watched":[0,1],"next":["file",2],"prev":["watched",1]},
     {"name":"middle","file":2,"watched_sel":null,"visible":[0,2,4],"watched":[0,1],"next":["file",4],"prev":["file",0]},

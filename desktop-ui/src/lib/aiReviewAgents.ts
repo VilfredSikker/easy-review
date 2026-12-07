@@ -1,6 +1,6 @@
 import type { Ai, FlatFinding } from "$lib/pageTypes";
 
-/** Matches `list_ai_reviewers` / EXPERTS registry order in er-engine. */
+/** Matches `list_ai_reviewers` / EXPERTS registry order in er-core. */
 export const AGENT_LABEL_ORDER: readonly string[] = [
   "Triage",
   "General",

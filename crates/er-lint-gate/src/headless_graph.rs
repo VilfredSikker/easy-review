@@ -93,7 +93,7 @@ mod tests {
             ),
             (
                 "syntect",
-                "er-engine/highlight",
+                "er-service/highlight",
                 Outcome::Failed("boom".into()),
             ),
             ("other", "x", Outcome::Absent),

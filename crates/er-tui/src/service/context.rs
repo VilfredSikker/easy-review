@@ -1,5 +1,5 @@
 //! The context-line keys and the automatic pick (P71.3). The counts come
-//! from `er_engine::git`; the service fetches the file.
+//! from `er_core::diff`; the service fetches the file.
 
 use er_service::front_end::git::{self, DiffFile, DEFAULT_CONTEXT_LINES};
 use er_service::front_end::tab_identity::DiffMode;
