@@ -207,6 +207,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 

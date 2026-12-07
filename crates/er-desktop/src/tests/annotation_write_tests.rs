@@ -304,6 +304,29 @@ fn a_document_thread_is_checked_against_its_own_tabs_preview() {
 }
 
 #[test]
+fn a_document_thread_saves_the_blob_id_of_its_previewed_text() {
+    with_storage(|dir| {
+        let state = state_over(dir, er_github::Ports::cli());
+        let root = dir.path().join("repo");
+        let (key, tab) = readme_tab(&state, &root);
+        let current = readme_key(&state, key);
+
+        let written = send(&state, "document note", readme_note(key, current));
+
+        assert!(written.is_ok(), "{written:?}");
+        let content = state.service.tab_content(key, &tab);
+        let blob = content.and_then(|c| {
+            let notes = c.ai.state.notes.as_ref()?;
+            notes.notes.first()?.blob_id.clone()
+        });
+        assert_eq!(
+            blob.as_deref(),
+            Some("02f0d6c20b83521ba457c2423c0cba34f998f25d")
+        );
+    });
+}
+
+#[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_add_question_reports_its_median() {
     use std::fmt::Write as _;

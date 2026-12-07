@@ -806,3 +806,248 @@ fn a_document_row_under_a_renamed_files_old_path_asks_for_its_text() -> anyhow::
         Ok(())
     })
 }
+
+const MOVED_BLOB: &str = "c5c51333dd61fa192211ca0cb991306cfa11bf13";
+const EDITED_BLOB: &str = "50006c94e8be4ceafbfe5d1a00472310e9cc78f1";
+
+fn named_raw() -> String {
+    format!(
+        "{AFTER}{}",
+        DOC_DIFF.replace("1111111..2222222", "1111111..c5c5133")
+    )
+}
+
+fn write_saved_rows(er_dir: &Path, status: &str, blob: Option<&str>) {
+    let mut row = document_row("q-d", status);
+    if let Some(blob) = blob {
+        row["blob_id"] = json!(blob);
+    }
+    let mut reply = document_row("q-r", "");
+    reply["in_reply_to"] = json!("q-d");
+    write_questions(er_dir, vec![row, reply]);
+}
+
+fn stored_blob(er_dir: &Path) -> Option<String> {
+    let questions: ErQuestions = er_store::sidecar_fixtures::read_sidecar(er_dir);
+    questions
+        .questions
+        .into_iter()
+        .find(|q| q.id == "q-d")
+        .and_then(|q| q.blob_id)
+}
+
+fn pr_view_reading(text: &str) -> (WorkspaceHandle, Arc<FakeGit>, Arc<FakeGitHub>) {
+    let raw = named_raw();
+    let git = Arc::new(
+        FakeGit::default()
+            .with_is_merge_in_progress(false)
+            .with_current_branch(Ok("feature".to_string()))
+            .with_diff_shortstat((0, 0, 0))
+            .with_diff_raw(Ok(raw.clone()))
+            .with_diff_checkout_against_base(Ok(raw.clone()))
+            .with_diff_against_branch(Ok(raw.clone()))
+            .with_remote_url(Ok("git@github.com:acme/widgets.git".to_string()))
+            .with_fetch(Ok(()))
+            .with_read_blob(Ok(text.as_bytes().to_vec())),
+    );
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_base_branch_and_commits(Ok(("main".to_string(), Vec::new())))
+            .with_fetch_pr_base_ref(Ok("origin/main".to_string()))
+            .with_pr_diff(Ok(raw.clone()))
+            .with_get_repo_info(Ok(("acme".to_string(), "widgets".to_string())))
+            .with_pr_diff_remote(Ok(raw))
+            .with_pr_head_oid(Ok("a".repeat(40))),
+    );
+    let handle = spawn(WorkspaceDeps::new(Ports {
+        git: git.clone(),
+        github: github.clone(),
+    }));
+    (handle, git, github)
+}
+
+fn load_pr_view_saved(
+    handle: &WorkspaceHandle,
+    repo: &str,
+    blob: Option<&str>,
+) -> anyhow::Result<(TabKey, PathBuf)> {
+    let key = TabKey::next();
+    load(handle, key, repo)?;
+    let to_pr = Command::SetDiffMode {
+        key,
+        mode: DiffMode::PrDiff,
+        pr_number: Some(9),
+    };
+    handle.send_and_wait_with(to_pr, WAIT)?;
+    let er_dir = loaded_bucket(handle, key)?;
+    write_saved_rows(&er_dir, "", blob);
+    handle.send_and_wait_with(refresh(key), WAIT)?;
+    Ok((key, er_dir))
+}
+
+#[test]
+fn an_equal_blob_id_places_a_document_row_with_no_read() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let (handle, git, github) = pr_view_reading(MOVED_TEXT);
+        let (key, er_dir) = load_pr_view_saved(&handle, repo, Some(MOVED_BLOB))?;
+        let written = sidecar_bytes(&er_dir)?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert_eq!(content.tab.mode, DiffMode::PrDiff);
+        assert_eq!(document_threads(&content), placed_at(OLD_LINE));
+        assert_eq!(reads(&git, &github), Vec::<String>::new());
+        assert_eq!(sidecar_bytes(&er_dir)?, written);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_different_blob_id_reads_the_text_places_the_row_and_saves_the_texts_id() -> anyhow::Result<()>
+{
+    with_root(|repo| {
+        let (handle, git, github) = pr_view_reading(MOVED_TEXT);
+        let (key, er_dir) = load_pr_view_saved(&handle, repo, Some(EDITED_BLOB))?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert_eq!(document_threads(&content), placed_at(NEW_LINE));
+        assert!(!reads(&git, &github).is_empty(), "the text is read");
+        assert_eq!(stored_blob(&er_dir).as_deref(), Some(MOVED_BLOB));
+        let (hunk, line, status, _) = stored_document(&er_dir);
+        assert_eq!((hunk, line, status.as_str()), (None, Some(8), "relocated"));
+        Ok(())
+    })
+}
+
+fn load_unstaged(handle: &WorkspaceHandle, repo: &str) -> anyhow::Result<TabKey> {
+    let key = TabKey::next();
+    handle.send_and_wait_with(
+        Command::LoadTab {
+            key,
+            tab: working_tab(repo),
+            mode: Some(DiffMode::Unstaged),
+        },
+        WAIT,
+    )?;
+    Ok(key)
+}
+
+#[test]
+fn an_unstaged_row_saves_its_blob_id_and_the_next_session_reads_no_text() -> anyhow::Result<()> {
+    with_root(|repo| {
+        write_doc(repo, MOVED_TEXT)?;
+        let handle = actor_over(git(&named_raw()));
+        let key = load_unstaged(&handle, repo)?;
+        let er_dir = loaded_bucket(&handle, key)?;
+        write_document_rows(&er_dir, "");
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+        assert_eq!(
+            content_of(&handle.view(), key)?.tab.mode,
+            DiffMode::Unstaged
+        );
+        assert_eq!(stored_blob(&er_dir).as_deref(), Some(MOVED_BLOB));
+        drop(handle);
+        std::fs::remove_file(Path::new(repo).join(DOC))?;
+
+        let next = actor_over(git(&named_raw()));
+        let key = load_unstaged(&next, repo)?;
+        next.send_and_wait_with(refresh(key), WAIT)?;
+
+        let content = content_of(&next.view(), key)?;
+        assert_eq!(document_threads(&content), placed_at(NEW_LINE));
+        assert!(!content.ai.reattachment.texts.contains_key(DOC), "no read");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_dirty_checkout_saves_no_id_and_clears_a_stale_one() -> anyhow::Result<()> {
+    with_root(|repo| {
+        write_doc(repo, MOVED_AGAIN_TEXT)?;
+        let handle = actor_over(git(&named_raw()));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let er_dir = loaded_bucket(&handle, key)?;
+        write_saved_rows(&er_dir, "", Some(EDITED_BLOB));
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert_eq!(document_threads(&content), placed_at(NEW_LINE + 2));
+        assert_eq!(stored_blob(&er_dir), None);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_branch_view_reads_its_checkout_and_writes_no_blob_id() -> anyhow::Result<()> {
+    with_root(|repo| {
+        write_doc(repo, MOVED_TEXT)?;
+        let handle = actor_over(branch_git(&named_raw()));
+        let key = TabKey::next();
+        let tab = branch_tab(repo, None);
+        handle.send_and_wait_with(
+            Command::LoadTab {
+                key,
+                tab,
+                mode: None,
+            },
+            WAIT,
+        )?;
+        let er_dir = loaded_bucket(&handle, key)?;
+        write_saved_rows(&er_dir, "", None);
+        let written = sidecar_bytes(&er_dir)?;
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        assert_eq!(
+            document_threads(&*content_of(&handle.view(), key)?),
+            placed_at(NEW_LINE)
+        );
+        assert_eq!(sidecar_bytes(&er_dir)?, written);
+        Ok(())
+    })
+}
+
+#[test]
+fn remote_tab_places_a_row_whose_blob_id_the_diff_names_with_no_read() -> anyhow::Result<()> {
+    with_root(|_| {
+        let (handle, git, github) = remote_handle(&named_raw());
+        let key = TabKey::next();
+        handle.send_and_wait_with(
+            Command::LoadTab {
+                key,
+                tab: remote_tab(),
+                mode: None,
+            },
+            WAIT,
+        )?;
+        let er_dir = loaded_bucket(&handle, key)?;
+        std::fs::create_dir_all(&er_dir)?;
+        write_saved_rows(&er_dir, "", Some("c5c51333dd"));
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert_eq!(document_threads(&content), placed_at(OLD_LINE));
+        assert_eq!(reads(&git, &github), Vec::<String>::new());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_handed_text_that_the_diff_names_is_saved_with_its_blob_id() -> anyhow::Result<()> {
+    with_root(|_| {
+        let (handle, _, _) = remote_handle(&named_raw());
+        let (key, er_dir) = load_remote(&handle, "")?;
+        let content = content_of(&handle.view(), key)?;
+        handle.send_and_wait_with(place(&content, preview_key_of(&content)), WAIT)?;
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        assert_eq!(stored_blob(&er_dir).as_deref(), Some(MOVED_BLOB));
+        assert_eq!(
+            document_threads(&*content_of(&handle.view(), key)?),
+            placed_at(NEW_LINE)
+        );
+        Ok(())
+    })
+}

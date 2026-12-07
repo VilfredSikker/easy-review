@@ -183,13 +183,22 @@ impl TabContent {
 
     pub(crate) fn placing_document(&self, file: &str, source: &str) -> ContentPatch {
         let mut kept = self.ai.reattachment.texts.clone();
-        kept.insert(
-            file.to_string(),
-            KeptText {
+        let handed = self
+            .diff
+            .files
+            .iter()
+            .find(|diff_file| diff_file.path == file)
+            .map(|diff_file| {
+                self.attach_with(&self.diff.files, &kept, None)
+                    .texts
+                    .kept_text(diff_file, source)
+            })
+            .unwrap_or_else(|| KeptText {
                 key: file_text_key(&self.preview_key_inputs(), file),
                 text: Some(Arc::from(source)),
-            },
-        );
+                blob_id: None,
+            });
+        kept.insert(file.to_string(), handed);
         let mut state = self.ai.state.clone();
         let reattachment = self
             .attach_with(&self.diff.files, &kept, None)
