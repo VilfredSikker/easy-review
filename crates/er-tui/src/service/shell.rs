@@ -1363,6 +1363,9 @@ impl Shell {
                 return;
             }
             TuiAction::Confirm(ConfirmKey::Cancel) => {
+                if self.view.input_mode == Mode::Confirm(Ask::ApplyFix) {
+                    self.view.tab_mut(key, content).applying_fix = None;
+                }
                 if self.view.input_mode == Mode::Confirm(Ask::RemoveReviewComment) {
                     self.view.overlay = Some(Overlay::Review);
                 }

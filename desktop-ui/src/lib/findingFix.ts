@@ -15,3 +15,5 @@ export function fixLines(fix: FindingFix): { removed: string[]; added: string[] 
 export function sentPromoteBody(body: string, initial: string): string | null {
   return body === initial ? null : body;
 }
+
+export const FIX_APPLIED_NOTICE = "Fix applied; the finding is marked fixed";

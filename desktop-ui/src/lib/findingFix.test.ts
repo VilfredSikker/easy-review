@@ -14,6 +14,15 @@ function fix(applies: boolean, improved = "let a = b.get(i);\n"): FindingFix {
 }
 
 describe("finding fix", () => {
+  it("tells the reviewer when the fix landed", () => {
+    const applied = card.slice(card.indexOf("async function applyFix"));
+    const sent = applied.indexOf('app.cmd("apply_finding_fix"');
+    const notice = applied.indexOf('app.showToast("success", FIX_APPLIED_NOTICE)');
+    expect(sent).toBeGreaterThan(0);
+    expect(notice).toBeGreaterThan(sent);
+    expect(notice).toBeLessThan(applied.indexOf("catch"));
+  });
+
   it("splits the removed and added lines, dropping a trailing newline and CR", () => {
     expect(fixLines(fix(true))).toEqual({
       removed: ["let a = b[i];", "let c = a;"],

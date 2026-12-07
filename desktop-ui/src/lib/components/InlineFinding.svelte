@@ -13,7 +13,7 @@
   import { confidenceGlyph, findingMarkLabel, findingPlaceTags } from "$lib/diffAnnotations";
   import { mergeFindingReplies, type MergedReply } from "$lib/findingReplies";
   import { contributingProviderSummary } from "$lib/aiReviewAgents";
-  import { fixLines, sentPromoteBody } from "$lib/findingFix";
+  import { FIX_APPLIED_NOTICE, fixLines, sentPromoteBody } from "$lib/findingFix";
 
   interface Props {
     finding: FlatFinding;
@@ -165,6 +165,7 @@
     try {
       await app.cmd("apply_finding_fix", { findingId: finding.id }, { throwOnError: true });
       confirmingFix = false;
+      app.showToast("success", FIX_APPLIED_NOTICE);
     } catch (e) {
       fixError = e instanceof Error ? e.message : String(e);
     } finally {

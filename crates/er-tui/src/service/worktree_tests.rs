@@ -20,7 +20,7 @@ use super::tests::{
 use super::tui_view::Mode;
 use crate::ui::highlight::Highlighter;
 
-fn to_mode(shell: &mut Shell, mode: DiffMode) {
+pub(super) fn to_mode(shell: &mut Shell, mode: DiffMode) {
     let tabs = shell.host().registry().tabs_view();
     let entry = tabs.active_entry().unwrap_or_else(|| panic!("no tab"));
     let command = Command::SetDiffMode {

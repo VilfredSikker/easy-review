@@ -789,9 +789,14 @@ fn handle_command(
             context,
             finding_id,
             edit,
-        } => spawn_ai_write(deps, state, tx, reply, context, move |context| {
-            crate::finding_fix::apply(context, &finding_id, &edit)
-        }),
+        } => {
+            let tasks = deps.tasks().cloned();
+            spawn_ai_write(deps, state, tx, reply, context, move |context| {
+                crate::finding_fix::apply(context, &finding_id, &edit, || {
+                    tasks.map(|tasks| tasks.rows()).unwrap_or_default()
+                })
+            });
+        }
         Command::SetFindingResolved {
             context,
             finding_id,

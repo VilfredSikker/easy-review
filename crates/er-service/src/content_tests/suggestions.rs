@@ -291,3 +291,51 @@ fn the_wire_previews_the_body_a_null_promote_posts() -> anyhow::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn a_null_promote_posts_the_body_the_wire_previewed() -> anyhow::Result<()> {
+    with_root(|_| {
+        let github = github("h1");
+        let handle = spawn(WorkspaceDeps::new(Ports {
+            git: git(MOVED),
+            github: github.clone(),
+        }));
+        let key = TabKey::next();
+        let (tab, mode) = (remote_tab(), None);
+        handle.send_and_wait_with(Command::LoadTab { key, tab, mode }, WAIT)?;
+        let loaded = content_of(&handle.view(), key)?;
+        let er_dir = Path::new(&loaded.context.er_dir);
+        std::fs::create_dir_all(er_dir)?;
+        write_fix(er_dir, &loaded.context.branch_diff_hash);
+        handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+        let content = content_of(&handle.view(), key)?;
+        let config = er_core::config::ErConfig::default();
+        let previewed = crate::annotations_resource(&content, &config)
+            .ai
+            .findings
+            .into_iter()
+            .find(|f| f.id == "f")
+            .and_then(|f| f.promote_body)
+            .ok_or_else(|| anyhow::anyhow!("no promote body"))?;
+
+        let promote = Command::PromoteFindingToComment {
+            context: content.context.clone(),
+            finding_id: "f".to_string(),
+            body: None,
+        };
+        handle.send_and_wait_with(promote, WAIT)?;
+
+        let posts: Vec<String> = github
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("post_line_comment("))
+            .collect();
+        assert_eq!(posts.len(), 1, "{posts:?}");
+        assert!(
+            posts[0].contains(&format!("body: {previewed:?}")),
+            "{previewed:?} not in {}",
+            posts[0]
+        );
+        Ok(())
+    })
+}
