@@ -61,7 +61,8 @@
   import { splitRowsFor, unifiedPairsFor } from "$lib/hunkPairing";
   import { filesByPath } from "$lib/fileLookup";
   import { bindPanWheel } from "$lib/panWheel";
-  import { ObservedRows, pruneHeights, RowHeightQueue } from "$lib/rowHeights";
+  import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities } from "$lib/rowHeights";
+  import { elapsedMs, profileStart } from "$lib/profileTimer";
   import { CELL_HPAD_PX, codeCellWidthPx as cellWidthPx, wrapColsForWidth } from "$lib/lineWrap";
   import {
     scheduleAfterPaint,
@@ -347,14 +348,16 @@
   $effect(() => {
     const rows = crossFileModel.rows;
     untrack(() => {
-      const t0 = performance.now();
+      const t0 = profileStart();
       const next = pruneHeights(overlayHeights, rows);
-      profileLog("diff_heights_prune", {
-        ms: Math.round((performance.now() - t0) * 100) / 100,
-        rows: rows.length,
-        stored: overlayHeights.size,
-        pruned: next ? overlayHeights.size - next.size : 0,
-      });
+      if (t0 !== null) {
+        profileLog("diff_heights_prune", {
+          ms: elapsedMs(t0),
+          rows: rows.length,
+          stored: overlayHeights.size,
+          pruned: next ? overlayHeights.size - next.size : 0,
+        });
+      }
       if (!next) return;
       overlayHeights = next;
       overlaySerial++;
@@ -408,27 +411,32 @@
 
   function flushHeights() {
     heightFlushQueued = false;
-    const t0 = performance.now();
+    const t0 = profileStart();
     const queued = heightQueue.size;
-    const next = heightQueue.drainInto(overlayHeights);
+    const next = heightQueue.drainInto(overlayHeights, rowIdentities(crossFileModel.rows));
     if (!next) return;
     overlayHeights = next;
     overlaySerial++;
-    profileLogRateLimited("diff_heights_flush", {
-      ms: Math.round((performance.now() - t0) * 100) / 100,
-      queued,
-      stored: next.size,
-    });
+    if (t0 !== null) {
+      profileLogRateLimited("diff_heights_flush", { ms: elapsedMs(t0), queued, stored: next.size });
+    }
+  }
+
+  function scheduleHeightFlush() {
+    if (heightFlushQueued) return;
+    heightFlushQueued = true;
+    requestAnimationFrame(flushHeights);
   }
 
   function onHeightChange(identity: string, actualPx: number) {
-    if (diffSel.dragging) return;
-    if (!heightQueue.offer(identity, actualPx, overlayHeights, rowEstimates.get(identity))) return;
-    if (!heightFlushQueued) {
-      heightFlushQueued = true;
-      requestAnimationFrame(flushHeights);
-    }
+    const est = rowEstimates.get(identity);
+    if (heightQueue.offer(identity, actualPx, overlayHeights, est, diffSel.dragging)) scheduleHeightFlush();
   }
+
+  $effect(() => {
+    if (diffSel.dragging) return;
+    if (heightQueue.release()) scheduleHeightFlush();
+  });
 
   // The comment composer renders in flow directly below the last selected line's
   // row, so the lines being commented on stay visible and the rows after them
@@ -491,18 +499,16 @@
         rowCount: model.rows.length,
       };
     }
-    const t0 = performance.now();
+    const t0 = profileStart();
     const offsets = new Array<number>(model.rows.length + 1);
     offsets[0] = 0;
     for (let i = 0; i < model.rows.length; i++) {
       const h = overlayHeights.get(model.rows[i].identity) ?? model.rows[i].height;
       offsets[i + 1] = offsets[i] + h;
     }
-    profileLogRateLimited("diff_geometry", {
-      ms: Math.round((performance.now() - t0) * 100) / 100,
-      rows: model.rows.length,
-      stored: overlayHeights.size,
-    });
+    if (t0 !== null) {
+      profileLogRateLimited("diff_geometry", { ms: elapsedMs(t0), rows: model.rows.length, stored: overlayHeights.size });
+    }
     return {
       cumulativeOffsets: offsets,
       totalHeight: offsets[model.rows.length],
@@ -1861,7 +1867,7 @@
     const rows = windowedRows;
     const epoch = heightEpoch;
     untrack(() => {
-      const t0 = performance.now();
+      const t0 = profileStart();
       heightRo ??= new ResizeObserver(onRowResize);
       rowEstimates.clear();
       for (const r of rows) rowEstimates.set(r.identity, r.height);
@@ -1870,13 +1876,9 @@
         current.push([node, rowEstimates.get(node.dataset.rowIdentity ?? "")]);
       });
       const churn = observedRows.sync(heightRo, current, epoch);
-      profileLogRateLimited("diff_row_observe", {
-        ms: Math.round((performance.now() - t0) * 100) / 100,
-        rendered: current.length,
-        added: churn.added,
-        removed: churn.removed,
-        refreshed: churn.refreshed,
-      });
+      if (t0 !== null) {
+        profileLogRateLimited("diff_row_observe", { ms: elapsedMs(t0), rendered: current.length, ...churn });
+      }
     });
   });
 

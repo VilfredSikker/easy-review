@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ObservedRows, pruneHeights, RowHeightQueue, type ObserverLike } from "./rowHeights";
+import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities, type ObserverLike } from "./rowHeights";
 
 describe("RowHeightQueue", () => {
   it("does not queue a never-stored row measured at its estimate", () => {
@@ -15,17 +15,63 @@ describe("RowHeightQueue", () => {
     expect(q.drainInto(new Map([["r1", 30]]))).toEqual(new Map([["r1", 24]]));
   });
 
-  it("asks for one flush per batch and skips a repeat of the pending value", () => {
+  it("asks for a flush per queued change and skips a repeat of the pending value", () => {
     const q = new RowHeightQueue();
     expect(q.offer("r1", 40, new Map(), 24)).toBe(true);
-    expect(q.offer("r2", 50, new Map(), 24)).toBe(false);
+    expect(q.offer("r2", 50, new Map(), 24)).toBe(true);
     expect(q.offer("r1", 40, new Map(), 24)).toBe(false);
     expect(q.size).toBe(2);
+  });
+
+  it("keeps the queued value when the pending value repeats", () => {
+    const q = new RowHeightQueue();
+    q.offer("r1", 40, new Map(), 24);
+    expect(q.offer("r1", 40, new Map(), 24)).toBe(false);
+    expect(q.drainInto(new Map())).toEqual(new Map([["r1", 40]]));
+  });
+
+  it("replaces a pending value when the row returns to its estimate", () => {
+    const q = new RowHeightQueue();
+    q.offer("r1", 40, new Map(), 24);
+    q.offer("r1", 24, new Map(), 24);
+    expect(q.drainInto(new Map())).toEqual(new Map([["r1", 24]]));
+  });
+
+  it("retakes measurements made during a drag once the drag ends", () => {
+    const q = new RowHeightQueue();
+    expect(q.offer("r1", 60, new Map(), 24, true)).toBe(false);
+    expect(q.offer("r2", 70, new Map(), 24, false)).toBe(false);
+    expect(q.size).toBe(2);
+    expect(q.release()).toBe(true);
+    expect(q.drainInto(new Map())).toEqual(new Map([["r1", 60], ["r2", 70]]));
+    expect(q.offer("r3", 80, new Map(), 24)).toBe(true);
+  });
+
+  it("has nothing to release when no drag measurement was held", () => {
+    expect(new RowHeightQueue().release()).toBe(false);
+  });
+
+  it("drops drained heights for rows that left the model", () => {
+    const q = new RowHeightQueue();
+    q.offer("gone", 40, new Map(), 24);
+    expect(q.drainInto(new Map(), new Set(["kept"]))).toBeNull();
+    expect(q.size).toBe(0);
+    q.offer("gone", 40, new Map(), 24);
+    q.offer("kept", 50, new Map(), 24);
+    expect(q.drainInto(new Map([["kept", 30]]), new Set(["kept"]))).toEqual(new Map([["kept", 50]]));
   });
 
   it("queues an unknown row with no estimate", () => {
     const q = new RowHeightQueue();
     expect(q.offer("x", 10, new Map(), undefined)).toBe(true);
+  });
+});
+
+describe("rowIdentities", () => {
+  it("builds one set per rows array", () => {
+    const rows = [{ identity: "a" }, { identity: "b" }];
+    expect(rowIdentities(rows)).toBe(rowIdentities(rows));
+    expect([...rowIdentities(rows)]).toEqual(["a", "b"]);
   });
 });
 
@@ -85,5 +131,15 @@ describe("ObservedRows", () => {
     calls.length = 0;
     rows.sync(obs, [["a", 24], ["b", 24]], 1);
     expect(calls).toEqual(["-a", "+a", "-b", "+b"]);
+  });
+
+  it("re-observes every rendered row after clear", () => {
+    const rows = new ObservedRows<string>();
+    const { obs, calls } = recorder();
+    rows.sync(obs, [["a", 24], ["b", 24]], 0);
+    rows.clear();
+    calls.length = 0;
+    rows.sync(obs, [["a", 24], ["b", 24]], 0);
+    expect(calls).toEqual(["+a", "+b"]);
   });
 });

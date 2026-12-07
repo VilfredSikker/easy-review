@@ -1,5 +1,19 @@
+const identitiesByRows = new WeakMap<ReadonlyArray<{ identity: string }>, ReadonlySet<string>>();
+
+export function rowIdentities(rows: ReadonlyArray<{ identity: string }>): ReadonlySet<string> {
+  let ids = identitiesByRows.get(rows);
+  if (!ids) {
+    const set = new Set<string>();
+    for (const r of rows) set.add(r.identity);
+    ids = set;
+    identitiesByRows.set(rows, ids);
+  }
+  return ids;
+}
+
 export class RowHeightQueue {
   #pending = new Map<string, number>();
+  #held = false;
 
   get size(): number {
     return this.#pending.size;
@@ -10,19 +24,33 @@ export class RowHeightQueue {
     px: number,
     stored: ReadonlyMap<string, number>,
     estimatePx: number | undefined,
+    hold = false,
   ): boolean {
+    if (hold) this.#held = true;
     const current = this.#pending.get(identity) ?? stored.get(identity) ?? estimatePx;
     if (current === px) return false;
-    const wasEmpty = this.#pending.size === 0;
     this.#pending.set(identity, px);
-    return wasEmpty;
+    return !this.#held;
   }
 
-  drainInto(stored: ReadonlyMap<string, number>): Map<string, number> | null {
+  release(): boolean {
+    this.#held = false;
+    return this.#pending.size > 0;
+  }
+
+  drainInto(
+    stored: ReadonlyMap<string, number>,
+    valid?: ReadonlySet<string>,
+  ): Map<string, number> | null {
     if (this.#pending.size === 0) return null;
-    const next = new Map(stored);
-    for (const [id, px] of this.#pending) next.set(id, px);
+    const pending = this.#pending;
     this.#pending = new Map();
+    let next: Map<string, number> | null = null;
+    for (const [id, px] of pending) {
+      if (valid && !valid.has(id)) continue;
+      next ??= new Map(stored);
+      next.set(id, px);
+    }
     return next;
   }
 }
@@ -32,8 +60,7 @@ export function pruneHeights(
   rows: ReadonlyArray<{ identity: string }>,
 ): Map<string, number> | null {
   if (stored.size === 0) return null;
-  const valid = new Set<string>();
-  for (const r of rows) valid.add(r.identity);
+  const valid = rowIdentities(rows);
   const next = new Map<string, number>();
   stored.forEach((v, k) => {
     if (valid.has(k)) next.set(k, v);
