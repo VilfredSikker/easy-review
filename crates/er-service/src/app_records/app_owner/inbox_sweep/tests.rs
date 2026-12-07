@@ -226,3 +226,42 @@ fn flush_pending_respects_passed_prefs() {
         assert_eq!(shown.load(Ordering::SeqCst), 1);
     });
 }
+
+fn my_open_pr() -> crate::app_records::sidebar::PrInfo {
+    serde_json::from_value(serde_json::json!({
+        "number": 7, "title": "T", "head_ref": "f", "state": "OPEN",
+        "is_draft": false, "author": "me",
+    }))
+    .unwrap()
+}
+
+fn checks_calls_over_two_sweeps(error: er_github::GhError) -> usize {
+    let github = er_github::FakeGitHub::default().with_pr_checks_remote(Err(error));
+    let owner = owner(Some("me"));
+    owner.cache_pr("acme/a", my_open_pr());
+    let prefs = InboxConfig::default();
+    owner.sweep_inbox(&github, &prefs, None);
+    owner.sweep_inbox(&github, &prefs, None);
+    github
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("pr_checks_remote"))
+        .count()
+}
+
+#[test]
+fn a_checks_failure_waits_out_the_ci_ttl_and_a_rate_limit_does_not() {
+    in_storage(|| {
+        let failed = er_github::GhError::NotFound {
+            message: "gone".into(),
+        };
+        assert_eq!(checks_calls_over_two_sweeps(failed), 1);
+    });
+    in_storage(|| {
+        let limited = er_github::GhError::RateLimited {
+            reset_epoch_secs: None,
+            message: String::new(),
+        };
+        assert_eq!(checks_calls_over_two_sweeps(limited), 2);
+    });
+}

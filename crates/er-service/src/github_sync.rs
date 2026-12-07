@@ -9,7 +9,7 @@ use er_core::diff::parse_diff;
 use er_store::{ArtifactStore, Scope};
 
 use crate::actor::WorkspaceDeps;
-use crate::annotations::{failed, fetch_raw};
+use crate::annotations::{failed, fetch_raw_with};
 use crate::content::ContentPatch;
 use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
 use crate::github_posts::sync::{
@@ -154,12 +154,13 @@ pub(crate) fn fetch_sync(
     context: TabContext,
     source: SyncSource,
 ) -> Result<Fetched, WorkspaceError> {
-    let github = match source {
-        SyncSource::Background => deps.ports().github.background(),
-        SyncSource::Manual { .. } => deps.ports().github.clone(),
+    let ports = match source {
+        SyncSource::Background => deps.ports().background(),
+        SyncSource::Manual { .. } => deps.ports().clone(),
     };
+    let github = ports.github.clone();
     let pr = pr_target_with(deps, &*github, &context)?;
-    let raw = fetch_raw(deps, &context)?;
+    let raw = fetch_raw_with(&ports, &context)?;
     let anchor_hash = er_core::hash::compute_diff_hash(&raw);
     // The fetched diff is the branch diff on a branch tab; a staged or
     // unstaged tab keeps the branch hash it was given.

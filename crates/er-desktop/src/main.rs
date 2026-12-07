@@ -16,6 +16,7 @@ use er_desktop::{
     browser_proxy, browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs,
     terminal, window_placement,
 };
+use er_service::app_records::app_owner::StatusFetched;
 use er_service::app_records::sidebar::{PrInfo, ProjectMeta};
 use er_service::app_records::{gh_status_cache, inbox, pr_cache, projects};
 use er_service::backoff::Backoff;
@@ -567,10 +568,9 @@ fn main() {
                 continue;
             };
             let (owner, repo, number) = &key;
-            if fetches.fetch_and_store_github_status(&*status_github, owner, repo, *number) {
-                backoff.succeeded();
-            } else {
-                backoff.failed();
+            match fetches.fetch_and_store_github_status(&*status_github, owner, repo, *number) {
+                StatusFetched::Failed => backoff.failed(),
+                StatusFetched::Stored | StatusFetched::Superseded => backoff.succeeded(),
             }
         });
     }

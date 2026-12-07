@@ -566,6 +566,27 @@ fn a_refresh_now_shows_its_status_before_it_returns() {
 }
 
 #[test]
+fn a_read_kick_holds_the_next_read_off_even_when_its_fetch_panics() {
+    in_storage(|| {
+        let owner = Arc::new(owner());
+        owner.set_status_source(|_, _, _| panic!("the fetch died"));
+        let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+        let key = status_key(7);
+        owner.kick_status_on_read(github, "acme".into(), "widgets".into(), 7);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while owner.status_fetch_revision(&key) < 2 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            owner.status_fetch_revision(&key),
+            2,
+            "the fetch never ended"
+        );
+        assert!(!owner.status_read_due(&key, std::time::Instant::now()));
+    });
+}
+
+#[test]
 fn a_failed_status_fetch_holds_reads_off_longer_after_each_failure() {
     in_storage(|| {
         let owner = Arc::new(owner());
@@ -575,13 +596,19 @@ fn a_failed_status_fetch_holds_reads_off_longer_after_each_failure() {
         let start = std::time::Instant::now();
         assert!(owner.status_read_due(&key, start));
 
-        assert!(!owner.fetch_and_store_github_status(&github, "acme", "widgets", 7));
+        assert_eq!(
+            owner.fetch_and_store_github_status(&github, "acme", "widgets", 7),
+            super::StatusFetched::Failed
+        );
         let after = |secs| start + std::time::Duration::from_secs(secs);
         assert!(!owner.status_read_due(&key, after(1)));
         assert!(!owner.status_read_due(&key, after(44)));
         assert!(owner.status_read_due(&key, after(76)));
 
-        assert!(!owner.fetch_and_store_github_status(&github, "acme", "widgets", 7));
+        assert_eq!(
+            owner.fetch_and_store_github_status(&github, "acme", "widgets", 7),
+            super::StatusFetched::Failed
+        );
         assert!(!owner.status_read_due(&key, after(89)));
         assert!(owner.status_read_due(&key, after(151)));
 

@@ -19,6 +19,13 @@ use crate::backoff::Backoff;
 
 pub type StatusKey = (String, String, u64);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusFetched {
+    Stored,
+    Superseded,
+    Failed,
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub type StatusSource = dyn Fn(&str, &str, u64) -> Option<GithubStatusRecord> + Send + Sync;
 
@@ -159,7 +166,9 @@ impl AppOwner {
         let this = Arc::clone(self);
         std::thread::spawn(move || {
             let _fetch = fetch;
-            if this.fetch_and_store_github_status(&*github, &owner, &repo, number) {
+            if this.fetch_and_store_github_status(&*github, &owner, &repo, number)
+                == StatusFetched::Stored
+            {
                 this.save_statuses();
             }
         });
@@ -173,9 +182,22 @@ impl AppOwner {
         number: u64,
     ) {
         let key = (owner.clone(), repo.clone(), number);
-        if self.status_read_due(&key, Instant::now()) {
+        if self.claim_status_read(&key, Instant::now()) {
             self.kick_github_status_refresh(github, owner, repo, number);
         }
+    }
+
+    fn claim_status_read(&self, key: &StatusKey, now: Instant) -> bool {
+        let mut attempts = lock(&self.fetches.attempts);
+        let attempt = attempts.entry(key.clone()).or_insert(Attempt {
+            retry_at: now,
+            backoff: READ_RETRY,
+        });
+        if now < attempt.retry_at {
+            return false;
+        }
+        attempt.retry_at = now + attempt.backoff.wait();
+        true
     }
 
     pub fn status_read_due(&self, key: &StatusKey, now: Instant) -> bool {
@@ -215,7 +237,8 @@ impl AppOwner {
         // A fetch already running ends on its own guard; this one shows only
         // when it began the fetch.
         let _fetch = self.begin_status_fetch(&key);
-        if self.fetch_and_store_github_status(github, owner, repo, number) {
+        if self.fetch_and_store_github_status(github, owner, repo, number) == StatusFetched::Stored
+        {
             self.save_statuses();
         }
         self.publish();
@@ -270,7 +293,7 @@ impl AppOwner {
         owner: &str,
         repo: &str,
         number: u64,
-    ) -> bool {
+    ) -> StatusFetched {
         let ticket = gh_status_cache::begin_fetch();
         #[cfg(any(test, feature = "test-support"))]
         let scripted = self
@@ -286,9 +309,13 @@ impl AppOwner {
         let key = (owner.to_string(), repo.to_string(), number);
         self.record_status_attempt(&key, status.is_some());
         let Some(status) = status else {
-            return false;
+            return StatusFetched::Failed;
         };
-        self.store_github_status(key, ticket, status)
+        if self.store_github_status(key, ticket, status) {
+            StatusFetched::Stored
+        } else {
+            StatusFetched::Superseded
+        }
     }
 
     /// Stores a fetched status under its ticket, then publishes, so

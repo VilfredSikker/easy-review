@@ -306,11 +306,24 @@ impl AppOwner {
         drop(inbox);
 
         for (remote, owner, pr_number, repo_name, pr_title, head_ref) in ci_work {
-            let Ok(checks) = github.pr_checks_remote(&owner, &repo_name, pr_number) else {
-                continue;
+            let ci_key = format!("{remote}#{pr_number}");
+            let checks = match github.pr_checks_remote(&owner, &repo_name, pr_number) {
+                Ok(checks) => checks,
+                Err(er_github::GhError::RateLimited { .. }) => continue,
+                Err(_) => {
+                    lock(&self.inbox)
+                        .ci_state
+                        .entry(ci_key)
+                        .or_insert_with(|| ObservedCiState {
+                            fetched_at_ms: now,
+                            check_state: "unknown".to_string(),
+                            failing_checks: Vec::new(),
+                        })
+                        .fetched_at_ms = now;
+                    continue;
+                }
             };
             let (state_name, failing_checks) = normalize_check_state(&checks);
-            let ci_key = format!("{remote}#{pr_number}");
             let mut inbox = lock(&self.inbox);
             let prev = inbox.ci_state.get(&ci_key).cloned();
             let prev_state = prev

@@ -142,7 +142,7 @@ impl CliGitHub {
             env,
         };
         let output = classify(self.runner.run(&call), include, paginated);
-        self.gate.observe(&output);
+        self.gate.observe(self.caller, &output);
         let output = output?;
         if let Some(cap) = max_stdout {
             if output.body.len() > cap {
@@ -1105,7 +1105,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_block_is_heard_once_whichever_caller_hit_it() {
+    fn a_block_a_background_call_hits_is_heard_once() {
         let runner = Arc::new(ScriptedRunner::new());
         for _ in 0..2 {
             runner.script(
@@ -1118,9 +1118,11 @@ mod tests {
         let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sink = Arc::clone(&heard);
         github.on_rate_limit(move |block| sink.lock().unwrap().push(block));
+        let background = github.background_view();
+        let _ = background.repo_merge_settings("o", "r");
         let _ = github.repo_merge_settings("o", "r");
-        let _ = github.repo_merge_settings("o", "r");
-        let _ = github.background_view().repo_merge_settings("o", "r");
+        let _ = background.repo_merge_settings("o", "r");
+        assert_eq!(runner.calls().len(), 2);
         assert_eq!(
             *heard.lock().unwrap(),
             vec![crate::RateBlock {

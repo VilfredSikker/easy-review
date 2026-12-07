@@ -7,6 +7,9 @@ pub type Clock = dyn Fn() -> u64 + Send + Sync;
 type Listener = dyn Fn(RateBlock) + Send + Sync;
 
 pub const UNKNOWN_RESET_SECS: u64 = 60;
+pub const UNKNOWN_RESET_MAX_SECS: u64 = 15 * 60;
+pub const LONGEST_HOLD_SECS: u64 = 65 * 60;
+pub const EPISODE_GAP_SECS: u64 = 10 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateBlock {
@@ -29,9 +32,16 @@ pub(crate) enum Caller {
     Background,
 }
 
+#[derive(Default)]
+struct Held {
+    block: Option<RateBlock>,
+    unknown_streak: u32,
+    succeeded_since: bool,
+}
+
 pub(crate) struct RateGate {
     clock: Arc<Clock>,
-    block: Mutex<Option<RateBlock>>,
+    held: Mutex<Held>,
     listener: Mutex<Option<Arc<Listener>>>,
 }
 
@@ -39,14 +49,16 @@ impl RateGate {
     pub(crate) fn new(clock: Arc<Clock>) -> Self {
         Self {
             clock,
-            block: Mutex::new(None),
+            held: Mutex::new(Held::default()),
             listener: Mutex::new(None),
         }
     }
 
     pub(crate) fn blocked(&self) -> Option<RateBlock> {
         let now = (self.clock)();
-        (*lock(&self.block)).filter(|block| block.until_epoch_secs > now)
+        lock(&self.held)
+            .block
+            .filter(|block| block.until_epoch_secs > now)
     }
 
     pub(crate) fn admit(&self, caller: Caller) -> Result<(), GhError> {
@@ -56,36 +68,64 @@ impl RateGate {
         }
     }
 
-    pub(crate) fn observe<T>(&self, result: &Result<T, GhError>) {
-        let Err(GhError::RateLimited {
-            reset_epoch_secs, ..
-        }) = result
-        else {
-            return;
+    pub(crate) fn observe<T>(&self, caller: Caller, result: &Result<T, GhError>) {
+        let reset = match result {
+            Ok(_) => {
+                let mut held = lock(&self.held);
+                held.unknown_streak = 0;
+                held.succeeded_since = true;
+                return;
+            }
+            Err(GhError::RateLimited {
+                reset_epoch_secs, ..
+            }) => *reset_epoch_secs,
+            Err(_) => return,
         };
         let now = (self.clock)();
-        let seen = match reset_epoch_secs {
-            Some(reset) if *reset > now => RateBlock {
-                until_epoch_secs: *reset,
-                reset_known: true,
-            },
-            _ => RateBlock {
-                until_epoch_secs: now.saturating_add(UNKNOWN_RESET_SECS),
-                reset_known: false,
-            },
-        };
-        let began = {
-            let mut block = lock(&self.block);
-            let current = (*block).filter(|held| held.until_epoch_secs > now);
+        let told = {
+            let mut held = lock(&self.held);
+            let current = held.block.filter(|block| block.until_epoch_secs > now);
+            let ended = held.block.filter(|block| block.until_epoch_secs <= now);
+            let soon_after =
+                ended.is_some_and(|block| now - block.until_epoch_secs <= EPISODE_GAP_SECS);
+            let seen = match reset {
+                Some(reset) if reset > now => {
+                    let longest = now.saturating_add(LONGEST_HOLD_SECS);
+                    RateBlock {
+                        until_epoch_secs: reset.min(longest),
+                        reset_known: reset <= longest,
+                    }
+                }
+                _ => {
+                    if current.is_none() {
+                        held.unknown_streak = if soon_after && !held.succeeded_since {
+                            held.unknown_streak.saturating_add(1)
+                        } else {
+                            0
+                        };
+                    }
+                    let secs = UNKNOWN_RESET_SECS
+                        .saturating_mul(1 << held.unknown_streak.min(16))
+                        .min(UNKNOWN_RESET_MAX_SECS);
+                    RateBlock {
+                        until_epoch_secs: now.saturating_add(secs),
+                        reset_known: false,
+                    }
+                }
+            };
             let next = match current {
-                Some(held) if held.until_epoch_secs >= seen.until_epoch_secs => held,
+                Some(block) if block.until_epoch_secs >= seen.until_epoch_secs => block,
                 _ => seen,
             };
-            *block = Some(next);
-            current.is_none().then_some(next)
+            held.block = Some(next);
+            if current.is_none() {
+                held.succeeded_since = false;
+            }
+            let begins_episode = current.is_none() && !soon_after;
+            (begins_episode && caller == Caller::Background).then_some(next)
         };
         let listener = lock(&self.listener).clone();
-        if let (Some(block), Some(listener)) = (began, listener) {
+        if let (Some(block), Some(listener)) = (told, listener) {
             listener(block);
         }
     }
@@ -116,11 +156,24 @@ mod tests {
         })
     }
 
+    fn hearing(gate: &RateGate) -> Arc<Mutex<Vec<RateBlock>>> {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&heard);
+        gate.listen(Arc::new(move |block| lock(&sink).push(block)));
+        heard
+    }
+
+    fn until(gate: &RateGate) -> Option<u64> {
+        gate.blocked().map(|block| block.until_epoch_secs)
+    }
+
+    const BG: Caller = Caller::Background;
+
     #[test]
     fn a_known_reset_blocks_background_calls_until_it_passes() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(&limited(Some(1_300)));
+        gate.observe(BG, &limited(Some(1_300)));
         assert_eq!(
             gate.admit(Caller::Background),
             Err(GhError::RateLimited {
@@ -137,7 +190,7 @@ mod tests {
     fn an_unknown_or_past_reset_blocks_for_a_minute_and_says_so() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(&limited(Some(900)));
+        gate.observe(BG, &limited(Some(900)));
         assert_eq!(
             gate.blocked(),
             Some(RateBlock {
@@ -157,52 +210,117 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_far_in_the_future_holds_for_about_an_hour_at_most() {
+        let now = Arc::new(AtomicU64::new(1_000));
+        let gate = gate_at(&now);
+        gate.observe(BG, &limited(Some(1_000 + 5 * 24 * 3600)));
+        assert_eq!(
+            gate.blocked(),
+            Some(RateBlock {
+                until_epoch_secs: 1_000 + LONGEST_HOLD_SECS,
+                reset_known: false,
+            })
+        );
+        now.store(1_000 + LONGEST_HOLD_SECS, Ordering::SeqCst);
+        assert_eq!(gate.admit(Caller::Background), Ok(()));
+    }
+
+    #[test]
     fn other_errors_and_successes_leave_the_gate_open() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe::<()>(&Ok(()));
-        gate.observe::<()>(&Err(GhError::Forbidden {
-            message: "no".into(),
-        }));
+        gate.observe::<()>(BG, &Ok(()));
+        gate.observe::<()>(
+            BG,
+            &Err(GhError::Forbidden {
+                message: "no".into(),
+            }),
+        );
         assert_eq!(gate.blocked(), None);
+    }
+
+    #[test]
+    fn a_success_inside_a_block_does_not_clear_it() {
+        let now = Arc::new(AtomicU64::new(1_000));
+        let gate = gate_at(&now);
+        gate.observe(BG, &limited(Some(1_500)));
+        gate.observe::<()>(Caller::User, &Ok(()));
+        assert_eq!(until(&gate), Some(1_500));
     }
 
     #[test]
     fn a_later_reset_extends_the_block_and_an_earlier_one_does_not_shorten_it() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(&limited(Some(1_500)));
-        gate.observe(&limited(None));
-        assert_eq!(gate.blocked().map(|b| b.until_epoch_secs), Some(1_500));
-        gate.observe(&limited(Some(2_000)));
-        assert_eq!(gate.blocked().map(|b| b.until_epoch_secs), Some(2_000));
+        gate.observe(BG, &limited(Some(1_500)));
+        gate.observe(BG, &limited(None));
+        assert_eq!(until(&gate), Some(1_500));
+        gate.observe(BG, &limited(Some(2_000)));
+        assert_eq!(until(&gate), Some(2_000));
     }
 
     #[test]
-    fn the_listener_hears_each_block_once() {
+    fn an_unknown_block_that_comes_straight_back_grows_until_a_success() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        let heard = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&heard);
-        gate.listen(Arc::new(move |block| lock(&sink).push(block)));
-        gate.observe(&limited(Some(1_100)));
-        gate.observe(&limited(Some(1_200)));
-        gate.observe(&limited(None));
-        now.store(1_200, Ordering::SeqCst);
-        gate.observe(&limited(None));
+        let mut lengths = Vec::new();
+        for _ in 0..6 {
+            gate.observe(BG, &limited(None));
+            let end = until(&gate).unwrap_or_default();
+            lengths.push(end - now.load(Ordering::SeqCst));
+            now.store(end + 5, Ordering::SeqCst);
+        }
+        assert_eq!(lengths, [60, 120, 240, 480, 900, 900]);
+        gate.observe::<()>(BG, &Ok(()));
+        gate.observe(BG, &limited(None));
+        assert_eq!(until(&gate), Some(now.load(Ordering::SeqCst) + 60));
+    }
+
+    #[test]
+    fn an_unknown_block_long_after_the_last_starts_short_again() {
+        let now = Arc::new(AtomicU64::new(1_000));
+        let gate = gate_at(&now);
+        gate.observe(BG, &limited(None));
+        now.store(1_065, Ordering::SeqCst);
+        gate.observe(BG, &limited(None));
+        assert_eq!(until(&gate), Some(1_065 + 120));
+        now.store(1_185 + EPISODE_GAP_SECS + 1, Ordering::SeqCst);
+        gate.observe(BG, &limited(None));
+        assert_eq!(until(&gate), Some(1_185 + EPISODE_GAP_SECS + 1 + 60));
+    }
+
+    #[test]
+    fn the_listener_hears_once_per_episode_and_not_for_a_user_call() {
+        let now = Arc::new(AtomicU64::new(1_000));
+        let gate = gate_at(&now);
+        let heard = hearing(&gate);
+        gate.observe(BG, &limited(Some(1_100)));
+        gate.observe(BG, &limited(Some(1_200)));
+        gate.observe(BG, &limited(None));
+        for _ in 0..5 {
+            now.store(until(&gate).unwrap_or_default() + 30, Ordering::SeqCst);
+            gate.observe(BG, &limited(None));
+        }
+        assert_eq!(lock(&heard).len(), 1, "{:?}", lock(&heard));
+
+        let after = until(&gate).unwrap_or_default() + EPISODE_GAP_SECS + 1;
+        now.store(after, Ordering::SeqCst);
+        gate.observe(Caller::User, &limited(None));
+        assert_eq!(lock(&heard).len(), 1, "a click's own toast says it");
+
+        now.store(
+            until(&gate).unwrap_or_default() + EPISODE_GAP_SECS + 1,
+            Ordering::SeqCst,
+        );
+        gate.observe(BG, &limited(None));
         let heard = lock(&heard).clone();
+        assert_eq!(heard.len(), 2, "{heard:?}");
         assert_eq!(
-            heard,
-            vec![
-                RateBlock {
-                    until_epoch_secs: 1_100,
-                    reset_known: true,
-                },
-                RateBlock {
-                    until_epoch_secs: 1_200 + UNKNOWN_RESET_SECS,
-                    reset_known: false,
-                },
-            ]
+            heard[0],
+            RateBlock {
+                until_epoch_secs: 1_100,
+                reset_known: true,
+            }
         );
     }
 }

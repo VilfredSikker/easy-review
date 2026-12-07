@@ -55,7 +55,7 @@ mod tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use fetches::StatusSource;
-pub use fetches::{PrListRefresh, StatusFetch, StatusKey};
+pub use fetches::{PrListRefresh, StatusFetch, StatusFetched, StatusKey};
 pub use inbox_open::InboxOpenTarget;
 pub use inbox_sweep::{Notifier, SweepBumps};
 
