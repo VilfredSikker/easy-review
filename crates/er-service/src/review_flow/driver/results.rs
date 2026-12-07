@@ -1,11 +1,12 @@
 use super::{ReviewFlowHost, ReviewFlows};
 use crate::review_flow::arena::{
-    accepted_finding_rows, load_run, mark_accepted, reviewed_diff, save_run, ArenaPaths, ArenaRun,
-    ArenaRunKind, RunStatus, Verdict,
+    accepted_finding_rows, load_run, mark_accepted, save_run, ArenaPaths, ArenaRun, ArenaRunKind,
+    RunStatus, Verdict,
 };
 use anyhow::{bail, Context, Result};
 use er_core::review_flow::{FlowState, ReviewFlow};
 use er_core::task_target::BackgroundTaskTarget;
+use er_store::arena_runs::reviewed_diff;
 use er_store::kinds::accepted_findings::record_accepted;
 use er_store::{ArtifactKey, ArtifactSnapshot, ArtifactStore, Loaded, RelPath, Scope};
 use serde::{Deserialize, Serialize};

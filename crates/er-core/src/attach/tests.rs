@@ -209,6 +209,54 @@ fn finding_whose_line_was_deleted_is_detached() {
     assert!(attached(&mut review, &after, &stale_facts()).is_detached());
 }
 
+fn edited_diff() -> String {
+    file_diff(
+        PATH,
+        &[hunk(
+            8,
+            8,
+            &[
+                " fn ten() {",
+                " let a = 1;",
+                "+let target = compute_twice();",
+                " let b = 2;",
+                " }",
+            ],
+        )],
+    )
+}
+
+#[test]
+fn stamped_finding_whose_line_was_edited_is_still_detached_line_gone() {
+    let finding = stamped(&before(), target_finding());
+    assert!(!finding.context_before.is_empty());
+    let (_, after) = head_moves(&before(), &edited_diff());
+    let mut review = review_of(PATH, vec![finding]);
+    assert_eq!(
+        attached(&mut review, &after, &stale_facts()),
+        Place::detached(DetachReason::LineGone)
+    );
+}
+
+#[test]
+fn stamped_finding_whose_line_was_deleted_is_still_detached_line_gone() {
+    let finding = stamped(&before(), target_finding());
+    let deleted = file_diff(
+        PATH,
+        &[hunk(
+            8,
+            8,
+            &[" fn ten() {", " let a = 1;", " let b = 2;", " }"],
+        )],
+    );
+    let (_, after) = head_moves(&before(), &deleted);
+    let mut review = review_of(PATH, vec![finding]);
+    assert_eq!(
+        attached(&mut review, &after, &stale_facts()),
+        Place::detached(DetachReason::LineGone)
+    );
+}
+
 #[test]
 fn finding_in_a_renamed_file_attaches_under_the_new_path() {
     let after = renamed_diff(PATH, "src/b.rs", &[inserted_above(5), target_hunk(13)]);

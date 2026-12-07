@@ -118,3 +118,41 @@ fn context_is_not_in_the_agent_schema() {
     assert!(!schema.contains("context_before"));
     assert!(!schema.contains("context_after"));
 }
+
+fn with_agent_context(line: Option<usize>, content: &str) -> Finding {
+    let mut f = finding(line, content);
+    f.context_before = strings(&["agent before"]);
+    f.context_after = strings(&["agent after"]);
+    f
+}
+
+fn assert_no_context(f: &Finding, case: &str) {
+    assert!(
+        f.context_before.is_empty() && f.context_after.is_empty(),
+        "{case}: {:?} {:?}",
+        f.context_before,
+        f.context_after
+    );
+}
+
+#[test]
+fn agent_written_context_is_dropped_on_every_path_that_stamps_none() {
+    let cases = [
+        (
+            "line text disagrees",
+            with_agent_context(Some(5), "something else"),
+        ),
+        ("no line_start", with_agent_context(None, "")),
+        ("line in no hunk", with_agent_context(Some(40), "")),
+    ];
+    for (case, mut f) in cases {
+        stamp_finding(&mut f, &file());
+        assert_no_context(&f, case);
+    }
+    let mut files = HashMap::from([(
+        "src/absent.rs".to_string(),
+        vec![with_agent_context(Some(5), "target")],
+    )]);
+    stamp_findings(files.iter_mut(), DIFF);
+    assert_no_context(&files["src/absent.rs"][0], "file absent from the diff");
+}

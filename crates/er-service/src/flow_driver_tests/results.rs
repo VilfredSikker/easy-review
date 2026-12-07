@@ -620,7 +620,8 @@ fn acceptance_stamps_line_content_and_context_from_the_runs_diff() {
 #[test]
 fn acceptance_stamps_nothing_from_a_run_diff_whose_hash_moved() {
     with_fixture(|fixture| {
-        er_store::arena_runs::save_diff_patch(&fixture.paths(), "diff --git a/x b/x\n").unwrap();
+        let moved = fresh_diff(&fixture.target).replace("+feature", "+other");
+        er_store::arena_runs::save_diff_patch(&fixture.paths(), &moved).unwrap();
 
         assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
 

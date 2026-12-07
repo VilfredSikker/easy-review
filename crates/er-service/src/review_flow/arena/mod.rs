@@ -22,9 +22,7 @@ pub use er_core::arena::schema::{
     validate_round1_output, validate_round2_output, validate_round3_output, Round1Output,
     Round2Output, Round3Output,
 };
-pub use er_store::arena_runs::{
-    delete_run_dir, list_run_ids, load_run, reviewed_diff, save_run, ArenaPaths,
-};
+pub use er_store::arena_runs::{delete_run_dir, list_run_ids, load_run, save_run, ArenaPaths};
 pub use jobs::fake_arena_call_count;
 pub use model::{ARENA_ARBITER_ROUND, *};
 pub use orchestrator::{
