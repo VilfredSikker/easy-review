@@ -17,8 +17,10 @@ use er_desktop::{
     browser_proxy, browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs,
     terminal, window_placement,
 };
+use er_service::app_records::app_owner::StatusFetched;
 use er_service::app_records::sidebar::{PrInfo, ProjectMeta};
 use er_service::app_records::{gh_status_cache, inbox, pr_cache, projects};
+use er_service::backoff::Backoff;
 
 #[cfg_attr(
     not(target_os = "macos"),
@@ -366,6 +368,7 @@ fn main() {
         live_tabs: Default::default(),
     };
     let state = desktop.clone();
+    er_desktop::resources::notice::tell_rate_limits(&state);
     er_desktop::app_owner::startup::read_inbox_prefs_from_settings(&desktop);
     er_desktop::app_owner::startup::register_open_projects(&state);
 
@@ -467,7 +470,7 @@ fn main() {
     {
         let probe_state = state.clone();
         let probe_rev = Arc::clone(&desktop_revision);
-        let probe_github = Arc::clone(&ports.github);
+        let probe_github = ports.github.background();
         std::thread::spawn(move || {
             // (slug, pr_number) -> when we last actually probed. Throttles the
             // gh subprocess to once per 60s per PR even though the loop ticks
@@ -476,8 +479,12 @@ fn main() {
             // no-op after the first window, since `elapsed()` would keep growing
             // against a frozen Instant and never re-arm.
             let mut probe_throttle: HashMap<(String, u64), std::time::Instant> = HashMap::new();
+            let mut backoff = Backoff::new(
+                std::time::Duration::from_secs(30),
+                std::time::Duration::from_mins(5),
+            );
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(30));
+                std::thread::sleep(backoff.wait());
 
                 // Phase 1: brief lock — capture the active PR tab's identity.
                 let Some((slug, pr_number)) =
@@ -505,10 +512,11 @@ fn main() {
                     .pr_head_oid_remote(owner, repo, pr_number)
                     .ok()
                     .filter(|oid| !oid.is_empty());
-                // A failed/empty probe is NOT recorded into probe_throttle —
-                // a persistently-failing PR keeps retrying every 30s rather
-                // than being throttled to 60s on top of already being broken.
-                let Some(oid) = oid else { continue };
+                let Some(oid) = oid else {
+                    backoff.failed();
+                    continue;
+                };
+                backoff.succeeded();
 
                 // Phase 3: brief lock — patch the cache entry; bump only on change.
                 let changed = probe_state
@@ -533,10 +541,15 @@ fn main() {
     {
         let loop_state = state.clone();
         let fetches = Arc::clone(&app_owner);
+        let status_github = ports.github.background();
+        let mut backoff = Backoff::new(
+            std::time::Duration::from_secs(30),
+            std::time::Duration::from_mins(5),
+        );
         std::thread::spawn(move || loop {
             // Sleep FIRST: kills the startup burst — a sleep at the bottom
             // lets the loop fire immediately on launch.
-            std::thread::sleep(std::time::Duration::from_secs(30));
+            std::thread::sleep(backoff.wait());
 
             // The registry's active tab.
             let key = er_desktop::status_loop::pick(&loop_state);
@@ -562,7 +575,10 @@ fn main() {
                 continue;
             };
             let (owner, repo, number) = &key;
-            fetches.fetch_and_store_github_status(owner, repo, *number);
+            match fetches.fetch_and_store_github_status(&*status_github, owner, repo, *number) {
+                StatusFetched::Failed => backoff.failed(),
+                StatusFetched::Stored | StatusFetched::Superseded => backoff.succeeded(),
+            }
         });
     }
 
@@ -601,7 +617,7 @@ fn main() {
     let bg_desktop_rev = Arc::clone(&desktop_revision);
     let bg_handle = Arc::clone(&tauri_app_handle);
     let bg_state = state.clone();
-    let bg_github = Arc::clone(&ports.github);
+    let bg_github = ports.github.background();
     std::thread::spawn(move || {
         // Inbox native notifications need `tauri_app_handle`; setup stores it after
         // this thread starts (release builds are especially tight on timing).
@@ -616,15 +632,22 @@ fn main() {
             let refresh = bg_owner.begin_pr_list_refresh();
             let failed = bg_owner.refresh_prs(Arc::clone(&bg_github));
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
-            for remote in failed {
+            for failure in failed {
                 er_desktop::app_owner::startup::sweep_inbox(
                     &bg_owner,
+                    &*bg_github,
                     &bg_desktop_rev,
                     &prefs,
-                    Some(remote),
+                    Some(failure),
                 );
             }
-            er_desktop::app_owner::startup::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, None);
+            er_desktop::app_owner::startup::sweep_inbox(
+                &bg_owner,
+                &*bg_github,
+                &bg_desktop_rev,
+                &prefs,
+                None,
+            );
             drop(refresh);
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_refresh");
         };
@@ -633,10 +656,16 @@ fn main() {
         // list lights up quickly. The full multi-remote sweep follows.
         if let Some(active_remote) = pr_cache::active_project_remote() {
             let refresh = bg_owner.begin_pr_list_refresh();
-            let success = bg_owner.refresh_remote_prs(Arc::clone(&bg_github), &active_remote);
+            let fetched = bg_owner.refresh_remote_prs(Arc::clone(&bg_github), &active_remote);
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
-            let failed = (!success).then_some(active_remote);
-            er_desktop::app_owner::startup::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, failed);
+            let failed = fetched.err().map(|error| (active_remote, error));
+            er_desktop::app_owner::startup::sweep_inbox(
+                &bg_owner,
+                &*bg_github,
+                &bg_desktop_rev,
+                &prefs,
+                failed,
+            );
             drop(refresh);
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_active_remote");
         }

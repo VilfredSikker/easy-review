@@ -3,6 +3,7 @@
 // own provider picker and reviewer view.
 
 import { app } from "$lib/stores/app.svelte";
+import { runPerfToggle, windowPerfHook } from "$lib/perf/monitor";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { tabsResource } from "$lib/stores/tabsResource.svelte";
 import { arena } from "$lib/stores/arena.svelte";
@@ -146,6 +147,14 @@ function logItems(r: PaletteRunners): CommandItem[] {
       label: "Clear logs",
       group: "Actions",
       run: () => r.dismissLocal(() => app.clearLogs()),
+    },
+    {
+      id: "toggle-perf-log",
+      label: "Toggle performance log",
+      description: "Switch the main-thread stall log on or off; reloads the window",
+      group: "Actions",
+      run: () =>
+        r.dismissLocal(() => runPerfToggle(windowPerfHook(), (message) => app.showToast("error", message))),
     },
   ];
 }

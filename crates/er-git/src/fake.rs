@@ -44,6 +44,7 @@ struct FakeState {
     blob_oid: Option<Result<String, GitError>>,
     read_blob: Option<Result<Vec<u8>, GitError>>,
     read_blob_hook: Hook,
+    diff_raw_hook: Hook,
     paths_present_at: Option<Result<Vec<String>, GitError>>,
     gitignored_paths: Option<HashSet<String>>,
     blame_range: Option<Result<LineAttribution, GitError>>,
@@ -132,6 +133,12 @@ impl FakeGit {
     #[must_use]
     pub fn with_diff_raw(self, value: Result<String, GitError>) -> Self {
         self.lock().diff_raw = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_diff_raw_hook(self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        self.lock().diff_raw_hook = Hook(Some(Arc::new(hook)));
         self
     }
 
@@ -425,12 +432,16 @@ impl Git for FakeGit {
         repo_root: &str,
         head_ref: Option<&str>,
     ) -> Result<String, GitError> {
-        self.record(format!(
-            "diff_raw(mode={mode:?}, base={base:?}, repo_root={repo_root:?}, head_ref={head_ref:?})"
-        ))
-        .diff_raw
-        .clone()
-        .unwrap_or_else(|| Err(unscripted("diff_raw")))
+        let (answer, hook) = {
+            let state = self.record(format!(
+                "diff_raw(mode={mode:?}, base={base:?}, repo_root={repo_root:?}, head_ref={head_ref:?})"
+            ));
+            (state.diff_raw.clone(), state.diff_raw_hook.clone())
+        };
+        if let Some(hook) = hook.0 {
+            hook();
+        }
+        answer.unwrap_or_else(|| Err(unscripted("diff_raw")))
     }
 
     fn diff_raw_file(

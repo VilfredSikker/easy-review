@@ -1393,7 +1393,7 @@ fn comment_bundle_cache_is_keyed_by_lowercased_owner_repo_pr() {
             "gh",
             "api",
             "--include",
-            "repos/Acme/Repo/pulls/1/comments",
+            "repos/Acme/Repo/pulls/1/comments?per_page=100",
             "--paginate",
         ],
         Ok(crate::testing::ScriptedRunner::output(0, "[]", "")),

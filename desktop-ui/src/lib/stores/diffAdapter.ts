@@ -8,6 +8,7 @@ import type { BaseBehind } from "$lib/protocol/generated/BaseBehind";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
 import type { PageView, DiffStale, FileView, ThreadView } from "$lib/pageTypes";
 import { joinedHunks, threadsOn } from "$lib/threadJoin";
+import { profileStart } from "$lib/perf/span";
 import type { ResourceStore } from "./resourceStore";
 
 export type DiffSlice = Pick<
@@ -61,8 +62,14 @@ const EMPTY: DiffSlice = {
   selected_commit_sha: null,
 };
 
+const fromRow = new WeakMap<FileRow, FileView>();
+
 export function fileFromRow(row: FileRow): FileView {
-  return { ...row, status: row.status as FileView["status"], hunks: [] } as FileView;
+  const held = fromRow.get(row);
+  if (held) return held;
+  const file = { ...row, status: row.status as FileView["status"], hunks: [] } as FileView;
+  fromRow.set(row, file);
+  return file;
 }
 
 export interface HunkSource {
@@ -70,14 +77,23 @@ export interface HunkSource {
   threads: () => readonly ThreadView[];
 }
 
+const NO_THREADS: readonly ThreadView[] = [];
+const laid = new WeakMap<FileView, { held: readonly Hunk[] | undefined; threads: readonly ThreadView[]; file: FileView }>();
+
+function laidFile(row: FileView, held: readonly Hunk[] | undefined, threads: readonly ThreadView[]): FileView {
+  const fileThreads = held ? threadsOn(threads, row.path) : NO_THREADS;
+  const memo = laid.get(row);
+  if (memo && memo.held === held && memo.threads === fileThreads) return memo.file;
+  const file = held
+    ? { ...row, is_lazy_stub: false, hunks: joinedHunks(held, fileThreads) }
+    : { ...row, is_lazy_stub: row.additions + row.deletions > 0 };
+  laid.set(row, { held, threads: fileThreads, file });
+  return file;
+}
+
 export function overlaySnapshot(raw: PageView, slice: DiffSlice, hunks?: HunkSource): PageView {
-  const threads = hunks?.threads() ?? [];
-  const files = slice.files.map((row) => {
-    if (row.compacted) return row;
-    const held = hunks?.get(row.cache_key);
-    if (!held) return { ...row, is_lazy_stub: row.additions + row.deletions > 0 };
-    return { ...row, is_lazy_stub: false, hunks: joinedHunks(held, threadsOn(threads, row.path)) };
-  });
+  const threads = hunks?.threads() ?? NO_THREADS;
+  const files = slice.files.map((row) => (row.compacted ? row : laidFile(row, hunks?.get(row.cache_key), threads)));
   return { ...raw, ...slice, files };
 }
 
@@ -240,13 +256,18 @@ export class DiffAdapter {
   }
 
   async send(command: Command): Promise<void> {
+    const acked = profileStart("diff_command_ack");
     let ack;
     try {
       ack = await this.deps.store.send(command);
     } catch (e) {
+      acked?.({ command: command.kind, failed: 1 });
       throw new Error((e as { message?: string }).message ?? String(e), { cause: e });
     }
+    acked?.({ command: command.kind, changed: ack.changed.length });
+    const fetched = profileStart("diff_command_refetch");
     await Promise.all(ack.changed.map(({ key, version }) => this.deps.store.whenAt(key, version)));
+    fetched?.({ command: command.kind, changed: ack.changed.length });
   }
 
   route(command: string, args: Args = {}): Promise<void> | null {

@@ -15,6 +15,8 @@
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import { DETACHED_HEADING, detachedTabLabel } from "./rpanel/detachedSection";
   import { panelTabCounts } from "./rpanel/tabCounts";
+  import { onMount } from "svelte";
+  import { logMount } from "$lib/viewSwitchProfile";
 
   interface Props {
     ai: Ai | null;
@@ -37,6 +39,9 @@
   const activeTab = $derived<PrimaryRightPanelTab>(
     isSecondaryTab(rightPanelTab.active) ? "findings" : rightPanelTab.active,
   );
+
+  const mountStartedAt = performance.now();
+  onMount(() => logMount("right_panel_mount", mountStartedAt));
 
   useCommentAutoPull();
   useReviewerFilterSync(() => ai);

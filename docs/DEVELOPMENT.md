@@ -129,6 +129,14 @@ ER_DESKTOP_PROFILE_POLL=1 ER_LOG=profile ./scripts/tauri-dev.sh
 
 Rust logs `er-desktop kind=…` to stderr; the webview logs `[er-profile]` to devtools console. See [`crates/er-desktop/agent.md`](../crates/er-desktop/agent.md) for log groups.
 
+**Main-thread stall log (any build, opt-in):** in the inspector (right-click → Inspect Element; release builds have it) run `__erPerf.enable()`, which sets `localStorage.erProfilePoll = "1"` and reloads; `__erPerf.disable()` turns it off. The command palette's "Toggle performance log" does the same. To skip the inspector, build with `ER_DESKTOP_PROFILE_POLL=1 just install-desktop`. When off, only the `__erPerf` stub is installed. Stalls of 10 s or more are ignored (sleep or window occlusion), and span fields should be numbers or enum-like strings only, since slow spans reach the log file.
+
+1. Idle 5 s, hover down the file list, scroll a large diff, then switch Overview → Diff → Tour and back a few times.
+2. Run `copy(__erPerf.json())` and send the result: per-kind count, total, max and p95 over the last 60 s, and the last 50 stalls with the profile marks, last input and view around each.
+3. Without the inspector, send the `[er-perf]` lines from `~/Library/Logs/com.reshape.easy-review/` (a summary every 30 s, plus rate-limited stalls); with `ER_LOG` set they reach the file only if it includes `app`.
+
+Wrap hot code in `profileSpan(kind, fn)` or `profileStart(kind)` (`desktop-ui/src/lib/perf/span.ts`) to add it to the summary.
+
 ### `desktop-ui` (frontend only)
 
 Storybook / Vite without the Rust backend:

@@ -7,7 +7,8 @@
   import ScopeSegment from "./ScopeSegment.svelte";
   import { railView } from "$lib/stores/railView.svelte";
   import FileRailRow from "./FileRailRow.svelte";
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
+  import { logMount } from "$lib/viewSwitchProfile";
   import { windowFromScroll } from "$lib/virtualWindow";
   import { diffNav } from "$lib/stores/diffNav.svelte";
   import { diffScroll } from "$lib/stores/diffScroll.svelte";
@@ -199,6 +200,9 @@
     applyFilter(expr);
   }
 
+  const mountStartedAt = performance.now();
+  onMount(() => logMount("file_tree_mount", mountStartedAt, { picker: pickerMode }));
+
   onDestroy(() => {
     clearTimer();
     if (blurTimer !== null) clearTimeout(blurTimer);
@@ -215,6 +219,7 @@
     if (!el) return;
     const ro = new ResizeObserver(() => {
       viewportHeight = el.clientHeight;
+      scrollTop = el.scrollTop;
     });
     ro.observe(el);
     viewportHeight = el.clientHeight;
