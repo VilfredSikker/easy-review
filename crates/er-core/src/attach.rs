@@ -255,7 +255,39 @@ fn first_place<'a>(
 }
 
 fn place_line(anchor: &CommentAnchor, file: &DiffFile, text: Option<Vec<&str>>) -> Place {
-    match relocate_comment(anchor, file) {
+    place_relocated(relocate_comment(anchor, file), anchor, text)
+}
+
+fn place_finding_line(anchor: &CommentAnchor, file: &DiffFile, text: Option<Vec<&str>>) -> Place {
+    let result = match relocate_comment(anchor, file) {
+        RelocationResult::Relocated {
+            new_hunk_index,
+            new_line_start,
+            ..
+        } if !holds_content(file, new_hunk_index, new_line_start, &anchor.line_content) => {
+            RelocationResult::Lost
+        }
+        result => result,
+    };
+    place_relocated(result, anchor, text)
+}
+
+fn holds_content(file: &DiffFile, hunk_index: usize, line: usize, content: &str) -> bool {
+    file.hunks.get(hunk_index).is_some_and(|hunk| {
+        hunk.lines.iter().any(|dl| {
+            matches!(dl.line_type, LineType::Add | LineType::Context)
+                && dl.new_num == Some(line)
+                && dl.content == content
+        })
+    })
+}
+
+fn place_relocated(
+    result: RelocationResult,
+    anchor: &CommentAnchor,
+    text: Option<Vec<&str>>,
+) -> Place {
+    match result {
         RelocationResult::Unchanged => Place::Original,
         RelocationResult::Relocated {
             new_hunk_index,
@@ -305,8 +337,8 @@ fn finding_anchor(finding: &Finding) -> CommentAnchor {
         line_end: finding.line_end,
         side: Side::New,
         line_content: finding.line_content.clone(),
-        context_before: Vec::new(),
-        context_after: Vec::new(),
+        context_before: finding.context_before.clone(),
+        context_after: finding.context_after.clone(),
         old_line_start: None,
         hunk_header: String::new(),
     }
@@ -320,7 +352,7 @@ fn place_finding_in(
 ) -> Place {
     match (finding.hunk_index, finding.line_start) {
         (_, Some(_)) if !finding.line_content.is_empty() => {
-            place_line(&finding_anchor(finding), file, text)
+            place_finding_line(&finding_anchor(finding), file, text)
         }
         (_, Some(_)) if unchanged => Place::Original,
         (_, Some(line)) if new_side_line_in(file, line) => Place::Unverified,

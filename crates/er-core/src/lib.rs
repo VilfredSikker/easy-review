@@ -22,6 +22,7 @@ pub mod experts;
 pub mod file_kinds;
 pub mod file_rows;
 pub mod filter;
+pub mod finding_context;
 pub mod findings;
 pub mod flow_providers;
 pub mod hash;

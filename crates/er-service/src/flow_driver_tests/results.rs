@@ -600,6 +600,39 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
     });
 }
 
+#[test]
+fn acceptance_stamps_line_content_and_context_from_the_runs_diff() {
+    with_fixture(|fixture| {
+        er_store::arena_runs::save_diff_patch(&fixture.paths(), &fresh_diff(&fixture.target))
+            .unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let artifact: er_core::accepted_findings::AcceptedFindings =
+            er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
+        let finding = &artifact.findings[0].finding;
+        assert_eq!(finding.line_content, "feature");
+        assert_eq!(finding.context_before, ["base"]);
+        assert_eq!(finding.line_start, Some(2));
+    });
+}
+
+#[test]
+fn acceptance_stamps_nothing_from_a_run_diff_whose_hash_moved() {
+    with_fixture(|fixture| {
+        let moved = fresh_diff(&fixture.target).replace("+feature", "+other");
+        er_store::arena_runs::save_diff_patch(&fixture.paths(), &moved).unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let artifact: er_core::accepted_findings::AcceptedFindings =
+            er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
+        let finding = &artifact.findings[0].finding;
+        assert_eq!(finding.line_content, "");
+        assert!(finding.context_before.is_empty());
+    });
+}
+
 /// Acceptance used to re-stamp the general review's diff hash with the
 /// run's, marking a review from another generation as matching this diff
 /// (ADR 0035). The accepted row is visible and the review stays stale.

@@ -235,6 +235,14 @@ fn commit_bundle(
         }
         (SidecarKind::Review, UploadBundle::Review(mut bundle)) => {
             er_core::hash::stamp_file_hashes(&mut bundle.review.file_hashes, diff);
+            er_core::finding_context::stamp_findings(
+                bundle
+                    .review
+                    .files
+                    .iter_mut()
+                    .map(|(path, file)| (path, &mut file.findings)),
+                diff,
+            );
             let review_key = er_store::ArtifactKey::<ErReview>::new(scope.clone(), ())
                 .map_err(|error| anyhow::anyhow!("{error}"))?;
             store.write_locked(guard, &review_key, &bundle.review)?;
@@ -1735,6 +1743,30 @@ mod tests {
                 stored.file_hashes,
                 er_core::hash::compute_per_file_hashes(diff)
             );
+        });
+    }
+
+    #[test]
+    fn upload_stamps_finding_context() {
+        with_storage_root(|| {
+            let er_dir = bucket(29);
+            let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,3 @@\n one\n+two\n three\n";
+            write_diff_tmp(&er_dir, diff);
+            let mut files = review_bundle(&compute_diff_hash(diff));
+            let mut review: serde_json::Value =
+                serde_json::from_str(&files["review.json"]).unwrap();
+            review["files"]["a.rs"]["findings"] = serde_json::json!([{
+                "id": "f1", "severity": "low", "title": "claim", "hunk_index": 0, "line_start": 2
+            }]);
+            files.insert("review.json".to_string(), review.to_string());
+
+            upload_artifacts_to_dir(&er_dir, SidecarKind::Review, &files).unwrap();
+
+            let stored: ErReview = found(&er_dir);
+            let finding = &stored.files["a.rs"].findings[0];
+            assert_eq!(finding.line_content, "two");
+            assert_eq!(finding.context_before, ["one"]);
+            assert_eq!(finding.context_after, ["three"]);
         });
     }
 
