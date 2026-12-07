@@ -255,7 +255,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
       "risk_reason": "Modifies error handling logic",
       "summary": "Adds retry mechanism for network calls",
       "findings": [
-        {{
+        {
           "id": "f-1",
           "severity": "medium",
           "category": "correctness",
@@ -273,18 +273,18 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
-            {{
+            {
               "file": "src/api.py",
               "line_start": 110,
               "line_end": 118,
               "note": "All three callers pass user-controlled input directly."
-            }}
+            }
           ],
           "responses": [],
           "resolved": false,
           "resolved_note": "",
           "resolved_at": ""
-        }}
+        }
       ]
     }
   }
@@ -422,7 +422,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
       "risk_reason": "Modifies error handling logic",
       "summary": "Adds retry mechanism for network calls",
       "findings": [
-        {{
+        {
           "id": "f-1",
           "severity": "medium",
           "category": "correctness",
@@ -440,18 +440,18 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
-            {{
+            {
               "file": "src/api.py",
               "line_start": 110,
               "line_end": 118,
               "note": "All three callers pass user-controlled input directly."
-            }}
+            }
           ],
           "responses": [],
           "resolved": false,
           "resolved_note": "",
           "resolved_at": ""
-        }}
+        }
       ]
     }
   }
@@ -679,7 +679,7 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
   "files": {
     "path/to/file.rs": {
       "findings": [
-        {{
+        {
           "id": "f-1",
           "severity": "medium",
           "category": "correctness",
@@ -697,18 +697,18 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
-            {{
+            {
               "file": "src/api.py",
               "line_start": 110,
               "line_end": 118,
               "note": "All three callers pass user-controlled input directly."
-            }}
+            }
           ],
           "responses": [],
           "resolved": false,
           "resolved_note": "",
           "resolved_at": ""
-        }}
+        }
       ]
     }
   }
@@ -807,7 +807,7 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
   "files": {
     "path/to/file.rs": {
       "findings": [
-        {{
+        {
           "id": "f-1",
           "severity": "medium",
           "category": "correctness",
@@ -825,18 +825,18 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
-            {{
+            {
               "file": "src/api.py",
               "line_start": 110,
               "line_end": 118,
               "note": "All three callers pass user-controlled input directly."
-            }}
+            }
           ],
           "responses": [],
           "resolved": false,
           "resolved_note": "",
           "resolved_at": ""
-        }}
+        }
       ]
     }
   }
@@ -2144,7 +2144,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
       "risk_reason": "Modifies error handling logic",
       "summary": "Adds retry mechanism for network calls",
       "findings": [
-        {{
+        {
           "id": "f-1",
           "severity": "medium",
           "category": "correctness",
@@ -2162,18 +2162,18 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
-            {{
+            {
               "file": "src/api.py",
               "line_start": 110,
               "line_end": 118,
               "note": "All three callers pass user-controlled input directly."
-            }}
+            }
           ],
           "responses": [],
           "resolved": false,
           "resolved_note": "",
           "resolved_at": ""
-        }}
+        }
       ]
     }
   }

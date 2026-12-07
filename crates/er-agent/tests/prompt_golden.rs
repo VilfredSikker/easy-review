@@ -420,3 +420,18 @@ fn every_prompt_matches_its_golden() {
         );
     }
 }
+
+#[test]
+fn no_rendered_prompt_carries_an_unescaped_brace_pair() {
+    let offenders: Vec<String> = cases()
+        .into_iter()
+        .filter(|(_, text)| {
+            text.contains("{{") || text.lines().any(|l| l.trim_start().starts_with("}}"))
+        })
+        .map(|(name, _)| name.to_string())
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "prompts render doubled braces: {offenders:?}"
+    );
+}

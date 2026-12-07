@@ -274,7 +274,7 @@ fn general_review_json_example(caps: FindingCaps, code_fix: bool) -> String {
 }
 
 const fn general_review_json_template() -> &'static str {
-    r#"        {{
+    r#"        {
           "id": "f-1",
           "severity": "medium",
           "category": "correctness",
@@ -289,18 +289,18 @@ const fn general_review_json_template() -> &'static str {
           "confidence": "confirmed",
           "verification_plan": "",
           "evidence": [
-            {{
+            {
               "file": "src/api.py",
               "line_start": 110,
               "line_end": 118,
               "note": "All three callers pass user-controlled input directly."
-            }}
+            }
           ],
           "responses": [],
           "resolved": false,
           "resolved_note": "",
           "resolved_at": ""
-        }}"#
+        }"#
 }
 
 fn scoped_output_section(output_dir: &str, overlay_path: &str) -> String {
