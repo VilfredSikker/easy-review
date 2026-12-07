@@ -1841,7 +1841,7 @@
   },
   "desktop-ui/src/lib/components/FlatDiffView.svelte": {
     "comment": {
-      "count": 250
+      "count": 235
     }
   },
   "desktop-ui/src/lib/components/InboxPanel.svelte": {
@@ -2416,7 +2416,7 @@
   },
   "desktop-ui/src/lib/diffRenderModel.ts": {
     "comment": {
-      "count": 77
+      "count": 71
     }
   },
   "desktop-ui/src/lib/diffToolbarModel.ts": {
