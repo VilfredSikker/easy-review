@@ -65,6 +65,10 @@ function tabCommand(command: string, a: Args, keyAt: (idx: number) => TabKey | n
     if (at === null) throw new Error(`${command}: no tab at position ${String(idx)}`);
     return at;
   };
+  const painted = (tab: unknown): TabKey => {
+    if (typeof tab !== "number") throw new Error(`${command}: no tab painted`);
+    return tab;
+  };
   switch (command) {
     case "new_tab":
       return { kind: "new_tab" };
@@ -77,6 +81,7 @@ function tabCommand(command: string, a: Args, keyAt: (idx: number) => TabKey | n
     case "update_tab_browser":
       return {
         kind: "update_tab_browser",
+        tab: painted(a.tab),
         layout: (a.layout as BrowserLayout | undefined) ?? null,
         url: (a.url as string | undefined) ?? null,
         navigate: a.navigate === true,
@@ -85,7 +90,7 @@ function tabCommand(command: string, a: Args, keyAt: (idx: number) => TabKey | n
         splitRatio: (a.splitRatio as number | undefined) ?? null,
       };
     case "cycle_tab_browser_layout":
-      return { kind: "cycle_tab_browser_layout" };
+      return { kind: "cycle_tab_browser_layout", tab: painted(a.tab) };
     default:
       return undefined;
   }

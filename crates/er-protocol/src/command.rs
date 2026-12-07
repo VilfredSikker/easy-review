@@ -129,6 +129,7 @@ pub enum Command {
         number: u64,
     },
     UpdateTabBrowser {
+        tab: TabKey,
         layout: Option<crate::BrowserLayout>,
         url: Option<String>,
         navigate: bool,
@@ -136,7 +137,9 @@ pub enum Command {
         tooltips: Option<bool>,
         split_ratio: Option<f32>,
     },
-    CycleTabBrowserLayout,
+    CycleTabBrowserLayout {
+        tab: TabKey,
+    },
     ReorderProjects {
         ordered: Vec<String>,
     },
