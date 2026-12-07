@@ -316,6 +316,18 @@ fn fix_over_ten_lines_is_not_offered() {
         fix_anchor(&forty, DiffLookup::Parsed(&files[0])),
         FixAnchor::Matches
     );
+    let full = "y".repeat(MAX_FIX_BYTES);
+    let full_existing = fix(Some(2), Some(&full), Some("x"));
+    assert_eq!(
+        fix_anchor(&full_existing, DiffLookup::Parsed(&files[0])),
+        FixAnchor::Mismatch,
+        "4096 bytes are offered, then checked"
+    );
+    let full_improved = fix(Some(2), Some(FIXED), Some(&full));
+    assert_eq!(
+        fix_anchor(&full_improved, DiffLookup::Parsed(&files[0])),
+        FixAnchor::Matches
+    );
     let wide = "y".repeat(MAX_FIX_BYTES + 1);
     let wide_existing = fix(Some(2), Some(&wide), Some("x"));
     assert_eq!(
@@ -380,4 +392,23 @@ fn check_fixes_takes_shared_files() {
         checked(matching(), &shared, false).fix_anchor,
         FixAnchor::Matches
     );
+}
+
+#[test]
+fn leave_unchecked_overwrites_an_earlier_check() {
+    let files = files();
+    let mut review = review_of(vec![matching(), fix(Some(2), None, None)]);
+    check_fixes(&mut review, &files, false);
+    assert_eq!(
+        review.files[PATH].findings[0].fix_anchor,
+        FixAnchor::Matches
+    );
+    review.files.get_mut(PATH).unwrap().findings[1].fix_anchor = FixAnchor::Mismatch;
+    leave_unchecked(&mut review);
+    let anchors: Vec<FixAnchor> = review.files[PATH]
+        .findings
+        .iter()
+        .map(|finding| finding.fix_anchor)
+        .collect();
+    assert_eq!(anchors, [FixAnchor::Unchecked, FixAnchor::NoFix]);
 }

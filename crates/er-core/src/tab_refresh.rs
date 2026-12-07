@@ -94,9 +94,19 @@ pub fn refresh_finding_staleness<F: Borrow<DiffFile>>(
     }
 }
 
-pub fn check_finding_fixes<F: Borrow<DiffFile>>(state: &mut AiState, files: &[F], lazy: bool) {
-    if let Some(review) = state.review.as_mut() {
+pub fn check_finding_fixes<F: Borrow<DiffFile>>(
+    state: &mut AiState,
+    files: &[F],
+    lazy: bool,
+    reattached: bool,
+) {
+    let Some(review) = state.review.as_mut() else {
+        return;
+    };
+    if reattached {
         crate::code_fix::check_fixes(review, files, lazy);
+    } else {
+        crate::code_fix::leave_unchecked(review);
     }
 }
 

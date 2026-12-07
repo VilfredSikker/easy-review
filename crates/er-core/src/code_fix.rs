@@ -72,7 +72,7 @@ fn compare_in(hunk: &DiffHunk, start: usize, existing: &[&str]) -> Option<FixAnc
         let Some(line) = new_side.next() else {
             return Some(FixAnchor::Unchecked);
         };
-        if matches!(line.line_type, LineType::Fold(_)) || line.new_num != Some(number) {
+        if line.new_num != Some(number) {
             return Some(FixAnchor::Unchecked);
         }
         if without_cr(&line.content) != *wanted {
@@ -80,6 +80,19 @@ fn compare_in(hunk: &DiffHunk, start: usize, existing: &[&str]) -> Option<FixAnc
         }
     }
     Some(FixAnchor::Matches)
+}
+
+pub fn leave_unchecked(review: &mut ErReview) {
+    for finding in review
+        .files
+        .values_mut()
+        .flat_map(|file| &mut file.findings)
+    {
+        finding.fix_anchor = match offered_lines(finding) {
+            Some(_) => FixAnchor::Unchecked,
+            None => FixAnchor::NoFix,
+        };
+    }
 }
 
 pub fn check_fixes<F: Borrow<DiffFile>>(review: &mut ErReview, files: &[F], lazy: bool) {

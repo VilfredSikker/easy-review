@@ -532,7 +532,12 @@ pub(crate) fn load_tab(
             }
         }
     }
-    check_finding_fixes(&mut state, &parsed.files, parsed.lazy);
+    check_finding_fixes(
+        &mut state,
+        &parsed.files,
+        parsed.lazy,
+        !branch_view && !own_view,
+    );
 
     let (cleared, marks_seq) = if input.auto_unmark && !own_view {
         clear_moved_marks(
@@ -662,10 +667,11 @@ pub(crate) fn reload_ai(
         let prev = &content.ai.state;
         assemble_tab_ai(&mut state, &load, prev.tour_stale, prev.stale_files.clone());
         let diff = &content.diff;
-        if content.tab.local_branch_view.is_none() && !own_diff(content.tab.mode) {
+        let reattaches = content.tab.local_branch_view.is_none() && !own_diff(content.tab.mode);
+        if reattaches {
             refresh_finding_staleness(&mut state, &diff.files, diff.meta.lazy);
         }
-        check_finding_fixes(&mut state, &diff.files, diff.meta.lazy);
+        check_finding_fixes(&mut state, &diff.files, diff.meta.lazy, reattaches);
         let comments_dir = &content.context.comments_dir;
         let extras = read_extras(&content.tab, load.git, er_dir, comments_dir);
         Some((state, extras))
