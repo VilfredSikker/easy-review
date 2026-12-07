@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ViewSwitchTracker, viewSwitchFields } from "./viewSwitchProfile";
+import { INPUT_MAX_AGE_MS, ViewSwitchTracker, viewSwitchFields } from "./viewSwitchProfile";
 
 describe("ViewSwitchTracker", () => {
   it("reports nothing for the first view or an unchanged one", () => {
@@ -38,5 +38,22 @@ describe("ViewSwitchTracker", () => {
     expect(change?.from_view).toBe("overview");
     expect(change?.to_view).toBe("diff");
     expect(viewSwitchFields(change!, 20).input_to_paint_ms).toBe(-1);
+  });
+});
+
+describe("ViewSwitchTracker input attribution", () => {
+  it("uses an input for one switch only", () => {
+    const t = new ViewSwitchTracker();
+    t.observe({ view: "diff", mode: "branch" }, 0);
+    t.noteInput(10);
+    expect(t.observe({ view: "diff", mode: "tour" }, 20)?.input_at).toBe(10);
+    expect(t.observe({ view: "diff", mode: "branch" }, 30)?.input_at).toBeNull();
+  });
+
+  it("drops an input older than the switch window", () => {
+    const t = new ViewSwitchTracker();
+    t.observe({ view: "diff", mode: "branch" }, 0);
+    t.noteInput(10);
+    expect(t.observe({ view: "overview", mode: "branch" }, 10 + INPUT_MAX_AGE_MS + 1)?.input_at).toBeNull();
   });
 });

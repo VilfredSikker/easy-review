@@ -299,21 +299,24 @@
     } catch {
       /* ignore */
     }
-    void import("$lib/dev/log").then(({ initDevLog }) => initDevLog());
+    let stopSwitchProfiler: (() => void) | null = null;
+    let unmounted = false;
+    void import("$lib/dev/log")
+      .then(({ initDevLog }) => initDevLog())
+      .then(() => {
+        if (!unmounted) stopSwitchProfiler = viewSwitchProfiler.start();
+      });
     void resources.start();
     startNotices();
     const cleanupKeyboard = initKeyboard();
     const cleanupLinkGuard = installExternalLinkGuard();
-    const noteInput = viewSwitchProfiler.noteInput;
-    window.addEventListener("pointerdown", noteInput, { capture: true, passive: true });
-    window.addEventListener("keydown", noteInput, { capture: true, passive: true });
     // A live run's progress reaches the arena page through `jobs`.
     const unlistenArena = followRunProgress(() => arena.onRevision());
     return () => {
       cleanupKeyboard();
       cleanupLinkGuard();
-      window.removeEventListener("pointerdown", noteInput, { capture: true });
-      window.removeEventListener("keydown", noteInput, { capture: true });
+      unmounted = true;
+      stopSwitchProfiler?.();
       resources.stop();
       stopNotices();
       unlistenArena();
@@ -382,6 +385,7 @@
                 style="flex: {diffColumnFlex};"
               >
                 {#if isReviewView}
+                  <!-- ADR 0116 -->
                   <div class="grid flex-1 min-w-0 min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
                     {#if reviewLayers.diff !== "absent"}
                       {@const hidden = reviewLayers.diff === "hidden"}
@@ -392,7 +396,7 @@
                         aria-hidden={hidden}
                         data-testid="review-layer-diff"
                       >
-                        <div style={tourTreeStyle(inTour)} inert={inTour} data-testid="tour-hidden-tree">
+                        <div style={tourTreeStyle(inTour)} inert={inTour} data-testid="tree-slot">
                           <FileTree collapsed={!layoutPanels.tree} />
                         </div>
                         {#if tourMissing}

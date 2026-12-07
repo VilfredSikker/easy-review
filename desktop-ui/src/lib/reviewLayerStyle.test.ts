@@ -35,6 +35,13 @@ describe("file tree under the Tour", () => {
     expect(app.lastIndexOf("{#if tourMissing}", tree)).toBe(-1);
   });
 
+  it("hides the tree and takes it out of focus whenever the mode is Tour, empty tour included", () => {
+    expect(app).toContain(
+      '<div style={tourTreeStyle(inTour)} inert={inTour} data-testid="tree-slot">',
+    );
+    expect(app).toContain("const tourMissing = $derived(inTour && ");
+  });
+
   it("keys the right panel on an identity that ignores the Tour", () => {
     expect(app).toContain("{#key pageView.current ? rightPanelIdentity(pageView.current) : \"none\"}");
     expect(app).not.toContain("viewIdentity(pageView.current)");

@@ -11,6 +11,8 @@ export type ViewSwitch = {
   input_at: number | null;
 };
 
+export const INPUT_MAX_AGE_MS = 5000;
+
 export class ViewSwitchTracker {
   private last: ViewState | null = null;
   private lastInputAt: number | null = null;
@@ -23,13 +25,15 @@ export class ViewSwitchTracker {
     const prev = this.last;
     this.last = { ...next };
     if (!prev || (prev.view === next.view && prev.mode === next.mode)) return null;
+    const input = this.lastInputAt;
+    this.lastInputAt = null;
     return {
       from_view: prev.view,
       to_view: next.view,
       from_mode: prev.mode,
       to_mode: next.mode,
       changed_at: at,
-      input_at: this.lastInputAt,
+      input_at: input !== null && at - input <= INPUT_MAX_AGE_MS ? input : null,
     };
   }
 }
@@ -53,12 +57,21 @@ function afterNextPaint(run: () => void): void {
 }
 
 export function createViewSwitchProfiler(): {
-  noteInput: () => void;
+  start: () => () => void;
   observe: (next: ViewState) => void;
 } {
   const tracker = new ViewSwitchTracker();
+  const noteInput = () => tracker.noteInput(performance.now());
   return {
-    noteInput: () => tracker.noteInput(performance.now()),
+    start: () => {
+      if (!profileEnabled()) return () => {};
+      window.addEventListener("pointerdown", noteInput, { capture: true, passive: true });
+      window.addEventListener("keydown", noteInput, { capture: true, passive: true });
+      return () => {
+        window.removeEventListener("pointerdown", noteInput, { capture: true });
+        window.removeEventListener("keydown", noteInput, { capture: true });
+      };
+    },
     observe: (next) => {
       const change = tracker.observe(next, performance.now());
       if (!change || !profileEnabled()) return;

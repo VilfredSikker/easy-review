@@ -219,6 +219,7 @@
     if (!el) return;
     const ro = new ResizeObserver(() => {
       viewportHeight = el.clientHeight;
+      scrollTop = el.scrollTop;
     });
     ro.observe(el);
     viewportHeight = el.clientHeight;
