@@ -225,6 +225,7 @@ pub enum Ask {
     ApprovePr,
     DeleteComment { delete: bool, close: bool },
     DismissFinding,
+    ApplyFix,
     RemoveReviewComment,
     CleanupQuestions { count: usize },
     CleanupReviews { count: usize },
@@ -318,6 +319,7 @@ pub struct TabViewState {
     pub sent: Option<String>,
     pub deleting_comment: Option<String>,
     pub dismissing_finding: Option<String>,
+    pub applying_fix: Option<(String, String, usize)>,
     pub scroll_on_parse: bool,
     pub filter_input: String,
     pub commit_input: String,
@@ -370,6 +372,7 @@ impl Default for TabViewState {
             sent: None,
             deleting_comment: None,
             dismissing_finding: None,
+            applying_fix: None,
             scroll_on_parse: false,
             filter_input: String::new(),
             commit_input: String::new(),
@@ -815,6 +818,13 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
                 Mode::Confirm(Ask::DismissFinding) => {
                     InputMode::Confirm(ConfirmAction::DismissFinding)
                 }
+                Mode::Confirm(Ask::ApplyFix) => {
+                    let (_, file, line) = state
+                        .applying_fix
+                        .as_ref()
+                        .map_or(("", "", 0), |fix| (fix.0.as_str(), fix.1.as_str(), fix.2));
+                    InputMode::Confirm(ConfirmAction::ApplyFix { file, line })
+                }
                 Mode::Confirm(Ask::CleanupQuestions { count }) => {
                     InputMode::Confirm(ConfirmAction::CleanupQuestions { count })
                 }
@@ -880,6 +890,10 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             selected_file: state.selected_file,
             focused_comment_id: state.focused_comment_id.as_deref(),
             focused_finding_id: state.focused_finding_id.as_deref(),
+            focused_fix: state
+                .focused_finding_id
+                .as_deref()
+                .and_then(|id| er_service::finding_fix::applicable_fix(content, id)),
             filter_expr: &state.filter_expr,
             search_query: &state.search_query,
             show_unreviewed_only: state.show_unreviewed_only,

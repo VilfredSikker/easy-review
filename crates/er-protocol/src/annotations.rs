@@ -186,6 +186,14 @@ pub struct Finding {
     pub promoted_to: Option<String>,
     pub thread_id: Option<String>,
     pub responses: Vec<FindingResponse>,
+    pub fix: Option<FindingFix>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct FindingFix {
+    pub existing_code: String,
+    pub improved_code: String,
+    pub applies: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

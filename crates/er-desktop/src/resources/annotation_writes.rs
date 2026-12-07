@@ -247,6 +247,17 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
                 }
             })),
         ),
+        Command::ApplyFindingFix {
+            tab,
+            view,
+            finding_id,
+        } => {
+            let rows = desktop.service.tasks().rows();
+            let build = move |content: &TabContent| {
+                er_service::finding_fix::apply_command(content, &rows, finding_id)
+            };
+            return Routed::Applied(write(desktop, tab, Some(&view), build).map(|(ack, _)| ack));
+        }
         Command::SetFindingResolved {
             tab,
             view,

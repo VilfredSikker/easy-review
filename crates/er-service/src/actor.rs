@@ -785,6 +785,13 @@ fn handle_command(
                 reason.as_deref(),
             )
         }),
+        Command::ApplyFindingFix {
+            context,
+            finding_id,
+            edit,
+        } => spawn_ai_write(deps, state, tx, reply, context, move |context| {
+            crate::finding_fix::apply(context, &finding_id, &edit)
+        }),
         Command::SetFindingResolved {
             context,
             finding_id,

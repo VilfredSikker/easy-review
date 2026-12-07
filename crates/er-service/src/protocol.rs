@@ -143,6 +143,11 @@ pub enum Command {
         finding_id: String,
         resolved: bool,
     },
+    ApplyFindingFix {
+        context: TabContext,
+        finding_id: String,
+        edit: crate::finding_fix::FixEdit,
+    },
     /// Delete the threads linked to a finding; the finding stays.
     RemoveFindingThread {
         context: TabContext,

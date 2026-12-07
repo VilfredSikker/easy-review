@@ -69,6 +69,7 @@ const ROUTED: ReadonlySet<string> = new Set([
   "promote_finding_to_comment",
   "reply_to_finding",
   "dismiss_finding",
+  "apply_finding_fix",
   "resolve_finding",
   "unresolve_finding",
   "remove_finding_thread",
@@ -272,6 +273,8 @@ function findingWrite(command: string, a: Args, tab: TabKey, view: PaintedView):
       const reason = text(a.reason)?.trim() || null;
       return answer === null ? null : { command: { kind: "dismiss_finding", tab, view, findingId, disposition: answer, reason } };
     }
+    case "apply_finding_fix":
+      return { command: { kind: "apply_finding_fix", tab, view, findingId } };
     case "resolve_finding":
     case "unresolve_finding":
       return { command: { kind: "set_finding_resolved", tab, view, findingId, resolved: command === "resolve_finding" } };

@@ -389,6 +389,11 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
                 deletable: true,
             })
             .collect(),
+        fix: crate::finding_fix::matching_fix(f).map(|(existing, improved)| wire::FindingFix {
+            existing_code: existing.to_string(),
+            improved_code: improved.to_string(),
+            applies: crate::finding_fix::fix_applies(content),
+        }),
     }
 }
 

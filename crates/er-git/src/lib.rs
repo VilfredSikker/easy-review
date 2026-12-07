@@ -24,5 +24,6 @@ pub use blame::{BlameEnd, BlameRequest, BlameSpan, LineAttribution};
 pub use snapshot::read_watched_snapshot_diff;
 pub use status::{
     canonical_dir, delete_watched_file, discover_watched_files, git_log_branch,
-    read_watched_file_content, CommitInfo, FileStatus, WatchedFile, Worktree,
+    read_watched_file_content, replace_worktree_lines, CommitInfo, FileStatus, WatchedFile,
+    Worktree,
 };

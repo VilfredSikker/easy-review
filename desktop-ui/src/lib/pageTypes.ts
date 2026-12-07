@@ -1,4 +1,4 @@
-import type { DetachedItem, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
+import type { DetachedItem, FindingFix, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
 
 export interface SpanView {
   text: string;
@@ -289,6 +289,7 @@ export interface FlatFinding {
   thread_id: string | null;
   /** AI validation replies stored on the finding in review.json. */
   responses?: FindingResponseView[];
+  fix?: FindingFix | null;
 }
 
 /** Per-file risk assessment from review.json — distinct from line findings. */

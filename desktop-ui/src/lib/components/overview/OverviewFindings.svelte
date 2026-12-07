@@ -15,6 +15,7 @@
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
+  import { sentPromoteBody } from "$lib/findingFix";
   import {
     canPromote,
     confidenceWord,
@@ -79,7 +80,7 @@
     try {
       await app.cmd(
         "promote_finding_to_comment",
-        { findingId: promoting.id, body },
+        { findingId: promoting.id, body: sentPromoteBody(body, promoteBody(promoting, promotingThread)) },
         { throwOnError: true },
       );
       promoting = null;

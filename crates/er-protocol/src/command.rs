@@ -369,6 +369,11 @@ pub enum Command {
         finding_id: String,
         resolved: bool,
     },
+    ApplyFindingFix {
+        tab: TabKey,
+        view: PaintedView,
+        finding_id: String,
+    },
     RemoveFindingThread {
         tab: TabKey,
         view: PaintedView,

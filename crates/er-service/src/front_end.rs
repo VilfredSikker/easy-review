@@ -45,7 +45,7 @@ pub mod ai {
     pub use er_core::experts::EXPERTS;
     pub use er_core::open_findings::OpenFindings;
     pub use er_core::review::{
-        Confidence, ErFileReview, Finding, FindingMark, InlineLayers, RiskLevel,
+        Confidence, ErFileReview, Finding, FindingMark, FixAnchor, InlineLayers, RiskLevel,
     };
     pub use er_core::review_rounds::{RepeatEffect, ReviewRound, ReviewRounds, StepBack};
     pub use er_core::triage::TriageReview;

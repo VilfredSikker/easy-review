@@ -1,0 +1,52 @@
+import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { FindingFix } from "$lib/protocol/generated/FindingFix";
+import { fixLines, sentPromoteBody } from "./findingFix";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const card = readFileSync(join(here, "components", "InlineFinding.svelte"), "utf8");
+const overview = readFileSync(join(here, "components", "overview", "OverviewFindings.svelte"), "utf8");
+
+function fix(applies: boolean, improved = "let a = b.get(i);\n"): FindingFix {
+  return { existing_code: "let a = b[i];\r\nlet c = a;", improved_code: improved, applies };
+}
+
+describe("finding fix", () => {
+  it("splits the removed and added lines, dropping a trailing newline and CR", () => {
+    expect(fixLines(fix(true))).toEqual({
+      removed: ["let a = b[i];", "let c = a;"],
+      added: ["let a = b.get(i);"],
+    });
+    expect(fixLines(fix(true, "")).added).toEqual([]);
+  });
+
+  it("is drawn only when the wire carries it, and its button only when it applies", () => {
+    expect(card).toContain("{#if finding.fix}");
+    expect(card).toContain("{#if finding.fix.applies}");
+    const block = card.slice(card.indexOf("{#if finding.fix}"));
+    expect(block.indexOf("{#if finding.fix.applies}")).toBeGreaterThan(0);
+    expect(card).toContain("diff-del");
+    expect(card).toContain("diff-add");
+  });
+
+  it("applies only from the confirm step, never on the first click", () => {
+    const first = card.indexOf(">Apply fix</button>");
+    expect(first).toBeGreaterThan(0);
+    expect(card).toContain("onclick={() => (confirmingFix = true)}");
+    const send = card.indexOf('app.cmd("apply_finding_fix"');
+    expect(send).toBeGreaterThan(0);
+    const confirm = card.indexOf("onclick={applyFix}");
+    expect(confirm).toBeGreaterThan(card.indexOf("{#if confirmingFix}"));
+    expect(card.match(/app\.cmd\("apply_finding_fix"/g)).toHaveLength(1);
+  });
+
+  it("sends an unedited promote body as null so the service builds it", () => {
+    expect(sentPromoteBody("same", "same")).toBeNull();
+    expect(sentPromoteBody("edited", "same")).toBe("edited");
+    for (const src of [card, overview]) {
+      expect(src).toContain("sentPromoteBody(body,");
+    }
+  });
+});
