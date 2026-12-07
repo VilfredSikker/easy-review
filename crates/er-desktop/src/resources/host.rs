@@ -307,9 +307,12 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             owner,
             repo,
             number,
-        } => desktop
-            .app_owner
-            .kick_github_status_refresh(owner, repo, number),
+        } => desktop.app_owner.kick_github_status_refresh(
+            Arc::clone(&desktop.ports.github),
+            owner,
+            repo,
+            number,
+        ),
         Command::TestNativeNotification => {
             crate::native_notify::show_test_notification(desktop).map_err(|message| ErError {
                 kind: ErErrorKind::Refused,
@@ -506,10 +509,11 @@ fn kick_pr_list_refresh(
     owner.kick_pr_list_refresh(github, remote, move |failed| {
         let prefs = prefs();
         let (owner, revision) = (&desktop.app_owner, &desktop.desktop_revision);
-        for remote in failed {
-            crate::app_owner::startup::sweep_inbox(owner, revision, &prefs, Some(remote));
+        let github = &*desktop.ports.github;
+        for failure in failed {
+            crate::app_owner::startup::sweep_inbox(owner, github, revision, &prefs, Some(failure));
         }
-        crate::app_owner::startup::sweep_inbox(owner, revision, &prefs, None);
+        crate::app_owner::startup::sweep_inbox(owner, github, revision, &prefs, None);
         crate::profile_log::bump_desktop_revision(&desktop.desktop_revision, reason);
     });
     Ok(())

@@ -482,7 +482,7 @@ impl AppRegistry {
         let (registry, release) = (Arc::clone(self), claim.clone());
         // Unnamed, like every effect thread (see `actor::spawn_effect`).
         let spawned = thread::Builder::new().spawn(move || {
-            match fetch_local(&registry.ports, &key, &freshness) {
+            match fetch_local(&registry.ports.background(), &key, &freshness) {
                 Ok((raw_diff, commits)) => {
                     remember_pr_open_entry(
                         &mut lock(registry.pr_open()),
@@ -512,7 +512,7 @@ impl AppRegistry {
         let registry = Arc::clone(self);
         let (claim_owner, claim_repo) = (owner.clone(), repo.clone());
         let spawned = thread::Builder::new().spawn(move || {
-            match fetch_remote(&registry.ports, &owner, &repo, number) {
+            match fetch_remote(&registry.ports.background(), &owner, &repo, number) {
                 Ok(entry) => {
                     insert_remote_pr_open_entry(&registry.remote, &owner, &repo, number, entry);
                 }
@@ -526,6 +526,9 @@ impl AppRegistry {
     }
 
     fn report(&self, error: &WorkspaceError) {
+        if matches!(error, WorkspaceError::Github(GhError::RateLimited { .. })) {
+            return;
+        }
         self.broadcast(Event::CommandFailed {
             message: error.to_string(),
         });

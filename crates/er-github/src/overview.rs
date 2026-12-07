@@ -558,7 +558,10 @@ impl CliGitHub {
             Err(error)
                 if matches!(
                     error,
-                    GhError::NotInstalled | GhError::Timeout | GhError::Tool { status: -1, .. }
+                    GhError::NotInstalled
+                        | GhError::Timeout
+                        | GhError::RateLimited { .. }
+                        | GhError::Tool { status: -1, .. }
                 ) =>
             {
                 return Err(error);

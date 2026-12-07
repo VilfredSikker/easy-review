@@ -1,9 +1,12 @@
-import { splitRows } from "$lib/splitRows";
+import { computeUnifiedPairs, splitRowsFor, unifiedPairsFor, type UnifiedPair } from "$lib/hunkPairing";
 import { lineTotalCols, wrappedLineCount } from "$lib/lineWrap";
 import type { FileKind, FileView, FlatFinding, HunkView, Line, ThreadView } from "$lib/pageTypes";
 import { imagePreviewKey, isImagePreview } from "$lib/imagePreview";
 import type { PillarHeaderSpec } from "$lib/tourModel";
 import type { SplitRow } from "$lib/splitRows";
+import { profileStart } from "$lib/perf/span";
+
+export { computeUnifiedPairs, type UnifiedPair };
 import {
   fallbackFindings,
   fallbackThreadsForHunk,
@@ -16,16 +19,6 @@ import {
   type CommentVisibility,
   type HunkQuery,
 } from "$lib/diffAnnotations";
-
-/**
- * For each line in a unified-diff hunk, holds the partner Line for
- * word-diff pairing. For a `del` line paired with an `add`, `partner` is the
- * corresponding `add` line (and vice versa). For context, fold, and unpaired
- * lines, `partner` is null.
- */
-export interface UnifiedPair {
-  partner: Line | null;
-}
 
 export type FlatRow =
   | { type: "hunk-header"; hunkIdx: number; height: number }
@@ -70,37 +63,13 @@ export function estimatePillarHeaderHeight(narrativeMarkdown: string): number {
 const LEGACY_CACHE_LIMIT = 100;
 const _legacyCache = new Map<string, FileRenderModel>();
 
-export function computeUnifiedPairs(hunk: HunkView): UnifiedPair[] {
-  const lines = hunk.lines;
-  const pairs: UnifiedPair[] = new Array(lines.length).fill(null).map(() => ({ partner: null }));
-  let i = 0;
-  while (i < lines.length) {
-    if (lines[i].kind !== "del") {
-      i++;
-      continue;
-    }
-    const delStart = i;
-    while (i < lines.length && lines[i].kind === "del") i++;
-    const addStart = i;
-    while (i < lines.length && lines[i].kind === "add") i++;
-    const delCount = addStart - delStart;
-    const addCount = i - addStart;
-    const pairCount = Math.min(delCount, addCount);
-    for (let k = 0; k < pairCount; k++) {
-      pairs[delStart + k] = { partner: lines[addStart + k] };
-      pairs[addStart + k] = { partner: lines[delStart + k] };
-    }
-  }
-  return pairs;
-}
-
 export function getFileRenderModel(file: FileView): FileRenderModel {
   const key = `${file.path}::${file.cache_key}`;
   const cached = _legacyCache.get(key);
   if (cached) return cached;
 
-  const unifiedPairsByHunk: UnifiedPair[][] = file.hunks.map(computeUnifiedPairs);
-  const splitRowsByHunk: SplitRow[][] = file.hunks.map((h) => splitRows(h.lines));
+  const unifiedPairsByHunk: UnifiedPair[][] = file.hunks.map(unifiedPairsFor);
+  const splitRowsByHunk: SplitRow[][] = file.hunks.map(splitRowsFor);
 
   const flatRows: FlatRow[] = [];
   const heights: number[] = [];
@@ -186,7 +155,6 @@ export type CrossFileFlatRow =
   | {
       type: "file-header";
       filePath: string;
-      fileIndex: number;
       sourceIndex: number;
       height: number;
       identity: string;
@@ -235,7 +203,6 @@ export type CrossFileFlatRow =
   | {
       type: "compacted-stub";
       filePath: string;
-      fileIndex: number;
       sourceIndex: number;
       height: number;
       identity: string;
@@ -243,7 +210,6 @@ export type CrossFileFlatRow =
   | {
       type: "lazy-stub";
       filePath: string;
-      fileIndex: number;
       sourceIndex: number;
       height: number;
       identity: string;
@@ -251,7 +217,6 @@ export type CrossFileFlatRow =
   | {
       type: "no-changes";
       filePath: string;
-      fileIndex: number;
       sourceIndex: number;
       height: number;
       identity: string;
@@ -344,7 +309,6 @@ export interface MaxLineCols {
 
 export interface FileBlock {
   filePath: string;
-  fileIndex: number;
   modelKey: string;
   rows: CrossFileFlatRow[];
   cumulativeOffsets: number[];
@@ -356,7 +320,6 @@ export interface FileBlock {
 
 export interface RenderModelInputs {
   file: FileView;
-  fileIndex: number;
   viewMode: "unified" | "split";
   mode: string;
   annotationIndex: AnnotationIndex;
@@ -540,12 +503,11 @@ function hashStr(s: string): number {
   return h;
 }
 
-function stubRow(file: FileView, fileIndex: number): CrossFileFlatRow | null {
+function stubRow(file: FileView): CrossFileFlatRow | null {
   if (file.is_lazy_stub === true) {
     return {
       type: "lazy-stub",
       filePath: file.path,
-      fileIndex,
       sourceIndex: file.source_index,
       height: estimateLazyStubHeight(file),
       identity: `lazy:${file.path}`,
@@ -555,7 +517,6 @@ function stubRow(file: FileView, fileIndex: number): CrossFileFlatRow | null {
     return {
       type: "compacted-stub",
       filePath: file.path,
-      fileIndex,
       sourceIndex: file.source_index,
       height: COMPACTED_STUB_HEIGHT,
       identity: `compact:${file.path}`,
@@ -565,7 +526,6 @@ function stubRow(file: FileView, fileIndex: number): CrossFileFlatRow | null {
     return {
       type: "no-changes",
       filePath: file.path,
-      fileIndex,
       sourceIndex: file.source_index,
       height: NO_CHANGES_HEIGHT,
       identity: `nochanges:${file.path}`,
@@ -763,7 +723,6 @@ function fileLayout(input: RenderModelInputs) {
  *  "No changes"; an SVG keeps its text hunks below the image. */
 function leadRow(
   file: FileView,
-  fileIndex: number,
   previewKey: string | null,
   imageKey: string | null,
 ): { row: CrossFileFlatRow | null; hunks: boolean } {
@@ -778,7 +737,7 @@ function leadRow(
       hunks: false,
     };
   }
-  const stub = stubRow(file, fileIndex);
+  const stub = stubRow(file);
   if (stub && stub.type !== "no-changes") return { row: stub, hunks: false };
   if (imageKey !== null) {
     return {
@@ -819,15 +778,21 @@ function pushUnplacedEscalations(
   }
 }
 
+// ADR 0050
+function findingPlacement(file: FileView, annotationIndex: AnnotationIndex, mode: string): string {
+  if (!annotationIndex.findingFiles.has(file.path)) return "f";
+  return mode === "branch" ? "fb" : "fo";
+}
+
 export function getFileBlock(input: RenderModelInputs): FileBlock {
-  const { file, fileIndex, mode, annotationIndex, commentVisibility } = input;
+  const { file, mode, annotationIndex, commentVisibility } = input;
   const { sideBySide, viewMode, wrapCols } = fileLayout(input);
   const bodyCols = annotationBodyCols(wrapCols, viewMode);
   const annFp = fileAnnotationFingerprint(file, annotationIndex);
   const previewKey = documentPreviewKey(file, input.previewPaths);
   const preview = previewKey !== null;
   const imageKey = imagePreviewKey(file);
-  const modelKey = `${viewMode}|${annFp}|${visBits(commentVisibility)}|${fileIndex}|${file.cache_key}|${diffLineCount(file)}|${file.is_lazy_stub ? 1 : 0}|${file.compacted ? 1 : 0}|w${wrapCols ?? 0}|p${JSON.stringify(previewKey)}|i${JSON.stringify(imageKey)}|s${sideBySide ? 1 : 0}|h${JSON.stringify(headerIdentity(file))}`;
+  const modelKey = `${viewMode}|${annFp}|${findingPlacement(file, annotationIndex, mode)}|${visBits(commentVisibility)}|${file.cache_key}|x${file.source_index}|${diffLineCount(file)}|${file.is_lazy_stub ? 1 : 0}|${file.compacted ? 1 : 0}|w${wrapCols ?? 0}|p${JSON.stringify(previewKey)}|i${JSON.stringify(imageKey)}|s${sideBySide ? 1 : 0}|h${JSON.stringify(headerIdentity(file))}`;
 
   let perFile = _blockCache.get(file.path);
   if (!perFile) {
@@ -837,15 +802,14 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
   const cached = perFile.get(modelKey);
   if (cached) return cached;
 
-  const unifiedPairsByHunk: UnifiedPair[][] = file.hunks.map(computeUnifiedPairs);
-  const splitRowsByHunk: SplitRow[][] = file.hunks.map((h) => splitRows(h.lines));
+  const unifiedPairsByHunk: UnifiedPair[][] = file.hunks.map(unifiedPairsFor);
+  const splitRowsByHunk: SplitRow[][] = file.hunks.map(splitRowsFor);
 
   const rows: CrossFileFlatRow[] = [];
 
   rows.push({
     type: "file-header",
     filePath: file.path,
-    fileIndex,
     sourceIndex: file.source_index,
     height: FILE_HEADER_HEIGHT,
     identity: `fh:${file.path}`,
@@ -854,7 +818,7 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
     ...headerIdentity(file),
   });
 
-  const lead = leadRow(file, fileIndex, previewKey, imageKey);
+  const lead = leadRow(file, previewKey, imageKey);
   if (lead.row) rows.push(lead.row);
   if (lead.hunks) {
     const placedThreadIds = new Set<string>();
@@ -913,7 +877,6 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
 
   const block: FileBlock = {
     filePath: file.path,
-    fileIndex,
     modelKey,
     rows,
     cumulativeOffsets,
@@ -990,7 +953,20 @@ function emptyCrossFileModel(identity: string): CrossFileModel {
 }
 
 export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
-  const { files, viewMode, mode, annotationIndex, commentVisibility, snapshotKey } = input;
+  const end = profileStart("diff_model");
+  const identity = crossFileIdentity(input);
+  const cached = _crossFileLru.get(identity);
+  if (cached) {
+    _crossFileLru.delete(identity);
+    _crossFileLru.set(identity, cached);
+  }
+  const model = cached ?? buildCrossFileModel(input, identity);
+  end?.({ hit: cached !== undefined, rows: model.rows.length, files: input.files.length });
+  return model;
+}
+
+function crossFileIdentity(input: CrossFileInputs): string {
+  const { files, viewMode, annotationIndex, commentVisibility, snapshotKey } = input;
   const wrapCols = input.wrapCols ?? null;
   let annFp = 17;
   for (const f of files) {
@@ -1003,14 +979,13 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
   const imageFingerprint = JSON.stringify(files.filter(isImagePreview).map((f) => [f.path, f.preview_key]));
   const pillarHeaders = input.pillarHeaders ?? [];
   const pillarFingerprint = pillarHeaders.length ? hashStr(JSON.stringify(pillarHeaders)) : 0;
-  const identity = `${snapshotKey}|${viewMode}|${annotationIndex.version}|${annFp}|${visBits(commentVisibility)}|w${wrapCols ?? 0}|${filesRenderFingerprint(files)}|p${previewFingerprint}|i${imageFingerprint}|s${sideFingerprint}|sw${input.sideWrapCols ?? 0}|t${pillarFingerprint}`;
+  return `${snapshotKey}|${viewMode}|${annotationIndex.version}|${annFp}|${visBits(commentVisibility)}|w${wrapCols ?? 0}|${filesRenderFingerprint(files)}|p${previewFingerprint}|i${imageFingerprint}|s${sideFingerprint}|sw${input.sideWrapCols ?? 0}|t${pillarFingerprint}`;
+}
 
-  const cached = _crossFileLru.get(identity);
-  if (cached) {
-    _crossFileLru.delete(identity);
-    _crossFileLru.set(identity, cached);
-    return cached;
-  }
+function buildCrossFileModel(input: CrossFileInputs, identity: string): CrossFileModel {
+  const { files, viewMode, mode, annotationIndex, commentVisibility } = input;
+  const wrapCols = input.wrapCols ?? null;
+  const pillarHeaders = input.pillarHeaders ?? [];
 
   if (files.length === 0) {
     const model = emptyCrossFileModel(identity);
@@ -1024,7 +999,6 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
   for (let i = 0; i < files.length; i++) {
     blocks[i] = getFileBlock({
       file: files[i],
-      fileIndex: i,
       viewMode,
       mode,
       annotationIndex,

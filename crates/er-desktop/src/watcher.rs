@@ -12,7 +12,7 @@ use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::Git;
 use er_service::front_end::TabKey;
-use er_service::{Command, RemoteTips};
+use er_service::{refused_as_moved, Command, RemoteTips, ReplyReceiver};
 
 use crate::profile_log;
 use crate::service::actor_key;
@@ -108,12 +108,99 @@ impl Follower {
 /// whose diff changed. Never waits: the
 /// push brings the new diff and marks. Answers whether it posted.
 pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor) -> bool {
+    let Some(handle) = service.started(&actor_key(tab)) else {
+        return false;
+    };
     let refresh = Command::RefreshDiff {
         key,
         force: false,
         adopt_head_oid: None,
     };
-    service.post_if_started(&actor_key(tab), refresh)
+    let send: SendRefresh = Arc::new(move || handle.send(refresh.clone()));
+    if REFRESHES.post(key, send) {
+        let waiter = std::thread::Builder::new()
+            .name("er-watch-refresh".into())
+            .spawn(move || REFRESHES.wait(key));
+        if waiter.is_err() {
+            REFRESHES.keys().remove(&key);
+        }
+    }
+    true
+}
+
+pub type SendRefresh = Arc<dyn Fn() -> ReplyReceiver + Send + Sync>;
+
+const REFRESH_TRIES: u8 = 3;
+
+static REFRESHES: std::sync::LazyLock<Refreshes> = std::sync::LazyLock::new(Refreshes::default);
+
+// ADR 0050
+#[derive(Default)]
+pub struct Refreshes {
+    keys: Mutex<HashMap<TabKey, Newest>>,
+}
+
+struct Newest {
+    send: SendRefresh,
+    reply: Option<(ReplyReceiver, u8)>,
+}
+
+impl Refreshes {
+    fn keys(&self) -> std::sync::MutexGuard<'_, HashMap<TabKey, Newest>> {
+        self.keys
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn post(&self, key: TabKey, send: SendRefresh) -> bool {
+        let mut keys = self.keys();
+        let reply = Some((send(), 0));
+        match keys.get_mut(&key) {
+            Some(newest) => {
+                *newest = Newest { send, reply };
+                false
+            }
+            None => {
+                keys.insert(key, Newest { send, reply });
+                true
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn awaiting(&self, key: TabKey) -> bool {
+        self.keys()
+            .get(&key)
+            .is_some_and(|newest| newest.reply.is_none())
+    }
+
+    pub fn wait(&self, key: TabKey) -> u8 {
+        let mut resent = 0;
+        loop {
+            let (send, (reply, tries)) = {
+                let mut keys = self.keys();
+                let Some(newest) = keys.get_mut(&key) else {
+                    return resent;
+                };
+                match newest.reply.take() {
+                    Some(reply) => (Arc::clone(&newest.send), reply),
+                    None => {
+                        keys.remove(&key);
+                        return resent;
+                    }
+                }
+            };
+            let moved =
+                matches!(reply.recv(), Ok(Err(error)) if refused_as_moved(&error.to_string()));
+            let mut keys = self.keys();
+            if let Some(newest) = keys.get_mut(&key) {
+                if moved && tries < REFRESH_TRIES && newest.reply.is_none() {
+                    newest.reply = Some((send(), tries + 1));
+                    resent += 1;
+                }
+            }
+        }
+    }
 }
 
 /// What the branch-base probe asks about for the registry's active tab:

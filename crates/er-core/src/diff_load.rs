@@ -69,8 +69,11 @@ pub fn changed_reviewed(
         .collect()
 }
 
-pub fn orphaned_reviewed(reviewed: &HashMap<String, String>, active: &[DiffFile]) -> Vec<String> {
-    let active: HashSet<&str> = active.iter().map(|f| f.path.as_str()).collect();
+pub fn orphaned_reviewed(
+    reviewed: &HashMap<String, String>,
+    active: &[impl std::borrow::Borrow<DiffFile>],
+) -> Vec<String> {
+    let active: HashSet<&str> = active.iter().map(|f| f.borrow().path.as_str()).collect();
     reviewed
         .keys()
         .filter(|p| !active.contains(p.as_str()))

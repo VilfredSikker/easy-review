@@ -168,10 +168,12 @@ fn remote_content(mode: DiffMode, er_dir: &Path) -> anyhow::Result<Arc<crate::Ta
     loaded.context.comments_dir = er_dir.join("comments").to_string_lossy().into_owned();
     loaded.context.diff_hash = "shown".to_string();
     loaded.context.branch_diff_hash = "shown".to_string();
-    loaded.diff.files = er_core::diff::parse::parse_diff(MOVED);
-    loaded.diff.meta.raw = MOVED.to_string();
-    loaded.diff.meta.diff_hash = "shown".to_string();
-    loaded.diff.meta.preview_head_oid = Some("h1".to_string());
+    loaded
+        .diff
+        .set_files(er_core::diff::parse::parse_diff(MOVED));
+    loaded.diff.meta_mut().raw = MOVED.to_string();
+    loaded.diff.meta_mut().diff_hash = "shown".to_string();
+    loaded.diff.meta_mut().preview_head_oid = Some("h1".to_string());
     let mut state = crate::workspace::WorkspaceState::new();
     let key = TabKey::next();
     state

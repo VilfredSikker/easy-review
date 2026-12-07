@@ -165,7 +165,6 @@ interface MkInputsOptions {
   viewMode?: "unified" | "split";
   vis?: CommentVisibility;
   mode?: string;
-  fileIndex?: number;
 }
 
 function mkInputs(
@@ -176,12 +175,10 @@ function mkInputs(
     viewMode = "unified",
     vis = VIS_DEFAULT,
     mode = "branch",
-    fileIndex = 0,
   }: MkInputsOptions = {},
 ): RenderModelInputs {
   return {
     file: f,
-    fileIndex,
     viewMode,
     mode,
     annotationIndex: buildAnnotationIndex(ai, files, mode, vis),
@@ -624,19 +621,28 @@ describe("getFileBlock — geometry & invariants", () => {
     expect(block.rows[0].type).toBe("file-header");
   });
 
-  it("file-header sourceIndex matches FileView.source_index, not display fileIndex", () => {
+  it("file-header sourceIndex matches FileView.source_index, not the display order", () => {
     // Tree order: nested file first; backend path sort would put baz first.
     const nested = file({ path: "src/foo/bar.ts", hunks: [], source_index: 1 });
     const flat = file({ path: "src/baz.ts", hunks: [], source_index: 0 });
     const treeOrdered = [nested, flat];
-    const blockNested = getFileBlock(mkInputs(nested, treeOrdered, emptyAi(), { fileIndex: 0 }));
+    const blockNested = getFileBlock(mkInputs(nested, treeOrdered, emptyAi()));
     const header = blockNested.rows[0];
     expect(header.type).toBe("file-header");
     if (header.type === "file-header") {
-      expect(header.fileIndex).toBe(0);
       expect(header.sourceIndex).toBe(1);
-      expect(header.sourceIndex).not.toBe(header.fileIndex);
     }
+  });
+
+  it("a cached block takes the file's new source index", () => {
+    const stub = { path: "b.png", hunks: [], is_lazy_stub: true };
+    const alone = file({ ...stub, source_index: 0 });
+    getFileBlock(mkInputs(alone, [alone], emptyAi()));
+    const a = file({ path: "a.ts", hunks: [], source_index: 0 });
+    const b = file({ ...stub, source_index: 1 });
+    const block = getFileBlock(mkInputs(b, [a, b], emptyAi()));
+    const lazy = block.rows.find((row) => row.type === "lazy-stub");
+    expect(lazy?.type === "lazy-stub" && lazy.sourceIndex).toBe(1);
   });
 
   it("identities are unique within the block", () => {
@@ -736,16 +742,16 @@ describe("getFileBlock — caching", () => {
       ],
     });
     const before = getFileBlock(
-      mkInputs(untouched, [untouched, target], emptyAi(), { fileIndex: 0 }),
+      mkInputs(untouched, [untouched, target], emptyAi()),
     );
 
     const t = thread("c-new", "edit.ts", 2);
     target.hunks[0].threads = [t];
     const afterUntouched = getFileBlock(
-      mkInputs(untouched, [untouched, target], emptyAi([t]), { fileIndex: 0 }),
+      mkInputs(untouched, [untouched, target], emptyAi([t])),
     );
     const afterTarget = getFileBlock(
-      mkInputs(target, [untouched, target], emptyAi([t]), { fileIndex: 1 }),
+      mkInputs(target, [untouched, target], emptyAi([t])),
     );
 
     expect(afterUntouched).toBe(before);
@@ -1027,9 +1033,9 @@ describe("getCrossFileModel — concatenation & layout", () => {
     const f2 = makeSimpleFile("c.ts", 3);
     const ai = emptyAi();
     const m = mkCross([f0, f1, f2], ai, { snapshotKey: "s1" });
-    const b0 = getFileBlock(mkInputs(f0, [f0, f1, f2], ai, { fileIndex: 0 }));
-    const b1 = getFileBlock(mkInputs(f1, [f0, f1, f2], ai, { fileIndex: 1 }));
-    const b2 = getFileBlock(mkInputs(f2, [f0, f1, f2], ai, { fileIndex: 2 }));
+    const b0 = getFileBlock(mkInputs(f0, [f0, f1, f2], ai));
+    const b1 = getFileBlock(mkInputs(f1, [f0, f1, f2], ai));
+    const b2 = getFileBlock(mkInputs(f2, [f0, f1, f2], ai));
     expect(m.rows.length).toBe(b0.rows.length + b1.rows.length + b2.rows.length);
     expect(m.rows[0]).toBe(b0.rows[0]);
     expect(m.rows[b0.rows.length]).toBe(b1.rows[0]);
@@ -1062,8 +1068,8 @@ describe("getCrossFileModel — concatenation & layout", () => {
     const f1 = makeSimpleFile("b.ts", 3);
     const ai = emptyAi();
     const m = mkCross([f0, f1], ai, { snapshotKey: "s4" });
-    const b0 = getFileBlock(mkInputs(f0, [f0, f1], ai, { fileIndex: 0 }));
-    const b1 = getFileBlock(mkInputs(f1, [f0, f1], ai, { fileIndex: 1 }));
+    const b0 = getFileBlock(mkInputs(f0, [f0, f1], ai));
+    const b1 = getFileBlock(mkInputs(f1, [f0, f1], ai));
     expect(m.totalHeight).toBe(b0.totalHeight + b1.totalHeight);
     expect(m.cumulativeOffsets.length).toBe(m.rows.length + 1);
     expect(m.cumulativeOffsets[m.rows.length]).toBe(m.totalHeight);
@@ -1080,6 +1086,34 @@ describe("getCrossFileModel — concatenation & layout", () => {
 });
 
 describe("getCrossFileModel — identity & cache invalidation", () => {
+  const headerOf = (model: ReturnType<typeof mkCross>, path: string) => model.rows[model.fileStartRow.get(path) ?? -1];
+
+  it("a Tour reorders the diff's files without rebuilding their blocks", () => {
+    const a = makeSimpleFile("tour-share-a.ts");
+    const b = makeSimpleFile("tour-share-b.ts");
+    const diff = mkCross([a, b], emptyAi(), { mode: "branch", snapshotKey: "share:branch" });
+    const tour = mkCross([b, a], emptyAi(), { mode: "tour", snapshotKey: "share:tour" });
+    expect(headerOf(tour, a.path)).toBeDefined();
+    expect(headerOf(tour, a.path)).toBe(headerOf(diff, a.path));
+    expect(headerOf(tour, b.path)).toBe(headerOf(diff, b.path));
+  });
+
+  it("a file with findings is laid out by each view's own placement", () => {
+    const a = makeSimpleFile("tour-finding-a.ts");
+    const ai = emptyAi([], [finding("tf1", a.path, 1)]);
+    const diff = mkCross([a], ai, { mode: "branch", snapshotKey: "place:branch" });
+    const tour = mkCross([a], ai, { mode: "tour", snapshotKey: "place:tour" });
+    expect(headerOf(tour, a.path)).not.toBe(headerOf(diff, a.path));
+  });
+
+  it("returning to a view reuses the model it left", () => {
+    const a = makeSimpleFile("tour-return-a.ts");
+    const b = makeSimpleFile("tour-return-b.ts");
+    const diff = mkCross([a, b], emptyAi(), { mode: "branch", snapshotKey: "back:branch" });
+    mkCross([b, a], emptyAi(), { mode: "tour", snapshotKey: "back:tour" });
+    expect(mkCross([a, b], emptyAi(), { mode: "branch", snapshotKey: "back:branch" })).toBe(diff);
+  });
+
   it("viewMode swap produces a different model object", () => {
     const f0 = file({
       path: "a.ts",

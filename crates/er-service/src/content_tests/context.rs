@@ -91,7 +91,7 @@ fn a_count_is_refused_for_a_remote_tab_and_in_history() {
     let remote: fn(&mut ResolvedTab) = |tab| tab.remote_repo = Some("o/r".to_string());
     for (name, edit) in [("History", history), ("a remote tab", remote)] {
         let mut loaded = loaded_tab("/repo");
-        loaded.diff.files = er_core::diff::parse_diff(RAW);
+        loaded.diff.set_files(er_core::diff::parse_diff(RAW));
         edit(&mut loaded.tab);
         let content = crate::TabContent::from_loaded(TabKey::next(), *loaded, 1);
         let fetched = crate::effect::refetch_context(&deps, &content, "src/a.rs", 20);

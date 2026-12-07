@@ -126,11 +126,12 @@ pub fn register_open_projects(state: &DesktopState) {
 /// desktop revision for each change it reports.
 pub fn sweep_inbox(
     owner: &AppOwner,
+    github: &dyn er_service::front_end::github::GitHub,
     desktop_revision: &Arc<AtomicU64>,
     prefs: &InboxConfig,
-    refresh_failed_remote: Option<String>,
+    refresh_failed: Option<(String, String)>,
 ) {
-    for reason in owner.sweep_inbox(prefs, refresh_failed_remote) {
+    for reason in owner.sweep_inbox(github, prefs, refresh_failed) {
         crate::profile_log::bump_desktop_revision(desktop_revision, reason);
     }
 }

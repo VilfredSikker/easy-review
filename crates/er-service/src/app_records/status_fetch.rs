@@ -7,11 +7,11 @@ use crate::app_records::sidebar::{
 /// Fetch all GitHub status data for a PR. The status bundle, `gh pr checks` and
 /// the repo merge settings run in parallel; a failing check then adds one
 /// check-runs call for its details.
-/// Returns None when the overview/status-bundle fetch fails (e.g. no network,
-/// gh not authed). Comments/reviews parse failures inside the bundle are
-/// non-fatal; checks and failed-check detail failures are non-fatal — the
-/// snapshot still populates.
+/// Returns None when the status bundle fails (e.g. no network, a rate limit,
+/// gh not authed), or when `gh pr checks` hits a rate limit. Other checks and
+/// failed-check detail failures are non-fatal — the snapshot still populates.
 pub(crate) fn fetch_github_status(
+    github: &dyn er_github::GitHub,
     owner: &str,
     repo: &str,
     number: u64,
@@ -21,21 +21,24 @@ pub(crate) fn fetch_github_status(
     // The independent lookups run concurrently. The branch and merge-queue
     // lookups after this need the PR state, so they wait for the bundle.
     let (bundle_res, checks, repo_merge) = std::thread::scope(|s| {
-        let b = s.spawn(|| er_github::gh_pr_status_remote(owner, repo, number));
-        let c = s.spawn(|| er_github::gh_pr_checks_remote(owner, repo, number).unwrap_or_default());
-        let r = s.spawn(|| er_github::actions::cached_repo_merge_settings(owner, repo));
-        (
-            b.join().ok(),
-            c.join().unwrap_or_default(),
-            r.join().ok().flatten(),
-        )
+        let b = s.spawn(|| github.pr_status_remote(owner, repo, number));
+        let c = s.spawn(|| github.pr_checks_remote(owner, repo, number));
+        let r = s.spawn(|| github.cached_repo_merge_settings(owner, repo));
+        (b.join().ok(), c.join().ok(), r.join().ok().flatten())
     });
     let bundle = bundle_res?.ok()?;
+    let checks = match checks {
+        Some(Err(er_github::GhError::RateLimited { .. })) => return None,
+        Some(checks) => checks.unwrap_or_default(),
+        None => Vec::new(),
+    };
     let overview = bundle.overview;
     let head_branch_exists =
-        head_branch_exists_after_close(owner, repo, &overview, repo_merge.as_ref());
-    let (base_has_merge_queue, in_merge_queue) = merge_queue_status(owner, repo, number, &overview);
-    let can_bypass_rules = can_bypass_rules(owner, repo, number, &overview, base_has_merge_queue);
+        head_branch_exists_after_close(github, owner, repo, &overview, repo_merge.as_ref());
+    let (base_has_merge_queue, in_merge_queue) =
+        merge_queue_status(github, owner, repo, number, &overview);
+    let can_bypass_rules =
+        can_bypass_rules(github, owner, repo, number, &overview, base_has_merge_queue);
     let comments = bundle.comments;
     let reviews = bundle.reviews;
     on_change(
@@ -77,13 +80,19 @@ pub(crate) fn fetch_github_status(
         repo,
         &overview.head_ref_oid,
         &checks,
-        er_github::gh_failed_checks,
+        |owner, repo, head| {
+            github
+                .failed_checks_remote(owner, repo, head)
+                .map_err(anyhow::Error::from)
+        },
     );
     let check_summaries: Vec<CheckSummary> = checks.into_iter().map(CheckSummary::from).collect();
     let reviewers = github_reviewers(&overview, &reviews);
     let body_gaps = er_core::pr_template::missing_template_headings(
         &overview.body,
-        er_github::cached_pr_template(owner, repo, &overview.base_ref_name).as_deref(),
+        github
+            .cached_pr_template(owner, repo, &overview.base_ref_name)
+            .as_deref(),
     );
 
     // ISO-8601-ish timestamp using only std. Format: seconds since epoch as
@@ -155,6 +164,7 @@ fn failed_check_details(
 /// never looked up in the base repo: a same-named branch there is a different
 /// branch (ADR 0040).
 fn head_branch_exists_after_close(
+    github: &dyn er_github::GitHub,
     owner: &str,
     repo: &str,
     overview: &er_github::PrOverviewFull,
@@ -167,33 +177,32 @@ fn head_branch_exists_after_close(
     // GitHub deletes the branch a moment after the merge on such repos.
     let deleting_itself =
         overview.state == "MERGED" && repo_merge.is_some_and(|s| s.delete_branch_on_merge);
-    er_github::actions::cached_remote_branch_exists(
-        owner,
-        repo,
-        &overview.head_ref_name,
-        deleting_itself,
-    )
+    github.cached_remote_branch_exists(owner, repo, &overview.head_ref_name, deleting_itself)
 }
 
 /// `(base has a merge queue, PR is in it)` for an open PR. Queue presence is
 /// cached per repo and base; the membership lookup costs a `gh` call, so it
 /// runs only on a base that has a queue.
 fn merge_queue_status(
+    github: &dyn er_github::GitHub,
     owner: &str,
     repo: &str,
     number: u64,
     overview: &er_github::PrOverviewFull,
 ) -> (bool, bool) {
-    use er_github::actions::{cached_base_has_merge_queue, gh_pr_in_merge_queue};
     let has_queue = overview.state == "OPEN"
-        && cached_base_has_merge_queue(owner, repo, &overview.base_ref_name) == Some(true);
-    let queued = has_queue && gh_pr_in_merge_queue(owner, repo, number).unwrap_or(false);
+        && github.cached_base_has_merge_queue(owner, repo, &overview.base_ref_name) == Some(true);
+    let queued = has_queue
+        && github
+            .pr_in_merge_queue(owner, repo, number)
+            .unwrap_or(false);
     (has_queue, queued)
 }
 
 /// Only a blocked PR can use a bypass, so other states skip the lookup. A
 /// merge-queue base is skipped too: `--admin` there merges past the queue.
 fn can_bypass_rules(
+    github: &dyn er_github::GitHub,
     owner: &str,
     repo: &str,
     number: u64,
@@ -203,12 +212,8 @@ fn can_bypass_rules(
     overview.state == "OPEN"
         && !base_has_merge_queue
         && overview.merge_state_status.as_deref() == Some("BLOCKED")
-        && er_github::actions::cached_viewer_can_bypass(
-            owner,
-            repo,
-            &overview.base_ref_name,
-            number,
-        ) == Some(true)
+        && github.cached_viewer_can_bypass(owner, repo, &overview.base_ref_name, number)
+            == Some(true)
 }
 
 /// The reviewer list for a PR. The author is left out: their reviews are

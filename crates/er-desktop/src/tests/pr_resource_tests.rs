@@ -255,6 +255,50 @@ fn the_end_of_a_first_fetch_that_stored_nothing_is_pushed() {
     });
 }
 
+fn settle(state: &DesktopState, key: &(String, String, u64)) {
+    for _ in 0..500 {
+        let revision = state.app_owner.status_fetch_revision(key);
+        if !state.app_owner.status_fetching(key) && revision.is_multiple_of(2) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the status fetch never ended");
+}
+
+#[test]
+fn a_status_read_after_a_failed_fetch_does_not_start_another() {
+    with_storage(|dir| {
+        let state = state_over(dir, er_github::Ports::for_test());
+        let fetches = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&fetches);
+        state.app_owner.set_status_source(move |_, _, _| {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            None
+        });
+        let key = ("acme".to_string(), "widgets".to_string(), 9);
+        let wire = crate::resources::Watched::Sidebar(ResourceKey::PrStatus {
+            remote: "acme/widgets".into(),
+            number: 9,
+        });
+        let mut last = crate::resources::watched(&state);
+        let mut reads = 0;
+        for _ in 0..20 {
+            let (_, status) = status_of(&state, "acme/widgets", 9);
+            assert!(status.status.is_none());
+            reads += 1;
+            settle(&state, &key);
+            let now = crate::resources::watched(&state);
+            let pushed = crate::resources::relay::moved(&mut last, now);
+            if !pushed.iter().any(|(k, _)| *k == wire) {
+                break;
+            }
+        }
+        let fetched = fetches.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(fetched, 1, "{fetched} fetches from {reads} reads");
+    });
+}
+
 #[test]
 fn a_guard_dropped_in_a_panic_ends_its_refresh_and_fetch() {
     with_storage(|dir| {
