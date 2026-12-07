@@ -20,6 +20,7 @@
     browserSetBounds,
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
+  import { isNotFound } from "$lib/protocol/client";
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationOverlay from "./AnnotationOverlay.svelte";
@@ -87,6 +88,10 @@
       await browserEnsure(url, tab);
       await syncPaneBounds();
     } catch (err) {
+      if (isNotFound(err)) {
+        paneLoading = false;
+        return;
+      }
       console.warn("[er] native review browser unavailable, using proxy fallback", err);
       useProxyFallback = true;
       iframeSrc = toProxyUrl(url);
@@ -107,6 +112,10 @@
       await browserEnsure(url, tab);
       await syncPaneBounds();
     } catch (err) {
+      if (isNotFound(err)) {
+        paneLoading = false;
+        return;
+      }
       console.warn("[er] native review browser navigation failed, using proxy fallback", err);
       useProxyFallback = true;
       iframeSrc = toProxyUrl(url);
