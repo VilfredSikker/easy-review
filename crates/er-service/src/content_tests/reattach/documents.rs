@@ -436,6 +436,40 @@ fn preview_key_of(content: &crate::TabContent) -> String {
     file_preview_key(&content.preview_key_inputs(), DOC)
 }
 
+fn with_kept_key(content: &crate::TabContent, key: &str) -> crate::TabContent {
+    let mut reattachment = (*content.ai.reattachment).clone();
+    if let Some(kept) = reattachment.texts.get_mut(DOC) {
+        kept.key = key.to_string();
+    }
+    let mut older = content.clone();
+    older.ai = Arc::new(crate::AiSection {
+        revision: content.ai.revision,
+        written: content.ai.written,
+        state: content.ai.state.clone(),
+        reattachment: Arc::new(reattachment),
+        stamp: content.ai.stamp.clone(),
+        extras: content.ai.extras.clone(),
+    });
+    older
+}
+
+#[test]
+fn a_text_kept_under_an_older_key_still_needs_the_documents_text() -> anyhow::Result<()> {
+    with_root(|_| {
+        let (handle, _, _) = remote_handle(&doc_raw());
+        let (key, _) = load_remote(&handle, "")?;
+        let content = content_of(&handle.view(), key)?;
+        handle.send_and_wait_with(place(&content, preview_key_of(&content)), WAIT)?;
+        let placed = content_of(&handle.view(), key)?;
+        assert!(!placed.needs_document_text(DOC));
+
+        let older = with_kept_key(&placed, "an older key");
+        assert!(older.ai.reattachment.texts[DOC].text.is_some());
+        assert!(older.needs_document_text(DOC));
+        Ok(())
+    })
+}
+
 #[test]
 fn place_document_threads_moves_the_anchor_from_the_handed_text() -> anyhow::Result<()> {
     with_root(|_| {

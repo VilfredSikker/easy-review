@@ -230,6 +230,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::UpdateThreadMessage { .. }
         | wire::Command::DeleteThread { .. }
         | wire::Command::ResolveThread { .. }
+        | wire::Command::DeleteGithubComment { .. }
         | wire::Command::PromoteToNote { .. }
         | wire::Command::PromoteToComment { .. }
         | wire::Command::PromoteFindingToComment { .. }

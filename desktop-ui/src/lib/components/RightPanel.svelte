@@ -16,6 +16,7 @@
   import { useCommentAutoPull } from "./rpanel/commentAutoPull.svelte";
   import { PRIMARY_TABS, isSecondaryTab, type PrimaryRightPanelTab } from "$lib/rightPanelTabs";
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
+  import { DETACHED_HEADING, detachedCount } from "./rpanel/detachedSection";
 
   interface Props {
     ai: Ai | null;
@@ -62,6 +63,12 @@
     comments: "Comments",
     diagrams: "Diagrams",
   };
+  const tabDetached = $derived<Record<PrimaryRightPanelTab, number>>({
+    findings: detachedCount(ai, "findings"),
+    risks: 0,
+    comments: detachedCount(ai, "comments"),
+    diagrams: 0,
+  });
   const tabCount = $derived<Record<PrimaryRightPanelTab, number>>({
     findings: findingCount,
     risks: fileCount,
@@ -99,7 +106,9 @@
         onclick={() => rightPanelTab.set(tab)}
         class="shrink-0 whitespace-nowrap px-1.5 pt-1.5 pb-2 -mb-px text-[12.5px] font-medium border-b-2 transition-colors
           {selected ? 'text-fg border-accent' : 'text-fg-2 border-transparent hover:text-fg'}"
-      >{TAB_LABEL[tab]} <span class="text-fg-3 font-normal">{tabCount[tab]}</span></button>
+      >{TAB_LABEL[tab]} <span class="text-fg-3 font-normal">{tabCount[tab]}</span>{#if tabDetached[tab] > 0}
+          <span class="text-warning font-normal" title="{DETACHED_HEADING} ({tabDetached[tab]})"> +{tabDetached[tab]} detached</span>
+        {/if}</button>
     {/each}
     <span class="flex-1"></span>
     {#if onCollapseToggle}

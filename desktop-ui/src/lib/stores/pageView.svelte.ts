@@ -33,6 +33,7 @@ const EMPTY_AI: Ai = {
   checklist: null,
   diagrams: [],
   diagram_presets: [],
+  detached: [],
 };
 
 function emptyView(tabs: Pick<PageView, "tabs" | "active_tab">): PageView {

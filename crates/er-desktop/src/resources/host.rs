@@ -374,6 +374,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::UpdateThreadMessage { .. }
         | Command::DeleteThread { .. }
         | Command::ResolveThread { .. }
+        | Command::DeleteGithubComment { .. }
         | Command::PromoteToNote { .. }
         | Command::PromoteToComment { .. }
         | Command::PromoteFindingToComment { .. }

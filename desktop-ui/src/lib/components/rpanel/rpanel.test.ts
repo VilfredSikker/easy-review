@@ -28,6 +28,9 @@ import {
   threadExcerpt,
   COMMENTS_KIND_KEY,
 } from "./commentsPanel";
+import { detachedCount, detachedReason, detachedRows } from "./detachedSection";
+import type { DetachedItem } from "$lib/types";
+import { findingPlaceTags } from "$lib/diffAnnotations";
 import { groupRiskRows, riskRows, tierCounts, tierHeading, unreviewedHigh } from "$lib/risksPanel";
 import { migrateLegacyStoredTab, migrateRightPanelTab, isSecondaryTab } from "$lib/rightPanelTabs";
 
@@ -37,6 +40,9 @@ function finding(over: Partial<FlatFinding>): FlatFinding {
     file: "src/a.ts",
     line: 1,
     hunk_index: 0,
+    place: "original",
+    original_line: 1,
+    earlier_review: false,
     severity: "med",
     confidence: "confirmed",
     lens_category: "general · correctness",
@@ -64,6 +70,8 @@ function thread(over: Partial<ThreadView>): ThreadView {
     line: 1,
     source: "local",
     stale: false,
+    detached: false,
+    unverified: false,
     resolved: false,
     root: { id: "r", author: "ann", kind: "human", timestamp: "", body_markdown: "hi" },
     replies: [],
@@ -355,5 +363,98 @@ describe("risksPanel", () => {
     expect(tierCounts(rows)).toEqual({ high: 2, med: 0, low: 1, ai: 1 });
     expect(unreviewedHigh(rows)).toBe(1);
     expect(tierHeading("ai")).toBe("AI · not rated yet");
+  });
+});
+
+function item(over: Partial<DetachedItem> & Pick<DetachedItem, "kind" | "id">): DetachedItem {
+  return { file: "src/a.ts", original_line: 12, reason: "line_gone", near: null, title: "t", ...over };
+}
+
+describe("Could not reattach", () => {
+  const you = { id: "r", author: "You", kind: "you" as const, timestamp: "", body_markdown: "mine" };
+  const threads = [
+    thread({ id: "q-1", kind: "question", detached: true, stale: true }),
+    thread({ id: "n-1", kind: "note", detached: true, stale: true }),
+    thread({ id: "c-mine", kind: "comment", detached: true, stale: true, github_id: 7, root: you }),
+    thread({ id: "c-theirs", kind: "comment", detached: true, stale: true, github_id: 8 }),
+    thread({ id: "c-local", kind: "comment", detached: true, stale: true, github_id: null, root: you }),
+    thread({ id: "q-placed", kind: "question" }),
+  ];
+  const findings = [finding({ id: "f-gone", place: "detached", line: null, hunk_index: null, original_line: 12 })];
+  const detached = [
+    item({ kind: "finding", id: "f-gone", reason: "ambiguous", near: 14 }),
+    item({ kind: "question", id: "q-1" }),
+    item({ kind: "note", id: "n-1", reason: "file_left_diff" }),
+    item({ kind: "comment", id: "c-mine" }),
+    item({ kind: "comment", id: "c-theirs" }),
+    item({ kind: "comment", id: "c-local" }),
+  ];
+  const ai = { detached, threads, findings };
+  const actions = (id: string) =>
+    detachedRows(ai, id.startsWith("f-") ? "findings" : "comments")
+      .find((row) => row.id === id)
+      ?.actions.map((a) => ("command" in a ? `${a.label}:${a.command}` : a.label));
+
+  it("lists each tab's kinds, with the count for its label", () => {
+    expect(detachedRows(ai, "findings").map((r) => r.id)).toEqual(["f-gone"]);
+    expect(detachedRows(ai, "comments").map((r) => r.id)).toEqual(["q-1", "n-1", "c-mine", "c-theirs", "c-local"]);
+    expect(detachedCount(ai, "findings")).toBe(1);
+    expect(detachedCount(ai, "comments")).toBe(5);
+    expect(detachedCount(null, "comments")).toBe(0);
+  });
+
+  it("shows each row's original line and reason", () => {
+    const [row] = detachedRows(ai, "findings");
+    expect(row.originalLine).toBe(12);
+    expect(row.reason).toBe("line repeats, near line 14");
+    expect(detachedReason({ reason: "file_left_diff", near: null })).toBe("file left the diff");
+    expect(detachedReason({ reason: "line_gone", near: null })).toBe("line edited or deleted");
+  });
+
+  it("Could not reattach lists detached rows with Hide outdated on", () => {
+    const vis = { ...DEFAULT_COMMENT_VISIBILITY, hideResolved: true, hideOutdated: true, hideAll: true };
+    expect(panelThreads(threads, vis).map((t) => t.id)).toEqual(["q-placed"]);
+    expect(detachedRows(ai, "comments")).toHaveLength(5);
+  });
+
+  it("detached rows are not double-listed in the Comments tab", () => {
+    const listed = panelThreads(threads, { ...DEFAULT_COMMENT_VISIBILITY, hideOutdated: false }).map((t) => t.id);
+    expect(listed).toEqual(["q-placed"]);
+  });
+
+  it("detached rows are not double-listed in the Findings tab", () => {
+    const placed = finding({ id: "f-here" });
+    const view = findingsPanelView([...findings, placed], [], { severity: "all", minTrust: "informational", showResolved: false });
+    expect(view.rows.map((f) => f.id)).toEqual(["f-here"]);
+    expect(view.openCount).toBe(1);
+    expect(scopeToReviewer({ findings: [...findings, placed] }, "all").open.map((f) => f.id)).toEqual(["f-here"]);
+  });
+
+  it("detached finding offers Resolve and Dismiss, never Delete", () => {
+    expect(actions("f-gone")).toEqual(["Resolve:resolve_finding", "Dismiss"]);
+  });
+
+  it("detached question offers Close and Delete mapped to resolve_thread and delete_thread", () => {
+    expect(actions("q-1")).toEqual(["Close:resolve_thread", "Delete:delete_thread"]);
+    expect(actions("n-1")).toEqual(["Close:resolve_thread", "Delete:delete_thread"]);
+  });
+
+  it("your posted comment is deleted on GitHub, a local one locally", () => {
+    expect(actions("c-mine")).toEqual(["Close:resolve_thread", "Delete:delete_github_comment"]);
+    expect(actions("c-local")).toEqual(["Close:resolve_thread", "Delete:delete_thread"]);
+  });
+
+  it("another author's detached comment offers Close only", () => {
+    expect(actions("c-theirs")).toEqual(["Close:resolve_thread"]);
+  });
+
+  it("keeps a row whose thread is not in hand, offering Close only", () => {
+    const rows = detachedRows({ ...ai, threads: [] }, "comments");
+    expect(rows).toHaveLength(5);
+    expect(rows.find((r) => r.id === "c-mine")?.actions.map((a) => a.label)).toEqual(["Close"]);
+  });
+
+  it("finding from an earlier review carries its tag", () => {
+    expect(findingPlaceTags(finding({ earlier_review: true }))).toEqual(["from an earlier review"]);
   });
 });

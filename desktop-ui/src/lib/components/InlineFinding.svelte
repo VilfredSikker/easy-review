@@ -10,7 +10,7 @@
   import { dismissArgs } from "$lib/dispositions";
   import type { Disposition } from "$lib/protocol/generated/Disposition";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
-  import { confidenceGlyph, findingMarkLabel } from "$lib/diffAnnotations";
+  import { confidenceGlyph, findingMarkLabel, findingPlaceTags } from "$lib/diffAnnotations";
   import { mergeFindingReplies, type MergedReply } from "$lib/findingReplies";
   import { contributingProviderSummary } from "$lib/aiReviewAgents";
 
@@ -243,6 +243,9 @@
         resolved
       </span>
     {/if}
+    {#each findingPlaceTags(finding) as tag (tag)}
+      <span class="px-1.5 py-0.5 rounded-full text-[9px] font-medium border border-hairline text-muted shrink-0">{tag}</span>
+    {/each}
     {#if finding.line !== null}
       <span class="text-muted">· line {finding.line}</span>
     {/if}

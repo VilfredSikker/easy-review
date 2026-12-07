@@ -101,7 +101,7 @@ export function threadsByBlock(
 ): Map<number, ThreadView[]> {
   const placed = new Map<number, ThreadView[]>();
   for (const thread of threads) {
-    if (thread.file !== path || thread.side === "LEFT" || thread.resolved || thread.line < 1) continue;
+    if (thread.file !== path || thread.side === "LEFT" || thread.resolved || thread.detached || thread.line < 1) continue;
     const block = blocks.find((b) => b.startLine <= thread.line && thread.line <= b.endLine);
     const key = block?.startLine ?? -1;
     placed.set(key, [...(placed.get(key) ?? []), thread]);

@@ -84,6 +84,7 @@ describe("the annotation writes", () => {
     for (const [command, args] of [
       ["resolve_thread", { id: "q-1" }],
       ["delete_thread", { id: "q-1" }],
+      ["delete_github_comment", { id: "q-1" }],
       ["update_thread_message", { id: "q-1", body: "edited" }],
     ] as const) {
       const done = writes.route(command, args);
@@ -91,7 +92,7 @@ describe("the annotation writes", () => {
       await settle();
       await done;
     }
-    expect(sent.map((c) => c.kind)).toEqual(["resolve_thread", "delete_thread", "update_thread_message"]);
+    expect(sent.map((c) => c.kind)).toEqual(["resolve_thread", "delete_thread", "delete_github_comment", "update_thread_message"]);
   });
 
   it("paint nothing for the finding, checklist, triage and diagram writes, each sent as its command", async () => {

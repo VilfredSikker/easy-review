@@ -7,7 +7,7 @@
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
-  import { confidenceGlyph, findingMarkLabel } from "$lib/diffAnnotations";
+  import { confidenceGlyph, findingMarkLabel, findingPlaceTags } from "$lib/diffAnnotations";
   import { navigateToFinding } from "$lib/dom";
   import { copyToClipboard } from "$lib/clipboard";
   import { reviewScopeFromMode } from "$lib/reviewScope";
@@ -43,6 +43,7 @@
   import PanelActions from "./PanelActions.svelte";
   import ReviewFlowStrip from "./ReviewFlowStrip.svelte";
   import StepBackCard from "./StepBackCard.svelte";
+  import DetachedSection from "./DetachedSection.svelte";
 
   interface Props {
     ai: Ai | null;
@@ -204,6 +205,8 @@
     findingsVisibility.setMinTrust(level === ai.min_trust_default ? null : level);
   }
 </script>
+
+<DetachedSection {ai} tab="findings" />
 
 {#if !hasReview}
   <div class="grid gap-2.5 justify-items-start py-4 px-1">
@@ -404,6 +407,13 @@
           {/if}
           <span class="ml-auto truncate">{findingLens(finding)}</span>
         </span>
+        {#if findingPlaceTags(finding).length > 0}
+          <span class="flex flex-wrap gap-1 text-[10.5px] text-fg-3">
+            {#each findingPlaceTags(finding) as tag (tag)}
+              <span class="px-1 rounded border border-hairline">{tag}</span>
+            {/each}
+          </span>
+        {/if}
         <span class="text-[12.5px] font-medium leading-snug text-fg {finding.resolved ? 'line-through' : ''}">{finding.title}</span>
         {#if finding.arbiter_verdict === "escalated"}
           <span class="w-fit rounded bg-warning/14 px-1 text-[11px] text-warning" title="The verifier escalated this finding for review">Escalated</span>
