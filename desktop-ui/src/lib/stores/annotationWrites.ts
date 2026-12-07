@@ -63,6 +63,7 @@ const ROUTED: ReadonlySet<string> = new Set([
   "update_thread_message",
   "delete_thread",
   "resolve_thread",
+  "delete_github_comment",
   "promote_to_note",
   "promote_to_comment",
   "promote_finding_to_comment",
@@ -244,6 +245,8 @@ export function annotationWrite(
       return { command: { kind: "delete_thread", tab, view, id } };
     case "resolve_thread":
       return { command: { kind: "resolve_thread", tab, view, id } };
+    case "delete_github_comment":
+      return { command: { kind: "delete_github_comment", tab, view, id } };
     case "promote_to_note":
       return promoteToNote(a, tab, view, ai);
     case "promote_to_comment":

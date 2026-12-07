@@ -3,7 +3,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
-  import type { ThreadView } from "$lib/pageTypes";
+  import type { ThreadMessage, ThreadView } from "$lib/pageTypes";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
   import ReplyActionBar from "$lib/components/ReplyActionBar.svelte";
@@ -19,6 +19,8 @@
     elaborateTitle,
     kindStyle,
     lineRangeLabel,
+    messageDeleteCommand,
+    threadDeleteCommand,
     sendToAgentButton,
     threadActions,
     type OverflowItem,
@@ -85,6 +87,7 @@
   // dialog), which silently aborted deletes of threads with replies. Use an
   // inline two-step confirm instead; the backend cascade-deletes root + replies.
   let confirmingDelete = $state(false);
+  const deleteCommand = $derived(threadDeleteCommand(thread));
   const deleteTitle = $derived.by(() => {
     if (confirmingDelete) return "Click again to confirm — deletes root + all replies";
     return thread.replies.length > 0 ? "Delete thread (root + all replies)" : "Delete this thread";
@@ -102,11 +105,12 @@
     }
     clearTimeout(confirmDeleteTimer);
     confirmingDelete = false;
-    void app.cmd("delete_thread", { id: thread.id });
+    if (deleteCommand) void app.cmd(deleteCommand, { id: thread.id });
   }
 
-  function deleteReply(replyId: string) {
-    void app.cmd("delete_thread", { id: replyId });
+  function deleteReply(reply: ThreadMessage) {
+    const command = messageDeleteCommand(thread, reply);
+    if (command) void app.cmd(command, { id: reply.id });
   }
 
   const isOnGithub = $derived(thread.github_id != null);
@@ -262,6 +266,7 @@
       promoted: isPromoted,
       documentAnchored: documentAnchored ?? isDocumentAnchored(thread, pageView.current?.files),
       rootEditable: thread.root.kind === "you",
+      deletable: deleteCommand !== null,
     }),
   );
 
@@ -307,8 +312,8 @@
       <span class="text-[11px] font-mono text-muted">{rangeLabel}</span>
     {/if}
     <span class="text-muted">{formatTimestamp(thread.root.timestamp)}</span>
-    {#if thread.stale}
-      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-hover text-fg-3">stale</span>
+    {#if thread.detached}
+      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-hover text-fg-3">could not reattach</span>
     {/if}
     {#if variant === "panel"}
       <button
@@ -357,12 +362,16 @@
         {/if}
         {#if reply.id && reply.body_markdown !== "…thinking"}
           <ReplyActionBar
-            reply={{ ...reply, origin: reply.origin ?? "thread_reply" }}
+            reply={{
+              ...reply,
+              origin: reply.origin ?? "thread_reply",
+              deletable: messageDeleteCommand(thread, reply) === null ? false : reply.deletable,
+            }}
             rootThreadId={thread.id}
             isQuestion={isLocal}
             threadResolved={thread.resolved}
             onEdit={reply.kind === "you" ? () => openEdit(reply.id, reply.body_markdown) : undefined}
-            onDelete={() => deleteReply(reply.id)}
+            onDelete={() => deleteReply(reply)}
           />
         {/if}
       </div>

@@ -1,4 +1,4 @@
-import type { ThreadView } from "./pageTypes";
+import type { ThreadMessage, ThreadView } from "./pageTypes";
 
 /** Buttons shown on the card itself; everything else lives in the overflow menu. */
 export type PrimaryAction = "askAi" | "elaborate" | "reply" | "sendToAgent" | "resolve" | "promote" | "delete";
@@ -21,6 +21,20 @@ export interface ThreadActionInput {
   documentAnchored: boolean;
   /** The root message is the reviewer's own, so it can be edited. */
   rootEditable: boolean;
+  deletable?: boolean;
+}
+
+export type DeleteCommand = "delete_thread" | "delete_github_comment";
+
+type DeleteTarget = Pick<ThreadView, "kind" | "github_id">;
+
+export function threadDeleteCommand(thread: DeleteTarget & { root: Pick<ThreadMessage, "kind"> }): DeleteCommand | null {
+  return messageDeleteCommand(thread, thread.root);
+}
+
+export function messageDeleteCommand(thread: DeleteTarget, message: Pick<ThreadMessage, "kind">): DeleteCommand | null {
+  if (thread.kind !== "comment" || thread.github_id == null || message.kind === "ai") return "delete_thread";
+  return message.kind === "you" ? "delete_github_comment" : null;
 }
 
 export interface ThreadActions {
@@ -76,7 +90,7 @@ function overflowActions(t: ThreadActionInput): OverflowAction[] {
   if (isLocal && open) overflow.push("resolve");
   if (t.rootEditable) overflow.push("edit");
   if (t.kind !== "question") overflow.push("validate");
-  if (!isLocal || !open) overflow.push("delete");
+  if ((!isLocal || !open) && t.deletable !== false) overflow.push("delete");
   return overflow;
 }
 

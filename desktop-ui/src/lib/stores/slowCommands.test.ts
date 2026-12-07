@@ -21,7 +21,6 @@ describe("optimistic local-write call sites", () => {
     // Local question/note replies stay optimistic and close at once.
     for (const command of [
       "reply_to_thread",
-      "delete_thread",
       "resolve_thread",
       "update_thread_message",
       "promote_to_note",
@@ -29,6 +28,8 @@ describe("optimistic local-write call sites", () => {
       expect(thread).toContain(`void app.cmd("${command}"`);
       expect(thread).not.toContain(`await app.cmd("${command}"`);
     }
+    expect(thread).toContain("void app.cmd(deleteCommand,");
+    expect(thread).not.toContain("await app.cmd(deleteCommand");
     // GitHub-kind paths post first: the draft clears only after the await,
     // and a failure keeps it.
     // A thread is routed on its GitHub id, not on source or kind.

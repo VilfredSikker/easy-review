@@ -45,6 +45,8 @@ export const commentThread: ThreadView = {
   line: 38,
   source: "local",
   stale: false,
+  detached: false,
+  unverified: false,
   resolved: false,
   root: {
     id: "thread-comment-1",
@@ -81,6 +83,8 @@ export const questionThread: ThreadView = {
   line: 144,
   source: "local",
   stale: false,
+  detached: false,
+  unverified: false,
   resolved: false,
   root: {
     id: "thread-question-1",
@@ -463,6 +467,9 @@ export const aiWithFindings: Ai = {
       file: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
       line: 42,
       hunk_index: 0,
+      place: "original",
+      original_line: 42,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",
@@ -484,6 +491,9 @@ export const aiWithFindings: Ai = {
       file: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
       line: 67,
       hunk_index: 0,
+      place: "original",
+      original_line: 67,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",
@@ -505,6 +515,9 @@ export const aiWithFindings: Ai = {
       file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
       line: 40,
       hunk_index: 0,
+      place: "original",
+      original_line: 40,
+      earlier_review: false,
       severity: "med",
       confidence: "tentative",
       lens_category: "",
@@ -526,6 +539,9 @@ export const aiWithFindings: Ai = {
       file: "packages/discovery-platform/src/lib/experiment-template-resolution.ts",
       line: 18,
       hunk_index: 0,
+      place: "original",
+      original_line: 18,
+      earlier_review: false,
       severity: "low",
       confidence: "tentative",
       lens_category: "",
@@ -574,6 +590,7 @@ export const aiWithFindings: Ai = {
     },
   ],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
 export const aiEmpty: Ai = {
@@ -607,6 +624,7 @@ export const aiEmpty: Ai = {
   checklist: null,
   diagrams: [],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
 export const aiEmptyWithSummary: Ai = {
@@ -658,6 +676,9 @@ function professorFinding(id: string, file: string, line: number, title: string)
     file,
     line,
     hunk_index: 0,
+    place: "original",
+    original_line: null,
+    earlier_review: false,
     severity: "low",
     confidence: "tentative",
     lens_category: "",
@@ -722,6 +743,7 @@ export const aiProfessorOnly: Ai = {
   checklist: null,
   diagrams: [],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
 export const aiMultiAgent: Ai = {
@@ -740,6 +762,9 @@ export const aiMultiAgent: Ai = {
       file: "src/auth.rs",
       line: 22,
       hunk_index: 0,
+      place: "original",
+      original_line: 22,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",

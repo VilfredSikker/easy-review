@@ -171,12 +171,9 @@ impl TabContent {
                     && current_path(&self.diff.files, &row.file).as_deref() == Some(file)
             });
         documents
-            && self
-                .ai
-                .reattachment
-                .texts
-                .get(file)
-                .is_none_or(|kept| kept.text.is_none())
+            && self.ai.reattachment.texts.get(file).is_none_or(|kept| {
+                kept.text.is_none() || kept.key != file_text_key(&self.preview_key_inputs(), file)
+            })
     }
 
     pub(crate) fn shows_document(&self, file: &str, preview_key: &str) -> bool {

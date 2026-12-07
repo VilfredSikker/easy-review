@@ -76,6 +76,7 @@ function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
       checklist: null,
       diagrams: [],
       diagram_presets: diagramPresetsFixture,
+      detached: [],
     },
     pr: null,
     panels: { left: true, tree: true, right: true },

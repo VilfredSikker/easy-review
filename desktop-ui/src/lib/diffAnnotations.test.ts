@@ -6,6 +6,7 @@ import {
   fallbackThreadsForHunk,
   findingBelongsToHunk,
   findingMarkLabel,
+  findingPlaceTags,
   findingRendersInline,
   findingReviewSide,
   findingsForDiff,
@@ -46,6 +47,8 @@ function mkThread(opts: Partial<ThreadView> & Pick<ThreadView, "id" | "file" | "
     kind: "comment",
     source: "local",
     stale: false,
+    detached: false,
+    unverified: false,
     resolved: false,
     root: { id: opts.id + ":root", author: "me", kind: "you", timestamp: "", body_markdown: "" },
     replies: [],
@@ -58,6 +61,9 @@ function mkFinding(opts: Partial<FlatFinding> & Pick<FlatFinding, "id" | "file">
   return {
     line: null,
     hunk_index: null,
+    place: "original",
+    original_line: null,
+    earlier_review: false,
     severity: "med",
     confidence: "tentative",
     lens_category: "",
@@ -586,5 +592,41 @@ describe("annotationVersion", () => {
     const v1 = annotationVersion(a.ai, a.files, "branch", VIS_OFF, { agentFilter: "all", severityFilter: "all" });
     const v2 = annotationVersion(a.ai, a.files, "branch", VIS_OFF, { agentFilter: "all", severityFilter: "high" });
     expect(v1).not.toBe(v2);
+  });
+});
+
+describe("reattached findings", () => {
+  it("detached finding is not drawn inline", () => {
+    const detached = mkFinding({ id: "gone", file: FILE, line: null, hunk_index: null, place: "detached", original_line: 13 });
+    const placed = mkFinding({ id: "moved", file: FILE, line: 13, hunk_index: 0, place: "moved", original_line: 8 });
+    const idx = buildAnnotationIndex({ threads: [], findings: [detached, placed] }, [mkFile(FILE, [hunk])], "branch", VIS_OFF);
+    expect(idx.findingMap.has("gone")).toBe(false);
+    expect(idx.findingsByFile.get(FILE)).toBeUndefined();
+    expect(findingsForLine(hunkQuery(idx), 13, false).map((f) => f.id)).toEqual(["moved"]);
+  });
+
+  it("unverified finding is drawn with its tag", () => {
+    const unverified = mkFinding({ id: "maybe", file: FILE, line: 12, hunk_index: 0, place: "unverified", original_line: 12 });
+    const idx = buildAnnotationIndex({ threads: [], findings: [unverified] }, [mkFile(FILE, [hunk])], "branch", VIS_OFF);
+    expect(findingsForLine(hunkQuery(idx), 12, false).map((f) => f.id)).toEqual(["maybe"]);
+    expect(findingPlaceTags(unverified)).toEqual(["may have moved"]);
+    expect(findingPlaceTags({ place: "outside_hunks", earlier_review: false })).toEqual(["outside diff"]);
+    expect(findingPlaceTags({ place: "moved", earlier_review: false })).toEqual([]);
+  });
+
+  it("finding from an earlier review carries its tag", () => {
+    const earlier = mkFinding({ id: "prof", file: FILE, line: 12, hunk_index: 0, earlier_review: true });
+    const idx = buildAnnotationIndex({ threads: [], findings: [earlier] }, [mkFile(FILE, [hunk])], "branch", VIS_OFF);
+    expect(findingsForLine(hunkQuery(idx), 12, false).map((f) => f.id)).toEqual(["prof"]);
+    expect(findingPlaceTags(earlier)).toEqual(["from an earlier review"]);
+  });
+
+  it("moves the annotation version when a finding's place changes at the same line", () => {
+    const original = mkFinding({ id: "f", file: FILE, line: 12, hunk_index: 0 });
+    const unverified = { ...original, place: "unverified" as const };
+    const files = [mkFile(FILE, [hunk])];
+    expect(annotationVersion({ threads: [], findings: [original] }, files, "branch", VIS_OFF)).not.toBe(
+      annotationVersion({ threads: [], findings: [unverified] }, files, "branch", VIS_OFF),
+    );
   });
 });
