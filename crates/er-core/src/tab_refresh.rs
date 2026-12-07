@@ -1,11 +1,11 @@
 use crate::ai_state::AiState;
-use crate::annotations::PrivateAnnotation;
 use crate::attach::{
-    apply_anchor_plan, attach_findings, plan_anchor_updates, renamed_from, FileFacts, PlannedAnchor,
+    apply_anchor_plan, attach_findings, keep_unowned, plan_anchor_updates, renamed_from,
+    AnchorPlan, FileFacts, PlannedAnchor,
 };
 use crate::diff::DiffFile;
 use std::borrow::Borrow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnchorUpdate {
@@ -17,13 +17,19 @@ pub struct AnchorUpdate {
     pub stale: bool,
 }
 
-pub struct RelocatedAnchors {
+#[derive(Debug, Clone, Copy)]
+pub struct Reattach<'a> {
+    pub lazy: bool,
+    pub current_hash: &'a str,
+    pub owns_private: bool,
+    pub owns_comments: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct AnchorUpdates {
     pub questions: HashMap<String, AnchorUpdate>,
     pub notes: HashMap<String, AnchorUpdate>,
     pub comments: HashMap<String, AnchorUpdate>,
-    pub questions_changed: bool,
-    pub notes_changed: bool,
-    pub comments_changed: bool,
 }
 
 fn updates(planned: &HashMap<String, PlannedAnchor>) -> HashMap<String, AnchorUpdate> {
@@ -33,81 +39,31 @@ fn updates(planned: &HashMap<String, PlannedAnchor>) -> HashMap<String, AnchorUp
         .collect()
 }
 
-pub fn relocate_all_comments(
-    state: &mut AiState,
-    files: &[DiffFile],
-    lazy: bool,
-    current_hash: &str,
-) -> RelocatedAnchors {
-    state.renamed_from = renamed_from(files);
-    let mut plan = plan_anchor_updates(state, files, lazy, &FileFacts::default(), current_hash);
-    if let Some(questions) = &state.questions {
-        keep_document_rows(&mut plan.questions, &questions.questions);
-    }
-    if let Some(notes) = &state.notes {
-        keep_document_rows(&mut plan.notes, &notes.notes);
-    }
-    apply_anchor_plan(state, &plan);
-    let questions = updates(&plan.questions);
-    let notes = updates(&plan.notes);
-    let comments = updates(&plan.comments);
-    RelocatedAnchors {
-        questions_changed: !questions.is_empty(),
-        notes_changed: !notes.is_empty(),
-        comments_changed: !comments.is_empty(),
-        questions,
-        notes,
-        comments,
-    }
-}
-
-fn keep_document_rows(plan: &mut HashMap<String, PlannedAnchor>, rows: &[PrivateAnnotation]) {
-    let documents: HashSet<&str> = rows
-        .iter()
-        .filter(|row| row.in_reply_to.is_none() && row.is_document_anchor())
-        .map(|row| row.id.as_str())
-        .collect();
-    for row in rows {
-        let document = documents.contains(row.id.as_str())
-            || row
-                .in_reply_to
-                .as_deref()
-                .is_some_and(|parent| documents.contains(parent));
-        if let (true, Some(planned)) = (document, plan.get_mut(&row.id)) {
-            planned.update = None;
+impl AnchorUpdates {
+    pub fn of(plan: &AnchorPlan) -> Self {
+        Self {
+            questions: updates(&plan.questions),
+            notes: updates(&plan.notes),
+            comments: updates(&plan.comments),
         }
     }
 }
 
-pub fn refresh_finding_staleness<F: Borrow<DiffFile>>(
+pub fn reattach<F: Borrow<DiffFile>>(
     state: &mut AiState,
     files: &[F],
-    lazy: bool,
-) {
+    facts: &FileFacts,
+    how: Reattach<'_>,
+) -> AnchorPlan {
     state.renamed_from = renamed_from(files);
-    let facts = FileFacts {
-        review_stale: state.is_stale,
-        ..FileFacts::default()
-    };
+    let mut plan = plan_anchor_updates(state, files, how.lazy, facts, how.current_hash);
+    keep_unowned(&mut plan, state, how.owns_private, how.owns_comments);
+    apply_anchor_plan(state, &plan);
     if let Some(review) = state.review.as_mut() {
-        attach_findings(review, files, lazy, &facts);
+        attach_findings(review, files, how.lazy, facts);
+        crate::code_fix::check_fixes(review, files, how.lazy);
     }
-}
-
-pub fn check_finding_fixes<F: Borrow<DiffFile>>(
-    state: &mut AiState,
-    files: &[F],
-    lazy: bool,
-    reattached: bool,
-) {
-    let Some(review) = state.review.as_mut() else {
-        return;
-    };
-    if reattached {
-        crate::code_fix::check_fixes(review, files, lazy);
-    } else {
-        crate::code_fix::leave_unchecked(review);
-    }
+    plan
 }
 
 pub fn compute_stale_files(state: &mut AiState, branch_raw_diff: &str) {
@@ -143,6 +99,35 @@ diff --git a/src/b.rs b/src/b.rs
 ";
 
     type HashMapOf = std::collections::HashMap<String, String>;
+
+    fn relocate_all_comments(
+        state: &mut AiState,
+        files: &[DiffFile],
+        lazy: bool,
+        current_hash: &str,
+    ) -> AnchorUpdates {
+        let how = Reattach {
+            lazy,
+            current_hash,
+            owns_private: true,
+            owns_comments: true,
+        };
+        AnchorUpdates::of(&reattach(state, files, &FileFacts::default(), how))
+    }
+
+    fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: bool) {
+        let facts = FileFacts {
+            review_stale: state.is_stale,
+            ..FileFacts::default()
+        };
+        let how = Reattach {
+            lazy,
+            current_hash: "new",
+            owns_private: true,
+            owns_comments: true,
+        };
+        reattach(state, files, &facts, how);
+    }
 
     fn reviewed_against(file_hashes: HashMapOf) -> AiState {
         let mut state = AiState::default();
@@ -242,7 +227,6 @@ diff --git a/src/b.rs b/src/b.rs
     fn an_unparsed_lazy_stub_is_not_a_lost_comment() {
         let mut state = state_with_questions(vec![question("q1", "src/stub.rs", Some(0))]);
         let moved = relocate_all_comments(&mut state, &[stub("src/stub.rs")], true, "new");
-        assert!(!moved.questions_changed);
         assert!(moved.questions.is_empty());
         let kept = &state.questions.as_ref().unwrap().questions[0];
         assert_eq!(kept.anchor_status, "original");
@@ -253,7 +237,7 @@ diff --git a/src/b.rs b/src/b.rs
     fn a_comment_on_a_file_that_left_the_diff_is_lost_and_stale() {
         let mut state = state_with_questions(vec![question("q1", "src/gone.rs", Some(0))]);
         let moved = relocate_all_comments(&mut state, &[stub("src/other.rs")], false, "new");
-        assert!(moved.questions_changed);
+        assert!(!moved.questions.is_empty());
         let update = &moved.questions["q1"];
         assert_eq!(update.anchor_status, "lost");
         assert!(update.stale);
@@ -265,7 +249,6 @@ diff --git a/src/b.rs b/src/b.rs
     fn a_file_level_comment_is_never_written() {
         let mut state = state_with_questions(vec![question("q1", "src/gone.rs", None)]);
         let moved = relocate_all_comments(&mut state, &[], false, "new");
-        assert!(!moved.questions_changed);
         assert!(moved.questions.is_empty());
         let kept = &state.questions.as_ref().unwrap().questions[0];
         assert_eq!(kept.anchor_status, "original");
@@ -274,23 +257,30 @@ diff --git a/src/b.rs b/src/b.rs
 
     #[test]
     fn without_file_text_a_document_row_and_its_reply_are_never_written() {
-        let mut document = question("q1", "README.md", None);
-        document.line_start = Some(7);
-        document.anchor_status = "lost".to_string();
-        let mut reply = question("q2", "README.md", None);
-        reply.line_start = Some(7);
-        reply.in_reply_to = Some("q1".to_string());
-        let mut state = state_with_questions(vec![document, reply]);
+        for status in ["lost", "original"] {
+            for files in [Vec::new(), vec![stub("README.md")]] {
+                let mut document = question("q1", "README.md", None);
+                document.line_start = Some(7);
+                document.anchor_status = status.to_string();
+                let mut reply = question("q2", "README.md", None);
+                reply.line_start = Some(7);
+                reply.in_reply_to = Some("q1".to_string());
+                let mut state = state_with_questions(vec![document, reply]);
 
-        let moved = relocate_all_comments(&mut state, &[], false, "new");
+                let moved = relocate_all_comments(&mut state, &files, false, "new");
 
-        assert!(!moved.questions_changed);
-        assert!(moved.questions.is_empty());
-        let rows = &state.questions.as_ref().unwrap().questions;
-        assert_eq!(rows[0].anchor_status, "lost");
-        assert_eq!(rows[1].anchor_status, "original");
-        assert!(rows.iter().all(|row| row.relocated_at_hash.is_empty()));
-        assert!(rows.iter().all(|row| row.hunk_index.is_none()));
+                let case = format!("status {status:?}, {} files", files.len());
+                assert!(moved.questions.is_empty(), "{case}");
+                let rows = &state.questions.as_ref().unwrap().questions;
+                assert_eq!(rows[0].anchor_status, status, "{case}");
+                assert_eq!(rows[1].anchor_status, "original", "{case}");
+                assert!(
+                    rows.iter().all(|row| row.relocated_at_hash.is_empty()),
+                    "{case}"
+                );
+                assert!(rows.iter().all(|row| row.hunk_index.is_none()), "{case}");
+            }
+        }
     }
 
     #[test]
@@ -299,7 +289,7 @@ diff --git a/src/b.rs b/src/b.rs
         already.relocated_at_hash = "new".to_string();
         let mut state = state_with_questions(vec![already]);
         let moved = relocate_all_comments(&mut state, &[], false, "new");
-        assert!(!moved.questions_changed);
+        assert!(moved.questions.is_empty());
     }
 
     #[test]
@@ -348,11 +338,42 @@ diff --git a/src/b.rs b/src/b.rs
             comments: vec![reply],
         });
         let moved = relocate_all_comments(&mut state, &[], false, "new");
-        assert!(!moved.comments_changed);
+        assert!(moved.comments.is_empty());
         let kept = &state.github_comments.as_ref().unwrap().comments[0];
         assert_eq!(kept.anchor_status, "original");
         assert!(!kept.stale);
         assert_eq!(kept.relocated_at_hash, "");
+    }
+
+    #[test]
+    fn a_view_that_does_not_own_a_bucket_draws_its_rows_and_never_detaches_a_placed_one() {
+        let mut unplaced = question("q1", "src/gone.rs", Some(0));
+        unplaced.line_content = "gone".to_string();
+        let mut lost = question("q2", "src/gone.rs", Some(0));
+        lost.anchor_status = "lost".to_string();
+        let mut state = state_with_questions(vec![unplaced, lost]);
+        let how = Reattach {
+            lazy: false,
+            current_hash: "new",
+            owns_private: false,
+            owns_comments: false,
+        };
+
+        let plan = reattach(
+            &mut state,
+            &[stub("src/other.rs")],
+            &FileFacts::default(),
+            how,
+        );
+
+        assert!(AnchorUpdates::of(&plan).questions.is_empty());
+        assert_eq!(plan.questions["q1"].place, crate::attach::Place::Unverified);
+        assert_eq!(
+            plan.questions["q2"].place,
+            crate::attach::Place::detached(crate::attach::DetachReason::LineGone)
+        );
+        let rows = &state.questions.as_ref().unwrap().questions;
+        assert!(rows.iter().all(|row| row.relocated_at_hash.is_empty()));
     }
 
     fn finding_state(path: &str) -> AiState {

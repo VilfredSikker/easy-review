@@ -125,6 +125,16 @@ pub struct AnchorPlan {
     pub comments: HashMap<String, PlannedAnchor>,
 }
 
+impl AnchorPlan {
+    #[must_use]
+    pub fn merged(mut self, newer: Self) -> Self {
+        self.questions.extend(newer.questions);
+        self.notes.extend(newer.notes);
+        self.comments.extend(newer.comments);
+        self
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum AnnotationKind {
     Finding,
@@ -473,6 +483,14 @@ impl Planner<'_> {
         Some(PlannedAnchor { place, update })
     }
 
+    fn document_checked(&self, file: &str) -> bool {
+        self.diff
+            .candidates(file)
+            .into_iter()
+            .find(|(lookup, _)| !matches!(lookup, DiffLookup::Absent))
+            .is_some_and(|(_, current)| self.facts.texts.contains_key(current))
+    }
+
     fn plan_document(&self, row: &Row<'_>) -> PlannedAnchor {
         let present = self
             .diff
@@ -480,9 +498,19 @@ impl Planner<'_> {
             .into_iter()
             .find(|(lookup, _)| !matches!(lookup, DiffLookup::Absent));
         let place = match present {
-            None => Place::detached(DetachReason::FileLeftDiff),
+            None => {
+                return PlannedAnchor {
+                    place: Place::detached(DetachReason::FileLeftDiff),
+                    update: None,
+                };
+            }
             Some((_, current)) => match self.facts.text(current) {
-                None if row.anchor_status == LOST => Place::detached(DetachReason::LineGone),
+                None if row.anchor_status == LOST => {
+                    return PlannedAnchor {
+                        place: Place::detached(DetachReason::LineGone),
+                        update: None,
+                    };
+                }
                 None => Place::Unverified,
                 Some(lines) => match relocate_in_text(&row.anchor, &lines) {
                     TextMatch::Same => Place::Original,
@@ -531,7 +559,10 @@ impl Planner<'_> {
             let plan = match planned.get(parent) {
                 Some(parent_plan) if documents.contains(parent) => PlannedAnchor {
                     place: parent_plan.place,
-                    update: row.update(parent_plan.place, self.current_hash),
+                    update: self
+                        .document_checked(row.file)
+                        .then(|| row.update(parent_plan.place, self.current_hash))
+                        .flatten(),
                 },
                 _ => self.plan_document(row),
             };
@@ -541,9 +572,9 @@ impl Planner<'_> {
     }
 }
 
-pub fn plan_anchor_updates(
+pub fn plan_anchor_updates<F: Borrow<DiffFile>>(
     state: &AiState,
-    files: &[DiffFile],
+    files: &[F],
     lazy: bool,
     facts: &FileFacts,
     current_hash: &str,
@@ -575,6 +606,47 @@ pub fn plan_anchor_updates(
         questions: planner.plan_rows(&questions, false),
         notes: planner.plan_rows(&notes, false),
         comments: planner.plan_rows(&comments, true),
+    }
+}
+
+fn draw_only(planned: &mut HashMap<String, PlannedAnchor>, lost: &HashSet<&str>) {
+    for (id, plan) in planned.iter_mut() {
+        plan.update = None;
+        if plan.place.is_detached() {
+            plan.place = if lost.contains(id.as_str()) {
+                Place::detached(DetachReason::LineGone)
+            } else {
+                Place::Unverified
+            };
+        }
+    }
+}
+
+fn lost_ids<'a>(rows: impl Iterator<Item = (&'a str, &'a str)>) -> HashSet<&'a str> {
+    rows.filter(|(_, status)| *status == LOST)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+fn lost_private(rows: Option<&[PrivateAnnotation]>) -> HashSet<&str> {
+    lost_ids(
+        rows.unwrap_or_default()
+            .iter()
+            .map(|row| (row.id.as_str(), row.anchor_status.as_str())),
+    )
+}
+
+pub fn keep_unowned(plan: &mut AnchorPlan, state: &AiState, private: bool, comments: bool) {
+    if !private {
+        let questions = state.questions.as_ref().map(|qs| qs.questions.as_slice());
+        let notes = state.notes.as_ref().map(|ns| ns.notes.as_slice());
+        draw_only(&mut plan.questions, &lost_private(questions));
+        draw_only(&mut plan.notes, &lost_private(notes));
+    }
+    if !comments {
+        let rows = state.github_comments.iter().flat_map(|gc| &gc.comments);
+        let lost = lost_ids(rows.map(|row| (row.id.as_str(), row.anchor_status.as_str())));
+        draw_only(&mut plan.comments, &lost);
     }
 }
 

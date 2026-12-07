@@ -11,7 +11,7 @@ use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
 use er_core::diff_load;
 use er_core::preview_key::StampSource;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
-use er_core::tab_refresh::{check_finding_fixes, compute_stale_files, refresh_finding_staleness};
+use er_core::tab_refresh::compute_stale_files;
 use er_core::tabs_record::TabDescriptor;
 use er_git::diff_load::parse_lazy_file;
 use er_git::preview_stamps::capture_stamps;
@@ -35,7 +35,7 @@ use crate::tab_identity::{
     tour_bucket_er_dir, unresolved_root,
 };
 use crate::tab_pr::{load_pr, PrLoad};
-use crate::tab_refresh;
+use crate::tab_refresh::{self, AnchorOwner};
 use crate::workspace::WorkspaceTarget;
 
 pub(crate) fn resolve_target(
@@ -514,30 +514,24 @@ pub(crate) fn load_tab(
         let state = reload(stamp, &diff_hash, &branch_diff_hash);
         (state, read_extras(&tab, git, &er_dir, &comments_dir))
     });
-    // A branch view's refresh follows neither comments nor findings, and
-    // neither does a view with its own diff.
-    if !branch_view && !own_view {
-        tab_refresh::relocate_all_comments(
-            &mut state,
-            &parsed.files,
-            parsed.lazy,
-            &diff_hash,
-            &er_dir,
-            || comments_dir.clone(),
-        );
-        refresh_finding_staleness(&mut state, &parsed.files, parsed.lazy);
-        if state.is_stale {
-            if let Some(branch_raw) = branch_raw {
-                compute_stale_files(&mut state, branch_raw);
-            }
+    let hashed_raw = if branch_view {
+        Some(raw.as_str())
+    } else {
+        branch_raw
+    };
+    let reattachment = tab_refresh::Attach {
+        files: &parsed.files,
+        lazy: parsed.lazy,
+        current_hash: &diff_hash,
+        file_hashes: hashed_raw.map(er_core::hash::compute_per_file_hashes),
+        owner: AnchorOwner::of(&tab, &er_dir, &comments_dir),
+    }
+    .writing_back(&mut state, &er_dir, &comments_dir);
+    if state.is_stale {
+        if let Some(branch_raw) = branch_raw {
+            compute_stale_files(&mut state, branch_raw);
         }
     }
-    check_finding_fixes(
-        &mut state,
-        &parsed.files,
-        parsed.lazy,
-        !branch_view && !own_view,
-    );
 
     let (cleared, marks_seq) = if input.auto_unmark && !own_view {
         clear_moved_marks(
@@ -625,6 +619,7 @@ pub(crate) fn load_tab(
         marks,
         file_hashes,
         ai: state,
+        reattachment,
         ai_stamp,
         ai_extras,
         pr,
@@ -666,21 +661,20 @@ pub(crate) fn reload_ai(
         };
         let prev = &content.ai.state;
         assemble_tab_ai(&mut state, &load, prev.tour_stale, prev.stale_files.clone());
-        let diff = &content.diff;
-        let reattaches = content.tab.local_branch_view.is_none() && !own_diff(content.tab.mode);
-        if reattaches {
-            refresh_finding_staleness(&mut state, &diff.files, diff.meta.lazy);
-        }
-        check_finding_fixes(&mut state, &diff.files, diff.meta.lazy, reattaches);
+        let reattachment = content
+            .attach_over(&content.diff.files)
+            .in_memory(&mut state);
         let comments_dir = &content.context.comments_dir;
         let extras = read_extras(&content.tab, load.git, er_dir, comments_dir);
-        Some((state, extras))
+        Some((state, reattachment, extras))
     });
-    let (state, extras) = state?;
+    let (state, reattachment, extras) = state?;
     Some(ReloadedAi {
         state,
+        reattachment,
         stamp,
         extras,
+        diff_revision: content.diff.revision,
     })
 }
 

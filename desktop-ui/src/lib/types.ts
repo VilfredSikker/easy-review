@@ -34,6 +34,7 @@ export type { Command } from "./protocol/generated/Command";
 export type { CommitRow } from "./protocol/generated/CommitRow";
 export type { ConfigFieldValue } from "./protocol/generated/ConfigFieldValue";
 export type { ConfigHubField } from "./protocol/generated/ConfigHubField";
+export type { DetachedItem } from "./protocol/generated/DetachedItem";
 export type { Diagram } from "./protocol/generated/Diagram";
 export type { DiagramPreset } from "./protocol/generated/DiagramPreset";
 export type { DiffLineStats } from "./protocol/generated/DiffLineStats";

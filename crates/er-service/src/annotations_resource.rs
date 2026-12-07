@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 
 use er_core::ai_state::AiState;
+use er_core::attach::{AnnotationKind, DetachReason, Place};
 use er_core::comments::CommentRef;
 use er_core::config::ErConfig;
 use er_core::file_rows::{finding_is_escalated, severity_str};
@@ -199,7 +200,47 @@ fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnno
             })
             .collect(),
         open: open_findings::open_counts(ai),
+        detached: detached(ai),
     }
+}
+
+const fn place_name(place: &Place) -> &'static str {
+    match place {
+        Place::Original => "original",
+        Place::Moved { .. } => "moved",
+        Place::OutsideHunks { .. } => "outside_hunks",
+        Place::Unverified => "unverified",
+        Place::Detached { .. } => "detached",
+    }
+}
+
+fn detached(ai: &AiState) -> Vec<wire::DetachedItem> {
+    er_core::attach::detached_items(ai)
+        .into_iter()
+        .map(|item| {
+            let (reason, near) = match item.reason {
+                DetachReason::FileLeftDiff => ("file_left_diff", None),
+                DetachReason::LineGone => ("line_gone", None),
+                DetachReason::Ambiguous { near } => ("ambiguous", near),
+                DetachReason::HunkGone => ("hunk_gone", None),
+            };
+            wire::DetachedItem {
+                kind: match item.kind {
+                    AnnotationKind::Finding => "finding",
+                    AnnotationKind::Question => "question",
+                    AnnotationKind::Note => "note",
+                    AnnotationKind::Comment => "comment",
+                }
+                .to_string(),
+                id: item.id,
+                file: item.file,
+                original_line: item.original_line.map(count),
+                reason: reason.to_string(),
+                near: near.map(count),
+                title: item.title,
+            }
+        })
+        .collect()
 }
 
 fn stale_reason(ai: &AiState, branch_diff_hash: &str) -> Option<String> {
@@ -288,11 +329,15 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
         f.line_start,
         &f.title,
     ));
+    let at = f.placed();
     wire::Finding {
         id: f.id.clone(),
         file: path.to_string(),
-        line: f.line_start.map(count),
-        hunk_index: f.hunk_index.map(count),
+        line: at.and_then(|at| at.line_start).map(count),
+        hunk_index: at.and_then(|at| at.hunk_index).map(count),
+        place: place_name(&f.place).to_string(),
+        original_line: f.line_start.map(count),
+        earlier_review: f.earlier_review,
         severity: severity_str(f.severity).to_string(),
         confidence: confidence(f.confidence).to_string(),
         arbiter_verdict: arbiter.map(|(verdict, _)| {
@@ -397,11 +442,8 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
             let row = Root {
                 id: &g.id,
                 file: &g.file,
-                line_start: g.line_start,
-                line_end: g.line_end,
                 side: &g.side,
                 source: g.source.clone(),
-                stale: g.stale || g.outdated,
                 resolved: g.resolved,
                 author: &g.author,
                 author_kind: if you { "you" } else { "human" },
@@ -413,15 +455,19 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
             ("comment", row)
         }
     };
+    let place = ai.comment_place(c);
+    let at = ai.comment_placed(c);
     wire::Thread {
         id: row.id.to_string(),
         kind: kind.to_string(),
         file: row.file.to_string(),
-        line: count(row.line_start.unwrap_or(0)),
-        line_end: row.line_end.map(count),
+        line: count(at.line_start.unwrap_or(0)),
+        line_end: at.line_end.map(count),
         side: row.side.to_string(),
         source: row.source,
-        stale: row.stale,
+        stale: place.is_detached(),
+        detached: place.is_detached(),
+        unverified: place == Place::Unverified,
         resolved: row.resolved,
         root: wire::ThreadMessage {
             id: row.id.to_string(),
@@ -438,7 +484,7 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
         replies: replies(ai, row.id),
         promoted_to: row.promoted_to,
         github_id: row.github_id,
-        hunk_index: c.hunk_index().map(count),
+        hunk_index: at.hunk_index.map(count),
         old_line: c.old_line_start().map(count),
     }
 }
@@ -446,11 +492,8 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
 struct Root<'a> {
     id: &'a str,
     file: &'a str,
-    line_start: Option<usize>,
-    line_end: Option<usize>,
     side: &'a str,
     source: String,
-    stale: bool,
     resolved: bool,
     author: &'a str,
     author_kind: &'static str,
@@ -465,11 +508,8 @@ impl<'a> Root<'a> {
         Self {
             id: &q.id,
             file: &q.file,
-            line_start: q.line_start,
-            line_end: q.line_end,
             side: &q.side,
             source: "local".to_string(),
-            stale: q.stale,
             resolved: q.resolved,
             author: &q.author,
             author_kind: "you",

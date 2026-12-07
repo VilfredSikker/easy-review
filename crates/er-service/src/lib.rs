@@ -127,6 +127,7 @@ pub use run_worker::{catching_panics, FlowRequest, RunReceiver, RunRequest};
 pub use settings::{spawn_settings, SettingsCommand, SettingsHandle, SettingsReply, SettingsView};
 pub use settings_wire::{risk_resource, settings_command, settings_resource};
 pub use tab_pr::stack_source_of;
+pub use tab_refresh::Reattachment;
 pub use tasks::{Finished, Launch, TaskClock, TaskHooks, TaskHost};
 pub use ui_annotations::ui_annotations_version;
 pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceTarget, WorkspaceView};

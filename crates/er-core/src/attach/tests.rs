@@ -777,12 +777,15 @@ fn document_plan_never_sets_a_hunk_index() {
         }
     }
     let gone = with_rows(Vec::new(), vec![document_note("n1")], Vec::new());
-    let plan = plan_anchor_updates(&gone, &[], false, &FileFacts::default(), "new");
+    let plan = plan_anchor_updates::<DiffFile>(&gone, &[], false, &FileFacts::default(), "new");
     assert_eq!(
         plan.notes["n1"].place,
         Place::detached(DetachReason::FileLeftDiff)
     );
-    assert_eq!(plan.notes["n1"].update.as_ref().unwrap().hunk_index, None);
+    assert_eq!(
+        plan.notes["n1"].update, None,
+        "an absence alone writes nothing"
+    );
 }
 
 #[test]

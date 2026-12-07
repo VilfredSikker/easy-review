@@ -931,9 +931,14 @@ fn handle_command(
             let deps = deps.clone();
             let readers = crate::sidecar_reload::readers(state, &context.er_dir);
             spawn_effect(tx, reply, move || {
+                let shown = readers.iter().find(|content| {
+                    content.context.diff_hash == context.diff_hash
+                        && content.context.comments_dir == context.comments_dir
+                });
                 crate::github_comments::promote_finding_to_comment(
                     &deps,
                     &context,
+                    shown.map(|content| &**content),
                     &finding_id,
                     body,
                 )
@@ -1247,6 +1252,7 @@ fn handle_command(
                 let (files, expanded) =
                     crate::effect::parse_files(&deps, &content.tab, &content.diff, &paths, expand);
                 let parsed = files.len();
+                let ai = content.parsed_ai(&files);
                 Ok(Effected::patched(
                     Reply::FilesParsed { key, parsed },
                     ContentPatch::Parsed {
@@ -1254,6 +1260,7 @@ fn handle_command(
                         since: content.diff.revision,
                         files,
                         expanded,
+                        ai,
                     },
                 ))
             });
