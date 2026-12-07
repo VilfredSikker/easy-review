@@ -159,23 +159,6 @@
     void app.cmd("remove_finding_thread", { findingId: finding.id });
   }
 
-  function buildPromoteBody(): string {
-    const parts = [
-      finding.message_markdown
-        ? `${finding.title}\n\n${finding.message_markdown}`
-        : finding.title,
-    ];
-    for (const r of mergedReplies) {
-      if (r.body_markdown === "…thinking") continue;
-      const quoted = r.body_markdown
-        .split("\n")
-        .map((l) => `> ${l}`)
-        .join("\n");
-      parts.push(`> **${r.author}** replied:\n${quoted}`);
-    }
-    return parts.join("\n\n");
-  }
-
   async function applyFix() {
     applyingFix = true;
     fixError = null;
@@ -194,7 +177,7 @@
     try {
       await app.cmd(
         "promote_finding_to_comment",
-        { findingId: finding.id, body: sentPromoteBody(body, buildPromoteBody()) },
+        { findingId: finding.id, body: sentPromoteBody(body, finding.promote_body ?? "") },
         { throwOnError: true },
       );
       showPromote = false;
@@ -416,7 +399,7 @@
   open={showPromote}
   kind="finding"
   sourceId={finding.id}
-  initialBody={buildPromoteBody()}
+  initialBody={finding.promote_body ?? ""}
   {targetLineLabel}
   error={promoteError}
   onSubmit={submitPromote}

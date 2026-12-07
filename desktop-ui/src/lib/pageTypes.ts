@@ -290,6 +290,7 @@ export interface FlatFinding {
   /** AI validation replies stored on the finding in review.json. */
   responses?: FindingResponseView[];
   fix?: FindingFix | null;
+  promote_body?: string | null;
 }
 
 /** Per-file risk assessment from review.json — distinct from line findings. */

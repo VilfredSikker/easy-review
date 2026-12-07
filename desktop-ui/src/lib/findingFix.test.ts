@@ -42,11 +42,13 @@ describe("finding fix", () => {
     expect(card.match(/app\.cmd\("apply_finding_fix"/g)).toHaveLength(1);
   });
 
-  it("sends an unedited promote body as null so the service builds it", () => {
+  it("previews the service-built body and sends it unedited as null", () => {
     expect(sentPromoteBody("same", "same")).toBeNull();
     expect(sentPromoteBody("edited", "same")).toBe("edited");
     for (const src of [card, overview]) {
       expect(src).toContain("sentPromoteBody(body,");
+      expect(src).toContain("promote_body");
+      expect(src).not.toMatch(/function (build)?[pP]romoteBody/);
     }
   });
 });

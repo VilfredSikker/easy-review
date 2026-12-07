@@ -1,7 +1,6 @@
-import type { Ai, Confidence, FlatFinding, ThreadView } from "$lib/pageTypes";
+import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
 import { findingAgentLabels } from "$lib/aiReviewAgents";
 import { findingDrawable } from "$lib/diffAnnotations";
-import { mergeFindingReplies } from "$lib/findingReplies";
 import { findingsPanelView, type FindingsPanelView } from "$lib/components/rpanel/findingsPanel";
 
 export interface OverviewFindingsView extends FindingsPanelView {
@@ -60,15 +59,3 @@ export function canPromote(
  * the same body the inline card's Promote opens with so both entry points
  * post the same thing.
  */
-export function promoteBody(finding: FlatFinding, thread: ThreadView | null): string {
-  const parts = [finding.message_markdown ? `${finding.title}\n\n${finding.message_markdown}` : finding.title];
-  for (const r of mergeFindingReplies(finding, thread)) {
-    if (r.body_markdown === "…thinking") continue;
-    const quoted = r.body_markdown
-      .split("\n")
-      .map((l) => `> ${l}`)
-      .join("\n");
-    parts.push(`> **${r.author}** replied:\n${quoted}`);
-  }
-  return parts.join("\n\n");
-}

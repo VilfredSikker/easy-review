@@ -542,7 +542,7 @@ pub(crate) fn promote_finding_to_comment(
     Ok((posted.id, stored_threads(ctx)))
 }
 
-fn suggest_view(shown: Option<&TabContent>) -> er_core::promote::SuggestView<'_> {
+pub(crate) fn suggest_view(shown: Option<&TabContent>) -> er_core::promote::SuggestView<'_> {
     match shown {
         Some(content) if shows_the_pr_diff(&content.tab) => {
             er_core::promote::SuggestView::Pr(content.diff.meta.preview_head_oid.as_deref())

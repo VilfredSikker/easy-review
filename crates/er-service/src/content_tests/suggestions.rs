@@ -253,3 +253,41 @@ fn a_view_that_is_not_the_pr_diff_posts_prose_though_it_carries_the_head() -> an
     }
     Ok(())
 }
+
+#[test]
+fn the_wire_previews_the_body_a_null_promote_posts() -> anyhow::Result<()> {
+    with_root(|repo| {
+        for (tab, suggested) in [(remote_tab(), true), (working_tab(repo), false)] {
+            let handle = spawn(WorkspaceDeps::new(Ports {
+                git: git(MOVED),
+                github: github("h1"),
+            }));
+            let key = TabKey::next();
+            let mode = None;
+            handle.send_and_wait_with(Command::LoadTab { key, tab, mode }, WAIT)?;
+            let loaded = content_of(&handle.view(), key)?;
+            let er_dir = Path::new(&loaded.context.er_dir);
+            std::fs::create_dir_all(er_dir)?;
+            write_fix(er_dir, &loaded.context.branch_diff_hash);
+            handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+
+            let content = content_of(&handle.view(), key)?;
+            let config = er_core::config::ErConfig::default();
+            let ai = crate::annotations_resource(&content, &config).ai;
+            let body = ai
+                .findings
+                .iter()
+                .find(|f| f.id == "f")
+                .and_then(|f| f.promote_body.clone());
+
+            let body = body.ok_or_else(|| anyhow::anyhow!("no promote body"))?;
+            assert_eq!(
+                body.starts_with("```suggestion\nb-fixed\n```"),
+                suggested,
+                "{body}"
+            );
+            assert!(body.contains("Merge them\n\nd"), "{body}");
+        }
+        Ok(())
+    })
+}

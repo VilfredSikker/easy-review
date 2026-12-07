@@ -21,7 +21,6 @@
     confidenceWord,
     lensCaption,
     overviewFindingsView,
-    promoteBody,
   } from "./findingsList";
 
   interface Props {
@@ -70,9 +69,6 @@
 
   let promoting = $state<FlatFinding | null>(null);
   let promoteError = $state<string | null>(null);
-  const promotingThread = $derived(
-    promoting?.thread_id ? (ai?.threads.find((t) => t.id === promoting?.thread_id) ?? null) : null,
-  );
 
   async function submitPromote(body: string) {
     if (!promoting) return;
@@ -80,7 +76,7 @@
     try {
       await app.cmd(
         "promote_finding_to_comment",
-        { findingId: promoting.id, body: sentPromoteBody(body, promoteBody(promoting, promotingThread)) },
+        { findingId: promoting.id, body: sentPromoteBody(body, promoting.promote_body ?? "") },
         { throwOnError: true },
       );
       promoting = null;
@@ -201,7 +197,7 @@
   open={promoting != null}
   kind="finding"
   sourceId={promoting?.id ?? ""}
-  initialBody={promoting ? promoteBody(promoting, promotingThread) : ""}
+  initialBody={promoting?.promote_body ?? ""}
   targetLineLabel={promoting ? fileLine(promoting) : ""}
   error={promoteError}
   onSubmit={submitPromote}
