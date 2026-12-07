@@ -497,3 +497,62 @@ fn review_json_answers_none_for_a_tab_nothing_loaded_and_a_bucket_with_no_review
         assert_eq!(batch[0].value, none);
     });
 }
+
+#[test]
+fn the_version_rises_when_settings_change() {
+    with_storage(|dir| {
+        let (state, tab) = working(dir, raw_diff());
+        let settings = state.service.settings();
+        let before = annotations_version(&state, &tab);
+        assert!(settings
+            .send_and_wait(er_service::SettingsCommand::SaveConfig)
+            .is_ok());
+        let after = annotations_version(&state, &tab);
+        assert!(
+            after > before,
+            "a settings write left the version at {before}"
+        );
+        assert_eq!(
+            resources::watched(&state).get(&Watched::Annotations(tab.0)),
+            Some(&after)
+        );
+    });
+}
+
+#[test]
+fn a_configured_always_human_rule_changes_the_label_through_the_resource() {
+    with_storage(|dir| {
+        let settings = dir.path().join("settings");
+        std::fs::create_dir_all(&settings).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(
+            settings.join("config.toml"),
+            "[people_needed.widgets]\ntrusted_authors = [\"alice\"]\n\n\
+             [people_needed.widgets.always_human]\n\"src/f1.rs\" = \"two\"\n",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let (state, tab) = working(dir, raw_diff());
+        let _ = state.service.settings();
+        let er_dir = content(&state, &tab).context.er_dir.clone();
+        let bucket = Path::new(&er_dir);
+        er_engine::test_support::write_sidecar_json::<er_engine::ai::TriageReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": "",
+                "diff_stats": { "approx_risk": "low" },
+                "reach": { "level": "isolated" },
+            }),
+        );
+        stamp_ahead(&bucket.join("triage.json"));
+        tick::run(&state);
+        wait_until("the triage", || {
+            annotations(&state, &tab).1.triage.is_some()
+        });
+
+        let people = annotations(&state, &tab).1.triage.unwrap().people_needed;
+        assert_eq!(people.level, "two", "{people:?}");
+        assert!(
+            people.reasons.iter().any(|r| r.contains("src/f1.rs")),
+            "{people:?}"
+        );
+    });
+}

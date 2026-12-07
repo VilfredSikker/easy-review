@@ -140,6 +140,7 @@ pub struct SectionData<'a> {
     pub reviewed: &'a HashMap<String, String>,
     pub pr: Option<&'a PrOverviewData>,
     pub pr_head_oid: Option<&'a str>,
+    pub people: er_service::front_end::people_needed::PeopleFacts<'a>,
     /// The published AI section's state: the threads, their order and counts
     /// come from its engine methods.
     pub ai: &'a AiState,
@@ -178,6 +179,7 @@ mod tests {
             reviewed: &reviewed,
             pr: None,
             pr_head_oid: None,
+            people: Default::default(),
             ai: &scene.content.ai.state,
             reviewed_count: (1, 2),
             filtered_reviewed_count: None,
@@ -211,6 +213,7 @@ mod tests {
             reviewed: &reviewed,
             pr: None,
             pr_head_oid: None,
+            people: Default::default(),
             ai: &scene.content.ai.state,
             reviewed_count: (0, 0),
             filtered_reviewed_count: None,
@@ -259,6 +262,7 @@ mod tests {
             reviewed: &reviewed,
             pr: Some(&overview),
             pr_head_oid: Some(&head),
+            people: Default::default(),
             ai: &scene.content.ai.state,
             reviewed_count: (0, 0),
             filtered_reviewed_count: None,
