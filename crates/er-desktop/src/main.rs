@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(all(debug_assertions, target_os = "macos"))]
+use er_desktop::browser_native;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, Submenu};
@@ -742,6 +744,8 @@ fn main() {
                 return;
             }
             match event {
+                #[cfg(all(debug_assertions, target_os = "macos"))]
+                tauri::WindowEvent::Destroyed => browser_native::clear(),
                 // The window-state plugin only writes geometry to disk on a
                 // graceful RunEvent::Exit; move/resize merely update its in-memory
                 // cache. A `tauri dev` rebuild (or a crash) hard-kills the app, so
@@ -893,6 +897,16 @@ fn main() {
             er_desktop::direct::terminal::terminal_close,
             er_desktop::direct::terminal::detect_dev_url,
             browser_webview::browser_ensure,
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            browser_native::browser_probe_park,
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            browser_native::browser_probe_focus,
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            browser_native::browser_probe_world,
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            browser_native::browser_probe_nav,
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            browser_native::browser_probe_snapshot,
             browser_webview::browser_hide,
             browser_webview::browser_suspend_for_overlay,
             browser_webview::browser_set_bounds,
