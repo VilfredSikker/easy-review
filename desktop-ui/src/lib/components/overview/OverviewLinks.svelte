@@ -2,6 +2,7 @@
   import type { GhCommentSummary } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { browser } from "$lib/stores/browser.svelte";
+  import { browserView } from "$lib/stores/tabsResource.svelte";
   import { copyToClipboard } from "$lib/clipboard";
   import { openExternalUrl } from "$lib/openExternalUrl";
   import { ACTION_LABEL, extractPrLinks, openGithubRef, type PrLink, type PrLinkAction, type PrLinkKind } from "$lib/prLinks";
@@ -21,8 +22,8 @@
   const links = $derived(extractPrLinks({ body: body ?? "", comments, owner, repo, number }));
 
   async function openInSplit(url: string) {
-    await browser.setUrl(url, { navigate: true });
-    if (browser.layout === "hidden") await browser.setLayout("split");
+    const tab = browserView.tab;
+    await browser.openUrl(url, browser.layout === "hidden" ? "split" : browser.layout, tab);
   }
 
   function run(action: PrLinkAction, link: PrLink, e: MouseEvent) {

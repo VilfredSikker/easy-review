@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
   import { browser, pageKey } from "$lib/stores/browser.svelte";
   import {
     annotationMatchesPage,
@@ -21,7 +21,7 @@
     browserSetBounds,
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
-  import { isNotFound } from "$lib/protocol/client";
+  import { asErError, isInvalid, isNotFound } from "$lib/protocol/client";
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationOverlay from "./AnnotationOverlay.svelte";
@@ -99,26 +99,32 @@
     }
   }
 
-  async function navigateBrowser(url: string) {
-    const tab = activeTab;
-    if (!url.trim() || url === BLANK_BROWSER_URL || tab === null) return;
+  async function navigateBrowser(url: string, tab: TabKey | null = activeTab): Promise<boolean> {
+    if (!url.trim() || url === BLANK_BROWSER_URL || tab === null) return false;
     paneLoading = true;
     markWaitingForReadiness();
     if (useProxyFallback) {
       iframeSrc = toProxyUrl(url);
-      return;
+      return true;
     }
     try {
       await browserNavigate(url, tab);
       await syncPaneBounds();
+      return true;
     } catch (err) {
       if (isNotFound(err)) {
         paneLoading = false;
-        return;
+        return false;
+      }
+      if (isInvalid(err)) {
+        paneLoading = false;
+        app.showToast("error", asErError(err).message);
+        return false;
       }
       console.warn("[er] native review browser navigation failed, using proxy fallback", err);
       useProxyFallback = true;
       iframeSrc = toProxyUrl(url);
+      return true;
     }
   }
 
@@ -356,14 +362,18 @@
   }
 
   async function go() {
+    const tab = browserView.tab;
     const target = urlInput.trim();
-    if (!target || target === BLANK_BROWSER_URL) return;
+    if (!target || target === BLANK_BROWSER_URL || tab === null) return;
     paneLoading = true;
     markWaitingForReadiness();
     pendingNavigationUrl = target;
     try {
-      await navigateBrowser(target);
-      await browser.setUrl(target);
+      if (!(await navigateBrowser(target, tab))) {
+        pendingNavigationUrl = null;
+        return;
+      }
+      await browser.setUrl(target, {}, tab);
     } catch {
       pendingNavigationUrl = null;
     }

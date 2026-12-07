@@ -104,29 +104,39 @@ struct Webviews {
     steps: Mutex<Vec<(&'static str, TabKey)>>,
 }
 
+impl Webviews {
+    fn record(&self, step: &'static str, key: TabKey) -> Result<(), er_protocol::ErError> {
+        if let Ok(mut steps) = self.steps.lock() {
+            steps.push((step, key));
+        }
+        Ok(())
+    }
+}
+
 impl TabWebviews for Webviews {
-    fn show(&self, _: &ViewStateHandle, key: TabKey) -> Result<(), String> {
-        self.steps
-            .lock()
-            .map_err(|e| e.to_string())?
-            .push(("show", key));
-        Ok(())
+    fn show(&self, _: &ViewStateHandle, key: TabKey) -> Result<(), er_protocol::ErError> {
+        self.record("show", key)
     }
 
-    fn navigate(&self, _: &ViewStateHandle, key: TabKey) -> Result<(), String> {
-        self.steps
-            .lock()
-            .map_err(|e| e.to_string())?
-            .push(("navigate", key));
-        Ok(())
+    fn navigate(&self, _: &ViewStateHandle, key: TabKey) -> Result<(), er_protocol::ErError> {
+        self.record("navigate", key)
     }
 
-    fn sync_chrome(&self, _: &ViewStateHandle, key: TabKey, _: bool) -> Result<(), String> {
-        self.steps
-            .lock()
-            .map_err(|e| e.to_string())?
-            .push(("sync", key));
-        Ok(())
+    fn navigate_hidden(
+        &self,
+        _: &ViewStateHandle,
+        key: TabKey,
+    ) -> Result<(), er_protocol::ErError> {
+        self.record("navigate_hidden", key)
+    }
+
+    fn sync_chrome(
+        &self,
+        _: &ViewStateHandle,
+        key: TabKey,
+        _: bool,
+    ) -> Result<(), er_protocol::ErError> {
+        self.record("sync", key)
     }
 }
 
@@ -435,8 +445,20 @@ fn steps(webviews: &Webviews) -> Vec<(&'static str, TabKey)> {
     webviews.steps.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
+fn browser_update(tab: TabKey, layout: Option<BrowserLayout>, url: Option<&str>) -> Command {
+    Command::UpdateTabBrowser {
+        tab: wire(tab),
+        layout,
+        url: url.map(str::to_string),
+        navigate: true,
+        annotate: None,
+        tooltips: None,
+        split_ratio: None,
+    }
+}
+
 #[test]
-fn a_browser_command_for_a_background_tab_writes_it_and_drives_no_webview() {
+fn a_navigate_for_a_background_tab_moves_its_hidden_page_without_showing_it() {
     with_storage(|dir| {
         let state = state(dir);
         let (background, active) = two_tabs(&state, dir);
@@ -445,15 +467,11 @@ fn a_browser_command_for_a_background_tab_writes_it_and_drives_no_webview() {
         let navigated = apply_with(
             &state,
             &webviews,
-            Command::UpdateTabBrowser {
-                tab: wire(background),
-                layout: Some(BrowserLayout::Split),
-                url: Some("http://localhost:3000/".into()),
-                navigate: true,
-                annotate: None,
-                tooltips: None,
-                split_ratio: None,
-            },
+            browser_update(
+                background,
+                Some(BrowserLayout::Split),
+                Some("localhost:3000"),
+            ),
         );
         assert!(navigated.is_ok(), "{navigated:?}");
         let cycled = apply_with(
@@ -468,6 +486,97 @@ fn a_browser_command_for_a_background_tab_writes_it_and_drives_no_webview() {
         let written = browser_of(&state, background);
         assert_eq!(written.url, "http://localhost:3000/");
         assert_eq!(written.layout, crate::view_state::BrowserLayout::Fullscreen);
+        assert_eq!(browser_of(&state, active), Default::default());
+        assert_eq!(steps(&webviews), vec![("navigate_hidden", background)]);
+    });
+}
+
+#[test]
+fn a_background_navigate_then_a_switch_shows_the_navigated_page() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (background, _) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        let navigated = apply_with(
+            &state,
+            &webviews,
+            browser_update(
+                background,
+                Some(BrowserLayout::Split),
+                Some("localhost:3000/b"),
+            ),
+        );
+        assert!(navigated.is_ok(), "{navigated:?}");
+        let selected = apply_with(
+            &state,
+            &webviews,
+            Command::SelectTab {
+                key: wire(background),
+            },
+        );
+        assert!(selected.is_ok(), "{selected:?}");
+        let cycled = apply_with(
+            &state,
+            &webviews,
+            Command::CycleTabBrowserLayout {
+                tab: wire(background),
+            },
+        );
+        assert!(cycled.is_ok(), "{cycled:?}");
+
+        assert_eq!(
+            browser_of(&state, background).url,
+            "http://localhost:3000/b"
+        );
+        assert_eq!(
+            steps(&webviews),
+            vec![("navigate_hidden", background), ("show", background)]
+        );
+    });
+}
+
+#[test]
+fn opening_a_url_in_a_hidden_pane_navigates_in_one_command() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        let opened = apply_with(
+            &state,
+            &webviews,
+            browser_update(
+                active,
+                Some(BrowserLayout::Split),
+                Some("http://localhost:5173/b"),
+            ),
+        );
+        assert!(opened.is_ok(), "{opened:?}");
+
+        let written = browser_of(&state, active);
+        assert_eq!(written.layout, crate::view_state::BrowserLayout::Split);
+        assert_eq!(written.url, "http://localhost:5173/b");
+        assert_eq!(steps(&webviews), vec![("navigate", active)]);
+    });
+}
+
+#[test]
+fn a_navigate_to_a_bad_address_answers_invalid_and_writes_nothing() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        for url in ["javascript:alert(1)", "ftp://x", "how do I center a div"] {
+            let refused = apply_with(
+                &state,
+                &webviews,
+                browser_update(active, Some(BrowserLayout::Split), Some(url)),
+            )
+            .map_err(|e| e.kind);
+            assert_eq!(refused, Err(ErErrorKind::Invalid), "{url}");
+        }
         assert_eq!(browser_of(&state, active), Default::default());
         assert_eq!(steps(&webviews), Vec::new());
     });

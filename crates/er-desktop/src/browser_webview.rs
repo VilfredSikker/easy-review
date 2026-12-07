@@ -11,7 +11,7 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 use er_service::resolve_tab_key;
 
-use crate::browser_nav::{normalize_address, same_navigation_target};
+use crate::browser_nav::{normalize_address, same_navigation_target, AddressError};
 use crate::browser_registry::{webview_label, BrowserRegistry};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState, ViewStateHandle};
@@ -98,19 +98,33 @@ fn on_review_page_loaded(
     );
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenStep {
-    Create,
-    Navigate,
+    Create(Url),
+    Navigate(Url),
     Show,
 }
 
-pub fn open_step(child: Option<Option<&Url>>, target: &Url, navigate: bool) -> OpenStep {
-    match child {
-        None => OpenStep::Create,
-        Some(_) if !navigate => OpenStep::Show,
-        Some(Some(current)) if same_navigation_target(current, target) => OpenStep::Show,
-        Some(_) => OpenStep::Navigate,
+pub fn open_step(
+    child: Option<Option<&Url>>,
+    url: &str,
+    navigate: bool,
+) -> Result<OpenStep, AddressError> {
+    if child.is_some() && !navigate {
+        return Ok(OpenStep::Show);
+    }
+    let target = normalize_address(url)?;
+    Ok(match child {
+        None => OpenStep::Create(target),
+        Some(Some(current)) if same_navigation_target(current, &target) => OpenStep::Show,
+        Some(_) => OpenStep::Navigate(target),
+    })
+}
+
+pub(crate) fn invalid_address(error: &AddressError) -> ErError {
+    ErError {
+        kind: ErErrorKind::Invalid,
+        message: error.to_string(),
     }
 }
 
@@ -154,19 +168,43 @@ fn open_tab_webview(
     key: TabKey,
     url: &str,
     navigate: bool,
-) -> Result<(tauri::Webview, bool), String> {
-    let target = normalize_address(url).map_err(|e| e.to_string())?;
+) -> Result<tauri::Webview, ErError> {
     let child = tab_webview(app, key);
     let current = child.as_ref().and_then(|wv| wv.url().ok());
-    let step = open_step(child.as_ref().map(|_| current.as_ref()), &target, navigate);
+    let step = open_step(child.as_ref().map(|_| current.as_ref()), url, navigate)
+        .map_err(|e| invalid_address(&e))?;
     match (step, child) {
-        (OpenStep::Navigate, Some(wv)) => {
-            wv.navigate(target).map_err(|e| e.to_string())?;
-            Ok((wv, false))
+        (OpenStep::Show, Some(wv)) => Ok(wv),
+        (OpenStep::Navigate(target), Some(wv)) => {
+            wv.navigate(target).map_err(failed)?;
+            Ok(wv)
         }
-        (OpenStep::Show, Some(wv)) => Ok((wv, false)),
-        _ => create_tab_webview(app, browsers, key, target).map(|wv| (wv, true)),
+        (OpenStep::Create(target) | OpenStep::Navigate(target), _) => {
+            create_tab_webview(app, browsers, key, target).map_err(failed)
+        }
+        (OpenStep::Show, None) => Err(failed("the tab has no review browser to show")),
     }
+}
+
+fn navigate_hidden_webview(
+    app: &AppHandle,
+    view: &ViewStateHandle,
+    key: TabKey,
+) -> Result<(), ErError> {
+    let Some(wv) = tab_webview(app, key) else {
+        return Ok(());
+    };
+    let browser = tab_browser(view, key).map_err(failed)?;
+    let url = browser.url.trim();
+    if url.is_empty() || url == "about:blank" {
+        return Ok(());
+    }
+    let current = wv.url().ok();
+    let step = open_step(Some(current.as_ref()), url, true).map_err(|e| invalid_address(&e))?;
+    if let OpenStep::Navigate(target) = step {
+        wv.navigate(target).map_err(failed)?;
+    }
+    Ok(())
 }
 
 fn reveal_tab_webview(
@@ -214,27 +252,32 @@ pub fn webview_step(update: &BrowserUpdate, navigate: bool) -> WebviewStep {
 }
 
 pub trait TabWebviews {
-    fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String>;
-    fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String>;
+    fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError>;
+    fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError>;
+    fn navigate_hidden(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError>;
     fn sync_chrome(
         &self,
         view: &ViewStateHandle,
         key: TabKey,
         sync_annotate: bool,
-    ) -> Result<(), String>;
+    ) -> Result<(), ErError>;
 }
 
 impl TabWebviews for AppHandle {
-    fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String> {
+    fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
         let browser_state = self.state::<BrowserWebviewState>();
         let browsers = self.state::<BrowserRegistry>();
         open_tab_browser(self, &browser_state, &browsers, view, key, false)
     }
 
-    fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String> {
+    fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
         let browser_state = self.state::<BrowserWebviewState>();
         let browsers = self.state::<BrowserRegistry>();
         open_tab_browser(self, &browser_state, &browsers, view, key, true)
+    }
+
+    fn navigate_hidden(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
+        navigate_hidden_webview(self, view, key)
     }
 
     fn sync_chrome(
@@ -242,10 +285,11 @@ impl TabWebviews for AppHandle {
         view: &ViewStateHandle,
         key: TabKey,
         sync_annotate: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), ErError> {
         let browser_state = self.state::<BrowserWebviewState>();
         let browsers = self.state::<BrowserRegistry>();
         sync_tab_browser_chrome(self, &browser_state, &browsers, view, key, sync_annotate)
+            .map_err(failed)
     }
 }
 
@@ -254,15 +298,19 @@ pub struct NoWebviews;
 
 #[cfg(test)]
 impl TabWebviews for NoWebviews {
-    fn show(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), String> {
+    fn show(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), ErError> {
         Ok(())
     }
 
-    fn navigate(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), String> {
+    fn navigate(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), ErError> {
         Ok(())
     }
 
-    fn sync_chrome(&self, _: &ViewStateHandle, _: TabKey, _: bool) -> Result<(), String> {
+    fn navigate_hidden(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), ErError> {
+        Ok(())
+    }
+
+    fn sync_chrome(&self, _: &ViewStateHandle, _: TabKey, _: bool) -> Result<(), ErError> {
         Ok(())
     }
 }
@@ -362,9 +410,9 @@ pub fn open_tab_browser(
     view: &ViewStateHandle,
     key: TabKey,
     navigate: bool,
-) -> Result<(), String> {
+) -> Result<(), ErError> {
     hide_all_webviews(app, browsers);
-    let browser = tab_browser(view, key)?;
+    let browser = tab_browser(view, key).map_err(failed)?;
     if browser.layout == BrowserLayout::Hidden {
         return Ok(());
     }
@@ -373,8 +421,8 @@ pub fn open_tab_browser(
         return Ok(());
     }
     browser_state.set_tab_annotate_mode(key, browser.annotate_mode);
-    let (wv, _) = open_tab_webview(app, browsers, key, url, navigate)?;
-    reveal_tab_webview(app, browser_state, browsers, key, &wv)
+    let wv = open_tab_webview(app, browsers, key, url, navigate)?;
+    reveal_tab_webview(app, browser_state, browsers, key, &wv).map_err(failed)
 }
 
 fn failed(message: impl std::fmt::Display) -> ErError {
@@ -413,7 +461,7 @@ fn open_tab_page(
     navigate: bool,
 ) -> Result<(), ErError> {
     let key = tab_key(desktop, tab)?;
-    let (wv, _) = open_tab_webview(app, browsers, key, url, navigate).map_err(failed)?;
+    let wv = open_tab_webview(app, browsers, key, url, navigate)?;
     still_open(desktop, browsers, browser_state, key, tab, |key| {
         destroy_tab_webview(app, key);
     })?;
@@ -578,32 +626,46 @@ mod tests {
     #[test]
     fn a_tab_switch_shows_its_existing_child_and_never_navigates() {
         let current = at("localhost:5173/a");
-        for target in ["localhost:5173/a", "localhost:3000/b", "localhost:5173/a#x"] {
+        for saved in [
+            "localhost:5173/a",
+            "localhost:3000/b",
+            "localhost:5173/a#x",
+            "javascript:alert(1)",
+            "not a url",
+        ] {
             assert_eq!(
-                open_step(Some(Some(&current)), &at(target), false),
-                OpenStep::Show,
-                "{target}"
+                open_step(Some(Some(&current)), saved, false),
+                Ok(OpenStep::Show),
+                "{saved}"
             );
         }
         assert_eq!(
-            open_step(Some(None), &at("localhost:5173/a"), false),
-            OpenStep::Show
+            open_step(Some(None), "localhost:5173/a", false),
+            Ok(OpenStep::Show)
         );
     }
 
     #[test]
     fn a_tab_with_no_child_creates_one_at_its_url() {
         let target = at("localhost:5173/a");
-        assert_eq!(open_step(None, &target, false), OpenStep::Create);
-        assert_eq!(open_step(None, &target, true), OpenStep::Create);
+        for navigate in [false, true] {
+            assert_eq!(
+                open_step(None, "localhost:5173/a", navigate),
+                Ok(OpenStep::Create(target.clone()))
+            );
+        }
+        assert_eq!(
+            open_step(None, "ftp://x", false),
+            Err(AddressError::UnsupportedScheme("ftp".into()))
+        );
     }
 
     #[test]
     fn a_navigation_moves_an_existing_child_only_to_another_target() {
         let current = at("localhost:5173/a");
         assert_eq!(
-            open_step(Some(Some(&current)), &at("http://LOCALHOST:5173/a"), true),
-            OpenStep::Show
+            open_step(Some(Some(&current)), "http://LOCALHOST:5173/a", true),
+            Ok(OpenStep::Show)
         );
         for target in [
             "localhost:3000/a",
@@ -611,15 +673,25 @@ mod tests {
             "localhost:5173/a?q",
         ] {
             assert_eq!(
-                open_step(Some(Some(&current)), &at(target), true),
-                OpenStep::Navigate,
+                open_step(Some(Some(&current)), target, true),
+                Ok(OpenStep::Navigate(at(target))),
                 "{target}"
             );
         }
         assert_eq!(
-            open_step(Some(None), &at("localhost:5173/a"), true),
-            OpenStep::Navigate
+            open_step(Some(None), "localhost:5173/a", true),
+            Ok(OpenStep::Navigate(current.clone()))
         );
+        assert_eq!(
+            open_step(Some(Some(&current)), "how do I center a div", true),
+            Err(AddressError::Invalid("how do I center a div".into()))
+        );
+    }
+
+    #[test]
+    fn a_bad_address_answers_invalid() {
+        let error = invalid_address(&AddressError::UnsupportedScheme("ftp".into()));
+        assert_eq!(error.kind, ErErrorKind::Invalid);
     }
 
     #[test]

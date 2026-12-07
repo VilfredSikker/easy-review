@@ -9,7 +9,8 @@ use super::content_routes;
 use super::pr_open_freshness::PrOpenHint;
 use super::send::{Effects, Routed};
 use super::tab_open;
-use crate::browser_webview::{webview_step, TabWebviews, WebviewStep};
+use crate::browser_nav::normalize_address;
+use crate::browser_webview::{invalid_address, webview_step, TabWebviews, WebviewStep};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState};
 
@@ -164,16 +165,38 @@ pub fn update_browser(
     desktop: &DesktopState,
     webviews: &dyn TabWebviews,
     tab: er_protocol::TabKey,
-    update: BrowserUpdate,
+    mut update: BrowserUpdate,
     navigate: bool,
 ) -> Result<Ack, ErError> {
     let key = resolve(desktop, tab)?;
+    if navigate {
+        update.url = Some(navigation_target(desktop, key, update.url.as_deref())?);
+    }
     let step = webview_step(&update, navigate);
     let version = write_browser(desktop, key, |browser| browser.apply(update))?;
     if is_active(desktop, key) {
         drive(desktop, webviews, key, step)?;
+    } else if step == WebviewStep::Navigate {
+        webviews.navigate_hidden(&desktop.view, key)?;
     }
     Ok(view_moved(key, version))
+}
+
+fn navigation_target(
+    desktop: &DesktopState,
+    key: TabKey,
+    url: Option<&str>,
+) -> Result<String, ErError> {
+    let url = match url {
+        Some(url) => url.to_string(),
+        None => {
+            let view = desktop.view.lock().map_err(|e| refused(e.to_string()))?;
+            view.browser(key).url
+        }
+    };
+    normalize_address(&url)
+        .map(String::from)
+        .map_err(|e| invalid_address(&e))
 }
 
 fn drive(
@@ -188,7 +211,6 @@ fn drive(
         WebviewStep::SyncChrome { annotate } => webviews.sync_chrome(&desktop.view, key, annotate),
         WebviewStep::Nothing => Ok(()),
     }
-    .map_err(refused)
 }
 
 pub fn cycle_browser_layout(

@@ -16,7 +16,7 @@ impl fmt::Display for AddressError {
             Self::UnsupportedScheme(scheme) => {
                 write!(f, "the review browser opens http and https, not {scheme}:")
             }
-            Self::Invalid(input) => write!(f, "{input} is not a web address"),
+            Self::Invalid(input) => write!(f, "\"{input}\" is not a web address"),
         }
     }
 }
@@ -62,9 +62,10 @@ fn scheme_of(input: &str) -> Option<String> {
     if rest.starts_with("//") {
         return Some(head.to_ascii_lowercase());
     }
-    let port = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let is_port = !port.is_empty() && port.chars().all(|c| c.is_ascii_digit());
-    (!is_port).then(|| head.to_ascii_lowercase())
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let is_port = authority.chars().all(|c| c.is_ascii_digit());
+    let has_user = authority.contains('@');
+    (!is_port && !has_user).then(|| head.to_ascii_lowercase())
 }
 
 fn with_scheme(input: &str, scheme: &str) -> Result<Url, AddressError> {
@@ -89,11 +90,18 @@ fn bare_host(input: &str) -> Result<Url, AddressError> {
 fn is_local_host(host: Host<&str>) -> bool {
     match host {
         Host::Domain(domain) => {
-            let domain = domain.to_ascii_lowercase();
-            domain == "localhost" || domain.ends_with(".localhost")
+            let domain = domain.trim_end_matches('.').to_ascii_lowercase();
+            domain == "localhost" || domain.ends_with(".localhost") || domain.ends_with(".local")
         }
-        Host::Ipv4(ip) => ip.is_loopback(),
-        Host::Ipv6(ip) => ip.is_loopback(),
+        Host::Ipv4(ip) => {
+            ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified()
+        }
+        Host::Ipv6(ip) => {
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip.is_unicast_link_local()
+                || ip.is_unique_local()
+        }
     }
 }
 
@@ -114,13 +122,31 @@ mod tests {
 
     #[test]
     fn browser_nav_address_table() {
-        let table: [(&str, Result<&str, AddressError>); 15] = [
+        let table: [(&str, Result<&str, AddressError>); 30] = [
             ("localhost:3000/a?b#c", Ok("http://localhost:3000/a?b#c")),
             ("app.localhost", Ok("http://app.localhost/")),
             ("[::1]:8080", Ok("http://[::1]:8080/")),
             ("127.0.0.1:5173/x", Ok("http://127.0.0.1:5173/x")),
             ("127.4.5.6", Ok("http://127.4.5.6/")),
             ("example.com", Ok("https://example.com/")),
+            ("0.0.0.0:3000", Ok("http://0.0.0.0:3000/")),
+            ("192.168.1.20:5173/x", Ok("http://192.168.1.20:5173/x")),
+            ("10.0.0.5", Ok("http://10.0.0.5/")),
+            ("172.16.0.1:8080", Ok("http://172.16.0.1:8080/")),
+            ("172.32.0.1", Ok("https://172.32.0.1/")),
+            ("169.254.1.1", Ok("http://169.254.1.1/")),
+            ("[fe80::1]:3000", Ok("http://[fe80::1]:3000/")),
+            ("[fd00::1]", Ok("http://[fd00::1]/")),
+            ("[::]:3000", Ok("http://[::]:3000/")),
+            ("mybox.local:8000", Ok("http://mybox.local:8000/")),
+            ("localhost.:3000", Ok("http://localhost.:3000/")),
+            ("localhost:", Ok("http://localhost/")),
+            (
+                "user:pw@localhost:3000",
+                Ok("http://user:pw@localhost:3000/"),
+            ),
+            ("user:pw@example.com", Ok("https://user:pw@example.com/")),
+            ("bücher.example", Ok("https://xn--bcher-kva.example/")),
             ("example.com:8443/p", Ok("https://example.com:8443/p")),
             ("http://example.com", Ok("http://example.com/")),
             ("HTTPS://Example.com/A", Ok("https://example.com/A")),
