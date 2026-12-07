@@ -5,8 +5,8 @@ use er_service::front_end::TabKey;
 
 pub const REVIEW_BROWSER_LABEL_PREFIX: &str = "review-browser";
 
-pub fn webview_label(key: TabKey) -> String {
-    format!("{REVIEW_BROWSER_LABEL_PREFIX}-{}", key.get())
+pub fn webview_label(key: TabKey, generation: u64) -> String {
+    format!("{REVIEW_BROWSER_LABEL_PREFIX}-{}-{generation}", key.get())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,26 +43,39 @@ impl BrowserRegistry {
         if let Some(entry) = entries.by_key.get(&key) {
             return entry.clone();
         }
+        let generation = entries.next_generation();
         let entry = BrowserEntry {
-            label: webview_label(key),
-            generation: entries.next_generation(),
+            label: webview_label(key, generation),
+            generation,
         };
         entries.by_key.insert(key, entry.clone());
         entry
     }
 
-    pub fn bump(&self, key: TabKey) -> u64 {
+    pub fn bump(&self, key: TabKey) -> BrowserEntry {
         let mut entries = self.lock();
         let generation = entries.next_generation();
-        entries
+        let entry = BrowserEntry {
+            label: webview_label(key, generation),
+            generation,
+        };
+        entries.by_key.insert(key, entry.clone());
+        entry
+    }
+
+    pub fn label(&self, key: TabKey) -> Option<String> {
+        self.lock()
             .by_key
-            .entry(key)
-            .and_modify(|entry| entry.generation = generation)
-            .or_insert_with(|| BrowserEntry {
-                label: webview_label(key),
-                generation,
-            });
-        generation
+            .get(&key)
+            .map(|entry| entry.label.clone())
+    }
+
+    pub fn labels(&self) -> Vec<String> {
+        self.lock()
+            .by_key
+            .values()
+            .map(|entry| entry.label.clone())
+            .collect()
     }
 
     pub fn remove(&self, key: TabKey) -> Option<BrowserEntry> {
@@ -98,43 +111,52 @@ mod tests {
     }
 
     #[test]
-    fn the_label_is_built_from_the_key() {
+    fn the_label_is_built_from_the_key_and_generation() {
         let registry = BrowserRegistry::default();
         let key = TabKey::next();
+        let entry = registry.entry(key);
         assert_eq!(
-            registry.entry(key).label,
-            format!("review-browser-{}", key.get())
+            entry.label,
+            format!("review-browser-{}-{}", key.get(), entry.generation)
         );
-        assert_eq!(registry.entry(key).label, webview_label(key));
+        assert_eq!(entry.label, webview_label(key, entry.generation));
+        assert_eq!(registry.label(key), Some(entry.label));
     }
 
     #[test]
-    fn each_bump_raises_the_generation() {
+    fn each_bump_raises_the_generation_and_renames_the_child() {
         let registry = BrowserRegistry::default();
         let key = TabKey::next();
-        let mut last = registry.entry(key).generation;
+        let mut last = registry.entry(key);
         for _ in 0..5 {
             let next = registry.bump(key);
-            assert!(next > last, "{next} after {last}");
-            assert_eq!(registry.entry(key).generation, next);
+            assert!(next.generation > last.generation, "{next:?} after {last:?}");
+            assert_ne!(next.label, last.label);
+            assert_eq!(registry.entry(key), next);
             last = next;
         }
     }
 
     #[test]
-    fn a_label_names_its_tab_and_generation() {
+    fn only_the_current_label_names_its_tab() {
         let registry = BrowserRegistry::default();
         let key = TabKey::next();
-        let label = registry.entry(key).label;
-        let generation = registry.bump(key);
-        assert_eq!(registry.tab_for_label(&label), Some((key, generation)));
+        let old = registry.entry(key).label;
+        let current = registry.bump(key);
+        assert_eq!(
+            registry.tab_for_label(&current.label),
+            Some((key, current.generation))
+        );
+        assert_eq!(registry.tab_for_label(&old), None);
+        assert_eq!(registry.labels(), vec![current.label]);
     }
 
     #[test]
     fn an_unknown_or_removed_label_names_no_tab() {
         let registry = BrowserRegistry::default();
         let key = TabKey::next();
-        assert_eq!(registry.tab_for_label(&webview_label(key)), None);
+        assert_eq!(registry.tab_for_label(&webview_label(key, 1)), None);
+        assert_eq!(registry.label(key), None);
         assert_eq!(registry.tab_for_label("main"), None);
         let label = registry.entry(key).label;
         assert!(registry.remove(key).is_some());
@@ -148,7 +170,7 @@ mod tests {
         let registry = BrowserRegistry::default();
         let key = TabKey::next();
         registry.entry(key);
-        let old = registry.bump(key);
+        let old = registry.bump(key).generation;
         registry.remove(key);
         assert!(registry.entry(key).generation > old);
     }
@@ -169,7 +191,7 @@ mod tests {
         assert!(!prefix.is_empty(), "{raw}");
         let high = std::iter::repeat_with(TabKey::next)
             .find(|key| key.get() > 1000)
-            .map(webview_label)
+            .map(|key| webview_label(key, u64::MAX))
             .unwrap_or_default();
         assert!(high.starts_with(prefix), "{high}");
     }

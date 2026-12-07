@@ -11,10 +11,11 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 use er_service::resolve_tab_key;
 
+use crate::browser_children::{ChildWebviews, TabChildren};
 use crate::browser_nav::{normalize_address, same_navigation_target, AddressError};
-use crate::browser_registry::{webview_label, BrowserRegistry};
+use crate::browser_registry::BrowserRegistry;
 use crate::state::DesktopState;
-use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState, ViewStateHandle};
+use crate::view_state::{BrowserUpdate, TabBrowserState, ViewStateHandle};
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
 use url::Url;
@@ -54,7 +55,8 @@ fn main_tauri_window(app: &AppHandle) -> Result<tauri::Window, String> {
 }
 
 fn tab_webview(app: &AppHandle, key: TabKey) -> Option<tauri::Webview> {
-    app.get_webview(&webview_label(key))
+    let label = app.try_state::<BrowserRegistry>()?.label(key)?;
+    app.get_webview(&label)
 }
 
 /// Push a host payload into a review page (direct API with MessageEvent fallback).
@@ -90,12 +92,28 @@ fn on_review_page_loaded(
     }
     let active = browser_state.tab_annotate_mode(key);
     let _ = sync_annotate_mode_to_page(wv, active);
-    // Frame script reports __er_ready via IPC; emit from host too so the UI
-    // becomes ready even when invoke is slow or the page is still settling.
+    if !speaks_for_active_tab(app, wv.label()) {
+        return;
+    }
     let _ = app.emit(
         BROWSER_MESSAGE_EVENT,
         serde_json::json!({ "__er_ready": true, "__er_host_inject": true }),
     );
+}
+
+fn is_current_child(app: &AppHandle, label: &str) -> bool {
+    app.try_state::<BrowserRegistry>()
+        .is_some_and(|browsers| browsers.tab_for_label(label).is_some())
+}
+
+fn speaks_for_active_tab(app: &AppHandle, label: &str) -> bool {
+    let (Some(browsers), Some(desktop)) = (
+        app.try_state::<BrowserRegistry>(),
+        app.try_state::<DesktopState>(),
+    ) else {
+        return false;
+    };
+    crate::browser_children::speaks_for_active_tab(&browsers, &desktop, label)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,96 +146,149 @@ pub(crate) fn invalid_address(error: &AddressError) -> ErError {
     }
 }
 
-fn create_tab_webview(
-    app: &AppHandle,
-    browsers: &BrowserRegistry,
-    key: TabKey,
-    target: Url,
-) -> Result<tauri::Webview, String> {
-    let window = main_tauri_window(app)?;
-    let label = browsers.entry(key).label;
-    let app_for_load = app.clone();
+const SAFARI_WEBKIT: &str = "605.1.15";
+const FALLBACK_SAFARI_VERSION: &str = "26.0";
 
-    let builder = WebviewBuilder::new(label, WebviewUrl::External(target))
-        .initialization_script(FRAME_SCRIPT)
-        .devtools(cfg!(debug_assertions))
-        .on_page_load(move |wv, payload| {
-            if payload.event() != PageLoadEvent::Finished {
-                return;
-            }
-            if let Some(state) = app_for_load.try_state::<BrowserWebviewState>() {
-                on_review_page_loaded(&app_for_load, &wv, &state, key);
-            }
-        });
-
-    let wv = window
-        .add_child(
-            builder,
-            LogicalPosition::new(0.0, 0.0),
-            LogicalSize::new(800.0, 600.0),
-        )
-        .map_err(|e| e.to_string())?;
-
-    browsers.bump(key);
-    Ok(wv)
-}
-
-fn open_tab_webview(
-    app: &AppHandle,
-    browsers: &BrowserRegistry,
-    key: TabKey,
-    url: &str,
-    navigate: bool,
-) -> Result<tauri::Webview, ErError> {
-    let child = tab_webview(app, key);
-    let current = child.as_ref().and_then(|wv| wv.url().ok());
-    let step = open_step(child.as_ref().map(|_| current.as_ref()), url, navigate)
-        .map_err(|e| invalid_address(&e))?;
-    match (step, child) {
-        (OpenStep::Show, Some(wv)) => Ok(wv),
-        (OpenStep::Navigate(target), Some(wv)) => {
-            wv.navigate(target).map_err(failed)?;
-            Ok(wv)
-        }
-        (OpenStep::Create(target) | OpenStep::Navigate(target), _) => {
-            create_tab_webview(app, browsers, key, target).map_err(failed)
-        }
-        (OpenStep::Show, None) => Err(failed("the tab has no review browser to show")),
-    }
-}
-
-fn navigate_hidden_webview(
-    app: &AppHandle,
-    view: &ViewStateHandle,
-    key: TabKey,
-) -> Result<(), ErError> {
-    let Some(wv) = tab_webview(app, key) else {
-        return Ok(());
+pub fn safari_version(macos_version: Option<&str>) -> Option<String> {
+    let mut parts = macos_version
+        .unwrap_or_default()
+        .trim()
+        .split('.')
+        .map(str::parse::<u32>);
+    let (Some(Ok(major)), minor) = (parts.next(), parts.next()) else {
+        return Some(FALLBACK_SAFARI_VERSION.to_string());
     };
-    let browser = tab_browser(view, key).map_err(failed)?;
-    let url = browser.url.trim();
-    if url.is_empty() || url == "about:blank" {
-        return Ok(());
+    let minor = minor.and_then(Result::ok).unwrap_or(0);
+    match major {
+        ..=10 => None,
+        11..=15 => Some(format!("{}.{minor}", major + 3)),
+        26.. => Some(format!("{major}.{minor}")),
+        _ => Some(FALLBACK_SAFARI_VERSION.to_string()),
     }
-    let current = wv.url().ok();
-    let step = open_step(Some(current.as_ref()), url, true).map_err(|e| invalid_address(&e))?;
-    if let OpenStep::Navigate(target) = step {
-        wv.navigate(target).map_err(failed)?;
-    }
-    Ok(())
 }
 
-fn reveal_tab_webview(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    browsers: &BrowserRegistry,
-    key: TabKey,
-    wv: &tauri::Webview,
-) -> Result<(), String> {
-    show_tab_webview(app, browsers, key)?;
-    let active = browser_state.tab_annotate_mode(key);
-    sync_annotate_mode_to_page(wv, active)?;
-    Ok(())
+pub fn child_user_agent(macos: bool, macos_version: Option<&str>) -> Option<String> {
+    if !macos {
+        return None;
+    }
+    let version = safari_version(macos_version)?;
+    Some(format!(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/{SAFARI_WEBKIT} (KHTML, like Gecko) Version/{version} Safari/{SAFARI_WEBKIT}"
+    ))
+}
+
+pub fn macos_product_version(system_version_plist: &str) -> Option<String> {
+    let after = system_version_plist
+        .split("<key>ProductVersion</key>")
+        .nth(1)?;
+    let value = after.split("<string>").nth(1)?.split("</string>").next()?;
+    Some(value.trim().to_string())
+}
+
+fn host_user_agent() -> Option<String> {
+    static AGENT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            let macos = cfg!(target_os = "macos");
+            if !macos {
+                return None;
+            }
+            let plist = crate::direct::os::macos_system_version_plist();
+            let version = plist.as_deref().and_then(macos_product_version);
+            child_user_agent(macos, version.as_deref())
+        })
+        .clone()
+}
+
+struct AppChildren<'a>(&'a AppHandle);
+
+impl ChildWebviews for AppChildren<'_> {
+    fn url(&self, label: &str) -> Option<Option<Url>> {
+        self.0.get_webview(label).map(|wv| wv.url().ok())
+    }
+
+    fn create(&self, key: TabKey, label: &str, target: Url) -> Result<(), String> {
+        let window = main_tauri_window(self.0)?;
+        let app_for_load = self.0.clone();
+        let mut builder = WebviewBuilder::new(label, WebviewUrl::External(target))
+            .initialization_script(FRAME_SCRIPT)
+            .devtools(cfg!(debug_assertions))
+            .on_page_load(move |wv, payload| {
+                if payload.event() != PageLoadEvent::Finished
+                    || !is_current_child(&app_for_load, wv.label())
+                {
+                    return;
+                }
+                if let Some(state) = app_for_load.try_state::<BrowserWebviewState>() {
+                    on_review_page_loaded(&app_for_load, &wv, &state, key);
+                }
+            });
+        if let Some(agent) = host_user_agent() {
+            builder = builder.user_agent(&agent);
+        }
+        window
+            .add_child(
+                builder,
+                LogicalPosition::new(0.0, 0.0),
+                LogicalSize::new(800.0, 600.0),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    fn load(&self, label: &str, target: Url) -> Result<(), String> {
+        let wv = self
+            .0
+            .get_webview(label)
+            .ok_or_else(|| "the review browser closed".to_string())?;
+        wv.navigate(target).map_err(|e| e.to_string())
+    }
+
+    fn show(&self, label: &str, annotate: bool) -> Result<(), String> {
+        let Some(wv) = self.0.get_webview(label) else {
+            return Ok(());
+        };
+        wv.show().map_err(|e| e.to_string())?;
+        sync_annotate_mode_to_page(&wv, annotate)
+    }
+
+    fn park(&self, label: &str) {
+        if let Some(wv) = self.0.get_webview(label) {
+            park_tab_webview(&wv);
+        }
+    }
+
+    fn close(&self, label: &str) {
+        if let Some(wv) = self.0.get_webview(label) {
+            let _ = wv.close();
+        }
+    }
+
+    fn refocus(&self) {
+        refocus_main_window(self.0);
+    }
+
+    fn announce(&self, label: &str) {
+        let Some(wv) = self.0.get_webview(label) else {
+            return;
+        };
+        let href = wv.url().map(String::from).unwrap_or_default();
+        let _ = self.0.emit(
+            BROWSER_MESSAGE_EVENT,
+            serde_json::json!({ "__er_ready": true, "__er_host_inject": true, "href": href }),
+        );
+    }
+}
+
+fn with_children<T>(app: &AppHandle, run: impl FnOnce(&TabChildren<'_>) -> T) -> T {
+    let browser_state = app.state::<BrowserWebviewState>();
+    let browsers = app.state::<BrowserRegistry>();
+    let children = AppChildren(app);
+    run(&TabChildren {
+        children: &children,
+        browsers: &browsers,
+        annotate: &browser_state,
+    })
 }
 
 /// The browser state of the tab `key` names, copied out so no lock is held
@@ -265,19 +336,15 @@ pub trait TabWebviews {
 
 impl TabWebviews for AppHandle {
     fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
-        let browser_state = self.state::<BrowserWebviewState>();
-        let browsers = self.state::<BrowserRegistry>();
-        open_tab_browser(self, &browser_state, &browsers, view, key, false)
+        with_children(self, |children| children.show(view, key))
     }
 
     fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
-        let browser_state = self.state::<BrowserWebviewState>();
-        let browsers = self.state::<BrowserRegistry>();
-        open_tab_browser(self, &browser_state, &browsers, view, key, true)
+        with_children(self, |children| TabWebviews::navigate(children, view, key))
     }
 
     fn navigate_hidden(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
-        navigate_hidden_webview(self, view, key)
+        with_children(self, |children| children.navigate_hidden(view, key))
     }
 
     fn sync_chrome(
@@ -286,10 +353,9 @@ impl TabWebviews for AppHandle {
         key: TabKey,
         sync_annotate: bool,
     ) -> Result<(), ErError> {
-        let browser_state = self.state::<BrowserWebviewState>();
-        let browsers = self.state::<BrowserRegistry>();
-        sync_tab_browser_chrome(self, &browser_state, &browsers, view, key, sync_annotate)
-            .map_err(failed)
+        with_children(self, |children| {
+            TabWebviews::sync_chrome(children, view, key, sync_annotate)
+        })
     }
 }
 
@@ -315,33 +381,6 @@ impl TabWebviews for NoWebviews {
     }
 }
 
-/// Annotate / tooltips / split-ratio updates — never reload the page.
-pub fn sync_tab_browser_chrome(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    browsers: &BrowserRegistry,
-    view: &ViewStateHandle,
-    key: TabKey,
-    sync_annotate: bool,
-) -> Result<(), String> {
-    let browser = tab_browser(view, key)?;
-    if browser.layout == BrowserLayout::Hidden {
-        return Ok(());
-    }
-    browser_state.set_tab_annotate_mode(key, browser.annotate_mode);
-    let url = browser.url.trim();
-    if url.is_empty() || url == "about:blank" {
-        return Ok(());
-    }
-    show_tab_webview(app, browsers, key)?;
-    if sync_annotate {
-        if let Some(wv) = tab_webview(app, key) {
-            sync_annotate_mode_to_page(&wv, browser.annotate_mode)?;
-        }
-    }
-    Ok(())
-}
-
 /// Move a child webview off-screen and shrink it so a stale `hide()` cannot keep
 /// intercepting clicks or keyboard focus over the main UI.
 fn park_tab_webview(wv: &tauri::Webview) {
@@ -353,39 +392,6 @@ fn park_tab_webview(wv: &tauri::Webview) {
 fn refocus_main_window(app: &AppHandle) {
     if let Ok(window) = main_tauri_window(app) {
         let _ = window.set_focus();
-    }
-}
-
-pub fn hide_all_webviews(app: &AppHandle, browsers: &BrowserRegistry) {
-    for key in browsers.keys() {
-        if let Some(wv) = tab_webview(app, key) {
-            park_tab_webview(&wv);
-        }
-    }
-    refocus_main_window(app);
-}
-
-pub fn reset_all_tab_webviews(app: &AppHandle, browsers: &BrowserRegistry) {
-    for key in browsers.keys() {
-        destroy_tab_webview(app, key);
-    }
-}
-
-pub fn show_tab_webview(
-    app: &AppHandle,
-    browsers: &BrowserRegistry,
-    key: TabKey,
-) -> Result<(), String> {
-    hide_all_webviews(app, browsers);
-    if let Some(wv) = tab_webview(app, key) {
-        wv.show().map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-pub fn destroy_tab_webview(app: &AppHandle, key: TabKey) {
-    if let Some(wv) = tab_webview(app, key) {
-        let _ = wv.close();
     }
 }
 
@@ -403,28 +409,6 @@ pub fn child_closer(app: Arc<Mutex<Option<AppHandle>>>) -> impl Fn(TabKey, &str)
     }
 }
 
-pub fn open_tab_browser(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    browsers: &BrowserRegistry,
-    view: &ViewStateHandle,
-    key: TabKey,
-    navigate: bool,
-) -> Result<(), ErError> {
-    hide_all_webviews(app, browsers);
-    let browser = tab_browser(view, key).map_err(failed)?;
-    if browser.layout == BrowserLayout::Hidden {
-        return Ok(());
-    }
-    let url = browser.url.trim();
-    if url.is_empty() || url == "about:blank" {
-        return Ok(());
-    }
-    browser_state.set_tab_annotate_mode(key, browser.annotate_mode);
-    let wv = open_tab_webview(app, browsers, key, url, navigate)?;
-    reveal_tab_webview(app, browser_state, browsers, key, &wv).map_err(failed)
-}
-
 fn failed(message: impl std::fmt::Display) -> ErError {
     ErError {
         kind: ErErrorKind::Internal,
@@ -436,59 +420,23 @@ pub(crate) fn tab_key(desktop: &DesktopState, tab: er_protocol::TabKey) -> Resul
     resolve_tab_key(&desktop.service.registry().tabs_view(), tab)
 }
 
-pub(crate) fn still_open(
-    desktop: &DesktopState,
-    browsers: &BrowserRegistry,
-    browser_state: &BrowserWebviewState,
-    key: TabKey,
-    tab: er_protocol::TabKey,
-    destroy: impl FnOnce(TabKey),
-) -> Result<TabKey, ErError> {
-    tab_key(desktop, tab).inspect_err(|_| {
-        destroy(key);
-        browsers.remove(key);
-        browser_state.forget(key);
-    })
-}
-
-fn open_tab_page(
-    app: &AppHandle,
-    desktop: &DesktopState,
-    browser_state: &BrowserWebviewState,
-    browsers: &BrowserRegistry,
-    url: &str,
-    tab: er_protocol::TabKey,
-    navigate: bool,
-) -> Result<(), ErError> {
-    let key = tab_key(desktop, tab)?;
-    let wv = open_tab_webview(app, browsers, key, url, navigate)?;
-    still_open(desktop, browsers, browser_state, key, tab, |key| {
-        destroy_tab_webview(app, key);
-    })?;
-    reveal_tab_webview(app, browser_state, browsers, key, &wv).map_err(failed)
-}
-
 #[tauri::command]
 pub fn browser_ensure(
     app: AppHandle,
     desktop: State<'_, DesktopState>,
-    browser_state: State<'_, BrowserWebviewState>,
-    browsers: State<'_, BrowserRegistry>,
     url: String,
     tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    open_tab_page(&app, &desktop, &browser_state, &browsers, &url, tab, false)
+    with_children(&app, |children| {
+        children.open_page(&desktop, &url, tab, false)
+    })
 }
 
 /// Tear down all review child webviews before showing a Svelte modal. `hide()` alone
 /// is not always enough on macOS — destroyed webviews cannot intercept clicks.
 #[tauri::command]
-pub fn browser_suspend_for_overlay(
-    app: AppHandle,
-    browsers: State<'_, BrowserRegistry>,
-) -> Result<(), ErError> {
-    reset_all_tab_webviews(&app, &browsers);
-    refocus_main_window(&app);
+pub fn browser_suspend_for_overlay(app: AppHandle) -> Result<(), ErError> {
+    with_children(&app, |children| children.suspend());
     Ok(())
 }
 
@@ -496,17 +444,14 @@ pub fn browser_suspend_for_overlay(
 pub fn browser_hide(
     app: AppHandle,
     desktop: State<'_, DesktopState>,
-    browsers: State<'_, BrowserRegistry>,
     tab: Option<er_protocol::TabKey>,
 ) -> Result<(), ErError> {
     let Some(tab) = tab else {
-        hide_all_webviews(&app, &browsers);
+        with_children(&app, |children| children.hide_all());
         return Ok(());
     };
-    if let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) {
-        park_tab_webview(&wv);
-    }
-    refocus_main_window(&app);
+    let key = tab_key(&desktop, tab)?;
+    with_children(&app, |children| children.park(key));
     Ok(())
 }
 
@@ -534,12 +479,12 @@ pub fn browser_set_bounds(
 pub fn browser_navigate(
     app: AppHandle,
     desktop: State<'_, DesktopState>,
-    browser_state: State<'_, BrowserWebviewState>,
-    browsers: State<'_, BrowserRegistry>,
     url: String,
     tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    open_tab_page(&app, &desktop, &browser_state, &browsers, &url, tab, true)
+    with_children(&app, |children| {
+        children.open_page(&desktop, &url, tab, true)
+    })
 }
 
 #[tauri::command]
@@ -560,7 +505,14 @@ pub fn browser_set_annotate_mode(
 
 /// Called from the injected content script on a review browser page.
 #[tauri::command]
-pub fn browser_host_message(app: AppHandle, payload: serde_json::Value) -> Result<(), ErError> {
+pub fn browser_host_message(
+    app: AppHandle,
+    webview: tauri::Webview,
+    payload: serde_json::Value,
+) -> Result<(), ErError> {
+    if !speaks_for_active_tab(&app, webview.label()) {
+        return Ok(());
+    }
     app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
 }
 
@@ -592,6 +544,7 @@ pub fn browser_send_to_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view_state::BrowserLayout;
 
     #[test]
     fn browser_webview_uses_the_view_state() {
@@ -614,9 +567,36 @@ mod tests {
     }
 
     #[test]
-    fn the_webview_label_is_built_from_the_tab_key() {
-        let key = TabKey::next();
-        assert_eq!(webview_label(key), format!("review-browser-{}", key.get()));
+    fn the_child_claims_safari_on_macos_only() {
+        let agent = child_user_agent(true, Some("26.1"));
+        assert_eq!(
+            agent.as_deref(),
+            Some("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15")
+        );
+        assert_eq!(child_user_agent(false, Some("26.1")), None);
+    }
+
+    #[test]
+    fn the_safari_version_follows_the_macos_release() {
+        for (macos, safari) in [
+            (Some("27.0"), Some("27.0")),
+            (Some("26.2.1"), Some("26.2")),
+            (Some("15.6"), Some("18.6")),
+            (Some("14"), Some("17.0")),
+            (Some("10.15.7"), None),
+            (Some("not a version"), Some("26.0")),
+            (None, Some("26.0")),
+        ] {
+            assert_eq!(safari_version(macos).as_deref(), safari, "{macos:?}");
+        }
+        assert_eq!(child_user_agent(true, Some("10.15.7")), None);
+    }
+
+    #[test]
+    fn the_macos_version_is_read_from_the_system_plist() {
+        let plist = "<dict>\n\t<key>ProductName</key>\n\t<string>macOS</string>\n\t<key>ProductVersion</key>\n\t<string>26.1</string>\n</dict>";
+        assert_eq!(macos_product_version(plist).as_deref(), Some("26.1"));
+        assert_eq!(macos_product_version("<dict></dict>"), None);
     }
 
     fn at(raw: &str) -> Url {

@@ -142,7 +142,6 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
-    use crate::browser_registry::webview_label;
 
     fn closed_by(browsers: &BrowserRegistry, live: &[TabKey]) -> Vec<(TabKey, String)> {
         let closed = RefCell::new(Vec::new());
@@ -163,8 +162,8 @@ mod tests {
 
         let closed = closed_by(&browsers, &[keys[2], keys[0]]);
 
-        assert_eq!(closed, vec![(keys[1], label)]);
-        assert_eq!(browsers.tab_for_label(&webview_label(keys[1])), None);
+        assert_eq!(closed, vec![(keys[1], label.clone())]);
+        assert_eq!(browsers.tab_for_label(&label), None);
         let mut kept = browsers.keys();
         kept.sort();
         assert_eq!(kept, vec![keys[0], keys[2]]);
