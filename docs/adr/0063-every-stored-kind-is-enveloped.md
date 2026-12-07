@@ -2,6 +2,8 @@
 
 _Area: storage._
 
+_Amended by ADR 0115: `er::sidecar_fs` and its grow-only deny list are replaced by `er::disk_access`, a shrink-only allow list of the files that may reach the disk._
+
 ## Context
 
 The store carried two modes into the 1.0.0 work. Agent-written kinds were
