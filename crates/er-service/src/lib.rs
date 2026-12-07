@@ -28,6 +28,7 @@ pub mod config;
 mod content;
 pub mod dev_log;
 mod diff_resource;
+mod diff_reuse;
 mod effect;
 mod file_texts;
 pub mod finding_fix;

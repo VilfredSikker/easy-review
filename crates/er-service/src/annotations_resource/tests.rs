@@ -173,8 +173,8 @@ fn people_content(author: &str) -> crate::content::TabContent {
     };
     let mut loaded = crate::content_tests::loaded_tab("/repo");
     loaded.ai.triage = Some(triage);
-    loaded.diff.meta.rules_key = "er".to_string();
-    loaded.diff.meta.headers = vec![header("src/a.rs"), header("db/0001.sql")];
+    loaded.diff.meta_mut().rules_key = "er".to_string();
+    loaded.diff.meta_mut().headers = vec![header("src/a.rs"), header("db/0001.sql")];
     loaded.pr.overview = Some(er_core::pr_overview::PrOverviewData {
         number: 1,
         title: String::new(),

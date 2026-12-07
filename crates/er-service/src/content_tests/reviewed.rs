@@ -9,7 +9,7 @@ fn section<T>(arc: &mut Arc<T>) -> &mut T {
 
 fn marked() -> crate::content::TabContent {
     let mut loaded = loaded_tab("/repo");
-    loaded.diff.files = er_core::diff::parse_diff(RAW);
+    loaded.diff.set_files(er_core::diff::parse_diff(RAW));
     loaded.marks = HashMap::from([
         ("src/b.rs".to_string(), "h".to_string()),
         ("gone.rs".to_string(), "h".to_string()),
@@ -191,7 +191,7 @@ fn a_refused_load_still_orders_the_marks_its_clear_saved() -> anyhow::Result<()>
     let (key, sibling) = (TabKey::next(), TabKey::next());
     let tab = |marks: &HashMap<String, String>, marks_seq| {
         let mut loaded = loaded_tab("/repo");
-        loaded.diff.files = files.clone();
+        loaded.diff.set_files(files.clone());
         loaded.marks = marks.clone();
         loaded.marks_seq = marks_seq;
         loaded

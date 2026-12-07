@@ -87,13 +87,7 @@ impl TabContent {
             context: loaded.context,
             pr_refs_fetched: loaded.pr_refs_fetched,
             mode_revision: revision,
-            diff: Arc::new(DiffSection {
-                revision,
-                files: loaded.diff.files.into_iter().map(Arc::new).collect(),
-                meta: Arc::new(loaded.diff.meta),
-                expanded: loaded.diff.expanded,
-                context: loaded.diff.context,
-            }),
+            diff: loaded.diff.section(revision),
             reviewed: Arc::new(ReviewedSection {
                 revision,
                 marks: loaded.marks,
@@ -667,11 +661,65 @@ pub(crate) struct LoadedTab {
     pub ui: UiRows,
 }
 
-pub(crate) struct LoadedDiff {
-    pub files: Vec<DiffFile>,
-    pub meta: DiffMeta,
-    pub expanded: BTreeSet<String>,
-    pub context: HashMap<String, usize>,
+pub(crate) enum LoadedDiff {
+    Fresh {
+        files: Vec<Arc<DiffFile>>,
+        meta: Arc<DiffMeta>,
+        expanded: BTreeSet<String>,
+        context: HashMap<String, usize>,
+    },
+    Kept(Arc<DiffSection>),
+}
+
+impl LoadedDiff {
+    pub(crate) fn meta(&self) -> &DiffMeta {
+        match self {
+            Self::Fresh { meta, .. } => meta,
+            Self::Kept(diff) => &diff.meta,
+        }
+    }
+
+    pub(crate) fn files(&self) -> &[Arc<DiffFile>] {
+        match self {
+            Self::Fresh { files, .. } => files,
+            Self::Kept(diff) => &diff.files,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_files(&mut self, next: Vec<DiffFile>) {
+        if let Self::Fresh { files, .. } = self {
+            *files = next.into_iter().map(Arc::new).collect();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn meta_mut(&mut self) -> &mut DiffMeta {
+        match self {
+            Self::Fresh { meta, .. } => {
+                Arc::get_mut(meta).unwrap_or_else(|| panic!("a shared meta"))
+            }
+            Self::Kept(_) => panic!("a kept diff has no meta of its own"),
+        }
+    }
+
+    fn section(self, revision: u64) -> Arc<DiffSection> {
+        match self {
+            Self::Fresh {
+                files,
+                meta,
+                expanded,
+                context,
+            } => Arc::new(DiffSection {
+                revision,
+                files,
+                meta,
+                expanded,
+                context,
+            }),
+            Self::Kept(diff) => diff,
+        }
+    }
 }
 
 #[derive(Default)]
