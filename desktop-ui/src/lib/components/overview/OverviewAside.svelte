@@ -19,6 +19,7 @@
   import BranchCard from "$lib/components/BranchCard.svelte";
   import CommentsCard from "$lib/components/CommentsCard.svelte";
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
+  import { olderApprovalNote } from "$lib/reviewerComments";
   import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
   import { overviewSectionId } from "./overviewNav";
   import OverviewSection from "./OverviewSection.svelte";
@@ -122,6 +123,7 @@
         </span>
       </div>
       {#each reviewers as reviewer (reviewer.reviewer)}
+        {@const olderNote = olderApprovalNote(reviewer, github?.head_oid)}
         <div class="flex min-w-0 items-center gap-2">
           {@render avatar(reviewer.reviewer)}
           <span class="truncate" title={reviewer.reviewer}>{reviewer.reviewer}</span>
@@ -133,6 +135,9 @@
             onShowInPanel={showInPanel}
           />
         </div>
+        {#if olderNote}
+          <div class="mono -mt-1 truncate pl-[26px] text-[11px] text-warning" data-testid="older-approval" title={olderNote}>{olderNote}</div>
+        {/if}
       {/each}
     </div>
   </OverviewSection>

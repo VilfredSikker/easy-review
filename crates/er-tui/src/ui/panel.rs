@@ -13,6 +13,7 @@ use crate::screen::Screen;
 use er_service::front_end::ai::{
     CommentRef, CommentType, Confidence, FindingMark, PanelContent, ReviewFocus, RiskLevel,
 };
+use er_service::front_end::approval::{approval_covers_older_commit, older_approval_note};
 
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
     match bucket {
@@ -31,6 +32,15 @@ fn review_state_style(state: &str) -> (&'static str, ratatui::style::Color) {
         "DISMISSED" => ("– dismissed", styles::MUTED()),
         _ => ("○ pending", styles::DIM()),
     }
+}
+
+fn older_approval(
+    reviewer: &er_service::front_end::github::ReviewerStatus,
+    head_oid: Option<&str>,
+) -> Option<String> {
+    let commit = reviewer.commit_oid.as_deref();
+    approval_covers_older_commit(&reviewer.state, commit, head_oid)
+        .then(|| older_approval_note(commit.unwrap_or_default(), head_oid.unwrap_or_default()))
 }
 
 pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
@@ -1317,6 +1327,14 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
                 ),
                 Span::styled(label, Style::default().fg(color)),
             ]));
+            if let Some(note) = older_approval(reviewer, screen.data.pr_head_oid) {
+                for wrapped in word_wrap(&note, max_w.saturating_sub(1)) {
+                    lines.push(Line::from(vec![Span::styled(
+                        format!("  {wrapped}"),
+                        Style::default().fg(styles::YELLOW()),
+                    )]));
+                }
+            }
         }
         lines.push(Line::from(""));
     }

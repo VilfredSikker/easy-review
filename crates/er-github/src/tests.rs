@@ -476,6 +476,7 @@ fn reviewer_status_fields_accessible() {
     let reviewer = ReviewerStatus {
         login: "octocat".to_string(),
         state: "APPROVED".to_string(),
+        commit_oid: None,
     };
     assert_eq!(reviewer.login, "octocat");
     assert_eq!(reviewer.state, "APPROVED");
@@ -610,6 +611,14 @@ fn review(author: &str, state: &str, at: &str) -> PrReview {
         state: state.into(),
         body: String::new(),
         submitted_at: at.into(),
+        commit_oid: None,
+    }
+}
+
+fn review_on(author: &str, state: &str, at: &str, commit: &str) -> PrReview {
+    PrReview {
+        commit_oid: Some(commit.into()),
+        ..review(author, state, at)
     }
 }
 
@@ -641,6 +650,45 @@ fn pr_reviewers_keeps_an_approval_over_a_later_comment() {
     let got = pr_reviewers("alice", &[], &reviews);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].state.as_deref(), Some("APPROVED"));
+}
+
+#[test]
+fn pr_reviewers_keeps_the_approved_commit_over_a_later_comment() {
+    let reviews = vec![
+        review_on("bob", "APPROVED", "2026-10-30T10:00:00Z", "old"),
+        review_on("bob", "COMMENTED", "2026-10-30T11:00:00Z", "new"),
+    ];
+    let got = pr_reviewers("alice", &[], &reviews);
+    assert_eq!(got[0].state.as_deref(), Some("APPROVED"));
+    assert_eq!(got[0].commit_oid.as_deref(), Some("old"));
+}
+
+#[test]
+fn pr_reviewers_takes_the_newer_approval_commit() {
+    let reviews = vec![
+        review_on("bob", "APPROVED", "2026-10-30T11:00:00Z", "new"),
+        review_on("bob", "APPROVED", "2026-10-30T10:00:00Z", "old"),
+    ];
+    let got = pr_reviewers("alice", &[], &reviews);
+    assert_eq!(got[0].commit_oid.as_deref(), Some("new"));
+}
+
+#[test]
+fn deduplicate_reviewers_keeps_the_approved_commit() {
+    let reviews: Vec<serde_json::Value> = serde_json::from_str(
+        r#"[
+            {"author": {"login": "bob"}, "state": "APPROVED", "commit": {"oid": "old"}},
+            {"author": {"login": "bob"}, "state": "COMMENTED", "commit": {"oid": "new"}},
+            {"author": {"login": "carol"}, "state": "APPROVED", "commit": {"oid": "old"}},
+            {"author": {"login": "carol"}, "state": "APPROVED", "commit": {"oid": "new"}}
+        ]"#,
+    )
+    .unwrap();
+    let mut got = crate::overview::deduplicate_reviewers(&reviews);
+    got.sort_by(|a, b| a.login.cmp(&b.login));
+    assert_eq!(got[0].state, "APPROVED");
+    assert_eq!(got[0].commit_oid.as_deref(), Some("old"));
+    assert_eq!(got[1].commit_oid.as_deref(), Some("new"));
 }
 
 #[test]
@@ -735,6 +783,17 @@ fn parse_pr_comments_empty_array() {
     let json = r#"{"comments": []}"#;
     let comments = parse_pr_comments(json).unwrap();
     assert!(comments.is_empty());
+}
+
+#[test]
+fn parse_pr_reviews_reads_the_review_commit() {
+    let json = r#"{"reviews": [
+        {"author": {"login": "r1"}, "state": "APPROVED", "submittedAt": "2025-01-01T00:00:00Z", "commit": {"oid": "abc1234def"}},
+        {"author": {"login": "r2"}, "state": "COMMENTED", "submittedAt": "2025-01-02T00:00:00Z"}
+    ]}"#;
+    let reviews = parse_pr_reviews(json).unwrap();
+    assert_eq!(reviews[0].commit_oid.as_deref(), Some("abc1234def"));
+    assert_eq!(reviews[1].commit_oid, None);
 }
 
 #[test]

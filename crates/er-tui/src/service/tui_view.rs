@@ -923,6 +923,7 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             files,
             reviewed,
             pr: content.pr.overview.as_ref(),
+            pr_head_oid: content.pr.head_oid.as_deref(),
             people: er_service::front_end::people_needed::PeopleFacts::of(content, frame.config),
             ai: &content.ai.state,
             reviewed_count: frame.reviewed_count,
