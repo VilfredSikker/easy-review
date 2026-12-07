@@ -14,6 +14,7 @@
   import {
     browserEnsure,
     browserHide,
+    browserNavigate,
     browserReload,
     browserSendToPage,
     browserSetAnnotateMode,
@@ -108,8 +109,7 @@
       return;
     }
     try {
-      // browser_ensure creates the child webview if navigate runs before initial open finishes
-      await browserEnsure(url, tab);
+      await browserNavigate(url, tab);
       await syncPaneBounds();
     } catch (err) {
       if (isNotFound(err)) {

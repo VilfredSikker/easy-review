@@ -113,6 +113,14 @@ impl TabWebviews for Webviews {
         Ok(())
     }
 
+    fn navigate(&self, _: &ViewStateHandle, key: TabKey) -> Result<(), String> {
+        self.steps
+            .lock()
+            .map_err(|e| e.to_string())?
+            .push(("navigate", key));
+        Ok(())
+    }
+
     fn sync_chrome(&self, _: &ViewStateHandle, key: TabKey, _: bool) -> Result<(), String> {
         self.steps
             .lock()
@@ -314,7 +322,7 @@ fn browser_of(state: &DesktopState, key: TabKey) -> crate::view_state::TabBrowse
 }
 
 #[test]
-fn the_browser_commands_write_the_registry_active_tab() {
+fn update_tab_browser_writes_the_tab_it_names_and_navigates_it() {
     with_storage(|dir| {
         let state = state(dir);
         let (first, active) = two_tabs(&state, dir);
@@ -329,6 +337,7 @@ fn the_browser_commands_write_the_registry_active_tab() {
                 pick_folder: &|| None,
             };
             let command = Command::UpdateTabBrowser {
+                tab: wire(active),
                 layout: Some(BrowserLayout::Split),
                 url: Some("http://localhost:5173/".into()),
                 navigate: true,
@@ -363,12 +372,12 @@ fn the_browser_commands_write_the_registry_active_tab() {
         }
 
         let steps = webviews.steps.lock().map(|s| s.clone()).unwrap_or_default();
-        assert_eq!(steps, vec![("show", active)]);
+        assert_eq!(steps, vec![("navigate", active)]);
     });
 }
 
 #[test]
-fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
+fn cycle_tab_browser_layout_through_er_send_moves_the_tab_it_names() {
     with_storage(|dir| {
         let state = state(dir);
         let (first, active) = two_tabs(&state, dir);
@@ -382,7 +391,7 @@ fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
                 webviews: &*sent,
                 pick_folder: &|| None,
             };
-            let command = Command::CycleTabBrowserLayout;
+            let command = Command::CycleTabBrowserLayout { tab: wire(active) };
             apply(state, command, &effects).map(|applied| applied.ack)
         });
         let ack = ack.unwrap_or_else(|e| panic!("cycle_tab_browser_layout: {e:?}"));
@@ -401,6 +410,123 @@ fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
         );
         let steps = webviews.steps.lock().map(|s| s.clone()).unwrap_or_default();
         assert_eq!(steps, vec![("show", active)]);
+    });
+}
+
+fn apply_with(
+    state: &DesktopState,
+    webviews: &Arc<Webviews>,
+    command: Command,
+) -> Result<Ack, er_protocol::ErError> {
+    let sent = Arc::clone(webviews);
+    let what = format!("{command:?}");
+    on_a_thread(state, &what, move |state| {
+        let effects = Effects {
+            notify: &|_, _| {},
+            check_update: || panic!("no update check in this test"),
+            webviews: &*sent,
+            pick_folder: &|| None,
+        };
+        apply(state, command, &effects).map(|applied| applied.ack)
+    })
+}
+
+fn steps(webviews: &Webviews) -> Vec<(&'static str, TabKey)> {
+    webviews.steps.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+#[test]
+fn a_browser_command_for_a_background_tab_writes_it_and_drives_no_webview() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (background, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        let navigated = apply_with(
+            &state,
+            &webviews,
+            Command::UpdateTabBrowser {
+                tab: wire(background),
+                layout: Some(BrowserLayout::Split),
+                url: Some("http://localhost:3000/".into()),
+                navigate: true,
+                annotate: None,
+                tooltips: None,
+                split_ratio: None,
+            },
+        );
+        assert!(navigated.is_ok(), "{navigated:?}");
+        let cycled = apply_with(
+            &state,
+            &webviews,
+            Command::CycleTabBrowserLayout {
+                tab: wire(background),
+            },
+        );
+        assert!(cycled.is_ok(), "{cycled:?}");
+
+        let written = browser_of(&state, background);
+        assert_eq!(written.url, "http://localhost:3000/");
+        assert_eq!(written.layout, crate::view_state::BrowserLayout::Fullscreen);
+        assert_eq!(browser_of(&state, active), Default::default());
+        assert_eq!(steps(&webviews), Vec::new());
+    });
+}
+
+#[test]
+fn a_browser_command_for_a_closed_tab_answers_not_found() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (closed, active) = two_tabs(&state, dir);
+        let ack = send_on_a_thread(&state, Command::CloseTab { key: wire(closed) }, None);
+        assert!(ack.is_ok(), "{ack:?}");
+        let webviews = Arc::new(Webviews::default());
+
+        for command in [
+            Command::UpdateTabBrowser {
+                tab: wire(closed),
+                layout: Some(BrowserLayout::Split),
+                url: None,
+                navigate: false,
+                annotate: None,
+                tooltips: None,
+                split_ratio: None,
+            },
+            Command::CycleTabBrowserLayout { tab: wire(closed) },
+        ] {
+            let what = format!("{command:?}");
+            let refused = apply_with(&state, &webviews, command).map_err(|e| e.kind);
+            assert_eq!(refused, Err(ErErrorKind::NotFound), "{what}");
+        }
+        assert_eq!(browser_of(&state, active), Default::default());
+        assert_eq!(steps(&webviews), Vec::new());
+    });
+}
+
+#[test]
+fn a_layout_change_shows_the_page_without_navigating_it() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        let ack = apply_with(
+            &state,
+            &webviews,
+            Command::UpdateTabBrowser {
+                tab: wire(active),
+                layout: Some(BrowserLayout::Split),
+                url: None,
+                navigate: false,
+                annotate: None,
+                tooltips: None,
+                split_ratio: None,
+            },
+        );
+        assert!(ack.is_ok(), "{ack:?}");
+        let ack = apply_with(&state, &webviews, Command::SelectTab { key: wire(active) });
+        assert!(ack.is_ok(), "{ack:?}");
+        assert_eq!(steps(&webviews), vec![("show", active)]);
     });
 }
 

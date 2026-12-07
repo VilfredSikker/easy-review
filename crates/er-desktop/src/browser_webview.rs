@@ -11,11 +11,13 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 use er_service::resolve_tab_key;
 
+use crate::browser_nav::{normalize_address, same_navigation_target};
 use crate::browser_registry::{webview_label, BrowserRegistry};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState, ViewStateHandle};
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Url, WebviewUrl};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
+use url::Url;
 
 use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
 
@@ -53,67 +55,6 @@ fn main_tauri_window(app: &AppHandle) -> Result<tauri::Window, String> {
 
 fn tab_webview(app: &AppHandle, key: TabKey) -> Option<tauri::Webview> {
     app.get_webview(&webview_label(key))
-}
-
-fn parse_nav_url(url: &str) -> Result<Url, String> {
-    let trimmed = url.trim();
-    if trimmed.is_empty() || trimmed == "about:blank" {
-        return Err("blank URL".to_string());
-    }
-    let with_scheme = if trimmed.contains("://") {
-        trimmed.to_string()
-    } else {
-        format!("http://{trimmed}")
-    };
-    Url::parse(&with_scheme).map_err(|e| e.to_string())
-}
-
-/// Strip `erp://` / `erps://` proxy schemes (matches desktop `fromProxyUrl`).
-fn from_proxy_url(url: &str) -> String {
-    if let Some(rest) = url.strip_prefix("erps://") {
-        return format!("https://{rest}");
-    }
-    if let Some(rest) = url.strip_prefix("erp://") {
-        return format!("http://{rest}");
-    }
-    url.to_string()
-}
-
-/// Same page identity as desktop `canonicalizeBrowserUrl` (hash excluded).
-pub fn browser_urls_equivalent(a: &str, b: &str) -> bool {
-    fn canon(raw: &str) -> Option<String> {
-        let real = from_proxy_url(raw.trim());
-        if real.is_empty() || real == "about:blank" {
-            return Some(real);
-        }
-        let with_scheme = if real.contains("://") {
-            real
-        } else {
-            format!("http://{real}")
-        };
-        let u = Url::parse(&with_scheme).ok()?;
-        let pathname = if u.path().is_empty() {
-            "/".to_string()
-        } else {
-            u.path().to_string()
-        };
-        let host = u.host_str().unwrap_or("").to_lowercase();
-        Some(format!(
-            "{}://{}{}{}",
-            u.scheme().to_lowercase(),
-            host,
-            pathname,
-            u.query().map(|q| format!("?{q}")).unwrap_or_default()
-        ))
-    }
-    match (canon(a), canon(b)) {
-        (Some(x), Some(y)) => x == y,
-        _ => a.trim() == b.trim(),
-    }
-}
-
-fn webview_current_url(wv: &tauri::Webview) -> Option<String> {
-    wv.url().ok().map(|u| u.to_string())
 }
 
 /// Push a host payload into a review page (direct API with MessageEvent fallback).
@@ -157,22 +98,33 @@ fn on_review_page_loaded(
     );
 }
 
-fn ensure_tab_webview(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenStep {
+    Create,
+    Navigate,
+    Show,
+}
+
+pub fn open_step(child: Option<Option<&Url>>, target: &Url, navigate: bool) -> OpenStep {
+    match child {
+        None => OpenStep::Create,
+        Some(_) if !navigate => OpenStep::Show,
+        Some(Some(current)) if same_navigation_target(current, target) => OpenStep::Show,
+        Some(_) => OpenStep::Navigate,
+    }
+}
+
+fn create_tab_webview(
     app: &AppHandle,
     browsers: &BrowserRegistry,
     key: TabKey,
-    url: &str,
-) -> Result<(tauri::Webview, bool), String> {
-    if let Some(wv) = tab_webview(app, key) {
-        return Ok((wv, false));
-    }
-
-    let parsed = parse_nav_url(url)?;
+    target: Url,
+) -> Result<tauri::Webview, String> {
     let window = main_tauri_window(app)?;
     let label = browsers.entry(key).label;
     let app_for_load = app.clone();
 
-    let builder = WebviewBuilder::new(label, WebviewUrl::External(parsed))
+    let builder = WebviewBuilder::new(label, WebviewUrl::External(target))
         .initialization_script(FRAME_SCRIPT)
         .devtools(cfg!(debug_assertions))
         .on_page_load(move |wv, payload| {
@@ -193,27 +145,37 @@ fn ensure_tab_webview(
         .map_err(|e| e.to_string())?;
 
     browsers.bump(key);
-    Ok((wv, true))
+    Ok(wv)
 }
 
-fn finish_browser_navigate(
+fn open_tab_webview(
+    app: &AppHandle,
+    browsers: &BrowserRegistry,
+    key: TabKey,
+    url: &str,
+    navigate: bool,
+) -> Result<(tauri::Webview, bool), String> {
+    let target = normalize_address(url).map_err(|e| e.to_string())?;
+    let child = tab_webview(app, key);
+    let current = child.as_ref().and_then(|wv| wv.url().ok());
+    let step = open_step(child.as_ref().map(|_| current.as_ref()), &target, navigate);
+    match (step, child) {
+        (OpenStep::Navigate, Some(wv)) => {
+            wv.navigate(target).map_err(|e| e.to_string())?;
+            Ok((wv, false))
+        }
+        (OpenStep::Show, Some(wv)) => Ok((wv, false)),
+        _ => create_tab_webview(app, browsers, key, target).map(|wv| (wv, true)),
+    }
+}
+
+fn reveal_tab_webview(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
     browsers: &BrowserRegistry,
     key: TabKey,
     wv: &tauri::Webview,
-    url: &str,
-    newly_created: bool,
 ) -> Result<(), String> {
-    if !newly_created {
-        let should_navigate = webview_current_url(wv)
-            .map(|current| !browser_urls_equivalent(&current, url))
-            .unwrap_or(true);
-        if should_navigate {
-            let parsed = parse_nav_url(url)?;
-            wv.navigate(parsed).map_err(|e| e.to_string())?;
-        }
-    }
     show_tab_webview(app, browsers, key)?;
     let active = browser_state.tab_annotate_mode(key);
     sync_annotate_mode_to_page(wv, active)?;
@@ -228,20 +190,32 @@ pub fn tab_browser(view: &ViewStateHandle, key: TabKey) -> Result<TabBrowserStat
     Ok(view.browser(key))
 }
 
-/// What an `update_tab_browser` asks of the webview: a layout change or a
-/// navigation shows the page, and a write of only the other fields syncs the
-/// chrome (with the annotate flag when that is what changed). A URL saved
-/// without navigating drives nothing.
-pub fn webview_step(update: &BrowserUpdate, navigate: bool) -> (bool, Option<bool>) {
-    if update.layout.is_some() || navigate {
-        return (true, None);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebviewStep {
+    Navigate,
+    Show,
+    SyncChrome { annotate: bool },
+    Nothing,
+}
+
+pub fn webview_step(update: &BrowserUpdate, navigate: bool) -> WebviewStep {
+    if navigate {
+        return WebviewStep::Navigate;
     }
-    let sync = update.url.is_none().then_some(update.annotate.is_some());
-    (false, sync)
+    if update.layout.is_some() {
+        return WebviewStep::Show;
+    }
+    if update.url.is_some() {
+        return WebviewStep::Nothing;
+    }
+    WebviewStep::SyncChrome {
+        annotate: update.annotate.is_some(),
+    }
 }
 
 pub trait TabWebviews {
     fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String>;
+    fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String>;
     fn sync_chrome(
         &self,
         view: &ViewStateHandle,
@@ -254,7 +228,13 @@ impl TabWebviews for AppHandle {
     fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String> {
         let browser_state = self.state::<BrowserWebviewState>();
         let browsers = self.state::<BrowserRegistry>();
-        on_tab_selected(self, &browser_state, &browsers, view, key)
+        open_tab_browser(self, &browser_state, &browsers, view, key, false)
+    }
+
+    fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String> {
+        let browser_state = self.state::<BrowserWebviewState>();
+        let browsers = self.state::<BrowserRegistry>();
+        open_tab_browser(self, &browser_state, &browsers, view, key, true)
     }
 
     fn sync_chrome(
@@ -275,6 +255,10 @@ pub struct NoWebviews;
 #[cfg(test)]
 impl TabWebviews for NoWebviews {
     fn show(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn navigate(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), String> {
         Ok(())
     }
 
@@ -371,12 +355,13 @@ pub fn child_closer(app: Arc<Mutex<Option<AppHandle>>>) -> impl Fn(TabKey, &str)
     }
 }
 
-pub fn on_tab_selected(
+pub fn open_tab_browser(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
     browsers: &BrowserRegistry,
     view: &ViewStateHandle,
     key: TabKey,
+    navigate: bool,
 ) -> Result<(), String> {
     hide_all_webviews(app, browsers);
     let browser = tab_browser(view, key)?;
@@ -388,8 +373,8 @@ pub fn on_tab_selected(
         return Ok(());
     }
     browser_state.set_tab_annotate_mode(key, browser.annotate_mode);
-    let (wv, newly_created) = ensure_tab_webview(app, browsers, key, url)?;
-    finish_browser_navigate(app, browser_state, browsers, key, &wv, url, newly_created)
+    let (wv, _) = open_tab_webview(app, browsers, key, url, navigate)?;
+    reveal_tab_webview(app, browser_state, browsers, key, &wv)
 }
 
 fn failed(message: impl std::fmt::Display) -> ErError {
@@ -425,14 +410,14 @@ fn open_tab_page(
     browsers: &BrowserRegistry,
     url: &str,
     tab: er_protocol::TabKey,
+    navigate: bool,
 ) -> Result<(), ErError> {
     let key = tab_key(desktop, tab)?;
-    let (wv, newly_created) = ensure_tab_webview(app, browsers, key, url).map_err(failed)?;
+    let (wv, _) = open_tab_webview(app, browsers, key, url, navigate).map_err(failed)?;
     still_open(desktop, browsers, browser_state, key, tab, |key| {
         destroy_tab_webview(app, key);
     })?;
-    finish_browser_navigate(app, browser_state, browsers, key, &wv, url, newly_created)
-        .map_err(failed)
+    reveal_tab_webview(app, browser_state, browsers, key, &wv).map_err(failed)
 }
 
 #[tauri::command]
@@ -444,7 +429,7 @@ pub fn browser_ensure(
     url: String,
     tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    open_tab_page(&app, &desktop, &browser_state, &browsers, &url, tab)
+    open_tab_page(&app, &desktop, &browser_state, &browsers, &url, tab, false)
 }
 
 /// Tear down all review child webviews before showing a Svelte modal. `hide()` alone
@@ -506,7 +491,7 @@ pub fn browser_navigate(
     url: String,
     tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    open_tab_page(&app, &desktop, &browser_state, &browsers, &url, tab)
+    open_tab_page(&app, &desktop, &browser_state, &browsers, &url, tab, true)
 }
 
 #[tauri::command]
@@ -581,32 +566,82 @@ mod tests {
     }
 
     #[test]
-    fn parse_nav_url_adds_http_scheme() {
-        let u = parse_nav_url("localhost:5173/foo").unwrap();
-        assert_eq!(u.scheme(), "http");
-        assert_eq!(u.host_str(), Some("localhost"));
-        assert_eq!(u.port(), Some(5173));
-    }
-
-    #[test]
     fn the_webview_label_is_built_from_the_tab_key() {
         let key = TabKey::next();
         assert_eq!(webview_label(key), format!("review-browser-{}", key.get()));
     }
 
+    fn at(raw: &str) -> Url {
+        normalize_address(raw).unwrap_or_else(|e| panic!("{raw}: {e}"))
+    }
+
     #[test]
-    fn browser_urls_equivalent_normalizes_host_and_path() {
-        assert!(browser_urls_equivalent(
-            "http://localhost:5173",
-            "http://localhost:5173/"
-        ));
-        assert!(!browser_urls_equivalent(
-            "http://localhost:5173/foo",
-            "http://localhost:5173/foo?x=1"
-        ));
-        assert!(browser_urls_equivalent(
-            "http://localhost:5173/foo#bar",
-            "http://localhost:5173/foo#baz"
-        ));
+    fn a_tab_switch_shows_its_existing_child_and_never_navigates() {
+        let current = at("localhost:5173/a");
+        for target in ["localhost:5173/a", "localhost:3000/b", "localhost:5173/a#x"] {
+            assert_eq!(
+                open_step(Some(Some(&current)), &at(target), false),
+                OpenStep::Show,
+                "{target}"
+            );
+        }
+        assert_eq!(
+            open_step(Some(None), &at("localhost:5173/a"), false),
+            OpenStep::Show
+        );
+    }
+
+    #[test]
+    fn a_tab_with_no_child_creates_one_at_its_url() {
+        let target = at("localhost:5173/a");
+        assert_eq!(open_step(None, &target, false), OpenStep::Create);
+        assert_eq!(open_step(None, &target, true), OpenStep::Create);
+    }
+
+    #[test]
+    fn a_navigation_moves_an_existing_child_only_to_another_target() {
+        let current = at("localhost:5173/a");
+        assert_eq!(
+            open_step(Some(Some(&current)), &at("http://LOCALHOST:5173/a"), true),
+            OpenStep::Show
+        );
+        for target in [
+            "localhost:3000/a",
+            "localhost:5173/a#x",
+            "localhost:5173/a?q",
+        ] {
+            assert_eq!(
+                open_step(Some(Some(&current)), &at(target), true),
+                OpenStep::Navigate,
+                "{target}"
+            );
+        }
+        assert_eq!(
+            open_step(Some(None), &at("localhost:5173/a"), true),
+            OpenStep::Navigate
+        );
+    }
+
+    #[test]
+    fn only_a_navigate_asks_the_webview_to_navigate() {
+        let layout = BrowserUpdate {
+            layout: Some("split".into()),
+            ..BrowserUpdate::default()
+        };
+        assert_eq!(webview_step(&layout, false), WebviewStep::Show);
+        assert_eq!(webview_step(&layout, true), WebviewStep::Navigate);
+        let url = BrowserUpdate {
+            url: Some("http://localhost:5173/".into()),
+            ..BrowserUpdate::default()
+        };
+        assert_eq!(webview_step(&url, false), WebviewStep::Nothing);
+        let annotate = BrowserUpdate {
+            annotate: Some(true),
+            ..BrowserUpdate::default()
+        };
+        assert_eq!(
+            webview_step(&annotate, false),
+            WebviewStep::SyncChrome { annotate: true }
+        );
     }
 }

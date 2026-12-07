@@ -126,7 +126,7 @@
   },
   "crates/er-desktop/src/browser_webview.rs": {
     "comment": {
-      "count": 25
+      "count": 19
     }
   },
   "crates/er-desktop/src/comment_tick.rs": {
@@ -351,7 +351,7 @@
   },
   "crates/er-desktop/src/resources/tabs.rs": {
     "comment": {
-      "count": 6
+      "count": 3
     }
   },
   "crates/er-desktop/src/resources/tick.rs": {
@@ -1726,7 +1726,7 @@
   },
   "desktop-ui/src/lib/components/BrowserView.svelte": {
     "comment": {
-      "count": 18
+      "count": 17
     }
   },
   "desktop-ui/src/lib/components/ChecklistCard.svelte": {

@@ -52,12 +52,16 @@ class BrowserStore {
     dom_context?: UiDomContext | null;
   } | null>(null);
 
+  private async update(args: Record<string, unknown>) {
+    await app.cmd("update_tab_browser", { tab: browserView.tab, ...args });
+  }
+
   async setLayout(layout: BrowserLayout) {
-    await app.cmd("update_tab_browser", { layout });
+    await this.update({ layout });
   }
 
   async cycleLayout() {
-    await app.cmd("cycle_tab_browser_layout");
+    await app.cmd("cycle_tab_browser_layout", { tab: browserView.tab });
   }
 
   toggleOpen() {
@@ -66,22 +70,22 @@ class BrowserStore {
 
   /** Persist tab URL. Pass `navigate: true` to also load it in the review webview. */
   async setUrl(next: string, opts?: { navigate?: boolean }) {
-    await app.cmd("update_tab_browser", {
+    await this.update({
       url: next,
       navigate: opts?.navigate ?? false,
     });
   }
 
   async setAnnotateMode(v: boolean) {
-    await app.cmd("update_tab_browser", { annotate: v });
+    await this.update({ annotate: v });
   }
 
   async setShowAnnotationTooltips(v: boolean) {
-    await app.cmd("update_tab_browser", { tooltips: v });
+    await this.update({ tooltips: v });
   }
 
   async setSplitRatio(r: number) {
-    await app.cmd("update_tab_browser", { splitRatio: r });
+    await this.update({ splitRatio: r });
   }
 }
 
