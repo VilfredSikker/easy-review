@@ -66,7 +66,12 @@ pub fn tell_rate_limits(desktop: &crate::state::DesktopState) {
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
-        tell_error(&desktop, rate_limit_message(block, now_secs));
+        let message = rate_limit_message(block, now_secs);
+        log::warn!(
+            "[er-github] {message} Top gh calls this hour: {}",
+            er_service::front_end::github::usage_top(8)
+        );
+        tell_error(&desktop, message);
     });
 }
 

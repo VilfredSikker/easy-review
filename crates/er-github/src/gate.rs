@@ -26,10 +26,19 @@ impl RateBlock {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Caller {
     User,
     Background,
+}
+
+impl Caller {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Background => "background",
+        }
+    }
 }
 
 #[derive(Default)]
