@@ -5,7 +5,8 @@ use std::sync::Arc;
 use anyhow::{bail, Context, Result};
 
 use er_core::preview_key::{
-    file_preview_key, image_mime, preview_context_key, supports_preview, PreviewKeyInputs,
+    blob_id_of, file_preview_key, image_mime, preview_context_key, supports_preview, valid_oid,
+    PreviewKeyInputs,
 };
 use er_core::status::FileStatus;
 use er_core::tab_identity::DiffMode;
@@ -47,6 +48,62 @@ pub struct PreviewSource<'a> {
     pub branch_view: bool,
     pub tour_is_pr: bool,
     pub github: Arc<dyn crate::GitHub>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SourceRule {
+    pub is_remote: bool,
+    pub pr_number: Option<u64>,
+    pub branch_view: bool,
+    pub tour_is_pr: bool,
+}
+
+impl PreviewSource<'_> {
+    const fn rule(&self) -> SourceRule {
+        SourceRule {
+            is_remote: self.is_remote,
+            pr_number: self.pr_number,
+            branch_view: self.branch_view,
+            tour_is_pr: self.tour_is_pr,
+        }
+    }
+}
+
+struct Picked {
+    source: Source,
+    status: FileStatus,
+    blob: Option<String>,
+    named: bool,
+}
+
+pub fn named_blob_id(
+    keys: &PreviewKeyInputs<'_>,
+    rule: SourceRule,
+    path: &str,
+    status: Option<FileStatus>,
+) -> Option<String> {
+    pick(keys, rule, path, status)
+        .ok()
+        .filter(|picked| picked.named)?
+        .blob
+}
+
+pub fn text_blob_id(
+    keys: &PreviewKeyInputs<'_>,
+    rule: SourceRule,
+    path: &str,
+    status: Option<FileStatus>,
+    text: &[u8],
+) -> Option<String> {
+    blob_id_of(text, &pick(keys, rule, path, status).ok()?.blob?)
+}
+
+pub fn diff_text_blob_id(raw: &str, path: &str, deleted: bool, text: &[u8]) -> Option<String> {
+    let headers = er_core::diff::parse_diff_headers(raw);
+    let header = headers.iter().find(|header| header.path == path)?;
+    let section = raw.get(header.byte_offset..header.byte_offset + header.byte_length)?;
+    let (old, new) = index_oids(section)?;
+    blob_id_of(text, if deleted { old } else { new })
 }
 
 pub fn capture_file_preview(
@@ -113,15 +170,38 @@ fn capture(
     path: &str,
     status: Option<FileStatus>,
 ) -> Result<(FilePreviewRequest, FileStatus)> {
+    let picked = pick(&src.keys, src.rule(), path, status)?;
+    let keys = &src.keys;
+    let request = FilePreviewRequest {
+        path: path.to_string(),
+        preview_context_key: preview_context_key(keys),
+        preview_key: file_preview_key(keys, path),
+        source: picked.source,
+        github: Arc::clone(&src.github),
+    };
+    Ok((request, picked.status))
+}
+
+fn pick(
+    keys: &PreviewKeyInputs<'_>,
+    rule: SourceRule,
+    path: &str,
+    status: Option<FileStatus>,
+) -> Result<Picked> {
     validate_path(path)?;
     let status = status.context("File is no longer in this review")?;
-    let keys = &src.keys;
     let root = || keys.repo_root.to_string();
     let checkout = || keys.checkout_root.unwrap_or(keys.repo_root).to_string();
     let deleted = status == FileStatus::Deleted;
+    let section_blob = keys
+        .section(path)
+        .and_then(index_oids)
+        .map(|(old, new)| if deleted { old } else { new })
+        .filter(|oid| valid_oid(oid));
+    let mut blob = section_blob.map(str::to_string);
     let source = if keys.mode == DiffMode::History {
         let commit = keys.history_commit.context("Commit is unavailable")?;
-        if let Some(repo) = keys.remote_repo.filter(|_| src.is_remote) {
+        if let Some(repo) = keys.remote_repo.filter(|_| rule.is_remote) {
             Source::Remote(repo.to_string(), commit.to_string(), deleted, None)
         } else {
             let revision = if deleted {
@@ -135,20 +215,17 @@ fn capture(
         let section = keys
             .section(path)
             .context("Document source is unavailable")?;
-        let blob = index_oids(section)
-            .map(|(old, new)| if deleted { old } else { new })
-            .filter(|oid| valid_oid(oid));
         if matches!(status, FileStatus::Added | FileStatus::Deleted)
             && (image_mime(path).is_none() || !is_binary(section))
         {
             Source::Diff(section.to_string(), deleted)
-        } else if let (true, false, Some(oid)) = (deleted, src.is_remote, blob) {
+        } else if let (true, false, Some(oid)) = (deleted, rule.is_remote, section_blob) {
             Source::Blob(root(), oid.to_string())
         } else if let Some(repo) = keys.remote_repo.filter(|_| {
-            src.is_remote
+            rule.is_remote
                 || keys.mode == DiffMode::PrDiff
-                || (keys.mode == DiffMode::Tour && src.tour_is_pr)
-                || (src.pr_number.is_some() && src.branch_view && keys.checkout_root.is_none())
+                || (keys.mode == DiffMode::Tour && rule.tour_is_pr)
+                || (rule.pr_number.is_some() && rule.branch_view && keys.checkout_root.is_none())
         }) {
             Source::Remote(
                 repo.to_string(),
@@ -156,33 +233,35 @@ fn capture(
                     .map(str::to_string)
                     .context("PR commit is unavailable")?,
                 deleted,
-                blob.map(str::to_string),
+                section_blob.map(str::to_string),
             )
         } else if !deleted
             && (keys.mode == DiffMode::Unstaged
                 || (keys.checkout_root.is_some()
                     && (keys.mode == DiffMode::Branch
-                        || (keys.mode == DiffMode::Tour && !src.tour_is_pr))))
+                        || (keys.mode == DiffMode::Tour && !rule.tour_is_pr))))
         {
             Source::Checkout(checkout(), keys.mtimes.get(path).copied())
         } else {
-            match blob {
+            match section_blob {
                 Some(oid) => Source::Blob(root(), oid.to_string()),
                 None => match keys.blob_ids.get(path) {
-                    Some(oid) => Source::Blob(root(), oid.clone()),
+                    Some(oid) => {
+                        blob = Some(oid.clone()).filter(|oid| valid_oid(oid));
+                        Source::Blob(root(), oid.clone())
+                    }
                     None => Source::Checkout(checkout(), keys.mtimes.get(path).copied()),
                 },
             }
         }
     };
-    let request = FilePreviewRequest {
-        path: path.to_string(),
-        preview_context_key: preview_context_key(keys),
-        preview_key: file_preview_key(keys, path),
+    let named = !matches!(source, Source::Checkout(..)) || keys.mode == DiffMode::Unstaged;
+    Ok(Picked {
         source,
-        github: Arc::clone(&src.github),
-    };
-    Ok((request, status))
+        status,
+        blob,
+        named,
+    })
 }
 
 pub(crate) fn validate_path(path: &str) -> Result<()> {
@@ -202,10 +281,6 @@ pub(crate) fn index_oids(section: &str) -> Option<(&str, &str)> {
         .find_map(|line| line.strip_prefix("index "))
         .and_then(|line| line.split_whitespace().next())
         .and_then(|line| line.split_once(".."))
-}
-
-pub(crate) fn valid_oid(oid: &str) -> bool {
-    !oid.is_empty() && oid.bytes().all(|b| b.is_ascii_hexdigit()) && !oid.bytes().all(|b| b == b'0')
 }
 
 pub(crate) fn is_binary(section: &str) -> bool {
@@ -554,5 +629,75 @@ mod tests {
     fn a_raw_index_id_is_abbreviated_even_in_sha256_repos_so_both_algorithms_are_checked() {
         assert!(verify_blob(b"", "473a0f4").is_ok());
         assert!(verify_blob(b"x", "473a0f4").is_err());
+    }
+
+    const MOVED: &[u8] = b"# Title\nadded 1\nadded 2\nadded 3\nadded 4\nadded 5\nintro\nthe anchored sentence\noutro\n";
+    const MOVED_BLOB: &str = "c5c51333dd61fa192211ca0cb991306cfa11bf13";
+    const NAMED_RAW: &str = "diff --git a/docs/a.md b/docs/a.md\nindex 1111111..c5c5133 100644\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-a\n+b\n";
+
+    fn blob_ids_in(mode: DiffMode, checkout: Option<&str>, rule: SourceRule) -> Option<String> {
+        let headers = er_core::diff::parse_diff_headers(NAMED_RAW);
+        let mtimes = std::collections::HashMap::new();
+        let blobs = std::collections::HashMap::new();
+        let keys = PreviewKeyInputs {
+            repo_root: "/repo",
+            remote_repo: Some("o/r"),
+            mode,
+            checkout_root: checkout,
+            preview_head_oid: Some("deadbeef"),
+            history_commit: None,
+            raw: Some(NAMED_RAW),
+            diff_hash: "h",
+            headers: &headers,
+            mtimes: &mtimes,
+            blob_ids: &blobs,
+        };
+        named_blob_id(&keys, rule, "docs/a.md", Some(FileStatus::Modified))
+    }
+
+    #[test]
+    fn a_blob_id_is_named_without_a_read_only_where_the_diff_names_the_text() {
+        let local = SourceRule::default();
+        let remote = SourceRule {
+            is_remote: true,
+            ..SourceRule::default()
+        };
+        assert_eq!(
+            blob_ids_in(DiffMode::Unstaged, None, local).as_deref(),
+            Some("c5c5133")
+        );
+        assert_eq!(
+            blob_ids_in(DiffMode::Staged, None, local).as_deref(),
+            Some("c5c5133")
+        );
+        assert_eq!(
+            blob_ids_in(DiffMode::PrDiff, Some("/wt"), local).as_deref(),
+            Some("c5c5133")
+        );
+        assert_eq!(
+            blob_ids_in(DiffMode::Branch, None, remote).as_deref(),
+            Some("c5c5133")
+        );
+        assert_eq!(
+            blob_ids_in(DiffMode::Branch, Some("/wt"), local),
+            None,
+            "the branch view reads the checkout, which the diff does not name"
+        );
+    }
+
+    #[test]
+    fn a_read_text_gets_its_full_id_only_when_it_is_the_diffs_text() {
+        assert_eq!(
+            diff_text_blob_id(NAMED_RAW, "docs/a.md", false, MOVED).as_deref(),
+            Some(MOVED_BLOB)
+        );
+        assert_eq!(
+            diff_text_blob_id(NAMED_RAW, "docs/a.md", false, b"a dirty working file\n"),
+            None
+        );
+        assert_eq!(
+            diff_text_blob_id(NAMED_RAW, "docs/b.md", false, MOVED),
+            None
+        );
     }
 }

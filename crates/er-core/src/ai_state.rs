@@ -2569,6 +2569,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 
@@ -3246,6 +3247,7 @@ mod tests {
                 promoted_to: None,
                 finding_ref: Some("f-1".into()),
                 ai_action: None,
+                blob_id: None,
             }],
         });
         ai.github_comments = Some(ErGithubComments {

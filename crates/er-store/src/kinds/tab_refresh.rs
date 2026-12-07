@@ -37,6 +37,7 @@ pub fn write_question_anchors(er_dir: &str, question_updates: HashMap<String, An
                     q.anchor_status = update.anchor_status.clone();
                     q.relocated_at_hash = update.relocated_at_hash.clone();
                     q.stale = update.stale;
+                    q.blob_id = update.blob_id.clone();
                 },
             );
             Ok::<_, anyhow::Error>(qs)
@@ -60,6 +61,7 @@ pub fn write_note_anchors(er_dir: &str, note_updates: HashMap<String, AnchorUpda
                     n.anchor_status = update.anchor_status.clone();
                     n.relocated_at_hash = update.relocated_at_hash.clone();
                     n.stale = update.stale;
+                    n.blob_id = update.blob_id.clone();
                 },
             );
             Ok::<_, anyhow::Error>(ns)
@@ -120,6 +122,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 
@@ -149,6 +152,7 @@ mod tests {
                 anchor_status: "relocated".to_string(),
                 relocated_at_hash: "next".to_string(),
                 stale: false,
+                blob_id: None,
             };
             let updates = HashMap::from([("q-1".to_string(), moved)]);
             save(er, &["q-1", "q-2"]);
@@ -178,6 +182,7 @@ mod tests {
             anchor_status: "relocated".to_string(),
             relocated_at_hash: "next".to_string(),
             stale: false,
+            blob_id: None,
         }
     }
 

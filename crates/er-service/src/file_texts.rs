@@ -1,21 +1,26 @@
 use std::borrow::Borrow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use er_core::ai_state::AiState;
+use er_core::annotations::PrivateAnnotation;
 use er_core::attach::{
-    attach_findings, plan_anchor_updates, renamed_from, AnchorPlan, DetachReason, FileFacts, Place,
+    attach_findings, placed_path, plan_anchor_updates, renamed_from, AnchorPlan, DetachReason,
+    FileFacts, Place,
 };
 use er_core::diff::DiffFile;
 use er_core::preview_key::{file_text_key, supports_preview, PreviewKeyInputs};
 use er_core::tab_identity::ResolvedTab;
 use er_github::ports::Ports;
-use er_github::preview_read::{capture_file_text, PreviewSource};
+use er_github::preview_read::{
+    capture_file_text, named_blob_id, text_blob_id, PreviewSource, SourceRule,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptText {
     pub key: String,
     pub text: Option<Arc<str>>,
+    pub blob_id: Option<String>,
 }
 
 pub type KeptTexts = HashMap<String, KeptText>;
@@ -46,29 +51,81 @@ impl TextSource<'_> {
             .collect()
     }
 
+    pub(crate) fn named_ids<F: Borrow<DiffFile>>(
+        &self,
+        state: &AiState,
+        files: &[F],
+    ) -> HashMap<String, String> {
+        let files: Vec<&DiffFile> = files.iter().map(Borrow::borrow).collect();
+        document_rows(state)
+            .filter_map(|row| placed_path(&files, &row.file))
+            .filter_map(|path| {
+                let file = files.iter().find(|file| file.path == path)?;
+                let id = named_blob_id(
+                    &self.inputs,
+                    self.rule(),
+                    &file.path,
+                    Some(file.status.clone()),
+                )?;
+                Some((path, id))
+            })
+            .collect()
+    }
+
+    pub(crate) fn kept_text(&self, file: &DiffFile, text: &str) -> KeptText {
+        KeptText {
+            key: file_text_key(&self.inputs, &file.path),
+            text: Some(Arc::from(text)),
+            blob_id: self.text_id(file, text),
+        }
+    }
+
+    fn text_id(&self, file: &DiffFile, text: &str) -> Option<String> {
+        text_blob_id(
+            &self.inputs,
+            self.rule(),
+            &file.path,
+            Some(file.status.clone()),
+            text.as_bytes(),
+        )
+    }
+
+    fn rule(&self) -> SourceRule {
+        SourceRule {
+            is_remote: self.tab.identity().is_remote(),
+            pr_number: self.tab.pr_number,
+            branch_view: self.tab.local_branch_view.is_some(),
+            tour_is_pr: self.tab.tour_is_pr,
+        }
+    }
+
     fn text_of(&self, file: &DiffFile) -> Option<KeptText> {
         let key = file_text_key(&self.inputs, &file.path);
         if let Some(kept) = self.kept.get(&file.path).filter(|kept| kept.key == key) {
             return Some(kept.clone());
         }
         let ports = self.ports?;
-        Some(KeptText {
-            text: self.read(ports, file),
-            key,
+        Some(match self.read(ports, file) {
+            Some(text) => self.kept_text(file, &text),
+            None => KeptText {
+                key,
+                text: None,
+                blob_id: None,
+            },
         })
     }
 
-    fn read(&self, ports: &Ports, file: &DiffFile) -> Option<Arc<str>> {
-        let is_remote = self.tab.identity().is_remote();
-        if is_remote {
+    fn read(&self, ports: &Ports, file: &DiffFile) -> Option<String> {
+        let rule = self.rule();
+        if rule.is_remote {
             return None;
         }
         let source = PreviewSource {
             keys: self.inputs,
-            is_remote,
-            pr_number: self.tab.pr_number,
-            branch_view: self.tab.local_branch_view.is_some(),
-            tour_is_pr: self.tab.tour_is_pr,
+            is_remote: rule.is_remote,
+            pr_number: rule.pr_number,
+            branch_view: rule.branch_view,
+            tour_is_pr: rule.tour_is_pr,
             github: Arc::clone(&ports.github),
         };
         capture_file_text(&source, &file.path, Some(file.status.clone()))
@@ -76,7 +133,6 @@ impl TextSource<'_> {
             .local_only(self.inputs.repo_root)?
             .read_local(&*ports.git)
             .ok()
-            .map(Arc::from)
     }
 }
 
@@ -84,6 +140,22 @@ pub(crate) fn facts_texts(kept: &KeptTexts) -> HashMap<String, String> {
     kept.iter()
         .filter_map(|(path, kept)| Some((path.clone(), kept.text.as_deref()?.to_string())))
         .collect()
+}
+
+pub(crate) fn facts_text_ids(kept: &KeptTexts) -> HashMap<String, String> {
+    kept.iter()
+        .filter(|(_, kept)| kept.text.is_some())
+        .filter_map(|(path, kept)| Some((path.clone(), kept.blob_id.clone()?)))
+        .collect()
+}
+
+fn document_rows(state: &AiState) -> impl Iterator<Item = &PrivateAnnotation> {
+    state
+        .questions
+        .iter()
+        .flat_map(|questions| &questions.questions)
+        .chain(state.notes.iter().flat_map(|notes| &notes.notes))
+        .filter(|row| row.in_reply_to.is_none() && row.is_document_anchor())
 }
 
 fn wanted(
@@ -100,8 +172,19 @@ fn wanted(
         .iter()
         .flat_map(|questions| &questions.questions)
         .chain(state.notes.iter().flat_map(|notes| &notes.notes));
+    let known: HashSet<&str> = document_rows(state)
+        .filter(|row| {
+            placed_path(files, &row.file)
+                .is_some_and(|path| facts.knows_blob(&path, row.blob_id.as_deref()))
+        })
+        .map(|row| row.id.as_str())
+        .collect();
     let mut wanted = BTreeSet::new();
     for row in private {
+        let parent = row.in_reply_to.as_deref().unwrap_or(&row.id);
+        if row.is_document_anchor() && known.contains(parent) {
+            continue;
+        }
         let document = row.in_reply_to.is_none() && row.is_document_anchor();
         if (document && supports_preview(&row.file)) || line_gone(&plan, &row.id) {
             wanted.extend(current(&row.file));

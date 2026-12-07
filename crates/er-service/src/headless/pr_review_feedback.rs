@@ -512,6 +512,7 @@ fn reply_row(reply: &ThreadReply<'_>, rows: &[PrivateAnnotation]) -> Result<Priv
         promoted_to: None,
         finding_ref: place.finding_ref.clone(),
         ai_action: place.ai_action.clone(),
+        blob_id: None,
     })
 }
 
@@ -741,6 +742,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 

@@ -411,6 +411,7 @@ fn hashed_facts(after: &str) -> FileFacts {
         review_stale: true,
         current_hashes: Some(crate::hash::compute_per_file_hashes(after)),
         texts: HashMap::new(),
+        ..FileFacts::default()
     }
 }
 
@@ -541,6 +542,7 @@ fn outside_hunk_line_found_in_file_text_is_outside_hunks() {
         review_stale: true,
         current_hashes: None,
         texts: HashMap::from([(PATH.to_string(), file_text(29))]),
+        ..FileFacts::default()
     };
     assert_eq!(
         attached(&mut review, &after, &facts),
@@ -1141,3 +1143,5 @@ mod ai_state_lookups {
         assert_eq!(state.comments_for_file_unanchored(PATH).len(), 1);
     }
 }
+
+mod blob_ids;
