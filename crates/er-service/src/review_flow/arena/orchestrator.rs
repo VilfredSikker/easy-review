@@ -595,7 +595,7 @@ fn start_arena_run_with_kind(
                 &er_store::layout::store(),
                 workflow,
                 &run_id,
-                er_store::kinds::workflow_record::WorkflowOutcome::Failed,
+                er_core::workflow::WorkflowOutcome::Failed,
             );
         }
         return Err(error).context("start the arena supervisor");
@@ -752,7 +752,7 @@ pub fn start_seeded_run(
                 &er_store::layout::store(),
                 workflow,
                 &run_id,
-                er_store::kinds::workflow_record::WorkflowOutcome::Failed,
+                er_core::workflow::WorkflowOutcome::Failed,
             );
         }
         return Err(error).context("start the seeded arena supervisor");
@@ -1476,7 +1476,7 @@ impl Drop for CloseWorkflowOnExit {
         };
         let outcome = match load_run(&self.paths) {
             Ok(run) => super::panel::outcome_for(&run),
-            Err(_) => er_store::kinds::workflow_record::WorkflowOutcome::Failed,
+            Err(_) => er_core::workflow::WorkflowOutcome::Failed,
         };
         let _ = er_store::kinds::workflow_record::end_arena_run(
             &er_store::layout::store(),
@@ -1794,7 +1794,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         er_store::root::with_test_storage_root(dir.path(), || {
             let er_dir = dir.path().to_str().unwrap();
-            er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
                 dir.path(),
                 json!({
                     "version":1,"diff_hash":"hash","files":{"src/a.rs":{"risk":"medium","findings":[
@@ -1802,7 +1802,7 @@ mod tests {
                     ]}}
                 }),
             );
-            er_engine::test_support::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+            er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
                 dir.path(),
                 er_store::ExpertId::new("security").unwrap(),
                 json!({

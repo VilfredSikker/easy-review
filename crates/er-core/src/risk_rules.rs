@@ -296,20 +296,20 @@ mod tests {
     #[test]
     fn resolution_takes_the_most_specific_rule_within_a_table() {
         let rules = project(&[
-            ("crates/er-engine/src/app/filter.rs", "med"),
-            ("crates/er-engine/src/**", "high"),
+            ("crates/er-service/src/app/filter.rs", "med"),
+            ("crates/er-service/src/**", "high"),
             ("*.rs", "low"),
         ]);
         for (path, tier, key) in [
             (
-                "crates/er-engine/src/app/filter.rs",
+                "crates/er-service/src/app/filter.rs",
                 RiskTier::Med,
-                Some("crates/er-engine/src/app/filter.rs"),
+                Some("crates/er-service/src/app/filter.rs"),
             ),
             (
-                "crates/er-engine/src/git/mod.rs",
+                "crates/er-service/src/git/mod.rs",
                 RiskTier::High,
-                Some("crates/er-engine/src/**"),
+                Some("crates/er-service/src/**"),
             ),
             ("crates/er-tui/src/main.rs", RiskTier::Low, Some("*.rs")),
             ("desktop-ui/src/lib/types.ts", RiskTier::Ai, None),
@@ -331,8 +331,11 @@ mod tests {
 
     #[test]
     fn the_longest_of_two_matching_globs_wins() {
-        let rules = project(&[("crates/**", "low"), ("crates/er-engine/**", "high")]);
-        assert_eq!(rules.tier_of("crates/er-engine/src/lib.rs"), RiskTier::High);
+        let rules = project(&[("crates/**", "low"), ("crates/er-service/**", "high")]);
+        assert_eq!(
+            rules.tier_of("crates/er-service/src/lib.rs"),
+            RiskTier::High
+        );
         assert_eq!(rules.tier_of("crates/er-tui/src/main.rs"), RiskTier::Low);
     }
 

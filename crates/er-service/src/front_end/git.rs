@@ -3,6 +3,6 @@ pub use er_core::diff::{
     DiffLine, LineType, ProdDiffStats, DEFAULT_CONTEXT_LINES,
 };
 pub use er_git::{
-    BlameEnd, BlameRequest, BlameSpan, CommitInfo, FileStatus, GitError, LineAttribution,
-    WatchedFile, Worktree,
+    canonical_dir, BlameEnd, BlameRequest, BlameSpan, CommitInfo, FileStatus, GitError,
+    LineAttribution, WatchedFile, Worktree,
 };

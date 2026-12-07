@@ -2,6 +2,7 @@
 //! composer's review kind, the review hub's read, remove, refresh and
 //! submit, and the review draft in the session file.
 
+use er_service::test_support::{er_github, er_store};
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -96,7 +97,7 @@ fn submits(github: &FakeGitHub) -> Vec<String> {
 #[test]
 fn a_draft_review_is_submitted_with_its_decision() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let (_dirs, mut shell, github) = pr_tab(two(), storage.path());
         pin_head(&github, &shell);
         open(&mut shell);
@@ -130,7 +131,7 @@ fn a_draft_review_is_submitted_with_its_decision() {
 #[test]
 fn request_changes_goes_with_its_summary() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let (_dirs, mut shell, github) = pr_tab(two(), storage.path());
         pin_head(&github, &shell);
         let mut hl = Highlighter::new();
@@ -166,7 +167,7 @@ fn a_working_tab_cannot_submit_a_review() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two());
     pin_to_checkout(&github, &repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);
         to_row(&mut shell, "Decision");
@@ -186,7 +187,7 @@ fn a_remove_names_the_comment_by_its_node_id() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two().with_pending_review_remove_comment(Ok(())));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);
         to_row(&mut shell, "src/f000.rs:4");
@@ -214,7 +215,7 @@ fn the_hub_reads_again_when_the_review_changes() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two().with_pending_review_remove_comment(Ok(())));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);
         github.set_pending_review(Ok(draft(vec![comment(1, 2)])));
@@ -241,7 +242,7 @@ fn a_refused_submit_keeps_the_hub() {
             .with_viewer_login(Ok("me".into()))
             .with_overview_no_checks(Ok(Some(overview("me")))),
     );
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);
         to_row(&mut shell, "Summary");
@@ -268,7 +269,7 @@ fn ctrl(c: char) -> KeyEvent {
 #[test]
 fn the_review_kind_adds_to_the_pending_review() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         // Four rows down is the deleted line 4, five the line added in its
         // place; a draft restored with a range ends on line 5.
         let cases = [
@@ -333,7 +334,7 @@ fn a_review_draft_survives_the_session() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two());
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         for _ in 0..4 {
             shell.handle_key(key(KeyCode::Down));
@@ -354,7 +355,7 @@ fn a_review_draft_survives_the_session() {
 #[test]
 fn a_lost_submit_answers_as_a_refusal() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let (_dirs, mut shell, github) = pr_tab(two(), storage.path());
         pin_head(&github, &shell);
         open(&mut shell);

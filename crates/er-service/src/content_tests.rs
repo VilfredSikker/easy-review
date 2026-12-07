@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::tab_key::TabKey;
+use er_core::ai_state::AiState;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_core::tabs_record::{TabDescriptor, TabKind};
-use er_engine::ai::AiState;
-use er_engine::ports::Ports;
-use er_engine::tab_identity::{DiffMode, ResolvedTab};
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::actor::WorkspaceDeps;
@@ -101,7 +101,7 @@ fn with_root(test: impl FnOnce(&str) -> anyhow::Result<()>) -> anyhow::Result<()
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo)?;
     let repo = repo.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || test(&repo))
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || test(&repo))
 }
 
 fn content_of(view: &WorkspaceView, key: TabKey) -> anyhow::Result<Arc<crate::TabContent>> {
@@ -272,7 +272,7 @@ fn a_tab_command_for_a_key_never_loaded_is_refused_before_any_effect() -> anyhow
             },
             Command::SetDiffMode {
                 key: TabKey::next(),
-                mode: er_engine::tab_identity::DiffMode::Unstaged,
+                mode: er_core::tab_identity::DiffMode::Unstaged,
                 pr_number: None,
             },
             Command::ParseFiles {
@@ -306,7 +306,7 @@ fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()>
         let key = TabKey::next();
         load(&handle, key, repo)?;
         let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&er_dir)?;
         let b_hash = er_core::hash::compute_per_file_hash(RAW, "src/b.rs").unwrap_or_default();
         let marks = [

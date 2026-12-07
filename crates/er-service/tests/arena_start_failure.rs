@@ -29,13 +29,13 @@ fn fake_ref() -> ReviewerRef {
 #[test]
 fn a_failed_supervisor_start_marks_the_run_failed() {
     let tmp = tempfile::tempdir().expect("temp dir");
-    er_engine::storage::with_process_test_storage_root(tmp.path(), || {
+    er_store::root::with_process_test_storage_root(tmp.path(), || {
         let repo_root = tmp.path().join("repo");
         let er_dir = tmp.path().join("er");
         fs::create_dir_all(&repo_root).expect("repo dir");
         fs::create_dir_all(&er_dir).expect("er dir");
         let script = tmp.path().join("fake-provider.sh");
-        er_engine::test_support::write_executable_script(&script, "#!/bin/sh\nexit 1\n")
+        er_agent::test_support::write_executable_script(&script, "#!/bin/sh\nexit 1\n")
             .expect("write fake provider");
 
         let mut config = ErConfig::default();
@@ -55,16 +55,17 @@ fn a_failed_supervisor_start_marks_the_run_failed() {
         controls.fail_next_start_for_test();
         let er_dir_str = er_dir.to_string_lossy().to_string();
 
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&er_dir_str).expect("the scope");
-        let guard = er_engine::ai::workflow_record::try_lease(&store, &scope, "start-failure-test")
-            .expect("the lease")
-            .expect("the test owns the bucket");
-        let workflow = er_engine::ai::workflow_record::ArenaWorkflow {
+        let guard =
+            er_store::kinds::workflow_record::try_lease(&store, &scope, "start-failure-test")
+                .expect("the lease")
+                .expect("the test owns the bucket");
+        let workflow = er_store::kinds::workflow_record::ArenaWorkflow {
             scope: scope.clone(),
-            diff_hash: er_engine::ai::compute_diff_hash(SAMPLE_DIFF),
+            diff_hash: er_core::hash::compute_diff_hash(SAMPLE_DIFF),
             started_at: "t0".into(),
-            holder: er_engine::ai::workflow_record::WorkflowHolder {
+            holder: er_core::workflow::WorkflowHolder {
                 pid: std::process::id(),
                 label: "start-failure-test".into(),
             },
@@ -112,15 +113,18 @@ fn a_failed_supervisor_start_marks_the_run_failed() {
             run.status
         );
 
-        let record = er_engine::ai::workflow_record::load(&store, &scope)
+        let record = er_store::kinds::workflow_record::load(&store, &scope)
             .expect("the record loads")
             .expect("the record remains");
         assert_eq!(
             record.stage(&format!("panel:{}", ids[0])).unwrap().status,
-            er_engine::ai::StageStatus::Failed,
+            er_core::workflow::StageStatus::Failed,
             "a supervisor that never started left its panel stage open"
         );
-        assert_eq!(record.outcome, Some(er_engine::ai::WorkflowOutcome::Failed));
+        assert_eq!(
+            record.outcome,
+            Some(er_core::workflow::WorkflowOutcome::Failed)
+        );
         assert!(record.holder.is_none(), "the failed start kept the holder");
     });
 }

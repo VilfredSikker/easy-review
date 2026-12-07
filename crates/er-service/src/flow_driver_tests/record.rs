@@ -1,8 +1,10 @@
 use crate::review_flow::driver::ReviewFlowHost;
-use er_engine::ai::review_flow::{FlowState, FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
-use er_engine::ai::workflow_record;
-use er_engine::ai::{StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome, WorkflowRecord};
-use er_engine::ports::Ports;
+use er_core::review_flow::{FlowState, FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
+use er_core::workflow::{
+    StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome, WorkflowRecord,
+};
+use er_github::ports::Ports;
+use er_store::kinds::workflow_record;
 use er_store::Scope;
 
 use super::Harness;
@@ -51,7 +53,7 @@ fn write_record(
     holder: WorkflowHolder,
     outcome: Option<WorkflowOutcome>,
 ) {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = Scope::dir(er_dir).unwrap();
     let mut record =
         workflow_record::new_record(kind, "hash", "t0".to_string(), holder, tasks, None);
@@ -64,7 +66,7 @@ fn write_record(
 
 fn stored(er_dir: &str) -> WorkflowRecord {
     let scope = Scope::dir(er_dir).unwrap();
-    workflow_record::load(&er_engine::store_registry::store(), &scope)
+    workflow_record::load(&er_store::layout::store(), &scope)
         .unwrap()
         .unwrap()
 }
@@ -87,7 +89,7 @@ fn record_of_a_dead_owner(
 fn load_marks_a_dead_owners_running_stage_interrupted_and_spawns_nothing() {
     let root = tempfile::tempdir().unwrap();
     let er_dir = root.path().join("bucket").to_string_lossy().into_owned();
-    er_engine::storage::with_test_storage_root(root.path(), || {
+    er_store::root::with_test_storage_root(root.path(), || {
         let harness = harness();
         record_of_a_dead_owner(&harness, &er_dir, None, None);
 
@@ -119,7 +121,7 @@ fn load_marks_a_dead_owners_running_stage_interrupted_and_spawns_nothing() {
 fn a_user_cancel_is_not_offered_on_load() {
     let root = tempfile::tempdir().unwrap();
     let er_dir = root.path().join("bucket").to_string_lossy().into_owned();
-    er_engine::storage::with_test_storage_root(root.path(), || {
+    er_store::root::with_test_storage_root(root.path(), || {
         let harness = harness();
         record_of_a_dead_owner(
             &harness,
@@ -149,7 +151,7 @@ fn a_user_cancel_is_not_offered_on_load() {
 fn a_triage_only_record_is_not_offered_on_load() {
     let root = tempfile::tempdir().unwrap();
     let er_dir = root.path().join("bucket").to_string_lossy().into_owned();
-    er_engine::storage::with_test_storage_root(root.path(), || {
+    er_store::root::with_test_storage_root(root.path(), || {
         let harness = harness();
         let holder = WorkflowHolder {
             pid: 1,
@@ -184,7 +186,7 @@ fn a_triage_only_record_is_not_offered_on_load() {
 #[test]
 fn reconcile_preserves_a_user_cancel_and_a_failure() {
     let root = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(root.path(), || {
+    er_store::root::with_test_storage_root(root.path(), || {
         for (outcome, offered) in [
             (WorkflowOutcome::Cancelled, false),
             (WorkflowOutcome::Failed, true),
@@ -224,10 +226,10 @@ fn reconcile_preserves_a_user_cancel_and_a_failure() {
 fn load_leaves_a_record_whose_lease_is_held_alone() {
     let root = tempfile::tempdir().unwrap();
     let er_dir = root.path().join("bucket").to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(root.path(), || {
+    er_store::root::with_process_test_storage_root(root.path(), || {
         let harness = harness();
         let scope = Scope::dir(&er_dir).unwrap();
-        let holder = er_engine::store_registry::store()
+        let holder = er_store::layout::store()
             .lease(&scope, std::time::Duration::from_secs(5), "other")
             .unwrap();
         let tasks = [task(
@@ -257,9 +259,9 @@ fn load_leaves_a_record_whose_lease_is_held_alone() {
 
 mod rounds {
     use super::super::driver::{dirs, fake_config, flow_in, interrupted_record};
+    use er_core::review_flow::FlowState;
     use er_core::review_rounds::{PendingRound, ReviewRound, ReviewRounds, RoundKind, StepBack};
-    use er_engine::ai::review_flow::FlowState;
-    use er_engine::ai::StageStatus;
+    use er_core::workflow::StageStatus;
     use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
 
     fn held(bucket: &str) -> ReviewRounds {

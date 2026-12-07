@@ -26,11 +26,11 @@ a free function, so a test can answer with `FakeGitHub`.
 The convention follows `crates/er-git/CLAUDE.md`: one trait object passed in,
 and no global that tests reach. Production wrappers use `default_handle()`;
 tests build `CliGitHub` on a `ScriptedRunner`. The `github` field on
-`er_engine::ports::Ports` carries the handle.
+`er_github::ports::Ports` carries the handle.
 
 ## Compatibility wrappers
 
-The front ends and the engine still call the old free-function names. Each is
+Some callers still use the old free-function names. Each is
 a one-expression wrapper over `default_handle()` with its old
 `anyhow::Result` (or `Option`) return. Where the old code wrapped gh's text in
 a sentence, the wrapper uses `anyhow!("{old}: {e}")`; where it had none, the

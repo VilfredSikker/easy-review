@@ -5,6 +5,8 @@
 //! `ER_UPDATE_GOLDENS=1` rewrites the files.
 
 use er_service::front_end::config::PackageConfig;
+#[cfg(test)]
+use er_service::test_support::er_core;
 use ratatui::buffer::Buffer;
 
 fn golden_text(buf: &Buffer) -> String {
@@ -73,7 +75,7 @@ index 3333333..4444444 100644
  A terminal diff reviewer.
 ";
 
-pub(crate) fn seed_review(ai: &mut er_engine::ai::AiState) {
+pub(crate) fn seed_review(ai: &mut er_core::ai_state::AiState) {
     ai.review = Some(
         serde_json::from_value(serde_json::json!({
             "version": 1, "diff_hash": "hash",

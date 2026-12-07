@@ -1,10 +1,11 @@
+use er_service::test_support::{er_agent, er_core, er_git, er_github, er_store};
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use er_engine::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
-use er_engine::tab_identity::DiffMode;
+use er_agent::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
+use er_core::tab_identity::DiffMode;
 use er_protocol::Command;
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;
@@ -81,7 +82,7 @@ impl HoldingSink {
 
 pub(super) fn arena_state(
     dir: &ReviewFlowTestDir,
-    ports: er_engine::ports::Ports,
+    ports: er_github::Ports,
     sink: Arc<HoldingSink>,
 ) -> DesktopState {
     let config = dir.path().join("settings").join("config.toml");
@@ -99,7 +100,7 @@ pub(super) fn arena_state(
     state
 }
 
-pub(super) fn local_ports() -> er_engine::ports::Ports {
+pub(super) fn local_ports() -> er_github::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(
         er_git::FakeGit::default()
             .with_current_branch(Ok("feature".to_string()))
@@ -109,7 +110,7 @@ pub(super) fn local_ports() -> er_engine::ports::Ports {
             .with_rev_parse_verify(Ok(Some("b".repeat(40))))
             .with_is_merge_in_progress(false),
     );
-    er_engine::ports::Ports::with_git(git)
+    er_github::Ports::with_git(git)
 }
 
 pub(super) fn open(state: &DesktopState, dir: &Path, name: &str) -> (TabKey, TabDescriptor) {
@@ -252,7 +253,7 @@ fn an_arena_context_takes_the_viewed_branch_and_the_review_hash() {
             content.tab.current_branch, "topic",
             "the fixture's two branches are one"
         );
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&er_dir),
             serde_json::json!({ "version": 1, "diff_hash": "reviewed-hash", "files": {} }),
         );
@@ -405,7 +406,7 @@ fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
 fn the_arena_module_names_no_app() {
     for (name, source) in [("arena_service.rs", include_str!("../arena_service.rs"))] {
         let body = source.split("#[cfg(test)]").next().unwrap_or(source);
-        for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
+        for app in ["AppState", ".app.lock(", "state.app"] {
             assert!(!body.contains(app), "{name} names {app}");
         }
     }

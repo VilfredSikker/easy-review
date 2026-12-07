@@ -119,7 +119,7 @@ fn item(id: &str, read_at_ms: Option<u64>) -> InboxItem {
 #[test]
 fn each_inbox_command_moves_and_saves_the_inbox() {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), || {
+    er_store::root::with_test_storage_root(tmp.path(), || {
         let owner = AppOwner::new(
             Default::default(),
             Default::default(),

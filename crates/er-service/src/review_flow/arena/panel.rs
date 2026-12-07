@@ -391,14 +391,12 @@ pub(super) fn panel_run_record(run: &super::model::ArenaRun) -> PanelRun {
     }
 }
 
-pub(super) fn outcome_for(
-    run: &super::model::ArenaRun,
-) -> er_store::kinds::workflow_record::WorkflowOutcome {
+pub(super) fn outcome_for(run: &super::model::ArenaRun) -> er_core::workflow::WorkflowOutcome {
     match run.status {
-        RunStatus::Complete => er_store::kinds::workflow_record::WorkflowOutcome::Complete,
-        RunStatus::Cancelled => er_store::kinds::workflow_record::WorkflowOutcome::Cancelled,
+        RunStatus::Complete => er_core::workflow::WorkflowOutcome::Complete,
+        RunStatus::Cancelled => er_core::workflow::WorkflowOutcome::Cancelled,
         RunStatus::Queued | RunStatus::Running { .. } | RunStatus::Failed => {
-            er_store::kinds::workflow_record::WorkflowOutcome::Failed
+            er_core::workflow::WorkflowOutcome::Failed
         }
     }
 }
@@ -931,7 +929,7 @@ mod tests {
                 scope: scope.clone(),
                 diff_hash: er_core::hash::compute_diff_hash(raw_diff),
                 started_at: "t0".into(),
-                holder: er_store::kinds::workflow_record::WorkflowHolder {
+                holder: er_core::workflow::WorkflowHolder {
                     pid: std::process::id(),
                     label: "panic-test".into(),
                 },
@@ -967,15 +965,15 @@ mod tests {
                 .expect("the record remains");
             assert_eq!(
                 record.stage(&format!("panel:{run_id}")).unwrap().status,
-                er_store::kinds::workflow_record::StageStatus::Failed
+                er_core::workflow::StageStatus::Failed
             );
             assert_eq!(
                 record.stage(&format!("arbiter:{run_id}")).unwrap().status,
-                er_store::kinds::workflow_record::StageStatus::Failed
+                er_core::workflow::StageStatus::Failed
             );
             assert_eq!(
                 record.outcome,
-                Some(er_store::kinds::workflow_record::WorkflowOutcome::Failed)
+                Some(er_core::workflow::WorkflowOutcome::Failed)
             );
             assert!(record.holder.is_none());
         });

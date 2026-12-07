@@ -540,15 +540,15 @@ mod tests {
     fn risk_file_rows_report_the_rule_that_claimed_each_path() {
         let rules = risk_rules(
             &[
-                ("crates/er-engine/src/app/filter.rs", "med"),
-                ("crates/er-engine/src/**", "high"),
+                ("crates/er-service/src/app/filter.rs", "med"),
+                ("crates/er-service/src/**", "high"),
                 ("*.rs", "low"),
             ],
             None,
         );
         let changed = vec![
-            "crates/er-engine/src/app/filter.rs".to_string(),
-            "crates/er-engine/src/git/mod.rs".to_string(),
+            "crates/er-service/src/app/filter.rs".to_string(),
+            "crates/er-service/src/git/mod.rs".to_string(),
             "desktop-ui/src/lib/types.ts".to_string(),
         ];
 
@@ -556,9 +556,9 @@ mod tests {
 
         assert_eq!(rows.len(), changed.len());
         let key = |i: usize| rows[i].resolved.rule.as_ref().map(|r| r.key.as_str());
-        assert_eq!(key(0), Some("crates/er-engine/src/app/filter.rs"));
+        assert_eq!(key(0), Some("crates/er-service/src/app/filter.rs"));
         assert_eq!(rows[0].resolved.tier, RiskTier::Med);
-        assert_eq!(key(1), Some("crates/er-engine/src/**"));
+        assert_eq!(key(1), Some("crates/er-service/src/**"));
         assert_eq!(rows[1].resolved.tier, RiskTier::High);
         assert_eq!(key(2), None);
         assert_eq!(rows[2].resolved.tier, RiskTier::Ai);

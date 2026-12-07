@@ -652,7 +652,7 @@ mod tests {
     #[test]
     fn inbox_round_trip_through_store() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let handle: InboxHandle = Arc::new(Mutex::new(InboxState::default()));
             {
                 let mut state = handle.lock().unwrap();

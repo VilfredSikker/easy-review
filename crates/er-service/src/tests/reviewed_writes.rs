@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use er_engine::ports::Ports;
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 use er_store::kinds::session::{self, ReviewedFiles};
 use er_store::{ArtifactKey, Scope};
@@ -75,14 +75,14 @@ fn toggle_on_a_thread(
 }
 
 fn marks(bucket: &str) -> anyhow::Result<HashMap<String, String>> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     Ok(session::load_reviewed(&store, &Scope::dir(bucket)?)?)
 }
 
 #[test]
 fn two_toggles_at_once_keep_both_marks() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let deps = deps();
         for round in 0..100 {
             let bucket = dir.path().join(format!("bucket-{round}"));
@@ -109,8 +109,8 @@ fn a_toggle_keeps_a_mark_saved_while_it_read() -> anyhow::Result<()> {
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket)?;
     let bucket = bucket.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
-        let store = er_engine::store_registry::store();
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        let store = er_store::layout::store();
         let scope = Scope::dir(&bucket)?;
         let guard = store.lock_scope(&scope, Duration::from_secs(5))?;
         let toggle = toggle_on_a_thread(&deps(), &bucket, "src/a.rs", None);
@@ -142,8 +142,8 @@ fn the_auto_unmark_keeps_a_toggle_saved_since_the_load_read() -> anyhow::Result<
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket)?;
     let bucket = bucket.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
-        let store = er_engine::store_registry::store();
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        let store = er_store::layout::store();
         let scope = Scope::dir(&bucket)?;
         let stale = HashMap::from([("src/a.rs".to_string(), "stale".to_string())]);
         session::save_reviewed(&store, &scope, &stale)?;
@@ -180,8 +180,8 @@ fn the_auto_unmark_keeps_a_mark_made_on_a_newer_diff() -> anyhow::Result<()> {
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket)?;
     let bucket = bucket.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
-        let store = er_engine::store_registry::store();
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        let store = er_store::layout::store();
         let scope = Scope::dir(&bucket)?;
         let stale = HashMap::from([("src/a.rs".to_string(), "stale".to_string())]);
         session::save_reviewed(&store, &scope, &stale)?;
@@ -207,8 +207,8 @@ fn an_auto_unmark_that_clears_nothing_takes_no_lock() -> anyhow::Result<()> {
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket)?;
     let bucket = bucket.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
-        let store = er_engine::store_registry::store();
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        let store = er_store::layout::store();
         let scope = Scope::dir(&bucket)?;
         let hash = er_core::hash::compute_per_file_hash(RAW, "src/a.rs").unwrap_or_default();
         let held = HashMap::from([("src/a.rs".to_string(), hash)]);

@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jumpToUnreviewed, nextFile, nextHunk, prevFile, prevHunk, type FileMove } from "./navigation";
 
-/** The fixture the engine's navigation functions answer too (`crates/er-engine/tests/navigation_fixture.rs`). */
-const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/er-engine/tests/fixtures/navigation_cases.json");
+/** The fixture the core navigation functions answer too (`crates/er-core/tests/navigation_fixture.rs`). */
+const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/er-core/tests/fixtures/navigation_cases.json");
 
 interface Cases {
   file_moves: {

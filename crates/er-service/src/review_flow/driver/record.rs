@@ -1,8 +1,9 @@
 use super::ReviewFlows;
 use er_core::review_flow::{FlowDepth, ReviewFlow};
-use er_store::kinds::workflow_record::{
-    self, ResumePlan, StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome, WorkflowRecord,
+use er_core::workflow::{
+    ResumePlan, StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome, WorkflowRecord,
 };
+use er_store::kinds::workflow_record;
 use er_store::Scope;
 
 pub fn holder_of(guard: &er_store::LeaseGuard) -> WorkflowHolder {
@@ -111,10 +112,10 @@ pub fn flow_from_record(record: &WorkflowRecord) -> ReviewFlow {
 }
 
 pub fn task_from_stage(
-    stage: &er_store::kinds::workflow_record::StageRecord,
+    stage: &er_core::workflow::StageRecord,
 ) -> er_core::review_flow::FlowTaskProgress {
     use er_core::review_flow::{FlowTaskProgress, FlowTaskStage, FlowTaskStatus};
-    use er_store::kinds::workflow_record::StageKind;
+    use er_core::workflow::StageKind;
     FlowTaskProgress {
         id: stage.id.clone(),
         stage: match stage.stage {

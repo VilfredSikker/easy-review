@@ -1,8 +1,9 @@
+use er_service::test_support::{er_agent, er_core};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ai::review_flow::FlowState;
+use er_core::review_flow::FlowState;
 use er_protocol::{Ack, Command, ErError, Resource, ResourceKey, ReviewFlowAction, ReviewFlowJob};
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;
@@ -143,7 +144,7 @@ fn live_jobs_counts_a_change_of_a_flow_alone() {
 fn the_flow_wire_names_no_app() {
     let source = include_str!("../resources/flows.rs");
     let body = source.split("#[cfg(test)]").next().unwrap_or(source);
-    for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
+    for app in ["AppState", ".app.lock(", "state.app"] {
         assert!(!body.contains(app), "resources/flows.rs names {app}");
     }
 }
@@ -204,7 +205,7 @@ fn deep_config() -> String {
         "case \"$1\" in".to_owned(),
         format!(
             "*triage.json*) {}; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"verdict\":{{\"primary\":\"arena\",\"experts\":[\"security\"]}}}}' \"$h\" > \"$out/triage.json\" ;;",
-            er_engine::test_support::STAGING_PREAMBLE
+            er_agent::test_support::STAGING_PREAMBLE
         ),
         r#"*) printf '{"findings":[],"ballots":[],"verdicts":[]}' ;;"#.to_owned(),
         "esac".to_owned(),

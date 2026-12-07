@@ -376,7 +376,7 @@ mod tests {
 
     fn in_bucket(test: impl FnOnce(&TabContext)) {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let bucket = dir.path().join("bucket");
             std::fs::create_dir_all(&bucket).unwrap();
             let mut ctx = context(&bucket);
@@ -386,7 +386,7 @@ mod tests {
     }
 
     fn seed_review(ctx: &TabContext, findings: serde_json::Value) {
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
                 "version": 1, "diff_hash": "hash",
@@ -397,7 +397,7 @@ mod tests {
 
     fn grade(ctx: &TabContext, line: usize, title: &str) {
         let key = er_core::identity::finding_key("src/a.rs", Some(line), title);
-        er_engine::test_support::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
                 "version": 1, "diff_hash": "hash",
@@ -442,7 +442,7 @@ mod tests {
     }
 
     fn seed_accepted_row(ctx: &TabContext, id: &str, title: &str, line: usize) {
-        er_engine::test_support::write_sidecar_json::<AcceptedFindings>(
+        er_store::sidecar_fixtures::write_sidecar_json::<AcceptedFindings>(
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
                 "version": 1,
@@ -635,7 +635,7 @@ mod tests {
     }
 
     fn seed_fixed(ctx: &TabContext, finding_id: &str, title: &str) {
-        er_engine::test_support::write_sidecar_json::<FindingDispositions>(
+        er_store::sidecar_fixtures::write_sidecar_json::<FindingDispositions>(
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
                 "dispositions": [{
@@ -748,7 +748,7 @@ mod tests {
     #[test]
     fn a_diagram_delete_removes_only_its_file() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let bucket = dir.path().join("bucket");
             std::fs::create_dir_all(bucket.join("diagrams")).unwrap();
             for file in ["diagrams/flows.json", "diagrams/kept.json"] {

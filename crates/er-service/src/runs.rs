@@ -587,9 +587,9 @@ mod tests {
     fn validate_prompt_lists_scoped_findings() {
         const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let path = dir.path();
-            er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
                 path,
                 serde_json::json!({
                     "version": 1, "diff_hash": HASH, "created_at": "t0",
@@ -604,7 +604,7 @@ mod tests {
                     }
                 }),
             );
-            er_engine::test_support::write_sidecar_json::<er_core::scoped::ScopedReview>(
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::scoped::ScopedReview>(
                 path,
                 serde_json::json!({
                     "version": 1, "diff_hash": HASH, "created_at": "t1",
@@ -619,7 +619,7 @@ mod tests {
             );
             let old_key = er_core::identity::finding_key("src/a.rs", Some(1), "Old A");
             let new_key = er_core::identity::finding_key("src/a.rs", Some(5), "New A");
-            er_engine::test_support::write_sidecar_json::<er_core::validation::ValidationReview>(
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::validation::ValidationReview>(
                 path,
                 serde_json::json!({
                     "version": 1, "diff_hash": HASH, "review_created_at": "t0",
@@ -654,7 +654,7 @@ mod tests {
     #[test]
     fn validate_inputs_are_empty_without_a_review() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let (review, validation) = validation_inputs(dir.path().to_str().unwrap());
             assert!(review.is_none());
             assert!(validation.is_none());

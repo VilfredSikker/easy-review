@@ -6,12 +6,14 @@ use er_core::arena::model::{ArenaScope, RunStatus};
 use er_core::config::{
     AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
 };
-use er_engine::ai::review_flow::{FlowDepth, FlowState, FlowTaskStatus};
-use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::ai::workflow_record::{self, WorkflowOutcome};
-use er_engine::ai::{StageKind, StageRecord, StageStatus, WorkflowKind, WorkflowRecord};
-use er_engine::ports::Ports;
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::review_flow::{FlowDepth, FlowState, FlowTaskStatus};
+use er_core::review_md::ReviewMdSource;
+use er_core::task_target::BackgroundTaskTarget;
+use er_core::workflow::{
+    StageKind, StageRecord, StageStatus, WorkflowKind, WorkflowOutcome, WorkflowRecord,
+};
+use er_github::ports::Ports;
+use er_store::kinds::workflow_record;
 
 use super::Harness;
 
@@ -74,7 +76,7 @@ pub(super) fn fake_config(bucket: &str, triage_primary: &str, experts: &[&str]) 
         triage_primary,
         experts,
         "{\"reasons\":[]}",
-        er_engine::test_support::WRITE_REVIEW_SIDECARS,
+        er_agent::test_support::WRITE_REVIEW_SIDECARS,
         "$h",
     )
 }
@@ -88,14 +90,14 @@ pub(super) fn fake_config_with(
     triage_hash_expr: &str,
 ) -> ErConfig {
     let expert_json = serde_json::to_string(experts).unwrap();
-    let script = er_engine::test_support::staged_script(
+    let script = er_agent::test_support::staged_script(
         &"case \"$1\" in\n\
          *triage.json*) __PREAMBLE__; triage_hash=__TRIAGE_HASH__; printf '{\"version\":1,\"diff_hash\":\"%s\",\"verdict\":{\"primary\":\"__PRIMARY__\",\"experts\":__EXPERTS__},\"sensitive\":__SENSITIVE__}' \"$triage_hash\" > \"$out/triage.json\" ;;\n\
          *experts/security.json*) __PREAMBLE__; mkdir -p \"$out/experts\"; printf '{\"version\":1,\"expert_id\":\"security\",\"diff_hash\":\"%s\",\"files\":{}}' \"$h\" > \"$out/experts/security.json\" ;;\n\
          *review.json*) __PREAMBLE__; __REVIEW_BEHAVIOR__ ;;\n\
          *) echo \"unexpected review-flow prompt\" >&2; exit 2 ;;\n\
          esac"
-            .replace("__PREAMBLE__", er_engine::test_support::STAGING_PREAMBLE)
+            .replace("__PREAMBLE__", er_agent::test_support::STAGING_PREAMBLE)
             .replace("__PRIMARY__", triage_primary)
             .replace("__EXPERTS__", &expert_json)
             .replace("__SENSITIVE__", sensitive)
@@ -143,7 +145,7 @@ pub(super) fn with_second_provider(config: &mut ErConfig) {
 /// storage root: stage workers commit through the store on their own threads.
 pub(super) fn flow_in(dir: &Path, config: &ErConfig, f: impl FnOnce(&Harness, &Dirs)) {
     let dirs = dirs(dir);
-    er_engine::storage::with_process_test_storage_root(dir, || {
+    er_store::root::with_process_test_storage_root(dir, || {
         let harness = Harness::new(Ports::cli());
         harness.set_context(config, view(&dirs));
         f(&harness, &dirs);
@@ -154,7 +156,7 @@ fn admitted(bucket: &str) -> bool {
     crate::review_flow::arena::check_bucket_admission(bucket).is_ok()
 }
 
-fn task_status(flow: &er_engine::ai::review_flow::ReviewFlow, id: &str) -> FlowTaskStatus {
+fn task_status(flow: &er_core::review_flow::ReviewFlow, id: &str) -> FlowTaskStatus {
     flow.tasks
         .iter()
         .find(|task| task.id == id)
@@ -231,14 +233,14 @@ fn successful_finder_output_replaces_same_hash_archived_output_only_after_valida
     let config = fake_config_with(&bucket, "general", &[], "{\"reasons\":[]}", "exit 0", "$h");
     flow_in(dir.path(), &config, |harness, dirs| {
         let view = view(dirs);
-        let hash = er_engine::ai::prepared_diff::ensure_review_inputs(
+        let hash = er_store::kinds::prepared_inputs::ensure_review_inputs(
             &dirs.bucket,
             &view.raw_diff,
             view.owned_rules.as_rules(),
             None,
         )
         .unwrap();
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&dirs.bucket),
             serde_json::json!({"version":1,"diff_hash":hash,"files":{"old.rs":{"risk":"low"}}}),
         );
@@ -289,7 +291,7 @@ fn sensitive_skip_routes_to_security_only_quick_finder() {
         "skip",
         &[],
         "{\"reasons\":[{\"kind\":\"secret\",\"evidence\":\"credential literal\"}]}",
-        er_engine::test_support::WRITE_REVIEW_SIDECARS,
+        er_agent::test_support::WRITE_REVIEW_SIDECARS,
         "$h",
     );
     flow_in(dir.path(), &config, |harness, dirs| {
@@ -317,10 +319,7 @@ fn quick_general_and_security_both_finish_before_verification() {
         "general",
         &[],
         "{\"reasons\":[{\"kind\":\"secret\",\"evidence\":\"credential literal\"}]}",
-        &format!(
-            "sleep 1; {}",
-            er_engine::test_support::WRITE_REVIEW_SIDECARS
-        ),
+        &format!("sleep 1; {}", er_agent::test_support::WRITE_REVIEW_SIDECARS),
         "$h",
     );
     flow_in(dir.path(), &config, |harness, dirs| {
@@ -359,7 +358,7 @@ fn partial_finder_failure_ignores_unplanned_same_hash_expert_output() {
     flow_in(dir.path(), &config, |harness, dirs| {
         harness.start("branch").unwrap();
         let hash = harness.flow(&dirs.bucket).diff_hash.clone();
-        er_engine::test_support::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+        er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
             Path::new(&dirs.bucket),
             er_store::ExpertId::new("architecture").unwrap(),
             serde_json::json!({"version":1,"expert_id":"architecture","diff_hash":hash,"files":{}}),
@@ -385,10 +384,7 @@ fn running_cancellation_keeps_lease_until_writer_drains() {
         "general",
         &[],
         "{\"reasons\":[]}",
-        &format!(
-            "sleep 1; {}",
-            er_engine::test_support::WRITE_REVIEW_SIDECARS
-        ),
+        &format!("sleep 1; {}", er_agent::test_support::WRITE_REVIEW_SIDECARS),
         "$h",
     );
     flow_in(dir.path(), &config, |harness, dirs| {
@@ -432,11 +428,11 @@ fn gated_verification(bucket: &str, gate: &Path) -> ErConfig {
          *review.json*) {preamble}; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"files\":{{\"src/lib.rs\":{{\"risk\":\"high\",\"findings\":[{{\"id\":\"general:1\",\"severity\":\"high\",\"title\":\"Check the source\"}}]}}}}}}' \"$h\" > \"$out/review.json\"; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"order\":[],\"groups\":{{}}}}' \"$h\" > \"$out/order.json\"; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"items\":[]}}' \"$h\" > \"$out/checklist.json\"; printf 'summary\\n' > \"$out/summary.md\" ;;\n\
          *) : p77-gated-arbiter; i=0; while [ -d '{dir}' ] && [ ! -f '{gate}' ] && [ \"$i\" -lt 600 ]; do sleep 0.05; i=$((i+1)); done; printf '{{\"findings\":[],\"ballots\":[],\"verdicts\":[]}}' ;;\n\
          esac",
-        preamble = er_engine::test_support::STAGING_PREAMBLE,
+        preamble = er_agent::test_support::STAGING_PREAMBLE,
         gate = gate.display(),
         dir = gate.parent().unwrap_or(gate).display(),
     );
-    with_script(er_engine::test_support::staged_script(&script, bucket))
+    with_script(er_agent::test_support::staged_script(&script, bucket))
 }
 
 /// Opens the gate when the test ends, so a failed assertion leaves no
@@ -549,7 +545,7 @@ fn recovery_incomplete_historical_manifests_allow_public_review_start() {
             "general",
             &[],
             "{\"reasons\":[]}",
-            er_engine::test_support::WRITE_REVIEW_SIDECARS,
+            er_agent::test_support::WRITE_REVIEW_SIDECARS,
             "$(sleep 1; echo \"$h\")",
         );
         flow_in(dir.path(), &config, |harness, dirs| {
@@ -614,7 +610,7 @@ pub(super) fn interrupted_record(bucket: &str, finder: StageStatus, verifier: St
         ],
     };
     let scope = er_store::Scope::dir(bucket).unwrap();
-    workflow_record::save(&er_engine::store_registry::store(), &scope, &record).unwrap();
+    workflow_record::save(&er_store::layout::store(), &scope, &record).unwrap();
 }
 
 #[test]
@@ -716,12 +712,12 @@ fn a_run_interrupted_during_verification_reruns_only_that_stage() {
             StageStatus::Interrupted,
         );
         let scope = er_store::Scope::dir(&dirs.bucket).unwrap();
-        let hash = workflow_record::load(&er_engine::store_registry::store(), &scope)
+        let hash = workflow_record::load(&er_store::layout::store(), &scope)
             .unwrap()
             .unwrap()
             .diff_hash;
         // The kept finder's output, which verification reads.
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&dirs.bucket),
             serde_json::json!({
                 "version": 1,
@@ -771,7 +767,7 @@ fn a_run_interrupted_during_verification_reruns_only_that_stage() {
             FlowTaskStatus::Done
         );
         assert!(flow.arena_run_id.is_some());
-        let stored = workflow_record::load(&er_engine::store_registry::store(), &scope)
+        let stored = workflow_record::load(&er_store::layout::store(), &scope)
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -804,7 +800,7 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
          *review.json*) printf '{{\"version\":1,\"diff_hash\":\"%s\",\"files\":{{\"src/lib.rs\":{{\"risk\":\"high\",\"findings\":[{{\"id\":\"fake-1\",\"severity\":\"high\",\"title\":\"unchecked input\",\"description\":\"The value reaches a command.\",\"line_start\":1,\"confidence\":\"confirmed\"}}]}}}}}}' \"$h\" > \"$out/review.json\"; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"order\":[],\"groups\":{{}}}}' \"$h\" > \"$out/order.json\"; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"items\":[]}}' \"$h\" > \"$out/checklist.json\"; printf 'summary\\n' > \"$out/summary.md\"; cp \"$out/review.json\" '{bucket}/review.before-arbiter' ;;\n\
          *) echo \"unexpected review-flow prompt\" >&2; exit 2 ;;\n\
          esac",
-        preamble = er_engine::test_support::STAGING_PREAMBLE,
+        preamble = er_agent::test_support::STAGING_PREAMBLE,
         bucket = bucket,
     );
     let config = with_script(script);

@@ -23,3 +23,7 @@ Code moves in two directions:
 - er-agent gains an er-core dependency, adapter to core, the pattern er-git and er-store already follow.
 - A shrink-only count of production references holds the order.
 - The Git-taking slug functions are the last engine code to go.
+
+## Outcome
+
+The drain finished and `er-engine` was deleted in #1019. The shrink-only count of service-to-engine references (`er-service-engine-imports.json`) and its `just engine-drain` gate are retired with it.

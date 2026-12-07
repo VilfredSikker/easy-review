@@ -17,6 +17,8 @@ pub mod recovery;
 pub mod registry;
 pub mod root;
 pub mod scratch;
+#[cfg(any(test, feature = "test-support"))]
+pub mod sidecar_fixtures;
 pub mod snapshot;
 pub mod store;
 pub mod time;

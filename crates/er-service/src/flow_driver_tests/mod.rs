@@ -7,8 +7,8 @@ use crate::review_flow::driver::ReviewFlowInputs;
 use anyhow::Result;
 use er_agent::jobs::{JobSink, LocalJobSink};
 use er_core::config::ErConfig;
-use er_engine::ai::review_flow::ReviewFlow;
-use er_engine::ports::Ports;
+use er_core::review_flow::ReviewFlow;
+use er_github::ports::Ports;
 
 use super::{FlowRunner, Flows};
 use crate::actor::WorkspaceDeps;

@@ -15,9 +15,6 @@ docs/agents/writing-docs.md
 docs/config-reference.md
 docs/DEVELOPMENT.md
 docs/quality-checks.md
-crates/er-engine/src/CLAUDE.md
-crates/er-engine/src/ai/CLAUDE.md
-crates/er-engine/src/git/CLAUDE.md
 crates/er-git/CLAUDE.md
 crates/er-github/CLAUDE.md
 crates/er-store/CLAUDE.md

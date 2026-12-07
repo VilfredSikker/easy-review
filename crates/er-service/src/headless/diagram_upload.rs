@@ -220,7 +220,7 @@ mod tests {
 
     fn with_storage_root<T>(f: impl FnOnce() -> T) -> T {
         let root = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(root.path(), f)
+        er_store::root::with_test_storage_root(root.path(), f)
     }
 
     fn write_diff_tmp(er_dir: &str, diff: &str) -> String {

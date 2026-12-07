@@ -6,7 +6,7 @@
 use er_agent::agent_slots::Workload;
 use er_agent::job::JobOutput;
 use er_agent::jobs::{JobId, JobSink, JobSubmission, JobTicket};
-use er_engine::ai::finding_key;
+use er_core::identity::finding_key;
 use er_service::review_flow::arena::{
     load_run, start_seeded_run, ArenaPaths, ArenaRunControls, ArenaRunKind, RunStatus,
     SeededStartParams, Verdict,
@@ -36,7 +36,7 @@ fn write_expert(er_dir: &std::path::Path, expert_id: &str, path: &str, title: &s
             }
         }
     });
-    er_engine::test_support::write_sidecar_json_slot::<er_engine::ai::experts::ExpertReview>(
+    er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
         er_dir,
         er_store::ExpertId::new(expert_id).unwrap(),
         sidecar,
@@ -69,7 +69,7 @@ impl JobSink for ArbiterSink {
 #[test]
 fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(tmp.path(), || {
+    er_store::root::with_process_test_storage_root(tmp.path(), || {
         let er_dir = tmp.path().join("er");
         std::fs::create_dir_all(&er_dir).unwrap();
 
@@ -101,7 +101,9 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
                 }
             }
         });
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(&er_dir, review);
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            &er_dir, review,
+        );
         let before = std::fs::read_to_string(&review_path).unwrap();
 
         let id = finding_key("src/a.rs", Some(10), "unchecked user input");
@@ -246,11 +248,11 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         let arbiter_path = er_dir.join("arbiter.json");
         assert!(arbiter_path.is_file(), "arbiter.json was written");
 
-        let state = er_engine::ai::load_ai_state(&er_dir.to_string_lossy(), HASH, None);
+        let state = er_store::kinds::loader::load_ai_state(&er_dir.to_string_lossy(), HASH, None);
         let graded = &state.review.expect("review loads").files["src/a.rs"].findings[0];
         assert_eq!(
             graded.confidence,
-            er_engine::ai::Confidence::Confirmed,
+            er_core::review::Confidence::Confirmed,
             "0.92 grades back to confirmed"
         );
         assert_eq!(

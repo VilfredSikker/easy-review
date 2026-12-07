@@ -206,3 +206,369 @@ const fn confidence_name(confidence: Confidence) -> &'static str {
         Confidence::Dropped => "dropped",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::finding_key;
+    use crate::review::{ErFileReview, RiskLevel};
+
+    const HASH: &str = "diff-hash";
+    const TITLE: &str = "unchecked user input";
+
+    const fn confidence_name(confidence: Confidence) -> &'static str {
+        match confidence {
+            Confidence::Confirmed => "confirmed",
+            Confidence::Tentative => "tentative",
+            Confidence::Informational => "informational",
+            Confidence::Dropped => "dropped",
+        }
+    }
+
+    fn finding(confidence: Confidence) -> Finding {
+        serde_json::from_value(serde_json::json!({
+            "id": "f-1",
+            "severity": "high",
+            "title": TITLE,
+            "line_start": 10,
+            "confidence": confidence_name(confidence),
+        }))
+        .expect("a minimal finding deserializes")
+    }
+
+    fn review_with(findings: Vec<Finding>) -> ErReview {
+        ErReview {
+            version: 1,
+            diff_hash: HASH.to_string(),
+            created_at: String::new(),
+            base_branch: String::new(),
+            head_branch: String::new(),
+            files: HashMap::from([(
+                "src/a.rs".to_string(),
+                ErFileReview {
+                    risk: RiskLevel::High,
+                    risk_reason: String::new(),
+                    summary: String::new(),
+                    findings,
+                },
+            )]),
+            file_hashes: HashMap::new(),
+        }
+    }
+
+    fn verdict(ruling: ArbiterRuling, confidence: Option<Confidence>) -> ArbiterVerdict {
+        ArbiterVerdict {
+            id: finding_key("src/a.rs", Some(10), TITLE),
+            file: "src/a.rs".to_string(),
+            verdict: ruling,
+            confidence,
+            merged_into: None,
+            rationale: "Reproduced against the diff.".to_string(),
+            raised_by: Vec::new(),
+            providers: Vec::new(),
+        }
+    }
+
+    fn arbiter(diff_hash: &str, verdicts: Vec<ArbiterVerdict>) -> ArbiterReview {
+        ArbiterReview {
+            version: 1,
+            diff_hash: diff_hash.to_string(),
+            created_at: String::new(),
+            run_id: "arena-1".to_string(),
+            verdicts,
+        }
+    }
+
+    #[test]
+    fn a_regrade_is_tagged_as_the_arbiters_own() {
+        let response = regrade_response(
+            &finding(Confidence::Tentative),
+            Confidence::Confirmed,
+            &verdict(ArbiterRuling::Kept, Some(Confidence::Confirmed)),
+        );
+        assert!(is_arbiter_ruling(&response), "id was {:?}", response.id);
+        assert!(
+            response.id.starts_with("arbiter-"),
+            "the predicate and the assignment must agree on the format"
+        );
+
+        let plain = AiResponse {
+            id: "r-1".to_string(),
+            ..response
+        };
+        assert!(!is_arbiter_ruling(&plain));
+    }
+
+    #[test]
+    fn arbiter_overlay_restores_host_provider_ids() {
+        let mut review = review_with(vec![finding(Confidence::Tentative)]);
+        let mut verdict = verdict(ArbiterRuling::Kept, Some(Confidence::Confirmed));
+        verdict.providers = vec!["provider-a".into(), "provider-b".into()];
+        merge_arbiter_into_review(&mut review, &arbiter(HASH, vec![verdict]));
+        assert_eq!(
+            review.files["src/a.rs"].findings[0].providers,
+            ["provider-a", "provider-b"]
+        );
+    }
+
+    #[test]
+    fn legacy_arbiter_verdict_defaults_providers_to_empty() {
+        let verdict: ArbiterVerdict = serde_json::from_value(serde_json::json!({
+            "id": "claim", "verdict": "kept"
+        }))
+        .unwrap();
+        assert!(verdict.providers.is_empty());
+    }
+
+    #[test]
+    fn a_regrade_replaces_the_self_report_and_keeps_the_original() {
+        let mut review = review_with(vec![finding(Confidence::Confirmed)]);
+        let before = review.files["src/a.rs"].findings[0].confidence;
+
+        let effect = merge_arbiter_into_review(
+            &mut review,
+            &arbiter(
+                HASH,
+                vec![verdict(ArbiterRuling::Kept, Some(Confidence::Tentative))],
+            ),
+        );
+
+        let f = &review.files["src/a.rs"].findings[0];
+        assert_eq!(f.confidence, Confidence::Tentative);
+        assert_eq!(effect.regraded, 1);
+        assert!(f.is_active(), "a regrade is not a drop");
+        assert_eq!(f.responses.len(), 1, "the producer's grade is recoverable");
+        assert!(f.responses[0].text.contains(confidence_name(before)));
+        assert!(f.responses[0].text.contains("Reproduced against the diff."));
+    }
+
+    #[test]
+    fn agreeing_verdicts_leave_the_finding_alone() {
+        let mut review = review_with(vec![finding(Confidence::Confirmed)]);
+
+        let effect = merge_arbiter_into_review(
+            &mut review,
+            &arbiter(
+                HASH,
+                vec![verdict(ArbiterRuling::Kept, Some(Confidence::Confirmed))],
+            ),
+        );
+
+        let f = &review.files["src/a.rs"].findings[0];
+        assert!(f.responses.is_empty(), "no regrade, no trail");
+        assert_eq!(
+            effect,
+            ArbiterEffect {
+                kept: 1,
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn dropped_and_merged_findings_go_inactive_and_are_counted() {
+        for (ruling, expected) in [
+            (
+                ArbiterRuling::Dropped,
+                ArbiterEffect {
+                    dropped: 1,
+                    ..Default::default()
+                },
+            ),
+            (
+                ArbiterRuling::Merged,
+                ArbiterEffect {
+                    merged: 1,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let mut review = review_with(vec![finding(Confidence::Confirmed)]);
+
+            let effect =
+                merge_arbiter_into_review(&mut review, &arbiter(HASH, vec![verdict(ruling, None)]));
+
+            let f = &review.files["src/a.rs"].findings[0];
+            assert!(
+                !f.is_active(),
+                "{ruling:?} must hide it — `is_active` is what every consumer reads"
+            );
+            assert_eq!(effect, expected);
+            assert_eq!(
+                effect.hidden(),
+                1,
+                "the UI can say how many it is not showing"
+            );
+        }
+    }
+
+    #[test]
+    fn a_verdict_carries_the_full_raiser_set_onto_the_finding() {
+        let mut review = review_with(vec![finding(Confidence::Confirmed)]);
+        review.files.get_mut("src/a.rs").unwrap().findings[0].lens = "security".to_string();
+
+        let mut v = verdict(ArbiterRuling::Kept, None);
+        v.raised_by = vec!["reliability".to_string(), "security".to_string()];
+        merge_arbiter_into_review(&mut review, &arbiter(HASH, vec![v]));
+
+        let f = &review.files["src/a.rs"].findings[0];
+        assert_eq!(f.raised_by, vec!["reliability", "security"]);
+        assert_eq!(
+            f.lens, "security",
+            "the lens stays the one it is filed under"
+        );
+    }
+
+    #[test]
+    fn a_verdict_without_raisers_does_not_clear_the_findings_own() {
+        let mut review = review_with(vec![finding(Confidence::Confirmed)]);
+        review.files.get_mut("src/a.rs").unwrap().findings[0].raised_by =
+            vec!["security".to_string()];
+
+        merge_arbiter_into_review(
+            &mut review,
+            &arbiter(HASH, vec![verdict(ArbiterRuling::Kept, None)]),
+        );
+
+        assert_eq!(
+            review.files["src/a.rs"].findings[0].raised_by,
+            vec!["security"]
+        );
+    }
+
+    #[test]
+    fn one_verdict_over_two_rows_is_counted_once() {
+        let mut review = review_with(vec![
+            finding(Confidence::Confirmed),
+            finding(Confidence::Confirmed),
+        ]);
+
+        let effect = merge_arbiter_into_review(
+            &mut review,
+            &arbiter(HASH, vec![verdict(ArbiterRuling::Dropped, None)]),
+        );
+
+        let rows = &review.files["src/a.rs"].findings;
+        assert!(
+            rows.iter().all(|f| !f.is_active()),
+            "both rows take the ruling"
+        );
+        assert_eq!(effect.dropped, 1, "but it is one ruling, counted once");
+        assert_eq!(effect.unmatched, 0);
+    }
+
+    #[test]
+    fn a_dropped_finding_records_no_regrade() {
+        let mut review = review_with(vec![finding(Confidence::Tentative)]);
+
+        let effect = merge_arbiter_into_review(
+            &mut review,
+            &arbiter(
+                HASH,
+                vec![verdict(ArbiterRuling::Dropped, Some(Confidence::Confirmed))],
+            ),
+        );
+
+        let f = &review.files["src/a.rs"].findings[0];
+        assert_eq!(f.confidence, Confidence::Dropped);
+        assert!(
+            f.responses.is_empty(),
+            "a hidden finding has no grade worth narrating"
+        );
+        assert_eq!(
+            effect,
+            ArbiterEffect {
+                dropped: 1,
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn verdicts_for_another_diff_are_ignored() {
+        let mut review = review_with(vec![finding(Confidence::Confirmed)]);
+
+        let effect = merge_arbiter_into_review(
+            &mut review,
+            &arbiter(
+                "some-other-hash",
+                vec![verdict(ArbiterRuling::Dropped, None)],
+            ),
+        );
+
+        assert_eq!(
+            effect,
+            ArbiterEffect {
+                unmatched: 1,
+                ..Default::default()
+            },
+            "the verdict exists but describes another diff — reported, and nothing applied"
+        );
+        assert!(review.files["src/a.rs"].findings[0].is_active());
+    }
+
+    #[test]
+    fn verdicts_that_match_no_finding_are_counted() {
+        let mut review = review_with(vec![finding(Confidence::Confirmed)]);
+        let mut orphan = verdict(ArbiterRuling::Dropped, None);
+        orphan.id = finding_key("src/elsewhere.rs", Some(1), "a different claim");
+
+        let effect = merge_arbiter_into_review(&mut review, &arbiter(HASH, vec![orphan]));
+
+        assert_eq!(
+            effect,
+            ArbiterEffect {
+                unmatched: 1,
+                ..Default::default()
+            },
+            "nothing was applied — a stray drop here would pass the old assertion"
+        );
+        assert!(review.files["src/a.rs"].findings[0].is_active());
+    }
+
+    #[test]
+    fn a_reworded_claim_does_not_inherit_the_verdict() {
+        let mut review = review_with(vec![finding(Confidence::Confirmed)]);
+        review.files.get_mut("src/a.rs").unwrap().findings[0].title =
+            "unchecked user input reaches the cache key".to_string();
+
+        let effect = merge_arbiter_into_review(
+            &mut review,
+            &arbiter(HASH, vec![verdict(ArbiterRuling::Dropped, None)]),
+        );
+
+        assert_eq!(
+            effect,
+            ArbiterEffect {
+                unmatched: 1,
+                ..Default::default()
+            },
+            "the verdict is orphaned by the new key, and says so"
+        );
+        assert!(review.files["src/a.rs"].findings[0].is_active());
+    }
+
+    #[test]
+    fn the_overlay_is_not_accumulative_across_runs() {
+        let load = || review_with(vec![finding(Confidence::Confirmed)]);
+        let verdicts = || {
+            arbiter(
+                HASH,
+                vec![verdict(ArbiterRuling::Kept, Some(Confidence::Tentative))],
+            )
+        };
+
+        let mut once = load();
+        merge_arbiter_into_review(&mut once, &verdicts());
+
+        let mut twice = load();
+        merge_arbiter_into_review(&mut twice, &verdicts());
+        merge_arbiter_into_review(&mut twice, &verdicts());
+
+        assert_eq!(
+            once.files["src/a.rs"].findings[0].responses.len(),
+            twice.files["src/a.rs"].findings[0].responses.len(),
+            "the second pass sees an already-graded finding and adds nothing"
+        );
+    }
+}

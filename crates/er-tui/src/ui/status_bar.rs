@@ -1190,6 +1190,7 @@ pub fn render_config_error_banner(f: &mut Frame, area: Rect, message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::er_core;
 
     #[test]
     fn spans_width_correct_counting() {
@@ -1225,7 +1226,8 @@ mod tests {
     /// them before the merge warning.
     #[test]
     fn top_bar_puts_line_counts_after_the_merge_warning() {
-        use er_engine::git::{DiffFile, FileStatus};
+        use er_core::diff::DiffFile;
+        use er_core::status::FileStatus;
         let file = |path: &str, adds| DiffFile {
             path: path.to_string(),
             status: FileStatus::Modified,
@@ -1260,11 +1262,8 @@ mod tests {
         assert!(row.contains("code +10 -0"), "{row}");
     }
 
-    fn stats_of(files: &[(&'static str, usize, usize)]) -> er_engine::git::ProdDiffStats {
-        er_engine::git::ProdDiffStats::summarize(
-            files.iter().copied(),
-            er_engine::git::classify_path,
-        )
+    fn stats_of(files: &[(&'static str, usize, usize)]) -> er_core::diff::ProdDiffStats {
+        er_core::diff::ProdDiffStats::summarize(files.iter().copied(), er_core::diff::classify_path)
     }
 
     fn text_of(spans: &[Span]) -> String {
