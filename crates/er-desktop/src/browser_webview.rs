@@ -267,6 +267,17 @@ impl ChildWebviews for AppChildren<'_> {
     fn refocus(&self) {
         refocus_main_window(self.0);
     }
+
+    fn announce(&self, label: &str) {
+        let Some(wv) = self.0.get_webview(label) else {
+            return;
+        };
+        let href = wv.url().map(String::from).unwrap_or_default();
+        let _ = self.0.emit(
+            BROWSER_MESSAGE_EVENT,
+            serde_json::json!({ "__er_ready": true, "__er_host_inject": true, "href": href }),
+        );
+    }
 }
 
 fn with_children<T>(app: &AppHandle, run: impl FnOnce(&TabChildren<'_>) -> T) -> T {

@@ -852,6 +852,7 @@ struct Children {
     created: Mutex<Vec<(TabKey, String, Url)>>,
     fail_create: Mutex<bool>,
     during_create: Mutex<Option<DuringCreate>>,
+    announced: Mutex<Vec<(String, Option<Url>)>>,
 }
 
 impl Children {
@@ -862,6 +863,10 @@ impl Children {
     fn shown(&self) -> Vec<String> {
         let shown = self.shown.lock().map(|s| s.clone()).unwrap_or_default();
         shown.into_iter().collect()
+    }
+
+    fn announced(&self) -> Vec<(String, Option<Url>)> {
+        self.announced.lock().map(|a| a.clone()).unwrap_or_default()
     }
 
     fn created(&self) -> Vec<(TabKey, String, Url)> {
@@ -920,6 +925,13 @@ impl ChildWebviews for Children {
     }
 
     fn refocus(&self) {}
+
+    fn announce(&self, label: &str) {
+        let page = self.page(label);
+        if let Ok(mut announced) = self.announced.lock() {
+            announced.push((label.to_string(), page));
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -1198,5 +1210,37 @@ fn a_page_for_a_closed_tab_answers_not_found_and_a_forgotten_tab_closes_its_chil
         assert_eq!(panes.children.page(&label), None);
         assert_eq!(panes.browsers.keys(), Vec::new());
         assert!(!panes.annotate.tab_annotate_mode(open));
+    });
+}
+
+#[test]
+fn showing_a_tabs_existing_page_announces_its_current_url_and_a_new_page_does_not() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, second) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        let created = panes
+            .run(|children| children.open_page(&state, "localhost:3000/a", wire(first), false));
+        assert!(created.is_ok(), "{created:?}");
+        assert!(panes.children.announced().is_empty());
+
+        let label = panes.label(first);
+        let redirected = panes.children.load(&label, at("localhost:3000/after"));
+        assert!(redirected.is_ok(), "{redirected:?}");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(second) });
+        assert!(selected.is_ok(), "{selected:?}");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        let shown = panes
+            .run(|children| children.open_page(&state, "localhost:3000/a", wire(first), false));
+        assert!(shown.is_ok(), "{shown:?}");
+
+        assert_eq!(
+            panes.children.announced(),
+            vec![(label.clone(), Some(at("localhost:3000/after")))]
+        );
+        assert_eq!(panes.children.shown(), vec![label]);
     });
 }

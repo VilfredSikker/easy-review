@@ -15,4 +15,4 @@ Each child's label also carries its tab's generation from the browser registry, 
 ## Consequences
 
 - When Safari changes its token layout, `child_user_agent` must follow it by hand.
-- A message from a page is still not tagged with the tab that sent it. Dropping a background page's messages keeps it off the active tab, but that page's own location reports are lost until its tab is active again. Tagging each message with its sender tab is a separate change.
+- A message from a page is still not tagged with the tab that sent it. Dropping a background page's messages keeps it off the active tab. Its own location reports are lost while it is hidden, so when its tab is shown again the host re-announces the page with its current URL. Tagging each message with its sender tab is a separate change.

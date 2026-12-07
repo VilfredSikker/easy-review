@@ -18,6 +18,12 @@ pub trait ChildWebviews {
     fn park(&self, label: &str);
     fn close(&self, label: &str);
     fn refocus(&self);
+    fn announce(&self, label: &str);
+}
+
+struct Opened {
+    label: String,
+    shown: bool,
 }
 
 pub struct TabChildren<'a> {
@@ -85,22 +91,28 @@ impl TabChildren<'_> {
         self.children.show(&label, annotate).map_err(failed)
     }
 
-    fn open(&self, key: TabKey, url: &str, navigate: bool) -> Result<String, ErError> {
+    fn open(&self, key: TabKey, url: &str, navigate: bool) -> Result<Opened, ErError> {
         let child = self.child(key);
         let current = child.as_ref().map(|(_, url)| url.as_ref());
         let step = open_step(current, url, navigate).map_err(|e| invalid_address(&e))?;
         match (step, child) {
-            (OpenStep::Show, Some((label, _))) => Ok(label),
+            (OpenStep::Show, Some((label, _))) => Ok(Opened { label, shown: true }),
             (OpenStep::Navigate(target), Some((label, _))) => {
                 self.children.load(&label, target).map_err(failed)?;
-                Ok(label)
+                Ok(Opened {
+                    label,
+                    shown: false,
+                })
             }
             (OpenStep::Create(target) | OpenStep::Navigate(target), _) => {
                 let entry = self.browsers.bump(key);
                 self.children
                     .create(key, &entry.label, target)
                     .map_err(failed)?;
-                Ok(entry.label)
+                Ok(Opened {
+                    label: entry.label,
+                    shown: false,
+                })
             }
             (OpenStep::Show, None) => Err(failed("the tab has no review browser to show")),
         }
@@ -181,16 +193,20 @@ impl TabChildren<'_> {
                 Ok(())
             };
         }
-        let label = self
+        let opened = self
             .open(key, url, navigate)
             .inspect_err(|_| self.hide_all())?;
         tab_key(desktop, tab).inspect_err(|_| {
-            self.children.park(&label);
-            self.children.close(&label);
+            self.children.park(&opened.label);
+            self.children.close(&opened.label);
             self.forget(key);
         })?;
         if is_active(desktop, key) {
-            self.reveal(key)
+            self.reveal(key)?;
+            if opened.shown {
+                self.children.announce(&opened.label);
+            }
+            Ok(())
         } else {
             self.park(key);
             Ok(())
