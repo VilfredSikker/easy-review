@@ -63,6 +63,20 @@ pub struct AiAnnotations {
     pub diagrams: Vec<Diagram>,
     pub diagram_presets: Vec<DiagramPreset>,
     pub open: OpenFindingCounts,
+    pub detached: Vec<DetachedItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct DetachedItem {
+    pub kind: String,
+    pub id: String,
+    pub file: String,
+    #[ts(type = "number | null")]
+    pub original_line: Option<u64>,
+    pub reason: String,
+    #[ts(type = "number | null")]
+    pub near: Option<u64>,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -110,6 +124,8 @@ pub struct Thread {
     pub side: String,
     pub source: String,
     pub stale: bool,
+    pub detached: bool,
+    pub unverified: bool,
     pub resolved: bool,
     pub root: ThreadMessage,
     pub replies: Vec<ThreadMessage>,
@@ -148,6 +164,10 @@ pub struct Finding {
     pub line: Option<u64>,
     #[ts(type = "number | null")]
     pub hunk_index: Option<u64>,
+    pub place: String,
+    #[ts(type = "number | null")]
+    pub original_line: Option<u64>,
+    pub earlier_review: bool,
     pub severity: String,
     pub confidence: String,
     pub arbiter_verdict: Option<String>,

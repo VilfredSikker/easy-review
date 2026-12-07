@@ -19,6 +19,7 @@ use er_core::ai_state::AiState;
 use er_core::annotations::WrittenPayload;
 use er_core::diff::{DiffFile, DiffFileHeader};
 use er_core::preview_key::{PreviewKeyInputs, PreviewStamps};
+use er_core::status::FileStatus;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_git::history::ScrollerCommit;
 use er_git::CommitInfo;
@@ -29,6 +30,7 @@ use crate::ai_extras::AiExtras;
 use crate::freshness::Freshness;
 use crate::protocol::TabContext;
 use crate::tab_pr::still_reads;
+use crate::tab_refresh::{AnchorOwner, Attach, Reattachment};
 use crate::ui_annotations::{UiRows, UiSection};
 
 #[derive(Clone)]
@@ -116,6 +118,7 @@ impl TabContent {
                 revision,
                 written: revision,
                 state: loaded.ai,
+                reattachment: Arc::new(loaded.reattachment),
                 stamp: loaded.ai_stamp,
                 extras: loaded.ai_extras,
             }),
@@ -141,12 +144,74 @@ impl TabContent {
         }
     }
 
+    pub(crate) fn attach_over<'a>(
+        &'a self,
+        files: &'a [Arc<DiffFile>],
+    ) -> Attach<'a, Arc<DiffFile>> {
+        Attach {
+            files,
+            lazy: self.diff.meta.lazy,
+            current_hash: &self.context.diff_hash,
+            file_hashes: self.ai.reattachment.file_hashes.clone(),
+            owner: AnchorOwner::of(&self.tab, &self.context.er_dir, &self.context.comments_dir),
+        }
+    }
+
+    fn reattached_at(&self, paths: &BTreeSet<String>) -> ReloadedAi {
+        let files: Vec<Arc<DiffFile>> = self
+            .diff
+            .files
+            .iter()
+            .map(|file| {
+                if paths.contains(&file.path) {
+                    Arc::clone(file)
+                } else {
+                    Arc::new(DiffFile {
+                        hunks: Vec::new(),
+                        compacted: false,
+                        ..DiffFile::clone(file)
+                    })
+                }
+            })
+            .collect();
+        let mut attach = self.attach_over(&files);
+        attach.lazy = true;
+        let mut state = self.ai.state.clone();
+        let mut reattachment = attach.in_memory(&mut state);
+        reattachment.plan = self.ai.reattachment.plan.clone().merged(reattachment.plan);
+        ReloadedAi {
+            state,
+            reattachment,
+            stamp: self.ai.stamp.clone(),
+            extras: self.ai.extras.clone(),
+        }
+    }
+
+    pub(crate) fn parsed_ai(&self, files: &[(usize, DiffFile)]) -> Option<Box<ParsedAi>> {
+        let paths: BTreeSet<String> = files
+            .iter()
+            .flat_map(|(_, file)| match &file.status {
+                FileStatus::Renamed(old) => vec![file.path.clone(), old.clone()],
+                _ => vec![file.path.clone()],
+            })
+            .collect();
+        if !annotates(&self.ai.state, &paths) {
+            return None;
+        }
+        let parsed = self.with_parsed(files.to_vec(), &[], self.diff.revision);
+        Some(Box::new(ParsedAi {
+            since: self.ai.revision,
+            ai: parsed.reattached_at(&paths),
+        }))
+    }
+
     fn with_ai(&self, ai: ReloadedAi, revision: u64) -> Self {
         Self {
             ai: Arc::new(AiSection {
                 revision,
                 written: self.ai.written,
                 state: ai.state,
+                reattachment: Arc::new(ai.reattachment),
                 stamp: ai.stamp,
                 extras: ai.extras,
             }),
@@ -174,6 +239,7 @@ impl TabContent {
         }
         let mut state = self.ai.state.clone();
         payload.clone().adopt(&mut state);
+        er_core::attach::apply_anchor_plan(&mut state, &self.ai.reattachment.plan);
         let stamp = self
             .ai
             .stamp
@@ -183,6 +249,7 @@ impl TabContent {
                 revision,
                 written: revision,
                 state,
+                reattachment: Arc::clone(&self.ai.reattachment),
                 stamp,
                 extras: self.ai.extras.clone(),
             }),
@@ -381,6 +448,7 @@ pub struct AiSection {
     /// The revision of the last load or write, which a reload keeps.
     pub written: u64,
     pub state: AiState,
+    pub reattachment: Arc<Reattachment>,
     pub stamp: SidecarStamp,
     pub extras: AiExtras,
 }
@@ -517,6 +585,7 @@ pub(crate) struct LoadedTab {
     pub marks: HashMap<String, String>,
     pub file_hashes: HashMap<String, String>,
     pub ai: AiState,
+    pub reattachment: Reattachment,
     pub ai_stamp: SidecarStamp,
     pub ai_extras: AiExtras,
     pub pr: LoadedPr,
@@ -546,8 +615,14 @@ pub(crate) struct LoadedPr {
 
 pub(crate) struct ReloadedAi {
     pub state: AiState,
+    pub reattachment: Reattachment,
     pub stamp: SidecarStamp,
     pub extras: AiExtras,
+}
+
+pub(crate) struct ParsedAi {
+    pub since: u64,
+    pub ai: ReloadedAi,
 }
 
 /// What an effect changed in the tabs' content. The actor applies it after
@@ -567,6 +642,7 @@ pub(crate) enum ContentPatch {
         since: u64,
         files: Vec<(usize, DiffFile)>,
         expanded: Vec<String>,
+        ai: Option<Box<ParsedAi>>,
     },
     /// Parsed or expanded files compacted again, over the diff section at
     /// revision `since`.
@@ -833,10 +909,18 @@ pub(crate) fn apply(
             key,
             files,
             expanded,
+            ai,
             ..
         } => {
             if let Some(content) = tabs.get_mut(&key) {
-                *content = Arc::new(content.with_parsed(files, &expanded, revision));
+                let paths: BTreeSet<String> = files.iter().map(|(_, f)| f.path.clone()).collect();
+                let parsed = content.with_parsed(files, &expanded, revision);
+                let parsed = match ai {
+                    Some(ai) if ai.since == content.ai.revision => parsed.with_ai(ai.ai, revision),
+                    Some(_) => parsed.with_ai(parsed.reattached_at(&paths), revision),
+                    None => parsed,
+                };
+                *content = Arc::new(parsed);
             }
             0
         }
@@ -977,4 +1061,11 @@ pub(crate) fn apply(
             .map(|patch| apply(tabs, patch, revision))
             .sum(),
     }
+}
+
+fn annotates(state: &AiState, paths: &BTreeSet<String>) -> bool {
+    state
+        .all_hints_ordered()
+        .iter()
+        .any(|(file, ..)| paths.contains(file))
 }

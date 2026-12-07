@@ -41,6 +41,7 @@ impl Scene {
             revision: ai.revision,
             written: ai.written,
             state,
+            reattachment: Arc::clone(&ai.reattachment),
             stamp: ai.stamp.clone(),
             extras: ai.extras.clone(),
         });

@@ -135,21 +135,31 @@ fn write_unplaced(er_dir: &Path, hash: &str) {
     );
 }
 
-fn assert_unchecked(content: &crate::TabContent, view: &str) -> anyhow::Result<()> {
+fn assert_checked_in(content: &crate::TabContent, view: &str) -> anyhow::Result<()> {
     let review = content.ai.state.review.as_ref();
     let findings = &review.ok_or_else(|| anyhow::anyhow!("no review"))?.files["src/b.rs"].findings;
     let anchors: Vec<(&str, FixAnchor, Place)> = findings
         .iter()
         .map(|f| (f.id.as_str(), f.fix_anchor, f.place))
         .collect();
+    let moved = Place::Moved {
+        hunk_index: Some(0),
+        line_start: 3,
+        line_end: None,
+    };
     assert_eq!(
         anchors,
         [
-            ("moved", FixAnchor::Unchecked, Place::Original),
-            ("stored", FixAnchor::Unchecked, Place::Original),
+            ("moved", FixAnchor::Matches, moved),
+            ("stored", FixAnchor::Matches, Place::Original),
             ("prose", FixAnchor::NoFix, Place::Original),
         ],
         "{view}"
+    );
+    assert_eq!(
+        findings[0].line_start,
+        Some(2),
+        "{view}: the stored line stays"
     );
     Ok(())
 }
@@ -194,7 +204,7 @@ fn history_git() -> Arc<FakeGit> {
 }
 
 #[test]
-fn views_that_do_not_reattach_leave_fixes_unchecked() -> anyhow::Result<()> {
+fn branch_and_history_views_check_fixes_at_the_reattached_line() -> anyhow::Result<()> {
     with_root(|repo| {
         let mut branch = working_tab(repo);
         branch.kind = TabKind::LocalBranch;
@@ -218,10 +228,10 @@ fn views_that_do_not_reattach_leave_fixes_unchecked() -> anyhow::Result<()> {
             write_unplaced(Path::new(er_dir), hash);
 
             handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
-            assert_unchecked(&*content_of(&handle.view(), key)?, view)?;
+            assert_checked_in(&*content_of(&handle.view(), key)?, view)?;
 
             handle.send_and_wait_with(refresh(key), WAIT)?;
-            assert_unchecked(&*content_of(&handle.view(), key)?, view)?;
+            assert_checked_in(&*content_of(&handle.view(), key)?, view)?;
         }
         Ok(())
     })

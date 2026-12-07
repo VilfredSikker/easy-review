@@ -35,7 +35,8 @@ fn seed_drafts(dir: &str, hash: &str) {
     std::fs::create_dir_all(path).unwrap_or_else(|e| panic!("{e}"));
     let row = |id: &str| {
         serde_json::json!({
-            "id": id, "file": "src/f000.rs", "hunk_index": 0, "line_start": 4, "text": id
+            "id": id, "file": "src/f000.rs", "hunk_index": 0, "line_start": 4,
+            "line_content": "let changed_3 = 3; // edited", "text": id
         })
     };
     write_sidecar_json::<ErQuestions>(

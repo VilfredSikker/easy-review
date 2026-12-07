@@ -10,6 +10,7 @@ use er_core::config::{ErConfig, PeopleNeededConfig, PeopleNeededRepoConfig};
 fn finding(file: &str, severity: &str, agent: &str) -> wire::Finding {
     let row = json!({
         "id": format!("{file}-{severity}"), "file": file, "severity": severity,
+        "place": "original", "earlier_review": false,
         "confidence": "", "lens_category": "", "resolved": false, "agent_label": agent,
         "raised_by": [], "providers": [], "security_stage": false, "pre_existing": false,
         "title": format!("{severity} in {file}"), "message_markdown": "", "responses": []

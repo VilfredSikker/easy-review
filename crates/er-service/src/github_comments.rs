@@ -12,7 +12,7 @@ use er_store::{Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;
 use crate::annotations::{failed, fetch_raw, Written};
-use crate::content::ContentPatch;
+use crate::content::{ContentPatch, TabContent};
 use crate::github_posts::post::{
     execute_comment_post, new_client_id, resolve_post_target_with, GhCommentPoster,
     GitHubPostRequest,
@@ -436,10 +436,16 @@ pub(crate) fn promote_to_comment(
 pub(crate) fn promote_finding_to_comment(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
+    shown: Option<&TabContent>,
     finding_id: &str,
     body: Option<String>,
 ) -> Written<String> {
-    let state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    let mut state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    if let Some(content) = shown {
+        content
+            .attach_over(&content.diff.files)
+            .in_memory(&mut state);
+    }
     let review = state
         .review
         .as_ref()
@@ -454,6 +460,15 @@ pub(crate) fn promote_finding_to_comment(
                 .map(|finding| (path, finding))
         })
         .ok_or_else(|| WorkspaceError::Failed(format!("Finding not found: {finding_id}")))?;
+    let renamed = shown.is_some_and(|content| {
+        state.renamed_from.values().any(|old| old == file)
+            && !content.diff.files.iter().any(|shown| &shown.path == file)
+    });
+    if renamed {
+        return Err(WorkspaceError::Failed(format!(
+            "{file} was renamed in this diff; the finding cannot be posted to its new path yet"
+        )));
+    }
     let source = (file.clone(), finding.clone());
     let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
     let promoted = er_core::promote::promote_finding(file, finding, &replies, body)

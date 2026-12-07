@@ -395,20 +395,19 @@ fn check_fixes_takes_shared_files() {
 }
 
 #[test]
-fn leave_unchecked_overwrites_an_earlier_check() {
-    let files = files();
-    let mut review = review_of(vec![matching(), fix(Some(2), None, None)]);
-    check_fixes(&mut review, &files, false);
+fn an_unparsed_stub_keeps_an_earlier_check() {
+    let mut review = review_of(vec![matching()]);
+    check_fixes(&mut review, &files(), false);
+    let stubs: Vec<DiffFile> = files()
+        .into_iter()
+        .map(|mut file| {
+            file.hunks.clear();
+            file
+        })
+        .collect();
+    check_fixes(&mut review, &stubs, true);
     assert_eq!(
         review.files[PATH].findings[0].fix_anchor,
         FixAnchor::Matches
     );
-    review.files.get_mut(PATH).unwrap().findings[1].fix_anchor = FixAnchor::Mismatch;
-    leave_unchecked(&mut review);
-    let anchors: Vec<FixAnchor> = review.files[PATH]
-        .findings
-        .iter()
-        .map(|finding| finding.fix_anchor)
-        .collect();
-    assert_eq!(anchors, [FixAnchor::Unchecked, FixAnchor::NoFix]);
 }

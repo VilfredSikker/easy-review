@@ -388,6 +388,7 @@ fn a_load_applies_over_a_reload_but_not_over_a_write() -> Result<(), PatchRefuse
     let (since, _) = state.apply_patch(loaded(None))?;
     let ai = Box::new(ReloadedAi {
         state: AiState::default(),
+        reattachment: Default::default(),
         stamp: SidecarStamp::default(),
         extras: Default::default(),
     });
