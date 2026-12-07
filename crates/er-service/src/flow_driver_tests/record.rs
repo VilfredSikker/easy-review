@@ -258,7 +258,14 @@ fn load_leaves_a_record_whose_lease_is_held_alone() {
 }
 
 mod rounds {
-    use super::super::driver::{dirs, fake_config, flow_in, interrupted_record, view, with_script};
+    use super::super::driver::{
+        dirs, fake_config, flow_in, interrupted_record, view, with_script, Dirs,
+    };
+    use super::super::Harness;
+    use crate::review_flow::driver::ReviewFlowInputs;
+    use er_core::config::ErConfig;
+    use er_core::review::ErReview;
+    use er_core::review_flow::FlowDepth;
     use er_core::review_flow::FlowState;
     use er_core::review_rounds::{PendingRound, ReviewRound, ReviewRounds, RoundKind, StepBack};
     use er_core::workflow::StageStatus;
@@ -566,6 +573,207 @@ mod rounds {
                 state.review.expect("the composed review").diff_hash,
                 new_hash
             );
+            let validated = crate::arena::review_time_diff(&dirs.bucket, &new_hash)
+                .map_err(|error| format!("{error:?}"));
+            assert_eq!(
+                validated,
+                Ok((TWO_FILES.replace("+a1", "+a2"), new_hash.clone())),
+                "Validate refuses the bucket's diff after a changes-only round"
+            );
+        });
+    }
+
+    fn reviewed_once(harness: &Harness, dirs: &Dirs, config: &ErConfig) -> ReviewFlowInputs {
+        let mut first = view(dirs);
+        first.raw_diff = TWO_FILES.to_string();
+        harness.set_context(config, first.clone());
+        harness.start("branch").unwrap();
+        harness.run_until_terminal(&dirs.bucket);
+        assert_eq!(held(&dirs.bucket).rounds.len(), 1);
+        first
+    }
+
+    fn start_again(harness: &Harness, config: &ErConfig, first: ReviewFlowInputs, raw: &str) {
+        let mut second = first;
+        second.raw_diff = raw.to_string();
+        harness.set_context(config, second);
+        harness.start("branch").unwrap();
+    }
+
+    fn assert_full_round(harness: &Harness, dirs: &Dirs) {
+        let pending = held(&dirs.bucket).pending.expect("a pending round");
+        assert_eq!(pending.kind, RoundKind::Full);
+        assert!(
+            harness
+                .flow(&dirs.bucket)
+                .tasks
+                .iter()
+                .any(|task| task.id == "triage"),
+            "a full round spawns triage"
+        );
+        harness.run_until_terminal(&dirs.bucket);
+        let rounds = held(&dirs.bucket);
+        assert_eq!(rounds.rounds.len(), 2);
+        assert_eq!(rounds.rounds[1].kind, RoundKind::Full);
+    }
+
+    fn edit_review(bucket: &str, edit: impl FnOnce(&mut ErReview)) {
+        let mut review =
+            er_store::layout::read_found::<ErReview>(bucket, ()).expect("the first round's review");
+        edit(&mut review);
+        er_store::sidecar_fixtures::write_sidecar_json::<ErReview>(
+            std::path::Path::new(bucket),
+            serde_json::to_value(review).unwrap(),
+        );
+    }
+
+    #[test]
+    fn a_deep_round_runs_changes_only_at_standard() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let first = reviewed_once(harness, dirs, &config);
+            update_review_rounds(&dirs.bucket, |rounds| {
+                rounds.rounds[0].depth = FlowDepth::Deep;
+            })
+            .unwrap();
+
+            start_again(harness, &config, first, &TWO_FILES.replace("+a1", "+a2"));
+
+            assert_eq!(
+                held(&dirs.bucket).pending.map(|pending| pending.kind),
+                Some(RoundKind::ChangesOnly)
+            );
+            assert_eq!(harness.flow(&dirs.bucket).depth, Some(FlowDepth::Standard));
+            harness.run_until_terminal(&dirs.bucket);
+            let rounds = held(&dirs.bucket);
+            assert_eq!(rounds.rounds[1].kind, RoundKind::ChangesOnly);
+            assert_eq!(rounds.rounds[1].depth, FlowDepth::Standard);
+        });
+    }
+
+    #[test]
+    fn a_lens_with_no_reusable_review_falls_back_to_full() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let first = reviewed_once(harness, dirs, &config);
+            let mut triage = er_store::kinds::triage::load_triage_review(&dirs.bucket)
+                .expect("the first round's triage");
+            triage.verdict.primary = er_core::triage::TriageVerdictPrimary::Expert;
+            triage.verdict.experts = vec!["security".to_string()];
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::triage::TriageReview>(
+                std::path::Path::new(&dirs.bucket),
+                serde_json::to_value(triage).unwrap(),
+            );
+
+            start_again(harness, &config, first, &TWO_FILES.replace("+a1", "+a2"));
+
+            assert_full_round(harness, dirs);
+        });
+    }
+
+    #[test]
+    fn a_general_review_with_no_file_hashes_falls_back_to_full() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let first = reviewed_once(harness, dirs, &config);
+            edit_review(&dirs.bucket, |review| review.file_hashes.clear());
+
+            start_again(harness, &config, first, &TWO_FILES.replace("+a1", "+a2"));
+
+            assert_full_round(harness, dirs);
+        });
+    }
+
+    #[test]
+    fn an_unscoped_hash_mismatch_falls_back_to_full() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let first = reviewed_once(harness, dirs, &config);
+            edit_review(&dirs.bucket, |review| {
+                review
+                    .file_hashes
+                    .insert("src/b.rs".to_string(), "not what the round saw".to_string());
+            });
+
+            start_again(harness, &config, first, &TWO_FILES.replace("+a1", "+a2"));
+
+            assert_full_round(harness, dirs);
+        });
+    }
+
+    #[test]
+    fn moved_files_with_no_diff_left_fall_back_to_full() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let first = reviewed_once(harness, dirs, &config);
+            let only_b =
+                er_core::diff::filter_raw_diff_by_paths(TWO_FILES, &["src/b.rs".to_string()]);
+
+            start_again(harness, &config, first, &only_b);
+
+            assert_full_round(harness, dirs);
+        });
+    }
+
+    #[test]
+    fn an_advanced_run_after_a_changes_only_round_keeps_the_view_fresh() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let first = reviewed_once(harness, dirs, &config);
+            let current = TWO_FILES.replace("+a1", "+a2");
+            let new_hash = er_core::hash::compute_diff_hash(&current);
+            start_again(harness, &config, first, &current);
+            harness.run_until_terminal(&dirs.bucket);
+            assert!(
+                !er_store::kinds::loader::load_ai_state(&dirs.bucket, &new_hash, None).is_stale
+            );
+
+            let scope = vec!["src/b.rs".to_string()];
+            let mut stamps = crate::runs::scoped::scope_stamps(
+                &dirs.bucket,
+                &scope,
+                &["general".to_string()],
+                None,
+            );
+            crate::runs::scoped::advance_unmoved_overlays(&dirs.bucket, &mut stamps, &new_hash);
+            let stamp = stamps.remove("general").expect("the general stamp");
+            assert_eq!(stamp.advances_to.as_deref(), Some(new_hash.as_str()));
+
+            let narrowed = er_core::diff::filter_raw_diff_by_paths(&current, &scope);
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::scoped::ScopedReview>(
+                std::path::Path::new(&dirs.bucket),
+                serde_json::json!({
+                    "version": 1,
+                    "diff_hash": er_core::hash::compute_diff_hash(&narrowed),
+                    "files": {"src/b.rs": {"risk": "low", "findings": []}}
+                }),
+            );
+            let store = er_store::layout::store();
+            let bucket = er_store::Scope::dir(&dirs.bucket).unwrap();
+            assert!(er_store::kinds::scoped_stamp::stamp_scoped_overlay(
+                &store, &bucket, "review", &stamp
+            )
+            .unwrap());
+
+            let overlay =
+                er_store::layout::read_found::<er_core::scoped::ScopedReview>(&dirs.bucket, ())
+                    .expect("the stamped overlay");
+            assert_eq!(overlay.diff_hash, new_hash);
+            assert_eq!(overlay.scope_paths, ["src/a.rs", "src/b.rs"]);
+            let state = er_store::kinds::loader::load_ai_state(&dirs.bucket, &new_hash, None);
+            assert!(!state.is_stale, "the Advanced run made a fresh view stale");
         });
     }
 }

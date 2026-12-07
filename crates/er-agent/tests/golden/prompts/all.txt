@@ -1369,12 +1369,12 @@ Read `'/tmp/out'/review-files.txt` — analyze **only** those paths. Ignore all 
 An earlier review round covered this diff. Only the files in `review-files.txt` changed since; review those and nothing else.
 
 ### Still open from the earlier round
-Each of these was raised before and is still open. If the problem is still in the changed code, report it again with this exact title, word for word, so it reads as the same finding. If the change fixed it, leave it out.
-- `src/a.rs`: Index read before the length check
+Each of these was raised before and is still open. If the problem is still in the changed code, report it again with this exact title, word for word, so it reads as the same finding. Each title is shown as a JSON string; use the text inside the quotes, with any escape read as the character it stands for. If the change fixed it, leave it out.
+- `src/a.rs`: "Index read before the length check"
 
 ### Already answered
 The person dismissed these. Do not raise them again, under this title or another:
-- `src/a.rs`: Retry loop has no cap
+- `src/a.rs`: "Retry loop has no cap"
 
 ===== review_flow_finder_prompt changes only =====
 You are a specialized code reviewer for scope `branch`. The output section below names the file to write.
@@ -1519,12 +1519,12 @@ Read `'/tmp/out'/review-files.txt` — analyze **only** those paths. Ignore all 
 An earlier review round covered this diff. Only the files in `review-files.txt` changed since; review those and nothing else.
 
 ### Still open from the earlier round
-Each of these was raised before and is still open. If the problem is still in the changed code, report it again with this exact title, word for word, so it reads as the same finding. If the change fixed it, leave it out.
-- `src/a.rs`: Index read before the length check
+Each of these was raised before and is still open. If the problem is still in the changed code, report it again with this exact title, word for word, so it reads as the same finding. Each title is shown as a JSON string; use the text inside the quotes, with any escape read as the character it stands for. If the change fixed it, leave it out.
+- `src/a.rs`: "Index read before the length check"
 
 ### Already answered
 The person dismissed these. Do not raise them again, under this title or another:
-- `src/a.rs`: Retry loop has no cap
+- `src/a.rs`: "Retry loop has no cap"
 
 ===== build_importance_prompt =====
 You are declaring how closely each part of a repository needs a human reviewer's reading: **high** where much of the tree depends on it or a mistake is costly, **low** where little or nothing reaches it. A reviewer uses this to decide what deserves attention, so the output is a small, readable rule table rather than a ranking of every file.

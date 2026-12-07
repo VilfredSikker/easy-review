@@ -402,6 +402,21 @@ pub fn changes_only_advances(
         .all(|path| review_hashes.get(path) == current_hashes.get(path))
 }
 
+// ADR 0107
+pub fn base_survives_outside_scope<'a>(
+    base_hashes: &HashMap<String, String>,
+    base_files: impl IntoIterator<Item = &'a String>,
+    scope_paths: &[String],
+    current_hashes: &HashMap<String, String>,
+) -> bool {
+    let scope = scope_set(scope_paths);
+    changes_only_advances(base_hashes, scope_paths, current_hashes)
+        && base_files
+            .into_iter()
+            .filter(|path| !scope.contains(path.as_str()))
+            .all(|path| current_hashes.contains_key(path))
+}
+
 fn stamped_diff_hash(agent: String, stamp: &ScopedRunStamp) -> String {
     stamp.advances_to.clone().unwrap_or(agent)
 }
@@ -926,6 +941,20 @@ mod tests {
 
         assert!(!changes_only_advances(
             &HashMap::new(),
+            &scope,
+            &only_a_moved
+        ));
+
+        let rows = ["src/a.rs".to_string(), "src/x.rs".to_string()];
+        assert!(base_survives_outside_scope(
+            &reviewed,
+            &rows[..1],
+            &scope,
+            &only_a_moved
+        ));
+        assert!(!base_survives_outside_scope(
+            &reviewed,
+            &rows,
             &scope,
             &only_a_moved
         ));

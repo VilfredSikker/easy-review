@@ -43,7 +43,15 @@ impl AutoTriageContext {
         told: String,
     ) -> Result<(), String> {
         let triage = &ReviewerKind::Triage;
-        crate::runs::spawn_reviewer(&self.host, &self.hooks, triage, target, prompt, None, true)?;
+        crate::runs::spawn_reviewer(
+            &self.host,
+            &self.hooks,
+            triage,
+            target,
+            prompt,
+            crate::runs::ScopedLaunch::default(),
+            true,
+        )?;
         (self.hooks.notify)(told, false);
         (self.started)();
         Ok(())

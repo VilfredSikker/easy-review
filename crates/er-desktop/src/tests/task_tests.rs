@@ -103,6 +103,7 @@ fn launch(state: &DesktopState, dir: &Path, kind: &str, branch: &str) -> er_serv
         prepared_diff: false,
         host_write_diagram: None,
         scoped_stamp: None,
+        scoped_inputs: None,
         config,
         selection: er_service::front_end::config::AiSelection {
             provider_id,
@@ -405,8 +406,10 @@ fn each_run_command_through_er_send_lists_its_kind_in_jobs() {
             let kinds: Vec<String> = tasks(&state).into_iter().map(|row| row.kind).collect();
             assert!(kinds.iter().any(|k| k == kind), "{kind}: {kinds:?}");
         }
-        let listed = std::fs::read_to_string(Path::new(&bucket).join("review-files.txt"));
-        assert_eq!(listed.ok().as_deref(), Some("src/f1.rs\n"));
+        assert!(
+            !Path::new(&bucket).join("review-files.txt").exists(),
+            "a scoped run narrowed the bucket instead of its staging"
+        );
         release(&state, &agent);
     });
 }

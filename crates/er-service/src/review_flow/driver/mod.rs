@@ -337,15 +337,7 @@ impl ReviewFlows {
                 round,
                 changes_only: None,
             };
-            return self.start_changes_only(
-                host,
-                context,
-                plan,
-                &diff_hash,
-                holder,
-                &owned_rules,
-                review_md.as_deref(),
-            );
+            return self.start_changes_only(host, context, plan, &diff_hash, holder);
         }
         if let Err(error) =
             Self::create_workflow_record(&target.er_dir, None, &diff_hash, &[], None, holder)
@@ -379,6 +371,7 @@ impl ReviewFlows {
             prompt,
             triage_config,
             triage_selection,
+            None,
             None,
         ) {
             Ok(id) => id,
@@ -967,7 +960,8 @@ impl ReviewFlows {
                     er_dir: &context.target.er_dir,
                     base_branch: &context.base_branch,
                     branch_ref: &context.branch_ref,
-                    diff_hash: changes_only.map_or(&flow.diff_hash, |run| &run.finder_hash),
+                    diff_hash: changes_only
+                        .map_or(flow.diff_hash.as_str(), |run| run.inputs.diff_hash()),
                     reviewed_ref_note: context.reviewed_ref_note.as_deref(),
                     changes_only: overlay
                         .as_deref()
@@ -990,6 +984,7 @@ impl ReviewFlows {
                 launch_config,
                 selection,
                 stamp,
+                changes_only.map(|run| std::sync::Arc::clone(&run.inputs)),
             ) {
                 Ok(id) => {
                     let progress_id = format!("finding:{}", assignment.lens);

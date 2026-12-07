@@ -25,6 +25,13 @@ diff --git a/src/a.rs b/src/a.rs
  a-one
 -a-old
 +a-new
+diff --git a/src/b.rs b/src/b.rs
+--- a/src/b.rs
++++ b/src/b.rs
+@@ -1,2 +1,2 @@
+ b-one
+-b-old
++b-new
 ";
 
 /// A git port whose `read_blob`, which a review's planning reads the base's
@@ -280,8 +287,8 @@ fn a_triage_run_queues_the_triage_lens() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_scoped_run_writes_its_file_list_and_overlay_directory() -> anyhow::Result<()> {
-    let mut seen = (None, false);
+fn a_scoped_run_leaves_the_full_diff_in_the_bucket_for_validate() -> anyhow::Result<()> {
+    let mut seen = (None, false, None);
     with_repo(|dir, repo| {
         let agent = Agent::in_dir(dir);
         let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
@@ -300,10 +307,14 @@ fn a_scoped_run_writes_its_file_list_and_overlay_directory() -> anyhow::Result<(
         )
         .map_err(|error| anyhow::anyhow!(error.message))?;
         let ran = crate::runs::scoped::scoped(&run, ask);
-        let bucket = std::path::Path::new(&content.context.er_dir);
+        let er_dir = content.context.er_dir.clone();
+        let bucket = std::path::Path::new(&er_dir);
         seen = (
-            std::fs::read_to_string(bucket.join("review-files.txt")).ok(),
+            std::fs::read_to_string(bucket.join("diff-tmp")).ok(),
             bucket.join("scoped/experts").is_dir(),
+            crate::arena::review_time_diff(&er_dir, &er_core::hash::compute_diff_hash(RAW))
+                .ok()
+                .map(|(_, hash)| hash),
         );
         for row in host.tasks().rows() {
             host.tasks().stop(&row.id);
@@ -312,8 +323,13 @@ fn a_scoped_run_writes_its_file_list_and_overlay_directory() -> anyhow::Result<(
         crate::test_support::open_gate(&agent.second);
         ran.map_err(|error| anyhow::anyhow!(error.message))
     })?;
-    assert_eq!(seen.0.as_deref(), Some("src/a.rs\n"));
+    assert_eq!(seen.0.as_deref(), Some(RAW));
     assert!(seen.1, "no scoped/experts directory in the bucket");
+    assert_eq!(
+        seen.2.as_deref(),
+        Some(er_core::hash::compute_diff_hash(RAW).as_str()),
+        "Validate refuses the bucket's diff after a scoped run"
+    );
     Ok(())
 }
 

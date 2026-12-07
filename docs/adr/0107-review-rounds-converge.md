@@ -121,6 +121,19 @@ diff. The owner approved it with the freshness computed by the host.
   a later edit anywhere makes the review stale again, as a full run would. The
   triage, order and checklist files of the generation the overlay advanced from
   do not mark the view stale.
+- **The loader checks the advance again, file by file.** It advances a lens
+  only when every file the composed review holds outside the overlay's scope
+  is still in the current diff, unchanged. A file that left the diff, or
+  changed, keeps the review stale, even when the overlay's hash equals the
+  current one, as it does after a selected-files run over every file now in
+  the diff. The current per-file hashes come from the review round recorded
+  for that hash, or else from the bucket's prepared diff.
+- **Narrowed inputs go to the job's staging, never to the bucket.** The
+  bucket's prepared diff stays the whole diff, so Validate, the PR feedback and
+  the uploads read the diff the review speaks for. This holds for an Advanced
+  selected-files run too. An Advanced run whose earlier overlay already moved
+  the review to the current diff moves its own overlay there as well, or the
+  run would make a fresh view stale.
 - **The arbiter speaks for the whole diff after a changes-only round.** It grades
   only the moved files' rows, and `arbiter.json` is stamped with the advanced
   hash and keeps the earlier verdicts for every file outside the scope, but
@@ -128,9 +141,11 @@ diff. The owner approved it with the freshness computed by the host.
   advanced review would lose every earlier verdict.
 - **It reuses the last plan and never re-triages.** The lenses come from the
   last triage, the depth from the last round, at most Standard: Deep is never
-  changes-only. Every lens must have reviewed the last round's diff, or the
-  general review's unchanged hashes must still match; otherwise, or when the
-  moved files have no diff left, the round runs in full. A resumed flow is never
+  changes-only. Every lens must have reviewed the last round's diff, and the
+  general review's hashes for the files outside the scope must still match the
+  current diff. A lens set without the general review rests on the rounds'
+  `file_hashes`, which chose the moved files. Otherwise, or when the moved
+  files have no diff left, the round runs in full. A resumed flow is never
   changes-only: its stamped diff no longer matches, so it starts a new round.
 - **The finders are told what is still open and what was answered.** The prompt
   lists the earlier round's open findings in the moved files, asking for the

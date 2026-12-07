@@ -291,7 +291,10 @@ pub(crate) fn run(
     }
 }
 
-fn review_time_diff(er_dir: &str, review_hash: &str) -> Result<(String, String), WorkspaceError> {
+pub(crate) fn review_time_diff(
+    er_dir: &str,
+    review_hash: &str,
+) -> Result<(String, String), WorkspaceError> {
     let stamped = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
         .ok_or_else(|| unavailable_review_diff("its hash marker is missing"))?;
     let raw = er_store::kinds::prepared_inputs::read_diff_tmp(er_dir)

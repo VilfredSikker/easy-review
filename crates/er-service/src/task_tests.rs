@@ -104,6 +104,7 @@ fn a_stop_reaches_the_runner() -> anyhow::Result<()> {
             prepared_diff: false,
             host_write_diagram: None,
             scoped_stamp: None,
+            scoped_inputs: None,
             selection: er_core::config::AiSelection {
                 provider_id: Some("gated".into()),
                 model_id: Some("one".into()),

@@ -627,6 +627,7 @@ mod tests {
                 dir.path(),
                 json!({
                     "version": 1, "diff_hash": "old", "created_at": "t0",
+                    "file_hashes": {"src/a.rs": "a0", "src/b.rs": "b0"},
                     "files": {
                         "src/a.rs": {"risk": "medium", "findings": [
                             {"id": "a", "severity": "medium", "title": "Old A", "line_start": 1}
@@ -648,6 +649,10 @@ mod tests {
                     "base_diff_hash": "old", "base_created_at": "t0",
                     "host_stamped": true
                 }),
+            );
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review_rounds::ReviewRounds>(
+                dir.path(),
+                json!({"pending": {"diff_hash": HASH, "file_hashes": {"src/a.rs": "a1", "src/b.rs": "b0"}}}),
             );
             let sources = vec!["general".to_string()];
             let scope = vec!["src/a.rs".to_string()];

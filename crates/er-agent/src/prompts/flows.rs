@@ -120,7 +120,7 @@ fn prior_lines(rows: &[PriorFinding]) -> String {
     }
     let mut lines = String::new();
     for row in rows {
-        let title = row.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        let title = serde_json::to_string(&row.title).unwrap_or_default();
         lines.push_str(&format!("- `{}`: {title}\n", row.file));
     }
     lines
@@ -129,7 +129,7 @@ fn prior_lines(rows: &[PriorFinding]) -> String {
 // ADR 0107
 pub fn changes_only_appendix(prior: &ChangesOnlyPrior) -> String {
     format!(
-        "\n\n## Changes-only round\n\nAn earlier review round covered this diff. Only the files in `review-files.txt` changed since; review those and nothing else.\n\n### Still open from the earlier round\nEach of these was raised before and is still open. If the problem is still in the changed code, report it again with this exact title, word for word, so it reads as the same finding. If the change fixed it, leave it out.\n{}\n### Already answered\nThe person dismissed these. Do not raise them again, under this title or another:\n{}",
+        "\n\n## Changes-only round\n\nAn earlier review round covered this diff. Only the files in `review-files.txt` changed since; review those and nothing else.\n\n### Still open from the earlier round\nEach of these was raised before and is still open. If the problem is still in the changed code, report it again with this exact title, word for word, so it reads as the same finding. Each title is shown as a JSON string; use the text inside the quotes, with any escape read as the character it stands for. If the change fixed it, leave it out.\n{}\n### Already answered\nThe person dismissed these. Do not raise them again, under this title or another:\n{}",
         prior_lines(&prior.open),
         prior_lines(&prior.dismissed),
     )
@@ -221,11 +221,11 @@ mod tests {
     #[test]
     fn changes_only_appendix_lists_prior_titles() {
         let appendix = changes_only_appendix(&prior());
-        assert!(appendix.contains("- `src/a.rs`: Missing null check\n"));
+        assert!(appendix.contains("- `src/a.rs`: \"Missing  null\\ncheck\"\n"));
         assert!(appendix.contains("exact title, word for word"));
         let answered = appendix.split("### Already answered").nth(1).unwrap();
-        assert!(answered.contains("- `src/b.rs`: Retry loop never ends"));
-        assert!(!answered.contains("Missing null check"));
+        assert!(answered.contains("- `src/b.rs`: \"Retry loop never ends\""));
+        assert!(!answered.contains("Missing"));
         assert!(changes_only_appendix(&ChangesOnlyPrior::default()).contains("- none"));
     }
 
