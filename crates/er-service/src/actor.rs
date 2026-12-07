@@ -345,6 +345,7 @@ pub(crate) fn reload_input(content: &TabContent, mode: DiffMode) -> LoadInput {
         history: crate::history::HistoryInput::carried(content.history.clone()),
         prev_meta: Some(Arc::clone(&content.diff.meta)),
         committed_unpushed: content.diff.meta.committed_unpushed,
+        kept: None,
     }
 }
 
@@ -374,6 +375,9 @@ fn mode_input(content: &TabContent, mode: DiffMode, pr_number: Option<u64>) -> L
     input.fetch_pr_refs = mode == DiffMode::PrDiff
         && content.tab.mode != DiffMode::PrDiff
         && !content.pr_refs_fetched;
+    if !input.fetch_pr_refs {
+        input.kept = crate::diff_reuse::offered(content, mode);
+    }
     input
 }
 

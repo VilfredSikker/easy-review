@@ -28,6 +28,7 @@ mod review_json;
 mod reviewed;
 mod stamps;
 mod suggestions;
+mod tour_switch;
 mod worktree;
 mod worktrees;
 
@@ -548,9 +549,9 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
             diff_hash: String::new(),
         },
         pr_refs_fetched: false,
-        diff: LoadedDiff {
+        diff: LoadedDiff::Fresh {
             files: Vec::new(),
-            meta: DiffMeta {
+            meta: Arc::new(DiffMeta {
                 headers: Vec::new(),
                 raw: String::new(),
                 lazy: false,
@@ -565,7 +566,8 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
                 committed_unpushed: false,
                 merge_active: false,
                 unresolved: 0,
-            },
+                oids: Default::default(),
+            }),
             expanded: Default::default(),
             context: HashMap::new(),
         },
@@ -781,8 +783,10 @@ fn the_diff_resource_keeps_the_mtime_order() {
     };
     let at = |secs: u64| std::time::UNIX_EPOCH + Duration::from_secs(secs);
     let mut loaded = loaded_tab("/repo");
-    loaded.diff.files = vec![file("a.rs"), file("b.rs"), file("c.rs")];
-    loaded.diff.meta.stamps.mtimes = HashMap::from([
+    loaded
+        .diff
+        .set_files(vec![file("a.rs"), file("b.rs"), file("c.rs")]);
+    loaded.diff.meta_mut().stamps.mtimes = HashMap::from([
         ("a.rs".to_string(), at(100)),
         ("b.rs".to_string(), at(300)),
         ("c.rs".to_string(), at(200)),
@@ -817,7 +821,7 @@ fn the_diff_resource_names_both_pr_heads() {
         } else {
             loaded.tab.local_branch_view = Some("feature".to_string());
         }
-        loaded.diff.meta.preview_head_oid = Some("shown-head".to_string());
+        loaded.diff.meta_mut().preview_head_oid = Some("shown-head".to_string());
         loaded.pr.head_oid = Some("built-head".to_string());
         crate::content::TabContent::from_loaded(TabKey::next(), *loaded, 1)
     };
@@ -867,7 +871,7 @@ fn a_run_on_staged_after_a_commit_reads_the_last_commit() -> anyhow::Result<()> 
     let key = TabKey::next();
     let mut loaded = loaded_tab("/repo");
     loaded.tab.mode = DiffMode::Staged;
-    loaded.diff.meta.committed_unpushed = true;
+    loaded.diff.meta_mut().committed_unpushed = true;
     state
         .apply_patch(ContentPatch::Loaded {
             key,
