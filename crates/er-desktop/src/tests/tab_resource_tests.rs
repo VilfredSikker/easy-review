@@ -589,3 +589,59 @@ fn a_close_closes_only_its_browser_and_a_reorder_closes_none() {
         assert!(!text.contains("generation"), "{text}");
     });
 }
+
+#[test]
+fn a_browser_tab_key_resolves_only_while_its_tab_is_open() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (inactive, closed) = two_tabs(&state, dir);
+        assert_eq!(
+            crate::browser_webview::tab_key(&state, wire(inactive)).ok(),
+            Some(inactive)
+        );
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        let gone = crate::browser_webview::tab_key(&state, wire(closed));
+        assert_eq!(gone.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+    });
+}
+
+#[test]
+fn a_page_opened_for_a_tab_that_closed_meanwhile_is_torn_down() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (open, closed) = two_tabs(&state, dir);
+        let browsers = BrowserRegistry::default();
+        let browser_state = crate::browser_webview::BrowserWebviewState::default();
+        for key in [open, closed] {
+            browsers.bump(key);
+            browser_state.set_tab_annotate_mode(key, true);
+        }
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+
+        let destroyed = Mutex::new(Vec::new());
+        let destroy = |key| destroyed.lock().unwrap().push(key);
+        let kept = crate::browser_webview::still_open(
+            &state,
+            &browsers,
+            &browser_state,
+            open,
+            wire(open),
+            destroy,
+        );
+        assert_eq!(kept.ok(), Some(open));
+        let refused = crate::browser_webview::still_open(
+            &state,
+            &browsers,
+            &browser_state,
+            closed,
+            wire(closed),
+            destroy,
+        );
+
+        assert_eq!(refused.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+        assert_eq!(*destroyed.lock().unwrap(), vec![closed]);
+        assert_eq!(browsers.keys(), vec![open]);
+        assert!(!browser_state.tab_annotate_mode(closed));
+        assert!(browser_state.tab_annotate_mode(open));
+    });
+}

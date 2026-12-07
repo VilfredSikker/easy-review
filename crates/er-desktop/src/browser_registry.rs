@@ -162,13 +162,15 @@ mod tests {
             serde_json::json!(["review-browser-*"])
         );
         assert!(!raw.contains("review-browser-0"), "{raw}");
+        let prefix = capability["webviews"][0]
+            .as_str()
+            .and_then(|pattern| pattern.strip_suffix('*'))
+            .unwrap_or_default();
+        assert!(!prefix.is_empty(), "{raw}");
         let high = std::iter::repeat_with(TabKey::next)
             .find(|key| key.get() > 1000)
             .map(webview_label)
             .unwrap_or_default();
-        assert!(
-            high.starts_with(&format!("{REVIEW_BROWSER_LABEL_PREFIX}-")),
-            "{high}"
-        );
+        assert!(high.starts_with(prefix), "{high}");
     }
 }

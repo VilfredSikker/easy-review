@@ -128,7 +128,7 @@
   $effect(() => {
     if (!nativeWebviewVisible) {
       if (!showBrowserPane) prefillDone = false;
-      void browserHide(activeTab ?? undefined);
+      browserHide(activeTab ?? undefined).catch(() => {});
       return;
     }
     if (prefillDone) return;

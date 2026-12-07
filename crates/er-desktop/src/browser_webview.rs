@@ -399,8 +399,23 @@ fn failed(message: impl std::fmt::Display) -> ErError {
     }
 }
 
-fn tab_key(desktop: &DesktopState, tab: er_protocol::TabKey) -> Result<TabKey, ErError> {
+pub(crate) fn tab_key(desktop: &DesktopState, tab: er_protocol::TabKey) -> Result<TabKey, ErError> {
     resolve_tab_key(&desktop.service.registry().tabs_view(), tab)
+}
+
+pub(crate) fn still_open(
+    desktop: &DesktopState,
+    browsers: &BrowserRegistry,
+    browser_state: &BrowserWebviewState,
+    key: TabKey,
+    tab: er_protocol::TabKey,
+    destroy: impl FnOnce(TabKey),
+) -> Result<TabKey, ErError> {
+    tab_key(desktop, tab).inspect_err(|_| {
+        destroy(key);
+        browsers.remove(key);
+        browser_state.forget(key);
+    })
 }
 
 fn open_tab_page(
@@ -413,6 +428,9 @@ fn open_tab_page(
 ) -> Result<(), ErError> {
     let key = tab_key(desktop, tab)?;
     let (wv, newly_created) = ensure_tab_webview(app, browsers, key, url).map_err(failed)?;
+    still_open(desktop, browsers, browser_state, key, tab, |key| {
+        destroy_tab_webview(app, key);
+    })?;
     finish_browser_navigate(app, browser_state, browsers, key, &wv, url, newly_created)
         .map_err(failed)
 }
