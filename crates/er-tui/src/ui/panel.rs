@@ -343,6 +343,7 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
             (None, None) => "file".to_string(),
         };
 
+        let unplaced = comment.anchor_status() == "lost" || ai.comment_place(comment).is_detached();
         let author = comment.author();
 
         let mut header_spans = vec![
@@ -351,7 +352,14 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
                 author.to_string(),
                 Style::default().fg(accent).add_modifier(Modifier::BOLD),
             ),
-            Span::styled(format!("  {}", target), Style::default().fg(styles::DIM())),
+            if unplaced {
+                Span::styled(
+                    "  ? could not reattach",
+                    Style::default().fg(styles::LOST_INDICATOR()),
+                )
+            } else {
+                Span::styled(format!("  {}", target), Style::default().fg(styles::DIM()))
+            },
         ];
 
         if comment.is_stale() {

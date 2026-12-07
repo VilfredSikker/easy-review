@@ -341,7 +341,6 @@ fn detached_comment_notice(state: &mut TabViewState) -> Focused {
     let Some(reason) = item.map(|item| item.reason) else {
         return Focused::Done;
     };
-    state.panel_focus = false;
     Focused::Notice(format!(
         "Could not reattach: {} — x to close or delete",
         reason_label(reason)

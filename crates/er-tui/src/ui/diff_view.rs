@@ -2279,7 +2279,7 @@ fn render_comment_lines(
     let is_note = ctype == CommentType::Note;
     let is_stale = comment.is_stale();
     let anchor = comment.anchor_status();
-    let is_lost = anchor == "lost";
+    let is_lost = anchor == "lost" || place.is_detached();
 
     let bg = if focused {
         styles::COMMENT_FOCUS_BG()
@@ -2356,7 +2356,7 @@ fn render_comment_lines(
                 ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
             ));
         }
-        if anchor == "relocated" {
+        if anchor == "relocated" && !is_lost {
             author_spans.push(Span::styled(
                 "  \u{21aa} moved",
                 ratatui::style::Style::default()
@@ -2365,7 +2365,7 @@ fn render_comment_lines(
             ));
         } else if is_lost {
             author_spans.push(Span::styled(
-                "  ? lost",
+                "  ? could not reattach",
                 ratatui::style::Style::default()
                     .fg(styles::LOST_INDICATOR())
                     .bg(bg),
@@ -2474,7 +2474,7 @@ fn render_comment_lines(
         ));
     }
 
-    if anchor == "relocated" {
+    if anchor == "relocated" && !is_lost {
         header_spans.push(Span::styled(
             "  \u{21aa} moved",
             ratatui::style::Style::default()
@@ -2483,7 +2483,7 @@ fn render_comment_lines(
         ));
     } else if is_lost {
         header_spans.push(Span::styled(
-            "  ? lost",
+            "  ? could not reattach",
             ratatui::style::Style::default()
                 .fg(styles::LOST_INDICATOR())
                 .bg(bg),

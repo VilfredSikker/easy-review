@@ -1232,6 +1232,11 @@ fn enter_on_a_detached_comment_in_the_file_panel_says_why() {
         }
         _ => panic!("no notice"),
     }
+    assert!(scene.state.panel_focus);
+    assert_eq!(
+        press(&scene, KeyCode::Char('x')),
+        TuiAction::Normal(NormalAction::AskDeleteComment)
+    );
 }
 
 fn resolved_detached_question(ai: &mut er_core::ai_state::AiState) {
@@ -1239,7 +1244,8 @@ fn resolved_detached_question(ai: &mut er_core::ai_state::AiState) {
         serde_json::from_value(serde_json::json!({
             "version": 1, "diff_hash": "hash",
             "questions": [{"id": "q1", "file": "src/auth.rs", "hunk_index": 0,
-                           "line_start": 3, "text": "Why compare to er?", "resolved": true}]
+                           "line_start": 3, "text": "Why compare to er?", "resolved": true,
+                           "anchor_status": "relocated"}]
         }))
         .unwrap_or_else(|e| panic!("{e}")),
     );
@@ -1252,6 +1258,21 @@ fn a_resolved_detached_thread_stays_drawn_at_its_stored_place() {
     assert!(scene.state.detached.items.is_empty());
     let drawn = scene_text(&scene, 120, 40);
     assert!(drawn.contains("Why compare to er?"), "{drawn}");
+    let row = drawn
+        .lines()
+        .find(|row| row.contains("resolved"))
+        .unwrap_or_else(|| panic!("{drawn}"));
+    assert!(row.contains("? could not reattach"), "{row}");
+    assert!(!row.contains("moved"), "{row}");
+    scene.state.panel = Some(er_core::ai_state::PanelContent::FileDetail);
+    let panel = scene_text(&scene, 160, 40);
+    let row = panel
+        .lines()
+        .find(|row| row.contains("? could not reattach"))
+        .unwrap_or_else(|| panic!("{panel}"));
+    assert!(!row.contains("h1:L3"), "{row}");
+    assert!(!panel.contains("h1:L3"), "{panel}");
+    scene.state.panel = None;
     scene.state.layers.hide_resolved = true;
     let hidden = scene_text(&scene, 120, 40);
     assert!(!hidden.contains("Why compare to er?"), "{hidden}");
