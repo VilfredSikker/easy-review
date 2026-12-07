@@ -1067,9 +1067,9 @@ fn lazy_state(ai: AiState) -> anyhow::Result<(WorkspaceState, TabKey)> {
         .next()
         .ok_or_else(|| anyhow::anyhow!("no file"))?;
     stub.hunks.clear();
-    loaded.diff.files = vec![stub];
-    loaded.diff.meta.lazy = true;
-    loaded.diff.meta.raw = AFTER.to_string();
+    loaded.diff.set_files(vec![stub]);
+    loaded.diff.meta_mut().lazy = true;
+    loaded.diff.meta_mut().raw = AFTER.to_string();
     loaded.context.diff_hash = "new".to_string();
     loaded.ai = ai;
     let mut state = WorkspaceState::new();

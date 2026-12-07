@@ -4,6 +4,7 @@
 //! `deps.ports()` call passes the guard. It resolves open targets and loads
 //! each tab's content; the actor applies what a load returns.
 
+use std::borrow::Borrow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -26,6 +27,7 @@ use crate::content::{
     read_stamped, AiSection, DiffMeta, DiffSection, LoadedDiff, LoadedTab, PrSection, ReloadedAi,
     ScopeStats, SidecarStamp, TabContent,
 };
+use crate::diff_reuse::{self, DiffFetch, KeptDiff};
 use crate::file_texts::TextSource;
 use crate::freshness::RemoteTips;
 use crate::handle::WorkspaceError;
@@ -177,6 +179,7 @@ pub(crate) fn first_load(
         history,
         prev_meta: None,
         committed_unpushed: false,
+        kept: None,
     })
 }
 
@@ -212,6 +215,7 @@ pub(crate) struct LoadInput {
     /// Whether Staged still shows the last commit; the load clears it by the
     /// rules on `committed_unpushed` in the content.
     pub committed_unpushed: bool,
+    pub kept: Option<KeptDiff>,
 }
 
 fn shows_last_commit(git: &dyn er_git::Git, tab: &ResolvedTab) -> bool {
@@ -391,13 +395,6 @@ pub(crate) fn load_tab(
         state
     };
 
-    let is_remote_pr = tab.pr_number.is_some()
-        && tab
-            .remote_repo
-            .as_deref()
-            .is_some_and(|slug| slug.split('/').count() == 2);
-    // Any other view clears it, so a mode switch does too; a branch view
-    // never shows the last commit.
     let committed_unpushed = input.committed_unpushed
         && tab.mode == DiffMode::Staged
         && tab.local_branch_view.is_none()
@@ -407,26 +404,44 @@ pub(crate) fn load_tab(
             .map_err(|error| failed("fetch the diff", error))
     };
     let branch_view = tab.local_branch_view.is_some();
-    // A branch view takes its working tree's diffs only when the branch is
-    // checked out; otherwise every view reads the branch diff, as a remote PR
-    // does.
-    let diff_scope = if branch_view && tab.checkout_root.is_some() {
-        tab.mode.git_mode()
-    } else if branch_view || is_remote_pr {
-        "branch"
-    } else {
-        tab.mode.fetch_scope()
-    };
     let expanded = input.expanded;
-    let (raw, preview_head_oid, mut parsed, history, own_pr) = match own {
-        Some((view, pr, preview)) => (view.raw, preview, view.parsed, view.history, Some(pr)),
-        None => {
-            let (raw, preview_head_oid) = fetch(diff_scope)?;
+    let oids = diff_reuse::oids(git, &tab);
+    let kept = input
+        .kept
+        .take()
+        .filter(|kept| {
+            own.is_none() && kept.fetch == DiffFetch::of(&tab) && kept.diff.meta.oids == oids
+        })
+        .map(|kept| kept.diff);
+    let own_hash = own.as_ref().map(|_| {
+        input
+            .prev_meta
+            .as_ref()
+            .map(|meta| meta.diff_hash.clone())
+            .unwrap_or_default()
+    });
+    let settling = Settle {
+        deps,
+        tab: &tab,
+        committed_unpushed,
+        own_hash,
+    };
+    let (body, history, own_pr) = match (own, kept) {
+        (Some((view, pr, preview)), _) => {
+            let raw = RawDiff {
+                raw: view.raw,
+                preview_head_oid: preview,
+                parsed: view.parsed,
+            };
+            let fresh = settling.fresh(raw, input.context);
+            (Shown::Fresh(Box::new(fresh)), view.history, Some(pr))
+        }
+        (None, Some(diff)) => (Shown::Kept(diff), input.history.prev.clone(), None),
+        (None, None) => {
+            let (raw, preview_head_oid) = fetch(diff_reuse::diff_scope(&tab))?;
             let mut parsed = diff_load::parse_raw(&raw, &CompactionConfig::default(), |path| {
                 expanded.contains(path)
             });
-            // An eager parse compacts by pattern alone; the files the user
-            // expanded are parsed in full again.
             if !parsed.lazy {
                 for file in &mut parsed.files {
                     if file.compacted && expanded.contains(&file.path) {
@@ -435,93 +450,67 @@ pub(crate) fn load_tab(
                     }
                 }
             }
-            let history = input.history.prev.clone();
-            (raw, preview_head_oid, parsed, history, None)
-        }
-    };
-    let context_lines = with_context(deps, &tab, &mut parsed.files, input.context);
-    let own_view = own_pr.is_some();
-    let stamps = capture_stamps(
-        git,
-        &parsed.files,
-        &StampSource {
-            repo_root: &tab.repo_root,
-            checkout_root: tab.checkout_root.as_deref(),
-            is_remote: id.is_remote(),
-            mode: tab.mode,
-            committed_unpushed,
-            revision: tab
-                .local_branch_view
-                .as_deref()
-                .or(tab.pr_head_ref.as_deref()),
-        },
-    );
-    // Only a live checkout has a working tree and an index to count: not a
-    // remote PR, and not a branch view whose branch is checked out nowhere.
-    let scope_stats = if !id.is_remote() && (!branch_view || tab.checkout_root.is_some()) {
-        ScopeStats {
-            unstaged: git.diff_shortstat(&tab.repo_root, false),
-            staged: git.diff_shortstat(&tab.repo_root, true),
-        }
-    } else {
-        ScopeStats::default()
-    };
-    // The views with their own diff keep the hashes the AI state was read
-    // against.
-    let diff_hash = if own_view {
-        input
-            .prev_meta
-            .as_ref()
-            .map(|meta| meta.diff_hash.clone())
-            .unwrap_or_default()
-    } else {
-        er_core::hash::compute_diff_hash(&raw)
-    };
-    // A tour entered from the branch view walks the branch diff itself.
-    let raw_is_branch_diff = is_remote_pr
-        || tab.mode == DiffMode::Branch
-        || (tab.mode == DiffMode::Tour && !tab.tour_is_pr);
-    // A plain tab's other views need a second git call for the branch diff,
-    // which only AI data, questions or a tour consume.
-    let fetched_branch = if !own_view && !branch_view && !raw_is_branch_diff && held_ai {
-        Some(
-            git.diff_raw(
-                "branch",
-                &tab.base_branch,
-                &tab.repo_root,
-                tab.pr_head_ref.as_deref(),
+            let raw = RawDiff {
+                raw,
+                preview_head_oid,
+                parsed,
+            };
+            let fresh = settling.fresh(raw, input.context);
+            (
+                Shown::Fresh(Box::new(fresh)),
+                input.history.prev.clone(),
+                None,
             )
-            .map_err(|error| failed("fetch the branch diff", error))?,
-        )
-    } else {
-        None
+        }
     };
+    let own_view = own_pr.is_some();
+    let raw = body.raw();
+    let diff_hash = body.diff_hash().to_string();
+    let raw_is_branch_diff = diff_reuse::raw_is_branch_diff(&tab);
+    let kept_body = matches!(body, Shown::Kept(_));
+    let fetched_branch =
+        if !kept_body && !own_view && !branch_view && !raw_is_branch_diff && held_ai {
+            Some(
+                git.diff_raw(
+                    "branch",
+                    &tab.base_branch,
+                    &tab.repo_root,
+                    tab.pr_head_ref.as_deref(),
+                )
+                .map_err(|error| failed("fetch the branch diff", error))?,
+            )
+        } else {
+            None
+        };
     let branch_raw = if branch_view || own_view {
         None
     } else if raw_is_branch_diff {
-        Some(raw.as_str())
+        Some(raw)
     } else {
         fetched_branch.as_deref()
     };
-    let branch_diff_hash = match (branch_view, branch_raw) {
-        (true, _) => diff_hash.clone(),
-        (false, Some(branch)) if fetched_branch.is_some() => {
+    let branch_diff_hash = match (&body, branch_view, branch_raw) {
+        (Shown::Kept(diff), _, _) => diff.meta.branch_diff_hash.clone(),
+        (_, true, _) => diff_hash.clone(),
+        (_, false, Some(branch)) if fetched_branch.is_some() => {
             er_core::hash::compute_diff_hash(branch)
         }
-        (false, Some(_)) => diff_hash.clone(),
-        (false, None) => input.prev_branch_diff_hash,
+        (_, false, Some(_)) => diff_hash.clone(),
+        (_, false, None) => input.prev_branch_diff_hash,
     };
     let dirs = stamped_dirs(&er_dir, &comments_dir, &id, git);
     let (ai_stamp, (mut state, ai_extras)) = read_stamped(dirs, |stamp| {
         let state = reload(stamp, &diff_hash, &branch_diff_hash);
         (state, read_extras(&tab, git, &er_dir, &comments_dir))
     });
-    let hashed_raw = if branch_view {
-        Some(raw.as_str())
-    } else {
-        branch_raw
+    let hashed_raw = if branch_view { Some(raw) } else { branch_raw };
+    let current_hashes = match &body {
+        Shown::Kept(_) => input
+            .prev_ai
+            .as_ref()
+            .and_then(|ai| ai.reattachment.file_hashes.clone()),
+        Shown::Fresh(_) => hashed_raw.map(er_core::hash::compute_per_file_hashes),
     };
-    let current_hashes = hashed_raw.map(er_core::hash::compute_per_file_hashes);
     if state.is_stale {
         if let Some(branch_raw) = branch_raw {
             compute_stale_files(&mut state, branch_raw);
@@ -531,8 +520,8 @@ pub(crate) fn load_tab(
     let (cleared, marks_seq) = if input.auto_unmark && !own_view {
         clear_moved_marks(
             &mut marks,
-            &raw,
-            &parsed.files,
+            raw,
+            body.files(),
             id.persists_reviewed(),
             &store,
             &scope,
@@ -540,8 +529,9 @@ pub(crate) fn load_tab(
     } else {
         (0, None)
     };
-    let file_hashes = diff_load::reviewed_file_hashes(&raw, &marks);
+    let file_hashes = diff_load::reviewed_file_hashes(raw, &marks);
 
+    let preview_head_oid = body.preview_head_oid().map(str::to_string);
     let pr = match own_pr {
         Some(pr) => pr,
         None => load_pr(
@@ -557,46 +547,74 @@ pub(crate) fn load_tab(
             },
         ),
     };
-    let commits = crate::history::scroller(git, &tab, history.as_deref(), &pr.commits);
-    let (merge_active, unresolved) = conflicts.unwrap_or_else(|| {
-        (
-            !id.is_remote() && git.is_merge_in_progress(&tab.repo_root),
-            0,
-        )
-    });
-    let freshness = crate::freshness::measure(git, &tab, input.tips, scope_stats.unstaged.0);
-    let ui = crate::ui_annotations::read(deps, &er_dir);
-    let meta = DiffMeta {
-        headers: parsed.headers,
-        raw,
-        lazy: parsed.lazy,
-        diff_hash,
-        branch_diff_hash,
-        preview_head_oid,
-        stamps,
-        scope_stats,
-        rules_key,
-        risk_artifact,
-        commits,
-        committed_unpushed,
-        merge_active,
-        unresolved,
+    let unstaged = match &body {
+        Shown::Kept(diff) => diff.meta.scope_stats.unstaged.0,
+        Shown::Fresh(fresh) => fresh.scope_stats.unstaged.0,
     };
-    let kept = input
+    let freshness = crate::freshness::measure(git, &tab, input.tips, unstaged);
+    let ui = crate::ui_annotations::read(deps, &er_dir);
+    let diff = match body {
+        Shown::Kept(diff) => LoadedDiff::Kept(diff),
+        Shown::Fresh(fresh) => {
+            let commits = crate::history::scroller(git, &tab, history.as_deref(), &pr.commits);
+            let (merge_active, unresolved) = conflicts.unwrap_or_else(|| {
+                (
+                    !id.is_remote() && git.is_merge_in_progress(&tab.repo_root),
+                    0,
+                )
+            });
+            let FreshDiff {
+                raw,
+                headers,
+                lazy,
+                files,
+                context_lines,
+                stamps,
+                scope_stats,
+                diff_hash,
+                ..
+            } = *fresh;
+            let meta = DiffMeta {
+                headers,
+                raw,
+                lazy,
+                diff_hash,
+                branch_diff_hash,
+                preview_head_oid,
+                stamps,
+                scope_stats,
+                rules_key,
+                risk_artifact,
+                commits,
+                committed_unpushed,
+                merge_active,
+                unresolved,
+                oids,
+            };
+            LoadedDiff::Fresh {
+                files,
+                meta: Arc::new(meta),
+                expanded,
+                context: context_lines,
+            }
+        }
+    };
+    let kept_texts = input
         .prev_ai
         .as_ref()
         .map(|ai| ai.reattachment.texts.clone())
         .unwrap_or_default();
+    let meta = diff.meta();
     let reattachment = tab_refresh::Attach {
-        files: &parsed.files,
+        files: diff.files(),
         lazy: meta.lazy,
         current_hash: &meta.diff_hash,
         file_hashes: current_hashes,
         owner: AnchorOwner::of(&tab, &er_dir, &comments_dir),
         texts: TextSource {
-            inputs: preview_inputs(&tab, &meta, history.as_deref()),
+            inputs: preview_inputs(&tab, meta, history.as_deref()),
             tab: &tab,
-            kept: &kept,
+            kept: &kept_texts,
             ports: Some(ports),
         },
     }
@@ -625,12 +643,7 @@ pub(crate) fn load_tab(
         tab,
         context,
         pr_refs_fetched,
-        diff: LoadedDiff {
-            files: parsed.files,
-            meta,
-            expanded,
-            context: context_lines,
-        },
+        diff,
         marks,
         file_hashes,
         ai: state,
@@ -644,6 +657,119 @@ pub(crate) fn load_tab(
         marks_seq,
         ui,
     })
+}
+
+struct RawDiff {
+    raw: String,
+    preview_head_oid: Option<String>,
+    parsed: diff_load::ParsedDiff,
+}
+
+struct Settle<'a> {
+    deps: &'a WorkspaceDeps,
+    tab: &'a ResolvedTab,
+    committed_unpushed: bool,
+    own_hash: Option<String>,
+}
+
+impl Settle<'_> {
+    fn fresh(&self, raw: RawDiff, context: HashMap<String, usize>) -> FreshDiff {
+        let RawDiff {
+            raw,
+            preview_head_oid,
+            mut parsed,
+        } = raw;
+        let tab = self.tab;
+        let git = &*self.deps.ports().git;
+        let is_remote = tab.identity().is_remote();
+        let context_lines = with_context(self.deps, tab, &mut parsed.files, context);
+        let stamps = capture_stamps(
+            git,
+            &parsed.files,
+            &StampSource {
+                repo_root: &tab.repo_root,
+                checkout_root: tab.checkout_root.as_deref(),
+                is_remote,
+                mode: tab.mode,
+                committed_unpushed: self.committed_unpushed,
+                revision: tab
+                    .local_branch_view
+                    .as_deref()
+                    .or(tab.pr_head_ref.as_deref()),
+            },
+        );
+        let live_checkout = tab.local_branch_view.is_none() || tab.checkout_root.is_some();
+        let scope_stats = if !is_remote && live_checkout {
+            ScopeStats {
+                unstaged: git.diff_shortstat(&tab.repo_root, false),
+                staged: git.diff_shortstat(&tab.repo_root, true),
+            }
+        } else {
+            ScopeStats::default()
+        };
+        let diff_hash = self
+            .own_hash
+            .clone()
+            .unwrap_or_else(|| er_core::hash::compute_diff_hash(&raw));
+        FreshDiff {
+            raw,
+            preview_head_oid,
+            headers: parsed.headers,
+            lazy: parsed.lazy,
+            files: parsed.files.into_iter().map(Arc::new).collect(),
+            context_lines,
+            stamps,
+            scope_stats,
+            diff_hash,
+        }
+    }
+}
+
+struct FreshDiff {
+    raw: String,
+    preview_head_oid: Option<String>,
+    headers: Vec<DiffFileHeader>,
+    lazy: bool,
+    files: Vec<Arc<DiffFile>>,
+    context_lines: HashMap<String, usize>,
+    stamps: er_core::preview_key::PreviewStamps,
+    scope_stats: ScopeStats,
+    diff_hash: String,
+}
+
+enum Shown {
+    Fresh(Box<FreshDiff>),
+    Kept(Arc<DiffSection>),
+}
+
+impl Shown {
+    fn raw(&self) -> &str {
+        match self {
+            Self::Fresh(fresh) => &fresh.raw,
+            Self::Kept(diff) => &diff.meta.raw,
+        }
+    }
+
+    fn diff_hash(&self) -> &str {
+        match self {
+            Self::Fresh(fresh) => &fresh.diff_hash,
+            Self::Kept(diff) => &diff.meta.diff_hash,
+        }
+    }
+
+    fn preview_head_oid(&self) -> Option<&str> {
+        match self {
+            Self::Fresh(fresh) => fresh.preview_head_oid.as_deref(),
+            Self::Kept(diff) => diff.meta.preview_head_oid.as_deref(),
+        }
+    }
+
+    fn files(&self) -> &[Arc<DiffFile>] {
+        match self {
+            Self::Fresh(fresh) => &fresh.files,
+            Self::Kept(diff) => &diff.files,
+        }
+    }
 }
 
 /// The AI state of `content` read again from its sidecars: per-file staleness
@@ -728,7 +854,7 @@ fn stamped_dirs(
 pub(crate) fn clear_moved_marks(
     marks: &mut HashMap<String, String>,
     raw: &str,
-    files: &[DiffFile],
+    files: &[impl Borrow<DiffFile>],
     persists: bool,
     store: &er_store::ArtifactStore,
     scope: &er_store::Scope,

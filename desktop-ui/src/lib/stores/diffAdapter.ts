@@ -8,6 +8,7 @@ import type { BaseBehind } from "$lib/protocol/generated/BaseBehind";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
 import type { PageView, DiffStale, FileView, ThreadView } from "$lib/pageTypes";
 import { joinedHunks, threadsOn } from "$lib/threadJoin";
+import { profileStart } from "$lib/perf/span";
 import type { ResourceStore } from "./resourceStore";
 
 export type DiffSlice = Pick<
@@ -255,13 +256,18 @@ export class DiffAdapter {
   }
 
   async send(command: Command): Promise<void> {
+    const acked = profileStart("diff_command_ack");
     let ack;
     try {
       ack = await this.deps.store.send(command);
     } catch (e) {
+      acked?.({ command: command.kind, failed: 1 });
       throw new Error((e as { message?: string }).message ?? String(e), { cause: e });
     }
+    acked?.({ command: command.kind, changed: ack.changed.length });
+    const fetched = profileStart("diff_command_refetch");
     await Promise.all(ack.changed.map(({ key, version }) => this.deps.store.whenAt(key, version)));
+    fetched?.({ command: command.kind, changed: ack.changed.length });
   }
 
   route(command: string, args: Args = {}): Promise<void> | null {

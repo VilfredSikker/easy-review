@@ -88,6 +88,7 @@ impl Scene {
             committed_unpushed: meta.committed_unpushed,
             merge_active: active,
             unresolved,
+            oids: meta.oids.clone(),
         };
         self.content.diff = Arc::new(DiffSection {
             revision: diff.revision,

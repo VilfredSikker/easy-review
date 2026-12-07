@@ -29,6 +29,7 @@ pub mod config;
 mod content;
 pub mod dev_log;
 mod diff_resource;
+mod diff_reuse;
 mod effect;
 mod file_texts;
 pub mod finding_fix;
@@ -95,7 +96,7 @@ pub use app_registry::{
 };
 pub use ask_context::{ask_raw_diff, ask_scope};
 pub use content::{
-    refused_as_moved, AiSection, DiffMeta, DiffSection, FreshnessSection, HistorySection,
+    refused_as_moved, AiSection, DiffMeta, DiffOids, DiffSection, FreshnessSection, HistorySection,
     PrSection, ReviewedSection, ScopeStats, SidecarStamp, StackRead, TabContent,
 };
 pub use diff_resource::{

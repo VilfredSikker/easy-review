@@ -34,6 +34,7 @@ export interface AnnotationIndex {
   findingsByFile: Map<string, FlatFinding[]>;
   /** finding id → finding. Fast lookup for flat model row dispatch. */
   findingMap: Map<string, FlatFinding>;
+  findingFiles: Set<string>;
   /** thread id → thread snapshot. Includes both ai.threads and per-hunk threads. */
   threadMap: Map<string, ThreadView>;
   /** Thread IDs owned by a finding (rendered inside the finding card, not as standalone thread). */
@@ -286,8 +287,10 @@ export function buildAnnotationIndex(
 
   const findingMap = new Map<string, FlatFinding>();
   const findingThreadIds = new Set<string>();
+  const findingFiles = new Set<string>();
   for (const f of visibleFindings) {
     findingMap.set(f.id, f);
+    findingFiles.add(f.file);
   }
   for (const f of ai.findings) {
     if (f.thread_id) findingThreadIds.add(f.thread_id);
@@ -311,6 +314,7 @@ export function buildAnnotationIndex(
     findingsByFileLine,
     findingsByFile,
     findingMap,
+    findingFiles,
     threadMap,
     findingThreadIds,
     threadsByHunk,
