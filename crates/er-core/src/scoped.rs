@@ -653,6 +653,8 @@ mod tests {
             sites: Vec::new(),
             recurring: false,
             earlier_review: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
         }
     }
 

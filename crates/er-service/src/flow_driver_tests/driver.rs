@@ -870,6 +870,13 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
             serde_json::from_slice(&std::fs::read(bucket.join("review.before-arbiter")).unwrap())
                 .unwrap();
         er_core::hash::stamp_file_hashes(&mut before.file_hashes, RAW);
+        er_core::finding_context::stamp_findings(
+            before
+                .files
+                .iter_mut()
+                .map(|(path, file)| (path, &mut file.findings)),
+            RAW,
+        );
         let stored = er_store::envelope::parse::<er_core::review::ErReview>(
             serde_json::from_slice(&std::fs::read(bucket.join("review.json")).unwrap()).unwrap(),
         );

@@ -209,6 +209,54 @@ fn finding_whose_line_was_deleted_is_detached() {
     assert!(attached(&mut review, &after, &stale_facts()).is_detached());
 }
 
+fn edited_diff() -> String {
+    file_diff(
+        PATH,
+        &[hunk(
+            8,
+            8,
+            &[
+                " fn ten() {",
+                " let a = 1;",
+                "+let target = compute_twice();",
+                " let b = 2;",
+                " }",
+            ],
+        )],
+    )
+}
+
+#[test]
+fn stamped_finding_whose_line_was_edited_is_still_detached_line_gone() {
+    let finding = stamped(&before(), target_finding());
+    assert!(!finding.context_before.is_empty());
+    let (_, after) = head_moves(&before(), &edited_diff());
+    let mut review = review_of(PATH, vec![finding]);
+    assert_eq!(
+        attached(&mut review, &after, &stale_facts()),
+        Place::detached(DetachReason::LineGone)
+    );
+}
+
+#[test]
+fn stamped_finding_whose_line_was_deleted_is_still_detached_line_gone() {
+    let finding = stamped(&before(), target_finding());
+    let deleted = file_diff(
+        PATH,
+        &[hunk(
+            8,
+            8,
+            &[" fn ten() {", " let a = 1;", " let b = 2;", " }"],
+        )],
+    );
+    let (_, after) = head_moves(&before(), &deleted);
+    let mut review = review_of(PATH, vec![finding]);
+    assert_eq!(
+        attached(&mut review, &after, &stale_facts()),
+        Place::detached(DetachReason::LineGone)
+    );
+}
+
 #[test]
 fn finding_in_a_renamed_file_attaches_under_the_new_path() {
     let after = renamed_diff(PATH, "src/b.rs", &[inserted_above(5), target_hunk(13)]);
@@ -272,6 +320,89 @@ fn finding_on_a_repeated_line_is_ambiguous_with_a_near_hint() {
     assert_eq!(
         attached(&mut review, &after, &stale_facts()),
         Place::detached(DetachReason::Ambiguous { near: Some(15) })
+    );
+}
+
+fn twice_returning(new_start: usize) -> String {
+    hunk(
+        8,
+        new_start,
+        &[
+            " fn ten() {",
+            " let a = 1;",
+            "+    return None;",
+            " let b = 2;",
+            "+    return None;",
+            " }",
+        ],
+    )
+}
+
+fn stamped(before: &str, mut finding: Finding) -> Finding {
+    let file = parse_diff(before).remove(0);
+    crate::finding_context::stamp_finding(&mut finding, &file);
+    finding
+}
+
+#[test]
+fn stamped_finding_on_a_repeated_line_follows_its_context() {
+    let before = file_diff(PATH, &[twice_returning(8)]);
+    let after = file_diff(PATH, &[inserted_above(5), twice_returning(13)]);
+    let (_, after) = head_moves(&before, &after);
+    let first = stamped(&before, finding("f1", Some(10), ""));
+    assert_eq!(first.line_content, "    return None;");
+    let mut review = review_of(PATH, vec![first]);
+    assert_eq!(
+        attached(&mut review, &after, &stale_facts()),
+        Place::Moved {
+            hunk_index: Some(1),
+            line_start: 15,
+            line_end: None,
+        }
+    );
+    let second = stamped(&before, finding("f2", Some(12), ""));
+    let mut review = review_of(PATH, vec![second]);
+    assert_eq!(
+        attached(&mut review, &after, &stale_facts()),
+        Place::Moved {
+            hunk_index: Some(1),
+            line_start: 17,
+            line_end: None,
+        }
+    );
+}
+
+#[test]
+fn the_same_finding_without_its_stamped_context_is_ambiguous() {
+    let before = file_diff(PATH, &[twice_returning(8)]);
+    let after = file_diff(PATH, &[inserted_above(5), twice_returning(13)]);
+    let (_, after) = head_moves(&before, &after);
+    let bare = finding("f1", Some(10), "    return None;");
+    let mut review = review_of(PATH, vec![bare]);
+    assert_eq!(
+        attached(&mut review, &after, &stale_facts()),
+        Place::detached(DetachReason::Ambiguous { near: Some(15) })
+    );
+}
+
+#[test]
+fn a_finding_whose_context_an_older_build_dropped_still_relocates_on_unique_content() {
+    let mut json = serde_json::to_value(stamped(&before(), target_finding())).unwrap();
+    assert!(json.get("context_before").is_some(), "stamped: {json}");
+    let object = json.as_object_mut().unwrap();
+    object.remove("context_before");
+    object.remove("context_after");
+    let rewritten: Finding = serde_json::from_value(json).unwrap();
+    assert!(rewritten.context_before.is_empty());
+    let (_, after) = head_moves(&before(), &shifted(5));
+    let mut review = review_of(PATH, vec![rewritten]);
+    assert_eq!(
+        attached(&mut review, &after, &stale_facts()),
+        Place::Moved {
+            hunk_index: Some(1),
+            line_start: 15,
+            line_end: Some(16),
+        }
     );
 }
 
