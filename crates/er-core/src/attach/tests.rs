@@ -782,7 +782,10 @@ fn document_plan_never_sets_a_hunk_index() {
         plan.notes["n1"].place,
         Place::detached(DetachReason::FileLeftDiff)
     );
-    assert_eq!(plan.notes["n1"].update.as_ref().unwrap().hunk_index, None);
+    assert_eq!(
+        plan.notes["n1"].update, None,
+        "an absence alone writes nothing"
+    );
 }
 
 #[test]

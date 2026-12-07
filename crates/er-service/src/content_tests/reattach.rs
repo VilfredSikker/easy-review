@@ -5,7 +5,7 @@ use er_core::annotations::{ErGithubComments, ErNotes, ErQuestions};
 use er_core::config::ErConfig;
 use er_core::experts::ExpertReview;
 use er_core::professor::ProfessorReview;
-use er_core::review::ErReview;
+use er_core::review::{ErReview, FixAnchor};
 use er_protocol as wire;
 use er_store::sidecar_fixtures::{write_sidecar_json, write_sidecar_json_slot};
 use serde_json::{json, Value};
@@ -336,10 +336,16 @@ fn parse_files_reattaches_the_parsed_file() -> anyhow::Result<()> {
         let handle = actor_over(git(&raw));
         let key = TabKey::next();
         load(&handle, key, repo)?;
-        write_every_kind(&loaded_bucket(&handle, key)?);
+        let er_dir = loaded_bucket(&handle, key)?;
+        write_every_kind(&er_dir);
+        let mut fixed = finding_row("general", OLD_LINE, ANCHORED);
+        fixed["existing_code"] = json!(ANCHORED);
+        fixed["improved_code"] = json!("let anchored = 2;");
+        write_review(&er_dir, OLD_HEAD, vec![fixed]);
         handle.send_and_wait_with(refresh(key), WAIT)?;
         let content = content_of(&handle.view(), key)?;
         assert!(content.diff.meta.lazy);
+        assert_eq!(general_fix(&content), Some(FixAnchor::Unchecked));
         let unparsed = wire_of(&content);
         let general = unparsed.findings.iter().find(|f| f.id == "general");
         assert_eq!(
@@ -361,6 +367,7 @@ fn parse_files_reattaches_the_parsed_file() -> anyhow::Result<()> {
             "one revision moves"
         );
         assert_every_kind_moved(&parsed);
+        assert_eq!(general_fix(&parsed), Some(FixAnchor::Matches));
         Ok(())
     })
 }
@@ -387,6 +394,15 @@ fn parsing_a_file_nothing_annotates_leaves_the_ai_revision() -> anyhow::Result<(
         assert_eq!(parsed.ai.revision, before.ai.revision);
         Ok(())
     })
+}
+
+fn general_fix(content: &crate::TabContent) -> Option<FixAnchor> {
+    let review = content.ai.state.review.as_ref()?;
+    review.files["src/a.rs"]
+        .findings
+        .iter()
+        .find(|finding| finding.id == "general")
+        .map(|finding| finding.fix_anchor)
 }
 
 fn branch_tab(repo: &str, pr_number: Option<u64>) -> TabDescriptor {
@@ -565,6 +581,33 @@ fn branch_view_of_a_local_pr_tab_does_not_rewrite_pr_comment_anchors() -> anyhow
 
         assert_drawn_not_detached(&*content_of(&handle.view(), key)?, "branch view");
         assert_eq!(sidecar_bytes(&bucket)?, written);
+        Ok(())
+    })
+}
+
+#[test]
+fn pr_view_of_a_local_pr_tab_writes_back_pr_comment_anchors() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let bucket = write_pr_comments()?;
+        let handle = pr_actor();
+        let key = TabKey::next();
+        let mut tab = branch_tab(repo, Some(9));
+        tab.kind = TabKind::LocalPr;
+        tab.branch = None;
+        let mode = Some(DiffMode::PrDiff);
+        handle.send_and_wait_with(Command::LoadTab { key, tab, mode }, WAIT)?;
+        let content = content_of(&handle.view(), key)?;
+        assert_eq!(content.tab.mode, DiffMode::PrDiff);
+        assert_eq!(Path::new(&content.context.comments_dir), bucket.as_path());
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let comments: ErGithubComments = er_store::sidecar_fixtures::read_sidecar(&bucket);
+        let gh = comments.comments.iter().find(|c| c.id == "gh-1");
+        assert_eq!(
+            gh.map(|c| (c.line_start, c.anchor_status.as_str())),
+            Some((Some(8), "relocated"))
+        );
         Ok(())
     })
 }
@@ -936,4 +979,206 @@ fn promote_posts_at_the_reattached_line_and_refuses_a_detached_finding() -> anyh
         assert!(posts[0].contains("line_start: 8,"), "{posts:?}");
         Ok(())
     })
+}
+
+fn questions_state(ids: &[&str]) -> AiState {
+    let rows: Vec<Value> = ids
+        .iter()
+        .map(|id| private_row(id, OLD_LINE, ANCHORED))
+        .collect();
+    let mut state = AiState::default();
+    state.questions = Some(
+        serde_json::from_value(json!({ "version": 1, "diff_hash": OLD_HEAD, "questions": rows }))
+            .unwrap_or_else(|e| panic!("{e}")),
+    );
+    state
+}
+
+fn parsed_after() -> Vec<(usize, er_core::diff::DiffFile)> {
+    er_core::diff::parse::parse_diff(AFTER)
+        .into_iter()
+        .take(1)
+        .map(|file| (0, file))
+        .collect()
+}
+
+fn lazy_state(ai: AiState) -> anyhow::Result<(WorkspaceState, TabKey)> {
+    let mut loaded = loaded_tab("/repo");
+    let mut stub = er_core::diff::parse::parse_diff(AFTER)
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("no file"))?;
+    stub.hunks.clear();
+    loaded.diff.files = vec![stub];
+    loaded.diff.meta.lazy = true;
+    loaded.diff.meta.raw = AFTER.to_string();
+    loaded.context.diff_hash = "new".to_string();
+    loaded.ai = ai;
+    let mut state = WorkspaceState::new();
+    let key = TabKey::next();
+    state
+        .apply_patch(ContentPatch::Loaded {
+            key,
+            since: None,
+            loaded,
+        })
+        .map_err(|refused| anyhow::anyhow!("{refused}"))?;
+    Ok((state, key))
+}
+
+fn reload_patch(key: TabKey, content: &crate::TabContent, ids: &[&str]) -> ContentPatch {
+    ContentPatch::Ai {
+        key,
+        since: content.ai.revision,
+        ai: Box::new(crate::content::ReloadedAi {
+            state: questions_state(ids),
+            reattachment: Default::default(),
+            stamp: Default::default(),
+            extras: Default::default(),
+            diff_revision: content.diff.revision,
+        }),
+    }
+}
+
+fn parse_patch(key: TabKey, content: &crate::TabContent) -> ContentPatch {
+    let files = parsed_after();
+    ContentPatch::Parsed {
+        key,
+        since: content.diff.revision,
+        ai: content.parsed_ai(&files),
+        files,
+        expanded: Vec::new(),
+    }
+}
+
+fn question_lines(state: &WorkspaceState, key: TabKey) -> Vec<(String, u64, bool)> {
+    thread_lines(&wire_of(&state.view().tabs[&key]))
+}
+
+fn apply(state: &mut WorkspaceState, patch: ContentPatch) -> anyhow::Result<()> {
+    state
+        .apply_patch(patch)
+        .map(|_| ())
+        .map_err(|refused| anyhow::anyhow!("{refused}"))
+}
+
+fn at_new(ids: &[&str]) -> Vec<(String, u64, bool)> {
+    ids.iter()
+        .map(|id| (id.to_string(), NEW_LINE, false))
+        .collect()
+}
+
+#[test]
+fn a_parse_over_a_newer_reload_keeps_its_rows_and_places_the_parsed_file() -> anyhow::Result<()> {
+    let (mut state, key) = lazy_state(questions_state(&["q-1"]))?;
+    let snapshot = state.view().tabs[&key].clone();
+    let parse = parse_patch(key, &snapshot);
+    apply(&mut state, reload_patch(key, &snapshot, &["q-1", "q-2"]))?;
+
+    apply(&mut state, parse)?;
+
+    assert_eq!(question_lines(&state, key), at_new(&["q-1", "q-2"]));
+    Ok(())
+}
+
+#[test]
+fn a_parse_dispatched_before_any_annotation_places_rows_a_reload_brought() -> anyhow::Result<()> {
+    let (mut state, key) = lazy_state(AiState::default())?;
+    let snapshot = state.view().tabs[&key].clone();
+    let parse = parse_patch(key, &snapshot);
+    apply(&mut state, reload_patch(key, &snapshot, &["q-1"]))?;
+
+    apply(&mut state, parse)?;
+
+    assert_eq!(question_lines(&state, key), at_new(&["q-1"]));
+    Ok(())
+}
+
+#[test]
+fn a_reload_read_before_a_parse_is_placed_against_the_parsed_file() -> anyhow::Result<()> {
+    let (mut state, key) = lazy_state(AiState::default())?;
+    let snapshot = state.view().tabs[&key].clone();
+    let reload = reload_patch(key, &snapshot, &["q-1"]);
+    apply(&mut state, parse_patch(key, &snapshot))?;
+
+    apply(&mut state, reload)?;
+
+    assert_eq!(question_lines(&state, key), at_new(&["q-1"]));
+    Ok(())
+}
+
+const RENAMED: &str = "\
+diff --git a/src/old.rs b/src/a.rs
+similarity index 90%
+rename from src/old.rs
+rename to src/a.rs
+--- a/src/old.rs
++++ b/src/a.rs
+@@ -1,4 +1,9 @@
+ fn one() {}
++// 1
++// 2
++// 3
++// 4
++// 5
+ fn two() {}
+-let old = 0;
++let anchored = 1;
+ fn tail() {}
+";
+
+fn promote_refusal(raw: &str, file: &str) -> anyhow::Result<(String, usize)> {
+    let mut refusal = String::new();
+    let mut posts = 0;
+    with_root(|repo| {
+        let (handle, github) = promoting_actor(raw);
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let to_pr = Command::SetDiffMode {
+            key,
+            mode: DiffMode::PrDiff,
+            pr_number: Some(9),
+        };
+        handle.send_and_wait_with(to_pr, WAIT)?;
+        let content = content_of(&handle.view(), key)?;
+        let er_dir = PathBuf::from(&content.context.er_dir);
+        write_sidecar_json::<ErReview>(
+            &er_dir,
+            json!({ "version": 1, "diff_hash": OLD_HEAD, "created_at": "t0",
+                "files": { file: { "risk": "medium",
+                    "findings": [finding_row("f", OLD_LINE, ANCHORED)] } } }),
+        );
+        let promote = Command::PromoteFindingToComment {
+            context: content.context.clone(),
+            finding_id: "f".to_string(),
+            body: None,
+        };
+        refusal = match handle.send_and_wait_with(promote, WAIT) {
+            Ok(reply) => format!("posted: {reply:?}"),
+            Err(error) => error.to_string(),
+        };
+        posts = github
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with("post_line_comment("))
+            .count();
+        Ok(())
+    })?;
+    Ok((refusal, posts))
+}
+
+#[test]
+fn promoting_a_finding_on_a_renamed_file_is_refused() -> anyhow::Result<()> {
+    let (refusal, posts) = promote_refusal(RENAMED, "src/old.rs")?;
+    assert!(refusal.contains("was renamed in this diff"), "{refusal}");
+    assert_eq!(posts, 0);
+    Ok(())
+}
+
+#[test]
+fn promoting_a_finding_on_an_unparsed_lazy_file_is_refused() -> anyhow::Result<()> {
+    let (refusal, posts) = promote_refusal(&lazy_raw(), "src/a.rs")?;
+    assert!(refusal.contains("is not parsed yet"), "{refusal}");
+    assert_eq!(posts, 0);
+    Ok(())
 }

@@ -469,6 +469,19 @@ pub(crate) fn promote_finding_to_comment(
             "{file} was renamed in this diff; the finding cannot be posted to its new path yet"
         )));
     }
+    let unparsed = shown.is_some_and(|content| {
+        content.diff.meta.lazy
+            && content
+                .diff
+                .files
+                .iter()
+                .any(|shown| &shown.path == file && shown.hunks.is_empty() && !shown.compacted)
+    });
+    if unparsed {
+        return Err(WorkspaceError::Failed(format!(
+            "{file} is not parsed yet; open it before posting the finding"
+        )));
+    }
     let source = (file.clone(), finding.clone());
     let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
     let promoted = er_core::promote::promote_finding(file, finding, &replies, body)
