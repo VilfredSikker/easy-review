@@ -120,7 +120,7 @@ fn suggest_only_from_a_pr_view_at_the_pinned_head() -> anyhow::Result<()> {
         let post = &pr.posts[0];
         assert!(post.contains("line_start: 2, line_end: Some(3)"), "{post}");
         assert!(
-            post.contains(r#"d\n\n```suggestion\nb-fixed\n```""#),
+            post.contains(r#"body: "```suggestion\nb-fixed\n```\n\nMerge them\n\nd""#),
             "{post}"
         );
         assert!(post.contains(r#"commit_id="h1""#), "{post}");

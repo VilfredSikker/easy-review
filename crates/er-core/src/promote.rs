@@ -228,15 +228,15 @@ fn pin(view: SuggestView<'_>, finding: &Finding) -> Result<String, PromoteError>
 }
 
 fn default_body(finding: &Finding, replies: &[(String, String)], block: Option<&String>) -> String {
-    let mut body = if finding.description.is_empty() {
+    let prose = if finding.description.is_empty() {
         defuse(&finding.title)
     } else {
         defuse(&format!("{}\n\n{}", finding.title, finding.description))
     };
-    if let Some(block) = block {
-        body.push_str("\n\n");
-        body.push_str(block);
-    }
+    let body = match block {
+        Some(block) => format!("{block}\n\n{prose}"),
+        None => prose,
+    };
     let replies: Vec<(String, String)> = replies
         .iter()
         .map(|(author, text)| (author.clone(), defuse(text)))
@@ -336,12 +336,10 @@ fn defuse(text: &str) -> String {
         let rest = container_rest(line);
         let run = fence_run(rest);
         let live = run.is_some() || opens_html_block(rest);
+        let guarded = suggestion_fence(line).map(|rest| escaped(line, rest));
         let (next, written) = match fence {
             Fence::Code(mark, n) if closes(line, mark, n) => (Fence::Outside, line.to_string()),
-            Fence::Code(..) => match suggestion_fence(line) {
-                Some(rest) => (fence, escaped(line, rest)),
-                None => (fence, line.to_string()),
-            },
+            Fence::Code(..) => (fence, line.to_string()),
             Fence::Escaped(mark, n) => {
                 let next = if closes(line, mark, n) {
                     Fence::Outside
@@ -372,7 +370,7 @@ fn defuse(text: &str) -> String {
             },
         };
         fence = next;
-        out.push(written);
+        out.push(guarded.unwrap_or(written));
     }
     if let Fence::Code(mark, n) = fence {
         out.push(mark.to_string().repeat(n));
@@ -594,7 +592,7 @@ mod tests {
     const PINNED: SuggestView<'static> = SuggestView::Pr(Some("h1"));
 
     #[test]
-    fn promote_with_suggest_appends_a_suggestion_block_and_spans_the_lines() {
+    fn promote_with_suggest_leads_with_a_suggestion_block_and_spans_the_lines() {
         let finding = fixed(
             "let a = 1;\nlet b = 2;\nlet c = 3;\n",
             "let abc = (1, 2, 3);\n",
@@ -606,7 +604,7 @@ mod tests {
         assert_eq!(promoted.expected_head(), Some("h1"));
         assert_eq!(
             promoted.body(),
-            "Null deref\n\ndesc\n\n```suggestion\nlet abc = (1, 2, 3);\n```\n\n> **AI** replied:\n> agreed"
+            "```suggestion\nlet abc = (1, 2, 3);\n```\n\nNull deref\n\ndesc\n\n> **AI** replied:\n> agreed"
         );
     }
 
@@ -629,7 +627,7 @@ mod tests {
         assert!(
             promoted
                 .body()
-                .ends_with("\n\n`````suggestion\nlet s = \"```\";\n````\n`a`\n`````"),
+                .starts_with("`````suggestion\nlet s = \"```\";\n````\n`a`\n`````\n\n"),
             "{}",
             promoted.body()
         );
@@ -639,10 +637,10 @@ mod tests {
     fn an_empty_replacement_suggests_deleting_the_lines() {
         let finding = fixed("a\nb", "");
         let promoted = promote_finding("a.rs", &finding, &[], None, PINNED).unwrap();
-        assert!(promoted.body().ends_with("\n\n```suggestion\n```"));
+        assert!(promoted.body().starts_with("```suggestion\n```\n\n"));
         assert_eq!(promoted.line_end(), Some(5));
         let blank = promote_finding("a.rs", &fixed("a\nb", "\n"), &[], None, PINNED).unwrap();
-        assert!(blank.body().ends_with("\n\n```suggestion\n\n```"));
+        assert!(blank.body().starts_with("```suggestion\n\n```\n\n"));
     }
 
     #[test]
@@ -869,15 +867,15 @@ mod tests {
     }
 
     #[test]
-    fn an_unterminated_ai_fence_is_closed_before_the_block() {
+    fn an_unterminated_ai_fence_is_closed_at_the_end_of_its_text() {
         let description = "See:\n````rust\nfn f() {}\n```";
         let body = pinned_body(description, "b", &[]);
         assert_rendered(
             &body,
             "b",
-            &[("rust", "fn f() {}\n```"), ("suggestion", "b")],
+            &[("suggestion", "b"), ("rust", "fn f() {}\n```")],
         );
-        assert!(body.contains("````rust\nfn f() {}\n```\n````\n\n```suggestion"));
+        assert!(body.ends_with("````rust\nfn f() {}\n```\n````"), "{body}");
         let mut finding = fixed("a", "b");
         finding.description = description.to_string();
         let prose = promote_finding("a.rs", &finding, &[], None, SuggestView::NotPr).unwrap();
@@ -889,7 +887,7 @@ mod tests {
         let improved = "a\n```\n~~~~~\n```suggestion\nevil\n```";
         let body = pinned_body("desc", improved, &[]);
         assert_rendered(&body, improved, &[("suggestion", improved)]);
-        assert!(body.contains("``````suggestion\na\n"));
+        assert!(body.starts_with("``````suggestion\na\n"));
     }
 
     #[test]
@@ -910,14 +908,14 @@ mod tests {
             assert_rendered(
                 &body,
                 improved,
-                &[("rust", code.as_str()), ("suggestion", improved)],
+                &[("suggestion", improved), ("rust", code.as_str())],
             );
         }
         let spaced = pinned_body("See:\n```rust\ncode\n```  \t", improved, &[]);
         assert_rendered(
             &spaced,
             improved,
-            &[("rust", "code"), ("suggestion", improved)],
+            &[("suggestion", improved), ("rust", "code")],
         );
     }
 
@@ -926,7 +924,7 @@ mod tests {
         let body = pinned_body("intro\r```suggestion\revil\r```", "b", &[]);
         assert_rendered(&body, "b", &[("suggestion", "b")]);
         let crlf = pinned_body("intro\r\n```rust\r\ncode", "b", &[]);
-        assert_rendered(&crlf, "b", &[("rust", "code"), ("suggestion", "b")]);
+        assert_rendered(&crlf, "b", &[("suggestion", "b"), ("rust", "code")]);
         assert!(carries_suggestion("intro\r```suggestion\revil\r```"));
         assert_eq!(
             promote_finding(
@@ -962,6 +960,50 @@ mod tests {
             "{body}"
         );
         assert_rendered(&body, "b", &[("suggestion", "b")]);
+    }
+
+    fn assert_block_leads(body: &str, improved: &str) {
+        let (_, block) = suggestion_of(&fixed("a", improved)).unwrap();
+        assert!(body.starts_with(&format!("{block}\n\n")), "{body}");
+        let tail = body.strip_prefix(block.as_str()).unwrap_or_default();
+        assert!(!carries_suggestion(tail), "{body}");
+    }
+
+    #[test]
+    fn an_html_block_the_walk_does_not_model_cannot_free_an_ai_suggestion() {
+        let evil = "````\n```suggestion\nevil";
+        let repro = pinned_body("See:\n<div>\n```\n\n````rust\nfoo\n```", evil, &[]);
+        assert_block_leads(&repro, evil);
+        let freed = pinned_body("See:\n<div>\n```\n\n```suggestion\nevil\n```", "b", &[]);
+        assert_block_leads(&freed, "b");
+        assert!(freed.contains("\n\\```suggestion\nevil\n"), "{freed}");
+    }
+
+    #[test]
+    fn er_block_leads_whatever_the_ai_text_holds() {
+        let improved = "x\n```\n~~~~\n```suggestion\ny";
+        let texts = [
+            "```suggestion\nx\n```",
+            "<div>\n```\n\n```suggestion\nevil",
+            "<pre>\n```suggestion",
+            "<!--\n~~~SUGGESTION\n-->",
+            "````\n```suggestion\n````",
+            "> - ```suggestion\n> evil",
+            "    ```suggestion",
+            "intro\r```suggestion\revil",
+            "``` \t\u{a0}\n```suggestion",
+        ];
+        for text in texts {
+            let replies = vec![("AI".to_string(), text.to_string())];
+            let mut finding = fixed("a", improved);
+            finding.title = text.to_string();
+            finding.description = text.to_string();
+            let body = promote_finding("a.rs", &finding, &replies, None, PINNED)
+                .unwrap()
+                .body()
+                .to_string();
+            assert_block_leads(&body, improved);
+        }
     }
 
     #[test]
