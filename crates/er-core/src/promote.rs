@@ -285,16 +285,55 @@ fn suggests(info: &str) -> bool {
     info.trim_start().to_lowercase().starts_with("suggestion")
 }
 
-fn suggestion_fence(line: &str) -> Option<&str> {
-    let rest = container_rest(line);
-    fence_run(rest)
-        .filter(|(_, _, info)| suggests(info))
-        .map(|_| rest)
+fn allowed_info(info: &str) -> bool {
+    let word = info.split_whitespace().next().unwrap_or_default();
+    word.is_empty()
+        || (word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '#' | '.' | '-'))
+            && !word.to_lowercase().starts_with("suggestion"))
+}
+
+fn unsafe_runs(line: &str) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut chars = line.char_indices().peekable();
+    while let Some((start, mark)) = chars.next() {
+        if !matches!(mark, '`' | '~') {
+            continue;
+        }
+        let mut end = start + 1;
+        while let Some(&(at, next)) = chars.peek() {
+            if next != mark {
+                break;
+            }
+            end = at + 1;
+            chars.next();
+        }
+        if end - start >= 3 && !line.get(end..).is_some_and(allowed_info) {
+            runs.push((start, end));
+        }
+    }
+    runs
+}
+
+fn guard(line: &str) -> Option<String> {
+    let runs = unsafe_runs(line);
+    if runs.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(line.len() + 8);
+    for (at, c) in line.char_indices() {
+        if runs.iter().any(|(start, end)| (*start..*end).contains(&at)) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    Some(out)
 }
 
 pub fn carries_suggestion(body: &str) -> bool {
     body.split(['\n', '\r'])
-        .any(|line| suggestion_fence(line).is_some())
+        .any(|line| !unsafe_runs(line).is_empty())
 }
 
 fn only_blanks(info: &str) -> bool {
@@ -336,7 +375,7 @@ fn defuse(text: &str) -> String {
         let rest = container_rest(line);
         let run = fence_run(rest);
         let live = run.is_some() || opens_html_block(rest);
-        let guarded = suggestion_fence(line).map(|rest| escaped(line, rest));
+        let guarded = guard(line);
         let (next, written) = match fence {
             Fence::Code(mark, n) if closes(line, mark, n) => (Fence::Outside, line.to_string()),
             Fence::Code(..) => (fence, line.to_string()),
@@ -358,7 +397,7 @@ fn defuse(text: &str) -> String {
             Fence::Outside => match run {
                 Some((mark, n, info)) if line == rest => {
                     let opens = mark == '~' || !info.contains('`');
-                    match (suggests(info), opens) {
+                    match (guarded.is_some() || suggests(info), opens) {
                         (true, true) => (Fence::Escaped(mark, n), escaped(line, rest)),
                         (true, false) => (Fence::Outside, escaped(line, rest)),
                         (false, true) => (Fence::Code(mark, n), line.to_string()),
@@ -747,14 +786,14 @@ mod tests {
         for view in [SuggestView::NotPr, SuggestView::Pr(None)] {
             let promoted = promote_finding("a.rs", &finding, &replies, None, view).unwrap();
             assert!(!carries_suggestion(promoted.body()), "{}", promoted.body());
-            assert!(promoted.body().contains("Try:\n\\```suggestion\nx"));
+            assert!(promoted.body().contains("Try:\n\\`\\`\\`suggestion\nx"));
             assert_eq!(promoted.expected_head(), None);
         }
         let pinned = promote_finding("a.rs", &finding, &replies, None, PINNED).unwrap();
         let fences = pinned
             .body()
             .split('\n')
-            .filter(|line| suggestion_fence(line).is_some())
+            .filter(|line| carries_suggestion(line))
             .collect::<Vec<_>>();
         assert_eq!(fences, ["```suggestion"], "{}", pinned.body());
     }
@@ -863,7 +902,10 @@ mod tests {
     fn an_escaped_ai_suggestion_escapes_its_closer_too() {
         let body = pinned_body("Try:\n```suggestion\nx\n```\nthen", "b", &[]);
         assert_rendered(&body, "b", &[("suggestion", "b")]);
-        assert!(body.contains("\\```suggestion\nx\n\\```\nthen"));
+        assert!(
+            body.contains("\\`\\`\\`suggestion\nx\n\\```\nthen"),
+            "{body}"
+        );
     }
 
     #[test]
@@ -962,11 +1004,82 @@ mod tests {
         assert_rendered(&body, "b", &[("suggestion", "b")]);
     }
 
+    fn decoded(info: &str) -> String {
+        let mut out = String::new();
+        let mut chars = info.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' if chars.peek().is_some_and(|next| next.is_ascii_punctuation()) => {
+                    out.extend(chars.next());
+                }
+                '&' => {
+                    let reference: String = chars.clone().take_while(|c| *c != ';').collect();
+                    let value = match reference.strip_prefix('#') {
+                        Some(hex) if hex.starts_with(['x', 'X']) => {
+                            u32::from_str_radix(hex.get(1..).unwrap_or_default(), 16).ok()
+                        }
+                        Some(decimal) => decimal.parse().ok(),
+                        None => match reference.as_str() {
+                            "amp" => Some(u32::from('&')),
+                            "lt" => Some(u32::from('<')),
+                            "gt" => Some(u32::from('>')),
+                            "quot" => Some(u32::from('"')),
+                            _ => None,
+                        },
+                    };
+                    match value.and_then(char::from_u32) {
+                        Some(decoded) if reference.len() < 12 => {
+                            out.push(decoded);
+                            for _ in 0..=reference.chars().count() {
+                                chars.next();
+                            }
+                        }
+                        _ => out.push('&'),
+                    }
+                }
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    fn decoded_suggestion_runs(text: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        for line in text.split(['\n', '\r']) {
+            let chars: Vec<char> = line.chars().collect();
+            let mut at = 0;
+            while at < chars.len() {
+                let mark = chars[at];
+                let start = at;
+                while at < chars.len() && chars[at] == mark {
+                    at += 1;
+                }
+                if matches!(mark, '`' | '~') && at - start >= 3 {
+                    let info: String = chars[at..].iter().collect();
+                    let word = decoded(&info)
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or_default()
+                        .to_lowercase();
+                    if word.starts_with("suggestion") {
+                        found.push(line.to_string());
+                    }
+                }
+            }
+        }
+        found
+    }
+
     fn assert_block_leads(body: &str, improved: &str) {
         let (_, block) = suggestion_of(&fixed("a", improved)).unwrap();
         assert!(body.starts_with(&format!("{block}\n\n")), "{body}");
         let tail = body.strip_prefix(block.as_str()).unwrap_or_default();
         assert!(!carries_suggestion(tail), "{body}");
+        assert_eq!(
+            decoded_suggestion_runs(tail),
+            Vec::<String>::new(),
+            "{body}"
+        );
     }
 
     #[test]
@@ -976,7 +1089,7 @@ mod tests {
         assert_block_leads(&repro, evil);
         let freed = pinned_body("See:\n<div>\n```\n\n```suggestion\nevil\n```", "b", &[]);
         assert_block_leads(&freed, "b");
-        assert!(freed.contains("\n\\```suggestion\nevil\n"), "{freed}");
+        assert!(freed.contains("\n\\`\\`\\`suggestion\nevil\n"), "{freed}");
     }
 
     #[test]
@@ -992,6 +1105,15 @@ mod tests {
             "    ```suggestion",
             "intro\r```suggestion\revil",
             "``` \t\u{a0}\n```suggestion",
+            "Entity:\n```&#115;uggestion\nevil\n```",
+            "```&#x73;uggestion\nevil",
+            "```sugg&#101;stion\nevil",
+            "```suggestion\\.\nevil",
+            "~~~\\suggestion",
+            "Note[^1]\n\n[^1]: ```suggestion\n    evil2\n    ```",
+            "> [^1]: ~~~suggestion\n> evil",
+            "```SuGgEsTiOn\nevil",
+            "text ```suggestion inline",
         ];
         for text in texts {
             let replies = vec![("AI".to_string(), text.to_string())];
@@ -1015,21 +1137,35 @@ mod tests {
             "\t```suggestion",
             "~~~suggestion\nx\n~~~",
             "```Suggestion",
+            "```SuGgEsTiOn",
             "``` SUGGESTION extra",
             "- ```suggestion",
             "1. ```suggestion",
             "> ```suggestion",
             "> > - ~~~suggestion",
             "```suggestion\r",
+            "```&#115;uggestion",
+            "```&#x73;uggestion",
+            "```sugg&#101;stion",
+            "```\\suggestion",
+            "```suggestion\\.",
+            "[^1]: ```suggestion",
+            "> [^1]: ```suggestion",
+            "\\```suggestion",
+            "x ```suggestion",
+            "```{r}",
         ] {
             assert!(carries_suggestion(body), "{body:?}");
         }
         for body in [
             "```rust\nx\n```",
+            "``` rust\nx\n```",
+            "```c++",
+            "```\nplain\n```",
+            "~~~",
             "use a suggestion block",
             "``suggestion",
-            "\\```suggestion",
-            "x ```suggestion",
+            "\\`\\`\\`suggestion",
         ] {
             assert!(!carries_suggestion(body), "{body:?}");
         }
