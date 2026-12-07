@@ -5,6 +5,7 @@ use crate::actions::{PrAction, RepoMergeSettings};
 use crate::cache::TtlCache;
 use crate::classify::{classify, GhOutput};
 use crate::error::GhError;
+use crate::gate::{Caller, Clock, RateBlock, RateGate};
 use crate::pending_review::PendingReview;
 use crate::review::ReviewBatchEntry;
 use crate::runner::{GhCall, GhRunner};
@@ -48,15 +49,41 @@ impl Default for Caches {
 
 pub struct CliGitHub {
     runner: Arc<dyn GhRunner>,
-    caches: Caches,
+    caches: Arc<Caches>,
+    gate: Arc<RateGate>,
+    caller: Caller,
 }
 
 impl CliGitHub {
     pub fn new(runner: Arc<dyn GhRunner>) -> Self {
+        Self::with_clock(runner, Arc::new(er_core::clock::now_epoch_secs))
+    }
+
+    pub fn with_clock(runner: Arc<dyn GhRunner>, clock: Arc<Clock>) -> Self {
         Self {
             runner,
-            caches: Caches::new(),
+            caches: Arc::new(Caches::new()),
+            gate: Arc::new(RateGate::new(clock)),
+            caller: Caller::User,
         }
+    }
+
+    #[must_use]
+    pub fn background_view(&self) -> Self {
+        Self {
+            runner: Arc::clone(&self.runner),
+            caches: Arc::clone(&self.caches),
+            gate: Arc::clone(&self.gate),
+            caller: Caller::Background,
+        }
+    }
+
+    pub fn rate_limited(&self) -> Option<RateBlock> {
+        self.gate.blocked()
+    }
+
+    pub fn on_rate_limit(&self, listener: impl Fn(RateBlock) + Send + Sync + 'static) {
+        self.gate.listen(Arc::new(listener));
     }
 
     pub(crate) fn cache(&self) -> &Caches {
@@ -100,6 +127,7 @@ impl CliGitHub {
         env: &[(&str, &str)],
         timeout: std::time::Duration,
     ) -> Result<GhOutput, GhError> {
+        self.gate.admit(self.caller)?;
         let include = args.first().is_some_and(|arg| arg == "api");
         let paginated = args.iter().any(|arg| arg == "--paginate");
         let mut final_args = args.to_vec();
@@ -113,7 +141,9 @@ impl CliGitHub {
             max_stdout,
             env,
         };
-        let output = classify(self.runner.run(&call), include, paginated)?;
+        let output = classify(self.runner.run(&call), include, paginated);
+        self.gate.observe(reaches_api(args), &output);
+        let output = output?;
         if let Some(cap) = max_stdout {
             if output.body.len() > cap {
                 return Err(GhError::TooLarge {
@@ -150,6 +180,13 @@ impl CliGitHub {
     ) -> Result<String, GhError> {
         self.gh_ok(&graphql_args(query, strings, typed), None)
     }
+}
+
+fn reaches_api(args: &[String]) -> bool {
+    !matches!(
+        args.first().map(String::as_str),
+        Some("auth" | "--version" | "version" | "config" | "alias" | "completion" | "help")
+    )
 }
 
 impl GitHub for CliGitHub {
@@ -781,6 +818,23 @@ impl GitHub for CliGitHub {
     ) -> Result<Vec<crate::QueuePr>, GhError> {
         CliGitHub::pr_list_queue(self, owner, repo, state, limit)
     }
+
+    fn failed_checks_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        head_oid: &str,
+    ) -> Result<Vec<crate::FailedCheck>, GhError> {
+        CliGitHub::failed_checks_remote(self, owner, repo, head_oid)
+    }
+
+    fn cached_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String> {
+        CliGitHub::cached_pr_template(self, owner, repo, git_ref)
+    }
+
+    fn background(&self) -> Arc<dyn GitHub> {
+        Arc::new(self.background_view())
+    }
 }
 
 pub(crate) fn graphql_args(
@@ -808,6 +862,7 @@ mod tests {
     use super::*;
     use crate::actions::{MergeMethod, PrAction};
     use crate::testing::ScriptedRunner;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
 
     fn github(runner: &Arc<ScriptedRunner>) -> CliGitHub {
@@ -947,5 +1002,167 @@ mod tests {
         assert!(github.cached_repo_merge_settings("o", "r").is_none());
         assert!(github.cached_repo_merge_settings("o", "r").is_some());
         assert_eq!(runner.calls().len(), 2);
+    }
+
+    fn at(now: &Arc<AtomicU64>, runner: &Arc<ScriptedRunner>) -> CliGitHub {
+        let now = Arc::clone(now);
+        CliGitHub::with_clock(runner.clone(), Arc::new(move || now.load(Ordering::SeqCst)))
+    }
+
+    const RESET: u64 = 1_793_976_383;
+
+    fn graphql_rate_limited() -> std::io::Result<std::process::Output> {
+        Ok(ScriptedRunner::output(
+            1,
+            "HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\n\
+             X-Ratelimit-Reset: 1793976383\r\n\r\n\
+             {\"message\":\"API rate limit exceeded\"}",
+            "gh: API rate limit exceeded (HTTP 403)",
+        ))
+    }
+
+    #[test]
+    fn a_rate_limit_holds_background_calls_until_the_reset_and_lets_user_calls_through() {
+        let settings = r#"{"data":{"repository":{"mergeCommitAllowed":true}}}"#;
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "api", "--include", "graphql"],
+            graphql_rate_limited(),
+        );
+        runner.script(
+            &["gh", "api", "--include", "graphql"],
+            graphql_rate_limited(),
+        );
+        runner.script(
+            &["gh", "api", "--include", "graphql"],
+            Ok(ScriptedRunner::output(0, settings, "")),
+        );
+        let now = Arc::new(AtomicU64::new(RESET - 600));
+        let github = at(&now, &runner);
+        let background = github.background_view();
+        let held = GhError::RateLimited {
+            reset_epoch_secs: Some(RESET),
+            message: String::new(),
+        };
+
+        assert!(matches!(
+            background.repo_merge_settings("o", "r"),
+            Err(GhError::RateLimited {
+                reset_epoch_secs: Some(RESET),
+                ..
+            })
+        ));
+        assert_eq!(runner.calls().len(), 1);
+        assert_eq!(background.repo_merge_settings("o", "r"), Err(held.clone()));
+        assert_eq!(background.cached_repo_merge_settings("o", "r"), None);
+        assert_eq!(runner.calls().len(), 1, "a held call spawned gh");
+        assert_eq!(
+            github.rate_limited().map(|b| b.until_epoch_secs),
+            Some(RESET)
+        );
+
+        assert!(github.repo_merge_settings("o", "r").is_err());
+        assert_eq!(runner.calls().len(), 2, "a user call was held");
+
+        now.store(RESET, Ordering::SeqCst);
+        assert!(background.repo_merge_settings("o", "r").is_ok());
+        assert_eq!(runner.calls().len(), 3);
+        assert_eq!(github.rate_limited(), None);
+    }
+
+    #[test]
+    fn a_porcelain_rate_limit_holds_background_calls_for_a_minute() {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "pr", "checks"],
+            Ok(ScriptedRunner::output(
+                1,
+                "",
+                "GraphQL: API rate limit already exceeded for user ID 1.",
+            )),
+        );
+        let now = Arc::new(AtomicU64::new(1_000));
+        let background = at(&now, &runner).background_view();
+        let unknown = GhError::RateLimited {
+            reset_epoch_secs: None,
+            message: String::new(),
+        };
+        assert!(matches!(
+            background.pr_checks_remote("o", "r", 7),
+            Err(GhError::RateLimited { .. })
+        ));
+        assert_eq!(
+            background.pr_checks_remote("o", "r", 7).err(),
+            Some(unknown)
+        );
+        assert_eq!(runner.calls().len(), 1);
+        now.store(1_000 + crate::UNKNOWN_RESET_SECS, Ordering::SeqCst);
+        runner.script(
+            &["gh", "pr", "checks"],
+            Ok(ScriptedRunner::output(
+                1,
+                "",
+                "no checks reported on the 'f' branch",
+            )),
+        );
+        assert!(background
+            .pr_checks_remote("o", "r", 7)
+            .is_ok_and(|checks| checks.is_empty()));
+        assert_eq!(runner.calls().len(), 2);
+    }
+
+    #[test]
+    fn a_block_is_heard_once_whoever_hits_it_first() {
+        let runner = Arc::new(ScriptedRunner::new());
+        for _ in 0..2 {
+            runner.script(
+                &["gh", "api", "--include", "graphql"],
+                graphql_rate_limited(),
+            );
+        }
+        let now = Arc::new(AtomicU64::new(RESET - 600));
+        let github = at(&now, &runner);
+        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&heard);
+        github.on_rate_limit(move |block| sink.lock().unwrap().push(block));
+        let background = github.background_view();
+        let _ = github.repo_merge_settings("o", "r");
+        let _ = background.repo_merge_settings("o", "r");
+        let _ = background.repo_merge_settings("o", "r");
+        let _ = github.repo_merge_settings("o", "r");
+        assert_eq!(runner.calls().len(), 2);
+        assert_eq!(
+            *heard.lock().unwrap(),
+            vec![crate::RateBlock {
+                until_epoch_secs: RESET,
+                reset_known: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn the_rate_limit_error_names_the_reset_or_says_later() {
+        let unknown = GhError::RateLimited {
+            reset_epoch_secs: None,
+            message: "API rate limit already exceeded for user ID 1.".into(),
+        };
+        assert_eq!(
+            unknown.to_string(),
+            "GitHub rate limit reached, try again later."
+        );
+        let known = GhError::RateLimited {
+            reset_epoch_secs: Some(RESET),
+            message: String::new(),
+        }
+        .to_string();
+        let local = chrono::DateTime::from_timestamp(i64::try_from(RESET).unwrap(), 0)
+            .unwrap()
+            .with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string();
+        assert_eq!(
+            known,
+            format!("GitHub rate limit reached, resets at {local}.")
+        );
     }
 }

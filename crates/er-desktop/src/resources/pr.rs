@@ -43,13 +43,13 @@ pub fn published_version(desktop: &DesktopState, entry: &TabEntry) -> u64 {
 }
 
 /// One PR's status as the owner last stamped it. A PR the cache holds no
-/// status for answers none at version 0 and starts one fetch in the
-/// background, which the push then brings.
+/// status for answers none at version 0 and starts one background fetch,
+/// which the push then brings, unless its last one is within its retry wait.
 pub fn pr_status(desktop: &DesktopState, remote: &str, number: u64) -> (u64, Resource) {
     let (version, mut status) = desktop.app_owner.pr_status(remote, number);
     if status.status.is_none() {
         if let Some((owner, repo)) = remote.split_once('/') {
-            kick_status(desktop, owner.to_string(), repo.to_string(), number);
+            kick_status_on_read(desktop, owner.to_string(), repo.to_string(), number);
         }
     }
     let version = status_version(desktop, remote, number, version);
@@ -100,10 +100,11 @@ pub fn active_status_key(desktop: &DesktopState) -> Option<(String, String, u64)
     status_key(desktop, active)
 }
 
-fn kick_status(desktop: &DesktopState, owner: String, repo: String, number: u64) {
+fn kick_status_on_read(desktop: &DesktopState, owner: String, repo: String, number: u64) {
+    let github = desktop.ports.github.background();
     desktop
         .app_owner
-        .kick_github_status_refresh(owner, repo, number);
+        .kick_status_on_read(github, owner, repo, number);
 }
 
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
@@ -136,7 +137,10 @@ fn refresh_stack(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ac
 fn refresh_status(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ack, ErError> {
     let key = resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     if let Some((owner, repo, number)) = status_key(desktop, key) {
-        kick_status(desktop, owner, repo, number);
+        let github = std::sync::Arc::clone(&desktop.ports.github);
+        desktop
+            .app_owner
+            .kick_github_status_refresh(github, owner, repo, number);
     }
     Ok(Ack::default())
 }

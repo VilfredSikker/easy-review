@@ -9,7 +9,7 @@ use er_core::diff::parse_diff;
 use er_store::{ArtifactStore, Scope};
 
 use crate::actor::WorkspaceDeps;
-use crate::annotations::{failed, fetch_raw};
+use crate::annotations::{failed, fetch_raw_with};
 use crate::content::ContentPatch;
 use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
 use crate::github_posts::sync::{
@@ -126,8 +126,15 @@ pub(crate) fn post_context(ctx: &TabContext) -> CommentPostContext {
 /// The tab's PR, resolved through the ports the way a comment create
 /// resolves it.
 pub(crate) fn pr_target(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<PrRef, WorkspaceError> {
-    let ports = deps.ports();
-    let pr = resolve_post_target_with(&*ports.github, &*ports.git, &post_context(ctx)).map_err(
+    pr_target_with(deps, &*deps.ports().github, ctx)
+}
+
+fn pr_target_with(
+    deps: &WorkspaceDeps,
+    github: &dyn er_github::GitHub,
+    ctx: &TabContext,
+) -> Result<PrRef, WorkspaceError> {
+    let pr = resolve_post_target_with(github, &*deps.ports().git, &post_context(ctx)).map_err(
         |error| match error {
             GitHubPostError::NotPosted(message) => WorkspaceError::Failed(message),
             other => WorkspaceError::Failed(other.to_string()),
@@ -147,8 +154,13 @@ pub(crate) fn fetch_sync(
     context: TabContext,
     source: SyncSource,
 ) -> Result<Fetched, WorkspaceError> {
-    let pr = pr_target(deps, &context)?;
-    let raw = fetch_raw(deps, &context)?;
+    let ports = match source {
+        SyncSource::Background => deps.ports().background(),
+        SyncSource::Manual { .. } => deps.ports().clone(),
+    };
+    let github = ports.github.clone();
+    let pr = pr_target_with(deps, &*github, &context)?;
+    let raw = fetch_raw_with(&ports, &context)?;
     let anchor_hash = er_core::hash::compute_diff_hash(&raw);
     // The fetched diff is the branch diff on a branch tab; a staged or
     // unstaged tab keeps the branch hash it was given.
@@ -166,7 +178,6 @@ pub(crate) fn fetch_sync(
     .map_err(|error| failed("resolve the comments file", error))?
     .to_string_lossy()
     .into_owned();
-    let github = deps.ports().github.clone();
     let sync = CommentSyncContext {
         owner: pr.owner,
         repo_name: pr.repo,

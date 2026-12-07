@@ -203,6 +203,36 @@ fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_background_sync_makes_every_github_call_on_the_background_handle() -> anyhow::Result<()> {
+    let (dir, bucket) = seeded_bucket()?;
+    let bundle = er_github::PrCommentBundle {
+        comments: vec![listed_comment()?],
+        threads: std::collections::HashMap::new(),
+    };
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_diff_remote(Ok(RAW.to_string()))
+            .with_fetch_pr_comment_bundle(Ok(bundle))
+            .with_overview_remote(Ok(Some(overview("author")))),
+    );
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        let handle = actor(&github);
+        let background = Command::SyncGithubComments {
+            context: pr_tab(&bucket),
+            source: SyncSource::Background,
+        };
+        handle.send_and_wait_with(background, WAIT)?;
+        let calls = github.calls();
+        assert!(
+            calls.iter().any(|call| call.starts_with("pr_diff_remote")),
+            "{calls:?}"
+        );
+        assert_eq!(github.background_calls(), calls);
+        Ok(())
+    })
+}
+
+#[test]
 fn a_fake_backed_sync_merges_github_comments_into_the_sidecar() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;

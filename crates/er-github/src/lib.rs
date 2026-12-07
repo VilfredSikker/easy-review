@@ -11,6 +11,7 @@ pub mod diff_fetch;
 pub mod diff_load;
 mod error;
 mod fake;
+mod gate;
 pub mod gh_stack;
 pub mod history;
 mod lookup;
@@ -44,6 +45,7 @@ pub use commits::*;
 pub use diff::*;
 pub use error::GhError;
 pub use fake::FakeGitHub;
+pub use gate::{Clock, RateBlock, UNKNOWN_RESET_SECS};
 pub use lookup::*;
 pub use overview::*;
 pub use pending_review::{
@@ -484,6 +486,14 @@ pub trait GitHub: Send + Sync {
         state: &str,
         limit: usize,
     ) -> Result<Vec<QueuePr>, GhError>;
+    fn failed_checks_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        head_oid: &str,
+    ) -> Result<Vec<FailedCheck>, GhError>;
+    fn cached_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String>;
+    fn background(&self) -> Arc<dyn GitHub>;
 }
 
 pub(crate) fn with_prefix(prefix: &str, error: GhError) -> anyhow::Error {

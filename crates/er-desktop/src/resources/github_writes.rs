@@ -94,7 +94,9 @@ fn run_pr_action(
         .service
         .handle_for(&actor_key(&tab))
         .send_and_wait_with(command, PR_ACTION_DEADLINE);
-    desktop.app_owner.refresh_status_now(&owner, &repo, number);
+    desktop
+        .app_owner
+        .refresh_status_now(&*desktop.ports.github, &owner, &repo, number);
     ran.map_err(ErError::from)?;
     let remote = format!("{owner}/{repo}");
     let (version, _) = desktop.app_owner.pr_status(&remote, number);
@@ -377,9 +379,10 @@ fn review_comment_body(text: &str) -> Result<String, String> {
 
 /// A posted or submitted comment changes the status card's counts.
 fn refresh_status(state: &DesktopState, owner: String, repo: String, number: u64) {
+    let github = std::sync::Arc::clone(&state.ports.github);
     state
         .app_owner
-        .kick_github_status_refresh(owner, repo, number);
+        .kick_github_status_refresh(github, owner, repo, number);
 }
 
 #[cfg(test)]

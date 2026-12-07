@@ -5,8 +5,9 @@ use crate::review::ReviewBatchEntry;
 use crate::types::{QueuePr, ThreadAddressingSummary};
 use crate::GitHub;
 use crate::{
-    BranchPrProbe, CheckRun, CreatedComment, GhNotification, GitHubComment, IssueComment,
-    NewLineComment, PrCommentBundle, PrLookup, PrOverviewData, PrStatusBundle, ReviewThreadState,
+    BranchPrProbe, CheckRun, CreatedComment, FailedCheck, GhNotification, GitHubComment,
+    IssueComment, NewLineComment, PrCommentBundle, PrLookup, PrOverviewData, PrStatusBundle,
+    ReviewThreadState,
 };
 use er_core::commit::CommitInfo;
 use std::collections::{HashMap, VecDeque};
@@ -14,8 +15,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 #[derive(Debug, Default)]
 pub struct FakeGitHub {
-    state: Mutex<FakeState>,
-    bundle_hold: Mutex<()>,
+    state: Arc<Mutex<FakeState>>,
+    bundle_hold: Arc<Mutex<()>>,
+    background: bool,
 }
 
 #[expect(
@@ -25,6 +27,7 @@ pub struct FakeGitHub {
 #[derive(Debug, Default)]
 struct FakeState {
     calls: Vec<String>,
+    background_calls: Vec<String>,
     run_pr_action: Option<Result<(), GhError>>,
     delete_remote_branch: Option<Result<(), GhError>>,
     pr_state: Option<Result<String, GhError>>,
@@ -106,6 +109,8 @@ struct FakeState {
     pr_checks_state_remote: Option<Result<&'static str, GhError>>,
     pr_thread_addressing_remote: Option<Result<ThreadAddressingSummary, GhError>>,
     pr_list_queue: Option<Result<Vec<QueuePr>, GhError>>,
+    failed_checks_remote: Option<Result<Vec<FailedCheck>, GhError>>,
+    cached_pr_template: Option<Option<String>>,
 }
 
 impl FakeState {
@@ -141,12 +146,19 @@ impl FakeGitHub {
 
     fn record(&self, call: String) -> MutexGuard<'_, FakeState> {
         let mut state = self.lock();
+        if self.background {
+            state.background_calls.push(call.clone());
+        }
         state.calls.push(call);
         state
     }
 
     pub fn calls(&self) -> Vec<String> {
         self.lock().calls.clone()
+    }
+
+    pub fn background_calls(&self) -> Vec<String> {
+        self.lock().background_calls.clone()
     }
 
     pub fn hold_pr_comment_bundle(&self) -> MutexGuard<'_, ()> {
@@ -672,6 +684,18 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_pr_list_queue(self, value: Result<Vec<QueuePr>, GhError>) -> Self {
         self.lock().pr_list_queue = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_failed_checks_remote(self, value: Result<Vec<FailedCheck>, GhError>) -> Self {
+        self.lock().failed_checks_remote = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_cached_pr_template(self, value: Option<String>) -> Self {
+        self.lock().cached_pr_template = Some(value);
         self
     }
 }
@@ -1673,6 +1697,37 @@ impl GitHub for FakeGitHub {
         .clone()
         .unwrap_or_else(|| Err(unscripted("pr_list_queue")))
     }
+
+    fn failed_checks_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        head_oid: &str,
+    ) -> Result<Vec<FailedCheck>, GhError> {
+        self.record(format!(
+            "failed_checks_remote(owner={owner:?}, repo={repo:?}, head_oid={head_oid:?})"
+        ))
+        .failed_checks_remote
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("failed_checks_remote")))
+    }
+
+    fn cached_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String> {
+        self.record(format!(
+            "cached_pr_template(owner={owner:?}, repo={repo:?}, git_ref={git_ref:?})"
+        ))
+        .cached_pr_template
+        .clone()
+        .unwrap_or_else(|| panic!("FakeGitHub: unscripted cached_pr_template"))
+    }
+
+    fn background(&self) -> Arc<dyn GitHub> {
+        Arc::new(Self {
+            state: Arc::clone(&self.state),
+            bundle_hold: Arc::clone(&self.bundle_hold),
+            background: true,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1692,6 +1747,19 @@ mod tests {
                 r#"pr_state(owner="o", repo="r", number=7)"#.to_string(),
                 r#"pr_head_oid_remote(owner="o", repo="r", pr=7)"#.to_string(),
             ]
+        );
+    }
+
+    #[test]
+    fn a_background_view_shares_the_script_and_records_its_calls_apart() {
+        let fake = FakeGitHub::default().with_pr_state(Ok("OPEN".into()));
+        let background = fake.background();
+        assert_eq!(background.pr_state("o", "r", 7).unwrap(), "OPEN");
+        assert_eq!(fake.pr_state("o", "r", 8).unwrap(), "OPEN");
+        assert_eq!(fake.calls().len(), 2);
+        assert_eq!(
+            fake.background_calls(),
+            vec![r#"pr_state(owner="o", repo="r", number=7)"#.to_string()]
         );
     }
 
