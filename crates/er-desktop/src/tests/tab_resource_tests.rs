@@ -12,7 +12,7 @@ use er_service::wire_tab_key;
 use url::Url;
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
-use crate::browser_children::{ChildWebviews, TabChildren};
+use crate::browser_children::{speaks_for_active_tab, ChildWebviews, TabChildren};
 use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::{BrowserWebviewState, TabWebviews};
 use crate::resources::content_routes;
@@ -843,11 +843,15 @@ fn a_browser_tab_key_resolves_only_while_its_tab_is_open() {
     });
 }
 
+type DuringCreate = Box<dyn FnOnce() + Send>;
+
 #[derive(Default)]
 struct Children {
     pages: Mutex<HashMap<String, Url>>,
     shown: Mutex<HashSet<String>>,
     created: Mutex<Vec<(TabKey, String, Url)>>,
+    fail_create: Mutex<bool>,
+    during_create: Mutex<Option<DuringCreate>>,
 }
 
 impl Children {
@@ -871,6 +875,17 @@ impl ChildWebviews for Children {
     }
 
     fn create(&self, key: TabKey, label: &str, target: Url) -> Result<(), String> {
+        if self.fail_create.lock().map(|fail| *fail).unwrap_or(false) {
+            return Err("the webview could not be created".into());
+        }
+        let during = self
+            .during_create
+            .lock()
+            .ok()
+            .and_then(|mut hook| hook.take());
+        if let Some(during) = during {
+            during();
+        }
         if let Ok(mut created) = self.created.lock() {
             created.push((key, label.to_string(), target.clone()));
         }
@@ -1036,6 +1051,101 @@ fn a_late_navigate_for_a_tab_switched_away_from_loads_without_showing() {
             Some(at("localhost:3000/late"))
         );
         assert_eq!(panes.children.shown(), vec![panes.label(second)]);
+        let speaks = |label: &str| speaks_for_active_tab(&panes.browsers, &state, label);
+        assert!(!speaks(&panes.label(first)));
+        assert!(speaks(&panes.label(second)));
+    });
+}
+
+#[test]
+fn only_the_active_tabs_current_child_speaks_for_the_pane() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let old = panes.label(active);
+        panes.run(|children| children.suspend());
+        let shown = panes.apply(&state, Command::CycleTabBrowserLayout { tab: wire(active) });
+        assert!(shown.is_ok(), "{shown:?}");
+
+        assert!(!speaks_for_active_tab(&panes.browsers, &state, &old));
+        assert!(speaks_for_active_tab(
+            &panes.browsers,
+            &state,
+            &panes.label(active)
+        ));
+        assert!(!speaks_for_active_tab(&panes.browsers, &state, "main"));
+    });
+}
+
+#[test]
+fn a_failed_create_after_a_switch_leaves_no_page_over_the_pane() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, second) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        open_in_split(&state, &panes, first, "localhost:3000/a");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(second) });
+        assert!(selected.is_ok(), "{selected:?}");
+        assert_eq!(panes.children.shown(), vec![panes.label(first)]);
+
+        if let Ok(mut fail) = panes.children.fail_create.lock() {
+            *fail = true;
+        }
+        let failed = panes
+            .run(|children| children.open_page(&state, "localhost:5173/b", wire(second), false));
+
+        assert_eq!(failed.map_err(|e| e.kind), Err(ErErrorKind::Internal));
+        assert!(panes.children.shown().is_empty());
+    });
+}
+
+#[test]
+fn a_navigate_to_a_bad_address_is_refused_for_a_background_tab_with_no_page() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (background, _) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        for url in ["javascript:alert(1)", "ftp://x", "how do I center a div"] {
+            let refused =
+                panes.run(|children| children.open_page(&state, url, wire(background), true));
+            assert_eq!(
+                refused.map_err(|e| e.kind),
+                Err(ErErrorKind::Invalid),
+                "{url}"
+            );
+        }
+        assert!(panes.children.created().is_empty());
+    });
+}
+
+#[test]
+fn a_tab_closed_while_its_page_opens_leaves_no_child() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        let closing = state.clone();
+        let browsers = panes.browsers.clone();
+        if let Ok(mut hook) = panes.children.during_create.lock() {
+            *hook = Some(Box::new(move || {
+                send_tab_command(&closing, Command::CloseTab { key: wire(active) });
+                browsers.remove(active);
+            }));
+        }
+
+        let refused = panes
+            .run(|children| children.open_page(&state, "localhost:5173/a", wire(active), false));
+
+        assert_eq!(refused.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+        let created = panes.children.created();
+        assert_eq!(created.len(), 1, "{created:?}");
+        assert_eq!(panes.children.page(&created[0].1), None);
+        assert!(panes.children.shown().is_empty());
+        assert_eq!(panes.browsers.label(active), None);
     });
 }
 

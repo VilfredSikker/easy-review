@@ -2,6 +2,7 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 use url::Url;
 
+use crate::browser_nav::normalize_address;
 use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::{
     invalid_address, open_step, tab_browser, tab_key, BrowserWebviewState, OpenStep, TabWebviews,
@@ -44,6 +45,16 @@ fn is_active(desktop: &DesktopState, key: TabKey) -> bool {
     desktop.service.registry().tabs_view().active == Some(key)
 }
 
+pub fn speaks_for_active_tab(
+    browsers: &BrowserRegistry,
+    desktop: &DesktopState,
+    label: &str,
+) -> bool {
+    browsers
+        .tab_for_label(label)
+        .is_some_and(|(key, _)| is_active(desktop, key))
+}
+
 impl TabChildren<'_> {
     fn child(&self, key: TabKey) -> Option<(String, Option<Url>)> {
         let label = self.browsers.label(key)?;
@@ -74,20 +85,22 @@ impl TabChildren<'_> {
         self.children.show(&label, annotate).map_err(failed)
     }
 
-    fn open(&self, key: TabKey, url: &str, navigate: bool) -> Result<(), ErError> {
+    fn open(&self, key: TabKey, url: &str, navigate: bool) -> Result<String, ErError> {
         let child = self.child(key);
         let current = child.as_ref().map(|(_, url)| url.as_ref());
         let step = open_step(current, url, navigate).map_err(|e| invalid_address(&e))?;
         match (step, child) {
-            (OpenStep::Show, Some(_)) => Ok(()),
+            (OpenStep::Show, Some((label, _))) => Ok(label),
             (OpenStep::Navigate(target), Some((label, _))) => {
-                self.children.load(&label, target).map_err(failed)
+                self.children.load(&label, target).map_err(failed)?;
+                Ok(label)
             }
             (OpenStep::Create(target) | OpenStep::Navigate(target), _) => {
                 let entry = self.browsers.bump(key);
                 self.children
                     .create(key, &entry.label, target)
-                    .map_err(failed)
+                    .map_err(failed)?;
+                Ok(entry.label)
             }
             (OpenStep::Show, None) => Err(failed("the tab has no review browser to show")),
         }
@@ -158,6 +171,9 @@ impl TabChildren<'_> {
         navigate: bool,
     ) -> Result<(), ErError> {
         let key = tab_key(desktop, tab)?;
+        if navigate {
+            normalize_address(url).map_err(|e| invalid_address(&e))?;
+        }
         if !is_active(desktop, key) {
             return if navigate {
                 self.load_hidden(key, url)
@@ -165,8 +181,14 @@ impl TabChildren<'_> {
                 Ok(())
             };
         }
-        self.open(key, url, navigate)?;
-        tab_key(desktop, tab).inspect_err(|_| self.forget(key))?;
+        let label = self
+            .open(key, url, navigate)
+            .inspect_err(|_| self.hide_all())?;
+        tab_key(desktop, tab).inspect_err(|_| {
+            self.children.park(&label);
+            self.children.close(&label);
+            self.forget(key);
+        })?;
         if is_active(desktop, key) {
             self.reveal(key)
         } else {
@@ -177,6 +199,7 @@ impl TabChildren<'_> {
 
     pub fn forget(&self, key: TabKey) {
         if let Some(entry) = self.browsers.remove(key) {
+            self.children.park(&entry.label);
             self.children.close(&entry.label);
         }
         self.annotate.forget(key);
@@ -185,6 +208,7 @@ impl TabChildren<'_> {
     pub fn suspend(&self) {
         for key in self.browsers.keys() {
             if let Some(label) = self.browsers.label(key) {
+                self.children.park(&label);
                 self.children.close(&label);
             }
             self.browsers.bump(key);

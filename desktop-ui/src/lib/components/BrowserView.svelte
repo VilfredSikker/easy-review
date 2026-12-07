@@ -77,7 +77,7 @@
     } else if (outcome.kind === "failed") {
       console.warn("[er] review browser failed", err);
       failure = outcome.failure;
-      browserHide(tab).catch(() => {});
+      browserHide().catch(() => {});
     }
   }
 
@@ -538,12 +538,6 @@
     }
   }
 
-  function onWindowMessage(e: MessageEvent) {
-    const data = e.data as Record<string, unknown> | null;
-    if (!data || typeof data !== "object") return;
-    handleBrowserPayload(data);
-  }
-
   async function submitAnnotation({
     bbox,
     selector,
@@ -591,7 +585,6 @@
 
   onMount(() => {
     if (browser.annotateMode) markWaitingForReadiness();
-    window.addEventListener("message", onWindowMessage);
     void listenBrowserMessages((payload) => {
       handleBrowserPayload(payload);
       if ((payload as { __er_ready?: boolean }).__er_ready) {
@@ -613,7 +606,6 @@
   });
 
   onDestroy(() => {
-    window.removeEventListener("message", onWindowMessage);
     unlistenBrowser?.();
     resizeObserver?.disconnect();
     if (readinessTimer !== null) clearTimeout(readinessTimer);

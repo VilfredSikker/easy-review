@@ -92,6 +92,9 @@ fn on_review_page_loaded(
     }
     let active = browser_state.tab_annotate_mode(key);
     let _ = sync_annotate_mode_to_page(wv, active);
+    if !speaks_for_active_tab(app, wv.label()) {
+        return;
+    }
     let _ = app.emit(
         BROWSER_MESSAGE_EVENT,
         serde_json::json!({ "__er_ready": true, "__er_host_inject": true }),
@@ -101,6 +104,16 @@ fn on_review_page_loaded(
 fn is_current_child(app: &AppHandle, label: &str) -> bool {
     app.try_state::<BrowserRegistry>()
         .is_some_and(|browsers| browsers.tab_for_label(label).is_some())
+}
+
+fn speaks_for_active_tab(app: &AppHandle, label: &str) -> bool {
+    let (Some(browsers), Some(desktop)) = (
+        app.try_state::<BrowserRegistry>(),
+        app.try_state::<DesktopState>(),
+    ) else {
+        return false;
+    };
+    crate::browser_children::speaks_for_active_tab(&browsers, &desktop, label)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,30 +149,32 @@ pub(crate) fn invalid_address(error: &AddressError) -> ErError {
 const SAFARI_WEBKIT: &str = "605.1.15";
 const FALLBACK_SAFARI_VERSION: &str = "26.0";
 
-pub fn safari_version(macos_version: Option<&str>) -> String {
+pub fn safari_version(macos_version: Option<&str>) -> Option<String> {
     let mut parts = macos_version
         .unwrap_or_default()
         .trim()
         .split('.')
         .map(str::parse::<u32>);
     let (Some(Ok(major)), minor) = (parts.next(), parts.next()) else {
-        return FALLBACK_SAFARI_VERSION.to_string();
+        return Some(FALLBACK_SAFARI_VERSION.to_string());
     };
     let minor = minor.and_then(Result::ok).unwrap_or(0);
     match major {
-        26.. => format!("{major}.{minor}"),
-        11..=15 => format!("{}.{minor}", major + 3),
-        _ => FALLBACK_SAFARI_VERSION.to_string(),
+        ..=10 => None,
+        11..=15 => Some(format!("{}.{minor}", major + 3)),
+        26.. => Some(format!("{major}.{minor}")),
+        _ => Some(FALLBACK_SAFARI_VERSION.to_string()),
     }
 }
 
 pub fn child_user_agent(macos: bool, macos_version: Option<&str>) -> Option<String> {
-    macos.then(|| {
-        format!(
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/{SAFARI_WEBKIT} (KHTML, like Gecko) Version/{} Safari/{SAFARI_WEBKIT}",
-            safari_version(macos_version)
-        )
-    })
+    if !macos {
+        return None;
+    }
+    let version = safari_version(macos_version)?;
+    Some(format!(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/{SAFARI_WEBKIT} (KHTML, like Gecko) Version/{version} Safari/{SAFARI_WEBKIT}"
+    ))
 }
 
 pub fn macos_product_version(system_version_plist: &str) -> Option<String> {
@@ -174,9 +189,13 @@ fn host_user_agent() -> Option<String> {
     static AGENT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     AGENT
         .get_or_init(|| {
+            let macos = cfg!(target_os = "macos");
+            if !macos {
+                return None;
+            }
             let plist = crate::direct::os::macos_system_version_plist();
             let version = plist.as_deref().and_then(macos_product_version);
-            child_user_agent(cfg!(target_os = "macos"), version.as_deref())
+            child_user_agent(macos, version.as_deref())
         })
         .clone()
 }
@@ -480,7 +499,7 @@ pub fn browser_host_message(
     webview: tauri::Webview,
     payload: serde_json::Value,
 ) -> Result<(), ErError> {
-    if !is_current_child(&app, webview.label()) {
+    if !speaks_for_active_tab(&app, webview.label()) {
         return Ok(());
     }
     app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
@@ -549,16 +568,17 @@ mod tests {
     #[test]
     fn the_safari_version_follows_the_macos_release() {
         for (macos, safari) in [
-            (Some("27.0"), "27.0"),
-            (Some("26.2.1"), "26.2"),
-            (Some("15.6"), "18.6"),
-            (Some("14"), "17.0"),
-            (Some("10.15.7"), "26.0"),
-            (Some("not a version"), "26.0"),
-            (None, "26.0"),
+            (Some("27.0"), Some("27.0")),
+            (Some("26.2.1"), Some("26.2")),
+            (Some("15.6"), Some("18.6")),
+            (Some("14"), Some("17.0")),
+            (Some("10.15.7"), None),
+            (Some("not a version"), Some("26.0")),
+            (None, Some("26.0")),
         ] {
-            assert_eq!(safari_version(macos), safari, "{macos:?}");
+            assert_eq!(safari_version(macos).as_deref(), safari, "{macos:?}");
         }
+        assert_eq!(child_user_agent(true, Some("10.15.7")), None);
     }
 
     #[test]
