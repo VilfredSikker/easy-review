@@ -1403,6 +1403,7 @@ dependencies = [
  "er-core",
  "er-git",
  "libc",
+ "log",
  "serde",
  "serde_json",
  "sha1",

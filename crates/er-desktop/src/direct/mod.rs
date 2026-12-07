@@ -5,6 +5,7 @@
 
 pub mod dev_log;
 pub mod export;
+pub mod github_usage;
 pub mod line_commits;
 pub mod os;
 pub mod terminal;
