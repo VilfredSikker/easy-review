@@ -29,7 +29,7 @@ describe("profile switch", () => {
   it("disabled spans run the body and record nothing", () => {
     useProfileSwitch(null);
     expect(profileSpan("calc", () => 42)).toBe(42);
-    expect(profileStart("calc")()).toBe(0);
+    expect(profileStart("calc")).toBeNull();
     profileMark("m");
     expect(kinds()).toEqual({});
   });
@@ -65,8 +65,8 @@ describe("profile log when enabled", () => {
     const end = profileStart("slow");
     const until = performance.now() + 20;
     while (performance.now() < until);
-    expect(end({ rows: 5 })).toBeGreaterThanOrEqual(20);
-    expect(end()).toBe(0);
+    expect(end?.({ rows: 5 })).toBeGreaterThanOrEqual(20);
+    expect(end?.()).toBe(0);
     expect(() => profileSpan("throws", () => { throw new Error("x"); })).toThrow("x");
     profileMark("tick");
     spanLogSink.log = prev;

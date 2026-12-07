@@ -2,7 +2,7 @@
 
 _Area: front-ends._
 
-The desktop's Overview and Diff share one grid cell. Both stay mounted once each has been shown, and the one not on screen gets `content-visibility: hidden` beside `visibility: hidden` and `inert`. The file tree stays mounted under the Tour and is hidden with `display: none`. The right panel's remount key treats a Tour as the diff it returns to, so Tour and Diff share one panel. Remounting rebuilt the diff's row model, measured heights and scroll, the tree's rows and the panel's cards on every switch. That made switching slow in WKWebView, and the reader lost their scroll position and open cards. What a mounted page still costs while hidden is its reactive work. `content-visibility` stops it costing layout and paint as well.
+The desktop's Overview and Diff share one grid cell. The Diff layer mounts hidden whenever the Overview is shown, and the Overview mounts on its first visit and then stays while the main view is the Overview or the Diff; the page not on screen gets `content-visibility: hidden` beside `visibility: hidden` and `inert`. The file tree stays mounted under the Tour and is hidden with `display: none`, and Tour and Diff share one right panel because its remount key treats a Tour as the diff it returns to. Remounting rebuilt the diff's row model, measured heights and scroll, the tree's rows and the panel's cards on every switch, and the reader lost their scroll position and open cards.
 
 ## Considered Options
 
@@ -12,5 +12,5 @@ The desktop's Overview and Diff share one grid cell. Both stay mounted once each
 
 ## Consequences
 
-- WebKit without `content-visibility` (before Safari 18) falls back to `visibility: hidden`, which is the slower behaviour that came before.
-- A hidden page still reacts to every page rebuild. Making that cheaper is the job of the rebuild, not of the mount.
+- WebKit without `content-visibility` (before Safari 18) falls back to `visibility: hidden`, which still pays layout and layers for the hidden page.
+- A hidden page still reacts to every row-model rebuild; this decision does not make the rebuild cheaper.

@@ -1,7 +1,6 @@
 import { splitRows, type SplitRow } from "$lib/splitRows";
 import type { HunkView, Line } from "$lib/pageTypes";
-import { profileLogRateLimited } from "$lib/profileLog";
-import { elapsedMs, profileStart } from "$lib/profileTimer";
+import { profileStart } from "$lib/perf/span";
 
 export interface UnifiedPair {
   partner: Line | null;
@@ -37,23 +36,19 @@ const splitByHunk = new WeakMap<HunkView, SplitRow[]>();
 export function unifiedPairsFor(hunk: HunkView): UnifiedPair[] {
   let pairs = unifiedByHunk.get(hunk);
   if (pairs) return pairs;
-  const t0 = profileStart();
+  const end = profileStart("diff_pairing_miss");
   pairs = computeUnifiedPairs(hunk);
   unifiedByHunk.set(hunk, pairs);
-  if (t0 !== null) {
-    profileLogRateLimited("diff_pairing_miss", { layout: "unified", lines: hunk.lines.length, ms: elapsedMs(t0) });
-  }
+  end?.({ layout: "unified", lines: hunk.lines.length });
   return pairs;
 }
 
 export function splitRowsFor(hunk: HunkView): SplitRow[] {
   let rows = splitByHunk.get(hunk);
   if (rows) return rows;
-  const t0 = profileStart();
+  const end = profileStart("diff_pairing_miss");
   rows = splitRows(hunk.lines);
   splitByHunk.set(hunk, rows);
-  if (t0 !== null) {
-    profileLogRateLimited("diff_pairing_miss", { layout: "split", lines: hunk.lines.length, ms: elapsedMs(t0) });
-  }
+  end?.({ layout: "split", lines: hunk.lines.length });
   return rows;
 }

@@ -2,6 +2,16 @@ import { describe, expect, it } from "bun:test";
 import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities, type ObserverLike } from "./rowHeights";
 
 describe("RowHeightQueue", () => {
+  it("keeps stored entries that are not in the queue when it drains", () => {
+    const q = new RowHeightQueue();
+    const stored = new Map([["old1", 31], ["old2", 32]]);
+    q.offer("fresh", 50, stored, 24);
+    const next = q.drainInto(stored);
+    expect(next).toEqual(new Map([["old1", 31], ["old2", 32], ["fresh", 50]]));
+    expect(next).not.toBe(stored);
+    expect(stored.size).toBe(2);
+  });
+
   it("does not queue a never-stored row measured at its estimate", () => {
     const q = new RowHeightQueue();
     expect(q.offer("r1", 24, new Map(), 24)).toBe(false);

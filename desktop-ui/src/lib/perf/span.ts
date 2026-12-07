@@ -3,8 +3,6 @@ import { PERF_LIMITS, perfState, recordMark } from "./recorder";
 
 export type SpanEnd = (fields?: Record<string, string | number | boolean>) => number;
 
-const noopEnd: SpanEnd = () => 0;
-
 export const spanLogSink = {
   log: (line: Record<string, string | number | boolean>): void => {
     console.info("[er-perf]", line);
@@ -30,8 +28,8 @@ export function profileMark(kind: string): void {
   recordMark(kind, null);
 }
 
-export function profileStart(kind: string): SpanEnd {
-  if (!profileRequested()) return noopEnd;
+export function profileStart(kind: string): SpanEnd | null {
+  if (!profileRequested()) return null;
   const started = performance.now();
   let done = false;
   return (fields) => {

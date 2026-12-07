@@ -34,6 +34,24 @@ describe("Tooltip", () => {
   });
 });
 
+describe("Tooltip window listeners", () => {
+  it("attaches keydown, scroll and resize only while open", () => {
+    const effect = tooltip.match(/\$effect\(\(\) => \{\s*if \(!open\) return;[\s\S]*?\n {2}\}\);/)?.[0] ?? "";
+    expect(effect).toContain('window.addEventListener("keydown"');
+    expect(effect).toContain('window.addEventListener("scroll"');
+    expect(effect).toContain('window.addEventListener("resize"');
+    expect(effect).toContain('window.removeEventListener("keydown"');
+    expect(effect).toContain('window.removeEventListener("scroll"');
+    expect(effect).toContain('window.removeEventListener("resize"');
+    const outside = tooltip.replace(effect, "");
+    expect(outside).not.toContain("window.addEventListener");
+  });
+
+  it("lets the host receive pointer events over a disabled control", () => {
+    expect(tooltip).toMatch(/\.tip-host :global\(:disabled\) \{\s*pointer-events: none;/);
+  });
+});
+
 describe("QuickActions", () => {
   it("uses the app tooltip rather than the native title delay", () => {
     expect(quick).not.toMatch(/\btitle=/);

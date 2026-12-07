@@ -28,12 +28,25 @@ export interface PerfEnv {
 
 export interface PerfHook {
   enabled: boolean;
-  enable(): void;
-  disable(): void;
+  enable(): boolean;
+  disable(): boolean;
   dump(): PerfDump | { enabled: false };
   json(): string;
   print(): void;
   reset(): void;
+}
+
+export function togglePerfLog(hook: PerfHook | undefined): boolean {
+  if (!hook) return false;
+  return hook.enabled ? hook.disable() : hook.enable();
+}
+
+export function runPerfToggle(hook: PerfHook | undefined, onFail: (message: string) => void): void {
+  if (!togglePerfLog(hook)) onFail("Performance log could not be switched");
+}
+
+export function windowPerfHook(): PerfHook | undefined {
+  return (window as unknown as { __erPerf?: PerfHook }).__erPerf;
 }
 
 function browserEnv(): PerfEnv {
@@ -73,9 +86,10 @@ function printSummary(env: PerfEnv, observers: string[], toFile: boolean): void 
 
 function installHook(env: PerfEnv, enabled: boolean, observers: () => string[]): PerfHook {
   const toggle = (on: boolean) => {
-    setProfileSwitch(on);
+    if (!setProfileSwitch(on)) return false;
     refreshProfileSwitch();
     env.reload();
+    return true;
   };
   const dump = () => (enabled ? buildDump(env.now(), observers()) : ({ enabled: false } as const));
   const hook: PerfHook = {

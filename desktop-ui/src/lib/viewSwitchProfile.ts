@@ -1,4 +1,4 @@
-import { profileEnabled, profileLog } from "$lib/profileLog";
+import { profileLog, profileRequested } from "$lib/profileLog";
 
 export type ViewState = { view: string; mode: string };
 
@@ -64,7 +64,7 @@ export function createViewSwitchProfiler(): {
   const noteInput = () => tracker.noteInput(performance.now());
   return {
     start: () => {
-      if (!profileEnabled()) return () => {};
+      if (!profileRequested()) return () => {};
       window.addEventListener("pointerdown", noteInput, { capture: true, passive: true });
       window.addEventListener("keydown", noteInput, { capture: true, passive: true });
       return () => {
@@ -74,13 +74,13 @@ export function createViewSwitchProfiler(): {
     },
     observe: (next) => {
       const change = tracker.observe(next, performance.now());
-      if (!change || !profileEnabled()) return;
+      if (!change || !profileRequested()) return;
       afterNextPaint(() => profileLog("view_switch_painted", viewSwitchFields(change, performance.now())));
     },
   };
 }
 
 export function logMount(kind: string, startedAt: number, fields: Record<string, string | number | boolean> = {}): void {
-  if (!profileEnabled()) return;
+  if (!profileRequested()) return;
   profileLog(kind, { ...fields, mount_ms: Math.round(performance.now() - startedAt) });
 }

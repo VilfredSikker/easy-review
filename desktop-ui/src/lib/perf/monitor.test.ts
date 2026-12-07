@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import type { ObserverCtor } from "./entryObserver";
-import { startPerfMonitor, type PerfEnv, type PerfHook } from "./monitor";
+import { runPerfToggle, startPerfMonitor, togglePerfLog, type PerfEnv, type PerfHook } from "./monitor";
 import { recordMark } from "./recorder";
 import { formatTable } from "./summary";
 import { FakeFrames, FakeTarget, restoreProfileSwitch, useProfileSwitch } from "./testSupport";
@@ -53,7 +53,56 @@ function fakeEnv() {
   };
 }
 
+describe("togglePerfLog", () => {
+  it("enables a disabled hook, disables an enabled one, and ignores a missing hook", () => {
+    const calls: string[] = [];
+    const hook = (enabled: boolean) =>
+      ({ enabled, enable: () => (calls.push("enable"), true), disable: () => (calls.push("disable"), true) }) as unknown as PerfHook;
+    expect(togglePerfLog(hook(false))).toBe(true);
+    expect(togglePerfLog(hook(true))).toBe(true);
+    expect(togglePerfLog(undefined)).toBe(false);
+    expect(calls).toEqual(["enable", "disable"]);
+  });
+});
+
+describe("runPerfToggle", () => {
+  it("toggles the hook and reports a failed switch", () => {
+    const calls: string[] = [];
+    const fake = (enabled: boolean, ok: boolean) =>
+      ({ enabled, enable: () => (calls.push("enable"), ok), disable: () => (calls.push("disable"), ok) }) as unknown as PerfHook;
+    const failures: string[] = [];
+    runPerfToggle(fake(false, true), (m) => failures.push(m));
+    runPerfToggle(fake(true, true), (m) => failures.push(m));
+    expect(calls).toEqual(["enable", "disable"]);
+    expect(failures).toEqual([]);
+    runPerfToggle(fake(false, false), (m) => failures.push(m));
+    expect(failures).toEqual(["Performance log could not be switched"]);
+  });
+});
+
 describe("perf monitor", () => {
+  it("does not reload when the switch cannot be stored", () => {
+    useProfileSwitch(null);
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error("denied");
+        },
+      },
+    });
+    const f = fakeEnv();
+    let reloads = 0;
+    f.env.reload = () => {
+      reloads += 1;
+    };
+    startPerfMonitor({}, f.env)();
+    expect(f.hook().enable()).toBe(false);
+    expect(f.hook().disable()).toBe(false);
+    expect(reloads).toBe(0);
+  });
+
   it("registers nothing when the profiler is off", () => {
     useProfileSwitch(null);
     const f = fakeEnv();
