@@ -3114,11 +3114,6 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/stores/hunksResource.svelte.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/stores/imagePreview.svelte.ts": {
     "comment": {
       "count": 1
