@@ -1172,7 +1172,10 @@ fn enter_lands_once_the_widened_context_holds_the_line() {
     let jumped = super::findings::jump_to_focused(key, &mut scene.state, &scene.content);
     assert!(matches!(jumped, super::findings::Focused::Done));
     let file = &scene.content.diff.files[scene.state.selected_file];
-    let line = scene.state.current_line.unwrap_or_else(|| panic!("no line"));
+    let line = scene
+        .state
+        .current_line
+        .unwrap_or_else(|| panic!("no line"));
     assert_eq!(
         file.hunks[scene.state.current_hunk].lines[line].new_num,
         Some(2)
